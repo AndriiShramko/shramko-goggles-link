@@ -1,0 +1,13 @@
+# build / local
+__pycache__/
+*.pyc
+.venv/
+work/
+logs/
+*.log
+dist/
+build/
+_upstream/
+platform-tools/
+*.h264
+*.mp4
