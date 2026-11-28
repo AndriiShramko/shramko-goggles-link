@@ -9,6 +9,7 @@ dist/
 !goggles-mods/dist/
 !goggles-mods/dist/**
 build/
+installer-out/
 _upstream/
 platform-tools/
 *.h264

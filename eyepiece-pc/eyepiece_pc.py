@@ -23,11 +23,14 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
 from annexb import AccessUnitSplitter, is_idr  # noqa: E402
+from _paths import bundled_exe  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 FFMPEG_CANDIDATES = [
+    bundled_exe('ffmpeg.exe'),        # frozen build: ffmpeg.exe next to the app; None in dev
     os.environ.get('SHRAMKO_FFMPEG', ''),
     r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
     r'C:\ffmpeg\bin\ffmpeg.exe',

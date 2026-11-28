@@ -18,8 +18,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-DIST = REPO / 'goggles-mods' / 'dist'
-SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'
+# In the dev tree, put the orchestrator and sender dirs on sys.path so the
+# imports below (and in-process eyepiece_pc) resolve. Frozen builds find these
+# as bundled top-level modules regardless of sys.path.
+for _p in (str(HERE), str(REPO / 'eyepiece-pc')):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+from _paths import resource_path, bundled_exe  # noqa: E402
+
+DIST = Path(resource_path('goggles-mods/dist'))
+SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'  # dev reference; frozen calls run() in-process
 
 # SELinux selinux_state addresses per kernel build (toolya contract); enforce +1.
 SELINUX_ADDRS = ['0x17b6648', '0x17e6888']
@@ -29,7 +37,7 @@ BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
 
 
 def find_adb(explicit=None):
-    for c in [explicit, os.environ.get('SHRAMKO_ADB'),
+    for c in [explicit, os.environ.get('SHRAMKO_ADB'), bundled_exe('adb.exe'),
               r'C:\dev\_tools\platform-tools\adb.exe', 'adb']:
         if not c:
             continue
@@ -132,9 +140,11 @@ def main():
         print('Deployed. Start the stream with: python eyepiece-pc/eyepiece_pc.py', flush=True)
         return
     print('Streaming the desktop to the goggles (Ctrl+C to stop)...', flush=True)
-    subprocess.run([sys.executable, '-X', 'utf8', str(SENDER),
-                    '--source', args.source, '--keyframe-seconds', str(args.keyframe_seconds),
-                    '--headtrack', *rest])
+    # In-process so this works both from the dev tree and a frozen build (no
+    # python/sys.executable script to relaunch when frozen).
+    import eyepiece_pc
+    eyepiece_pc.main(['--source', args.source, '--keyframe-seconds', str(args.keyframe_seconds),
+                      '--headtrack', *rest])
 
 
 if __name__ == '__main__':
