@@ -8,7 +8,7 @@
 
 Companion tool for the **[ShramkoGSFPV](https://github.com/AndriiShramko) FPV simulator** — fly the simulator (or any PC program) in real DJI FPV goggles, with head tracking.
 
-> Статус: **в разработке.** Готовность по шлемам — в [docs/STATUS.md](docs/STATUS.md). Видео ещё не идёт end-to-end; это не готовый продукт, а инструмент, который здесь собирается.
+> Статус: **работает на DJI Goggles 3** — монитор ПК идёт в очки по USB вживую, ~100 кадров/с, с трекингом головы (проверено 2026-11-28). Путь Integra / Goggles 2 (штатный, через goggles-bridge) спроектирован, но ещё не собран. Требования: Windows + NVIDIA GPU (NVENC) + DJI Assistant 2. Подробности — в [docs/STATUS.md](docs/STATUS.md).
 
 ---
 

@@ -6,6 +6,8 @@ work/
 logs/
 *.log
 dist/
+!goggles-mods/dist/
+!goggles-mods/dist/**
 build/
 _upstream/
 platform-tools/
