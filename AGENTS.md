@@ -28,7 +28,7 @@ For a step-by-step build/deploy walkthrough and a copy-paste prompt, see [AGENT_
 - **Build the goggles binaries from source** (`goggles-mods/build.sh`); do not run anyone's prebuilt binary as root on the goggles. The dist is committed only so the launcher can deploy a known build; its SHA-256 is in `goggles-mods/dist/SHA256SUMS.txt`.
 - **Never write to the goggles' `/system`.** The receiver goes only to `/vendor/natartos/` and `/data`. Writing `/system` can brick the goggles. Root is temporary and clears on reboot.
 - **Pin upstreams at the commits in [THIRD_PARTY.md](THIRD_PARTY.md).** `fetch_upstreams.ps1` uses those; do not float them.
-- **Encoder constraints are strict** (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) → encoder requirements): 1080p exact, 1 reference frame, 1 slice/frame, Annex-B, 4-bit `frame_num`. Changing them must be re-checked on live goggles.
+- **Encoder constraints are strict** (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) → encoder requirements): 1080p exact, 1 reference frame, no B-frames, Annex-B with an access unit delimiter, 4-bit `frame_num`. Several slices per frame are fine (x264 with 17 slices decodes to the full correct picture, read back from the goggles with `scripts/roundtrip_frame.py`, 2026-11-29). Changing them must be re-checked on live goggles with that script.
 - **Keep the AGPL obligations** (THIRD_PARTY.md / NOTICE). Goggles-side code from natartos / Eyepiece stays AGPL; toolya attribution is kept.
 - **Do not commit** build output (`work/`, `dist/` except `goggles-mods/dist/`, `_upstream/`, `platform-tools/`, `*.h264`, `*.mp4`) — see `.gitignore`.
 

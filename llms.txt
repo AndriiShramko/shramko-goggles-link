@@ -4,7 +4,7 @@
 
 ## Key facts
 - [Verified on DJI Goggles 3](https://github.com/AndriiShramko/shramko-goggles-link#readme): PC monitor shown in the goggles over USB, ~100 fps, 1080p, 100 Hz head tracking (2026-11-28). Integra / Goggles 2 = planned, not built.
-- [Requirements](https://github.com/AndriiShramko/shramko-goggles-link#requirements): Windows 10/11 64-bit, an NVIDIA GPU with NVENC, and DJI Assistant 2 (it installs the DJI USB driver `libusb0_dji.dll`; no Zadig / driver swap).
+- [Requirements](https://github.com/AndriiShramko/shramko-goggles-link#requirements): Windows 10/11 64-bit only. Any graphics card (NVIDIA, AMD, Intel hardware encoders, or the processor). No DJI Assistant 2 needed: its old and new USB drivers are both supported, and without it the program binds Windows' own WinUSB driver on the first run.
 - [Temporary root on Goggles 3](https://github.com/AndriiShramko/shramko-goggles-link/blob/main/SECURITY.md): ADB enabled over the USB cable, reset when the goggles reboot, never written to `/system`.
 - [Head tracking](https://github.com/AndriiShramko/shramko-goggles-link/blob/main/docs/ARCHITECTURE.md): the goggles' pose is forwarded to opentrack (UDP 4242) so you can look around in a simulator.
 - The prebuilt one-click installer is not a GitHub release; it is on the download page below, behind an email form.

@@ -15,7 +15,8 @@ FFMPEG = os.environ.get('SHRAMKO_FFMPEG') or os.path.join(
     ROOT, 'installer-out', 'dist', 'ShramkoGogglesLink', '_internal', 'ffmpeg.exe')
 ADB_DIR = os.environ.get('SHRAMKO_ADB_DIR') or r'C:\dev\_tools\platform-tools'
 
-hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_pc', 'ep_protocol', 'annexb']
+hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_pc', 'ep_protocol', 'annexb',
+                 'winpnp', 'winreg']
 hiddenimports += collect_submodules('usb')
 
 a = Analysis(
@@ -48,10 +49,11 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,                      # UPX-packed files get flagged by antivirus far more often
     upx_exclude=[],
     runtime_tmpdir=None,
     console=True,
+    version=os.path.join(ROOT, 'packaging', 'version_info.txt'),
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

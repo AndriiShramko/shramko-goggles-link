@@ -1,150 +1,469 @@
 """Shramko Goggles Link - one launcher: plug in the goggles, see your monitor.
 
-Goggles 3 path (verified live): detect model over USB -> enable ADB (temporary
-root, hidden) -> deploy the Eyepiece receiver -> stream the desktop into the
-goggles with head tracking.
+Run it and it does the rest, whatever the PC looks like:
 
-    python shramko_goggles_link.py
+  1. waits for DJI Goggles 3 on USB (no need to start it in any particular order);
+  2. reaches the goggles through whichever USB driver the PC already has - DJI Assistant 2
+     old or new - and on a PC with no DJI software at all it binds Windows' own WinUSB
+     driver by itself (one Windows confirmation, first run only);
+  3. closes DJI Assistant 2 if it is open, because it keeps the goggles to itself;
+  4. turns on the goggles' service mode (temporary, gone after a power cycle), installs the
+     receiver and starts streaming the desktop;
+  5. picks an encoder that works on this PC (NVIDIA, AMD, Intel or the processor) and only
+     says "ready" once the goggles report frames on their display;
+  6. keeps a log of every run in %LOCALAPPDATA%\\ShramkoGogglesLink\\logs.
 
-For Integra / Goggles 2 the stock goggles-bridge path applies instead (no root);
-see docs/ARCHITECTURE.md. This launcher currently drives the Goggles 3 path.
+    python shramko_goggles_link.py            # the normal run
+    python shramko_goggles_link.py --selfcheck
 
 AGPL-3.0-or-later.
 """
 import os
+import platform
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+__version__ = '1.1.0'
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
 sys.path.insert(0, str(HERE / 'eyepiece-pc'))
 
+ISSUES = 'https://github.com/AndriiShramko/shramko-goggles-link/issues'
+PAGE = 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/'
+DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
+
+
+# ---------------------------------------------------------------------------------------------
+# Log: everything the window shows also goes to a file, so a failed run can be read afterwards
+# ---------------------------------------------------------------------------------------------
+
+class Tee:
+    def __init__(self, stream, fh):
+        self.stream, self.fh = stream, fh
+
+    def write(self, s):
+        try:
+            self.stream.write(s)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.fh.write(s)
+            self.fh.flush()
+        except Exception:  # noqa: BLE001
+            pass
+        return len(s)
+
+    def flush(self):
+        try:
+            self.stream.flush()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def reconfigure(self, **_kw):
+        pass
+
+    def isatty(self):
+        return False
+
+
+LOG = {'path': None, 'fh': None, 'console': None}
+
+
+def start_log():
+    base = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs'
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        old = sorted(base.glob('run-*.log'))
+        for f in old[:-19]:
+            f.unlink(missing_ok=True)
+        path = base / time.strftime('run-%Y%m%d-%H%M%S.log')
+        fh = open(path, 'w', encoding='utf-8', errors='replace')
+    except OSError:
+        return
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)
+        except Exception:  # noqa: BLE001
+            pass
+    LOG.update(path=path, fh=fh, console=sys.stdout)
+    sys.stdout = Tee(sys.stdout, fh)
+    sys.stderr = Tee(sys.stderr, fh)
+
+
+def log_only(text):
+    """Details for the log file that would only be noise in the window."""
+    if LOG['fh']:
+        try:
+            LOG['fh'].write(text.rstrip('\n') + '\n')
+            LOG['fh'].flush()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def console_status(line):
+    """A status line that overwrites itself in the window (and is not written to the log)."""
+    out = LOG['console'] or sys.stdout
+    try:
+        out.write('\r' + line[:118].ljust(118))
+        out.flush()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def say(text=''):
+    print(text, flush=True)
+
+
+# ---------------------------------------------------------------------------------------------
 
 def selfcheck():
-    """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1.
-
-    Works from the dev tree and a frozen build (bundled ffmpeg/adb when frozen).
-    """
+    """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1."""
     ok = True
-
-    # 1. ffmpeg with h264_nvenc (encoder) and ddagrab (filter)
+    import eyepiece_pc
+    import deploy_goggles3 as deploy
+    import goggles_usb
     try:
-        import eyepiece_pc
         ff = eyepiece_pc.find_ffmpeg()
-        enc = subprocess.run([ff, '-hide_banner', '-encoders'], capture_output=True, text=True)
-        filt = subprocess.run([ff, '-hide_banner', '-filters'], capture_output=True, text=True)
-        nvenc = 'h264_nvenc' in (enc.stdout or '')
-        ddagrab = 'ddagrab' in (filt.stdout or '')
-        if nvenc and ddagrab:
-            print('PASS  ffmpeg: %s (h264_nvenc + ddagrab present)' % ff)
+        enc = subprocess.run([ff, '-hide_banner', '-encoders'], capture_output=True, text=True).stdout or ''
+        have = [e for e in eyepiece_pc.ENCODERS if e in enc]
+        if 'libx264' in have:
+            print('PASS  ffmpeg: %s (encoders: %s)' % (ff, ', '.join(have)))
         else:
             ok = False
-            print('FAIL  ffmpeg: %s (h264_nvenc=%s ddagrab=%s)' % (ff, nvenc, ddagrab))
-    except SystemExit as e:
+            print('FAIL  ffmpeg: %s has no software encoder (found: %s)' % (ff, ', '.join(have)))
+    except BaseException as e:  # noqa: BLE001
         ok = False
         print('FAIL  ffmpeg: %s' % e)
-    except Exception as e:  # noqa: BLE001
-        ok = False
-        print('FAIL  ffmpeg: %r' % e)
-
-    # 2. adb version works
     try:
-        import deploy_goggles3 as deploy
         adb = deploy.find_adb()
-        r = subprocess.run([adb, 'version'], capture_output=True, text=True)
-        ver = (r.stdout or '').splitlines()[0].strip() if r.stdout else ''
-        if r.returncode == 0:
-            print('PASS  adb: %s (%s)' % (adb, ver))
-        else:
-            ok = False
-            print('FAIL  adb: %s returned %d' % (adb, r.returncode))
-    except SystemExit as e:
+        r = subprocess.run([adb, 'version'], capture_output=True, text=True, env=deploy.ADB_ENV)
+        print('PASS  adb: %s (%s)' % (adb, (r.stdout or '').splitlines()[0].strip()))
+    except BaseException as e:  # noqa: BLE001
         ok = False
         print('FAIL  adb: %s' % e)
-    except Exception as e:  # noqa: BLE001
-        ok = False
-        print('FAIL  adb: %r' % e)
-
-    # 3. libusb0_dji.dll present in System32
     try:
-        import goggles_usb
-        dll = goggles_usb._find_dji_dll()
-        print('PASS  libusb0_dji.dll: %s' % dll)
-    except Exception as e:  # noqa: BLE001
+        mods = [m for m in deploy.MODS + ['natartos_loader.so', 'eyepiece_bridge', 'inject.sh']
+                if not (deploy.DIST / m).is_file()]
+        if mods:
+            ok = False
+            print('FAIL  receiver files missing: %s' % ', '.join(mods))
+        else:
+            print('PASS  receiver files for the goggles: %s' % deploy.DIST)
+    except BaseException as e:  # noqa: BLE001
         ok = False
-        print('FAIL  libusb0_dji.dll: %s' % e)
-
-    # 4. DJI goggles USB VID:PID 2CA3:0020 enumerated
-    try:
-        import goggles_usb
-        g = goggles_usb.Goggles.open()
-        print('PASS  goggles USB 2CA3:0020 enumerated (%d node(s), adb_mode=%s)'
-              % (len(g.devices), g.adb_mode))
-    except Exception as e:  # noqa: BLE001
-        ok = False
-        print('FAIL  goggles USB 2CA3:0020: %s' % e)
-
+        print('FAIL  receiver files: %s' % e)
+    if os.name == 'nt':
+        import winpnp
+        nodes = winpnp.list_goggles()
+        m = winpnp.mode(nodes)
+        if m == 'absent':
+            print('INFO  goggles: not connected right now (connect them and run the program)')
+        else:
+            print('PASS  goggles on USB, mode: %s' % m)
+            print(winpnp.describe(nodes))
+            try:
+                g = goggles_usb.Goggles.open()
+                print('PASS  USB link: %s' % g.driver)
+            except goggles_usb.NoDriver as e:
+                print('INFO  USB link: %s - the program sets it up on the first run' % e)
+            except BaseException as e:  # noqa: BLE001
+                print('INFO  USB link: %s' % e)
+        print('INFO  DJI USB libraries on this PC: %s' % (', '.join(goggles_usb.libusb0_dlls()) or 'none (not needed)'))
     print('selfcheck: %s' % ('PASS' if ok else 'FAIL'))
     return 0 if ok else 1
 
 
-def main():
-    if '--selfcheck' in sys.argv[1:]:
-        raise SystemExit(selfcheck())
+def bind_winusb_elevated(argv):
+    """Entry point of the elevated copy: `--bind-winusb <instance id> <model> <result file>`."""
+    inst, model, result = argv[0], argv[1], argv[2]
+    lines = []
+    code = 0
+    try:
+        import winpnp
+        winpnp.bind_winusb(inst, model=model, log=lines.append)
+        lines.append('OK')
+    except BaseException as e:  # noqa: BLE001
+        code = 1
+        lines.append('ERROR: %s' % e)
+    try:
+        with open(result, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(lines))
+    except OSError:
+        pass
+    return code
 
+
+def setup_winusb(instance_id, model, why):
+    """Bind Windows' own WinUSB driver to one interface of the goggles (asks for administrator rights)."""
+    import tempfile
+    import winpnp
+    say()
+    say('First run on this PC: the goggles need a one-time USB setup in Windows (no DJI software required).')
+    say('Windows will now ask "Do you want to allow this app to make changes?" - choose Yes.')
+    log_only('driver setup for %s (%s): %s' % (instance_id, model, why))
+    result = os.path.join(tempfile.gettempdir(), 'shramko-goggles-driver-%d.txt' % os.getpid())
+    try:
+        os.remove(result)
+    except OSError:
+        pass
+    args = ['--bind-winusb', instance_id, model, result]
+    if winpnp.is_admin():
+        code = bind_winusb_elevated(args[1:])
+    else:
+        code = winpnp.run_elevated(args)
+    text = ''
+    try:
+        text = open(result, encoding='utf-8').read()
+        os.remove(result)
+    except OSError:
+        pass
+    log_only('driver setup: exit=%r\n%s' % (code, text))
+    if code == 0 and 'OK' in text:
+        say('Driver is set up.')
+        time.sleep(2)
+        return True
+    if code is None:
+        say('The Windows confirmation was declined, so the driver was not set up.')
+    else:
+        say('Driver setup did not work: %s' % (text.strip().splitlines() or ['no details'])[-1])
+    return False
+
+
+def restore_usb():
+    """Undo setup_winusb: give the goggles' control interface back to Windows' normal driver choice.
+
+    Needed only when DJI Assistant 2 is installed AFTER this program set up WinUSB and then does not
+    see the goggles: with the node removed, Windows picks DJI's own driver on the next scan.
+    """
+    import winpnp
+    nodes = [n for n in winpnp.list_goggles() if n['mi'] in (3, 4, 5, 6, 7) and (n['service'] or '').upper() == 'WINUSB']
+    if not nodes:
+        say('Nothing to undo: the goggles are not connected in their normal mode, or their USB interface is\n'
+            'not on the WinUSB driver. Switch the goggles off and on, connect them and run this again.')
+        return 0
+    if not winpnp.is_admin():
+        say('Windows will ask "Do you want to allow this app to make changes?" - choose Yes.')
+        code = winpnp.run_elevated(['--restore-usb'])
+        say('Done. DJI Assistant 2 can use the goggles again.' if code == 0 else
+            'Not changed (the Windows confirmation was declined or the step failed).')
+        return 0 if code == 0 else 1
+    for n in nodes:
+        subprocess.run(['pnputil', '/remove-device', n['id']], capture_output=True)
+    time.sleep(1.5)
+    subprocess.run(['pnputil', '/scan-devices'], capture_output=True)
+    time.sleep(4)
+    left = [n for n in winpnp.list_goggles() if n['mi'] == 4 and (n['service'] or '').upper() == 'WINUSB']
+    return 1 if left else 0
+
+
+class Fatal(Exception):
+    """A problem the person has to act on; the message says what to do."""
+
+
+def reach_service_mode(adb):
+    """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in."""
     import goggles_usb
+    import winpnp
+    waiting_said = False
+    busy_rounds = 0
+    silent_rounds = 0
+    driver_tries = 0
+    adb_since = None
+    adb_bound = False
+    while True:
+        if adb.find_goggles():
+            return
+        nodes = winpnp.list_goggles()
+        m = winpnp.mode(nodes)
+        if m == 'absent':
+            if not waiting_said:
+                say('Waiting for the goggles: switch DJI Goggles 3 on and connect them to this PC '
+                    'with the USB-C cable...')
+                waiting_said = True
+            adb_since = None
+            time.sleep(1.0)
+            continue
+        if waiting_said:
+            say('Goggles found on USB.')
+            waiting_said = False
+            time.sleep(2.0)            # let Windows finish attaching the interfaces
+            continue
+        if m == 'adb':
+            if adb_since is None:
+                adb_since = time.monotonic()
+                say('Service mode is on. Waiting for Windows to attach it (the first time can take a minute)...')
+            waited = time.monotonic() - adb_since
+            node = next((n for n in nodes if n['mi'] == 2), None)
+            if node and waited > 20 and not adb_bound and (node['problem'] or not node['service']):
+                adb_bound = True       # older Windows without the in-box ADB entry: bind WinUSB ourselves
+                log_only('ADB interface has no driver:\n' + winpnp.describe(nodes))
+                setup_winusb(node['id'], 'ADB Device', 'service-mode interface')
+                adb.kill_server()
+            elif waited > 45 and int(waited) % 30 == 0:
+                adb.kill_server()      # a stale adb server sometimes misses a new device
+            if waited > 150:
+                log_only(winpnp.describe(nodes))
+                raise Fatal('The goggles are in service mode but Windows did not attach them.\n'
+                            '  Unplug the USB cable, plug it in again and run this program again.')
+            time.sleep(1.0)
+            continue
+        # stock mode: send the enable command over the control interface
+        adb_since = None
+        try:
+            g = goggles_usb.Goggles.open()
+        except goggles_usb.NotConnected:
+            continue
+        except goggles_usb.NoDriver as e:
+            log_only('no usable driver: %s\n%s' % (e, winpnp.describe(nodes)))
+            driver_tries += 1
+            if e.instance_id and driver_tries <= 2 and setup_winusb(e.instance_id, 'WinUsb Device', str(e)):
+                continue
+            raise Fatal('Windows has no working USB driver for the goggles and it could not be set up.\n'
+                        '  Either run this program again and choose Yes in the Windows confirmation,\n'
+                        '  or install DJI Assistant 2 (Consumer Drones Series) and run this program again:\n'
+                        '  %s' % DJI_ASSISTANT)
+        if g.adb_mode:
+            time.sleep(1.0)
+            continue
+        log_only('USB link: %s; interfaces: %s' % (g.driver, '; '.join(g.iface_summary)))
+        try:
+            info = g.detect()
+        except goggles_usb.UsbBusy as e:
+            busy_rounds += 1
+            log_only('USB link busy: %s' % e)
+            procs = winpnp.dji_assistant_processes()
+            if procs and busy_rounds <= 3:
+                say('DJI Assistant 2 is open and keeps the goggles to itself. Closing it...')
+                closed, left = winpnp.close_dji_assistant()
+                log_only('closed %d DJI Assistant process(es), %d left' % (closed, left))
+                time.sleep(2.0)
+                continue
+            if busy_rounds == 1 or busy_rounds % 10 == 0:
+                say('Another program is using the goggles over USB. Close DJI Assistant 2 and any other DJI '
+                    'program - this window continues by itself.')
+            if busy_rounds > 150:
+                raise Fatal('Another program keeps the goggles busy. Close DJI Assistant 2, or restart the PC, '
+                            'and run this program again.')
+            time.sleep(2.0)
+            continue
+        if not info.get('handshake_ok'):
+            silent_rounds += 1
+            if silent_rounds == 1:
+                say('The goggles are connected but not answering yet (still starting up?). Waiting...')
+            if silent_rounds > 20:
+                raise Fatal('The goggles are on USB but do not answer.\n'
+                            '  Switch them off and on, wait until their screen shows the normal view,\n'
+                            '  then run this program again.')
+            time.sleep(2.0)
+            continue
+        model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
+        say('%s, firmware %s - turning on service mode (temporary, until the goggles are switched off)...'
+            % (model, info.get('firmware')))
+        if 'Goggles 3' not in model:
+            say('Note: this version is tested on DJI Goggles 3. Trying anyway.')
+        try:
+            ok = g.enable(log=lambda s: log_only('    ' + s))
+        except goggles_usb.UsbBusy:
+            continue
+        if not ok:
+            raise Fatal('The goggles refused the service-mode command (firmware %s).\n'
+                        '  Tell us the firmware version: %s' % (info.get('firmware'), ISSUES))
+        time.sleep(2.0)
+
+
+def environment_report():
+    lines = ['Shramko Goggles Link %s%s' % (__version__, ' (single file)' if getattr(sys, 'frozen', False) else ''),
+             'Windows: %s' % platform.platform(),
+             'Processor: %s (%s logical cores)' % (platform.processor(), os.cpu_count())]
+    if os.name == 'nt':
+        try:
+            import goggles_usb
+            import winpnp
+            lines.append('Graphics: %s' % '; '.join(winpnp.display_adapters()))
+            lines.append('DJI USB libraries: %s' % (', '.join(goggles_usb.libusb0_dlls()) or 'none'))
+            lines.append('DJI Assistant running: %s'
+                         % (', '.join(n for _p, n, _x in winpnp.dji_assistant_processes()) or 'no'))
+            nodes = winpnp.list_goggles()
+            lines.append('Goggles on USB: %s\n%s' % (winpnp.mode(nodes), winpnp.describe(nodes)))
+        except Exception as e:  # noqa: BLE001
+            lines.append('environment probe failed: %r' % e)
+    return '\n'.join(lines)
+
+
+def main():
+    argv = sys.argv[1:]
+    if argv[:1] == ['--bind-winusb']:
+        raise SystemExit(bind_winusb_elevated(argv[1:]))
+    start_log()
+    if '--restore-usb' in argv:
+        raise SystemExit(restore_usb())
+    if '--selfcheck' in argv:
+        raise SystemExit(selfcheck())
+    if '--version' in argv:
+        say(__version__)
+        return
+
     import deploy_goggles3 as deploy
-
-    adb_path = deploy.find_adb()
-    adb = deploy.Adb(adb_path)
-
-    print('== Shramko Goggles Link ==')
-    if not adb.online():
-        print('Goggles not in ADB mode yet - detecting over USB...')
-        g = goggles_usb.Goggles.open()
-        info = g.detect()
-        if info.get('adb'):
-            print('  ADB already enabled.')
-        else:
-            model = info.get('model') or 'goggles'
-            print('  %s, firmware %s - enabling (temporary root, hidden)...'
-                  % (model, info.get('firmware')))
-            if 'Goggles 3' not in (info.get('model') or ''):
-                print('  Note: this launcher path targets DJI Goggles 3.')
-            g.enable(log=lambda s: print('   ', s))
-            print('  waiting for ADB...')
-            for _ in range(15):
-                time.sleep(1)
-                if adb.online():
-                    break
-            else:
-                raise SystemExit('goggles did not come up in ADB mode')
-    print('ADB online. Deploying receiver and starting the stream...\n')
-    deploy.deploy(adb)
-    print('\nPut on the goggles - your monitor is live. Ctrl+C to stop.\n')
-    # In-process so this works both from the dev tree and a frozen build (no
-    # python/sys.executable script to relaunch when frozen).
     import eyepiece_pc
-    eyepiece_pc.main(['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack'])
 
+    say('== Shramko Goggles Link %s ==' % __version__)
+    log_only(environment_report())
+    adb = deploy.Adb(deploy.find_adb())
+    stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
+    stream_args += [a for a in argv if a.startswith('--encoder') or a.startswith('--capture')
+                    or a.startswith('--fps') or a.startswith('--frames')]
+    args = eyepiece_pc.parse_args(stream_args)
+    state = {'n': 0}
 
-ISSUES = 'https://github.com/AndriiShramko/shramko-goggles-link/issues'
-DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
+    def on_stats(line):
+        state['n'] += 1
+        console_status(line)
+        if state['n'] % 10 == 1:
+            log_only(line)
 
+    def on_picture(capture, encoder, fps, stats):
+        say()
+        say('READY: the goggles are showing your screen (%d frames on their display so far).' % stats['shown'])
+        say('Put the goggles on. Leave this window open; close it or press Ctrl+C to stop.')
+        say()
+        log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
 
-def _friendly(msg):
-    """Turn a low-level error into what the person should do next."""
-    s = str(msg)
-    if 'libusb0_dji.dll' in s:
-        return ('DJI Assistant 2 is not installed on this PC. It brings the USB driver this tool uses.\n'
-                '  1. Install DJI Assistant 2 (Consumer Drones Series): %s\n'
-                '  2. Connect the goggles again and run this file again.' % DJI_ASSISTANT)
-    if 'goggles not found' in s:
-        return ('DJI Goggles 3 are not found on USB.\n'
-                '  Turn the goggles on, connect them to this PC with the USB-C cable and run this file again.')
-    return 'Error: %s' % s
+    args.on_stats = on_stats
+    args.on_picture = on_picture
+    args.on_goggles_log = lambda line: log_only('[goggles] ' + line)
+
+    rounds = 0
+    while True:
+        rounds += 1
+        reach_service_mode(adb)
+        say('Service mode is on. Installing the receiver in the goggles...')
+        try:
+            deploy.deploy(adb, log=log_only)
+        except (RuntimeError, SystemExit) as e:
+            if not adb.find_goggles() and rounds < 5:
+                say('The goggles went away during setup. Starting over...')
+                time.sleep(2)
+                continue
+            raise Fatal('Setting up the receiver in the goggles failed: %s\n'
+                        '  Switch the goggles off and on, connect them again and run this program again.\n'
+                        '  If it repeats, send us the report file named below - it has the firmware version.' % e)
+        say('Receiver is running. Starting the picture...')
+        try:
+            eyepiece_pc.run(args, log=say)
+            return
+        except eyepiece_pc.GogglesLost as e:
+            say()
+            say('The connection to the goggles ended (%s).' % e)
+            if '--once' in argv:
+                return
+            say('Waiting for the goggles to come back - leave this window open.')
+            time.sleep(3)
+        except eyepiece_pc.StreamError as e:
+            raise Fatal('%s\n  This PC could not encode the screen. Update the graphics driver and run this '
+                        'program again.' % e)
 
 
 def _owns_console():
@@ -164,8 +483,7 @@ def _owns_console():
 def _stop_bundled_adb():
     """Stop the adb server that runs from this build's own temp folder, if any.
 
-    Left running, it keeps that folder (bundled ffmpeg, adb: ~150 MB) from being removed at exit, and the
-    bootloader prints 'Failed to remove temporary directory' (seen in Windows Sandbox 2026-11-29).
+    Left running, it keeps that folder (bundled ffmpeg, adb: ~150 MB) from being removed at exit.
     An adb server the user started from elsewhere is left alone.
     """
     base = getattr(sys, '_MEIPASS', None)
@@ -175,37 +493,40 @@ def _stop_bundled_adb():
     if not os.path.isfile(adb):
         return
     try:
-        out = subprocess.run(['powershell', '-NoProfile', '-Command', '(Get-Process adb -ErrorAction SilentlyContinue).Path'],
-                             capture_output=True, text=True, timeout=15).stdout
-        if any(p.strip().lower().startswith(base.lower()) for p in out.splitlines() if p.strip()):
+        import winpnp
+        mine = [pid for pid, name in winpnp._processes()
+                if name.lower() == 'adb.exe' and winpnp._process_path(pid).lower().startswith(base.lower())]
+        if mine:
             subprocess.run([adb, 'kill-server'], capture_output=True, timeout=15)
     except Exception:  # noqa: BLE001
         pass
 
 
 def run():
-    for s in (sys.stdout, sys.stderr):  # any text from the goggles, one line at a time (also into a log file)
-        try:
-            s.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)
-        except Exception:  # noqa: BLE001
-            pass
     code = 0
     try:
         main()
     except KeyboardInterrupt:
-        print('\nStopped.')
+        say('\nStopped.')
     except SystemExit as e:
         if isinstance(e.code, int) or e.code is None:
             code = e.code or 0
         else:
             code = 1
-            print('\n' + _friendly(e.code))
+            say('\nProblem: %s' % e.code)
+    except Fatal as e:
+        code = 1
+        say('\nProblem: %s' % e)
     except Exception as e:  # noqa: BLE001
         code = 1
-        print('\n' + _friendly(e))
+        import traceback
+        log_only(traceback.format_exc())
+        say('\nUnexpected problem: %s' % e)
     _stop_bundled_adb()
-    if code:
-        print('\nIf it keeps happening, tell us: %s' % ISSUES)
+    if code and sys.argv[1:2] != ['--bind-winusb']:
+        if LOG['path']:
+            say('\nA report of this run was saved here:\n  %s' % LOG['path'])
+            say('If it keeps happening, send that file to us: %s' % ISSUES)
         if _owns_console():
             try:
                 input('\nPress Enter to close this window...')

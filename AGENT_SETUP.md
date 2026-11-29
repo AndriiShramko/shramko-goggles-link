@@ -7,8 +7,8 @@ Use this when a person asks their AI coding agent (Claude Code, Codex, Cursor, �
 ## Requirements to check first
 
 - **Windows 10/11, 64-bit.**
-- **NVIDIA GPU with NVENC**, and `ffmpeg` with `ddagrab` + `h264_nvenc` (Shutter Encoder's ffmpeg works).
-- **DJI Assistant 2 (Consumer)** installed — it ships the DJI USB driver (`libusb0_dji.dll`). No Zadig / driver swap.
+- `ffmpeg` with `ddagrab` and at least `libx264` (hardware encoders `h264_nvenc` / `h264_amf` / `h264_qsv` are used when the PC has them).
+- **No DJI software needed.** The USB link works over DJI's old driver (`libusb0_dji`), DJI's new driver (`libusb0_device`) or Windows' own WinUSB, which the launcher binds itself when the goggles have no driver (`orchestrator/winpnp.py`).
 - **Python 3.11+** with `pyusb >= 1.3.1`.
 - **Android NDK r26+** (default path `C:\dev\_tools\android-ndk-r26d`) — only to build the on-goggles receiver.
 - **Google `adb`** (Android platform-tools) — the launcher expects it at `C:\dev\_tools\platform-tools`.

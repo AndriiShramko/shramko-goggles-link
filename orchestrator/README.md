@@ -14,7 +14,7 @@ python goggles_usb.py
 
 ## Требования
 - pyusb 1.3.1.
-- Windows: 64-битный `libusb0_dji.dll` от DJI Assistant 2 (уже ставит драйвер `dji_bulk` на интерфейсы очков). Смена драйвера (Zadig) НЕ нужна.
+- Windows: драйвер на управляющем интерфейсе очков (MI_04) может быть любым из четырёх: старый DJI (`libusb0_dji`), новый DJI (`libusb0_device`, Assistant с августа 2023), обычный libusb-win32 или WinUSB. Если драйвера нет, `winpnp.bind_winusb` привязывает встроенный WinUSB (нужны права администратора, один раз).
 
 ## Дальше
 - ADB enable → platform-tools adb → сборка модов Eyepiece (aarch64) → `adb forward tcp:42420` → запуск `../eyepiece-pc`.
