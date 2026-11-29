@@ -25,7 +25,7 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = '1.1.0'
+__version__ = '1.2.0'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -263,32 +263,163 @@ class Fatal(Exception):
     """A problem the person has to act on; the message says what to do."""
 
 
-def reach_service_mode(adb):
+HINT_AFTER_S = 12          # no goggles for this long: say what the PC sees and what to do
+REMIND_EVERY_S = 60        # then one line every minute, so the window never looks dead
+SILENT_HINT_S = 25         # on USB but not answering for this long: most likely switched off, charging
+
+POWER_ON = 'press the power button once, then press it again and hold for 2 seconds'
+
+
+def _ago(seconds):
+    return '%d min' % (seconds // 60) if seconds >= 60 else '%d s' % seconds
+
+
+class AbsentWait:
+    """The goggles are not on USB. Keep the person informed instead of showing one line forever.
+
+    Found out the hard way (2026-11-29): goggles that sleep, that are switched off, or that were
+    switched on before the cable went in are completely silent on USB - Windows shows nothing at
+    all, so the only thing a program can do is say so and say what to do.
+    """
+
+    def __init__(self, winpnp, first=True):
+        self.winpnp = winpnp
+        self.t0 = time.monotonic()
+        self.hinted = False
+        self.last_line = self.t0
+        self.last_scan = 0.0
+        self.baseline = {}
+        self.told = {}
+        try:
+            self.baseline = winpnp.usb_devices()
+        except Exception as e:  # noqa: BLE001
+            log_only('USB list failed: %r' % e)
+        say('Waiting for the goggles: switch DJI Goggles 3 on and connect them to this PC '
+            'with the USB-C cable...' if first else
+            'Waiting for the goggles to appear on USB again...')
+        log_only('USB devices at this moment: %s'
+                 % ('; '.join(winpnp.usb_label(n) for n in self.baseline.values()) or 'none'))
+
+    def _new_devices(self, nodes):
+        """Say once about every USB device that appeared while waiting and is not the goggles."""
+        devs = self.winpnp.usb_devices(nodes)
+        for key in [k for k in self.told if k not in devs]:
+            del self.told[key]                      # unplugged: a new attempt is reported again
+        for key, n in devs.items():
+            if key in self.baseline or key in self.told:
+                continue
+            self.told[key] = n
+            if self.winpnp.usb_failed(n):
+                say('Windows noticed a device on a USB port just now but could not identify it ("%s").\n'
+                    '  That is what a charge-only or damaged cable, a loose plug or a weak port looks like.\n'
+                    '  Use the USB-C cable from the goggles\' box and a port on the PC itself.' % n['name'])
+            elif n['vid'] == 0x2CA3:
+                say('A DJI device appeared on USB, but it is not the goggles: %s.\n'
+                    '  This program works with DJI Goggles 3.' % self.winpnp.usb_label(n))
+            else:
+                say('A USB device appeared, but it is not the goggles: %s.' % self.winpnp.usb_label(n))
+        for key in [k for k in self.baseline if k not in devs]:
+            del self.baseline[key]                  # was there at the start, gone now: report if it returns
+
+    def _sees(self, nodes):
+        """Lines describing what this PC sees on USB right now."""
+        w = self.winpnp
+        devs = w.usb_devices(nodes)
+        lines = []
+        dji = w.other_dji(nodes)
+        if dji:
+            lines.append('a DJI device that is not the goggles: %s' % ', '.join(w.usb_label(n) for n in dji))
+        else:
+            lines.append('no DJI device on any USB port')
+        failed = [n for n in devs.values() if w.usb_failed(n)]
+        if failed:
+            lines.append('%d USB device(s) that Windows could not identify - a cable or port problem'
+                         % len(failed))
+        try:
+            known = w.known_goggles()
+        except Exception:  # noqa: BLE001
+            known = []
+        if known:
+            lines.append('%s worked on this PC before, so the drivers are fine' % ' and '.join(known))
+        else:
+            lines.append('this PC has never seen DJI goggles on USB yet')
+        return lines
+
+    def tick(self):
+        now = time.monotonic()
+        if now - self.last_scan < 2.0:
+            return
+        self.last_scan = now
+        try:
+            nodes = self.winpnp.usb_nodes()
+            self._new_devices(nodes)
+            waited = now - self.t0
+            if not self.hinted and waited >= HINT_AFTER_S:
+                self.hinted = True
+                self.last_line = now
+                say()
+                say('No goggles on USB after %d seconds. This PC sees right now:' % waited)
+                for line in self._sees(nodes):
+                    say('  - ' + line)
+                say('What to do - leave the cable connected and put the goggles on:')
+                say('  1. Their screen stays dark: they are switched off (goggles that nobody wears fall asleep\n'
+                    '     and switch off after 10 minutes). Switch them on:\n'
+                    '     %s.' % POWER_ON)
+                say('  2. Their screen is lit, but this window still waits: switch the goggles off and on again\n'
+                    '     with the cable connected. Goggles that were switched on before the cable went in keep\n'
+                    '     their USB port in "phone" mode, and a PC does not see them at all.')
+                say('  3. Still nothing: the cable or the port. Use the USB-C cable from the goggles\' box (a\n'
+                    '     charge-only cable gives power and nothing else) and a port on the PC itself, not a hub.')
+                say('This window keeps waiting and goes on by itself as soon as the goggles appear.')
+                say()
+            elif self.hinted and now - self.last_line >= REMIND_EVERY_S:
+                self.last_line = now
+                say('Still waiting for the goggles (%s). This PC sees %s.' % (_ago(waited), self._sees(nodes)[0]))
+        except Exception as e:  # noqa: BLE001 - explaining must never stop the waiting
+            log_only('wait hint failed: %r' % e)
+
+
+def reach_service_mode(adb, first=True):
     """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in."""
     import goggles_usb
     import winpnp
-    waiting_said = False
+    wait = None
+    seen = False               # the goggles were on USB at least once during this call
+    absent_since = None
     busy_rounds = 0
-    silent_rounds = 0
+    silent_since = None
+    silent_line = 0.0
     driver_tries = 0
+    unsettled = 0
+    odd_said = False
     adb_since = None
     adb_bound = False
     while True:
         if adb.find_goggles():
+            if wait is not None:
+                say('The goggles are back on USB.')
             return
         nodes = winpnp.list_goggles()
         m = winpnp.mode(nodes)
         if m == 'absent':
-            if not waiting_said:
-                say('Waiting for the goggles: switch DJI Goggles 3 on and connect them to this PC '
-                    'with the USB-C cable...')
-                waiting_said = True
-            adb_since = None
+            now = time.monotonic()
+            if absent_since is None:
+                absent_since = now
+            # The goggles leave USB for a few seconds on their own when they change mode; only a
+            # longer absence (or never having seen them) is worth a line in the window.
+            if wait is None and (not seen or now - absent_since > 5):
+                wait = AbsentWait(winpnp, first and not seen)
+            if wait is not None:
+                wait.tick()
+            adb_since = silent_since = None
+            unsettled = 0
             time.sleep(1.0)
             continue
-        if waiting_said:
-            say('Goggles found on USB.')
-            waiting_said = False
+        absent_since = None
+        seen = True
+        if wait is not None:
+            say('Goggles found on USB (%s).' % (winpnp.goggles_name(nodes) or 'DJI device 2CA3:0020'))
+            wait = None
             time.sleep(2.0)            # let Windows finish attaching the interfaces
             continue
         if m == 'adb':
@@ -317,14 +448,34 @@ def reach_service_mode(adb):
         except goggles_usb.NotConnected:
             continue
         except goggles_usb.NoDriver as e:
+            # Right after plugging in, Windows is still attaching the interfaces and installing its
+            # own drivers (on a PC that sees the goggles for the first time this takes a while).
+            # Acting on a half-built device list would ask for a driver setup nobody needs.
+            unsettled += 1
+            if unsettled <= (20 if e.instance_id is None else 4):
+                if unsettled == 6:
+                    say('Windows is still setting up the goggles\' USB connection. Waiting...')
+                time.sleep(1.5)
+                continue
             log_only('no usable driver: %s\n%s' % (e, winpnp.describe(nodes)))
+            if e.instance_id is None:
+                # on USB for half a minute, but the control interface never showed up
+                if not odd_said:
+                    odd_said = True
+                    say('Windows shows the goggles on USB, but without the interface this program talks to.\n'
+                        '  Pull the USB-C cable out, wait 5 seconds and plug it in again.\n'
+                        '  This window continues by itself.')
+                time.sleep(3.0)
+                continue
             driver_tries += 1
-            if e.instance_id and driver_tries <= 2 and setup_winusb(e.instance_id, 'WinUsb Device', str(e)):
+            if driver_tries <= 2 and setup_winusb(e.instance_id, 'WinUsb Device', str(e)):
+                unsettled = 0
                 continue
             raise Fatal('Windows has no working USB driver for the goggles and it could not be set up.\n'
                         '  Either run this program again and choose Yes in the Windows confirmation,\n'
                         '  or install DJI Assistant 2 (Consumer Drones Series) and run this program again:\n'
                         '  %s' % DJI_ASSISTANT)
+        unsettled = 0
         if g.adb_mode:
             time.sleep(1.0)
             continue
@@ -350,15 +501,31 @@ def reach_service_mode(adb):
             time.sleep(2.0)
             continue
         if not info.get('handshake_ok'):
-            silent_rounds += 1
-            if silent_rounds == 1:
-                say('The goggles are connected but not answering yet (still starting up?). Waiting...')
-            if silent_rounds > 20:
-                raise Fatal('The goggles are on USB but do not answer.\n'
-                            '  Switch them off and on, wait until their screen shows the normal view,\n'
-                            '  then run this program again.')
+            # On USB but silent. Seen live: goggles that are switched off while the cable is in sit in
+            # a charging mode that still shows all the USB interfaces - and answers nothing.
+            now = time.monotonic()
+            if silent_since is None:
+                silent_since = now
+                silent_line = 0.0
+                say('The goggles are connected but not answering yet (they may still be starting up). Waiting...')
+            quiet = now - silent_since
+            if quiet >= SILENT_HINT_S and not silent_line:
+                silent_line = now
+                say()
+                say('The goggles are on USB but have been silent for %d seconds.' % quiet)
+                say('  Most likely they are switched off and only charging: goggles that were left alone fall\n'
+                    '  asleep and switch off after 10 minutes, and off-but-charging still looks connected.\n'
+                    '  Switch them on: %s.\n'
+                    '  If they are on and show their normal view, switch them off and on again.' % POWER_ON)
+                log_only(winpnp.describe(nodes))
+                say('This window keeps waiting and goes on by itself.')
+                say()
+            elif silent_line and now - silent_line >= REMIND_EVERY_S:
+                silent_line = now
+                say('Still no answer from the goggles (%s). Switch them on:\n  %s.' % (_ago(quiet), POWER_ON))
             time.sleep(2.0)
             continue
+        silent_since = None
         model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
         say('%s, firmware %s - turning on service mode (temporary, until the goggles are switched off)...'
             % (model, info.get('firmware')))
@@ -386,8 +553,13 @@ def environment_report():
             lines.append('DJI USB libraries: %s' % (', '.join(goggles_usb.libusb0_dlls()) or 'none'))
             lines.append('DJI Assistant running: %s'
                          % (', '.join(n for _p, n, _x in winpnp.dji_assistant_processes()) or 'no'))
-            nodes = winpnp.list_goggles()
-            lines.append('Goggles on USB: %s\n%s' % (winpnp.mode(nodes), winpnp.describe(nodes)))
+            everything = winpnp.usb_nodes()
+            nodes = winpnp.list_goggles(everything)
+            lines.append('Goggles on USB: %s %s\n%s' % (winpnp.mode(nodes), winpnp.goggles_name(nodes),
+                                                        winpnp.describe(nodes)))
+            lines.append('Other DJI devices on USB: %s'
+                         % (', '.join(winpnp.usb_label(n) for n in winpnp.other_dji(everything)) or 'none'))
+            lines.append('Goggles seen on this PC before: %s' % (', '.join(winpnp.known_goggles()) or 'none'))
         except Exception as e:  # noqa: BLE001
             lines.append('environment probe failed: %r' % e)
     return '\n'.join(lines)
@@ -410,6 +582,12 @@ def main():
     import eyepiece_pc
 
     say('== Shramko Goggles Link %s ==' % __version__)
+    if os.name == 'nt':
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleTitleW('Shramko Goggles Link %s' % __version__)
+        except Exception:  # noqa: BLE001
+            pass
     log_only(environment_report())
     adb = deploy.Adb(deploy.find_adb())
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
@@ -438,7 +616,7 @@ def main():
     rounds = 0
     while True:
         rounds += 1
-        reach_service_mode(adb)
+        reach_service_mode(adb, first=(rounds == 1))
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
             deploy.deploy(adb, log=log_only)
@@ -459,7 +637,7 @@ def main():
             say('The connection to the goggles ended (%s).' % e)
             if '--once' in argv:
                 return
-            say('Waiting for the goggles to come back - leave this window open.')
+            say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
         except eyepiece_pc.StreamError as e:
             raise Fatal('%s\n  This PC could not encode the screen. Update the graphics driver and run this '

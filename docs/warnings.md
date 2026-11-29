@@ -17,8 +17,8 @@ An honest list. Read it before you run Shramko Goggles Link on your own goggles.
 
 ## The installer and Windows SmartScreen
 
-- **The installer is not code-signed.** When you run `ShramkoGogglesLink-Setup.exe`, Windows SmartScreen may show a blue **"Windows protected your PC — unknown publisher"** notice. To continue: **More info → Run anyway.**
-- **Verify what you downloaded.** Check the installer's **SHA-256** against the value published on the download page before running it: `certutil -hashfile ShramkoGogglesLink-Setup.exe SHA256` (Windows) or `sha256sum` (Git Bash). If the hash does not match, do not run it.
+- **The installer is not code-signed.** When you run the installer (`ShramkoGogglesLink-Setup-<version>.exe`), Windows SmartScreen may show a blue **"Windows protected your PC — unknown publisher"** notice. To continue: **More info → Run anyway.**
+- **Verify what you downloaded.** Check the installer's **SHA-256** against the value published on the download page before running it: `certutil -hashfile ShramkoGogglesLink-Setup-1.2.0.exe SHA256` (Windows) or `sha256sum` (Git Bash). If the hash does not match, do not run it.
 - The installer is distributed only from the project's own site (<https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/>), not as a GitHub release.
 
 ## Unpredictable

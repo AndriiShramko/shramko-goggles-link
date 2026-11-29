@@ -6,6 +6,8 @@
 
 # Shramko Goggles Link
 
+<img src="packaging/icon/shramko-goggles-link.png" alt="Shramko Goggles Link icon: goggles with a PC screen in the visor and a USB cable" width="96" align="right">
+
 **Mirror your PC screen into DJI Goggles 3 over the USB cable — fly any FPV simulator in your goggles, with head tracking. Free and open source.** No HDMI input, no capture card: one launcher turns your monitor into a USB display for the goggles and streams it at 1080p, ~100 fps.
 
 **▶ Download the ready-to-run installer and see everything it does → https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/**
@@ -14,7 +16,7 @@
 
 [![Shramko Goggles Link demo: the Windows desktop inside DJI Goggles 3 over USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Status (2026-11-29, v1.1.0):** verified working **live on DJI Goggles 3** — the PC monitor shows inside the goggles over USB at ~100 fps, 1080p, with 100 Hz head tracking. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested yet — planned / in progress**, never claim it works. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software** (since 1.1.0, 2026-11-29). Details in [docs/STATUS.md](docs/STATUS.md).
+> **Status (2026-11-29, v1.2.0):** verified working **live on DJI Goggles 3** — the PC monitor shows inside the goggles over USB at ~100 fps, 1080p, with 100 Hz head tracking. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested yet — planned / in progress**, never claim it works. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.2.0.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
 
 ---
 
@@ -27,6 +29,7 @@
 - **Can I get head tracking out of DJI Goggles 3 into a PC game or simulator?** Yes — the goggles' pose (yaw/pitch/roll, 100 Hz) is sent to opentrack (UDP 4242), so you can look around.
 - **What do I need to run it?** Windows 10/11 64-bit and DJI Goggles 3 on a USB-C cable. Nothing else: no DJI Assistant 2, no particular graphics card. The program sets up the Windows USB driver by itself on the first run (one Windows confirmation).
 - **Does it work with DJI Goggles Integra or Goggles 2?** Not yet. Only DJI Goggles 3 is verified live today; the Integra / Goggles 2 path is designed but not built — see the Requirements table below.
+- **Why does my PC not see DJI Goggles 3 on USB at all?** Usually the goggles are asleep, switched off, or were switched on before the cable was plugged in — see [The window says "Waiting for the goggles"](#the-window-says-waiting-for-the-goggles) below.
 
 ## What it does
 
@@ -71,6 +74,19 @@ python shramko_goggles_link.py
 The launcher detects the goggles, enables the temporary USB-debug path, installs the receiver and starts streaming. Full agent/developer walkthrough: [AGENT_SETUP.md](AGENT_SETUP.md). You can check the Windows sender on its own, without goggles, with `python eyepiece-pc/selftest.py`.
 
 **Reset:** everything on the goggles is temporary — **reboot the goggles (power off / on) and they return to stock.** Nothing is written to `/system`.
+
+## The window says "Waiting for the goggles"
+
+Then Windows does not see the goggles on USB at all, and no program can change that from the PC side. After 12 seconds the window says what it sees (a DJI device that is not goggles, a device Windows could not identify, whether these goggles worked on this PC before) and what to do. The causes we found on real DJI Goggles 3, most frequent first:
+
+| What happened | What the PC sees | What to do |
+|---|---|---|
+| The goggles are asleep or off. Left alone they fall asleep, and after 10 minutes asleep they switch off | nothing | put them on; if the screen stays dark, switch them on: press the power button once, then press again and hold 2 seconds |
+| The goggles were switched on **before** the cable was plugged in. Their USB-C port then stays in the mode meant for a phone | nothing, although the goggles are on and the cable is good | switch the goggles off and on again with the cable connected |
+| The goggles are switched off but charging from the PC | the goggles are listed, but they answer nothing | switch them on; the window continues by itself |
+| A charge-only cable, a hub, a loose plug | nothing, or "Unknown USB Device" | the USB-C cable from the goggles' box, a port on the PC itself |
+
+You do not have to start things in any order: the window waits, and goes on by itself when the goggles appear. It also brings the picture back by itself after the cable was pulled or the goggles were restarted. You can read these messages without any hardware: `python scripts/simulate_waiting.py`.
 
 ## Fly our free FPV simulator in your goggles
 

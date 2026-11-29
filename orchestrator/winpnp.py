@@ -114,16 +114,58 @@ def _prop(s, h, dd, prop):
     return ''
 
 
-def list_goggles():
-    """Present PnP nodes of the goggles: [{'id', 'mi', 'service', 'class', 'name', 'problem'}].
+class DEVPROPKEY(C.Structure):
+    _fields_ = [('fmtid', GUID), ('pid', W.ULONG)]
 
-    'mi' is the interface number (int) or None for the composite parent.
-    'problem' is the Device Manager problem code (0 = working, 28 = no driver installed).
+
+def _bus_name(s, h, dd):
+    """The name the device gives itself on the bus (USB product string), e.g. 'Goggles3-<serial>'."""
+    key = DEVPROPKEY()
+    key.fmtid = GUID.parse('{540B947E-8B40-45BC-A8A2-6A0B894CBDA2}')    # DEVPKEY_Device_BusReportedDeviceDesc
+    key.pid = 4
+    ptype = W.ULONG(0)
+    buf = C.create_unicode_buffer(512)
+    try:
+        fn = s.SetupDiGetDevicePropertyW
+        fn.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), C.POINTER(DEVPROPKEY), C.POINTER(W.ULONG),
+                       C.c_void_p, W.DWORD, C.POINTER(W.DWORD), W.DWORD]
+        if fn(h, C.byref(dd), C.byref(key), C.byref(ptype), buf, C.sizeof(buf), None, 0):
+            return buf.value
+    except Exception:  # noqa: BLE001
+        pass
+    return ''
+
+
+def _ids(inst):
+    """(vid, pid, mi) parsed from an instance id like USB\\VID_2CA3&PID_0020&MI_04\\..."""
+    up = inst.upper()
+
+    def hexat(tag, n):
+        k = up.find(tag)
+        if k < 0:
+            return None
+        try:
+            return int(up[k + len(tag):k + len(tag) + n], 16)
+        except ValueError:
+            return None
+    return hexat('VID_', 4), hexat('PID_', 4), hexat('&MI_', 2)
+
+
+def usb_nodes(present=True):
+    """Every node of the USB enumerator.
+
+    [{'id', 'vid', 'pid', 'mi', 'service', 'cls', 'name', 'bus_name', 'problem', 'parent'}]
+    'mi' is the interface number or None for a whole device; 'problem' is the Device Manager
+    problem code (0 = working, 28 = no driver installed, 43 = the device failed to identify itself);
+    'parent' is the instance id of the node above. With present=False devices that were connected
+    in the past are listed too.
     """
     if os.name != 'nt':
         return []
     s, cm = _api()
-    h = s.SetupDiGetClassDevsW(None, 'USB', None, DIGCF_PRESENT | DIGCF_ALLCLASSES)
+    cm.CM_Get_Parent.argtypes = [C.POINTER(W.DWORD), W.DWORD, W.ULONG]
+    cm.CM_Get_Device_IDW.argtypes = [W.DWORD, C.c_wchar_p, W.ULONG, W.ULONG]
+    h = s.SetupDiGetClassDevsW(None, 'USB', None, (DIGCF_PRESENT if present else 0) | DIGCF_ALLCLASSES)
     if not h or h == INVALID_HANDLE:
         return []
     out = []
@@ -139,24 +181,130 @@ def list_goggles():
             if not s.SetupDiGetDeviceInstanceIdW(h, C.byref(dd), buf, 512, None):
                 continue
             inst = buf.value
-            if VIDPID not in inst.upper():
-                continue
-            mi = None
-            up = inst.upper()
-            k = up.find('&MI_')
-            if k >= 0:
-                try:
-                    mi = int(up[k + 4:k + 6], 16)
-                except ValueError:
-                    mi = None
+            vid, pid, mi = _ids(inst)
             status, problem = W.ULONG(0), W.ULONG(0)
-            cm.CM_Get_DevNode_Status(C.byref(status), C.byref(problem), dd.DevInst, 0)
-            out.append(dict(id=inst, mi=mi, service=_prop(s, h, dd, SPDRP_SERVICE),
+            parent = ''
+            if present:
+                cm.CM_Get_DevNode_Status(C.byref(status), C.byref(problem), dd.DevInst, 0)
+                pinst = W.DWORD(0)
+                if cm.CM_Get_Parent(C.byref(pinst), dd.DevInst, 0) == 0:
+                    pbuf = C.create_unicode_buffer(512)
+                    if cm.CM_Get_Device_IDW(pinst, pbuf, 512, 0) == 0:
+                        parent = pbuf.value
+            out.append(dict(id=inst, vid=vid, pid=pid, mi=mi, service=_prop(s, h, dd, SPDRP_SERVICE),
                             cls=_prop(s, h, dd, SPDRP_CLASS),
                             name=_prop(s, h, dd, SPDRP_FRIENDLYNAME) or _prop(s, h, dd, SPDRP_DEVICEDESC),
-                            problem=int(problem.value)))
+                            bus_name=_bus_name(s, h, dd), problem=int(problem.value), parent=parent))
     finally:
         s.SetupDiDestroyDeviceInfoList(h)
+    return out
+
+
+# DJI products that share the goggles' USB id and are certainly not goggles (start of the USB name).
+_NOT_GOGGLES = ('avata', 'mavic', 'mini', 'air', 'neo', 'flip', 'inspire', 'matrice', 'phantom', 'rc',
+                'osmo', 'action', 'pocket', 'mic', 'ronin', 'o3', 'o4')
+
+
+def usb_kind(bus_name):
+    """'goggles', 'other' (a drone, a controller, a camera) or 'unknown' from the USB product name."""
+    low = (bus_name or '').strip().lower()
+    if 'goggle' in low:
+        return 'goggles'
+    if low.startswith(_NOT_GOGGLES):
+        return 'other'
+    return 'unknown'
+
+
+def _is_goggles_name(bus_name):
+    return usb_kind(bus_name) == 'goggles'
+
+
+def list_goggles(nodes=None):
+    """Present PnP nodes of the goggles: [{'id', 'mi', 'service', 'cls', 'name', 'bus_name', 'problem'}].
+
+    'mi' is the interface number (int) or None for the composite parent.
+    'problem' is the Device Manager problem code (0 = working, 28 = no driver installed).
+
+    DJI uses the same USB id (2CA3:0020) for several products - a drone on another port has it
+    too - so the nodes are grouped by physical device and the one that calls itself "Goggles..."
+    wins. A device with a name this program does not know is still taken (the goggles answer
+    with their model later); a device that is clearly a drone or a controller never is.
+    """
+    if nodes is None:
+        nodes = usb_nodes()
+    mine = [n for n in nodes if VIDPID in n['id'].upper()]
+    if not mine:
+        return []
+    groups = {}
+    for n in mine:
+        key = (n['id'] if n['mi'] is None else n['parent'] or n['id']).upper()
+        groups.setdefault(key, []).append(n)
+
+    def head(group):
+        return next((n for n in group if n['mi'] is None), None)
+
+    def kind(group):
+        return usb_kind(head(group)['bus_name']) if head(group) else 'unknown'
+
+    for want in ('goggles', 'unknown'):
+        for group in groups.values():
+            if kind(group) == want:
+                return group
+    return []          # only other DJI products with this id (a drone, a remote controller)
+
+
+def goggles_name(nodes):
+    """What the goggles call themselves on USB, without the serial number ('Goggles3'), or ''."""
+    for n in nodes or []:
+        if n['mi'] is None and n.get('bus_name'):
+            return n['bus_name'].split('-')[0]
+    return ''
+
+
+def usb_devices(nodes=None):
+    """Whole USB devices (no hubs, no per-interface nodes): {instance id: node}."""
+    if nodes is None:
+        nodes = usb_nodes()
+    out = {}
+    for n in nodes:
+        up = n['id'].upper()
+        if n['mi'] is not None or up.startswith('USB\\ROOT_HUB') or (n['service'] or '').lower().startswith('usbhub'):
+            continue
+        out[up] = n
+    return out
+
+
+def usb_failed(node):
+    """True for a device Windows noticed on a port but could not identify (bad cable, loose plug)."""
+    up = node['id'].upper()
+    return 'VID_0000&PID_0002' in up or node['problem'] == 43 or 'unknown usb device' in (node['name'] or '').lower()
+
+
+def usb_label(node):
+    """Short human name of a USB device for messages."""
+    dji = node['vid'] == 0x2CA3
+    bus = node.get('bus_name') or ''
+    name = (bus.split('-')[0] if dji else bus) or node['name'] or 'unnamed device'   # DJI appends the serial number
+    if node['vid'] is None:
+        return name
+    return '%s (%sUSB id %04X:%04X)' % (name, 'DJI, ' if dji else '', node['vid'], node['pid'] or 0)
+
+
+def other_dji(nodes=None):
+    """Connected DJI devices that are not the goggles this program works with."""
+    devs = usb_devices(nodes)
+    mine = {n['id'].upper() for n in list_goggles(nodes)}
+    return [n for k, n in devs.items() if n['vid'] == 0x2CA3 and k not in mine]
+
+
+def known_goggles():
+    """Names of DJI goggles this PC has seen before (connected now or not), e.g. ['Goggles3']."""
+    out = []
+    for n in usb_nodes(present=False):
+        if n['mi'] is None and VIDPID in n['id'].upper() and _is_goggles_name(n['bus_name']):
+            name = n['bus_name'].split('-')[0]
+            if name not in out:
+                out.append(name)
     return out
 
 
@@ -480,9 +628,15 @@ def display_adapters():
 
 
 if __name__ == '__main__':
-    nodes = list_goggles()
-    print('mode:', mode(nodes))
+    everything = usb_nodes()
+    nodes = list_goggles(everything)
+    print('mode:', mode(nodes), '| name:', goggles_name(nodes) or '-')
     print(describe(nodes))
     for n in nodes:
         if (n['service'] or '').upper() == 'WINUSB':
             print(n['id'], interface_guids(n['id']))
+    print('other DJI devices:', [usb_label(n) for n in other_dji(everything)] or 'none')
+    print('goggles seen on this PC before:', known_goggles() or 'none')
+    print('USB devices now:')
+    for n in usb_devices(everything).values():
+        print('  %s%s' % (usb_label(n), '  <- not identified by Windows' if usb_failed(n) else ''))

@@ -1,9 +1,11 @@
 # UTF-8
-# Version resource of ShramkoGogglesLink-Setup.exe (shown by Windows in file properties and prompts).
+# Template of the Windows version resource (file properties, the administrator prompt).
+# {VERSION} and {VERSION_TUPLE} are filled in by ShramkoGogglesLink-Setup.spec from __version__
+# in shramko_goggles_link.py; the filled copy is written to installer-out/.
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 1, 0, 0),
-    prodvers=(1, 1, 0, 0),
+    filevers=({VERSION_TUPLE}),
+    prodvers=({VERSION_TUPLE}),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -15,13 +17,13 @@ VSVersionInfo(
     StringFileInfo([
       StringTable('040904B0', [
         StringStruct('CompanyName', 'Andrii Shramko'),
-        StringStruct('FileDescription', 'Shramko Goggles Link - PC screen in DJI Goggles 3'),
-        StringStruct('FileVersion', '1.1.0'),
+        StringStruct('FileDescription', 'Shramko Goggles Link {VERSION} - PC screen in DJI Goggles 3'),
+        StringStruct('FileVersion', '{VERSION}'),
         StringStruct('InternalName', 'ShramkoGogglesLink-Setup'),
         StringStruct('LegalCopyright', 'Andrii Shramko, AGPL-3.0-or-later'),
-        StringStruct('OriginalFilename', 'ShramkoGogglesLink-Setup.exe'),
+        StringStruct('OriginalFilename', 'ShramkoGogglesLink-Setup-{VERSION}.exe'),
         StringStruct('ProductName', 'Shramko Goggles Link'),
-        StringStruct('ProductVersion', '1.1.0')
+        StringStruct('ProductVersion', '{VERSION}')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])

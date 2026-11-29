@@ -14,3 +14,6 @@ _upstream/
 platform-tools/
 *.h264
 *.mp4
+
+# icon contact sheet, rebuilt by packaging/icon/make_icon.py
+packaging/icon/sizes-preview.png

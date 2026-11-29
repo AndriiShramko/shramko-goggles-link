@@ -10,8 +10,8 @@ authors:
 repository-code: "https://github.com/AndriiShramko/shramko-goggles-link"
 url: "https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/"
 license: AGPL-3.0-or-later
-version: 0.1.0
-date-released: 2026-11-28
+version: 1.2.0
+date-released: 2026-11-29
 keywords:
   - dji goggles 3
   - fpv
