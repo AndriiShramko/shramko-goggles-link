@@ -73,20 +73,41 @@ class Adb:
         return any('\tdevice' in ln for ln in out.splitlines())
 
 
-def selinux_permissive(adb):
-    addrs = ' '.join(SELINUX_ADDRS)
-    cmd = ('for A in %s; do V=$(busybox devmem $A 32 2>/dev/null) || continue; '
-           'case "$V" in 0x01000100|0x01000000) '
-           'busybox devmem $(printf 0x%%X $((A+1))) 8 0x00; break;; esac; done; '
-           'getenforce 2>/dev/null; cat /sys/fs/selinux/enforce 2>/dev/null') % addrs
-    out = adb.shell(cmd)
+def _selinux_is_permissive(adb):
+    out = adb.shell('getenforce 2>/dev/null; cat /sys/fs/selinux/enforce 2>/dev/null')
     return 'permissive' in out.lower() or out.strip().endswith('0')
+
+
+def selinux_permissive(adb, wait_s=30.0):
+    """Clear selinux_state.enforcing through /dev/mem, then wait until the kernel sees it.
+
+    The write goes through an uncached /dev/mem mapping while the kernel reads its own cached copy,
+    so getenforce can still say Enforcing right after a successful write. Seen live 2026-11-29 on a
+    freshly booted Goggles 3: the old one-shot check failed although the byte was already 0, and the
+    goggles reported Permissive minutes later. So: check first, write once, then poll, touching a
+    few MB of memory between polls so the stale cache line gets evicted.
+    """
+    if _selinux_is_permissive(adb):
+        return True
+    addrs = ' '.join(SELINUX_ADDRS)
+    adb.shell('for A in %s; do V=$(busybox devmem $A 32 2>/dev/null) || continue; '
+              'case "$V" in 0x01000100|0x01000000) '
+              'busybox devmem $(printf 0x%%X $((A+1))) 8 0x00; break;; esac; done' % addrs)
+    t0 = time.time()
+    while time.time() - t0 < wait_s:
+        if _selinux_is_permissive(adb):
+            print('      permissive after %.1f s' % (time.time() - t0), flush=True)
+            return True
+        adb.shell('busybox dd if=/dev/zero of=/dev/null bs=4M count=8 2>/dev/null')
+        time.sleep(0.5)
+    return False
 
 
 def deploy(adb):
     print('[1/6] SELinux permissive...', flush=True)
     if not selinux_permissive(adb):
-        raise SystemExit('could not set SELinux permissive (unknown kernel address?)')
+        raise SystemExit('could not set SELinux permissive (unknown kernel address?). '
+                         'Turn the goggles off and on, connect them again and run this again.')
     print('[2/6] remount /vendor rw + dirs...', flush=True)
     adb.shell('mount -o remount,rw /vendor')
     adb.shell('mkdir -p /vendor/natartos/mods /vendor/natartos/enabled '

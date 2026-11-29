@@ -1,67 +1,48 @@
-# Статус
+# Status
 
-Обновлено: 2026-11-28 (ночь).
+Updated: 2026-11-29.
 
-## Коротко
+## In short
 
-**РАБОТАЕТ: монитор ПК идёт в DJI Goggles 3 вживую, ~100 кадров/с, с трекингом головы.** Весь путь автоматический из Python: определить модель по USB → включить ADB-рут (без смены драйвера) → собрать приёмник из исходников (NDK) → поставить на очки (SELinux permissive, /vendor, инъекция) → транслировать экран. Один запуск: `python shramko_goggles_link.py`.
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, about 100 frames per second at 1080p, with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup.exe`, does everything: finds the goggles on USB, turns on their service mode (temporary root), installs the receiver and streams the desktop.
 
-## Проверено вживую 2026-11-28
+- Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
+- 35 s demo: https://youtu.be/kaMC9F0RkKg
 
-| Шаг | Результат |
+**DJI Goggles Integra / Goggles 2:** the path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
+
+## Tested 2026-11-29 with the single file
+
+| Check | Result |
 |---|---|
-| eyepiece-pc (передатчик) | selftest PASS: 1920×1080 H.264, SPS+PPS на каждом ключевом кадре, декодируется |
-| Опрос модели по USB | DJI Goggles 3, прошивка 01.00.1400, iface 4 — без смены драйвера |
-| ADB enable (временный рут) | cmd_id 0x64 сработал; `adb devices` → `e3t_zv902`; `id` → uid=0(root) |
-| Сборка приёмника (NDK) | loader + overlay + menu + eyepiece-мод + мост, все aarch64 ELF, из исходников |
-| SELinux permissive | адрес `0x17b6648` подошёл к fw 01.00.1400 (devmem), /vendor rw |
-| Инъекция | dji_glasses поднялся с LD_PRELOAD loader+overlay, не падает |
-| Приёмник на очках | `hwdec: VC8000D H264 1920x1080 ready`, `fb_shared ready` |
-| **Видео** | **монитор в очках, rx ~101 fps, dispout pushed 1800 (0 errors), трекинг головы 100 Гц** |
+| Freshly booted DJI Goggles 3 (fw 01.00.1400), stock: no ADB, SELinux enforcing | the installer turned on ADB over DUML (`cmd_id 0x64`), made SELinux permissive (seen by the kernel after ~1 s), installed the receiver, injected the loader into `dji_glasses`, started the bridge |
+| Stream, measured on the goggles | rx ~100 fps at ~40 Mbit/s; display pushed 16 200 frames, 0 display drops; 273 frames dropped and 11 display errors in the first seconds (before the first keyframe), constant afterwards |
+| Head tracking | ~100 Hz from the goggles (1002 packets / 10 s, 0 rejected), sent to opentrack (UDP 4242) |
+| Clean Windows (Windows Sandbox: no Python, no network, no GPU, no DJI Assistant 2) | the file runs; bundled ffmpeg and adb pass the self-check; without DJI Assistant 2 it says so in plain words, with the download link, and the window stays open |
+| PC used for the live test | Windows 10, NVIDIA RTX 4090 |
 
-## Решение по бинарникам очков
+Self-check: `ShramkoGogglesLink-Setup.exe --selfcheck` prints one PASS/FAIL line per prerequisite (ffmpeg with NVENC and ddagrab, adb, DJI USB driver `libusb0_dji.dll`, goggles on USB).
 
-Готовый дистрибутив Eyepiece есть (suhocki `natartos-eyepiece-dist.tar.gz`, sha256 `a7073178…`), но запускать чужие прекомпилированные бинарники как root на очках Андрея — против правил безопасности. **Собираем приёмник (eyepiece_bridge + loader + overlay + mod) из прочитанных исходников natartos PR #5 через Android NDK.** Дистрибутив использован только для понимания состава файлов.
+## Fixed in this round
 
-## По шлемам
+- **SELinux step on freshly booted goggles.** The kernel byte was cleared through `/dev/mem`, but the kernel kept reading its cached copy for a moment, so the one-shot check failed although the write had landed. Now the launcher checks first, writes once and polls (with a little memory traffic between polls) for up to 30 s.
+- **Errors are readable.** A missing DJI Assistant 2, goggles not on USB or any other failure prints what to do next; when the file was double-clicked, the window waits for Enter instead of closing.
+- **Output.** Text from the goggles' log is printed as UTF-8, one line at a time, so a redirected log no longer stops the head-tracking reader.
+- **No leftovers.** On exit the adb server started from the installer's temporary folder is stopped, so Windows can remove that folder.
 
-| Этап | Integra / Goggles 2 (путь A) | Goggles 3 (путь B) |
-|---|---|---|
-| Решение найдено | ✅ goggles-bridge | ✅ toolya + natartos/Eyepiece + наш передатчик |
-| Протокол разобран | ✅ | ✅ (EP over TCP:42420, DUML enable) |
-| Код написан | ⏳ обёртка | ⏳ eyepiece-pc + оркестратор |
-| Собрано/поставлено | ❌ (нужен свежий драйвер DJI) | ❌ |
-| Проверено на очках | ❌ | ❌ |
+## What changes on the goggles
 
-## Железо (замер 28.11.2026)
+The service mode (ADB, root) and SELinux permissive last until the goggles are switched off. After a reboot the goggles came back with ADB off, as before. The receiver files are copied to `/vendor/natartos/` (the `/system` partition is never written); they stay there after a reboot but are only started by this program.
 
-- Подключены **DJI Goggles 3** (`2ca3:0020`, `Goggles3-…`, интерфейсы MI03–MI07 на `dji_bulk.inf`). Integra по USB сейчас не видно.
-- GPU **RTX 4090** — NVENC есть. FFmpeg (Shutter Encoder): `ddagrab` + `h264_nvenc` есть, `gfxcapture` нет.
-- DJI Assistant 2 Consumer **V2.1.18.8** (2023) ставит старый `libusb0_dji.dll`; путь A ждёт драйвер 5.0.0.7 (`libusb0_device.dll`) из свежего DJI Assistant.
-- Нет `adb`, `cargo`, `winget`. Есть Docker, WSL, Node, Python 3.11 (pyusb 1.2.1 — bridge требует 1.3.1).
+## Not yet
 
-## Сделано
+1. Integra / Goggles 2 path (goggles-bridge).
+2. Latency measured end to end (not measured; do not quote a number).
+3. AMD / Intel graphics (needs NVENC today), macOS, Linux.
+4. Code signing of the installer (Windows SmartScreen shows "unknown publisher").
 
-1. ✅ **eyepiece-pc** — передатчик, локально проверен.
-2. ✅ **Оркестратор (USB-часть)** — определение модели + ADB enable, вживую на Goggles 3.
-3. ✅ **adb** — platform-tools в `C:\dev\_tools\platform-tools`.
+## Build
 
-## Как запустить
-
-```
-python shramko_goggles_link.py
-```
-Определяет модель по USB, включает ADB (если надо), ставит приёмник, транслирует экран. Инструменты: adb в `C:\dev\_tools\platform-tools`, NDK в `C:\dev\_tools\android-ndk-r26d`, бинарники очков в `goggles-mods/dist` (собираются `goggles-mods/build.sh`).
-
-## Что ещё улучшить (качество)
-
-1. Старт: первые ~0.5 с кадры отбрасываются до первого IDR (`decode queue overflow`) — снизить стартовый keyframe-интервал (уже `--keyframe-seconds 1`), добавить ранний IDR.
-2. Задержка: замерить монитор→линза по секундомеру/slow-mo; проверить SEI picture-timing (возможный +1 кадр), `-refs 1` на деле.
-3. GUI-hide: сейчас fallback через fb_shared (overlay без `fb_gui_hide`) — проверить прямой VOP scanout (`-O plane`) для меньшей задержки.
-4. Лаунчер с окном статуса, автоустановка зависимостей (pyusb, ffmpeg, adb, NDK), обёртка в один .exe.
-5. Путь A (Integra): свежий драйвер DJI, обёртка над goggles-bridge.
-6. После одобрения Андреем — раздел на сайте симулятора.
-
-## Состояние очков сейчас
-
-Очки в ADB-рут-режиме с загруженными модами и запущенным мостом; трансляция идёт. Всё сбрасывается перезагрузкой очков (выключить/включить) — вернутся к заводскому состоянию.
+- Goggles side: `bash goggles-mods/build.sh` (unmodified natartos PR #5 sources, pinned in `scripts/fetch_upstreams.ps1`).
+- Installer: `powershell -ExecutionPolicy Bypass -File scripts\build_onefile.ps1` (PyInstaller, spec in `packaging/`).
+- From source: `python shramko_goggles_link.py`.

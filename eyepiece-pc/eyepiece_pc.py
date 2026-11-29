@@ -180,7 +180,21 @@ def run(args):
     return stats
 
 
+def utf8_line_output():
+    """Print any text (the goggles' log has arrows and such) and flush each line.
+
+    With output redirected to a file or pipe Windows uses the ANSI code page (cp1252), so a goggles log line
+    with a non-Latin character killed the reader thread that also carries head tracking (seen 2026-11-29).
+    """
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)
+        except Exception:  # noqa: BLE001 - not a TextIOWrapper (embedded console, etc.)
+            pass
+
+
 def main(argv=None):
+    utf8_line_output()
     p = argparse.ArgumentParser(description='Stream the PC screen into DJI Goggles 3 (Eyepiece).')
     p.add_argument('--host', default='127.0.0.1')
     p.add_argument('--port', type=int, default=ep.EP_PORT)
