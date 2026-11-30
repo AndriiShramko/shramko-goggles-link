@@ -7,7 +7,7 @@
 # work/mac-tools (Homebrew no longer installs on Intel Macs):
 #   - Python 3.10+    Homebrew, or uv (https://docs.astral.sh/uv) which downloads its own Python
 #   - libusb          Homebrew, or the libusb-package wheel (bundled libusb-1.0)
-#   - ffmpeg          Homebrew, or the static Intel build from evermeet.cx
+#   - ffmpeg          Homebrew, or the static Intel build from evermeet.cx (else imageio-ffmpeg)
 #   - adb             Homebrew cask, or Google's platform-tools zip (Goggles 3 only)
 #   - goggles-bridge  at the pinned commit (Goggles 2 / Integra)
 #
@@ -25,12 +25,11 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$tools/platform-t
 say() { printf '%s\n' "$*"; }
 ask() { local yn; read -r -p "$1 [Y/n] " yn; case "${yn:-y}" in [Nn]*) return 1 ;; esac; }
 pyok() { command -v "$1" >/dev/null && "$1" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; }
-fetch_zip() {  # url dest_dir
-  local tmp; tmp="$(mktemp -d)"
-  curl -fL --progress-bar -o "$tmp/x.zip" "$1"
-  mkdir -p "$2"
-  unzip -q -o "$tmp/x.zip" -d "$2"
+fetch_zip() {  # url dest_dir; returns non-zero instead of stopping the script
+  local tmp rc=0; tmp="$(mktemp -d)"
+  curl -fL --progress-bar -o "$tmp/x.zip" "$1" && mkdir -p "$2" && unzip -q -o "$tmp/x.zip" -d "$2" || rc=$?
   rm -rf "$tmp"
+  return $rc
 }
 
 if [ "$(uname)" != Darwin ]; then
@@ -89,8 +88,17 @@ else
   }
   if ! command -v ffmpeg >/dev/null; then
     say "Downloading ffmpeg..."
-    fetch_zip https://evermeet.cx/ffmpeg/getrelease/zip "$tools/ffmpeg"
-    chmod +x "$tools/ffmpeg/ffmpeg"
+    if fetch_zip https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip "$tools/ffmpeg" 2>/dev/null \
+        && [ -f "$tools/ffmpeg/ffmpeg" ]; then
+      chmod +x "$tools/ffmpeg/ffmpeg"
+    else
+      # evermeet moves its files; the imageio-ffmpeg wheel on PyPI carries an ffmpeg for macOS too
+      say "  evermeet.cx did not answer; taking ffmpeg from the imageio-ffmpeg package instead..."
+      uv pip install -q --python "$venv/bin/python" imageio-ffmpeg
+      mkdir -p "$tools/ffmpeg"
+      ln -sf "$("$venv/bin/python" -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" \
+        "$tools/ffmpeg/ffmpeg"
+    fi
   fi
   if ! command -v adb >/dev/null; then
     say "Downloading adb (Android platform-tools)..."
