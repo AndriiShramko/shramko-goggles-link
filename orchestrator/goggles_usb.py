@@ -54,6 +54,28 @@ class UsbGone(RuntimeError):
     """The device went away mid-transfer - what a successful enable looks like."""
 
 
+class UsbTimeout(RuntimeError):
+    """A transfer timed out (nothing to send/receive right now) - NOT a disconnect."""
+
+
+# libusb timeout surfaces differently per backend: WinUSB never reaches here; libusb-win32 (DJI's
+# forks) gives errno 110 / backend code -116; libusb-1.0 (macOS, Linux) gives a USBTimeoutError with
+# backend code -7 (LIBUSB_ERROR_TIMEOUT), errno 60 on macOS, and a message like "Operation timed out"
+# (note: "timed out", not "timeout"). Recognise all of them, so a timeout is never read as a
+# disconnect - the bug that left macOS stuck at "connected but not answering".
+def _is_timeout(e):
+    import usb.core
+    tt = getattr(usb.core, 'USBTimeoutError', None)
+    if tt is not None and isinstance(e, tt):
+        return True
+    if getattr(e, 'errno', None) in (110, 60):
+        return True
+    if getattr(e, 'backend_error_code', None) in (-116, -7):
+        return True
+    msg = str(e).lower()
+    return 'timeout' in msg or 'timed out' in msg
+
+
 # ---------------------------------------------------------------------------------------------
 # Link 1: libusb-win32 family (DJI's two forks and the stock one) through PyUSB's libusb0 backend
 # ---------------------------------------------------------------------------------------------
@@ -163,6 +185,11 @@ class Libusb0Link:
         try:
             self.dev.write(self.ep_out, data, timeout=timeout_ms)
         except usb.core.USBError as e:
+            if _is_timeout(e):
+                # A write timeout means the packet did not go out - not that the device vanished.
+                # (On the libusb-1.0 backend used on macOS/Linux a timeout must not be read as a
+                # disconnect, or the enable step would falsely report success.)
+                raise UsbTimeout(str(e).strip())
             raise UsbGone(str(e).strip())
 
     def read(self, length=65536, timeout_ms=HS_MS):
@@ -170,8 +197,8 @@ class Libusb0Link:
         try:
             return bytes(self.dev.read(self.ep_in, length, timeout=timeout_ms))
         except usb.core.USBError as e:
-            if e.errno == 110 or 'timeout' in str(e).lower() or getattr(e, 'backend_error_code', None) == -116:
-                return b''
+            if _is_timeout(e):
+                return b''          # nothing to read yet - normal, not a disconnect
             raise UsbGone(str(e).strip())
 
 
@@ -342,7 +369,11 @@ class Goggles:
         """Linux / macOS: PyUSB's default libusb-1.0 backend, one device with all interfaces."""
         import usb.core
         import usb.util
-        devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID) or [])
+        backend = None
+        if sys.platform == 'darwin':
+            import macusb
+            backend = macusb.libusb_backend()      # finds Homebrew's libusb on Apple silicon
+        devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID, backend=backend) or [])
         if not devices:
             raise NotConnected('goggles not found (VID 0x2CA3 PID 0x0020) - plugged in?')
 
@@ -373,7 +404,7 @@ class Goggles:
         for i, pkt in enumerate(plan['handshake']):
             try:
                 link.write(pkt)
-            except UsbGone:
+            except (UsbGone, UsbTimeout):
                 break
             time.sleep(0.05 if i < plan['init_count'] else 0.06)
             data = link.read(65536, HS_MS)
@@ -416,12 +447,18 @@ class Goggles:
             return dict(model=None, device_id=None, firmware=None, adb=True,
                         note='ADB already enabled (Android interface present)')
         last = dict(model=None, device_id=None, firmware=None, adb=False, note=None)
+        best = -1
         for link in self._each_open_link():
             try:
                 self._drain(link)
                 blob = self._handshake(link, plan)
             except UsbGone:
                 continue
+            if len(blob) > best:        # remember the most-answering link, for diagnostics
+                best = len(blob)
+                last['raw_len'] = len(blob)
+                last['iface'] = link.iface
+                last['ep'] = hex(link.ep_out)
             dev_id, fw = duml.parse_version(blob)
             if dev_id or fw:
                 last = dict(model=duml.model_name(dev_id), device_id=dev_id, firmware=fw,
@@ -462,6 +499,8 @@ class Goggles:
             cid = pkt[10]
             try:
                 link.write(pkt)
+            except UsbTimeout:
+                continue
             except UsbGone:
                 log('service mode enabled by cmd_id 0x%02x' % cid)
                 return True
@@ -481,6 +520,8 @@ class Goggles:
     def _send_and_wait(self, link, pkt, wait_ms, log):
         try:
             link.write(pkt)
+        except UsbTimeout:
+            return False
         except UsbGone:
             log('service mode enabled by cmd_id 0x%02x' % pkt[10])
             return True

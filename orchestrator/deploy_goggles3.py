@@ -41,9 +41,27 @@ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 ADB_ENV = dict(os.environ, ADB_MDNS='0')
 
 
+def _adb_candidates(explicit):
+    """adb locations to try, in order, for whatever OS this is."""
+    yield explicit
+    yield os.environ.get('SHRAMKO_ADB')
+    if sys.platform == 'win32':
+        yield bundled_exe('adb.exe')
+        yield r'C:\dev\_tools\platform-tools\adb.exe'
+    else:
+        yield bundled_exe('adb')                                   # frozen build next to the app
+        home = os.path.expanduser('~')
+        if sys.platform == 'darwin':
+            yield '/opt/homebrew/bin/adb'                          # Apple-silicon Homebrew
+            yield '/usr/local/bin/adb'                             # Intel Homebrew
+            yield os.path.join(home, 'Library/Android/sdk/platform-tools/adb')
+        else:
+            yield os.path.join(home, 'Android/Sdk/platform-tools/adb')
+    yield 'adb'                                                    # anything on PATH, last
+
+
 def find_adb(explicit=None):
-    for c in [explicit, os.environ.get('SHRAMKO_ADB'), bundled_exe('adb.exe'),
-              r'C:\dev\_tools\platform-tools\adb.exe', 'adb']:
+    for c in _adb_candidates(explicit):
         if not c:
             continue
         try:
@@ -51,7 +69,9 @@ def find_adb(explicit=None):
             return c
         except (OSError, subprocess.CalledProcessError):
             continue
-    raise SystemExit('adb not found; set SHRAMKO_ADB or install platform-tools')
+    hint = ('`brew install android-platform-tools` or set SHRAMKO_ADB'
+            if sys.platform != 'win32' else 'set SHRAMKO_ADB or install platform-tools')
+    raise SystemExit('adb not found; ' + hint)
 
 
 class Adb:

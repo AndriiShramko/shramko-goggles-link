@@ -1,0 +1,15 @@
+#!/bin/bash
+# App bundle entry point: launch the native GUI directly (no Terminal window).
+RES="$(cd "$(dirname "$0")/../Resources" && pwd)"
+SUPPORT="$HOME/Library/Application Support/ShramkoGogglesLink"
+BIN="$SUPPORT/bin"
+export PATH="$BIN:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PYTHONDONTWRITEBYTECODE=1
+[ -x "$BIN/ffmpeg" ] && export SHRAMKO_FFMPEG="$BIN/ffmpeg"
+[ -x "$BIN/adb" ] && export SHRAMKO_ADB="$BIN/adb"
+PY="$SUPPORT/venv/bin/python3"
+if [ ! -x "$PY" ] || ! "$PY" -c 'import objc, usb' >/dev/null 2>&1; then
+  osascript -e 'display dialog "Setup is not finished. Please run Install.command from the download, then open this app again." buttons {"OK"} default button 1 with title "Shramko Goggles Link"' >/dev/null 2>&1
+  exit 1
+fi
+exec "$PY" "$RES/app/shramko_goggles_link_gui.py" "$@"
