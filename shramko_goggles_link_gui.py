@@ -202,7 +202,7 @@ class Backend:
             encoder=None, capture=None, encoders=self._allowed(), blind_seconds=10.0, ffmpeg=None, quiet=True,
             stop_event=self.stopev, on_metrics=self._on_metrics, on_picture=self._on_picture,
             on_blind=self._on_blind,
-            on_stats=lambda line: None, on_goggles_log=self._log)
+            on_stats=lambda line: None, on_goggles_log=lambda line: self._file('[goggles] %s' % line))
 
     def _probe_goggles(self):
         """Light presence check for the idle screen."""
@@ -240,11 +240,12 @@ class Backend:
                     restarts += 1
                     self._file('adb sees: %r - restarting the adb server (%d)' % (self.adb.devices(), restarts))
                     self.adb.kill_server()
-                if waited < 90:
+                if waited < 40:
                     msg = 'Service mode on — waiting for adb (%d s)...' % waited
                 else:
-                    msg = ('adb is not attaching to the goggles. Unplug the USB cable, plug it back in, '
-                           'and close other apps that use adb (Android Studio, other mirroring tools).')
+                    # Seen on real goggles: left in service mode from an earlier session, their adb
+                    # service stops answering until they are restarted.
+                    msg = 'The goggles are not answering. Switch them off and on, and it continues by itself.'
                 self._set(phase='preparing', goggles='service', message=msg)
                 time.sleep(1.0)
                 continue
