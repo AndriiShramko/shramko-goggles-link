@@ -17,3 +17,5 @@ platform-tools/
 
 # icon contact sheet, rebuilt by packaging/icon/make_icon.py
 packaging/icon/sizes-preview.png
+work/
+.venv/
