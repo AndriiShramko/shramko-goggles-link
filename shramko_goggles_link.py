@@ -2,13 +2,16 @@
 
 Run it and it does the rest, whatever the PC looks like:
 
-  1. waits for DJI Goggles 3 on USB (no need to start it in any particular order);
+  1. waits for DJI Goggles 3, Goggles 2 or Goggles Integra on USB (no need to start it in any
+     particular order);
   2. reaches the goggles through whichever USB driver the PC already has - DJI Assistant 2
      old or new - and on a PC with no DJI software at all it binds Windows' own WinUSB
      driver by itself (one Windows confirmation, first run only);
   3. closes DJI Assistant 2 if it is open, because it keeps the goggles to itself;
-  4. turns on the goggles' service mode (temporary, gone after a power cycle), installs the
-     receiver and starts streaming the desktop;
+  4. Goggles 3: turns on the goggles' service mode (temporary, gone after a power cycle),
+     installs the receiver and starts streaming the desktop;
+     Goggles 2 / Integra: nothing is changed on the goggles - they take the picture in their own
+     Virtual Flight mode (More > DJI Virtual Flight), through goggles-bridge;
   5. picks an encoder that works on this PC (NVIDIA, AMD, Intel or the processor) and only
      says "ready" once the goggles report frames on their display;
   6. keeps a log of every run in %LOCALAPPDATA%\\ShramkoGogglesLink\\logs.
@@ -25,7 +28,7 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = '1.2.0'
+__version__ = '1.3.0'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -155,6 +158,15 @@ def selfcheck():
     except BaseException as e:  # noqa: BLE001
         ok = False
         print('FAIL  receiver files: %s' % e)
+    try:
+        import bridge_goggles2 as bridge
+        _c, eng, _s, _u = bridge.load()
+        import goggles_bridge
+        print('PASS  goggles-bridge %s (Goggles 2 / Integra path): %s'
+              % (goggles_bridge.__version__, os.path.dirname(goggles_bridge.__file__)))
+    except BaseException as e:  # noqa: BLE001
+        ok = False
+        print('FAIL  goggles-bridge (Goggles 2 / Integra path): %s' % e)
     if os.name == 'nt':
         import winpnp
         nodes = winpnp.list_goggles()
@@ -294,8 +306,8 @@ class AbsentWait:
             self.baseline = winpnp.usb_devices()
         except Exception as e:  # noqa: BLE001
             log_only('USB list failed: %r' % e)
-        say('Waiting for the goggles: switch DJI Goggles 3 on and connect them to this PC '
-            'with the USB-C cable...' if first else
+        say('Waiting for the goggles: switch DJI Goggles 3, Goggles 2 or Goggles Integra on and connect '
+            'them to this PC with the USB-C cable...' if first else
             'Waiting for the goggles to appear on USB again...')
         log_only('USB devices at this moment: %s'
                  % ('; '.join(winpnp.usb_label(n) for n in self.baseline.values()) or 'none'))
@@ -315,7 +327,8 @@ class AbsentWait:
                     '  Use the USB-C cable from the goggles\' box and a port on the PC itself.' % n['name'])
             elif n['vid'] == 0x2CA3:
                 say('A DJI device appeared on USB, but it is not the goggles: %s.\n'
-                    '  This program works with DJI Goggles 3.' % self.winpnp.usb_label(n))
+                    '  This program works with DJI Goggles 3, Goggles 2 and Goggles Integra.'
+                    % self.winpnp.usb_label(n))
             else:
                 say('A USB device appeared, but it is not the goggles: %s.' % self.winpnp.usb_label(n))
         for key in [k for k in self.baseline if k not in devs]:
@@ -379,11 +392,46 @@ class AbsentWait:
             log_only('wait hint failed: %r' % e)
 
 
+BRIDGE_PROBE_EVERY_S = 10  # how often silent goggles are asked over V1 whether they are Goggles 2 / Integra
+
+
+def _bridge_target(model, firmware):
+    say('%s, firmware %s - nothing will be changed on the goggles: they take the picture in their own\n'
+        '  Virtual Flight mode.' % (model, firmware or 'unknown'))
+    return {'path': 'bridge', 'model': model, 'firmware': firmware}
+
+
+def _probe_bridge(g):
+    """Ask silent goggles over V1 (read-only) whether they are Goggles 2 / Integra. Target or None."""
+    import bridge_goggles2 as bridge
+    import goggles_usb
+    try:
+        identity = bridge.probe_identity(g, log=log_only)
+    except bridge.BridgeMissing as e:
+        log_only('V1 probe skipped: %s' % e)
+        return None
+    except goggles_usb.UsbBusy as e:
+        log_only('V1 probe: link busy: %s' % e)
+        return None
+    except Exception as e:  # noqa: BLE001 - the probe must never stop the waiting
+        log_only('V1 probe failed: %r' % e)
+        return None
+    log_only('V1 identity: %r' % identity)
+    model = bridge.model_for(identity)
+    return _bridge_target(model, None) if model else None
+
+
 def reach_service_mode(adb, first=True):
-    """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in."""
+    """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in.
+
+    Returns None when Goggles 3 are in service mode, or {'path': 'bridge', 'model', 'firmware'} for
+    Goggles 2 / Integra, which are never put into service mode (they use Virtual Flight instead).
+    """
+    import bridge_goggles2 as bridge
     import goggles_usb
     import winpnp
     wait = None
+    last_probe = 0.0
     seen = False               # the goggles were on USB at least once during this call
     absent_since = None
     busy_rounds = 0
@@ -501,6 +549,16 @@ def reach_service_mode(adb, first=True):
             time.sleep(2.0)
             continue
         if not info.get('handshake_ok'):
+            # Goggles 2 / Integra may not answer the Goggles 3 handshake: ask them over V1 (read-only).
+            model = bridge.model_for(info.get('device_id'))
+            if model:
+                return _bridge_target(model, info.get('firmware'))
+            now = time.monotonic()
+            if now - last_probe >= BRIDGE_PROBE_EVERY_S:
+                last_probe = now
+                target = _probe_bridge(g)
+                if target:
+                    return target
             # On USB but silent. Seen live: goggles that are switched off while the cable is in sit in
             # a charging mode that still shows all the USB interfaces - and answers nothing.
             now = time.monotonic()
@@ -526,6 +584,9 @@ def reach_service_mode(adb, first=True):
             time.sleep(2.0)
             continue
         silent_since = None
+        if bridge.model_for(info.get('device_id')):
+            # Goggles 2 / Integra: never service mode - the picture goes through Virtual Flight
+            return _bridge_target(bridge.model_for(info.get('device_id')), info.get('firmware'))
         model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
         say('%s, firmware %s - turning on service mode (temporary, until the goggles are switched off)...'
             % (model, info.get('firmware')))
@@ -616,7 +677,10 @@ def main():
     rounds = 0
     while True:
         rounds += 1
-        reach_service_mode(adb, first=(rounds == 1))
+        target = reach_service_mode(adb, first=(rounds == 1))
+        if target:
+            run_bridge(target, argv)
+            return
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
             deploy.deploy(adb, log=log_only)
@@ -642,6 +706,29 @@ def main():
         except eyepiece_pc.StreamError as e:
             raise Fatal('%s\n  This PC could not encode the screen. Update the graphics driver and run this '
                         'program again.' % e)
+
+
+def run_bridge(target, argv):
+    """Path A: Goggles 2 / Integra in Virtual Flight mode (goggles-bridge), until Ctrl+C."""
+    import bridge_goggles2 as bridge
+    import eyepiece_pc
+
+    def opt(name):
+        for a in argv:
+            if a.startswith(name + '='):
+                return a.split('=', 1)[1]
+        if name in argv and argv.index(name) + 1 < len(argv):
+            return argv[argv.index(name) + 1]
+        return None
+
+    fps = opt('--fps')
+    log_dir = Path(LOG['path']).parent if LOG['path'] else Path(os.environ.get('TEMP', '.'))
+    try:
+        bridge.run(target['model'], eyepiece_pc.find_ffmpeg(), log_dir, say, console_status, log_only,
+                   want_encoder=opt('--encoder'), want_capture=opt('--capture'),
+                   fps=int(fps) if fps else 100)
+    except (bridge.BridgeMissing, bridge.NoPipeline) as e:
+        raise Fatal(str(e))
 
 
 def _owns_console():

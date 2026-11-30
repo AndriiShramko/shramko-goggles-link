@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-11-29, version 1.2.0.
+Updated: 2026-11-30, version 1.3.0 (source; the published installer is still 1.2.0).
 
 ## In short
 
@@ -9,7 +9,16 @@ Updated: 2026-11-29, version 1.2.0.
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
-**DJI Goggles Integra / Goggles 2:** the path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
+**DJI Goggles Integra / Goggles 2:** built in 1.3.0, experimental - see below.
+
+## 1.3.0: Goggles 2 / Integra path (experimental)
+
+- The launcher tells the models apart: the Goggles 3 handshake answer (`id="zv90x"`), and when that gets no answer, a read-only V1 heartbeat + identity exchange (`E3T ZV900` / `ZV901`). The simulator-mode command is not part of the probe.
+- Goggles 2 / Integra are **never** put into service mode. The picture goes through their own Virtual Flight mode with goggles-bridge (pinned `b307f4d`): handshake `00/00` → `00/ff` → `0b/1a`, video `0b/53`. If Virtual Flight is not open, the window says to open More > DJI Virtual Flight and keeps waiting.
+- goggles-bridge talks to the goggles through our USB link (`orchestrator/bridge_goggles2.py`, `LinkTransport`), so the driver handling of 1.1.0 (new / old DJI driver, libusb-win32, WinUSB bound by the program, DJI Assistant closed) applies here too. goggles-bridge alone accepts only DJI driver 5.0.0.7.
+- Encoder: NVIDIA (NVENC) or AMD (AMF) with Graphics Capture or Desktop Duplication, whichever the bundled ffmpeg can test-encode. No Intel / processor fallback on this path, and no head tracking (Virtual Flight sends no pose).
+- Checked: `python scripts/simulate_goggles2.py` - model probe for ZV900 / ZV901 / ZV902, Virtual Flight closed then opened, simulator mode acknowledged, video packets sent, READY shown. All PASS.
+- **Not checked: real Goggles 2 or Integra.** goggles-bridge's author reports it live on Goggles 2 firmware 01.11 / 01.12 / 01.14 and Integra 01.09, with DJI driver 5.0.0.7. Whether the Goggles 3 handshake gets an answer from Goggles 2, and the WinUSB / old-driver links on Goggles 2, are untested.
 
 ## Why 1.2.0 exists
 
@@ -72,7 +81,7 @@ Goggles: service mode (ADB, root) and SELinux permissive last until the goggles 
 
 ## Not yet
 
-1. Integra / Goggles 2 path (goggles-bridge).
+1. Integra / Goggles 2 path: run on real goggles (built in 1.3.0, see above).
 2. Latency measured end to end (not measured; do not quote a number).
 3. macOS, Linux.
 4. Code signing of the installer (Windows SmartScreen shows "unknown publisher": More info, Run anyway).

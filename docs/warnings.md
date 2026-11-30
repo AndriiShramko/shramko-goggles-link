@@ -10,8 +10,8 @@ An honest list. Read it before you run Shramko Goggles Link on your own goggles.
 
 ## Hardware and software limits
 
-- **DJI Goggles 3 only (today).** This is the only path verified live. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested** — do not expect it to work yet.
-- **NVIDIA GPU required.** Encoding uses NVENC (hardware H.264). There is no software-encode fallback; an AMD/Intel-only machine will not run the sender.
+- **DJI Goggles 3 is the only model verified live by this project.** The **DJI Goggles Integra / Goggles 2** path (v1.3.0) is built on goggles-bridge and passes an offline simulation, but has **not been run on real goggles by this project** yet. It changes nothing on the goggles (stock firmware, Virtual Flight mode), so the risk is that it does not work, not that it harms them.
+- **Encoder.** Goggles 3: NVIDIA, AMD, Intel or the processor. Goggles 2 / Integra: **NVIDIA or AMD only** (goggles-bridge's tested encoder settings), and **no head tracking**.
 - **DJI Assistant 2 required.** It installs the DJI USB driver (`libusb0_dji.dll`) that this tool talks to. Without it the goggles are not reachable over USB. No Zadig / manual driver swap is needed or wanted.
 - **Exact 1080p / timing.** The goggles' panel has no scaler, and the hardware decoder is strict (one reference frame, one slice per frame, Annex-B). Non-standard encoder settings will stutter or fail on the goggles.
 

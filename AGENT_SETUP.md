@@ -2,7 +2,7 @@
 
 Use this when a person asks their AI coding agent (Claude Code, Codex, Cursor, …) to "set up Shramko Goggles Link", "build it from source", "put my PC screen on my DJI Goggles 3" or "deploy the goggles receiver".
 
-**What this builds:** a Windows tool that mirrors the PC screen into **DJI Goggles 3** over USB (1080p, ~100 fps, head tracking). Verified live on **Goggles 3 only**; the Integra / Goggles 2 path is planned, not built. Most users do **not** need this — the one-click installer at <https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/> already does everything. Build from source only when asked.
+**What this builds:** a Windows tool that mirrors the PC screen into **DJI Goggles 3** over USB (1080p, ~100 fps, head tracking). Verified live on **Goggles 3 only**; the Integra / Goggles 2 path is experimental (v1.3.0, Virtual Flight via goggles-bridge, not yet verified live). Most users do **not** need this — the one-click installer at <https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/> already does everything. Build from source only when asked.
 
 ## Requirements to check first
 

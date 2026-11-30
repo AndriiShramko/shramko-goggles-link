@@ -1,6 +1,6 @@
 # AGENTS.md — notes for AI coding agents
 
-Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** over the USB cable, with head tracking (1080p, ~100 fps). Verified live on **Goggles 3 only**; the DJI Goggles Integra / Goggles 2 path is designed but **not built or tested yet (planned)**. AGPL-3.0-or-later.
+Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** over the USB cable, with head tracking (1080p, ~100 fps). Verified live on **Goggles 3 only**; the DJI Goggles Integra / Goggles 2 path (Virtual Flight via goggles-bridge, no root) is built in v1.3.0 and passes an offline simulation, but is **not yet run on real goggles by this project**. AGPL-3.0-or-later.
 
 For a step-by-step build/deploy walkthrough and a copy-paste prompt, see [AGENT_SETUP.md](AGENT_SETUP.md).
 
@@ -12,6 +12,8 @@ For a step-by-step build/deploy walkthrough and a copy-paste prompt, see [AGENT_
 | `orchestrator/` | USB + goggles control: model detect, DUML ADB-enable (temporary root), receiver install/inject, port forward, path selection. |
 | `orchestrator/duml.py` | DUML protocol: CRC from polynomials, frame build, the ADB-enable plan (ported from toolya). Self-test: `python orchestrator/duml.py`. |
 | `orchestrator/goggles_usb.py` | USB access via pyusb over the DJI libusb0 fork (no driver swap). `detect()` = read model only; `enable()` = turn on ADB. |
+| `orchestrator/bridge_goggles2.py` | Goggles 2 / Integra path: read-only V1 model probe, goggles-bridge engine on our USB link (any driver), encoder pick (NVENC/AMF), messages. Never enables ADB. |
+| `scripts/simulate_goggles2.py` | Offline check of that path: fake Goggles 2 link + fake ffmpeg through the real probe, transport and goggles-bridge engine. |
 | `orchestrator/deploy_goggles3.py` | Goggles 3 deploy: SELinux permissive, `/vendor` rw, push + inject the receiver, start the bridge, `adb forward`. |
 | `eyepiece-pc/` | The Windows H.264 sender + the Eyepiece protocol (this is the main original code — no public PC sender for Eyepiece existed). |
 | `eyepiece-pc/eyepiece_pc.py` | Screen capture → NVENC H.264 1080p → Eyepiece over TCP (forwarded via adb); receives head pose → opentrack (UDP 4242). |
@@ -37,6 +39,7 @@ For a step-by-step build/deploy walkthrough and a copy-paste prompt, see [AGENT_
 ```bash
 python orchestrator/duml.py                               # DUML CRC / frame self-test
 python eyepiece-pc/selftest.py --source test --frames 300 # sender: encode -> loopback -> ffmpeg decode, all PASS
+python scripts/simulate_goggles2.py                       # Goggles 2 / Integra path without goggles, all PASS
 bash goggles-mods/build.sh                                 # rebuild the receiver from source (NDK r26+)
 python shramko_goggles_link.py                             # live: deploy + stream on a connected Goggles 3
 ```

@@ -26,7 +26,7 @@ DUML/V1-запрос identity на `28/1` по вендорному интерф
 - Основа: **goggles-bridge** (GPL-3.0). Захват экрана (Windows: `gfxcapture`/NVENC или `ddagrab`/AMF) → H.264 → V1-пакеты `0b/53` по USB.
 - Рукопожатие: heartbeat `00/00` → identity `00/ff` → simulator mode `0b/1a`.
 - Требование драйвера: `libusb0_device.dll` (DJI USB driver 5.0.0.7 из свежего DJI Assistant 2 Consumer). На нашей машине сейчас стоит старый драйвер (2023, `libusb0_dji.dll`) — путь A потребует обновления DJI Assistant.
-- Роль лаунчера: обёртка вокруг `stream_desktop.py` — прячет консоль, показывает статус, ставит зависимости.
+- Реализовано в 1.3.0: `orchestrator/bridge_goggles2.py`. Движок goggles-bridge (`BridgeEngine`) работает поверх нашего USB-канала (`LinkTransport`), поэтому годится любой драйвер из `goggles_usb` (не только 5.0.0.7). Модель: ответ рукопожатия Goggles 3 либо, если его нет, read-only V1-запрос heartbeat + identity (без `0b/1a`). ADB для этих очков не включается никогда. Кодер: NVENC или AMF; трекинга головы на этом пути нет. Проверка без очков: `python scripts/simulate_goggles2.py`. На живых очках не проверено.
 
 ## Путь B — Goggles 3 (наш, рут спрятан)
 

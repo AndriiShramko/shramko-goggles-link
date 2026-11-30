@@ -10,6 +10,8 @@
 #   SHRAMKO_FFMPEG   ffmpeg.exe with h264_nvenc + ddagrab (a GPL build)
 #   SHRAMKO_ADB_DIR  Android platform-tools folder with adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll
 # goggles-mods/dist comes from goggles-mods/build.sh (unmodified natartos PR #5 sources, see THIRD_PARTY.md).
+# goggles-bridge (Goggles 2 / Integra path, GPL-3.0) is bundled from _upstream/goggles-bridge at the commit
+# pinned in scripts/fetch_upstreams.ps1 - run that script before building.
 import os
 import re
 from PyInstaller.utils.hooks import collect_submodules
@@ -18,6 +20,9 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
 FFMPEG = os.environ.get('SHRAMKO_FFMPEG') or os.path.join(
     ROOT, 'installer-out', 'dist', 'ShramkoGogglesLink', '_internal', 'ffmpeg.exe')
 ADB_DIR = os.environ.get('SHRAMKO_ADB_DIR') or r'C:\dev\_tools\platform-tools'
+BRIDGE_DIR = os.path.join(ROOT, '_upstream', 'goggles-bridge')
+if not os.path.isfile(os.path.join(BRIDGE_DIR, 'goggles_bridge', 'engine.py')):
+    raise SystemExit('goggles-bridge missing: run scripts\\fetch_upstreams.ps1 first')
 
 with open(os.path.join(ROOT, 'shramko_goggles_link.py'), encoding='utf-8') as _f:
     VERSION = re.search(r"^__version__ = '(\d+)\.(\d+)\.(\d+)'", _f.read(), re.M).groups()
@@ -33,12 +38,14 @@ with open(VERSION_FILE, 'w', encoding='utf-8') as _f:
     _f.write(_info)
 
 hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_pc', 'ep_protocol', 'annexb',
-                 'winpnp', 'winreg']
+                 'winpnp', 'winreg', 'bridge_goggles2']
+hiddenimports += ['goggles_bridge.' + m for m in ('engine', 'session', 'control', 'usb_transport', 'duml',
+                                                  'annexb', 'avi', 'pc_video', 'protocol', 'mac_capture')]
 hiddenimports += collect_submodules('usb')
 
 a = Analysis(
     [os.path.join(ROOT, 'shramko_goggles_link.py')],
-    pathex=[os.path.join(ROOT, 'orchestrator'), os.path.join(ROOT, 'eyepiece-pc')],
+    pathex=[os.path.join(ROOT, 'orchestrator'), os.path.join(ROOT, 'eyepiece-pc'), BRIDGE_DIR],
     binaries=[
         (FFMPEG, '.'),
         (os.path.join(ADB_DIR, 'adb.exe'), '.'),

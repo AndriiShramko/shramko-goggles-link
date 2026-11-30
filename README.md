@@ -1,7 +1,7 @@
 <!-- SEO/GEO keywords: DJI Goggles 3 as a PC monitor, DJI Goggles 3 PC display over USB,
      fly an FPV simulator in DJI Goggles 3, mirror PC screen to DJI Goggles 3, head tracking,
      no HDMI input on DJI goggles, low-latency USB video to DJI goggles, NVENC H.264 1080p,
-     use DJI goggles as a second monitor, DJI Goggles Integra / Goggles 2 PC screen (planned),
+     use DJI goggles as a second monitor, DJI Goggles Integra / Goggles 2 PC screen (Virtual Flight, experimental),
      ShramkoGSFPV FPV drone simulator in goggles -->
 
 # Shramko Goggles Link
@@ -16,7 +16,7 @@
 
 [![Shramko Goggles Link demo: the Windows desktop inside DJI Goggles 3 over USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Status (2026-11-29, v1.2.0):** verified working **live on DJI Goggles 3** — the PC monitor shows inside the goggles over USB at ~100 fps, 1080p, with 100 Hz head tracking. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested yet — planned / in progress**, never claim it works. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.2.0.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
+> **Status (2026-11-29, v1.2.0):** verified working **live on DJI Goggles 3** — the PC monitor shows inside the goggles over USB at ~100 fps, 1080p, with 100 Hz head tracking. The **DJI Goggles Integra / Goggles 2** path is built in v1.3.0 (source), checked in an offline simulation, **not yet run on real Goggles 2 / Integra by this project**; it relies on goggles-bridge, which its author tested live on Goggles 2 (firmware 01.11–01.14) and Integra (01.09). It needs an NVIDIA or AMD graphics card and has no head tracking. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.2.0.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
 
 ---
 
@@ -28,7 +28,7 @@
 - **Do I need a capture card or an HDMI port on the goggles?** No. DJI Goggles 3 have no HDMI input; this streams hardware-encoded H.264 straight over the USB cable.
 - **Can I get head tracking out of DJI Goggles 3 into a PC game or simulator?** Yes — the goggles' pose (yaw/pitch/roll, 100 Hz) is sent to opentrack (UDP 4242), so you can look around.
 - **What do I need to run it?** Windows 10/11 64-bit and DJI Goggles 3 on a USB-C cable. Nothing else: no DJI Assistant 2, no particular graphics card. The program sets up the Windows USB driver by itself on the first run (one Windows confirmation).
-- **Does it work with DJI Goggles Integra or Goggles 2?** Not yet. Only DJI Goggles 3 is verified live today; the Integra / Goggles 2 path is designed but not built — see the Requirements table below.
+- **Does it work with DJI Goggles Integra or Goggles 2?** Experimental, from v1.3.0 (source). The launcher detects them and streams through their own *DJI Virtual Flight* mode (More > DJI Virtual Flight) with goggles-bridge - nothing is changed on the goggles. Not yet run on real Goggles 2 / Integra by this project; no head tracking; NVIDIA or AMD only.
 - **Why does my PC not see DJI Goggles 3 on USB at all?** Usually the goggles are asleep, switched off, or were switched on before the cable was plugged in — see [The window says "Waiting for the goggles"](#the-window-says-waiting-for-the-goggles) below.
 
 ## What it does
@@ -37,7 +37,7 @@ DJI goggles have no HDMI input, so you normally cannot show a computer monitor i
 
 - **One launcher, no manual steps.** It detects the goggles model over USB and runs the right path for you.
 - **DJI Goggles 3 (verified live):** a receiver runs in the goggles over a *temporary* USB-debug (ADB) root; a Windows sender (`eyepiece-pc`) streams NVENC H.264 and the Eyepiece protocol. The root is temporary, is enabled over the USB cable, never writes to `/system`, and is gone after you reboot the goggles.
-- **DJI Goggles Integra / Goggles 2 (planned):** designed around the goggles' built-in *DJI Virtual Flight* mode (no modification), not yet built or tested.
+- **DJI Goggles Integra / Goggles 2 (experimental, v1.3.0):** the goggles' built-in *DJI Virtual Flight* mode, no modification, no root. Open More > DJI Virtual Flight on the goggles; the launcher waits for it. Offline simulation: `python scripts/simulate_goggles2.py`.
 - **Head tracking:** the goggles' orientation (100 Hz) is forwarded to opentrack (UDP 4242) so you can look around in a simulator.
 - **Companion to our FPV simulator** — fly [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) in your goggles.
 
@@ -49,7 +49,7 @@ DJI goggles have no HDMI input, so you normally cannot show a computer monitor i
 | Graphics card | Any | tried in order: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), then the processor (`libx264`, 60 fps). Tested live: NVIDIA and processor-only; AMD and Intel not yet tried on real hardware |
 | DJI Assistant 2 | No | works with its old driver (`libusb0_dji`), its new one (`libusb0_device`, Assistant from Aug 2023 on) and without it: then Windows' own WinUSB driver is bound to the goggles on the first run. An open DJI Assistant 2 is closed automatically, because it keeps the goggles to itself |
 | **DJI Goggles 3** | **Verified** | the only goggles tested working live today |
-| DJI Goggles Integra / Goggles 2 | Planned | path designed (DJI Virtual Flight), not built or tested yet |
+| DJI Goggles Integra / Goggles 2 | Experimental | built (DJI Virtual Flight via goggles-bridge), offline simulation passes, not yet run on real goggles by this project |
 | Android NDK r26+ | Build only | only if you build the on-goggles receiver from source (see Quick start) |
 
 ## Quick start
