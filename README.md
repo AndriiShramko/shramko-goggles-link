@@ -75,7 +75,7 @@ The launcher detects the goggles, enables the temporary USB-debug path, installs
 
 ## macOS (experimental)
 
-Same launcher, both paths, **not yet run on real goggles from a Mac by this project**:
+Same launcher, both paths. **Goggles 2 seen working on an Intel Mac** (macOS 26.5.2, firmware 01.11, 2026-11-30); Goggles 3 on a Mac not yet tried:
 
 ```bash
 git clone https://github.com/AndriiShramko/shramko-goggles-link

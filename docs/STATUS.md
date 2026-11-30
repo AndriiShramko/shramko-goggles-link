@@ -13,6 +13,9 @@ Updated: 2026-11-30, version 1.3.0 (source; the published installer is still 1.2
 
 ## 1.3.0: macOS (experimental)
 
+- **Seen working live, 2026-11-30:** DJI Goggles 2 (firmware 01.11, identity `E3T ZV900 AC`) on an Intel MacBook Pro (Touch Bar, macOS 26.5.2, no Homebrew), USB-A to USB-C cable through a USB 2.0 hub. ScreenCaptureKit + VideoToolbox, 100 fps target, 20 Mbps; the picture shows in the goggles. Largest frame seen 333 KB (goggles-bridge reports freezes above ~65 KB on Windows) - watch for freezes on busy scenes.
+- Over USB-C to USB-C the Mac saw no device at all (`ioreg -p IOUSB` empty); with A to C the goggles appear as `e3t`.
+
 - Start: `scripts/run_mac.command` (installs Homebrew libusb / ffmpeg / android-platform-tools on request, `pyusb` in `work/venv-mac`, goggles-bridge via `scripts/fetch_upstreams.sh`).
 - USB: `goggles_usb` libusb-1.0 path, with Homebrew library lookup and read timeouts recognised on macOS (ETIMEDOUT is 60 there, libusb says "timed out") - before this every timeout looked like an unplug. Launcher: `reach_service_mode_posix` (no Windows driver handling).
 - Goggles 2 / Integra: goggles-bridge's ScreenCaptureKit helper, else AVFoundation + ffmpeg, VideoToolbox 20 Mbps (goggles-bridge's tested Mac settings).
