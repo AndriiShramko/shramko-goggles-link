@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Menu-bar app for Shramko Goggles Link (DJI Goggles 3) on macOS.
+"""Menu-bar app for Shramko Goggles Link (DJI Goggles 3) on macOS — native PyObjC.
 
-A small icon sits in the Mac's top bar. Click it to start/stop streaming the screen into the
-goggles, pick the screen (your desktop or a test pattern) and the zoom. No Terminal needed.
+A "Goggles" item sits in the Mac's top menu bar. Click it to start/stop streaming the screen
+into the goggles, pick the screen (desktop or test pattern) and the zoom. No Terminal needed.
 
-It just drives mac/goggles_link_mac.py as a subprocess, so all the real work lives there.
-Run it from the Goggles.app bundle (double-click), or directly: .venv/bin/python mac/menubar_app.py
+Written with AppKit directly (not rumps): rumps 0.4.0 uses a deprecated NSStatusItem API that
+draws an invisible item on recent macOS. The real streaming work lives in mac/goggles_link_mac.py,
+which this app runs as a subprocess.
+
+Run from Goggles.app (double-click), or: .venv-gui/bin/python mac/menubar_app.py
+Needs a framework Python (.venv-gui) so the menu bar can draw — see mac/setup.sh.
 """
 import collections
 import os
@@ -14,72 +18,125 @@ import subprocess
 import threading
 from pathlib import Path
 
-import rumps
+import objc
+from AppKit import (NSApplication, NSApplicationActivationPolicyAccessory, NSImage, NSMenu,
+                    NSMenuItem, NSStatusBar, NSTimer, NSVariableStatusItemLength)
+from Foundation import NSObject
+from PyObjCTools import AppHelper
 
 ROOT = Path(__file__).resolve().parent.parent
-PYTHON = str(ROOT / '.venv' / 'bin' / 'python')
+PYTHON = str(ROOT / '.venv' / 'bin' / 'python')        # uv venv runs the actual streamer
 LAUNCHER = str(ROOT / 'mac' / 'goggles_link_mac.py')
+ICON = str(ROOT / 'mac' / 'menubar_icon.png')
+NS_IMAGE_LEFT = 2                                       # NSCellImagePosition.NSImageLeft
 
-ZOOMS = [('Whole screen', 1.0), ('Zoom 1.5x', 1.5), ('Zoom 2x', 2.0)]
+ZOOMS = [('Whole screen', 1.0, 'zoomWhole:'),
+         ('Zoom 1.5x', 1.5, 'zoomOneHalf:'),
+         ('Zoom 2x', 2.0, 'zoomTwo:')]
 
 
-class GogglesApp(rumps.App):
-    def __init__(self):
-        super().__init__('Goggles', title='🥽')
+def _log(*a):
+    print('[menubar]', *a, flush=True)
+
+
+class GogglesDelegate(NSObject):
+    def applicationDidFinishLaunching_(self, _note):
         self.proc = None
-        self.source = 'desktop'          # 'desktop' or 'test'
+        self.source = 'desktop'
         self.zoom = 1.0
-        self._state = 'idle'             # idle | starting | live | error
+        self._state = 'idle'       # idle | starting | live | error
         self._detail = ''
         self._lines = collections.deque(maxlen=200)
 
-        self.status = rumps.MenuItem('Not streaming')
-        self.status.set_callback(None)   # non-clickable label
-        self.start_item = rumps.MenuItem('Start', callback=self.start)
-        self.stop_item = rumps.MenuItem('Stop', callback=self.stop)
+        bar = NSStatusBar.systemStatusBar()
+        self.item = bar.statusItemWithLength_(NSVariableStatusItemLength)
+        btn = self.item.button()
+        btn.setTitle_('Goggles')
+        if os.path.exists(ICON):
+            img = NSImage.alloc().initByReferencingFile_(ICON)
+            if img and img.isValid():
+                img.setSize_((18, 18))
+                btn.setImage_(img)
+                btn.setImagePosition_(NS_IMAGE_LEFT)
+        self._build_menu()
+        self.timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+            1.0, self, 'tick:', None, True)
+        _log('menu bar item created')
 
-        screen_menu = rumps.MenuItem('Screen')
-        self.m_desktop = rumps.MenuItem('My screen', callback=self.pick_desktop)
-        self.m_test = rumps.MenuItem('Test pattern', callback=self.pick_test)
-        screen_menu.add(self.m_desktop)
-        screen_menu.add(self.m_test)
+    # ---- menu -----------------------------------------------------------
+    @objc.python_method
+    def _build_menu(self):
+        menu = NSMenu.alloc().init()
 
-        zoom_menu = rumps.MenuItem('Zoom')
-        self.zoom_items = {}
-        for label, val in ZOOMS:
-            it = rumps.MenuItem(label, callback=lambda s, v=val: self.pick_zoom(v))
-            self.zoom_items[val] = it
-            zoom_menu.add(it)
+        def add(parent, title, sel):
+            mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, '')
+            if sel:
+                mi.setTarget_(self)
+            parent.addItem_(mi)
+            return mi
 
-        self.menu = [self.status, self.start_item, self.stop_item, None,
-                     screen_menu, zoom_menu, None]
+        self.statusLine = add(menu, 'Not streaming', None)
+        self.startItem = add(menu, 'Start', 'startStream:')
+        self.stopItem = add(menu, 'Stop', 'stopStream:')
+        menu.addItem_(NSMenuItem.separatorItem())
+
+        screen = add(menu, 'Screen', None)
+        sm = NSMenu.alloc().init()
+        self.deskItem = add(sm, 'My screen', 'pickDesktop:')
+        self.testItem = add(sm, 'Test pattern', 'pickTest:')
+        screen.setSubmenu_(sm)
+
+        zoom = add(menu, 'Zoom', None)
+        zm = NSMenu.alloc().init()
+        self.zoomItems = {}
+        for label, val, sel in ZOOMS:
+            self.zoomItems[val] = add(zm, label, sel)
+        zoom.setSubmenu_(zm)
+
+        menu.addItem_(NSMenuItem.separatorItem())
+        add(menu, 'Quit', 'quitApp:')
+        self.item.setMenu_(menu)
         self._sync_checks()
-        self._refresh()
-        rumps.Timer(self._refresh, 1).start()
-        try:
-            rumps.notification('Goggles', 'Menu-bar app running',
-                               'Look for the 🥽 icon in your menu bar (check behind the notch).')
-        except Exception:  # noqa: BLE001 - notifications need the app bundle; not fatal
-            pass
 
-    # ---- settings toggles ------------------------------------------------
-    def pick_desktop(self, _):
+    @objc.python_method
+    def _sync_checks(self):
+        self.deskItem.setState_(1 if self.source == 'desktop' else 0)
+        self.testItem.setState_(1 if self.source == 'test' else 0)
+        for val, mi in self.zoomItems.items():
+            mi.setState_(1 if abs(val - self.zoom) < 0.01 else 0)
+
+    # ---- menu actions (method name foo_ -> selector 'foo:') -------------
+    def startStream_(self, _s):
+        self._start()
+
+    def stopStream_(self, _s):
+        self._stop()
+
+    def pickDesktop_(self, _s):
         self.source = 'desktop'; self._sync_checks(); self._restart_if_live()
 
-    def pick_test(self, _):
+    def pickTest_(self, _s):
         self.source = 'test'; self._sync_checks(); self._restart_if_live()
 
-    def pick_zoom(self, val):
-        self.zoom = val; self._sync_checks(); self._restart_if_live()
+    def zoomWhole_(self, _s):
+        self.zoom = 1.0; self._sync_checks(); self._restart_if_live()
 
-    def _sync_checks(self):
-        self.m_desktop.state = self.source == 'desktop'
-        self.m_test.state = self.source == 'test'
-        for val, it in self.zoom_items.items():
-            it.state = abs(val - self.zoom) < 0.01
+    def zoomOneHalf_(self, _s):
+        self.zoom = 1.5; self._sync_checks(); self._restart_if_live()
 
-    # ---- start / stop ----------------------------------------------------
-    def start(self, _=None):
+    def zoomTwo_(self, _s):
+        self.zoom = 2.0; self._sync_checks(); self._restart_if_live()
+
+    def quitApp_(self, _s):
+        self._stop()
+        NSApplication.sharedApplication().terminate_(self)
+
+    def tick_(self, _timer):
+        self._refresh()
+
+    # ---- streaming ------------------------------------------------------
+    @objc.python_method
+    def _start(self):
         if self.proc and self.proc.poll() is None:
             return
         self._state, self._detail = 'starting', ''
@@ -97,7 +154,8 @@ class GogglesApp(rumps.App):
         threading.Thread(target=self._reader, args=(self.proc,), daemon=True).start()
         self._refresh()
 
-    def stop(self, _=None):
+    @objc.python_method
+    def _stop(self):
         p = self.proc
         if p and p.poll() is None:
             try:
@@ -108,12 +166,13 @@ class GogglesApp(rumps.App):
         self._state, self._detail = 'idle', ''
         self._refresh()
 
+    @objc.python_method
     def _restart_if_live(self):
         if self.proc and self.proc.poll() is None:
-            self.stop()
-            rumps.Timer(lambda t: (t.stop(), self.start()), 1).start()
+            self._stop()
+            self._start()
 
-    # ---- read the launcher's output, work out what state we're in --------
+    @objc.python_method
     def _reader(self, proc):
         for line in proc.stdout:
             line = line.strip()
@@ -125,34 +184,39 @@ class GogglesApp(rumps.App):
                 self._state = 'live'
             elif self._state != 'live' and ('not found on usb' in low or 'did not' in low
                                             or 'error' in low or 'traceback' in low):
-                self._state, self._detail = 'error', line
-            elif self._state == 'starting' and 'streaming to the goggles' in low:
-                self._detail = 'warming up...'
-        code = proc.wait()
+                self._state, self._detail = 'error', line[:70]
+        proc.wait()
         if self.proc is proc:          # ended on its own, not via Stop
             if self._state != 'error':
                 self._state = 'idle'
             self.proc = None
 
-    # ---- menu-bar label + menu text --------------------------------------
-    def _refresh(self, _=None):
+    # ---- refresh label + menu (runs on main thread via the timer) -------
+    @objc.python_method
+    def _refresh(self):
         src = 'test pattern' if self.source == 'test' else 'your screen'
+        label, line = 'Goggles', 'Not streaming'
         if self._state == 'live':
-            self.title = '🟢'
-            self.status.title = 'Streaming %s' % src
+            label, line = 'Goggles: live', 'Streaming %s' % src
         elif self._state == 'starting':
-            self.title = '🟡'
-            self.status.title = 'Starting... %s' % (self._detail or '')
+            label, line = 'Goggles: ...', 'Starting...'
         elif self._state == 'error':
-            self.title = '🔴'
-            self.status.title = 'Problem: %s' % (self._detail or 'see details')[:60]
-        else:
-            self.title = '🥽'
-            self.status.title = 'Not streaming'
+            label, line = 'Goggles: !', 'Problem: %s' % (self._detail or 'see details')
+        self.item.button().setTitle_(label)
+        self.statusLine.setTitle_(line)
         running = self.proc is not None and self.proc.poll() is None
-        self.start_item.set_callback(None if running else self.start)
-        self.stop_item.set_callback(self.stop if running else None)
+        self.startItem.setEnabled_(not running)
+        self.stopItem.setEnabled_(running)
+
+
+def main():
+    app = NSApplication.sharedApplication()
+    app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
+    delegate = GogglesDelegate.alloc().init()
+    app.setDelegate_(delegate)
+    _log('starting run loop')
+    AppHelper.runEventLoop()
 
 
 if __name__ == '__main__':
-    GogglesApp().run()
+    main()

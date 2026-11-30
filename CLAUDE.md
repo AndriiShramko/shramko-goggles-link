@@ -46,3 +46,13 @@ Keep explanations short and in plain English; Dean is casual and direct.
 ## Later
 - Proper `--display` choice for multiple screens; maybe ScreenCaptureKit for lower latency.
 - Package as a simple `.command` or app once it works.
+
+## Menu-bar app (2026-11-30)
+- `mac/menubar_app.py` is native PyObjC (AppKit NSStatusItem), NOT rumps: rumps 0.4.0 uses a
+  deprecated status-item API that creates an invisible item on macOS 27. Confirmed working.
+- Must run on a **framework** Python (`.venv-gui`, from Homebrew python3.11). uv's standalone
+  Python has no framework and cannot draw a menu-bar item at all.
+- `mac/Goggles.app` launches `.venv-gui/bin/python mac/menubar_app.py`; that app runs the
+  streamer via the uv venv (`.venv`). Double-click works; log at /tmp/goggles-menubar.log.
+- PyObjC gotcha: helper methods taking extra args must be marked `@objc.python_method` or
+  PyObjC treats them as selectors and raises BadPrototypeError at class-definition time.
