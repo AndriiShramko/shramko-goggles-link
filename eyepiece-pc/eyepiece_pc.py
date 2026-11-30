@@ -40,8 +40,8 @@ WIDTH, HEIGHT = 1920, 1080
 # Pipelines, fastest first; each is only used once the goggles really display its frames, otherwise
 # the next one is tried (see run()):
 #   sck + vt_native             the native helper (macos-native/): ScreenCaptureKit scales the screen
-#                               to 1080p on the GPU and VideoToolbox encodes it in its low-latency
-#                               mode (1 reference frame, no reordering) - no ffmpeg involved
+#                               to 1080p on the GPU and VideoToolbox encodes it in real-time mode
+#                               with no reordering - no ffmpeg involved
 #   avfoundation + videotoolbox ffmpeg grab, Apple hardware encoder
 #   avfoundation + libx264      ffmpeg grab, software encoder - the stream verified on Goggles 3
 ENCODERS = ['vt_native', 'h264_videotoolbox', 'libx264']

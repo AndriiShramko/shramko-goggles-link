@@ -48,8 +48,8 @@ missing; `--encoder vt_native | h264_videotoolbox | libx264`, `--fps 60|90|100|1
 Built for flying a simulator, where delay matters more than anything else.
 
 - **Native capture and hardware encoding** (`macos-native/sgl-capture.swift`): ScreenCaptureKit
-  delivers the screen already scaled to 1080p by the GPU, and VideoToolbox encodes it in its
-  low-latency mode (one reference frame, no reordering).
+  delivers the screen already scaled to 1080p by the GPU, and VideoToolbox encodes it in real-time
+  mode with no frame reordering.
 - **Each picture is forwarded the moment it is encoded.** The encoder output is packet-framed
   (`eyepiece-pc/flvdemux.py`); a raw H.264 stream can only release a picture when the next one
   starts, which costs a whole frame interval (measured: 16 ms at 50 fps).

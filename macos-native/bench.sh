@@ -14,9 +14,8 @@ run() {   # label, then the options
 }
 run "A default           "
 run "B clock timestamps  " --pts-real
-run "C standard encoder  " --no-lowlatency
-run "D standard + clock  " --no-lowlatency --pts-real
-run "E baseline profile  " --profile baseline
-run "F main profile      " --profile main
-run "G 15 Mbit/s         " --bitrate 15000000
-run "H no repeats        " --no-repeat
+run "C low-latency mode  " --lowlatency
+run "D baseline profile  " --profile baseline
+run "E main profile      " --profile main
+run "F 15 Mbit/s         " --bitrate 15000000
+run "G no repeats        " --no-repeat

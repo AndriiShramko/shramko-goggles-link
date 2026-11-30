@@ -1,7 +1,7 @@
 // sgl-capture - low-latency screen capture + H.264 encode for Shramko Goggles Link (macOS).
 //
 // ScreenCaptureKit hands over the screen already scaled to 1920x1080 by the GPU; VideoToolbox
-// encodes it with its low-latency rate control (no frame reordering, a single reference frame).
+// encodes it in real-time mode with no frame reordering, so pictures come out in the order they go in.
 // Each encoded picture is written to stdout at once as one record:
 //
 //     "SGLF"  u32 length (LE)  u8 flags (bit0 = keyframe)  u64 capture time in microseconds (LE)
@@ -31,7 +31,8 @@ struct Options {
     var frames = 0
     var probe = false
     // tuning / measurement (see bench.sh)
-    var lowLatency = true          // VideoToolbox low-latency rate control
+    var lowLatency = false         // VideoToolbox low-latency rate control: measured on an M-series
+                                   // Mac it drops half the pictures and makes the rest ~30x larger
     var profile = "high"           // baseline | main | high
     var realPTS = false            // timestamps from the clock instead of frame index / fps
     var repeatFrames = true        // repeat the last picture while the screen is still
@@ -91,6 +92,7 @@ func parseOptions() -> Options {
         case "--height": o.height = Int(it.next() ?? "") ?? o.height
         case "--frames": o.frames = Int(it.next() ?? "") ?? o.frames
         case "--no-lowlatency": o.lowLatency = false
+        case "--lowlatency": o.lowLatency = true
         case "--profile": o.profile = it.next() ?? o.profile
         case "--pts-real": o.realPTS = true
         case "--no-repeat": o.repeatFrames = false
@@ -134,7 +136,7 @@ final class Encoder {
 
     init(opts: Options) throws {
         self.opts = opts
-        // Low-latency rate control: no reordering, one reference frame, frames out as they go in.
+        // Optional low-latency rate control (--lowlatency); off by default, see Options.
         let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl as String: true] as CFDictionary
         var created: VTCompressionSession?
         var status: OSStatus = -1
