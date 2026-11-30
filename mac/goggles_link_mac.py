@@ -19,6 +19,7 @@ Steps:
 Part of Shramko Goggles Link (AGPL-3.0-or-later). Mac port by Dean.
 """
 import argparse
+import signal
 import sys
 import time
 from pathlib import Path
@@ -77,6 +78,8 @@ def main():
     p.add_argument('--detect', action='store_true', help='only identify the goggles, change nothing')
     p.add_argument('--adb')
     p.add_argument('--no-stream', action='store_true')
+    p.add_argument('--no-restore', action='store_true',
+                   help="don't repaint the goggles' normal view when the stream ends")
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
     args, rest = p.parse_known_args()
 
@@ -87,14 +90,53 @@ def main():
         return
 
     adb = deploy.Adb(deploy.find_adb(args.adb))
-    reach_service_mode(adb)
-    deploy.deploy(adb, log=say)
+    if already_deployed(adb):
+        say('Goggles already set up \u2014 starting video...')
+        adb.forward(deploy.EP_PORT)          # ensure the port forward is in place (idempotent)
+    else:
+        reach_service_mode(adb)
+        deploy.deploy(adb, log=say)
     if args.no_stream:
         say('Deployed. Stream with: python3 eyepiece-pc/eyepiece_pc.py --headtrack')
         return
     say('Streaming to the goggles (Ctrl+C to stop)...')
     import eyepiece_pc
-    eyepiece_pc.main(['--source', args.source, '--headtrack', *rest])
+
+    # SIGTERM (the app's Stop) should unwind cleanly like Ctrl+C does
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    try:
+        eyepiece_pc.main(['--source', args.source, '--headtrack', *rest])
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if not args.no_restore:
+            restore_goggles(adb)
+
+
+def already_deployed(adb):
+    """True if the receiver bridge is already running on the goggles, so the slow 6-step
+    deploy can be skipped and we can jump straight to streaming."""
+    try:
+        if not adb.online():
+            return False
+        tcp = adb.shell('cat /proc/net/tcp 2>/dev/null') or ''
+        return '0100007F:A5B4' in tcp        # bridge listening on 127.0.0.1:42420 (0xA5B4)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def restore_goggles(adb, log=say):
+    """Tell the goggles' overlay to drop our frames and repaint their normal UI.
+
+    The overlay watches for /data/local/tmp/fb_stop; touching it makes it clean up and
+    restart dji_glasses, so the goggles return to normal without a reboot. Without this the
+    goggles just hold the last streamed frame, frozen.
+    """
+    try:
+        adb.shell('touch /data/local/tmp/fb_stop')
+        log('goggles returned to their normal view')
+    except Exception as e:  # noqa: BLE001
+        log('could not restore the goggles (%s); power them off and on to clear the frozen frame' % e)
 
 
 if __name__ == '__main__':
