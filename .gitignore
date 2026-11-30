@@ -19,3 +19,5 @@ platform-tools/
 packaging/icon/sizes-preview.png
 work/
 .venv/
+mac/__pycache__/
+*.pyc

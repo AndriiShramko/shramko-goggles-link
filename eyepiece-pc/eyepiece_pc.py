@@ -115,9 +115,12 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
 
 
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
-                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1'):
+                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264."""
-    fit = ('scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,'
+    # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
+    # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
+    crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
+    fit = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,'
            'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, WIDTH, HEIGHT))
     cmd = [ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error']
     if source == 'test':
@@ -229,7 +232,8 @@ def session(args, ffmpeg, capture, encoder, fps):
     goggles never displayed a frame), shown, sent, seconds, err.
     """
     cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
-                          frames=args.frames, encoder=encoder, capture=capture)
+                          frames=args.frames, encoder=encoder, capture=capture,
+                          zoom=getattr(args, 'zoom', 1.0))
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -361,6 +365,9 @@ def parse_args(argv=None):
     p.add_argument('--port', type=int, default=ep.EP_PORT)
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
     p.add_argument('--display', type=int, default=0, help='monitor index (ddagrab on Windows, avfoundation screen on macOS)')
+    p.add_argument('--zoom', type=float, default=1.0,
+                   help='zoom into the centre of the screen so it looks bigger in the goggles '
+                        '(1 = whole screen, 1.5 = 1.5x, 2 = half the screen filling the view)')
     p.add_argument('--fps', type=int, default=0, choices=(0, 60, 75, 90, 100, 120),
                    help='0 = automatic (100 on a graphics card encoder, 60 on the processor)')
     p.add_argument('--mbit', type=int, default=40)
