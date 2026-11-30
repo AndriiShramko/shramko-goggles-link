@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""macOS launcher for Shramko Goggles Link (DJI Goggles 3). WORK IN PROGRESS - not yet tested on goggles.
+"""macOS launcher for Shramko Goggles Link (DJI Goggles 3).
 
 Does on a Mac what shramko_goggles_link.py does on Windows, minus all the Windows driver work
 (winpnp.py). macOS needs no USB driver: libusb-1.0 talks to the goggles directly, and
@@ -103,7 +103,9 @@ def main():
     import eyepiece_pc
 
     # SIGTERM (the app's Stop) should unwind cleanly like Ctrl+C does
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    def _on_sigterm(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _on_sigterm)
     try:
         eyepiece_pc.main(['--source', args.source, '--headtrack', *rest])
     except KeyboardInterrupt:
