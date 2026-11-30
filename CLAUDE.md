@@ -17,7 +17,14 @@ Keep explanations short and in plain English; Dean is casual and direct.
 - `mac/setup.sh` (brew: ffmpeg, libusb, android-platform-tools; venv with pyusb),
   `mac/selftest_mac.sh` (no goggles needed).
 
-## Not tested yet (needs the real Mac + goggles)
+## Tested on the Mac (2026-11-30, M1 Pro, macOS 27.2.1, FFmpeg 9.1)
+- setup.sh done (.venv with Python 3.12 + pyusb, libusb backend loads).
+- selftest PASS: test pattern + h264_videotoolbox, test pattern + libx264, real screen (avfoundation).
+- VideoToolbox output checked: refs=1, no B-frames, AUD before every frame, one slice per frame,
+  SPS/PPS before each IDR. So it should suit the goggles' decoder.
+- pyusb listed 0 USB devices with nothing plugged in. Watch this on the first `--detect`.
+
+## Not tested yet (needs the goggles)
 1. `bash mac/setup.sh`, then `bash mac/selftest_mac.sh`.
    - VideoToolbox options: `-max_ref_frames` needs FFmpeg 6.1+, `-constant_bit_rate` needs
      Apple Silicon + macOS 13+. If ffmpeg rejects an option, drop it and re-run.
