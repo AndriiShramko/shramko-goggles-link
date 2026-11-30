@@ -21,3 +21,4 @@ work/
 .venv/
 mac/__pycache__/
 *.pyc
+.venv-gui/

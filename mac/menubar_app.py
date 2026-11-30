@@ -56,6 +56,11 @@ class GogglesApp(rumps.App):
         self._sync_checks()
         self._refresh()
         rumps.Timer(self._refresh, 1).start()
+        try:
+            rumps.notification('Goggles', 'Menu-bar app running',
+                               'Look for the 🥽 icon in your menu bar (check behind the notch).')
+        except Exception:  # noqa: BLE001 - notifications need the app bundle; not fatal
+            pass
 
     # ---- settings toggles ------------------------------------------------
     def pick_desktop(self, _):

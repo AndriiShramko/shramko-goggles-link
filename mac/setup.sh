@@ -21,3 +21,12 @@ echo "Screens ffmpeg can grab:"
 ffmpeg -hide_banner -f avfoundation -list_devices true -i "" 2>&1 | grep -i "screen" || true
 echo
 echo "Done. Next: bash mac/selftest_mac.sh"
+
+# Menu-bar app (Goggles.app) needs a framework Python to draw a menu-bar icon.
+# uv's standalone Python can't, so make a small GUI venv from Homebrew's framework Python.
+if [ -x /opt/homebrew/bin/python3.11 ]; then
+  /opt/homebrew/bin/python3.11 -m venv .venv-gui
+  ./.venv-gui/bin/pip install -q --upgrade pip
+  ./.venv-gui/bin/pip install -q rumps
+  echo "menu-bar app ready: open mac/Goggles.app"
+fi
