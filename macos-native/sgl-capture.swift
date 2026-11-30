@@ -30,7 +30,52 @@ struct Options {
     var height = 1080
     var frames = 0
     var probe = false
+    // tuning / measurement (see bench.sh)
+    var lowLatency = true          // VideoToolbox low-latency rate control
+    var profile = "high"           // baseline | main | high
+    var realPTS = false            // timestamps from the clock instead of frame index / fps
+    var repeatFrames = true        // repeat the last picture while the screen is still
+    var seconds = 0.0              // stop after this long and print a RESULT line to stderr
+    var label = ""
 }
+
+/// Counters for --seconds runs: how many pictures, how long the encoder takes, how big they are.
+final class Stats {
+    private let lock = NSLock()
+    private var captured = 0, repeated = 0, emitted = 0, bytes = 0
+    private var callNanos: UInt64 = 0, latencyNanos: UInt64 = 0
+    private let start = DispatchTime.now().uptimeNanoseconds
+
+    func input(repeated isRepeat: Bool, callNanos n: UInt64) {
+        lock.lock()
+        if isRepeat { repeated += 1 } else { captured += 1 }
+        callNanos += n
+        lock.unlock()
+    }
+
+    func output(latencyNanos n: UInt64, bytes b: Int) {
+        lock.lock()
+        emitted += 1
+        latencyNanos += n
+        bytes += b
+        lock.unlock()
+    }
+
+    func report(label: String) {
+        lock.lock()
+        let secs = max(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9, 0.001)
+        let inputs = max(captured + repeated, 1)
+        let outs = max(emitted, 1)
+        let line = String(format: "RESULT %@  out %.1f fps | screen %.1f fps | repeats %.1f fps | encode call %.1f ms | encoder delay %.1f ms | %.0f KB/frame",
+                          label, Double(emitted) / secs, Double(captured) / secs, Double(repeated) / secs,
+                          Double(callNanos) / Double(inputs) / 1e6, Double(latencyNanos) / Double(outs) / 1e6,
+                          Double(bytes) / Double(outs) / 1024.0)
+        lock.unlock()
+        logLine(line)
+    }
+}
+
+let stats = Stats()
 
 func parseOptions() -> Options {
     var o = Options()
@@ -45,6 +90,12 @@ func parseOptions() -> Options {
         case "--width": o.width = Int(it.next() ?? "") ?? o.width
         case "--height": o.height = Int(it.next() ?? "") ?? o.height
         case "--frames": o.frames = Int(it.next() ?? "") ?? o.frames
+        case "--no-lowlatency": o.lowLatency = false
+        case "--profile": o.profile = it.next() ?? o.profile
+        case "--pts-real": o.realPTS = true
+        case "--no-repeat": o.repeatFrames = false
+        case "--seconds": o.seconds = Double(it.next() ?? "") ?? o.seconds
+        case "--label": o.label = it.next() ?? o.label
         default: break
         }
     }
@@ -86,13 +137,16 @@ final class Encoder {
         // Low-latency rate control: no reordering, one reference frame, frames out as they go in.
         let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl as String: true] as CFDictionary
         var created: VTCompressionSession?
-        var status = VTCompressionSessionCreate(
-            allocator: kCFAllocatorDefault, width: Int32(opts.width), height: Int32(opts.height),
-            codecType: kCMVideoCodecType_H264, encoderSpecification: lowLatency,
-            imageBufferAttributes: nil, compressedDataAllocator: nil,
-            outputCallback: nil, refcon: nil, compressionSessionOut: &created)
+        var status: OSStatus = -1
+        if opts.lowLatency {
+            status = VTCompressionSessionCreate(
+                allocator: kCFAllocatorDefault, width: Int32(opts.width), height: Int32(opts.height),
+                codecType: kCMVideoCodecType_H264, encoderSpecification: lowLatency,
+                imageBufferAttributes: nil, compressedDataAllocator: nil,
+                outputCallback: nil, refcon: nil, compressionSessionOut: &created)
+        }
         if status != noErr || created == nil {
-            logLine("low-latency encoder not available (\(status)); using the standard one")
+            if opts.lowLatency { logLine("low-latency encoder not available (\(status)); using the standard one") }
             created = nil
             status = VTCompressionSessionCreate(
                 allocator: kCFAllocatorDefault, width: Int32(opts.width), height: Int32(opts.height),
@@ -107,7 +161,10 @@ final class Encoder {
         session = s
         set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
-        if set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel) != noErr {
+        var level = kVTProfileLevel_H264_High_AutoLevel
+        if opts.profile == "baseline" { level = kVTProfileLevel_H264_Baseline_AutoLevel }
+        if opts.profile == "main" { level = kVTProfileLevel_H264_Main_AutoLevel }
+        if set(kVTCompressionPropertyKey_ProfileLevel, level) != noErr {
             set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Main_AutoLevel)
         }
         set(kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(value: opts.keyint))
@@ -126,9 +183,13 @@ final class Encoder {
         return VTSessionSetProperty(s, key: key, value: value)
     }
 
-    func encode(_ pixelBuffer: CVPixelBuffer, captureMicros: UInt64) {
+    func encode(_ pixelBuffer: CVPixelBuffer, captureMicros: UInt64, isRepeat: Bool = false) {
         guard let s = session else { return }
-        let pts = CMTime(value: frameIndex, timescale: CMTimeScale(opts.fps))
+        let began = DispatchTime.now().uptimeNanoseconds
+        var pts = CMTime(value: frameIndex, timescale: CMTimeScale(opts.fps))
+        if opts.realPTS {
+            pts = CMTime(value: Int64(began / 1000), timescale: 1_000_000)
+        }
         var props: CFDictionary?
         if frameIndex % Int64(opts.keyint) == 0 {
             props = [kVTEncodeFrameOptionKey_ForceKeyFrame as String: true] as CFDictionary
@@ -139,14 +200,15 @@ final class Encoder {
             frameProperties: props, infoFlagsOut: nil
         ) { [weak self] status, _, sampleBuffer in
             guard status == noErr, let sb = sampleBuffer, let me = self else { return }
-            me.emit(sb, captureMicros: captureMicros)
+            me.emit(sb, captureMicros: captureMicros, began: began)
         }
+        stats.input(repeated: isRepeat, callNanos: DispatchTime.now().uptimeNanoseconds - began)
         if status != noErr {
             logLine("encode failed: \(status)")
         }
     }
 
-    private func emit(_ sb: CMSampleBuffer, captureMicros: UInt64) {
+    private func emit(_ sb: CMSampleBuffer, captureMicros: UInt64, began: UInt64) {
         var key = true
         if let list = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[CFString: Any]],
            let first = list.first,
@@ -207,6 +269,7 @@ final class Encoder {
         withUnsafeBytes(of: &stamp) { record += $0 }
         record += out
         writeAll(record)
+        stats.output(latencyNanos: DispatchTime.now().uptimeNanoseconds - began, bytes: out.count)
 
         emitted += 1
         if opts.frames > 0 && emitted >= opts.frames { exit(0) }
@@ -258,11 +321,11 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(1))
         t.setEventHandler { [weak self] in
-            guard let me = self, let buffer = me.lastBuffer else { return }
+            guard let me = self, me.opts.repeatFrames, let buffer = me.lastBuffer else { return }
             let now = DispatchTime.now().uptimeNanoseconds
             if now &- me.lastEncodeNanos >= UInt64(interval * 2.0 * 1_000_000_000) {
                 me.lastEncodeNanos = now
-                me.encoder.encode(buffer, captureMicros: now / 1000)
+                me.encoder.encode(buffer, captureMicros: now / 1000, isRepeat: true)
             }
         }
         t.resume()
@@ -310,6 +373,12 @@ if #available(macOS 12.3, *) {
                 logLine("cannot start screen capture: \(error.localizedDescription) "
                         + "(allow Screen Recording for this app in System Settings > Privacy & Security)")
                 exit(2)
+            }
+        }
+        if options.seconds > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + options.seconds) {
+                stats.report(label: options.label)
+                exit(0)
             }
         }
         if options.probe {
