@@ -29,9 +29,12 @@ missing=()
 { [ -e /opt/homebrew/lib/libusb-1.0.dylib ] || [ -e /usr/local/lib/libusb-1.0.dylib ]; } || missing+=(libusb)
 command -v ffmpeg >/dev/null || missing+=(ffmpeg)
 command -v adb >/dev/null || missing+=(android-platform-tools)
+pyok() { command -v "$1" >/dev/null && "$1" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; }
+pyok python3 || [ -x /opt/homebrew/bin/python3 ] || [ -x /usr/local/bin/python3 ] || missing+=(python)
 if [ ${#missing[@]} -gt 0 ]; then
   if ! command -v brew >/dev/null; then
-    say "Missing: ${missing[*]}. Install Homebrew first (https://brew.sh), then run this again."
+    say "Missing: ${missing[*]}. Install Homebrew first, then run this again:"
+    say '  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
     exit 1
   fi
   say "Missing: ${missing[*]}"
@@ -44,10 +47,12 @@ if [ ${#missing[@]} -gt 0 ]; then
 fi
 
 # 2. Python with pyusb
-py=python3
-command -v "$py" >/dev/null || { say "Python 3 is missing: brew install python"; exit 1; }
-"$py" -c 'import sys; sys.exit(sys.version_info < (3, 10))' || {
-  say "Python 3.10 or newer is needed: brew install python"; exit 1; }
+# macOS's own python3 (Xcode tools) is 3.9; prefer Homebrew's
+py=""
+for c in /opt/homebrew/bin/python3 /usr/local/bin/python3 python3; do
+  if pyok "$c"; then py=$c; break; fi
+done
+[ -n "$py" ] || { say "Python 3.10 or newer is needed: brew install python"; exit 1; }
 venv="$root/work/venv-mac"
 if [ ! -x "$venv/bin/python" ]; then
   say "Setting up Python packages (first run)..."
