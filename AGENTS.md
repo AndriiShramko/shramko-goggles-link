@@ -13,6 +13,7 @@ For a step-by-step build/deploy walkthrough and a copy-paste prompt, see [AGENT_
 | `orchestrator/duml.py` | DUML protocol: CRC from polynomials, frame build, the ADB-enable plan (ported from toolya). Self-test: `python orchestrator/duml.py`. |
 | `orchestrator/goggles_usb.py` | USB access via pyusb over the DJI libusb0 fork (no driver swap). `detect()` = read model only; `enable()` = turn on ADB. |
 | `orchestrator/bridge_goggles2.py` | Goggles 2 / Integra path: read-only V1 model probe, goggles-bridge engine on our USB link (any driver), encoder pick (NVENC/AMF), messages. Never enables ADB. |
+| `scripts/run_mac.command` | macOS start script (experimental): Homebrew libusb / ffmpeg / adb, `work/venv-mac` with pyusb, goggles-bridge, then the launcher. `scripts/fetch_upstreams.sh` is the bash twin of the `.ps1`. |
 | `scripts/simulate_goggles2.py` | Offline check of that path: fake Goggles 2 link + fake ffmpeg through the real probe, transport and goggles-bridge engine. |
 | `orchestrator/deploy_goggles3.py` | Goggles 3 deploy: SELinux permissive, `/vendor` rw, push + inject the receiver, start the bridge, `adb forward`. |
 | `eyepiece-pc/` | The Windows H.264 sender + the Eyepiece protocol (this is the main original code — no public PC sender for Eyepiece existed). |

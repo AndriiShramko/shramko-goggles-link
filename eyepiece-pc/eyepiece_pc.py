@@ -1,4 +1,4 @@
-"""eyepiece-pc: stream the Windows desktop into DJI Goggles 3 (Eyepiece receiver).
+"""eyepiece-pc: stream the Windows or macOS desktop into DJI Goggles 3 (Eyepiece receiver).
 
 Screen capture -> H.264 1080p -> Annex-B access units -> Eyepiece protocol over TCP
 (adb-forwarded to the goggles). Head pose coming back is forwarded to opentrack (UDP 4242).
@@ -7,6 +7,7 @@ It works on any PC, not only on the one it was written on:
   - the encoder is picked by trying them for real: NVIDIA (h264_nvenc), AMD (h264_amf),
     Intel (h264_qsv), then software x264 which needs no particular graphics card;
   - the screen grabber is picked the same way: Desktop Duplication (ddagrab), then GDI;
+  - on macOS: AVFoundation screen capture, Apple VideoToolbox (h264_videotoolbox), then x264;
   - a choice only counts once the goggles report frames on their display; if they do not,
     the next encoder is tried;
   - when the capture stops (resolution change, a game taking the screen, the lock screen)
@@ -37,15 +38,19 @@ from annexb import AccessUnitSplitter, is_idr  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
-ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
-ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel', 'libx264': 'processor (x264)'}
-CAPTURES = ['ddagrab', 'gdigrab']
+MAC = sys.platform == 'darwin'
+ENCODERS = ['h264_videotoolbox', 'libx264'] if MAC else ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
+ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel', 'libx264': 'processor (x264)',
+                 'h264_videotoolbox': 'Apple VideoToolbox'}
+CAPTURES = ['avfoundation'] if MAC else ['ddagrab', 'gdigrab']
 SOFTWARE_FPS = 60          # x264 on the processor: 60 frames per second is what most PCs keep up with
 FFMPEG_CANDIDATES = [
     bundled_exe('ffmpeg.exe'),        # frozen build: ffmpeg.exe next to the app; None in dev
     os.environ.get('SHRAMKO_FFMPEG', ''),
     r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
     r'C:\ffmpeg\bin\ffmpeg.exe',
+    '/opt/homebrew/bin/ffmpeg',       # macOS, Homebrew on Apple silicon
+    '/usr/local/bin/ffmpeg',          # macOS, Homebrew on Intel
 ]
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
@@ -65,7 +70,8 @@ def find_ffmpeg(explicit=None):
     w = shutil.which('ffmpeg')
     if w and Path(w).stat().st_size > 0:
         return w
-    raise SystemExit('ffmpeg not found; set SHRAMKO_FFMPEG')
+    raise SystemExit('ffmpeg not found; ' + ('install it with: brew install ffmpeg' if MAC
+                                             else 'set SHRAMKO_FFMPEG'))
 
 
 def _encoder_args(encoder, fps, mbit, keyframe_s):
@@ -91,6 +97,13 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
         return (['-c:v', 'h264_qsv', '-preset', 'veryfast', '-async_depth', '1', '-look_ahead', '0',
                  '-low_delay_brc', '1', '-profile:v', 'high'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-idr_interval', '0'] + gop)
+    if encoder == 'h264_videotoolbox':
+        # VideoToolbox has no reference-frame or AUD switch: real-time mode keeps it to P-frames on
+        # the previous picture, and the bitstream filter adds the AUD the splitter and receiver need.
+        # Not yet checked on live goggles - if the goggles show nothing, run() falls back to x264.
+        return (['-c:v', 'h264_videotoolbox', '-realtime', '1', '-prio_speed', '1', '-flags', '+low_delay',
+                 '-allow_sw', '0', '-profile:v', 'high', '-level:v', '5.1'] + rate + ['-bf', '0'] + gop +
+                ['-bsf:v', 'h264_metadata=aud=insert'])
     if encoder == 'libx264':
         x264 = ('aud=1:keyint=%d:min-keyint=%d:scenecut=0:ref=1:bframes=0:nal-hrd=cbr:force-cfr=1:'
                 'repeat-headers=1' % (period, period))
@@ -108,6 +121,18 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     if source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
                 '-vf', 'format=nv12']
+    elif capture == 'avfoundation':
+        # macOS screen; needs Screen Recording permission for the terminal (System Settings >
+        # Privacy & Security). Retina screens are scaled on the GPU for VideoToolbox.
+        cmd += ['-f', 'avfoundation', '-capture_cursor', '1', '-framerate', '240', '-pixel_format', 'nv12',
+                '-i', 'Capture screen %d:none' % display]
+        if encoder == 'h264_videotoolbox':
+            wide = 'gte(iw/ih,16/9)'
+            cmd[3:3] = ['-init_hw_device', 'videotoolbox=vt', '-filter_hw_device', 'vt']
+            cmd += ['-vf', "hwupload,scale_vt=w='if(%s,%d,-2)':h='if(%s,-2,%d)',hwdownload,format=nv12,"
+                           'pad=%d:%d:(ow-iw)/2:(oh-ih)/2' % (wide, WIDTH, wide, HEIGHT, WIDTH, HEIGHT)]
+        else:
+            cmd += ['-vf', fit]
     elif capture == 'gdigrab':
         cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', fit]
     else:
@@ -340,7 +365,7 @@ def parse_args(argv=None):
     p.add_argument('--host', default='127.0.0.1')
     p.add_argument('--port', type=int, default=ep.EP_PORT)
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
-    p.add_argument('--display', type=int, default=0, help='monitor index for ddagrab')
+    p.add_argument('--display', type=int, default=0, help='monitor index (ddagrab / avfoundation "Capture screen N")')
     p.add_argument('--fps', type=int, default=0, choices=(0, 60, 75, 90, 100, 120),
                    help='0 = automatic (100 on a graphics card encoder, 60 on the processor)')
     p.add_argument('--mbit', type=int, default=40)

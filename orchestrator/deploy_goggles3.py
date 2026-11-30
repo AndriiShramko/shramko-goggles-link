@@ -43,7 +43,8 @@ ADB_ENV = dict(os.environ, ADB_MDNS='0')
 
 def find_adb(explicit=None):
     for c in [explicit, os.environ.get('SHRAMKO_ADB'), bundled_exe('adb.exe'),
-              r'C:\dev\_tools\platform-tools\adb.exe', 'adb']:
+              r'C:\dev\_tools\platform-tools\adb.exe', 'adb',
+              '/opt/homebrew/bin/adb', '/usr/local/bin/adb']:      # macOS Homebrew, if not on PATH
         if not c:
             continue
         try:
@@ -51,7 +52,8 @@ def find_adb(explicit=None):
             return c
         except (OSError, subprocess.CalledProcessError):
             continue
-    raise SystemExit('adb not found; set SHRAMKO_ADB or install platform-tools')
+    raise SystemExit('adb not found; set SHRAMKO_ADB or install platform-tools'
+                     + (' (macOS: brew install --cask android-platform-tools)' if sys.platform == 'darwin' else ''))
 
 
 class Adb:

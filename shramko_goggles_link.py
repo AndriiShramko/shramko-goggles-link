@@ -14,7 +14,12 @@ Run it and it does the rest, whatever the PC looks like:
      Virtual Flight mode (More > DJI Virtual Flight), through goggles-bridge;
   5. picks an encoder that works on this PC (NVIDIA, AMD, Intel or the processor) and only
      says "ready" once the goggles report frames on their display;
-  6. keeps a log of every run in %LOCALAPPDATA%\\ShramkoGogglesLink\\logs.
+  6. keeps a log of every run in %LOCALAPPDATA%\\ShramkoGogglesLink\\logs
+     (macOS: ~/Library/Logs/ShramkoGogglesLink).
+
+macOS (experimental): the same paths without the Windows driver handling - libusb-1.0 from Homebrew
+talks to the goggles, AVFoundation / ScreenCaptureKit grab the screen, VideoToolbox encodes.
+Start it with scripts/run_mac.command.
 
     python shramko_goggles_link.py            # the normal run
     python shramko_goggles_link.py --selfcheck
@@ -76,7 +81,10 @@ LOG = {'path': None, 'fh': None, 'console': None}
 
 
 def start_log():
-    base = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs'
+    if sys.platform == 'darwin':
+        base = Path.home() / 'Library' / 'Logs' / 'ShramkoGogglesLink'
+    else:
+        base = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs'
     try:
         base.mkdir(parents=True, exist_ok=True)
         old = sorted(base.glob('run-*.log'))
@@ -427,6 +435,8 @@ def reach_service_mode(adb, first=True):
     Returns None when Goggles 3 are in service mode, or {'path': 'bridge', 'model', 'firmware'} for
     Goggles 2 / Integra, which are never put into service mode (they use Virtual Flight instead).
     """
+    if sys.platform != 'win32':
+        return reach_service_mode_posix(adb, first)
     import bridge_goggles2 as bridge
     import goggles_usb
     import winpnp
@@ -602,9 +612,112 @@ def reach_service_mode(adb, first=True):
         time.sleep(2.0)
 
 
+MAC_CABLE = ('On a Mac use a USB-A to USB-C cable (with a USB-C to USB-A adapter if the Mac has only USB-C):\n'
+             '  over a USB-C to USB-C cable the goggles act as the USB host and the Mac cannot see them.')
+
+
+def reach_service_mode_posix(adb, first=True):
+    """macOS / Linux version of reach_service_mode: libusb-1.0, no Windows drivers to set up."""
+    import bridge_goggles2 as bridge
+    import goggles_usb
+    waiting = None
+    last_probe = 0.0
+    silent_since = None
+    silent_line = 0.0
+    adb_since = None
+    busy_rounds = 0
+    while True:
+        if adb.find_goggles():
+            if waiting is not None:
+                say('The goggles are back on USB.')
+            return None
+        try:
+            g = goggles_usb.Goggles.open()
+        except goggles_usb.NotConnected:
+            now = time.monotonic()
+            if waiting is None:
+                waiting = now
+                say('Waiting for the goggles: switch DJI Goggles 3, Goggles 2 or Goggles Integra on and connect '
+                    'them to this computer...' if first else 'Waiting for the goggles on USB...')
+                if sys.platform == 'darwin':
+                    say('  ' + MAC_CABLE)
+            elif now - waiting > 60 and int(now - waiting) % 60 == 0:
+                say('Still no goggles on USB (%s). %s' % (_ago(now - waiting),
+                                                         MAC_CABLE if sys.platform == 'darwin' else ''))
+            adb_since = silent_since = None
+            time.sleep(1.0)
+            continue
+        except goggles_usb.NoDriver as e:
+            raise Fatal(str(e))
+        except goggles_usb.UsbBusy as e:
+            raise Fatal('%s\n  Close DJI Assistant 2 and other DJI programs and run this program again.' % e)
+        if waiting is not None:
+            say('Goggles found on USB.')
+            waiting = None
+            time.sleep(1.5)
+            continue
+        if g.adb_mode:
+            if adb_since is None:
+                adb_since = time.monotonic()
+                say('Service mode is on. Waiting for adb to see the goggles...')
+            waited = time.monotonic() - adb_since
+            if waited > 20 and int(waited) % 20 == 0:
+                adb.kill_server()      # a stale adb server sometimes misses a new device
+            if waited > 120:
+                raise Fatal('The goggles are in service mode but adb does not see them.\n'
+                            '  Unplug the USB cable, plug it in again and run this program again.')
+            time.sleep(1.0)
+            continue
+        adb_since = None
+        log_only('USB link: %s; interfaces: %s' % (g.driver, '; '.join(g.iface_summary)))
+        try:
+            info = g.detect()
+        except goggles_usb.UsbBusy as e:
+            busy_rounds += 1
+            log_only('USB link busy: %s' % e)
+            if busy_rounds == 1 or busy_rounds % 10 == 0:
+                say('Another program is using the goggles over USB. Close DJI Assistant 2 and any other DJI '
+                    'program - this window continues by itself.')
+            time.sleep(2.0)
+            continue
+        model = bridge.model_for(info.get('device_id'))
+        if model:
+            return _bridge_target(model, info.get('firmware'))
+        if not info.get('handshake_ok'):
+            now = time.monotonic()
+            if now - last_probe >= BRIDGE_PROBE_EVERY_S:
+                last_probe = now
+                target = _probe_bridge(g)
+                if target:
+                    return target
+            if silent_since is None:
+                silent_since = now
+                say('The goggles are connected but not answering yet (they may still be starting up). Waiting...')
+            if now - silent_since >= SILENT_HINT_S and (not silent_line or now - silent_line >= REMIND_EVERY_S):
+                silent_line = now
+                say('The goggles are on USB but silent (%s). Switch them on: %s.\n'
+                    '  Goggles 2 / Integra: open More > DJI Virtual Flight.' % (_ago(now - silent_since), POWER_ON))
+            time.sleep(2.0)
+            continue
+        silent_since = None
+        model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
+        say('%s, firmware %s - turning on service mode (temporary, until the goggles are switched off)...'
+            % (model, info.get('firmware')))
+        if 'Goggles 3' not in model:
+            say('Note: this version is tested on DJI Goggles 3. Trying anyway.')
+        try:
+            ok = g.enable(log=lambda s: log_only('    ' + s))
+        except goggles_usb.UsbBusy:
+            continue
+        if not ok:
+            raise Fatal('The goggles refused the service-mode command (firmware %s).\n'
+                        '  Tell us the firmware version: %s' % (info.get('firmware'), ISSUES))
+        time.sleep(2.0)
+
+
 def environment_report():
     lines = ['Shramko Goggles Link %s%s' % (__version__, ' (single file)' if getattr(sys, 'frozen', False) else ''),
-             'Windows: %s' % platform.platform(),
+             'System: %s' % platform.platform(),
              'Processor: %s (%s logical cores)' % (platform.processor(), os.cpu_count())]
     if os.name == 'nt':
         try:
@@ -704,6 +817,10 @@ def main():
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
         except eyepiece_pc.StreamError as e:
+            if sys.platform == 'darwin':
+                raise Fatal('%s\n  The screen could not be captured. Allow screen recording for this terminal in\n'
+                            '  System Settings > Privacy & Security > Screen Recording, then run this program '
+                            'again.' % e)
             raise Fatal('%s\n  This PC could not encode the screen. Update the graphics driver and run this '
                         'program again.' % e)
 
@@ -724,7 +841,13 @@ def run_bridge(target, argv):
     fps = opt('--fps')
     log_dir = Path(LOG['path']).parent if LOG['path'] else Path(os.environ.get('TEMP', '.'))
     try:
-        bridge.run(target['model'], eyepiece_pc.find_ffmpeg(), log_dir, say, console_status, log_only,
+        ffmpeg = eyepiece_pc.find_ffmpeg()
+    except SystemExit:
+        if sys.platform != 'darwin':
+            raise
+        ffmpeg = None                  # ScreenCaptureKit needs no ffmpeg
+    try:
+        bridge.run(target['model'], ffmpeg, log_dir, say, console_status, log_only,
                    want_encoder=opt('--encoder'), want_capture=opt('--capture'),
                    fps=int(fps) if fps else 100)
     except (bridge.BridgeMissing, bridge.NoPipeline) as e:

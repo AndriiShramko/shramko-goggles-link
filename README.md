@@ -45,7 +45,7 @@ DJI goggles have no HDMI input, so you normally cannot show a computer monitor i
 
 | Requirement | Needed | Notes |
 |---|---|---|
-| Windows 10/11, 64-bit | Yes | |
+| Windows 10/11, 64-bit | Yes | or **macOS (experimental, below)** |
 | Graphics card | Any | tried in order: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), then the processor (`libx264`, 60 fps). Tested live: NVIDIA and processor-only; AMD and Intel not yet tried on real hardware |
 | DJI Assistant 2 | No | works with its old driver (`libusb0_dji`), its new one (`libusb0_device`, Assistant from Aug 2023 on) and without it: then Windows' own WinUSB driver is bound to the goggles on the first run. An open DJI Assistant 2 is closed automatically, because it keeps the goggles to itself |
 | **DJI Goggles 3** | **Verified** | the only goggles tested working live today |
@@ -72,6 +72,24 @@ python shramko_goggles_link.py
 ```
 
 The launcher detects the goggles, enables the temporary USB-debug path, installs the receiver and starts streaming. Full agent/developer walkthrough: [AGENT_SETUP.md](AGENT_SETUP.md). You can check the Windows sender on its own, without goggles, with `python eyepiece-pc/selftest.py`.
+
+## macOS (experimental)
+
+Same launcher, both paths, **not yet run on real goggles from a Mac by this project**:
+
+```bash
+git clone https://github.com/AndriiShramko/shramko-goggles-link
+cd shramko-goggles-link
+bash scripts/run_mac.command        # or double-click scripts/run_mac.command in Finder
+```
+
+The first run offers to install `libusb`, `ffmpeg` and `android-platform-tools` with [Homebrew](https://brew.sh), sets up `pyusb` in `work/venv-mac` and fetches goggles-bridge at the pinned commit.
+
+- **Cable: USB-A to USB-C** (with a USB-C to USB-A adapter on a USB-C-only Mac). Over USB-C to USB-C the goggles take the USB host role and the Mac cannot see them.
+- **Screen Recording permission** for Terminal: System Settings > Privacy & Security > Screen Recording.
+- **Goggles 2 / Integra:** open More > DJI Virtual Flight. Capture is goggles-bridge's ScreenCaptureKit helper (macOS 12.3+, needs `xcode-select --install`) or AVFoundation + ffmpeg; Apple VideoToolbox encodes at 20 Mbps. No head tracking.
+- **Goggles 3:** service mode and the receiver as on Windows (adb from Homebrew); the screen is grabbed with AVFoundation and encoded with VideoToolbox, falling back to x264 (60 fps) if the goggles show nothing. Head pose goes to UDP 4242 as on Windows.
+- Logs: `~/Library/Logs/ShramkoGogglesLink`.
 
 **Reset:** everything on the goggles is temporary — **reboot the goggles (power off / on) and they return to stock.** Nothing is written to `/system`.
 

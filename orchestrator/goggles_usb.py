@@ -19,6 +19,7 @@ DUML handshake/enable flow ported from grom-labs/toolya cli/src/usb.rs (AGPL-3.0
 structure of DJI's libusb0 fork follows Ammaar-Alam/goggles-bridge usb_transport.py (GPL-3.0).
 """
 import ctypes as C
+import errno
 import os
 import sys
 import time
@@ -170,9 +171,20 @@ class Libusb0Link:
         try:
             return bytes(self.dev.read(self.ep_in, length, timeout=timeout_ms))
         except usb.core.USBError as e:
-            if e.errno == 110 or 'timeout' in str(e).lower() or getattr(e, 'backend_error_code', None) == -116:
+            if _is_timeout(e):
                 return b''
             raise UsbGone(str(e).strip())
+
+
+def _is_timeout(e):
+    """A read that simply got nothing: libusb0 on Windows (-116 / 110), libusb-1.0 (-7, ETIMEDOUT).
+
+    ETIMEDOUT is 110 on Linux but 60 on macOS, and libusb-1.0 says 'Operation timed out'.
+    """
+    import usb.core
+    text = str(e).lower()
+    return (isinstance(e, getattr(usb.core, 'USBTimeoutError', ())) or e.errno in (110, errno.ETIMEDOUT)
+            or getattr(e, 'backend_error_code', None) in (-116, -7) or 'timeout' in text or 'timed out' in text)
 
 
 def _libusb0_links(dll, wanted):
@@ -339,10 +351,23 @@ class Goggles:
 
     @classmethod
     def _open_libusb1(cls, wanted):
-        """Linux / macOS: PyUSB's default libusb-1.0 backend, one device with all interfaces."""
+        """macOS / Linux: PyUSB's libusb-1.0 backend, one device with all interfaces.
+
+        macOS binds no driver to the goggles' vendor interfaces, so libusb-1.0 claims them directly
+        (as goggles-bridge does). Homebrew puts libusb in /opt/homebrew/lib (Apple silicon) or
+        /usr/local/lib (Intel), which ctypes does not always search.
+        """
         import usb.core
         import usb.util
-        devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID) or [])
+        be = libusb1_backend()
+        if be is None:
+            raise NoDriver(None, 'libusb-1.0 is not installed. '
+                           + ('Install it with: brew install libusb' if sys.platform == 'darwin'
+                              else 'Install it, for example: sudo apt install libusb-1.0-0'))
+        try:
+            devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID, backend=be) or [])
+        except usb.core.USBError as e:
+            raise NoDriver(None, 'libusb-1.0 cannot list USB devices: %s' % e)
         if not devices:
             raise NotConnected('goggles not found (VID 0x2CA3 PID 0x0020) - plugged in?')
 
@@ -351,7 +376,13 @@ class Goggles:
 
         links, summary, adb = [], [], False
         for dev in devices:
-            for intf in dev.get_active_configuration():
+            try:
+                cfg = dev.get_active_configuration()
+            except usb.core.USBError as e:
+                if 'access' in str(e).lower() or e.errno == errno.EACCES:
+                    raise UsbBusy('no permission to open the goggles over USB: %s' % e)
+                continue
+            for intf in cfg:
                 addrs = {ep.bEndpointAddress for ep in intf}
                 summary.append('%d %02x/%02x/%02x' % (intf.bInterfaceNumber, intf.bInterfaceClass,
                                                        intf.bInterfaceSubClass, intf.bInterfaceProtocol))
@@ -492,6 +523,22 @@ class Goggles:
                 log('service mode enabled by cmd_id 0x%02x' % pkt[10])
                 return True
         return False
+
+
+def libusb1_backend():
+    """PyUSB's libusb-1.0 backend, looking in Homebrew's folders too. None when libusb is missing."""
+    import usb.backend.libusb1 as L1
+    be = L1.get_backend()
+    if be is not None:
+        return be
+    for path in ('/opt/homebrew/lib/libusb-1.0.0.dylib', '/opt/homebrew/lib/libusb-1.0.dylib',
+                 '/usr/local/lib/libusb-1.0.0.dylib', '/usr/local/lib/libusb-1.0.dylib',
+                 '/opt/local/lib/libusb-1.0.0.dylib'):
+        if os.path.isfile(path):
+            be = L1.get_backend(find_library=lambda _n, p=path: p)
+            if be is not None:
+                return be
+    return None
 
 
 def _find_dji_dll():

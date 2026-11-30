@@ -11,6 +11,15 @@ Updated: 2026-11-30, version 1.3.0 (source; the published installer is still 1.2
 
 **DJI Goggles Integra / Goggles 2:** built in 1.3.0, experimental - see below.
 
+## 1.3.0: macOS (experimental)
+
+- Start: `scripts/run_mac.command` (installs Homebrew libusb / ffmpeg / android-platform-tools on request, `pyusb` in `work/venv-mac`, goggles-bridge via `scripts/fetch_upstreams.sh`).
+- USB: `goggles_usb` libusb-1.0 path, with Homebrew library lookup and read timeouts recognised on macOS (ETIMEDOUT is 60 there, libusb says "timed out") - before this every timeout looked like an unplug. Launcher: `reach_service_mode_posix` (no Windows driver handling).
+- Goggles 2 / Integra: goggles-bridge's ScreenCaptureKit helper, else AVFoundation + ffmpeg, VideoToolbox 20 Mbps (goggles-bridge's tested Mac settings).
+- Goggles 3: AVFoundation + `h264_videotoolbox` (AUD added with `h264_metadata`), x264 fallback. VideoToolbox cannot be told 1 reference frame / 4-bit `frame_num`; whether the goggles decode it is **unchecked** - if they show nothing, the sender moves on to x264, which is known to work.
+- Checked offline: launcher flow for Goggles 2 (handshake id and V1 probe) and Goggles 3 (enable), Mac pipeline pick with and without Xcode tools, sender self-test (x264). **Not checked on a Mac or with goggles on a Mac.**
+- Also fixed: `eyepiece-pc/selftest.py` (crashed on missing `encoder` / `on_goggles_log`; looked only for `ffprobe.exe`).
+
 ## 1.3.0: Goggles 2 / Integra path (experimental)
 
 - The launcher tells the models apart: the Goggles 3 handshake answer (`id="zv90x"`), and when that gets no answer, a read-only V1 heartbeat + identity exchange (`E3T ZV900` / `ZV901`). The simulator-mode command is not part of the probe.

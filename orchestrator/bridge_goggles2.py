@@ -13,7 +13,9 @@ module adds what the launcher needs around it:
                     WinUSB bound by this program) instead of only DJI driver 5.0.0.7.
   probe_identity()  a read-only V1 heartbeat + identity exchange ('E3T ZV900 ...'), used when the
                     Goggles 3 handshake gets no answer. It never changes the goggles' mode.
-  pick_pipeline()   NVIDIA or AMD encoder with whichever screen capture this ffmpeg build has.
+  pick_pipeline()   Windows: NVIDIA or AMD encoder with whichever screen capture this ffmpeg build has.
+                    macOS: Apple VideoToolbox through ScreenCaptureKit (goggles-bridge's helper,
+                    macOS 12.3+, built with the Xcode command line tools) or AVFoundation + ffmpeg.
   run()             the stream, with the launcher's messages; reconnects by itself.
 
 No head tracking on this path: Virtual Flight sends no head pose to the PC.
@@ -185,8 +187,52 @@ def probe_identity(goggles, seconds=PROBE_SECONDS, log=lambda s: None):
 ENCODER_ALIASES = {'h264_nvenc': 'nvenc', 'nvenc': 'nvenc', 'h264_amf': 'amf', 'amf': 'amf'}
 
 
+MAC = sys.platform == 'darwin'
+MAC_CAPTURES = ('screencapturekit', 'avfoundation')
+
+
+def _pick_mac(ffmpeg, want_capture, fps, log):
+    """macOS: ScreenCaptureKit helper first (lower delay, no ffmpeg needed), then AVFoundation."""
+    _c, engine, _s, _u = load()
+    from goggles_bridge import mac_capture
+    if want_capture and want_capture not in MAC_CAPTURES:
+        raise NoPipeline('On macOS the screen capture is screencapturekit or avfoundation, not "%s"' % want_capture)
+    captures = [want_capture] if want_capture else (
+        list(MAC_CAPTURES) if mac_capture.supported() else ['avfoundation'])
+    problems = []
+    for cap in captures:
+        if cap == 'screencapturekit':
+            try:
+                if not mac_capture.helper_path().is_file():
+                    log('building the ScreenCaptureKit helper (xcrun swiftc)...')
+                mac_capture.build()
+            except Exception as e:  # noqa: BLE001 - no Xcode tools: fall back to AVFoundation
+                problems.append('screencapturekit: %s (install the tools with: xcode-select --install)'
+                                % str(e).splitlines()[0])
+                continue
+        elif not ffmpeg:
+            problems.append('avfoundation: ffmpeg not found (brew install ffmpeg)')
+            continue
+        try:
+            settings = engine.BridgeSettings(dll=Path(''), ffmpeg=Path(ffmpeg or 'ffmpeg'), fps=fps, capture=cap)
+        except ValueError as e:
+            problems.append('%s: %s' % (cap, e))
+            continue
+        problem = engine.check_encoder(settings)
+        log('test encode VideoToolbox + %s: %s' % (cap, problem or 'OK'))
+        if problem is None:
+            return settings
+        problems.append('%s: %s' % (cap, problem.splitlines()[0]))
+    raise NoPipeline('The screen could not be captured and encoded for DJI Goggles 2 / Integra.\n  '
+                     + '\n  '.join(problems)
+                     + '\n  Allow screen recording for this terminal in System Settings > Privacy & Security,'
+                       ' then run this program again.')
+
+
 def pick_pipeline(ffmpeg, want_encoder=None, want_capture=None, fps=100, log=lambda s: None):
     """Return BridgeSettings for the first encoder + capture that encodes a test frame."""
+    if MAC:
+        return _pick_mac(ffmpeg, want_capture, fps, log)
     _c, engine, _s, _u = load()
     if want_encoder:
         encoders = [ENCODER_ALIASES.get(want_encoder.lower())]
@@ -228,9 +274,10 @@ def run(model, ffmpeg, log_dir, say, status, log_only, want_encoder=None, want_c
     if settings is None:
         say('Checking the graphics card encoder...')
         settings = pick_pipeline(ffmpeg, want_encoder, want_capture, fps, log=log_only)
+    vendor = 'Apple VideoToolbox' if settings.capture in MAC_CAPTURES else \
+        {'nvenc': 'NVIDIA', 'amf': 'AMD'}[settings.encoder]
     say('Encoder: %s, screen capture: %s, %d fps, %d Mbps.'
-        % ({'nvenc': 'NVIDIA', 'amf': 'AMD'}[settings.encoder], settings.capture, settings.fps,
-           settings.bitrate_mbps))
+        % (vendor, settings.capture, settings.fps, settings.bitrate_mbps))
     log_path = Path(log_dir) / time.strftime('bridge-%Y%m%d-%H%M%S.jsonl')
     state = {'said': None, 'stats': 0}
 
