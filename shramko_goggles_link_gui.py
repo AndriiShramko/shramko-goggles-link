@@ -214,9 +214,6 @@ class Backend:
             except goggles_usb.NotConnected:
                 time.sleep(1.0)
                 continue
-            except goggles_usb.NoDriver:
-                time.sleep(2.0)
-                continue
             if g.adb_mode:
                 time.sleep(1.0)
                 continue

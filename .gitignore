@@ -9,11 +9,14 @@ dist/
 !goggles-mods/dist/
 !goggles-mods/dist/**
 build/
-installer-out/
 _upstream/
 platform-tools/
 *.h264
 *.mp4
 
-# icon contact sheet, rebuilt by packaging/icon/make_icon.py
+# native helper, built by macos-native/build.sh
+macos-native/sgl-capture
+
+# icon outputs of packaging/icon/make_icon.py other than the master picture
 packaging/icon/sizes-preview.png
+packaging/icon/*.ico

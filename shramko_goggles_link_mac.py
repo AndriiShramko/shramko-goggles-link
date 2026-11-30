@@ -1,6 +1,6 @@
 """Shramko Goggles Link (macOS) - plug in the goggles, see your Mac's screen.
 
-The macOS counterpart of shramko_goggles_link.py. Run it and it does the rest:
+The console version (the app, shramko_goggles_link_gui.py, has a window). Run it and it does the rest:
 
   1. waits for DJI Goggles 3 on USB (plug them in in any order);
   2. reaches the goggles directly through libusb - macOS needs no DJI driver and none to install;
@@ -13,11 +13,8 @@ The macOS counterpart of shramko_goggles_link.py. Run it and it does the rest:
     python3 shramko_goggles_link_mac.py            # the normal run
     python3 shramko_goggles_link_mac.py --selfcheck
 
-Before the first run (one time):
-    brew install ffmpeg libusb android-platform-tools
-    pip3 install pyusb
-and grant Screen Recording permission to your terminal (System Settings -> Privacy & Security ->
-Screen Recording) so ffmpeg can capture the screen.
+Before the first run: run Install.command once (it sets up Python, ffmpeg, libusb and adb without
+Homebrew), and allow Screen Recording for your terminal (System Settings > Privacy & Security).
 
 AGPL-3.0-or-later.
 """
@@ -135,7 +132,7 @@ def selfcheck():
             say('PASS  ffmpeg: %s (encoders: %s)' % (ff, ', '.join(have)))
         else:
             ok = False
-            say('FAIL  ffmpeg: %s has no software encoder (found: %s). Try `brew install ffmpeg`.'
+            say('FAIL  ffmpeg: %s has no software encoder (found: %s). Run Install.command.'
                 % (ff, ', '.join(have) or 'none'))
     except BaseException as e:  # noqa: BLE001
         ok = False
@@ -151,12 +148,12 @@ def selfcheck():
         import usb.core  # noqa: F401
         found = macusb.libusb_backend()
         say('%s  pyusb + libusb: %s' % (('PASS', 'libusb-1.0 found') if found else
-                                         ('FAIL', 'PyUSB ok but libusb not found - `brew install libusb`')))
+                                         ('FAIL', 'PyUSB ok but libusb not found - run Install.command')))
         if not found:
             ok = False
     except BaseException as e:  # noqa: BLE001
         ok = False
-        say('FAIL  pyusb/libusb: %s (run `pip3 install pyusb` and `brew install libusb`)' % e)
+        say('FAIL  pyusb/libusb: %s (run Install.command)' % e)
     try:
         mods = [m for m in deploy.MODS + ['natartos_loader.so', 'eyepiece_bridge', 'inject.sh']
                 if not (deploy.DIST / m).is_file()]
@@ -332,11 +329,6 @@ def reach_service_mode(adb, first=True):
             g = goggles_usb.Goggles.open()
         except goggles_usb.NotConnected:
             time.sleep(1.0)
-            continue
-        except goggles_usb.NoDriver as e:
-            # On macOS libusb needs no driver; this means the control interface could not be read.
-            log_only('USB open issue: %s' % e)
-            time.sleep(2.0)
             continue
         if g.adb_mode:
             time.sleep(1.0)

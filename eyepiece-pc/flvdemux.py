@@ -128,13 +128,3 @@ class NativeDemuxer:
             out.append((au, bool(flags & 1)))
         return out
 
-
-class RawDemuxer:
-    """The original behaviour: split a raw Annex-B stream at AUDs (one frame of delay)."""
-
-    def __init__(self):
-        from annexb import AccessUnitSplitter, is_idr
-        self.split, self.is_idr = AccessUnitSplitter(), is_idr
-
-    def feed(self, data):
-        return [(au, self.is_idr(au)) for au in self.split.feed(data)]

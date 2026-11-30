@@ -1,17 +1,9 @@
-"""macOS USB inspection for the launcher - the counterpart of winpnp.py on Windows.
+"""USB inspection for the launcher and the app (macOS).
 
-Windows learns everything about the goggles from Plug-and-Play (SetupAPI/CfgMgr): which device is
-present, which driver sits on each interface, which mode the goggles are in. macOS has no equivalent
-registry of per-interface drivers, and it does not need one: libusb reaches the goggles' vendor
-interfaces directly, with no driver to install or swap. So this module answers the few questions the
-launcher actually asks - is the goggles device present, in which mode, under what name, and is
-something else holding it - using libusb (through PyUSB) plus `system_profiler` for friendly names.
-
-What it deliberately does NOT do (and why it is safe to leave out on macOS):
-  - bind or swap a USB driver: libusb needs none for a vendor interface on macOS;
-  - detect/close DJI Assistant: killing another app is the user's call, so the launcher just asks
-    the user to close it (see dji_assistant_processes / close_dji_assistant below);
-  - list goggles seen in the past: macOS keeps no such list that is cheap to read.
+Answers the few questions they ask - is the goggles device present, in which mode, under what name,
+and is something else holding it - using libusb (through PyUSB), plus `system_profiler` for the
+display names in the log. macOS attaches no driver to the goggles' vendor interfaces, so there is
+nothing to install or swap: libusb reaches them directly.
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
@@ -89,7 +81,7 @@ def _string(dev, index):
 
 
 def usb_kind(name):
-    """'goggles' | 'other' | 'unknown' from a DJI product name (same rule as winpnp.usb_kind)."""
+    """'goggles' | 'other' | 'unknown' from a DJI product name."""
     low = (name or '').strip().lower()
     if 'goggle' in low:
         return 'goggles'
@@ -112,7 +104,7 @@ def _interfaces(dev):
 
 
 def _mode_from_interfaces(ifaces):
-    """'stock' | 'adb' | 'unknown' from the interface list (mirrors winpnp.mode).
+    """'stock' | 'adb' | 'unknown' from the interface list.
 
     Stock goggles expose bulk interfaces MI_03..MI_07; in service (ADB) mode the device
     re-enumerates as a serial port plus the ADB interface (class ff/42/01) only.
@@ -130,8 +122,8 @@ def _mode_from_interfaces(ifaces):
 def inventory():
     """Every USB device right now: list of {vid, pid, name, serial, is_dji}.
 
-    Whole devices only (libusb enumerates devices, not per-interface nodes like Windows), which is
-    exactly what the 'what appeared on USB' messages want. Product names are read best-effort.
+    Whole devices, which is what the 'what appeared on USB' messages want. Product names are read
+    best-effort.
     """
     if not have_pyusb():
         return []
@@ -171,9 +163,8 @@ def find_goggles():
     """Return {present, mode, name, busy, interfaces} for the goggles, or present=False.
 
     mode is 'absent' | 'stock' | 'adb' | 'unknown'. 'busy' is True when the goggles are on USB but
-    their configuration could not be read (another program holds them). The goggles are picked the
-    way Windows picks them: among DJI 2CA3:0020 devices, the one that calls itself "Goggles..." wins,
-    an unknown-named one is accepted (it reports its real model later over DUML), and a device that
+    their configuration could not be read (another program holds them). Among DJI 2CA3:0020 devices,
+    the one that calls itself "Goggles..." wins, an unknown-named one is accepted (it reports its real model later over DUML), and a device that
     is clearly a drone or controller is never taken.
     """
     absent = dict(present=False, mode='absent', name='', busy=False, interfaces=[])
@@ -224,23 +215,6 @@ def display_adapters():
         return out or ['(unknown)']
     except Exception:  # noqa: BLE001
         return ['(unknown)']
-
-
-# ---- kept so the launcher can call them uniformly; on macOS they are intentionally no-ops --------
-
-def dji_assistant_processes():
-    """Windows auto-closes DJI Assistant 2 (it keeps the goggles to itself). On macOS we never kill
-    another app for the user, so this reports none and the launcher asks the user to close it."""
-    return []
-
-
-def close_dji_assistant(log=print):
-    return 0, 0
-
-
-def known_goggles():
-    """macOS keeps no cheap list of USB devices seen in the past."""
-    return []
 
 
 if __name__ == '__main__':

@@ -1,16 +1,24 @@
 #!/bin/bash
-# Build the goggles-side Eyepiece receiver from natartos PR #5 sources using the
-# Android NDK clang on Windows. Output: dist/ (loader + overlay hook + bridge).
+# Build the goggles-side Eyepiece receiver from natartos PR #5 sources using the Android NDK clang
+# on macOS. Output: dist/ (loader + overlay hook + bridge). Only needed to rebuild the receiver;
+# the prebuilt binaries are committed in dist/.
 #
-#   SRC  = natartos checkout (eyepiece branch)
-#   NDK  = Android NDK r26+ for Windows
+#   SRC     natartos checkout (default: ../_upstream/natartos, see scripts/fetch_upstreams.sh)
+#   NDKBIN  bin folder of the Android NDK r26+ toolchain (default: the newest NDK that Android
+#           Studio installed under ~/Library/Android/sdk/ndk)
 # Part of Shramko Goggles Link (AGPL-3.0-or-later).
 set -e
-SRC="${SRC:-/c/dev/_upstream/natartos}"
-NDKBIN="${NDKBIN:-/c/dev/_tools/android-ndk-r26d/toolchains/llvm/prebuilt/windows-x86_64/bin}"
-OUT="${OUT:-$(cd "$(dirname "$0")" && pwd)/dist}"
-CLANG="$NDKBIN/aarch64-linux-android28-clang.cmd"
-STRIP="$NDKBIN/llvm-strip.exe"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="${SRC:-$HERE/../_upstream/natartos}"
+if [ -z "${NDKBIN:-}" ]; then
+  NDK="$(ls -d "$HOME"/Library/Android/sdk/ndk/* 2>/dev/null | sort | tail -1)"
+  NDKBIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+fi
+OUT="${OUT:-$HERE/dist}"
+CLANG="$NDKBIN/aarch64-linux-android28-clang"
+STRIP="$NDKBIN/llvm-strip"
+[ -x "$CLANG" ] || { echo "Android NDK not found (set NDKBIN to its toolchains/llvm/prebuilt/darwin-x86_64/bin)"; exit 1; }
+[ -d "$SRC" ] || { echo "natartos sources not found at $SRC (run scripts/fetch_upstreams.sh)"; exit 1; }
 mkdir -p "$OUT"
 
 MOD_CFLAGS="-shared -fPIC -O2 -fno-builtin -nostdlib -I$SRC/include -I$SRC/mods"
@@ -39,4 +47,4 @@ echo "== eyepiece_bridge =="
 
 echo "== dist =="
 ls -la "$OUT"
-cd "$OUT" && sha256sum * 2>/dev/null | tee SHA256SUMS.txt
+cd "$OUT" && rm -f SHA256SUMS.txt && shasum -a 256 * | tee SHA256SUMS.txt

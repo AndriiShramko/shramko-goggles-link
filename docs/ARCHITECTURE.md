@@ -1,3 +1,5 @@
+> Design notes of the original (Windows) project, kept for the parts that apply unchanged here: the goggles side, the Eyepiece protocol and the service-mode flow. The Mac side of this fork (capture, encoding, USB, app) is described in the [README](../README.md).
+
 # Архитектура
 
 Один лаунчер, два пути. Выбор пути по модели очков.

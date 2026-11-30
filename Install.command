@@ -100,7 +100,7 @@ cp "$HERE/macos-app/run.command"         "$B/Contents/Resources/run.command"
 cp "$HERE/macos-app/AppIcon.icns"        "$B/Contents/Resources/AppIcon.icns"
 ( cd "$HERE" && tar --exclude='__pycache__' --exclude='.git' \
     -cf - shramko_goggles_link_mac.py shramko_goggles_link_gui.py orchestrator eyepiece-pc goggles-mods docs \
-          README-macos.md README.md LICENSE NOTICE THIRD_PARTY.md ) \
+          README.md LICENSE NOTICE THIRD_PARTY.md ) \
   | ( cd "$B/Contents/Resources/app" && tar -xf - )
 chmod 755 "$B/Contents/MacOS/ShramkoGogglesLink" "$B/Contents/Resources/run.command"
 

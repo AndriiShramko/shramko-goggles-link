@@ -1,11 +1,11 @@
-"""Deploy the Eyepiece receiver to a rooted DJI Goggles 3 and stream the PC screen.
+"""Deploy the Eyepiece receiver to a rooted DJI Goggles 3 and stream the Mac screen.
 
 Assumes ADB root is already enabled (see goggles_usb.enable()). Ports toolya's
 natartos install flow (grom-labs/toolya cli/src/natartos.rs, selinux.rs, AGPL-3.0):
 SELinux permissive via devmem, remount /vendor rw, push loader + mods + bridge,
 enable mods, inject the loader into dji_glasses, start the bridge, adb forward.
 
-Then runs ../eyepiece-pc/eyepiece_pc.py so the monitor appears in the goggles.
+Then runs ../eyepiece-pc/eyepiece_pc.py so the screen appears in the goggles.
 
 Verified live 2026-11-28 on DJI Goggles 3 fw 01.00.1400: ~100 fps, head tracking.
 """
@@ -36,28 +36,19 @@ MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
 
 
-NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-# No mDNS discovery: without it adb opens no network socket, so Windows Firewall has nothing to ask about.
+# No mDNS discovery: without it adb opens no network socket, so the firewall has nothing to ask about.
 ADB_ENV = dict(os.environ, ADB_MDNS='0')
 
 
 def _adb_candidates(explicit):
-    """adb locations to try, in order, for whatever OS this is."""
-    yield explicit
-    yield os.environ.get('SHRAMKO_ADB')
-    if sys.platform == 'win32':
-        yield bundled_exe('adb.exe')
-        yield r'C:\dev\_tools\platform-tools\adb.exe'
-    else:
-        yield bundled_exe('adb')                                   # frozen build next to the app
-        home = os.path.expanduser('~')
-        if sys.platform == 'darwin':
-            yield '/opt/homebrew/bin/adb'                          # Apple-silicon Homebrew
-            yield '/usr/local/bin/adb'                             # Intel Homebrew
-            yield os.path.join(home, 'Library/Android/sdk/platform-tools/adb')
-        else:
-            yield os.path.join(home, 'Android/Sdk/platform-tools/adb')
-    yield 'adb'                                                    # anything on PATH, last
+    """adb locations to try, in order."""
+    home = os.path.expanduser('~')
+    return [explicit, os.environ.get('SHRAMKO_ADB'),
+            bundled_exe('adb'),                                             # inside the built app
+            os.path.join(home, 'Library/Application Support/ShramkoGogglesLink/bin/adb'),   # installer
+            '/opt/homebrew/bin/adb', '/usr/local/bin/adb',                  # Homebrew
+            os.path.join(home, 'Library/Android/sdk/platform-tools/adb'),   # Android Studio
+            'adb']                                                          # anything on PATH
 
 
 def find_adb(explicit=None):
@@ -65,13 +56,11 @@ def find_adb(explicit=None):
         if not c:
             continue
         try:
-            subprocess.run([c, 'version'], capture_output=True, check=True, env=ADB_ENV, creationflags=NO_WINDOW)
+            subprocess.run([c, 'version'], capture_output=True, check=True, env=ADB_ENV)
             return c
         except (OSError, subprocess.CalledProcessError):
             continue
-    hint = ('`brew install android-platform-tools` or set SHRAMKO_ADB'
-            if sys.platform != 'win32' else 'set SHRAMKO_ADB or install platform-tools')
-    raise SystemExit('adb not found; ' + hint)
+    raise SystemExit('adb not found; run Install.command, or set SHRAMKO_ADB')
 
 
 class Adb:
@@ -85,7 +74,7 @@ class Adb:
         cmd = [self.adb] + (['-s', self.serial] if targeted and self.serial else []) + list(args)
         try:
             return subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace',
-                                  timeout=timeout, env=ADB_ENV, creationflags=NO_WINDOW)
+                                  timeout=timeout, env=ADB_ENV)
         except subprocess.TimeoutExpired:
             return subprocess.CompletedProcess(cmd, 124, '', 'adb timed out after %d s' % timeout)
 
@@ -96,7 +85,7 @@ class Adb:
         return (r.stdout or '') + (r.stderr or '')
 
     def push(self, local, remote):
-        # local must be a native Windows path; remote stays literal
+        # local is a path on this Mac; remote stays literal
         r = self._run(['push', str(local), remote], timeout=120)
         if r.returncode:
             raise RuntimeError('push %s -> %s failed: %s' % (local, remote, r.stderr))
@@ -126,7 +115,7 @@ class Adb:
                 return s
         for s, _d in ready:       # description did not say: ask the device itself
             r = subprocess.run([self.adb, '-s', s, 'shell', 'pidof dji_glasses'], capture_output=True, text=True,
-                               env=ADB_ENV, creationflags=NO_WINDOW)
+                               env=ADB_ENV)
             if (r.stdout or '').strip():
                 self.serial = s
                 return s
@@ -139,8 +128,7 @@ class Adb:
         """Raw bytes of a shell command's output (adb exec-out does no line-ending translation)."""
         full = [self.adb] + (['-s', self.serial] if self.serial else []) + ['exec-out', cmd]
         try:
-            return subprocess.run(full, capture_output=True, timeout=timeout, env=ADB_ENV,
-                                  creationflags=NO_WINDOW).stdout or b''
+            return subprocess.run(full, capture_output=True, timeout=timeout, env=ADB_ENV).stdout or b''
         except subprocess.TimeoutExpired:
             return b''
 
@@ -281,7 +269,7 @@ def deploy(adb, log=print):
 
 
 def main():
-    p = argparse.ArgumentParser(description='Deploy Eyepiece to Goggles 3 and stream the PC screen.')
+    p = argparse.ArgumentParser(description='Deploy Eyepiece to Goggles 3 and stream the Mac screen.')
     p.add_argument('--adb')
     p.add_argument('--no-stream', action='store_true', help='deploy only, do not start the sender')
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')

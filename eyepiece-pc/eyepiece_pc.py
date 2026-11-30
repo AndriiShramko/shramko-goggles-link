@@ -1,21 +1,19 @@
-"""eyepiece-pc: stream the Windows desktop into DJI Goggles 3 (Eyepiece receiver).
+"""eyepiece-pc: stream the Mac's screen into DJI Goggles 3 (Eyepiece receiver).
 
-Screen capture -> H.264 1080p -> Annex-B access units -> Eyepiece protocol over TCP
+Screen capture -> H.264 1080p -> one access unit per picture -> Eyepiece protocol over TCP
 (adb-forwarded to the goggles). Head pose coming back is forwarded to opentrack (UDP 4242).
 
-It works on any PC, not only on the one it was written on:
-  - the encoder is picked by trying them for real: NVIDIA (h264_nvenc), AMD (h264_amf),
-    Intel (h264_qsv), then software x264 which needs no particular graphics card;
-  - the screen grabber is picked the same way: Desktop Duplication (ddagrab), then GDI;
+  - the pipeline is picked by trying them for real, fastest first: the native helper
+    (ScreenCaptureKit + VideoToolbox), ffmpeg with VideoToolbox, ffmpeg with software x264;
   - a choice only counts once the goggles report frames on their display; if they do not,
-    the next encoder is tried;
+    the next pipeline is tried;
   - when the capture stops (resolution change, a game taking the screen, the lock screen)
     the stream is started again instead of ending.
 
 Usage:
-    python eyepiece_pc.py                      # desktop -> 127.0.0.1:42420
-    python eyepiece_pc.py --source test        # synthetic moving pattern
-    python eyepiece_pc.py --encoder libx264 --capture gdigrab
+    python3 eyepiece_pc.py                      # desktop -> 127.0.0.1:42420
+    python3 eyepiece_pc.py --source test        # synthetic moving pattern (works without a Mac)
+    python3 eyepiece_pc.py --encoder libx264
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
@@ -34,44 +32,28 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
-from annexb import AccessUnitSplitter, is_idr  # noqa: E402,F401
-from flvdemux import FlvDemuxer, NativeDemuxer, RawDemuxer  # noqa: E402
+from flvdemux import FlvDemuxer, NativeDemuxer  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 
-IS_WIN = sys.platform == 'win32'
-IS_MAC = sys.platform == 'darwin'
+# Pipelines, fastest first; each is only used once the goggles really display its frames, otherwise
+# the next one is tried (see run()):
+#   sck + vt_native             the native helper (macos-native/): ScreenCaptureKit scales the screen
+#                               to 1080p on the GPU and VideoToolbox encodes it in its low-latency
+#                               mode (1 reference frame, no reordering) - no ffmpeg involved
+#   avfoundation + videotoolbox ffmpeg grab, Apple hardware encoder
+#   avfoundation + libx264      ffmpeg grab, software encoder - the stream verified on Goggles 3
+ENCODERS = ['vt_native', 'h264_videotoolbox', 'libx264']
+CAPTURES = ['sck', 'avfoundation']
+PIPELINES = [('sck', 'vt_native'), ('avfoundation', 'h264_videotoolbox'), ('avfoundation', 'libx264')]
 
-# The encoder and the screen grabber are platform-specific. On every platform the software x264
-# path is kept last as the always-works fallback the goggles' decoder is known to accept.
-if IS_MAC:
-    # macOS pipelines, fastest first; each is only used once the goggles really display its frames,
-    # otherwise the next one is tried (see run()):
-    #   sck + vt_native             the native helper (macos-native/): ScreenCaptureKit scales the
-    #                               screen to 1080p on the GPU and VideoToolbox encodes it in its
-    #                               low-latency mode (1 reference frame, no reordering) - no ffmpeg
-    #   avfoundation + videotoolbox ffmpeg grab, Apple hardware encoder
-    #   avfoundation + libx264      ffmpeg grab, software encoder - the stream verified on Goggles 3
-    ENCODERS = ['vt_native', 'h264_videotoolbox', 'libx264']
-    CAPTURES = ['sck', 'avfoundation']
-    MAC_PIPELINES = [('sck', 'vt_native'), ('avfoundation', 'h264_videotoolbox'), ('avfoundation', 'libx264')]
-elif IS_WIN:
-    ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
-    CAPTURES = ['ddagrab', 'gdigrab']
-else:  # Linux and the rest: software encode + X11 grab
-    ENCODERS = ['h264_nvenc', 'libx264']
-    CAPTURES = ['x11grab']
-
-ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel',
-                 'vt_native': 'native capture + VideoToolbox',
+ENCODER_NAMES = {'vt_native': 'native capture + VideoToolbox',
                  'h264_videotoolbox': 'Apple VideoToolbox', 'libx264': 'processor (x264)'}
 
-# How pictures are framed on the pipe from the encoder. A raw H.264 stream ('raw') can only release
-# a picture when the next one starts, which costs one frame interval of latency; FLV ('flv') carries
-# each picture's length, so it is forwarded at once (see flvdemux.py). Windows keeps the framing it
-# was verified with.
-FRAMING = os.environ.get('SHRAMKO_FRAMING') or ('raw' if IS_WIN else 'flv')
+# ffmpeg's output is FLV: it carries each picture's length, so a picture is forwarded the moment it
+# is encoded. A raw H.264 stream could only release a picture when the next one starts, which costs
+# one frame interval of latency (see flvdemux.py).
 
 # Option sets tried in order for a grabber + encoder pair; the first one this ffmpeg build accepts is
 # used. 'cap' goes before the input, 'enc' after the encoder's own arguments. Newer ffmpeg builds
@@ -98,8 +80,6 @@ def _variant(capture, encoder, index=None):
 
 def find_capture_helper():
     """Path of the native macOS capture helper (sgl-capture), or None when it was not built."""
-    if not IS_MAC:
-        return None
     here = Path(__file__).resolve().parent
     for c in [os.environ.get('SHRAMKO_CAPTURE_HELPER'), bundled_exe('sgl-capture'),
               str(here.parent / 'macos-native' / 'sgl-capture'),
@@ -107,22 +87,15 @@ def find_capture_helper():
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
             return c
     return None
-SOFTWARE_FPS = 60          # x264 on the processor: 60 frames per second is what most PCs keep up with
+SOFTWARE_FPS = 60          # x264 on the processor: 60 frames per second is a safe default
 
-if IS_WIN:
-    _FFMPEG_EXTRA = [bundled_exe('ffmpeg.exe'),   # frozen build: ffmpeg.exe next to the app; None in dev
+# A bundled copy (frozen build), the override, the installer's copy, then the usual install spots.
+FFMPEG_CANDIDATES = [bundled_exe('ffmpeg'),
                      os.environ.get('SHRAMKO_FFMPEG', ''),
-                     r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
-                     r'C:\ffmpeg\bin\ffmpeg.exe']
-else:
-    # macOS / Linux: a bundled copy (frozen build), the env override, then the usual install spots.
-    _FFMPEG_EXTRA = [bundled_exe('ffmpeg'),
-                     os.environ.get('SHRAMKO_FFMPEG', ''),
+                     os.path.expanduser('~/Library/Application Support/ShramkoGogglesLink/bin/ffmpeg'),
                      '/opt/homebrew/bin/ffmpeg',    # Apple-silicon Homebrew
                      '/usr/local/bin/ffmpeg',       # Intel Homebrew / manual install
                      '/opt/local/bin/ffmpeg']       # MacPorts
-FFMPEG_CANDIDATES = _FFMPEG_EXTRA
-NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)   # 0 on macOS/Linux - no effect there
 
 
 def _stopped(args):
@@ -146,8 +119,7 @@ def find_ffmpeg(explicit=None):
     w = shutil.which('ffmpeg')
     if w and Path(w).stat().st_size > 0:
         return w
-    hint = 'set SHRAMKO_FFMPEG or `brew install ffmpeg`' if not IS_WIN else 'set SHRAMKO_FFMPEG'
-    raise SystemExit('ffmpeg not found; ' + hint)
+    raise SystemExit('ffmpeg not found; run Install.command, or set SHRAMKO_FFMPEG')
 
 
 def avfoundation_screen_index(ffmpeg, display=0):
@@ -178,41 +150,27 @@ def avfoundation_screen_index(ffmpeg, display=0):
     return str(display)        # last resort: let ffmpeg try the bare number
 
 
-def _encoder_args(encoder, fps, mbit, keyframe_s, extra=(), framing='raw'):
+def _encoder_args(encoder, fps, mbit, keyframe_s, extra=()):
     """Encoder settings the goggles' hardware decoder accepts.
 
     1 reference frame, no B-frames, real IDRs on a fixed period (the receiver waits for an IDR
-    before decoding), an access unit delimiter before each picture, constant bitrate, low latency.
+    before decoding), constant bitrate, low latency. The access unit delimiter the decoder wants
+    before each picture is added by flvdemux.
     """
     bitrate = mbit * 1_000_000
     vbv = max(bitrate * 2 // fps, 200_000)
     period = fps * keyframe_s
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv)]
     gop = ['-g', str(period), '-force_key_frames', 'expr:not(mod(n,%d))' % period]
-    if encoder == 'h264_nvenc':
-        return (['-c:v', 'h264_nvenc', '-preset', 'p1', '-tune', 'ull', '-rc', 'cbr', '-zerolatency', '1',
-                 '-delay', '0', '-profile:v', 'high', '-level:v', '5.1'] + rate +
-                ['-bf', '0', '-refs', '1', '-forced-idr', '1', '-aud', '1'] + gop)
-    if encoder == 'h264_amf':
-        return (['-c:v', 'h264_amf', '-usage', 'ultralowlatency', '-quality', 'speed', '-rc', 'cbr',
-                 '-latency', '1', '-profile:v', 'high', '-level', '5.1'] + rate +
-                ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-header_spacing', str(period)] + gop)
     if encoder == 'h264_videotoolbox':
-        # Apple hardware H.264 (opt-in). VideoToolbox manages its own reference frames, so `-refs 1`
-        # is not exposed; what it can be told is: no B-frames (-bf 0), real IDRs on the keyframe
-        # period (-forced-idr 1 + the -force_key_frames expr in `gop`), low latency (-realtime 1),
-        # constant bitrate. VideoToolbox does NOT emit access unit delimiters and has no -aud option,
-        # so the AUDs the sender splits on are inserted afterwards with the h264_metadata bitstream
-        # filter. If the goggles show nothing with it, the launcher falls back to libx264 (the 'blind'
-        # path); when it is not forced, libx264 runs first anyway and this path is unused.
-        aud = ['-bsf:v', 'h264_metadata=aud=insert'] if framing == 'raw' else []   # flvdemux adds it
+        # Apple hardware H.264. VideoToolbox manages its own reference frames; what it can be told
+        # is: no B-frames (-bf 0), real IDRs on the keyframe period (-forced-idr 1 + the
+        # -force_key_frames expr in `gop`), low latency (-realtime 1), and - on ffmpeg builds that
+        # know the option, see VARIANTS - a single reference frame. If the goggles show nothing with
+        # it, run() moves on to libx264.
         return (['-c:v', 'h264_videotoolbox', '-profile:v', 'high', '-level:v', '5.1',
                  '-realtime', '1', '-allow_sw', '0'] + rate +
-                ['-bf', '0', '-forced-idr', '1'] + list(extra) + aud + gop)
-    if encoder == 'h264_qsv':
-        return (['-c:v', 'h264_qsv', '-preset', 'veryfast', '-async_depth', '1', '-look_ahead', '0',
-                 '-low_delay_brc', '1', '-profile:v', 'high'] + rate +
-                ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-idr_interval', '0'] + gop)
+                ['-bf', '0', '-forced-idr', '1'] + list(extra) + gop)
     if encoder == 'libx264':
         x264 = ('aud=1:keyint=%d:min-keyint=%d:scenecut=0:ref=1:bframes=0:nal-hrd=cbr:force-cfr=1:'
                 'repeat-headers=1' % (period, period))
@@ -222,43 +180,30 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, extra=(), framing='raw'):
 
 
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
-                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', variant=None, framing=None):
-    """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write H.264."""
-    framing = framing or FRAMING
+                    encoder='libx264', capture='avfoundation', out='pipe:1', variant=None):
+    """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write FLV-framed H.264."""
     var = _variant(capture, encoder, variant)
-    fit = ('scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,'
-           'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, WIDTH, HEIGHT))
-    # macOS / X11: convert straight to the encoder's own pixel format while scaling (one pass, not two)
+    # convert straight to the encoder's own pixel format while scaling (one pass, not two)
     pix = 'yuv420p' if encoder == 'libx264' else 'nv12'
-    fit1 = ('scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,format=%s,'
-            'pad=%d:%d:(ow-iw)/2:(oh-ih)/2' % (WIDTH, HEIGHT, pix, WIDTH, HEIGHT))
+    fit = ('scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,format=%s,'
+           'pad=%d:%d:(ow-iw)/2:(oh-ih)/2' % (WIDTH, HEIGHT, pix, WIDTH, HEIGHT))
     cmd = [ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error']
     if source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
-                '-vf', 'format=nv12']
-    elif capture == 'avfoundation':
-        # macOS screen capture. The input is an avfoundation device index, not the display number.
+                '-vf', 'format=%s' % pix]
+    else:
+        # The input is an avfoundation device index, not the display number.
         screen = avfoundation_screen_index(ffmpeg, display)
         cmd += var['cap'] + ['-f', 'avfoundation', '-capture_cursor', '1', '-capture_mouse_clicks', '0',
-                             '-framerate', str(fps), '-i', '%s:none' % screen, '-vf', fit1]
-    elif capture == 'x11grab':
-        cmd += ['-f', 'x11grab', '-framerate', str(fps), '-draw_mouse', '1',
-                '-i', os.environ.get('DISPLAY', ':0'), '-vf', fit1]
-    elif capture == 'gdigrab':
-        cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', fit]
-    else:
-        cmd += ['-f', 'lavfi', '-i', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1' % (display, fps),
-                '-vf', 'hwdownload,format=bgra,' + fit]
+                             '-framerate', str(fps), '-i', '%s:none' % screen, '-vf', fit]
     cmd += ['-r', str(fps), '-fps_mode', 'cfr', '-an']
-    cmd += _encoder_args(encoder, fps, mbit, keyframe_s, extra=var['enc'], framing=framing)
+    cmd += _encoder_args(encoder, fps, mbit, keyframe_s, extra=var['enc'])
     cmd += ['-flush_packets', '1']
     if frames:
         cmd += ['-frames:v', str(frames)]
     if out == 'null':
         return cmd + ['-f', 'null', '-']
-    if framing == 'flv':
-        return cmd + ['-flvflags', 'no_duration_filesize+no_metadata', '-f', 'flv', out]
-    return cmd + ['-f', 'h264', out]
+    return cmd + ['-flvflags', 'no_duration_filesize+no_metadata', '-f', 'flv', out]
 
 
 def native_command(helper, fps, mbit, display, keyframe_s, frames=0):
@@ -289,7 +234,7 @@ def probe(ffmpeg, source, capture, encoder, fps, display):
     err = ''
     for index, cmd in cmds:
         try:
-            r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+            r = subprocess.run(cmd, capture_output=True, timeout=25)
         except subprocess.TimeoutExpired:
             err = 'no frames within 25 s'
             continue
@@ -305,37 +250,23 @@ def probe(ffmpeg, source, capture, encoder, fps, display):
 
 
 def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=None, log=print, allowed=None):
-    """Yield (capture, encoder) pairs that really produce frames on this PC, best first.
+    """Yield (capture, encoder) pairs that really produce frames on this Mac, best first.
 
     `allowed` (a list of encoder names) narrows the choice without forcing a single encoder.
     """
     def usable(encoder):
         return (not want_encoder or encoder == want_encoder) and (not allowed or encoder in allowed)
 
-    if IS_MAC and source != 'test':
-        pairs = [(c, e) for c, e in MAC_PIPELINES if usable(e) and (not want_capture or c == want_capture)]
-        for capture, encoder in pairs:
-            fps = SOFTWARE_FPS if encoder == 'libx264' else 100
-            ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
-            log('  try %-12s + %-17s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
-            if ok:
-                yield capture, encoder
-        return
-    encoders = [e for e in ENCODERS if usable(e) and e != 'vt_native']
-    captures = [want_capture] if want_capture else [c for c in CAPTURES if c != 'sck']
-    if source == 'test':
-        captures = ['test']
-    found = False
-    for capture in captures:
-        for encoder in encoders:
-            fps = SOFTWARE_FPS if encoder == 'libx264' else 100
-            ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
-            log('  try %-8s + %-10s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
-            if ok:
-                found = True
-                yield capture, encoder
-        if found and not want_capture:
-            return          # the first grabber that works is enough; the second is only a fallback
+    if source == 'test':                      # synthetic pattern: ffmpeg encoders only, no screen grab
+        pairs = [('test', e) for e in ENCODERS if e != 'vt_native' and usable(e)]
+    else:
+        pairs = [(c, e) for c, e in PIPELINES if usable(e) and (not want_capture or c == want_capture)]
+    for capture, encoder in pairs:
+        fps = SOFTWARE_FPS if encoder == 'libx264' else 100
+        ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
+        log('  try %-12s + %-17s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
+        if ok:
+            yield capture, encoder
 
 
 class OpentrackForwarder:
@@ -404,7 +335,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     else:
         cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
                               frames=args.frames, encoder=encoder, capture=capture)
-        demux = FlvDemuxer() if FRAMING == 'flv' else RawDemuxer()
+        demux = FlvDemuxer()
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -424,8 +355,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         t = threading.Thread(target=reader_loop, args=(sock, stats, opentrack, stop, args.on_goggles_log),
                              daemon=True)
         t.start()
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                                creationflags=NO_WINDOW)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         t0 = time.monotonic()
         last = t0
         confirmed = False
@@ -506,7 +436,7 @@ def session(args, ffmpeg, capture, encoder, fps):
 def run(args, log=print):
     """Keep the picture in the goggles: pick a working pipeline, restart it when capture stops."""
     ffmpeg = find_ffmpeg(args.ffmpeg)
-    log('Choosing how to grab and encode the screen on this PC...')
+    log('Choosing how to grab and encode the screen on this Mac...')
     pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log,
                                   allowed=getattr(args, 'encoders', None))
     total = dict(sent=0, shown=0, sessions=0)
@@ -552,7 +482,7 @@ def run(args, log=print):
                     break
             time.sleep(1.0)
     raise StreamError('could not get a picture into the goggles with any encoder (tried: %s)'
-                      % (', '.join(tried) or 'none worked on this PC'))
+                      % (', '.join(tried) or 'none worked on this Mac'))
 
 
 def utf8_line_output():
@@ -565,13 +495,13 @@ def utf8_line_output():
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description='Stream the PC screen into DJI Goggles 3 (Eyepiece).')
+    p = argparse.ArgumentParser(description='Stream the Mac screen into DJI Goggles 3 (Eyepiece).')
     p.add_argument('--host', default='127.0.0.1')
     p.add_argument('--port', type=int, default=ep.EP_PORT)
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
-    p.add_argument('--display', type=int, default=0, help='monitor index for ddagrab')
+    p.add_argument('--display', type=int, default=0, help='display number (0 = main display)')
     p.add_argument('--fps', type=int, default=0, choices=(0, 60, 75, 90, 100, 120),
-                   help='0 = automatic (100 on a graphics card encoder, 60 on the processor)')
+                   help='0 = automatic (100 with the hardware encoder, 60 with x264)')
     p.add_argument('--mbit', type=int, default=40)
     p.add_argument('--keyframe-seconds', type=int, default=1)
     p.add_argument('--frames', type=int, default=0, help='stop after N frames (testing)')

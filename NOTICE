@@ -2,6 +2,10 @@ Shramko Goggles Link
 Copyright (c) 2026 Andrii Shramko — https://github.com/AndriiShramko
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later); see LICENSE.
 
+This repository is a modified version: a macOS-only fork (2026) of the original Windows project,
+https://github.com/JF-Belanger/shramko-goggles-link-MacOS - the Windows-specific code was removed and
+a macOS app, capture and USB layer were added. The changes are recorded in the git history.
+
 This project builds on, and redistributes modified versions of, third-party open-source
 software. Authorship and licenses are preserved. Pinned commits are in THIRD_PARTY.md.
 

@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please email **zmei116@gmail.com** with **"SECURITY"** in the subject. Do not open a public issue for vulnerabilities. You will get an answer within a few days.
+For this macOS fork, use GitHub's private vulnerability reporting on this repository (Security tab > Report a vulnerability), or open an issue that says only that you have a security report and how to reach you. Problems in the goggles-side receiver or the service-mode method belong upstream as well: see the original project, [AndriiShramko/shramko-goggles-link](https://github.com/AndriiShramko/shramko-goggles-link/blob/main/SECURITY.md).
 
 ## What this tool does to the goggles
 
@@ -13,11 +13,11 @@ Please email **zmei116@gmail.com** with **"SECURITY"** in the subject. Do not op
 
 ## What leaves your computer
 
-- **Nothing about your screen or your goggles is sent anywhere by this tool.** Screen capture, encoding and the USB/TCP stream to the goggles are all local to your PC; the head-tracking pose is sent only to opentrack on `127.0.0.1`.
-- The prebuilt installer is downloaded from the project's own site (<https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/>) behind an email form you fill in yourself.
+- **Nothing about your screen or your goggles is sent anywhere by this tool.** Screen capture, encoding and the USB/TCP stream to the goggles are all local to your Mac; the head-tracking pose is sent only to opentrack on `127.0.0.1`.
+- The installer downloads ffmpeg (the `static-ffmpeg` package), libusb (`libusb-package`), PyUSB and PyObjC from PyPI, and adb from Google (`dl.google.com`), once. The self-contained app build downloads the same things at build time and nothing afterwards.
 
 ## For contributors
 
-- Do not commit build output, captures or local tool paths (see `.gitignore`: `work/`, `dist/` except `goggles-mods/dist/`, `_upstream/`, `platform-tools/`, `*.h264`, `*.mp4`).
+- Do not commit build output, captures or local tool paths (see `.gitignore`).
 - Do not commit device-unique identifiers (goggles serials, MCU IDs) — strip them from any logs or captures before adding a file.
 - Run a secret scan before every push.
