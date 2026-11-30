@@ -33,6 +33,7 @@ __version__ = '1.3.0-macos'
 
 SUPPORT = Path.home() / 'Library' / 'Application Support' / 'ShramkoGogglesLink'
 SETTINGS_FILE = SUPPORT / 'settings.json'
+LOG_DIR = Path.home() / 'Library' / 'Logs' / 'ShramkoGogglesLink'
 
 # What the three pop-up menus offer: (label, value)
 MODES = [('Automatic', 'auto'), ('Hardware', 'hardware'), ('Software (x264)', 'software')]
@@ -78,6 +79,7 @@ def save_settings(settings):
 class Backend:
     def __init__(self):
         self._thread = threading.Thread(target=self._run, daemon=True)
+        self._logfh = None
         self.lock = threading.Lock()
         self._status = dict(phase='idle', goggles='absent', streaming=False, message='Ready.',
                             mbit=0.0, fps=0.0, shown=0, dropped=0, encoder='', version=__version__,
@@ -102,10 +104,30 @@ class Backend:
 
     def _set(self, **kw):
         with self.lock:
+            # compare the start only, so a counting message ('... (12 s)') is logged once
+            changed = 'message' in kw and kw['message'][:28] != (self._status.get('message') or '')[:28]
             self._status.update(kw)
+        if changed:
+            self._file('[%s] %s' % (kw.get('phase') or self._status.get('phase'), kw['message']))
 
     def _log(self, line):
+        self._file(str(line))
         self._set(message=str(line).strip()[:220])
+
+    def _file(self, text):
+        """Append a line to this run's log in ~/Library/Logs/ShramkoGogglesLink."""
+        try:
+            if self._logfh is None:
+                LOG_DIR.mkdir(parents=True, exist_ok=True)
+                for old in sorted(LOG_DIR.glob('app-*.log'))[:-19]:
+                    old.unlink(missing_ok=True)
+                self._logfh = open(LOG_DIR / time.strftime('app-%Y%m%d-%H%M%S.log'), 'w',
+                                   encoding='utf-8', errors='replace')
+                self._logfh.write('Shramko Goggles Link %s\n' % __version__)
+            self._logfh.write('%s  %s\n' % (time.strftime('%H:%M:%S'), text.rstrip()))
+            self._logfh.flush()
+        except OSError:
+            pass
 
     def _on_metrics(self, m):
         self._set(mbit=m['mbit'], fps=m.get('shown_fps', m['fps']), shown=m['shown'], dropped=m['dropped'],
@@ -194,20 +216,39 @@ class Backend:
 
     def _ensure_service_mode(self):
         """Wait for the goggles and switch them into service (ADB) mode. Honors stop/quit."""
+        adb_since = None
+        restarts = 0
         while self.want.is_set() and not self.quitev.is_set() and not self.stopev.is_set():
             if self.adb.find_goggles():
                 return True
             st = macusb.find_goggles()
             if not st['present']:
+                adb_since = None
                 self._set(phase='searching', goggles='absent',
                           message='Waiting for the goggles — connect them and switch them on.')
                 time.sleep(1.0)
                 continue
             if st['mode'] == 'adb':
-                self._set(phase='preparing', goggles='service',
-                          message='Service mode on — waiting for adb...')
+                # Service mode is on; adb has to attach to the goggles now. Usually seconds. If it
+                # does not happen, restart adb's background server (a stale one is the usual cause).
+                now = time.monotonic()
+                if adb_since is None:
+                    adb_since, restarts = now, 0
+                    self._file('adb: %s' % self.adb.adb)
+                waited = now - adb_since
+                if waited >= 15 + 25 * restarts:
+                    restarts += 1
+                    self._file('adb sees: %r - restarting the adb server (%d)' % (self.adb.devices(), restarts))
+                    self.adb.kill_server()
+                if waited < 90:
+                    msg = 'Service mode on — waiting for adb (%d s)...' % waited
+                else:
+                    msg = ('adb is not attaching to the goggles. Unplug the USB cable, plug it back in, '
+                           'and close other apps that use adb (Android Studio, other mirroring tools).')
+                self._set(phase='preparing', goggles='service', message=msg)
                 time.sleep(1.0)
                 continue
+            adb_since = None
             self._set(phase='preparing', goggles='found', message='Goggles found — enabling service mode...')
             try:
                 g = goggles_usb.Goggles.open()

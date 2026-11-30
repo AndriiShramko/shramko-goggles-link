@@ -159,6 +159,9 @@ def inventory_key(node):
     return (node['vid'], node['pid'], node.get('serial') or '')
 
 
+_SEEN = {}            # (bus, address) -> (product name, interfaces) of DJI devices already read
+
+
 def find_goggles():
     """Return {present, mode, name, busy, interfaces} for the goggles, or present=False.
 
@@ -176,17 +179,31 @@ def find_goggles():
     except Exception:  # noqa: BLE001
         return absent
     if not devs:
+        _SEEN.clear()
         return absent
 
+    # Opening the device to read its name and interfaces is done once per plug-in / re-enumeration
+    # and remembered: while adb is attaching to the goggles nothing else should keep opening them.
+    live = set()
     candidates = []
     for dev in devs:
-        name = _string(dev, dev.iProduct)
-        candidates.append((usb_kind(name), name, dev))
+        key = (getattr(dev, 'bus', None), getattr(dev, 'address', None))
+        live.add(key)
+        cached = _SEEN.get(key)
+        if cached is None:
+            name = _string(dev, dev.iProduct)
+            ifaces = _interfaces(dev)
+            if ifaces and key != (None, None):
+                _SEEN[key] = (name, ifaces)
+        else:
+            name, ifaces = cached
+        candidates.append((usb_kind(name), name, ifaces))
+    for key in [k for k in _SEEN if k not in live]:
+        del _SEEN[key]
     for want in ('goggles', 'unknown'):
-        for kind, name, dev in candidates:
+        for kind, name, ifaces in candidates:
             if kind != want:
                 continue
-            ifaces = _interfaces(dev)
             busy = not ifaces
             mode = _mode_from_interfaces(ifaces) if ifaces else 'unknown'
             short = (name or '').split('-')[0] or 'DJI device 2CA3:0020'
