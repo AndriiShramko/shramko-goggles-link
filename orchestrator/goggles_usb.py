@@ -365,11 +365,14 @@ class Goggles:
                            + ('Run scripts/run_mac.command, or: pip install libusb-package' if sys.platform == 'darwin'
                               else 'Install it, for example: sudo apt install libusb-1.0-0'))
         try:
-            devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID, backend=be) or [])
+            # Any DJI product id: the goggles are 2ca3:0020 in every report so far, but a model or
+            # mode with another id is still picked up by its control interface below.
+            devices = list(usb.core.find(find_all=True, idVendor=duml.VID, backend=be) or [])
         except usb.core.USBError as e:
             raise NoDriver(None, 'libusb-1.0 cannot list USB devices: %s' % e)
         if not devices:
-            raise NotConnected('goggles not found (VID 0x2CA3 PID 0x0020) - plugged in?')
+            raise NotConnected('goggles not found (VID 0x2CA3) - plugged in?')
+        devices.sort(key=lambda d: d.idProduct != duml.PID)
 
         class Link1(Libusb0Link):
             kind = 'libusb1'
@@ -391,6 +394,10 @@ class Goggles:
                 for ep_out, ep_in in wanted:
                     if ep_out in addrs and ep_in in addrs:
                         links.append(Link1(dev, intf.bInterfaceNumber, ep_out, ep_in, 'libusb-1.0'))
+        if not links and not adb:
+            ids = ', '.join('2ca3:%04x' % d.idProduct for d in devices)
+            raise NotConnected('DJI device on USB (%s), but without the goggles control interface '
+                               '(interfaces: %s)' % (ids, '; '.join(summary) or 'none readable'))
         return cls(links, summary, adb_mode=adb, driver='libusb-1.0', n_devices=len(devices))
 
     # ---- low level -------------------------------------------------------

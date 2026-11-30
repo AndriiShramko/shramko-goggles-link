@@ -621,6 +621,7 @@ def reach_service_mode_posix(adb, first=True):
     import bridge_goggles2 as bridge
     import goggles_usb
     waiting = None
+    dji_said = None
     last_probe = 0.0
     silent_since = None
     silent_line = 0.0
@@ -633,8 +634,12 @@ def reach_service_mode_posix(adb, first=True):
             return None
         try:
             g = goggles_usb.Goggles.open()
-        except goggles_usb.NotConnected:
+        except goggles_usb.NotConnected as e:
             now = time.monotonic()
+            if 'DJI device on USB' in str(e) and str(e) != dji_said:
+                dji_said = str(e)
+                say('%s.\n  If only the SD card shows up: switch the goggles off and on, wait until they have\n'
+                    '  started, then plug the cable in. Goggles 2 / Integra: open More > DJI Virtual Flight.' % e)
             if waiting is None:
                 waiting = now
                 say('Waiting for the goggles: switch DJI Goggles 3, Goggles 2 or Goggles Integra on and connect '
