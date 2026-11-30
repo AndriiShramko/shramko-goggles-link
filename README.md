@@ -83,7 +83,7 @@ cd shramko-goggles-link
 bash scripts/run_mac.command        # or double-click scripts/run_mac.command in Finder
 ```
 
-The first run offers to install `libusb`, `ffmpeg` and `android-platform-tools` with [Homebrew](https://brew.sh), sets up `pyusb` in `work/venv-mac` and fetches goggles-bridge at the pinned commit.
+The first run offers to install `libusb`, `ffmpeg` and `android-platform-tools` with [Homebrew](https://brew.sh), sets up `pyusb` in `work/venv-mac` and fetches goggles-bridge at the pinned commit. **Intel Macs** (Homebrew no longer installs there): it downloads into `work/mac-tools` instead - Python through [uv](https://docs.astral.sh/uv), libusb through the `libusb-package` wheel, ffmpeg from evermeet.cx, adb from Google's platform-tools.
 
 - **Cable: USB-A to USB-C** (with a USB-C to USB-A adapter on a USB-C-only Mac). Over USB-C to USB-C the goggles take the USB host role and the Mac cannot see them.
 - **Screen Recording permission** for Terminal: System Settings > Privacy & Security > Screen Recording.

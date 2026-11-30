@@ -362,7 +362,7 @@ class Goggles:
         be = libusb1_backend()
         if be is None:
             raise NoDriver(None, 'libusb-1.0 is not installed. '
-                           + ('Install it with: brew install libusb' if sys.platform == 'darwin'
+                           + ('Run scripts/run_mac.command, or: pip install libusb-package' if sys.platform == 'darwin'
                               else 'Install it, for example: sudo apt install libusb-1.0-0'))
         try:
             devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID, backend=be) or [])
@@ -531,6 +531,13 @@ def libusb1_backend():
     be = L1.get_backend()
     if be is not None:
         return be
+    try:                               # pip libusb-package: libusb-1.0 bundled (Macs without Homebrew)
+        import libusb_package
+        be = libusb_package.get_libusb1_backend()
+        if be is not None:
+            return be
+    except ImportError:
+        pass
     for path in ('/opt/homebrew/lib/libusb-1.0.0.dylib', '/opt/homebrew/lib/libusb-1.0.dylib',
                  '/usr/local/lib/libusb-1.0.0.dylib', '/usr/local/lib/libusb-1.0.dylib',
                  '/opt/local/lib/libusb-1.0.0.dylib'):
