@@ -11,6 +11,14 @@ mkdir -p "$dest"
 fetch() {  # name url commit [pr]
   local name=$1 url=$2 commit=$3 pr=${4:-}
   local path="$dest/$name"
+  if ! command -v git >/dev/null || ! git --version >/dev/null 2>&1; then
+    # no git (a "Download ZIP" copy on a fresh Mac): take GitHub's tarball of the pinned commit
+    local slug=${url#https://github.com/}; slug=${slug%.git}
+    rm -rf "$path" && mkdir -p "$path"
+    curl -fsSL "https://codeload.github.com/$slug/tar.gz/$commit" | tar -xz -C "$path" --strip-components 1
+    echo "$name -> ${commit:0:7} (tarball)"
+    return
+  fi
   [ -d "$path/.git" ] || git clone -q -c core.autocrlf=false "$url" "$path"
   [ -z "$pr" ] || git -C "$path" fetch -q origin "pull/$pr/head"
   git -C "$path" fetch -q origin "$commit"

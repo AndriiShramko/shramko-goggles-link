@@ -73,6 +73,13 @@ python shramko_goggles_link.py
 
 The launcher detects the goggles, enables the temporary USB-debug path, installs the receiver and starts streaming. Full agent/developer walkthrough: [AGENT_SETUP.md](AGENT_SETUP.md). You can check the Windows sender on its own, without goggles, with `python eyepiece-pc/selftest.py`.
 
+## Download (this fork)
+
+**[⬇ Download ZIP](https://github.com/devilcg/shramko-goggles-link/archive/refs/heads/main.zip)** — unzip, then:
+
+- **Mac:** open Terminal, `cd` into the unzipped folder and run `bash scripts/run_mac.command` (details below).
+- **Windows:** `python shramko_goggles_link.py` from the unzipped folder (Python 3.10+, ffmpeg; run `scripts\fetch_upstreams.ps1` once for Goggles 2 / Integra).
+
 ## macOS (experimental)
 
 Same launcher, both paths. **Goggles 2 seen working on an Intel Mac** (macOS 26.5.2, firmware 01.11, 2026-11-30); Goggles 3 on a Mac not yet tried:
