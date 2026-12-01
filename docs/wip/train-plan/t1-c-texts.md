@@ -90,3 +90,4 @@ must print `NEG OK`. Text-only stages have the grep checks as their gate.
 
 ## Cost notes
 - Run 1: stage 1 only; most turns went to reading plan files. Cheaper: lead pre-pastes the text blocks into the lane file.
+- Run 2: stage 2 only; cheap (one read batch). Cheaper if the lane file lists which README phrases stage 3 must also fix.
