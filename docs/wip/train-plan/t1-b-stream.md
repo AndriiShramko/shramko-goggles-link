@@ -119,7 +119,16 @@ stop: received fps never above 105 after the load, no catch-up visible. 3. USB b
 useful part (expect about a fifth of 40 Mbit/s on desktop). 4. Idle 10 min: dark frame; touch mouse: back.
 5. Forced pause: `SHRAMKO_HEALTH_STOP_C` set below the current temperature -> health `stop`, the dark
 frame with text shows in the goggles (lead reads the goggles' `EP_FRAME` reports and the screen
-capture of the bridge, no owner), then threshold restored -> stream resumes after 60 s.
+capture of the bridge, no owner). Replaced (train-1 D8): "threshold restored inside the running
+process" cannot be run, because `SHRAMKO_HEALTH_STOP_C` is read from the process environment, which
+nobody outside can change, and it only ever lowers the limit. The live check is two runs: run 5a with
+`SHRAMKO_HEALTH_STOP_C` below the current temperature -> health `stop` and the pause frame within
+20 s; run 5b without the variable, same start temperature -> no pause for 3 min, health `ok`/`warn`.
+Resume after 60 s of `ok` is covered by `tests/test_health_pause.py::test_pause_and_resume_after_60s_ok`.
+Precondition for 5a/5b and 6: health is not `unknown`. On the Goggles 3 firmware of train 1
+(`ro.dji.build.version` 10.00.62.24) /sys/class/thermal and /sys/class/power_supply are empty, so 5
+and 6 are not runnable there; the live check is then: the "No heat or battery pause" line printed
+once, stats `health='unknown'`, never paused (G8 runB showed this).
 6. Temperature log every 10 s: 10 min streaming with the pause forced, 10 min streaming without it,
 same start temperature +-2 C. Record both curves here; the heat wording in t1-c changes only if the
 paused run ends measurably lower.

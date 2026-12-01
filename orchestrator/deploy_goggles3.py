@@ -886,7 +886,7 @@ def parse_health(out):
     temp = max(temps) if temps else None
     res = {'temp_c': temp, 'battery_pct': batt, 'free_vendor_kb': free, 'state': 'unknown', 'why': ''}
     if temp is None:
-        res['why'] = 'temperature not readable (/sys/class/thermal/thermal_zone*/temp)'
+        res['why'] = 'no readable temperature in /sys/class/thermal/thermal_zone*/temp'
         return res
     warn, stop = health_limits(trips)
     notes = [f'{temp:.1f} C (warn {warn:.0f}, stop {stop:.0f})']

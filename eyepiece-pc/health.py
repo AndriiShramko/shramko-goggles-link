@@ -16,7 +16,8 @@ import time
 POLL_S = 10.0
 RESUME_OK_S = 60.0
 PAUSE_TEXT = 'Paused: goggles too hot / battery low'
-UNKNOWN_BANNER = 'temperature not readable on this firmware, no heat pause'
+UNKNOWN_BANNER = ('No heat or battery pause: the goggles do not report their temperature or battery '
+                  'level on this firmware. Take breaks and stop if they feel hot.')
 NO_CREATE_WINDOW = 0x08000000 if hasattr(subprocess, 'STARTUPINFO') else 0
 
 

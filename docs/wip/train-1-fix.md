@@ -1,4 +1,4 @@
-# Train 1 fix stage (t1-a side): D3, D4, D5, D9 from `train-1-g8.md`
+# Train 1 fix stage (t1-a side): D3, D4, D5, D9, D7, D8 from `train-1-g8.md`
 
 Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`.
 
@@ -43,8 +43,41 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   adb, nothing written (`14-scan-report.txt`). Real bus names differ after the dash
   (`Goggles3-753XN9N702FSPF`, `e3t-5VPDKCA00399NQ`); only the USB serial is shared. NOT verified
   live: the libusb0/WinUSB DUML path with both devices in stock mode (needs the owner's power-cycle).
+- [ ] D7 search for a real temperature/battery source: NOT DONE, blocked by D10 (no ADB mode
+  reachable this stage, see Findings 16:08). Ruled out so far only by G8 (`05-thermal-ls.txt`):
+  /sys/class/thermal, /sys/devices/virtual/thermal, /sys/class/power_supply empty. Not yet searched:
+  hwmon, platform/i2c nodes, /proc, debugfs, getprop, logcat, DUML telemetry. Ready-made read-only
+  probe: `U:/Temp/goggles-video/train-1/fix/d7/probe.sh` (push not needed: `adb shell sh -s < probe.sh`
+  or paste). Needs D10 fixed, or a run with the Integra unplugged / powered off.
+- [x] D7 fallback (no source -> say so, promise nothing): banner now "No heat or battery pause: the
+  goggles do not report their temperature or battery level on this firmware. Take breaks and stop if
+  they feel hot." once, without the doubled "temperature not readable (temperature not readable ...)"
+  of G8 runB; `parse_health` why reworded. Test `test_goggles3_firmware_says_once_no_heat_and_no_battery_pause`
+  (G8-shaped empty sysfs output, NEG OK vs 9063d59), tests 145 passed, ruff clean on touched files.
+  Texts that promised a heat pause, all corrected: `orchestrator/notices.py` FIRST_RUN risks,
+  `docs/FAQ.md` "Can the goggles overheat?", `docs/warnings.md` Heat + Battery, site branch
+  `t1-c-texts` `web/src/i18n/{en,pl,ru,uk}.ts` risk "Heat" (commit e31cc77 in shramko-drony-bydgoszcz).
+  Checked, no promise: README.md (heat/battery as risk only), SECURITY.md (no mention), help text.
+  Kept: `health.PAUSE_TEXT` (shown only when a pause really happens). Not verified live: the new
+  banner on the goggles (no ADB mode this stage, D10).
+- [x] D8 `t1-b-stream.md` G8 item 5 replaced by two runs (5a forced limit -> pause, 5b no variable ->
+  no pause), resume after 60 s left to the unit test; precondition health != unknown, which this
+  Goggles 3 firmware never meets, so on it the item is the "unknown once, never paused" check.
 
 ## Findings
+
+- D10 (NEW, device safety, 16:08, `d7/runT.*`): with BOTH devices in stock mode the normal run chose
+  the Integra. Cause (code read): this Goggles 3 in stock mode shows MI_00 RNDIS + MI_02 storage + bulk
+  MI_03..07 (selfcheck 16:07 `-> not Goggles 3`), the same layout as the Integra; `classify_usb` gives
+  any RNDIS/storage layout `not_zv902` even when the bus name says Goggles3, so both are `not_zv902`
+  and `pick_device` takes the first (e3t). Effect: the PC-side WinUSB setup ran on the Integra's
+  MI_04 (`USB\VID_2CA3&PID_0020&MI_04\6&76028E&0&0004`, parent `5&1f10fe4b&0&1` = e3t), then the run
+  refused the device ("nothing is sent to it"), rc 1. No packet to the Integra seen in the log.
+  Undone at 16:1x with `--restore-usb --goggles e3t-5VPDKCA00399NQ` (rc 0, both MI_04 back on
+  libusb0_device, `d7/runR.console.txt`). The device-profile comment "Goggles 3 shows bulk MI_03..07
+  in stock mode" is wrong for this firmware. Also: driver setup runs before the device verdict; it
+  should run only after a Goggles 3 is chosen. Not fixed here (outside D7/D8); `--goggles Goggles3-...`
+  would still be refused because the verdict comes from the layout.
 
 - 15:50 read-only (`01-state-before.txt`, `02-service.txt`): after G8's --uninstall, `dji_glasses`
   pid 27002 has ppid 26511 = `sh /vendor/natartos/inject.sh` (the respawn loop, also the pid in
@@ -70,3 +103,7 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   no firmware property so the table never applies) and to heredoc-eaten backslashes in splice scripts.
   Cheaper: a read-only `scripts/goggles_probe.sh` that prints the process/service/SELinux picture in
   one call, and Edit-only changes (no python heredoc splices) on this laptop.
+- D7/D8 stage (~35 replies): most turns went to the live run that picked the Integra (D10) and to
+  undoing its driver change; the text sweep was cheap with one grep. Cheaper: run `--selfcheck` with
+  both devices and check the verdict of each before any normal run; a lane note that the Goggles 3
+  stock layout equals the Integra's.

@@ -30,9 +30,9 @@ Risks:
   - the goggles may misbehave or need recovery, and we cannot repair them;
   - DJI's warranty may not cover a modified device; whether a DJI update
     installs while our files are present is unknown;
-  - long sessions heat the goggles and drain the battery. The program pauses
-    the picture when the goggles report high temperature. Where the
-    temperature is not readable it says so and there is NO heat pause;
+  - long sessions heat the goggles and drain the battery. The Goggles 3
+    firmware we tested does not report temperature or battery level, so
+    there is NO heat or battery pause: take breaks, stop if they feel hot;
   - static images can wear the panels; anti-fog and the DJI menus may be
     unavailable while streaming; root ADB stays open on the USB link until
     power-off; connect the goggles only to a PC you trust;

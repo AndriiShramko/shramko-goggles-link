@@ -20,7 +20,7 @@ Unknown. Whether an OTA update installs with our folder present has not been ver
 It may affect the DJI warranty, DJI Care Refresh or your DJI account. Your statutory consumer rights against the seller are not changed by this text.
 
 ### Can the goggles overheat?
-Long sessions heat them. The program pauses the picture when the goggles report high temperature; the effect of the pause on temperature is not yet measured. If the temperature cannot be read, the program says so and does not pause.
+Long sessions heat them. The Goggles 3 firmware we tested does not report its temperature or battery level, so the program cannot pause for heat or a low battery; it says so once when the picture starts. Take breaks and stop if the goggles feel hot. (The pause code exists for firmware that does report a temperature; that it lowers the temperature is not measured.)
 
 ### Other risks?
 Battery drain, panel burn-in from static images, no goggles menu or anti-fog while streaming, and root ADB open on the USB link while the program runs. Do not use it to fly a real aircraft.

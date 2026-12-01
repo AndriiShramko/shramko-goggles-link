@@ -20,8 +20,8 @@ An honest list. Read it before you run Shramko Goggles Link on your own goggles.
 
 ## Hardware and health
 
-- **Heat.** Long sessions heat the goggles. The program pauses the picture when the goggles report high temperature. A temperature drop from the pause is not yet measured, so do not rely on it. Where the temperature cannot be read, the program says so and there is no heat pause.
-- **Battery** drains during streaming.
+- **Heat.** Long sessions heat the goggles. The Goggles 3 firmware we tested does not report its temperature, so there is no heat pause (the program says so once when the picture starts). Take breaks and stop if the goggles feel hot.
+- **Battery** drains during streaming. The program cannot read the battery level on this firmware and does not pause for a low battery.
 - **Burn-in.** Static images can wear the panels.
 - **Menus.** The goggles' own menu and anti-fog may be unavailable while streaming.
 - **Health.** Stop on discomfort, eye strain, dizziness or nausea. Never fly a real aircraft with this tool: it shows your PC screen, not a live drone feed.

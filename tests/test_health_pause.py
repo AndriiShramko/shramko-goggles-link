@@ -45,6 +45,29 @@ def test_unknown_banner_once_no_pause():
     assert sum(UNKNOWN_BANNER in line for line in logs) == 1
 
 
+G3_HEALTH_OUT = ('TZ /sys/class/thermal/thermal_zone*  \n'
+                 'TRIP \n'
+                 'PS /sys/class/power_supply/*  \n'
+                 'Filesystem            1K-blocks  Used Available Use% Mounted on\n'
+                 '/dev/block/mmcblk0p15    141024 50016     91008  36% /vendor\n')
+
+
+def test_goggles3_firmware_says_once_no_heat_and_no_battery_pause():
+    """D7: this Goggles 3 firmware has empty /sys/class/thermal and /sys/class/power_supply
+    (G8 05-thermal-ls.txt). The user is told once, plainly, that neither pause exists."""
+    import deploy_goggles3
+    logs = []
+    m = HealthMonitor(lambda: deploy_goggles3.parse_health(G3_HEALTH_OUT), log=logs.append)
+    for t in (0, 10, 20, 30):
+        m.poll(t)
+    assert not m.paused and m.health == 'unknown'
+    assert len(logs) == 1
+    line = logs[0]
+    assert 'no heat or battery pause' in line.lower()
+    assert line.lower().count('temperature not readable') <= 1     # no doubled wording
+    assert 'take breaks' in line.lower()
+
+
 def test_broken_probe_is_unknown_not_ok():
     def boom():
         raise RuntimeError('adb gone')
