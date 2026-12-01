@@ -24,12 +24,12 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
   working, so `/vendor` stayed rw. The fix: the watchdog script is pushed (hash-checked) to
   `/data/local/tmp/natartos_watchdog.sh` and runs from there, and `/vendor` never gets it (test
   `test_watchdog_runs_from_data_not_from_vendor`, NEG OK). Whole `tests/` 237 passed, ruff clean, G3 rc 0
-- [ ] 9. Second adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round2.py`), section "Adversary round 2" below
+- [x] 9. Second adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round2.py`), section "Adversary round 2" below
   - [x] 9.1 new deploy lets the old watchdog finish before ending it (`take_guard`), stale 'watching' gives up after 5 s
   - [x] 9.2 uninstall under the deploy guard
   - [x] 9.3 restore file before the SELinux write
   - [x] 9.4 keep-alive only while the main loop progresses
-  - [ ] 9.5 gates (tests, ruff, G3, review file), then live smoke r3
+  - [x] 9.5 gates (tests, ruff, G3, review file), then live smoke r3 (PASS; one live finding fixed in `8a81b5c`)
 
 ## 8. Live smoke after the adversary fixes (from source)
 
@@ -82,6 +82,13 @@ watchdog process, `wd_state` empty (log ends "done" 23:13:31). Lock taken 23:39.
 |---|---|---|---|
 | a: stream, WM_CLOSE | picture 4 s after the log check; program gone 1.2 s after the close ("asked the goggles to return", exit after 0.1 s) | +10 s and +30 s: Enforcing, svc running, stock `dji_glasses`, no bridge, `/vendor` ro, no watchdog process, `wd_state=done` | `A-streaming.png` desktop; `A-close+30s.png` stock DJI "Connecting to DJI" |
 | b: start again, Ctrl+C | picture in 18 s; gone 7 s after Ctrl+C; the watchdog stopped it. **Live finding**: the PC's check then read the enforcing bytes (0x01000100) but `getenforce` still said Permissive (cache lag) and printed a false RECOVERY to the console twice. Fixed in the next commit: enforcing bytes at the checked address = nothing owed (test `test_quit_after_the_watchdog_restore_no_false_recovery_while_getenforce_lags`, NEG OK vs `20cf1e8`) | Enforcing, svc running, stock, no bridge, ro, no watchdog process | `B-streaming.png` desktop; `B-ctrlc-after.png` stock DJI screen |
+| c: `--uninstall` (with the fix `8a81b5c`) | finished in about 6 s: watchdog watching, one permissive write, `/vendor` ro again, "the watchdog on the goggles stopped the receiver and set their own state back", "reads enforcing; nothing written", UNINSTALL_DONE. Nothing was cut (no close during it; that path is covered by tests only) | Enforcing (getenforce: permission denied), svc running, stock, no bridge, `/vendor` ro, no watchdog; `ls -d /vendor/natartos`: no such file; `/data/local/tmp` holds only `usb_away.*` (not ours) | not taken |
+| d: fresh deploy, 62 s of picture, Ctrl+C | all files pushed ("[3/6] push ... verified"), picture in 18 s (ddagrab + h264_nvenc 100 fps); +60 s still Permissive/ours/watching with a client; gone 6 s after Ctrl+C; watchdog did the stop, PC "reads enforcing; nothing written", no RECOVERY | Enforcing, svc running, stock `dji_glasses`, no bridge, `/vendor` ro, no watchdog process | `D-streaming+30s.png` desktop; `D-ctrlc-after.png` stock DJI "Connecting to DJI" |
+
+End state (23:47): the normal after-quit state (receiver files installed by step d, Enforcing, stock UI, `/vendor` ro, no
+watchdog process, no program process). Lock removed 23:47:11. Final gates at `8a81b5c`: whole `tests/` 249 passed,
+ruff clean, review file 5 passed. Not done live: the finding-1 take-over from a killed run (an old watchdog still
+watching) and a close during `--uninstall`; both by tests only.
 
 ## Design
 
@@ -168,3 +175,6 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
 - adversary round 2 t1-d (01.12, ~14 turns): most went to the lane's full test run (2 min, moved to background) and to
   matching fake-adb command strings (`2>/dev/null` suffix, global time.sleep patch). Cheaper: a short list of the exact
   fake-adb hooks in tests/fake_adb.py's docstring. Tests: C:/dev/ggl-wt/review/test_t1d_round2.py (4 FAIL = open).
+- round-2 fixes + live r3 t1-d (01.12, ~40 turns): most went to rewriting the 7 uninstall tests that pinned the old
+  command list, and to finding the live helpers (live.py was in the session scratchpad, not in t1d-r2). Cheaper: keep
+  live.py/typein.py in the evidence folder, and uninstall tests that assert order/invariants instead of exact lists.
