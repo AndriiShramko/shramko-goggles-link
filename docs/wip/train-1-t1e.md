@@ -13,9 +13,14 @@ unit is the descriptor serial `987654321ABCDEF` (shared with the Integra).
       by `wanted_bus_name`. Stock mode already selected by bus name (`winpnp.pick_device`): unchanged.
 - [x] 3. Message after the 150 s wait: `adb_wait_text` in `shramko_goggles_link.py` (wanted name, bus
       devices with mode, adb devices with product). Two Goggles 3 with `--goggles`: "unplug the other".
-- [ ] 4. Negative control, whole tests folder, whole simulation, ruff on changed files.
-- [ ] 5. Usage text / module docstring updated (done in code); no user doc in docs/ or README describes
-      `--goggles` (checked with grep), so none changed. Status file final.
+- [x] 4. NEG OK (`neg_control.py --ref train-1 --files orchestrator/deploy_goggles3.py
+      shramko_goggles_link.py -- pytest tests/test_goggles_name.py`: 12 failed on old code).
+      `pytest tests`: 197 passed. ruff on the 7 changed files: all checks passed. New scene on old
+      product code: FAIL ("not found in time"); on new: PASS (transport 7). Whole simulation
+      `scripts/simulate_waiting.py`: rc 0, 237 lines, every scene line PASS, no traceback.
+- Not verified: live run on real goggles (not allowed in this lane: no adb, no USB); off-Windows path.
+- [x] 5. Usage text / module docstring updated; no user doc in docs/ or README describes `--goggles`
+      (grep), so none changed.
 
 ## Evidence for the tie (a or b)
 
@@ -58,4 +63,8 @@ Record these read-only lines so that option (a) can be decided for good (goggles
 If one of them carries `753XN9N702FSPF`, a later change can compare it instead of the exclusion rule.
 
 ## Cost notes
+
+- t1-e (2026-12-01, ~25 turns): most turns went to reading the waiting loop and the simulation runner
+  to add an adb-driven scene; the whole simulation runs ~5 min and buffers its output. A shared fake
+  PnP builder in tests (now `tests/fake_pnp.py`) and a scene hook for a real `Adb` would have saved ~4 turns.
 
