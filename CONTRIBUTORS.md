@@ -8,7 +8,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 ## Code and research (in progress, by lane)
 
-- **macOS:** [@deanpayne-rgb](https://github.com/deanpayne-rgb) (PR #8, live in Goggles 3 on fw 01.00.1600), [@jonkers71](https://github.com/jonkers71) (native ScreenCaptureKit port), [@IIIEBA](https://github.com/IIIEBA), [@devilcg](https://github.com/devilcg), [@JF-Belanger](https://github.com/JF-Belanger) (PR #12: native ScreenCaptureKit + VideoToolbox helper with timestamped SGLF records, 2 h live in Goggles 3 on fw 01.00.1300), [@Zeyphers](https://github.com/Zeyphers) (fixed-in-space screen, head prediction)
+- **macOS:** [@deanpayne-rgb](https://github.com/deanpayne-rgb) (PR #8, live in Goggles 3 on fw 01.00.1600), [@jonkers71](https://github.com/jonkers71) (PR #11: native ScreenCaptureKit port, the independent trace_headers/framehash stream validator `macos-native/validate.py`), [@IIIEBA](https://github.com/IIIEBA), [@devilcg](https://github.com/devilcg), [@JF-Belanger](https://github.com/JF-Belanger) (PR #12: native ScreenCaptureKit + VideoToolbox helper with timestamped SGLF records, 2 h live in Goggles 3 on fw 01.00.1300), [@Zeyphers](https://github.com/Zeyphers) (fixed-in-space screen, head prediction)
 - **Linux:** [@wolfik958](https://github.com/wolfik958) (PipeWire + VAAPI sender), [@Rockthecasbahh](https://github.com/Rockthecasbahh) (Rust binary), [@fricsamuel](https://github.com/fricsamuel)
 - **Goggles 2 / Integra:** [@devilcg](https://github.com/devilcg)
 - **Goggles N3:** [@Zethrus](https://github.com/Zethrus), [@Timon-sys](https://github.com/Timon-sys)
