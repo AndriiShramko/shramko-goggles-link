@@ -54,9 +54,27 @@ The program no longer asks you to type "yes" before the first start: every start
 (what it does, the terms, a link to the details) and goes straight on to the picture. All the details,
 what stays on the goggles, how to remove it and the full terms, are on one page, "How it works and safety".
 
+## Review
+
+2026-12-01, independent reviewer. Device logic: none changed (every non-document hunk read: only strings,
+the consent function replaced by `show_start_notice()`, the notice call moved to the former BANNER place,
+`DETAILS`, `ROADMAP`; refusals still raise in `refuse_service_mode` before any command; the only `input(`
+left is "Press Enter to close" after an error). Fixed: notice line 2 said service mode is "for this
+session" but it lasts until power-off (now "until power-off"); FAQ/release notes said "three short lines"
+for a four-line notice; warnings.md now says which ways of closing were checked live (window, Ctrl+C, kill
+on 01.00.1400) and that PC sleep and a pulled cable were not; `--help` prints the terms line and the
+details link (+1 test); README status line to v1.3.0; gate check in train-1-gates.md rewritten (the
+program waits for goggles by design, so the check is "reaches `Waiting for the goggles` with stdin closed",
+not "ends by itself"). Results: pytest tests 249 passed; simulate_waiting rc 0, 0 FAIL, `start_notice`
+PASS; `ruff check .` all checks passed; NEG control (8447d3d launcher + notices.py) NEG OK.
+
+REVIEW: SHIP
+
 ## Cost notes
 
 - t1-f (2026-12-01, ~30 turns): most turns went to waiting on the 3-minute pytest and the simulation
   (run twice: once before, once after rebasing on t1-d's moved tip) and to a first NEG run that failed for
   the wrong reason (BANNER removed). Cheaper: name both files of a contract (launcher + notices.py) for the
   NEG control up front, and a fast pytest marker for the slow device-guard tests.
+- t1-f review (2026-12-01, ~20 turns): most turns went to the 2-minute pytest plus the simulation and to
+  restoring LF endings after a Python text-mode rewrite; cheaper: edit with the Edit tool only, and a fast marker.
