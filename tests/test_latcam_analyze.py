@@ -181,3 +181,36 @@ def test_refuses_move_during_clip(work):
 def test_refuses_touching_regions(work):
     _, rep = run(work, 'touch', goggles=(0.53, 0.5, 0.04))
     assert _refused(rep) == 'regions_touch', rep['summary']
+
+
+def _lag_map(gog_spill_touches, eyepiece_touches=False):
+    """Block map like live run-01: monitor plus desk it lights (lag 100), a separate eyepiece and
+    goggles light spilled on the desk (lag 124) that touches the monitor-lit desk."""
+    shape = (20, 30)
+    rho = np.zeros(shape)
+    lag = np.zeros(shape, dtype=np.int64)
+    rho[2:12, 2:14] = 0.99
+    lag[2:12, 2:14] = 100                      # monitor
+    rho[12:20, 0:16] = 0.9
+    lag[12:20, 0:16] = 100                     # desk lit by the monitor
+    x0 = 14 if eyepiece_touches else 20
+    rho[4:8, x0:x0 + 4] = 0.98
+    lag[4:8, x0:x0 + 4] = 124                  # eyepiece
+    if gog_spill_touches:
+        rho[15:20, 16:30] = 0.9
+        lag[15:20, 16:30] = 124                # goggles light on the desk, next to the monitor's
+    return rho.ravel(), lag.ravel(), shape
+
+
+def test_spill_touching_the_monitor_does_not_hide_a_separate_eyepiece():
+    rho, lag, shape = _lag_map(gog_spill_touches=True)
+    mon, gog, other = analyze.find_regions(rho, lag, shape, FPS, dict(analyze.OPTS))
+    assert gog.sum() == 16 and gog[4:8, 20:24].all()       # the eyepiece only
+    assert other[15:20, 16:30].all() and not mon[15:20, 16:30].any()
+
+
+def test_eyepiece_touching_the_monitor_still_refused():
+    rho, lag, shape = _lag_map(gog_spill_touches=False, eyepiece_touches=True)
+    with pytest.raises(analyze.Refuse) as e:
+        analyze.find_regions(rho, lag, shape, FPS, dict(analyze.OPTS))
+    assert e.value.code == 'regions_touch'

@@ -243,6 +243,16 @@ def find_regions(rho, lag, shape, fps, o):
         else:
             clusters.append([lg, [m]])
     best = max(clusters, key=lambda c: sum(float(rho.reshape(shape)[m].sum()) for m in c[1]))
+    # Light the goggles spill on the desk lags like the eyepiece and may touch the desk lit by the
+    # monitor (live run-01, 01.12.2026). Keep only the parts of the cluster that stand apart from the
+    # monitor when there are any; an eyepiece that itself touches the monitor is still refused below.
+    near = dilate(mon, 1)
+    apart = [m for m in best[1] if not (near & m).any()]
+    if apart:
+        for m in best[1]:
+            if not any(m is a for a in apart):
+                other |= m
+        best = [best[0], apart]
     gog = np.zeros(shape, bool)
     for m in best[1]:
         gog |= m
@@ -320,7 +330,7 @@ def crossing(sig, a, b, up, mid, ramp=1):
     return None
 
 
-def motion_check(frames, mon, gog_blocks, sig_m, tpl, off_m, o):
+def motion_check(frames, mon, gog_blocks, sig_m, tpl, off_m, o, exclude=None):
     gh, gw = mon.shape
     ys, xs = np.nonzero(dilate(mon, 3))
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
@@ -334,9 +344,10 @@ def motion_check(frames, mon, gog_blocks, sig_m, tpl, off_m, o):
     li = li[np.linspace(0, len(li) - 1, min(len(li), 800)).astype(int)]
     ref = np.median(frames[di, y0:y1, x0:x1].astype(np.float64), 0)
     yy, xx = np.mgrid[y0:y1, x0:x1]
+    keep = np.ones((y1 - y0, x1 - x0)) if exclude is None else (~exclude[y0:y1, x0:x1]).astype(np.float64)
     cs = []
     for k in li:
-        d = np.clip(frames[k, y0:y1, x0:x1].astype(np.float64) - ref, 0, None)
+        d = np.clip(frames[k, y0:y1, x0:x1].astype(np.float64) - ref, 0, None) * keep
         s = d.sum()
         cs.append(((d * xx).sum() / s, (d * yy).sum() / s))
     c = np.array(cs)
@@ -516,7 +527,7 @@ def draw_png(clip, frame_idx, masks, size, out_png, labels):
 def analyze(clip, pattern_json, out_dir=None, **kw):
     o = dict(OPTS, **kw)
     doc = pattern.load_log(pattern_json)
-    rep = {'what': WHAT, 'not_included': NOT_INCLUDED, 'clip': clip, 'pattern': pattern_json,
+    rep = {'what': WHAT, 'not_included': NOT_INCLUDED, 'clip': str(clip), 'pattern': str(pattern_json),
            'options': o, 'ok': False}
     frames, fps, size = decode(clip, o['grid_w'])
     gh, gw = frames.shape[1:]
@@ -540,7 +551,10 @@ def analyze(clip, pattern_json, out_dir=None, **kw):
         del Xs
         lag_m = float(np.median(lag[mon.ravel()]))
         lag_g = float(np.median(lag[gog.ravel()]))
-        rep['motion'] = motion_check(frames, mon, int(gog.sum()), sig_m, tpl, lag_m, o)
+        # blocks that follow the pattern later (eyepiece, goggles light on the desk) would move the
+        # monitor's light centroid at every edge and read as shake (live run-01, 01.12.2026)
+        rep['motion'] = motion_check(frames, mon, int(gog.sum()), sig_m, tpl, lag_m, o,
+                                     exclude=dilate(gog | other, 1) & ~mon)
         lm = stable_levels(sig_m, tpl, lag_m)
         lg = stable_levels(sig_g, tpl, lag_g)
         if lm is None or lg is None:

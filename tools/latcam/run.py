@@ -53,7 +53,7 @@ def live(run_dir, seed=None, short=False, pre_s=2.0, post_s=2.5, mode=None):
             time.sleep(post_s)
         finally:
             gopro.stop()
-        clip = gopro.download_newest(run_dir)
+        clip = str(gopro.download_newest(run_dir))   # gopro returns a Path; the report is JSON
     finally:
         gopro.restore(saved)
     return clip, log
