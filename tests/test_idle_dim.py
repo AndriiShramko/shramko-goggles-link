@@ -141,5 +141,7 @@ def test_real_decoder_static_dims_moving_does_not(lavfi, dims):
 
 def _has_drawtext():
     ff = shutil.which('ffmpeg')
+    if ff is None:      # no ffmpeg (CI windows runner): _keyframes skips the test
+        return False
     r = subprocess.run([ff, '-hide_banner', '-filters'], capture_output=True, text=True, timeout=20)
     return ' drawtext ' in r.stdout

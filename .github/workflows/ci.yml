@@ -38,7 +38,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Tools
-        run: python -m pip install --disable-pip-version-check pytest==8.3.5 ruff==0.17.6
+        run: python -m pip install --disable-pip-version-check pytest==8.3.5 ruff==0.17.6 pyusb==1.2.1
       - name: ffmpeg (distro package)
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && ffmpeg -version | head -1
