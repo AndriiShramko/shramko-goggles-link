@@ -155,7 +155,7 @@ works against the contract below; it never edits the other lane's file.
 | G2 sender | `python -X utf8 eyepiece-pc/selftest.py --source test --frames 300 --encoder libx264` | lane, CI |
 | G3 waiting scenes | `python -X utf8 scripts/simulate_waiting.py` | lane, CI |
 | G4 unit tests | `python -X utf8 -m pytest -q tests` (plain asserts; pytest only as runner) | lane, CI |
-| G5 lint | `ruff check .` | CI |
+| G5 lint | `ruff check .`: zero findings under the committed `ruff.toml` (correctness rules only: pyflakes `F` and syntax `E9`; style rules off, no mass reformat) | CI |
 | G6 injection scan | `python -X utf8 scripts/scan_injection.py --diff origin/main...HEAD` (fails on hard findings only; notices = edits to agent-steering files, signed off by the lead; skips `tests/fixtures/scan/**`, `docs/wip/**`) | CI, lead on foreign PRs |
 | G7 build | `pwsh scripts/build_onefile.ps1` then `--selfcheck` on the exe | lead, once per train |
 | G8 live | Goggles 3 checklist in the lane files, run once per train by the lead | lead |
