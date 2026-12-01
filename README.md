@@ -105,6 +105,10 @@ Shramko Goggles Link is the companion to **ShramkoGSFPV**, our free, open-source
 - [SECURITY.md](SECURITY.md) — responsible disclosure and the temporary-root model.
 - [`scripts/fetch_upstreams.ps1`](scripts/fetch_upstreams.ps1) — fetch dependency sources at pinned commits.
 
+## Build it with us
+
+Six people already ported this to macOS, two to Linux, and others are working on Goggles 2 / Integra and N3. You are welcome to join, programmer or not: an AI coding agent with a top model is enough to make a real change. How to send work and who is on which lane: [CONTRIBUTING.md](CONTRIBUTING.md). Everyone is credited in [CONTRIBUTORS.md](CONTRIBUTORS.md) and in the program.
+
 ## Author & working together
 
 <img src="docs/assets/andrii-shramko.webp" alt="Andrii Shramko" width="120" height="120" align="left">

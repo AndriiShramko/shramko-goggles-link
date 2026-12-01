@@ -1,0 +1,33 @@
+# Contributing to Shramko Goggles Link
+
+This project is built together with the FPV community. Programmers and non-programmers are both welcome: if you have a good AI coding agent (Claude Code, Codex, Cursor...) you can open this repo with a top model, ask it for the fix or feature you need, test it on your goggles and send it here. Every contribution is checked and merged step by step, and every contributor is credited in [CONTRIBUTORS.md](CONTRIBUTORS.md) and inside the program.
+
+## How to send work
+
+1. **Fork** the repo and work on a branch in your fork.
+2. Open a **pull request** to `main`. Say what you changed, on which goggles, firmware, OS and graphics card you tested it, and what you saw in the goggles.
+3. The `main` branch is protected: nobody pushes to it directly, every change goes through a pull request reviewed by the maintainer. Release files (the Windows installer) are built and published only by the maintainer from the website, never from a pull request.
+
+A test report alone is a contribution too: open an issue with your goggles, firmware, OS, GPU and the log from `%LOCALAPPDATA%\ShramkoGogglesLink\logs`.
+
+## Work in progress (pick a lane, say hi in Discussions first)
+
+| Lane | Who is on it (forks / PRs) | What is needed |
+|---|---|---|
+| macOS | deanpayne-rgb (PR #8, live on Goggles 3 fw 1600), jonkers71, IIIEBA, devilcg, JF-Belanger, Zeyphers | five ports exist: agree on one structure and merge into a single PR |
+| Linux | wolfik958 (goggles-sender), Rockthecasbahh (Rust), fricsamuel | live test in the goggles, one shared sender |
+| Goggles 2 / Integra | devilcg (goggles-bridge path) | live tests, merge as an experimental path |
+| Goggles N3 | Zethrus, Timon-sys (issue #7) | find the service-mode command for fw 01.00.0500 |
+| More Goggles 3 firmware | wolfik958 (1300 works), deanpayne-rgb (1600 works) | SELinux address for other builds (issue #6) |
+| Windows fixes | Timon-sys (localized WinUSB name, issue #7) | monitor choice (issue #4), dropouts (#3, #9) |
+
+## Safety rules (do not break these)
+
+- Never write to `/system` on the goggles. Everything we do is temporary and goes away after a reboot.
+- Do not ship prebuilt binaries from other projects to the goggles; build from sources you have read.
+- Keep the AGPL-3.0 license and credits of upstream projects ([THIRD_PARTY.md](THIRD_PARTY.md)).
+- No secrets, tokens or personal data in commits.
+
+## Talk
+
+GitHub Discussions of this repo, issues, or write to Andrii directly (contacts in the [README](README.md#author--working-together)).
