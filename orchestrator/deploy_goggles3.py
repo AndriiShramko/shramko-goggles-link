@@ -648,7 +648,8 @@ STAYS_ON = ('Root ADB and service mode stay on until the goggles are powered off
 TMP = '/data/local/tmp'
 # Every file our receiver writes in /data/local/tmp (inject.sh, deploy, strings of the .so and the bridge).
 # natartos_inject.pid is removed by restore_stock_ui once its inject loop is ended (it guards a second loop).
-OUR_TMP_FILES = ['eyepiece.lock', 'eyepiece.log', 'fb_shared', 'fb_stop', 'fb_override', 'fb_write.bin',
+# eyepiece_fb.log: written by scripts/roundtrip_frame.py (receiver started with -O fb).
+OUR_TMP_FILES = ['eyepiece.lock', 'eyepiece.log', 'eyepiece_fb.log', 'fb_shared', 'fb_stop', 'fb_override', 'fb_write.bin',
                  'natartos.log', 'natartos_inject.log', 'natartos_restart', 'screencap.bin', 'screencap.log']
 INJECT_PID = TMP + '/natartos_inject.pid'
 # Read-only: the init service state, our inject loops (the [t] keeps this command from matching its own

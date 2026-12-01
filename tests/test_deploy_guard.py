@@ -374,6 +374,16 @@ def test_uninstall_tmp_list_is_literal_and_ours():
     assert 'natartos_inject.pid' not in dg.OUR_TMP_FILES   # removed only when its loop is gone
 
 
+def test_uninstall_tmp_list_covers_the_tmp_files_our_scripts_write():
+    root =os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    written = set()
+    for name in ('roundtrip_frame.py',):
+        text = open(os.path.join(root, 'scripts', name), encoding='utf-8').read()
+        written |= set(re.findall(r'-l /data/local/tmp/([\w.]+)', text))
+    assert 'eyepiece_fb.log' in written
+    assert written <= set(dg.OUR_TMP_FILES)
+
+
 @pytest.mark.parametrize('kw', [{'mount': VENDOR_DM}, {'product': 'e3t_zv901'}])
 def test_uninstall_refused_by_gate_no_remount_no_rm(kw, monkeypatch):
     adb = uninstall_adb(**kw)
