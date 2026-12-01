@@ -12,6 +12,7 @@ build/
 installer-out/
 _upstream/
 platform-tools/
+macos-native/sgl-capture
 *.h264
 *.mp4
 
