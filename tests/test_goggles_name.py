@@ -105,3 +105,13 @@ def test_without_goggles_flag_unchanged_and_bus_not_read(monkeypatch):
         a.find_goggles()
     assert app.adb_wait_text(type('A', (), {})(), winpnp).startswith(
         'The goggles are in service mode but Windows did not attach them.')
+
+
+def test_name_without_a_pnp_list_is_said_once_not_ignored(monkeypatch, capsys):
+    """Adversary review (macOS, Linux): the name cannot be checked there; the user is told once."""
+    a, listed = setup(monkeypatch, 'Goggles3-SOMEOTHER', [G3_ADB], [G3_BUS])
+    monkeypatch.setattr(dg, 'PNP_LIST', False)
+    monkeypatch.setattr(dg, '_NAME_UNCHECKED_SAID', set())
+    assert a.find_goggles() == SHARED and a.find_goggles() == SHARED
+    out = capsys.readouterr().out
+    assert out.count('--goggles Goggles3-SOMEOTHER cannot be checked') == 1 and listed == []

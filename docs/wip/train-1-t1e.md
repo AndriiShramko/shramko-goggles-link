@@ -21,6 +21,11 @@ unit is the descriptor serial `987654321ABCDEF` (shared with the Integra).
 - Not verified: live run on real goggles (not allowed in this lane: no adb, no USB); off-Windows path.
 - [x] 5. Usage text / module docstring updated; no user doc in docs/ or README describes `--goggles`
       (grep), so none changed.
+- [x] 6. Adversary review (01.12, fixed by the t1-d worker): without a PnP list (macOS, Linux) `--goggles <name>`
+      was silently ignored in ADB mode. Now `_tie_to_bus_name` prints once per name `NAME_NOT_CHECKED` (the name
+      cannot be checked here; the single Goggles 3 over adb is used, two are still refused). Test
+      `test_name_without_a_pnp_list_is_said_once_not_ignored`, NEG OK (old deploy_goggles3); whole `tests/` 198
+      passed, ruff clean. Not verified off Windows (no macOS/Linux machine here).
 
 ## Evidence for the tie (a or b)
 

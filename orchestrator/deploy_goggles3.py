@@ -67,6 +67,9 @@ def wanted_bus_name():
 
 
 PNP_LIST = os.name == 'nt'      # winpnp lists the USB bus only on Windows
+NAME_NOT_CHECKED = ('Note: --goggles {want} cannot be checked against the USB devices on this system; the one '
+                    'DJI Goggles 3 found over adb is used (two would be refused).')
+_NAME_UNCHECKED_SAID = set()
 
 
 def _could_be_goggles3(dev):
@@ -186,7 +189,11 @@ class Adb:
         import device_profiles
         import winpnp
         if not PNP_LIST:
-            # no PnP list here: only the single-zv902 rule holds; two are refused below as before
+            # no PnP list here: only the single-zv902 rule holds; two are refused below as before.
+            # The name cannot be checked: say so once (adversary review), do not ignore it silently.
+            if want not in _NAME_UNCHECKED_SAID:
+                _NAME_UNCHECKED_SAID.add(want)
+                print(NAME_NOT_CHECKED.format(want=want), flush=True)
             return g3
         devs = [d for d in winpnp.dji_devices() if d['kind'] != 'other']
         in_adb = [d for d in devs if winpnp.mode(d['nodes']) == 'adb']
