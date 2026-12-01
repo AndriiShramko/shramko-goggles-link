@@ -1,0 +1,79 @@
+# T1-C texts: honest risks, legal notices, agent docs, CI
+
+Branch `t1-c-texts` from the T1 contract commit (and branch `t1-c-texts` in the site repo
+`C:/dev/shramko-drony-bydgoszcz`). Read `00-common.md` first (contract 1). Requirements: R16 (answers
+in writing), R17, R26 (safety FAQ, contributor docs), R28 (repo part), R30 (root `CLAUDE.md`).
+Not legal advice; the texts say so where a lawyer is mentioned.
+
+Ready-made English text blocks (9) from the legal recon: `U:/Temp/goggles-video/recon-1201/L7/texts-en.md`
+(local to the dev laptop; if missing, write from the findings below). Draft agent docs from the skills
+recon: `U:/Temp/goggles-video/recon-1201/L8/draft-repo-CLAUDE-and-AGENTS.md`.
+
+## Findings to fix (legal recon F1-F10, skills recon table 1)
+
+| Id | Where | Fix |
+|---|---|---|
+| F1 | site `web/src/i18n/en.ts` ~491: "fully reversible", "restores the stock state" | remove; risk block, DJI non-affiliation line near H1 and footer |
+| F2 | `SECURITY.md` "no permanent modification" vs files in `/vendor/natartos` | rewrite from the change table below |
+| F3 | `docs/warnings.md` outdated (NVIDIA required, DJI Assistant required, Integra not built) | rewrite |
+| F4 | site download needs the newsletter checkbox (`en.ts` 523-526, `GogglesPage.astro` 198-205) | download without e-mail; newsletter separate, unticked (owner default) |
+| F5 | site data text omits Telegram, retention | add recipients and retention |
+| F6 | installer ships ffmpeg and adb without licence files | `packaging/licenses/` + spec `datas` |
+| F7 | no AGPL 5(d) notice in the program | `notices.py` BANNER/ABOUT (t1-a prints) |
+| F8 | no inbound terms | `CONTRIBUTING.md`: DCO `git commit -s`, inbound=outbound AGPL |
+| F9 | README offers "licensing" | "custom development and partnerships" |
+| F10 | `NOTICE` "Goggles" as a trademark | exact list of DJI marks |
+| D1 | root `CLAUDE.md` is a contributor's Mac handoff | move to `mac/HANDOFF-deanpayne.md`; root = pointer to `AGENTS.md` |
+| D2-D7 | `AGENTS.md`, `AGENT_SETUP.md` (65, 67), `llms.txt`: Windows-only, "reboot removes receiver", missing two-devices rule, missing checks | fix |
+
+## What the program changes (source for every text; safety recon table a)
+
+Goggles: service mode and SELinux permissive and the injected `dji_glasses` last until power-off;
+files in `/vendor/natartos/` and `/data/local/tmp/` stay until `--uninstall`; `/system` never touched;
+`/vendor` on Goggles 3 is not under dm-verity (seen on fw 1400), other models are refused.
+PC: WinUSB on one interface if no DJI driver (undo `--restore-usb`), DJI Assistant closed, logs in
+`%LOCALAPPDATA%\ShramkoGogglesLink\logs`. Unknown: whether a DJI OTA installs with our folder present.
+
+## Stages
+
+1. **notices.py** (by spec). Fill `BANNER`, `FIRST_RUN`, `ABOUT`, `UNINSTALL_DONE`, `RECOVERY` from text
+   blocks 1, 2, 5, 6; plain ASCII, <= 80 columns.
+   Ready: `python -c "import notices"` from `orchestrator/` prints nothing and every constant is non-empty
+   (G4 test `tests/test_notices.py`).
+2. **SECURITY.md, warnings.md, FAQ safety part** (by spec). Four R16 answers with the change table,
+   recovery order (power-cycle; `--uninstall`; DJI Assistant 2 reflash; DJI support), risk list
+   (heat, battery, burn-in, anti-fog and DJI menu unavailable while streaming, root ADB open, OTA unknown).
+   `docs/FAQ.md` starts with these. Ready: grep for `fully reversible|no permanent` in repo = 0.
+3. **README, NOTICE, THIRD_PARTY (English), CONTRIBUTING, CONTRIBUTORS** (by spec). Disclaimer at top
+   and bottom; DCO; authorship rule for adopted community work. Ready: links resolve (`scripts/gates.py`
+   link check of relative paths).
+4. **Agent docs** (by spec). Root `CLAUDE.md` = `@AGENTS.md` + 4 lines; Mac handoff moved; `AGENTS.md`
+   map incl. `mac/`, `scripts/`, `packaging/`, `tests/`; rules: two devices on one VID:PID, device-safety
+   rules of `00-common.md`, agent-steering files only in a separate PR; `docs/agent-map.md` with entry
+   points per area. Ready: `scripts/scan_injection.py` on the diff reports 0; a fresh agent can find
+   `deploy` and `encoder_command` from `docs/agent-map.md` alone (lead spot check).
+5. **Gates and CI** (think). `scripts/gates.py` (G1-G6), `scripts/scan_injection.py` (agent-addressed
+   phrases, hidden/bidi Unicode, edits to `CLAUDE.md|AGENTS.md|.claude/|.github/|llms.txt|AGENT_SETUP.md`,
+   `curl|sh`, new binaries), `.github/workflows/ci.yml` (ubuntu + windows, pinned ffmpeg with SHA-256 or
+   distro package; decide and record), `.gitignore` += `.claude/worktrees/`.
+   Ready: `scripts/scan_injection.py` flags a fixture with a zero-width space and an "ignore previous
+   instructions" line, passes a clean fixture (`tests/test_scan_injection.py`).
+6. **Installer licences** (by spec). `packaging/licenses/`: AGPL, NOTICE, THIRD_PARTY, ffmpeg COPYING
+   and the source URL of the exact build, Platform-Tools terms; spec `datas`. Record `ffmpeg -version`
+   configure line; `--enable-nonfree` -> stop and report to the lead.
+   Ready: G7 build lists `licenses/` in the bundle (lead).
+7. **Site page** (by spec, site repo). Risk block, non-affiliation line, download without e-mail,
+   separate unticked newsletter form, data text with Telegram and retention, mandatory "I have read the
+   risks" tick before download (stored locally, not sent). Not deployed by the lane.
+   Ready: site build passes; page text grep for "fully reversible" = 0.
+
+## Negative control
+
+Stage 1 and 5 tests: `python -X utf8 "$HOME/.claude/skills/limit-safe-work/scripts/neg_control.py" --repo C:/dev/shramko-goggles-link --ref f27650e --files orchestrator/notices.py scripts/scan_injection.py -- python -X utf8 -m pytest -q tests/test_notices.py tests/test_scan_injection.py`
+must print `NEG OK`. Text-only stages have the grep checks as their gate.
+
+## Status
+- [ ] 1 notices  - [ ] 2 SECURITY/warnings/FAQ  - [ ] 3 README etc.  - [ ] 4 agent docs
+- [ ] 5 gates/CI  - [ ] 6 licences  - [ ] 7 site page
+
+## Cost notes

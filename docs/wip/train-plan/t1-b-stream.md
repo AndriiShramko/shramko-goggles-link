@@ -1,0 +1,91 @@
+# T1-B stream: no frame pile-up, honest numbers, pause on heat and idle
+
+Branch `t1-b-stream` from the T1 contract commit. Read `00-common.md` first (contracts 2-4).
+Requirements: R21 (cheap part), R18 (health pause, idle dim, burn-in), R22 (fps limits).
+Only fixes the recon measured; the GPU-scale pipeline and AU framing belong to T2.
+
+## Evidence this lane acts on (pipeline and latency recon, 2026-12-01)
+
+- Under RTX load the sender fell to 60-65 fps, frames piled up in ffmpeg (`-fps_mode cfr`) and were
+  drained later at 114-196 fps: the picture lagged ~35 s and "caught up with itself" for 3.5 min.
+- 41 % of sent frames at cfr 100 were duplicates of the previous capture.
+- 80.4 % of sent bytes were filler NAL (type 12) from NVENC CBR.
+- `pts = int(time.monotonic()*1e6)`: on Windows a 15.625 ms tick, so neighbour frames share a pts and
+  the goggles match receive times to the wrong frame.
+- `probe` keeps only the last 3 stderr lines (always a generic "Invalid argument").
+- `--fps 120` is accepted, the panel runs ~100 Hz; only 100 and 50 divide it evenly.
+- The product keeps only the last `EP_FRAME` report.
+
+## Entry points (f27650e)
+
+| What | Where |
+|---|---|
+| ffmpeg command, `-r fps -fps_mode cfr`, CPU scale | `eyepiece-pc/eyepiece_pc.py` `encoder_command` (117-145, cfr at 139) |
+| Encoder args (CBR, VBV, AUD) | `eyepiece_pc.py` `_encoder_args` (78) |
+| Probe with last 3 stderr lines | `eyepiece_pc.py` `probe` (148-159), `working_pipelines` (162) |
+| Reader of goggles messages, only last frame kept | `eyepiece_pc.py` `reader_loop` (194-226) |
+| Send loop, pts from `time.monotonic` | `eyepiece_pc.py` `session` (228-309, send at 268) |
+| Retry loop, error text | `eyepiece_pc.py` `run` (311-350) |
+| fps choices | `eyepiece_pc.py` `parse_args` (362-392) |
+| AU splitter | `eyepiece-pc/annexb.py` `AccessUnitSplitter` (32), `nal_types` (17) |
+| Message parsing | `eyepiece-pc/ep_protocol.py` `parse_frame` (104), `EP_FRAME` (25) |
+| Sender self-test | `eyepiece-pc/selftest.py` (args at 92-96) |
+| Adapter names (read-only import, owned by t1-a) | `orchestrator/winpnp.py` `display_adapters` (609) |
+
+## Stages
+
+1. **Strip filler NAL** (by spec). `annexb.strip_filler(au)` removes NAL type 12 (and its start code);
+   `session` sends the stripped AU. Keep a counter of stripped bytes in stats.
+   Ready: `tests/test_annexb.py`: AU with two filler NALs -> output has none, other NAL bytes identical;
+   G2 selftest still PASS (decoder takes the stripped stream).
+2. **Unique pts** (by spec). pts from `time.perf_counter_ns() // 1000` taken when the AU is complete.
+   Ready: unit test feeding 200 AUs in a tight loop: all pts strictly increasing.
+3. **No pile-up** (think). Replace `-fps_mode cfr` with `passthrough`; set ddagrab `framerate` to the
+   target; decide between (a) ffmpeg-only (`-fps_mode passthrough`, ffmpeg output queue drained by a
+   reader that drops all but the newest AU when the socket is behind) and (b) a send-side drop rule
+   (never send a non-IDR AU older than 2 frame periods; after a drop, request IDR: restart is the
+   fallback). Plus a guard: send rate > 105 fps for 2 windows of 3 s -> restart the pipeline and log
+   `pile-up guard`. Write the decision and why here.
+   Ready: `tests/test_stream_guard.py` with a fake AU source that stalls 2 s then bursts: no AU older
+   than the limit is sent and the guard fires once. Lead repeats the RTX-load run in G8.
+4. **fps 100 / 50 only** (by spec). `--fps` choices `0, 50, 100`; 60/75/90/120 map to the nearest
+   allowed with one log line (old command lines keep working).
+   Ready: unit test of the mapping.
+5. **Probe errors that explain** (by spec). `probe` returns the first 3 lines that contain `error`,
+   `failed` or `cannot` plus the last line; skip `h264_nvenc` when no adapter name has NVIDIA, `h264_amf`
+   without AMD, `h264_qsv` without Intel (names from `winpnp.display_adapters`, read-only).
+   Ready: unit test with a recorded stderr sample (AMF `amfrt64.dll failed to open`) -> that line is kept.
+6. **Frame stats** (by spec). `reader_loop` keeps all `EP_FRAME` in a 3 s window; stats gain
+   `lat_p50_ms`, `lat_p95_ms` (t_shown - t_recv), `send_fps`, `dup_ratio` if measurable, `paused`.
+   One log line every 3 s.
+   Ready: unit test with synthetic frame reports -> expected percentiles.
+7. **Health pause** (by spec, contract 2). New `eyepiece-pc/health.py`: thread polling
+   `args.health_probe` every 10 s; `stop` -> send a dark still frame (one IDR of a black 1920x1080
+   picture with a centred "Paused: goggles too hot / battery low" text, encoded once at start) and
+   stop sending video until `ok` for 60 s.
+   Ready: unit test with a scripted probe ok -> stop -> ok: pause and resume at the right times.
+8. **Idle dim** (think). No keyboard/mouse input (Windows `GetLastInputInfo`; macOS skip) and head pose
+   still (yaw/pitch change < 2 deg) for 10 min -> same dark frame, resume on input or head motion.
+   Decide the thresholds from the pose noise in a live log and record them. Option `--idle-minutes 0`
+   disables.
+   Ready: unit test with scripted input/pose timelines.
+9. **Stop hook** (by spec, contract 3). `run` calls `args.on_stop()` once in `finally`.
+   Ready: unit test: exception in session -> hook called exactly once.
+
+## Negative control
+
+Each new test: `python -X utf8 "$HOME/.claude/skills/limit-safe-work/scripts/neg_control.py" --repo C:/dev/shramko-goggles-link --ref f27650e --files eyepiece-pc/eyepiece_pc.py eyepiece-pc/annexb.py -- python -X utf8 -m pytest -q tests/<test file>`
+must print `NEG OK`. Tests importing the new `health.py` need a stub-free failure on old code (the import
+error counts only if the test is about that module).
+
+## Live gate items for the lead (G8)
+
+1. 10 min desktop: `send_fps` 100 +-2, `lat_p95_ms` logged. 2. RTX load 90 s (recon `gpuload.py`) then
+stop: received fps never above 105 after the load, no catch-up visible. 3. USB bitrate drops to the
+useful part (expect about a fifth of 40 Mbit/s on desktop). 4. Idle 10 min: dark frame; touch mouse: back.
+
+## Status
+- [ ] 1 filler  - [ ] 2 pts  - [ ] 3 pile-up  - [ ] 4 fps  - [ ] 5 probe  - [ ] 6 stats
+- [ ] 7 health pause  - [ ] 8 idle dim  - [ ] 9 stop hook
+
+## Cost notes
