@@ -130,6 +130,28 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   (synthetic timelines + real ffmpeg static colour vs testsrc2 through KeyframeThumbs); NEG vs 86fc610
   is only an import error (API changed), so it proves the new path exists, not the old behaviour.
   155 passed, G2 7 PASS, G3 rc 0, ruff clean on touched files.
+- LIVE on goggles BLOCKED (17:xx, `fix/live-selfcheck-1.txt`): both devices on USB in stock mode, both
+  `-> not Goggles 3` (the layout-verdict defect in Findings); a normal run would pick the Integra and
+  set up WinUSB on it, so no run was started. Needs the t1-a verdict fix (trust `Goggles3-` bus name)
+  or the goggles in ADB mode / the Integra unplugged.
+- PC-side run instead (`fix/d10/d-pc-live.txt`, script `fix/d10/pc_live.py`: the product's `run()`,
+  real ddagrab + h264_nvenc 100 fps, local receiver, `--idle-minutes 0.25`, GPU 80 C after): ONE
+  receiver connection for 273 s (no restart, no redeploy, no `no keyframe after drop`) across 5 mouse
+  cycles and one real dim -> resume; 40 s of pointer motion never dimmed. BUT the "static" desktop
+  dimmed only once in ~230 s: something on the owner's screen changes a thumbnail cell by >= 10 more
+  often than every 15 s (not identified: terminal output, Obsidian, clock all possible). The one real
+  resume came 2.38 s after the mouse started (change seen at the next keyframe + one-shot decode +
+  the next keyframe), not ~1 s.
+- LEFT for the next worker (D6 + D10 stay open):
+  1. Log per keyframe the number of changed cells and the max diff on the real desktop for 2-3 min
+     (extend `fix/d10/thumb_probe.py`), then choose the rule: e.g. dim when fewer than k cells changed
+     (a spinner or clock is still a static panel for the OLED) but resume on any change >= level
+     relative to the thumbnail taken at the dim (so the pointer still wakes it). Update
+     `IdleWatch.thumb` + tests (`tests/test_idle_dim.py` add: small animated corner still dims).
+  2. Faster resume: on resume send the keyframe that showed the change if it is the newest queued AU
+     (keep the last IDR seen while paused in session(); FreshQueue drops P until it), aiming <= 1.2 s.
+  3. Live on goggles: 5 dim/resume cycles + 40 s motion with `--idle-minutes=0.25` once the device
+     pick is fixed.
 
 ## Findings
 
@@ -179,3 +201,8 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   to the live attempt that D10 blocked. Cheaper: run `--selfcheck` first and stop if the verdict is
   not "Goggles 3"; a committed `scripts/pipeline_probe.py` (product command, stderr size, AU rate,
   GPU temp) would replace three scratch scripts.
+- t1-b D6/D10 stage (~40 replies): most turns went to choosing the "picture changed" signal (frame
+  sizes failed, a persistent decoder lagged 2 keyframes, one-shot decode works) and to a PC-side live
+  script, while the goggles were unreachable (both devices stock, verdict defect). Cheaper: fix the
+  device verdict before handing out live stages; a committed `scripts/pipeline_probe.py` with a
+  thumbnail-diff mode; measure the owner's real desktop before picking a threshold.
