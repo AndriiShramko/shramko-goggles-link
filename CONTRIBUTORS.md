@@ -18,4 +18,6 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@wolfik958](https://github.com/wolfik958) — Goggles 3 fw 01.00.1300 works, AMD GPU
 - [@MrPepon](https://github.com/MrPepon), [@joeman2116](https://github.com/joeman2116), [@NayHead](https://github.com/NayHead), [@enriquetosabioiii](https://github.com/enriquetosabioiii), [@VoltagoSG](https://github.com/VoltagoSG), [@mromero-convoso](https://github.com/mromero-convoso)
 
+Where the maintainer rewrote an idea from a contributor's fork, the commit carries a `Co-authored-by` line for that person and they are listed here.
+
 Upstream projects this builds on are credited in [THIRD_PARTY.md](THIRD_PARTY.md).
