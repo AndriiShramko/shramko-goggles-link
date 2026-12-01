@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
 from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
-from health import HealthMonitor, make_pause_frame  # noqa: E402
+from health import IDLE_TEXT, HealthMonitor, IdleWatch, make_pause_frame, windows_input_idle_s  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
@@ -411,6 +411,7 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             if mtype == ep.EP_POSE:
                 pose = ep.parse_pose(payload)
                 stats['pose'] = pose
+                stats['pose_t'] = time.monotonic()
                 opentrack.send(pose)
             elif mtype == ep.EP_FRAME:
                 fr = ep.parse_frame(payload)
@@ -471,20 +472,31 @@ def session(args, ffmpeg, capture, encoder, fps):
         pause_au = getattr(args, 'pause_frame', None)
         pause_clock = PtsClock()
         last_pause_send = 0.0
+        idle = getattr(args, 'idle_watch', None)
+        idle_au = getattr(args, 'idle_frame', None)
+        pose_seen = None
         while not stop.is_set():
             item = fq.get(0.5)
             if monitor is not None:
                 stats['health'] = monitor.health
-                if monitor.paused:
-                    # no video while paused; the dark frame goes out once a second
-                    stats['paused'] = True
-                    fq.need_idr, fq.idr_wait_since = True, time.monotonic()
-                    item = None if item is not FreshQueue.END else item
-                    if pause_au and time.monotonic() - last_pause_send >= 1.0:
-                        sock.sendall(ep.video_msg(pause_au, pause_clock.next(), True))
-                        last_pause_send = time.monotonic()
-                else:
-                    stats['paused'] = False
+            if idle is not None:
+                if stats.get('pose_t') != pose_seen:
+                    pose_seen = stats.get('pose_t')
+                    idle.pose(stats['pose'], pose_seen)
+                idle.poll()
+            heat = monitor is not None and monitor.paused
+            idled = idle is not None and idle.paused
+            if heat or idled:
+                # no video while paused; the dark frame goes out once a second
+                stats['paused'] = 'health' if heat else 'idle'
+                fq.need_idr, fq.idr_wait_since = True, time.monotonic()
+                item = None if item is not FreshQueue.END else item
+                au = pause_au if heat else (idle_au or pause_au)
+                if au and time.monotonic() - last_pause_send >= 1.0:
+                    sock.sendall(ep.video_msg(au, pause_clock.next(), True))
+                    last_pause_send = time.monotonic()
+            else:
+                stats['paused'] = False
             if item is FreshQueue.END:
                 if stats.get('reader_err'):
                     result['err'] = stats['reader_err']
@@ -583,6 +595,15 @@ def _run(args, log=print):
         if args.pause_frame is None:
             log('Could not make the pause picture; the picture will stop without a message when paused.')
         args.health_monitor.start()
+    idle_min = getattr(args, 'idle_minutes', 0) or 0
+    if idle_min > 0 and getattr(args, 'idle_watch', None) is None:
+        if not getattr(args, 'headtrack', False):
+            log('Idle dim needs head tracking (--headtrack); without it the picture never dims.')
+        elif windows_input_idle_s() is None:
+            log('Idle dim: keyboard/mouse idle time is not readable here, the picture never dims.')
+        else:
+            args.idle_watch = IdleWatch(idle_min, log=log)
+            args.idle_frame = make_pause_frame(ffmpeg, text=IDLE_TEXT)
     for capture, encoder in pipelines:
         fps, fps_note = normalize_fps(args.fps)
         if fps_note:
@@ -650,6 +671,9 @@ def parse_args(argv=None):
     p.add_argument('--keyframe-seconds', type=int, default=1)
     p.add_argument('--frames', type=int, default=0, help='stop after N frames (testing)')
     p.add_argument('--headtrack', action='store_true', help='ask goggles for head pose')
+    p.add_argument('--idle-minutes', type=float, default=10.0,
+                   help='dim the picture after this long without keyboard/mouse input and head '
+                        'motion (needs --headtrack; 0 disables)')
     p.add_argument('--opentrack-port', type=int, default=4242, help='0 disables')
     p.add_argument('--encoder', choices=ALL_ENCODERS, default=os.environ.get('SHRAMKO_ENCODER') or None,
                    help='force one encoder instead of trying them in order')

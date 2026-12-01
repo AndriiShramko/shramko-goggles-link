@@ -92,6 +92,17 @@ Only fixes the recon measured; the GPU-scale pipeline and AU framing belong to T
    Decide the thresholds from the pose noise in a live log and record them. Option `--idle-minutes 0`
    disables.
    Ready: unit test with scripted input/pose timelines.
+   **Decision (run 6): no live pose log exists and live runs are banned in this lane, so the noise is
+   not measured; the design makes the threshold tolerant of unknown noise.** `health.IdleWatch`:
+   still = yaw and pitch within 2 deg of an anchor pose (not sample-to-sample: slow drift and jitter
+   below 2 deg peak-to-peak never count as motion); a move beyond re-anchors. Dim after
+   `--idle-minutes` (default 10, float, 0 disables) of both no input and no motion; resume at once
+   on input or motion. Fails open (never dims): no pose for > 5 s (head tracking off: without
+   `--headtrack` it is not even created, one log line), input idle unreadable (macOS), callers that
+   do not set `idle_minutes` (orchestrator). Noise above 2 deg only means the picture never dims.
+   Own dark frame text "Paused: no input - move the mouse or your head to resume"; heat pause wins
+   when both apply; `stats['paused']` is `'health'`, `'idle'` or False. G8 item 4 must log pose
+   jitter of goggles lying still for 10 min (peak-to-peak yaw/pitch) and confirm 2 deg.
 9. **Stop hook** (by spec, contract 3). `run` calls `args.on_stop()` once in `finally`.
    Ready: unit test: exception in session -> hook called exactly once.
 
@@ -115,7 +126,7 @@ paused run ends measurably lower.
 
 ## Status
 - [x] 1 filler  - [x] 2 pts  - [x] 3 pile-up (6 tests in test_stream_guard.py, NEG OK vs train-1, G2 7 PASS)  - [x] 4 fps (3 tests in test_fps_choices.py, NEG OK, G2 PASS, SOFTWARE_FPS now 50)  - [x] 5 probe  - [x] 6 stats (4 tests in test_probe_stats.py, NEG OK, G2 PASS; paused flag exists, set by stage 7)
-- [x] 7 health pause (health.py, 6 tests in test_health_pause.py, NEG OK on hook tests, G2 PASS; sender sends dark frame 1/s while paused, resume skips to next IDR; pause frame via separate libx264 encode, G8 item 5 decides fallback)  - [ ] 8 idle dim (think; can reuse HealthMonitor.paused: add a second pause reason)  - [x] 9 stop hook (run wraps _run, 2 tests)
+- [x] 7 health pause (health.py, 6 tests in test_health_pause.py, NEG OK on hook tests, G2 PASS; sender sends dark frame 1/s while paused, resume skips to next IDR; pause frame via separate libx264 encode, G8 item 5 decides fallback)  - [x] 8 idle dim (IdleWatch in health.py, 7 tests in test_idle_dim.py, NEG OK vs stage-7 HEAD, G2 7 PASS, 31 tests pass; pose noise threshold unmeasured, G8 item 4)  - [x] 9 stop hook (run wraps _run, 2 tests)
 
 ## Cost notes
 - run 1: stages 1-2 took 6 turns; reading the plan plus code in one batch was the cheapest path. Stage 2 tested via PtsClock in annexb.py.
@@ -123,3 +134,4 @@ paused run ends measurably lower.
 - run 3: stage 4 took ~7 turns; reading entry points in one batch was enough. Cheaper: skip the repo-wide ruff run (244 baseline errors), lint only own files.
 - run 4: stages 5-6 took ~6 turns; one batch of reads, one python patch script. Cheaper: nothing obvious.
 - run 5: stages 7+9 took ~8 turns; a stray `cat > /dev/null` hung a call for 120 s. Cheaper: never leave stdin-reading commands in a batch.
+- run 6: stage 8 took ~10 turns; most went to searching for a live pose log that does not exist. Cheaper: the plan should say up front that think-stage thresholds needing live data are decided as fail-open defaults and handed to G8.
