@@ -11,8 +11,9 @@ Please email **zmei116@gmail.com** with **"SECURITY"** in the subject. Do not op
 | What | Where | How long it lasts | How to remove |
 |---|---|---|---|
 | Service mode, USB debugging (ADB) as root | goggles, in memory | until the goggles are powered off | power-cycle the goggles |
-| SELinux set to permissive | goggles, in memory | while the program runs: set back to enforcing when it stops and at `--uninstall`; if that cannot be done safely the program prints the recovery steps and it stays until power-off | automatic, else power-cycle the goggles |
-| Injected `dji_glasses` service | goggles, in memory | until power-off (unless a later version proves it can switch it off live) | power-cycle the goggles |
+| SELinux set to permissive | goggles, in memory | while the program runs: set back to enforcing when it stops, at `--uninstall`, and by the watchdog on the goggles when the PC goes away (see below); if that cannot be done safely nothing is written, the program prints the recovery steps and it stays until power-off | automatic, else power-cycle the goggles |
+| Injected `dji_glasses` service and the receiver process | goggles, in memory | while the program runs: the goggles' own `dji_glasses` is started again when the program stops or the PC goes away | automatic, else power-cycle the goggles |
+| Watchdog script (`natartos_watchdog.sh`) | goggles, in memory, one per session | while the program runs; it ends after it has acted or when the program quits; no boot hook, gone after power-off | automatic |
 | Receiver files | `/vendor/natartos/` and `/data/local/tmp/` | stay until you remove them | `--uninstall` |
 | `/system` | - | never touched | - |
 | `/vendor` mount | - | remounted read-only after each write | - |
@@ -21,6 +22,12 @@ Please email **zmei116@gmail.com** with **"SECURITY"** in the subject. Do not op
 `/vendor` on Goggles 3 is not under dm-verity (seen on firmware 1400); other models are refused. Logs stay on your PC in `%LOCALAPPDATA%\ShramkoGogglesLink\logs`.
 
 So the change is not "temporary": the receiver files survive a reboot until you run `--uninstall`.
+
+## When the window is closed or the PC goes away (1.3.0 and later)
+
+Ctrl+C runs the full stop on the PC. Closing the window, logging off or shutting Windows down sends the goggles one short stop request and the program ends within about 3 seconds. A small watchdog script on the goggles then does the same stop as the PC: it stops the receiver, starts the goggles' own `dji_glasses` again, remounts `/vendor` read-only and sets SELinux back to enforcing. If the request cannot arrive (the process was killed, the PC sleeps or crashed, the cable was pulled), the watchdog acts by itself once no PC client has been connected for 20 seconds (or a connected client has sent nothing for 60 seconds). It never acts while frames arrive. For SELinux it follows the same rule as the PC: it writes one byte only at the address this session checked and only if the 4 bytes there read exactly the permissive value, reads it back and never writes twice; on any mismatch it writes nothing and logs it in `/data/local/tmp/natartos_watchdog.log`. Root ADB and service mode still last until power-off.
+
+**Older versions (1.2.0 and earlier, and builds of 1.3.0 before this change):** closing the window or losing the link left the goggles frozen on the last picture, with the receiver and SELinux permissive until power-off. After using an older version, power-cycle the goggles. One user reported that after such a frozen session the goggles did not power on until he connected a charger; the cause is unknown. If your goggles do not power on, connect a charger and try again.
 
 ## Recovery order
 

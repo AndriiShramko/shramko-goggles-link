@@ -11,8 +11,46 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
 - [x] 2. PC side: `orchestrator/deadman.py` (console close / logoff / shutdown / break handler, SIGBREAK / SIGTERM / SIGHUP), wired in `shramko_goggles_link.main()`
 - [x] 3. Goggles side: `goggles-mods/dist/natartos_watchdog.sh` (in SHA256SUMS), deploy stops the old one first and starts it last, stop_receiver and --uninstall end it, its files in `OUR_TMP_FILES`
 - [x] 4. Tests: `tests/test_deadman.py` (18), `tests/test_watchdog_sh.py` (15, harness `tests/watchdog_harness.py`); scene `window_closed` in `scripts/simulate_waiting.py` (PASS). Whole `tests/`: 218 passed; ruff: all checks passed; G3 rc 0. Negative controls (neg_control.py, ref train-1): test_deadman with old deploy + no deadman NEG OK; with only old deploy NEG OK (14 failed); watchdog tests with no script NEG OK; launcher wiring NEG OK
-- [ ] 5. Live smoke from source: close window, forced kill, Ctrl+C
-- [ ] 6. SECURITY.md, docs/FAQ.md, docs/warnings.md, orchestrator/notices.py
+- [x] 5. Live smoke from source (`python shramko_goggles_link.py` of this worktree in its own conhost window), 01.12 22:26-22:30: PASS
+- [x] 6. SECURITY.md (rows + section "When the window is closed or the PC goes away"), docs/FAQ.md, docs/warnings.md, orchestrator/notices.py (FIRST_RUN); older-version advice included. test_notices 13 passed, scan_injection 0 hard
+
+## Design
+
+- PC (`orchestrator/deadman.py`): SetConsoleCtrlHandler for CLOSE/LOGOFF/SHUTDOWN/BREAK, signal handlers for
+  SIGBREAK/SIGTERM/SIGHUP. If a receiver of this session runs: one command `touch /data/local/tmp/natartos_watchdog.stop`
+  (adb timeout 2.5 s, in a thread), then `os._exit(130)` within 3 s. Ctrl+C keeps the clean stop.
+- Goggles (`natartos_watchdog.sh`, run detached with setsid from `/vendor/natartos/`): polls every 1 s.
+  Client = ESTABLISHED line on local `:A5B4` in `/proc/net/tcp` (adbd holds it for `adb forward`); frames flowing =
+  client present and bridge `rchar` grew. Acts on: stop request (when frames do not flow), no client for 20 s after
+  one was seen, no first client in 90 s, client connected but nothing read for 60 s (PC asleep; a paused stream still
+  sends 1 frame/s). Act = pkill bridge, kill inject loop + injected dji_glasses, `start dji_glasses`, wait for stock,
+  remount /vendor ro + check, SELinux from `natartos_watchdog.restore` (`ADDR ADDR+1 0x01000000`, written by deploy
+  only when the session owes the restore; deleted before use): read 32 bits, write 1 byte only on exact
+  `0x01000000`, read back, never twice. Then exits. Single instance via pid file + cmdline check.
+- Deploy: `stop_watchdog` right after the gates (waits up to 30 s if the old one is acting), `start_watchdog` after
+  the forward (console warning if it does not report `watching`). `stop_receiver` and `--uninstall` end it first.
+
+## 5. Live smoke (fix, from source)
+
+| Case | What happened | State after (read-only) | Camera |
+|---|---|---|---|
+| A: window closed (WM_CLOSE) | picture after 18 s; program gone 1.3 s after close; its log: "the window was closed: asked the goggles to return to their own state now", "exit after 0.1 s"; watchdog log 22:27:07 "acting: the PC asked to stop", done 22:27:10 | +10 s and +30 s: Enforcing, svc running, stock dji_glasses, no bridge, /vendor ro, wd_state done | +30 s stock DJI cyan screen (`A-close+30s.png`) |
+| B: start again, then taskkill /F | picture came back after 16 s (`B-streaming.png`: desktop); killed ~22:28:2x; +10 s still ours (inside the 20 s); watchdog 22:28:48 "acting: no PC client for 20 s", done 22:28:51 | +35 s: Enforcing, stock dji_glasses, no bridge, /vendor ro | +35 s stock DJI screen (`B-kill+35s.png`) |
+| C: start again, Ctrl+C | picture after 16 s; program gone 5 s after Ctrl+C | +15 s: Enforcing, svc running, stock dji_glasses, no bridge, /vendor ro; no watchdog process (`pidof sh` list), only `natartos_watchdog.log` left in /data/local/tmp | not usable: the camera framing changed at ~22:30 (eyepiece no longer in the run-08 region, `C-ctrlc+15s.png`) |
+
+End state: the normal after-quit state (receiver files installed, enforcing, stock UI, /vendor ro, no watchdog).
+Lock `C:/dev/.goggles-lock` taken 22:02, removed 22:31. `usb_away.sh`/`usb_away.log` in /data/local/tmp are not ours
+(29.11, another lane); left alone.
+
+## Not verified
+
+- Windows log-off and shutdown events (not triggered live; per the Windows docs a console process that loaded
+  user32 does not get them, then the 20 s watchdog covers it).
+- PC sleep and a pulled cable live (the stall and no-client rules are tested in the shell harness only).
+- The onefile build (`deadman` added to the spec hiddenimports; not built in this lane). The 1.3.0 exe's
+  bootloader also receives the close event; behaviour of the bootloader + child pair on close not checked.
+- The macOS launcher `mac/goggles_link_mac.py` still deploys its own way (no watchdog, no handler).
+- The power-on problem the user reported: not reproduced, cause unknown.
 
 ## 1. Baseline (1.3.0 as built)
 
@@ -45,3 +83,7 @@ Facts seen on the goggles (read-only) for the design: `/proc/net/tcp` exists (no
 readable (`rchar` grows while frames arrive); the bridge logs `client disconnected` and `rx .. fps` lines.
 
 ## Cost notes
+
+- t1-d (01.12, ~50 turns): most went to the live helper (start in a closable conhost, WM_CLOSE, Ctrl+C injection: Git Bash
+  passes "ignore Ctrl+C" to children, one wasted run) and to the shell harness. Cheaper: a committed `tools/live/`
+  helper with state/cam/start/close/ctrlc/kill, and a note in ENV.md about the inherited Ctrl+C flag.

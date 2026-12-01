@@ -5,10 +5,15 @@ Unofficial project, not affiliated with or endorsed by DJI. Not legal advice. De
 ## Safety
 
 ### What does the program change on my goggles?
-On DJI Goggles 3: service mode, root ADB and an injected `dji_glasses` service (all in memory, until power-off); SELinux permissive while the program runs (it sets SELinux back to enforcing when it stops and at `--uninstall`, or prints the recovery steps when it cannot do that safely; then it stays permissive until power-off); and receiver files in `/vendor/natartos/` and `/data/local/tmp/` (until `--uninstall`). `/system` is never touched; `/vendor` is remounted read-only after each write.
+On DJI Goggles 3: service mode and root ADB (in memory, until power-off); an injected `dji_glasses` service and SELinux permissive while the program runs (when it stops, and also when the PC goes away, the goggles' own `dji_glasses` comes back and SELinux is set back to enforcing; when that cannot be done safely the recovery steps are printed and SELinux stays permissive until power-off); and receiver files in `/vendor/natartos/` and `/data/local/tmp/` (until `--uninstall`). `/system` is never touched; `/vendor` is remounted read-only after each write.
 
 ### What goes away after a reboot, and what does not?
 A power-cycle ends debugging, the injected service and SELinux permissive if the program could not set it back. The receiver files stay until you run `--uninstall`. A WinUSB driver set up on your PC stays until `--restore-usb`.
+
+### What happens if I close the window, the PC sleeps or the cable comes out?
+Since 1.3.0 the goggles go back to their own screen by themselves. Closing the window sends them a stop request and they return within a few seconds; if the PC cannot reach them (process killed, PC asleep or crashed, cable pulled), a watchdog on the goggles does the same stop after 20 seconds without a PC connection. Ctrl+C still does the full stop from the PC. Details: [SECURITY.md](../SECURITY.md#when-the-window-is-closed-or-the-pc-goes-away-130-and-later).
+
+With older versions the goggles stayed frozen on the last picture until power-off: power-cycle them after use. One user reported that after this his goggles did not power on until he connected a charger (cause unknown); if yours do not power on, connect a charger.
 
 ### Can it brick my goggles? What do I do if something goes wrong?
 We cannot rule it out and we cannot repair goggles. Recovery order: power-cycle the goggles; `--uninstall`; reflash with DJI Assistant 2; contact DJI support.
