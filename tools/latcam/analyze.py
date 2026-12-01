@@ -202,20 +202,25 @@ def find_regions(rho, lag, shape, fps, o):
     # earliest lag shared by enough strong blocks = the monitor
     # Enough = a connected group, not scattered blocks: three stray blocks with an early lag made the
     # monitor region empty and the run crash (live run-03, 01.12.2026).
-    l_mon = None
+    # Small connected groups of dim blocks (the shelf above the monitor) can also peak early at a
+    # random lag (live run-05): a group counts only if it has at least a quarter of the blocks of the
+    # largest group found at any lag; the earliest such group is the monitor.
+    wins = []
     for v in np.unique(lagg[strong]):
-        win = strong & (lagg >= v) & (lagg <= v + 2 * tol)
-        lab, n = components(win)
+        lab, n = components(strong & (lagg >= v) & (lagg <= v + 2 * tol))
         sizes = [int((lab == i).sum()) for i in range(1, n + 1)]
-        if sizes and max(sizes) >= max(o['min_blocks'], 3):
-            big = lab == 1 + int(np.argmax(sizes))
-            l_mon = float(np.median(lagg[big]))
-            break
+        if sizes:
+            k = int(np.argmax(sizes))
+            wins.append((sizes[k], lab == k + 1))
+    need = max(o['min_blocks'], 3, max((s for s, _ in wins), default=0) / 4.0)
+    l_mon = next((float(np.median(lagg[m])) for s, m in wins if s >= need), None)
     if l_mon is None:
         raise Refuse('no_pattern', 'only isolated blocks follow the pattern',
                      'bring the monitor into the frame, larger')
-    # components inside each lag class, so an eyepiece touching the monitor stays a separate region
-    early = strong & (lagg <= l_mon + tol)
+    # components inside each lag class, so an eyepiece touching the monitor stays a separate region;
+    # blocks earlier than the monitor follow nothing real and are ignored
+    early = strong & (lagg <= l_mon + tol) & (lagg >= l_mon - tol)
+    strong = strong & (lagg >= l_mon - tol)
     comps = []
     for cls in (early, strong & ~early):
         lab, n = components(cls)
@@ -229,7 +234,7 @@ def find_regions(rho, lag, shape, fps, o):
     gog_cands = []
     other = np.zeros(shape, bool)
     for lg, m in comps:
-        if lg <= l_mon + tol:
+        if l_mon - tol <= lg <= l_mon + tol:
             mon |= m
         elif lg >= l_mon + sep and lg <= l_mon + maxd:
             gog_cands.append((lg, m))

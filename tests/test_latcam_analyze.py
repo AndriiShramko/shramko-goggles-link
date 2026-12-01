@@ -215,6 +215,7 @@ def test_stray_early_blocks_do_not_take_the_monitor_lag():
     r, g = rho.reshape(shape), lag.reshape(shape)
     for y, x in ((0, 0), (0, 29), (19, 29)):   # three isolated blocks 140 frames early
         r[y, x], g[y, x] = 0.7, -40
+    r[0:2, 16:19], g[0:2, 16:19] = 0.7, 60     # a small connected group 40 frames early (run-05)
     mon, gog, other = analyze.find_regions(r.ravel(), g.ravel(), shape, FPS, dict(analyze.OPTS))
     assert mon[2:12, 2:14].all() and gog[4:8, 20:24].all()
 
