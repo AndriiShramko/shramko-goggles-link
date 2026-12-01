@@ -18,7 +18,31 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
   uninstall ends the old watchdog first, PC keep-alive. Tests: whole `tests/` 236 passed, ruff clean, G3 rc 0
   (window_closed PASS). NEG OK: old deploy_goggles3 -> 11 of 11 new close/uninstall/stop tests fail; old watchdog
   script -> 3 of 3 keep-alive tests fail
-- [ ] 8. Live smoke from source after the fixes (close -> stock by itself; start again; Ctrl+C)
+- [x] 8. Live smoke from source after the fixes, 01.12 22:58-23:14: PASS (table "8. Live smoke" below). It found one
+  more bug, fixed in `3b65220`: the watchdog now starts before the pushes, and while it ran from
+  `/vendor/natartos/`, the push replaced its script under it. The open deleted file then kept `remount,ro` from
+  working, so `/vendor` stayed rw. The fix: the watchdog script is pushed (hash-checked) to
+  `/data/local/tmp/natartos_watchdog.sh` and runs from there, and `/vendor` never gets it (test
+  `test_watchdog_runs_from_data_not_from_vendor`, NEG OK). Whole `tests/` 237 passed, ruff clean, G3 rc 0
+
+## 8. Live smoke after the adversary fixes (from source)
+
+Found at 22:41 (before anything): no ShramkoGogglesLink process, no lock, Enforcing, stock `dji_glasses`, no
+bridge, `/vendor` ro, no watchdog process (the normal after-quit state of the 22:26 run). Lock taken 22:58 and
+removed 23:13:52. Evidence: `U:/Temp/goggles-video/train-1/t1d-r2/` (`state.log`, `*.png`, `clips/`). The camera
+region was checked again on a fresh frame (`fresh-frame.png`; the eyepiece is inside the crop) and saved to `region.json`
+(0.76,0.38,0.89,0.58). Commands: the scratchpad `live.py` (start in its own conhost, `close` = WM_CLOSE,
+`ctrlc` = AttachConsole + GenerateConsoleCtrlEvent CTRL_C after it clears the inherited ignore flag, the method in
+`ctrlc.txt`). The first-run consent was typed with `typein.py` (WriteConsoleInput "yes").
+
+| Run | What happened | State after (read-only) | Camera |
+|---|---|---|---|
+| 0 (code before `3b65220`) | picture in 22 s; `/vendor` stayed **rw** (console WARNING); the watchdog had `/vendor/natartos/natartos_watchdog.sh (deleted)` open; Ctrl+C: "the watchdog on the goggles stopped the receiver...", PC wrote nothing to SELinux | Enforcing, stock UI, no bridge, `/vendor` rw (it resets at power-off; the next run remounted it ro) | not taken |
+| A: stream, close window (WM_CLOSE) | picture in 10 s, `/vendor` ro during the stream, watchdog `watching`; program gone 0.7 s after the close ("asked the goggles to return..."); watchdog done 23:11:49 | +10 s and +30 s: SELinux enforcing (getenforce: permission denied = enforcing), svc running, stock `dji_glasses`, no bridge, `/vendor` ro, `wd_state=done` | streaming: desktop (`A-streaming.png`); +30 s: stock DJI cyan screen "Connecting to DJI" (`A-close+30s.png`) |
+| C: start again, Ctrl+C | picture in 20 s; program gone 6 s after Ctrl+C; log: watchdog stopped it, then the PC's read-before-write check found enforcing and wrote nothing | +8 s: Enforcing, svc running, stock `dji_glasses`, no bridge, `/vendor` ro, no watchdog process | streaming: desktop (`C-streaming.png`); after: stock DJI screen (`C-ctrlc-after.png`) |
+
+End state: the normal after-quit state. Left over from the older layout: `/vendor/natartos/natartos_watchdog.sh`
+(not used any more, removed by `--uninstall`).
 
 ## Adversary review (01.12), what was done
 
@@ -36,7 +60,7 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
 - PC (`orchestrator/deadman.py`): SetConsoleCtrlHandler for CLOSE/LOGOFF/SHUTDOWN/BREAK, signal handlers for
   SIGBREAK/SIGTERM/SIGHUP. If a receiver of this session runs: one command `touch /data/local/tmp/natartos_watchdog.stop`
   (adb timeout 2.5 s, in a thread), then `os._exit(130)` within 3 s. Ctrl+C keeps the clean stop.
-- Goggles (`natartos_watchdog.sh`, run detached with setsid from `/vendor/natartos/`): polls every 1 s.
+- Goggles (`natartos_watchdog.sh`, pushed to and run detached with setsid from `/data/local/tmp/`): polls every 1 s.
   Client = ESTABLISHED line on local `:A5B4` in `/proc/net/tcp` (adbd holds it for `adb forward`); frames flowing =
   client present and bridge `rchar` grew. Acts on: stop request (when frames do not flow), no client for 20 s after
   one was seen, no first client in 90 s, client connected but nothing read for 60 s (PC asleep; a paused stream still
@@ -44,8 +68,10 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
   remount /vendor ro + check, SELinux from `natartos_watchdog.restore` (`ADDR ADDR+1 0x01000000`, written by deploy
   only when the session owes the restore; deleted before use): read 32 bits, write 1 byte only on exact
   `0x01000000`, read back, never twice. Then exits. Single instance via pid file + cmdline check.
-- Deploy: `stop_watchdog` right after the gates (waits up to 30 s if the old one is acting), `start_watchdog` after
-  the forward (console warning if it does not report `watching`). `stop_receiver` and `--uninstall` end it first.
+- Deploy: `stop_watchdog` right after the gates (waits up to 30 s if the old one is acting), then push and
+  `start_watchdog` before the SELinux step (console warning if it does not report `watching`). `stop_receiver` asks
+  it to stop and waits for `done`, then checks, then ends it; `--uninstall` ends it before its SELinux step.
+  PC keep-alive every 5 s resets its idle/stall counters (see section 7).
 
 ## 5. Live smoke (fix, from source)
 
@@ -107,3 +133,7 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
 - adversary review t1-d + t1-e (01.12, ~20 turns): most went to tracing the PC stream loop (eyepiece_pc) for gaps
   longer than the watchdog timeouts. Cheaper: a short note in the status file on which PC paths hold or drop the
   client connection and for how long. Adversary tests: C:/dev/ggl-wt/review/test_t1d_adversary.py (3 FAIL = open).
+- adversary fixes t1-d + t1-e (01.12, ~45 turns): most went to updating old tests whose exact call order changed,
+  and to one extra live run caused by the /vendor script being replaced under the running watchdog. Cheaper: a fake
+  adb that models open files on /vendor (remount,ro refused while a replaced file is open), so the unit tests
+  would have caught it before the live run.
