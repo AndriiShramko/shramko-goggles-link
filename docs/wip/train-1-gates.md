@@ -50,9 +50,13 @@ release, `goggles-release.json` and the site deploy are NOT done (push/publish/l
   `--selfcheck` would call `goggles_usb.Goggles.open()`; a name that matches nothing makes
   `winpnp.list_goggles()` return no nodes (checked first from source: `nodes 0 mode absent`), so no
   USB device was opened. The PnP-only lines listed both DJI devices (Goggles 3 and a non-Goggles-3).
-- Frozen consent prompt: `echo no | exe --goggles NO-SUCH-DEVICE` with an empty `APPDATA` -> shows the
-  first-run text, `Problem: Nothing was changed on the goggles: the first-run notice was not
-  accepted.`, rc 1, no consent file written. (t1-a "console consent prompt in the frozen build".)
+- No input on start (since t1-f; replaces the old `echo no | exe` consent check): `exe --goggles
+  NO-SUCH-DEVICE < /dev/null` with an empty `APPDATA` must print the start notice (4 lines: version and
+  "Works with DJI Goggles 3", service mode until power-off, the terms, the details URL) and go straight
+  on to the device search: within 30 s the window shows `Waiting for the goggles: ...` (the program keeps
+  waiting for goggles by design, so stop it after that line, e.g. `timeout 30`). FAIL: any question or
+  "Press Enter" before that line, or an exit with `Problem:` (the old consent prompt ended that way on a
+  closed stdin). No `consent.json` is written. (Lead, G7, frozen build only.)
 - Simulation scenes: the plan has them only against the source (G3 monkeypatches the launcher); no
   scene in the plan targets the exe, so none run against it.
 
