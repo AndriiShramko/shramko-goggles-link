@@ -170,7 +170,60 @@ def probe(ffmpeg, source, capture, encoder, fps, display):
     except OSError as e:
         return False, str(e)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
-    return r.returncode == 0, ' | '.join(err.splitlines()[-3:])
+    return r.returncode == 0, ' | '.join(error_lines(err))
+
+
+def error_lines(text):
+    """First 3 lines that name an error, plus the last line (the generic summary)."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    hits = [ln for ln in lines if any(w in ln.lower() for w in ('error', 'failed', 'cannot'))][:3]
+    if lines and lines[-1] not in hits:
+        hits.append(lines[-1])
+    return hits
+
+
+ENCODER_VENDOR = {'h264_nvenc': 'nvidia', 'h264_amf': 'amd', 'h264_qsv': 'intel'}
+
+
+def encoder_possible(encoder, adapter_names):
+    """False when the PC has adapters and none of them is of the encoder's vendor."""
+    vendor = ENCODER_VENDOR.get(encoder)
+    if not vendor or not adapter_names:
+        return True
+    return any(vendor in n.lower() for n in adapter_names)
+
+
+def _adapter_names():
+    try:
+        import winpnp
+        return winpnp.display_adapters()
+    except Exception:  # noqa: BLE001
+        return []
+
+
+class FrameWindow:
+    """All EP_FRAME reports of the last `seconds`: latency percentiles and the shown rate."""
+
+    def __init__(self, seconds=3.0):
+        self.seconds = seconds
+        self.items = []          # (arrival time, latency ms)
+
+    def add(self, now, t_recv, t_shown):
+        self.items.append((now, (t_shown - t_recv) / 1000.0))
+        cut = now - self.seconds
+        while self.items and self.items[0][0] < cut:
+            self.items.pop(0)
+
+    @staticmethod
+    def _pct(sorted_vals, q):
+        if not sorted_vals:
+            return 0.0
+        return sorted_vals[min(len(sorted_vals) - 1, int(q * len(sorted_vals)))]
+
+    def summary(self):
+        lat = sorted(v for _, v in self.items)
+        return dict(lat_p50_ms=self._pct(lat, 0.50), lat_p95_ms=self._pct(lat, 0.95),
+                    shown_fps=len(lat) / self.seconds)
 
 
 def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=None, log=print):
@@ -180,9 +233,13 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
     if source == 'test':
         captures = ['test']
     found = False
+    names = _adapter_names()
     for capture in captures:
         for encoder in encoders:
             fps = SOFTWARE_FPS if encoder == 'libx264' else 100
+            if source != 'test' and not want_encoder and not encoder_possible(encoder, names):
+                log('  skip %-10s: no %s graphics adapter' % (encoder, ENCODER_VENDOR[encoder]))
+                continue
             ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
             log('  try %-8s + %-10s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
             if ok:
@@ -359,6 +416,7 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                 stats['shown'] += 1
                 stats['dropped'] = fr['dropped']
                 stats['decode_us'] = fr['decode_us']
+                stats['window'].add(time.monotonic(), fr['t_recv'], fr['t_shown'])
             elif mtype == ep.EP_INFO:
                 stats['info'] = ep.parse_info(payload)
             elif mtype == ep.EP_LOG:
@@ -386,7 +444,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         raise GogglesLost('cannot reach the receiver in the goggles (%s)' % e)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     sock.settimeout(None)
-    stats = dict(sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
+    stats = dict(window=FrameWindow(), paused=False, sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
                  goggles_log=[], lost=False)
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
@@ -443,6 +501,12 @@ def session(args, ffmpeg, capture, encoder, fps):
                         " decode %dus"
                         % (stats['sent'] / max(now - t0, 1e-6), stats['bytes'] * 8 / dt / 1e6, stats['keys'],
                            stats['stale_dropped'], stats['shown'], stats['dropped'], stats['decode_us']))
+                w = stats['window'].summary()
+                stats.update(w)
+                stats['send_fps'] = (stats['sent'] - stats.get('sent_prev', 0)) / dt
+                stats['sent_prev'] = stats['sent']
+                line += (" | send %.1f fps | lat p50 %.1f p95 %.1f ms | shown %.1f fps | paused %s"
+                         % (stats['send_fps'], w['lat_p50_ms'], w['lat_p95_ms'], w['shown_fps'], stats['paused']))
                 args.on_stats(line)
                 stats['bytes'] = 0
                 last = now
