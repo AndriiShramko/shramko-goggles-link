@@ -20,8 +20,11 @@ Usage:
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
 import argparse
+import json
 import os
+import select
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -37,6 +40,7 @@ from annexb import AccessUnitSplitter, is_idr  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
+NATIVE_ENCODER = 'native-videotoolbox'
 IS_MAC = sys.platform == 'darwin'
 ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_videotoolbox', 'libx264']
 ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation']
@@ -225,15 +229,90 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
     stop.set()
 
 
+def native_capture(args):
+    """Select the optional producer without probing FFmpeg."""
+    helper = getattr(args, 'macos_helper', None)
+    window = getattr(args, 'macos_window', None)
+    if not helper:
+        if window is not None:
+            raise StreamError('--macos-window requires --macos-helper')
+        return None
+    if sys.platform != 'darwin':
+        raise StreamError('--macos-helper requires macOS')
+    if args.capture or args.encoder or getattr(args, 'zoom', 1.0) != 1.0:
+        raise StreamError('native capture cannot be combined with --capture, --encoder or --zoom')
+    if args.fps not in (0, 60, 100):
+        raise StreamError('native capture supports only 60 or 100 fps')
+    if args.frames < 0 or args.display < 0 or not 1 <= args.mbit <= 100 or not 1 <= args.keyframe_seconds <= 3:
+        raise StreamError('native capture requires nonnegative frames/display, 1–100 Mbit/s and a 1–3 second GOP')
+    if window is not None and (args.source != 'desktop' or not window.strip()):
+        raise StreamError('--macos-window requires desktop capture and a nonempty name')
+    path = Path(helper).expanduser().resolve()
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise StreamError('macOS encoder is missing or not executable: %s' % path)
+    args.macos_helper = str(path)
+    if args.source == 'test':
+        return 'test pattern'
+    return 'ScreenCaptureKit window' if window else 'ScreenCaptureKit display'
+
+
+def producer_command(args, ffmpeg, capture, encoder, fps):
+    """Both producers return Annex-B on stdout; streaming stays in session()."""
+    if encoder != NATIVE_ENCODER:
+        return encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
+                               frames=args.frames, encoder=encoder, capture=capture,
+                               zoom=getattr(args, 'zoom', 1.0))
+    command = [args.macos_helper, args.source, str(fps), str(args.frames), str(args.display),
+               str(args.mbit), str(args.keyframe_seconds)]
+    if getattr(args, 'macos_window', None):
+        command.append(args.macos_window)
+    return command
+
+
+def telemetry(kind, **fields):
+    print(json.dumps(dict(event=kind, **fields)), file=sys.stderr, flush=True)
+
+
+def require_video_receiver(sock):
+    """Check INFO on the same connection that will carry STREAM."""
+    deadline = time.monotonic() + 3
+    reader = ep.Reader()
+    try:
+        while (remaining := deadline - time.monotonic()) > 0:
+            sock.settimeout(remaining)
+            data = sock.recv(256)
+            if not data:
+                break
+            for kind, _, payload in reader.feed(data):
+                if kind == ep.EP_INFO:
+                    info = ep.parse_info(payload)
+                    if info['version'] == ep.EP_VERSION and info['decoder'] in (1, 2):
+                        return info
+                    raise StreamError('Eyepiece INFO reports an incompatible protocol or inactive video decoder')
+    except (OSError, ValueError, struct.error) as error:
+        raise StreamError('could not read compatible Eyepiece INFO: %s' % error) from error
+    finally:
+        sock.settimeout(None)
+    raise StreamError('no compatible Eyepiece INFO from an already-running receiver')
+
+
 def session(args, ffmpeg, capture, encoder, fps):
     """One connection to the goggles with one grabber + encoder.
 
     Returns a dict: reason ('lost' = goggles gone, 'ended' = ffmpeg stopped, 'blind' = the
     goggles never displayed a frame), shown, sent, seconds, err.
     """
-    cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
-                          frames=args.frames, encoder=encoder, capture=capture,
-                          zoom=getattr(args, 'zoom', 1.0))
+    native = encoder == NATIVE_ENCODER
+    structured = getattr(args, 'telemetry_json', False)
+    cmd = producer_command(args, ffmpeg, capture, encoder, fps)
+    env = None
+    if native:
+        env = dict(os.environ)
+        for name in ('SHRAMKO_CAPTURE_DURATION', 'SHRAMKO_CAPTURE_WINDOW_ID',
+                     'SHRAMKO_CAPTURE_DISPLAY_ID', 'SHRAMKO_TELEMETRY_JSON'):
+            env.pop(name, None)
+        if structured:
+            env['SHRAMKO_TELEMETRY_JSON'] = '1'
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -244,31 +323,50 @@ def session(args, ffmpeg, capture, encoder, fps):
                  goggles_log=[], lost=False)
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
-    proc = None
+    proc = reader = opentrack = None
+    encoder_finished = False
+    sent_at_sample = 0
     try:
+        if getattr(args, 'require_eyepiece_info', False):
+            info = require_video_receiver(sock)
+            if structured:
+                telemetry('receiver', **info)
         sock.sendall(ep.stream_msg(WIDTH, HEIGHT, fps))
         if args.headtrack:
             sock.sendall(ep.ctrl_msg(ep.EP_OP_HEADTRACK, 1))
         opentrack = OpentrackForwarder(args.opentrack_port)
-        t = threading.Thread(target=reader_loop, args=(sock, stats, opentrack, stop, args.on_goggles_log),
-                             daemon=True)
-        t.start()
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                                creationflags=NO_WINDOW)
+        reader = threading.Thread(target=reader_loop, args=(sock, stats, opentrack, stop, args.on_goggles_log),
+                                  daemon=True)
+        reader.start()
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                stderr=None if native else subprocess.PIPE, bufsize=0,
+                                creationflags=NO_WINDOW, env=env)
         splitter = AccessUnitSplitter()
         t0 = time.monotonic()
         last = t0
         confirmed = False
         while not stop.is_set():
+            if native and not select.select([proc.stdout], [], [], 0.5)[0]:
+                continue  # Check for a disconnected receiver even if capture goes quiet.
             chunk = proc.stdout.read(1 << 16)
-            if not chunk:
+            if chunk:
+                units = splitter.feed(chunk)
+            elif native:
+                code = proc.wait(timeout=3)
+                if code:
+                    raise StreamError('macOS encoder exited with status %d; see stderr' % code)
+                encoder_finished = True
+                units = splitter.flush()
+            else:
                 break
-            for au in splitter.feed(chunk):
+            for au in units:
                 key = is_idr(au)
                 sock.sendall(ep.video_msg(au, int(time.monotonic() * 1e6), key))
                 stats['sent'] += 1
                 stats['keys'] += key
                 stats['bytes'] += len(au)
+            if not chunk:
+                break
             now = time.monotonic()
             if not confirmed and stats['shown'] >= 30:
                 confirmed = True
@@ -276,12 +374,19 @@ def session(args, ffmpeg, capture, encoder, fps):
             if not confirmed and now - t0 > args.blind_seconds and stats['sent'] > fps * 3:
                 result['reason'] = 'blind'
                 break
-            if now - last >= 3:
+            if now - last >= (1 if structured else 3):
                 dt = now - last
                 line = ("send %5.1f fps avg | %5.1f Mbit/s | keys %d | shown %d dropped %d decode %dus"
                         % (stats['sent'] / max(now - t0, 1e-6), stats['bytes'] * 8 / dt / 1e6, stats['keys'],
                            stats['shown'], stats['dropped'], stats['decode_us']))
-                args.on_stats(line)
+                if structured:
+                    telemetry('transport', elapsed_seconds=now - t0, sent=stats['sent'],
+                              frame_reports=stats['shown'], dropped=stats['dropped'] if stats['shown'] else None,
+                              send_fps=(stats['sent'] - sent_at_sample) / dt,
+                              bitrate_mbps=stats['bytes'] * 8 / dt / 1e6)
+                    sent_at_sample = stats['sent']
+                else:
+                    args.on_stats(line)
                 stats['bytes'] = 0
                 last = now
     except OSError as e:
@@ -289,27 +394,59 @@ def session(args, ffmpeg, capture, encoder, fps):
         result['err'] = str(e)
     finally:
         result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
-        if proc is not None:
-            proc.kill()
+        try:
+            if proc is not None and native:
+                if proc.poll() is None:
+                    proc.kill()
+                try:
+                    proc.wait(timeout=3)
+                finally:
+                    proc.stdout.close()
+            elif proc is not None:
+                proc.kill()
+                try:
+                    result['err'] = (result['err'] + ' ' +
+                                     proc.stderr.read().decode('utf-8', 'replace').strip()[-800:]).strip()
+                except OSError:
+                    pass
+        finally:
+            if native and encoder_finished and reader is not None:
+                try:
+                    sock.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+                reader.join(timeout=1)
+            stop.set()
             try:
-                result['err'] = (result['err'] + ' ' +
-                                 proc.stderr.read().decode('utf-8', 'replace').strip()[-800:]).strip()
+                if native:
+                    sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
-        stop.set()
-        try:
-            sock.close()
-        except OSError:
-            pass
+            try:
+                sock.close()
+            except OSError:
+                pass
+            if native and reader is not None:
+                reader.join(timeout=1)
+            if native and opentrack is not None and opentrack.sock is not None:
+                opentrack.sock.close()
     result['shown'], result['sent'] = stats['shown'], stats['sent']
     result['goggles_log'] = stats['goggles_log'][-12:]
-    if stats['lost'] and result['reason'] != 'blind':
+    if stats['lost'] and not encoder_finished and result['reason'] != 'blind':
         result['reason'] = 'lost'
     return result
 
 
 def run(args, log=print):
     """Keep the picture in the goggles: pick a working pipeline, restart it when capture stops."""
+    capture = native_capture(args)
+    if capture is not None:
+        fps = args.fps or 60
+        log('Streaming with %s (native VideoToolbox), %d frames per second.' % (capture, fps))
+        result = session(args, None, capture, NATIVE_ENCODER, fps)
+        if result['reason'] != 'ended' or not args.frames or result['sent'] != args.frames:
+            raise StreamError('native session ended early (%s; %d frames sent)' % (result['reason'], result['sent']))
+        return dict(sent=result['sent'], shown=result['shown'], sessions=1)
     ffmpeg = find_ffmpeg(args.ffmpeg)
     log('Choosing how to grab and encode the screen on this PC...')
     pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log)
@@ -382,20 +519,51 @@ def parse_args(argv=None):
     p.add_argument('--blind-seconds', type=float, default=10.0,
                    help='give up on an encoder when the goggles show nothing for this long')
     p.add_argument('--ffmpeg')
+    p.add_argument('--macos-helper', help='opt in to the native ScreenCaptureKit/VideoToolbox executable')
+    p.add_argument('--macos-window', help='application or window title match for native desktop capture')
+    p.add_argument('--require-eyepiece-info', action='store_true', help='verify Eyepiece INFO before sending STREAM')
+    p.add_argument('--telemetry-json', action='store_true', help='emit newline-delimited JSON events on stderr')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)
     args.on_stats = print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
-    args.on_picture = lambda capture, encoder, fps, stats: print(
-        'PICTURE IN GOGGLES: %d frames displayed (%s + %s, %d fps)' % (stats['shown'], capture, encoder, fps))
+    if args.macos_helper:
+        args.on_picture = lambda _capture, _encoder, _fps, stats: print(
+            'Eyepiece FRAME reports: %d' % stats['shown'])
+    else:
+        args.on_picture = lambda capture, encoder, fps, stats: print(
+            'PICTURE IN GOGGLES: %d frames displayed (%s + %s, %d fps)' % (stats['shown'], capture, encoder, fps))
     return args
+
+
+def stop_native(_signum, _frame):
+    raise KeyboardInterrupt
 
 
 def main(argv=None):
     utf8_line_output()
     args = parse_args(argv)
-    total = run(args)
-    print('done: sent %d frames, goggles displayed %d' % (total['sent'], total['shown']))
+    previous = signal.signal(signal.SIGTERM, stop_native) if args.macos_helper else None
+    try:
+        total = run(args)
+        if args.telemetry_json:
+            telemetry('sender_complete', sent=total['sent'], frame_reports=total['shown'])
+    except KeyboardInterrupt:
+        if previous is None:
+            raise
+        raise SystemExit(130)
+    except StreamError as error:
+        if previous is None:
+            raise
+        if args.telemetry_json:
+            telemetry('sender_error', message=str(error))
+        raise SystemExit(str(error)) from None
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
+    summary = 'done: sent %d frames, Eyepiece FRAME reports %d' if args.macos_helper else (
+        'done: sent %d frames, goggles displayed %d')
+    print(summary % (total['sent'], total['shown']))
 
 
 if __name__ == '__main__':
