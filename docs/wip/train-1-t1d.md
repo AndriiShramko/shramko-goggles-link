@@ -197,3 +197,6 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
 - round-3 fix t1-d (02.12 00:23, ~12 turns): the whole tests/ (1:43) and G3 (>2 min, went to background) were the
   slowest; the fix itself was 6 edits. Cheaper: start G3 in the background right after the targeted tests. Live
   smoke r4 skipped by the limit guard (5-hour window 87 %).
+- adversary round 4 t1-d (02.12, ~16 turns): most went to the lane's whole tests/ run (1:33) and reading the
+  stop/uninstall region again. Cheaper: a short map of stop_receiver's outcomes (who owes the restore after each
+  step) in this file. Tests: C:/dev/ggl-wt/review/test_t1d_round4.py (2 FAIL = open, 1 major + 1 minor).
