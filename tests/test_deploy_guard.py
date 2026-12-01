@@ -140,3 +140,92 @@ def test_scan_report_never_writes():
     assert adb.devmem_writes() == []
     assert rep['matches'] == 1 and rep['candidates'] == f'0x{KNOWN_ADDR:X}' == rep['table']
     assert rep[f'read_0x{KNOWN_ADDR:X}'] == '0x01000100'
+
+
+# -- stage 5: verity, model, space gate before remount (device-safety rule 5) ---------------------
+
+VENDOR_OK = '/dev/block/by-name/vendor on /vendor type ext4 (ro,seclabel,relatime)\n'
+VENDOR_DM = '/dev/block/dm-1 on /vendor type ext4 (ro,seclabel,relatime)\n'
+DF_HEAD = 'Filesystem 1K-blocks Used Available Use% Mounted on\n'
+
+
+def vendor_adb(mount=VENDOR_OK, product='e3t_zv902', free_kb=50000):
+    """Fake goggles whose `mount` follows remount,rw/ro, with a df answer and a product prop."""
+    state = {'mount': mount}
+
+    def remount(m):
+        mode = m.group(1)
+        state['mount'] = state['mount'].replace('(ro,', f'({mode},').replace('(rw,', f'({mode},')
+        return ''
+
+    df = f'{DF_HEAD}/dev/block/by-name/vendor 300000 {300000 - free_kb} {free_kb} 50% /vendor\n'
+    handlers = [
+        (r'^mount -o remount,(r[ow]) /vendor', remount),
+        (r'^mount$', lambda m: state['mount']),
+        (r'^df -k /vendor', lambda m: df),
+        (r'grep LD_PRELOAD', lambda m: 'LD_PRELOAD=/vendor/natartos/natartos_loader.so\n'),
+        (r'cat /proc/net/tcp', lambda m: '  0: 0100007F:A5B4 00000000:0000 0A\n'),
+    ]
+    return FakeAdb(props={'ro.product.device': product}, handlers=handlers)
+
+
+def run_deploy(adb, monkeypatch):
+    monkeypatch.setattr(dg, 'selinux_permissive', lambda adb, log=print: True)
+    lines = []
+    try:
+        dg.deploy(adb, log=lines.append)
+    except SystemExit as e:
+        return e, lines
+    return None, lines
+
+
+def remounts(adb):
+    return [c for c in adb.calls if 'remount' in c]
+
+
+@pytest.mark.parametrize('case', ['dm', 'product', 'space', 'no_vendor'])
+def test_deploy_refused_before_remount(case, monkeypatch):
+    adb = {'dm': lambda: vendor_adb(mount=VENDOR_DM),
+           'product': lambda: vendor_adb(product='e3t_zv900'),
+           'space': lambda: vendor_adb(free_kb=dg.payload_kb()),
+           'no_vendor': lambda: vendor_adb(mount='/dev/root on / type ext4 (ro)\n')}[case]()
+    err, _lines = run_deploy(adb, monkeypatch)
+    assert isinstance(err, dg.VendorRefused)
+    assert remounts(adb) == [] and not any(c.startswith('push') for c in adb.calls)
+
+
+@pytest.mark.parametrize('kw', [{'mount': VENDOR_DM}, {'product': 'e3t_zv901'},
+                                {'mount': '/dev/block/mapper/vendor /vendor ext4 ro,seclabel 0 0\n'}])
+def test_uninstall_gate_refused(kw):
+    adb = vendor_adb(**kw)
+    with pytest.raises(dg.VendorRefused):
+        dg.vendor_gate(adb, 0, log=lambda s: None)
+    assert remounts(adb) == []
+
+
+def test_uninstall_gate_ignores_space():
+    adb = vendor_adb(free_kb=0)
+    dg.vendor_gate(adb, 0, log=lambda s: None)
+
+
+def test_deploy_ends_vendor_writes_with_remount_ro_and_check(monkeypatch):
+    adb = vendor_adb()
+    err, lines = run_deploy(adb, monkeypatch)
+    assert err is None, err
+    calls = adb.calls
+    rw = calls.index('mount -o remount,rw /vendor')
+    ro = calls.index('mount -o remount,ro /vendor')
+    assert calls.index('mount') < rw < ro                 # gate read the mount table first
+    assert calls[ro + 1] == 'mount'                       # ro confirmed by `mount`
+    vendor_writes = [i for i, c in enumerate(calls)
+                     if c.startswith('push') or 'touch /vendor' in c or 'mkdir -p /vendor' in c]
+    assert vendor_writes and max(vendor_writes) < ro
+    assert any('read-only again' in s for s in lines)
+
+
+def test_deploy_warns_when_ro_not_confirmed(monkeypatch):
+    adb = vendor_adb()
+    adb.handlers.insert(0, (r'^mount -o remount,ro /vendor', lambda m: 'busy\n'))
+    err, lines = run_deploy(adb, monkeypatch)
+    assert err is None
+    assert any('stays writable until the goggles are powered off' in s for s in lines)

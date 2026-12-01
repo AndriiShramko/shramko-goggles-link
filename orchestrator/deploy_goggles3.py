@@ -315,12 +315,98 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     return False
 
 
+VENDOR = '/vendor'
+GOGGLES3_PRODUCT = 'e3t_zv902'
+VENDOR_SPARE_KB = 1024      # free space kept on /vendor above the payload
+PAYLOAD = ['natartos_loader.so', *MODS, 'eyepiece_bridge', 'inject.sh']
+
+
+class VendorRefused(SystemExit):
+    """/vendor must not be made writable (verity, wrong model, no space). Nothing was written."""
+
+
+def _vendor_mount(mount_out):
+    """(device, options) of the /vendor line of `mount` output, or None.
+
+    Accepts the toolbox/busybox form `DEV on /vendor type FS (OPTS)` and the /proc/mounts form
+    `DEV /vendor FS OPTS 0 0`."""
+    for line in mount_out.splitlines():
+        t = line.split()
+        if len(t) >= 6 and t[1] == 'on' and t[2] == VENDOR:
+            return t[0], t[5].strip('()')
+        if len(t) >= 4 and t[1] == VENDOR:
+            return t[0], t[3]
+    return None
+
+
+def _is_dm(dev):
+    return dev.startswith(('/dev/block/dm-', '/dev/block/mapper/', '/dev/dm-'))
+
+
+def _vendor_free_kb(df_out):
+    """Available KB of /vendor from `df -k /vendor` output, or None if it cannot be parsed."""
+    t = df_out.split()
+    if VENDOR not in t:
+        return None
+    i = len(t) - 1 - t[::-1].index(VENDOR)     # last token: the 'Mounted on' column of the data row
+    if i < 2:
+        return None
+    try:
+        return int(t[i - 2])                    # ... Available Use% /vendor
+    except ValueError:
+        return None
+
+
+def payload_kb():
+    """Size of everything deploy pushes to /vendor, in KB (rounded up)."""
+    return sum(-(-(DIST / n).stat().st_size // 1024) for n in PAYLOAD)
+
+
+def vendor_gate(adb, need_kb, log=print):
+    """Device-safety rule 5: refuse before `remount,rw /vendor` unless all of these hold:
+    /vendor is not a device-mapper (dm-verity) device, the goggles report ro.product.device
+    e3t_zv902 (Goggles 3), and with need_kb > 0 at least need_kb + 1 MB is free on /vendor.
+    need_kb=0 (uninstall) skips the space check. Raises VendorRefused; returns the free KB."""
+    m = _vendor_mount(adb.shell('mount'))
+    if m is None:
+        raise VendorRefused('/vendor not found in the mount table; nothing was changed')
+    dev, opts = m
+    if _is_dm(dev):
+        raise VendorRefused(f'/vendor is a verified (dm) device {dev}; nothing was changed')
+    product = adb.shell('getprop ro.product.device').strip()
+    if product != GOGGLES3_PRODUCT:
+        raise VendorRefused(f'these goggles report ro.product.device={product or "(empty)"}, '
+                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
+    free = _vendor_free_kb(adb.shell(f'df -k {VENDOR}'))
+    if need_kb > 0:
+        if free is None:
+            raise VendorRefused('free space on /vendor not readable; nothing was changed')
+        if free < need_kb + VENDOR_SPARE_KB:
+            raise VendorRefused(f'/vendor has {free} KB free, {need_kb + VENDOR_SPARE_KB} KB needed; '
+                                'nothing was changed')
+    log(f'      /vendor gate ok: {dev} ({opts}), {product}, free {free} KB')
+    return free
+
+
+def vendor_readonly(adb, log=print):
+    """After the writes: remount /vendor ro and confirm it with `mount`. Returns True if ro."""
+    adb.shell(f'mount -o remount,ro {VENDOR}')
+    m = _vendor_mount(adb.shell('mount'))
+    if m and 'ro' in m[1].split(','):
+        log('      /vendor is read-only again')
+        return True
+    log('      WARNING: /vendor could not be made read-only again; it stays writable until the '
+        'goggles are powered off')
+    return False
+
+
 def deploy(adb, log=print):
     log('[1/6] SELinux permissive...')
     if not selinux_permissive(adb, log=log):
         raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
                          'switched to permissive)')
     log('[2/6] remount /vendor rw + dirs...')
+    vendor_gate(adb, payload_kb(), log=log)
     adb.shell('mount -o remount,rw /vendor')
     adb.shell('mkdir -p /vendor/natartos/mods /vendor/natartos/enabled '
               '/vendor/natartos/apps/eyepiece /data/local/tmp; chmod 777 /data/local/tmp')
@@ -334,6 +420,7 @@ def deploy(adb, log=print):
               'chmod 755 %s /vendor/natartos/inject.sh' % BRIDGE_REMOTE)
     log('[4/6] enable mods...')
     adb.shell('for m in %s; do touch /vendor/natartos/enabled/$m; done; sync' % ' '.join(MODS))
+    vendor_readonly(adb, log=log)
     log('[5/6] inject loader into dji_glasses...')
     adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null; '
               'rm -f /data/local/tmp/natartos_inject.log /data/local/tmp/fb_stop /data/local/tmp/fb_override; '

@@ -183,7 +183,18 @@ camera session.
   `SELinux report (nothing written): firmware=.., source=.., matches=.., address=.., read=..` line.
   Launcher `--scan-report`: reach service mode, `deploy.scan_report` (read-only), return.
   NOT verified: live `SHRAMKO_SELINUX_SCAN=1 --scan-report` (G8, no live runs in lanes).
-- [ ] 5 verity/space
+- [x] 5 verity/space (run 5; `tests/test_deploy_guard.py` 21 passed (10 new), NEG OK vs 7cad192;
+  tests/ 31 passed; G1 OK; ruff on the two touched files 16 = before). `vendor_gate(adb, need_kb,
+  log)` raises `VendorRefused` (a SystemExit, so the launcher reports it) when the `/vendor` line of
+  `mount` is missing or a `/dev/block/dm-*`, `/dev/block/mapper/*`, `/dev/dm-*` device, when
+  `getprop ro.product.device` != `e3t_zv902`, or (need_kb > 0) when `df -k /vendor` Available is
+  unreadable or < need_kb + 1024. `need_kb=0` (stage 7 uninstall) skips only the space check.
+  `deploy` passes `payload_kb()` (sum of the 7 pushed files, KB rounded up). After `touch enabled/*;
+  sync`: `vendor_readonly(adb)` = `mount -o remount,ro /vendor` + `mount`; not `ro` -> log line
+  "stays writable until the goggles are powered off" (stage 7 reuses it). The remount ro comes
+  before the inject step: `inject.sh` only reads `/vendor` and logs to `/data/local/tmp`.
+  NOT verified (no live runs): that the Goggles 3 `ro.product.device` is exactly `e3t_zv902`, the
+  real `mount`/`df` line format of `/vendor`, that `remount,ro` succeeds while dji_glasses runs (G8).
 - [ ] 6 verified push  - [ ] 7 stop/uninstall  - [ ] 8 health  - [ ] 9 PC side
 
 ## Cost notes
