@@ -91,6 +91,6 @@ the upstream issue reports and pinned reference projects. Those citations do
 not imply their authors tested this pack, approved a device operation, or
 verified compatibility with the owner's firmware.
 
-The repository's [license](../../LICENSE), [third-party notices](../../THIRD_PARTY.md)
-and [NOTICE](../../NOTICE) remain unchanged. This PR adds no third-party
+The repository's [license](../../../LICENSE), [third-party notices](../../../THIRD_PARTY.md)
+and [NOTICE](../../../NOTICE) remain unchanged. This PR adds no third-party
 executable, extracted firmware image, decompiler snapshot or probe implementation.
