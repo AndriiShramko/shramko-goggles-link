@@ -48,6 +48,21 @@ Only fixes the recon measured; the GPU-scale pipeline and AU framing belong to T
    `pile-up guard`. Write the decision and why here.
    Ready: `tests/test_stream_guard.py` with a fake AU source that stalls 2 s then bursts: no AU older
    than the limit is sent and the guard fires once. Lead repeats the RTX-load run in G8.
+   **Decision (run 2): both, layered.** (1) `-fps_mode passthrough` removes the source of the backlog
+   (cfr inserted duplicates for time lost under load, then the encoder drained them); `-r` had to go
+   (ffmpeg refuses `-r` with passthrough), the grabber's `framerate` sets the rate. (2) A reader thread
+   (`encoder_reader`) drains ffmpeg stdout continuously into `FreshQueue`; the sender drops an AU whose
+   age > 2 periods, age = max(time since it left ffmpeg, newer queued AUs x period) (pictures are
+   >= 1 period apart under passthrough). After a drop it skips to the next IDR (1 reference frame, a
+   skipped P breaks the chain); a late IDR still goes when nothing newer is queued. A running ffmpeg
+   cannot be asked for an IDR, so with keyframes every `--keyframe-seconds` the worst freeze is one
+   keyframe period; no IDR within 2 periods -> restart. (3) `PileUpGuard` counts AUs leaving ffmpeg
+   (not sent AUs: the drop rule caps the send rate, so a backlog drain is only visible at the encoder
+   output): > 105 fps in 2 consecutive 3 s windows -> log `pile-up guard`, session reason `restart`.
+   Limit of what is proven: raw H.264 has no capture times, so a slow drain at e.g. 125 fps with an
+   empty queue is invisible to (2) and is cut only by (3) after 6 s; T2's AU framing can carry capture
+   time. Risk for G8: a USB hiccup > 20 ms now costs a freeze up to 1 s instead of a lag; the log
+   line shows `late-dropped N`.
 4. **fps 100 / 50 only** (by spec). `--fps` choices `0, 50, 100`; 60/75/90/120 map to the nearest
    allowed with one log line (old command lines keep working).
    Ready: unit test of the mapping.
@@ -99,8 +114,9 @@ same start temperature +-2 C. Record both curves here; the heat wording in t1-c 
 paused run ends measurably lower.
 
 ## Status
-- [x] 1 filler  - [x] 2 pts  - [ ] 3 pile-up  - [ ] 4 fps  - [ ] 5 probe  - [ ] 6 stats
+- [x] 1 filler  - [x] 2 pts  - [x] 3 pile-up (6 tests in test_stream_guard.py, NEG OK vs train-1, G2 7 PASS)  - [ ] 4 fps  - [ ] 5 probe  - [ ] 6 stats
 - [ ] 7 health pause  - [ ] 8 idle dim  - [ ] 9 stop hook
 
 ## Cost notes
 - run 1: stages 1-2 took 6 turns; reading the plan plus code in one batch was the cheapest path. Stage 2 tested via PtsClock in annexb.py.
+- run 2: stage 3 took ~17 turns; most went to designing what "age" can mean without capture times and to one G2 failure (ffmpeg refuses -r with passthrough). Running G2 right after any encoder_command change, before writing tests, would have saved two turns.

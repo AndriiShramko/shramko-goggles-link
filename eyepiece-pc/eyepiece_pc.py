@@ -136,7 +136,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     else:
         cmd += ['-f', 'lavfi', '-i', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1' % (display, fps),
                 '-vf', 'hwdownload,format=bgra,' + fit]
-    cmd += ['-r', str(fps), '-fps_mode', 'cfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s)
+    # passthrough, not cfr: when capture falls behind (GPU load) cfr inserted duplicates for the
+    # missed time and the encoder drained that backlog later (35 s lag in the recon). The grabber
+    # already runs at the target rate, so passthrough sends each captured picture once (no -r:
+    # ffmpeg refuses -r together with passthrough; the input's rate sets the encoder's).
+    cmd += ['-fps_mode', 'passthrough', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s)
     cmd += ['-flush_packets', '1']
     if frames:
         cmd += ['-frames:v', str(frames)]
@@ -176,6 +180,138 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
                 yield capture, encoder
         if found and not want_capture:
             return          # the first grabber that works is enough; the second is only a fallback
+
+
+FRESH_PERIODS = 2          # never send a picture older than 2 frame periods
+GUARD_FPS = 105            # encoder output above this rate means it is draining a backlog
+GUARD_WINDOW_S = 3
+GUARD_WINDOWS = 2          # consecutive windows above GUARD_FPS before the pipeline restarts
+
+
+class FreshQueue:
+    """Access units from the encoder reader thread to the sender; stale ones are dropped.
+
+    Age of a queued AU = max(time since it left the encoder, newer AUs queued x frame period):
+    the grabber runs at the target rate, so pictures are at least one period apart. A dropped
+    picture breaks the reference chain (1 reference frame), so after a drop everything up to the
+    next IDR is skipped. A late IDR is sent only when nothing newer is queued. If no IDR comes
+    within 2 keyframe periods the pipeline is restarted
+    (a running ffmpeg cannot be asked for an IDR).
+    """
+
+    END = object()
+
+    def __init__(self, fps, keyframe_s, clock=time.monotonic):
+        self.period = 1.0 / fps
+        self.limit = FRESH_PERIODS * self.period
+        self.idr_wait_max = 2 * max(keyframe_s, 1)
+        self.clock = clock
+        self.cond = threading.Condition()
+        self.items = []
+        self.closed = False
+        self.pileup = False
+        self.need_idr = False
+        self.idr_wait_since = None
+        self.dropped = 0
+
+    def put(self, item, key, t=None):
+        with self.cond:
+            self.items.append((item, key, self.clock() if t is None else t))
+            self.cond.notify()
+
+    def close(self):
+        with self.cond:
+            self.closed = True
+            self.cond.notify()
+
+    def pick(self, now):
+        """Return (item, key) to send now, or None; drops stale AUs on the way."""
+        while self.items:
+            item, key, t = self.items[0]
+            newer = len(self.items) - 1
+            age = max(now - t, now - self.items[-1][2] + newer * self.period)
+            del self.items[0]
+            # a late IDR still goes out when nothing newer is queued: it is the freshest picture
+            # there is and it restores the reference chain
+            late = age > self.limit + 1e-9 and not (key and newer == 0)
+            if late or (self.need_idr and not key):
+                self.dropped += 1
+                if not self.need_idr:
+                    self.need_idr, self.idr_wait_since = True, now
+                continue
+            if key:
+                self.need_idr, self.idr_wait_since = False, None
+            return item, key
+        return None
+
+    def need_restart(self, now):
+        return self.need_idr and now - self.idr_wait_since > self.idr_wait_max
+
+    def get(self, timeout=0.5):
+        """Block until an AU can be sent; None on timeout, END when the encoder has stopped."""
+        with self.cond:
+            while True:
+                got = self.pick(self.clock())
+                if got is not None:
+                    return got
+                if self.closed:
+                    return self.END
+                if not self.cond.wait(timeout):
+                    return None
+
+
+class PileUpGuard:
+    """Fires when the encoder delivers more than GUARD_FPS for GUARD_WINDOWS windows in a row."""
+
+    def __init__(self, limit_fps=GUARD_FPS, window_s=GUARD_WINDOW_S, windows=GUARD_WINDOWS):
+        self.limit, self.window, self.windows = limit_fps, window_s, windows
+        self.start = None
+        self.n = 0
+        self.streak = 0
+        self.fired = 0
+
+    def count(self, now):
+        """Count one AU leaving the encoder at `now`; True when the guard fires."""
+        fire = False
+        if self.start is None:
+            self.start = now
+        while now - self.start >= self.window:
+            self.streak = self.streak + 1 if self.n / self.window > self.limit else 0
+            self.n = 0
+            self.start += self.window
+            if self.streak >= self.windows:
+                self.streak = 0
+                self.fired += 1
+                fire = True
+        self.n += 1
+        return fire
+
+
+def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic):
+    """Thread: split the encoder output into AUs, strip filler, stamp pts, queue them."""
+    splitter = AccessUnitSplitter()
+
+    def queue(units):
+        for au in units:
+            now = clock()
+            key = is_idr(au)
+            au, cut = strip_filler(au)
+            stats['filler_bytes'] += cut
+            if guard.count(now):
+                fq.pileup = True
+            fq.put((au, pts_clock.next()), key, now)
+
+    try:
+        while True:
+            chunk = stdout.read(1 << 16)
+            if not chunk:
+                break
+            queue(splitter.feed(chunk))
+        queue(splitter.flush())
+    except (OSError, ValueError) as e:
+        stats['reader_err'] = str(e)
+    finally:
+        fq.close()
 
 
 class OpentrackForwarder:
@@ -240,7 +376,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         raise GogglesLost('cannot reach the receiver in the goggles (%s)' % e)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     sock.settimeout(None)
-    stats = dict(sent=0, keys=0, filler_bytes=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
+    stats = dict(sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
                  goggles_log=[], lost=False)
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
@@ -255,23 +391,35 @@ def session(args, ffmpeg, capture, encoder, fps):
         t.start()
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                                 creationflags=NO_WINDOW)
-        splitter = AccessUnitSplitter()
-        pts_clock = PtsClock()
+        fq = FreshQueue(fps, args.keyframe_seconds)
+        feeder = threading.Thread(target=encoder_reader,
+                                  args=(proc.stdout, fq, PileUpGuard(), stats, PtsClock()), daemon=True)
+        feeder.start()
         t0 = time.monotonic()
         last = t0
         confirmed = False
         while not stop.is_set():
-            chunk = proc.stdout.read(1 << 16)
-            if not chunk:
+            item = fq.get(0.5)
+            if item is FreshQueue.END:
+                if stats.get('reader_err'):
+                    result['err'] = stats['reader_err']
                 break
-            for au in splitter.feed(chunk):
-                key = is_idr(au)
-                au, cut = strip_filler(au)
-                stats['filler_bytes'] += cut
-                sock.sendall(ep.video_msg(au, pts_clock.next(), key))
+            if fq.pileup:
+                args.on_stats(f'pile-up guard: the encoder delivered over {GUARD_FPS} fps for '
+                              f'{GUARD_WINDOW_S * GUARD_WINDOWS} s, restarting the pipeline')
+                result['reason'], result['err'] = 'restart', 'pile-up guard'
+                break
+            if fq.need_restart(time.monotonic()):
+                args.on_stats('no keyframe after dropping late frames, restarting the pipeline')
+                result['reason'], result['err'] = 'restart', 'no keyframe after drop'
+                break
+            if item is not None:
+                (au, pts), key = item
+                sock.sendall(ep.video_msg(au, pts, key))
                 stats['sent'] += 1
                 stats['keys'] += key
                 stats['bytes'] += len(au)
+            stats['stale_dropped'] = fq.dropped
             now = time.monotonic()
             if not confirmed and stats['shown'] >= 30:
                 confirmed = True
@@ -281,9 +429,10 @@ def session(args, ffmpeg, capture, encoder, fps):
                 break
             if now - last >= 3:
                 dt = now - last
-                line = ("send %5.1f fps avg | %5.1f Mbit/s | keys %d | shown %d dropped %d decode %dus"
+                line = ("send %5.1f fps avg | %5.1f Mbit/s | keys %d | late-dropped %d | shown %d dropped %d"
+                        " decode %dus"
                         % (stats['sent'] / max(now - t0, 1e-6), stats['bytes'] * 8 / dt / 1e6, stats['keys'],
-                           stats['shown'], stats['dropped'], stats['decode_us']))
+                           stats['stale_dropped'], stats['shown'], stats['dropped'], stats['decode_us']))
                 args.on_stats(line)
                 stats['bytes'] = 0
                 last = now
@@ -332,6 +481,10 @@ def run(args, log=print):
                 return total
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'))
+            if r['reason'] == 'restart':
+                log(f"Restarting the screen capture ({r['err']}).")
+                time.sleep(0.2)
+                continue
             if r['reason'] == 'blind':
                 log('The goggles received %d frames but showed none with this encoder - trying the next one.'
                     % r['sent'])
