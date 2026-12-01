@@ -348,3 +348,31 @@ def test_stale_watching_state_does_not_hold_up_deploy():
     assert dg.stop_by_watchdog(adb, log=lambda s: None) is False
     reads = sum(c == f'cat {dg.WD_STATE} 2>/dev/null' for c in adb.calls)
     assert reads <= dg.WD_REACT_S + 2 < dg.WD_FINISH_S
+
+
+@pytest.mark.parametrize('at', [r'^busybox devmem 0x[0-9A-F]+ 8 0x00$', r'^busybox devmem 0x[0-9A-F]+ 8 2>/dev/null$'])
+def test_close_during_the_selinux_write_or_its_read_back_keeps_the_goggles_guarded(at):
+    """Round-2 review 3: the restore is owed (session active, restore file written) before the write, so a
+    close during the write or its read-back still reaches a watchdog that holds the restore."""
+    adb = armed()
+    seen, hit = {}, []
+
+    def fire(m):
+        if hit:
+            return None
+        hit.append(1)
+        adb.handlers.pop(0)
+        seen['restore'] = adb.wd_restore
+        close_window_now(adb, seen)
+    adb.handlers[:0] = [(at, fire)]
+    with pytest.raises(Gone):
+        dg.deploy(adb, log=lambda s: None)
+    assert seen['requests'] == 1 and seen['restore'], seen
+
+
+def test_read_back_mismatch_leaves_no_restore_file(monkeypatch):
+    adb = armed()
+    adb.handlers.insert(0, (r'^busybox devmem 0x[0-9A-F]+ 8 2>/dev/null$', lambda m: '0x01\n'))
+    with pytest.raises(dg.SelinuxWriteMismatch):
+        dg.deploy(adb, log=lambda s: None)
+    assert dg.SESSION['blocked'] and adb.wd_restore is None

@@ -99,7 +99,9 @@ def test_readback_mismatch_one_write_then_never_again():
     with pytest.raises(dg.SelinuxWriteMismatch):
         dg.selinux_permissive(adb, wait_s=0.5, log=lines.append)
     assert len(adb.devmem_writes()) == 1
-    assert not dg.SESSION['selinux_wrote']
+    # owed from just before the write (round-2 review 3); blocked: every restore says RECOVERY, writes nothing
+    assert dg.SESSION['blocked'] and dg.SESSION['selinux_wrote']
+    assert dg.restore_enforcing(adb, log=lines.append) is False and len(adb.devmem_writes()) == 1
 
 
 def test_known_build_right_bytes_one_write():

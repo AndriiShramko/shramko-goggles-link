@@ -384,17 +384,21 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
         return False
     else:
         log(f'      SELinux state at {_hex(addr)} ({rep["source"]}, firmware {rep["firmware"]}): one byte write')
+        # Owed from just before the write (round-2 review 3): a close or a pulled cable during the write or
+        # its read-back still finds the session active and the restore file in place. Early is harmless:
+        # every restore (PC and watchdog) reads the 4 bytes first and writes only on the permissive value.
+        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
+        _owed()
         adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x00')
         back = _devmem_read(adb, addr + 1, 8)
         if back != 0:
             SESSION['blocked'] = True
+            _owed()                     # blocked: the restore file goes away (no write after a mismatch)
             rep['read_back'] = _hex(back, 2)
             log('SELinux report (read-back mismatch): ' + _report_line(rep))
             log(notices.RECOVERY or 'Power the goggles off and on.')
             raise SelinuxWriteMismatch(f'the SELinux byte did not read back as 0 after the write '
                                        f'({rep["read_back"]}); no second write is made')
-        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
-        _owed()
     t0 = time.time()
     while time.time() - t0 < wait_s:
         if _selinux_is_permissive(adb):
