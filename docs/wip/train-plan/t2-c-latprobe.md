@@ -1,0 +1,118 @@
+# T2-C latency probe: fake target gate, latency inside the goggles, the camera stand
+
+Branch `t2-c-latprobe` from the T2 contract commit (`train-2`). Read `00-common.md` first (T2 contracts
+7, 10). Requirements: R21 (the number), R31 (Facebook answers wait for it). Release 1.4.0.
+Stage 1 is merged into `train-2` early (before t2-a stage 3) so t2-a and t2-b can measure with it.
+The camera stand is the last stage and holds the only owner request of train 2.
+
+## Evidence this lane acts on
+
+- Recon prototype (`U:/Temp/goggles-video/recon-1201/L4b/latprobe.py`, `rawcap.py`, `debugts.py`; our
+  code): marker strip of 14 cells of 40 px (white ref, black ref, 12-bit counter) in a top-most window,
+  `DwmFlush()` after each change = "shown on the PC monitor" (+-1 composition, 6-7 ms at 165 Hz); the
+  sent AUs are written to a file and decoded after the run (the decoder never loads the machine while
+  measuring); segment A screen -> send. Fake receiver (`--target fake`, clock offset +123 456 789 us):
+  offset found with residual <= 0.06 ms, drift -1.4..+2.3 ppm, all 958-1767 frames joined.
+- Goggles clock: the bridge answers `EP_PING` with `EP_PONG` (t_pc, t_dev); linear fit over the 10 %
+  of probes with the lowest RTT, error <= RTT_min/2. `EP_FRAME` per frame: pts, t_recv, t_shown (after
+  `dispout_push`), decode_us, queue depth, dropped count. Since 1.3.0 the product keeps all `EP_FRAME`
+  (`FrameWindow`) and pts are unique (`PtsClock`).
+- Segments B (send -> goggles receive) and C (receive -> display push) were never measured: the bridge
+  holds one client and was busy. Not measurable without a camera: push -> panel latch (<= 2 panel
+  periods, 0-20 ms) and scan-out + OLED response (<= ~10 ms): at most ~30 ms on top of
+  "screen -> push".
+- Hypothesis to test on the goggles: the double-humped decode time (58 % ~3 ms, 42 % 10-18 ms) was
+  mostly an artefact of shared pts (15.625 ms tick) before 1.3.0.
+
+## Entry points (lines at train-1 `bda5d4d`)
+
+| What | Where |
+|---|---|
+| Message types, `EP_PING`/`EP_PONG`/`EP_FRAME` | `eyepiece-pc/ep_protocol.py` (17-26), `header` (46), `Reader` (72) |
+| Per-frame window in the product (t2-a's file: call, never edit) | `eyepiece-pc/eyepiece_pc.py` `FrameWindow` (208), `reader_loop` (626), `stats_tail` (664) |
+| pts source | `eyepiece-pc/annexb.py` `PtsClock` (50); from T2 on the capture time (contract 7, t2-a stage 5) |
+| Gate runner | `scripts/gates.py` (add G9) |
+| Prototype to port | `U:/Temp/goggles-video/recon-1201/L4b/latprobe.py` (usage: `--target fake|goggles --seconds N`, `--analyze <run dir>`) |
+| Camera control | `C:/dev/gopro-sync` (owner's GoPro tools: `goprolist_and_start_usb.py`, `goprolist_usb_activate_time_sync_record.py`, `stop_record.py`, `copy_to_pc_and_scene_sorting.py`). Licence CC BY-NC 4.0, not compatible with the repo's AGPL: never copy its code into the repo. `record.py` speaks the public Open GoPro HTTP-over-USB API in our own code, or calls those scripts as an external tool on the dev laptop only |
+
+## Stages
+
+1. **latprobe with the fake target, gate G9** (by spec). Port the prototype into `tools/latprobe/`
+   (`latprobe.py` CLI, `marker.py` strip window, `fake_receiver.py`, `analyze.py`, `clockfit.py`).
+   It runs the product's pipelines through t2-a's contract (`capture_base.Pipeline` once it exists; on
+   the base, `eyepiece_pc.encoder_command`), the product's framing and protocol, never its own ffmpeg
+   flags. Output: a run dir (sent stream, marker times, PONGs, `EP_FRAME`s) and one summary line
+   `A p50/p95/p99 ms, send fps, repeats, skips`. `--max-p95 <ms>` makes it exit 1 above the limit (the
+   gate form). Library call `measure(pipeline, seconds, target)` for t2-b's `--tune-full`. Add G9 to
+   `scripts/gates.py` as an opt-in line (`--with-g9`: needs a desktop session and a GPU, so not on
+   hosted CI runners).
+   Ready: `tests/test_latprobe_analyze.py` on a committed small run dir (trimmed `fake2.log` data):
+   expected p50/p95 within 0.1 ms; `tests/test_clockfit.py`: synthetic PONGs with offset 123 456 789 us,
+   drift +2 ppm and RTT noise -> residual <= 0.06 ms; a fit using all probes instead of the lowest-RTT
+   10 % must fail the same test (assertion in the test, so a naive fit is caught).
+2. **Latency inside the goggles, in the product** (think, contract 10). New `eyepiece-pc/latency.py`:
+   `ClockFit` (from stage 1) and `FrameJoin(pts -> capture time)`. The product sends `EP_PING` once a
+   second (cheap, already in the protocol), fits the goggles clock, and per `EP_FRAME` computes
+   B = t_recv(goggles->PC clock) - t_send, C = t_shown - t_recv, and with pts = capture time (t2-a stage
+   5) the whole "capture -> push" time. Stats gain `lat_b_p95_ms`, `lat_c_p95_ms`, `lat_total_p95_ms`,
+   `clock_rtt_min_ms`; the 3 s log line prints `capture->push p95 N ms (+ up to ~30 ms panel, not
+   measured)`. Decide: how many probes before a fit is trusted (prototype: 10 % of >= 50), and what the
+   line says before that ("measuring clock"). ep_protocol gains `ping_msg`, `parse_pong` (no wire
+   change: the goggles receiver is not rebuilt in T2).
+   Ready: `tests/test_latency_join.py`: fake receiver with a known offset and a known per-frame delay
+   of 12 ms -> `lat_c_p95_ms` 12 +-0.2; t2-a wires the call (request in t2-a's status if not yet done).
+3. **Goggles target** (by spec, lead runs it live). `latprobe --target goggles --seconds 60` through
+   the normal product path (receiver deployed by the launcher; the probe connects to `127.0.0.1:42420`
+   via the product's adb forward, after the launcher's stream is stopped: the bridge holds one client).
+   Prints A, B, C and A+B+C p50/p95/p99, repeats, skips, push intervals, and the decode-time histogram
+   (tests the shared-pts hypothesis). Wrapper `tools/latprobe/run_goggles.py` waits until no product
+   stream is active (lock file + bridge client check), never kills one.
+   Ready: `tests/test_run_goggles_wait.py` with a fake lock and a fake bridge status: busy -> waits,
+   free -> starts, a stale lock older than 2 h -> one message, still waits (no kill).
+4. **Camera stand, last stage** (think, one owner request). `tools/latprobe/camera/`: `big_marker.py`
+   (the counter strip at 200 px cells on the PC monitor, and the same counter rendered into the stream
+   so it shows in the goggles), `record.py` (HERO13 Black at 240 fps, 3 x 30 s per preset, started and
+   stopped by the agent over USB, see the entry point row on licences), `analyze_video.py` (ffmpeg crop of
+   the two regions per camera frame, gray thumbnails as in train-1 D10, counter read with the white and
+   black reference cells; delay = counter difference / camera frame time, 4.2 ms resolution). Decide
+   the exposure and the crop boxes from a 5 s test recording at the start of the session.
+   Ready (before the session): `tests/test_camera_analyze.py` on a synthetic video made with ffmpeg
+   (two counters, the second 7 camera frames behind) -> 7 +-1 frames; a video with the second counter
+   ahead must fail as "impossible order".
+   The session (one owner request, sent once with the whole scenario, recordings already armed):
+   "Put the GoPro and the goggles on the tripod as in the photo scheme (goggles eyepiece at the macro
+   distance, the PC monitor in the same frame), power both on, say ready. The agent starts and stops
+   every recording. In the same session: one SBS clip in the DJI built-in player with one slow head
+   turn (for T5); and, if the train-1 item is still open, one power-cycle of the Goggles 3 by the button
+   at the start." Default if the owner is not available within the release week: 1.4.0 ships with the
+   camera-less numbers only ("capture -> push in the goggles, panel not included") and the camera
+   number follows in the next patch release notes.
+   Ready (after): the table per preset (p50/p95, 3 runs each) with the camera number next to the
+   stage-3 number for the same preset; the difference is the panel part, expected <= ~30 ms.
+
+## Negative control
+
+`python -X utf8 "$HOME/.claude/skills/limit-safe-work/scripts/neg_control.py" --repo C:/dev/shramko-goggles-link --ref <T2 base> --files eyepiece-pc/ep_protocol.py -- python -X utf8 -m pytest -q tests/test_latency_join.py`
+must print `NEG OK`. `tools/latprobe/**` is new: its tests fail on the base by import and each carries
+the behaviour assertion named in its stage (naive clock fit, reversed counter order).
+
+## Live gate items for the lead (G9 goggles, camera session)
+
+1. G9 fake on the release candidate, default pipeline of each preset: `--max-p95 40` result recorded
+   (pass or the measured number).
+2. G9 goggles 60 s per preset: B and C p95 recorded; decode-time histogram: one hump or two.
+3. The product's own 3 s line on the goggles shows `capture->push p95` within 5 ms of G9 goggles for the
+   same pipeline (the in-product number is honest).
+4. Camera session: 3 x 30 s per preset; the number for the release notes and the Facebook answers
+   (R31) is the camera p95, with the method in one sentence.
+
+## Needs the owner or a contributor
+
+- Owner: exactly one request, the camera session above (summary question 3); a default exists.
+- Contributor: none needed. A Mac author's own goggles number (PR #13 measured 7-9 ms of its own
+  segment) is not comparable and is not mixed into our table.
+
+## Status
+- [ ] 1 latprobe fake + G9  - [ ] 2 latency in the product  - [ ] 3 goggles target  - [ ] 4 camera stand
+
+## Cost notes

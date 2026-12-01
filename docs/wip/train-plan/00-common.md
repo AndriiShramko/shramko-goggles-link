@@ -14,6 +14,11 @@ cites a line number, it is a line in `f27650e`.
 | T3 | Desktop interface, feedback, About, FAQ | `t3-a-shell`, `t3-b-feedback`, `t3-c-about-faq` | 1.5.0 |
 | T4 | Integra, Goggles 2, other models, community ports | `t4-a-bridge`, `t4-b-registry-ui`, `t4-c-intake` | 1.6.0 |
 | T5 | 360 video with head tracking, YouTube 360, DeoVR | `t5-a-player`, `t5-b-web360`, `t5-c-partner` | 1.7.0 |
+| M | macOS package: CI build, site for several platforms, testers loop | `m-a-build-ci`, `m-b-site-platforms`, `m-c-testers` | macOS package line `1.0.0` and up (own version) |
+
+Train M runs parallel to T2-T5 (different files; see the ownership tables). Detailed lane files exist
+for T1, T2 (`t2-a-pipeline.md`, `t2-b-autotune.md`, `t2-c-latprobe.md`) and M (`m-a-build-ci.md`,
+`m-b-site-platforms.md`, `m-c-testers.md`); T3-T5 are outlines.
 
 A train = up to 3 code lanes in parallel worktrees, one independent review per lane (`SHIP`/`HOLD`),
 one merge by the lead, one full check (all gates + live gate), one release.
@@ -114,6 +119,107 @@ works against the contract below; it never edits the other lane's file.
    GitHub release, `goggles-release.json`), then the site branch of t1-c is deployed.
 5. After release: S1 side track, GitHub replies from the L2 drafts, Facebook safety answers (R31 part).
 
+## File ownership for T2 (1.4.0)
+
+| File | Lane |
+|---|---|
+| `eyepiece-pc/eyepiece_pc.py` (all of it, including `parse_args`) | t2-a |
+| `eyepiece-pc/annexb.py`, `eyepiece-pc/flvdemux.py`, `eyepiece-pc/selftest.py`, `eyepiece-pc/health.py` | t2-a |
+| `eyepiece-pc/capture_base.py`, `eyepiece-pc/capture_win.py` (new) | t2-a |
+| `scripts/pipeline_probe.py` (new) | t2-a |
+| `tests/test_pipeline_probe.py`, `test_encoder_command.py`, `test_au_framing.py`, `test_capture_backend.py`, `test_step_down.py` (new), `tests/fixtures/debugts/**` | t2-a |
+| `eyepiece-pc/gpu_probe.py`, `eyepiece-pc/autotune.py` (new), settings file code | t2-b |
+| `shramko_goggles_link.py` (only `STREAM_PREFIXES` and help for the five tuning options) | t2-b |
+| `scripts/gpuload.py` (new, from the recon) | t2-b |
+| `tests/test_gpu_probe.py`, `test_monitor_choice.py`, `test_autotune_messages.py`, `test_autotune_choice.py`, `test_presets.py`, `test_step_policy.py`, `test_settings.py`, `test_launcher_passes_tuning.py` (new), `tests/fixtures/adapters/**` | t2-b |
+| `eyepiece-pc/ep_protocol.py`, `eyepiece-pc/latency.py` (new) | t2-c |
+| `tools/latprobe/**` (new) | t2-c |
+| `scripts/gates.py` (G9 line) | t2-c |
+| `tests/test_latprobe_analyze.py`, `test_clockfit.py`, `test_latency_join.py`, `test_run_goggles_wait.py`, `test_camera_analyze.py` (new), `tests/fixtures/latprobe/**` | t2-c |
+| `docs/wip/train-plan/t2-*.md` | its lane |
+| `__version__`, `goggles-release.json`, release notes, `CONTRIBUTORS.md`, `docs/FAQ.md` latency text, `docs/agent-map.md`, `tests/conftest.py` | lead only |
+
+Not touched in T2: `orchestrator/**` (device safety stays as merged in 1.3.0), `goggles-mods/**` (no
+receiver rebuild), `.github/workflows/**`, `mac/**`, `macos-native/**`.
+
+## File ownership for train M
+
+| File | Lane |
+|---|---|
+| `.github/workflows/macos.yml` (new; `ci.yml` stays untouched) | m-a |
+| `packaging/macos/**` (new: spec, `deps.lock`, entitlements) | m-a |
+| `mac/**`, `macos-native/**` | m-a |
+| `eyepiece-pc/capture_mac.py` (new, against t2-a's `capture_base` once merged) | m-a |
+| `tests/test_workflow_rules.py`, `test_mac_entry.py`, `test_mac_package_name.py`, `test_mac_readme.py` (new) | m-a |
+| site repo: `api/goggles-release.json` (schema only; versions and hashes: lead), `tools/goggles/set_release.py`, `tools/goggles/test_set_release.py` (new) | m-b |
+| site repo: `api/server.py` (release reader, `download_offer`, `record_download`, `_dl`, lead `platform` field, admin rows and CSV) | m-b |
+| site repo: `web/src/components/GogglesPage.astro`, `web/src/scripts/goggles.ts`, `web/src/i18n/{en,pl,ru,uk}.ts` (goggles block), `api/tests/gate.py`, `api/tests/release_schema.py` (new) | m-b |
+| `.github/ISSUE_TEMPLATE/mac-test-report.yml`, `scripts/rc_gate.py`, `scripts/rc_notes.py`, `docs/testers/**` (new) | m-c |
+| `tests/test_report_form.py`, `test_rc_gate.py`, `test_rc_notes.py` (new), `tests/fixtures/rc/**` | m-c |
+| `docs/wip/train-plan/m-*.md` | its lane |
+| macOS package version, `CONTRIBUTORS.md` "Tested on goggles" lines, publication to the site | lead only |
+
+Overlap rules between T2 and M: m-a never edits `eyepiece_pc.py`; until t2-a's `capture_base.py` is
+merged, the darwin capture stays where the PR #13 intake put it, and m-a writes requests into its
+status file. A T2 change in common code that reaches the Mac path ships for Mac only through a new m-a
+candidate and the m-c loop. The PR intake commits to common files only between merges of a train, never
+into a lane's file while that lane is open.
+
+## Contracts for T2 and M
+
+6. **Pipeline** (t2-a provides, t2-b and t2-c consume): `capture_base.Pipeline(capture, scale,
+   encoder, adapter_luid, monitor, framing)` (frozen dataclass, JSON-serialisable) and
+   `CaptureBackend.candidates(analysis) -> [Pipeline]`, `command(pipeline, options) -> argv`. The lead
+   commits the dataclass skeleton on `train-2` before lanes start.
+7. **pts = capture time** (t2-a): from T2 on, `pts` in `EP_VIDEO` is the capture time of the picture on
+   the PC's `perf_counter` clock in microseconds (strictly increasing), not the send time.
+8. **Plan** (t2-b provides, t2-a calls): `autotune.analyse() -> Analysis`, `autotune.plan(analysis,
+   options) -> Plan` with `pipelines` (ordered `[Pipeline]`), `fps`, `mbit`, `vbv_frames`, `keyframe_s`,
+   `messages`, and `step_down(stats) -> Plan | None` / `step_up(stats)`. When `autotune` is missing or
+   raises, t2-a uses its default order and logs one line.
+9. **Options for the window** (t2-b): sender and launcher accept `--preset latency|fps|quality`,
+   `--monitor <n|name>`, `--list-monitors`, `--tune-full`, `--tuning-json`; `settings.json` schema 1;
+   `--tuning-json` prints `{analysis, options, plan, messages}`. T3-A drives only these.
+10. **Latency in stats** (t2-c provides `latency.ClockFit`, `latency.FrameJoin`; t2-a calls them in
+    `reader_loop`): stats gain `lat_b_p95_ms`, `lat_c_p95_ms`, `lat_total_p95_ms`, `clock_rtt_min_ms`.
+11. **Platforms** (m-b): platform ids `windows-x64`, `macos-arm64`, `macos-x86_64` (later `linux-x64`);
+    `goggles-release.json` schema 2 with one entry per platform and its own version; a non-Windows
+    entry needs `testedBy` with the same SHA-256.
+12. **Release candidate** (m-a provides, m-c consumes): artifact `rc-macos-<version>-<n>` with
+    `ShramkoGogglesLink-macOS-<version>-<arm64|x86_64>.zip` and `rc-manifest.json` (file, bytes,
+    sha256, version, candidate, core version and commit, runner image, Xcode, ffmpeg and adb hashes,
+    "not checked by CI" list). The package version inside is the final one.
+13. **Publication by hash** (m-c): `scripts/rc_gate.py --sha256 <hash>` exit 0 is the only way a
+    macOS file reaches `set_release.py --platform macos-*`.
+
+## Release order (T2, 1.4.0)
+
+1. After 1.3.0 is released and merged into `main`: lead cuts `train-2` from `main`, commits contract 6
+   skeleton and the T2 rows of this file, and the PR #13 Mac intake if it is ready (it never waits for
+   it).
+2. Lanes branch from that commit. t2-c stage 1 (latprobe fake, G9) is reviewed and merged into
+   `train-2` first; t2-a rebases onto it before its stage 3.
+3. Merge order: t2-c stage 1, t2-a, t2-b (calls contract 6, provides 8-9), then the rest of t2-c
+   (contract 10 needs t2-a's `reader_loop`).
+4. Full check G1-G7, G9 fake on the test laptop, G8 live once, G9 goggles; release 1.4.0 (tag
+   `v1.4.0`, onefile build, `goggles-release.json` `windows-x64` entry) with the camera-less numbers.
+5. Camera session (t2-c stage 4, the one owner request); the camera number goes into the next patch
+   release notes, the FAQ latency text and the Facebook answers (R31).
+
+## Release order (train M)
+
+1. Start: after 1.3.0 is in `main` and the Mac intake (PR #13 base, PR #12 SGLF, PR #11 parts) is in
+   `main`. Cut `train-m` from `main`; m-a and m-c branch from it; m-b branches in the site repo from the
+   site's `main` after the T1 site branch is deployed.
+2. m-a and m-c merge into `train-m` in any order, then `train-m` into `main` (lead) when `macos.yml` is
+   green. m-b merges and deploys on the site with Windows only (schema 2, picker shows Windows); the
+   server reads schema 1 too, so order against the Windows release does not matter.
+3. First candidate (`workflow_dispatch rc=true version=1.0.0`), notes posted by the lead, testers
+   report, `rc_gate.py` exit 0, `set_release.py --platform macos-arm64 ...`, site deploy. An arch
+   without a matching report stays unpublished.
+4. Every later Windows release that changes common code on the Mac path gets a new Mac candidate; the
+   macOS line only moves when the loop passes again.
+
 ## Device-safety rules (every lane, every train)
 
 1. Never write to `/system`. On goggles write only under `/vendor/natartos/` and `/data/local/tmp/`.
@@ -159,6 +265,11 @@ works against the contract below; it never edits the other lane's file.
 | G6 injection scan | `python -X utf8 scripts/scan_injection.py --diff origin/main...HEAD` (fails on hard findings only; notices = edits to agent-steering files, signed off by the lead; skips `tests/fixtures/scan/**`, `docs/wip/**`) | CI, lead on foreign PRs |
 | G7 build | `pwsh scripts/build_onefile.ps1` then `--selfcheck` on the exe | lead, once per train |
 | G8 live | Goggles 3 checklist in the lane files, run once per train by the lead | lead |
-| G9 latency | `latprobe --target fake` (T2 onward), `--target goggles` before releases | lead |
+| G9 latency | `python -X utf8 tools/latprobe/latprobe.py --target fake --seconds 20 --max-p95 40` (T2 onward; needs a desktop session and a GPU, so not on hosted runners), `--target goggles` before releases | lead, lanes of T2 |
+| GM macOS | `.github/workflows/macos.yml` on GitHub-hosted macOS runners: build, `--version`, `--selfcheck`, G1-G4, G2 on the test source (train M onward) | CI, lead reads it |
 
 `scripts/gates.py` (t1-c) runs G1-G6 and prints one line per gate. Until it exists, run them by hand.
+
+## Cost notes (planning)
+
+- plan-t2-m (2026-12-01, ~25 replies): most turns went to reading the sources (five vault notes, two train-1 status files, site server code); a one-page brief with entry points per file (function names + lines) would have halved it. gh was not logged in, the issues were read through the public API.

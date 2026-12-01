@@ -1,5 +1,8 @@
 # T2 automatic tuning and latency (outline)
 
+Superseded by the detailed lane files `t2-a-pipeline.md`, `t2-b-autotune.md`, `t2-c-latprobe.md`
+(2026-12-01). Kept as the outline the lanes were written from.
+
 Requirements: R21 (main part), R22 (core), R33. Starts after 1.3.0 is released. Detailed lane files are
 written by the T2 lead from this outline and the pipeline / latency recon notes.
 
