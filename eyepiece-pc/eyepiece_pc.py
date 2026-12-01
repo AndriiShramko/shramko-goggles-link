@@ -230,8 +230,10 @@ class FrameWindow:
                     shown_fps=len(lat) / self.seconds)
 
 
-def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=None, log=print):
-    """Yield (capture, encoder) pairs that really produce frames on this PC, best first."""
+def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=None, log=print, failed=None):
+    """Yield (capture, encoder) pairs that really produce frames on this PC, best first.
+
+    `failed` (dict or None) gets the first probe error of each grabber that failed."""
     encoders = [want_encoder] if want_encoder else ENCODERS
     captures = [want_capture] if want_capture else CAPTURES
     if source == 'test':
@@ -246,11 +248,104 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
                 continue
             ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
             log('  try %-8s + %-10s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
+            if not ok and failed is not None:
+                failed.setdefault(capture, err or 'failed')
             if ok:
                 found = True
                 yield capture, encoder
         if found and not want_capture:
             return          # the first grabber that works is enough; the second is only a fallback
+
+
+REPROBE_S = 60.0           # on a fallback grabber, try the better one again this often
+
+
+def fallback_note(capture, encoder, failed):
+    """Why the session runs on a fallback grabber; None when it is the first choice."""
+    if not failed or capture == 'test' or capture == CAPTURES[0]:
+        return None
+    err = failed.get(CAPTURES[0], '')
+    why = ''
+    if 'Operation not permitted' in err:
+        why = ' The screen was probably off or locked (Windows turns it off after a while without input).'
+    return ('Using %s instead of %s: %s failed (%s).%s Trying %s again every %d s.'
+            % (capture, CAPTURES[0], CAPTURES[0], err[:160] or 'no message', why, CAPTURES[0], REPROBE_S))
+
+
+class BetterCapture:
+    """Background thread: while on a fallback grabber, re-probe the first choice every REPROBE_S."""
+
+    def __init__(self, ffmpeg, source, display, encoders, probe_fn=None, every_s=None):
+        self.args = (ffmpeg, source, display)
+        self.encoders = encoders
+        self.probe_fn = probe_fn or probe
+        self.every = REPROBE_S if every_s is None else every_s
+        self.found = None            # (capture, encoder) once the better grabber works
+        self.ready = threading.Event()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def close(self):
+        self.stop.set()
+
+    def _loop(self):
+        ffmpeg, source, display = self.args
+        while not self.stop.wait(self.every):
+            for encoder in self.encoders:
+                fps = SOFTWARE_FPS if encoder == 'libx264' else 100
+                ok, _err = self.probe_fn(ffmpeg, source, CAPTURES[0], encoder, fps, display)
+                if ok:
+                    self.found = (CAPTURES[0], encoder)
+                    self.ready.set()
+                    return
+
+
+class KeepAwake:
+    """While streaming, keep the display and the system on: a pilot on a radio or gamepad gives
+    Windows no keyboard/mouse input, and with the display off ddagrab fails with 'Operation not
+    permitted' (train-1 D2). Windows: SetThreadExecutionState from the streaming thread; macOS:
+    `caffeinate -d -i -w <pid>`. Released by release() (and by Windows when the thread ends)."""
+
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
+
+    def __init__(self, log=print, kernel32=None, popen=subprocess.Popen):
+        self.log = log
+        self.k32 = kernel32
+        self.popen = popen
+        self.proc = None
+        self.held = False
+
+    def hold(self):
+        if sys.platform == 'win32' or self.k32 is not None:
+            k32 = self.k32
+            if k32 is None:
+                import ctypes
+                k32 = self.k32 = ctypes.windll.kernel32
+            prev = k32.SetThreadExecutionState(self.ES_CONTINUOUS | self.ES_SYSTEM_REQUIRED |
+                                               self.ES_DISPLAY_REQUIRED)
+            self.held = bool(prev)
+            self.log('Keeping the display and the PC awake while streaming.' if self.held else
+                     'Could not keep the display awake; if Windows turns it off, the picture may stop.')
+        elif IS_MAC and shutil.which('caffeinate'):
+            try:
+                self.proc = self.popen(['caffeinate', '-d', '-i', '-w', str(os.getpid())])
+                self.held = True
+                self.log('Keeping the display and the Mac awake while streaming.')
+            except OSError:
+                pass
+        return self
+
+    def release(self):
+        if self.held and self.k32 is not None:
+            self.k32.SetThreadExecutionState(self.ES_CONTINUOUS)
+        if self.proc is not None:
+            self.proc.terminate()
+            self.proc = None
+        self.held = False
 
 
 FRESH_PERIODS = 2          # never send a picture older than 2 frame periods
@@ -582,6 +677,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                               f'{GUARD_WINDOW_S * GUARD_WINDOWS} s, restarting the pipeline')
                 result['reason'], result['err'] = 'restart', 'pile-up guard'
                 break
+            better = getattr(args, 'better_capture', None)
+            if better is not None and better.ready.is_set():
+                args.on_stats('%s + %s works again (probe ok), restarting the pipeline with it' % better.found)
+                result['reason'], result['err'] = 'restart', 'better capture'
+                break
             if not stats['paused'] and fq.stalled(time.monotonic()):
                 last_err = err_tail.last() or 'no message from ffmpeg'
                 args.on_stats(f'encoder stalled: no picture from ffmpeg for {STALL_S:.0f} s while not paused '
@@ -669,7 +769,9 @@ def run(args, log=print):
 def _run(args, log=print):
     ffmpeg = find_ffmpeg(args.ffmpeg)
     log('Choosing how to grab and encode the screen on this PC...')
-    pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log)
+    failed = {}                # first error per grabber that failed its probe (for the fallback note)
+    pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log,
+                                  failed=failed)
     total = dict(sent=0, shown=0, sessions=0)
     tried = []
     probe_fn = getattr(args, 'health_probe', None)
@@ -688,7 +790,53 @@ def _run(args, log=print):
         else:
             args.idle_watch = IdleWatch(idle_min, log=log)
             args.idle_frame = make_pause_frame(ffmpeg, text=IDLE_TEXT)
+    keep = KeepAwake(log=log).hold() if args.source != 'test' else None
+    try:
+        return _stream(args, ffmpeg, pipelines, failed, total, tried, log)
+    finally:
+        if keep is not None:
+            keep.release()
+
+
+def _stream(args, ffmpeg, pipelines, failed, total, tried, log):
+    while True:
+        upgrade = _stream_pipelines(args, ffmpeg, pipelines, failed, total, tried, log)
+        if total.pop('done', False):
+            return total
+        if not upgrade:
+            raise StreamError('could not get a picture into the goggles with any encoder (tried: %s)'
+                              % (', '.join(tried) or 'none worked on this PC'))
+        log('%s works again; switching back to it.' % CAPTURES[0])
+        failed.clear()
+        pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture,
+                                      log=log, failed=failed)
+
+
+def _stream_pipelines(args, ffmpeg, pipelines, failed, total, tried, log):
+    """Run the pipelines in order; True when a better grabber works again (start over)."""
     for capture, encoder in pipelines:
+        note = None if args.capture else fallback_note(capture, encoder, failed)
+        better = None
+        if note:
+            log(note)
+            better = BetterCapture(ffmpeg, args.source, args.display,
+                                   [args.encoder] if args.encoder else ENCODERS).start()
+        args.better_capture = better
+        try:
+            if _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
+                return True
+            if total.get('done'):
+                return False
+        finally:
+            if better is not None:
+                better.close()
+            args.better_capture = None
+    return False
+
+
+def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
+    """Keep one grabber + encoder going; True = switch to the better grabber."""
+    if True:
         fps, fps_note = normalize_fps(args.fps)
         if fps_note:
             log(fps_note)
@@ -702,9 +850,12 @@ def _run(args, log=print):
             total['shown'] += r['shown']
             total['sessions'] += 1
             if args.frames:
-                return total
+                total['done'] = True
+                return False
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'))
+            if r['reason'] == 'restart' and r['err'] == 'better capture':
+                return True
             if r['reason'] == 'restart':
                 log(f"Restarting the screen capture ({r['err']}).")
                 time.sleep(0.2)
@@ -726,8 +877,7 @@ def _run(args, log=print):
                 if quick_fails >= 3:
                     break
             time.sleep(1.0)
-    raise StreamError('could not get a picture into the goggles with any encoder (tried: %s)'
-                      % (', '.join(tried) or 'none worked on this PC'))
+    return False
 
 
 def utf8_line_output():

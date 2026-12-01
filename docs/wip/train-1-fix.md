@@ -78,7 +78,16 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   `lost`, so any `restart` (pile-up, no keyframe, stall) became GogglesLost + full redeploy (likely
   D6's cause, not mine: lead to check). Tests `tests/test_sender_stall.py` (fake ffmpeg + fake
   receiver, NEG OK vs 0e0ff5b, all 3 fail), tests 148 passed.
-- [ ] D2 not started.
+- [ ] D2 code done, live confirm pending. Hypothesis proven locally (`fix/d2/a-off.txt`): display
+  off by SC_MONITORPOWER (what the power-plan timeout does) -> the product's ddagrab probe fails at
+  4 s and 8 s with the G8 run A error "Failed to configure output pad ... Operation not permitted";
+  one mouse move -> probe ok. Fix: `KeepAwake` (SetThreadExecutionState CONTINUOUS|SYSTEM|DISPLAY
+  for the whole stream, released in `finally`; macOS `caffeinate -d -i -w pid`; Linux nothing);
+  `fallback_note` logs why ("Using gdigrab instead of ddagrab: ddagrab failed (...). The screen was
+  probably off or locked ... Trying ddagrab again every 60 s."); `BetterCapture` thread re-probes
+  ddagrab every `REPROBE_S` 60 s while on the fallback and the session restarts on it
+  ("ddagrab works again; switching back to it."). Tests `tests/test_capture_fallback.py` (NEG OK vs
+  20ab507, 3 fail), tests 151 passed, G2 7 PASS 0 FAIL.
 - [ ] -1001 at start not started.
 
 ## Findings
