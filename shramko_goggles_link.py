@@ -766,8 +766,9 @@ def main():
     def stop_once():
         """Contract 3 stop hook; also the launcher's own finally, so quitting never depends on the
         sender calling on_stop. Does nothing when nothing of ours runs and SELinux was not written."""
-        if deploy.SESSION.get('receiver_started') or deploy.SESSION.get('selinux_wrote'):
-            deploy.stop_receiver(adb, log=log_only)
+        if (deploy.SESSION.get('receiver_started') or deploy.SESSION.get('selinux_wrote')
+                or deploy.SESSION.get('unrestorable')):
+            deploy.stop_receiver(adb, log=log_only, warn=say)   # RECOVERY reaches the console
 
     args.on_stop = stop_once                                             # contract 3
     args.health_probe = lambda: deploy.read_health(adb)                  # contract 2

@@ -43,7 +43,10 @@ SELINUX_ENFORCING = 0x01000100
 SELINUX_PERMISSIVE = 0x01000000
 # What this process did to SELinux; stage 7 restores enforcing only from here. 'blocked' is set after
 # a read-back mismatch: from then on this process never writes /dev/mem again.
-SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'receiver_started': False}
+# selinux_wrote: this session owes the restore to enforcing (it wrote permissive, or found the goggles
+# already permissive at a checked address). unrestorable: permissive at start, address not checkable.
+SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'receiver_started': False,
+           'unrestorable': False}
 EP_PORT = 42420
 MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
@@ -268,6 +271,47 @@ def scan_report(adb, log=print):
     return rep
 
 
+def _selinux_address(adb, log, firmware=None):
+    """(address, report) of selinux_state by rule 4: KNOWN_BUILDS for this firmware, else exactly one
+    structural match. (None, report) after a logged refusal. Read-only."""
+    fw = firmware if firmware is not None else firmware_of(adb)
+    rep = {'firmware': fw or 'unknown', 'source': None, 'matches': None, 'address': None, 'read': None}
+    addr = None if os.environ.get('SHRAMKO_SELINUX_SCAN') else KNOWN_BUILDS.get(fw)
+    if addr is not None:
+        rep['source'] = 'table'
+    else:
+        found = selinux_candidates(adb)
+        rep['source'], rep['matches'] = 'search', len(found)
+        rep['candidates'] = ' '.join(_hex(a) for a in found)
+        if len(found) != 1:
+            _refuse(rep, log, f'the search found {len(found)} places that look like the SELinux state, '
+                    'need exactly one')
+            return None, rep
+        addr = found[0]
+    rep['address'] = _hex(addr)
+    return addr, rep
+
+
+def _adopt_permissive(adb, log, firmware=None):
+    """The goggles were already permissive when this session began. Record the address for
+    restore_enforcing if it passes rule 4 and reads SELINUX_PERMISSIVE; else mark the session
+    'unrestorable' so every way out prints RECOVERY. Read-only."""
+    try:
+        addr, rep = _selinux_address(adb, log, firmware)
+        word = None if addr is None else _devmem_read(adb, addr, 32)
+    except Exception as e:  # noqa: BLE001 - the run goes on; the end says what to do
+        addr, word, rep = None, None, {'error': str(e)}
+    if addr is not None and word == SELINUX_PERMISSIVE:
+        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
+        log(f'      SELinux was already permissive (an earlier run did not finish); state at {_hex(addr)} '
+            'is set back to enforcing when this run ends')
+        return True
+    SESSION['unrestorable'] = True
+    rep['read'] = _hex(word, 8)
+    log('SELinux report (already permissive, nothing written): ' + _report_line(rep))
+    return False
+
+
 def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     """Clear selinux_state.enforcing through /dev/mem, then wait until the kernel sees it.
 
@@ -285,29 +329,24 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     every later write in this process. Every refusal logs a read-only report (_refuse).
     """
     if _selinux_is_permissive(adb):
+        # Left so by an earlier run that never reached its stop (killed, cable pulled). The stock
+        # state is enforcing, so this session takes over the restore (D3), but only at an address
+        # that passes the same checks as a write; otherwise the end of the run prints RECOVERY.
+        if not SESSION['selinux_wrote'] and not SESSION['blocked']:
+            _adopt_permissive(adb, log, firmware)
         return True
     if SESSION['blocked']:
         raise SelinuxWriteMismatch('an earlier SELinux write in this session did not read back; '
                                    'no further writes. Power the goggles off and on.')
-    fw = firmware if firmware is not None else firmware_of(adb)
-    rep = {'firmware': fw or 'unknown', 'source': None, 'matches': None, 'address': None, 'read': None}
-    addr = None if os.environ.get('SHRAMKO_SELINUX_SCAN') else KNOWN_BUILDS.get(fw)
-    if addr is not None:
-        rep['source'] = 'table'
-    else:
-        found = selinux_candidates(adb)
-        rep['source'], rep['matches'] = 'search', len(found)
-        rep['candidates'] = ' '.join(_hex(a) for a in found)
-        if len(found) != 1:
-            _refuse(rep, log, f'the search found {len(found)} places that look like the SELinux state, '
-                    'need exactly one')
-            return False
-        addr = found[0]
-    rep['address'] = _hex(addr)
+    addr, rep = _selinux_address(adb, log, firmware)
+    if addr is None:
+        return False
     word = _devmem_read(adb, addr, 32)
     rep['read'] = _hex(word, 8)
     if word == SELINUX_PERMISSIVE:
-        log(f'      SELinux state at {_hex(addr)} already reads permissive; nothing written')
+        log(f'      SELinux state at {_hex(addr)} already reads permissive; nothing written; '
+            'set back to enforcing when this run ends')
+        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
     elif word != SELINUX_ENFORCING:
         _refuse(rep, log, 'the bytes at the SELinux address are not the expected ones')
         return False
@@ -536,7 +575,7 @@ def deploy(adb, log=print, warn=None):
         finally:
             vendor_readonly(adb, log=log, warn=warn)
     except BaseException:
-        restore_enforcing(adb, log=log)      # nothing of ours runs yet: enforcing back is safe
+        restore_enforcing(adb, log=log, warn=warn)   # nothing of ours runs yet: enforcing back is safe
         raise
     try:
         log('[5/6] inject loader into dji_glasses...')
@@ -561,15 +600,19 @@ def deploy(adb, log=print, warn=None):
             raise SystemExit('bridge not listening on %d; see adb shell cat /data/local/tmp/eyepiece.log' % EP_PORT)
         adb.forward(EP_PORT)
     except BaseException:
-        stop_receiver(adb, log=log)          # stops the bridge and restores enforcing; never raises
+        stop_receiver(adb, log=log, warn=warn)   # bridge, stock dji_glasses, enforcing; never raises
         raise
     log('      bridge listening on %d, port forwarded' % EP_PORT)
 
 
-# Stage 7: stop and uninstall. Restarting stock dji_glasses (without LD_PRELOAD) live is not proven:
-# inject.sh stops the init service and runs dji_glasses itself in a respawn loop; nothing shows that
-# `start dji_glasses` after killing that loop brings the stock UI back safely. So the loop and the
-# loaded mods stay until power-off; the overlay is told to repaint the normal view (fb_stop).
+# Stage 7: stop and uninstall. inject.sh does `stop dji_glasses` (init service from
+# /system/etc/init/dji_glasses.rc: `/system/bin/dji_glasses -g -f`, disabled, user root, started on
+# dji.glasses_service=1) and runs the same binary with the same arguments in its own respawn loop with
+# LD_PRELOAD of our loader. restore_stock_ui undoes exactly that: end the loop, end the dji_glasses that
+# has our files mapped, `start dji_glasses` (the init service again, no LD_PRELOAD). Seen on the
+# goggles 2026-12-01 (train-1-fix D4): while the injected dji_glasses runs it keeps the deleted loader
+# mapped and `remount,ro /vendor` fails; the loop keeps natartos_inject.pid and the loader rewrites
+# natartos.log (D5).
 # Root ADB and service mode: duml.py knows only the enable packet (0x64, payload 01); no disable is
 # documented, so both stay on until power-off (STAYS_ON is printed).
 STAYS_ON = ('Root ADB and service mode stay on until the goggles are powered off; the PC driver is undone '
@@ -577,100 +620,167 @@ STAYS_ON = ('Root ADB and service mode stay on until the goggles are powered off
             'power-off.')
 TMP = '/data/local/tmp'
 # Every file our receiver writes in /data/local/tmp (inject.sh, deploy, strings of the .so and the bridge).
-# natartos_inject.pid is removed only when its inject loop is gone (it guards a second loop).
+# natartos_inject.pid is removed by restore_stock_ui once its inject loop is ended (it guards a second loop).
 OUR_TMP_FILES = ['eyepiece.lock', 'eyepiece.log', 'fb_shared', 'fb_stop', 'fb_override', 'fb_write.bin',
                  'natartos.log', 'natartos_inject.log', 'natartos_restart', 'screencap.bin', 'screencap.log']
 INJECT_PID = TMP + '/natartos_inject.pid'
+# Read-only: the init service state, our inject loops (the [t] keeps this command from matching its own
+# shell) and every dji_glasses as 'ours' (our files mapped) or 'stock'.
+UI_STATE = ('echo svc=$(getprop init.svc.dji_glasses); for p in $(pidof sh); do [ "$p" != "$$" ] && '
+            'grep -q "natartos/injec[t].sh" /proc/$p/cmdline 2>/dev/null && echo loop=$p; done; '
+            'for p in $(pidof dji_glasses); do grep -q natartos /proc/$p/maps 2>/dev/null && echo ours=$p '
+            '|| echo stock=$p; done')
+
+
+def _recovery(log, warn, text):
+    line = text + ' ' + (notices.RECOVERY or 'Power the goggles off and on.')
+    log(line)
+    if warn is not None and warn is not log:
+        warn(line)
+
+
+def ui_state(adb):
+    """{'svc': init.svc.dji_glasses, 'loop': [pid], 'ours': [pid], 'stock': [pid]}. Read-only."""
+    st = {'svc': '', 'loop': [], 'ours': [], 'stock': []}
+    for ln in adb.shell(UI_STATE).split():
+        k, _, v = ln.partition('=')
+        if k == 'svc':
+            st['svc'] = v
+        elif k in st and v.isdigit():
+            st[k].append(v)
+    return st
+
+
+def _stock_ok(st):
+    return st['svc'] == 'running' and st['stock'] and not st['ours'] and not st['loop']
+
+
+def restore_stock_ui(adb, log=print, warn=None):
+    """Bring the goggles' own dji_glasses back without a reboot (see the Stage 7 note): kill -9 our
+    inject loop (so it cannot respawn) and drop its pid file, end the dji_glasses that has our files
+    mapped (TERM, then KILL after 5 s), `start dji_glasses`, then wait up to 10 s for the init service
+    with a dji_glasses that maps nothing of ours. True when that is seen; else RECOVERY. Never raises."""
+    try:
+        st = ui_state(adb)
+        if _stock_ok(st):
+            adb.shell(f'rm -f {INJECT_PID}')
+            return True
+        adb.shell((f'kill -9 {" ".join(st["loop"])} 2>/dev/null; ' if st['loop'] else '') + f'rm -f {INJECT_PID}')
+        if st['ours']:
+            adb.shell('kill ' + ' '.join(st['ours']))
+            for _ in range(5):
+                time.sleep(1)
+                st = ui_state(adb)
+                if not st['ours']:
+                    break
+            else:
+                adb.shell('kill -9 ' + ' '.join(st['ours']))
+                time.sleep(1)
+        st = ui_state(adb)
+        if st['svc'] != 'running':
+            adb.shell('start dji_glasses')
+        for _ in range(10):
+            time.sleep(1)
+            st = ui_state(adb)
+            if _stock_ok(st):
+                log("      the goggles run their own dji_glasses again (nothing of ours loaded)")
+                return True
+        _recovery(log, warn, f'The goggles did not bring their own screen program back (service '
+                  f'{st["svc"] or "unknown"}, ours {len(st["ours"])}, theirs {len(st["stock"])}).')
+    except Exception as e:  # noqa: BLE001 - runs in a finally
+        _recovery(log, warn, f'Bringing the goggles\' own screen program back failed ({e}).')
+    return False
 
 
 class UninstallFailed(SystemExit):
     """--uninstall finished its commands but `ls` still shows some of our files."""
 
 
-def restore_enforcing(adb, log=print):
-    """Set SELinux back to enforcing, only if this process wrote permissive (stage 4 rule): the address
-    is the one SESSION recorded, the 4 bytes read right before must be SELINUX_PERMISSIVE, then one
-    single-byte write and a read-back. A mismatch never triggers another write. Returns True if
-    enforcing was written and read back; False if nothing was written or it did not read back."""
+def restore_enforcing(adb, log=print, warn=None):
+    """Set SELinux back to enforcing when this session owes it (stage 4 rule): it wrote permissive, or
+    found the goggles already permissive at a checked address (D3). The address is the one SESSION
+    recorded, the 4 bytes read right before must be SELINUX_PERMISSIVE, then one single-byte write and
+    a read-back. A mismatch never triggers another write. When the restore is owed but cannot be done
+    the RECOVERY text goes to `log` and `warn` (the console). Returns True if enforcing was written
+    and read back."""
     addr = SESSION['selinux_addr']
     if not SESSION['selinux_wrote'] or addr is None:
+        if SESSION.get('unrestorable'):
+            _recovery(log, warn, 'SELinux stays permissive: it was permissive when this run began and its '
+                      'state could not be checked well enough to set it back.')
+            return False
         log('      SELinux: this session did not change it; nothing written')
         return False
     if SESSION['blocked']:
-        log('      SELinux: an earlier write did not read back; nothing written. '
-            + (notices.RECOVERY or 'Power the goggles off and on.'))
+        _recovery(log, warn, 'SELinux: an earlier write did not read back; nothing written.')
         return False
     word = _devmem_read(adb, addr, 32)
     if word != SELINUX_PERMISSIVE:
         log(f'SELinux report (nothing written): address={_hex(addr)}, read={_hex(word, 8)}, '
-            'expected the permissive value this session wrote')
+            'expected the permissive value')
+        if not _selinux_is_permissive(adb):
+            SESSION['selinux_wrote'] = False      # enforcing already: nothing owed
+            return False
+        _recovery(log, warn, 'SELinux stays permissive: its state did not read as expected, so it was not touched.')
         return False
     adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x01')
     back = _devmem_read(adb, addr + 1, 8)
     if back != 1:
         SESSION['blocked'] = True
         log(f'SELinux report (read-back mismatch on restore): address={_hex(addr)}, read_back={_hex(back, 2)}')
-        log(notices.RECOVERY or 'Power the goggles off and on.')
+        _recovery(log, warn, 'SELinux: the write to set it back did not read back; no second write is made.')
         return False
     SESSION['selinux_wrote'] = False
     log(f'      SELinux state at {_hex(addr)} set back to enforcing')
     return True
 
 
-def stop_receiver(adb, log=print, restore_selinux=True):
-    """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first), stop the bridge, send
-    the overlay the stop signal (fb_stop), restore enforcing if this session wrote permissive.
-    Never raises (it runs in a finally). Safe to call more than once."""
+def stop_receiver(adb, log=print, restore_selinux=True, warn=None):
+    """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first), stop the bridge, bring
+    the goggles' own dji_glasses back (restore_stock_ui), then restore enforcing if this session owes
+    it. Never raises (it runs in a finally). Safe to call more than once."""
     try:
         model_gate(adb)
         SESSION['receiver_started'] = False
-        adb.shell(f'busybox pkill -9 eyepiece_bridge 2>/dev/null; touch {TMP}/fb_stop')
-        for _ in range(5):          # inject.sh removes fb_stop when dji_glasses respawns
-            time.sleep(1)
-            if 'fb_stop' not in adb.shell(f'ls {TMP}/fb_stop 2>/dev/null'):
-                # 'normal view' is not claimed until G8 item 4 sees the UI repaint on real goggles
-                log('      bridge stopped; the goggles took the stop signal (fb_stop consumed)')
-                break
-        else:
-            log('      bridge stopped; the goggles did not take the stop signal '
-                '(power them off and on if the picture stays frozen)')
+        adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
+        log('      bridge stopped')
+        restore_stock_ui(adb, log=log, warn=warn)
         if restore_selinux:
-            restore_enforcing(adb, log=log)
+            restore_enforcing(adb, log=log, warn=warn)
     except VendorRefused as e:
         log(f'      receiver not stopped: {e}')
     except Exception as e:  # noqa: BLE001
-        log(f'      stopping the receiver failed ({e}). ' + (notices.RECOVERY or 'Power the goggles off and on.'))
+        _recovery(log, warn, f'Stopping the receiver failed ({e}).')
     if restore_selinux:             # the quit path; uninstall prints it once at its end
         log(STAYS_ON)
 
 
 def uninstall(adb, log=print):
-    """--uninstall: model and /vendor checks (read-only), stop, permissive (guarded, as deploy), remove
-    /vendor/natartos and our /data/local/tmp files, remount ro + check, read back with ls; enforcing
-    is restored (if written here) on every way out after the SELinux write, Ctrl+C included."""
+    """--uninstall: model and /vendor checks (read-only), permissive (guarded, as deploy), stop the
+    bridge and bring the stock dji_glasses back (nothing of ours stays mapped, the loop and its pid
+    file are gone), remove /vendor/natartos and our /data/local/tmp files, remount ro + check, read
+    back with ls; enforcing is restored (when owed) on every way out, Ctrl+C included."""
     model_gate(adb)
     vendor_gate(adb, 0, log=log)
     if OUR_DIRS[0] != '/vendor/natartos':       # the rm below is literal; refuse if the constant drifted
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
-    stop_receiver(adb, log=log, restore_selinux=False)
     left = []
     try:
         if not selinux_permissive(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
+        stop_receiver(adb, log=log, restore_selinux=False)
         adb.shell('mount -o remount,rw /vendor')
         try:
             adb.shell('rm -rf /vendor/natartos')
             adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
-            adb.shell(f'P=$(cat {INJECT_PID} 2>/dev/null); [ -n "$P" ] && kill -0 "$P" 2>/dev/null '
-                      f'|| rm -f {INJECT_PID}')
             adb.shell('sync')
         finally:
             vendor_readonly(adb, log=log)
-        left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in OUR_TMP_FILES)
+        left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
                          + ' 2>/dev/null')
         left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
     finally:
-        restore_enforcing(adb, log=log)
+        restore_enforcing(adb, log=log)       # uninstall's log is the console already
     if left:
         raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')

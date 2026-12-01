@@ -11,6 +11,10 @@ Model:
   files     {remote path: sha256} set by `push` (local file read), answered by `sha256sum`,
             moved by `mv -f A B`, dropped by `rm -f A`
   corrupt   set of local file names whose pushed copy gets a wrong hash
+  ui        {'svc': init.svc.dji_glasses, 'loop': [pid], 'ours': [pid], 'stock': [pid]} answered to
+            deploy_goggles3.UI_STATE; `kill -9 <loop>` ends the loop, `kill <ours>` ends that
+            dji_glasses (unless 'stubborn': then only kill -9), `start dji_glasses` starts the stock one
+            (unless 'no_start'). Default: the stock dji_glasses runs, nothing of ours.
 """
 import hashlib
 import re
@@ -19,7 +23,8 @@ from pathlib import Path
 
 class FakeAdb:
     def __init__(self, mem=None, props=None, dump=b'', stuck=(), selinux_addr=None, handlers=None,
-                 files=None, corrupt=()):
+                 files=None, corrupt=(), ui=None):
+        self.ui = dict(ui or {'svc': 'running', 'loop': [], 'ours': [], 'stock': ['900']})
         self.files = dict(files or {})
         self.corrupt = set(corrupt)
         self.mem = dict(mem or {})
@@ -57,6 +62,27 @@ class FakeAdb:
                 self.mem[addr + i] = (v >> (8 * i)) & 0xFF
         return ''
 
+    def _ui(self, cmd):
+        u = self.ui
+        if cmd.startswith('echo svc=$(getprop init.svc.dji_glasses)'):
+            return ''.join([f'svc={u["svc"]}\n'] + [f'loop={p}\n' for p in u['loop']]
+                           + [f'ours={p}\n' for p in u['ours']] + [f'stock={p}\n' for p in u['stock']])
+        m = re.match(r'kill( -9)? ([\d ]+?)(?: 2>/dev/null)?(?:;|$)', cmd)
+        if m:
+            pids = m.group(2).split()
+            u['loop'] = [p for p in u['loop'] if p not in pids]
+            if m.group(1) or not u.get('stubborn'):
+                u['ours'] = [p for p in u['ours'] if p not in pids]
+            rest = re.match(r'rm -f (\S+)$', cmd[m.end():].strip())
+            if rest:
+                self.files.pop(rest.group(1), None)
+            return ''
+        if cmd == 'start dji_glasses':
+            if not u.get('no_start'):
+                u['svc'], u['stock'] = 'running', ['901']
+            return ''
+        return None
+
     # -- Adb interface -------------------------------------------------------------------
     def shell(self, cmd, check=False, timeout=60):
         self.calls.append(cmd)
@@ -64,6 +90,9 @@ class FakeAdb:
             m = re.search(rx, cmd)
             if m:
                 return fn(m)
+        ui = self._ui(cmd)
+        if ui is not None:
+            return ui
         m = re.search(r'busybox devmem (0x[0-9A-Fa-f]+) (8|16|32)(?: (0x[0-9A-Fa-f]+))?', cmd)
         if m:
             return self._devmem(m)

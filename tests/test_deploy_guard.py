@@ -129,7 +129,8 @@ def test_already_permissive_bytes_no_write():
     adb = known([0x00, 0x00, 0x00, 0x01])
     ok, _log = run(adb)
     assert ok and adb.devmem_writes() == []
-    assert not dg.SESSION['selinux_wrote']
+    # D3: a checked address that reads permissive is owed a restore at the end of the run
+    assert dg.SESSION['selinux_wrote'] and dg.SESSION['selinux_addr'] == KNOWN_ADDR
 
 
 def test_scan_report_never_writes():
@@ -290,7 +291,7 @@ TMP_RM = 'cd /data/local/tmp && rm -f ' + ' '.join(dg.OUR_TMP_FILES)
 PID_RM = ('P=$(cat /data/local/tmp/natartos_inject.pid 2>/dev/null); [ -n "$P" ] && kill -0 "$P" '
           '2>/dev/null || rm -f /data/local/tmp/natartos_inject.pid')
 LS_LEFT = ('ls -d /vendor/natartos ' + ' '.join(f'/data/local/tmp/{n}' for n in dg.OUR_TMP_FILES)
-           + ' 2>/dev/null')
+           + ' /data/local/tmp/natartos_inject.pid 2>/dev/null')
 
 
 def uninstall_adb(rm_works=True, **kw):
@@ -335,11 +336,11 @@ def test_uninstall_exact_command_list(monkeypatch):
         'getprop ro.product.device',                                    # model_gate: first command
         'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
         'getprop ro.product.device',                                    # stop_receiver's model_gate
-        'busybox pkill -9 eyepiece_bridge 2>/dev/null; touch /data/local/tmp/fb_stop',
-        'ls /data/local/tmp/fb_stop 2>/dev/null',
+        'busybox pkill -9 eyepiece_bridge 2>/dev/null',
+        dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',       # stock dji_glasses already runs
         'mount -o remount,rw /vendor',
         'rm -rf /vendor/natartos',                                      # literal path, the only rm -rf
-        TMP_RM, PID_RM, 'sync',
+        TMP_RM, 'sync',
         'mount -o remount,ro /vendor', 'mount',                         # ro and its check
         LS_LEFT,
     ]
@@ -400,7 +401,7 @@ def test_stop_restores_enforcing_once():
     assert adb._enforcing() and 'set back to enforcing' in log and dg.STAYS_ON in log
     assert adb.calls[0] == 'getprop ro.product.device'
     assert adb.calls[1].startswith('busybox pkill -9 eyepiece_bridge')
-    assert 'fb_stop consumed' in log and 'normal view' not in log     # only what was measured
+    assert 'bridge stopped' in log
 
 
 def test_stop_no_write_when_session_did_not_write():
