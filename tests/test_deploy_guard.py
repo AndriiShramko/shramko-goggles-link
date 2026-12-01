@@ -229,3 +229,55 @@ def test_deploy_warns_when_ro_not_confirmed(monkeypatch):
     err, lines = run_deploy(adb, monkeypatch)
     assert err is None
     assert any('stays writable until the goggles are powered off' in s for s in lines)
+
+
+# -- stage 6: verified atomic push (device-safety rule 6) ----------------------------------------
+
+def test_manifest_covers_every_pushed_file():
+    sums = dg.verify_dist()
+    assert sorted(sums) == sorted(dg.PAYLOAD) and 'inject.sh' in sums
+
+
+def test_tampered_local_file_no_push(tmp_path, monkeypatch):
+    for f in dg.DIST.iterdir():
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    (tmp_path / 'hook_menu.so').write_bytes((tmp_path / 'hook_menu.so').read_bytes() + b'x')
+    monkeypatch.setattr(dg, 'DIST', tmp_path)
+    adb = vendor_adb()
+    err, _lines = run_deploy(adb, monkeypatch)
+    assert isinstance(err, dg.DistTampered) and 'hook_menu.so' in str(err)
+    assert adb.calls == []                          # nothing at all reached the goggles
+
+
+def test_remote_hash_mismatch_no_mv(monkeypatch):
+    adb = vendor_adb()
+    adb.corrupt.add('eyepiece_bridge')
+    err, lines = run_deploy(adb, monkeypatch)
+    assert isinstance(err, dg.PushMismatch)
+    tmp = dg.BRIDGE_REMOTE + '.tmp'
+    assert not any(c.startswith(f'mv -f {tmp}') for c in adb.calls)
+    assert f'rm -f {tmp}' in adb.calls and dg.BRIDGE_REMOTE not in adb.files
+    assert adb.calls[-2:] == ['mount -o remount,ro /vendor', 'mount']   # /vendor made ro again
+
+
+def test_push_goes_to_tmp_then_mv_and_skips_same_hash(monkeypatch):
+    sums = dg.verify_dist()
+    loader = dg.REMOTE['natartos_loader.so']
+    adb = vendor_adb()
+    adb.files[loader] = sums['natartos_loader.so']
+    err, _lines = run_deploy(adb, monkeypatch)
+    assert err is None, err
+    pushes = [c for c in adb.calls if c.startswith('push')]
+    assert len(pushes) == len(dg.PAYLOAD) - 1 and not any(loader in p for p in pushes)
+    assert all(p.endswith('.tmp') for p in pushes)
+    for name, remote in dg.REMOTE.items():
+        assert adb.files[remote] == sums[name]
+        if name != 'natartos_loader.so':
+            assert f'mv -f {remote}.tmp {remote}' in adb.calls
+
+
+def test_our_dirs_755_not_777(monkeypatch):
+    adb = vendor_adb()
+    run_deploy(adb, monkeypatch)
+    mk = next(c for c in adb.calls if c.startswith('mkdir -p /vendor'))
+    assert 'chmod 755 /vendor/natartos ' in mk and 'chmod 777 /vendor' not in mk

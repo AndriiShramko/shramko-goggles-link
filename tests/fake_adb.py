@@ -8,12 +8,20 @@ Model:
   dump      bytes returned by `exec-out busybox dd if=/dev/mem ...` (structural search input)
   stuck     set of addresses whose byte writes are ignored (read-back mismatch)
   enforcing True until the enforcing byte of `selinux_addr` reads 0
+  files     {remote path: sha256} set by `push` (local file read), answered by `sha256sum`,
+            moved by `mv -f A B`, dropped by `rm -f A`
+  corrupt   set of local file names whose pushed copy gets a wrong hash
 """
+import hashlib
 import re
+from pathlib import Path
 
 
 class FakeAdb:
-    def __init__(self, mem=None, props=None, dump=b'', stuck=(), selinux_addr=None, handlers=None):
+    def __init__(self, mem=None, props=None, dump=b'', stuck=(), selinux_addr=None, handlers=None,
+                 files=None, corrupt=()):
+        self.files = dict(files or {})
+        self.corrupt = set(corrupt)
         self.mem = dict(mem or {})
         self.props = dict(props or {})
         self.dump = dump
@@ -59,6 +67,18 @@ class FakeAdb:
         m = re.search(r'busybox devmem (0x[0-9A-Fa-f]+) (8|16|32)(?: (0x[0-9A-Fa-f]+))?', cmd)
         if m:
             return self._devmem(m)
+        m = re.match(r'sha256sum (\S+)', cmd)
+        if m:
+            h = self.files.get(m.group(1))
+            return f'{h}  {m.group(1)}\n' if h else ''
+        m = re.match(r'mv -f (\S+) (\S+)$', cmd)
+        if m and m.group(1) in self.files:
+            self.files[m.group(2)] = self.files.pop(m.group(1))
+            return ''
+        m = re.match(r'rm -f (\S+)$', cmd)
+        if m:
+            self.files.pop(m.group(1), None)
+            return ''
         if cmd.startswith('getenforce'):
             return 'Enforcing\n1\n' if self._enforcing() else 'Permissive\n0\n'
         if cmd.startswith('getprop'):
@@ -76,6 +96,10 @@ class FakeAdb:
 
     def push(self, local, remote):
         self.calls.append(f'push {local} {remote}')
+        data = Path(local).read_bytes()
+        if Path(local).name in self.corrupt:
+            data += b'\0'
+        self.files[remote] = hashlib.sha256(data).hexdigest()
 
     def forward(self, port):
         self.calls.append(f'forward {port}')

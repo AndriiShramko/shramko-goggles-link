@@ -10,6 +10,7 @@ Then runs ../eyepiece-pc/eyepiece_pc.py so the monitor appears in the goggles.
 Verified live 2026-11-28 on DJI Goggles 3 fw 01.00.1400: ~100 fps, head tracking.
 """
 import argparse
+import hashlib
 import os
 import subprocess
 import sys
@@ -400,7 +401,78 @@ def vendor_readonly(adb, log=print):
     return False
 
 
+OUR_DIRS = ['/vendor/natartos', '/vendor/natartos/mods', '/vendor/natartos/enabled',
+            '/vendor/natartos/apps', '/vendor/natartos/apps/eyepiece']
+REMOTE = {'natartos_loader.so': '/vendor/natartos/natartos_loader.so',
+          **{m: '/vendor/natartos/mods/' + m for m in MODS},
+          'eyepiece_bridge': BRIDGE_REMOTE,
+          'inject.sh': '/vendor/natartos/inject.sh'}
+
+
+class DistTampered(SystemExit):
+    """A local receiver file does not match SHA256SUMS.txt. Nothing was pushed."""
+
+
+class PushMismatch(SystemExit):
+    """A pushed file has the wrong hash on the goggles. It was not moved into place."""
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 16), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def verify_dist(names=PAYLOAD, dist=None):
+    """Check every file to push against goggles-mods/dist/SHA256SUMS.txt (idea from the IIIEBA fork).
+    Returns {name: sha256}; raises DistTampered on a missing entry, missing file or wrong hash."""
+    dist = Path(dist or DIST)
+    try:
+        text = (dist / 'SHA256SUMS.txt').read_text(encoding='utf-8')
+    except OSError as e:
+        raise DistTampered(f'receiver files: SHA256SUMS.txt not readable ({e}); nothing was pushed') from e
+    sums = {}
+    for line in text.splitlines():
+        t = line.split()
+        if len(t) == 2:
+            sums[t[1].lstrip('*')] = t[0].lower()
+    for n in names:
+        if n not in sums:
+            raise DistTampered(f'receiver file {n} is not listed in SHA256SUMS.txt; nothing was pushed')
+        if not (dist / n).is_file():
+            raise DistTampered(f'receiver file {n} is missing; nothing was pushed')
+        if _sha256(dist / n) != sums[n]:
+            raise DistTampered(f'receiver file {n} does not match SHA256SUMS.txt (damaged or changed); '
+                               'nothing was pushed')
+    return {n: sums[n] for n in names}
+
+
+def _remote_sha(adb, path):
+    t = adb.shell(f'sha256sum {path} 2>/dev/null').split()
+    return t[0].lower() if t else ''
+
+
+def push_verified(adb, name, remote, want, log=print):
+    """Device-safety rule 6: skip if the goggles already have this hash; else push to <remote>.tmp,
+    check `sha256sum` on the goggles, then `mv` into place. Mismatch: remove the .tmp, no mv."""
+    if _remote_sha(adb, remote) == want:
+        log(f'      {name}: already on the goggles, unchanged')
+        return False
+    tmp = remote + '.tmp'
+    adb.push(DIST / name, tmp)
+    got = _remote_sha(adb, tmp)
+    if got != want:
+        adb.shell(f'rm -f {tmp}')
+        raise PushMismatch(f'{name} arrived damaged on the goggles (sha256 {got or "not readable"}); '
+                           'the old file was left in place')
+    adb.shell(f'mv -f {tmp} {remote}')
+    return True
+
+
 def deploy(adb, log=print):
+    sums = verify_dist()
     log('[1/6] SELinux permissive...')
     if not selinux_permissive(adb, log=log):
         raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
@@ -408,19 +480,18 @@ def deploy(adb, log=print):
     log('[2/6] remount /vendor rw + dirs...')
     vendor_gate(adb, payload_kb(), log=log)
     adb.shell('mount -o remount,rw /vendor')
-    adb.shell('mkdir -p /vendor/natartos/mods /vendor/natartos/enabled '
-              '/vendor/natartos/apps/eyepiece /data/local/tmp; chmod 777 /data/local/tmp')
-    log('[3/6] push loader + mods + bridge + inject...')
-    adb.push(DIST / 'natartos_loader.so', '/vendor/natartos/natartos_loader.so')
-    for m in MODS:
-        adb.push(DIST / m, '/vendor/natartos/mods/' + m)
-    adb.push(DIST / 'eyepiece_bridge', BRIDGE_REMOTE)
-    adb.push(DIST / 'inject.sh', '/vendor/natartos/inject.sh')
-    adb.shell('chmod 644 /vendor/natartos/natartos_loader.so /vendor/natartos/mods/*.so; '
-              'chmod 755 %s /vendor/natartos/inject.sh' % BRIDGE_REMOTE)
-    log('[4/6] enable mods...')
-    adb.shell('for m in %s; do touch /vendor/natartos/enabled/$m; done; sync' % ' '.join(MODS))
-    vendor_readonly(adb, log=log)
+    try:
+        adb.shell(f'mkdir -p {" ".join(OUR_DIRS)} /data/local/tmp; chmod 755 {" ".join(OUR_DIRS)}; '
+                  'chmod 777 /data/local/tmp')
+        log('[3/6] push loader + mods + bridge + inject (verified)...')
+        for name in PAYLOAD:
+            push_verified(adb, name, REMOTE[name], sums[name], log=log)
+        adb.shell('chmod 644 /vendor/natartos/natartos_loader.so /vendor/natartos/mods/*.so; '
+                  f'chmod 755 {BRIDGE_REMOTE} /vendor/natartos/inject.sh')
+        log('[4/6] enable mods...')
+        adb.shell('for m in %s; do touch /vendor/natartos/enabled/$m; done; sync' % ' '.join(MODS))
+    finally:
+        vendor_readonly(adb, log=log)
     log('[5/6] inject loader into dji_glasses...')
     adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null; '
               'rm -f /data/local/tmp/natartos_inject.log /data/local/tmp/fb_stop /data/local/tmp/fb_override; '

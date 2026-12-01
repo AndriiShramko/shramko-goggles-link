@@ -195,7 +195,16 @@ camera session.
   before the inject step: `inject.sh` only reads `/vendor` and logs to `/data/local/tmp`.
   NOT verified (no live runs): that the Goggles 3 `ro.product.device` is exactly `e3t_zv902`, the
   real `mount`/`df` line format of `/vendor`, that `remount,ro` succeeds while dji_glasses runs (G8).
-- [ ] 6 verified push  - [ ] 7 stop/uninstall  - [ ] 8 health  - [ ] 9 PC side
+- [x] 6 verified push (run 5; `tests/test_deploy_guard.py` 26 passed (5 new), NEG OK vs d03c3bc;
+  tests/ 36 passed; G1 OK; ruff on the 3 touched files 16 = before). `SHA256SUMS.txt` now lists
+  `inject.sh` (eol lf per .gitattributes, so the hash is stable). `deploy` starts with
+  `verify_dist()` (before the SELinux step: a tampered tree sends nothing at all) -> `DistTampered`.
+  `push_verified`: remote `sha256sum` equal -> skip; else push `<remote>.tmp`, `sha256sum` it, equal
+  -> `mv -f`, else `rm -f <tmp>` and `PushMismatch` (old file stays). Pushes and `touch` sit in
+  `try/finally: vendor_readonly`, so `/vendor` goes back to ro on any failure. Our 5 dirs get
+  `chmod 755`; `chmod 777 /data/local/tmp` kept. `REMOTE`/`OUR_DIRS` constants for stage 7.
+  NOT verified: that the goggles have `sha256sum` (toybox) and `mv -f` behaves on /vendor (G8).
+- [ ] 7 stop/uninstall  - [ ] 8 health  - [ ] 9 PC side
 
 ## Cost notes
 - Stage 1 (run 1): ~12 turns; most went to finding the import style (flat sys.path modules) and what
@@ -211,3 +220,6 @@ camera session.
 - Stage 4 (run 4): ~25 turns; most went to ruff UP031 rounds again (percent formats copied from the
   surrounding code) and one heredoc that ate a backslash. Cheaper: f-strings only in new code from
   the start, and fix test files with Edit, never a Python heredoc.
+- Stages 5+6 (run 5): ~16 turns for both; most went to reading the plan/contracts and deploy code
+  once and comparing ruff counts via stash. Cheaper: a committed ruff baseline per file; a deploy
+  fake (`vendor_adb` in the test) existed from the start, reuse it in stage 7.
