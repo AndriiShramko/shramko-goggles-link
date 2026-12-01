@@ -178,5 +178,23 @@ class PayloadParsersTest(unittest.TestCase):
             ep.parse_info(payload[:-1])
 
 
+class BuilderEdgeValuesTest(unittest.TestCase):
+    """Values a mutation run showed unguarded: pts above 32 bits, a u64 ping, a zero ctrl argument."""
+
+    def test_video_pts_keeps_bits_above_32(self):
+        pts = (1 << 40) + 7
+        msg = ep.video_msg(b'', pts_us=pts, keyframe=False)
+        self.assertEqual(struct.unpack('<Q', msg[ep.HDR_SIZE:ep.HDR_SIZE + 8])[0], pts)
+
+    def test_ping_is_unsigned_and_masked_to_64_bits(self):
+        msg = ep.ping_msg(-1)
+        self.assertEqual(msg[ep.HDR_SIZE:], b'\xff' * 8)
+
+    def test_ctrl_zero_arg_is_sent(self):
+        # headtrack off is op 3 with arg 0: the zero byte must not be dropped
+        msg = ep.ctrl_msg(ep.EP_OP_HEADTRACK, arg=0)
+        self.assertEqual(msg, ep.header(ep.EP_CTRL, 2) + bytes([ep.EP_OP_HEADTRACK, 0]))
+
+
 if __name__ == '__main__':
     unittest.main()
