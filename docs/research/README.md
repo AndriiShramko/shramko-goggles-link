@@ -30,9 +30,9 @@ archive. Reports from other testers on firmware 0500 and 1100 are in
   unknown.
 - That root is required, or that every stock route is impossible.
 
-**Safety conclusion.** Today there is no safe access path to the N3. From
-release 1.3.0, Shramko Goggles Link refuses the N3: it identifies the goggles
-(model `zv300`) and sends nothing else. Version 1.2.0 does not know the N3 and
+**Safety conclusion.** Today there is no safe access path to the N3. The
+coming release 1.3.0 makes Shramko Goggles Link refuse the N3: it identifies the
+goggles (model `zv300`) and sends nothing else. Version 1.2.0 does not know the N3 and
 sent the Goggles 3 command to other models, so do not run 1.2.0 on an N3. Do
 not try the Goggles 3 service command, command scans or published root tools on
 an N3: the research shows how they can cost the USB control channel, leave the
