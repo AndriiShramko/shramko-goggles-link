@@ -308,7 +308,7 @@ def setup_winusb(instance_id, model, why):
     import winpnp
     say()
     say('First run on this PC: the goggles need a one-time USB setup in Windows (no DJI software required).')
-    say('Windows will now ask "Do you want to allow this app to make changes?" - choose Yes.')
+    say(ELEVATION_WAIT_LINE)
     log_only('driver setup for %s (%s): %s' % (instance_id, model, why))
     result = os.path.join(tempfile.gettempdir(), 'shramko-goggles-driver-%d.txt' % os.getpid())
     try:
@@ -331,11 +331,28 @@ def setup_winusb(instance_id, model, why):
         say('Driver is set up.')
         time.sleep(2)
         return True
-    if code is None:
-        say('The Windows confirmation was declined, so the driver was not set up.')
+    if isinstance(code, str):
+        say(elevation_message(code, 'the driver was not set up'))
     else:
         say('Driver setup did not work: %s' % (text.strip().splitlines() or ['no details'])[-1])
     return False
+
+
+ELEVATION_WAIT_LINE = ('Windows will now ask "Do you want to allow this app to make changes?" - click Yes. '
+                       'The program waits about 2 minutes for your answer.')
+
+
+def elevation_message(code, what):
+    """One line for a run_elevated() result that is not an exit code; `what` says what did not happen."""
+    import winpnp
+    if code == winpnp.ELEVATION_DECLINED:
+        return 'The Windows confirmation was declined (No), so %s.' % what
+    if code == winpnp.ELEVATION_NO_ANSWER:
+        return ('The Windows confirmation got no answer in time and closed by itself, so %s. '
+                'Run the program again and click Yes.' % what)
+    if code == winpnp.ELEVATION_UNFINISHED:
+        return 'The step with administrator rights did not finish in time, so %s.' % what
+    return 'Windows could not start the step with administrator rights, so %s.' % what
 
 
 def restore_usb():
@@ -351,10 +368,14 @@ def restore_usb():
             'not on the WinUSB driver. Switch the goggles off and on, connect them and run this again.')
         return 0
     if not winpnp.is_admin():
-        say('Windows will ask "Do you want to allow this app to make changes?" - choose Yes.')
+        say(ELEVATION_WAIT_LINE)
         code = winpnp.run_elevated(['--restore-usb'])
-        say('Done. DJI Assistant 2 can use the goggles again.' if code == 0 else
-            'Not changed (the Windows confirmation was declined or the step failed).')
+        if code == 0:
+            say('Done. DJI Assistant 2 can use the goggles again.')
+        elif isinstance(code, str):
+            say(elevation_message(code, 'nothing was changed'))
+        else:
+            say('Not changed: the step failed (exit code %s).' % code)
         return 0 if code == 0 else 1
     for n in nodes:
         subprocess.run(['pnputil', '/remove-device', n['id']], capture_output=True)

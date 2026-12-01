@@ -605,10 +605,31 @@ def bind_winusb(instance_id, model='WinUsb Device', guid=SHRAMKO_GUID, log=print
         s.SetupDiDestroyDeviceInfoList(h)
 
 
+# run_elevated() results that are not an exit code.
+ELEVATION_DECLINED = 'declined'     # the person chose No in the Windows prompt
+ELEVATION_NO_ANSWER = 'no-answer'   # the prompt closed without an answer (nobody at the PC, it timed out)
+ELEVATION_UNFINISHED = 'unfinished'  # Yes was chosen, but the elevated step did not finish in time
+ELEVATION_FAILED = 'failed'         # Windows could not start the elevated step at all
+ERROR_CANCELLED = 1223              # ShellExecuteEx: "The operation was canceled by the user" (No)
+# Windows closes an unanswered prompt by itself after about 2 minutes; a "cancelled" that comes that late
+# is that timeout, not a No (seen live 2026-12-01: the run waited ~2 min and nobody was at the PC).
+PROMPT_TIMEOUT_S = 100
+
+
+def elevation_failure(err, elapsed_s):
+    """Name why ShellExecuteEx('runas') returned no process: Windows error code and seconds it took."""
+    if err == ERROR_CANCELLED:
+        return ELEVATION_NO_ANSWER if elapsed_s >= PROMPT_TIMEOUT_S else ELEVATION_DECLINED
+    if err == 1460:                 # ERROR_TIMEOUT
+        return ELEVATION_NO_ANSWER
+    return ELEVATION_FAILED
+
+
 def run_elevated(args, wait_s=120):
     """Run this program again with administrator rights (one Windows prompt) and wait for it.
 
-    Returns the exit code, or None when the person declined the prompt.
+    Returns the exit code, or one of ELEVATION_DECLINED / ELEVATION_NO_ANSWER / ELEVATION_UNFINISHED /
+    ELEVATION_FAILED.
     """
     class SHELLEXECUTEINFO(C.Structure):
         _fields_ = [('cbSize', W.DWORD), ('fMask', W.ULONG), ('hwnd', W.HWND), ('lpVerb', C.c_wchar_p),
@@ -628,15 +649,19 @@ def run_elevated(args, wait_s=120):
     sei.lpFile = exe
     sei.lpParameters = params
     sei.nShow = 0
-    if not C.windll.shell32.ShellExecuteExW(C.byref(sei)):
-        return None
+    shell32 = C.WinDLL('shell32', use_last_error=True)
+    t0 = time.monotonic()
+    if not shell32.ShellExecuteExW(C.byref(sei)):
+        return elevation_failure(C.get_last_error(), time.monotonic() - t0)
     if not sei.hProcess:
-        return None
+        return ELEVATION_FAILED
     k32 = C.windll.kernel32
-    k32.WaitForSingleObject(W.HANDLE(sei.hProcess), int(wait_s * 1000))
+    waited = k32.WaitForSingleObject(W.HANDLE(sei.hProcess), int(wait_s * 1000))
     code = W.DWORD(0)
     k32.GetExitCodeProcess(W.HANDLE(sei.hProcess), C.byref(code))
     k32.CloseHandle(W.HANDLE(sei.hProcess))
+    if waited != 0:                 # WAIT_TIMEOUT / WAIT_FAILED: the exit code would be STILL_ACTIVE (259)
+        return ELEVATION_UNFINISHED
     return int(code.value)
 
 

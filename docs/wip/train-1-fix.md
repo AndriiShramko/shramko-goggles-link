@@ -235,4 +235,14 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
 - G8 run 2 (2026-12-01, ~14 replies): blocked in 2 min by the UAC prompt of the WinUSB setup (the fix
   stage had restored libusb0, whose DLLs are missing) and the Integra was not on USB. Cheaper: the lead
   checks `--selfcheck` (driver line + device count) and has the owner click UAC once before a live stage.
+
+## Merge + small fixes round (2026-12-01)
+
+- [x] Merge origin/main `1850ab8` (community work) into train-1, `--no-ff`: no textual conflicts;
+      CONTRIBUTORS.md had the Co-authored-by sentence twice, now equal to main; community files equal to main.
+- [x] D11: UAC prompt declined vs no answer vs unfinished vs failed (`winpnp.elevation_failure`,
+      `elevation_message`), one wait line "click Yes ... waits about 2 minutes"; `tests/test_elevation_result.py`.
+- [ ] `eyepiece_fb.log` in `OUR_TMP_FILES`.
+- [ ] `UNINSTALL_DONE` text vs SELinux behaviour; FAQ, SECURITY, warnings.
+- [ ] Gates G1-G7, bundle compare with `909acfa`.
 - Gates re-run (2026-12-01): most turns went to finding the Store Python 3.11 and the ffmpeg copy; cheaper: ENV.md naming both paths for G7.
