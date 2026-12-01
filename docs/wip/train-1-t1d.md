@@ -87,3 +87,6 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
 - t1-d (01.12, ~50 turns): most went to the live helper (start in a closable conhost, WM_CLOSE, Ctrl+C injection: Git Bash
   passes "ignore Ctrl+C" to children, one wasted run) and to the shell harness. Cheaper: a committed `tools/live/`
   helper with state/cam/start/close/ctrlc/kill, and a note in ENV.md about the inherited Ctrl+C flag.
+- adversary review t1-d + t1-e (01.12, ~20 turns): most went to tracing the PC stream loop (eyepiece_pc) for gaps
+  longer than the watchdog timeouts. Cheaper: a short note in the status file on which PC paths hold or drop the
+  client connection and for how long. Adversary tests: C:/dev/ggl-wt/review/test_t1d_adversary.py (3 FAIL = open).
