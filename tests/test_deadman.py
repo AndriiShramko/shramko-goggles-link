@@ -323,3 +323,28 @@ def test_restore_file_never_written_after_blocked_write(monkeypatch):
     dg.SESSION['blocked'] = True
     dg.start_watchdog(adb, log=lambda s: None)
     assert adb.wd_restore is None
+
+
+def test_new_deploy_lets_the_old_watchdog_finish_before_it_is_ended():
+    """Round-2 review 1: a killed run left permissive + our dji_glasses + its watchdog watching with a
+    restore file. The new deploy must not drop that restore: the old watchdog finishes first (enforcing),
+    so a failed watchdog push afterwards leaves the goggles stock."""
+    adb = armed()
+    adb.mem.update(mem_at(KNOWN_ADDR, [0x00, 0x00, 0x00, 0x01]))
+    adb.watchdog, adb.wd_restore = 'watching', f'0x{KNOWN_ADDR:X} 0x{KNOWN_ADDR + 1:X} 0x01000000'
+    adb.ui.update(loop=['77'], ours=['901'], stock=[])
+    adb.corrupt.add('natartos_watchdog.sh')
+    with pytest.raises(SystemExit):
+        dg.deploy(adb, log=lambda s: None)
+    assert adb.wd_stop_requests == 1 and adb.wd_writes == 1 and adb._enforcing()
+    assert adb.calls.index(dg.WD_STOP_REQUEST) < adb.calls.index(dg.WD_STOP)
+
+
+def test_stale_watching_state_does_not_hold_up_deploy():
+    """A 'watching' state file left by a power-off (no watchdog process): the take-over gives up after
+    WD_REACT_S state reads instead of the whole WD_FINISH_S."""
+    adb = uninstall_adb()
+    adb.watchdog, adb.wd_stuck = 'watching', True
+    assert dg.stop_by_watchdog(adb, log=lambda s: None) is False
+    reads = sum(c == f'cat {dg.WD_STATE} 2>/dev/null' for c in adb.calls)
+    assert reads <= dg.WD_REACT_S + 2 < dg.WD_FINISH_S

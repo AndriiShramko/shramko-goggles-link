@@ -24,6 +24,12 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
   working, so `/vendor` stayed rw. The fix: the watchdog script is pushed (hash-checked) to
   `/data/local/tmp/natartos_watchdog.sh` and runs from there, and `/vendor` never gets it (test
   `test_watchdog_runs_from_data_not_from_vendor`, NEG OK). Whole `tests/` 237 passed, ruff clean, G3 rc 0
+- [ ] 9. Second adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round2.py`), section "Adversary round 2" below
+  - [x] 9.1 new deploy lets the old watchdog finish before ending it (`take_guard`), stale 'watching' gives up after 5 s
+  - [ ] 9.2 uninstall under the deploy guard
+  - [ ] 9.3 restore file before the SELinux write
+  - [ ] 9.4 keep-alive only while the main loop progresses
+  - [ ] 9.5 gates (tests, ruff, G3, review file), then live smoke r3
 
 ## 8. Live smoke after the adversary fixes (from source)
 
@@ -54,6 +60,12 @@ End state: the normal after-quit state. Left over from the older layout: `/vendo
 | 4 minor | pause with no pause frame -> 60 s stall cut | real | PC keep-alive: `deadman.KeepAlive` touches `natartos_watchdog.alive` every 5 s while the session is active (only when the watchdog's pid file exists); each touch resets the watchdog's idle and stall counters; comment fixed |
 | 5 minor | encoder probes without a client > 20 s / several > 90 s | real | same keep-alive (idle counter covers no-client and first-client grace) |
 | 6 minor (t1-e) | `--goggles` silently ignored without a PnP list | see `train-1-t1e.md` | |
+
+## Adversary round 2 (02.12 night), what was done
+
+| # | Finding | Verdict | Fix |
+|---|---|---|---|
+| 1 major | deploy's `stop_watchdog` dropped an earlier run's watchdog and its restore file before this run owed anything | real | `take_guard` (deploy and uninstall): `stop_by_watchdog` first (the old watchdog finishes: stock UI, ro, enforcing), then `stop_watchdog`, push, start. `stop_by_watchdog` gives up after `WD_REACT_S`=5 s of 'watching' (a state file left by a power-off has no process; a living watchdog says 'acting' within 1-2 s). Tests `test_new_deploy_lets_the_old_watchdog_finish_before_it_is_ended`, `test_stale_watching_state_does_not_hold_up_deploy` (NEG OK vs `ebe9b68`). Residual: an old watchdog that is alive but does not finish in 30 s is ended as before |
 
 ## Design
 

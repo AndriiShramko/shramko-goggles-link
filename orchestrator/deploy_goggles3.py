@@ -594,9 +594,7 @@ def deploy(adb, log=print, warn=None):
     model_gate(adb)
     need = payload_kb()
     vendor_gate(adb, need, log=log)
-    stop_watchdog(adb)      # a new session first ends the old watchdog (it waits if that one is acting)
-    push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, sums['natartos_watchdog.sh'], log=log)
-    start_watchdog(adb, log=log, warn=warn)     # its first-client grace covers deploy; the PC keeps it alive
+    take_guard(adb, sums['natartos_watchdog.sh'], log=log, warn=warn)
     try:
         log('[1/6] SELinux permissive...')
         _ON_OWED[:] = [lambda: write_restore(adb)]
@@ -693,6 +691,7 @@ WD_ALIVEF = TMP + '/natartos_watchdog.alive'
 # Only while a watchdog runs (its pid file), so no file is left behind after the stop.
 WD_ALIVE = f'[ -f {TMP}/natartos_watchdog.pid ] && touch {WD_ALIVEF}'
 WD_FINISH_S = 30        # how long the clean stop waits for the watchdog to report 'done'
+WD_REACT_S = 5          # a stop request still unanswered ('watching') after this: no living watchdog
 # The [g] and [h] keep this command's own shell from matching itself.
 WD_STOP = ('W=; for p in $(pidof sh); do [ "$p" != "$$" ] && case "$(tr "\\0" " " < /proc/$p/cmdline 2>/dev/null)" '
            'in *natartos_watchdo[g].s[h]*) W="$W $p";; esac; done; '
@@ -850,6 +849,16 @@ def start_watchdog(adb, log=print, warn=None):
     return False
 
 
+def take_guard(adb, want_sha, log=print, warn=None):
+    """Deploy and --uninstall, before their SELinux step: an earlier run's watchdog that still watches
+    finishes its own stop first (it owes that run's restore; round-2 review: killing it first left nobody
+    owing it), then it is ended and this session's watchdog is pushed (hash-checked) and started."""
+    stop_by_watchdog(adb, log=log)
+    stop_watchdog(adb)
+    push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
+    start_watchdog(adb, log=log, warn=warn)     # its first-client grace covers deploy; the PC keeps it alive
+
+
 def request_stop(adb, timeout=2.5):
     """The one short command the PC sends when its window is closed (orchestrator/deadman.py): the
     watchdog on the goggles does the stop at once. Raises on adb errors and timeouts."""
@@ -871,15 +880,15 @@ def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
     if wd_state() not in ('watching', 'acting'):
         return False
     request_stop(adb, timeout=10)
-    for _ in range(int(wait_s)):
+    for i in range(int(wait_s)):
         time.sleep(1)
         st = wd_state()
         if st == 'done':
             log('      the watchdog on the goggles stopped the receiver and set their own state back')
             return True
-        if st not in ('watching', 'acting'):
-            break
-    log('      the watchdog on the goggles did not finish the stop; the PC does it')
+        if st not in ('watching', 'acting') or (st == 'watching' and i >= WD_REACT_S):
+            break       # a living watchdog is 'acting' within 1-2 s; 'watching' left by a power-off is stale
+    log('      the watchdog on the goggles did not finish the stop; the PC goes on')
     return False
 
 
