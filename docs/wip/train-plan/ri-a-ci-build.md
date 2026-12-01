@@ -161,6 +161,10 @@ lane too (stage 5); the lead creates it (release order RI, step 1).
       with the hash and the verify commands; publish; read the release back: `immutable: true`, asset
       `digest` equals the hash, else fail loudly. Last step: append the entry to `official.json`
       (contract 15) and commit it with `GITHUB_TOKEN` (`contents: write`, only this job).
+      Every published release stays forever (R39: previous versions stay downloadable): no workflow
+      or person deletes a release in the downloads repo; a pulled version is marked in its release
+      notes ("Withdrawn: <why>", notes stay editable on an immutable release) and with `withdrawn:
+      true` in `official.json` (lead commit), its asset stays for verification.
       Transport if cross-repo artifact download with `GITHUB_TOKEN` is refused (not confirmed): a
       fine-grained token with only `actions: read` on the main repo, secret `MAIN_ACTIONS_READ` in the
       downloads repo's environment `publish` (read-only, so leaking it swaps nothing); second fallback:
