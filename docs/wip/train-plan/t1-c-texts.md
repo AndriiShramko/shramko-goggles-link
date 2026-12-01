@@ -88,7 +88,7 @@ must print `NEG OK`. Text-only stages have the grep checks as their gate.
 - [x] 1 notices (tests/test_notices.py 6 passed, NEG OK)  - [x] 2 SECURITY/warnings/FAQ  - [x] 3 README etc. (relative links checked by ad-hoc script: 0 missing; scripts/gates.py link check comes with stage 5)  - [x] 4 agent docs (CLAUDE.md pointer was in base; AGENTS/AGENT_SETUP/llms.txt fixed, docs/agent-map.md new; scan_injection check waits for stage 5)
 - [x] 5 gates/CI (tests/test_scan_injection.py 6 passed, NEG OK vs train-1; gates.py on this branch: G1 G2 G3 G4 G6 LINKS PASS, G5 FAIL = base ruff findings; G6 = 0 hard, 3 notices AGENTS.md AGENT_SETUP.md llms.txt + ci.yml when committed)
   Decisions: CI ffmpeg = Ubuntu distro package via apt (signed archive), windows job skips G2 (no unpinned download); G5 runs as a non-blocking CI step until the lead commits a ruff config (request to lead); G6 base = PR base branch, HEAD~1 on push; actions pinned by major tag, not SHA (SHAs not verifiable offline: lead may pin). New binaries = added files only (modified binaries such as goggles-mods/dist are not hard findings). G3 takes ~150 s locally.
-- [ ] 6 licences  - [ ] 7 site page
+- [x] 6 licences (packaging/licenses/: AGPL, NOTICE, THIRD_PARTY, ffmpeg GPLv3 text (copied from Git's COPYING3, no network) + ffmpeg-SOURCE.txt with configure line, no nonfree; Platform-Tools NOTICE; spec datas -> licenses/. G7 bundle listing and release ffmpeg configure re-check are the lead's)  - [ ] 7 site page
 
 ## Cost notes
 - Run 1: stage 1 only; most turns went to reading plan files. Cheaper: lead pre-pastes the text blocks into the lane file.
@@ -96,3 +96,4 @@ must print `NEG OK`. Text-only stages have the grep checks as their gate.
 - Run 3: stage 3 only; one read batch plus two edit scripts. Cheaper if the lane file listed the README sentences that claim 'temporary' and 'licensing'.
 - Run 5: stage 5 only; most turns went to ruff findings on new files and to the Write tool turning \u escapes into literal hidden characters (scanner flagged itself). Cheaper: a committed ruff config and a note "build hidden-char sets from integers, never escapes".
 - Run 4: stage 4 only; one read batch plus one edit script. Cheaper if the lane file said CLAUDE.md and the Mac move were already done in the base.
+- Run 6: stage 6 only; the GPL text had no network source (used Git's COPYING3) and /tmp differs between bash and python. Cheaper: lane file names a local GPLv3 copy.
