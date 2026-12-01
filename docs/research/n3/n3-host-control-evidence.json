@@ -13,8 +13,8 @@
   "downloads": [
     {
       "source_page": "https://www.dji.com/goggles-n3/downloads",
-      "requested_url": "https://terra-2-g.djicdn.com/a81c919a2cba4e93a2147801711c04d1/1793008319309-DJIFly-1.21.18.1003(3132440)-android-release-261023-sec.apk",
-      "final_url": "https://terra-2-g.djicdn.com/a81c919a2cba4e93a2147801711c04d1/1793008319309-DJIFly-1.21.18.1003(3132440)-android-release-261023-sec.apk",
+      "requested_url": "removed by maintainers: direct installer download link; official page https://www.dji.com/goggles-n3/downloads",
+      "final_url": "removed by maintainers: direct installer download link; official page https://www.dji.com/goggles-n3/downloads",
       "retrieved_utc": "2026-11-30T22:49:32.331817+00:00",
       "content_type": "application/octet-stream",
       "artifact": "dji-fly.apk",
@@ -23,8 +23,8 @@
     },
     {
       "source_page": "https://www.dji.com/goggles-n3/downloads",
-      "requested_url": "https://dl.djicdn.com/downloads/dji_assistant/20260922/DJI%20Assistant%202%28Consumer%20Drones%20Series%29%202.1.42.zip",
-      "final_url": "https://dl.djicdn.com/downloads/dji_assistant/20260922/DJI%20Assistant%202%28Consumer%20Drones%20Series%29%202.1.42.zip",
+      "requested_url": "removed by maintainers: direct installer download link; official page https://www.dji.com/goggles-n3/downloads",
+      "final_url": "removed by maintainers: direct installer download link; official page https://www.dji.com/goggles-n3/downloads",
       "retrieved_utc": "2026-11-30T22:46:15.286841+00:00",
       "content_type": "application/zip",
       "artifact": "dji-assistant.zip",

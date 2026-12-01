@@ -99,10 +99,10 @@ stock host-access and activation requirements remain unmet. No device experiment
 
 Two publicly available archives were compared offline with 0600:
 
-- [0900 mirror](https://aerotab.ru/hackdji/firmware/ddd-6768-zv300-01-00-0900), corresponding to
+- 0900 mirror (third-party mirror aerotab.ru; link removed by the maintainers), corresponding to
   the firmware tested by the E420Z project: `V01.00.0900_zv300_dji_system.bin`,
   SHA-256 `21e352920cecd774b3cf4d7cb9d62e9c6b3148b8613e76a0ba6d71eacd3d59e0`.
-- [1000 mirror](https://aerotab.ru/hackdji/firmware/ddd-6864-zv300-01-00-1000):
+- 1000 mirror (third-party mirror aerotab.ru; link removed by the maintainers):
   `V01.00.1000_zv300_dji_system.bin`,
   SHA-256 `bcece3f22a24ef3d0d1eb2fbc57fa8687c3a176458e6250ade26ee46b631040b`.
 

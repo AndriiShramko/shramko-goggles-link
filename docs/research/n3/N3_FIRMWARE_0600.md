@@ -19,7 +19,7 @@ they could power the goggles off; their subsequent power state was not measured.
 ## Artifact identity and applicability
 
 The input was the publicly downloadable
-[0600 archive](https://aerotab.ru/hackdji/firmware/ddd-6706-zv300-01-00-0600), retrieved through
+0600 archive (third-party mirror aerotab.ru; link removed by the maintainers), retrieved through
 that page's download link on 2026-11-30. The final download host was
 `dji.storage.yandexcloud.net`, a third-party mirror, not a DJI domain.
 

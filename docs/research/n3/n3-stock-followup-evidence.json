@@ -260,8 +260,8 @@
         "default_workmode": "liveview"
       },
       "provenance": {
-        "source": "https://aerotab.ru/hackdji/firmware/ddd-6768-zv300-01-00-0900",
-        "download_endpoint": "https://aerotab.ru/hackdji/firmware/ddd-6768-zv300-01-00-0900/download",
+        "source": "removed by maintainers: link to an unofficial firmware mirror (see docs/research/README.md)",
+        "download_endpoint": "removed by maintainers: link to an unofficial firmware mirror (see docs/research/README.md)",
         "final_host": "dji.storage.yandexcloud.net",
         "retrieved_utc": "2026-11-30T19:39:17.433556+00:00",
         "archive": "V01.00.0900_zv300_dji_system.bin",
@@ -500,8 +500,8 @@
         "default_workmode": "liveview"
       },
       "provenance": {
-        "source": "https://aerotab.ru/hackdji/firmware/ddd-6864-zv300-01-00-1000",
-        "download_endpoint": "https://aerotab.ru/hackdji/firmware/ddd-6864-zv300-01-00-1000/download",
+        "source": "removed by maintainers: link to an unofficial firmware mirror (see docs/research/README.md)",
+        "download_endpoint": "removed by maintainers: link to an unofficial firmware mirror (see docs/research/README.md)",
         "final_host": "dji.storage.yandexcloud.net",
         "retrieved_utc": "2026-11-30T19:39:23.507846+00:00",
         "archive": "V01.00.1000_zv300_dji_system.bin",

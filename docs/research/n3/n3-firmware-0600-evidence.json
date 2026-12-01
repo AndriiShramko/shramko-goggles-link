@@ -6,8 +6,8 @@
   "device_reported_firmware": "01.00.06.00",
   "prior_device_identity": "E3T ZV300 AC Oct 24 2025|12:45:48",
   "source": {
-    "source_page": "https://aerotab.ru/hackdji/firmware/ddd-6706-zv300-01-00-0600",
-    "download_endpoint": "https://aerotab.ru/hackdji/firmware/ddd-6706-zv300-01-00-0600/download",
+    "source_page": "removed by maintainers: link to an unofficial firmware mirror (see docs/research/README.md)",
+    "download_endpoint": "removed by maintainers: link to an unofficial firmware mirror (see docs/research/README.md)",
     "final_host": "dji.storage.yandexcloud.net",
     "retrieved_utc": "2026-11-30T19:06:32.211436+00:00",
     "bytes": 212264960,
