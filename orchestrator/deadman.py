@@ -24,6 +24,7 @@ EXIT_BUDGET_S = 3.0          # from the event to os._exit; Windows allows about 
 REQUEST_TIMEOUT_S = 2.5      # the one adb command gets at most this long
 EXIT_CODE = 130
 ALIVE_EVERY_S = 5.0          # keep-alive period; the watchdog's shortest timer (no client) is 20 s
+PROGRESS_S = 45.0            # no main-loop progress for this long: the keep-alive stops (longest quiet step ~30 s)
 
 _KEEP = []                   # the ctypes callback must stay referenced while installed
 
@@ -98,18 +99,34 @@ def session_active(session):
     return bool(session.get('receiver_started') or session.get('selinux_wrote'))
 
 
-class KeepAlive:
-    """While active(), touch() every every_s (deploy_goggles3.keep_alive: the watchdog's keep-alive file).
-    The watchdog's no-client and stall timers then count only while this process cannot reach the
-    goggles (killed, PC asleep, cable pulled), not while it probes encoders or pauses. Errors are ignored."""
+_INSTALLED = []              # the KeepAlive of install(); progress() marks it
 
-    def __init__(self, touch, active, every_s=ALIVE_EVERY_S):
-        self.touch, self.active, self.every_s = touch, active, every_s
+
+def progress():
+    """The main thread made progress (the launcher calls this from its log and status lines: deploy steps,
+    encoder probes, the stream loop's stats every 3 s). Calls from other threads do not count."""
+    if threading.current_thread() is threading.main_thread():
+        for ka in _INSTALLED:
+            ka.progress()
+
+
+class KeepAlive:
+    """While active() and the main loop made progress within progress_s, touch() every every_s
+    (deploy_goggles3.keep_alive: the watchdog's keep-alive file). The watchdog's no-client and stall timers
+    then count only while this process cannot reach the goggles (killed, PC asleep, cable pulled) or its main
+    loop is stuck (round-2 review 4), not while it probes encoders or pauses. Errors are ignored."""
+
+    def __init__(self, touch, active, every_s=ALIVE_EVERY_S, progress_s=PROGRESS_S):
+        self.touch, self.active, self.every_s, self.progress_s = touch, active, every_s, progress_s
         self.stopped = threading.Event()
+        self.last = None            # monotonic time of the last progress(); None = none yet
+
+    def progress(self):
+        self.last = time.monotonic()
 
     def tick(self):
         try:
-            if self.active():
+            if self.active() and self.last is not None and time.monotonic() - self.last <= self.progress_s:
                 self.touch()
                 return True
         except Exception:  # noqa: BLE001 - the watchdog's own timers are the fallback
@@ -134,7 +151,9 @@ def install(adb, active, log=print, request_stop=None, keep_alive=None):
         request_stop = request_stop or deploy_goggles3.request_stop
         keep_alive = keep_alive or deploy_goggles3.keep_alive
     dm = Deadman(lambda timeout: request_stop(adb, timeout=timeout), active, log=log)
-    dm.keepalive = KeepAlive(lambda: keep_alive(adb), active).start()
+    dm.keepalive = KeepAlive(lambda: keep_alive(adb), active)
+    dm.keepalive.progress()
+    _INSTALLED[:] = [dm.keepalive.start()]
     if os.name == 'nt':
         try:
             import ctypes

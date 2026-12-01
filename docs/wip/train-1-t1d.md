@@ -28,7 +28,7 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
   - [x] 9.1 new deploy lets the old watchdog finish before ending it (`take_guard`), stale 'watching' gives up after 5 s
   - [ ] 9.2 uninstall under the deploy guard
   - [x] 9.3 restore file before the SELinux write
-  - [ ] 9.4 keep-alive only while the main loop progresses
+  - [x] 9.4 keep-alive only while the main loop progresses
   - [ ] 9.5 gates (tests, ruff, G3, review file), then live smoke r3
 
 ## 8. Live smoke after the adversary fixes (from source)
@@ -67,6 +67,7 @@ End state: the normal after-quit state. Left over from the older layout: `/vendo
 |---|---|---|---|
 | 1 major | deploy's `stop_watchdog` dropped an earlier run's watchdog and its restore file before this run owed anything | real | `take_guard` (deploy and uninstall): `stop_by_watchdog` first (the old watchdog finishes: stock UI, ro, enforcing), then `stop_watchdog`, push, start. `stop_by_watchdog` gives up after `WD_REACT_S`=5 s of 'watching' (a state file left by a power-off has no process; a living watchdog says 'acting' within 1-2 s). Tests `test_new_deploy_lets_the_old_watchdog_finish_before_it_is_ended`, `test_stale_watching_state_does_not_hold_up_deploy` (NEG OK vs `ebe9b68`). Residual: an old watchdog that is alive but does not finish in 30 s is ended as before |
 | 3 minor | restore recorded only after the write and its read-back | real | `selinux_permissive`: `selinux_wrote`/`selinux_addr` and `_owed()` (restore file) just before the one write; on a read-back mismatch `blocked` and `_owed()` again removes the file; `selinux_wrote` stays True then (restore_enforcing says RECOVERY, writes nothing; `test_readback_mismatch_one_write_then_never_again` updated). Tests `test_close_during_the_selinux_write_or_its_read_back_keeps_the_goggles_guarded` (2, NEG OK vs `ac2772f`), `test_read_back_mismatch_leaves_no_restore_file` |
+| 4 minor | keep-alive had no link to the main loop | real | `KeepAlive` touches only within `PROGRESS_S`=45 s of the last `progress()`; `deadman.progress()` counts only on the main thread; the launcher's `log_only`, `console_status`, `say` call it (deploy steps, probes each log within 25 s, the stream loop's stats every 3 s; the reader thread's goggles lines do not count). Hung main loop: touches stop 45 s after the last line, then the watchdog's own 20/60/90 s rules. Tests `test_keepalive_needs_recent_main_thread_progress`, `test_launcher_log_lines_are_progress` (NEG OK vs `54db532`) |
 
 ## Design
 

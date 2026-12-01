@@ -281,11 +281,39 @@ def test_uninstall_ends_old_watchdog_before_its_selinux_step(monkeypatch):
 def test_keepalive_touches_only_while_active():
     calls, on = [], [False]
     ka = deadman.KeepAlive(lambda: calls.append(1), lambda: on[0], every_s=0)
+    ka.progress()
     assert ka.tick() is False and calls == []
     on[0] = True
     assert ka.tick() is True and calls == [1]
     ka2 = deadman.KeepAlive(lambda: (_ for _ in ()).throw(RuntimeError('adb gone')), lambda: True)
+    ka2.progress()
     assert ka2.tick() is False                  # never raises
+
+
+def test_keepalive_needs_recent_main_thread_progress(monkeypatch):
+    """Round-2 review 4: a hung main loop must not keep the watchdog's stall counter reset forever."""
+    calls = []
+    ka = deadman.KeepAlive(lambda: calls.append(1), lambda: True, every_s=0, progress_s=45)
+    assert ka.tick() is False                   # no progress yet
+    monkeypatch.setattr(deadman, '_INSTALLED', [ka])
+    th = threading.Thread(target=deadman.progress)
+    th.start()
+    th.join()
+    assert ka.tick() is False                   # another thread's log line is not main-loop progress
+    deadman.progress()
+    assert ka.tick() is True and calls == [1]
+    ka.last -= 46                               # the main loop has been quiet longer than progress_s
+    assert ka.tick() is False and calls == [1]
+
+
+def test_launcher_log_lines_are_progress(monkeypatch):
+    import shramko_goggles_link as app
+    ka = deadman.KeepAlive(lambda: None, lambda: True)
+    monkeypatch.setattr(deadman, '_INSTALLED', [ka])
+    for f in (app.log_only, app.console_status, app.say):
+        ka.last = None
+        f('x')
+        assert ka.last is not None, f.__name__
 
 
 def test_keepalive_command_only_while_a_watchdog_runs():
