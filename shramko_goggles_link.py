@@ -26,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = '1.2.0'
+__version__ = '1.3.0'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
