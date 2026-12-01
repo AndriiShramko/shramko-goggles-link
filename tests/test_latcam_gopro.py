@@ -50,6 +50,8 @@ class FakeCam:
             if sid == "2" and opt == 1 and self.settings["234"] == 0:
                 return 403, {"available_options": [{"id": 4}, {"id": 9}]}
             self.settings[sid] = opt
+            if sid == "145":  # HERO13: a shutter change resets ISO min/max (seen 01.12.2026)
+                self.settings["13"] = self.settings["102"] = 9
             return 200, {}
         if path == "/gopro/camera/shutter/start":
             self.encoding = 1

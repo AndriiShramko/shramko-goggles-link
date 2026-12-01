@@ -271,11 +271,17 @@ class Camera:
             self.get(f"/gopro/camera/presets/load?id={data['preset_id']}")
             time.sleep(0.5)
         saved = {int(k): int(v) for k, v in data["settings"].items()}
-        order = sorted(saved, key=lambda k: (k != S_FRAME_RATE, k))
+        # Shutter right after the frame rate: on the HERO13 a shutter change resets
+        # ISO min/max (seen 01.12.2026: shutter back to Auto left ISO at 9/9).
+        order = sorted(saved, key=lambda k: (k != S_FRAME_RATE, k != S_SHUTTER, k))
         pairs = [(k, saved[k]) for k in order]
         if S_FRAME_RATE in saved:
             pairs.append((S_FRAME_RATE, saved[S_FRAME_RATE]))
-        return self.apply(pairs)
+        try:
+            return self.apply(pairs)
+        except CameraError:
+            time.sleep(1.0)  # one more round for settings a later one reset
+            return self.apply(pairs)
 
     # -- recording and media -------------------------------------------------
     def start(self) -> int:
