@@ -1,21 +1,38 @@
 # Contributors
 
-People who build Shramko Goggles Link. The program shows this list in its about screen; the list grows with every merged contribution and every useful test report.
+People who build Shramko Goggles Link. The program shows this list in its about screen; the list grows with every merged contribution and every useful test report. Testing on your own goggles and a good report count as contributions too.
 
 ## Maintainer
 
 - **Andrii Shramko** ([@AndriiShramko](https://github.com/AndriiShramko)) — author, Windows version, integration and releases.
 
-## Code and research (in progress, by lane)
+## Code on main
 
-- **macOS:** [@deanpayne-rgb](https://github.com/deanpayne-rgb) (PR #8, live in Goggles 3 on fw 01.00.1600), [@jonkers71](https://github.com/jonkers71) (PR #11: native ScreenCaptureKit port, the independent trace_headers/framehash stream validator `macos-native/validate.py`), [@IIIEBA](https://github.com/IIIEBA), [@devilcg](https://github.com/devilcg), [@JF-Belanger](https://github.com/JF-Belanger) (PR #12: native ScreenCaptureKit + VideoToolbox helper with timestamped SGLF records, 2 h live in Goggles 3 on fw 01.00.1300), [@Zeyphers](https://github.com/Zeyphers) (fixed-in-space screen, head prediction)
-- **Linux:** [@wolfik958](https://github.com/wolfik958) (PipeWire + VAAPI sender), [@Rockthecasbahh](https://github.com/Rockthecasbahh) (Rust binary), [@fricsamuel](https://github.com/fricsamuel)
-- **Goggles 2 / Integra:** [@devilcg](https://github.com/devilcg)
-- **Goggles N3:** [@Zethrus](https://github.com/Zethrus), [@Timon-sys](https://github.com/Timon-sys)
+- [@deanpayne-rgb](https://github.com/deanpayne-rgb) — the macOS version (PR #8): AVFoundation + VideoToolbox sender, the errno 60 USB timeout fix that made the handshake work, `mac/debug_usb.py`, the PyObjC menu-bar app and `Goggles.app`, `--zoom`, clean stop and fast reconnect, `mac/README.md`. Tested live in Goggles 3 on firmware 01.00.1600.
+- [@JF-Belanger](https://github.com/JF-Belanger) — the native macOS capture helper `macos-native/sgl-capture.swift` (ScreenCaptureKit + VideoToolbox) with timestamped SGLF records, `NativeDemuxer` in `eyepiece-pc/flvdemux.py`, `build.sh` and `bench.sh` (part of PR #12). Ran it 2 h live in Goggles 3 on firmware 01.00.1300.
+- [@jonkers71](https://github.com/jonkers71) — the independent FFmpeg `trace_headers`/`framehash` stream validator `macos-native/validate.py` (part of PR #11).
+
+## In the 1.3.0 safety release (on the release branch, not released yet)
+
+- [@Zethrus](https://github.com/Zethrus) — device guards: model profiles, refusing several DJI devices on one USB id, picking Goggles 3 over ADB without shell probes, with tests.
+- [@IIIEBA](https://github.com/IIIEBA) — checking the receiver files against `SHA256SUMS` before anything is sent to the goggles.
+- [@Timon-sys](https://github.com/Timon-sys) — the localized-Windows WinUSB fix (match the driver, not its translated name) and the N3 report in #7.
+
+## In progress (not merged yet)
+
+- **macOS:** [@kot-ezhva](https://github.com/kot-ezhva) (PR #13: VideoToolbox helper, the base of the macOS native design, lands after 1.3.0), [@jonkers71](https://github.com/jonkers71) (PR #11: native session lifecycle, SwiftUI app), [@JF-Belanger](https://github.com/JF-Belanger) (PR #12: remaining parts, notarization), [@IIIEBA](https://github.com/IIIEBA), [@Zeyphers](https://github.com/Zeyphers) (fixed-in-space screen, head prediction)
+- **Linux:** [@wolfik958](https://github.com/wolfik958) (PipeWire + VAAPI sender), [@Rockthecasbahh](https://github.com/Rockthecasbahh) (Rust build, source not published yet), [@fricsamuel](https://github.com/fricsamuel)
+- **Goggles 2 / Integra:** [@devilcg](https://github.com/devilcg) (bridge over the stock Virtual Flight mode, seen on Goggles 2 firmware 01.11)
+- **Goggles N3:** [@Zethrus](https://github.com/Zethrus) (stock-firmware research), [@Timon-sys](https://github.com/Timon-sys)
 
 ## Testing and reports
 
-- [@wolfik958](https://github.com/wolfik958) — Goggles 3 fw 01.00.1300 works, AMD GPU
-- [@MrPepon](https://github.com/MrPepon), [@joeman2116](https://github.com/joeman2116), [@NayHead](https://github.com/NayHead), [@enriquetosabioiii](https://github.com/enriquetosabioiii), [@VoltagoSG](https://github.com/VoltagoSG), [@mromero-convoso](https://github.com/mromero-convoso)
+- [@wolfik958](https://github.com/wolfik958) — Goggles 3 firmware 01.00.1300 works, AMD GPU on Linux.
+- [@MrPepon](https://github.com/MrPepon) — N3 logs (#2) that showed 1.2.0 tries the Goggles 3 command on other models; this is why 1.3.0 checks the model first.
+- [@zoladkow](https://github.com/zoladkow) — N3 log on firmware 01.00.1100 (#7).
+- [@Timon-sys](https://github.com/Timon-sys) — N3 on firmware 01.00.0500: the ADB command scan changes nothing, the USB Client mode tip (#7).
+- [@joeman2116](https://github.com/joeman2116), [@NayHead](https://github.com/NayHead), [@enriquetosabioiii](https://github.com/enriquetosabioiii), [@VoltagoSG](https://github.com/VoltagoSG), [@mromero-convoso](https://github.com/mromero-convoso) — reports from the first days.
 
 Upstream projects this builds on are credited in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Where the maintainer rewrote an idea from a contributor's fork, the commit carries a `Co-authored-by` line for that person and they are listed here.
