@@ -207,6 +207,16 @@ def test_spill_touching_the_monitor_does_not_hide_a_separate_eyepiece():
     mon, gog, other = analyze.find_regions(rho, lag, shape, FPS, dict(analyze.OPTS))
     assert gog.sum() == 16 and gog[4:8, 20:24].all()       # the eyepiece only
     assert other[15:20, 16:30].all() and not mon[15:20, 16:30].any()
+    assert not (other & gog).any() and other.sum() == 5 * 14
+
+
+def test_stray_early_blocks_do_not_take_the_monitor_lag():
+    rho, lag, shape = _lag_map(gog_spill_touches=False)
+    r, g = rho.reshape(shape), lag.reshape(shape)
+    for y, x in ((0, 0), (0, 29), (19, 29)):   # three isolated blocks 140 frames early
+        r[y, x], g[y, x] = 0.7, -40
+    mon, gog, other = analyze.find_regions(r.ravel(), g.ravel(), shape, FPS, dict(analyze.OPTS))
+    assert mon[2:12, 2:14].all() and gog[4:8, 20:24].all()
 
 
 def test_eyepiece_touching_the_monitor_still_refused():

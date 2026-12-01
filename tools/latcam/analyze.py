@@ -200,11 +200,16 @@ def find_regions(rho, lag, shape, fps, o):
                      'camera recorded while the pattern played; exposure locked, monitor not blown out')
     tol = o['lag_tol_frames']
     # earliest lag shared by enough strong blocks = the monitor
-    ls = np.sort(lagg[strong])
+    # Enough = a connected group, not scattered blocks: three stray blocks with an early lag made the
+    # monitor region empty and the run crash (live run-03, 01.12.2026).
     l_mon = None
-    for v in ls:
-        if ((ls >= v) & (ls <= v + 2 * tol)).sum() >= max(o['min_blocks'], 3):
-            l_mon = float(np.median(ls[(ls >= v) & (ls <= v + 2 * tol)]))
+    for v in np.unique(lagg[strong]):
+        win = strong & (lagg >= v) & (lagg <= v + 2 * tol)
+        lab, n = components(win)
+        sizes = [int((lab == i).sum()) for i in range(1, n + 1)]
+        if sizes and max(sizes) >= max(o['min_blocks'], 3):
+            big = lab == 1 + int(np.argmax(sizes))
+            l_mon = float(np.median(lagg[big]))
             break
     if l_mon is None:
         raise Refuse('no_pattern', 'only isolated blocks follow the pattern',
@@ -252,7 +257,7 @@ def find_regions(rho, lag, shape, fps, o):
         for m in best[1]:
             if not any(m is a for a in apart):
                 other |= m
-        best = [best[0], apart]
+        best[1] = apart                # in place: `best` is matched by identity below
     gog = np.zeros(shape, bool)
     for m in best[1]:
         gog |= m
