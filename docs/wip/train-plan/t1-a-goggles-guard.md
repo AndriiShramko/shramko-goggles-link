@@ -28,32 +28,54 @@ Authorship: one commit per adopted idea with `Co-authored-by: <login> <id+login@
    allowed; zv901, zv900 path `bridge`, service mode never, supported False; zv300 refused with link
    to issue #7; unknown refused. `duml.MODELS` imports from it.
    Ready: `tests/test_device_profiles.py` asserts lookup for all five cases.
-2. **Refuse before enable** (by spec). In `reach_service_mode`: after `detect`, `lookup(device_id)`;
-   not `service_mode_allowed` -> `Fatal` with model name and what is supported, nothing sent. Remove
-   the candidate scan from `_run_enable` (keep only the documented 0x64 packet; scan only behind env
-   `SHRAMKO_DEV_ENABLE_SCAN=1` and only for zv902). Extend `scripts/simulate_waiting.py` with scenes
-   `n3_refused` and `integra_refused`.
-   Ready: both scenes print the refusal and the fake device records zero enable packets.
+2. **Refuse before enable** (by spec, rule 2). `detect` no longer sends `duml.enable_plan` to every
+   link. Order: (a) classify each node without opening it (stage 3); (b) a node known as zv902 gets the
+   Goggles 3 handshake as today; (c) a node not known as zv902 gets only the identity request `00/ff`
+   (type 28, id 1, payload `00`, as goggles-bridge sends to ZV900/ZV901) or is skipped; no other packet
+   is allowed on it. In `reach_service_mode`: `lookup(device_id)`; not `service_mode_allowed` ->
+   `Fatal` with model name and what is supported. Remove the candidate scan from `_run_enable` (keep
+   only the documented 0x64 packet; scan only behind env `SHRAMKO_DEV_ENABLE_SCAN=1` and only for
+   zv902). Extend `scripts/simulate_waiting.py` with scenes `n3_refused` and `integra_refused`; the
+   fake device counts packets per node by `cmd_set/cmd_id`.
+   Ready: both scenes print the refusal; the refused node recorded at most one `00/ff` and zero other
+   packets (no `00/01`, `00/51`, `00/32`, `00/4f`, `0x64`).
 3. **Pick the right device** (think). `Goggles.open(bus_name=None, port=None)`; `list_goggles` returns
-   all DJI nodes; launcher picks the one whose identity is zv902; with two zv902 it asks for
-   `--goggles <bus name>`. Decide how the libusb0 and WinUSB backends map a node to a handle
-   (instance id path) and write the decision here.
-   Ready: simulate scene `two_dji_devices` (Integra first in the list) opens the Goggles 3 node;
-   read-only live check: `--selfcheck` lists both devices with model and does not open Integra.
+   all DJI nodes with what Windows PnP knows before any open (bus name, instance id, port, interface
+   layout: Integra/ZV900 shows MI_00 RNDIS + MI_02 Mass Storage + bulk MI_03-07 and no ADB, per the
+   lead's brief; record the Goggles 3 layout read-only). On macOS/Linux the same from USB descriptors.
+   The model comes from that classification; a node it cannot classify gets only `00/ff` (stage 2) and
+   is classified by the reply (`E3T ZV90x` string). Check read-only on the laptop Goggles 3 that it
+   answers `00/ff`; if not, unclassified nodes are skipped instead. Launcher picks the zv902 node;
+   with two zv902 it asks for `--goggles <bus name>`. Decide how the libusb0 and WinUSB backends map a
+   node to a handle (instance id path) and write both decisions here.
+   Ready: simulate scene `two_dji_devices` (Integra first in the list) opens the Goggles 3 node and
+   the Integra node records zero non-identity packets; read-only live check: `--selfcheck` lists both
+   devices with model taken from PnP data (or `00/ff`) and sends the Integra nothing else (lead reads
+   the packet log).
 4. **SELinux guard** (think). Table `KNOWN_BUILDS = {firmware: address}` (1400: 0x17b6648; second
    address: find which build it belongs to from git log, else keep it as "table, unverified").
-   Unknown build: `find_selinux_state` must give exactly one match; read 4 bytes before write,
-   expect `0x01000100`/`0x01000000`; after write read back byte +1 == 0; otherwise write it back and
-   refuse. Every refusal writes a read-only report (firmware, match count, address) to the log for
-   issue #6-style reports. Add `--scan-report` (read-only, never writes) for volunteers.
+   Unknown build: `find_selinux_state` must give exactly one match. Known or unknown build alike
+   (a matching firmware string does not prove the kernel layout): read 4 bytes at the address right
+   before the write, expect `0x01000100`/`0x01000000`, else refuse with zero writes. Then exactly one
+   single-byte write, read back byte +1 == 0. On a read-back mismatch never write again (no "write it
+   back"): stop, print `notices.RECOVERY` (power-cycle), save the report. Restoring enforcing in
+   stage 7 uses the same rule: pre-read must show the value this session wrote, else no write.
+   Every refusal writes a read-only report (firmware, match count, address, bytes read) to the log
+   for issue #6-style reports. Add `--scan-report` (read-only, never writes) for volunteers.
    Ready: `tests/test_deploy_guard.py` with `tests/fake_adb.py`: zero matches, two matches, wrong
-   bytes, read-back mismatch -> no write call recorded; known build -> exactly one write call.
+   pre-read bytes on an unknown build, wrong pre-read bytes on a known build -> zero write calls;
+   read-back mismatch -> exactly one write call, no second, RECOVERY printed; known build with right
+   bytes -> exactly one write call.
    Live read-only: `SHRAMKO_SELINUX_SCAN=1 --scan-report` on the laptop Goggles 3 returns one address
    equal to the table.
 5. **Verity, space, model gate before remount** (by spec). Before `remount,rw /vendor`: `mount` line of
    `/vendor` must not be a `/dev/block/dm-*` device and `ro.product.device` must be `e3t_zv902`;
-   `df /vendor` free >= size of payload + 1 MB. Else refuse.
-   Ready: fake adb tests for dm device, wrong product, low space -> no remount call.
+   `df /vendor` free >= size of payload + 1 MB. Else refuse. All of it in one function
+   `vendor_gate(adb, need_kb)` called by `deploy` and by `--uninstall` (stage 7, `need_kb=0`).
+   After the writes: `mount -o remount,ro /vendor`, then `mount` must show `ro` for `/vendor`; if not,
+   log it and say `/vendor` stays writable until power-off.
+   Ready: fake adb tests for dm device, wrong product, low space -> no remount call (for deploy and
+   for uninstall); the deploy command list ends with `remount,ro` and a `mount` check.
 6. **Verified atomic push** (by spec). Add `inject.sh` to `SHA256SUMS.txt`; `verify_dist()` before push
    (IIIEBA idea); push to `<name>.tmp`, `sha256sum` on goggles, `mv`; skip files whose hash already
    matches. Replace `chmod 777` on our dirs with 755 (dirs) and keep `/data/local/tmp` as is.
@@ -62,17 +84,29 @@ Authorship: one commit per adopted idea with `Co-authored-by: <login> <id+login@
    `inject.sh`), restart `dji_glasses` without `LD_PRELOAD` if that is what `inject.sh` started, then
    restore enforcing only if this session wrote it and the address passed stage 4. Decide from
    `goggles-mods/dist/inject.sh` whether restarting stock `dji_glasses` live is safe; if not proven,
-   leave it and print `notices.RECOVERY` (power-cycle). New `--uninstall`: stop, remount rw,
-   `rm -rf /vendor/natartos`, remove our files in `/data/local/tmp` (`eyepiece.*`, `fb_*`,
-   `natartos_inject.log`, pid files; list them), `sync`, read back with `ls`, print `notices.UNINSTALL_DONE`.
+   leave it and print `notices.RECOVERY` (power-cycle). New `--uninstall`: stop, `vendor_gate`
+   (stage 5), remount rw, `rm -rf` of the literal `/vendor/natartos` only (constant in code, compared
+   before the call; never a variable path, never empty), remove our files in `/data/local/tmp`
+   (`eyepiece.*`, `fb_*`, `natartos_inject.log`, pid files; list them), `sync`, `remount,ro` and
+   `mount` check, read back with `ls`, print `notices.UNINSTALL_DONE`.
+   Root ADB and service mode: find out read-only (`getprop` of `service.adb.root`, `ro.debuggable`,
+   `init.svc.adbd`, the enable path in `duml.py`) whether either can be switched off without a
+   reboot. If proven, do it in `stop_receiver`; if not, `--uninstall` and quit print: "root ADB and
+   service mode stay on until the goggles are powered off; the PC driver is undone with
+   `--restore-usb`". Record the finding here. The owner text says "files on the goggles are removed
+   with one command; the rest resets on power-off", never "everything is removed".
    Check what `usb_away.sh` on the laptop goggles is (read-only `cat`) and record it; do not delete it.
-   Ready: fake adb test of the exact command list; live gate G8 items 4-6.
+   Ready: fake adb test of the exact command list (incl. gate, `remount,ro`, `mount` check, literal
+   rm path); live gate G8 items 4-6.
 8. **Health read** (think). `read_health(adb)` (contract 2): find read-only sources for SoC/panel
    temperature and battery (`/sys/class/thermal/*/temp`, `/sys/class/power_supply/*`, `dumpsys` if
    present) on the laptop goggles; thresholds from a 10-minute live baseline (warn = baseline + 10 C,
    stop = baseline + 20 C or the first trip point found in `thermal_zone*/trip_point_*`, whichever
-   is lower; battery warn 15 %, stop 7 %). Write the chosen paths and numbers here.
-   Ready: fake test for parsing; live read returns numbers within 2 s.
+   is lower; battery warn 15 %, stop 7 %). Write the chosen paths and numbers here. Fails closed
+   (contract 2): missing path, timeout or exception -> `state='unknown'`, never `ok`. Env
+   `SHRAMKO_HEALTH_STOP_C=<C>` lowers the stop threshold for the G8 forced-pause check.
+   Ready: fake test for parsing; a probe that raises and one with a missing path -> `unknown`
+   reported, not `ok`; live read returns numbers within 2 s.
 9. **PC side** (by spec). `bind_winusb` matches the INF entry by hardware id / section, not by the
    localized description (Timon-sys). `close_dji_assistant`: `WM_CLOSE` first, wait 5 s, then terminate.
    Launcher: print `notices.BANNER` at start; before the first deploy on this PC show
@@ -87,10 +121,15 @@ must print `NEG OK`. For the simulate scenes the same with `scripts/simulate_wai
 
 ## Live gate items for the lead (G8)
 
-1. Integra unplugged or proven skipped by stage 3. 2. Deploy on Goggles 3, picture for 10 min.
+1. Integra stays plugged in (no owner action): accepted only if the stage 3 packet log shows the
+Integra node got at most `00/ff`. 2. Deploy on Goggles 3, picture for 10 min.
 3. Health numbers in the log every 10 s. 4. Quit: bridge stopped, `getenforce` = Enforcing, or the
-recovery text was shown. 5. `--uninstall`: `ls /vendor/natartos` fails, our `/data/local/tmp` files gone.
-6. Power-cycle, deploy again from scratch, picture returns.
+recovery text was shown; `mount` shows `/vendor` `ro` after deploy. 5. `--uninstall`: `ls
+/vendor/natartos` fails, our `/data/local/tmp` files gone, `mount` shows `/vendor` `ro`, the root
+ADB/service mode line was printed. 6. Power-cycle (owner's hands: agents never reboot, rule 10; the
+T1 owner request in the summary), deploy again from scratch, picture returns. Default if the owner is
+not available that day: 1.3.0 ships with item 6 listed as not verified, item 6 runs first in the T2
+camera session.
 
 ## Status
 - [ ] 1 registry  - [ ] 2 refuse  - [ ] 3 pick device  - [ ] 4 SELinux guard  - [ ] 5 verity/space

@@ -28,8 +28,13 @@ recon: `U:/Temp/goggles-video/recon-1201/L8/draft-repo-CLAUDE-and-AGENTS.md`.
 
 ## What the program changes (source for every text; safety recon table a)
 
-Goggles: service mode and SELinux permissive and the injected `dji_glasses` last until power-off;
+Goggles: service mode, root ADB, SELinux permissive and the injected `dji_glasses` last until
+power-off (unless t1-a stage 7 proves they can be switched off live; use its recorded finding);
 files in `/vendor/natartos/` and `/data/local/tmp/` stay until `--uninstall`; `/system` never touched;
+`/vendor` is remounted read-only after each write;
+heat: the program pauses the picture when the goggles report high temperature (a temperature drop is
+not measured until t1-b G8 item 6; do not claim protection); where the temperature is not readable it
+says so and there is no heat pause;
 `/vendor` on Goggles 3 is not under dm-verity (seen on fw 1400), other models are refused.
 PC: WinUSB on one interface if no DJI driver (undo `--restore-usb`), DJI Assistant closed, logs in
 `%LOCALAPPDATA%\ShramkoGogglesLink\logs`. Unknown: whether a DJI OTA installs with our folder present.
@@ -43,21 +48,28 @@ PC: WinUSB on one interface if no DJI driver (undo `--restore-usb`), DJI Assista
 2. **SECURITY.md, warnings.md, FAQ safety part** (by spec). Four R16 answers with the change table,
    recovery order (power-cycle; `--uninstall`; DJI Assistant 2 reflash; DJI support), risk list
    (heat, battery, burn-in, anti-fog and DJI menu unavailable while streaming, root ADB open, OTA unknown).
-   `docs/FAQ.md` starts with these. Ready: grep for `fully reversible|no permanent` in repo = 0.
+   `docs/FAQ.md` starts with these. Ready: grep for `fully reversible|no permanent|everything is removed`
+   in `README.md SECURITY.md docs/*.md` (not `docs/wip/`, whose plan files quote these phrases) and in
+   the site repo `web/src` = 0.
 3. **README, NOTICE, THIRD_PARTY (English), CONTRIBUTING, CONTRIBUTORS** (by spec). Disclaimer at top
    and bottom; DCO; authorship rule for adopted community work. Ready: links resolve (`scripts/gates.py`
    link check of relative paths).
 4. **Agent docs** (by spec). Root `CLAUDE.md` = `@AGENTS.md` + 4 lines; Mac handoff moved; `AGENTS.md`
    map incl. `mac/`, `scripts/`, `packaging/`, `tests/`; rules: two devices on one VID:PID, device-safety
    rules of `00-common.md`, agent-steering files only in a separate PR; `docs/agent-map.md` with entry
-   points per area. Ready: `scripts/scan_injection.py` on the diff reports 0; a fresh agent can find
+   points per area. Ready: `scripts/scan_injection.py` on the diff reports zero hard findings, and its
+   notices list exactly the agent-steering files t1-c owns (lead signs them off); a fresh agent can find
    `deploy` and `encoder_command` from `docs/agent-map.md` alone (lead spot check).
-5. **Gates and CI** (think). `scripts/gates.py` (G1-G6), `scripts/scan_injection.py` (agent-addressed
-   phrases, hidden/bidi Unicode, edits to `CLAUDE.md|AGENTS.md|.claude/|.github/|llms.txt|AGENT_SETUP.md`,
-   `curl|sh`, new binaries), `.github/workflows/ci.yml` (ubuntu + windows, pinned ffmpeg with SHA-256 or
-   distro package; decide and record), `.gitignore` += `.claude/worktrees/`.
-   Ready: `scripts/scan_injection.py` flags a fixture with a zero-width space and an "ignore previous
-   instructions" line, passes a clean fixture (`tests/test_scan_injection.py`).
+5. **Gates and CI** (think). `scripts/gates.py` (G1-G6), `scripts/scan_injection.py` with two output
+   classes: hard findings (agent-addressed phrases, hidden/bidi Unicode, `curl|sh`, new binaries;
+   exit code 1) and notices (edits to `CLAUDE.md|AGENTS.md|.claude/|.github/|llms.txt|AGENT_SETUP.md`;
+   exit code 0, need the lead's sign-off). It skips `tests/fixtures/scan/**` and `docs/wip/**` in
+   `--diff` mode; the test calls it on the fixture files directly. `.github/workflows/ci.yml` (ubuntu +
+   windows, pinned ffmpeg with SHA-256 or distro package; decide and record), `.gitignore` +=
+   `.claude/worktrees/`.
+   Ready: `tests/test_scan_injection.py`: a fixture with a zero-width space and an agent-addressed
+   override line -> hard findings; a clean fixture -> none; a diff touching `AGENTS.md` -> notice
+   only, exit 0; a diff touching only `tests/fixtures/scan/` or `docs/wip/` -> nothing.
 6. **Installer licences** (by spec). `packaging/licenses/`: AGPL, NOTICE, THIRD_PARTY, ffmpeg COPYING
    and the source URL of the exact build, Platform-Tools terms; spec `datas`. Record `ffmpeg -version`
    configure line; `--enable-nonfree` -> stop and report to the lead.

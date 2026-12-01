@@ -62,8 +62,16 @@ Only fixes the recon measured; the GPU-scale pipeline and AU framing belong to T
 7. **Health pause** (by spec, contract 2). New `eyepiece-pc/health.py`: thread polling
    `args.health_probe` every 10 s; `stop` -> send a dark still frame (one IDR of a black 1920x1080
    picture with a centred "Paused: goggles too hot / battery low" text, encoded once at start) and
-   stop sending video until `ok` for 60 s.
-   Ready: unit test with a scripted probe ok -> stop -> ok: pause and resume at the right times.
+   stop sending video until `ok` for 60 s. `unknown` (contract 2) -> one visible log line and banner
+   "temperature not readable on this firmware, no heat pause", stats `health='unknown'`, no pause.
+   Not proven: whether the goggles decoder accepts a separately encoded IDR with other SPS/PPS
+   mid-stream. Fallback if G8 item 5 fails: produce the dark frame by switching the running
+   pipeline's source to a black picture with the same encoder args (same SPS/PPS). Also not proven:
+   that the pause lowers the temperature (decoder and panel keep running); until G8 item 6 measures a
+   drop, every text says "pauses the picture when the goggles report high temperature", never that
+   it protects against heat.
+   Ready: unit test with a scripted probe ok -> stop -> ok: pause and resume at the right times;
+   probe returning `unknown` -> banner once, no pause, `health='unknown'` in stats.
 8. **Idle dim** (think). No keyboard/mouse input (Windows `GetLastInputInfo`; macOS skip) and head pose
    still (yaw/pitch change < 2 deg) for 10 min -> same dark frame, resume on input or head motion.
    Decide the thresholds from the pose noise in a live log and record them. Option `--idle-minutes 0`
@@ -83,6 +91,12 @@ error counts only if the test is about that module).
 1. 10 min desktop: `send_fps` 100 +-2, `lat_p95_ms` logged. 2. RTX load 90 s (recon `gpuload.py`) then
 stop: received fps never above 105 after the load, no catch-up visible. 3. USB bitrate drops to the
 useful part (expect about a fifth of 40 Mbit/s on desktop). 4. Idle 10 min: dark frame; touch mouse: back.
+5. Forced pause: `SHRAMKO_HEALTH_STOP_C` set below the current temperature -> health `stop`, the dark
+frame with text shows in the goggles (lead reads the goggles' `EP_FRAME` reports and the screen
+capture of the bridge, no owner), then threshold restored -> stream resumes after 60 s.
+6. Temperature log every 10 s: 10 min streaming with the pause forced, 10 min streaming without it,
+same start temperature +-2 C. Record both curves here; the heat wording in t1-c changes only if the
+paused run ends measurably lower.
 
 ## Status
 - [ ] 1 filler  - [ ] 2 pts  - [ ] 3 pile-up  - [ ] 4 fps  - [ ] 5 probe  - [ ] 6 stats
