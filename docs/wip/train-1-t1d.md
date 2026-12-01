@@ -178,3 +178,6 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
 - round-2 fixes + live r3 t1-d (01.12, ~40 turns): most went to rewriting the 7 uninstall tests that pinned the old
   command list, and to finding the live helpers (live.py was in the session scratchpad, not in t1d-r2). Cheaper: keep
   live.py/typein.py in the evidence folder, and uninstall tests that assert order/invariants instead of exact lists.
+- adversary round 3 t1-d (02.12, ~17 turns): most went to reading deploy_goggles3.py's stop/uninstall region and the
+  fake adb's watchdog model (it does not model "pid file removed = watchdog exits without acting"; the test adds it).
+  Cheaper: that rule in fake_adb itself. Tests: C:/dev/ggl-wt/review/test_t1d_round3.py (3 FAIL = open, one finding).
