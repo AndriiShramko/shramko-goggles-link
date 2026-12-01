@@ -31,6 +31,10 @@ report to the maintainer.
 Corresponding source: FFmpeg 9.1 source, https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
 Build scripts and notes of the build author: https://www.gyan.dev/ffmpeg/builds/
 FFmpeg project: https://ffmpeg.org/  (legal notes: https://ffmpeg.org/legal.html)
+The static build also links GPL libraries (libx264, libx265, libxvid and the
+others in the configure line above). Their exact versions are on the gyan.dev
+build page; this project does not yet mirror their source tarballs (open item
+for the release checklist). This file is not legal advice.
 Offer: if the links above stop working, write to the maintainer
 (see README) and the source will be provided.
 

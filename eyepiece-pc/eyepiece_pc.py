@@ -434,7 +434,7 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
 def stats_tail(stats, w):
     """Second half of the 3 s stats line; carries the health state when a monitor feeds stats."""
     tail = (" | send %.1f fps | lat p50 %.1f p95 %.1f ms | shown %.1f fps | paused %s"
-            % (stats['send_fps'], w['lat_p50_ms'], w['lat_p95_ms'], w['shown_fps'], stats['paused']))
+            % (stats['send_fps'], w['lat_p50_ms'], w['lat_p95_ms'], w['shown_fps'], stats.get('pause_reason') or stats['paused']))
     if stats.get('health') is not None:
         tail += f" | health {stats['health']}"
     return tail
@@ -497,7 +497,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             idled = idle is not None and idle.paused
             if heat or idled:
                 # no video while paused; the dark frame goes out once a second
-                stats['paused'] = 'health' if heat else 'idle'
+                stats['paused'], stats['pause_reason'] = True, ('health' if heat else 'idle')
                 fq.need_idr, fq.idr_wait_since = True, time.monotonic()
                 item = None if item is not FreshQueue.END else item
                 au = pause_au if heat else (idle_au or pause_au)
@@ -505,7 +505,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                     sock.sendall(ep.video_msg(au, pause_clock.next(), True))
                     last_pause_send = time.monotonic()
             else:
-                stats['paused'] = False
+                stats['paused'], stats['pause_reason'] = False, None
             if item is FreshQueue.END:
                 if stats.get('reader_err'):
                     result['err'] = stats['reader_err']

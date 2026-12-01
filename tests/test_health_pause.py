@@ -71,6 +71,16 @@ def test_stats_line_carries_health(state):
     assert eyepiece_pc.stats_tail(stats, w).endswith(f' | health {state}')
 
 
+@pytest.mark.parametrize('reason', ['health', 'idle'])
+def test_stats_paused_is_bool_and_line_names_reason(reason):
+    # contract 4: stats['paused'] is a bool; the reason travels in stats['pause_reason']
+    stats = {'send_fps': 30.0, 'paused': True, 'pause_reason': reason}
+    w = {'lat_p50_ms': 20.0, 'lat_p95_ms': 30.0, 'shown_fps': 29.9}
+    assert f' | paused {reason}' in eyepiece_pc.stats_tail(stats, w)
+    src = open(eyepiece_pc.__file__, encoding='utf-8').read()
+    assert "stats['paused'] = 'health'" not in src and "stats['pause_reason']" in src
+
+
 def test_stats_line_without_monitor_has_no_health():
     stats = {'send_fps': 30.0, 'paused': False}
     w = {'lat_p50_ms': 20.0, 'lat_p95_ms': 30.0, 'shown_fps': 29.9}

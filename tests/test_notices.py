@@ -38,7 +38,8 @@ def test_contents():
 
 def test_no_overclaims():
     low = ' '.join(t.lower() for t in _all().values())
-    for bad in ('fully reversible', 'no permanent', 'everything is removed', 'stock state'):
+    for bad in ('fully reversible', 'no permanent', 'everything is removed', 'stock state',
+                'in rare cases', 'network and pc'):
         assert bad not in low
 
 

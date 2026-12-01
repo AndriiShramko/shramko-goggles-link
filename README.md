@@ -30,7 +30,7 @@ Shramko Goggles Link is an unofficial tool, built by volunteers from the FPV com
 - **It can go wrong.** A bug, an unknown firmware version, a cable pulled at the wrong moment or a future DJI update could make the goggles misbehave, refuse an update, or in the worst case stop booting. We take care to avoid this (see SECURITY.md) but we cannot rule it out, and we cannot repair your goggles.
 - **Warranty and DJI services.** DJI's warranty excludes damage caused by unauthorized modification. Using this tool may affect your warranty, DJI Care Refresh or your DJI account. Your statutory consumer rights against the seller are not affected by anything we write, but we cannot tell you how DJI or a seller will treat a modified device.
 - **Hardware and health.** Long sessions can heat the goggles and drain the battery; the goggles' own menus and anti-fog may not be available while the stream runs; static images can wear the panels. Take breaks; stop if you feel discomfort, eye strain, dizziness or nausea. Never use the goggles with this tool to fly a real aircraft — it shows your PC screen, not a live drone feed.
-- **Only the goggles listed as verified.** Other models are experimental and off by default.
+- **Only the goggles listed as verified.** Other models are experimental or refused.
 - **Your country's law.** Modifying devices you own for interoperability is lawful in many places, but rules differ. You are responsible for checking the law where you live.
 
 **No warranty.** This program is free software under the GNU AGPL-3.0-or-later and comes WITH NO WARRANTY, to the extent permitted by applicable law (sections 15 and 16 of the [LICENSE](LICENSE)). Nothing here excludes liability that the law does not allow to be excluded.

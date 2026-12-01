@@ -27,16 +27,15 @@ This free, unofficial tool (not made, endorsed or supported by DJI) will:
 
 Risks:
   - it may not work on your firmware; other goggles models are refused;
-  - in rare cases the goggles may misbehave or need recovery, and we cannot
-    repair them;
+  - the goggles may misbehave or need recovery, and we cannot repair them;
   - DJI's warranty may not cover a modified device; whether a DJI update
     installs while our files are present is unknown;
   - long sessions heat the goggles and drain the battery. The program pauses
     the picture when the goggles report high temperature. Where the
     temperature is not readable it says so and there is NO heat pause;
   - static images can wear the panels; anti-fog and the DJI menus may be
-    unavailable while streaming; root ADB stays open until power-off, so use
-    it only on a network and PC you trust;
+    unavailable while streaming; root ADB stays open on the USB link until
+    power-off; connect the goggles only to a PC you trust;
   - take breaks; stop on eye strain, dizziness or nausea. Do not fly a real
     aircraft with this tool: it shows your PC screen, not a drone feed.
 
