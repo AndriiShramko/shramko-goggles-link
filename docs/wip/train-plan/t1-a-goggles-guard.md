@@ -249,7 +249,28 @@ camera session.
   power_supply entries the Goggles 3 have, whether `for`/`$(...)` work in their sh, the real idle
   baseline (replace `HEALTH_BASELINE_C`), and the live read within 2 s. Stage 9 wires
   `args.health_probe = lambda: deploy.read_health(adb)`.
-- [ ] 9 PC side
+- [x] 9 PC side (run 8; scene `first_run_consent` PASS ("no" -> refused, 0 service-mode calls, no
+  file; "yes" -> stored; third run not asked), NEG OK vs 5788c29; `tests/test_device_profiles.py` 13
+  passed (3 new: German winusb.inf sample, WM_CLOSE before terminate, unknown flag), NEG OK vs
+  5788c29; tests/ 59 passed; G1 OK; ruff: launcher 154 -> 152, winpnp 46 -> 44, simulate 28 = 28,
+  test 0). Decisions: (1) `winpnp.pick_inf_entry` matches winusb.inf by section (`WINUSB`, `ADB`)
+  or hardware id (`USB\MS_COMP_WINUSB`, `USB\Class_ff&SubClass_42&Prot_01`, read from this PC's
+  winusb.inf), via `SetupDiGetDriverInfoDetailW` (struct size 1584 = x64 SDK); never by the
+  localized description. (2) `close_dji_assistant(wait_s=5)`: `WM_CLOSE` to every top-level window
+  of the DJI processes, poll 5 s, then `TerminateProcess` only for what is left. (3) Launcher:
+  `check_argv` rejects any unknown argument before the log starts (prints usage, exits 1, nothing
+  started; fixes the run-3 `--help` incident); `--help`/`-h` print usage; `--about` prints
+  `notices.ABOUT`; `notices.BANNER` (with `{version}` filled) replaces the old title line; stream
+  options only as `--name=value`. `require_consent()` runs before `Adb` and before any service-mode
+  packet for every goggles path (normal run, `--uninstall`, `--scan-report`): shows
+  `notices.FIRST_RUN` (fallback text while t1-c's is empty), requires `yes`, stores
+  `%APPDATA%\ShramkoGogglesLink\consent.json` {accepted, version, text_sha256, time}; a changed
+  text asks again; EOF/other answer -> Fatal "Nothing was changed". `args.on_stop =
+  deploy.stop_receiver(adb, log=log_only)`, `args.health_probe = deploy.read_health(adb)`.
+  Co-authored-by Timon-sys for the INF idea. NOT verified (no live runs): bind on a real German
+  Windows (G8 or a volunteer), that DJI Assistant 2 closes on WM_CLOSE within 5 s, the console
+  consent prompt in the frozen build (G7/G8); eyepiece_pc on this branch ignores on_stop/
+  health_probe until t1-b merges.
 
 ## Cost notes
 - Stage 1 (run 1): ~12 turns; most went to finding the import style (flat sys.path modules) and what
@@ -272,3 +293,4 @@ camera session.
   /data/local/tmp files our binaries write (strings scan). Cheaper: a list of on-goggles paths per
   binary kept in goggles-mods/dist, and the deploy fake already having file-existence state.
 - Stage 8 (run 7): ~13 turns; most went to reading the contract, fake adb and Adb class once; cheaper: a fake-adb handler pattern for arbitrary command output documented in fake_adb.py's docstring.
+- Stage 9 (run 8): ~17 turns; most went to reading the launcher main and simulator once to place consent and the scene. Cheaper: the launcher's main() taking injectable adb/reach hooks, so a scene does not patch six module globals.

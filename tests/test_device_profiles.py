@@ -123,3 +123,65 @@ def test_open_marks_links_from_pnp():
     assert all(link.model_code == 'zv902' for link in links)
     goggles_usb.Goggles._mark(links, None, 'unknown', 'X')
     assert all(link.model_code is None for link in links)
+
+
+# --- stage 9: PC side ------------------------------------------------------------------------
+
+# winusb.inf entries as a German Windows lists them (localized descriptions; issue #7, Timon-sys)
+GERMAN_WINUSB_INF = [
+    ('Billboard-Gerät', 'BILLBOARD', 'USB\\Class_11&SubClass_00&Prot_00'),
+    ('WinUSB-Gerät', 'WINUSB', 'USB\\MS_COMP_WINUSB'),
+    ('ADB-Gerät', 'ADB', 'USB\\Class_ff&SubClass_42&Prot_01'),
+]
+
+
+def test_inf_entry_matched_by_section_not_localized_name():
+    import winpnp
+    assert winpnp.pick_inf_entry(GERMAN_WINUSB_INF, 'WinUsb Device') == 1
+    assert winpnp.pick_inf_entry(GERMAN_WINUSB_INF, 'ADB Device') == 2
+    # Windows gave no section (detail call failed): the hardware id alone still finds it
+    assert winpnp.pick_inf_entry([('WinUSB-Gerät', '', 'usb\\ms_comp_winusb')], 'WinUsb Device') == 0
+    # a description equal to the English name but another section is not taken
+    assert winpnp.pick_inf_entry([('WinUsb Device', 'OTHER', 'USB\\X')], 'WinUsb Device') is None
+
+
+def test_dji_assistant_gets_wm_close_before_terminate(monkeypatch):
+    import winpnp
+    running = [[(11, 'DJI Assistant 2.exe', ''), (12, 'DJIService.exe', 'C:/Assistant/x')]]
+    events = []
+
+    def post(pids):
+        events.append(('close', tuple(pids)))
+        running[0] = [p for p in running[0] if p[0] != 11]     # the window closes, the service stays
+        return 1
+
+    def term(pid):
+        events.append(('terminate', pid))
+        running[0] = [p for p in running[0] if p[0] != pid]
+        return True
+
+    monkeypatch.setattr(winpnp, 'dji_assistant_processes', lambda: list(running[0]))
+    monkeypatch.setattr(winpnp, '_post_wm_close', post)
+    monkeypatch.setattr(winpnp, '_terminate', term)
+    monkeypatch.setattr(winpnp.time, 'sleep', lambda s: None)
+    assert winpnp.close_dji_assistant(log=lambda s: None, wait_s=0.01) == (2, 0)
+    assert events == [('close', (11, 12)), ('terminate', 12)]
+
+
+def _app():
+    import os
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    import shramko_goggles_link
+    return shramko_goggles_link
+
+
+def test_unknown_flag_never_starts_a_run():
+    app = _app()
+    assert app.check_argv([]) is None
+    assert app.check_argv(['--goggles', 'Goggles3-X', '--once', '--encoder=h264_nvenc', '--uninstall']) is None
+    assert app.check_argv(['--about']) is None
+    assert app.check_argv(['--frobnicate']) == '--frobnicate'
+    assert app.check_argv(['--encoder', 'x']) == '--encoder'

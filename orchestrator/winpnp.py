@@ -69,6 +69,49 @@ class SP_DRVINFO_DATA(C.Structure):
                 ('DriverDate', W.FILETIME), ('DriverVersion', C.c_ulonglong)]
 
 
+class SP_DRVINFO_DETAIL_DATA(C.Structure):
+    _fields_ = [('cbSize', W.DWORD), ('InfDate', W.FILETIME), ('CompatIDsOffset', W.DWORD),
+                ('CompatIDsLength', W.DWORD), ('Reserved', C.c_size_t), ('SectionName', W.WCHAR * 256),
+                ('InfFileName', W.WCHAR * 260), ('DrvDescription', W.WCHAR * 256), ('HardwareID', W.WCHAR * 1)]
+
+
+# Entries of C:\Windows\INF\winusb.inf by install section and hardware id. Their descriptions are
+# localized ("WinUSB-Gerät" on German Windows, issue #7 by Timon-sys), these two never are.
+WINUSB_INF_ENTRIES = {
+    'winusb device': ('WINUSB', 'USB\\MS_COMP_WINUSB'),
+    'adb device': ('ADB', 'USB\\Class_ff&SubClass_42&Prot_01'),
+}
+
+
+def pick_inf_entry(entries, model):
+    """Index of the winusb.inf entry for `model` ('WinUsb Device' or 'ADB Device') in
+    `entries` = [(description, section, hardware id)], matched by section or hardware id, never by
+    the (localized) description. Raises KeyError for an unknown model, returns None if absent."""
+    section, hwid = WINUSB_INF_ENTRIES[model.strip().lower()]
+    both = either = None
+    for i, (_desc, sec, hw) in enumerate(entries):
+        s_ok = (sec or '').strip().lower() == section.lower()
+        h_ok = (hw or '').strip().lower() == hwid.lower()
+        if s_ok and h_ok and both is None:
+            both = i
+        elif (s_ok or h_ok) and either is None:
+            either = i
+    return both if both is not None else either
+
+
+def _drv_detail(s, h, dd, drv):
+    """(section name, first hardware id) of a driver entry; ('', '') if Windows does not say."""
+    size = 8192
+    buf = C.create_string_buffer(size)
+    det = C.cast(buf, C.POINTER(SP_DRVINFO_DETAIL_DATA)).contents
+    det.cbSize = C.sizeof(SP_DRVINFO_DETAIL_DATA)
+    need = W.DWORD(0)
+    if not s.SetupDiGetDriverInfoDetailW(h, C.byref(dd), C.byref(drv), buf, size, C.byref(need)):
+        return '', ''
+    hwid = C.wstring_at(C.addressof(det) + SP_DRVINFO_DETAIL_DATA.HardwareID.offset)
+    return det.SectionName, hwid
+
+
 class SP_DEVINSTALL_PARAMS(C.Structure):
     _fields_ = [('cbSize', W.DWORD), ('Flags', W.DWORD), ('FlagsEx', W.DWORD), ('hwndParent', W.HWND),
                 ('InstallMsgHandler', C.c_void_p), ('InstallMsgHandlerContext', C.c_void_p),
@@ -101,6 +144,8 @@ def _api():
     s.SetupDiBuildDriverInfoList.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), W.DWORD]
     s.SetupDiEnumDriverInfoW.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), W.DWORD, W.DWORD,
                                          C.POINTER(SP_DRVINFO_DATA)]
+    s.SetupDiGetDriverInfoDetailW.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), C.POINTER(SP_DRVINFO_DATA),
+                                              C.c_void_p, W.DWORD, C.POINTER(W.DWORD)]
     s.SetupDiSetSelectedDriverW.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), C.POINTER(SP_DRVINFO_DATA)]
     s.SetupDiOpenDevRegKey.restype = C.c_void_p
     s.SetupDiOpenDevRegKey.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), W.DWORD, W.DWORD, W.DWORD, W.DWORD]
@@ -509,8 +554,8 @@ def bind_winusb(instance_id, model='WinUsb Device', guid=SHRAMKO_GUID, log=print
             raise OSError('SetupDiSetDeviceInstallParams failed: %d' % C.get_last_error())
         if not s.SetupDiBuildDriverInfoList(h, C.byref(dd), SPDIT_CLASSDRIVER):
             raise OSError('SetupDiBuildDriverInfoList failed: %d' % C.get_last_error())
-        chosen = None
-        seen = []
+        # matched by INF section / hardware id, not by the localized description (issue #7)
+        drivers, entries = [], []
         i = 0
         while True:
             drv = SP_DRVINFO_DATA()
@@ -518,12 +563,13 @@ def bind_winusb(instance_id, model='WinUsb Device', guid=SHRAMKO_GUID, log=print
             if not s.SetupDiEnumDriverInfoW(h, C.byref(dd), SPDIT_CLASSDRIVER, i, C.byref(drv)):
                 break
             i += 1
-            seen.append(drv.Description)
-            if drv.Description.strip().lower() == model.lower():
-                chosen = drv
-                break
-        if chosen is None:
-            raise OSError('winusb.inf has no "%s" entry (found: %s)' % (model, ', '.join(seen) or 'nothing'))
+            drivers.append(drv)
+            entries.append((drv.Description,) + _drv_detail(s, h, dd, drv))
+        k = pick_inf_entry(entries, model)
+        if k is None:
+            found = ', '.join(f'{d} [{sec}]' for d, sec, _hw in entries) or 'nothing'
+            raise OSError(f'winusb.inf has no "{model}" entry (found: {found})')
+        chosen = drivers[k]
         if not s.SetupDiSetSelectedDriverW(h, C.byref(dd), C.byref(chosen)):
             raise OSError('SetupDiSetSelectedDriver failed: %d' % C.get_last_error())
         reboot = W.BOOL(0)
@@ -651,24 +697,58 @@ def dji_assistant_processes():
     return out
 
 
-def close_dji_assistant(log=print):
-    """End DJI Assistant 2 so it lets go of the goggles. Returns (closed, still_running)."""
-    procs = dji_assistant_processes()
-    if not procs:
-        return 0, 0
+def _post_wm_close(pids):
+    """Post WM_CLOSE to every top-level window of `pids` (a polite "please close"). Returns the count."""
+    u32 = C.WinDLL('user32', use_last_error=True)
+    proto = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    u32.EnumWindows.argtypes = [proto, W.LPARAM]
+    u32.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
+    u32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+    want = set(pids)
+    sent = [0]
+
+    def each(hwnd, _lp):
+        pid = W.DWORD(0)
+        u32.GetWindowThreadProcessId(hwnd, C.byref(pid))
+        if pid.value in want and u32.PostMessageW(hwnd, 0x0010, 0, 0):     # WM_CLOSE
+            sent[0] += 1
+        return True
+
+    u32.EnumWindows(proto(each), 0)
+    return sent[0]
+
+
+def _terminate(pid):
     k32 = C.WinDLL('kernel32', use_last_error=True)
     k32.OpenProcess.restype = C.c_void_p
     k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
     k32.TerminateProcess.argtypes = [C.c_void_p, W.UINT]
     k32.CloseHandle.argtypes = [C.c_void_p]
-    closed = 0
-    for pid, _name, _path in procs:
-        h = k32.OpenProcess(0x0001, False, pid)    # PROCESS_TERMINATE
-        if h:
-            if k32.TerminateProcess(h, 0):
-                closed += 1
-            k32.CloseHandle(h)
-    time.sleep(1.5)
+    h = k32.OpenProcess(0x0001, False, pid)    # PROCESS_TERMINATE
+    if not h:
+        return False
+    ok = bool(k32.TerminateProcess(h, 0))
+    k32.CloseHandle(h)
+    return ok
+
+
+def close_dji_assistant(log=print, wait_s=5.0):
+    """Ask DJI Assistant 2 to close (WM_CLOSE), wait up to `wait_s`, and only then end what is
+    still running, so it lets go of the goggles. Returns (closed, still_running)."""
+    procs = dji_assistant_processes()
+    if not procs:
+        return 0, 0
+    _post_wm_close([pid for pid, _n, _p in procs])
+    end = time.monotonic() + wait_s
+    left = procs
+    while left and time.monotonic() < end:
+        time.sleep(0.5)
+        left = dji_assistant_processes()
+    closed = len(procs) - len(left)
+    if left:
+        log(f'DJI Assistant did not close within {wait_s:.0f} s; ending it')
+        closed += sum(1 for pid, _n, _p in left if _terminate(pid))
+        time.sleep(1.5)
     return closed, len(dji_assistant_processes())
 
 

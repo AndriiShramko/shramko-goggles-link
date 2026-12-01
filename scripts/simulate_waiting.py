@@ -19,6 +19,7 @@ Scenes:
     integra_refused  DJI Goggles Integra (zv901) answers the identity request: refused, nothing else sent
     two_dji_devices  Integra listed first (model only in its PnP layout) and a Goggles 3: the real
                      Goggles.open picks the Goggles 3; the Integra gets no packet beyond one 00/ff
+    first_run_consent  no consent.json: "no" refuses before service mode, "yes" is stored, not asked again
 
 The refusal scenes run the real goggles_usb.Goggles code against a fake DUML device that counts the
 packets it gets; the script exits 1 if a refused device got more than one 00/ff or any other packet.
@@ -175,7 +176,67 @@ class Done(Exception):
     pass
 
 
+def first_run_consent():
+    """The launcher's main() three times on a PC without consent.json (APPDATA in a temp folder);
+    reach_service_mode is replaced by a recorder, so no packet can go anywhere.
+    1: the person types "no" -> refused, service mode never tried, nothing stored;
+    2: "yes" -> consent.json written, then service mode; 3: not asked again."""
+    import os
+    import tempfile
+
+    import deploy_goggles3 as deploy
+    tmp = tempfile.mkdtemp(prefix='sgl-consent-')
+    saved = (os.environ.get('APPDATA'), sys.argv, app.reach_service_mode, app.start_log,
+             app.environment_report, deploy.Adb, deploy.find_adb, app.require_consent.__defaults__)
+    calls, asked = [], []
+
+    def reach(adb, first=True):
+        calls.append('service mode')
+        raise Done()
+
+    def run(answer):
+        def ask(prompt):
+            asked.append(answer)
+            print(f'[window] {prompt}{answer}', flush=True)
+            return answer
+        app.require_consent.__defaults__ = (ask,)
+        try:
+            app.main()
+        except Done:
+            return 'reached service mode'
+        except app.Fatal as e:
+            print(f'[window] {e}', flush=True)
+            return 'refused'
+        return 'returned'
+
+    os.environ['APPDATA'] = tmp
+    sys.argv = ['shramko_goggles_link.py']
+    app.reach_service_mode, app.start_log, app.environment_report = reach, lambda: None, lambda: ''
+    deploy.Adb, deploy.find_adb = (lambda path: object()), (lambda explicit=None: 'adb-simulated')
+    print('\n' + '=' * 30 + ' scene: first_run_consent ' + '=' * 30, flush=True)
+    try:
+        r1, c1, f1 = run('no'), len(calls), app.consent_path().exists()
+        r2, c2, f2 = run('yes'), len(calls), app.consent_path().exists()
+        n_asked = len(asked)
+        r3, c3 = run('must-not-be-asked'), len(calls)
+    finally:
+        (appdata, sys.argv, app.reach_service_mode, app.start_log, app.environment_report, deploy.Adb,
+         deploy.find_adb, app.require_consent.__defaults__) = saved
+        if appdata is None:
+            os.environ.pop('APPDATA', None)
+        else:
+            os.environ['APPDATA'] = appdata
+    ok = (r1 == 'refused' and c1 == 0 and not f1 and r2 == 'reached service mode' and c2 == 1 and f2
+          and r3 == 'reached service mode' and c3 == 2 and len(asked) == n_asked == 2)
+    print(f'[simulation] first_run_consent: "no" -> {r1}, service mode calls {c1}, consent stored {f1}; '
+          f'"yes" -> {r2}, stored {f2}; next run asked again: {len(asked) > n_asked} -> '
+          f'{"PASS" if ok else "FAIL"}', flush=True)
+    return ok
+
+
 def run_scene(name):
+    if name == 'first_run_consent':
+        return first_run_consent()
     scene = SCENES[name]()
 
     def fake_nodes(present=True):
@@ -272,7 +333,7 @@ REAL_OPEN = goggles_usb.Goggles.__dict__['open']
 def main():
     # compressed time: the hints come after 4 s and 6 s instead of 12 s and 25 s
     app.HINT_AFTER_S, app.REMIND_EVERY_S, app.SILENT_HINT_S = 4, 6, 6
-    failed = [name for name in (sys.argv[1:] or list(SCENES)) if not run_scene(name)]
+    failed = [name for name in (sys.argv[1:] or [*SCENES, 'first_run_consent']) if not run_scene(name)]
     if failed:
         print(f'[simulation] FAILED: {", ".join(failed)}', flush=True)
     return 1 if failed else 0

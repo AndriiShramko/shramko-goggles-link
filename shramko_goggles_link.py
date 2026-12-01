@@ -119,6 +119,90 @@ def say(text=''):
 
 
 # ---------------------------------------------------------------------------------------------
+# Command line: an unknown flag never starts a run (a smoke test must not reach the goggles)
+# ---------------------------------------------------------------------------------------------
+
+FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report', '--uninstall', '--once',
+         '--help', '-h'}
+VALUE_FLAGS = {'--goggles'}
+STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames')     # passed on as --name=value
+
+
+def check_argv(argv):
+    """Return the first argument this launcher does not know, or None."""
+    k = 0
+    while k < len(argv):
+        a = argv[k]
+        if a in VALUE_FLAGS:
+            k += 2
+            continue
+        if a not in FLAGS and not (a.startswith(STREAM_PREFIXES) and '=' in a):
+            return a
+        k += 1
+    return None
+
+
+def usage():
+    return (f'Shramko Goggles Link {__version__}\n'
+            '  (no options)              the normal run: service mode, receiver install, picture\n'
+            '  --goggles <name>          which DJI device to use when several are on USB (see --selfcheck)\n'
+            '  --selfcheck               list the DJI devices on USB, change nothing\n'
+            '  --scan-report             read-only SELinux report for a bug report\n'
+            '  --uninstall               remove the receiver files from the goggles\n'
+            '  --restore-usb             undo the USB driver change on this PC\n'
+            '  --once                    do not wait for the goggles again after the picture ends\n'
+            '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
+            '  --about, --version, --help')
+
+
+def notice(text):
+    """A notices.py text with the version filled in ('' while lane t1-c has not filled it)."""
+    return (text or '').replace('{version}', __version__)
+
+
+def consent_path():
+    base = os.environ.get('APPDATA') or str(Path.home())
+    return Path(base) / 'ShramkoGogglesLink' / 'consent.json'
+
+
+def require_consent(ask=input):
+    """Before the first write to goggles from this PC: show notices.FIRST_RUN, require "yes".
+
+    The answer is kept in %APPDATA%\\ShramkoGogglesLink\\consent.json (never sent anywhere), tied to
+    the hash of the text: a changed text is asked again. Anything but "yes" -> Fatal, nothing done."""
+    import hashlib
+    import json
+
+    import notices
+    text = notice(notices.FIRST_RUN) or (
+        'This program changes the running state of your DJI goggles (service mode, a receiver in\n'
+        '/vendor/natartos). It comes with NO WARRANTY and is not affiliated with DJI.')
+    digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
+    path = consent_path()
+    try:
+        if json.loads(path.read_text(encoding='utf-8')).get('text_sha256') == digest:
+            return True
+    except (OSError, ValueError, AttributeError):
+        pass
+    say()
+    say(text)
+    say()
+    try:
+        answer = ask('Type yes to continue: ')
+    except (EOFError, KeyboardInterrupt):
+        answer = ''
+    if answer.strip().lower() != 'yes':
+        raise Fatal('Nothing was changed on the goggles: the first-run notice was not accepted.')
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({'accepted': True, 'version': __version__, 'text_sha256': digest,
+                                    'time': time.strftime('%Y-%m-%dT%H:%M:%S')}), encoding='utf-8')
+    except OSError as e:
+        log_only(f'consent not saved ({e}); it will be asked again next time')
+    return True
+
+
+# ---------------------------------------------------------------------------------------------
 
 def selfcheck():
     """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1."""
@@ -596,6 +680,17 @@ def main():
     argv = sys.argv[1:]
     if argv[:1] == ['--bind-winusb']:
         raise SystemExit(bind_winusb_elevated(argv[1:]))
+    unknown = check_argv(argv)
+    if unknown is not None:
+        say(usage())
+        raise SystemExit(f'unknown option {unknown!r}: nothing was started')
+    if '--help' in argv or '-h' in argv:
+        say(usage())
+        return
+    import notices
+    if '--about' in argv:
+        say(notice(notices.ABOUT) or f'Shramko Goggles Link {__version__}, AGPL-3.0-or-later. Source: {ISSUES[:-7]}')
+        return
     if '--goggles' in argv:
         k = argv.index('--goggles')
         if k + 1 >= len(argv):
@@ -613,7 +708,7 @@ def main():
     import deploy_goggles3 as deploy
     import eyepiece_pc
 
-    say('== Shramko Goggles Link %s ==' % __version__)
+    say(notice(notices.BANNER) or f'== Shramko Goggles Link {__version__} ==')
     if os.name == 'nt':
         try:
             import ctypes
@@ -621,6 +716,7 @@ def main():
         except Exception:  # noqa: BLE001
             pass
     log_only(environment_report())
+    require_consent()                    # before any packet or write to goggles from this PC
     adb = deploy.Adb(deploy.find_adb())
     if '--scan-report' in argv:          # read-only SELinux report for volunteers: never writes
         reach_service_mode(adb)
@@ -659,6 +755,8 @@ def main():
     args.on_stats = on_stats
     args.on_picture = on_picture
     args.on_goggles_log = lambda line: log_only('[goggles] ' + line)
+    args.on_stop = lambda: deploy.stop_receiver(adb, log=log_only)       # contract 3
+    args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
 
     rounds = 0
     while True:
