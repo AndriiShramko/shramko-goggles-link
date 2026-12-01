@@ -131,6 +131,7 @@ paused run ends measurably lower.
 ## Cost notes
 - run 1: stages 1-2 took 6 turns; reading the plan plus code in one batch was the cheapest path. Stage 2 tested via PtsClock in annexb.py.
 - run 2: stage 3 took ~17 turns; most went to designing what "age" can mean without capture times and to one G2 failure (ffmpeg refuses -r with passthrough). Running G2 right after any encoder_command change, before writing tests, would have saved two turns.
+- review fix (health in on_stats line): ~8 turns; most went to telling new ruff findings from the baseline. Cheaper: a script that diffs ruff output of changed files against HEAD.
 - run 3: stage 4 took ~7 turns; reading entry points in one batch was enough. Cheaper: skip the repo-wide ruff run (244 baseline errors), lint only own files.
 - run 4: stages 5-6 took ~6 turns; one batch of reads, one python patch script. Cheaper: nothing obvious.
 - run 5: stages 7+9 took ~8 turns; a stray `cat > /dev/null` hung a call for 120 s. Cheaper: never leave stdin-reading commands in a batch.

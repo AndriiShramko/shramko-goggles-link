@@ -61,6 +61,22 @@ def test_warn_logs_once():
     assert sum('warning' in line for line in logs) == 2 and not m.paused
 
 
+@pytest.mark.parametrize('state', ['warn', 'unknown', 'stop', 'ok'])
+def test_stats_line_carries_health(state):
+    # contract 2: warn -> on_stats field, unknown -> stats health='unknown'; the launcher sees only the line
+    m = HealthMonitor(scripted([state]), log=lambda s: None)
+    m.poll(0)
+    stats = {'send_fps': 30.0, 'paused': m.paused and 'health', 'health': m.health}
+    w = {'lat_p50_ms': 20.0, 'lat_p95_ms': 30.0, 'shown_fps': 29.9}
+    assert eyepiece_pc.stats_tail(stats, w).endswith(f' | health {state}')
+
+
+def test_stats_line_without_monitor_has_no_health():
+    stats = {'send_fps': 30.0, 'paused': False}
+    w = {'lat_p50_ms': 20.0, 'lat_p95_ms': 30.0, 'shown_fps': 29.9}
+    assert 'health' not in eyepiece_pc.stats_tail(stats, w)
+
+
 def test_pause_frame_command_and_fallback():
     cmd = pause_frame_command('ffmpeg')
     assert 'drawtext' in ' '.join(cmd) and '1920x1080' in ' '.join(cmd)

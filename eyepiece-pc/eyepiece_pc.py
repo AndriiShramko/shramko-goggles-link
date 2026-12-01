@@ -431,6 +431,15 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
     stop.set()
 
 
+def stats_tail(stats, w):
+    """Second half of the 3 s stats line; carries the health state when a monitor feeds stats."""
+    tail = (" | send %.1f fps | lat p50 %.1f p95 %.1f ms | shown %.1f fps | paused %s"
+            % (stats['send_fps'], w['lat_p50_ms'], w['lat_p95_ms'], w['shown_fps'], stats['paused']))
+    if stats.get('health') is not None:
+        tail += f" | health {stats['health']}"
+    return tail
+
+
 def session(args, ffmpeg, capture, encoder, fps):
     """One connection to the goggles with one grabber + encoder.
 
@@ -534,8 +543,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 stats.update(w)
                 stats['send_fps'] = (stats['sent'] - stats.get('sent_prev', 0)) / dt
                 stats['sent_prev'] = stats['sent']
-                line += (" | send %.1f fps | lat p50 %.1f p95 %.1f ms | shown %.1f fps | paused %s"
-                         % (stats['send_fps'], w['lat_p50_ms'], w['lat_p95_ms'], w['shown_fps'], stats['paused']))
+                line += stats_tail(stats, w)
                 args.on_stats(line)
                 stats['bytes'] = 0
                 last = now
