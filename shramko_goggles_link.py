@@ -125,7 +125,7 @@ def say(text=''):
 FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report', '--uninstall', '--once',
          '--help', '-h'}
 VALUE_FLAGS = {'--goggles'}
-STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes')  # passed on as --name=value
+STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes', '--x264-threads')  # passed on as --name=value
 
 
 def check_argv(argv):
@@ -152,6 +152,8 @@ def usage():
             '  --restore-usb             undo the USB driver change on this PC\n'
             '  --once                    do not wait for the goggles again after the picture ends\n'
             '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
+            '  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
+            '                            more is faster on a weak PC but may break the picture\n'
             '  --idle-minutes=<m>        dim the picture after it has not changed for m minutes\n'
             '                            (default 10, 0 = never; protects the goggles\' screens)\n'
             '  --about, --version, --help')
