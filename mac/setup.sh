@@ -31,6 +31,13 @@ else
   echo "WARNING: no Homebrew Python found. Run 'brew install python', then re-run this script."
 fi
 
+# Lower-latency screen capture (ScreenCaptureKit). Optional: without it, ffmpeg is used.
+if command -v swiftc >/dev/null; then
+  bash mac/build_sck.sh || echo "WARNING: ScreenCaptureKit helper did not build; ffmpeg capture will be used."
+else
+  echo "Note: no swiftc (xcode-select --install) - using ffmpeg screen capture."
+fi
+
 echo
 echo "ffmpeg: $(ffmpeg -version | head -1)"
 ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "videotoolbox|libx264" || true

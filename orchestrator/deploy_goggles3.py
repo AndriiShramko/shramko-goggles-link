@@ -43,7 +43,10 @@ ADB_ENV = dict(os.environ, ADB_MDNS='0')
 
 def find_adb(explicit=None):
     for c in [explicit, os.environ.get('SHRAMKO_ADB'), bundled_exe('adb.exe'),
-              r'C:\dev\_tools\platform-tools\adb.exe', 'adb']:
+              r'C:\dev\_tools\platform-tools\adb.exe',
+              '/opt/homebrew/bin/adb',      # macOS, Homebrew on Apple Silicon (apps launched
+              '/usr/local/bin/adb',         # from Finder don't get Homebrew on PATH); Intel
+              'adb']:
         if not c:
             continue
         try:
