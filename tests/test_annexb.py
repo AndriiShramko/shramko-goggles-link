@@ -27,4 +27,4 @@ def test_strip_filler_noop_without_filler():
 def test_pts_strictly_increasing_in_tight_loop():
     clock = annexb.PtsClock()
     values = [clock.next() for _ in range(200)]
-    assert all(b > a for a, b in zip(values, values[1:]))
+    assert all(b > a for a, b in zip(values, values[1:], strict=False))
