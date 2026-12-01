@@ -137,3 +137,6 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
   and to one extra live run caused by the /vendor script being replaced under the running watchdog. Cheaper: a fake
   adb that models open files on /vendor (remount,ro refused while a replaced file is open), so the unit tests
   would have caught it before the live run.
+- adversary round 2 t1-d (01.12, ~14 turns): most went to the lane's full test run (2 min, moved to background) and to
+  matching fake-adb command strings (`2>/dev/null` suffix, global time.sleep patch). Cheaper: a short list of the exact
+  fake-adb hooks in tests/fake_adb.py's docstring. Tests: C:/dev/ggl-wt/review/test_t1d_round2.py (4 FAIL = open).
