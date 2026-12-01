@@ -23,7 +23,7 @@ Apple Silicon, macOS 14 or later, the Xcode Command Line Tools (Swift 5.10 or la
 bash macos-app/launch.sh
 ```
 
-`build.sh` compiles an ARM64 app, ad hoc signs it and verifies the signature strictly. Unchanged builds reuse the signed bundle. The default bundle is under `~/Library/Application Support/Shramko Goggles Link/SwiftUI Development/`. Set `SHRAMKO_APP_OUTPUT_DIR` to build elsewhere or `SHRAMKO_CODESIGN_IDENTITY` to sign with a development certificate. Quit the app before rebuilding. The header and Diagnostics show the version and Git revision (`-dirty` when `macos-app/` has local changes). `bash macos-app/launch.sh --inspect` lists registered and running copies of the development bundle ID.
+`build.sh` compiles an ARM64 app, ad hoc signs it and verifies the signature strictly. Unchanged builds reuse the signed bundle. The default bundle is under `~/Library/Application Support/Shramko Goggles Link/SwiftUI Draft/`. The draft has its own bundle ID, `org.shramko.goggleslink.swiftuidraft`, so its preferences and Screen Recording permission are separate from other development builds. Set `SHRAMKO_APP_OUTPUT_DIR` to build elsewhere or `SHRAMKO_CODESIGN_IDENTITY` to sign with a development certificate. Quit the app before rebuilding. The header and Diagnostics show the version and Git revision (`-dirty` when `macos-app/` has local changes). `bash macos-app/launch.sh --inspect` lists registered and running copies of this bundle ID.
 
 ## Simulation
 
@@ -58,7 +58,7 @@ This type-checks every app source with warnings as errors for ARM64, checks the 
 After closing the app during a session, this should print nothing:
 
 ```bash
-pgrep -lf 'ShramkoGogglesLink|simulated-backend.py'
+pgrep -lf 'SwiftUI Draft/Shramko Goggles Link.app|simulated-backend.py'
 ```
 
 ## Files

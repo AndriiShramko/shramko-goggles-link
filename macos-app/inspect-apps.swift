@@ -1,6 +1,6 @@
 import AppKit
 
-let identifier = "org.shramko.goggleslink.swiftuidevelopment"
+let identifier = "org.shramko.goggleslink.swiftuidraft"
 let workspace = NSWorkspace.shared
 print("Launch Services preferred: \(workspace.urlForApplication(withBundleIdentifier: identifier)?.path ?? "none")")
 for url in workspace.urlsForApplications(withBundleIdentifier: identifier) {

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
-output="${SHRAMKO_APP_OUTPUT_DIR:-$HOME/Library/Application Support/Shramko Goggles Link/SwiftUI Development}"
+output="${SHRAMKO_APP_OUTPUT_DIR:-$HOME/Library/Application Support/Shramko Goggles Link/SwiftUI Draft}"
 identity="${SHRAMKO_CODESIGN_IDENTITY:--}"
 mkdir -p "$output" "$root/work/macos/cache" "$root/work/macos/tmp"
 output="$(cd "$output" && pwd -P)"
