@@ -37,15 +37,22 @@ from annexb import AccessUnitSplitter, is_idr  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
-ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
-ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel', 'libx264': 'processor (x264)'}
-CAPTURES = ['ddagrab', 'gdigrab']
+IS_MAC = sys.platform == 'darwin'
+ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_videotoolbox', 'libx264']
+ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation']
+# macOS: Apple's hardware encoder (VideoToolbox) first, then the processor. Screen via AVFoundation.
+ENCODERS = ['h264_videotoolbox', 'libx264'] if IS_MAC else ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
+ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel',
+                 'h264_videotoolbox': 'Apple VideoToolbox', 'libx264': 'processor (x264)'}
+CAPTURES = ['avfoundation'] if IS_MAC else ['ddagrab', 'gdigrab']
 SOFTWARE_FPS = 60          # x264 on the processor: 60 frames per second is what most PCs keep up with
 FFMPEG_CANDIDATES = [
     bundled_exe('ffmpeg.exe'),        # frozen build: ffmpeg.exe next to the app; None in dev
     os.environ.get('SHRAMKO_FFMPEG', ''),
     r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
     r'C:\ffmpeg\bin\ffmpeg.exe',
+    '/opt/homebrew/bin/ffmpeg',       # macOS, Homebrew on Apple Silicon
+    '/usr/local/bin/ffmpeg',          # macOS, Homebrew on Intel
 ]
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
@@ -91,6 +98,14 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
         return (['-c:v', 'h264_qsv', '-preset', 'veryfast', '-async_depth', '1', '-look_ahead', '0',
                  '-low_delay_brc', '1', '-profile:v', 'high'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-idr_interval', '0'] + gop)
+    if encoder == 'h264_videotoolbox':
+        # MAC PORT - UNTESTED ON GOGGLES. The goggles' decoder wants 1 reference frame, no B-frames,
+        # one slice per frame and an AUD before each picture. VideoToolbox does no B-frames with -bf 0;
+        # max_ref_frames needs FFmpeg 6.1+; the AUD is added by the h264_metadata bitstream filter.
+        # If the goggles stay blind with this encoder, the launcher falls back to libx264 by itself.
+        return (['-c:v', 'h264_videotoolbox', '-realtime', '1', '-prio_speed', '1', '-allow_sw', '0',
+                 '-constant_bit_rate', '1', '-profile:v', 'high', '-level:v', '5.1'] + rate +
+                ['-bf', '0', '-max_ref_frames', '1', '-bsf:v', 'h264_metadata=aud=insert'] + gop)
     if encoder == 'libx264':
         x264 = ('aud=1:keyint=%d:min-keyint=%d:scenecut=0:ref=1:bframes=0:nal-hrd=cbr:force-cfr=1:'
                 'repeat-headers=1' % (period, period))
@@ -100,14 +115,22 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
 
 
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
-                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1'):
+                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264."""
-    fit = ('scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,'
+    # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
+    # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
+    crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
+    fit = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,'
            'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, WIDTH, HEIGHT))
     cmd = [ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error']
     if source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
                 '-vf', 'format=nv12']
+    elif capture == 'avfoundation':
+        # macOS screen grab. Needs Screen Recording permission for Terminal (System Settings >
+        # Privacy & Security > Screen Recording). `display` picks the screen: 0 = main display.
+        cmd += ['-f', 'avfoundation', '-capture_cursor', '1', '-framerate', str(fps),
+                '-pixel_format', 'nv12', '-i', 'Capture screen %d:none' % display, '-vf', fit]
     elif capture == 'gdigrab':
         cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', fit]
     else:
@@ -209,7 +232,8 @@ def session(args, ffmpeg, capture, encoder, fps):
     goggles never displayed a frame), shown, sent, seconds, err.
     """
     cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
-                          frames=args.frames, encoder=encoder, capture=capture)
+                          frames=args.frames, encoder=encoder, capture=capture,
+                          zoom=getattr(args, 'zoom', 1.0))
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -340,7 +364,10 @@ def parse_args(argv=None):
     p.add_argument('--host', default='127.0.0.1')
     p.add_argument('--port', type=int, default=ep.EP_PORT)
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
-    p.add_argument('--display', type=int, default=0, help='monitor index for ddagrab')
+    p.add_argument('--display', type=int, default=0, help='monitor index (ddagrab on Windows, avfoundation screen on macOS)')
+    p.add_argument('--zoom', type=float, default=1.0,
+                   help='zoom into the centre of the screen so it looks bigger in the goggles '
+                        '(1 = whole screen, 1.5 = 1.5x, 2 = half the screen filling the view)')
     p.add_argument('--fps', type=int, default=0, choices=(0, 60, 75, 90, 100, 120),
                    help='0 = automatic (100 on a graphics card encoder, 60 on the processor)')
     p.add_argument('--mbit', type=int, default=40)
@@ -348,9 +375,9 @@ def parse_args(argv=None):
     p.add_argument('--frames', type=int, default=0, help='stop after N frames (testing)')
     p.add_argument('--headtrack', action='store_true', help='ask goggles for head pose')
     p.add_argument('--opentrack-port', type=int, default=4242, help='0 disables')
-    p.add_argument('--encoder', choices=ENCODERS, default=os.environ.get('SHRAMKO_ENCODER') or None,
+    p.add_argument('--encoder', choices=ALL_ENCODERS, default=os.environ.get('SHRAMKO_ENCODER') or None,
                    help='force one encoder instead of trying them in order')
-    p.add_argument('--capture', choices=CAPTURES, default=os.environ.get('SHRAMKO_CAPTURE') or None,
+    p.add_argument('--capture', choices=ALL_CAPTURES, default=os.environ.get('SHRAMKO_CAPTURE') or None,
                    help='force one screen grabber')
     p.add_argument('--blind-seconds', type=float, default=10.0,
                    help='give up on an encoder when the goggles show nothing for this long')

@@ -71,7 +71,10 @@ class FakeReceiver(threading.Thread):
 
 
 def probe(ffmpeg, path):
-    ffprobe = str(Path(ffmpeg).with_name('ffprobe.exe'))
+    ffprobe = str(Path(ffmpeg).with_name('ffprobe.exe' if sys.platform == 'win32' else 'ffprobe'))
+    if not Path(ffprobe).is_file():
+        import shutil
+        ffprobe = shutil.which('ffprobe') or ffprobe
     if Path(ffprobe).is_file():
         r = subprocess.run([ffprobe, '-v', 'error', '-select_streams', 'v:0', '-count_frames',
                             '-show_entries', 'stream=codec_name,profile,width,height,refs,has_b_frames,nb_read_frames',
@@ -89,6 +92,8 @@ def main():
     p.add_argument('--source', default='test', choices=('test', 'desktop'))
     p.add_argument('--frames', type=int, default=300)
     p.add_argument('--fps', type=int, default=100)
+    p.add_argument('--encoder', default=None, help='force one encoder (e.g. h264_videotoolbox, libx264)')
+    p.add_argument('--capture', default=None, help='force one screen grabber (e.g. avfoundation)')
     a = p.parse_args()
     out = HERE.parent / 'work' / 'selftest.h264'
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +102,9 @@ def main():
     stats = eyepiece_pc.run(argparse.Namespace(
         host='127.0.0.1', port=rx.port, source=a.source, display=0, fps=a.fps, mbit=40,
         keyframe_seconds=1, frames=a.frames, headtrack=False, opentrack_port=0,
-        ffmpeg=None, quiet=True))
+        ffmpeg=None, quiet=True, encoder=a.encoder, capture=a.capture,
+        blind_seconds=10.0, on_stats=lambda *_: None, on_goggles_log=None,
+        on_picture=lambda *_: None))
     rx.join(timeout=10)
     r = rx.result
     pr = probe(eyepiece_pc.find_ffmpeg(), out)
