@@ -14,6 +14,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -612,6 +613,128 @@ def uninstall(adb, log=print):
         raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
     log(STAYS_ON)
+
+
+# -- health read (contract 2) -------------------------------------------------------------------
+# Thresholds. No live baseline was taken (lanes must not touch the goggles), so HEALTH_BASELINE_C is
+# a conservative assumption, not a measurement: warn = baseline + 10 C, stop = baseline + 20 C or the
+# lowest thermal trip point the goggles report, whichever is lower. G8 replaces it with a measured one.
+HEALTH_BASELINE_C = 50.0
+HEALTH_WARN_DELTA_C = 10.0
+HEALTH_STOP_DELTA_C = 20.0
+BATTERY_WARN_PCT = 15
+BATTERY_STOP_PCT = 7
+HEALTH_TIMEOUT_S = 2.0
+TEMP_RANGE_C = (-20.0, 150.0)     # a reading outside this is a broken sensor, not a temperature
+TRIP_MIN_C = 40.0                 # trip points below this are not heat limits (e.g. fan steps, 0)
+# One read-only command: zone type and temp, its trip points, power supplies, free space on /vendor.
+HEALTH_CMD = ('for z in /sys/class/thermal/thermal_zone*; do '
+              'echo "TZ $z $(cat $z/temp 2>/dev/null) $(cat $z/type 2>/dev/null)"; '
+              'for t in $z/trip_point_*_temp; do echo "TRIP $(cat $t 2>/dev/null)"; done; done; '
+              'for p in /sys/class/power_supply/*; do '
+              'echo "PS $p $(cat $p/type 2>/dev/null) $(cat $p/capacity 2>/dev/null)"; done; '
+              'df -k /vendor')
+
+
+def _celsius(raw):
+    """Celsius from a sysfs temp (millidegrees, or degrees on some drivers), or None."""
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if abs(v) >= 1000:
+        v /= 1000.0
+    return v if TEMP_RANGE_C[0] <= v <= TEMP_RANGE_C[1] else None
+
+
+def health_limits(trips=()):
+    """(warn_c, stop_c) from the baseline, the lowest valid trip point and SHRAMKO_HEALTH_STOP_C."""
+    stop = HEALTH_BASELINE_C + HEALTH_STOP_DELTA_C
+    valid = [t for t in trips if t is not None and t >= TRIP_MIN_C]
+    if valid:
+        stop = min(stop, min(valid))
+    env = os.environ.get('SHRAMKO_HEALTH_STOP_C', '').strip()
+    if env:
+        try:
+            stop = min(stop, float(env))      # only lowers, never raises the limit
+        except ValueError:
+            pass
+    warn = min(HEALTH_BASELINE_C + HEALTH_WARN_DELTA_C, stop)
+    return warn, stop
+
+
+def parse_health(out):
+    """dict of contract 2 from the HEALTH_CMD output. Temperature missing -> state 'unknown'."""
+    temps, trips, batt = [], [], None
+    for line in out.splitlines():
+        t = line.split()
+        if not t:
+            continue
+        if t[0] == 'TZ' and len(t) >= 3:
+            c = _celsius(t[2])
+            if c is not None:
+                temps.append(c)
+        elif t[0] == 'TRIP' and len(t) >= 2:
+            trips.append(_celsius(t[1]))
+        elif t[0] == 'PS' and len(t) >= 4 and t[2].lower() == 'battery' and batt is None:
+            try:
+                v = int(t[3])
+            except ValueError:
+                continue
+            if 0 <= v <= 100:
+                batt = v
+    free = _vendor_free_kb(out)
+    temp = max(temps) if temps else None
+    res = {'temp_c': temp, 'battery_pct': batt, 'free_vendor_kb': free, 'state': 'unknown', 'why': ''}
+    if temp is None:
+        res['why'] = 'temperature not readable (/sys/class/thermal/thermal_zone*/temp)'
+        return res
+    warn, stop = health_limits(trips)
+    notes = [f'{temp:.1f} C (warn {warn:.0f}, stop {stop:.0f})']
+    state = 'ok'
+    if temp >= stop:
+        state = 'stop'
+    elif temp >= warn:
+        state = 'warn'
+    if batt is None:
+        notes.append('battery not readable')
+    elif batt <= BATTERY_STOP_PCT:
+        state = 'stop'
+        notes.append(f'battery {batt} %')
+    elif batt <= BATTERY_WARN_PCT:
+        state = 'warn' if state == 'ok' else state
+        notes.append(f'battery {batt} %')
+    res['state'] = state
+    res['why'] = ', '.join(notes)
+    return res
+
+
+def read_health(adb):
+    """Contract 2: temperature, battery and free /vendor space from read-only commands, within 2 s.
+
+    Fails closed: a timeout, an exception or no readable temperature gives state 'unknown' with
+    the values None and `why` naming what was not readable; never 'ok'. A missing battery alone does
+    not make it unknown (Goggles 3 run from an external battery); `why` then says so."""
+    box = {}
+
+    def work():
+        try:
+            box['out'] = adb.shell(HEALTH_CMD, timeout=HEALTH_TIMEOUT_S)
+        except Exception as e:  # noqa: BLE001 - contract 2: any probe failure -> 'unknown'
+            box['err'] = f'{type(e).__name__}: {e}'
+
+    th = threading.Thread(target=work, daemon=True)
+    th.start()
+    th.join(HEALTH_TIMEOUT_S)
+    fail = {'temp_c': None, 'battery_pct': None, 'free_vendor_kb': None, 'state': 'unknown'}
+    if th.is_alive():
+        return dict(fail, why=f'health read timed out after {HEALTH_TIMEOUT_S:.0f} s')
+    if 'err' in box:
+        return dict(fail, why='health read failed: ' + box['err'][:120])
+    try:
+        return parse_health(box.get('out') or '')
+    except Exception as e:  # noqa: BLE001 - fails closed, never raises into the stream loop
+        return dict(fail, why=f'health output not parsable: {type(e).__name__}')
 
 
 def main():

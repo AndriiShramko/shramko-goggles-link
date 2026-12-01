@@ -234,7 +234,22 @@ camera session.
   enforcing restored under the injected dji_glasses keeps the UI working (G8 item 4); that rm/remount
   in uninstall work as written. Stage 9 must wire `args.on_stop = lambda: deploy.stop_receiver(adb,
   log=log_only)` (contract 3); `--uninstall` is a known flag for the stage-9 unknown-flag check.
-- [ ] 8 health  - [ ] 9 PC side
+- [x] 8 health (run 7; `tests/test_deploy_guard.py` 46 passed (8 new, `-k health`), NEG OK vs
+  e54c974; tests/ 56 passed; G1 OK; ruff on the 2 touched files 16 = before). `read_health(adb)`
+  runs ONE read-only shell command `HEALTH_CMD` (`cat` of `/sys/class/thermal/thermal_zone*/temp`,
+  `type`, `trip_point_*_temp`, `/sys/class/power_supply/*/type|capacity`, `df -k /vendor`) in a
+  daemon thread joined for 2 s (adb timeout also 2 s). `temp_c` = hottest zone (millidegrees /1000,
+  readings outside -20..150 C dropped); `battery_pct` = first supply of type `Battery`.
+  Thresholds: `HEALTH_BASELINE_C = 50` is an ASSUMPTION (no 10-min live baseline possible in lanes):
+  warn = 60 C, stop = min(70 C, lowest trip point >= 40 C, `SHRAMKO_HEALTH_STOP_C`; env only lowers);
+  battery warn <= 15 %, stop <= 7 %. Fails closed: no readable temperature, timeout, exception or
+  unparsable output -> `state='unknown'`, `why` names it. Decision: a missing battery alone does NOT
+  make it `unknown` (Goggles 3 run from an external battery, likely no `Battery` supply); `why` then
+  says "battery not readable". NOT verified (G8 / first live session): which thermal zones and
+  power_supply entries the Goggles 3 have, whether `for`/`$(...)` work in their sh, the real idle
+  baseline (replace `HEALTH_BASELINE_C`), and the live read within 2 s. Stage 9 wires
+  `args.health_probe = lambda: deploy.read_health(adb)`.
+- [ ] 9 PC side
 
 ## Cost notes
 - Stage 1 (run 1): ~12 turns; most went to finding the import style (flat sys.path modules) and what
@@ -256,3 +271,4 @@ camera session.
 - Stage 7 (run 6): ~14 turns; most went to reading deploy/launcher/test helpers and finding which
   /data/local/tmp files our binaries write (strings scan). Cheaper: a list of on-goggles paths per
   binary kept in goggles-mods/dist, and the deploy fake already having file-existence state.
+- Stage 8 (run 7): ~13 turns; most went to reading the contract, fake adb and Adb class once; cheaper: a fake-adb handler pattern for arbitrary command output documented in fake_adb.py's docstring.

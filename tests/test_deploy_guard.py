@@ -1,5 +1,6 @@
 """Stage 4 SELinux guard (device-safety rule 4) against tests/fake_adb.py. No device is touched."""
 import os
+import re
 import struct
 import sys
 
@@ -429,3 +430,97 @@ def test_stop_never_raises():
             raise OSError('adb gone')
     log = stopped(Broken())
     assert 'RECOVERY-TEXT' in log and dg.STAYS_ON in log
+
+
+# -- stage 8: health read (contract 2) ---------------------------------------------------------
+DF_VENDOR = ('Filesystem 1K-blocks Used Available Use% Mounted on\n'
+             '/dev/block/by-name/vendor 516040 401234 114806 78% /vendor\n')
+
+
+def health_out(zones=(('45200', 'soc-thermal'),), trips=('95000',), battery=None):
+    lines = []
+    for i, (temp, typ) in enumerate(zones):
+        lines.append(f'TZ /sys/class/thermal/thermal_zone{i} {temp} {typ}')
+        lines += [f'TRIP {t}' for t in trips]
+    lines.append('PS /sys/class/power_supply/usb USB ')
+    if battery is not None:
+        lines.append(f'PS /sys/class/power_supply/battery Battery {battery}')
+    return '\n'.join(lines) + '\n' + DF_VENDOR
+
+
+def health_adb(out):
+    return FakeAdb(handlers=[(r'thermal_zone', lambda m: out)])
+
+
+@pytest.fixture
+def no_stop_env(monkeypatch):
+    monkeypatch.delenv('SHRAMKO_HEALTH_STOP_C', raising=False)
+
+
+def test_health_parses_temp_battery_space(no_stop_env):
+    adb = health_adb(health_out(zones=(('45200', 'cpu'), ('51000', 'soc')), battery=80))
+    h = dg.read_health(adb)
+    assert h['temp_c'] == 51.0 and h['battery_pct'] == 80 and h['free_vendor_kb'] == 114806
+    assert h['state'] == 'ok'
+    assert adb.calls == [dg.HEALTH_CMD]
+    assert not re.search(r'\b(rm|mv|echo [^"]*>|setprop|setenforce|devmem|reboot|mount -o)\b', dg.HEALTH_CMD)
+
+
+def test_health_warn_and_stop_thresholds(no_stop_env):
+    warn, stop = dg.health_limits()
+    assert (warn, stop) == (dg.HEALTH_BASELINE_C + 10, dg.HEALTH_BASELINE_C + 20)
+    assert dg.read_health(health_adb(health_out(zones=((str(int(warn * 1000)), 'soc'),))))['state'] == 'warn'
+    assert dg.read_health(health_adb(health_out(zones=((str(int(stop * 1000)), 'soc'),))))['state'] == 'stop'
+
+
+def test_health_trip_point_lowers_stop(no_stop_env):
+    assert dg.health_limits([62.0, 20.0, None]) == (60.0, 62.0)
+    h = dg.read_health(health_adb(health_out(zones=(('63000', 'soc'),), trips=('62000', '0'))))
+    assert h['state'] == 'stop'
+
+
+def test_health_env_lowers_stop_only(monkeypatch):
+    monkeypatch.setenv('SHRAMKO_HEALTH_STOP_C', '30')
+    assert dg.health_limits() == (30.0, 30.0)
+    monkeypatch.setenv('SHRAMKO_HEALTH_STOP_C', '500')
+    assert dg.health_limits()[1] == dg.HEALTH_BASELINE_C + 20
+
+
+def test_health_battery_levels(no_stop_env):
+    assert dg.read_health(health_adb(health_out(battery=15)))['state'] == 'warn'
+    assert dg.read_health(health_adb(health_out(battery=7)))['state'] == 'stop'
+    h = dg.read_health(health_adb(health_out()))
+    assert h['state'] == 'ok' and h['battery_pct'] is None and 'battery not readable' in h['why']
+
+
+def test_health_missing_temp_is_unknown(no_stop_env):
+    out = 'TZ /sys/class/thermal/thermal_zone0  soc\n' + DF_VENDOR    # cat failed: empty temp
+    h = dg.read_health(health_adb(out))
+    assert h['state'] == 'unknown' and h['temp_c'] is None and 'temperature' in h['why']
+    assert dg.read_health(health_adb(''))['state'] == 'unknown'
+    assert dg.read_health(health_adb('adb timed out after 2 s'))['state'] == 'unknown'
+
+
+def test_health_probe_raising_is_unknown(no_stop_env):
+    class Broken:
+        def shell(self, *a, **k):
+            raise OSError('adb gone')
+    h = dg.read_health(Broken())
+    assert h['state'] == 'unknown' and h['temp_c'] is None and 'adb gone' in h['why']
+
+
+def test_health_hang_returns_unknown_within_2s(no_stop_env, monkeypatch):
+    import threading
+    import time as real_time
+    gate = threading.Event()
+
+    class Hung:
+        def shell(self, *a, **k):
+            gate.wait(5)
+            return health_out()
+    monkeypatch.setattr(dg, 'HEALTH_TIMEOUT_S', 0.3)
+    t0 = real_time.monotonic()
+    h = dg.read_health(Hung())
+    gate.set()
+    assert real_time.monotonic() - t0 < 2.0
+    assert h['state'] == 'unknown' and 'timed out' in h['why']
