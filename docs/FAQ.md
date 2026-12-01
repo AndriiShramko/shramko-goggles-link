@@ -8,7 +8,7 @@ Unofficial project, not affiliated with or endorsed by DJI. Not legal advice. Ev
 Yes. DJI Goggles 3 is verified on real goggles, and pilots run it on firmware 01.00.1300, 1400 and 1600. Other models (Integra, Goggles 2, N3) are not supported yet: the program says what it found and leaves them as they are.
 
 ### Do I have to accept anything before it starts?
-No question, no typing. Every start shows three short lines: what the program does, the terms (free and open source, provided as is, used at your own risk) and a link to the details. Using the program means accepting those terms; the full text is in [warnings.md](warnings.md#terms-of-use).
+No question, no typing. Every start shows a short notice: what the program does, the terms (free and open source, provided as is, used at your own risk) and a link to the details. Using the program means accepting those terms; the full text is in [warnings.md](warnings.md#terms-of-use).
 
 ### What does the program change on my goggles?
 On DJI Goggles 3 it uses the goggles' service mode: root ADB in memory until power-off. While the picture runs, an injected `dji_glasses` service and SELinux permissive; when the program stops, and also when the PC goes away, the goggles' own `dji_glasses` comes back and SELinux is set back to enforcing (if that cannot be done safely, the recovery steps are printed and SELinux stays permissive until power-off). A small receiver stays in `/vendor/natartos/` and `/data/local/tmp/` until `--uninstall`. `/system` is never touched; `/vendor` is remounted read-only after each write.

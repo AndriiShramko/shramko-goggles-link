@@ -38,7 +38,7 @@ as the first lines of the window, with no question and no pause:
 
 ```
 Shramko Goggles Link 1.3.0. Works with DJI Goggles 3.
-It uses the goggles' service mode for this session; close the program and they return to the DJI screen by themselves.
+It uses the goggles' service mode until power-off; close the program and they return to the DJI screen by themselves.
 Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.
 How it works and what to know: https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/safety/
 ```
@@ -50,7 +50,7 @@ Check the details URL opens once the site lane is live.
 
 ## For the release notes
 
-The program no longer asks you to type "yes" before the first start: every start shows three short lines
+The program no longer asks you to type "yes" before the first start: every start shows a short notice
 (what it does, the terms, a link to the details) and goes straight on to the picture. All the details,
 what stays on the goggles, how to remove it and the full terms, are on one page, "How it works and safety".
 

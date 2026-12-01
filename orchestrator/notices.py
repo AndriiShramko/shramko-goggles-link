@@ -11,7 +11,7 @@ them. Importing this module must print nothing and have no side effects. Not leg
 # each fits a 120-column Windows console. The launcher logs its SHA-256 with the version.
 START = """\
 Shramko Goggles Link {version}. Works with DJI Goggles 3.
-It uses the goggles' service mode for this session; close the program and they return to the DJI screen by themselves.
+It uses the goggles' service mode until power-off; close the program and they return to the DJI screen by themselves.
 Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.
 How it works and what to know: {url}"""
 
