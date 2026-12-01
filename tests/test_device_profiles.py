@@ -178,6 +178,12 @@ def _app():
     return shramko_goggles_link
 
 
+def test_selfcheck_absent_names_the_chosen_device():
+    app = _app()
+    assert "no device named 'NO-SUCH-DEVICE' is connected" in app.absent_text('NO-SUCH-DEVICE')
+    assert 'not connected right now' in app.absent_text(None)
+
+
 def test_unknown_flag_never_starts_a_run():
     app = _app()
     assert app.check_argv([]) is None

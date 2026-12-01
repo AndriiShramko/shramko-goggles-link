@@ -256,7 +256,7 @@ def selfcheck():
             nodes = []
         m = winpnp.mode(nodes)
         if m == 'absent':
-            print('INFO  goggles: not connected right now (connect them and run the program)')
+            print(absent_text(os.environ.get('SHRAMKO_GOGGLES')))
         else:
             print('PASS  goggles on USB, mode: %s' % m)
             print(winpnp.describe(nodes))
@@ -270,6 +270,14 @@ def selfcheck():
         print('INFO  DJI USB libraries on this PC: %s' % (', '.join(goggles_usb.libusb0_dlls()) or 'none (not needed)'))
     print('selfcheck: %s' % ('PASS' if ok else 'FAIL'))
     return 0 if ok else 1
+
+
+def absent_text(chosen):
+    """Selfcheck line when no goggles are found; names the --goggles choice if one was given."""
+    if chosen:
+        return (f"INFO  goggles: no device named '{chosen}' is connected "
+                '(the DJI device lines above show the names; pass one of them to --goggles)')
+    return 'INFO  goggles: not connected right now (connect them and run the program)'
 
 
 def bind_winusb_elevated(argv):
