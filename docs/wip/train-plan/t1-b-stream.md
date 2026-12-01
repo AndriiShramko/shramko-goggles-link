@@ -114,9 +114,10 @@ same start temperature +-2 C. Record both curves here; the heat wording in t1-c 
 paused run ends measurably lower.
 
 ## Status
-- [x] 1 filler  - [x] 2 pts  - [x] 3 pile-up (6 tests in test_stream_guard.py, NEG OK vs train-1, G2 7 PASS)  - [ ] 4 fps  - [ ] 5 probe  - [ ] 6 stats
+- [x] 1 filler  - [x] 2 pts  - [x] 3 pile-up (6 tests in test_stream_guard.py, NEG OK vs train-1, G2 7 PASS)  - [x] 4 fps (3 tests in test_fps_choices.py, NEG OK, G2 PASS, SOFTWARE_FPS now 50)  - [ ] 5 probe  - [ ] 6 stats
 - [ ] 7 health pause  - [ ] 8 idle dim  - [ ] 9 stop hook
 
 ## Cost notes
 - run 1: stages 1-2 took 6 turns; reading the plan plus code in one batch was the cheapest path. Stage 2 tested via PtsClock in annexb.py.
 - run 2: stage 3 took ~17 turns; most went to designing what "age" can mean without capture times and to one G2 failure (ffmpeg refuses -r with passthrough). Running G2 right after any encoder_command change, before writing tests, would have saved two turns.
+- run 3: stage 4 took ~7 turns; reading entry points in one batch was enough. Cheaper: skip the repo-wide ruff run (244 baseline errors), lint only own files.

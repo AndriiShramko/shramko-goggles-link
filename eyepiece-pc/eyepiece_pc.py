@@ -45,7 +45,17 @@ ENCODERS = ['h264_videotoolbox', 'libx264'] if IS_MAC else ['h264_nvenc', 'h264_
 ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel',
                  'h264_videotoolbox': 'Apple VideoToolbox', 'libx264': 'processor (x264)'}
 CAPTURES = ['avfoundation'] if IS_MAC else ['ddagrab', 'gdigrab']
-SOFTWARE_FPS = 60          # x264 on the processor: 60 frames per second is what most PCs keep up with
+SOFTWARE_FPS = 50          # x264 on the processor: 50 divides the ~100 Hz panel evenly and is what most PCs keep up with
+ALLOWED_FPS = (50, 100)    # the panel runs about 100 Hz: only 50 and 100 divide it evenly
+
+
+def normalize_fps(fps):
+    """Map any old --fps value to an allowed one. Returns (fps, log line or None); 0 stays 0 (automatic)."""
+    if fps == 0 or fps in ALLOWED_FPS:
+        return fps, None
+    best = min(ALLOWED_FPS, key=lambda a: (abs(a - fps), -a))
+    return best, '--fps %d is not used any more (the panel runs about 100 Hz); using %d instead.' % (fps, best)
+
 FFMPEG_CANDIDATES = [
     bundled_exe('ffmpeg.exe'),        # frozen build: ffmpeg.exe next to the app; None in dev
     os.environ.get('SHRAMKO_FFMPEG', ''),
@@ -468,7 +478,10 @@ def run(args, log=print):
     total = dict(sent=0, shown=0, sessions=0)
     tried = []
     for capture, encoder in pipelines:
-        fps = args.fps or (SOFTWARE_FPS if encoder == 'libx264' else 100)
+        fps, fps_note = normalize_fps(args.fps)
+        if fps_note:
+            log(fps_note)
+        fps = fps or (SOFTWARE_FPS if encoder == 'libx264' else 100)
         tried.append('%s+%s' % (capture, encoder))
         log('Streaming with %s (%s), %d frames per second.' % (ENCODER_NAMES.get(encoder, encoder), capture, fps))
         quick_fails = 0
@@ -524,8 +537,9 @@ def parse_args(argv=None):
     p.add_argument('--zoom', type=float, default=1.0,
                    help='zoom into the centre of the screen so it looks bigger in the goggles '
                         '(1 = whole screen, 1.5 = 1.5x, 2 = half the screen filling the view)')
-    p.add_argument('--fps', type=int, default=0, choices=(0, 60, 75, 90, 100, 120),
-                   help='0 = automatic (100 on a graphics card encoder, 60 on the processor)')
+    p.add_argument('--fps', type=int, default=0, choices=(0, 50, 60, 75, 90, 100, 120),
+                   help='0 = automatic (100 on a graphics card encoder, 50 on the processor); '
+                        'only 50 and 100 are used, 60/75/90/120 are mapped to the nearest')
     p.add_argument('--mbit', type=int, default=40)
     p.add_argument('--keyframe-seconds', type=int, default=1)
     p.add_argument('--frames', type=int, default=0, help='stop after N frames (testing)')
