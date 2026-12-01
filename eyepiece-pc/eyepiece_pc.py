@@ -33,8 +33,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
-from annexb import AccessUnitSplitter, is_idr  # noqa: E402
+from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
+from health import IDLE_TEXT, HealthMonitor, IdleWatch, make_pause_frame, windows_input_idle_s  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
@@ -45,7 +46,17 @@ ENCODERS = ['h264_videotoolbox', 'libx264'] if IS_MAC else ['h264_nvenc', 'h264_
 ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel',
                  'h264_videotoolbox': 'Apple VideoToolbox', 'libx264': 'processor (x264)'}
 CAPTURES = ['avfoundation'] if IS_MAC else ['ddagrab', 'gdigrab']
-SOFTWARE_FPS = 60          # x264 on the processor: 60 frames per second is what most PCs keep up with
+SOFTWARE_FPS = 50          # x264 on the processor: 50 divides the ~100 Hz panel evenly and is what most PCs keep up with
+ALLOWED_FPS = (50, 100)    # the panel runs about 100 Hz: only 50 and 100 divide it evenly
+
+
+def normalize_fps(fps):
+    """Map any old --fps value to an allowed one. Returns (fps, log line or None); 0 stays 0 (automatic)."""
+    if fps == 0 or fps in ALLOWED_FPS:
+        return fps, None
+    best = min(ALLOWED_FPS, key=lambda a: (abs(a - fps), -a))
+    return best, '--fps %d is not used any more (the panel runs about 100 Hz); using %d instead.' % (fps, best)
+
 FFMPEG_CANDIDATES = [
     bundled_exe('ffmpeg.exe'),        # frozen build: ffmpeg.exe next to the app; None in dev
     os.environ.get('SHRAMKO_FFMPEG', ''),
@@ -136,7 +147,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     else:
         cmd += ['-f', 'lavfi', '-i', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1' % (display, fps),
                 '-vf', 'hwdownload,format=bgra,' + fit]
-    cmd += ['-r', str(fps), '-fps_mode', 'cfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s)
+    # passthrough, not cfr: when capture falls behind (GPU load) cfr inserted duplicates for the
+    # missed time and the encoder drained that backlog later (35 s lag in the recon). The grabber
+    # already runs at the target rate, so passthrough sends each captured picture once (no -r:
+    # ffmpeg refuses -r together with passthrough; the input's rate sets the encoder's).
+    cmd += ['-fps_mode', 'passthrough', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s)
     cmd += ['-flush_packets', '1']
     if frames:
         cmd += ['-frames:v', str(frames)]
@@ -156,7 +171,60 @@ def probe(ffmpeg, source, capture, encoder, fps, display):
     except OSError as e:
         return False, str(e)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
-    return r.returncode == 0, ' | '.join(err.splitlines()[-3:])
+    return r.returncode == 0, ' | '.join(error_lines(err))
+
+
+def error_lines(text):
+    """First 3 lines that name an error, plus the last line (the generic summary)."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    hits = [ln for ln in lines if any(w in ln.lower() for w in ('error', 'failed', 'cannot'))][:3]
+    if lines and lines[-1] not in hits:
+        hits.append(lines[-1])
+    return hits
+
+
+ENCODER_VENDOR = {'h264_nvenc': 'nvidia', 'h264_amf': 'amd', 'h264_qsv': 'intel'}
+
+
+def encoder_possible(encoder, adapter_names):
+    """False when the PC has adapters and none of them is of the encoder's vendor."""
+    vendor = ENCODER_VENDOR.get(encoder)
+    if not vendor or not adapter_names:
+        return True
+    return any(vendor in n.lower() for n in adapter_names)
+
+
+def _adapter_names():
+    try:
+        import winpnp
+        return winpnp.display_adapters()
+    except Exception:  # noqa: BLE001
+        return []
+
+
+class FrameWindow:
+    """All EP_FRAME reports of the last `seconds`: latency percentiles and the shown rate."""
+
+    def __init__(self, seconds=3.0):
+        self.seconds = seconds
+        self.items = []          # (arrival time, latency ms)
+
+    def add(self, now, t_recv, t_shown):
+        self.items.append((now, (t_shown - t_recv) / 1000.0))
+        cut = now - self.seconds
+        while self.items and self.items[0][0] < cut:
+            self.items.pop(0)
+
+    @staticmethod
+    def _pct(sorted_vals, q):
+        if not sorted_vals:
+            return 0.0
+        return sorted_vals[min(len(sorted_vals) - 1, int(q * len(sorted_vals)))]
+
+    def summary(self):
+        lat = sorted(v for _, v in self.items)
+        return dict(lat_p50_ms=self._pct(lat, 0.50), lat_p95_ms=self._pct(lat, 0.95),
+                    shown_fps=len(lat) / self.seconds)
 
 
 def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=None, log=print):
@@ -166,9 +234,13 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
     if source == 'test':
         captures = ['test']
     found = False
+    names = _adapter_names()
     for capture in captures:
         for encoder in encoders:
             fps = SOFTWARE_FPS if encoder == 'libx264' else 100
+            if source != 'test' and not want_encoder and not encoder_possible(encoder, names):
+                log('  skip %-10s: no %s graphics adapter' % (encoder, ENCODER_VENDOR[encoder]))
+                continue
             ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
             log('  try %-8s + %-10s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
             if ok:
@@ -176,6 +248,138 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
                 yield capture, encoder
         if found and not want_capture:
             return          # the first grabber that works is enough; the second is only a fallback
+
+
+FRESH_PERIODS = 2          # never send a picture older than 2 frame periods
+GUARD_FPS = 105            # encoder output above this rate means it is draining a backlog
+GUARD_WINDOW_S = 3
+GUARD_WINDOWS = 2          # consecutive windows above GUARD_FPS before the pipeline restarts
+
+
+class FreshQueue:
+    """Access units from the encoder reader thread to the sender; stale ones are dropped.
+
+    Age of a queued AU = max(time since it left the encoder, newer AUs queued x frame period):
+    the grabber runs at the target rate, so pictures are at least one period apart. A dropped
+    picture breaks the reference chain (1 reference frame), so after a drop everything up to the
+    next IDR is skipped. A late IDR is sent only when nothing newer is queued. If no IDR comes
+    within 2 keyframe periods the pipeline is restarted
+    (a running ffmpeg cannot be asked for an IDR).
+    """
+
+    END = object()
+
+    def __init__(self, fps, keyframe_s, clock=time.monotonic):
+        self.period = 1.0 / fps
+        self.limit = FRESH_PERIODS * self.period
+        self.idr_wait_max = 2 * max(keyframe_s, 1)
+        self.clock = clock
+        self.cond = threading.Condition()
+        self.items = []
+        self.closed = False
+        self.pileup = False
+        self.need_idr = False
+        self.idr_wait_since = None
+        self.dropped = 0
+
+    def put(self, item, key, t=None):
+        with self.cond:
+            self.items.append((item, key, self.clock() if t is None else t))
+            self.cond.notify()
+
+    def close(self):
+        with self.cond:
+            self.closed = True
+            self.cond.notify()
+
+    def pick(self, now):
+        """Return (item, key) to send now, or None; drops stale AUs on the way."""
+        while self.items:
+            item, key, t = self.items[0]
+            newer = len(self.items) - 1
+            age = max(now - t, now - self.items[-1][2] + newer * self.period)
+            del self.items[0]
+            # a late IDR still goes out when nothing newer is queued: it is the freshest picture
+            # there is and it restores the reference chain
+            late = age > self.limit + 1e-9 and not (key and newer == 0)
+            if late or (self.need_idr and not key):
+                self.dropped += 1
+                if not self.need_idr:
+                    self.need_idr, self.idr_wait_since = True, now
+                continue
+            if key:
+                self.need_idr, self.idr_wait_since = False, None
+            return item, key
+        return None
+
+    def need_restart(self, now):
+        return self.need_idr and now - self.idr_wait_since > self.idr_wait_max
+
+    def get(self, timeout=0.5):
+        """Block until an AU can be sent; None on timeout, END when the encoder has stopped."""
+        with self.cond:
+            while True:
+                got = self.pick(self.clock())
+                if got is not None:
+                    return got
+                if self.closed:
+                    return self.END
+                if not self.cond.wait(timeout):
+                    return None
+
+
+class PileUpGuard:
+    """Fires when the encoder delivers more than GUARD_FPS for GUARD_WINDOWS windows in a row."""
+
+    def __init__(self, limit_fps=GUARD_FPS, window_s=GUARD_WINDOW_S, windows=GUARD_WINDOWS):
+        self.limit, self.window, self.windows = limit_fps, window_s, windows
+        self.start = None
+        self.n = 0
+        self.streak = 0
+        self.fired = 0
+
+    def count(self, now):
+        """Count one AU leaving the encoder at `now`; True when the guard fires."""
+        fire = False
+        if self.start is None:
+            self.start = now
+        while now - self.start >= self.window:
+            self.streak = self.streak + 1 if self.n / self.window > self.limit else 0
+            self.n = 0
+            self.start += self.window
+            if self.streak >= self.windows:
+                self.streak = 0
+                self.fired += 1
+                fire = True
+        self.n += 1
+        return fire
+
+
+def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic):
+    """Thread: split the encoder output into AUs, strip filler, stamp pts, queue them."""
+    splitter = AccessUnitSplitter()
+
+    def queue(units):
+        for au in units:
+            now = clock()
+            key = is_idr(au)
+            au, cut = strip_filler(au)
+            stats['filler_bytes'] += cut
+            if guard.count(now):
+                fq.pileup = True
+            fq.put((au, pts_clock.next()), key, now)
+
+    try:
+        while True:
+            chunk = stdout.read(1 << 16)
+            if not chunk:
+                break
+            queue(splitter.feed(chunk))
+        queue(splitter.flush())
+    except (OSError, ValueError) as e:
+        stats['reader_err'] = str(e)
+    finally:
+        fq.close()
 
 
 class OpentrackForwarder:
@@ -207,12 +411,14 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             if mtype == ep.EP_POSE:
                 pose = ep.parse_pose(payload)
                 stats['pose'] = pose
+                stats['pose_t'] = time.monotonic()
                 opentrack.send(pose)
             elif mtype == ep.EP_FRAME:
                 fr = ep.parse_frame(payload)
                 stats['shown'] += 1
                 stats['dropped'] = fr['dropped']
                 stats['decode_us'] = fr['decode_us']
+                stats['window'].add(time.monotonic(), fr['t_recv'], fr['t_shown'])
             elif mtype == ep.EP_INFO:
                 stats['info'] = ep.parse_info(payload)
             elif mtype == ep.EP_LOG:
@@ -223,6 +429,15 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                     on_log(line)
     stats['lost'] = True
     stop.set()
+
+
+def stats_tail(stats, w):
+    """Second half of the 3 s stats line; carries the health state when a monitor feeds stats."""
+    tail = (" | send %.1f fps | lat p50 %.1f p95 %.1f ms | shown %.1f fps | paused %s"
+            % (stats['send_fps'], w['lat_p50_ms'], w['lat_p95_ms'], w['shown_fps'], stats['paused']))
+    if stats.get('health') is not None:
+        tail += f" | health {stats['health']}"
+    return tail
 
 
 def session(args, ffmpeg, capture, encoder, fps):
@@ -240,7 +455,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         raise GogglesLost('cannot reach the receiver in the goggles (%s)' % e)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     sock.settimeout(None)
-    stats = dict(sent=0, keys=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
+    stats = dict(window=FrameWindow(), paused=False, sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
                  goggles_log=[], lost=False)
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
@@ -255,20 +470,62 @@ def session(args, ffmpeg, capture, encoder, fps):
         t.start()
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                                 creationflags=NO_WINDOW)
-        splitter = AccessUnitSplitter()
+        fq = FreshQueue(fps, args.keyframe_seconds)
+        feeder = threading.Thread(target=encoder_reader,
+                                  args=(proc.stdout, fq, PileUpGuard(), stats, PtsClock()), daemon=True)
+        feeder.start()
         t0 = time.monotonic()
         last = t0
         confirmed = False
+        monitor = getattr(args, 'health_monitor', None)
+        pause_au = getattr(args, 'pause_frame', None)
+        pause_clock = PtsClock()
+        last_pause_send = 0.0
+        idle = getattr(args, 'idle_watch', None)
+        idle_au = getattr(args, 'idle_frame', None)
+        pose_seen = None
         while not stop.is_set():
-            chunk = proc.stdout.read(1 << 16)
-            if not chunk:
+            item = fq.get(0.5)
+            if monitor is not None:
+                stats['health'] = monitor.health
+            if idle is not None:
+                if stats.get('pose_t') != pose_seen:
+                    pose_seen = stats.get('pose_t')
+                    idle.pose(stats['pose'], pose_seen)
+                idle.poll()
+            heat = monitor is not None and monitor.paused
+            idled = idle is not None and idle.paused
+            if heat or idled:
+                # no video while paused; the dark frame goes out once a second
+                stats['paused'] = 'health' if heat else 'idle'
+                fq.need_idr, fq.idr_wait_since = True, time.monotonic()
+                item = None if item is not FreshQueue.END else item
+                au = pause_au if heat else (idle_au or pause_au)
+                if au and time.monotonic() - last_pause_send >= 1.0:
+                    sock.sendall(ep.video_msg(au, pause_clock.next(), True))
+                    last_pause_send = time.monotonic()
+            else:
+                stats['paused'] = False
+            if item is FreshQueue.END:
+                if stats.get('reader_err'):
+                    result['err'] = stats['reader_err']
                 break
-            for au in splitter.feed(chunk):
-                key = is_idr(au)
-                sock.sendall(ep.video_msg(au, int(time.monotonic() * 1e6), key))
+            if fq.pileup:
+                args.on_stats(f'pile-up guard: the encoder delivered over {GUARD_FPS} fps for '
+                              f'{GUARD_WINDOW_S * GUARD_WINDOWS} s, restarting the pipeline')
+                result['reason'], result['err'] = 'restart', 'pile-up guard'
+                break
+            if fq.need_restart(time.monotonic()):
+                args.on_stats('no keyframe after dropping late frames, restarting the pipeline')
+                result['reason'], result['err'] = 'restart', 'no keyframe after drop'
+                break
+            if item is not None:
+                (au, pts), key = item
+                sock.sendall(ep.video_msg(au, pts, key))
                 stats['sent'] += 1
                 stats['keys'] += key
                 stats['bytes'] += len(au)
+            stats['stale_dropped'] = fq.dropped
             now = time.monotonic()
             if not confirmed and stats['shown'] >= 30:
                 confirmed = True
@@ -278,9 +535,15 @@ def session(args, ffmpeg, capture, encoder, fps):
                 break
             if now - last >= 3:
                 dt = now - last
-                line = ("send %5.1f fps avg | %5.1f Mbit/s | keys %d | shown %d dropped %d decode %dus"
+                line = ("send %5.1f fps avg | %5.1f Mbit/s | keys %d | late-dropped %d | shown %d dropped %d"
+                        " decode %dus"
                         % (stats['sent'] / max(now - t0, 1e-6), stats['bytes'] * 8 / dt / 1e6, stats['keys'],
-                           stats['shown'], stats['dropped'], stats['decode_us']))
+                           stats['stale_dropped'], stats['shown'], stats['dropped'], stats['decode_us']))
+                w = stats['window'].summary()
+                stats.update(w)
+                stats['send_fps'] = (stats['sent'] - stats.get('sent_prev', 0)) / dt
+                stats['sent_prev'] = stats['sent']
+                line += stats_tail(stats, w)
                 args.on_stats(line)
                 stats['bytes'] = 0
                 last = now
@@ -309,14 +572,51 @@ def session(args, ffmpeg, capture, encoder, fps):
 
 
 def run(args, log=print):
-    """Keep the picture in the goggles: pick a working pipeline, restart it when capture stops."""
+    """Keep the picture in the goggles: pick a working pipeline, restart it when capture stops.
+
+    ``args.on_stop`` (callable or None) is called once before this returns or raises.
+    """
+    try:
+        return _run(args, log)
+    finally:
+        monitor = getattr(args, 'health_monitor', None)
+        if monitor is not None:
+            monitor.close()
+        on_stop = getattr(args, 'on_stop', None)
+        if on_stop is not None:
+            try:
+                on_stop()
+            except Exception as e:  # the hook must not hide the original error
+                log('Stop hook failed: %s' % e)
+
+
+def _run(args, log=print):
     ffmpeg = find_ffmpeg(args.ffmpeg)
     log('Choosing how to grab and encode the screen on this PC...')
     pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log)
     total = dict(sent=0, shown=0, sessions=0)
     tried = []
+    probe_fn = getattr(args, 'health_probe', None)
+    if probe_fn is not None:
+        args.health_monitor = HealthMonitor(probe_fn, log=log)
+        args.pause_frame = make_pause_frame(ffmpeg)
+        if args.pause_frame is None:
+            log('Could not make the pause picture; the picture will stop without a message when paused.')
+        args.health_monitor.start()
+    idle_min = getattr(args, 'idle_minutes', 0) or 0
+    if idle_min > 0 and getattr(args, 'idle_watch', None) is None:
+        if not getattr(args, 'headtrack', False):
+            log('Idle dim needs head tracking (--headtrack); without it the picture never dims.')
+        elif windows_input_idle_s() is None:
+            log('Idle dim: keyboard/mouse idle time is not readable here, the picture never dims.')
+        else:
+            args.idle_watch = IdleWatch(idle_min, log=log)
+            args.idle_frame = make_pause_frame(ffmpeg, text=IDLE_TEXT)
     for capture, encoder in pipelines:
-        fps = args.fps or (SOFTWARE_FPS if encoder == 'libx264' else 100)
+        fps, fps_note = normalize_fps(args.fps)
+        if fps_note:
+            log(fps_note)
+        fps = fps or (SOFTWARE_FPS if encoder == 'libx264' else 100)
         tried.append('%s+%s' % (capture, encoder))
         log('Streaming with %s (%s), %d frames per second.' % (ENCODER_NAMES.get(encoder, encoder), capture, fps))
         quick_fails = 0
@@ -329,6 +629,10 @@ def run(args, log=print):
                 return total
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'))
+            if r['reason'] == 'restart':
+                log(f"Restarting the screen capture ({r['err']}).")
+                time.sleep(0.2)
+                continue
             if r['reason'] == 'blind':
                 log('The goggles received %d frames but showed none with this encoder - trying the next one.'
                     % r['sent'])
@@ -368,12 +672,16 @@ def parse_args(argv=None):
     p.add_argument('--zoom', type=float, default=1.0,
                    help='zoom into the centre of the screen so it looks bigger in the goggles '
                         '(1 = whole screen, 1.5 = 1.5x, 2 = half the screen filling the view)')
-    p.add_argument('--fps', type=int, default=0, choices=(0, 60, 75, 90, 100, 120),
-                   help='0 = automatic (100 on a graphics card encoder, 60 on the processor)')
+    p.add_argument('--fps', type=int, default=0, choices=(0, 50, 60, 75, 90, 100, 120),
+                   help='0 = automatic (100 on a graphics card encoder, 50 on the processor); '
+                        'only 50 and 100 are used, 60/75/90/120 are mapped to the nearest')
     p.add_argument('--mbit', type=int, default=40)
     p.add_argument('--keyframe-seconds', type=int, default=1)
     p.add_argument('--frames', type=int, default=0, help='stop after N frames (testing)')
     p.add_argument('--headtrack', action='store_true', help='ask goggles for head pose')
+    p.add_argument('--idle-minutes', type=float, default=10.0,
+                   help='dim the picture after this long without keyboard/mouse input and head '
+                        'motion (needs --headtrack; 0 disables)')
     p.add_argument('--opentrack-port', type=int, default=4242, help='0 disables')
     p.add_argument('--encoder', choices=ALL_ENCODERS, default=os.environ.get('SHRAMKO_ENCODER') or None,
                    help='force one encoder instead of trying them in order')

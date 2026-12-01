@@ -48,6 +48,21 @@ Only fixes the recon measured; the GPU-scale pipeline and AU framing belong to T
    `pile-up guard`. Write the decision and why here.
    Ready: `tests/test_stream_guard.py` with a fake AU source that stalls 2 s then bursts: no AU older
    than the limit is sent and the guard fires once. Lead repeats the RTX-load run in G8.
+   **Decision (run 2): both, layered.** (1) `-fps_mode passthrough` removes the source of the backlog
+   (cfr inserted duplicates for time lost under load, then the encoder drained them); `-r` had to go
+   (ffmpeg refuses `-r` with passthrough), the grabber's `framerate` sets the rate. (2) A reader thread
+   (`encoder_reader`) drains ffmpeg stdout continuously into `FreshQueue`; the sender drops an AU whose
+   age > 2 periods, age = max(time since it left ffmpeg, newer queued AUs x period) (pictures are
+   >= 1 period apart under passthrough). After a drop it skips to the next IDR (1 reference frame, a
+   skipped P breaks the chain); a late IDR still goes when nothing newer is queued. A running ffmpeg
+   cannot be asked for an IDR, so with keyframes every `--keyframe-seconds` the worst freeze is one
+   keyframe period; no IDR within 2 periods -> restart. (3) `PileUpGuard` counts AUs leaving ffmpeg
+   (not sent AUs: the drop rule caps the send rate, so a backlog drain is only visible at the encoder
+   output): > 105 fps in 2 consecutive 3 s windows -> log `pile-up guard`, session reason `restart`.
+   Limit of what is proven: raw H.264 has no capture times, so a slow drain at e.g. 125 fps with an
+   empty queue is invisible to (2) and is cut only by (3) after 6 s; T2's AU framing can carry capture
+   time. Risk for G8: a USB hiccup > 20 ms now costs a freeze up to 1 s instead of a lag; the log
+   line shows `late-dropped N`.
 4. **fps 100 / 50 only** (by spec). `--fps` choices `0, 50, 100`; 60/75/90/120 map to the nearest
    allowed with one log line (old command lines keep working).
    Ready: unit test of the mapping.
@@ -77,6 +92,17 @@ Only fixes the recon measured; the GPU-scale pipeline and AU framing belong to T
    Decide the thresholds from the pose noise in a live log and record them. Option `--idle-minutes 0`
    disables.
    Ready: unit test with scripted input/pose timelines.
+   **Decision (run 6): no live pose log exists and live runs are banned in this lane, so the noise is
+   not measured; the design makes the threshold tolerant of unknown noise.** `health.IdleWatch`:
+   still = yaw and pitch within 2 deg of an anchor pose (not sample-to-sample: slow drift and jitter
+   below 2 deg peak-to-peak never count as motion); a move beyond re-anchors. Dim after
+   `--idle-minutes` (default 10, float, 0 disables) of both no input and no motion; resume at once
+   on input or motion. Fails open (never dims): no pose for > 5 s (head tracking off: without
+   `--headtrack` it is not even created, one log line), input idle unreadable (macOS), callers that
+   do not set `idle_minutes` (orchestrator). Noise above 2 deg only means the picture never dims.
+   Own dark frame text "Paused: no input - move the mouse or your head to resume"; heat pause wins
+   when both apply; `stats['paused']` is `'health'`, `'idle'` or False. G8 item 4 must log pose
+   jitter of goggles lying still for 10 min (peak-to-peak yaw/pitch) and confirm 2 deg.
 9. **Stop hook** (by spec, contract 3). `run` calls `args.on_stop()` once in `finally`.
    Ready: unit test: exception in session -> hook called exactly once.
 
@@ -99,7 +125,14 @@ same start temperature +-2 C. Record both curves here; the heat wording in t1-c 
 paused run ends measurably lower.
 
 ## Status
-- [ ] 1 filler  - [ ] 2 pts  - [ ] 3 pile-up  - [ ] 4 fps  - [ ] 5 probe  - [ ] 6 stats
-- [ ] 7 health pause  - [ ] 8 idle dim  - [ ] 9 stop hook
+- [x] 1 filler  - [x] 2 pts  - [x] 3 pile-up (6 tests in test_stream_guard.py, NEG OK vs train-1, G2 7 PASS)  - [x] 4 fps (3 tests in test_fps_choices.py, NEG OK, G2 PASS, SOFTWARE_FPS now 50)  - [x] 5 probe  - [x] 6 stats (4 tests in test_probe_stats.py, NEG OK, G2 PASS; paused flag exists, set by stage 7)
+- [x] 7 health pause (health.py, 6 tests in test_health_pause.py, NEG OK on hook tests, G2 PASS; sender sends dark frame 1/s while paused, resume skips to next IDR; pause frame via separate libx264 encode, G8 item 5 decides fallback)  - [x] 8 idle dim (IdleWatch in health.py, 7 tests in test_idle_dim.py, NEG OK vs stage-7 HEAD, G2 7 PASS, 31 tests pass; pose noise threshold unmeasured, G8 item 4)  - [x] 9 stop hook (run wraps _run, 2 tests)
 
 ## Cost notes
+- run 1: stages 1-2 took 6 turns; reading the plan plus code in one batch was the cheapest path. Stage 2 tested via PtsClock in annexb.py.
+- run 2: stage 3 took ~17 turns; most went to designing what "age" can mean without capture times and to one G2 failure (ffmpeg refuses -r with passthrough). Running G2 right after any encoder_command change, before writing tests, would have saved two turns.
+- review fix (health in on_stats line): ~8 turns; most went to telling new ruff findings from the baseline. Cheaper: a script that diffs ruff output of changed files against HEAD.
+- run 3: stage 4 took ~7 turns; reading entry points in one batch was enough. Cheaper: skip the repo-wide ruff run (244 baseline errors), lint only own files.
+- run 4: stages 5-6 took ~6 turns; one batch of reads, one python patch script. Cheaper: nothing obvious.
+- run 5: stages 7+9 took ~8 turns; a stray `cat > /dev/null` hung a call for 120 s. Cheaper: never leave stdin-reading commands in a batch.
+- run 6: stage 8 took ~10 turns; most went to searching for a live pose log that does not exist. Cheaper: the plan should say up front that think-stage thresholds needing live data are decided as fail-open defaults and handed to G8.
