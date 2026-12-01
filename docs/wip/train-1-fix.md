@@ -160,8 +160,18 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   refusal (`_refuse`, nothing recorded, zero writes on every path). Tests
   `test_permissive_bytes_but_kernel_enforcing_is_refused`, `test_deploy_permissive_bytes_kernel_enforcing_never_writes`
   (NEG OK vs 0eeb042: old code wrote `devmem 0x17B6649 8 0x01`).
-- [ ] R2 device pick: stock Goggles 3 layout = Integra's -> Integra picked and WinUSB bound before the
-  verdict (Findings D10 device-safety).
+- [x] R2 device pick (Findings "D10 device safety"): stock Goggles 3 layout = Integra's -> both
+  `not_zv902`, Integra picked, WinUSB bound on its MI_04 before the verdict. Fix: (b) `classify_usb`
+  trusts a `Goggles3` bus name over the RNDIS/storage layout (adb still behind model_gate getprop);
+  (a) `Goggles.open` raises `NotGoggles3` for a `not_zv902` pick before any open (launcher -> Fatal
+  "nothing sent, driver not changed"), `NoDriver.verdict` carries the pick's verdict and the launcher
+  calls `setup_winusb` only for `zv902`/`unknown`; the service-mode ADB bind is behind `_bind_allowed`.
+  (c) scenes `both_stock_integra_first` / `both_stock_g3_first` (real bus names, MI_04 without
+  driver): old code FAIL both (Integra first: setup on the Integra's MI_04 `8&INT&0&0004`, then
+  refused; G3 first: setup on the G3, then refused as "unknown device"), new PASS both, Integra gets
+  nothing, setup only on the G3 MI_04; full simulation rc 0. Unit tests in `tests/test_device_profiles.py`
+  (NEG OK vs df064b5, 3 fail). 159 passed. NOT verified live (no live runs in this stage): both
+  devices in stock mode on the owner's USB.
 
 ## Findings
 
@@ -219,3 +229,6 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
 - Fix-round review (~9 replies): most went to reading the 2.6k-line diff (deploy_goggles3 and
   eyepiece_pc alone are 1.4k); neg controls of the stream tests vs 9c7882b only hit import errors.
   Cheaper: a per-defect file list in the status file and tests that keep the old API importable.
+- Review-problems stage R1/R2 (~20 replies): most turns went to reading the simulation harness
+  (Scene/per_node/fake_setup wiring) to build the both-stock scenes. Cheaper: a short docstring map at
+  the top of `scripts/simulate_waiting.py` on how to add a WinUSB per-node scene.

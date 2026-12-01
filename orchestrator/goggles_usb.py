@@ -40,11 +40,24 @@ class NotConnected(RuntimeError):
 
 
 class NoDriver(RuntimeError):
-    """The goggles are connected but the DUML interface has no usable driver."""
+    """The goggles are connected but the DUML interface has no usable driver.
 
-    def __init__(self, instance_id, why):
+    verdict: device_profiles.classify_usb verdict of the device it was raised for ('zv902' or
+    'unknown'; open never raises it for 'not_zv902'). A driver may be set up only for those."""
+
+    def __init__(self, instance_id, why, verdict='unknown'):
         RuntimeError.__init__(self, why)
         self.instance_id = instance_id
+        self.verdict = verdict
+
+
+class NotGoggles3(RuntimeError):
+    """The only DJI device on USB is known from PnP data as another model: it is not opened, no
+    packet and no driver change goes to it (device-safety rule 2)."""
+
+    def __init__(self, bus_name, code):
+        RuntimeError.__init__(self, 'DJI device %s is not a Goggles 3' % (bus_name or '2CA3:0020'))
+        self.bus_name, self.code = bus_name, code
 
 
 class UsbBusy(RuntimeError):
@@ -367,9 +380,15 @@ class Goggles:
             raise NotConnected('goggles not found (VID 0x2CA3 PID 0x0020) - plugged in?')
         nodes = dev['nodes']
         n_dji = sum(1 for d in winpnp.dji_devices(all_nodes))
+        if dev['verdict'] == 'not_zv902':
+            raise NotGoggles3(dev['bus_name'], dev['code'])
         if winpnp.mode(nodes) == 'adb':
             return cls([], adb_mode=True, driver='adb', n_devices=1)
-        g = cls._open_windows(nodes, wanted, dev['bus_name'], n_dji > 1)
+        try:
+            g = cls._open_windows(nodes, wanted, dev['bus_name'], n_dji > 1)
+        except NoDriver as e:
+            e.verdict = dev['verdict']
+            raise
         cls._mark(g.links, dev['code'], dev['verdict'], dev['bus_name'])
         return g
 

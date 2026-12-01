@@ -496,6 +496,23 @@ def refuse_service_mode(info):
                     f'  {prof.why}\n  {device_profiles.SUPPORTED_TEXT} Nothing was changed on the device.')
 
 
+def not_goggles3_text(bus_name, code):
+    """The refusal for a DJI device known from PnP data as another model (nothing sent, no driver change)."""
+    import device_profiles
+    prof = device_profiles.lookup(code)
+    name = prof.name if code else 'The DJI device %s' % (bus_name or '2CA3:0020')
+    return (f'{name} found on USB: it is not a DJI Goggles 3, so this program does not touch it.\n'
+            f'  {device_profiles.SUPPORTED_TEXT} Nothing was sent to it and its USB driver was not changed.\n'
+            '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
+
+
+def _bind_allowed(nodes):
+    """Service-mode driver setup only on a device PnP calls Goggles 3 or cannot classify."""
+    import winpnp
+    devs = winpnp.dji_devices(nodes)
+    return not devs or devs[0]['verdict'] in ('zv902', 'unknown')
+
+
 def reach_service_mode(adb, first=True):
     """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in."""
     import device_profiles
@@ -550,7 +567,8 @@ def reach_service_mode(adb, first=True):
                 say('Service mode is on. Waiting for Windows to attach it (the first time can take a minute)...')
             waited = time.monotonic() - adb_since
             node = next((n for n in nodes if n['mi'] == 2), None)
-            if node and waited > 20 and not adb_bound and (node['problem'] or not node['service']):
+            if node and waited > 20 and not adb_bound and (node['problem'] or not node['service']) \
+                    and _bind_allowed(nodes):
                 adb_bound = True       # older Windows without the in-box ADB entry: bind WinUSB ourselves
                 log_only('ADB interface has no driver:\n' + winpnp.describe(nodes))
                 setup_winusb(node['id'], 'ADB Device', 'service-mode interface')
@@ -569,7 +587,11 @@ def reach_service_mode(adb, first=True):
             g = goggles_usb.Goggles.open()
         except goggles_usb.NotConnected:
             continue
+        except goggles_usb.NotGoggles3 as e:
+            raise Fatal(not_goggles3_text(e.bus_name, e.code)) from None
         except goggles_usb.NoDriver as e:
+            if e.verdict not in ('zv902', 'unknown'):     # never a driver change on another model
+                raise Fatal(not_goggles3_text(winpnp.goggles_name(nodes), None)) from None
             # Right after plugging in, Windows is still attaching the interfaces and installing its
             # own drivers (on a PC that sees the goggles for the first time this takes a while).
             # Acting on a half-built device list would ask for a driver setup nobody needs.

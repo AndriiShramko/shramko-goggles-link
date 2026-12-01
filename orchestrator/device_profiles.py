@@ -71,7 +71,10 @@ class TwoGoggles(RuntimeError):
 
 # Interface tags (from Windows PnP or USB descriptors): 'rndis', 'storage', 'adb', 'serial', 'bulk'.
 # Goggles 2 / Integra (ZV900/ZV901) show MI_00 RNDIS + MI_02 mass storage + bulk MI_03..07 and no ADB;
-# Goggles 3 shows bulk MI_03..07 in stock mode and MI_00 serial + MI_02 ADB in service mode.
+# Goggles 3 shows MI_00 serial + MI_02 ADB in service mode; in stock mode some firmware shows bulk
+# MI_03..07 only and some (seen train-1-fix 16:07, bus name Goggles3-753XN9N702FSPF) the same RNDIS +
+# storage + bulk layout as the Integra. So that layout alone does not say "not Goggles 3": the bus name
+# decides, and adb is still guarded by model_gate (getprop e3t_zv902).
 def _name_code(bus_name):
     """Model code read from the USB product / bus name, or None."""
     low = (bus_name or '').split('-')[0].lower().replace(' ', '').replace('_', '')
@@ -94,10 +97,10 @@ def classify_usb(bus_name, tags):
     (it may get the identity request 00/ff only)."""
     code = _name_code(bus_name)
     bridge_layout = tags.get(0) == 'rndis' or tags.get(2) == 'storage'
-    if bridge_layout:
-        return (code if code != 'zv902' else None), 'not_zv902'
     if code == 'zv902':
         return code, 'zv902'
+    if bridge_layout:
+        return code, 'not_zv902'
     if code:
         return code, 'not_zv902'
     return None, 'unknown'

@@ -62,7 +62,9 @@ def test_classify_usb_from_name_and_layout():
     assert dp.classify_usb('Goggles3-123ABC', G3_STOCK) == ('zv902', 'zv902')
     assert dp.classify_usb('Goggles 3', {0: 'serial', 2: 'adb'}) == ('zv902', 'zv902')
     # the layout of Goggles 2 / Integra wins over any name: never treated as Goggles 3
-    assert dp.classify_usb('Goggles3-123ABC', INTEGRA_LAYOUT) == (None, 'not_zv902')
+    # this Goggles 3 firmware shows the Integra's layout in stock mode: the bus name decides
+    assert dp.classify_usb('Goggles3-753XN9N702FSPF', INTEGRA_LAYOUT) == ('zv902', 'zv902')
+    assert dp.classify_usb('e3t-5VPDKCA00399NQ', INTEGRA_LAYOUT) == (None, 'not_zv902')
     assert dp.classify_usb('Goggles-XYZ', INTEGRA_LAYOUT) == (None, 'not_zv902')
     assert dp.classify_usb('GogglesIntegra-1', G3_STOCK) == ('zv901', 'not_zv902')
     assert dp.classify_usb('GogglesN3-1', G3_STOCK) == ('zv300', 'not_zv902')
@@ -97,6 +99,32 @@ def test_pick_device_prefers_goggles3_over_integra_listed_first():
     assert winpnp.pick_device(nodes, bus_name='nope') is None
     # a lone Integra is still taken (to be refused with a message), it is marked not_zv902
     assert winpnp.pick_device(_dev('INTEGRA1', 'Goggles-A', INTEGRA_LAYOUT))['verdict'] == 'not_zv902'
+
+
+def test_both_stock_same_layout_picks_goggles3_in_either_order():
+    import winpnp
+    g3 = _dev('G3SERIAL2', 'Goggles3-753XN9N702FSPF', INTEGRA_LAYOUT)
+    integra = _dev('INTEGRA1', 'e3t-5VPDKCA00399NQ', INTEGRA_LAYOUT)
+    for nodes in (integra + g3, g3 + integra):
+        assert winpnp.pick_device(nodes)['serial'] == 'G3SERIAL2'
+
+
+def test_open_never_opens_a_device_known_as_another_model(monkeypatch):
+    import goggles_usb
+    import winpnp
+    nodes = _dev('INTEGRA1', 'e3t-5VPDKCA00399NQ', INTEGRA_LAYOUT)
+    nodes[4]['service'], nodes[4]['problem'] = '', 28         # MI_04 without a driver
+    monkeypatch.setattr(goggles_usb.sys, 'platform', 'win32')
+    monkeypatch.setattr(winpnp, 'usb_nodes', lambda present=True: nodes)
+    opened = []
+    monkeypatch.setattr(goggles_usb.Goggles, '_open_windows', classmethod(lambda cls, *a: opened.append(a)))
+    try:
+        goggles_usb.Goggles.open()
+    except goggles_usb.NotGoggles3 as e:
+        assert e.bus_name == 'e3t-5VPDKCA00399NQ'
+    else:
+        raise AssertionError('a device known as another model must not be opened')
+    assert opened == []
 
 
 def test_two_goggles3_need_a_choice():

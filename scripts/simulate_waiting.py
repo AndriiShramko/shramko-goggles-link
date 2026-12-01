@@ -230,6 +230,46 @@ def same_serial_scene(g3_first):
 
 SCENES['same_serial_integra_first'] = lambda: same_serial_scene(False)
 SCENES['same_serial_g3_first'] = lambda: same_serial_scene(True)
+
+STOCK_G3 = 'USB\\VID_2CA3&PID_0020\\' + SHARED_SERIAL
+STOCK_INT = 'USB\\VID_2CA3&PID_0020\\' + GENERATED_ID
+STOCK_INT_MI04 = 'USB\\VID_2CA3&PID_0020&MI_04\\8&INT&0&0004'
+
+
+def both_stock_devices(g3_first, bound):
+    """Goggles 3 and Integra both in stock mode with the same layout (train-1-fix 16:07 selfcheck):
+    MI_00 RNDIS + MI_02 storage + bulk MI_03..07, real bus names, MI_04 without a driver until
+    setup_winusb ran for it (`bound`: instance ids it ran for)."""
+    devs = []
+    for parent, bus, tag in ((STOCK_G3, 'Goggles3-753XN9N702FSPF', 'G3'), (STOCK_INT, 'e3t-5VPDKCA00399NQ', 'INT')):
+        out = [node(parent, 'USB Composite Device', bus),
+               node(f'USB\\VID_2CA3&PID_0020&MI_00\\8&{tag}&0&0000', 'Remote NDIS Compatible Device',
+                    service='usb_rndis', parent=parent),
+               node(f'USB\\VID_2CA3&PID_0020&MI_02\\8&{tag}&0&0002', 'USB Mass Storage Device',
+                    service='USBSTOR', parent=parent)]
+        out[1]['cls'] = 'Net'
+        for mi in (3, 4, 5, 6, 7):
+            inst = f'USB\\VID_2CA3&PID_0020&MI_{mi:02d}\\8&{tag}&0&{mi:04d}'
+            if mi == 4 and inst not in bound:
+                out.append(node(inst, f'MI{mi:02d}', service='', problem=28, parent=parent))
+            else:
+                out.append(node(inst, f'MI{mi:02d}', service='WinUSB' if mi == 4 else 'libusb0_device',
+                                parent=parent))
+        devs.append(out)
+    return [n for d in (devs if g3_first else devs[::-1]) for n in d]
+
+
+def both_stock_scene(g3_first):
+    bound = []
+    scene = Scene(12, lambda t: both_stock_devices(g3_first, bound),
+                  per_node={STOCK_G3: FakeDevice('E3T ZV902 Goggles3-SIMULATED'),
+                            STOCK_INT: FakeDevice('E3T ZV901 Integra-SIMULATED')})
+    scene.setups, scene.forbidden_setup = bound, STOCK_INT_MI04
+    return scene
+
+
+SCENES['both_stock_integra_first'] = lambda: both_stock_scene(False)
+SCENES['both_stock_g3_first'] = lambda: both_stock_scene(True)
 REFUSAL_SCENES = {'n3_refused', 'integra_refused'}
 
 
@@ -341,6 +381,8 @@ def run_scene(name):
     def fake_setup(instance_id, model, why):
         print('[simulation] the driver setup would run now for %s (%.0f s into the scene)'
               % (instance_id, scene.t()), flush=True)
+        if getattr(scene, 'setups', None) is not None:
+            scene.setups.append(instance_id)
         scene.no_driver = None
         return True
 
@@ -389,9 +431,12 @@ def run_scene(name):
         g3 = next(d for d in scene.per_node.values() if 'ZV902' in d.identity)
         integra = next(d for d in scene.per_node.values() if d is not g3)
         opened_g3 = any(k != (0x00, 0xFF) for k in g3.got)
-        ok = opened_g3 and integra.check()
+        forbidden = getattr(scene, 'forbidden_setup', None)
+        bad_setup = forbidden is not None and forbidden in scene.setups
+        ok = opened_g3 and integra.check() and not bad_setup
         print(f'[simulation] {name}: Goggles 3 node got: {g3.report()}; Integra node got: {integra.report()}'
-              f' -> {"PASS" if ok else "FAIL"}', flush=True)
+              + (f'; driver setup on: {", ".join(scene.setups) or "nothing"}' if forbidden else '')
+              + f' -> {"PASS" if ok else "FAIL"}', flush=True)
         return ok
     if scene.device is None:
         return True
