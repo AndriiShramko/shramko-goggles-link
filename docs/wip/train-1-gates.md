@@ -76,22 +76,47 @@ Result: G7 PASS (build, bundle listing, selfcheck), with the USB-open line of se
 - t1-c review fix (UNINSTALL_DONE without the stock-state claim; 'stock state' banned): present;
   grep of `stock state|fully reversible` in `notices.py`, README, `docs/warnings.md` = 0.
 
+## Follow-up run 2026-12-01 (commits on `train-1`)
+
+| Commit | What |
+|---|---|
+| `d052969` | `ruff.toml`: `select = ["E9", "F"]` (correctness only, no reformat); one unused import removed; 00-common.md: G5 = zero findings under the committed config |
+| `43b9fa4` | t1-b/t1-c reviewer minors (from the workflow journal): `stats['paused']` stays bool, reason in `stats['pause_reason']`; consent text drops "in rare cases" and says root ADB is open on the USB link; README model wording = FAQ/warnings ("experimental or refused"); `ffmpeg-SOURCE.txt` notes the linked GPL libraries' sources are not mirrored yet and is not legal advice |
+| `07156f2` | `--selfcheck --goggles <no match>` prints `no device named '<name>' is connected` |
+| `402a513` | t1-c stage 7 done: owner decision 1.12.2026, download stays behind the e-mail form. Site repo `C:/dev/shramko-drony-bydgoszcz` local branch `t1-c-texts` commit `d831c83`: `EMAIL_OPTIONAL=false`, newsletter box separate and unticked, page says in en/pl/ru/uk the required e-mail is for safety and compatibility notices (critical update, withdrawn version), news only with the box; `npm run build` 38 pages, the new text in the 4 goggles pages. Not deployed, not pushed |
+
+Gates on `402a513` (`python -X utf8 scripts/gates.py --base origin/main`): `gates: 7 run, 0 failed`.
+G1 PASS, G2 PASS (3.2 s), G3 PASS (162.1 s), G4 PASS `127 passed`, G5 PASS `All checks passed!`,
+G6 PASS 0 hard / 5 notices (same 5 files as above), LINKS PASS 0 missing.
+
+G7 on `402a513`: same builder and same ffmpeg (SHA-256 `ed8f66cb...62bc07`, extracted from 1.2.0).
+`installer-out/onefile-dist/ShramkoGogglesLink-Setup-1.3.0.exe`, 53531865 bytes, SHA-256
+`e8b67d512db563022232a3e4154a86b57841badcf7dbab80960454780314f00b`. Bundle: 42 members, `ffmpeg.exe`
+SHA-256 equal to the source file, adb + 2 DLLs, `licenses/` 6, `goggles-mods/` 7 (incl. SHA256SUMS).
+`--version` -> `1.3.0` rc 0. `--selfcheck --goggles NO-SUCH-DEVICE` (fresh APPDATA) rc 0
+`selfcheck: PASS`: PASS ffmpeg (h264_nvenc, h264_amf, h264_qsv, libx264), PASS adb 1.0.41, PASS
+receiver files, `INFO goggles: no device named 'NO-SUCH-DEVICE' is connected`; no USB device opened.
+G7 PASS (USB-open line of selfcheck not exercised, as before).
+
+Reviewer findings left open: t1-b #2 (style findings UP031/BLE001/RUF007 in eyepiece_pc.py,
+health.py, test_annexb.py): not findings under the committed `ruff.toml`; fixing them is the
+reformat the plan excludes. t1-c #5 partly: the source tarballs of the linked libraries are not
+mirrored (needs downloads, release checklist item). Site privacy policy page not updated with the
+safety-notice purpose (only the form text on the goggles page says it).
+
 ## Open
 
-1. G5 FAIL: 251 ruff findings, 10 more than base; no committed ruff config (lanes' request to lead).
-2. t1-c stage 7 F4 (site download without e-mail) not done: needs `api/server.py` change in the site
-   repo, then `EMAIL_OPTIONAL=true`. Site branch not deployed.
-3. Reviewer reports for t1-b and t1-c are not on disk (only their inputs); their findings were checked
-   only through the fix commits, so a finding without a fix commit would not be seen here.
-4. Not verified live (G8): Integra in ADB mode reports non-e3t_zv902; USB serial in bus name equals
+1. Closed by the follow-up run: G5 (ruff.toml), t1-c stage 7 (owner decision), reviewer reports
+   (read from the workflow journal, see above), selfcheck message (item 5 below).
+2. Not verified live (G8): Integra in ADB mode reports non-e3t_zv902; USB serial in bus name equals
    adb serial; stop hook on a real quit and on a stream drop/reconnect (on_stop runs per round, then
    redeploy); DJI Assistant 2 closes on WM_CLOSE; heat pause frame; idle-dim pose threshold;
    `--selfcheck` USB-open line.
-5. Minor: `--selfcheck --goggles <name that matches nothing>` prints "goggles: not connected right
-   now" instead of "no device with that name".
+5. Closed in `07156f2`: `--selfcheck --goggles <name that matches nothing>` names the device.
 
 ## Cost notes
 
 - Integrator run: most turns went to finding a Python with PyInstaller (only the Store Python 3.11
   has it; `-I` hides its user site) and to making `--selfcheck` USB-safe while the goggles are
   plugged in. Cheaper: ENV.md naming the build Python, and a `--selfcheck --no-usb` flag.
+- Follow-up run (2026-12-01, ~30 turns): most went to locating the build inputs again (pwsh missing, ffmpeg in an old scratchpad) and the site texts in 4 locales. Cheaper: ENV.md naming powershell.exe, the 3 build env vars and a durable ffmpeg path.
