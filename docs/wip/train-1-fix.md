@@ -88,7 +88,22 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   ddagrab every `REPROBE_S` 60 s while on the fallback and the session restarts on it
   ("ddagrab works again; switching back to it."). Tests `tests/test_capture_fallback.py` (NEG OK vs
   20ab507, 3 fail), tests 151 passed, G2 7 PASS 0 FAIL.
-- [ ] -1001 at start not started.
+- [x] -1001 at start: the sender does not flood, no change. The product's `session()` with real
+  ddagrab + h264_nvenc against a local receiver, every video message timed
+  (`fix/d1001/burst-vfr.txt`, GPU 77 C): first second 70 sends, every second max 5-7 sends in any
+  50 ms (= 100-140 fps peak), min gap 6.0-9.7 ms, 0 gaps under 3 ms. The goggles log the 6-7 errors
+  inside ~51 ms about 4 s after the first frame (recon L4a `goggles-eyepiece.log` 654578-654629,
+  1.2.0-era cfr too) and never again; runA at 30 fps had 0. So it is the goggles' display queue at
+  ~100 fps start, not a PC burst. Not verified: PC send times and goggles error times in one live run.
+- Also measured (`fix/d1/c-*.txt`, 20 s each): vfr and passthrough with a 1 us encoder time base give
+  the same 1821 AUs (91 fps, desktop-limited), so vfr loses no picture; cfr reaches 100 only by
+  duplicating.
+- LIVE BLOCKED (16:24, `fix/live/runF.console.txt`): only the Goggles 3 on USB (Integra absent per
+  `--selfcheck`, `fix/d1/selfcheck.txt`), in stock mode; a normal run set up WinUSB on its MI_04 and
+  then refused it as "unknown device" (D10: the stock layout verdict), rc 1, nothing sent. Undone
+  with `--restore-usb --goggles Goggles3-753XN9N702FSPF` (rc 0, MI_04 back on libusb0_device,
+  `fix/live/selfcheck-after.txt`). D1/D2 live confirmation needs D10 fixed or the goggles in ADB mode.
+- Lead: the `lost` fix in D1 (reader_loop) probably is D6's cause; D6 was not re-tested.
 
 ## Findings
 
@@ -133,3 +148,8 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   undoing its driver change; the text sweep was cheap with one grep. Cheaper: run `--selfcheck` with
   both devices and check the verdict of each before any normal run; a lane note that the Goggles 3
   stock layout equals the Integra's.
+- t1-b D1/D2 stage (~35 replies): D1 was cheap once reproduced without goggles (a 40-line script
+  running the product's own command); most turns went to restructuring `_run` for the re-probe and
+  to the live attempt that D10 blocked. Cheaper: run `--selfcheck` first and stop if the verdict is
+  not "Goggles 3"; a committed `scripts/pipeline_probe.py` (product command, stderr size, AU rate,
+  GPU temp) would replace three scratch scripts.
