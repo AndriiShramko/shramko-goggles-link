@@ -132,7 +132,189 @@ not available that day: 1.3.0 ships with item 6 listed as not verified, item 6 r
 camera session.
 
 ## Status
-- [ ] 1 registry  - [ ] 2 refuse  - [ ] 3 pick device  - [ ] 4 SELinux guard  - [ ] 5 verity/space
-- [ ] 6 verified push  - [ ] 7 stop/uninstall  - [ ] 8 health  - [ ] 9 PC side
+- [x] 1 registry (`tests/test_device_profiles.py` 6 passed, NEG OK vs train-1; paths: zv902 `receiver`,
+  zv901/zv900 `bridge`, zv300/unknown `refused`; `code_of` refuses ambiguous ids)
+- [x] 2 refuse (scenes `n3_refused`, `integra_refused` PASS: refused node got `00/ff x1`, nothing else;
+  NEG OK vs train-1 (old code sent `00/01 x3, 00/32 x6, 00/4f x72, 00/51 x3`); G1 OK; ruff count on
+  touched files unchanged 123. `Goggles._classify`: link without `model_code` gets one `00/ff`
+  (dst 0x3C = type 28 idx 1), reply parsed by `duml.parse_identity`; until stage 3 sets `model_code`
+  from PnP every link is unclassified, so a Goggles 3 must answer `00/ff` (stage 3 live check).
+  Candidate scan only via `duml.dev_scan_candidates()` with `SHRAMKO_DEV_ENABLE_SCAN=1` on zv902.
+  `simulate_waiting.py` now exits 1 on a failed scene)
+- [x] 3 pick device (run 3; scene `two_dji_devices` PASS: Goggles 3 node got the handshake, Integra
+  node (listed first, generic name `Goggles-SIMULATED`) got nothing; NEG OK vs 3d65485 (old code:
+  Goggles 3 nothing, Integra `00/ff x1`); `tests/test_device_profiles.py` 10 passed, NEG OK vs
+  3d65485; `n3_refused`/`integra_refused` still PASS; G1 OK; ruff on touched files 145 = before.
+  Decisions: (1) model from PnP before any packet: `device_profiles.classify_usb(bus_name, tags)`;
+  layout MI_00 `rndis` or MI_02 `storage` -> `not_zv902` whatever the name (nothing sent, refused);
+  name `Goggles3` (not `Goggles30`) with any other layout -> `zv902` (handshake, no `00/ff`);
+  `Integra`/`N3`/`Goggles2` names -> that model, `not_zv902`; else `unknown` -> one `00/ff`.
+  (2) `winpnp.dji_devices()` lists every 2ca3:0020 device (bus name, instance id, serial, port =
+  SPDRP_LOCATION_INFORMATION, layout, code, verdict); `pick_device` order: `--goggles` name/port,
+  else the one zv902 (two -> `device_profiles.TwoGoggles` -> launcher Fatal asking for `--goggles`),
+  else unknown goggles, else unknown, else not_zv902 (taken only to be refused with a message).
+  (3) WinUSB backend: handle by instance id path (`interface_path(guid, MI_04 instance id)` of the
+  chosen device). libusb0 backend: its nodes are `\\.\libusb0-NNNN`, no instance id, so they are
+  matched by iSerialNumber == serial part of the parent instance id; with >1 DJI device a node with
+  unreadable/missing serial is skipped, with one DJI device it is accepted. macOS/Linux: product
+  string + interface classes (`_desc_tag`), choose by `--goggles` product substring or `bus-ports`.
+  `--goggles <bus name>` sets env `SHRAMKO_GOGGLES`. `--selfcheck` prints every DJI device with
+  layout and model from PnP only. NOT verified (no live runs in lanes, for G8): real Goggles 3 /
+  Integra bus names and layouts on this laptop; libusb0 serial match on real hardware; the
+  read-only `--selfcheck` listing with both plugged in.
+  INCIDENT run 3: a worker ran `shramko_goggles_link.py --help` to smoke-test argv; the launcher has
+  no `--help` and did a NORMAL RUN at 14:25:25 (log `run-20261201-142525.log`): the goggles were
+  already in service mode, it set SELinux permissive, remounted /vendor, pushed, re-injected
+  dji_glasses and streamed for ~3.5 min; killed by PID at ~14:29 (no stop hook ran; bridge left as
+  after any 1.2.0 quit). The owner's own session log `run-20261201-121844.log` had stopped writing at
+  14:24, no owner program or ffmpeg was running after the kill. Lead: tell the owner; never call the
+  launcher with an unknown flag (stage 9 should make unknown flags exit).
+- [x] 4 SELinux guard (run 4; `tests/test_deploy_guard.py` 11 passed with `tests/fake_adb.py`, NEG OK
+  vs 88de74d; G1 OK; tests/ 21 passed). Decisions: `KNOWN_BUILDS = {'01.00.1400': 0x17b6648}`; the
+  second toolya address 0x17e6888 has no build in toolya's git log (one commit "toolya 0.0.1") nor
+  ours (229d0b2): kept as `UNVERIFIED_ADDRS`, reported by `--scan-report`, never written. Firmware
+  from `firmware_of(adb)`: any getprop whose name has `version` and value `NN.NN.NNNN` (which prop
+  holds it on Goggles 3 is NOT verified; if none matches, the structural search decides, which on
+  1400 finds the same address per the 2026-11-29 note). Pre-read word 0x01000100 -> one write;
+  0x01000000 (already permissive) -> zero writes, poll only; else refuse. Read-back mismatch ->
+  `SelinuxWriteMismatch` (not RuntimeError, so the launcher's retry loop does not catch it; launcher
+  turns it into Fatal with `notices.RECOVERY`), `SESSION['blocked']` stops any later write in the
+  process. `SESSION['selinux_addr'/'selinux_wrote']` is for stage 7. Refusals log one
+  `SELinux report (nothing written): firmware=.., source=.., matches=.., address=.., read=..` line.
+  Launcher `--scan-report`: reach service mode, `deploy.scan_report` (read-only), return.
+  NOT verified: live `SHRAMKO_SELINUX_SCAN=1 --scan-report` (G8, no live runs in lanes).
+- [x] 5 verity/space (run 5; `tests/test_deploy_guard.py` 21 passed (10 new), NEG OK vs 7cad192;
+  tests/ 31 passed; G1 OK; ruff on the two touched files 16 = before). `vendor_gate(adb, need_kb,
+  log)` raises `VendorRefused` (a SystemExit, so the launcher reports it) when the `/vendor` line of
+  `mount` is missing or a `/dev/block/dm-*`, `/dev/block/mapper/*`, `/dev/dm-*` device, when
+  `getprop ro.product.device` != `e3t_zv902`, or (need_kb > 0) when `df -k /vendor` Available is
+  unreadable or < need_kb + 1024. `need_kb=0` (stage 7 uninstall) skips only the space check.
+  `deploy` passes `payload_kb()` (sum of the 7 pushed files, KB rounded up). After `touch enabled/*;
+  sync`: `vendor_readonly(adb)` = `mount -o remount,ro /vendor` + `mount`; not `ro` -> log line
+  "stays writable until the goggles are powered off" (stage 7 reuses it). The remount ro comes
+  before the inject step: `inject.sh` only reads `/vendor` and logs to `/data/local/tmp`.
+  NOT verified (no live runs): that the Goggles 3 `ro.product.device` is exactly `e3t_zv902`, the
+  real `mount`/`df` line format of `/vendor`, that `remount,ro` succeeds while dji_glasses runs (G8).
+- [x] 6 verified push (run 5; `tests/test_deploy_guard.py` 26 passed (5 new), NEG OK vs d03c3bc;
+  tests/ 36 passed; G1 OK; ruff on the 3 touched files 16 = before). `SHA256SUMS.txt` now lists
+  `inject.sh` (eol lf per .gitattributes, so the hash is stable). `deploy` starts with
+  `verify_dist()` (before the SELinux step: a tampered tree sends nothing at all) -> `DistTampered`.
+  `push_verified`: remote `sha256sum` equal -> skip; else push `<remote>.tmp`, `sha256sum` it, equal
+  -> `mv -f`, else `rm -f <tmp>` and `PushMismatch` (old file stays). Pushes and `touch` sit in
+  `try/finally: vendor_readonly`, so `/vendor` goes back to ro on any failure. Our 5 dirs get
+  `chmod 755`; `chmod 777 /data/local/tmp` kept. `REMOTE`/`OUR_DIRS` constants for stage 7.
+  NOT verified: that the goggles have `sha256sum` (toybox) and `mv -f` behaves on /vendor (G8).
+- [x] 7 stop/uninstall (run 6; `tests/test_deploy_guard.py` 38 passed (12 new), NEG OK vs 168234d;
+  tests/ 48 passed; G1 OK; ruff on the 3 touched files 15/77/1 = before). Decisions:
+  (1) Restarting stock `dji_glasses` live is NOT proven: `inject.sh` does `stop dji_glasses` and runs
+  `/system/bin/dji_glasses` in its own respawn loop; nothing shows `start dji_glasses` after killing
+  the loop is safe. So `stop_receiver(adb, log, restore_selinux=True)` (contract 3, never raises):
+  `busybox pkill -9 eyepiece_bridge; touch /data/local/tmp/fb_stop` (the overlay repaints the normal
+  view and restarts dji_glasses inside the loop; same path the mac port uses), polls 5 s for fb_stop
+  to be consumed, then `restore_enforcing`, then logs `STAYS_ON`. The loop and loaded mods stay until
+  power-off. (2) `restore_enforcing`: only if `SESSION['selinux_wrote']`, not blocked, pre-read word
+  == 0x01000000; one write `devmem addr+1 8 0x01`, read-back 1, mismatch -> blocked + RECOVERY, no
+  second write. (3) `uninstall(adb, log)`: stop (no SELinux restore yet), `selinux_permissive`
+  (guarded, as deploy: remount after permissive is the only proven order; False -> `VendorRefused`),
+  `vendor_gate(adb, 0)`, literal check `OUR_DIRS[0] == '/vendor/natartos'`, remount rw,
+  literal `rm -rf /vendor/natartos`, `cd /data/local/tmp && rm -f <OUR_TMP_FILES>` (explicit names,
+  no globs: eyepiece.lock/.log, fb_shared, fb_stop, fb_override, fb_write.bin, natartos.log,
+  natartos_inject.log, natartos_restart, screencap.bin/.log, found as strings in the .so/bridge and
+  scripts), `natartos_inject.pid` removed only if its loop is dead (it guards a second loop), `sync`,
+  in `finally` remount ro + `mount` check, `ls -d` read-back (leftovers -> `UninstallFailed`),
+  restore enforcing if this process wrote it, then `notices.UNINSTALL_DONE` and `STAYS_ON`.
+  Launcher `--uninstall`: reach service mode, `deploy.uninstall(adb, log=say)`, return.
+  (4) Root ADB / service mode: `duml.py` has only the enable packet (0x64, payload 01), no documented
+  disable; not switchable without reboot as far as proven -> `STAYS_ON` text ("Root ADB and service
+  mode stay on until the goggles are powered off; the PC driver is undone with --restore-usb. Files
+  on the goggles are removed with --uninstall; the rest resets on power-off.").
+  NOT verified (no live runs in lanes, for G8): the read-only `getprop service.adb.root`,
+  `ro.debuggable`, `init.svc.adbd`; `cat usb_away.sh` on the laptop goggles (where it lives and what
+  it does: not recorded, not deleted); that fb_stop repaints the UI on the Windows build; that
+  enforcing restored under the injected dji_glasses keeps the UI working (G8 item 4); that rm/remount
+  in uninstall work as written. Stage 9 must wire `args.on_stop = lambda: deploy.stop_receiver(adb,
+  log=log_only)` (contract 3); `--uninstall` is a known flag for the stage-9 unknown-flag check.
+- [x] 8 health (run 7; `tests/test_deploy_guard.py` 46 passed (8 new, `-k health`), NEG OK vs
+  e54c974; tests/ 56 passed; G1 OK; ruff on the 2 touched files 16 = before). `read_health(adb)`
+  runs ONE read-only shell command `HEALTH_CMD` (`cat` of `/sys/class/thermal/thermal_zone*/temp`,
+  `type`, `trip_point_*_temp`, `/sys/class/power_supply/*/type|capacity`, `df -k /vendor`) in a
+  daemon thread joined for 2 s (adb timeout also 2 s). `temp_c` = hottest zone (millidegrees /1000,
+  readings outside -20..150 C dropped); `battery_pct` = first supply of type `Battery`.
+  Thresholds: `HEALTH_BASELINE_C = 50` is an ASSUMPTION (no 10-min live baseline possible in lanes):
+  warn = 60 C, stop = min(70 C, lowest trip point >= 40 C, `SHRAMKO_HEALTH_STOP_C`; env only lowers);
+  battery warn <= 15 %, stop <= 7 %. Fails closed: no readable temperature, timeout, exception or
+  unparsable output -> `state='unknown'`, `why` names it. Decision: a missing battery alone does NOT
+  make it `unknown` (Goggles 3 run from an external battery, likely no `Battery` supply); `why` then
+  says "battery not readable". NOT verified (G8 / first live session): which thermal zones and
+  power_supply entries the Goggles 3 have, whether `for`/`$(...)` work in their sh, the real idle
+  baseline (replace `HEALTH_BASELINE_C`), and the live read within 2 s. Stage 9 wires
+  `args.health_probe = lambda: deploy.read_health(adb)`.
+- [x] 9 PC side (run 8; scene `first_run_consent` PASS ("no" -> refused, 0 service-mode calls, no
+  file; "yes" -> stored; third run not asked), NEG OK vs 5788c29; `tests/test_device_profiles.py` 13
+  passed (3 new: German winusb.inf sample, WM_CLOSE before terminate, unknown flag), NEG OK vs
+  5788c29; tests/ 59 passed; G1 OK; ruff: launcher 154 -> 152, winpnp 46 -> 44, simulate 28 = 28,
+  test 0). Decisions: (1) `winpnp.pick_inf_entry` matches winusb.inf by section (`WINUSB`, `ADB`)
+  or hardware id (`USB\MS_COMP_WINUSB`, `USB\Class_ff&SubClass_42&Prot_01`, read from this PC's
+  winusb.inf), via `SetupDiGetDriverInfoDetailW` (struct size 1584 = x64 SDK); never by the
+  localized description. (2) `close_dji_assistant(wait_s=5)`: `WM_CLOSE` to every top-level window
+  of the DJI processes, poll 5 s, then `TerminateProcess` only for what is left. (3) Launcher:
+  `check_argv` rejects any unknown argument before the log starts (prints usage, exits 1, nothing
+  started; fixes the run-3 `--help` incident); `--help`/`-h` print usage; `--about` prints
+  `notices.ABOUT`; `notices.BANNER` (with `{version}` filled) replaces the old title line; stream
+  options only as `--name=value`. `require_consent()` runs before `Adb` and before any service-mode
+  packet for every goggles path (normal run, `--uninstall`, `--scan-report`): shows
+  `notices.FIRST_RUN` (fallback text while t1-c's is empty), requires `yes`, stores
+  `%APPDATA%\ShramkoGogglesLink\consent.json` {accepted, version, text_sha256, time}; a changed
+  text asks again; EOF/other answer -> Fatal "Nothing was changed". `args.on_stop =
+  deploy.stop_receiver(adb, log=log_only)`, `args.health_probe = deploy.read_health(adb)`.
+  Co-authored-by Timon-sys for the INF idea. NOT verified (no live runs): bind on a real German
+  Windows (G8 or a volunteer), that DJI Assistant 2 closes on WM_CLOSE within 5 s, the console
+  consent prompt in the frozen build (G7/G8); eyepiece_pc on this branch ignores on_stop/
+  health_probe until t1-b merges.
+- [x] review fixes (run 9; `tests/test_deploy_guard.py` 63 passed (17 new), the 19 selected new or
+  changed tests NEG OK vs 7bd6c61; tests/ 76 passed; G1 OK; ruff: deploy 30 -> 28 lines, launcher
+  152 = 152, test file 1 = 1 finding). (1) `model_gate(adb)` (read-only `getprop
+  ro.product.device` == e3t_zv902, else `VendorRefused`) is the first device command of `deploy`,
+  `uninstall` and `stop_receiver` (stop on a wrong model logs and sends nothing else); `vendor_gate`
+  (mount/getprop/df, read-only) now runs BEFORE `selinux_permissive`, remount,rw still after it.
+  Wrong model or dm /vendor -> zero devmem writes, no fb_stop/pkill. (2) `deploy`: everything from
+  the SELinux step to remount ro sits in `except BaseException: restore_enforcing; raise`; from
+  inject on, `except BaseException: stop_receiver; raise` (`SESSION['receiver_started']`).
+  `uninstall`: SELinux step to `ls` read-back in `try/finally: restore_enforcing`. (3) Launcher:
+  `stop_once` (runs `stop_receiver` only if `receiver_started` or `selinux_wrote`) is both
+  `args.on_stop` and the `finally` around the new `stream_rounds` loop, so quit, Ctrl+C and Fatal
+  restore enforcing without t1-b's on_stop call. (4) `Adb.find_goggles`: a serial only if its
+  `getprop ro.product.device` is e3t_zv902 (no 'dji'/'zv90'/pidof fallbacks); `--goggles
+  Goggles3-<serial>` restricts to that adb serial; two zv902 without it -> `TwoGoggles` (launcher
+  Fatal asks for --goggles; `reach_service_mode` now catches it around find_goggles too). (5) Stop
+  text: "the goggles took the stop signal (fb_stop consumed)"; say "normal view" only after G8
+  item 4. (6) `vendor_readonly(adb, log, warn)` never raises; not confirmed (also adb gone) ->
+  `VENDOR_RW_WARNING` to the console (`deploy(adb, log=log_only, warn=say)`). NOT verified (no live
+  runs, for G8): that the USB serial in the bus name equals the adb serial; that an Integra in ADB
+  mode reports something other than e3t_zv902 (it must, but not seen); stop_once on a real quit.
 
 ## Cost notes
+- Review fixes (run 9): ~16 turns; most went to reading deploy_goggles3.py and the test helpers
+  whole once. Cheaper: an agent-map with the device-command order of deploy/uninstall/stop, and a
+  launcher test helper (now `launcher()` in test_deploy_guard.py) reusable for later scenes.
+- Stage 1 (run 1): ~12 turns; most went to finding the import style (flat sys.path modules) and what
+  zv300 is (N3, from t4 plan). G3 `simulate_waiting.py` runs over 2 min: run it in background, and a
+  `--scene` filter would make stage 2 checks cheaper.
+- Stage 2 (run 2): ~17 turns; most went to reading the launcher loop and simulator to place the
+  refusal, and one ruff round (new UP031 percent-formats). Scene names as argv already filter; a
+  ruff config with the repo's accepted rules would save the findings diff.
+- Stage 3 (run 3): ~30 turns; most went to fixing 18 new ruff findings (percent formats) and to an
+  accidental live run (`--help` is not a flag of the launcher). Cheaper: write f-strings from the
+  start; a committed script listing ruff findings on changed lines only; launcher rejecting unknown
+  flags so a smoke test can never start a real run.
+- Stage 4 (run 4): ~25 turns; most went to ruff UP031 rounds again (percent formats copied from the
+  surrounding code) and one heredoc that ate a backslash. Cheaper: f-strings only in new code from
+  the start, and fix test files with Edit, never a Python heredoc.
+- Stages 5+6 (run 5): ~16 turns for both; most went to reading the plan/contracts and deploy code
+  once and comparing ruff counts via stash. Cheaper: a committed ruff baseline per file; a deploy
+  fake (`vendor_adb` in the test) existed from the start, reuse it in stage 7.
+- Stage 7 (run 6): ~14 turns; most went to reading deploy/launcher/test helpers and finding which
+  /data/local/tmp files our binaries write (strings scan). Cheaper: a list of on-goggles paths per
+  binary kept in goggles-mods/dist, and the deploy fake already having file-existence state.
+- Stage 8 (run 7): ~13 turns; most went to reading the contract, fake adb and Adb class once; cheaper: a fake-adb handler pattern for arbitrary command output documented in fake_adb.py's docstring.
+- Stage 9 (run 8): ~17 turns; most went to reading the launcher main and simulator once to place consent and the scene. Cheaper: the launcher's main() taking injectable adb/reach hooks, so a scene does not patch six module globals.

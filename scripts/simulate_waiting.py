@@ -15,6 +15,14 @@ Scenes:
     late      nothing for a while, then the goggles appear and answer
     nodriver  the goggles are there, their control interface has no driver (a PC without DJI software)
     half      Windows shows the goggles but never their control interface
+    n3_refused       DJI Goggles N3 (zv300) answers the identity request: refused, nothing else sent
+    integra_refused  DJI Goggles Integra (zv901) answers the identity request: refused, nothing else sent
+    two_dji_devices  Integra listed first (model only in its PnP layout) and a Goggles 3: the real
+                     Goggles.open picks the Goggles 3; the Integra gets no packet beyond one 00/ff
+    first_run_consent  no consent.json: "no" refuses before service mode, "yes" is stored, not asked again
+
+The refusal scenes run the real goggles_usb.Goggles code against a fake DUML device that counts the
+packets it gets; the script exits 1 if a refused device got more than one 00/ff or any other packet.
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
@@ -27,6 +35,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / 'orchestrator'))
 sys.path.insert(0, str(REPO / 'eyepiece-pc'))
 
+import duml
 import goggles_usb  # noqa: E402
 import shramko_goggles_link as app  # noqa: E402
 import winpnp  # noqa: E402
@@ -54,12 +63,89 @@ def goggles_stock(driver='libusb0_device', interfaces=(3, 4, 5, 6, 7)):
     return out
 
 
-class Scene:
-    """extra(t) -> made-up nodes present t seconds into the scene; answers(t) -> do the goggles answer."""
+INTEGRA = 'USB\\VID_2CA3&PID_0020\\INTEGRA0SIM0001'
+G3 = 'USB\\VID_2CA3&PID_0020\\GOGGLES3SIM0002'
 
-    def __init__(self, seconds, extra, answers=lambda t: False, no_driver=None):
+
+def two_dji_devices():
+    """Integra (listed first, generic name, its model shows only in the layout: MI_00 RNDIS +
+    MI_02 mass storage + bulk MI_03..07 on WinUSB) and a Goggles 3 in stock mode on WinUSB."""
+    out = [node(INTEGRA, 'USB Composite Device', 'Goggles-SIMULATED'),
+           node('USB\\VID_2CA3&PID_0020&MI_00\\8&INT&0&0000', 'Remote NDIS Compatible Device',
+                service='usb_rndis', parent=INTEGRA),
+           node('USB\\VID_2CA3&PID_0020&MI_02\\8&INT&0&0002', 'USB Mass Storage Device',
+                service='USBSTOR', parent=INTEGRA)]
+    out[1]['cls'] = 'Net'
+    for mi in (3, 4, 5, 6, 7):
+        out.append(node(f'USB\\VID_2CA3&PID_0020&MI_{mi:02d}\\8&INT&0&{mi:04d}', f'MI{mi:02d}',
+                        service='WinUSB', parent=INTEGRA))
+    out.append(node(G3, 'USB Composite Device', 'Goggles3-SIMULATED'))
+    for mi in (3, 4, 5, 6, 7):
+        out.append(node(f'USB\\VID_2CA3&PID_0020&MI_{mi:02d}\\8&G3&0&{mi:04d}', f'MI{mi:02d}',
+                        service='WinUSB', parent=G3))
+    return out
+
+
+class FakeDevice:
+    """A DJI node on the DUML level: answers only the identity request 00/ff and counts every packet
+    it receives by (cmd_set, cmd_id), read from the raw frame (bytes 9 and 10)."""
+
+    def __init__(self, identity):
+        self.identity = identity
+        self.got = {}
+        self.pending = []
+
+    def receive(self, pkt):
+        kind = (pkt[9], pkt[10]) if len(pkt) >= 11 else ('short', len(pkt))
+        self.got[kind] = self.got.get(kind, 0) + 1
+        if kind == (0x00, 0xFF):
+            body = b'\x00' + self.identity.encode()
+            self.pending.append(duml.make_pkt(0x2A, 0x00, 0xFF, body, 0x80, pkt[7] | (pkt[8] << 8)))
+
+    def report(self):
+        return ', '.join(f'{k[0]:02x}/{k[1]:02x} x{n}' if isinstance(k[0], int) else f'{k} x{n}'
+                         for k, n in sorted(self.got.items(), key=str)) or 'nothing'
+
+    def check(self):
+        """Device-safety rule 2: at most one 00/ff, zero other packets."""
+        other = {k: n for k, n in self.got.items() if k != (0x00, 0xFF)}
+        return self.got.get((0x00, 0xFF), 0) <= 1 and not other
+
+
+class FakeDumlLink:
+    """One open of the fake device, as goggles_usb opens a fresh link every round."""
+    label = 'simulated iface 4'
+    iface = 4
+    ep_out = 0x04
+
+    def __init__(self, device):
+        self.device = device
+
+    def open(self):
+        pass
+
+    def close(self):
+        pass
+
+    def write(self, data, timeout_ms=500):
+        self.device.receive(bytes(data))
+        return len(data)
+
+    def read(self, length=65536, timeout_ms=0):
+        return self.device.pending.pop(0) if self.device.pending else b''
+
+
+class Scene:
+    """extra(t) -> made-up nodes present t seconds into the scene; answers(t) -> do the goggles answer.
+
+    device: a FakeDevice behind the real goggles_usb.Goggles code (refusal scenes), else None."""
+
+    def __init__(self, seconds, extra, answers=lambda t: False, no_driver=None, device=None, per_node=None):
         self.seconds, self.extra, self.answers = seconds, extra, answers
         self.no_driver = no_driver          # None, or the instance id the driver is missing on ('' = no interface)
+        self.device = device
+        # per_node: {parent instance id: FakeDevice}; the real Goggles.open runs over WinUSB paths
+        self.per_node = per_node
         self.t0 = time.monotonic()
 
     def t(self):
@@ -77,14 +163,80 @@ SCENES = {
     'late': lambda: Scene(40, lambda t: goggles_stock() if t > 10 else [], answers=lambda t: t > 14),
     'nodriver': lambda: Scene(40, lambda t: goggles_stock(driver=''), answers=lambda t: True, no_driver=MI04),
     'half': lambda: Scene(45, lambda t: goggles_stock(interfaces=()), no_driver=''),
+    'n3_refused': lambda: Scene(10, lambda t: goggles_stock(), device=FakeDevice('DJI ZV300 N3-SIMULATED')),
+    'integra_refused': lambda: Scene(10, lambda t: goggles_stock(), device=FakeDevice('E3T ZV901 Integra-SIMULATED')),
 }
+SCENES['two_dji_devices'] = lambda: Scene(
+    8, lambda t: two_dji_devices(),
+    per_node={INTEGRA: FakeDevice('E3T ZV901 Integra-SIMULATED'), G3: FakeDevice('E3T ZV902 Goggles3-SIMULATED')})
+REFUSAL_SCENES = {'n3_refused', 'integra_refused'}
 
 
 class Done(Exception):
     pass
 
 
+def first_run_consent():
+    """The launcher's main() three times on a PC without consent.json (APPDATA in a temp folder);
+    reach_service_mode is replaced by a recorder, so no packet can go anywhere.
+    1: the person types "no" -> refused, service mode never tried, nothing stored;
+    2: "yes" -> consent.json written, then service mode; 3: not asked again."""
+    import os
+    import tempfile
+
+    import deploy_goggles3 as deploy
+    tmp = tempfile.mkdtemp(prefix='sgl-consent-')
+    saved = (os.environ.get('APPDATA'), sys.argv, app.reach_service_mode, app.start_log,
+             app.environment_report, deploy.Adb, deploy.find_adb, app.require_consent.__defaults__)
+    calls, asked = [], []
+
+    def reach(adb, first=True):
+        calls.append('service mode')
+        raise Done()
+
+    def run(answer):
+        def ask(prompt):
+            asked.append(answer)
+            print(f'[window] {prompt}{answer}', flush=True)
+            return answer
+        app.require_consent.__defaults__ = (ask,)
+        try:
+            app.main()
+        except Done:
+            return 'reached service mode'
+        except app.Fatal as e:
+            print(f'[window] {e}', flush=True)
+            return 'refused'
+        return 'returned'
+
+    os.environ['APPDATA'] = tmp
+    sys.argv = ['shramko_goggles_link.py']
+    app.reach_service_mode, app.start_log, app.environment_report = reach, lambda: None, lambda: ''
+    deploy.Adb, deploy.find_adb = (lambda path: object()), (lambda explicit=None: 'adb-simulated')
+    print('\n' + '=' * 30 + ' scene: first_run_consent ' + '=' * 30, flush=True)
+    try:
+        r1, c1, f1 = run('no'), len(calls), app.consent_path().exists()
+        r2, c2, f2 = run('yes'), len(calls), app.consent_path().exists()
+        n_asked = len(asked)
+        r3, c3 = run('must-not-be-asked'), len(calls)
+    finally:
+        (appdata, sys.argv, app.reach_service_mode, app.start_log, app.environment_report, deploy.Adb,
+         deploy.find_adb, app.require_consent.__defaults__) = saved
+        if appdata is None:
+            os.environ.pop('APPDATA', None)
+        else:
+            os.environ['APPDATA'] = appdata
+    ok = (r1 == 'refused' and c1 == 0 and not f1 and r2 == 'reached service mode' and c2 == 1 and f2
+          and r3 == 'reached service mode' and c3 == 2 and len(asked) == n_asked == 2)
+    print(f'[simulation] first_run_consent: "no" -> {r1}, service mode calls {c1}, consent stored {f1}; '
+          f'"yes" -> {r2}, stored {f2}; next run asked again: {len(asked) > n_asked} -> '
+          f'{"PASS" if ok else "FAIL"}', flush=True)
+    return ok
+
+
 def run_scene(name):
+    if name == 'first_run_consent':
+        return first_run_consent()
     scene = SCENES[name]()
 
     def fake_nodes(present=True):
@@ -116,9 +268,13 @@ def run_scene(name):
         def kill_server(self):
             pass
 
-    def fake_open(cls):
+    def fake_open(cls, *args, **kwargs):
+        if scene.per_node is not None:
+            return REAL_OPEN.__func__(cls, *args, **kwargs)
         if scene.no_driver is not None:
             raise goggles_usb.NoDriver(scene.no_driver or None, 'simulated: no driver on the control interface')
+        if scene.device is not None:
+            return REAL_GOGGLES([FakeDumlLink(scene.device)], ['4 ff/43/01'], driver='simulated', n_devices=1)
         return FakeLink()
 
     def fake_setup(instance_id, model, why):
@@ -127,27 +283,61 @@ def run_scene(name):
         scene.no_driver = None
         return True
 
+    parent_of = {n['id']: n['parent'] for n in scene.extra(0)}
+
+    def fake_winusb_link(path):
+        return FakeDumlLink(scene.per_node[parent_of[path]])
+
+    real_winusb = (winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink)
+    winpnp.interface_guids = lambda inst: ['{SIMULATED}']
+    winpnp.interface_path = lambda guid, inst: inst
+    goggles_usb.WinUsbLink = fake_winusb_link
     winpnp.usb_nodes = fake_nodes
     winpnp.known_goggles = lambda: []
     goggles_usb.Goggles.open = classmethod(fake_open)
     app.setup_winusb = fake_setup
     real_sleep = time.sleep
     print('\n' + '=' * 30 + ' scene: %s ' % name + '=' * 30, flush=True)
+    refused = False
     try:
         app.reach_service_mode(FakeAdb())
     except Done:
         pass
+    except app.Fatal as e:
+        refused = True
+        print(f'[window] {e}', flush=True)
     finally:
         time.sleep = real_sleep
         winpnp.usb_nodes = REAL_NODES
+        goggles_usb.Goggles.open = REAL_OPEN
+        winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink = real_winusb
+    if scene.per_node is not None:
+        integra, g3 = scene.per_node[INTEGRA], scene.per_node[G3]
+        opened_g3 = any(k != (0x00, 0xFF) for k in g3.got)
+        ok = opened_g3 and integra.check()
+        print(f'[simulation] {name}: Goggles 3 node got: {g3.report()}; Integra node got: {integra.report()}'
+              f' -> {"PASS" if ok else "FAIL"}', flush=True)
+        return ok
+    if scene.device is None:
+        return True
+    ok = refused and scene.device.check()
+    print(f'[simulation] {name}: refusal shown: {"yes" if refused else "no"}; '
+          f'packets the device got: {scene.device.report()} -> {"PASS" if ok else "FAIL"}', flush=True)
+    return ok
+
+
+REAL_GOGGLES = goggles_usb.Goggles
+REAL_OPEN = goggles_usb.Goggles.__dict__['open']
 
 
 def main():
     # compressed time: the hints come after 4 s and 6 s instead of 12 s and 25 s
     app.HINT_AFTER_S, app.REMIND_EVERY_S, app.SILENT_HINT_S = 4, 6, 6
-    for name in (sys.argv[1:] or list(SCENES)):
-        run_scene(name)
+    failed = [name for name in (sys.argv[1:] or [*SCENES, 'first_run_consent']) if not run_scene(name)]
+    if failed:
+        print(f'[simulation] FAILED: {", ".join(failed)}', flush=True)
+    return 1 if failed else 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
