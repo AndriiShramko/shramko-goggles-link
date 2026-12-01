@@ -335,9 +335,59 @@ def first_run_consent():
     return ok
 
 
+def window_closed():
+    """Lane t1-d: the stream runs, the user closes the window. The real deadman handler gets
+    CTRL_CLOSE_EVENT and sends its one stop request to a recording adb; then the real
+    natartos_watchdog.sh runs on made-up goggles (tests/watchdog_harness.py, needs a POSIX sh) that see
+    the stop request and the PC gone, and brings them back: receiver stopped, stock dji_glasses,
+    /vendor ro, one SELinux write. Nothing touches a device."""
+    import tempfile
+
+    import deadman
+    import deploy_goggles3 as deploy
+    sys.path.insert(0, str(REPO / 'tests'))
+    import watchdog_harness as wh
+
+    print('\n' + '=' * 30 + ' scene: window_closed ' + '=' * 30, flush=True)
+
+    class RecordingAdb:
+        calls = []
+
+        def shell(self, cmd, check=False, timeout=60):
+            self.calls.append(cmd)
+            return ''
+    adb, exits = RecordingAdb(), []
+    dm = deadman.Deadman(lambda timeout: deploy.request_stop(adb, timeout=timeout), lambda: True,
+                         log=lambda s: print(f'[pc] {s}', flush=True), exit=exits.append)
+    t0 = time.monotonic()
+    print('[window] the user closes the console window (CTRL_CLOSE_EVENT)', flush=True)
+    dm.on_ctrl(deadman.CTRL_CLOSE)
+    took = time.monotonic() - t0
+    pc_ok = adb.calls == [deploy.WD_STOP_REQUEST] and exits == [deadman.EXIT_CODE] and took < deadman.EXIT_BUDGET_S
+    print(f'[pc] commands to the goggles: {adb.calls}; exit {exits} after {took:.2f} s', flush=True)
+    if wh.find_sh() is None:
+        print('[simulation] window_closed: no POSIX shell here, goggles side skipped', flush=True)
+        g_ok = True
+    else:
+        g = wh.Goggles(tempfile.mkdtemp(prefix='sgl-wd-'))
+        g.put('tmp/natartos_watchdog.stop', '')          # what the PC's one command wrote
+        g.hook(wh.drop_client_at(1))                     # the program is gone: adbd closes the connection
+        r = g.run()
+        for ln in g.log().splitlines():
+            print(f'[goggles] {ln}', flush=True)
+        g_ok = (r.returncode == 0 and 'the PC asked to stop' in g.log() and len(g.writes()) == 1
+                and g.read('sim/word').strip() == wh.ENFORCING and g.read('sim/svc').strip() == 'running')
+    ok = pc_ok and g_ok
+    print(f'[simulation] window_closed: PC side {"ok" if pc_ok else "FAIL"}, goggles side '
+          f'{"ok" if g_ok else "FAIL"} -> {"PASS" if ok else "FAIL"}', flush=True)
+    return ok
+
+
 def run_scene(name):
     if name == 'first_run_consent':
         return first_run_consent()
+    if name == 'window_closed':
+        return window_closed()
     scene = SCENES[name]()
 
     def fake_nodes(present=True):
@@ -453,7 +503,7 @@ REAL_OPEN = goggles_usb.Goggles.__dict__['open']
 def main():
     # compressed time: the hints come after 4 s and 6 s instead of 12 s and 25 s
     app.HINT_AFTER_S, app.REMIND_EVERY_S, app.SILENT_HINT_S = 4, 6, 6
-    failed = [name for name in (sys.argv[1:] or [*SCENES, 'first_run_consent']) if not run_scene(name)]
+    failed = [name for name in (sys.argv[1:] or [*SCENES, 'first_run_consent', 'window_closed']) if not run_scene(name)]
     if failed:
         print(f'[simulation] FAILED: {", ".join(failed)}', flush=True)
     return 1 if failed else 0
