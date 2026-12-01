@@ -1,0 +1,411 @@
+"""GoPro HERO13 control for the latency stand (wired USB, Open GoPro HTTP API 2.0).
+
+Standard library only. The camera is a USB NCM network device; it serves HTTP on
+port 8080 at x.y.z.51 of the 172.16-31 subnet the host adapter gets (the host is
+usually x.y.z.53 or .54). Endpoint knowledge reused from the owner's gopro-sync
+repository (src/wired_gopro.py, docs/api/settings-recording.md).
+
+What this module never does: delete media, format the card, change any setting
+it did not save first. Paths with "delete", "format" or "erase" are refused in
+Camera.get() itself, so no caller can reach them through this module.
+
+Command line (python tools/latcam/gopro.py --help):
+  find | info | state | keepalive | save | modes | set-mode | start | stop |
+  record | list | download-newest | restore
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+PORT = 8080
+TIMEOUT_S = 5.0
+KEEP_ALIVE_PERIOD_S = 3.0
+FORBIDDEN_PATH_WORDS = ("delete", "format", "erase")
+
+# HERO13 setting IDs (legacy setting 3 "Frames Per Second" is not supported on HERO13).
+S_RESOLUTION = 2
+S_FRAME_RATE = 234
+S_FRAMING = 232
+S_LENS = 121
+S_HYPERSMOOTH = 135
+S_AUTO_POWER_DOWN = 59
+
+# Status IDs.
+ST_BATTERY_BARS = "2"      # 4 = charging (powered over USB)
+ST_BUSY = "8"
+ST_ENCODING = "10"
+ST_SD_REMAINING_KB = "54"
+ST_BATTERY_PCT = "70"
+ST_PRESET_GROUP = "96"
+ST_PRESET_ID = "97"
+
+# Named modes: ordered (setting, option) pairs. Order matters: the camera refuses
+# a frame rate the current resolution does not offer, so resolution goes first.
+# 240 fps verified on this HERO13 (H24.01.01.30.72) 2026-12-01: accepted at
+# 2.7K 16:9 and 1080 16:9, refused at 4K 16:9 (4K offers 120/60/30/24 only).
+MODES: dict[str, list[tuple[int, int]]] = {
+    "hfr240-2.7k": [(S_FRAMING, 1), (S_RESOLUTION, 4), (S_FRAME_RATE, 0)],
+    "hfr240-1080": [(S_FRAMING, 1), (S_RESOLUTION, 9), (S_FRAME_RATE, 0)],
+    "hfr120-4k": [(S_FRAMING, 1), (S_FRAME_RATE, 1), (S_RESOLUTION, 1)],
+}
+DEFAULT_MODE = "hfr240-2.7k"
+
+# Settings saved before any change and written back by restore().
+SAVED_SETTINGS = (S_FRAMING, S_RESOLUTION, S_FRAME_RATE, S_LENS, S_HYPERSMOOTH,
+                  S_AUTO_POWER_DOWN)
+
+
+class CameraError(RuntimeError):
+    pass
+
+
+class Response:
+    def __init__(self, status: int, body: bytes):
+        self.status = status
+        self.body = body
+
+    def json(self):
+        return json.loads(self.body.decode("utf-8")) if self.body.strip() else {}
+
+
+def discover_ips(ipconfig_text: str | None = None) -> list[str]:
+    """Candidate camera IPs from `ipconfig /all`: any 172.16-31 host address or
+    gateway maps to x.y.z.51. GOPRO_IP in the environment overrides."""
+    if os.environ.get("GOPRO_IP"):
+        return [os.environ["GOPRO_IP"]]
+    if ipconfig_text is None:
+        try:
+            ipconfig_text = subprocess.run(
+                ["ipconfig", "/all"], capture_output=True, text=True,
+                errors="replace", check=False).stdout
+        except OSError:
+            return []
+    out: list[str] = []
+    for m in re.finditer(r"(\d+)\.(\d+)\.(\d+)\.(\d+)", ipconfig_text):
+        a, b = int(m.group(1)), int(m.group(2))
+        if a == 172 and 16 <= b <= 31:
+            cand = f"{a}.{b}.{m.group(3)}.51"
+            if cand not in out:
+                out.append(cand)
+    return out
+
+
+def find_camera(port: int = PORT) -> "Camera":
+    for ip in discover_ips():
+        cam = Camera(ip, port)
+        try:
+            if "model_name" in cam.info():
+                return cam
+        except (CameraError, OSError):
+            continue
+    raise CameraError("no GoPro answered on a 172.16-31.x.51 USB address")
+
+
+class Camera:
+    def __init__(self, host: str, port: int = PORT, timeout: float = TIMEOUT_S):
+        self.host = host
+        self.base = f"http://{host}:{port}"
+        self.timeout = timeout
+        self._ka_stop = threading.Event()
+        self._ka_thread: threading.Thread | None = None
+
+    # -- transport -----------------------------------------------------------
+    def get(self, path: str, timeout: float | None = None) -> Response:
+        low = path.lower()
+        if any(w in low for w in FORBIDDEN_PATH_WORDS):
+            raise CameraError(f"refused: this module never calls {path}")
+        req = urllib.request.Request(self.base + path, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
+                return Response(r.status, r.read())
+        except urllib.error.HTTPError as e:
+            return Response(e.code, e.read() or b"")
+        except (urllib.error.URLError, OSError) as e:
+            raise CameraError(f"{self.base}{path}: {e}") from e
+
+    def get_json(self, path: str):
+        r = self.get(path)
+        if r.status != 200:
+            raise CameraError(f"{path} -> HTTP {r.status}: {r.body[:200]!r}")
+        return r.json()
+
+    # -- lifecycle -----------------------------------------------------------
+    def info(self) -> dict:
+        return self.get_json("/gopro/camera/info")
+
+    def state(self) -> dict:
+        return self.get_json("/gopro/camera/state")
+
+    def enable_wired(self) -> int:
+        # 500 means "already enabled" on HERO cameras; both count as success.
+        return self.get("/gopro/camera/control/wired_usb?p=1").status
+
+    def keep_alive(self) -> int:
+        return self.get("/gopro/camera/keep_alive").status
+
+    def start_keep_alive(self, period: float = KEEP_ALIVE_PERIOD_S) -> None:
+        if self._ka_thread and self._ka_thread.is_alive():
+            return
+        self._ka_stop.clear()
+
+        def loop():
+            while not self._ka_stop.wait(period):
+                try:
+                    self.keep_alive()
+                except CameraError:
+                    pass
+
+        self._ka_thread = threading.Thread(target=loop, daemon=True)
+        self._ka_thread.start()
+
+    def stop_keep_alive(self) -> None:
+        self._ka_stop.set()
+
+    def summary(self) -> dict:
+        st = self.state()
+        s, t = st.get("settings", {}), st.get("status", {})
+        return {
+            "powered_over_usb": t.get(ST_BATTERY_BARS) == 4,
+            "battery_percent": t.get(ST_BATTERY_PCT),
+            "sd_remaining_gib": round((t.get(ST_SD_REMAINING_KB) or 0) / 1048576, 1),
+            "preset_group": t.get(ST_PRESET_GROUP),
+            "preset_id": t.get(ST_PRESET_ID),
+            "busy": t.get(ST_BUSY), "encoding": t.get(ST_ENCODING),
+            "resolution": s.get(str(S_RESOLUTION)),
+            "frame_rate": s.get(str(S_FRAME_RATE)),
+            "framing": s.get(str(S_FRAMING)),
+        }
+
+    def wait_idle(self, timeout: float = 30.0) -> bool:
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            t = self.state().get("status", {})
+            if not t.get(ST_BUSY) and not t.get(ST_ENCODING):
+                return True
+            time.sleep(0.3)
+        return False
+
+    # -- settings ------------------------------------------------------------
+    def get_setting(self, sid: int) -> int:
+        return int(self.get_json(f"/gopro/camera/setting?setting={sid}")["option"])
+
+    def set_setting(self, sid: int, option: int) -> Response:
+        return self.get(f"/gopro/camera/setting?setting={sid}&option={option}")
+
+    def save_settings(self, path: Path | str) -> dict:
+        """Write the current preset and SAVED_SETTINGS (plus the full settings
+        snapshot) to `path` BEFORE anything is changed."""
+        st = self.state()
+        s, t = st.get("settings", {}), st.get("status", {})
+        data = {
+            "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "host": self.host,
+            "preset_group": t.get(ST_PRESET_GROUP),
+            "preset_id": t.get(ST_PRESET_ID),
+            "settings": {str(k): s[str(k)] for k in SAVED_SETTINGS if str(k) in s},
+            "all_settings": s,
+        }
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        return data
+
+    def apply(self, pairs: list[tuple[int, int]], passes: int = 3) -> dict:
+        """Set pairs in order; repeat for the ones refused (403) because another
+        pair had to change first. Returns {setting: final option}."""
+        todo = list(pairs)
+        for _ in range(passes):
+            left = []
+            for sid, opt in todo:
+                if self.set_setting(sid, opt).status != 200:
+                    left.append((sid, opt))
+                time.sleep(0.3)
+            todo = left
+            if not todo:
+                break
+        s = self.state().get("settings", {})
+        wrong = {sid: (opt, s.get(str(sid))) for sid, opt in pairs
+                 if s.get(str(sid)) != opt}
+        if wrong:
+            raise CameraError(f"settings not applied (wanted, got): {wrong}")
+        return {sid: opt for sid, opt in pairs}
+
+    def set_mode(self, name: str, save_to: Path | str | None = None) -> dict:
+        if name not in MODES:
+            raise CameraError(f"unknown mode {name}; known: {', '.join(MODES)}")
+        if save_to is not None and not Path(save_to).exists():
+            self.save_settings(save_to)
+        return self.apply(MODES[name])
+
+    def restore(self, path: Path | str) -> dict:
+        """Load the saved preset, then write back the saved settings. The frame
+        rate goes first and again last, since the resolution limits it."""
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        if data.get("preset_id") is not None:
+            self.get(f"/gopro/camera/presets/load?id={data['preset_id']}")
+            time.sleep(0.5)
+        saved = {int(k): int(v) for k, v in data["settings"].items()}
+        order = sorted(saved, key=lambda k: (k != S_FRAME_RATE, k))
+        pairs = [(k, saved[k]) for k in order]
+        if S_FRAME_RATE in saved:
+            pairs.append((S_FRAME_RATE, saved[S_FRAME_RATE]))
+        return self.apply(pairs)
+
+    # -- recording and media -------------------------------------------------
+    def start(self) -> int:
+        return self.get("/gopro/camera/shutter/start").status
+
+    def stop(self) -> int:
+        for _ in range(4):  # 503 = still finalizing
+            code = self.get("/gopro/camera/shutter/stop").status
+            if code != 503:
+                return code
+            time.sleep(1.0)
+        return code
+
+    def record(self, seconds: float) -> dict:
+        code = self.start()
+        if code != 200:
+            raise CameraError(f"shutter start -> HTTP {code}")
+        time.sleep(seconds)
+        code = self.stop()
+        if code != 200:
+            raise CameraError(f"shutter stop -> HTTP {code}")
+        self.wait_idle()
+        return self.newest()
+
+    def media(self) -> list[dict]:
+        """Flat list of {dir, name, size, created} sorted oldest to newest."""
+        out = []
+        for d in self.get_json("/gopro/media/list").get("media", []):
+            for f in d.get("fs", []):
+                out.append({"dir": d.get("d"), "name": f.get("n"),
+                            "size": int(f.get("s", 0)), "created": int(f.get("cre", 0))})
+        out.sort(key=lambda m: (m["created"], m["name"]))
+        return out
+
+    def newest(self, ext: str = ".MP4") -> dict:
+        clips = [m for m in self.media() if m["name"].upper().endswith(ext)]
+        if not clips:
+            raise CameraError("no clips on the card")
+        return clips[-1]
+
+    def download(self, item: dict, dest_dir: Path | str, retries: int = 3) -> Path:
+        dest = Path(dest_dir) / item["name"]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        url = f"{self.base}/videos/DCIM/{item['dir']}/{item['name']}"
+        got = -1
+        for _ in range(retries):
+            try:
+                with urllib.request.urlopen(url, timeout=60) as r, dest.open("wb") as fh:
+                    while True:
+                        chunk = r.read(1 << 20)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+            except (urllib.error.URLError, OSError):
+                time.sleep(1)
+                continue
+            got = dest.stat().st_size
+            if not item.get("size") or got >= item["size"]:
+                return dest
+            time.sleep(1)  # truncated USB transfer: retry
+        raise CameraError(f"download incomplete: {got} of {item.get('size')} bytes")
+
+    def download_newest(self, dest_dir: Path | str) -> Path:
+        return self.download(self.newest(), dest_dir)
+
+
+def _camera(args) -> Camera:
+    if args.ip:
+        return Camera(args.ip, args.port)
+    return find_camera(args.port)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--ip", help="camera IP (default: discover; env GOPRO_IP)")
+    ap.add_argument("--port", type=int, default=PORT)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("find", "info", "state", "modes", "start", "stop", "list"):
+        sub.add_parser(name)
+    p = sub.add_parser("keepalive")
+    p.add_argument("--seconds", type=float, default=60)
+    p = sub.add_parser("save")
+    p.add_argument("out")
+    p = sub.add_parser("set-mode")
+    p.add_argument("mode", nargs="?", default=DEFAULT_MODE)
+    p.add_argument("--save", required=True, help="settings file (written if absent)")
+    p = sub.add_parser("record")
+    p.add_argument("--seconds", type=float, default=3)
+    p.add_argument("--dest", help="download the clip to this folder")
+    p = sub.add_parser("download-newest")
+    p.add_argument("dest")
+    p = sub.add_parser("restore")
+    p.add_argument("saved")
+    a = ap.parse_args(argv)
+
+    if a.cmd == "modes":
+        print(json.dumps(MODES, indent=1))
+        return 0
+    cam = _camera(a)
+    if a.cmd != "find":
+        cam.enable_wired()
+    out: object
+    if a.cmd == "find":
+        out = {"ip": cam.host, **cam.info()}
+    elif a.cmd == "info":
+        out = cam.info()
+    elif a.cmd == "state":
+        out = cam.summary()
+    elif a.cmd == "keepalive":
+        t_end = time.monotonic() + a.seconds
+        n = 0
+        while time.monotonic() < t_end:
+            cam.keep_alive()
+            n += 1
+            time.sleep(KEEP_ALIVE_PERIOD_S)
+        out = {"keep_alive_sent": n}
+    elif a.cmd == "save":
+        out = cam.save_settings(a.out)["settings"]
+    elif a.cmd == "set-mode":
+        out = cam.set_mode(a.mode, save_to=a.save)
+    elif a.cmd == "start":
+        out = {"start": cam.start()}
+    elif a.cmd == "stop":
+        out = {"stop": cam.stop()}
+    elif a.cmd == "record":
+        cam.start_keep_alive()
+        try:
+            item = cam.record(a.seconds)
+            out = {"clip": item}
+            if a.dest:
+                out["file"] = str(cam.download(item, a.dest))
+        finally:
+            cam.stop_keep_alive()
+    elif a.cmd == "list":
+        out = cam.media()
+    elif a.cmd == "download-newest":
+        out = {"file": str(cam.download_newest(a.dest))}
+    else:  # restore
+        out = cam.restore(a.saved)
+    print(json.dumps(out, indent=1, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except CameraError as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(2)
