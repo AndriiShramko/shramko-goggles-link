@@ -99,7 +99,8 @@ same start temperature +-2 C. Record both curves here; the heat wording in t1-c 
 paused run ends measurably lower.
 
 ## Status
-- [ ] 1 filler  - [ ] 2 pts  - [ ] 3 pile-up  - [ ] 4 fps  - [ ] 5 probe  - [ ] 6 stats
+- [x] 1 filler  - [x] 2 pts  - [ ] 3 pile-up  - [ ] 4 fps  - [ ] 5 probe  - [ ] 6 stats
 - [ ] 7 health pause  - [ ] 8 idle dim  - [ ] 9 stop hook
 
 ## Cost notes
+- run 1: stages 1-2 took 6 turns; reading the plan plus code in one batch was the cheapest path. Stage 2 tested via PtsClock in annexb.py.

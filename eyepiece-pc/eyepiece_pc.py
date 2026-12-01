@@ -33,7 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
-from annexb import AccessUnitSplitter, is_idr  # noqa: E402
+from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
@@ -240,7 +240,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         raise GogglesLost('cannot reach the receiver in the goggles (%s)' % e)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     sock.settimeout(None)
-    stats = dict(sent=0, keys=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
+    stats = dict(sent=0, keys=0, filler_bytes=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
                  goggles_log=[], lost=False)
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
@@ -256,6 +256,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                                 creationflags=NO_WINDOW)
         splitter = AccessUnitSplitter()
+        pts_clock = PtsClock()
         t0 = time.monotonic()
         last = t0
         confirmed = False
@@ -265,7 +266,9 @@ def session(args, ffmpeg, capture, encoder, fps):
                 break
             for au in splitter.feed(chunk):
                 key = is_idr(au)
-                sock.sendall(ep.video_msg(au, int(time.monotonic() * 1e6), key))
+                au, cut = strip_filler(au)
+                stats['filler_bytes'] += cut
+                sock.sendall(ep.video_msg(au, pts_clock.next(), key))
                 stats['sent'] += 1
                 stats['keys'] += key
                 stats['bytes'] += len(au)
