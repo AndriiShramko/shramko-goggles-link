@@ -155,7 +155,9 @@ def usage():
             '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
             '  --idle-minutes=<m>        dim the picture after it has not changed for m minutes\n'
             '                            (default 10, 0 = never; protects the goggles\' screens)\n'
-            '  --about, --version, --help')
+            '  --about, --version, --help\n'
+            'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
+            f'How it works and the full terms: {DETAILS}')
 
 
 def notice(text):

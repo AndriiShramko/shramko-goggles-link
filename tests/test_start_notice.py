@@ -89,6 +89,12 @@ def test_notice_short_with_terms_and_details_url():
     assert '{' not in text and 'yes' not in text.lower().split()
 
 
+def test_help_carries_the_terms_and_details_url():
+    text = sl.usage()
+    assert 'provided as is' in text and 'own risk' in text and 'AGPL-3.0' in text
+    assert sl.DETAILS in text
+
+
 def test_log_line_has_version_and_hash(monkeypatch):
     fh = io.StringIO()
     monkeypatch.setitem(sl.LOG, 'fh', fh)
