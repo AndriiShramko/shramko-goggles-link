@@ -133,3 +133,33 @@ G7: `scripts/build_onefile.ps1` via powershell.exe, Python 3.11 Store, same ffmp
 `--selfcheck --goggles NO-SUCH-DEVICE` rc 0 `selfcheck: PASS`: PASS ffmpeg, PASS adb 1.0.41, PASS receiver files,
 `INFO goggles: no device named 'NO-SUCH-DEVICE' is connected`. Note: selfcheck listed the plugged-in Goggles 3 over
 the Windows device list (read only, no ADB, no stream).
+
+## Merge of origin/main + 3 small fixes, gates on `c92bb27` (2026-12-01)
+
+| Commit | What |
+|---|---|
+| `c496ae1` | merge origin/main `1850ab8` `--no-ff`: macos-native/, `eyepiece-pc/flvdemux.py`, 2 tests, CONTRIBUTORS, README team block + roadmap link. No textual conflicts; CONTRIBUTORS.md had one sentence twice after the auto-merge, now byte-equal to main; the 7 community files byte-equal to main; train-1's risk section and safety texts kept |
+| `ef5f263` | D11: `run_elevated` returns declined / no-answer / unfinished / failed instead of None; wait line "click Yes. The program waits about 2 minutes"; `tests/test_elevation_result.py` (NEG OK) |
+| `bda5d4d` | `eyepiece_fb.log` (written by `scripts/roundtrip_frame.py`) in `OUR_TMP_FILES`; test (NEG OK) |
+| `c92bb27` | `UNINSTALL_DONE`: SELinux set back to enforcing or recovery printed; same statement in FAQ, SECURITY, warnings, README, AGENT_SETUP, STATUS; test (NEG OK) |
+
+`python -X utf8 scripts/gates.py --base origin/main` (base now includes the merged main): `gates: 7 run, 0 failed`.
+G1 PASS (0.1 s), G2 PASS (3.5 s), G3 PASS (225.9 s), G4 PASS `185 passed`, G5 PASS `All checks passed!`,
+G6 PASS 0 hard / 5 notices, LINKS PASS 0 missing.
+
+G7: `scripts/build_onefile.ps1` via powershell.exe, `SHRAMKO_PY` = Store Python 3.11
+(`%LOCALAPPDATA%/Microsoft/WindowsApps/python3.11.exe`), `SHRAMKO_FFMPEG` = ffmpeg extracted from the `909acfa`
+build (SHA-256 `ed8f66cb...62bc07`), `SHRAMKO_ADB_DIR=C:/dev/_tools/platform-tools`.
+`installer-out/onefile-dist/ShramkoGogglesLink-Setup-1.3.0.exe`, 53544240 bytes, SHA-256
+`cbd33fde0fea43bfeacdb602e8189fb7be5eb1a4c8dc0a677879e0219a7a8676`. `--version` -> `1.3.0` rc 0.
+`--selfcheck --goggles NO-SUCH-DEVICE` (fresh APPDATA) rc 0 `selfcheck: PASS`: PASS ffmpeg (h264_nvenc, h264_amf,
+h264_qsv, libx264), PASS adb 1.0.41, PASS receiver files, `INFO goggles: no device named 'NO-SUCH-DEVICE' is
+connected`. The plugged-in Goggles 3 was again listed from the Windows device list (read only). G7 PASS.
+
+Bundle compared with the `909acfa` build (`04fef4b7...`, PyInstaller `CArchiveReader` + PYZ, SHA-256 per member):
+- top level: 83 members before, 42 now. Changed: `PYZ-00.pyz`, `shramko_goggles_link` (entry script),
+  `base_library.zip`. Removed: `ucrtbase.dll` and 40 `api-ms-win-*.dll` forwarders (the 864 KB the `909acfa` build
+  had over `402a513`; this build is back to the 42 members of `402a513`; why that build picked up the UCRT copies
+  was not checked). Unchanged: `ffmpeg.exe`, `adb.exe`, both Adb DLLs, `goggles-mods/` 7, `licenses/` 6.
+- inside `PYZ-00.pyz` (140 modules both): changed `deploy_goggles3`, `notices`, `winpnp`; nothing added or removed.
+  The merged community files (macos-native/, flvdemux) are not in the bundle.

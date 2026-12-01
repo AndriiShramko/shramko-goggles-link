@@ -245,5 +245,8 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
 - [x] `eyepiece_fb.log` in `OUR_TMP_FILES` (`--uninstall` removes it); test checks the files `scripts/roundtrip_frame.py` writes.
 - [x] `UNINSTALL_DONE` text vs SELinux behaviour (enforcing restored or recovery printed); same statement
       fixed in FAQ, SECURITY, warnings, README, AGENT_SETUP, STATUS; test in `tests/test_notices.py`.
-- [ ] Gates G1-G7, bundle compare with `909acfa`.
+- [x] Gates G1-G7 on `c92bb27` (7 run, 0 failed; G7 PASS), bundle compare with `909acfa`: see train-1-gates.md.
+- Merge + fixes round (~30 replies): most turns went to the build inputs (ffmpeg extracted again from the last
+  exe) and a gates run lost in a backgrounded subshell. Cheaper: a committed `scripts/bundle_diff.py` and a
+  durable ffmpeg path in ENV.md; run gates in the foreground.
 - Gates re-run (2026-12-01): most turns went to finding the Store Python 3.11 and the ffmpeg copy; cheaper: ENV.md naming both paths for G7.
