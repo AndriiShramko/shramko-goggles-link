@@ -17,10 +17,23 @@ Branch `t2c-latcam-analyze` (worktree `C:/dev/ggl-wt/latcam-an`). No pattern win
       failed; ISO put back by hand, restore now sets the shutter first (+ one retry round, test).
       Analyzer on the clip: REFUSED no_pattern (best correlation 0.47) with a log fitting the clip,
       clip_short with the full SHORT log; decode 6.2-8.4 s for 4.13 s (1.5-2.0 x real time).
-- [ ] Next stage: first live run with the pattern window (needs the owner, the goggles program).
+- [x] 4. First live measurement on 1.3.0 (01.12.2026, runs U:/Temp/goggles-video/latcam/runs/run-01..08,
+      program log run-20261201-192632.log). Live runs found four analyzer bugs, fixed with tests and negative
+      controls (8478f31, e0c1729, cfad969, 6ec976a): Path in the JSON report; goggles light spilled on the
+      desk touching the monitor-lit desk (regions_touch) and read as camera shake (2.71 -> 0.087 blocks
+      rms); stray early shelf blocks taken as the monitor (run-03 crash, run-05); two shelf blocks taken
+      as the eyepiece (run-07). All 8 clips re-analyzed with 6ec976a: all accepted, p50 107.0..114.9 ms;
+      the three in a row 06/07/08: 114.7 / 114.9 / 113.2 ms (p95 128.4 / 129.7 / 125.0). latcam tests 20 passed.
+      Note: 1.3.0 with `--goggles Goggles3-<bus serial>` never finds the goggles (adb serial differs);
+      Ctrl+C did not reach the program started from the agent shell (inherited Ctrl+C-ignore flag);
+      quit by closing its console window. Next time clear the flag (SetConsoleCtrlHandler(None, False))
+      in the launcher before starting the program.
 
 ## Cost notes
 
 - Most turns: reading analyze/synth/pattern to judge the staircase and the first rehearsal's restore
   failure (ISO reset by shutter). Cheaper: a camera note that settings interact (145 resets 13/102), and
   a stated eye-safety rule in the analyzer lane's plan before the pattern was designed.
+- Live stage: most turns went to analyzer region bugs found one live run at a time (each re-analysis
+  2.5 min). Cheaper: a diagnostic lag map (block x lag) saved by analyze.py on every run, so all region
+  failures show up on the first clip; and a launcher in tools/ that starts the program with Ctrl+C enabled.
