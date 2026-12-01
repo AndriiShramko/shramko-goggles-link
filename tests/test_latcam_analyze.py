@@ -5,6 +5,7 @@ Each clip takes ~15 s to render and analyze; clips are shared per module.
 """
 import os
 import sys
+import time
 
 import numpy as np
 import pytest
@@ -21,6 +22,10 @@ QUARTER_FRAME_MS = 1000.0 / FPS / 4
 # realistic eyepiece: small, out of focus, dim (light step ~12 DN against 4 DN sensor noise)
 REAL = dict(goggles_gain=0.06, goggles_blur=0.02, exposure_ms=4.1, noise=4.0)
 INJ = dict(drop_at_ms=(500, 1200, 1900), hold_at_ms=(800, 1500, 2200, 2600))
+# the pattern before the eye-safety change: fast calibrate runs and a full-screen 100 Hz staircase.
+# Not playable any more (check_safe refuses it); the analyzer must still read such logs.
+LEGACY = dict(pattern.SHORT, lead_ms=600, calib_s=4.0, calib_run_ms=[60, 250], edges=40,
+              edge_hold_ms=[220, 420], stair_s=3.0, tail_ms=600)
 
 
 @pytest.fixture(scope='module')
@@ -48,12 +53,66 @@ def test_pattern_log_roundtrip_and_selftest():
     assert a == pattern.build_schedule(5, pattern.SHORT)
     assert a != pattern.build_schedule(6, pattern.SHORT)
     ph = ''.join(s[2] for s in a)
-    assert ph.count('k') == 8 and ph.count('e') == pattern.SHORT['edges']
+    assert ph.count('k') == 0 and ph.count('s') == 0 and ph.count('e') == pattern.SHORT['edges']
     assert pattern.selftest()
 
 
+def test_pattern_is_eye_safe():
+    """At most 3 screen changes in any 1 s, for many seeds of both schedules; the old pattern (fast
+    calibrate runs, 100 Hz staircase) is refused before any surface shows anything."""
+    for params in (pattern.DEFAULTS, pattern.SHORT):
+        for seed in range(200):
+            sched = pattern.build_schedule(seed, params)
+            assert pattern.check_safe(sched) > 20
+            ch = [s[0] for i, s in enumerate(sched) if i and s[1] != sched[i - 1][1]]
+            assert min(np.diff(ch)) >= pattern.MIN_HOLD_MS * 1e6
+    for bad in (dict(pattern.SHORT, calib_run_ms=[60, 250]), LEGACY):
+        with pytest.raises(ValueError, match='unsafe'):
+            pattern.check_safe(pattern.build_schedule(1, bad))
+
+    class Rec(pattern.NullSurface):
+        shown = 0
+        closed = False
+
+        def show(self, level):
+            Rec.shown += 1
+
+        def close(self):
+            Rec.closed = True
+    with pytest.raises(ValueError):
+        pattern.run_pattern(os.devnull, 1, LEGACY, surface=Rec())
+    assert Rec.shown == 0
+
+
+def test_window_closes_on_escape_and_on_error(tmp_path):
+    class Esc(pattern.NullSurface):
+        polls = 0
+        closed = False
+
+        def poll(self):
+            self.polls += 1
+
+        def stopped(self):
+            return self.polls >= 30  # Escape pressed ~0.3 s in, during a hold
+
+        def close(self):
+            self.closed = True
+    s = Esc()
+    t0 = time.monotonic()
+    doc = pattern.run_pattern(str(tmp_path / 'p.json'), 3, pattern.SHORT, surface=s)
+    assert s.closed and not doc['complete'] and time.monotonic() - t0 < 3.0
+
+    class Boom(Esc):
+        def show(self, level):
+            raise RuntimeError('draw failed')
+    b = Boom()
+    with pytest.raises(RuntimeError):
+        pattern.run_pattern(str(tmp_path / 'q.json'), 3, pattern.SHORT, surface=b)
+    assert b.closed
+
+
 def test_delay_regions_lamp_and_pacing(work):
-    tr, rep = run(work, 'base', **INJ)
+    tr, rep = run(work, 'base')
     assert rep['ok'], rep.get('summary')
     err = rep['delay_ms']['p50'] - float(np.median(tr['edges_ms']))
     assert abs(err) < QUARTER_FRAME_MS, err
@@ -68,12 +127,19 @@ def test_delay_regions_lamp_and_pacing(work):
     assert not _inside(reg['monitor']['bbox_frac'], tr['lamp'][:2])
     assert not _inside(reg['goggles']['bbox_frac'], tr['lamp'][:2])
     assert reg['ignored_blocks_following_pattern'] == 0
-    st = rep['staircase']
-    assert tr['stair']['repeats'] >= 4 and tr['stair']['drops'] >= 4
-    assert (st['repeats'], st['drops']) == (tr['stair']['repeats'], tr['stair']['drops'])
+    assert rep['staircase'] == {'error': 'no staircase in the log'}  # the safe pattern has none
     assert 'not end-to-end' in rep['summary']
     assert any('monitor' in s for s in rep['not_included'])
     assert os.path.exists(os.path.join(work, 'base_out', 'regions.png'))
+
+
+def test_staircase_of_an_older_log_still_counted(work):
+    tr, rep = run(work, 'legacy', params=LEGACY, **INJ)
+    assert rep['ok'], rep.get('summary')
+    assert abs(rep['delay_ms']['p50'] - float(np.median(tr['edges_ms']))) < QUARTER_FRAME_MS
+    st = rep['staircase']
+    assert tr['stair']['repeats'] >= 4 and tr['stair']['drops'] >= 4
+    assert (st['repeats'], st['drops']) == (tr['stair']['repeats'], tr['stair']['drops'])
 
 
 def test_regions_found_after_camera_move(work):

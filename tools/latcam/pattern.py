@@ -2,34 +2,42 @@
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 
+EYE SAFETY (binding; a person sits next to this monitor in a dark room): the screen changes between
+light and dark at most 3 times in any 1 s (every hold >= MIN_HOLD_MS = 340 ms, so three holds span more
+than 1 s; WCAG 2.x "three flashes" limit). check_safe() verifies every schedule before a window opens;
+run_pattern() refuses an unsafe one. The window closes on Escape (checked every ~10 ms, also during
+long holds), by itself at the end, and in a `finally` on any error.
+
+No staircase. The old per-frame grey staircase (8 levels, a new level every 10 ms = a 12.5 Hz ramp) is
+left out: to be safe it would have to be limited to a window of <= 1/4 of the screen and to a contrast
+span that is not a flash (linear 0.80..1.00), and then the out-of-focus eyepiece, whose light is the
+screen mean, sees steps of ~2 codes. Synthetic check (synth.py + analyze.py, 01.12.2026): a quarter
+window at 0.80..1.00 gave "grey levels not separable" with the realistic eyepiece and with one 3 x
+brighter; only the unsafe quarter window at full contrast with the bright eyepiece decoded. So repeats
+and drops are not measured by this pattern. analyze.py still decodes a staircase in older logs.
+
 What it shows (the whole screen is one colour at any moment, so the out-of-focus eyepiece of the
 goggles, of which the camera often sees only the light, carries the same signal as the sharp monitor):
 
   x  lead       dark, so the clip starts from a known state
-  c  calibrate  seeded random black/white runs (a random telegraph). Runs are 60..250 ms long: at
-                240 fps that is 14..60 camera frames per run, so blur, a 100 Hz panel and the 60..100
-                fps capture of the stream cannot hide a run. The analyzer correlates every block of
-                the camera picture with this sequence to find the monitor and the eyepiece by
-                themselves (no fixed coordinates) and their coarse lags.
-  e  edges      black/white flips at random hold times (250..600 ms). Each flip is one delay sample.
+  c  calibrate  seeded random black/white runs (a random telegraph), runs 340..900 ms. The analyzer
+                correlates every block of the camera picture with this sequence to find the monitor
+                and the eyepiece by themselves (no fixed coordinates) and their coarse lags.
+  e  edges      black/white flips at random hold times (340..800 ms). Each flip is one delay sample.
                 Holds are random so the flips never lock to the 100 Hz panel or the capture rate, and
-                long so that a goggles delay jitter below 0.45 x the shortest hold (110 ms) still
-                pairs every flip with the right one in the goggles.
-  k  key        each staircase grey level held 150 ms, in order, so the analyzer learns how bright
-                every level looks in the eyepiece through the camera (no gamma assumptions).
-  s  staircase  the grey level steps to the next of K=8 levels on every displayed frame (default every
-                10 ms = the 100 Hz of the goggles panel). In the goggles one panel frame shows one
-                level, so a level that stays = a repeated frame, a skipped level = a dropped frame.
-                8 levels make jumps of up to 6 dropped steps unambiguous.
+                long so that a goggles delay jitter below 0.45 x the shortest hold (150 ms) still pairs
+                every flip with the right one in the goggles.
   x  tail       dark.
+
+Log format `latcam-pattern/1` is unchanged (stair_codes and the k/s phases are simply absent from the
+schedule), so analyze.py reads old and new logs alike.
 
 Every change is logged with time.perf_counter_ns right after the window update and DwmFlush (the
 moment the compositor took the frame, as in the recon prototype L4b), and the log is written with the
 seed and the plan to one JSON file. The analyzer needs only that file and the clip.
 
 Player: tkinter (in the standard library), a borderless top-most window covering the primary screen.
-Esc stops it. In this stage only the hidden self-test runs (`--selftest`): it plays a short schedule on
-a null surface, so no window is ever created.
+`--selftest` plays a short schedule on a null surface, so no window is ever created.
 """
 import argparse
 import json
@@ -41,22 +49,25 @@ import time
 
 FORMAT = 'latcam-pattern/1'
 
+MAX_CHANGES_PER_S = 3      # light/dark changes of the screen in any 1 s window
+MIN_HOLD_MS = 340          # 3 holds > 1 s, so at most 3 changes fit in any second
+POLL_MS = 10               # Escape is seen within this, also during long holds
+
 DEFAULTS = {
     'lead_ms': 1500,
-    'calib_s': 8.0,
-    'calib_run_ms': [60, 250],
-    'edges': 80,
-    'edge_hold_ms': [250, 600],
-    'stair_levels': 8,
+    'calib_s': 10.0,
+    'calib_run_ms': [MIN_HOLD_MS, 900],
+    'edges': 60,
+    'edge_hold_ms': [MIN_HOLD_MS, 800],
+    'stair_levels': 8,       # kept for the log format; the staircase is off (stair_s = 0)
     'key_hold_ms': 150,
-    'stair_s': 5.0,
+    'stair_s': 0.0,
     'stair_step_ms': 10.0,
     'tail_ms': 1500,
 }
 
 # Short schedule for tests and the self-test (same structure, ~20 s).
-SHORT = dict(DEFAULTS, lead_ms=600, calib_s=4.0, edges=40, edge_hold_ms=[220, 420], stair_s=3.0,
-             tail_ms=600)
+SHORT = dict(DEFAULTS, lead_ms=600, calib_s=5.0, edges=30, edge_hold_ms=[MIN_HOLD_MS, 560], tail_ms=600)
 
 
 def stair_codes(k):
@@ -69,7 +80,9 @@ def stair_codes(k):
 
 
 def build_schedule(seed, params=None):
-    """Planned changes: list of (offset_ns, level 0..255, phase char, idx)."""
+    """Planned changes: list of (offset_ns, level 0..255, phase char, idx).
+    A staircase (k/s phases) is built only if params['stair_s'] > 0; such a schedule fails check_safe
+    and is for synthetic clips only (analyzer tests of older logs)."""
     p = dict(DEFAULTS if params is None else params)
     rnd = random.Random(seed)
     ms = 1_000_000
@@ -87,20 +100,35 @@ def build_schedule(seed, params=None):
         t += rnd.uniform(*p['edge_hold_ms'])
         level = 255 - level
     out.append((int(t * ms), 0, 'x', 0))
-    t += 300
-    codes = stair_codes(p['stair_levels'])
-    for i, c in enumerate(codes):
-        out.append((int(t * ms), c, 'k', i))
-        t += p['key_hold_ms']
-    n = int(round(p['stair_s'] * 1000 / p['stair_step_ms']))
-    for i in range(n):
-        j = i % len(codes)
-        out.append((int(t * ms), codes[j], 's', j))
-        t += p['stair_step_ms']
-    out.append((int(t * ms), 0, 'x', 0))
+    if p.get('stair_s', 0) > 0:
+        t += 300
+        codes = stair_codes(p['stair_levels'])
+        for i, c in enumerate(codes):
+            out.append((int(t * ms), c, 'k', i))
+            t += p['key_hold_ms']
+        n = int(round(p['stair_s'] * 1000 / p['stair_step_ms']))
+        for i in range(n):
+            j = i % len(codes)
+            out.append((int(t * ms), codes[j], 's', j))
+            t += p['stair_step_ms']
+        out.append((int(t * ms), 0, 'x', 0))
     t += p['tail_ms']
     out.append((int(t * ms), 0, 'x', 0))
     return out
+
+
+def check_safe(schedule, max_per_s=MAX_CHANGES_PER_S):
+    """Raise ValueError if the full screen changes level more than `max_per_s` times in any 1 s.
+    Every change of the screen level counts (the whole screen is one colour)."""
+    ch = [schedule[i][0] for i in range(1, len(schedule)) if schedule[i][1] != schedule[i - 1][1]]
+    j = 0
+    for i in range(len(ch)):
+        while ch[i] - ch[j] >= 1_000_000_000:
+            j += 1
+        if i - j + 1 > max_per_s:
+            raise ValueError('unsafe pattern: %d screen changes within 1 s at %.3f s (max %d)'
+                             % (i - j + 1, ch[i] / 1e9, max_per_s))
+    return len(ch)
 
 
 class NullSurface:
@@ -111,6 +139,9 @@ class NullSurface:
         pass
 
     def flush(self):
+        pass
+
+    def poll(self):
         pass
 
     def stopped(self):
@@ -137,14 +168,20 @@ class TkSurface:
             self._dwm = None
         self._stop = False
         self.root = tk.Tk()
-        self.root.overrideredirect(True)
-        w, h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        self.size = (w, h)
-        self.root.geometry('%dx%d+0+0' % (w, h))
-        self.root.attributes('-topmost', True)
-        self.root.configure(bg='#000000', cursor='none')
-        self.root.bind('<Escape>', lambda e: self._set_stop())
-        self.root.update()
+        try:
+            self.root.overrideredirect(True)
+            w, h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            self.size = (w, h)
+            self.root.geometry('%dx%d+0+0' % (w, h))
+            self.root.attributes('-topmost', True)
+            self.root.configure(bg='#000000', cursor='none')
+            self.root.bind('<Escape>', lambda e: self._set_stop())
+            self.root.protocol('WM_DELETE_WINDOW', self._set_stop)
+            self.root.focus_force()
+            self.root.update()
+        except BaseException:
+            self.close()
+            raise
 
     def _set_stop(self):
         self._stop = True
@@ -157,23 +194,39 @@ class TkSurface:
         if self._dwm is not None:
             self._dwm()
 
+    def poll(self):
+        self.root.update()
+
     def stopped(self):
         return self._stop
 
     def close(self):
-        self.root.destroy()
+        root, self.root = getattr(self, 'root', None), None
+        if root is not None:
+            try:
+                root.destroy()
+            except Exception:
+                pass
 
 
 def play(schedule, surface, clock=time.perf_counter_ns):
-    """Show the schedule; return (t_ns list, late_ns list). Stops early if the surface says so."""
+    """Show the schedule; return (t_ns list, late_ns list). Stops early if the surface says so
+    (Escape), checked every POLL_MS also while waiting for the next change."""
     t_ns, late = [], []
     start = clock() + 50_000_000
+    poll_ns = POLL_MS * 1_000_000
+    last_poll = clock()
     for off, level, _ph, _i in schedule:
         target = start + off
         while True:
             now = clock()
             if now >= target:
                 break
+            if target - now > 2 * poll_ns and now - last_poll >= poll_ns:
+                surface.poll()
+                last_poll = clock()
+                if surface.stopped():
+                    return t_ns, late
             if target - now > 2_000_000:
                 time.sleep(0.001)
         surface.show(level)
@@ -218,9 +271,11 @@ def load_log(path):
 
 
 def run_pattern(out_json, seed=None, params=None, surface=None):
+    """Check the schedule is eye-safe, then play it; the surface is closed whatever happens."""
     params = dict(DEFAULTS if params is None else params)
     seed = random.SystemRandom().randrange(1, 2 ** 31) if seed is None else seed
     sched = build_schedule(seed, params)
+    check_safe(sched)  # before any window exists
     surf = surface if surface is not None else TkSurface()
     try:
         t_ns, late = play(sched, surf)
@@ -231,12 +286,12 @@ def run_pattern(out_json, seed=None, params=None, surface=None):
 
 def selftest():
     """Hidden: short schedule on the null surface, check the log. No window is created."""
-    params = dict(SHORT, calib_s=0.5, edges=4, stair_s=0.2)
+    params = dict(SHORT, calib_s=1.5, edges=4)
     path = os.path.join(tempfile.mkdtemp(prefix='latcam-st-'), 'pattern.json')
     doc = run_pattern(path, seed=12345, params=params, surface=NullSurface())
     back = load_log(path)
     ok = (back['complete'] and back['t_ns'] == sorted(back['t_ns'])
-          and back['phase'].count('k') == params['stair_levels']
+          and 'k' not in back['phase'] and 's' not in back['phase']
           and back['level'] == [s[1] for s in build_schedule(12345, params)])
     print('SELFTEST %s changes=%d late_p95_ms=%.3f log=%s'
           % ('OK' if ok else 'FAIL', len(doc['t_ns']), doc['late_p95_ms'], path))
@@ -247,7 +302,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--out', help='pattern log JSON to write (plays full screen)')
     ap.add_argument('--seed', type=int)
-    ap.add_argument('--short', action='store_true', help='~20 s schedule instead of ~40 s')
+    ap.add_argument('--short', action='store_true', help='~20 s schedule instead of ~47 s')
     ap.add_argument('--selftest', action='store_true', help='hidden self-test, no window')
     a = ap.parse_args(argv)
     if a.selftest:

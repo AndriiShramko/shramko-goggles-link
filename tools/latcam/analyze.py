@@ -25,7 +25,8 @@ How, and why this way:
    readout. Default readout 3.75 ms = 0.9 of a 240 fps frame: the HERO13's real value is not
    published; it must be under one frame period at 240 fps. The report gives the correction applied and
    how much it would change if the readout were 0; put both regions at the same height to make it 0.
-5. Staircase: the key gives the brightness of each of the 8 grey levels in the eyepiece. Changes in the
+5. Staircase (only in logs made before the eye-safety change; pattern.py no longer plays it, see its
+   docstring; a log without it gives staircase = {'error': 'no staircase in the log'}): the key gives the brightness of each of the 8 grey levels in the eyepiece. Changes in the
    eyepiece fix the panel period and phase (fit near `panel_hz`); in the middle of every panel period
    the nearest sample is matched to a level. Same level as the previous panel frame = repeated frame;
    skipped levels = dropped frames (mod 8, so up to 6 drops in one gap are unambiguous).

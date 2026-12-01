@@ -81,7 +81,8 @@ def make_clip(out_dir, name='clip', *, seed=1, pattern_seed=7, params=None, size
     cap0 = rng.uniform(0, 1 / stream_fps)
     caps = np.arange(t0 - 2.0 + cap0, t_end, 1 / stream_fps)
     ready = caps + delay_ms / 1000.0
-    stair_t0 = p[[i for i, s in enumerate(shown) if s[2] == 's'][0]]
+    sidx = [i for i, s in enumerate(shown) if s[2] == 's']
+    stair_t0 = p[sidx[0]] if sidx else p[-1]  # drops/holds are timed from the staircase (if any)
     keep = np.ones(len(caps), bool)
     for x in drop_at_ms:
         keep[np.argmin(np.abs(caps - (stair_t0 + x / 1000.0)))] = False
@@ -107,14 +108,14 @@ def make_clip(out_dir, name='clip', *, seed=1, pattern_seed=7, params=None, size
             continue
         j = int(np.nonzero(content_t >= p[i])[0][0])  # first panel tick showing the new screen
         truth['edges_ms'].append((tau[j] - (p[i] + mon_lag_ms / 1000.0)) * 1000.0)
-    sidx = [i for i, s in enumerate(shown) if s[2] == 's']
-    s_lo, s_hi = p[sidx[0]], p[sidx[-1]] + params['stair_step_ms'] / 1000.0
-    inside = (content_t >= s_lo) & (content_t < s_hi)
-    step_no = np.searchsorted(p[sidx], content_t, side='right') - 1
-    seq = step_no[inside]
-    d = np.diff(seq)
-    truth['stair'] = {'panel_frames': int(inside.sum()), 'repeats': int((d == 0).sum()),
-                      'drops': int(np.maximum(d - 1, 0).sum())}
+    if sidx:
+        s_lo, s_hi = p[sidx[0]], p[sidx[-1]] + params['stair_step_ms'] / 1000.0
+        inside = (content_t >= s_lo) & (content_t < s_hi)
+        step_no = np.searchsorted(p[sidx], content_t, side='right') - 1
+        seq = step_no[inside]
+        d = np.diff(seq)
+        truth['stair'] = {'panel_frames': int(inside.sum()), 'repeats': int((d == 0).sum()),
+                          'drops': int(np.maximum(d - 1, 0).sum())}
     truth['edges_p50_ms'] = float(np.median(truth['edges_ms'])) if truth['edges_ms'] else None
 
     W, H = size
