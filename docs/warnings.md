@@ -19,7 +19,7 @@ The table with every change, where it lives and how long it lasts is in [SECURIT
 ## How the goggles get back to normal
 
 - **Close the program** (close the window or press Ctrl+C). Since 1.3.0 the goggles return to the DJI screen by themselves: the receiver stops, the goggles' own `dji_glasses` starts again, `/vendor` is read-only and SELinux is enforcing again.
-- **The watchdog.** A small script on the goggles starts before the program changes anything. If the PC goes away without a word (the process was killed, the PC sleeps or crashed, the cable was pulled), it does the same stop by itself after 20 seconds without a PC connection.
+- **The watchdog.** A small script on the goggles starts before the program changes anything. If the PC goes away without a word (the process was killed, the PC sleeps or crashed, the cable was pulled), it does the same stop by itself after 20 seconds without a PC connection. We checked the return to the DJI screen on real goggles (firmware 01.00.1400) for a closed window, Ctrl+C and a killed process; a sleeping PC and a pulled cable use the same watchdog but were not tested on real goggles yet. If the goggles ever stay on the last picture, switch them off and on.
 - **Power off and on.** A power cycle ends service mode, root ADB and everything that runs in memory. It is the first step whenever something looks wrong.
 
 ## What stays and how to remove it
