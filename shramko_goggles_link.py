@@ -622,6 +622,11 @@ def main():
             pass
     log_only(environment_report())
     adb = deploy.Adb(deploy.find_adb())
+    if '--scan-report' in argv:          # read-only SELinux report for volunteers: never writes
+        reach_service_mode(adb)
+        deploy.scan_report(adb, log=say)
+        say('Nothing was changed on the goggles. Send the line above and the report file named below.')
+        return
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
     stream_args += [a for a in argv if a.startswith('--encoder') or a.startswith('--capture')
                     or a.startswith('--fps') or a.startswith('--frames')]
@@ -652,6 +657,10 @@ def main():
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
             deploy.deploy(adb, log=log_only)
+        except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
+            import notices
+            raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
+                        f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
         except (RuntimeError, SystemExit) as e:
             if not adb.find_goggles() and rounds < 5:
                 say('The goggles went away during setup. Starting over...')

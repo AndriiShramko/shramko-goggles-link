@@ -169,7 +169,21 @@ camera session.
   after any 1.2.0 quit). The owner's own session log `run-20261201-121844.log` had stopped writing at
   14:24, no owner program or ffmpeg was running after the kill. Lead: tell the owner; never call the
   launcher with an unknown flag (stage 9 should make unknown flags exit).
-  - [ ] 4 SELinux guard  - [ ] 5 verity/space
+- [x] 4 SELinux guard (run 4; `tests/test_deploy_guard.py` 11 passed with `tests/fake_adb.py`, NEG OK
+  vs 88de74d; G1 OK; tests/ 21 passed). Decisions: `KNOWN_BUILDS = {'01.00.1400': 0x17b6648}`; the
+  second toolya address 0x17e6888 has no build in toolya's git log (one commit "toolya 0.0.1") nor
+  ours (229d0b2): kept as `UNVERIFIED_ADDRS`, reported by `--scan-report`, never written. Firmware
+  from `firmware_of(adb)`: any getprop whose name has `version` and value `NN.NN.NNNN` (which prop
+  holds it on Goggles 3 is NOT verified; if none matches, the structural search decides, which on
+  1400 finds the same address per the 2026-11-29 note). Pre-read word 0x01000100 -> one write;
+  0x01000000 (already permissive) -> zero writes, poll only; else refuse. Read-back mismatch ->
+  `SelinuxWriteMismatch` (not RuntimeError, so the launcher's retry loop does not catch it; launcher
+  turns it into Fatal with `notices.RECOVERY`), `SESSION['blocked']` stops any later write in the
+  process. `SESSION['selinux_addr'/'selinux_wrote']` is for stage 7. Refusals log one
+  `SELinux report (nothing written): firmware=.., source=.., matches=.., address=.., read=..` line.
+  Launcher `--scan-report`: reach service mode, `deploy.scan_report` (read-only), return.
+  NOT verified: live `SHRAMKO_SELINUX_SCAN=1 --scan-report` (G8, no live runs in lanes).
+- [ ] 5 verity/space
 - [ ] 6 verified push  - [ ] 7 stop/uninstall  - [ ] 8 health  - [ ] 9 PC side
 
 ## Cost notes
@@ -183,3 +197,6 @@ camera session.
   accidental live run (`--help` is not a flag of the launcher). Cheaper: write f-strings from the
   start; a committed script listing ruff findings on changed lines only; launcher rejecting unknown
   flags so a smoke test can never start a real run.
+- Stage 4 (run 4): ~25 turns; most went to ruff UP031 rounds again (percent formats copied from the
+  surrounding code) and one heredoc that ate a backslash. Cheaper: f-strings only in new code from
+  the start, and fix test files with Edit, never a Python heredoc.

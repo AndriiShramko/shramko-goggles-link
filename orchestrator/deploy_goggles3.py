@@ -25,12 +25,23 @@ for _p in (str(HERE), str(REPO / 'eyepiece-pc')):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from _paths import resource_path, bundled_exe  # noqa: E402
+import notices
 
 DIST = Path(resource_path('goggles-mods/dist'))
 SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'  # dev reference; frozen calls run() in-process
 
-# SELinux selinux_state addresses per kernel build (toolya contract); enforce +1.
-SELINUX_ADDRS = ['0x17b6648', '0x17e6888']
+# Physical address of the kernel's selinux_state per firmware build; the enforcing byte is at +1.
+# 01.00.1400: verified live 2026-11-28/29 (table address and the structural search agree).
+KNOWN_BUILDS = {'01.00.1400': 0x17b6648}
+# Second address of the toolya table (core/src/contract.rs, toolya 0.0.1): neither its git log nor
+# ours names the build it belongs to. Table, unverified: it is reported, never written.
+UNVERIFIED_ADDRS = [0x17e6888]
+# 4 bytes at selinux_state read as a 32-bit word: disabled=0, enforcing=1/0, checkreqprot=0, initialized=1.
+SELINUX_ENFORCING = 0x01000100
+SELINUX_PERMISSIVE = 0x01000000
+# What this process did to SELinux; stage 7 restores enforcing only from here. 'blocked' is set after
+# a read-back mismatch: from then on this process never writes /dev/mem again.
+SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False}
 EP_PORT = 42420
 MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
@@ -134,9 +145,15 @@ def _selinux_is_permissive(adb):
 
 
 def find_selinux_state(adb):
-    """Physical address of the kernel's selinux_state, found by its shape. None unless exactly one fits.
+    """Physical address of the kernel's selinux_state, found by its shape. None unless exactly one fits."""
+    found = selinux_candidates(adb)
+    return found[0] if len(found) == 1 else None
 
-    For firmware whose address is not in SELINUX_ADDRS. Read-only: the kernel data area named in
+
+def selinux_candidates(adb):
+    """Every physical address that has the shape of the kernel's selinux_state (list, maybe empty).
+
+    For firmware not in KNOWN_BUILDS. Read-only: the kernel data area named in
     /proc/iomem is copied out and searched for the one place that looks like
         bool disabled=0, enforcing, checkreqprot, initialized=1, policycap[...], (padding), *avc, *ss
     with two distinct kernel pointers. On fw 01.00.1400 this finds 0x17b6648 and nothing else
@@ -154,11 +171,11 @@ def find_selinux_state(adb):
         # reserved area; what was read before that is still searched.
         start, end = 0x00080000, 0x02000000
     if not 0 < end - start <= (64 << 20) or start == 0:
-        return None
+        return []
     data = adb.exec_out('busybox dd if=/dev/mem bs=4096 skip=%d count=%d 2>/dev/null'
                         % (start // 4096, (end - start) // 4096))
     if len(data) < (4 << 20):
-        return None
+        return []
 
     def kernel_pointer(v):
         return (v >> 48) == 0xFFFF and (v & 7) == 0 and v < 0xFFFFFFFFFFFFF000
@@ -178,10 +195,62 @@ def find_selinux_state(adb):
             if kernel_pointer(avc) and kernel_pointer(ss) and avc != ss:
                 found.append(start + off)
                 break
-    return found[0] if len(found) == 1 else None
+    return found
 
 
-def selinux_permissive(adb, wait_s=30.0, log=print):
+class SelinuxWriteMismatch(Exception):
+    """The one /dev/mem write did not read back. Not a RuntimeError: callers must not retry."""
+
+
+def firmware_of(adb):
+    """Firmware version like '01.00.1400' from getprop, or None. Read-only.
+
+    Which property carries it on the Goggles 3 is not verified live (no live runs in lanes): any
+    property whose name has 'version' and whose value looks like NN.NN.NNNN is taken.
+    """
+    import re
+    for ln in adb.shell('getprop 2>/dev/null', timeout=20).splitlines():
+        m = re.match(r'\s*\[([^\]]*)\]:\s*\[([^\]]*)\]', ln)
+        if m and 'version' in m.group(1) and re.fullmatch(r'\d{2}\.\d{2}\.\d{4}', m.group(2).strip()):
+            return m.group(2).strip()
+    return None
+
+
+def _devmem_read(adb, addr, width):
+    """Value read by busybox devmem at a physical address (width 8 or 32), or None. Read-only."""
+    out = adb.shell(f'busybox devmem 0x{addr:X} {width} 2>/dev/null').strip()
+    try:
+        return int(out.split()[-1], 16)
+    except (IndexError, ValueError):
+        return None
+
+
+def _report_line(rep):
+    return ', '.join(f'{k}={v}' for k, v in rep.items() if v is not None)
+
+
+def _hex(v, width=0):
+    return 'unreadable' if v is None else f'0x{v:0{width}X}'
+
+
+def _refuse(rep, log, why):
+    log(f'      SELinux not touched: {why}')
+    log('SELinux report (nothing written): ' + _report_line(rep))
+
+
+def scan_report(adb, log=print):
+    """Read-only SELinux report for volunteers (--scan-report): never writes. Returns the dict."""
+    fw = firmware_of(adb)
+    found = selinux_candidates(adb)
+    rep = {'firmware': fw or 'unknown', 'table': _hex(KNOWN_BUILDS[fw]) if fw in KNOWN_BUILDS else 'none',
+           'matches': len(found), 'candidates': ' '.join(_hex(a) for a in found) or 'none'}
+    for a in sorted(set(found) | set(KNOWN_BUILDS.values()) | set(UNVERIFIED_ADDRS)):
+        rep['read_' + _hex(a)] = _hex(_devmem_read(adb, a, 32), 8)
+    log('SELinux scan report (read-only): ' + _report_line(rep))
+    return rep
+
+
+def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     """Clear selinux_state.enforcing through /dev/mem, then wait until the kernel sees it.
 
     The write goes through an uncached /dev/mem mapping while the kernel reads its own cached copy,
@@ -190,24 +259,52 @@ def selinux_permissive(adb, wait_s=30.0, log=print):
     goggles reported Permissive minutes later. So: check first, write once, then poll, touching a
     few MB of memory between polls so the stale cache line gets evicted.
 
-    The address comes from the table of known firmware builds; when none of them holds the
-    expected bytes (another firmware), it is located by find_selinux_state().
+    Device-safety rule 4: the address comes from KNOWN_BUILDS for this firmware, else the structural
+    search must give exactly one match (SHRAMKO_SELINUX_SCAN=1 forces the search). In both cases the
+    4 bytes at the address are read right before the write and must be SELINUX_ENFORCING (or
+    SELINUX_PERMISSIVE: then nothing is written); else refuse with zero writes. Then exactly one
+    single-byte write and a read-back. A read-back mismatch raises SelinuxWriteMismatch and blocks
+    every later write in this process. Every refusal logs a read-only report (_refuse).
     """
     if _selinux_is_permissive(adb):
         return True
-    hit = ''
-    if not os.environ.get('SHRAMKO_SELINUX_SCAN'):
-        addrs = ' '.join(SELINUX_ADDRS)
-        hit = adb.shell('for A in %s; do V=$(busybox devmem $A 32 2>/dev/null) || continue; '
-                        'case "$V" in 0x01000100|0x01000000) '
-                        'busybox devmem $(printf 0x%%X $((A+1))) 8 0x00; echo HIT $A; break;; esac; done' % addrs)
-    if 'HIT' not in hit:
-        addr = find_selinux_state(adb)
-        if addr is None:
-            log('      no known SELinux address fits this firmware and the search found no single match')
+    if SESSION['blocked']:
+        raise SelinuxWriteMismatch('an earlier SELinux write in this session did not read back; '
+                                   'no further writes. Power the goggles off and on.')
+    fw = firmware if firmware is not None else firmware_of(adb)
+    rep = {'firmware': fw or 'unknown', 'source': None, 'matches': None, 'address': None, 'read': None}
+    addr = None if os.environ.get('SHRAMKO_SELINUX_SCAN') else KNOWN_BUILDS.get(fw)
+    if addr is not None:
+        rep['source'] = 'table'
+    else:
+        found = selinux_candidates(adb)
+        rep['source'], rep['matches'] = 'search', len(found)
+        rep['candidates'] = ' '.join(_hex(a) for a in found)
+        if len(found) != 1:
+            _refuse(rep, log, f'the search found {len(found)} places that look like the SELinux state, '
+                    'need exactly one')
             return False
-        log('      SELinux state located by search at 0x%X' % addr)
-        adb.shell('busybox devmem 0x%X 8 0x00' % (addr + 1))
+        addr = found[0]
+    rep['address'] = _hex(addr)
+    word = _devmem_read(adb, addr, 32)
+    rep['read'] = _hex(word, 8)
+    if word == SELINUX_PERMISSIVE:
+        log(f'      SELinux state at {_hex(addr)} already reads permissive; nothing written')
+    elif word != SELINUX_ENFORCING:
+        _refuse(rep, log, 'the bytes at the SELinux address are not the expected ones')
+        return False
+    else:
+        log(f'      SELinux state at {_hex(addr)} ({rep["source"]}, firmware {rep["firmware"]}): one byte write')
+        adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x00')
+        back = _devmem_read(adb, addr + 1, 8)
+        if back != 0:
+            SESSION['blocked'] = True
+            rep['read_back'] = _hex(back, 2)
+            log('SELinux report (read-back mismatch): ' + _report_line(rep))
+            log(notices.RECOVERY or 'Power the goggles off and on.')
+            raise SelinuxWriteMismatch(f'the SELinux byte did not read back as 0 after the write '
+                                       f'({rep["read_back"]}); no second write is made')
+        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
     t0 = time.time()
     while time.time() - t0 < wait_s:
         if _selinux_is_permissive(adb):
