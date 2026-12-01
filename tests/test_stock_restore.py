@@ -85,6 +85,38 @@ def test_launcher_quit_from_permissive_start_restores(monkeypatch):
     assert W0 not in adb.calls
 
 
+def permissive_dump(off):
+    """4 MB of kernel data with one selinux_state record in the permissive shape (enforcing byte 0)."""
+    blob = bytearray(dump_with([off]))
+    blob[off + 1] = 0
+    return bytes(blob)
+
+
+def test_started_permissive_unknown_firmware_found_by_permissive_shape():
+    # live 2026-12-01: this Goggles 3 has no NN.NN.NNNN version property (ro.dji.build.version is
+    # 10.00.62.24), so the address comes from the search, which looked only for enforcing=1
+    off = 0x6648
+    addr = 0x80000 + off
+    adb = left_permissive(known=False)
+    adb.mem = mem_at(addr, PERMISSIVE)
+    adb.selinux_addr = addr
+    adb.dump = permissive_dump(off)
+    assert dg.selinux_permissive(adb, wait_s=0.1, log=lambda s: None)
+    assert dg.SESSION['selinux_addr'] == addr and not dg.SESSION['unrestorable']
+    dg.stop_receiver(adb, log=lambda s: None)
+    assert adb.devmem_writes() == [f'busybox devmem 0x{addr + 1:X} 8 0x01'] and adb._enforcing()
+
+
+def test_deploy_over_an_earlier_receiver_stops_it_before_remount_rw():
+    from test_deploy_guard import call_deploy
+    adb = armed()
+    adb.ui = dict(G8_UI)
+    err, _lines = call_deploy(adb)
+    assert err is None, err
+    c = adb.calls
+    assert c.index('kill 27002') < c.index('start dji_glasses') < c.index('mount -o remount,rw /vendor')
+
+
 # -- D4, D5 -----------------------------------------------------------------------------------
 def test_uninstall_brings_stock_dji_glasses_back_before_rm_and_drops_pid(monkeypatch):
     adb = left_permissive(ui=G8_UI)

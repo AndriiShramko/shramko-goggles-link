@@ -171,13 +171,14 @@ def find_selinux_state(adb):
     return found[0] if len(found) == 1 else None
 
 
-def selinux_candidates(adb):
+def selinux_candidates(adb, enforcing=1):
     """Every physical address that has the shape of the kernel's selinux_state (list, maybe empty).
 
     For firmware not in KNOWN_BUILDS. Read-only: the kernel data area named in
     /proc/iomem is copied out and searched for the one place that looks like
         bool disabled=0, enforcing, checkreqprot, initialized=1, policycap[...], (padding), *avc, *ss
-    with two distinct kernel pointers. On fw 01.00.1400 this finds 0x17b6648 and nothing else
+    with two distinct kernel pointers; `enforcing` is the byte expected there (0 when the goggles
+    are already permissive: the adopt path of D3). On fw 01.00.1400 this finds 0x17b6648 and nothing else
     (checked 2026-11-29), the same address the table has.
     """
     import re
@@ -204,7 +205,7 @@ def selinux_candidates(adb):
     found = []
     for off in range(0, len(data) - 64, 4):
         b = data[off:off + 4]
-        if b[0] != 0 or b[1] != 1 or b[2] not in (0, 1) or b[3] != 1:      # enforcing=1, initialized=1
+        if b[0] != 0 or b[1] != enforcing or b[2] not in (0, 1) or b[3] != 1:      # initialized=1
             continue
         for ncap in range(4, 13):
             if any(c not in (0, 1) for c in data[off + 4:off + 4 + ncap]):
@@ -271,7 +272,7 @@ def scan_report(adb, log=print):
     return rep
 
 
-def _selinux_address(adb, log, firmware=None):
+def _selinux_address(adb, log, firmware=None, enforcing=1):
     """(address, report) of selinux_state by rule 4: KNOWN_BUILDS for this firmware, else exactly one
     structural match. (None, report) after a logged refusal. Read-only."""
     fw = firmware if firmware is not None else firmware_of(adb)
@@ -280,7 +281,7 @@ def _selinux_address(adb, log, firmware=None):
     if addr is not None:
         rep['source'] = 'table'
     else:
-        found = selinux_candidates(adb)
+        found = selinux_candidates(adb, enforcing)
         rep['source'], rep['matches'] = 'search', len(found)
         rep['candidates'] = ' '.join(_hex(a) for a in found)
         if len(found) != 1:
@@ -297,7 +298,7 @@ def _adopt_permissive(adb, log, firmware=None):
     restore_enforcing if it passes rule 4 and reads SELINUX_PERMISSIVE; else mark the session
     'unrestorable' so every way out prints RECOVERY. Read-only."""
     try:
-        addr, rep = _selinux_address(adb, log, firmware)
+        addr, rep = _selinux_address(adb, log, firmware, enforcing=0)
         word = None if addr is None else _devmem_read(adb, addr, 32)
     except Exception as e:  # noqa: BLE001 - the run goes on; the end says what to do
         addr, word, rep = None, None, {'error': str(e)}
@@ -560,6 +561,11 @@ def deploy(adb, log=print, warn=None):
         if not selinux_permissive(adb, log=log):    # False can follow a write whose effect never showed
             raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
                              'switched to permissive)')
+        st = ui_state(adb)
+        if st['loop'] or st['ours']:     # an earlier run's receiver: its mapped files would keep /vendor rw
+            log('      an earlier receiver still runs; stopping it first')
+            adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
+            restore_stock_ui(adb, log=log, warn=warn)
         log('[2/6] remount /vendor rw + dirs...')
         adb.shell('mount -o remount,rw /vendor')
         try:
@@ -626,8 +632,9 @@ OUR_TMP_FILES = ['eyepiece.lock', 'eyepiece.log', 'fb_shared', 'fb_stop', 'fb_ov
 INJECT_PID = TMP + '/natartos_inject.pid'
 # Read-only: the init service state, our inject loops (the [t] keeps this command from matching its own
 # shell) and every dji_glasses as 'ours' (our files mapped) or 'stock'.
+# toybox grep finds nothing in /proc/<pid>/cmdline (seen live 2026-12-01), so a shell `case` reads it.
 UI_STATE = ('echo svc=$(getprop init.svc.dji_glasses); for p in $(pidof sh); do [ "$p" != "$$" ] && '
-            'grep -q "natartos/injec[t].sh" /proc/$p/cmdline 2>/dev/null && echo loop=$p; done; '
+            'case "$(cat /proc/$p/cmdline 2>/dev/null)" in *natartos/injec[t].sh*) echo loop=$p;; esac; done; '
             'for p in $(pidof dji_glasses); do grep -q natartos /proc/$p/maps 2>/dev/null && echo ours=$p '
             '|| echo stock=$p; done')
 
