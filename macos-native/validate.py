@@ -81,22 +81,97 @@ def validate_trace(lines, expected):
     print(f'{frames} Annex-B access units, {keys} IDRs, {wraps} frame-number wraps')
 
 
+def validate_trace_default(lines, expected):
+    """Check a stream as the encoder emits it, without the PR #11 SPS/slice rewrite.
+
+    validate_trace() above checks the rewritten stream (4-bit frame_num, an AUD before every
+    access unit, one reference frame). The default path sends the VideoToolbox stream as is,
+    so here only what any H.264 decoder, the goggles included, relies on is required: the
+    stream starts with an IDR, SPS and PPS come before every IDR, only I and P slices,
+    frame_num counts reference pictures since the IDR modulo its own bit width, and the
+    picture order count of each picture is new within its IDR period. An access unit starts
+    at a slice with first_mb_in_slice == 0, so AUDs are optional.
+    """
+    field = re.compile(r'\]\s+\d+\s+(\w+)\s+([01]+)\s+=\s+(\d+)\s*$')
+    nal = ref_idc = None
+    prefix = []
+    frames = keys = refs = 0
+    picture_ref = False
+    pocs = {}
+    sps = pps = None
+
+    for line in lines:
+        match = field.search(line)
+        if not match:
+            continue
+        name, bits, value = match.groups()
+        value = int(value)
+        if name == 'nal_ref_idc':
+            ref_idc = value
+        elif name == 'nal_unit_type':
+            nal = value
+            if nal not in (1, 5):
+                prefix.append(nal)
+        elif name == 'seq_parameter_set_id':
+            if nal == 7:
+                sps = value
+            elif nal == 8:
+                require(value == sps, 'PPS references unknown SPS')
+        elif name == 'pic_parameter_set_id':
+            if nal == 8:
+                pps = value
+            elif nal in (1, 5):
+                require(value == pps, 'slice references unknown PPS')
+        elif name == 'first_mb_in_slice' and nal in (1, 5) and value == 0:
+            if frames and picture_ref:
+                refs += 1
+            frames += 1
+            if nal == 5:
+                require(7 in prefix and 8 in prefix, 'IDR must be preceded by SPS and PPS')
+                keys += 1
+                refs = 0
+            else:
+                require(keys > 0, 'stream did not begin with an IDR')
+            picture_ref = bool(ref_idc)
+            prefix.clear()
+        elif name == 'slice_type' and nal in (1, 5):
+            require(value % 5 in (0, 2), 'unexpected slice type')
+        elif name == 'frame_num' and nal in (1, 5):
+            require(keys > 0 and value == refs % (1 << len(bits)), 'frame number mismatch')
+        elif name == 'pic_order_cnt_lsb' and nal in (1, 5):
+            # Slices of one picture share a POC; the next picture needs another one. Only the
+            # previous picture is compared, since the LSB wraps inside a long IDR period.
+            if pocs.get('frame') != frames:
+                require(pocs.get('value') != value or nal == 5, 'picture order count repeated')
+                pocs.update(frame=frames, value=value)
+            else:
+                require(pocs['value'] == value, 'slices of one picture disagree on POC')
+
+    require(frames == expected and keys > 0, 'incomplete stream')
+    print(f'{frames} access units, {keys} IDRs (default path, no rewrite)')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('stream')
     parser.add_argument('frames', type=int)
     parser.add_argument('--ffmpeg', default='ffmpeg')
+    parser.add_argument('--rewritten', action='store_true',
+                        help='the stream went through the PR #11 SPS/slice rewrite: require the '
+                             '4-bit frame_num, an AUD per access unit and one reference frame')
+    parser.add_argument('--size', default='1920x1080', help='expected decoded size, WxH')
     args = parser.parse_args()
     validate_annexb(args.stream)
+    check = validate_trace if args.rewritten else validate_trace_default
     with subprocess.Popen([args.ffmpeg, '-nostdin', '-v', 'info', '-xerror', '-i', args.stream,
                            '-map', '0:v:0', '-c:v', 'copy', '-bsf:v', 'trace_headers', '-f', 'null', '-'],
                           stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True) as proc:
-        validate_trace(proc.stderr, args.frames)
+        check(proc.stderr, args.frames)
         require(proc.wait() == 0, 'FFmpeg header parsing failed')
     decoded = subprocess.check_output(
         [args.ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-c:v', 'h264', '-i', args.stream,
          '-map', '0:v:0', '-f', 'framehash', '-'], text=True)
-    require('#dimensions 0: 1920x1080' in decoded, 'unexpected decoded dimensions')
+    require(f'#dimensions 0: {args.size}' in decoded, 'unexpected decoded dimensions')
     pictures = [line for line in decoded.splitlines() if line and not line.startswith('#')]
     require(len(pictures) == args.frames, 'software decoder frame count mismatch')
     print(json.dumps(dict(decoded=len(pictures), distinct=len({line.rsplit(',', 1)[-1] for line in pictures}))))
