@@ -115,10 +115,11 @@ paused run ends measurably lower.
 
 ## Status
 - [x] 1 filler  - [x] 2 pts  - [x] 3 pile-up (6 tests in test_stream_guard.py, NEG OK vs train-1, G2 7 PASS)  - [x] 4 fps (3 tests in test_fps_choices.py, NEG OK, G2 PASS, SOFTWARE_FPS now 50)  - [x] 5 probe  - [x] 6 stats (4 tests in test_probe_stats.py, NEG OK, G2 PASS; paused flag exists, set by stage 7)
-- [ ] 7 health pause  - [ ] 8 idle dim  - [ ] 9 stop hook
+- [x] 7 health pause (health.py, 6 tests in test_health_pause.py, NEG OK on hook tests, G2 PASS; sender sends dark frame 1/s while paused, resume skips to next IDR; pause frame via separate libx264 encode, G8 item 5 decides fallback)  - [ ] 8 idle dim (think; can reuse HealthMonitor.paused: add a second pause reason)  - [x] 9 stop hook (run wraps _run, 2 tests)
 
 ## Cost notes
 - run 1: stages 1-2 took 6 turns; reading the plan plus code in one batch was the cheapest path. Stage 2 tested via PtsClock in annexb.py.
 - run 2: stage 3 took ~17 turns; most went to designing what "age" can mean without capture times and to one G2 failure (ffmpeg refuses -r with passthrough). Running G2 right after any encoder_command change, before writing tests, would have saved two turns.
 - run 3: stage 4 took ~7 turns; reading entry points in one batch was enough. Cheaper: skip the repo-wide ruff run (244 baseline errors), lint only own files.
 - run 4: stages 5-6 took ~6 turns; one batch of reads, one python patch script. Cheaper: nothing obvious.
+- run 5: stages 7+9 took ~8 turns; a stray `cat > /dev/null` hung a call for 120 s. Cheaper: never leave stdin-reading commands in a batch.

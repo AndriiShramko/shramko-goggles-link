@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
 from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
+from health import HealthMonitor, make_pause_frame  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
@@ -466,8 +467,24 @@ def session(args, ffmpeg, capture, encoder, fps):
         t0 = time.monotonic()
         last = t0
         confirmed = False
+        monitor = getattr(args, 'health_monitor', None)
+        pause_au = getattr(args, 'pause_frame', None)
+        pause_clock = PtsClock()
+        last_pause_send = 0.0
         while not stop.is_set():
             item = fq.get(0.5)
+            if monitor is not None:
+                stats['health'] = monitor.health
+                if monitor.paused:
+                    # no video while paused; the dark frame goes out once a second
+                    stats['paused'] = True
+                    fq.need_idr, fq.idr_wait_since = True, time.monotonic()
+                    item = None if item is not FreshQueue.END else item
+                    if pause_au and time.monotonic() - last_pause_send >= 1.0:
+                        sock.sendall(ep.video_msg(pause_au, pause_clock.next(), True))
+                        last_pause_send = time.monotonic()
+                else:
+                    stats['paused'] = False
             if item is FreshQueue.END:
                 if stats.get('reader_err'):
                     result['err'] = stats['reader_err']
@@ -535,12 +552,37 @@ def session(args, ffmpeg, capture, encoder, fps):
 
 
 def run(args, log=print):
-    """Keep the picture in the goggles: pick a working pipeline, restart it when capture stops."""
+    """Keep the picture in the goggles: pick a working pipeline, restart it when capture stops.
+
+    ``args.on_stop`` (callable or None) is called once before this returns or raises.
+    """
+    try:
+        return _run(args, log)
+    finally:
+        monitor = getattr(args, 'health_monitor', None)
+        if monitor is not None:
+            monitor.close()
+        on_stop = getattr(args, 'on_stop', None)
+        if on_stop is not None:
+            try:
+                on_stop()
+            except Exception as e:  # the hook must not hide the original error
+                log('Stop hook failed: %s' % e)
+
+
+def _run(args, log=print):
     ffmpeg = find_ffmpeg(args.ffmpeg)
     log('Choosing how to grab and encode the screen on this PC...')
     pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log)
     total = dict(sent=0, shown=0, sessions=0)
     tried = []
+    probe_fn = getattr(args, 'health_probe', None)
+    if probe_fn is not None:
+        args.health_monitor = HealthMonitor(probe_fn, log=log)
+        args.pause_frame = make_pause_frame(ffmpeg)
+        if args.pause_frame is None:
+            log('Could not make the pause picture; the picture will stop without a message when paused.')
+        args.health_monitor.start()
     for capture, encoder in pipelines:
         fps, fps_note = normalize_fps(args.fps)
         if fps_note:
