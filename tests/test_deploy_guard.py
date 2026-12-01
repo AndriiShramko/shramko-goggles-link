@@ -554,7 +554,7 @@ def fake_run(table):
         if args[:1] == ['devices']:
             out = 'List of devices attached\n' + ''.join(f'{s} device {d}\n' for s, d, _p in table)
         else:
-            out = next(p for s, _d, p in table if s == args[1]) + '\n'
+            out = next(p for s, d, p in table if args[1] in (s, dg.Adb._transport_of(d))) + '\n'
         return dg.subprocess.CompletedProcess(args, 0, out, '')
     return run
 

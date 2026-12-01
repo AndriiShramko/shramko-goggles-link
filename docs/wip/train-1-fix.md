@@ -26,7 +26,23 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
 - [x] D5 (b7a1c18) Cause: the pid file was kept while its loop lived (always, see D4). Fix: removed by
   `restore_stock_ui` after the loop is killed; uninstall's `ls` read-back includes it. Live: absent
   after Q2 and after --uninstall (`07-`, `09-`).
-- [ ] D9 two DJI devices with one USB serial: nothing may pick the device by serial or instance id
+- [x] D9 Checked every place: PnP `dji_devices`/`pick_device` group by parent instance id and choose by
+  bus name / layout (ok, `serial` key now marked messages-only); WinUSB path is looked up by the chosen
+  MI_04 child's instance id (ok); `other_dji` by instance id of the picked group (ok). Two faults:
+  (1) libusb0 nodes were matched by USB serial (`_libusb0_links`): with the shared serial the Goggles 3
+  either got no link (it has the generated id, serial '' -> strict skips all -> driver setup offered)
+  or the Integra got the full Goggles 3 handshake (Goggles 3 has the serial id -> both match). Fix:
+  match by USB product string = PnP bus name. Scenes `same_serial_integra_first` and
+  `same_serial_g3_first` in `scripts/simulate_waiting.py`: old code FAIL both (Integra got
+  00/01 x10, 00/32 x20, 00/4f x240, 00/51 x10; `11-sim-same-serial-oldcode.txt`), new PASS both,
+  full simulation rc 0 (`10-`, `12-sim-all.txt`). (2) adb `-s <serial>` cannot reach one of two
+  devices sharing a serial: `find_goggles` asks each `transport_id` and pins `-t` for every later
+  command (`tests/test_same_serial.py`, both orders, NEG OK vs f432f3d). Live (read-only, 16:0x):
+  `--selfcheck` now shows the swapped ids (Goggles 3 = `...\987654321ABCDEF`, Integra =
+  `5&1F10FE4B&0&1`) and picks the Goggles 3 (`13-selfcheck.txt`); `--scan-report` through the pinned
+  adb, nothing written (`14-scan-report.txt`). Real bus names differ after the dash
+  (`Goggles3-753XN9N702FSPF`, `e3t-5VPDKCA00399NQ`); only the USB serial is shared. NOT verified
+  live: the libusb0/WinUSB DUML path with both devices in stock mode (needs the owner's power-cycle).
 
 ## Findings
 
@@ -49,3 +65,8 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   `restore_stock_ui` ran live from that state in Q2's deploy and quit.
 
 ## Cost notes
+
+- Fix stage (~45 replies): most turns went to two live surprises (toybox grep blind to /proc cmdline,
+  no firmware property so the table never applies) and to heredoc-eaten backslashes in splice scripts.
+  Cheaper: a read-only `scripts/goggles_probe.sh` that prints the process/service/SELinux picture in
+  one call, and Edit-only changes (no python heredoc splices) on this laptop.

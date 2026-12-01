@@ -86,6 +86,55 @@ def two_dji_devices():
     return out
 
 
+SHARED_SERIAL = '987654321ABCDEF'      # what both the Goggles 3 and the Integra report (G8, 03-pnp.txt)
+GENERATED_ID = '5&1F10FE4B&0&1'        # what Windows gives the one that enumerates second
+
+
+def same_serial_devices(g3_first):
+    """Goggles 3 and Integra with one USB serial, both on libusb0_device. The one that enumerates
+    first is listed first and gets the serial-based instance id, the other a generated one."""
+    ids = ['USB\\VID_2CA3&PID_0020\\' + SHARED_SERIAL, 'USB\\VID_2CA3&PID_0020\\' + GENERATED_ID]
+    g3_id, int_id = ids if g3_first else ids[::-1]
+    g3 = [node(g3_id, 'USB Composite Device', 'Goggles3-' + SHARED_SERIAL)]
+    integra = [node(int_id, 'USB Composite Device', 'e3t-' + SHARED_SERIAL)]
+    for tag, parent, out in (('G3', g3_id, g3), ('INT', int_id, integra)):
+        for mi in (3, 4, 5, 6, 7):
+            out.append(node(f'USB\\VID_2CA3&PID_0020&MI_{mi:02d}\\8&{tag}&0&{mi:04d}', f'MI{mi:02d}',
+                            service='libusb0_device', parent=parent))
+    return g3 + integra if g3_first else integra + g3
+
+
+class FakeUsbInterface(list):
+    """One libusb0 node seen through PyUSB: a single vendor interface with the DUML endpoints."""
+
+    def __init__(self, number, addrs):
+        super().__init__(type('Ep', (), {'bEndpointAddress': a})() for a in addrs)
+        self.bInterfaceNumber, self.bInterfaceClass = number, 0xFF
+        self.bInterfaceSubClass, self.bInterfaceProtocol = 0x43, 0x01
+
+
+class FakeUsbNode:
+    """A PyUSB device for one libusb0 node: product and serial strings as the real device reports."""
+    iProduct, iSerialNumber = 2, 3
+
+    def __init__(self, product, serial, fake, number, addrs):
+        self.strings = {2: product, 3: serial}
+        self.fake = fake
+        self.intf = FakeUsbInterface(number, addrs)
+
+    def get_active_configuration(self):
+        return [self.intf]
+
+
+def same_serial_usb0(g3_first, g3, integra):
+    """The libusb0 node list in enumeration order, every node with the endpoints Goggles.open wants."""
+    addrs = sorted({a for p in duml.enable_plan()['ports'] for a in (p.ep_out, p.ep_in | 0x80)})
+    devs = [('Goggles3-' + SHARED_SERIAL, g3), ('e3t-' + SHARED_SERIAL, integra)]
+    if not g3_first:
+        devs.reverse()
+    return [FakeUsbNode(name, SHARED_SERIAL, fake, mi, addrs) for name, fake in devs for mi in (3, 4, 5, 6, 7)]
+
+
 class FakeDevice:
     """A DJI node on the DUML level: answers only the identity request 00/ff and counts every packet
     it receives by (cmd_set, cmd_id), read from the raw frame (bytes 9 and 10)."""
@@ -140,8 +189,10 @@ class Scene:
 
     device: a FakeDevice behind the real goggles_usb.Goggles code (refusal scenes), else None."""
 
-    def __init__(self, seconds, extra, answers=lambda t: False, no_driver=None, device=None, per_node=None):
+    def __init__(self, seconds, extra, answers=lambda t: False, no_driver=None, device=None, per_node=None,
+                 usb0=None):
         self.seconds, self.extra, self.answers = seconds, extra, answers
+        self.usb0 = usb0                    # fake PyUSB nodes behind the libusb0 driver, or None
         self.no_driver = no_driver          # None, or the instance id the driver is missing on ('' = no interface)
         self.device = device
         # per_node: {parent instance id: FakeDevice}; the real Goggles.open runs over WinUSB paths
@@ -169,6 +220,16 @@ SCENES = {
 SCENES['two_dji_devices'] = lambda: Scene(
     8, lambda t: two_dji_devices(),
     per_node={INTEGRA: FakeDevice('E3T ZV901 Integra-SIMULATED'), G3: FakeDevice('E3T ZV902 Goggles3-SIMULATED')})
+
+
+def same_serial_scene(g3_first):
+    g3, integra = FakeDevice('E3T ZV902 Goggles3-SIMULATED'), FakeDevice('E3T ZV901 Integra-SIMULATED')
+    return Scene(8, lambda t: same_serial_devices(g3_first),
+                 per_node={'Goggles3': g3, 'e3t': integra}, usb0=same_serial_usb0(g3_first, g3, integra))
+
+
+SCENES['same_serial_integra_first'] = lambda: same_serial_scene(False)
+SCENES['same_serial_g3_first'] = lambda: same_serial_scene(True)
 REFUSAL_SCENES = {'n3_refused', 'integra_refused'}
 
 
@@ -288,6 +349,17 @@ def run_scene(name):
     def fake_winusb_link(path):
         return FakeDumlLink(scene.per_node[parent_of[path]])
 
+    import usb.core
+    import usb.util
+    real_usb0 = (usb.core.find, usb.util.get_string, goggles_usb._libusb0_backend, goggles_usb._system32,
+                 goggles_usb.libusb0_dlls, goggles_usb.Libusb0Link)
+    if scene.usb0 is not None:
+        usb.core.find = lambda **kw: list(scene.usb0)
+        usb.util.get_string = lambda dev, idx: dev.strings.get(idx)
+        goggles_usb._libusb0_backend = lambda dll: type('Be', (), {'shramko_layout': {'name': 'simulated'}})()
+        goggles_usb._system32 = lambda name: 'C:\\SIMULATED\\' + name
+        goggles_usb.libusb0_dlls = lambda: []
+        goggles_usb.Libusb0Link = lambda dev, iface, ep_out, ep_in, dll: FakeDumlLink(dev.fake)
     real_winusb = (winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink)
     winpnp.interface_guids = lambda inst: ['{SIMULATED}']
     winpnp.interface_path = lambda guid, inst: inst
@@ -311,8 +383,11 @@ def run_scene(name):
         winpnp.usb_nodes = REAL_NODES
         goggles_usb.Goggles.open = REAL_OPEN
         winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink = real_winusb
+        (usb.core.find, usb.util.get_string, goggles_usb._libusb0_backend, goggles_usb._system32,
+         goggles_usb.libusb0_dlls, goggles_usb.Libusb0Link) = real_usb0
     if scene.per_node is not None:
-        integra, g3 = scene.per_node[INTEGRA], scene.per_node[G3]
+        g3 = next(d for d in scene.per_node.values() if 'ZV902' in d.identity)
+        integra = next(d for d in scene.per_node.values() if d is not g3)
         opened_g3 = any(k != (0x00, 0xFF) for k in g3.got)
         ok = opened_g3 and integra.check()
         print(f'[simulation] {name}: Goggles 3 node got: {g3.report()}; Integra node got: {integra.report()}'

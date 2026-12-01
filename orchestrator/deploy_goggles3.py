@@ -12,6 +12,7 @@ Verified live 2026-11-28 on DJI Goggles 3 fw 01.00.1400: ~100 fps, head tracking
 import argparse
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -84,9 +85,15 @@ class Adb:
     def __init__(self, adb, serial=None):
         self.adb = adb
         self.serial = serial
+        self.transport = None       # adb transport id: the Goggles 3 and the Integra share one serial (D9)
+
+    def _target(self):
+        if self.transport:
+            return ['-t', self.transport]
+        return ['-s', self.serial] if self.serial else []
 
     def _run(self, args, timeout=60, targeted=True):
-        cmd = [self.adb] + (['-s', self.serial] if targeted and self.serial else []) + list(args)
+        cmd = [self.adb] + (self._target() if targeted else []) + list(args)
         try:
             return subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace',
                                   timeout=timeout, env=ADB_ENV, creationflags=NO_WINDOW)
@@ -120,10 +127,18 @@ class Adb:
                 rows.append((parts[0], parts[1], ' '.join(parts[2:])))
         return rows
 
-    def product_of(self, serial):
-        """ro.product.device of one adb serial (read-only getprop), '' if it does not answer."""
-        r = self._run(['-s', serial, 'shell', 'getprop ro.product.device'], timeout=10, targeted=False)
+    def product_of(self, serial, transport=None):
+        """ro.product.device of one adb device (read-only getprop), '' if it does not answer. Asked by
+        transport id when adb lists one: a serial two devices share reaches neither (adb: more than
+        one device) or the wrong one."""
+        target = ['-t', transport] if transport else ['-s', serial]
+        r = self._run([*target, 'shell', 'getprop ro.product.device'], timeout=10, targeted=False)
         return (r.stdout or '').strip() if r.returncode == 0 else ''
+
+    @staticmethod
+    def _transport_of(desc):
+        m = re.search(r'\btransport_id:(\d+)', desc or '')
+        return m.group(1) if m else None
 
     def find_goggles(self):
         """Serial of the Goggles 3 in service mode, or None. Remembers it for the next commands.
@@ -133,15 +148,20 @@ class Adb:
         or Goggles 2 in ADB mode answers to 'dji' too). With --goggles Goggles3-<serial>
         (SHRAMKO_GOGGLES) only that serial is taken; two Goggles 3 without it raise
         device_profiles.TwoGoggles. That the USB serial in the bus name equals the adb serial
-        is NOT verified live (G8)."""
-        g3 = [s for s, st, _d in self.devices() if st == 'device' and self.product_of(s) == GOGGLES3_PRODUCT]
+        is NOT a way to tell devices apart: the Goggles 3 and the Integra report the same serial
+        (G8, train-1-fix D9), so the device is pinned by its adb transport id from then on."""
+        g3 = []
+        for s, st, d in self.devices():
+            t = self._transport_of(d)
+            if st == 'device' and self.product_of(s, t) == GOGGLES3_PRODUCT:
+                g3.append((s, t))
         want = wanted_serial()
         if want:
-            g3 = [s for s in g3 if s.lower() == want.lower()]
-        elif len(g3) > 1:
+            g3 = [g for g in g3 if g[0].lower() == want.lower()]
+        if len(g3) > 1:
             import device_profiles
-            raise device_profiles.TwoGoggles(f'Goggles3-{s}' for s in g3)
-        self.serial = g3[0] if g3 else None
+            raise device_profiles.TwoGoggles(f'Goggles3-{s}' for s, _t in g3)
+        self.serial, self.transport = g3[0] if g3 else (None, None)
         return self.serial
 
     def online(self):
@@ -149,7 +169,7 @@ class Adb:
 
     def exec_out(self, cmd, timeout=120):
         """Raw bytes of a shell command's output (adb exec-out does no line-ending translation)."""
-        full = [self.adb] + (['-s', self.serial] if self.serial else []) + ['exec-out', cmd]
+        full = [self.adb] + self._target() + ['exec-out', cmd]
         try:
             return subprocess.run(full, capture_output=True, timeout=timeout, env=ADB_ENV,
                                   creationflags=NO_WINDOW).stdout or b''

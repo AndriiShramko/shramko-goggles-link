@@ -181,12 +181,13 @@ class Libusb0Link:
             raise UsbGone(str(e).strip())
 
 
-def _serial_of(dev):
-    """iSerialNumber string of a PyUSB device (a standard GET_DESCRIPTOR, no DUML), or None."""
+def _product_of(dev):
+    """iProduct string of a PyUSB device (a standard GET_DESCRIPTOR, no DUML), or None. This is the
+    bus name PnP shows ('Goggles3-<serial>', 'e3t-<serial>')."""
     import usb.util
     try:
-        return usb.util.get_string(dev, dev.iSerialNumber) if dev.iSerialNumber else None
-    except Exception:  # noqa: BLE001 - unreadable serial: the caller decides
+        return usb.util.get_string(dev, dev.iProduct) if dev.iProduct else None
+    except Exception:  # noqa: BLE001 - unreadable name: the caller decides
         return None
 
 
@@ -204,22 +205,24 @@ def _desc_tag(intf):
     return 'bulk'
 
 
-def _libusb0_links(dll, wanted, serial='', strict=False):
+def _libusb0_links(dll, wanted, bus_name='', strict=False):
     """Links for every (ep_out, ep_in) pair in `wanted` found through `dll`. Also the summary.
 
     libusb0 names its nodes \\\\.\\libusb0-NNNN, not by PnP instance id, so a node is mapped to the
-    chosen device by its USB serial number (the last part of the parent instance id). With
-    `strict` (more than one DJI device on USB) a node whose serial is missing or different is
-    left alone; with one DJI device an unreadable serial is accepted."""
+    chosen device by its USB product string, which is the PnP bus name of the device pick_device
+    chose. Never by USB serial: the Goggles 3 and the Integra report the same serial string, and
+    Windows gives the serial-based instance id to whichever enumerates first (train-1-fix D9). With
+    `strict` (more than one DJI device on USB) a node whose product string is missing or different
+    is left alone; with one DJI device an unreadable product string is accepted."""
     import usb.core
     be = _libusb0_backend(dll)
     devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID, backend=be) or [])
     links, summary, adb = [], [], False
     # On Windows each bulk interface is its own libusb device node with a single interface.
     for dev in devices:
-        if serial or strict:
-            got = (_serial_of(dev) or '').upper()
-            same = bool(got and serial and got == serial.upper())
+        if bus_name or strict:
+            got = (_product_of(dev) or '').strip().lower()
+            same = bool(got and bus_name and got == bus_name.strip().lower())
             if not same and (strict or got):
                 continue
         try:
@@ -366,14 +369,15 @@ class Goggles:
         n_dji = sum(1 for d in winpnp.dji_devices(all_nodes))
         if winpnp.mode(nodes) == 'adb':
             return cls([], adb_mode=True, driver='adb', n_devices=1)
-        g = cls._open_windows(nodes, wanted, dev['serial'], n_dji > 1)
+        g = cls._open_windows(nodes, wanted, dev['bus_name'], n_dji > 1)
         cls._mark(g.links, dev['code'], dev['verdict'], dev['bus_name'])
         return g
 
     @classmethod
-    def _open_windows(cls, nodes, wanted, serial, strict):
-        """WinUSB: the interface path is looked up by the instance id of the chosen MI_04 node.
-        libusb0: nodes are matched by USB serial number (see _libusb0_links)."""
+    def _open_windows(cls, nodes, wanted, bus_name, strict):
+        """WinUSB: the interface path is looked up by the instance id of the chosen MI_04 node (a child
+        of the chosen device, whatever id Windows gave the parent). libusb0: nodes are matched by USB
+        product string = bus name (see _libusb0_links), never by serial."""
         import winpnp
         node = next((n for n in nodes if n['mi'] == DUML_MI), None)
         if node is None:
@@ -393,7 +397,7 @@ class Goggles:
             errors = []
             for dll in dlls:
                 try:
-                    links, summary, adb, n, layout = _libusb0_links(dll, wanted, serial, strict)
+                    links, summary, adb, n, layout = _libusb0_links(dll, wanted, bus_name, strict)
                 except Exception as e:  # noqa: BLE001 - try the next DLL
                     errors.append('%s: %s' % (os.path.basename(dll), e))
                     continue

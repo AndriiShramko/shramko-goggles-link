@@ -309,6 +309,8 @@ def dji_devices(nodes=None):
         layout = {n['mi']: iface_tag(n) for n in group if n['mi'] is not None}
         code, verdict = device_profiles.classify_usb(bus, layout)
         inst = head['id'] if head else key
+        # 'serial' is for messages only: DJI devices share one serial string and Windows hands the
+        # serial-based instance id to whichever enumerates first, so nothing selects by it (D9).
         serial = inst.split('\\')[-1]
         out.append({'bus_name': bus, 'instance_id': inst, 'serial': '' if '&' in serial else serial,
                     'port': (head or {}).get('location') or '', 'layout': layout, 'code': code,
