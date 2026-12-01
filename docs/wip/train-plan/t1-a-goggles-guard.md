@@ -204,7 +204,37 @@ camera session.
   `try/finally: vendor_readonly`, so `/vendor` goes back to ro on any failure. Our 5 dirs get
   `chmod 755`; `chmod 777 /data/local/tmp` kept. `REMOTE`/`OUR_DIRS` constants for stage 7.
   NOT verified: that the goggles have `sha256sum` (toybox) and `mv -f` behaves on /vendor (G8).
-- [ ] 7 stop/uninstall  - [ ] 8 health  - [ ] 9 PC side
+- [x] 7 stop/uninstall (run 6; `tests/test_deploy_guard.py` 38 passed (12 new), NEG OK vs 168234d;
+  tests/ 48 passed; G1 OK; ruff on the 3 touched files 15/77/1 = before). Decisions:
+  (1) Restarting stock `dji_glasses` live is NOT proven: `inject.sh` does `stop dji_glasses` and runs
+  `/system/bin/dji_glasses` in its own respawn loop; nothing shows `start dji_glasses` after killing
+  the loop is safe. So `stop_receiver(adb, log, restore_selinux=True)` (contract 3, never raises):
+  `busybox pkill -9 eyepiece_bridge; touch /data/local/tmp/fb_stop` (the overlay repaints the normal
+  view and restarts dji_glasses inside the loop; same path the mac port uses), polls 5 s for fb_stop
+  to be consumed, then `restore_enforcing`, then logs `STAYS_ON`. The loop and loaded mods stay until
+  power-off. (2) `restore_enforcing`: only if `SESSION['selinux_wrote']`, not blocked, pre-read word
+  == 0x01000000; one write `devmem addr+1 8 0x01`, read-back 1, mismatch -> blocked + RECOVERY, no
+  second write. (3) `uninstall(adb, log)`: stop (no SELinux restore yet), `selinux_permissive`
+  (guarded, as deploy: remount after permissive is the only proven order; False -> `VendorRefused`),
+  `vendor_gate(adb, 0)`, literal check `OUR_DIRS[0] == '/vendor/natartos'`, remount rw,
+  literal `rm -rf /vendor/natartos`, `cd /data/local/tmp && rm -f <OUR_TMP_FILES>` (explicit names,
+  no globs: eyepiece.lock/.log, fb_shared, fb_stop, fb_override, fb_write.bin, natartos.log,
+  natartos_inject.log, natartos_restart, screencap.bin/.log, found as strings in the .so/bridge and
+  scripts), `natartos_inject.pid` removed only if its loop is dead (it guards a second loop), `sync`,
+  in `finally` remount ro + `mount` check, `ls -d` read-back (leftovers -> `UninstallFailed`),
+  restore enforcing if this process wrote it, then `notices.UNINSTALL_DONE` and `STAYS_ON`.
+  Launcher `--uninstall`: reach service mode, `deploy.uninstall(adb, log=say)`, return.
+  (4) Root ADB / service mode: `duml.py` has only the enable packet (0x64, payload 01), no documented
+  disable; not switchable without reboot as far as proven -> `STAYS_ON` text ("Root ADB and service
+  mode stay on until the goggles are powered off; the PC driver is undone with --restore-usb. Files
+  on the goggles are removed with --uninstall; the rest resets on power-off.").
+  NOT verified (no live runs in lanes, for G8): the read-only `getprop service.adb.root`,
+  `ro.debuggable`, `init.svc.adbd`; `cat usb_away.sh` on the laptop goggles (where it lives and what
+  it does: not recorded, not deleted); that fb_stop repaints the UI on the Windows build; that
+  enforcing restored under the injected dji_glasses keeps the UI working (G8 item 4); that rm/remount
+  in uninstall work as written. Stage 9 must wire `args.on_stop = lambda: deploy.stop_receiver(adb,
+  log=log_only)` (contract 3); `--uninstall` is a known flag for the stage-9 unknown-flag check.
+- [ ] 8 health  - [ ] 9 PC side
 
 ## Cost notes
 - Stage 1 (run 1): ~12 turns; most went to finding the import style (flat sys.path modules) and what
@@ -223,3 +253,6 @@ camera session.
 - Stages 5+6 (run 5): ~16 turns for both; most went to reading the plan/contracts and deploy code
   once and comparing ruff counts via stash. Cheaper: a committed ruff baseline per file; a deploy
   fake (`vendor_adb` in the test) existed from the start, reuse it in stage 7.
+- Stage 7 (run 6): ~14 turns; most went to reading deploy/launcher/test helpers and finding which
+  /data/local/tmp files our binaries write (strings scan). Cheaper: a list of on-goggles paths per
+  binary kept in goggles-mods/dist, and the deploy fake already having file-existence state.

@@ -281,3 +281,151 @@ def test_our_dirs_755_not_777(monkeypatch):
     run_deploy(adb, monkeypatch)
     mk = next(c for c in adb.calls if c.startswith('mkdir -p /vendor'))
     assert 'chmod 755 /vendor/natartos ' in mk and 'chmod 777 /vendor' not in mk
+
+
+# -- stage 7: stop hook and --uninstall ------------------------------------------------------------
+
+TMP_RM = 'cd /data/local/tmp && rm -f ' + ' '.join(dg.OUR_TMP_FILES)
+PID_RM = ('P=$(cat /data/local/tmp/natartos_inject.pid 2>/dev/null); [ -n "$P" ] && kill -0 "$P" '
+          '2>/dev/null || rm -f /data/local/tmp/natartos_inject.pid')
+LS_LEFT = ('ls -d /vendor/natartos ' + ' '.join(f'/data/local/tmp/{n}' for n in dg.OUR_TMP_FILES)
+           + ' 2>/dev/null')
+
+
+def uninstall_adb(rm_works=True, **kw):
+    """vendor_adb plus a model of our files: `rm -rf /vendor/natartos` removes them (if rm_works)."""
+    adb = vendor_adb(**kw)
+    state = {'there': True}
+
+    def rm(m):
+        state['there'] = not rm_works
+        return ''
+
+    adb.handlers[:0] = [(r'^rm -rf /vendor/natartos$', rm),
+                        (r'^ls -d ', lambda m: '/vendor/natartos\n' if state['there'] else ''),
+                        (r'^ls /data/local/tmp/fb_stop', lambda m: '')]
+    return adb
+
+
+def permissive_wrote(adb, log=print):
+    """Stand-in for selinux_permissive: this session wrote permissive at the known address."""
+    adb.mem.update(mem_at(KNOWN_ADDR, [0x00, 0x00, 0x00, 0x01]))
+    adb.selinux_addr = KNOWN_ADDR
+    dg.SESSION['selinux_addr'], dg.SESSION['selinux_wrote'] = KNOWN_ADDR, True
+    return True
+
+
+def run_uninstall(adb, monkeypatch, permissive=lambda adb, log=print: True):
+    monkeypatch.setattr(dg, 'selinux_permissive', permissive)
+    monkeypatch.setattr(notices, 'UNINSTALL_DONE', 'UNINSTALL-DONE-TEXT')
+    lines = []
+    try:
+        dg.uninstall(adb, log=lines.append)
+    except SystemExit as e:
+        return e, lines
+    return None, lines
+
+
+def test_uninstall_exact_command_list(monkeypatch):
+    adb = uninstall_adb()
+    err, lines = run_uninstall(adb, monkeypatch)
+    assert err is None, err
+    assert adb.calls == [
+        'busybox pkill -9 eyepiece_bridge 2>/dev/null; touch /data/local/tmp/fb_stop',
+        'ls /data/local/tmp/fb_stop 2>/dev/null',
+        'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
+        'mount -o remount,rw /vendor',
+        'rm -rf /vendor/natartos',                                      # literal path, the only rm -rf
+        TMP_RM, PID_RM, 'sync',
+        'mount -o remount,ro /vendor', 'mount',                         # ro and its check
+        LS_LEFT,
+    ]
+    assert adb.devmem_writes() == []                # this session never wrote SELinux
+    assert lines[-2:] == ['UNINSTALL-DONE-TEXT', dg.STAYS_ON]
+    assert 'powered off' in dg.STAYS_ON and '--restore-usb' in dg.STAYS_ON
+
+
+def test_uninstall_tmp_list_is_literal_and_ours():
+    assert all('/' not in n and '*' not in n and n for n in dg.OUR_TMP_FILES)
+    assert 'natartos_inject.pid' not in dg.OUR_TMP_FILES   # removed only when its loop is gone
+
+
+@pytest.mark.parametrize('kw', [{'mount': VENDOR_DM}, {'product': 'e3t_zv901'}])
+def test_uninstall_refused_by_gate_no_remount_no_rm(kw, monkeypatch):
+    adb = uninstall_adb(**kw)
+    err, _lines = run_uninstall(adb, monkeypatch)
+    assert isinstance(err, dg.VendorRefused)
+    assert remounts(adb) == [] and not any(c.startswith(('rm ', 'cd ')) for c in adb.calls)
+
+
+def test_uninstall_refused_when_not_permissive(monkeypatch):
+    adb = uninstall_adb()
+    err, _lines = run_uninstall(adb, monkeypatch, permissive=lambda adb, log=print: False)
+    assert isinstance(err, dg.VendorRefused)
+    assert remounts(adb) == [] and 'rm -rf /vendor/natartos' not in adb.calls
+
+
+def test_uninstall_reports_leftovers_and_still_makes_vendor_ro(monkeypatch):
+    adb = uninstall_adb(rm_works=False)
+    err, lines = run_uninstall(adb, monkeypatch)
+    assert isinstance(err, dg.UninstallFailed) and '/vendor/natartos' in str(err)
+    assert adb.calls[-3:] == ['mount -o remount,ro /vendor', 'mount', LS_LEFT]
+    assert 'UNINSTALL-DONE-TEXT' not in lines
+
+
+def test_uninstall_restores_enforcing_it_wrote_after_ro(monkeypatch):
+    adb = uninstall_adb()
+    err, _lines = run_uninstall(adb, monkeypatch, permissive=permissive_wrote)
+    assert err is None, err
+    write = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01'
+    assert adb.devmem_writes() == [write]
+    assert adb.calls.index(write) > adb.calls.index('mount -o remount,ro /vendor')
+    assert adb._enforcing() and dg.SESSION['selinux_wrote'] is False
+
+
+def stopped(adb):
+    lines = []
+    dg.stop_receiver(adb, log=lines.append)
+    return '\n'.join(lines)
+
+
+def test_stop_restores_enforcing_once():
+    adb = uninstall_adb()
+    permissive_wrote(adb)
+    log = stopped(adb)
+    assert adb.devmem_writes() == [f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01']
+    assert adb._enforcing() and 'set back to enforcing' in log and dg.STAYS_ON in log
+    assert adb.calls[0].startswith('busybox pkill -9 eyepiece_bridge')
+
+
+def test_stop_no_write_when_session_did_not_write():
+    adb = uninstall_adb()
+    adb.mem.update(mem_at(KNOWN_ADDR, [0x00, 0x00, 0x00, 0x01]))
+    stopped(adb)
+    assert adb.devmem_writes() == []
+
+
+def test_stop_no_write_when_preread_is_not_what_we_wrote():
+    adb = uninstall_adb()
+    permissive_wrote(adb)
+    adb.mem.update(mem_at(KNOWN_ADDR, ENFORCING))
+    log = stopped(adb)
+    assert adb.devmem_writes() == [] and 'nothing written' in log
+
+
+def test_stop_readback_mismatch_one_write_recovery_no_raise():
+    adb = uninstall_adb()
+    permissive_wrote(adb)
+    adb.stuck.add(KNOWN_ADDR + 1)
+    log = stopped(adb)
+    assert len(adb.devmem_writes()) == 1 and 'RECOVERY-TEXT' in log and dg.SESSION['blocked']
+    stopped(adb)                                    # a second stop never writes again
+    assert len(adb.devmem_writes()) == 1
+
+
+def test_stop_never_raises():
+    class Broken:
+        def shell(self, *a, **k):
+            raise OSError('adb gone')
+    log = stopped(Broken())
+    assert 'RECOVERY-TEXT' in log and dg.STAYS_ON in log

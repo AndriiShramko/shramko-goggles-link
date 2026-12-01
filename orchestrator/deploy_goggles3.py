@@ -515,6 +515,105 @@ def deploy(adb, log=print):
     log('      bridge listening on %d, port forwarded' % EP_PORT)
 
 
+# Stage 7: stop and uninstall. Restarting stock dji_glasses (without LD_PRELOAD) live is not proven:
+# inject.sh stops the init service and runs dji_glasses itself in a respawn loop; nothing shows that
+# `start dji_glasses` after killing that loop brings the stock UI back safely. So the loop and the
+# loaded mods stay until power-off; the overlay is told to repaint the normal view (fb_stop).
+# Root ADB and service mode: duml.py knows only the enable packet (0x64, payload 01); no disable is
+# documented, so both stay on until power-off (STAYS_ON is printed).
+STAYS_ON = ('Root ADB and service mode stay on until the goggles are powered off; the PC driver is undone '
+            'with --restore-usb. Files on the goggles are removed with --uninstall; the rest resets on '
+            'power-off.')
+TMP = '/data/local/tmp'
+# Every file our receiver writes in /data/local/tmp (inject.sh, deploy, strings of the .so and the bridge).
+# natartos_inject.pid is removed only when its inject loop is gone (it guards a second loop).
+OUR_TMP_FILES = ['eyepiece.lock', 'eyepiece.log', 'fb_shared', 'fb_stop', 'fb_override', 'fb_write.bin',
+                 'natartos.log', 'natartos_inject.log', 'natartos_restart', 'screencap.bin', 'screencap.log']
+INJECT_PID = TMP + '/natartos_inject.pid'
+
+
+class UninstallFailed(SystemExit):
+    """--uninstall finished its commands but `ls` still shows some of our files."""
+
+
+def restore_enforcing(adb, log=print):
+    """Set SELinux back to enforcing, only if this process wrote permissive (stage 4 rule): the address
+    is the one SESSION recorded, the 4 bytes read right before must be SELINUX_PERMISSIVE, then one
+    single-byte write and a read-back. A mismatch never triggers another write. Returns True if
+    enforcing was written and read back; False if nothing was written or it did not read back."""
+    addr = SESSION['selinux_addr']
+    if not SESSION['selinux_wrote'] or addr is None:
+        log('      SELinux: this session did not change it; nothing written')
+        return False
+    if SESSION['blocked']:
+        log('      SELinux: an earlier write did not read back; nothing written. '
+            + (notices.RECOVERY or 'Power the goggles off and on.'))
+        return False
+    word = _devmem_read(adb, addr, 32)
+    if word != SELINUX_PERMISSIVE:
+        log(f'SELinux report (nothing written): address={_hex(addr)}, read={_hex(word, 8)}, '
+            'expected the permissive value this session wrote')
+        return False
+    adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x01')
+    back = _devmem_read(adb, addr + 1, 8)
+    if back != 1:
+        SESSION['blocked'] = True
+        log(f'SELinux report (read-back mismatch on restore): address={_hex(addr)}, read_back={_hex(back, 2)}')
+        log(notices.RECOVERY or 'Power the goggles off and on.')
+        return False
+    SESSION['selinux_wrote'] = False
+    log(f'      SELinux state at {_hex(addr)} set back to enforcing')
+    return True
+
+
+def stop_receiver(adb, log=print, restore_selinux=True):
+    """Stop hook (contract 3): stop the bridge, let the overlay repaint the normal view, restore
+    enforcing if this session wrote permissive. Never raises (it runs in a finally)."""
+    try:
+        adb.shell(f'busybox pkill -9 eyepiece_bridge 2>/dev/null; touch {TMP}/fb_stop')
+        for _ in range(5):          # inject.sh removes fb_stop when dji_glasses respawns
+            time.sleep(1)
+            if 'fb_stop' not in adb.shell(f'ls {TMP}/fb_stop 2>/dev/null'):
+                log('      bridge stopped, goggles back to their normal view')
+                break
+        else:
+            log('      bridge stopped; the goggles did not confirm the normal view '
+                '(power them off and on if the picture stays frozen)')
+        if restore_selinux:
+            restore_enforcing(adb, log=log)
+    except Exception as e:  # noqa: BLE001
+        log(f'      stopping the receiver failed ({e}). ' + (notices.RECOVERY or 'Power the goggles off and on.'))
+    if restore_selinux:             # the quit path; uninstall prints it once at its end
+        log(STAYS_ON)
+
+
+def uninstall(adb, log=print):
+    """--uninstall: stop, permissive (guarded, as deploy), vendor_gate, remove /vendor/natartos and our
+    /data/local/tmp files, remount ro + check, read back with ls, restore enforcing if written here."""
+    stop_receiver(adb, log=log, restore_selinux=False)
+    if not selinux_permissive(adb, log=log):
+        raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
+    vendor_gate(adb, 0, log=log)
+    if OUR_DIRS[0] != '/vendor/natartos':       # the rm below is literal; refuse if the constant drifted
+        raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
+    adb.shell('mount -o remount,rw /vendor')
+    try:
+        adb.shell('rm -rf /vendor/natartos')
+        adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
+        adb.shell(f'P=$(cat {INJECT_PID} 2>/dev/null); [ -n "$P" ] && kill -0 "$P" 2>/dev/null '
+                  f'|| rm -f {INJECT_PID}')
+        adb.shell('sync')
+    finally:
+        vendor_readonly(adb, log=log)
+    left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in OUR_TMP_FILES) + ' 2>/dev/null')
+    left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
+    restore_enforcing(adb, log=log)
+    if left:
+        raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
+    log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
+    log(STAYS_ON)
+
+
 def main():
     p = argparse.ArgumentParser(description='Deploy Eyepiece to Goggles 3 and stream the PC screen.')
     p.add_argument('--adb')

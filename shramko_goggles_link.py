@@ -627,6 +627,16 @@ def main():
         deploy.scan_report(adb, log=say)
         say('Nothing was changed on the goggles. Send the line above and the report file named below.')
         return
+    if '--uninstall' in argv:            # remove our files from the goggles; the rest resets on power-off
+        reach_service_mode(adb)
+        say('Service mode is on. Removing the receiver files from the goggles...')
+        try:
+            deploy.uninstall(adb, log=say)
+        except deploy.SelinuxWriteMismatch as e:
+            import notices
+            raise Fatal(f'Uninstall stopped for safety: {e}\n'
+                        f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
+        return
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
     stream_args += [a for a in argv if a.startswith('--encoder') or a.startswith('--capture')
                     or a.startswith('--fps') or a.startswith('--frames')]
