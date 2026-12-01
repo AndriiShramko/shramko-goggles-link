@@ -153,6 +153,16 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   3. Live on goggles: 5 dim/resume cycles + 40 s motion with `--idle-minutes=0.25` once the device
      pick is fixed.
 
+### Fix-round review problems (t1-a)
+
+- [x] R1 SELinux bytes read permissive while getenforce said Enforcing: the code recorded a restore
+  owed at an address shown to be wrong, and deploy's SystemExit path then wrote 0x01 there. Now a
+  refusal (`_refuse`, nothing recorded, zero writes on every path). Tests
+  `test_permissive_bytes_but_kernel_enforcing_is_refused`, `test_deploy_permissive_bytes_kernel_enforcing_never_writes`
+  (NEG OK vs 0eeb042: old code wrote `devmem 0x17B6649 8 0x01`).
+- [ ] R2 device pick: stock Goggles 3 layout = Integra's -> Integra picked and WinUSB bound before the
+  verdict (Findings D10 device-safety).
+
 ## Findings
 
 - D10 (NEW, device safety, 16:08, `d7/runT.*`): with BOTH devices in stock mode the normal run chose

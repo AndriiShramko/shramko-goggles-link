@@ -365,9 +365,10 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     word = _devmem_read(adb, addr, 32)
     rep['read'] = _hex(word, 8)
     if word == SELINUX_PERMISSIVE:
-        log(f'      SELinux state at {_hex(addr)} already reads permissive; nothing written; '
-            'set back to enforcing when this run ends')
-        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
+        # getenforce said Enforcing above, so these bytes are not the live state: never record the
+        # address for a restore write (review of the fix round)
+        _refuse(rep, log, 'the bytes at the SELinux address say permissive but the kernel says enforcing')
+        return False
     elif word != SELINUX_ENFORCING:
         _refuse(rep, log, 'the bytes at the SELinux address are not the expected ones')
         return False

@@ -133,6 +133,26 @@ def test_already_permissive_bytes_no_write():
     assert dg.SESSION['selinux_wrote'] and dg.SESSION['selinux_addr'] == KNOWN_ADDR
 
 
+def test_permissive_bytes_but_kernel_enforcing_is_refused():
+    adb = known([0x00, 0x00, 0x00, 0x01])
+    adb.selinux_addr = None                           # getenforce says Enforcing: the bytes are not live
+    ok, text = run(adb)
+    assert not ok and adb.devmem_writes() == []
+    assert not dg.SESSION['selinux_wrote'] and dg.SESSION['selinux_addr'] is None
+    assert 'kernel says enforcing' in text
+    assert dg.restore_enforcing(adb, log=lambda s: None) is False and adb.devmem_writes() == []
+
+
+def test_deploy_permissive_bytes_kernel_enforcing_never_writes():
+    adb = armed()
+    adb.mem.update(mem_at(KNOWN_ADDR, [0x00, 0x00, 0x00, 0x01]))
+    adb.selinux_addr = None
+    err, _lines = call_deploy(adb)
+    assert isinstance(err, SystemExit)
+    assert [c for c in adb.calls if re.search(r'busybox devmem 0x[0-9A-Fa-f]+ 8 ', c)] == []
+    assert 'mount -o remount,rw /vendor' not in adb.calls
+
+
 def test_scan_report_never_writes():
     adb = known(ENFORCING)
     adb.handlers.append((r'cat /proc/iomem', lambda m: '01400000-017fffff : Kernel data\n'))
