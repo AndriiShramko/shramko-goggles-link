@@ -34,6 +34,7 @@ sys.path.insert(0, str(HERE / 'eyepiece-pc'))
 
 ISSUES = 'https://github.com/AndriiShramko/shramko-goggles-link/issues'
 PAGE = 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/'
+DETAILS = PAGE + 'safety/'               # "How it works and safety" page (mirror: docs/warnings.md)
 DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
 
 
@@ -162,46 +163,26 @@ def notice(text):
     return (text or '').replace('{version}', __version__)
 
 
-def consent_path():
-    base = os.environ.get('APPDATA') or str(Path.home())
-    return Path(base) / 'ShramkoGogglesLink' / 'consent.json'
-
-
-def require_consent(ask=input):
-    """Before the first write to goggles from this PC: show notices.FIRST_RUN, require "yes".
-
-    The answer is kept in %APPDATA%\\ShramkoGogglesLink\\consent.json (never sent anywhere), tied to
-    the hash of the text: a changed text is asked again. Anything but "yes" -> Fatal, nothing done."""
-    import hashlib
-    import json
-
+def start_notice_text():
+    """notices.START with the version and the details link filled in."""
     import notices
-    text = notice(notices.FIRST_RUN) or (
-        'This program changes the running state of your DJI goggles (service mode, a receiver in\n'
-        '/vendor/natartos). It comes with NO WARRANTY and is not affiliated with DJI.')
+    return notice(notices.START).replace('{url}', DETAILS)
+
+
+def show_start_notice():
+    """Every start, before any packet or write to the goggles: print notices.START. Asks nothing.
+
+    Using the program means accepting the terms in the notice (owner requirement R40: no typed
+    answer, no pause). The log gets one line with the version and the SHA-256 of the text shown,
+    so a run log says which terms were on screen. A consent.json left by an older version in
+    %APPDATA%\\ShramkoGogglesLink is neither read nor removed. Returns the SHA-256."""
+    import hashlib
+    text = start_notice_text()
     digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
-    path = consent_path()
-    try:
-        if json.loads(path.read_text(encoding='utf-8')).get('text_sha256') == digest:
-            return True
-    except (OSError, ValueError, AttributeError):
-        pass
-    say()
     say(text)
     say()
-    try:
-        answer = ask('Type yes to continue: ')
-    except (EOFError, KeyboardInterrupt):
-        answer = ''
-    if answer.strip().lower() != 'yes':
-        raise Fatal('Nothing was changed on the goggles: the first-run notice was not accepted.')
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({'accepted': True, 'version': __version__, 'text_sha256': digest,
-                                    'time': time.strftime('%Y-%m-%dT%H:%M:%S')}), encoding='utf-8')
-    except OSError as e:
-        log_only(f'consent not saved ({e}); it will be asked again next time')
-    return True
+    log_only(f'start notice shown: version {__version__}, text sha256 {digest}')
+    return digest
 
 
 # ---------------------------------------------------------------------------------------------
@@ -513,8 +494,9 @@ def refuse_service_mode(info):
         return                  # silent: nothing identified yet, nothing was sent beyond identification
     prof = device_profiles.lookup(info.get('device_id'))
     if info.get('refused') or not prof.service_mode_allowed:
-        raise Fatal(f'{prof.name} found on USB: this program does not switch it into service mode.\n'
-                    f'  {prof.why}\n  {device_profiles.SUPPORTED_TEXT} Nothing was changed on the device.')
+        raise Fatal(f'{prof.name} found on USB. It is not supported yet, so this program left it as it is:\n'
+                    f'  no service mode, nothing changed on the device. {device_profiles.SUPPORTED_TEXT}\n'
+                    f'  {prof.why}')
 
 
 def not_goggles3_text(bus_name, code):
@@ -522,7 +504,7 @@ def not_goggles3_text(bus_name, code):
     import device_profiles
     prof = device_profiles.lookup(code)
     name = prof.name if code else 'The DJI device %s' % (bus_name or '2CA3:0020')
-    return (f'{name} found on USB: it is not a DJI Goggles 3, so this program does not touch it.\n'
+    return (f'{name} found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.\n'
             f'  {device_profiles.SUPPORTED_TEXT} Nothing was sent to it and its USB driver was not changed.\n'
             '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
 
@@ -761,7 +743,7 @@ def main():
     import deploy_goggles3 as deploy
     import eyepiece_pc
 
-    say(notice(notices.BANNER) or f'== Shramko Goggles Link {__version__} ==')
+    show_start_notice()                  # printed before any packet or write to goggles; asks nothing
     if os.name == 'nt':
         try:
             import ctypes
@@ -769,7 +751,6 @@ def main():
         except Exception:  # noqa: BLE001
             pass
     log_only(environment_report())
-    require_consent()                    # before any packet or write to goggles from this PC
     adb = deploy.Adb(deploy.find_adb())
     if '--scan-report' in argv:          # read-only SELinux report for volunteers: never writes
         reach_service_mode(adb)

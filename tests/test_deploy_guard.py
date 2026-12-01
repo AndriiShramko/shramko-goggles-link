@@ -642,7 +642,7 @@ def launcher(monkeypatch, adb, stream):
 
     import shramko_goggles_link as sl
     monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', '--once'])
-    for name in ('start_log', 'require_consent', 'reach_service_mode', '_stop_bundled_adb'):
+    for name in ('start_log', 'show_start_notice', 'reach_service_mode', '_stop_bundled_adb'):
         monkeypatch.setattr(sl, name, lambda *a, **k: None)
     monkeypatch.setattr(sl, 'environment_report', lambda: '')
     monkeypatch.setattr(sl, '_owns_console', lambda: False)

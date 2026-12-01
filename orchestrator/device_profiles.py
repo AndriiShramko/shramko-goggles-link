@@ -18,29 +18,32 @@ import re
 from collections import namedtuple
 
 ISSUE_N3 = 'https://github.com/AndriiShramko/shramko-goggles-link/issues/7'
+ROADMAP = 'https://github.com/AndriiShramko/shramko-goggles-link/discussions/18'
 
 # path: 'receiver' = our receiver deployed via service mode (Goggles 3);
 #       'bridge'   = goggles-bridge style path, no service mode (not supported yet);
 #       'refused'  = nothing is sent beyond identification.
+# why: one calm line for the person (where to follow the work); service mode is never used on
+# any of these, whatever the text says.
 Profile = namedtuple('Profile', 'code name path service_mode_allowed supported why')
 
 PROFILES = {
     'zv902': Profile('zv902', 'DJI Goggles 3', 'receiver', True, True, ''),
     'zv901': Profile('zv901', 'DJI Goggles Integra', 'bridge', False, False,
-                     'Goggles Integra is not supported yet; service mode is never used on it.'),
+                     'Support for Goggles Integra is being worked on; follow it here: ' + ROADMAP),
     'zv900': Profile('zv900', 'DJI Goggles 2', 'bridge', False, False,
-                     'Goggles 2 is not supported yet; service mode is never used on it.'),
+                     'Support for Goggles 2 is being worked on; follow it here: ' + ROADMAP),
     'zv300': Profile('zv300', 'DJI Goggles N3', 'refused', False, False,
-                     'Goggles N3 is not supported; see ' + ISSUE_N3),
+                     'Goggles N3 is not supported; the research is here: ' + ISSUE_N3),
 }
 
-SUPPORTED_TEXT = 'Supported: DJI Goggles 3 (zv902) only.'
+SUPPORTED_TEXT = 'This version works with DJI Goggles 3 (zv902) only.'
 
 
 def _unknown(device_id):
     shown = device_id or 'no identity'
     return Profile(None, f'unknown device ({shown})', 'refused', False, False,
-                   f'Unknown device {shown}; nothing is sent to it. {SUPPORTED_TEXT}')
+                   f'This program does not know device {shown}, so nothing is sent to it.')
 
 
 def code_of(device_id):
