@@ -43,7 +43,7 @@ SELINUX_ENFORCING = 0x01000100
 SELINUX_PERMISSIVE = 0x01000000
 # What this process did to SELinux; stage 7 restores enforcing only from here. 'blocked' is set after
 # a read-back mismatch: from then on this process never writes /dev/mem again.
-SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False}
+SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'receiver_started': False}
 EP_PORT = 42420
 MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
@@ -52,6 +52,14 @@ BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 # No mDNS discovery: without it adb opens no network socket, so Windows Firewall has nothing to ask about.
 ADB_ENV = dict(os.environ, ADB_MDNS='0')
+
+
+def wanted_serial():
+    """USB serial chosen with --goggles Goggles3-<serial> (env SHRAMKO_GOGGLES), or None."""
+    name = os.environ.get('SHRAMKO_GOGGLES', '').strip()
+    if '-' not in name:
+        return None
+    return name.rsplit('-', 1)[1].strip() or None
 
 
 def find_adb(explicit=None):
@@ -109,21 +117,29 @@ class Adb:
                 rows.append((parts[0], parts[1], ' '.join(parts[2:])))
         return rows
 
+    def product_of(self, serial):
+        """ro.product.device of one adb serial (read-only getprop), '' if it does not answer."""
+        r = self._run(['-s', serial, 'shell', 'getprop ro.product.device'], timeout=10, targeted=False)
+        return (r.stdout or '').strip() if r.returncode == 0 else ''
+
     def find_goggles(self):
-        """Serial of the goggles in service mode, or None. Remembers it for the next commands."""
-        ready = [(s, d) for s, st, d in self.devices() if st == 'device']
-        for s, d in ready:
-            low = d.lower()
-            if 'zv90' in low or 'e3t' in low or 'dji' in low:
-                self.serial = s
-                return s
-        for s, _d in ready:       # description did not say: ask the device itself
-            r = subprocess.run([self.adb, '-s', s, 'shell', 'pidof dji_glasses'], capture_output=True, text=True,
-                               env=ADB_ENV, creationflags=NO_WINDOW)
-            if (r.stdout or '').strip():
-                self.serial = s
-                return s
-        return None
+        """Serial of the Goggles 3 in service mode, or None. Remembers it for the next commands.
+
+        Device-safety rule 2: a serial is taken only if `getprop ro.product.device` is exactly
+        e3t_zv902; names in `adb devices -l` and running processes are never a reason (an Integra
+        or Goggles 2 in ADB mode answers to 'dji' too). With --goggles Goggles3-<serial>
+        (SHRAMKO_GOGGLES) only that serial is taken; two Goggles 3 without it raise
+        device_profiles.TwoGoggles. That the USB serial in the bus name equals the adb serial
+        is NOT verified live (G8)."""
+        g3 = [s for s, st, _d in self.devices() if st == 'device' and self.product_of(s) == GOGGLES3_PRODUCT]
+        want = wanted_serial()
+        if want:
+            g3 = [s for s in g3 if s.lower() == want.lower()]
+        elif len(g3) > 1:
+            import device_profiles
+            raise device_profiles.TwoGoggles(f'Goggles3-{s}' for s in g3)
+        self.serial = g3[0] if g3 else None
+        return self.serial
 
     def online(self):
         return bool(self.find_goggles())
@@ -364,6 +380,16 @@ def payload_kb():
     return sum(-(-(DIST / n).stat().st_size // 1024) for n in PAYLOAD)
 
 
+def model_gate(adb):
+    """Device-safety rule 2 on the adb path: the first device command of deploy, uninstall and the stop
+    hook. Read-only `getprop ro.product.device`; anything but e3t_zv902 raises VendorRefused."""
+    product = adb.shell('getprop ro.product.device').strip()
+    if product != GOGGLES3_PRODUCT:
+        raise VendorRefused(f'these goggles report ro.product.device={product or "(empty)"}, '
+                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
+    return product
+
+
 def vendor_gate(adb, need_kb, log=print):
     """Device-safety rule 5: refuse before `remount,rw /vendor` unless all of these hold:
     /vendor is not a device-mapper (dm-verity) device, the goggles report ro.product.device
@@ -390,15 +416,25 @@ def vendor_gate(adb, need_kb, log=print):
     return free
 
 
-def vendor_readonly(adb, log=print):
-    """After the writes: remount /vendor ro and confirm it with `mount`. Returns True if ro."""
-    adb.shell(f'mount -o remount,ro {VENDOR}')
-    m = _vendor_mount(adb.shell('mount'))
+VENDOR_RW_WARNING = ('WARNING: /vendor on the goggles could not be made read-only again; it stays writable '
+                     'until the goggles are powered off. Power them off and on before flying.')
+
+
+def vendor_readonly(adb, log=print, warn=None):
+    """After the writes: remount /vendor ro and confirm it with `mount`. Returns True if ro.
+    Not confirmed (also when adb fails, e.g. cable pulled): the warning goes to `warn` (the console,
+    rule 5) as well as to `log`; never raises (it runs in a finally)."""
+    try:
+        adb.shell(f'mount -o remount,ro {VENDOR}')
+        m = _vendor_mount(adb.shell('mount'))
+    except Exception:  # noqa: BLE001 - reported below, must not hide the original error
+        m = None
     if m and 'ro' in m[1].split(','):
         log('      /vendor is read-only again')
         return True
-    log('      WARNING: /vendor could not be made read-only again; it stays writable until the '
-        'goggles are powered off')
+    log('      ' + VENDOR_RW_WARNING)
+    if warn is not None and warn is not log:
+        warn(VENDOR_RW_WARNING)
     return False
 
 
@@ -472,47 +508,61 @@ def push_verified(adb, name, remote, want, log=print):
     return True
 
 
-def deploy(adb, log=print):
+def deploy(adb, log=print, warn=None):
+    """Install and start the receiver. Order of device commands: read-only model and /vendor checks
+    (rules 2 and 5), then the one SELinux write, then remount,rw. Any failure or Ctrl+C after the
+    SELinux write undoes it: before inject restore_enforcing, after inject stop_receiver (stage 7)."""
     sums = verify_dist()
-    log('[1/6] SELinux permissive...')
-    if not selinux_permissive(adb, log=log):
-        raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
-                         'switched to permissive)')
-    log('[2/6] remount /vendor rw + dirs...')
-    vendor_gate(adb, payload_kb(), log=log)
-    adb.shell('mount -o remount,rw /vendor')
+    model_gate(adb)
+    need = payload_kb()
+    vendor_gate(adb, need, log=log)
     try:
-        adb.shell(f'mkdir -p {" ".join(OUR_DIRS)} /data/local/tmp; chmod 755 {" ".join(OUR_DIRS)}; '
-                  'chmod 777 /data/local/tmp')
-        log('[3/6] push loader + mods + bridge + inject (verified)...')
-        for name in PAYLOAD:
-            push_verified(adb, name, REMOTE[name], sums[name], log=log)
-        adb.shell('chmod 644 /vendor/natartos/natartos_loader.so /vendor/natartos/mods/*.so; '
-                  f'chmod 755 {BRIDGE_REMOTE} /vendor/natartos/inject.sh')
-        log('[4/6] enable mods...')
-        adb.shell('for m in %s; do touch /vendor/natartos/enabled/$m; done; sync' % ' '.join(MODS))
-    finally:
-        vendor_readonly(adb, log=log)
-    log('[5/6] inject loader into dji_glasses...')
-    adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null; '
-              'rm -f /data/local/tmp/natartos_inject.log /data/local/tmp/fb_stop /data/local/tmp/fb_override; '
-              'setsid sh /vendor/natartos/inject.sh </dev/null >/dev/null 2>&1 &')
-    for _ in range(12):
-        time.sleep(1)
-        env = adb.shell('P=$(pidof dji_glasses); tr "\\0" "\\n" < /proc/$P/environ 2>/dev/null | grep LD_PRELOAD')
-        if 'natartos_loader.so' in env:
-            log('      dji_glasses up with loader')
-            break
-    else:
-        raise SystemExit('dji_glasses did not come up with the loader')
-    log('[6/6] start bridge + forward...')
-    adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
-              'setsid sh -c "exec %s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &' % BRIDGE_REMOTE)
-    time.sleep(3)
-    listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')
-    if not listening:
-        raise SystemExit('bridge not listening on %d; see adb shell cat /data/local/tmp/eyepiece.log' % EP_PORT)
-    adb.forward(EP_PORT)
+        log('[1/6] SELinux permissive...')
+        if not selinux_permissive(adb, log=log):    # False can follow a write whose effect never showed
+            raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
+                             'switched to permissive)')
+        log('[2/6] remount /vendor rw + dirs...')
+        adb.shell('mount -o remount,rw /vendor')
+        try:
+            adb.shell(f'mkdir -p {" ".join(OUR_DIRS)} /data/local/tmp; chmod 755 {" ".join(OUR_DIRS)}; '
+                      'chmod 777 /data/local/tmp')
+            log('[3/6] push loader + mods + bridge + inject (verified)...')
+            for name in PAYLOAD:
+                push_verified(adb, name, REMOTE[name], sums[name], log=log)
+            adb.shell('chmod 644 /vendor/natartos/natartos_loader.so /vendor/natartos/mods/*.so; '
+                      f'chmod 755 {BRIDGE_REMOTE} /vendor/natartos/inject.sh')
+            log('[4/6] enable mods...')
+            adb.shell('for m in %s; do touch /vendor/natartos/enabled/$m; done; sync' % ' '.join(MODS))
+        finally:
+            vendor_readonly(adb, log=log, warn=warn)
+    except BaseException:
+        restore_enforcing(adb, log=log)      # nothing of ours runs yet: enforcing back is safe
+        raise
+    try:
+        log('[5/6] inject loader into dji_glasses...')
+        SESSION['receiver_started'] = True
+        adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null; '
+                  'rm -f /data/local/tmp/natartos_inject.log /data/local/tmp/fb_stop /data/local/tmp/fb_override; '
+                  'setsid sh /vendor/natartos/inject.sh </dev/null >/dev/null 2>&1 &')
+        for _ in range(12):
+            time.sleep(1)
+            env = adb.shell('P=$(pidof dji_glasses); tr "\\0" "\\n" < /proc/$P/environ 2>/dev/null | grep LD_PRELOAD')
+            if 'natartos_loader.so' in env:
+                log('      dji_glasses up with loader')
+                break
+        else:
+            raise SystemExit('dji_glasses did not come up with the loader')
+        log('[6/6] start bridge + forward...')
+        adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
+                  'setsid sh -c "exec %s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &' % BRIDGE_REMOTE)
+        time.sleep(3)
+        listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')
+        if not listening:
+            raise SystemExit('bridge not listening on %d; see adb shell cat /data/local/tmp/eyepiece.log' % EP_PORT)
+        adb.forward(EP_PORT)
+    except BaseException:
+        stop_receiver(adb, log=log)          # stops the bridge and restores enforcing; never raises
+        raise
     log('      bridge listening on %d, port forwarded' % EP_PORT)
 
 
@@ -568,20 +618,26 @@ def restore_enforcing(adb, log=print):
 
 
 def stop_receiver(adb, log=print, restore_selinux=True):
-    """Stop hook (contract 3): stop the bridge, let the overlay repaint the normal view, restore
-    enforcing if this session wrote permissive. Never raises (it runs in a finally)."""
+    """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first), stop the bridge, send
+    the overlay the stop signal (fb_stop), restore enforcing if this session wrote permissive.
+    Never raises (it runs in a finally). Safe to call more than once."""
     try:
+        model_gate(adb)
+        SESSION['receiver_started'] = False
         adb.shell(f'busybox pkill -9 eyepiece_bridge 2>/dev/null; touch {TMP}/fb_stop')
         for _ in range(5):          # inject.sh removes fb_stop when dji_glasses respawns
             time.sleep(1)
             if 'fb_stop' not in adb.shell(f'ls {TMP}/fb_stop 2>/dev/null'):
-                log('      bridge stopped, goggles back to their normal view')
+                # 'normal view' is not claimed until G8 item 4 sees the UI repaint on real goggles
+                log('      bridge stopped; the goggles took the stop signal (fb_stop consumed)')
                 break
         else:
-            log('      bridge stopped; the goggles did not confirm the normal view '
+            log('      bridge stopped; the goggles did not take the stop signal '
                 '(power them off and on if the picture stays frozen)')
         if restore_selinux:
             restore_enforcing(adb, log=log)
+    except VendorRefused as e:
+        log(f'      receiver not stopped: {e}')
     except Exception as e:  # noqa: BLE001
         log(f'      stopping the receiver failed ({e}). ' + (notices.RECOVERY or 'Power the goggles off and on.'))
     if restore_selinux:             # the quit path; uninstall prints it once at its end
@@ -589,26 +645,32 @@ def stop_receiver(adb, log=print, restore_selinux=True):
 
 
 def uninstall(adb, log=print):
-    """--uninstall: stop, permissive (guarded, as deploy), vendor_gate, remove /vendor/natartos and our
-    /data/local/tmp files, remount ro + check, read back with ls, restore enforcing if written here."""
-    stop_receiver(adb, log=log, restore_selinux=False)
-    if not selinux_permissive(adb, log=log):
-        raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
+    """--uninstall: model and /vendor checks (read-only), stop, permissive (guarded, as deploy), remove
+    /vendor/natartos and our /data/local/tmp files, remount ro + check, read back with ls; enforcing
+    is restored (if written here) on every way out after the SELinux write, Ctrl+C included."""
+    model_gate(adb)
     vendor_gate(adb, 0, log=log)
     if OUR_DIRS[0] != '/vendor/natartos':       # the rm below is literal; refuse if the constant drifted
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
-    adb.shell('mount -o remount,rw /vendor')
+    stop_receiver(adb, log=log, restore_selinux=False)
+    left = []
     try:
-        adb.shell('rm -rf /vendor/natartos')
-        adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
-        adb.shell(f'P=$(cat {INJECT_PID} 2>/dev/null); [ -n "$P" ] && kill -0 "$P" 2>/dev/null '
-                  f'|| rm -f {INJECT_PID}')
-        adb.shell('sync')
+        if not selinux_permissive(adb, log=log):
+            raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
+        adb.shell('mount -o remount,rw /vendor')
+        try:
+            adb.shell('rm -rf /vendor/natartos')
+            adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
+            adb.shell(f'P=$(cat {INJECT_PID} 2>/dev/null); [ -n "$P" ] && kill -0 "$P" 2>/dev/null '
+                      f'|| rm -f {INJECT_PID}')
+            adb.shell('sync')
+        finally:
+            vendor_readonly(adb, log=log)
+        left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in OUR_TMP_FILES)
+                         + ' 2>/dev/null')
+        left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
     finally:
-        vendor_readonly(adb, log=log)
-    left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in OUR_TMP_FILES) + ' 2>/dev/null')
-    left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
-    restore_enforcing(adb, log=log)
+        restore_enforcing(adb, log=log)
     if left:
         raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')

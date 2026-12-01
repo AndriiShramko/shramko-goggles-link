@@ -503,11 +503,11 @@ def reach_service_mode(adb, first=True):
     adb_since = None
     adb_bound = False
     while True:
-        if adb.find_goggles():
-            if wait is not None:
-                say('The goggles are back on USB.')
-            return
         try:
+            if adb.find_goggles():      # only a serial whose getprop says e3t_zv902 (rule 2)
+                if wait is not None:
+                    say('The goggles are back on USB.')
+                return
             nodes = winpnp.list_goggles()
         except device_profiles.TwoGoggles as e:
             raise Fatal(f'Two or more DJI Goggles 3 are connected: {", ".join(e.names)}.\n'
@@ -755,16 +755,29 @@ def main():
     args.on_stats = on_stats
     args.on_picture = on_picture
     args.on_goggles_log = lambda line: log_only('[goggles] ' + line)
-    args.on_stop = lambda: deploy.stop_receiver(adb, log=log_only)       # contract 3
-    args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
+    def stop_once():
+        """Contract 3 stop hook; also the launcher's own finally, so quitting never depends on the
+        sender calling on_stop. Does nothing when nothing of ours runs and SELinux was not written."""
+        if deploy.SESSION.get('receiver_started') or deploy.SESSION.get('selinux_wrote'):
+            deploy.stop_receiver(adb, log=log_only)
 
+    args.on_stop = stop_once                                             # contract 3
+    args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
+    try:
+        stream_rounds(argv, adb, args, deploy, eyepiece_pc)
+    finally:
+        stop_once()
+
+
+def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
+    """Deploy and stream until the user quits; redeploys after the goggles come back."""
     rounds = 0
     while True:
         rounds += 1
         reach_service_mode(adb, first=(rounds == 1))
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
-            deploy.deploy(adb, log=log_only)
+            deploy.deploy(adb, log=log_only, warn=say)
         except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
             import notices
             raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'

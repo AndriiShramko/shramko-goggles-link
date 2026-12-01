@@ -271,8 +271,32 @@ camera session.
   Windows (G8 or a volunteer), that DJI Assistant 2 closes on WM_CLOSE within 5 s, the console
   consent prompt in the frozen build (G7/G8); eyepiece_pc on this branch ignores on_stop/
   health_probe until t1-b merges.
+- [x] review fixes (run 9; `tests/test_deploy_guard.py` 63 passed (17 new), the 19 selected new or
+  changed tests NEG OK vs 7bd6c61; tests/ 76 passed; G1 OK; ruff: deploy 30 -> 28 lines, launcher
+  152 = 152, test file 1 = 1 finding). (1) `model_gate(adb)` (read-only `getprop
+  ro.product.device` == e3t_zv902, else `VendorRefused`) is the first device command of `deploy`,
+  `uninstall` and `stop_receiver` (stop on a wrong model logs and sends nothing else); `vendor_gate`
+  (mount/getprop/df, read-only) now runs BEFORE `selinux_permissive`, remount,rw still after it.
+  Wrong model or dm /vendor -> zero devmem writes, no fb_stop/pkill. (2) `deploy`: everything from
+  the SELinux step to remount ro sits in `except BaseException: restore_enforcing; raise`; from
+  inject on, `except BaseException: stop_receiver; raise` (`SESSION['receiver_started']`).
+  `uninstall`: SELinux step to `ls` read-back in `try/finally: restore_enforcing`. (3) Launcher:
+  `stop_once` (runs `stop_receiver` only if `receiver_started` or `selinux_wrote`) is both
+  `args.on_stop` and the `finally` around the new `stream_rounds` loop, so quit, Ctrl+C and Fatal
+  restore enforcing without t1-b's on_stop call. (4) `Adb.find_goggles`: a serial only if its
+  `getprop ro.product.device` is e3t_zv902 (no 'dji'/'zv90'/pidof fallbacks); `--goggles
+  Goggles3-<serial>` restricts to that adb serial; two zv902 without it -> `TwoGoggles` (launcher
+  Fatal asks for --goggles; `reach_service_mode` now catches it around find_goggles too). (5) Stop
+  text: "the goggles took the stop signal (fb_stop consumed)"; say "normal view" only after G8
+  item 4. (6) `vendor_readonly(adb, log, warn)` never raises; not confirmed (also adb gone) ->
+  `VENDOR_RW_WARNING` to the console (`deploy(adb, log=log_only, warn=say)`). NOT verified (no live
+  runs, for G8): that the USB serial in the bus name equals the adb serial; that an Integra in ADB
+  mode reports something other than e3t_zv902 (it must, but not seen); stop_once on a real quit.
 
 ## Cost notes
+- Review fixes (run 9): ~16 turns; most went to reading deploy_goggles3.py and the test helpers
+  whole once. Cheaper: an agent-map with the device-command order of deploy/uninstall/stop, and a
+  launcher test helper (now `launcher()` in test_deploy_guard.py) reusable for later scenes.
 - Stage 1 (run 1): ~12 turns; most went to finding the import style (flat sys.path modules) and what
   zv300 is (N3, from t4 plan). G3 `simulate_waiting.py` runs over 2 min: run it in background, and a
   `--scene` filter would make stage 2 checks cheaper.

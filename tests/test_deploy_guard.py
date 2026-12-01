@@ -332,9 +332,11 @@ def test_uninstall_exact_command_list(monkeypatch):
     err, lines = run_uninstall(adb, monkeypatch)
     assert err is None, err
     assert adb.calls == [
+        'getprop ro.product.device',                                    # model_gate: first command
+        'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
+        'getprop ro.product.device',                                    # stop_receiver's model_gate
         'busybox pkill -9 eyepiece_bridge 2>/dev/null; touch /data/local/tmp/fb_stop',
         'ls /data/local/tmp/fb_stop 2>/dev/null',
-        'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
         'mount -o remount,rw /vendor',
         'rm -rf /vendor/natartos',                                      # literal path, the only rm -rf
         TMP_RM, PID_RM, 'sync',
@@ -396,7 +398,9 @@ def test_stop_restores_enforcing_once():
     log = stopped(adb)
     assert adb.devmem_writes() == [f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01']
     assert adb._enforcing() and 'set back to enforcing' in log and dg.STAYS_ON in log
-    assert adb.calls[0].startswith('busybox pkill -9 eyepiece_bridge')
+    assert adb.calls[0] == 'getprop ro.product.device'
+    assert adb.calls[1].startswith('busybox pkill -9 eyepiece_bridge')
+    assert 'fb_stop consumed' in log and 'normal view' not in log     # only what was measured
 
 
 def test_stop_no_write_when_session_did_not_write():
@@ -430,6 +434,196 @@ def test_stop_never_raises():
             raise OSError('adb gone')
     log = stopped(Broken())
     assert 'RECOVERY-TEXT' in log and dg.STAYS_ON in log
+
+
+# -- review fixes: model first, SELinux undone on every way out, adb picks only a zv902 ----------
+
+def armed(product='e3t_zv902', **kw):
+    """uninstall_adb with a real SELinux model (known build, enforcing): selinux_permissive not patched."""
+    adb = uninstall_adb(product=product, **kw)
+    adb.props['ro.build.version.incremental'] = KNOWN_FW
+    adb.mem.update(mem_at(KNOWN_ADDR, ENFORCING))
+    adb.selinux_addr = KNOWN_ADDR
+    return adb
+
+
+W0 = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x00'
+W1 = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01'
+
+
+def call_deploy(adb, warn=None):
+    lines = []
+    try:
+        dg.deploy(adb, log=lines.append, warn=warn)
+    except BaseException as e:  # noqa: BLE001 - the test looks at what was raised
+        return e, lines
+    return None, lines
+
+
+@pytest.mark.parametrize('kw', [{'product': 'e3t_zv901'}, {'product': 'e3t_zv900'}, {'mount': VENDOR_DM}])
+def test_deploy_refusal_makes_zero_devmem_writes(kw):
+    adb = armed(**kw)
+    err, _lines = call_deploy(adb)
+    assert isinstance(err, dg.VendorRefused)
+    assert adb.devmem_writes() == [] and adb._enforcing() and remounts(adb) == []
+
+
+@pytest.mark.parametrize('kw', [{'product': 'e3t_zv901'}, {'mount': VENDOR_DM}])
+def test_uninstall_refusal_makes_zero_writes(kw):
+    adb = armed(**kw)
+    with pytest.raises(dg.VendorRefused):
+        dg.uninstall(adb, log=lambda s: None)
+    assert adb.devmem_writes() == [] and adb._enforcing()
+    assert not any('fb_stop' in c or 'pkill' in c or 'remount' in c for c in adb.calls)
+
+
+def test_stop_on_wrong_model_sends_nothing():
+    adb = armed(product='e3t_zv900')
+    log = stopped(adb)
+    assert adb.calls == ['getprop ro.product.device'] and 'not stopped' in log
+
+
+def test_deploy_push_mismatch_restores_enforcing():
+    adb = armed()
+    adb.corrupt.add('eyepiece_bridge')
+    err, _lines = call_deploy(adb)
+    assert isinstance(err, dg.PushMismatch)
+    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert adb.calls.index(W1) > adb.calls.index('mount -o remount,ro /vendor')
+
+
+def test_deploy_ctrl_c_during_push_restores_enforcing():
+    adb = armed()
+
+    def interrupted(local, remote):
+        raise KeyboardInterrupt
+    adb.push = interrupted
+    err, _lines = call_deploy(adb)
+    assert isinstance(err, KeyboardInterrupt)
+    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert 'mount -o remount,ro /vendor' in adb.calls
+
+
+def test_deploy_bridge_not_listening_stops_receiver_and_restores():
+    adb = armed()
+    adb.handlers.insert(0, (r'cat /proc/net/tcp', lambda m: ''))
+    err, _lines = call_deploy(adb)
+    assert isinstance(err, SystemExit) and 'not listening' in str(err)
+    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert any(c.startswith('busybox pkill -9 eyepiece_bridge') and 'fb_stop' in c for c in adb.calls)
+    assert not dg.SESSION['receiver_started']
+
+
+def test_uninstall_failure_after_write_restores_enforcing():
+    adb = armed()
+
+    def boom(m):
+        raise KeyboardInterrupt
+    adb.handlers.insert(0, (r'^rm -rf /vendor/natartos$', boom))
+    with pytest.raises(KeyboardInterrupt):
+        dg.uninstall(adb, log=lambda s: None)
+    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+
+
+def test_ro_not_confirmed_reaches_the_console():
+    adb = armed()
+    adb.handlers.insert(0, (r'^mount -o remount,ro /vendor', lambda m: 'busy\n'))
+    said = []
+    err, _lines = call_deploy(adb, warn=said.append)
+    assert err is None, err
+    assert said == [dg.VENDOR_RW_WARNING] and 'powered off' in said[0]
+
+
+def test_ro_check_with_adb_gone_warns_and_keeps_the_original_error():
+    adb = armed()
+
+    def gone(local, remote):
+        adb.handlers.insert(0, (r'mount', lambda m: (_ for _ in ()).throw(OSError('adb gone'))))
+        raise RuntimeError('push failed: device offline')
+    adb.push = gone
+    said = []
+    err, _lines = call_deploy(adb, warn=said.append)
+    assert isinstance(err, RuntimeError) and 'offline' in str(err)
+    assert said == [dg.VENDOR_RW_WARNING]
+
+
+def fake_run(table):
+    """Adb._run stand-in: `devices -l` and `-s S shell getprop ro.product.device` from a table."""
+    def run(self, args, timeout=60, targeted=True):
+        if args[:1] == ['devices']:
+            out = 'List of devices attached\n' + ''.join(f'{s} device {d}\n' for s, d, _p in table)
+        else:
+            out = next(p for s, _d, p in table if s == args[1]) + '\n'
+        return dg.subprocess.CompletedProcess(args, 0, out, '')
+    return run
+
+
+INTEGRA = ('INTEGRA1', 'product:dji_integra model:zv900 device:dji', 'e3t_zv900')
+G3 = ('G3SERIAL', 'transport_id:2', 'e3t_zv902')
+
+
+def test_find_goggles_takes_only_zv902(monkeypatch):
+    monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
+    monkeypatch.setattr(dg.Adb, '_run', fake_run([INTEGRA, G3]))
+    assert dg.Adb('adb').find_goggles() == 'G3SERIAL'
+    monkeypatch.setattr(dg.Adb, '_run', fake_run([INTEGRA]))
+    a = dg.Adb('adb', serial='INTEGRA1')
+    assert a.find_goggles() is None and a.serial is None
+
+
+def test_find_goggles_two_zv902_needs_goggles_flag(monkeypatch):
+    import device_profiles
+    second = ('G3OTHER', '', 'e3t_zv902')
+    monkeypatch.setattr(dg.Adb, '_run', fake_run([G3, second]))
+    monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
+    with pytest.raises(device_profiles.TwoGoggles):
+        dg.Adb('adb').find_goggles()
+    monkeypatch.setenv('SHRAMKO_GOGGLES', 'Goggles3-G3OTHER')
+    assert dg.Adb('adb').find_goggles() == 'G3OTHER'
+    monkeypatch.setenv('SHRAMKO_GOGGLES', 'Goggles3-NOTHERE')
+    assert dg.Adb('adb').find_goggles() is None
+
+
+def launcher(monkeypatch, adb, stream):
+    """shramko_goggles_link.run() with every PC/USB step stubbed; deploy runs against the fake adb."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    import eyepiece_pc
+
+    import shramko_goggles_link as sl
+    monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', '--once'])
+    for name in ('start_log', 'require_consent', 'reach_service_mode', '_stop_bundled_adb'):
+        monkeypatch.setattr(sl, name, lambda *a, **k: None)
+    monkeypatch.setattr(sl, 'environment_report', lambda: '')
+    monkeypatch.setattr(sl, '_owns_console', lambda: False)
+    monkeypatch.setattr(sl, 'say', lambda text='': None)
+    monkeypatch.setattr(dg, 'find_adb', lambda *a: 'adb')
+    monkeypatch.setattr(dg, 'Adb', lambda *a, **k: adb)
+    monkeypatch.setattr(eyepiece_pc, 'run', stream)
+    return sl.run()
+
+
+def test_launcher_quit_restores_without_on_stop_from_sender(monkeypatch):
+    adb = armed()
+    code = launcher(monkeypatch, adb, lambda args, log=print: None)    # sender returns, never calls on_stop
+    assert code == 0 and adb.devmem_writes() == [W0, W1] and adb._enforcing()
+
+
+def test_launcher_ctrl_c_during_stream_restores(monkeypatch):
+    adb = armed()
+
+    def ctrl_c(args, log=print):
+        raise KeyboardInterrupt
+    code = launcher(monkeypatch, adb, ctrl_c)
+    assert code == 0 and adb.devmem_writes() == [W0, W1] and adb._enforcing()
+
+
+def test_launcher_deploy_failure_after_write_restores(monkeypatch):
+    adb = armed()
+    adb.corrupt.add('hook_menu.so')
+    code = launcher(monkeypatch, adb, lambda args, log=print: None)
+    assert code == 1 and adb.devmem_writes() == [W0, W1] and adb._enforcing()
 
 
 # -- stage 8: health read (contract 2) ---------------------------------------------------------
