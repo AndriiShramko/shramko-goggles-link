@@ -105,6 +105,32 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   `fix/live/selfcheck-after.txt`). D1/D2 live confirmation needs D10 fixed or the goggles in ADB mode.
 - Lead: the `lost` fix in D1 (reader_loop) probably is D6's cause; D6 was not re-tested.
 
+### Stream side (t1-b): D6, D10 (idle dim)
+
+- [ ] D6 code + test done, live confirm pending. Cause (G8 `runB.runlog.txt` 80-100): before the dim
+  the log shows `send 0.0 fps` with `shown` frozen at 2519 for minutes while `paused False`, i.e.
+  ffmpeg was already blocked on its full stderr pipe (D1). On resume the sender waited for an IDR that
+  could never come -> `no keyframe after drop` -> restart -> reader_loop marked the restart `lost`
+  -> GogglesLost -> full redeploy. Both halves were fixed by D1 (20ab507: stderr drained, restart not
+  lost). New test `tests/test_resume_after_pause.py` (fake ffmpeg mode `gop`: IDR every 1 s, P between,
+  noisy stderr; idle and health pause 1.5-3.5 s): first video after the pause is a keyframe within
+  1.2 s, P slices flow on, session lasts until the receiver closes, no restart. NEG OK vs 0e0ff5b
+  (`fix/d6-neg.txt`, both fail). The resume needs no encoder request: the next periodic IDR
+  (`--keyframe-seconds 1`) comes within 1 s.
+- [ ] D10 code + tests done, live confirm pending. Idle dim now = the picture has not changed for
+  `--idle-minutes` (0 = off), not input/head. Measured (`fix/d10/a-framesizes-nvenc.txt`): encoded
+  P-frame sizes after filler removal do NOT separate static from a moving pointer (static median
+  4.2 KB, max 24 KB; mouse 4.8 KB). Keyframe thumbnails do (`fix/d10/b-idr-thumbs.txt`, 64x36 gray):
+  static max cell diff 2-3, moving pointer 17-26, test pattern 78-105 -> change level 10. A
+  long-running decoder held 2 keyframes back in every variant (`fix/d10/c-decoder-lag.txt`), so
+  `KeyframeThumbs` runs one short ffmpeg per keyframe (1 a second, the newest replaces a waiting one;
+  3 failures in a row -> one log line, never dims). `IdleWatch` compares against an anchor thumbnail
+  (slow fades add up), fails open without fresh thumbnails, no --headtrack or input API needed (macOS
+  too). Launcher passes `--idle-minutes=<m>` (listed in `--help`). Tests `tests/test_idle_dim.py`
+  (synthetic timelines + real ffmpeg static colour vs testsrc2 through KeyframeThumbs); NEG vs 86fc610
+  is only an import error (API changed), so it proves the new path exists, not the old behaviour.
+  155 passed, G2 7 PASS, G3 rc 0, ruff clean on touched files.
+
 ## Findings
 
 - D10 (NEW, device safety, 16:08, `d7/runT.*`): with BOTH devices in stock mode the normal run chose

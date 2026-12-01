@@ -125,7 +125,7 @@ def say(text=''):
 FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report', '--uninstall', '--once',
          '--help', '-h'}
 VALUE_FLAGS = {'--goggles'}
-STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames')     # passed on as --name=value
+STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes')  # passed on as --name=value
 
 
 def check_argv(argv):
@@ -152,6 +152,8 @@ def usage():
             '  --restore-usb             undo the USB driver change on this PC\n'
             '  --once                    do not wait for the goggles again after the picture ends\n'
             '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
+            '  --idle-minutes=<m>        dim the picture after it has not changed for m minutes\n'
+            '                            (default 10, 0 = never; protects the goggles\' screens)\n'
             '  --about, --version, --help')
 
 
@@ -742,8 +744,7 @@ def main():
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
         return
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
-    stream_args += [a for a in argv if a.startswith('--encoder') or a.startswith('--capture')
-                    or a.startswith('--fps') or a.startswith('--frames')]
+    stream_args += [a for a in argv if a.startswith(STREAM_PREFIXES)]
     args = eyepiece_pc.parse_args(stream_args)
     state = {'n': 0}
 

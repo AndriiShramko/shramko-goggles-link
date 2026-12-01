@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
 from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
-from health import IDLE_TEXT, HealthMonitor, IdleWatch, make_pause_frame, windows_input_idle_s  # noqa: E402
+from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
@@ -512,8 +512,77 @@ class PileUpGuard:
         return fire
 
 
-def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic):
-    """Thread: split the encoder output into AUs, strip filler, stamp pts, queue them."""
+class KeyframeThumbs:
+    """Idle dim input (train-1 D10): decodes only the keyframes to THUMB_W x THUMB_H gray.
+
+    One short ffmpeg per keyframe (keyframe in, one thumbnail out, exit): a long-running decoder
+    held 2 keyframes back whatever the options (2 s late, fix/d10/c-decoder-lag.txt). ``feed(au)``
+    never blocks the encoder reader; a keyframe that arrives while the previous one is still being
+    decoded replaces it. After FAILS_OFF failures in a row the check stops with one log line; then
+    no thumbnail arrives and the idle dim never dims (fails open).
+    """
+
+    FAILS_OFF = 3
+
+    def __init__(self, ffmpeg, on_thumb, log=print, run=subprocess.run):
+        self.cmd = [ffmpeg, '-hide_banner', '-loglevel', 'error', '-threads', '1', '-f', 'h264',
+                    '-i', 'pipe:0', '-frames:v', '1',
+                    '-vf', 'scale=%d:%d:flags=area,format=gray' % (THUMB_W, THUMB_H),
+                    '-f', 'rawvideo', 'pipe:1']
+        self.on_thumb, self.log, self.run = on_thumb, log, run
+        self.cond = threading.Condition()
+        self.pending = None
+        self.closed = False
+        self.decoded = 0
+
+    def start(self):
+        threading.Thread(target=self._loop, daemon=True).start()
+        return self
+
+    def feed(self, au):
+        with self.cond:
+            if not self.closed:
+                self.pending = au
+                self.cond.notify()
+
+    def _loop(self):
+        size = THUMB_W * THUMB_H
+        fails = 0
+        while True:
+            with self.cond:
+                while self.pending is None and not self.closed:
+                    self.cond.wait()
+                if self.closed:
+                    return
+                au, self.pending = self.pending, None
+            why = ''
+            try:
+                r = self.run(self.cmd, input=au, capture_output=True, timeout=10, creationflags=NO_WINDOW)
+                if len(r.stdout) >= size:
+                    fails = 0
+                    self.decoded += 1
+                    self.on_thumb(r.stdout[:size])
+                    continue
+                why = (r.stderr or b'').decode('utf-8', 'replace').strip()[-160:] or 'no picture'
+            except (OSError, subprocess.SubprocessError) as e:
+                why = str(e)
+            fails += 1
+            if fails >= self.FAILS_OFF:
+                self.log('Idle dim off: keyframes of this encoder cannot be decoded here (%s); '
+                         'the picture never dims.' % why)
+                with self.cond:
+                    self.closed = True
+                return
+
+    def close(self):
+        with self.cond:
+            self.closed = True
+            self.cond.notify()
+
+
+def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on_key=None):
+    """Thread: split the encoder output into AUs, strip filler, stamp pts, queue them.
+    ``on_key(au)`` gets every keyframe (the idle dim's picture check)."""
     splitter = AccessUnitSplitter()
 
     def queue(units):
@@ -521,6 +590,8 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic):
             now = clock()
             key = is_idr(au)
             au, cut = strip_filler(au)
+            if key and on_key is not None:
+                on_key(au)
             stats['filler_bytes'] += cut
             if guard.count(now):
                 fq.pileup = True
@@ -634,7 +705,8 @@ def session(args, ffmpeg, capture, encoder, fps):
         err_tail.start()
         fq = FreshQueue(fps, args.keyframe_seconds)
         feeder = threading.Thread(target=encoder_reader,
-                                  args=(proc.stdout, fq, PileUpGuard(), stats, PtsClock()), daemon=True)
+                                  args=(proc.stdout, fq, PileUpGuard(), stats, PtsClock()),
+                                  kwargs={'on_key': getattr(args, 'on_keyframe', None)}, daemon=True)
         feeder.start()
         t0 = time.monotonic()
         last = t0
@@ -645,15 +717,11 @@ def session(args, ffmpeg, capture, encoder, fps):
         last_pause_send = 0.0
         idle = getattr(args, 'idle_watch', None)
         idle_au = getattr(args, 'idle_frame', None)
-        pose_seen = None
         while not stop.is_set():
             item = fq.get(0.5)
             if monitor is not None:
                 stats['health'] = monitor.health
             if idle is not None:
-                if stats.get('pose_t') != pose_seen:
-                    pose_seen = stats.get('pose_t')
-                    idle.pose(stats['pose'], pose_seen)
                 idle.poll()
             heat = monitor is not None and monitor.paused
             idled = idle is not None and idle.paused
@@ -782,20 +850,21 @@ def _run(args, log=print):
             log('Could not make the pause picture; the picture will stop without a message when paused.')
         args.health_monitor.start()
     idle_min = getattr(args, 'idle_minutes', 0) or 0
+    thumbs = None
     if idle_min > 0 and getattr(args, 'idle_watch', None) is None:
-        if not getattr(args, 'headtrack', False):
-            log('Idle dim needs head tracking (--headtrack); without it the picture never dims.')
-        elif windows_input_idle_s() is None:
-            log('Idle dim: keyboard/mouse idle time is not readable here, the picture never dims.')
-        else:
-            args.idle_watch = IdleWatch(idle_min, log=log)
-            args.idle_frame = make_pause_frame(ffmpeg, text=IDLE_TEXT)
+        args.idle_watch = IdleWatch(idle_min, log=log)
+        args.idle_frame = make_pause_frame(ffmpeg, text=IDLE_TEXT)
+        thumbs = KeyframeThumbs(ffmpeg, args.idle_watch.thumb, log=log).start()
+        args.on_keyframe = thumbs.feed
     keep = KeepAwake(log=log).hold() if args.source != 'test' else None
     try:
         return _stream(args, ffmpeg, pipelines, failed, total, tried, log)
     finally:
         if keep is not None:
             keep.release()
+        if thumbs is not None:
+            thumbs.close()
+            args.on_keyframe = None
 
 
 def _stream(args, ffmpeg, pipelines, failed, total, tried, log):
@@ -906,8 +975,8 @@ def parse_args(argv=None):
     p.add_argument('--frames', type=int, default=0, help='stop after N frames (testing)')
     p.add_argument('--headtrack', action='store_true', help='ask goggles for head pose')
     p.add_argument('--idle-minutes', type=float, default=10.0,
-                   help='dim the picture after this long without keyboard/mouse input and head '
-                        'motion (needs --headtrack; 0 disables)')
+                   help='dim the picture after it has not changed for this many minutes (protects '
+                        'the goggles\' OLED screens from a still picture; 0 disables)')
     p.add_argument('--opentrack-port', type=int, default=4242, help='0 disables')
     p.add_argument('--encoder', choices=ALL_ENCODERS, default=os.environ.get('SHRAMKO_ENCODER') or None,
                    help='force one encoder instead of trying them in order')

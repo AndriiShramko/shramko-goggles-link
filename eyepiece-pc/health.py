@@ -9,7 +9,6 @@ Wording rule: this only pauses the picture when the goggles report high temperat
 proven to lower the temperature (the decoder and panel keep running) until live gate G8 item 6.
 """
 import subprocess
-import sys
 import threading
 import time
 
@@ -93,78 +92,66 @@ class HealthMonitor:
         self._stop.set()
 
 
-IDLE_TEXT = 'Paused: no input - move the mouse or your head to resume'
-IDLE_MOVE_DEG = 2.0       # yaw or pitch away from the anchor pose that counts as head motion
-POSE_FRESH_S = 5.0        # a pose older than this means "no head tracking": never dim
+IDLE_TEXT = 'Paused: still picture - back when the screen changes'
+# Idle dim (train-1 D10): the dim protects the goggles' OLED panels from a static picture, so it
+# looks at the picture itself, not at keyboard/mouse/head (a pilot flying a simulator with a radio
+# and a still head is not idle). Only the keyframes (1 a second) are decoded, to 64x36 gray.
+THUMB_W, THUMB_H = 64, 36
+# One thumbnail cell differing by this much from the anchor = the picture changed. Measured
+# (fix/d10/b-idr-thumbs.txt, 2560x1440 desktop, h264_nvenc): static desktop max 2-3 between
+# keyframes (encoder noise), mouse pointer moving max 17-26, test pattern 78-105.
+IDLE_CHANGE_LEVEL = 10
+THUMB_FRESH_S = 5.0       # no thumbnail for this long (decoder gone, encoder restarting): never dim
 
 
-def windows_input_idle_s():
-    """Seconds since the last keyboard/mouse input (Windows GetLastInputInfo), None elsewhere."""
-    if sys.platform != 'win32':
-        return None
-    import ctypes
-    from ctypes import wintypes
-
-    class LASTINPUTINFO(ctypes.Structure):
-        _fields_ = [('cbSize', wintypes.UINT), ('dwTime', wintypes.DWORD)]
-    info = LASTINPUTINFO()
-    info.cbSize = ctypes.sizeof(info)
-    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
-        return None
-    tick = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
-    return ((tick - info.dwTime) & 0xFFFFFFFF) / 1000.0
-
-
-def _angle_diff(a, b):
-    return abs((a - b + 180.0) % 360.0 - 180.0)
+def _fmt_minutes(seconds):
+    m = seconds / 60.0
+    return '%d min' % round(m) if m >= 1 else '%d s' % round(seconds)
 
 
 class IdleWatch:
-    """Idle dim (stage 8): no keyboard/mouse input AND head still for ``minutes`` -> paused.
+    """Idle dim: the picture has not changed for ``minutes`` -> paused; it changes -> resumed.
 
-    Head still = yaw and pitch stay within IDLE_MOVE_DEG of an anchor pose; any move beyond it
-    re-anchors and counts as motion. Anchor-based (not sample-to-sample), so slow drift or noise
-    below 2 deg peak-to-peak never looks like motion, and noise above it only keeps the picture on.
-    Fails open (never dims) when input idle time is unknown (macOS) or no fresh pose arrives
-    (head tracking off).
+    ``thumb(gray)`` gets a THUMB_W x THUMB_H gray thumbnail of every keyframe. It is compared with
+    an anchor thumbnail (the last one that counted as a change), not with the previous one, so a
+    slow fade still adds up to a change. While paused the encoder keeps running on the real
+    screen, so a change ends the pause at the first keyframe that shows it. Fails open (never
+    dims) when no fresh thumbnail arrives.
     """
 
-    def __init__(self, minutes, input_idle_s=windows_input_idle_s, clock=time.monotonic,
-                 move_deg=IDLE_MOVE_DEG, pose_fresh_s=POSE_FRESH_S, log=print):
-        self.limit_s = minutes * 60.0
-        self.input_idle_s = input_idle_s
+    def __init__(self, minutes, clock=time.monotonic, change_level=IDLE_CHANGE_LEVEL,
+                 fresh_s=THUMB_FRESH_S, log=print):
+        self.limit_s = (minutes or 0) * 60.0
         self.clock = clock
-        self.move_deg = move_deg
-        self.pose_fresh_s = pose_fresh_s
+        self.change_level = change_level
+        self.fresh_s = fresh_s
         self.log = log
         self.anchor = None
-        self.last_motion = None
-        self.last_pose_t = None
+        self.last_change = None
+        self.last_thumb_t = None
         self.paused = False
 
-    def pose(self, pose, now=None):
-        """Feed one head pose (dict with yaw/pitch in degrees)."""
+    def thumb(self, gray, now=None):
+        """Feed one keyframe thumbnail (bytes, one gray byte per cell)."""
         now = self.clock() if now is None else now
-        self.last_pose_t = now
-        if pose is None:
-            return
-        yp = (pose['yaw'], pose['pitch'])
-        if (self.anchor is None or _angle_diff(yp[0], self.anchor[0]) >= self.move_deg
-                or _angle_diff(yp[1], self.anchor[1]) >= self.move_deg):
-            self.anchor = yp
-            self.last_motion = now
+        self.last_thumb_t = now
+        a = self.anchor
+        if (a is None or len(a) != len(gray)
+                or max(abs(x - y) for x, y in zip(gray, a)) >= self.change_level):
+            self.anchor = bytes(gray)
+            self.last_change = now
 
     def poll(self, now=None):
         """Update ``paused``. Returns True when it changed."""
         now = self.clock() if now is None else now
         was = self.paused
-        idle_in = self.input_idle_s() if self.limit_s > 0 else None
-        pose_fresh = self.last_pose_t is not None and now - self.last_pose_t <= self.pose_fresh_s
-        self.paused = bool(idle_in is not None and idle_in >= self.limit_s and pose_fresh
-                           and self.last_motion is not None and now - self.last_motion >= self.limit_s)
+        fresh = self.last_thumb_t is not None and now - self.last_thumb_t <= self.fresh_s
+        self.paused = bool(self.limit_s > 0 and fresh and self.last_change is not None
+                           and now - self.last_change >= self.limit_s)
         if self.paused != was:
-            self.log(f'No input for {round(self.limit_s / 60)} min, dimming the picture.' if self.paused
-                     else 'Input or head motion, resuming the picture.')
+            self.log(f'The picture has not changed for {_fmt_minutes(self.limit_s)}, dimming it '
+                     f'(protects the goggles\' screens).' if self.paused
+                     else 'The picture changed, resuming it.')
         return self.paused != was
 
 
