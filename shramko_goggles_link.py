@@ -379,6 +379,17 @@ class AbsentWait:
             log_only('wait hint failed: %r' % e)
 
 
+def refuse_service_mode(info):
+    """Fatal unless the device that answered is one service mode is allowed on (device-safety rule 2)."""
+    import device_profiles
+    if not (info.get('refused') or info.get('handshake_ok')):
+        return                  # silent: nothing identified yet, nothing was sent beyond identification
+    prof = device_profiles.lookup(info.get('device_id'))
+    if info.get('refused') or not prof.service_mode_allowed:
+        raise Fatal(f'{prof.name} found on USB: this program does not switch it into service mode.\n'
+                    f'  {prof.why}\n  {device_profiles.SUPPORTED_TEXT} Nothing was changed on the device.')
+
+
 def reach_service_mode(adb, first=True):
     """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in."""
     import goggles_usb
@@ -500,6 +511,7 @@ def reach_service_mode(adb, first=True):
                             'and run this program again.')
             time.sleep(2.0)
             continue
+        refuse_service_mode(info)
         if not info.get('handshake_ok'):
             # On USB but silent. Seen live: goggles that are switched off while the cable is in sit in
             # a charging mode that still shows all the USB interfaces - and answers nothing.
@@ -529,8 +541,6 @@ def reach_service_mode(adb, first=True):
         model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
         say('%s, firmware %s - turning on service mode (temporary, until the goggles are switched off)...'
             % (model, info.get('firmware')))
-        if 'Goggles 3' not in model:
-            say('Note: this version is tested on DJI Goggles 3. Trying anyway.')
         try:
             ok = g.enable(log=lambda s: log_only('    ' + s))
         except goggles_usb.UsbBusy:

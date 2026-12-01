@@ -15,6 +15,11 @@ Scenes:
     late      nothing for a while, then the goggles appear and answer
     nodriver  the goggles are there, their control interface has no driver (a PC without DJI software)
     half      Windows shows the goggles but never their control interface
+    n3_refused       DJI Goggles N3 (zv300) answers the identity request: refused, nothing else sent
+    integra_refused  DJI Goggles Integra (zv901) answers the identity request: refused, nothing else sent
+
+The refusal scenes run the real goggles_usb.Goggles code against a fake DUML device that counts the
+packets it gets; the script exits 1 if a refused device got more than one 00/ff or any other packet.
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
@@ -27,6 +32,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / 'orchestrator'))
 sys.path.insert(0, str(REPO / 'eyepiece-pc'))
 
+import duml
 import goggles_usb  # noqa: E402
 import shramko_goggles_link as app  # noqa: E402
 import winpnp  # noqa: E402
@@ -54,12 +60,64 @@ def goggles_stock(driver='libusb0_device', interfaces=(3, 4, 5, 6, 7)):
     return out
 
 
-class Scene:
-    """extra(t) -> made-up nodes present t seconds into the scene; answers(t) -> do the goggles answer."""
+class FakeDevice:
+    """A DJI node on the DUML level: answers only the identity request 00/ff and counts every packet
+    it receives by (cmd_set, cmd_id), read from the raw frame (bytes 9 and 10)."""
 
-    def __init__(self, seconds, extra, answers=lambda t: False, no_driver=None):
+    def __init__(self, identity):
+        self.identity = identity
+        self.got = {}
+        self.pending = []
+
+    def receive(self, pkt):
+        kind = (pkt[9], pkt[10]) if len(pkt) >= 11 else ('short', len(pkt))
+        self.got[kind] = self.got.get(kind, 0) + 1
+        if kind == (0x00, 0xFF):
+            body = b'\x00' + self.identity.encode()
+            self.pending.append(duml.make_pkt(0x2A, 0x00, 0xFF, body, 0x80, pkt[7] | (pkt[8] << 8)))
+
+    def report(self):
+        return ', '.join(f'{k[0]:02x}/{k[1]:02x} x{n}' if isinstance(k[0], int) else f'{k} x{n}'
+                         for k, n in sorted(self.got.items(), key=str)) or 'nothing'
+
+    def check(self):
+        """Device-safety rule 2: at most one 00/ff, zero other packets."""
+        other = {k: n for k, n in self.got.items() if k != (0x00, 0xFF)}
+        return self.got.get((0x00, 0xFF), 0) <= 1 and not other
+
+
+class FakeDumlLink:
+    """One open of the fake device, as goggles_usb opens a fresh link every round."""
+    label = 'simulated iface 4'
+    iface = 4
+    ep_out = 0x04
+
+    def __init__(self, device):
+        self.device = device
+
+    def open(self):
+        pass
+
+    def close(self):
+        pass
+
+    def write(self, data, timeout_ms=500):
+        self.device.receive(bytes(data))
+        return len(data)
+
+    def read(self, length=65536, timeout_ms=0):
+        return self.device.pending.pop(0) if self.device.pending else b''
+
+
+class Scene:
+    """extra(t) -> made-up nodes present t seconds into the scene; answers(t) -> do the goggles answer.
+
+    device: a FakeDevice behind the real goggles_usb.Goggles code (refusal scenes), else None."""
+
+    def __init__(self, seconds, extra, answers=lambda t: False, no_driver=None, device=None):
         self.seconds, self.extra, self.answers = seconds, extra, answers
         self.no_driver = no_driver          # None, or the instance id the driver is missing on ('' = no interface)
+        self.device = device
         self.t0 = time.monotonic()
 
     def t(self):
@@ -77,7 +135,10 @@ SCENES = {
     'late': lambda: Scene(40, lambda t: goggles_stock() if t > 10 else [], answers=lambda t: t > 14),
     'nodriver': lambda: Scene(40, lambda t: goggles_stock(driver=''), answers=lambda t: True, no_driver=MI04),
     'half': lambda: Scene(45, lambda t: goggles_stock(interfaces=()), no_driver=''),
+    'n3_refused': lambda: Scene(10, lambda t: goggles_stock(), device=FakeDevice('DJI ZV300 N3-SIMULATED')),
+    'integra_refused': lambda: Scene(10, lambda t: goggles_stock(), device=FakeDevice('E3T ZV901 Integra-SIMULATED')),
 }
+REFUSAL_SCENES = {'n3_refused', 'integra_refused'}
 
 
 class Done(Exception):
@@ -116,9 +177,11 @@ def run_scene(name):
         def kill_server(self):
             pass
 
-    def fake_open(cls):
+    def fake_open(cls, *args, **kwargs):
         if scene.no_driver is not None:
             raise goggles_usb.NoDriver(scene.no_driver or None, 'simulated: no driver on the control interface')
+        if scene.device is not None:
+            return REAL_GOGGLES([FakeDumlLink(scene.device)], ['4 ff/43/01'], driver='simulated', n_devices=1)
         return FakeLink()
 
     def fake_setup(instance_id, model, why):
@@ -133,21 +196,38 @@ def run_scene(name):
     app.setup_winusb = fake_setup
     real_sleep = time.sleep
     print('\n' + '=' * 30 + ' scene: %s ' % name + '=' * 30, flush=True)
+    refused = False
     try:
         app.reach_service_mode(FakeAdb())
     except Done:
         pass
+    except app.Fatal as e:
+        refused = True
+        print(f'[window] {e}', flush=True)
     finally:
         time.sleep = real_sleep
         winpnp.usb_nodes = REAL_NODES
+        goggles_usb.Goggles.open = REAL_OPEN
+    if scene.device is None:
+        return True
+    ok = refused and scene.device.check()
+    print(f'[simulation] {name}: refusal shown: {"yes" if refused else "no"}; '
+          f'packets the device got: {scene.device.report()} -> {"PASS" if ok else "FAIL"}', flush=True)
+    return ok
+
+
+REAL_GOGGLES = goggles_usb.Goggles
+REAL_OPEN = goggles_usb.Goggles.__dict__['open']
 
 
 def main():
     # compressed time: the hints come after 4 s and 6 s instead of 12 s and 25 s
     app.HINT_AFTER_S, app.REMIND_EVERY_S, app.SILENT_HINT_S = 4, 6, 6
-    for name in (sys.argv[1:] or list(SCENES)):
-        run_scene(name)
+    failed = [name for name in (sys.argv[1:] or list(SCENES)) if not run_scene(name)]
+    if failed:
+        print(f'[simulation] FAILED: {", ".join(failed)}', flush=True)
+    return 1 if failed else 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

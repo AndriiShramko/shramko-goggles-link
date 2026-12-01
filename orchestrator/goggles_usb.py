@@ -23,6 +23,7 @@ import os
 import sys
 import time
 
+import device_profiles
 import duml
 
 DRAIN_MS = 200
@@ -413,17 +414,54 @@ class Goggles:
         if not opened and busy is not None:
             raise busy
 
+    def _classify(self, link):
+        """Model code of the node behind `link`; sends nothing if it is already known.
+
+        A node not known as zv902 gets exactly one identity request (00/ff) and nothing else
+        (device-safety rule 2); the reply names the model ('E3T ZV90x'). No reply -> None."""
+        code = getattr(link, 'model_code', None)
+        if code or getattr(link, 'identity_asked', False):
+            return code
+        link.identity_asked = True
+        link.write(duml.identity_pkt())
+        blob = bytearray()
+        for _ in range(4):
+            data = link.read(65536, HS_MS)
+            if not data:
+                break
+            blob.extend(data)
+            code = duml.parse_identity(blob)
+            if code:
+                break
+        link.model_code = code
+        return code
+
+    @staticmethod
+    def _refused(link, code):
+        prof = device_profiles.lookup(code)
+        return {'model': prof.name, 'device_id': code, 'firmware': None, 'adb': False, 'refused': True,
+                'why': prof.why, 'handshake_ok': False, 'iface': getattr(link, 'iface', None)}
+
     # ---- public ----------------------------------------------------------
     def detect(self):
-        """Read-only: handshake each link, return dict(model, device_id, firmware)."""
+        """Handshake each zv902 link, return dict(model, device_id, firmware).
+
+        Links not known as zv902 get only the identity request; if they are not zv902 the result
+        carries refused=True and nothing else is sent to them."""
         plan = duml.enable_plan()
         if self.adb_mode:
             return dict(model=None, device_id=None, firmware=None, adb=True,
                         note='ADB already enabled (Android interface present)')
         last = dict(model=None, device_id=None, firmware=None, adb=False, note=None)
+        refused = None
         for link in self._each_open_link():
             try:
                 self._drain(link)
+                code = self._classify(link)
+                if code != 'zv902':
+                    if code:
+                        refused = self._refused(link, code)
+                    continue
                 blob = self._handshake(link, plan)
             except UsbGone:
                 continue
@@ -434,14 +472,21 @@ class Goggles:
                             handshake_ok=plan['expect'] in blob, raw_len=len(blob))
                 if plan['expect'] in blob:
                     return last
+        if refused and not last.get('handshake_ok'):
+            return refused
         return last
 
     def enable(self, log=print):
-        """Run the adb-enable plan on the live DUML link. Returns True on success."""
+        """Run the adb-enable plan on the live DUML link of a zv902 node. Returns True on success."""
         plan = duml.enable_plan()
         for link in self._each_open_link():
             try:
                 self._drain(link)
+                code = self._classify(link)
+                if code != 'zv902':
+                    log(f'{link.label}: not DJI Goggles 3 ({code or "no identity"})'
+                        ' - nothing sent but the identity request')
+                    continue
                 blob = self._handshake(link, plan)
             except UsbGone:
                 continue
@@ -450,6 +495,9 @@ class Goggles:
                 continue
             dev_id, fw = duml.parse_version(blob)
             log('handshake ok (%s) device %s fw %s' % (link.label, dev_id, fw))
+            if not device_profiles.lookup(dev_id).service_mode_allowed:
+                log(f'{link.label}: handshake names {dev_id} - service mode refused')
+                continue
             return self._run_enable(link, plan, log)
         raise RuntimeError('the goggles did not answer on USB (%s)' % ('; '.join(self.iface_summary) or self.driver))
 
@@ -462,8 +510,11 @@ class Goggles:
         log('enabling service mode (cmd_id 0x64)...')
         if self._send_and_wait(link, plan['enable'], ENABLE_WAIT_MS, log):
             return True
-        log('cmd_id 0x64 did not switch - scanning 0x60-0x6F...')
-        for pkt in plan['candidates']:
+        if os.environ.get(duml.DEV_SCAN_ENV) != '1' or getattr(link, 'model_code', None) != 'zv902':
+            log('cmd_id 0x64 did not switch')
+            return False
+        log(f'cmd_id 0x64 did not switch - developer scan 0x65-0x6F ({duml.DEV_SCAN_ENV}=1)...')
+        for pkt in duml.dev_scan_candidates():
             cid = pkt[10]
             try:
                 link.write(pkt)

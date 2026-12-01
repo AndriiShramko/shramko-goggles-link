@@ -133,10 +133,20 @@ camera session.
 
 ## Status
 - [x] 1 registry (`tests/test_device_profiles.py` 6 passed, NEG OK vs train-1; paths: zv902 `receiver`,
-  zv901/zv900 `bridge`, zv300/unknown `refused`; `code_of` refuses ambiguous ids)  - [ ] 2 refuse  - [ ] 3 pick device  - [ ] 4 SELinux guard  - [ ] 5 verity/space
+  zv901/zv900 `bridge`, zv300/unknown `refused`; `code_of` refuses ambiguous ids)
+- [x] 2 refuse (scenes `n3_refused`, `integra_refused` PASS: refused node got `00/ff x1`, nothing else;
+  NEG OK vs train-1 (old code sent `00/01 x3, 00/32 x6, 00/4f x72, 00/51 x3`); G1 OK; ruff count on
+  touched files unchanged 123. `Goggles._classify`: link without `model_code` gets one `00/ff`
+  (dst 0x3C = type 28 idx 1), reply parsed by `duml.parse_identity`; until stage 3 sets `model_code`
+  from PnP every link is unclassified, so a Goggles 3 must answer `00/ff` (stage 3 live check).
+  Candidate scan only via `duml.dev_scan_candidates()` with `SHRAMKO_DEV_ENABLE_SCAN=1` on zv902.
+  `simulate_waiting.py` now exits 1 on a failed scene)  - [ ] 3 pick device  - [ ] 4 SELinux guard  - [ ] 5 verity/space
 - [ ] 6 verified push  - [ ] 7 stop/uninstall  - [ ] 8 health  - [ ] 9 PC side
 
 ## Cost notes
 - Stage 1 (run 1): ~12 turns; most went to finding the import style (flat sys.path modules) and what
   zv300 is (N3, from t4 plan). G3 `simulate_waiting.py` runs over 2 min: run it in background, and a
   `--scene` filter would make stage 2 checks cheaper.
+- Stage 2 (run 2): ~17 turns; most went to reading the launcher loop and simulator to place the
+  refusal, and one ruff round (new UP031 percent-formats). Scene names as argv already filter; a
+  ruff config with the repo's accepted rules would save the findings diff.
