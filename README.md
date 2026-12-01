@@ -20,6 +20,8 @@
 
 ---
 
+> **Community team:** macOS, Linux, Goggles 2 / Integra and N3 versions are being built by contributors — [meet the team](#build-it-with-us-the-team) and join.
+
 ## Questions this answers
 
 - **How do I use my DJI Goggles 3 as a PC monitor?** Plug the goggles into your PC with the USB cable and run Shramko Goggles Link. It makes the goggles a USB display and streams your Windows screen into them — no HDMI, no capture card.
@@ -105,9 +107,13 @@ Shramko Goggles Link is the companion to **ShramkoGSFPV**, our free, open-source
 - [SECURITY.md](SECURITY.md) — responsible disclosure and the temporary-root model.
 - [`scripts/fetch_upstreams.ps1`](scripts/fetch_upstreams.ps1) — fetch dependency sources at pinned commits.
 
-## Build it with us
+## Build it with us: the team
 
-Six people already ported this to macOS, two to Linux, and others are working on Goggles 2 / Integra and N3. You are welcome to join, programmer or not: an AI coding agent with a top model is enough to make a real change. How to send work and who is on which lane: [CONTRIBUTING.md](CONTRIBUTING.md). Everyone is credited in [CONTRIBUTORS.md](CONTRIBUTORS.md) and in the program.
+In the first two days after release, these people from the FPV community took this project further: macOS, Linux, Goggles 2 / Integra and N3. Thank you all, you are part of the team.
+
+<table><tr><td align="center"><a href="https://github.com/deanpayne-rgb"><img src="https://github.com/deanpayne-rgb.png?size=100" width="64" height="64" alt="deanpayne-rgb"><br><sub><b>deanpayne-rgb</b></sub></a><br><sub>macOS, live in the goggles</sub></td><td align="center"><a href="https://github.com/jonkers71"><img src="https://github.com/jonkers71.png?size=100" width="64" height="64" alt="jonkers71"><br><sub><b>jonkers71</b></sub></a><br><sub>macOS</sub></td><td align="center"><a href="https://github.com/Zeyphers"><img src="https://github.com/Zeyphers.png?size=100" width="64" height="64" alt="Zeyphers"><br><sub><b>Zeyphers</b></sub></a><br><sub>macOS, fixed-in-space screen</sub></td><td align="center"><a href="https://github.com/JF-Belanger"><img src="https://github.com/JF-Belanger.png?size=100" width="64" height="64" alt="JF-Belanger"><br><sub><b>JF-Belanger</b></sub></a><br><sub>macOS app</sub></td><td align="center"><a href="https://github.com/IIIEBA"><img src="https://github.com/IIIEBA.png?size=100" width="64" height="64" alt="IIIEBA"><br><sub><b>IIIEBA</b></sub></a><br><sub>macOS</sub></td><td align="center"><a href="https://github.com/devilcg"><img src="https://github.com/devilcg.png?size=100" width="64" height="64" alt="devilcg"><br><sub><b>devilcg</b></sub></a><br><sub>Goggles 2 / Integra</sub></td></tr><tr><td align="center"><a href="https://github.com/wolfik958"><img src="https://github.com/wolfik958.png?size=100" width="64" height="64" alt="wolfik958"><br><sub><b>wolfik958</b></sub></a><br><sub>Linux, fw 1300 tests</sub></td><td align="center"><a href="https://github.com/Rockthecasbahh"><img src="https://github.com/Rockthecasbahh.png?size=100" width="64" height="64" alt="Rockthecasbahh"><br><sub><b>Rockthecasbahh</b></sub></a><br><sub>Linux (Rust)</sub></td><td align="center"><a href="https://github.com/fricsamuel"><img src="https://github.com/fricsamuel.png?size=100" width="64" height="64" alt="fricsamuel"><br><sub><b>fricsamuel</b></sub></a><br><sub>Linux</sub></td><td align="center"><a href="https://github.com/Zethrus"><img src="https://github.com/Zethrus.png?size=100" width="64" height="64" alt="Zethrus"><br><sub><b>Zethrus</b></sub></a><br><sub>N3 research</sub></td><td align="center"><a href="https://github.com/Timon-sys"><img src="https://github.com/Timon-sys.png?size=100" width="64" height="64" alt="Timon-sys"><br><sub><b>Timon-sys</b></sub></a><br><sub>N3, Windows fixes</sub></td></tr></table>
+
+Join them, programmer or not: an AI coding agent with a top model is enough to make a real change. How to send work and who is on which lane: [CONTRIBUTING.md](CONTRIBUTING.md). Talk to the team: [Discussions](https://github.com/AndriiShramko/shramko-goggles-link/discussions/10). Everyone is credited in [CONTRIBUTORS.md](CONTRIBUTORS.md) and in the program.
 
 ## Author & working together
 
