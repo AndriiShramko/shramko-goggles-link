@@ -279,7 +279,8 @@ def test_remote_hash_mismatch_no_mv(monkeypatch):
     tmp = dg.BRIDGE_REMOTE + '.tmp'
     assert not any(c.startswith(f'mv -f {tmp}') for c in adb.calls)
     assert f'rm -f {tmp}' in adb.calls and dg.BRIDGE_REMOTE not in adb.files
-    assert adb.calls[-2:] == ['mount -o remount,ro /vendor', 'mount']   # /vendor made ro again
+    ro = adb.calls.index('mount -o remount,ro /vendor')                 # /vendor made ro again
+    assert adb.calls[ro + 1] == 'mount' and ro > adb.calls.index(f'rm -f {tmp}')
 
 
 def test_push_goes_to_tmp_then_mv_and_skips_same_hash(monkeypatch):
@@ -355,8 +356,9 @@ def test_uninstall_exact_command_list(monkeypatch):
     assert adb.calls == [
         'getprop ro.product.device',                                    # model_gate: first command
         'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
+        dg.WD_STOP,                                                     # an old watchdog ends before SELinux
         'getprop ro.product.device',                                    # stop_receiver's model_gate
-        dg.WD_STOP,                                                     # watchdog ends before anything else
+        dg.WD_STOP,                                                     # no watchdog asked (uninstall keeps permissive)
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',       # stock dji_glasses already runs
         'mount -o remount,rw /vendor',
@@ -431,8 +433,9 @@ def test_stop_restores_enforcing_once():
     assert adb.devmem_writes() == [f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01']
     assert adb._enforcing() and 'set back to enforcing' in log and dg.STAYS_ON in log
     assert adb.calls[0] == 'getprop ro.product.device'
-    assert adb.calls[1] == dg.WD_STOP
-    assert adb.calls[2].startswith('busybox pkill -9 eyepiece_bridge')
+    assert adb.calls[1] == f'cat {dg.WD_STATE} 2>/dev/null'           # no watchdog runs: the PC stop
+    assert adb.calls[2] == dg.WD_STOP
+    assert adb.calls[3].startswith('busybox pkill -9 eyepiece_bridge')
     assert 'bridge stopped' in log
 
 
@@ -484,6 +487,11 @@ W0 = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x00'
 W1 = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01'
 
 
+def watchdog_restored(adb):
+    """The PC wrote permissive once; the watchdog (asked by the clean stop) set enforcing back once."""
+    return adb.devmem_writes() == [W0] and getattr(adb, 'wd_writes', 0) == 1 and adb._enforcing()
+
+
 def call_deploy(adb, warn=None):
     lines = []
     try:
@@ -521,8 +529,8 @@ def test_deploy_push_mismatch_restores_enforcing():
     adb.corrupt.add('eyepiece_bridge')
     err, _lines = call_deploy(adb)
     assert isinstance(err, dg.PushMismatch)
-    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
-    assert adb.calls.index(W1) > adb.calls.index('mount -o remount,ro /vendor')
+    assert watchdog_restored(adb)
+    assert adb.calls.index(dg.WD_STOP_REQUEST) > adb.calls.index('mount -o remount,ro /vendor')
 
 
 def test_deploy_ctrl_c_during_push_restores_enforcing():
@@ -533,7 +541,7 @@ def test_deploy_ctrl_c_during_push_restores_enforcing():
     adb.push = interrupted
     err, _lines = call_deploy(adb)
     assert isinstance(err, KeyboardInterrupt)
-    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert watchdog_restored(adb)
     assert 'mount -o remount,ro /vendor' in adb.calls
 
 
@@ -542,7 +550,7 @@ def test_deploy_bridge_not_listening_stops_receiver_and_restores():
     adb.handlers.insert(0, (r'cat /proc/net/tcp', lambda m: ''))
     err, _lines = call_deploy(adb)
     assert isinstance(err, SystemExit) and 'not listening' in str(err)
-    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert watchdog_restored(adb)
     assert any(c.startswith('busybox pkill -9 eyepiece_bridge') and 'fb_stop' in c for c in adb.calls)
     assert not dg.SESSION['receiver_started']
 
@@ -640,7 +648,7 @@ def launcher(monkeypatch, adb, stream):
 def test_launcher_quit_restores_without_on_stop_from_sender(monkeypatch):
     adb = armed()
     code = launcher(monkeypatch, adb, lambda args, log=print: None)    # sender returns, never calls on_stop
-    assert code == 0 and adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert code == 0 and watchdog_restored(adb)
 
 
 def test_launcher_ctrl_c_during_stream_restores(monkeypatch):
@@ -649,14 +657,14 @@ def test_launcher_ctrl_c_during_stream_restores(monkeypatch):
     def ctrl_c(args, log=print):
         raise KeyboardInterrupt
     code = launcher(monkeypatch, adb, ctrl_c)
-    assert code == 0 and adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert code == 0 and watchdog_restored(adb)
 
 
 def test_launcher_deploy_failure_after_write_restores(monkeypatch):
     adb = armed()
     adb.corrupt.add('hook_menu.so')
     code = launcher(monkeypatch, adb, lambda args, log=print: None)
-    assert code == 1 and adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert code == 1 and watchdog_restored(adb)
 
 
 # -- stage 8: health read (contract 2) ---------------------------------------------------------

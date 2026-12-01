@@ -84,6 +84,18 @@ class FakeAdb:
             return ''
         return None
 
+    def _watchdog_acts(self):
+        """What natartos_watchdog.sh act() does (set wd_stuck to make it never finish): bridge gone,
+        stock dji_glasses, restore file used once (4 bytes must read 0x01000000, one byte write of 1,
+        counted in self.wd_writes), state 'done'."""
+        self.ui.update(loop=[], ours=[], svc='running', stock=self.ui['stock'] or ['902'])
+        if self.wd_restore:
+            addr, byte, _want = (int(v, 16) for v in self.wd_restore.split())
+            if self._word(addr, 32) == 0x01000000:
+                self.mem[byte] = 1
+                self.wd_writes = getattr(self, 'wd_writes', 0) + 1
+        self.wd_restore, self.watchdog = None, 'done'
+
     def _watchdog(self, cmd):
         """The dead-man watchdog (t1-d): `setsid sh .../natartos_watchdog.sh` starts it (unless
         'watchdog_fails'), deploy_goggles3.WD_STOP ends it, `touch ...stop` is a stop request, `echo '...' >
@@ -101,6 +113,11 @@ class FakeAdb:
             return 'watchdog_stopped\n'
         if cmd == 'touch /data/local/tmp/natartos_watchdog.stop':
             self.wd_stop_requests += 1
+            if self.watchdog == 'watching' and not getattr(self, 'wd_stuck', False):
+                self._watchdog_acts()
+            return ''
+        if cmd.endswith('touch /data/local/tmp/natartos_watchdog.alive'):
+            self.wd_alive = getattr(self, 'wd_alive', 0) + 1
             return ''
         m = re.match(r"echo '([^']*)' > /data/local/tmp/natartos_watchdog.restore$", cmd)
         if m:

@@ -10,7 +10,7 @@ import deadman
 import deploy_goggles3 as dg
 import notices
 from fake_adb import FakeAdb
-from test_deploy_guard import KNOWN_ADDR, armed, mem_at, run_deploy, run_uninstall, uninstall_adb
+from test_deploy_guard import KNOWN_ADDR, armed, mem_at, permissive_wrote, run_deploy, run_uninstall, uninstall_adb
 
 
 @pytest.fixture(autouse=True)
@@ -112,16 +112,22 @@ def deploy_armed(monkeypatch, wrote=True):
     return adb
 
 
-def test_deploy_stops_old_watchdog_first_and_starts_new_one_last(monkeypatch):
+def test_deploy_stops_old_watchdog_first_and_starts_new_one_before_selinux(monkeypatch):
     adb = deploy_armed(monkeypatch)
     adb.watchdog = 'watching'               # an earlier session's watchdog
     lines = []
+    order = []
+    real_perm = dg.selinux_permissive
+    monkeypatch.setattr(dg, 'selinux_permissive', lambda a, log=print: (order.append(len(adb.calls)),
+                                                                       real_perm(a, log=log))[1])
     dg.deploy(adb, log=lines.append)
     stop_i = adb.calls.index(dg.WD_STOP)
     rw_i = next(i for i, c in enumerate(adb.calls) if 'remount,rw' in c)
     start_i = next(i for i, c in enumerate(adb.calls) if 'setsid sh ' + dg.WD_REMOTE in c)
     fwd_i = adb.calls.index('forward 42420')
-    assert stop_i < rw_i < fwd_i < start_i
+    assert stop_i < start_i < order[0] <= rw_i < fwd_i     # guarded before the SELinux step
+    restore_i = next(i for i, c in enumerate(adb.calls) if c.endswith('> ' + dg.WD_RESTORE))
+    assert order[0] <= restore_i < rw_i                       # the restore is handed over at once
     assert adb.wd_starts == 1 and adb.watchdog == 'watching'
     assert adb.wd_restore == f'0x{KNOWN_ADDR:X} 0x{KNOWN_ADDR + 1:X} 0x01000000'
     assert any('watchdog on the goggles is watching' in ln for ln in lines)
@@ -150,11 +156,133 @@ def test_watchdog_not_starting_warns_on_console(monkeypatch):
     assert len(said) == 1 and 'watchdog' in said[0] and 'powered off' in said[0]
 
 
-def test_quit_ends_the_watchdog_before_the_stop():
+def test_quit_lets_the_watchdog_stop_and_clears_it_last():
     adb = uninstall_adb()
     adb.watchdog = 'watching'
+    dg.SESSION.update(receiver_started=True)
     dg.stop_receiver(adb, log=lambda s: None)
-    assert adb.calls[1] == dg.WD_STOP and adb.watchdog is None
+    assert adb.wd_stop_requests == 1 and adb.watchdog is None
+    assert adb.calls.index(dg.WD_STOP_REQUEST) < adb.calls.index(dg.WD_STOP)
+    assert adb.calls.index('busybox pkill -9 eyepiece_bridge 2>/dev/null') < adb.calls.index(dg.WD_STOP)
+    assert dg.SESSION['receiver_started'] is False
+
+
+def test_quit_without_a_watchdog_falls_back_to_the_pc_stop():
+    adb = uninstall_adb()                   # no watchdog runs (old session, or it did not start)
+    dg.stop_receiver(adb, log=lambda s: None)
+    assert adb.wd_stop_requests == 0
+    assert adb.calls.index(dg.WD_STOP) < adb.calls.index('busybox pkill -9 eyepiece_bridge 2>/dev/null')
+
+
+def test_watchdog_that_does_not_finish_is_ended_before_the_pc_writes(monkeypatch):
+    """One SELinux writer at a time: the PC restores only after the watchdog is ended."""
+    adb = uninstall_adb()
+    permissive_wrote(adb)
+    adb.watchdog, adb.wd_stuck = 'watching', True
+    dg.stop_receiver(adb, log=lambda s: None)
+    w1 = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01'
+    assert adb.wd_stop_requests == 1 and adb.devmem_writes() == [w1] and adb._enforcing()
+    assert adb.calls.index(dg.WD_STOP) < adb.calls.index(w1)
+
+
+class Gone(BaseException):
+    """os._exit: nothing on the PC runs after it, no except Exception catches it."""
+
+
+def close_window_now(adb, seen):
+    """The launcher's handler at this moment (window closed): records what reached the goggles."""
+    dm = deadman.Deadman(lambda timeout: dg.request_stop(adb, timeout=timeout),
+                         lambda: deadman.session_active(dg.SESSION), log=lambda s: None,
+                         exit=lambda code: (_ for _ in ()).throw(Exited(code)))
+    before = (adb.watchdog, adb.wd_stop_requests)
+    try:
+        dm.on_ctrl(deadman.CTRL_CLOSE)
+    except Exited:
+        pass
+    seen['before'], seen['requests'] = before, adb.wd_stop_requests - before[1]
+    raise Gone(130)         # the process is gone: nothing after this runs on the PC
+
+
+def guarded(seen):
+    """Safe after a close: the watchdog had already finished, or a living watchdog got the request."""
+    wd, _ = seen['before']
+    return wd == 'done' or (wd == 'watching' and seen['requests'] == 1)
+
+
+@pytest.mark.parametrize('at', [r'^cat /data/local/tmp/natartos_watchdog.state', r'^touch .*watchdog.stop$',
+                                r'^busybox pkill -9 eyepiece_bridge', r'^echo svc='])
+def test_close_during_the_clean_stop_keeps_the_goggles_guarded(at):
+    """Adversary review blocker: Ctrl+C, then the window is closed while stop_receiver runs."""
+    adb = uninstall_adb()
+    permissive_wrote(adb)
+    adb.watchdog = 'watching'
+    dg.SESSION.update(receiver_started=True)
+    seen, hit = {}, []
+
+    def fire(m):
+        if hit:
+            return None
+        hit.append(1)
+        adb.handlers.pop(0)
+        close_window_now(adb, seen)
+    adb.handlers[:0] = [(at, fire)]
+    with pytest.raises(Gone):
+        dg.stop_receiver(adb, log=lambda s: None)
+    assert guarded(seen), seen
+
+
+@pytest.mark.parametrize('at', [r'^mount -o remount,rw /vendor$', r'^mkdir -p ',
+                                r'^sha256sum ', r'setsid sh /vendor/natartos/inject'])
+def test_close_during_deploy_after_the_selinux_write_keeps_the_goggles_guarded(at):
+    """Adversary review: closed between the SELinux write and the end of deploy (real SELinux model)."""
+    adb = armed()
+    seen, hit = {}, []
+
+    def fire(m):
+        if hit:
+            return None
+        hit.append(1)
+        adb.handlers.pop(0)
+        close_window_now(adb, seen)
+    adb.handlers[:0] = [(at, fire)]
+    with pytest.raises(Gone):
+        dg.deploy(adb, log=lambda s: None)
+    assert guarded(seen), seen
+    assert adb.wd_restore is None and adb.wd_writes == 1     # the watchdog set enforcing back, once
+
+
+def test_uninstall_ends_old_watchdog_before_its_selinux_step(monkeypatch):
+    """Adversary review: an earlier session's watchdog must not act on the SELinux byte during --uninstall."""
+    adb = uninstall_adb()
+    adb.watchdog = 'watching'
+    order = []
+
+    def perm(adb_, log=print):
+        order.append(adb.watchdog)
+        return True
+    err, _ = run_uninstall(adb, monkeypatch, permissive=perm)
+    assert err is None and order == [None], order
+
+
+def test_keepalive_touches_only_while_active():
+    calls, on = [], [False]
+    ka = deadman.KeepAlive(lambda: calls.append(1), lambda: on[0], every_s=0)
+    assert ka.tick() is False and calls == []
+    on[0] = True
+    assert ka.tick() is True and calls == [1]
+    ka2 = deadman.KeepAlive(lambda: (_ for _ in ()).throw(RuntimeError('adb gone')), lambda: True)
+    assert ka2.tick() is False                  # never raises
+
+
+def test_keepalive_command_only_while_a_watchdog_runs():
+    assert dg.WD_ALIVE.startswith('[ -f /data/local/tmp/natartos_watchdog.pid ] && touch ')
+    assert 'natartos_watchdog.alive' in dg.OUR_TMP_FILES and dg.WD_ALIVEF in dg.WD_STOP
+
+
+def test_session_active_from_the_selinux_write_until_the_stop():
+    assert not deadman.session_active({'receiver_started': False, 'selinux_wrote': False})
+    assert deadman.session_active({'receiver_started': False, 'selinux_wrote': True})
+    assert deadman.session_active({'receiver_started': True, 'selinux_wrote': False})
 
 
 def test_uninstall_ends_watchdog_and_removes_its_files(monkeypatch):

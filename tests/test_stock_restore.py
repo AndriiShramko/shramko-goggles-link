@@ -81,7 +81,7 @@ def test_launcher_quit_from_permissive_start_restores(monkeypatch):
     adb = armed()
     adb.mem.update(mem_at(KNOWN_ADDR, PERMISSIVE))
     code = launcher(monkeypatch, adb, lambda args, log=print: None)
-    assert code == 0 and adb.devmem_writes() == [W1] and adb._enforcing()
+    assert code == 0 and adb.devmem_writes() == [] and adb.wd_writes == 1 and adb._enforcing()
     assert W0 not in adb.calls
 
 

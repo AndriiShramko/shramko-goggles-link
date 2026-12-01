@@ -162,3 +162,44 @@ def test_new_session_takes_the_pid_file_and_old_one_exits_without_acting(tmp_pat
     assert r.returncode == 0
     assert 'not ours any more' in g.log()
     assert not any(c.startswith('busybox pkill') for c in g.calls())
+
+
+# -- the PC's keep-alive (adversary review: probes and pauses without a client or frames) ------------------
+ALIVE_UNTIL_12 = '[ "$1" -le 12 ] && [ $(($1 % 2)) = 0 ] && touch "$ROOT/tmp/natartos_watchdog.alive"\n'
+
+
+def ticks_before_act(g):
+    lines = g.read('sim/calls').splitlines()
+    pk = next(i for i, c in enumerate(lines) if c.startswith('busybox pkill'))
+    return sum(c.startswith('sleep') for c in lines[:pk])
+
+
+def test_keepalive_holds_off_no_client_then_acts_when_it_stops(tmp_path):
+    g = Goggles(tmp_path)
+    g.hook(drop_client_at(2) + ALIVE_UNTIL_12)             # client gone at 2, the PC still there (probing)
+    r = g.run()
+    assert r.returncode == 0, r.stderr
+    assert ticks_before_act(g) >= 12 + 3 - 1 and 'no PC client for 3 s' in g.log()
+    assert g.writes() == [f'busybox devmem {BYTE} 8 0x01']
+    assert g.read('tmp/natartos_watchdog.alive') is None
+
+
+def test_keepalive_holds_off_the_stall_rule(tmp_path):
+    g = Goggles(tmp_path)                                   # client connected, nothing read (a pause)
+    g.hook(ALIVE_UNTIL_12)
+    g.run()
+    assert ticks_before_act(g) >= 12 + 4 - 1 and 'nothing arrived for 4 s' in g.log()
+
+
+def test_keepalive_holds_off_the_first_client_grace(tmp_path):
+    g = Goggles(tmp_path, client=False)                     # deploy and probes before the first client
+    g.hook(ALIVE_UNTIL_12)
+    g.run()
+    assert ticks_before_act(g) >= 12 + 5 - 1 and 'no PC client came within 5 s' in g.log()
+
+
+def test_stop_request_wins_over_keepalive(tmp_path):
+    g = Goggles(tmp_path)
+    g.hook('touch "$ROOT/tmp/natartos_watchdog.alive"; [ "$1" -eq 3 ] && touch "$ROOT/tmp/natartos_watchdog.stop"\n')
+    g.run()
+    assert ticks_before_act(g) <= 4 and 'the PC asked to stop' in g.log()

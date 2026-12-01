@@ -23,6 +23,7 @@ EVENT_NAMES = {CTRL_BREAK: 'Ctrl+Break', CTRL_CLOSE: 'the window was closed', CT
 EXIT_BUDGET_S = 3.0          # from the event to os._exit; Windows allows about 5 s
 REQUEST_TIMEOUT_S = 2.5      # the one adb command gets at most this long
 EXIT_CODE = 130
+ALIVE_EVERY_S = 5.0          # keep-alive period; the watchdog's shortest timer (no client) is 20 s
 
 _KEEP = []                   # the ctypes callback must stay referenced while installed
 
@@ -91,13 +92,49 @@ class Deadman:
         self.request(f'signal {name}')
 
 
-def install(adb, active, log=print, request_stop=None):
-    """Install the handlers for this process. request_stop(adb, timeout) defaults to
-    deploy_goggles3.request_stop. Returns the Deadman (tests call its methods directly)."""
-    if request_stop is None:
+def session_active(session):
+    """True from this session's SELinux write (or adoption) until its stop has finished: then a close
+    must send the stop request (deploy_goggles3.SESSION)."""
+    return bool(session.get('receiver_started') or session.get('selinux_wrote'))
+
+
+class KeepAlive:
+    """While active(), touch() every every_s (deploy_goggles3.keep_alive: the watchdog's keep-alive file).
+    The watchdog's no-client and stall timers then count only while this process cannot reach the
+    goggles (killed, PC asleep, cable pulled), not while it probes encoders or pauses. Errors are ignored."""
+
+    def __init__(self, touch, active, every_s=ALIVE_EVERY_S):
+        self.touch, self.active, self.every_s = touch, active, every_s
+        self.stopped = threading.Event()
+
+    def tick(self):
+        try:
+            if self.active():
+                self.touch()
+                return True
+        except Exception:  # noqa: BLE001 - the watchdog's own timers are the fallback
+            pass
+        return False
+
+    def run(self):
+        while not self.stopped.wait(self.every_s):
+            self.tick()
+
+    def start(self):
+        threading.Thread(target=self.run, name='watchdog-keepalive', daemon=True).start()
+        return self
+
+
+def install(adb, active, log=print, request_stop=None, keep_alive=None):
+    """Install the handlers for this process and start the keep-alive thread. request_stop(adb, timeout)
+    and keep_alive(adb) default to deploy_goggles3's. Returns the Deadman (tests call its methods
+    directly); its .keepalive is the KeepAlive."""
+    if request_stop is None or keep_alive is None:
         import deploy_goggles3
-        request_stop = deploy_goggles3.request_stop
+        request_stop = request_stop or deploy_goggles3.request_stop
+        keep_alive = keep_alive or deploy_goggles3.keep_alive
     dm = Deadman(lambda timeout: request_stop(adb, timeout=timeout), active, log=log)
+    dm.keepalive = KeepAlive(lambda: keep_alive(adb), active).start()
     if os.name == 'nt':
         try:
             import ctypes

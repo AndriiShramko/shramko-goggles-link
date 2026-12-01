@@ -12,11 +12,13 @@
 # It never acts while frames flow. It acts when:
 #   - the PC asked to stop (file natartos_watchdog.stop, written by the program as it is closed) and no
 #     frames flow;
-#   - a client was seen and none has been there for NOCLIENT s (default 20: longer than the program's own
-#     reconnect);
-#   - no client ever came within GRACE s (default 90: the program died during the first connect);
-#   - a client is connected but nothing arrived for STALL s (default 60: the PC sleeps with the link up;
-#     a paused stream still sends a frame every second).
+#   - a client was seen and none has been there for NOCLIENT s (default 20);
+#   - no client ever came within GRACE s (default 90: deploy and the first connect);
+#   - a client is connected but nothing arrived for STALL s (default 60: the PC sleeps with the link up).
+# The PC program touches natartos_watchdog.alive through adb every few seconds while it runs; each touch
+# resets the no-client, first-client and stall counters. So encoder probes without a client (up to 25 s
+# each) and pauses that send nothing never trip it while the program and the cable are there; a killed
+# program, a sleeping PC or a pulled cable stop the touches.
 # The WD_* variables exist for the test harness only; deploy starts the script without them.
 T=${WD_TMP:-/data/local/tmp}
 PROC=${WD_PROC:-/proc}
@@ -30,6 +32,7 @@ LOG=$T/natartos_watchdog.log
 STATEF=$T/natartos_watchdog.state
 RESTORE=$T/natartos_watchdog.restore
 STOPF=$T/natartos_watchdog.stop
+ALIVEF=$T/natartos_watchdog.alive
 INJECT_PID=$T/natartos_inject.pid
 PERMISSIVE_WORD=0x01000000
 
@@ -173,7 +176,7 @@ act() {
     restore_stock_ui
     vendor_readonly
     restore_selinux
-    rm -f "$STOPF" "$PIDF"
+    rm -f "$STOPF" "$PIDF" "$ALIVEF"
     echo done > "$STATEF"
     log "done: the goggles are back in their own state"
 }
@@ -213,6 +216,11 @@ while :; do
         idle=$((idle + 1))
     fi
     if [ $flowing = 1 ]; then still=0; else still=$((still + 1)); fi
+    if [ -f "$ALIVEF" ]; then               # the PC program is there (its keep-alive)
+        rm -f "$ALIVEF"
+        idle=0
+        still=0
+    fi
     if [ $flowing = 1 ]; then
         continue                            # never act while frames flow
     elif [ -f "$STOPF" ]; then

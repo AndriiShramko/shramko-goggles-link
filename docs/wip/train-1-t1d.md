@@ -14,6 +14,23 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
 - [x] 5. Live smoke from source (`python shramko_goggles_link.py` of this worktree in its own conhost window), 01.12 22:26-22:30: PASS
 - [x] 6. SECURITY.md (rows + section "When the window is closed or the PC goes away"), docs/FAQ.md, docs/warnings.md, orchestrator/notices.py (FIRST_RUN); older-version advice included. test_notices 13 passed, scan_injection 0 hard
 
+- [x] 7. Adversary review fixes (01.12 evening): clean stop through the watchdog, watchdog before the SELinux step,
+  uninstall ends the old watchdog first, PC keep-alive. Tests: whole `tests/` 236 passed, ruff clean, G3 rc 0
+  (window_closed PASS). NEG OK: old deploy_goggles3 -> 11 of 11 new close/uninstall/stop tests fail; old watchdog
+  script -> 3 of 3 keep-alive tests fail
+- [ ] 8. Live smoke from source after the fixes (close -> stock by itself; start again; Ctrl+C)
+
+## Adversary review (01.12), what was done
+
+| # | Finding | Verdict | Fix |
+|---|---|---|---|
+| 1 blocker | clean stop killed the watchdog first and cleared `receiver_started` | real | `stop_receiver`: `stop_by_watchdog` (stop request, wait up to 30 s for `done`), then the PC checks each part (read-before-write finds enforcing, writes nothing) and `WD_STOP` last; if no watchdog or it does not finish, `WD_STOP` first (one SELinux writer). `receiver_started` False only after the stop |
+| 2 major | deploy unguarded from the SELinux write to `start_watchdog` | real | watchdog started right after `stop_watchdog`, before `[1/6]`; restore file written the moment the restore is owed (`_ON_OWED` hook in `selinux_permissive`, again after it); `deadman.session_active` = `receiver_started or selinux_wrote`; a deploy failure before the inject now also goes through `stop_receiver` |
+| 3 minor | `--uninstall` wrote SELinux while an old watchdog could act | real | `stop_watchdog` after `vendor_gate`, before `selinux_permissive` |
+| 4 minor | pause with no pause frame -> 60 s stall cut | real | PC keep-alive: `deadman.KeepAlive` touches `natartos_watchdog.alive` every 5 s while the session is active (only when the watchdog's pid file exists); each touch resets the watchdog's idle and stall counters; comment fixed |
+| 5 minor | encoder probes without a client > 20 s / several > 90 s | real | same keep-alive (idle counter covers no-client and first-client grace) |
+| 6 minor (t1-e) | `--goggles` silently ignored without a PnP list | see `train-1-t1e.md` | |
+
 ## Design
 
 - PC (`orchestrator/deadman.py`): SetConsoleCtrlHandler for CLOSE/LOGOFF/SHUTDOWN/BREAK, signal handlers for
