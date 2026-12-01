@@ -35,6 +35,7 @@ class FakeAdb:
         self.handlers = list(handlers or [])   # [(regex, callable(match) -> str)] tried first
         self.calls = []                        # every shell / exec_out / push / forward, in order
         self.serial = 'FAKE'
+        self.watchdog, self.wd_restore, self.wd_stop_requests, self.wd_starts = None, None, 0, 0
 
     # -- what tests look at --------------------------------------------------------------
     def devmem_writes(self):
@@ -83,6 +84,33 @@ class FakeAdb:
             return ''
         return None
 
+    def _watchdog(self, cmd):
+        """The dead-man watchdog (t1-d): `setsid sh .../natartos_watchdog.sh` starts it (unless
+        'watchdog_fails'), deploy_goggles3.WD_STOP ends it, `touch ...stop` is a stop request, `echo '...' >
+        ...restore` writes the restore file. State in self.watchdog ('watching' or None), self.wd_restore,
+        self.wd_stop_requests, self.wd_starts."""
+        if 'setsid sh /vendor/natartos/natartos_watchdog.sh' in cmd:
+            self.wd_starts += 1
+            if not getattr(self, 'watchdog_fails', False):
+                self.watchdog = 'watching'
+            return ''
+        if cmd.startswith('cat /data/local/tmp/natartos_watchdog.state'):
+            return (self.watchdog or '') + '\n'
+        if cmd.endswith('echo watchdog_stopped'):
+            self.watchdog, self.wd_restore = None, None
+            return 'watchdog_stopped\n'
+        if cmd == 'touch /data/local/tmp/natartos_watchdog.stop':
+            self.wd_stop_requests += 1
+            return ''
+        m = re.match(r"echo '([^']*)' > /data/local/tmp/natartos_watchdog.restore$", cmd)
+        if m:
+            self.wd_restore = m.group(1)
+            return ''
+        if cmd == 'rm -f /data/local/tmp/natartos_watchdog.restore':
+            self.wd_restore = None
+            return ''
+        return None
+
     # -- Adb interface -------------------------------------------------------------------
     def shell(self, cmd, check=False, timeout=60):
         self.calls.append(cmd)
@@ -90,6 +118,9 @@ class FakeAdb:
             m = re.search(rx, cmd)
             if m:
                 return fn(m)
+        wd = self._watchdog(cmd)
+        if wd is not None:
+            return wd
         ui = self._ui(cmd)
         if ui is not None:
             return ui

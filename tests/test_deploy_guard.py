@@ -356,6 +356,7 @@ def test_uninstall_exact_command_list(monkeypatch):
         'getprop ro.product.device',                                    # model_gate: first command
         'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
         'getprop ro.product.device',                                    # stop_receiver's model_gate
+        dg.WD_STOP,                                                     # watchdog ends before anything else
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',       # stock dji_glasses already runs
         'mount -o remount,rw /vendor',
@@ -430,7 +431,8 @@ def test_stop_restores_enforcing_once():
     assert adb.devmem_writes() == [f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01']
     assert adb._enforcing() and 'set back to enforcing' in log and dg.STAYS_ON in log
     assert adb.calls[0] == 'getprop ro.product.device'
-    assert adb.calls[1].startswith('busybox pkill -9 eyepiece_bridge')
+    assert adb.calls[1] == dg.WD_STOP
+    assert adb.calls[2].startswith('busybox pkill -9 eyepiece_bridge')
     assert 'bridge stopped' in log
 
 

@@ -397,7 +397,7 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
 VENDOR = '/vendor'
 GOGGLES3_PRODUCT = 'e3t_zv902'
 VENDOR_SPARE_KB = 1024      # free space kept on /vendor above the payload
-PAYLOAD = ['natartos_loader.so', *MODS, 'eyepiece_bridge', 'inject.sh']
+PAYLOAD = ['natartos_loader.so', *MODS, 'eyepiece_bridge', 'inject.sh', 'natartos_watchdog.sh']
 
 
 class VendorRefused(SystemExit):
@@ -504,7 +504,8 @@ OUR_DIRS = ['/vendor/natartos', '/vendor/natartos/mods', '/vendor/natartos/enabl
 REMOTE = {'natartos_loader.so': '/vendor/natartos/natartos_loader.so',
           **{m: '/vendor/natartos/mods/' + m for m in MODS},
           'eyepiece_bridge': BRIDGE_REMOTE,
-          'inject.sh': '/vendor/natartos/inject.sh'}
+          'inject.sh': '/vendor/natartos/inject.sh',
+          'natartos_watchdog.sh': '/vendor/natartos/natartos_watchdog.sh'}
 
 
 class DistTampered(SystemExit):
@@ -577,6 +578,7 @@ def deploy(adb, log=print, warn=None):
     model_gate(adb)
     need = payload_kb()
     vendor_gate(adb, need, log=log)
+    stop_watchdog(adb)      # a new session first ends the old watchdog (it waits if that one is acting)
     try:
         log('[1/6] SELinux permissive...')
         if not selinux_permissive(adb, log=log):    # False can follow a write whose effect never showed
@@ -596,7 +598,7 @@ def deploy(adb, log=print, warn=None):
             for name in PAYLOAD:
                 push_verified(adb, name, REMOTE[name], sums[name], log=log)
             adb.shell('chmod 644 /vendor/natartos/natartos_loader.so /vendor/natartos/mods/*.so; '
-                      f'chmod 755 {BRIDGE_REMOTE} /vendor/natartos/inject.sh')
+                      f'chmod 755 {BRIDGE_REMOTE} /vendor/natartos/inject.sh {WD_REMOTE}')
             log('[4/6] enable mods...')
             adb.shell('for m in %s; do touch /vendor/natartos/enabled/$m; done; sync' % ' '.join(MODS))
         finally:
@@ -626,6 +628,7 @@ def deploy(adb, log=print, warn=None):
         if not listening:
             raise SystemExit('bridge not listening on %d; see adb shell cat /data/local/tmp/eyepiece.log' % EP_PORT)
         adb.forward(EP_PORT)
+        start_watchdog(adb, log=log, warn=warn)
     except BaseException:
         stop_receiver(adb, log=log, warn=warn)   # bridge, stock dji_glasses, enforcing; never raises
         raise
@@ -650,7 +653,21 @@ TMP = '/data/local/tmp'
 # natartos_inject.pid is removed by restore_stock_ui once its inject loop is ended (it guards a second loop).
 # eyepiece_fb.log: written by scripts/roundtrip_frame.py (receiver started with -O fb).
 OUR_TMP_FILES = ['eyepiece.lock', 'eyepiece.log', 'eyepiece_fb.log', 'fb_shared', 'fb_stop', 'fb_override', 'fb_write.bin',
-                 'natartos.log', 'natartos_inject.log', 'natartos_restart', 'screencap.bin', 'screencap.log']
+                 'natartos.log', 'natartos_inject.log', 'natartos_restart', 'screencap.bin', 'screencap.log',
+                 'natartos_watchdog.pid', 'natartos_watchdog.log', 'natartos_watchdog.state',
+                 'natartos_watchdog.restore', 'natartos_watchdog.stop']
+# Dead-man watchdog (lane t1-d): goggles-mods/dist/natartos_watchdog.sh, started detached by deploy.
+WD_REMOTE = '/vendor/natartos/natartos_watchdog.sh'
+WD_STATE = TMP + '/natartos_watchdog.state'
+WD_RESTORE = TMP + '/natartos_watchdog.restore'
+WD_STOPF = TMP + '/natartos_watchdog.stop'
+WD_STOP_REQUEST = f'touch {WD_STOPF}'
+# The [g] and [h] keep this command's own shell from matching itself.
+WD_STOP = ('W=; for p in $(pidof sh); do [ "$p" != "$$" ] && case "$(tr "\\0" " " < /proc/$p/cmdline 2>/dev/null)" '
+           'in *natartos_watchdo[g].s[h]*) W="$W $p";; esac; done; '
+           'if [ -n "$W" ]; then i=0; while [ $i -lt 30 ] && [ "$(cat ' + WD_STATE + ' 2>/dev/null)" = acting ] '
+           '&& kill -0 $W 2>/dev/null; do sleep 1; i=$((i+1)); done; kill -9 $W 2>/dev/null; fi; '
+           f'rm -f {TMP}/natartos_watchdog.pid {WD_STOPF} {WD_RESTORE} {WD_STATE}; echo watchdog_stopped')
 INJECT_PID = TMP + '/natartos_inject.pid'
 # Read-only: the init service state, our inject loops (the [t] keeps this command from matching its own
 # shell) and every dji_glasses as 'ours' (our files mapped) or 'stock'.
@@ -764,13 +781,52 @@ def restore_enforcing(adb, log=print, warn=None):
     return True
 
 
+def stop_watchdog(adb):
+    """End the watchdog of an earlier or this session (deploy, quit, uninstall). If it is in the middle of
+    its own stop ('acting'), wait up to 30 s for it to finish instead of cutting it off half way. Then drop
+    its pid, stop request, restore and state files. Returns the shell output ('watchdog_stopped')."""
+    return adb.shell(WD_STOP, timeout=60)
+
+
+def start_watchdog(adb, log=print, warn=None):
+    """Start the dead-man watchdog of this session (deploy, after the bridge listens). The restore file
+    gets the SELinux address this session checked and the 4 bytes the watchdog must read before its one
+    write; no restore file when this session owes no restore (the watchdog then writes nothing).
+    True when the watchdog reports 'watching'; else a console warning (the stream still runs)."""
+    addr = SESSION['selinux_addr']
+    if SESSION['selinux_wrote'] and addr is not None and not SESSION['blocked']:
+        adb.shell(f"echo '{_hex(addr)} {_hex(addr + 1)} {_hex(SELINUX_PERMISSIVE, 8)}' > {WD_RESTORE}")
+    else:
+        adb.shell(f'rm -f {WD_RESTORE}')
+    adb.shell(f'rm -f {WD_STOPF} {WD_STATE}; setsid sh {WD_REMOTE} </dev/null >/dev/null 2>&1 &')
+    for _ in range(5):
+        time.sleep(1)
+        if adb.shell(f'cat {WD_STATE} 2>/dev/null').strip() == 'watching':
+            log('      watchdog on the goggles is watching (they return to their own state by themselves '
+                'if this PC goes away)')
+            return True
+    line = ('WARNING: the safety watchdog on the goggles did not start. If this window is closed or the '
+            'cable is pulled, the goggles keep the receiver until they are powered off.')
+    log('      ' + line)
+    if warn is not None and warn is not log:
+        warn(line)
+    return False
+
+
+def request_stop(adb, timeout=2.5):
+    """The one short command the PC sends when its window is closed (orchestrator/deadman.py): the
+    watchdog on the goggles does the stop at once. Raises on adb errors and timeouts."""
+    return adb.shell(WD_STOP_REQUEST, timeout=timeout)
+
+
 def stop_receiver(adb, log=print, restore_selinux=True, warn=None):
-    """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first), stop the bridge, bring
-    the goggles' own dji_glasses back (restore_stock_ui), then restore enforcing if this session owes
-    it. Never raises (it runs in a finally). Safe to call more than once."""
+    """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first), end the watchdog, stop the
+    bridge, bring the goggles' own dji_glasses back (restore_stock_ui), then restore enforcing if this
+    session owes it. Never raises (it runs in a finally). Safe to call more than once."""
     try:
         model_gate(adb)
         SESSION['receiver_started'] = False
+        stop_watchdog(adb)
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         log('      bridge stopped')
         restore_stock_ui(adb, log=log, warn=warn)

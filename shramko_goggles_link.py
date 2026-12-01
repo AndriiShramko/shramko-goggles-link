@@ -816,6 +816,8 @@ def main():
 
     args.on_stop = stop_once                                             # contract 3
     args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
+    import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
+    deadman.install(adb, active=lambda: bool(deploy.SESSION.get('receiver_started')), log=log_only)
     try:
         stream_rounds(argv, adb, args, deploy, eyepiece_pc)
     finally:

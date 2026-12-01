@@ -8,9 +8,9 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
 ## Status
 
 - [x] 1. Baseline on built 1.3.0 (exe `ShramkoGogglesLink-Setup-1.3.0.exe`), 01.12 22:04-22:10
-- [ ] 2. PC side: console close / logoff / shutdown handler, SIGBREAK / SIGTERM
-- [ ] 3. Goggles side: `goggles-mods/dist/watchdog.sh`, deploy starts it, stop and uninstall end it
-- [ ] 4. Tests (fake adb, shell harness, simulation scene), negative controls, whole tests + ruff
+- [x] 2. PC side: `orchestrator/deadman.py` (console close / logoff / shutdown / break handler, SIGBREAK / SIGTERM / SIGHUP), wired in `shramko_goggles_link.main()`
+- [x] 3. Goggles side: `goggles-mods/dist/natartos_watchdog.sh` (in SHA256SUMS), deploy stops the old one first and starts it last, stop_receiver and --uninstall end it, its files in `OUR_TMP_FILES`
+- [ ] 4. Tests: `tests/test_deadman.py` (18), `tests/test_watchdog_sh.py` (15, harness `tests/watchdog_harness.py`) pass; simulation scene and negative controls still open
 - [ ] 5. Live smoke from source: close window, forced kill, Ctrl+C
 - [ ] 6. SECURITY.md, docs/FAQ.md, docs/warnings.md, orchestrator/notices.py
 
