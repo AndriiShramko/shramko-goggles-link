@@ -29,7 +29,10 @@ T3 window drives it without new logic.
   worst freeze after a drop. After filler removal the cost is small. Bits per pixel at 1920x1080:
   30 Mbit/s at 100 fps = 0.145, at 50 fps = 0.29; 50 Mbit/s at 100 fps = 0.24. Hard caps: 1920x1080,
   <= 100 fps, <= 60 Mbit/s, IDR <= 1 MiB (an IDR bigger than 1 MiB at the chosen rate lowers the
-  bitrate by 10 % steps until the probe's largest IDR fits).
+  start bitrate by 10 % steps until the probe's largest IDR fits). The probe only picks the start
+  bitrate: the cap is enforced at runtime by t2-a's send-side guard (t2-a stage 5: an AU over 1 MiB is
+  never sent, a 10 % step-down is requested); `step_down(stats)` treats `idr_over_cap` as a reason and
+  steps bitrate, not fps.
 
 ## Entry points (lines at train-1 `bda5d4d`)
 
@@ -89,7 +92,9 @@ T3 window drives it without new logic.
    Ready: `tests/test_autotune_choice.py` with fake probe results: the hybrid laptop -> QSV for
    Simulator fps, NVENC p4 for Quality; a cache hit skips probing; a changed driver version invalidates
    the cache.
-5. **Linked limits and presets** (by spec). `autotune.Options` (preset, monitor, fps, mbit, vbv_frames,
+5. **Linked limits and presets** (by spec; early merge into `train-2` together with
+   `scripts/gpuload.py`, before t2-a stage 3, so t2-a's stage 8 runs per preset under load inside its
+   own lane). `autotune.Options` (preset, monitor, fps, mbit, vbv_frames,
    keyframe_s, encoder, capture; None = auto) and `autotune.limits(options) -> Options` applying the
    caps and the constant bits per pixel: changing fps rescales Mbit/s, changing Mbit/s rescales bits per
    pixel, nothing above the goggles caps; a manual `--encoder` or `--capture` beats the plan with one
@@ -104,8 +109,8 @@ T3 window drives it without new logic.
    temperature is readable.
    Ready: `tests/test_step_policy.py`: scripted stats timelines -> one step down, no flapping (at most
    one change per 30 s), one step up after recovery.
-7. **Dual-GPU measurement, R33** (by spec). Commit `scripts/gpuload.py` (from the recon, our code;
-   prints GPU load and temperature once a second). Run on the test laptop, 90 s each, idle and under
+7. **Dual-GPU measurement, R33** (by spec). `scripts/gpuload.py` (from the recon, our code; prints GPU
+   load and temperature once a second) is already in `train-2` from the stage-5 early merge. Run on the test laptop, 90 s each, idle and under
    load: Intel QSV zero-copy vs NVENC with the CPU path vs owner-scale + NVENC. Log send fps, CPU cores,
    RTX load, RTX temperature (every row with temperature: the laptop's RTX throttles after ~25 s at full
    load). Old-PC comparison: only the test laptop (default of owner question 5; no old-PC logs in git).
@@ -116,9 +121,13 @@ T3 window drives it without new logic.
    `~/.config/shramko-goggles-link/`), written atomically, schema version 1; command-line options beat
    it. `--tuning-json` prints `{analysis, options, plan, messages}` and exits (no goggles needed); the
    launcher passes `--preset`, `--monitor`, `--list-monitors`, `--tune-full`, `--tuning-json` on
-   (`STREAM_PREFIXES`). `--list-monitors` and `--tuning-json` run without goggles and without admin.
+   (`STREAM_PREFIXES`; the sender side is t2-a stage 7), and `--latprobe`, `--latprobe-dir` (contract
+   14: the probe mode is a normal launcher session). `--list-monitors` and `--tuning-json` run without
+   goggles and without admin.
    Ready: `tests/test_settings.py`: round trip, a corrupt file -> defaults + one log line, CLI beats file;
-   `tests/test_launcher_passes_tuning.py`: the five options reach the sender's argv.
+   `tests/test_launcher_passes_tuning.py`: the five options and the two probe options reach the sender's
+   argv, and with `--latprobe` the device-profile gate and `on_stop` are still in the path (a fake
+   profile that refuses -> nothing deployed, no sender started).
 
 ## Negative control
 
@@ -146,6 +155,6 @@ defaults fails it.
 
 ## Status
 - [ ] 1 adapters and monitors  - [ ] 2 monitor choice (#4)  - [ ] 3 hybrid messages (#3)  - [ ] 4 choice by measurement
-- [ ] 5 presets and limits  - [ ] 6 step-down  - [ ] 7 dual-GPU table  - [ ] 8 settings + JSON
+- [ ] 5 presets and limits + gpuload.py (early merge)  - [ ] 6 step-down  - [ ] 7 dual-GPU table  - [ ] 8 settings + JSON
 
 ## Cost notes

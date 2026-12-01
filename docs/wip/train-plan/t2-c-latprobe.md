@@ -2,7 +2,8 @@
 
 Branch `t2-c-latprobe` from the T2 contract commit (`train-2`). Read `00-common.md` first (T2 contracts
 7, 10). Requirements: R21 (the number), R31 (Facebook answers wait for it). Release 1.4.0.
-Stage 1 is merged into `train-2` early (before t2-a stage 3) so t2-a and t2-b can measure with it.
+Stage 1 and the library part of stage 2 are merged into `train-2` early (before t2-a stage 3) so t2-a
+and t2-b can measure with them and t2-a wires contract 10 inside its own lane.
 The camera stand is the last stage and holds the only owner request of train 2.
 
 ## Evidence this lane acts on
@@ -50,8 +51,10 @@ The camera stand is the last stage and holds the only owner request of train 2.
    expected p50/p95 within 0.1 ms; `tests/test_clockfit.py`: synthetic PONGs with offset 123 456 789 us,
    drift +2 ppm and RTT noise -> residual <= 0.06 ms; a fit using all probes instead of the lowest-RTT
    10 % must fail the same test (assertion in the test, so a naive fit is caught).
-2. **Latency inside the goggles, in the product** (think, contract 10). New `eyepiece-pc/latency.py`:
-   `ClockFit` (from stage 1) and `FrameJoin(pts -> capture time)`. The product sends `EP_PING` once a
+2. **Latency inside the goggles, library for the product** (think, contract 10; early merge with
+   stage 1, before t2-a stage 3). New `eyepiece-pc/latency.py`:
+   `ClockFit` (from stage 1) and `FrameJoin(pts -> capture time)`. The product (t2-a's session, wired by
+   t2-a in its stage 5) sends `EP_PING` once a
    second (cheap, already in the protocol), fits the goggles clock, and per `EP_FRAME` computes
    B = t_recv(goggles->PC clock) - t_send, C = t_shown - t_recv, and with pts = capture time (t2-a stage
    5) the whole "capture -> push" time. Stats gain `lat_b_p95_ms`, `lat_c_p95_ms`, `lat_total_p95_ms`,
@@ -60,15 +63,25 @@ The camera stand is the last stage and holds the only owner request of train 2.
    line says before that ("measuring clock"). ep_protocol gains `ping_msg`, `parse_pong` (no wire
    change: the goggles receiver is not rebuilt in T2).
    Ready: `tests/test_latency_join.py`: fake receiver with a known offset and a known per-frame delay
-   of 12 ms -> `lat_c_p95_ms` 12 +-0.2; t2-a wires the call (request in t2-a's status if not yet done).
-3. **Goggles target** (by spec, lead runs it live). `latprobe --target goggles --seconds 60` through
-   the normal product path (receiver deployed by the launcher; the probe connects to `127.0.0.1:42420`
-   via the product's adb forward, after the launcher's stream is stopped: the bridge holds one client).
+   of 12 ms -> `lat_c_p95_ms` 12 +-0.2 (library level; the in-session wiring test is t2-a's
+   `test_latency_stats.py`).
+3. **Goggles target** (by spec, lead runs it live, contract 14). `latprobe --target goggles --seconds
+   60` only drives the launcher's probe mode: it starts `shramko_goggles_link.py --latprobe 60
+   --latprobe-dir <run dir>` (a normal launcher session: device-profile gate, consent, health pause,
+   stop hook), draws the marker strip while it runs, and analyses the run dir after the launcher has
+   exited (its `on_stop` stopped the bridge and restored stock state). The probe never opens a forward,
+   never starts the receiver and never connects to `127.0.0.1:42420` itself.
    Prints A, B, C and A+B+C p50/p95/p99, repeats, skips, push intervals, and the decode-time histogram
-   (tests the shared-pts hypothesis). Wrapper `tools/latprobe/run_goggles.py` waits until no product
-   stream is active (lock file + bridge client check), never kills one.
-   Ready: `tests/test_run_goggles_wait.py` with a fake lock and a fake bridge status: busy -> waits,
-   free -> starts, a stale lock older than 2 h -> one message, still waits (no kill).
+   (tests the shared-pts hypothesis). Wrapper `tools/latprobe/run_goggles.py`: waits until no product
+   stream is active (lock file + bridge client check), never kills one; then writes
+   `C:/dev/.goggles-lock` as holder (holder, lane, start time), starts the probe mode, releases the lock
+   in a `finally`; fails (exit 1, nothing measured) if the session serving `127.0.0.1:42420` is not the
+   launcher it started (run-dir header pid and session id compared with the child) or the child exits
+   before its first `EP_FRAME`.
+   Ready: `tests/test_run_goggles_wait.py` with a fake lock, a fake bridge status and a fake launcher:
+   busy -> waits; free -> lock written with holder/lane/start, released after (also when the child
+   raises); a stale lock older than 2 h -> one message, still waits (no kill); the launcher child not
+   running or a different session on the port -> refuses, exit 1, no connect.
 4. **Camera stand, last stage** (think, one owner request). `tools/latprobe/camera/`: `big_marker.py`
    (the counter strip at 200 px cells on the PC monitor, and the same counter rendered into the stream
    so it shows in the goggles), `record.py` (HERO13 Black at 240 fps, 3 x 30 s per preset, started and
@@ -100,7 +113,9 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
 
 1. G9 fake on the release candidate, default pipeline of each preset: `--max-p95 40` result recorded
    (pass or the measured number).
-2. G9 goggles 60 s per preset: B and C p95 recorded; decode-time histogram: one hump or two.
+2. G9 goggles 60 s per preset through `run_goggles.py` (launcher probe mode, lock taken and released,
+   stop hook ran: bridge stopped, `/vendor` back to `ro`): B and C p95 recorded; decode-time histogram:
+   one hump or two.
 3. The product's own 3 s line on the goggles shows `capture->push p95` within 5 ms of G9 goggles for the
    same pipeline (the in-product number is honest).
 4. Camera session: 3 x 30 s per preset; the number for the release notes and the Facebook answers
@@ -113,6 +128,6 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
   segment) is not comparable and is not mixed into our table.
 
 ## Status
-- [ ] 1 latprobe fake + G9  - [ ] 2 latency in the product  - [ ] 3 goggles target  - [ ] 4 camera stand
+- [ ] 1 latprobe fake + G9  - [ ] 2 latency library (early merge with 1)  - [ ] 3 goggles target (launcher probe mode)  - [ ] 4 camera stand
 
 ## Cost notes

@@ -19,9 +19,11 @@ lane's CI is our own check, and the testers loop (m-c) is the only check on real
 | CI today | `.github/workflows/ci.yml`: matrix `ubuntu-24.04`, `windows-2022`, gates G1-G4, G6 |
 
 Safety finding for this lane: `mac/goggles_link_mac.py` calls `goggles_usb` and `deploy_goggles3`
-directly and skips the launcher's device-profile gate, first-run consent and stop hook. The package must
-start the common launcher, never `goggles_link_mac.py`; that file stays a developer tool marked so in
-`mac/README.md`, or calls the launcher (stage 2).
+directly and skips the launcher's device-profile gate, first-run consent and stop hook, and
+`mac/setup.sh`, `mac/Goggles.app` and `mac/menubar_app.py` reach it. Decision (this plan, not left to
+the lane): `goggles_link_mac.py` becomes a thin wrapper that calls the launcher's `main` (its own USB
+and deploy code is deleted); every entry under `mac/**` reaches a goggles write only through the
+launcher; `mac/debug_usb.py` keeps only read-only descriptor listing (no DUML) or is deleted (stage 2).
 
 ## Stages
 
@@ -33,16 +35,41 @@ start the common launcher, never `goggles_link_mac.py`; that file stays a develo
    `-target x86_64-apple-macos13.0` and PyInstaller `--target-arch x86_64`, and mark its self-check
    "ran under Rosetta" (or "not run" if Rosetta is absent on the image). Pinned actions by commit SHA,
    `permissions: contents: read`, no secrets used, no `curl | sh`.
-   Ready: `actionlint` clean (run in the job); a planted `curl ... | sh` line in a copy of the workflow
-   makes G6 (`scan_injection.py`) report it (fixture test in `tests/test_workflow_rules.py`).
-2. **One entry point** (think). The package runs `shramko_goggles_link.py` (all train-1 guards,
-   `notices`, `--uninstall`, `--selfcheck`) with the macOS USB layer (`goggles_usb` via libusb, `macusb`
-   from PR #12 when the intake has landed it). Decide whether `mac/goggles_link_mac.py` becomes a thin
-   wrapper that calls the launcher or is retired to a dev tool; the menubar app (`menubar_app.py`)
-   starts the launcher as a child process and shows its lines. Write the decision here.
-   Ready: `tests/test_mac_entry.py` (runs on every OS, imports only): the package's entry module calls
-   the launcher's main with the first-run consent and device-profile gate in its path (a fake
-   device_profiles that refuses -> nothing deployed); fails if the entry calls `deploy_goggles3` itself.
+   Fork pull requests run the PR's own copy of `macos.yml`, `build.sh` and `deps.lock`, so those paths
+   get owners and a scan rule: new `.github/CODEOWNERS` puts the lead on `.github/**`, `packaging/**`,
+   `macos-native/build.sh`, `packaging/macos/deps.lock`; `scan_injection.py` (G6) reports any edit to
+   those paths as a hard notice that needs the lead's sign-off line (same mechanism as agent-steering
+   files). The repo settings "require approval for fork PR workflows (all outside contributors)" and
+   "require review from code owners" on `main` are a lead checklist item in m-c's
+   `docs/testers/README.md`; RCs are built only from `main` commits.
+   Ready: `actionlint` clean (run in the job); `tests/test_workflow_rules.py` on every file under
+   `.github/workflows/`: a planted `curl ... | sh` line in a copy of the workflow makes G6 report it;
+   every `uses:` is pinned to a 40-hex SHA; `permissions: contents: read` at top level; no
+   `pull_request_target`; no `secrets.` reference; CODEOWNERS covers the four paths.
+   `tests/test_scan_injection.py`: a diff touching `packaging/macos/deps.lock` -> hard notice; with the
+   lead's sign-off line -> passes.
+2. **One entry point** (by spec, decision above). The package entry `packaging/macos/entry.py` runs
+   the launcher's `main` from `shramko_goggles_link.py` (all train-1 guards, `notices`, `--uninstall`,
+   `--selfcheck`; the launcher itself is not edited in M) with the macOS USB layer (stage 2b).
+   `mac/goggles_link_mac.py` becomes a thin wrapper that calls the launcher's `main`; the menubar app
+   (`menubar_app.py`) starts the launcher as a child process and shows its lines; the script inside
+   `mac/Goggles.app` and the run line of `mac/setup.sh` start the launcher (or the wrapper), nothing else.
+   Ready: `tests/test_mac_entry.py` (runs on every OS, imports and text only): for each entry
+   (`packaging/macos/entry.py`, `mac/goggles_link_mac.py`, `mac/menubar_app.py`, the script in
+   `mac/Goggles.app`, `mac/setup.sh`'s run line) deploy is reached only through the launcher's main
+   with the first-run consent and device-profile gate in its path (a fake device_profiles that refuses
+   -> nothing deployed); fails if any module under `mac/**` or `packaging/macos/**` imports
+   `deploy_goggles3` or calls `goggles_usb`'s DUML functions directly.
+2b. **macOS USB identity** (think, rules 2-3). `orchestrator/usb_identity_darwin.py` (new, m-a):
+   the model from USB descriptors (vendor/product, interface layout, product string, bcdDevice) before
+   any DUML packet; every open selects by libusb bus number + port path, never "first 2ca3:0020".
+   `macusb` from PR #12 is foreign code: m-a owns its file in M and routes it through this module.
+   The lead's pre-commit on `train-m` adds the one darwin call into it.
+   Ready: `tests/test_mac_usb_identity.py` with a fake libusb holding two `2ca3:0020` devices (a zv902
+   Goggles 3 descriptor and an Integra-shaped one): the Integra gets at most the `00/ff` identity
+   request and nothing else, no `0x60-0x6F` scan and no `enable_plan` packet reaches it; the Goggles 3
+   open selects by its bus/port. Negative control against the PR #12 `macusb` code as landed in the M
+   base (must print `NEG OK`).
 3. **Package** (by spec). New `packaging/macos/ShramkoGogglesLink-mac.spec` (PyInstaller, `.app`
    bundle, `CFBundleIdentifier` `eu.flyreelstudio.shramko.goggles`, `CFBundleShortVersionString` = the
    macOS package version, `NSScreenCaptureUsageDescription` text), bundled: Python, pyusb, libusb dylib,
@@ -59,7 +86,9 @@ start the common launcher, never `goggles_link_mac.py`; that file stays a develo
    the zip name; `deps.lock` entries all have a 64-hex SHA-256.
 4. **Self-check on the runner** (by spec). On the built `.app`, not on the source tree:
    `--version` (prints `Shramko Goggles Link macOS <pkg version> (core <core version>, <commit>)`),
-   `--selfcheck` (no device: exit code for "no goggles" = 3, distinct from failure), the unit tests
+   `--selfcheck` (no device: exit code for "no goggles" = 3, distinct from failure)
+   (both come from m-a's `packaging/macos/entry.py`: it prints the version line itself and maps the
+   launcher's selfcheck result plus an empty DJI device list to 3; the launcher keeps PASS/FAIL), the unit tests
    (G4) and G1, G3 from the source tree, G2 sender self-test with the bundled ffmpeg on the test source:
    `--encoder h264_videotoolbox` and, separately, `libx264`; `sgl-capture --check-options` (option
    parsing only); `macos-native/validate.py` on a committed recorded SGLF stream; `codesign --verify`;
@@ -81,7 +110,8 @@ start the common launcher, never `goggles_link_mac.py`; that file stays a develo
 6. **macOS user text** (by spec). `mac/README.md` "Install the package" (download from the site, unzip,
    first open: on macOS 15 and newer Control-click > Open no longer bypasses the warning; System
    Settings > Privacy & Security > Open Anyway; Screen Recording permission for the app; what to do when
-   the permission was denied), and "Build it yourself" (`setup.sh` path kept for developers). The site
+   the permission was denied), and "Build it yourself" (`setup.sh` path kept for developers; after
+   stage 2 it starts the common launcher with all guards, proven by `test_mac_entry.py`). The site
    page (m-b) links this text.
    Ready: `tests/test_mac_readme.py`: the README names the exact package name pattern and the
    Privacy & Security path; fails if it tells users to run `sudo` or `curl | sh`.
@@ -102,7 +132,8 @@ start the common launcher, never `goggles_link_mac.py`; that file stays a develo
 ## Negative control
 
 `python -X utf8 "$HOME/.claude/skills/limit-safe-work/scripts/neg_control.py" --repo C:/dev/shramko-goggles-link --ref <M base> --files mac/goggles_link_mac.py -- python -X utf8 -m pytest -q tests/test_mac_entry.py`
-must print `NEG OK` (the base entry deploys without the gate). New packaging modules: import failure on
+must print `NEG OK` (the base entry deploys without the gate). Stage 2b: the same command with
+`--files orchestrator/macusb.py orchestrator/goggles_usb.py -- ... tests/test_mac_usb_identity.py`. New packaging modules: import failure on
 the base plus the behaviour assertion named in the stage.
 
 ## Live gate items
@@ -116,6 +147,6 @@ release candidate commit, with the job summary and manifest attached to the m-c 
 - Contributors: the testers (m-c). PR #12's `notarize_and_dmg.command` waits for the owner's decision.
 
 ## Status
-- [ ] 1 workflow  - [ ] 2 one entry point  - [ ] 3 package  - [ ] 4 self-check  - [ ] 5 RC artifact  - [ ] 6 user text
+- [ ] 1 workflow + CODEOWNERS  - [ ] 2 one entry point  - [ ] 2b macOS USB identity  - [ ] 3 package  - [ ] 4 self-check  - [ ] 5 RC artifact  - [ ] 6 user text
 
 ## Cost notes

@@ -61,14 +61,19 @@ the target is not reached, the lane reports the measured number and the reason; 
    three scratch scripts of the train-1 fix round.
    Ready: `tests/test_pipeline_probe.py` parses a recorded `-debug_ts` sample (committed fixture,
    trimmed from `debugts-h264_nvenc-passthrough.txt`) into the expected per-stage p50 (decode->filter
-   97-102 ms in the sample). Fails if the parser drops the `latency(...)` lines.
+   97-102 ms in the sample). Fails if the parser drops the `latency(...)` lines. A second fixture with
+   no `latency(...)` lines -> the parser reports `no stage data`, never a p95; the script exits non-zero
+   when the stage lines expected for the command shape (lavfi input: demux->decode->filter; source
+   filter in one graph: filter->enc, enc) are absent.
 2. **Capture never faster than the filter** (think). Find the setting that keeps the pre-filter queue
    at depth <= 1 on the current CPU path first (cheapest, works on every PC): candidates
    `ddagrab framerate=<target>` plus `dup_frames=0`, `-filter_threads 1`, `-filter_complex_threads 1`,
    a single `-filter_complex` graph with `ddagrab` as its source filter instead of `-f lavfi -i ddagrab`
    (the lavfi input is a demuxer, so its demux->decode->filter queues go away). Measure each with stage 1 and
    G9 fake; write the decision and the numbers here.
-   Ready: stage 1 shows decode->filter p95 <= 15 ms for the chosen command on the test laptop, and
+   Ready: G9 fake A (screen -> send) p95 for the chosen command on the test laptop, recorded next to the
+   1.2.0 baseline row (361 ms p95) and lower than it; stage 1's breakdown for the same command recorded
+   (a missing stage is `no stage data`, never read as "no queue"), and
    `tests/test_encoder_command.py` pins the chosen command shape (fails if a future edit brings back the
    demuxer path or a second filter thread).
 3. **Zero-copy path on the screen owner** (think). When the adapter that owns the chosen monitor has an
@@ -93,14 +98,36 @@ the target is not reached, the lane reports the measured number and the reason; 
    (`-f flv -flvflags no_duration_filesize`) and `flvdemux.FlvDemuxer` yields one tag = one AU with its
    timestamp, so an AU leaves as soon as its last byte is read. Decide between FLV (in repo, tested, no
    new dependency) and PyAV (in-process, but a new 30 MB dependency in the onefile build); default FLV.
-   The FLV timestamp is the capture time on ffmpeg's clock: map it once per session to
-   `perf_counter_ns` (first AU) and use it as `pts` (contract 7) and as the AU age in `FreshQueue`,
+   The FLV timestamp must be the capture time on a clock shared with `perf_counter`; never anchor it
+   at the read time of the first AU (that hides the first frame's whole capture -> read delay, ~300 ms
+   on 1.2.0, from every later pts and from `FreshQueue`'s age). ddagrab stamps frames with the DXGI
+   frame time (QPC), the clock of `perf_counter` on Windows: keep it with `-copyts` (no rebasing to 0)
+   and verify once with `pipeline_probe` (marker shown at a known `perf_counter` time vs the FLV
+   timestamp of the frame that carries it; record the measured offset here). If it does not match
+   within 2 ms, the fallback anchor is `perf_counter` taken right before ffmpeg is spawned plus
+   ffmpeg's own first-frame timestamp offset: it can only over-state age (startup counted), never
+   under-state it; the mode used is logged once. FLV timestamps are 1 ms steps: `PtsClock` keeps them
+   unique. Use it as `pts` (contract 7) and as the AU age in `FreshQueue`,
    which closes the train-1 gap "slow drain with an empty queue is invisible". `PileUpGuard` stays.
    Raw Annex-B mode stays selectable (`--framing annexb`) for one release.
+   In the same stage, contract 10 wiring: the session sends `ep_protocol.ping_msg` once a second,
+   feeds PONGs to `latency.ClockFit` and `EP_FRAME`s to `latency.FrameJoin` in `reader_loop` (both from
+   t2-c's early merge), fills the four stats keys and prints the 3 s line `capture->push p95 N ms (+ up
+   to ~30 ms panel, not measured)` ("measuring clock" until the fit is trusted).
+   Send-side IDR cap (R22, goggles limit 1 MiB): an AU larger than 1 MiB is never sent. It is dropped
+   with one log line, the following AUs up to the next IDR that fits are dropped too (they reference
+   it), a 10 % bitrate step-down is requested (stage 7 restart inside the session; through
+   `autotune.step_down` when present, else the sender's own -10 %), and `stats['idr_over_cap']` counts
+   the events.
    Ready: `tests/test_au_framing.py`: (a) FLV bytes fed in 1-byte, 7-byte and whole chunks -> each AU
    yielded at the end of its tag, before any byte of the next tag; (b) one IDR split in two reads with a
    pause -> one AU, not two (the race found in PR #13); (c) a capture time 3 periods old -> dropped by
-   `FreshQueue` with an empty queue (fails on the old code: age there is "time since it left ffmpeg").
+   `FreshQueue` with an empty queue (fails on the old code: age there is "time since it left ffmpeg");
+   (d) fake ffmpeg whose first AU arrives 300 ms after its capture timestamp -> that AU's age is
+   300 +-2 ms and `FreshQueue` drops it (fails with a first-AU anchor, which gives age 0); (e) a
+   1.2 MiB IDR from fake ffmpeg -> zero bytes of it reach the fake receiver, a step-down is requested,
+   `idr_over_cap` = 1. `tests/test_latency_stats.py`: fake receiver with a known clock offset and 12 ms
+   receive -> push delay -> session stats `lat_c_p95_ms` 12 +-0.2 and the 3 s line printed.
    G2 PASS with FLV framing. G9 fake p50 drops by about one frame against stage 4 (record both).
 6. **Capture backend interface** (by spec, contract 6). New `eyepiece-pc/capture_base.py`
    (`Pipeline`, `CaptureBackend` protocol: `candidates(analysis) -> [Pipeline]`, `command(pipeline,
@@ -116,11 +143,19 @@ the target is not reached, the lane reports the measured number and the reason; 
    `autotune` is importable; otherwise the stage-6 default order. A step-down request from autotune
    (`plan.step_down()`) restarts the pipeline inside the same session (socket kept, `EP_STREAM` sent
    again with the new fps), never as `lost`.
+   `parse_args` (t2-a's file) gains the contract 9 options `--preset latency|fps|quality`, `--monitor
+   <n|name>`, `--list-monitors`, `--tune-full`, `--tuning-json` (passed to `autotune`; without it:
+   `--list-monitors`/`--tuning-json` print "autotune not available" and exit 2) and the contract 14
+   options `--latprobe <seconds>`, `--latprobe-dir <dir>` (record sent AUs with send times, PONGs,
+   `EP_FRAME`s; stop after the seconds through the normal `on_stop` path).
    Ready: `tests/test_step_down.py`: fake ffmpeg + fake receiver, a step-down at 2 s -> one receiver
    connection for the whole run, `EP_STREAM` fps 100 then 50, no `GogglesLost`.
+   `tests/test_sender_options.py`: each of the seven options parses and reaches `autotune.Options` /
+   the run dir writer; `--latprobe 2` with fake ffmpeg + fake receiver ends after 2 s, the run dir holds
+   AUs, PONGs and `EP_FRAME`s, and `on_stop` was called once.
 8. **G9 on every pipeline** (by spec). Run G9 fake for each pipeline that opens on the test laptop
    (CPU path, Intel zero-copy, owner-scale + NVENC, x264 50 fps), 20 s each, idle and under
-   `scripts/gpuload.py` (t2-b), GPU temperature logged. Table here: p50/p95/p99, send fps, repeats,
+   `scripts/gpuload.py` (t2-b's early merge, with the preset table of t2-b stage 5), GPU temperature logged. Table here: p50/p95/p99, send fps, repeats,
    CPU cores, GPU temp. The lane is done when the default pipeline of each preset has a measured row.
    Ready: the table exists with numbers printed by G9; a pipeline above 40 ms p95 is marked so, with the
    stage-1 breakdown of where the time goes.
