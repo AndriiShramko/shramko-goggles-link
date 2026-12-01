@@ -5,10 +5,10 @@ Unofficial project, not affiliated with or endorsed by DJI. Not legal advice. De
 ## Safety
 
 ### What does the program change on my goggles?
-On DJI Goggles 3: service mode, root ADB, SELinux permissive and an injected `dji_glasses` service (all in memory, until power-off), and receiver files in `/vendor/natartos/` and `/data/local/tmp/` (until `--uninstall`). `/system` is never touched; `/vendor` is remounted read-only after each write.
+On DJI Goggles 3: service mode, root ADB and an injected `dji_glasses` service (all in memory, until power-off); SELinux permissive while the program runs (it sets SELinux back to enforcing when it stops and at `--uninstall`, or prints the recovery steps when it cannot do that safely; then it stays permissive until power-off); and receiver files in `/vendor/natartos/` and `/data/local/tmp/` (until `--uninstall`). `/system` is never touched; `/vendor` is remounted read-only after each write.
 
 ### What goes away after a reboot, and what does not?
-A power-cycle ends debugging, SELinux permissive and the injected service. The receiver files stay until you run `--uninstall`. A WinUSB driver set up on your PC stays until `--restore-usb`.
+A power-cycle ends debugging, the injected service and SELinux permissive if the program could not set it back. The receiver files stay until you run `--uninstall`. A WinUSB driver set up on your PC stays until `--restore-usb`.
 
 ### Can it brick my goggles? What do I do if something goes wrong?
 We cannot rule it out and we cannot repair goggles. Recovery order: power-cycle the goggles; `--uninstall`; reflash with DJI Assistant 2; contact DJI support.

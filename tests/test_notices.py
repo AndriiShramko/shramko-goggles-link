@@ -36,6 +36,15 @@ def test_contents():
     assert '--uninstall' in notices.FIRST_RUN
 
 
+def test_uninstall_done_matches_selinux_restore():
+    # --uninstall sets SELinux back to enforcing (restore_enforcing) or prints RECOVERY; the text
+    # must not say permissive stays until power-off.
+    flat = ' '.join(notices.UNINSTALL_DONE.split())
+    assert 'enforcing' in flat and 'recovery' in flat
+    assert 'permissive last until' not in flat
+    assert 'until the goggles are powered off' in flat and '--restore-usb' in flat
+
+
 def test_no_overclaims():
     low = ' '.join(t.lower() for t in _all().values())
     for bad in ('fully reversible', 'no permanent', 'everything is removed', 'stock state',

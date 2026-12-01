@@ -11,7 +11,8 @@ Please email **zmei116@gmail.com** with **"SECURITY"** in the subject. Do not op
 | What | Where | How long it lasts | How to remove |
 |---|---|---|---|
 | Service mode, USB debugging (ADB) as root | goggles, in memory | until the goggles are powered off | power-cycle the goggles |
-| SELinux set to permissive; injected `dji_glasses` service | goggles, in memory | until power-off (unless a later version proves it can switch them off live) | power-cycle the goggles |
+| SELinux set to permissive | goggles, in memory | while the program runs: set back to enforcing when it stops and at `--uninstall`; if that cannot be done safely the program prints the recovery steps and it stays until power-off | automatic, else power-cycle the goggles |
+| Injected `dji_glasses` service | goggles, in memory | until power-off (unless a later version proves it can switch it off live) | power-cycle the goggles |
 | Receiver files | `/vendor/natartos/` and `/data/local/tmp/` | stay until you remove them | `--uninstall` |
 | `/system` | - | never touched | - |
 | `/vendor` mount | - | remounted read-only after each write | - |

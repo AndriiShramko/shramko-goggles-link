@@ -68,7 +68,7 @@ The messages for states that cannot be produced on a desk are checked with made-
 
 PC: nothing is installed. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.2.0.exe --restore-usb` undoes it; installing DJI Assistant 2 later also takes the interface back.
 
-Goggles: service mode (ADB, root) and SELinux permissive last until the goggles are switched off. The receiver files are copied to `/vendor/natartos/` (the `/system` partition is never written); they stay there after a reboot but are only started by this program.
+Goggles: service mode (ADB, root) lasts until the goggles are switched off; SELinux is set back to enforcing when the program stops and at `--uninstall`, or the recovery steps are printed. The receiver files are copied to `/vendor/natartos/` (the `/system` partition is never written); they stay there after a reboot but are only started by this program.
 
 ## Not yet
 

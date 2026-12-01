@@ -68,6 +68,6 @@ the goggles' /system. Report the sender self-test result and the live rx fps at 
 
 ## Safety
 
-- The goggles get root ADB over the USB cable; root and SELinux permissive last until power-off, the receiver files in `/vendor/natartos/` and `/data/local/tmp/` stay until `--uninstall`, and `/system` is never written (that can brick the goggles). This may affect your DJI warranty or account — see [docs/warnings.md](docs/warnings.md).
+- The goggles get root ADB over the USB cable; root lasts until power-off, SELinux is set back to enforcing when the program stops and at `--uninstall` (or the recovery steps are printed), the receiver files in `/vendor/natartos/` and `/data/local/tmp/` stay until `--uninstall`, and `/system` is never written (that can brick the goggles). This may affect your DJI warranty or account — see [docs/warnings.md](docs/warnings.md).
 - Build the goggles binaries from source; do not run untrusted prebuilt binaries as root.
 - Never commit build output, captures or local tool paths. See [SECURITY.md](SECURITY.md).
