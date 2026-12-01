@@ -89,4 +89,32 @@ For the no-goggles check that the Mac can capture and encode a goggle-ready stre
 bash mac/selftest_mac.sh
 ```
 
+## Experimental native macOS capture and encoding
+
+With Apple Silicon, macOS 14 or later and the Xcode Command Line Tools, build the optional
+ScreenCaptureKit and VideoToolbox helper. The sender uses its existing FFmpeg backend by default.
+The native backend uses the same Eyepiece sender and accepts 1080p at 60 or 100 fps.
+
+From the repository root, run a device-free loopback check with FFmpeg and FFprobe on `PATH`:
+
+```bash
+bash eyepiece-pc/macos/build.sh
+for rate in 60 100; do
+  python3 eyepiece-pc/selftest.py --source test --frames 300 --fps "$rate" \
+    --macos-helper work/macos/sckenc --require-eyepiece-info --telemetry-json \
+    --out "work/macos/native-$rate.h264" &&
+  python3 eyepiece-pc/macos/validate.py "work/macos/native-$rate.h264" 300 || break
+done
+```
+
+For interactive loopback, use `--source desktop --display 0` to select a display or
+`--source desktop --macos-window 'Simulator'` to match an application or window title.
+macOS may request Screen Recording access. Use synthetic capture to check distinct decoded frames.
+
+`eyepiece-pc/eyepiece_pc.py` takes the same native flags. Its receiver must already be running
+and reachable at `--host` and `--port`. `--require-eyepiece-info` checks receiver compatibility
+before streaming. `--telemetry-json` emits JSON records alongside diagnostics on stderr. The
+native path operates on the host. Loopback FRAME reports represent fake-receiver acknowledgements.
+Live operation with the native backend is unverified.
+
 License: **AGPL-3.0-or-later**, same as upstream. Mac port contributed by the community.

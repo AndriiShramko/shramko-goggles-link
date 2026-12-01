@@ -92,31 +92,42 @@ def main():
     p.add_argument('--source', default='test', choices=('test', 'desktop'))
     p.add_argument('--frames', type=int, default=300)
     p.add_argument('--fps', type=int, default=100)
+    p.add_argument('--display', type=int, default=0)
     p.add_argument('--encoder', default=None, help='force one encoder (e.g. h264_videotoolbox, libx264)')
     p.add_argument('--capture', default=None, help='force one screen grabber (e.g. avfoundation)')
+    p.add_argument('--macos-helper')
+    p.add_argument('--macos-window')
+    p.add_argument('--ffmpeg', help='FFmpeg executable used for decode validation and the legacy producer')
+    p.add_argument('--out', type=Path, default=HERE.parent / 'work' / 'selftest.h264')
+    p.add_argument('--require-eyepiece-info', action='store_true')
+    p.add_argument('--telemetry-json', action='store_true')
     a = p.parse_args()
-    out = HERE.parent / 'work' / 'selftest.h264'
+    out = a.out
     out.parent.mkdir(parents=True, exist_ok=True)
     rx = FakeReceiver(out)
     rx.start()
     stats = eyepiece_pc.run(argparse.Namespace(
-        host='127.0.0.1', port=rx.port, source=a.source, display=0, fps=a.fps, mbit=40,
+        host='127.0.0.1', port=rx.port, source=a.source, display=a.display, fps=a.fps, mbit=40,
         keyframe_seconds=1, frames=a.frames, headtrack=False, opentrack_port=0,
-        ffmpeg=None, quiet=True, encoder=a.encoder, capture=a.capture,
+        ffmpeg=a.ffmpeg, quiet=True, encoder=a.encoder, capture=a.capture,
+        macos_helper=a.macos_helper, macos_window=a.macos_window,
+        require_eyepiece_info=a.require_eyepiece_info, telemetry_json=a.telemetry_json,
         blind_seconds=10.0, on_stats=lambda *_: None, on_goggles_log=None,
         on_picture=lambda *_: None))
     rx.join(timeout=10)
     r = rx.result
-    pr = probe(eyepiece_pc.find_ffmpeg(), out)
+    pr = probe(eyepiece_pc.find_ffmpeg(a.ffmpeg), out)
     checks = {
         'STREAM sent first': r['first_type'] == ep.EP_STREAM,
         'STREAM is 1920x1080 h264': r['stream'] == dict(w=1920, h=1080, codec=0, fps=a.fps),
-        'all frames arrived': r['video'] == stats['sent'] and r['video'] >= a.frames * 0.95,
+        'all frames arrived': r['video'] == stats['sent'] and (r['video'] == a.frames if a.macos_helper else r['video'] >= a.frames * 0.95),
         'keyframes present': r['keys'] >= 1,
         'keyframe flag == IDR': r['key_mismatch'] == 0,
         'decodes as 1920x1080': pr.get('width') == 1920 and pr.get('height') == 1080,
         'no B-frames': str(pr.get('has_b_frames', '0')) == '0',
     }
+    if a.macos_helper:
+        checks['all frames decoded'] = str(pr.get('nb_read_frames')) == str(a.frames)
     print(json.dumps(dict(receiver=r, probe=pr), indent=1))
     for k, v in checks.items():
         print(('PASS ' if v else 'FAIL ') + k)
