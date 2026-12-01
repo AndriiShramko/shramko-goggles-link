@@ -181,14 +181,47 @@ class Libusb0Link:
             raise UsbGone(str(e).strip())
 
 
-def _libusb0_links(dll, wanted):
-    """Links for every (ep_out, ep_in) pair in `wanted` found through `dll`. Also the summary."""
+def _serial_of(dev):
+    """iSerialNumber string of a PyUSB device (a standard GET_DESCRIPTOR, no DUML), or None."""
+    import usb.util
+    try:
+        return usb.util.get_string(dev, dev.iSerialNumber) if dev.iSerialNumber else None
+    except Exception:  # noqa: BLE001 - unreadable serial: the caller decides
+        return None
+
+
+def _desc_tag(intf):
+    """Interface tag (as winpnp.iface_tag) from a USB interface descriptor."""
+    triple = (intf.bInterfaceClass, intf.bInterfaceSubClass, intf.bInterfaceProtocol)
+    if intf.bInterfaceClass == 0xE0 or triple in ((0x02, 0x02, 0xFF), (0xEF, 0x04, 0x01)):
+        return 'rndis'
+    if intf.bInterfaceClass == 0x08:
+        return 'storage'
+    if triple == (0xFF, 0x42, 0x01):
+        return 'adb'
+    if intf.bInterfaceClass in (0x02, 0x0A):
+        return 'serial'
+    return 'bulk'
+
+
+def _libusb0_links(dll, wanted, serial='', strict=False):
+    """Links for every (ep_out, ep_in) pair in `wanted` found through `dll`. Also the summary.
+
+    libusb0 names its nodes \\\\.\\libusb0-NNNN, not by PnP instance id, so a node is mapped to the
+    chosen device by its USB serial number (the last part of the parent instance id). With
+    `strict` (more than one DJI device on USB) a node whose serial is missing or different is
+    left alone; with one DJI device an unreadable serial is accepted."""
     import usb.core
     be = _libusb0_backend(dll)
     devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID, backend=be) or [])
     links, summary, adb = [], [], False
     # On Windows each bulk interface is its own libusb device node with a single interface.
     for dev in devices:
+        if serial or strict:
+            got = (_serial_of(dev) or '').upper()
+            same = bool(got and serial and got == serial.upper())
+            if not same and (strict or got):
+                continue
         try:
             cfg = dev.get_active_configuration()
         except usb.core.USBError:
@@ -298,19 +331,50 @@ class Goggles:
         self.driver = driver                # human-readable: which driver/DLL carries the link
         self.devices = [None] * n_devices
 
+    @staticmethod
+    def _mark(links, code, verdict, bus_name):
+        """Put the PnP / descriptor classification on every link (read by _classify)."""
+        if verdict == 'zv902':
+            mark = 'zv902'
+        elif verdict == 'not_zv902':
+            mark = code or 'pnp:%s' % (bus_name or 'unknown DJI device')
+        else:
+            mark = None
+        for link in links:
+            link.model_code = mark
+        return links
+
     @classmethod
-    def open(cls):
-        """Find the DUML link whatever driver it is on. Raises NotConnected / NoDriver."""
+    def open(cls, bus_name=None, port=None):
+        """Open the DUML link of one DJI device whatever driver it is on. Raises NotConnected / NoDriver.
+
+        The device is chosen from PnP data before anything is opened (winpnp.pick_device; on
+        macOS/Linux from USB descriptors): `bus_name` / `port` (--goggles) or the one known as
+        Goggles 3. Raises device_profiles.TwoGoggles when two Goggles 3 are on USB and none is named.
+        Every link carries model_code from that classification ('zv902', another model, or None
+        = unknown: it gets only the identity request)."""
         plan_ports = duml.enable_plan()['ports']
         wanted = {(p.ep_out, p.ep_in | 0x80) for p in plan_ports}
         if sys.platform != 'win32':
-            return cls._open_libusb1(wanted)
+            return cls._open_libusb1(wanted, bus_name, port)
         import winpnp
-        nodes = winpnp.list_goggles()
-        if not nodes:
+        all_nodes = winpnp.usb_nodes()
+        dev = winpnp.pick_device(all_nodes, bus_name, port)
+        if dev is None:
             raise NotConnected('goggles not found (VID 0x2CA3 PID 0x0020) - plugged in?')
+        nodes = dev['nodes']
+        n_dji = sum(1 for d in winpnp.dji_devices(all_nodes))
         if winpnp.mode(nodes) == 'adb':
             return cls([], adb_mode=True, driver='adb', n_devices=1)
+        g = cls._open_windows(nodes, wanted, dev['serial'], n_dji > 1)
+        cls._mark(g.links, dev['code'], dev['verdict'], dev['bus_name'])
+        return g
+
+    @classmethod
+    def _open_windows(cls, nodes, wanted, serial, strict):
+        """WinUSB: the interface path is looked up by the instance id of the chosen MI_04 node.
+        libusb0: nodes are matched by USB serial number (see _libusb0_links)."""
+        import winpnp
         node = next((n for n in nodes if n['mi'] == DUML_MI), None)
         if node is None:
             raise NoDriver(None, 'the goggles are on USB but their control interface (MI_04) is missing')
@@ -329,7 +393,7 @@ class Goggles:
             errors = []
             for dll in dlls:
                 try:
-                    links, summary, adb, n, layout = _libusb0_links(dll, wanted)
+                    links, summary, adb, n, layout = _libusb0_links(dll, wanted, serial, strict)
                 except Exception as e:  # noqa: BLE001 - try the next DLL
                     errors.append('%s: %s' % (os.path.basename(dll), e))
                     continue
@@ -344,8 +408,11 @@ class Goggles:
         raise NoDriver(node['id'], 'unsupported driver "%s" on the control interface' % node['service'])
 
     @classmethod
-    def _open_libusb1(cls, wanted):
-        """Linux / macOS: PyUSB's default libusb-1.0 backend, one device with all interfaces."""
+    def _open_libusb1(cls, wanted, bus_name=None, port=None):
+        """Linux / macOS: PyUSB's default libusb-1.0 backend, one device with all interfaces.
+
+        The device is chosen and classified from its USB descriptors (product string, interface
+        classes) before any DUML packet, like pick_device does from PnP data on Windows."""
         import usb.core
         import usb.util
         devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID) or [])
@@ -355,8 +422,31 @@ class Goggles:
         class Link1(Libusb0Link):
             kind = 'libusb1'
 
-        links, summary, adb = [], [], False
+        bus_name = bus_name or os.environ.get('SHRAMKO_GOGGLES')
+        found = []
         for dev in devices:
+            try:
+                product = usb.util.get_string(dev, dev.iProduct) if dev.iProduct else ''
+            except Exception:  # noqa: BLE001
+                product = ''
+            tags = {}
+            for intf in dev.get_active_configuration():
+                tags[intf.bInterfaceNumber] = _desc_tag(intf)
+            where = f'{dev.bus}-{".".join(str(p) for p in (dev.port_numbers or ()))}'
+            code, verdict = device_profiles.classify_usb(product, tags)
+            if (bus_name and bus_name.lower() not in (product or '').lower()) or (port and port != where):
+                continue
+            found.append((dev, code, verdict, product))
+        g3 = [f for f in found if f[2] == 'zv902']
+        if len(g3) > 1 and not (bus_name or port):
+            raise device_profiles.TwoGoggles(f'{f[3]} at {f[0].bus}-{f[0].address}' for f in g3)
+        order = g3 or [f for f in found if f[2] == 'unknown'] or found
+        if not order:
+            raise NotConnected(f'the chosen goggles ({bus_name or port}) are not on USB')
+        chosen, code, verdict, product = order[0]
+
+        links, summary, adb = [], [], False
+        for dev in [chosen]:
             for intf in dev.get_active_configuration():
                 addrs = {ep.bEndpointAddress for ep in intf}
                 summary.append('%d %02x/%02x/%02x' % (intf.bInterfaceNumber, intf.bInterfaceClass,
@@ -366,7 +456,8 @@ class Goggles:
                 for ep_out, ep_in in wanted:
                     if ep_out in addrs and ep_in in addrs:
                         links.append(Link1(dev, intf.bInterfaceNumber, ep_out, ep_in, 'libusb-1.0'))
-        return cls(links, summary, adb_mode=adb, driver='libusb-1.0', n_devices=len(devices))
+        cls._mark(links, code, verdict, product)
+        return cls(links, summary, adb_mode=adb, driver='libusb-1.0', n_devices=1)
 
     # ---- low level -------------------------------------------------------
     def _drain(self, link):

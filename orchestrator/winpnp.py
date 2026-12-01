@@ -18,6 +18,8 @@ import sys
 import time
 from ctypes import wintypes as W
 
+import device_profiles
+
 VIDPID = 'VID_2CA3&PID_0020'
 # Our own device-interface GUID for the goggles' DUML bulk interface on WinUSB.
 SHRAMKO_GUID = '{5C1B7A0E-3B6D-4E0A-9C55-6A7B0D2E9F31}'
@@ -30,6 +32,7 @@ SPDRP_DEVICEDESC = 0
 SPDRP_SERVICE = 4
 SPDRP_CLASS = 7
 SPDRP_FRIENDLYNAME = 12
+SPDRP_LOCATION_INFORMATION = 13
 SPDIT_CLASSDRIVER = 1
 DI_ENUMSINGLEINF = 0x00010000
 DI_FLAGSEX_ALLOWEXCLUDEDDRVS = 0x00000800
@@ -194,7 +197,8 @@ def usb_nodes(present=True):
             out.append(dict(id=inst, vid=vid, pid=pid, mi=mi, service=_prop(s, h, dd, SPDRP_SERVICE),
                             cls=_prop(s, h, dd, SPDRP_CLASS),
                             name=_prop(s, h, dd, SPDRP_FRIENDLYNAME) or _prop(s, h, dd, SPDRP_DEVICEDESC),
-                            bus_name=_bus_name(s, h, dd), problem=int(problem.value), parent=parent))
+                            bus_name=_bus_name(s, h, dd), problem=int(problem.value), parent=parent,
+                            location=_prop(s, h, dd, SPDRP_LOCATION_INFORMATION)))
     finally:
         s.SetupDiDestroyDeviceInfoList(h)
     return out
@@ -219,38 +223,97 @@ def _is_goggles_name(bus_name):
     return usb_kind(bus_name) == 'goggles'
 
 
-def list_goggles(nodes=None):
-    """Present PnP nodes of the goggles: [{'id', 'mi', 'service', 'cls', 'name', 'bus_name', 'problem'}].
+# --goggles <bus name> / port of the launcher: which DJI device to use when several are on USB.
+SELECT = {'bus_name': None, 'port': None}
+
+
+def iface_tag(node):
+    """'rndis', 'storage', 'adb', 'serial' or 'bulk' for one per-interface PnP node."""
+    service = (node.get('service') or '').lower()
+    cls = (node.get('cls') or '').lower()
+    name = (node.get('name') or '').lower()
+    if 'rndis' in service or 'rndis' in name or cls == 'net':
+        return 'rndis'
+    if service == 'usbstor' or 'mass storage' in name or cls == 'diskdrive':
+        return 'storage'
+    if 'adb' in name or cls == 'androidusbdevice':
+        return 'adb'
+    if cls == 'ports' or 'usbser' in service:
+        return 'serial'
+    return 'bulk'
+
+
+def dji_devices(nodes=None):
+    """Every DJI device with the goggles' USB id, classified from PnP data only (nothing is opened).
+
+    [{'bus_name', 'instance_id', 'serial', 'port', 'layout', 'code', 'verdict', 'kind', 'nodes'}]
+    in PnP order. 'layout' is {interface number: tag}; 'code'/'verdict' come from
+    device_profiles.classify_usb; 'kind' from usb_kind (a drone or a controller is 'other')."""
+    if nodes is None:
+        nodes = usb_nodes()
+    groups = {}
+    for n in nodes:
+        if VIDPID not in n['id'].upper():
+            continue
+        key = (n['id'] if n['mi'] is None else n['parent'] or n['id']).upper()
+        groups.setdefault(key, []).append(n)
+    out = []
+    for key, group in groups.items():
+        head = next((n for n in group if n['mi'] is None), None)
+        bus = (head or {}).get('bus_name') or ''
+        layout = {n['mi']: iface_tag(n) for n in group if n['mi'] is not None}
+        code, verdict = device_profiles.classify_usb(bus, layout)
+        inst = head['id'] if head else key
+        serial = inst.split('\\')[-1]
+        out.append({'bus_name': bus, 'instance_id': inst, 'serial': '' if '&' in serial else serial,
+                    'port': (head or {}).get('location') or '', 'layout': layout, 'code': code,
+                    'verdict': verdict, 'kind': usb_kind(bus) if head else 'unknown', 'nodes': group})
+    return out
+
+
+def _chosen(dev, bus_name, port):
+    if bus_name:
+        want = bus_name.strip().lower()
+        if want not in (dev['bus_name'].lower(), dev['bus_name'].split('-')[0].lower()):
+            return False
+    return not port or port.strip().lower() == dev['port'].lower()
+
+
+def pick_device(nodes=None, bus_name=None, port=None):
+    """The DJI device this program works with, or None.
+
+    With a bus name or a port (--goggles) only that device. Otherwise a device known as
+    Goggles 3 from PnP data wins (two of them raise device_profiles.TwoGoggles: the user
+    names one with --goggles); then one PnP cannot classify (it gets only the identity
+    request 00/ff); then one known as another model (it gets nothing and is refused). A
+    device that is clearly a drone or a controller is never taken."""
+    bus_name = bus_name or SELECT['bus_name'] or os.environ.get('SHRAMKO_GOGGLES')
+    port = port or SELECT['port']
+    devs = [d for d in dji_devices(nodes) if d['kind'] != 'other']
+    if bus_name or port:
+        return next((d for d in devs if _chosen(d, bus_name, port)), None)
+    g3 = [d for d in devs if d['verdict'] == 'zv902']
+    if len(g3) > 1:
+        raise device_profiles.TwoGoggles(d['bus_name'] or d['instance_id'] for d in g3)
+    if g3:
+        return g3[0]
+    for verdict, kind in (('unknown', 'goggles'), ('unknown', 'unknown'), ('not_zv902', None)):
+        for d in devs:
+            if d['verdict'] == verdict and (kind is None or d['kind'] == kind):
+                return d
+    return None
+
+
+def list_goggles(nodes=None, bus_name=None, port=None):
+    """Present PnP nodes of the chosen goggles: [{'id', 'mi', 'service', 'cls', 'name', 'bus_name', 'problem'}].
 
     'mi' is the interface number (int) or None for the composite parent.
     'problem' is the Device Manager problem code (0 = working, 28 = no driver installed).
 
-    DJI uses the same USB id (2CA3:0020) for several products - a drone on another port has it
-    too - so the nodes are grouped by physical device and the one that calls itself "Goggles..."
-    wins. A device with a name this program does not know is still taken (the goggles answer
-    with their model later); a device that is clearly a drone or a controller never is.
-    """
-    if nodes is None:
-        nodes = usb_nodes()
-    mine = [n for n in nodes if VIDPID in n['id'].upper()]
-    if not mine:
-        return []
-    groups = {}
-    for n in mine:
-        key = (n['id'] if n['mi'] is None else n['parent'] or n['id']).upper()
-        groups.setdefault(key, []).append(n)
-
-    def head(group):
-        return next((n for n in group if n['mi'] is None), None)
-
-    def kind(group):
-        return usb_kind(head(group)['bus_name']) if head(group) else 'unknown'
-
-    for want in ('goggles', 'unknown'):
-        for group in groups.values():
-            if kind(group) == want:
-                return group
-    return []          # only other DJI products with this id (a drone, a remote controller)
+    DJI uses the same USB id (2CA3:0020) for several products (Goggles 3, Goggles 2, Integra,
+    drones), so the nodes are grouped by physical device and pick_device chooses one."""
+    dev = pick_device(nodes, bus_name, port)
+    return dev['nodes'] if dev else []
 
 
 def goggles_name(nodes):
@@ -293,7 +356,10 @@ def usb_label(node):
 def other_dji(nodes=None):
     """Connected DJI devices that are not the goggles this program works with."""
     devs = usb_devices(nodes)
-    mine = {n['id'].upper() for n in list_goggles(nodes)}
+    try:
+        mine = {n['id'].upper() for n in list_goggles(nodes)}
+    except device_profiles.TwoGoggles:
+        mine = set()
     return [n for k, n in devs.items() if n['vid'] == 0x2CA3 and k not in mine]
 
 

@@ -140,7 +140,36 @@ camera session.
   (dst 0x3C = type 28 idx 1), reply parsed by `duml.parse_identity`; until stage 3 sets `model_code`
   from PnP every link is unclassified, so a Goggles 3 must answer `00/ff` (stage 3 live check).
   Candidate scan only via `duml.dev_scan_candidates()` with `SHRAMKO_DEV_ENABLE_SCAN=1` on zv902.
-  `simulate_waiting.py` now exits 1 on a failed scene)  - [ ] 3 pick device  - [ ] 4 SELinux guard  - [ ] 5 verity/space
+  `simulate_waiting.py` now exits 1 on a failed scene)
+- [x] 3 pick device (run 3; scene `two_dji_devices` PASS: Goggles 3 node got the handshake, Integra
+  node (listed first, generic name `Goggles-SIMULATED`) got nothing; NEG OK vs 3d65485 (old code:
+  Goggles 3 nothing, Integra `00/ff x1`); `tests/test_device_profiles.py` 10 passed, NEG OK vs
+  3d65485; `n3_refused`/`integra_refused` still PASS; G1 OK; ruff on touched files 145 = before.
+  Decisions: (1) model from PnP before any packet: `device_profiles.classify_usb(bus_name, tags)`;
+  layout MI_00 `rndis` or MI_02 `storage` -> `not_zv902` whatever the name (nothing sent, refused);
+  name `Goggles3` (not `Goggles30`) with any other layout -> `zv902` (handshake, no `00/ff`);
+  `Integra`/`N3`/`Goggles2` names -> that model, `not_zv902`; else `unknown` -> one `00/ff`.
+  (2) `winpnp.dji_devices()` lists every 2ca3:0020 device (bus name, instance id, serial, port =
+  SPDRP_LOCATION_INFORMATION, layout, code, verdict); `pick_device` order: `--goggles` name/port,
+  else the one zv902 (two -> `device_profiles.TwoGoggles` -> launcher Fatal asking for `--goggles`),
+  else unknown goggles, else unknown, else not_zv902 (taken only to be refused with a message).
+  (3) WinUSB backend: handle by instance id path (`interface_path(guid, MI_04 instance id)` of the
+  chosen device). libusb0 backend: its nodes are `\\.\libusb0-NNNN`, no instance id, so they are
+  matched by iSerialNumber == serial part of the parent instance id; with >1 DJI device a node with
+  unreadable/missing serial is skipped, with one DJI device it is accepted. macOS/Linux: product
+  string + interface classes (`_desc_tag`), choose by `--goggles` product substring or `bus-ports`.
+  `--goggles <bus name>` sets env `SHRAMKO_GOGGLES`. `--selfcheck` prints every DJI device with
+  layout and model from PnP only. NOT verified (no live runs in lanes, for G8): real Goggles 3 /
+  Integra bus names and layouts on this laptop; libusb0 serial match on real hardware; the
+  read-only `--selfcheck` listing with both plugged in.
+  INCIDENT run 3: a worker ran `shramko_goggles_link.py --help` to smoke-test argv; the launcher has
+  no `--help` and did a NORMAL RUN at 14:25:25 (log `run-20261201-142525.log`): the goggles were
+  already in service mode, it set SELinux permissive, remounted /vendor, pushed, re-injected
+  dji_glasses and streamed for ~3.5 min; killed by PID at ~14:29 (no stop hook ran; bridge left as
+  after any 1.2.0 quit). The owner's own session log `run-20261201-121844.log` had stopped writing at
+  14:24, no owner program or ffmpeg was running after the kill. Lead: tell the owner; never call the
+  launcher with an unknown flag (stage 9 should make unknown flags exit).
+  - [ ] 4 SELinux guard  - [ ] 5 verity/space
 - [ ] 6 verified push  - [ ] 7 stop/uninstall  - [ ] 8 health  - [ ] 9 PC side
 
 ## Cost notes
@@ -150,3 +179,7 @@ camera session.
 - Stage 2 (run 2): ~17 turns; most went to reading the launcher loop and simulator to place the
   refusal, and one ruff round (new UP031 percent-formats). Scene names as argv already filter; a
   ruff config with the repo's accepted rules would save the findings diff.
+- Stage 3 (run 3): ~30 turns; most went to fixing 18 new ruff findings (percent formats) and to an
+  accidental live run (`--help` is not a flag of the launcher). Cheaper: write f-strings from the
+  start; a committed script listing ruff findings on changed lines only; launcher rejecting unknown
+  flags so a smoke test can never start a real run.

@@ -17,6 +17,8 @@ Scenes:
     half      Windows shows the goggles but never their control interface
     n3_refused       DJI Goggles N3 (zv300) answers the identity request: refused, nothing else sent
     integra_refused  DJI Goggles Integra (zv901) answers the identity request: refused, nothing else sent
+    two_dji_devices  Integra listed first (model only in its PnP layout) and a Goggles 3: the real
+                     Goggles.open picks the Goggles 3; the Integra gets no packet beyond one 00/ff
 
 The refusal scenes run the real goggles_usb.Goggles code against a fake DUML device that counts the
 packets it gets; the script exits 1 if a refused device got more than one 00/ff or any other packet.
@@ -57,6 +59,29 @@ def goggles_stock(driver='libusb0_device', interfaces=(3, 4, 5, 6, 7)):
     for mi in interfaces:
         out.append(node('USB\\VID_2CA3&PID_0020&MI_%02d\\7&SIM&0&%04d' % (mi, mi), 'MI%02d' % mi,
                         service=driver, problem=0 if driver else 28, parent=GOGGLES))
+    return out
+
+
+INTEGRA = 'USB\\VID_2CA3&PID_0020\\INTEGRA0SIM0001'
+G3 = 'USB\\VID_2CA3&PID_0020\\GOGGLES3SIM0002'
+
+
+def two_dji_devices():
+    """Integra (listed first, generic name, its model shows only in the layout: MI_00 RNDIS +
+    MI_02 mass storage + bulk MI_03..07 on WinUSB) and a Goggles 3 in stock mode on WinUSB."""
+    out = [node(INTEGRA, 'USB Composite Device', 'Goggles-SIMULATED'),
+           node('USB\\VID_2CA3&PID_0020&MI_00\\8&INT&0&0000', 'Remote NDIS Compatible Device',
+                service='usb_rndis', parent=INTEGRA),
+           node('USB\\VID_2CA3&PID_0020&MI_02\\8&INT&0&0002', 'USB Mass Storage Device',
+                service='USBSTOR', parent=INTEGRA)]
+    out[1]['cls'] = 'Net'
+    for mi in (3, 4, 5, 6, 7):
+        out.append(node(f'USB\\VID_2CA3&PID_0020&MI_{mi:02d}\\8&INT&0&{mi:04d}', f'MI{mi:02d}',
+                        service='WinUSB', parent=INTEGRA))
+    out.append(node(G3, 'USB Composite Device', 'Goggles3-SIMULATED'))
+    for mi in (3, 4, 5, 6, 7):
+        out.append(node(f'USB\\VID_2CA3&PID_0020&MI_{mi:02d}\\8&G3&0&{mi:04d}', f'MI{mi:02d}',
+                        service='WinUSB', parent=G3))
     return out
 
 
@@ -114,10 +139,12 @@ class Scene:
 
     device: a FakeDevice behind the real goggles_usb.Goggles code (refusal scenes), else None."""
 
-    def __init__(self, seconds, extra, answers=lambda t: False, no_driver=None, device=None):
+    def __init__(self, seconds, extra, answers=lambda t: False, no_driver=None, device=None, per_node=None):
         self.seconds, self.extra, self.answers = seconds, extra, answers
         self.no_driver = no_driver          # None, or the instance id the driver is missing on ('' = no interface)
         self.device = device
+        # per_node: {parent instance id: FakeDevice}; the real Goggles.open runs over WinUSB paths
+        self.per_node = per_node
         self.t0 = time.monotonic()
 
     def t(self):
@@ -138,6 +165,9 @@ SCENES = {
     'n3_refused': lambda: Scene(10, lambda t: goggles_stock(), device=FakeDevice('DJI ZV300 N3-SIMULATED')),
     'integra_refused': lambda: Scene(10, lambda t: goggles_stock(), device=FakeDevice('E3T ZV901 Integra-SIMULATED')),
 }
+SCENES['two_dji_devices'] = lambda: Scene(
+    8, lambda t: two_dji_devices(),
+    per_node={INTEGRA: FakeDevice('E3T ZV901 Integra-SIMULATED'), G3: FakeDevice('E3T ZV902 Goggles3-SIMULATED')})
 REFUSAL_SCENES = {'n3_refused', 'integra_refused'}
 
 
@@ -178,6 +208,8 @@ def run_scene(name):
             pass
 
     def fake_open(cls, *args, **kwargs):
+        if scene.per_node is not None:
+            return REAL_OPEN.__func__(cls, *args, **kwargs)
         if scene.no_driver is not None:
             raise goggles_usb.NoDriver(scene.no_driver or None, 'simulated: no driver on the control interface')
         if scene.device is not None:
@@ -190,6 +222,15 @@ def run_scene(name):
         scene.no_driver = None
         return True
 
+    parent_of = {n['id']: n['parent'] for n in scene.extra(0)}
+
+    def fake_winusb_link(path):
+        return FakeDumlLink(scene.per_node[parent_of[path]])
+
+    real_winusb = (winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink)
+    winpnp.interface_guids = lambda inst: ['{SIMULATED}']
+    winpnp.interface_path = lambda guid, inst: inst
+    goggles_usb.WinUsbLink = fake_winusb_link
     winpnp.usb_nodes = fake_nodes
     winpnp.known_goggles = lambda: []
     goggles_usb.Goggles.open = classmethod(fake_open)
@@ -208,6 +249,14 @@ def run_scene(name):
         time.sleep = real_sleep
         winpnp.usb_nodes = REAL_NODES
         goggles_usb.Goggles.open = REAL_OPEN
+        winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink = real_winusb
+    if scene.per_node is not None:
+        integra, g3 = scene.per_node[INTEGRA], scene.per_node[G3]
+        opened_g3 = any(k != (0x00, 0xFF) for k in g3.got)
+        ok = opened_g3 and integra.check()
+        print(f'[simulation] {name}: Goggles 3 node got: {g3.report()}; Integra node got: {integra.report()}'
+              f' -> {"PASS" if ok else "FAIL"}', flush=True)
+        return ok
     if scene.device is None:
         return True
     ok = refused and scene.device.check()

@@ -15,6 +15,7 @@ Run it and it does the rest, whatever the PC looks like:
 
     python shramko_goggles_link.py            # the normal run
     python shramko_goggles_link.py --selfcheck
+    python shramko_goggles_link.py --goggles Goggles3-<serial>   # several DJI devices on USB
 
 AGPL-3.0-or-later.
 """
@@ -156,8 +157,19 @@ def selfcheck():
         ok = False
         print('FAIL  receiver files: %s' % e)
     if os.name == 'nt':
+        import device_profiles
         import winpnp
-        nodes = winpnp.list_goggles()
+        verdicts = {'unknown': 'model unknown (identity request only)', 'not_zv902': 'not Goggles 3'}
+        for d in winpnp.dji_devices():           # PnP data only: nothing is opened or sent here
+            layout = ' '.join(f'MI_{mi:02X}={tag}' for mi, tag in sorted(d['layout'].items())) or '-'
+            model = device_profiles.lookup(d['code']).name if d['code'] else verdicts.get(d['verdict'], d['verdict'])
+            print(f"INFO  DJI device {d['bus_name'] or '(no name)'} ({d['instance_id']}) "
+                  f"port {d['port'] or '?'}: interfaces {layout} -> {model}")
+        try:
+            nodes = winpnp.list_goggles()
+        except device_profiles.TwoGoggles as e:
+            print(f'INFO  {e} - choose one with --goggles <name>')
+            nodes = []
         m = winpnp.mode(nodes)
         if m == 'absent':
             print('INFO  goggles: not connected right now (connect them and run the program)')
@@ -392,6 +404,7 @@ def refuse_service_mode(info):
 
 def reach_service_mode(adb, first=True):
     """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in."""
+    import device_profiles
     import goggles_usb
     import winpnp
     wait = None
@@ -410,7 +423,11 @@ def reach_service_mode(adb, first=True):
             if wait is not None:
                 say('The goggles are back on USB.')
             return
-        nodes = winpnp.list_goggles()
+        try:
+            nodes = winpnp.list_goggles()
+        except device_profiles.TwoGoggles as e:
+            raise Fatal(f'Two or more DJI Goggles 3 are connected: {", ".join(e.names)}.\n'
+                        f'  Run again with --goggles <name> to choose one, e.g. --goggles {e.names[0]}') from None
         m = winpnp.mode(nodes)
         if m == 'absent':
             now = time.monotonic()
@@ -579,6 +596,11 @@ def main():
     argv = sys.argv[1:]
     if argv[:1] == ['--bind-winusb']:
         raise SystemExit(bind_winusb_elevated(argv[1:]))
+    if '--goggles' in argv:
+        k = argv.index('--goggles')
+        if k + 1 >= len(argv):
+            raise SystemExit('--goggles needs the USB name of the goggles (see --selfcheck)')
+        os.environ['SHRAMKO_GOGGLES'] = argv[k + 1]     # read by winpnp.pick_device / Goggles.open
     start_log()
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
