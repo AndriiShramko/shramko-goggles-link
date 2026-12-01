@@ -1,16 +1,18 @@
-# Сторонние проекты и лицензии
+# Third-party projects and licenses
 
-Проект стоит на открытых разработках сообщества. Используем и дорабатываем; авторство и лицензии сохраняем. Коммиты зафиксированы (см. `scripts/fetch_upstreams.ps1`).
+This project stands on open work of the community. We use and modify it; authorship and licenses are kept. Commits are pinned (see `scripts/fetch_upstreams.ps1`).
 
-| Проект | Автор | Лицензия | Роль | Коммит |
+| Project | Author | License | Role | Commit |
 |---|---|---|---|---|
-| [goggles-bridge](https://github.com/Ammaar-Alam/goggles-bridge) | Ammaar-Alam | GPL-3.0 | Путь A: экран ПК в Integra/Goggles 2 по USB. Кодер-фронт для пути B | `b307f4d` |
-| [toolya](https://github.com/grom-labs/toolya) | grom-labs | AGPL-3.0 | Goggles 3: включение ADB по DUML (enable-план) | `62ad6ab` |
-| [natartos](https://github.com/grom-labs/natartos) | grom-labs | AGPL-3.0 | Goggles 3: моды в `/vendor`, overlay | `f51ba1d` |
-| Eyepiece (natartos PR #5) | zuim | AGPL-3.0 | Goggles 3: приёмник в очках + протокол EP | ветка `f51ba1d` |
-| [dji-goggles3-pc-display](https://github.com/suhocki/dji-goggles3-pc-display) | suhocki | MIT | Уроки кодера (Mac-передатчик Eyepiece), эталон настроек H.264 | — |
-| [dji_protocol](https://github.com/samuelsadok/dji_protocol) | samuelsadok | (без файла лицензии) | Документация протоколов DJI | — |
+| [goggles-bridge](https://github.com/Ammaar-Alam/goggles-bridge) | Ammaar-Alam | GPL-3.0 | Path A: PC screen into Integra / Goggles 2 over USB. Encoder front end for path B | `b307f4d` |
+| [toolya](https://github.com/grom-labs/toolya) | grom-labs | AGPL-3.0 | Goggles 3: enabling ADB over DUML (enable plan) | `62ad6ab` |
+| [natartos](https://github.com/grom-labs/natartos) | grom-labs | AGPL-3.0 | Goggles 3: mods in `/vendor`, overlay | `f51ba1d` |
+| Eyepiece (natartos PR #5) | zuim | AGPL-3.0 | Goggles 3: receiver in the goggles and the EP protocol | branch `f51ba1d` |
+| [dji-goggles3-pc-display](https://github.com/suhocki/dji-goggles3-pc-display) | suhocki | MIT | Encoder lessons (macOS Eyepiece sender), reference H.264 settings; no code bundled | - |
+| [dji_protocol](https://github.com/samuelsadok/dji_protocol) | samuelsadok | (no license file upstream) | Documentation of DJI protocols only; no code bundled | - |
+| [ffmpeg](https://ffmpeg.org/) | FFmpeg developers | GPL (build-dependent) | Separate program for screen capture and encoding; not linked into this code | see `packaging/licenses/` |
+| [Android Platform-Tools (adb)](https://developer.android.com/tools/releases/platform-tools) | Google | Platform-Tools terms (Apache-2.0 components) | Separate program used to talk to the goggles over USB | see `packaging/licenses/` |
 
-Из-за GPL-3.0 и AGPL-3.0 зависимостей этот репозиторий — **AGPL-3.0-or-later**. Код для очков, собранный из исходников natartos/Eyepiece, остаётся AGPL; атрибуция toolya сохраняется по их NOTICE.
+Because this repository includes and modifies GPL-3.0 and AGPL-3.0 software, it is **AGPL-3.0-or-later**. Goggles-side code built from natartos / Eyepiece stays AGPL; toolya attribution is kept per their NOTICE. Ideas adopted from community forks are rewritten and credited with a `Co-authored-by` line in the commit and in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
-Не связано с DJI.
+Not affiliated with or endorsed by DJI. See [NOTICE](NOTICE).

@@ -1,0 +1,25 @@
+FFmpeg bundled with Shramko Goggles Link (separate program, not linked)
+=====================================================================
+
+ffmpeg.exe is started as a separate process. It is not part of this
+program's code. The build is licensed under the GNU GPL version 3
+(its configure line has --enable-gpl --enable-version3; the full text is
+in ffmpeg-COPYING.GPLv3.txt next to this file).
+
+Build recorded on the dev laptop (output of `ffmpeg -version`, 2026-12-01):
+
+ffmpeg version 7.1-essentials_build-www.gyan.dev
+configuration: --enable-gpl --enable-version3 --enable-static --disable-w32threads --disable-autodetect --enable-fontconfig --enable-iconv --enable-gnutls --enable-libxml2 --enable-gmp --enable-bzlib --enable-lzma --enable-zlib --enable-libsrt --enable-libssh --enable-libzmq --enable-avisynth --enable-sdl2 --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxvid --enable-libaom --enable-libopenjpeg --enable-libvpx --enable-mediafoundation --enable-libass --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libvidstab --enable-libvmaf --enable-libzimg --enable-amf --enable-cuda-llvm --enable-cuvid --enable-dxva2 --enable-d3d11va --enable-d3d12va --enable-ffnvcodec --enable-libvpl --enable-nvdec --enable-nvenc --enable-vaapi --enable-libgme --enable-libopenmpt --enable-libopencore-amrwb --enable-libmp3lame --enable-libtheora --enable-libvo-amrwbenc --enable-libgsm --enable-libopencore-amrnb --enable-libopus --enable-libspeex --enable-libvorbis --enable-librubberband
+
+--enable-nonfree: NOT present in this build (checked). If the build used
+for a release contains --enable-nonfree it must not be shipped; stop and
+report to the maintainer.
+
+Corresponding source: FFmpeg 7.1 source, https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz
+Build scripts and notes of the build author: https://www.gyan.dev/ffmpeg/builds/
+FFmpeg project: https://ffmpeg.org/  (legal notes: https://ffmpeg.org/legal.html)
+Offer: if the links above stop working, write to the maintainer
+(see README) and the source will be provided.
+
+The release builder must re-run `ffmpeg -version` on the exact file passed in
+SHRAMKO_FFMPEG and replace the configure line above if it differs (G7).

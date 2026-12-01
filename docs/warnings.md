@@ -1,26 +1,44 @@
-# Warnings — what can go wrong, and the risks you accept
+# Warnings: what can go wrong, and the risks you accept
 
-An honest list. Read it before you run Shramko Goggles Link on your own goggles.
+An honest list. Read it before you run Shramko Goggles Link on your own goggles. Unofficial project, not affiliated with or endorsed by DJI. Not legal advice.
+
+## What stays and how to remove it
+
+- **Until power-off:** service mode, root ADB (open to anything on the USB link), SELinux permissive and the injected `dji_glasses` service. Power-cycling the goggles ends them.
+- **Until `--uninstall`:** receiver files in `/vendor/natartos/` and `/data/local/tmp/`.
+- **Never touched:** `/system`. `/vendor` is remounted read-only after each write.
+- **On the PC:** a WinUSB driver on one interface if no DJI driver was present (undo with `--restore-usb`).
+- **Recovery order:** power-cycle; `--uninstall`; reflash with DJI Assistant 2; DJI support.
+- **Unknown:** whether a DJI OTA update installs with our folder present. Uninstall first.
 
 ## Goggles modification risk
 
-- **Temporary root on DJI Goggles 3.** To receive video, the goggles are put into a temporary root state (ADB enabled over the USB cable). It is **reset on reboot** (power the goggles off and on) and nothing is written to `/system`. Still, enabling debugging and running extra code on the goggles **may affect your DJI warranty or your DJI account.** That risk is yours to accept.
-- **Never `/system`.** The receiver is placed only in `/vendor/natartos/` and `/data`. Do not modify the deploy steps to write to `/system` — that can brick DJI goggles beyond repair.
-- **Build from source.** The goggles binaries are cross-compiled from upstream sources (natartos PR #5), not taken from a stranger's prebuilt download. Check `goggles-mods/dist/SHA256SUMS.txt`.
+- It may affect your DJI warranty, DJI Care Refresh or your DJI account. The risk is yours to accept.
+- A bug, an unknown firmware, a cable pulled at the wrong moment or a DJI update can make the goggles misbehave or refuse an update. We cannot repair your goggles.
+- Never modify the deploy steps to write to `/system`.
+- Goggles binaries are cross-compiled from upstream sources; check `goggles-mods/dist/SHA256SUMS.txt`.
+
+## Hardware and health
+
+- **Heat.** Long sessions heat the goggles. The program pauses the picture when the goggles report high temperature. A temperature drop from the pause is not yet measured, so do not rely on it. Where the temperature cannot be read, the program says so and there is no heat pause.
+- **Battery** drains during streaming.
+- **Burn-in.** Static images can wear the panels.
+- **Menus.** The goggles' own menu and anti-fog may be unavailable while streaming.
+- **Health.** Stop on discomfort, eye strain, dizziness or nausea. Never fly a real aircraft with this tool: it shows your PC screen, not a live drone feed.
 
 ## Hardware and software limits
 
-- **DJI Goggles 3 only (today).** This is the only path verified live. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested** — do not expect it to work yet.
-- **NVIDIA GPU required.** Encoding uses NVENC (hardware H.264). There is no software-encode fallback; an AMD/Intel-only machine will not run the sender.
-- **DJI Assistant 2 required.** It installs the DJI USB driver (`libusb0_dji.dll`) that this tool talks to. Without it the goggles are not reachable over USB. No Zadig / manual driver swap is needed or wanted.
-- **Exact 1080p / timing.** The goggles' panel has no scaler, and the hardware decoder is strict (one reference frame, one slice per frame, Annex-B). Non-standard encoder settings will stutter or fail on the goggles.
+- **DJI Goggles 3 is the verified model.** Integra and other models are experimental or refused. Two devices with the same USB VID:PID on one PC are not supported.
+- **Encoder.** A hardware encoder is used when one is found; a software x264 encoder exists as a fallback.
+- **DJI Assistant 2** must be closed while the program runs; the program sets up the USB driver it needs.
+- **Exact 1080p and timing.** The panel has no scaler and the decoder is strict (one reference frame, one slice, Annex-B).
 
 ## The installer and Windows SmartScreen
 
-- **The installer is not code-signed.** When you run the installer (`ShramkoGogglesLink-Setup-<version>.exe`), Windows SmartScreen may show a blue **"Windows protected your PC — unknown publisher"** notice. To continue: **More info → Run anyway.**
-- **Verify what you downloaded.** Check the installer's **SHA-256** against the value published on the download page before running it: `certutil -hashfile ShramkoGogglesLink-Setup-1.2.0.exe SHA256` (Windows) or `sha256sum` (Git Bash). If the hash does not match, do not run it.
-- The installer is distributed only from the project's own site (<https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/>), not as a GitHub release.
+- The installer is not code-signed; SmartScreen may warn. Choose **More info, Run anyway**.
+- Check the SHA-256 on the download page: `certutil -hashfile <installer>.exe SHA256`.
+- It is distributed only from the project's own site (<https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/>).
 
 ## Unpredictable
 
-DJI firmware updates, driver updates, antivirus software flagging an unsigned installer, and GPU/NVENC driver changes can all break a setup that worked yesterday. If it happens, open an issue with the goggles model, firmware version, GPU, and the launcher's log.
+DJI firmware or driver updates, antivirus software and GPU driver changes can break a working setup. Open an issue with goggles model, firmware, GPU and the log.
