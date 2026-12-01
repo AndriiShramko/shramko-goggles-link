@@ -102,5 +102,5 @@ def test_guard_quiet_at_normal_rate():
 def test_ffmpeg_does_not_duplicate_frames():
     cmd = ep_pc.encoder_command('ffmpeg', 'desktop', 100, 40, 0, 1)
     k = cmd.index('-fps_mode')
-    assert cmd[k + 1] == 'passthrough'
+    assert cmd[k + 1] == 'vfr'      # no duplicates; passthrough flooded stderr (train-1 D1)
     assert any('ddagrab=' in c and 'framerate=100' in c for c in cmd)

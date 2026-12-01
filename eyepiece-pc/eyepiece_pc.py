@@ -147,11 +147,14 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     else:
         cmd += ['-f', 'lavfi', '-i', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1' % (display, fps),
                 '-vf', 'hwdownload,format=bgra,' + fit]
-    # passthrough, not cfr: when capture falls behind (GPU load) cfr inserted duplicates for the
+    # vfr, not cfr: when capture falls behind (GPU load) cfr inserted duplicates for the
     # missed time and the encoder drained that backlog later (35 s lag in the recon). The grabber
-    # already runs at the target rate, so passthrough sends each captured picture once (no -r:
-    # ffmpeg refuses -r together with passthrough; the input's rate sets the encoder's).
-    cmd += ['-fps_mode', 'passthrough', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s)
+    # already runs at the target rate, so each captured picture is sent once (no -r: ffmpeg
+    # refuses -r here; the input's rate sets the encoder's). Not passthrough: ddagrab's
+    # microsecond timestamps collide in the encoder's 1/fps time base, and passthrough then
+    # printed ~2.3 KB/s of "non monotonically increasing dts" errors (train-1 D1); vfr drops the
+    # colliding picture instead, without a message.
+    cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s)
     cmd += ['-flush_packets', '1']
     if frames:
         cmd += ['-frames:v', str(frames)]
@@ -254,6 +257,58 @@ FRESH_PERIODS = 2          # never send a picture older than 2 frame periods
 GUARD_FPS = 105            # encoder output above this rate means it is draining a backlog
 GUARD_WINDOW_S = 3
 GUARD_WINDOWS = 2          # consecutive windows above GUARD_FPS before the pipeline restarts
+STALL_S = 5.0              # no access unit from the encoder for this long (not paused) = stalled
+
+
+class StderrTail:
+    """Thread that keeps reading ffmpeg's stderr so the pipe never fills; keeps the last lines."""
+
+    def __init__(self, stream, keep=40):
+        self.stream = stream
+        self.lines = []
+        self.keep = keep
+        self.count = 0
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self._read, daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def join(self, timeout=None):
+        self.thread.join(timeout)
+
+    def _read(self):
+        buf = b''
+        try:
+            while True:
+                chunk = self.stream.read(4096)
+                if not chunk:
+                    break
+                buf += chunk
+                *done, buf = buf.split(b'\n')
+                for ln in done:
+                    self._add(ln)
+        except (OSError, ValueError):
+            pass
+        if buf:
+            self._add(buf)
+
+    def _add(self, raw):
+        ln = raw.decode('utf-8', 'replace').strip()
+        if not ln:
+            return
+        with self.lock:
+            self.count += 1
+            self.lines.append(ln)
+            del self.lines[:-self.keep]
+
+    def last(self):
+        with self.lock:
+            return self.lines[-1] if self.lines else ''
+
+    def text(self):
+        with self.lock:
+            return '\n'.join(self.lines)
 
 
 class FreshQueue:
@@ -281,11 +336,18 @@ class FreshQueue:
         self.need_idr = False
         self.idr_wait_since = None
         self.dropped = 0
+        self.last_put = clock()
 
     def put(self, item, key, t=None):
         with self.cond:
-            self.items.append((item, key, self.clock() if t is None else t))
+            t = self.clock() if t is None else t
+            self.last_put = t
+            self.items.append((item, key, t))
             self.cond.notify()
+
+    def stalled(self, now, limit_s=None):
+        """True when the encoder has delivered nothing for STALL_S (counted from creation)."""
+        return not self.closed and now - self.last_put > (STALL_S if limit_s is None else limit_s)
 
     def close(self):
         with self.cond:
@@ -427,7 +489,9 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                 del stats['goggles_log'][:-200]
                 if on_log:
                     on_log(line)
-    stats['lost'] = True
+    # only a connection that ended by itself is lost; the sender stopping us (restart, end) is not
+    if not stop.is_set():
+        stats['lost'] = True
     stop.set()
 
 
@@ -470,6 +534,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         t.start()
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                                 creationflags=NO_WINDOW)
+        # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
+        err_tail = StderrTail(proc.stderr)
+        err_tail.start()
         fq = FreshQueue(fps, args.keyframe_seconds)
         feeder = threading.Thread(target=encoder_reader,
                                   args=(proc.stdout, fq, PileUpGuard(), stats, PtsClock()), daemon=True)
@@ -515,6 +582,12 @@ def session(args, ffmpeg, capture, encoder, fps):
                               f'{GUARD_WINDOW_S * GUARD_WINDOWS} s, restarting the pipeline')
                 result['reason'], result['err'] = 'restart', 'pile-up guard'
                 break
+            if not stats['paused'] and fq.stalled(time.monotonic()):
+                last_err = err_tail.last() or 'no message from ffmpeg'
+                args.on_stats(f'encoder stalled: no picture from ffmpeg for {STALL_S:.0f} s while not paused '
+                              f'(ffmpeg still running; last ffmpeg line: {last_err[:160]}), restarting the pipeline')
+                result['reason'], result['err'] = 'restart', 'encoder stalled'
+                break
             if fq.need_restart(time.monotonic()):
                 args.on_stats('no keyframe after dropping late frames, restarting the pipeline')
                 result['reason'], result['err'] = 'restart', 'no keyframe after drop'
@@ -555,10 +628,13 @@ def session(args, ffmpeg, capture, encoder, fps):
         if proc is not None:
             proc.kill()
             try:
-                result['err'] = (result['err'] + ' ' +
-                                 proc.stderr.read().decode('utf-8', 'replace').strip()[-800:]).strip()
-            except OSError:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
                 pass
+            tail = locals().get('err_tail')
+            if tail is not None:
+                tail.join(1.0)
+                result['err'] = (result['err'] + ' ' + tail.text()[-800:]).strip()
         stop.set()
         try:
             sock.close()
@@ -566,7 +642,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             pass
     result['shown'], result['sent'] = stats['shown'], stats['sent']
     result['goggles_log'] = stats['goggles_log'][-12:]
-    if stats['lost'] and result['reason'] != 'blind':
+    if stats['lost'] and result['reason'] not in ('blind', 'restart'):
         result['reason'] = 'lost'
     return result
 

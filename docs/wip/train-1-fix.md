@@ -64,6 +64,23 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   no pause), resume after 60 s left to the unit test; precondition health != unknown, which this
   Goggles 3 firmware never meets, so on it the item is the "unknown once, never paused" check.
 
+### Stream side (t1-b): D1, D2, -1001
+
+- [ ] D1 code done, live confirm pending. Cause (reproduced without goggles, `fix/d1/a-nodrain.txt`):
+  1.3.0 changed `-r 100 -fps_mode cfr` to `-fps_mode passthrough`; with ddagrab's microsecond
+  timestamps frames collide in the encoder's 1/100 time base and ffmpeg prints "non monotonically
+  increasing dts" ~2.3 KB/s (`b-passthrough.stderr.txt`); the session never read stderr, the 4 KB
+  Windows pipe filled (4069 bytes read after kill) and ffmpeg blocked: AUs 394 in 5 s, then 0 for
+  40 s, process alive, GPU 76 C 210 MHz. `-fps_mode vfr`: 0 stderr bytes, 88-101 AU/s for 20 s
+  (`b-vfr.txt`, GPU 77 C). Fix: vfr; `StderrTail` thread drains stderr (last 40 lines for messages);
+  watchdog `STALL_S` 5 s without an AU while not paused -> log "encoder stalled: no picture from
+  ffmpeg ... restarting the pipeline" -> restart. Also: reader_loop marked every ended session
+  `lost`, so any `restart` (pile-up, no keyframe, stall) became GogglesLost + full redeploy (likely
+  D6's cause, not mine: lead to check). Tests `tests/test_sender_stall.py` (fake ffmpeg + fake
+  receiver, NEG OK vs 0e0ff5b, all 3 fail), tests 148 passed.
+- [ ] D2 not started.
+- [ ] -1001 at start not started.
+
 ## Findings
 
 - D10 (NEW, device safety, 16:08, `d7/runT.*`): with BOTH devices in stock mode the normal run chose
