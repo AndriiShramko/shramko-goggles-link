@@ -10,6 +10,7 @@ The DUML CRC8 (reflected poly 0x8C, init 0x77) and CRC16 (reflected poly 0x8408,
 init 0x3692) tables are derived from these polynomials and checked against the
 known enable packet 550e04662a1b112740076401349d at import.
 """
+import device_profiles
 
 HOST = 0x2A
 WMS = 0x1B
@@ -157,22 +158,14 @@ def parse_version(blob):
     return None, None
 
 
-# model code -> name, from the </dji> id attribute / product_type
-MODELS = {
-    'zv900': 'DJI Goggles 2',
-    'zv901': 'DJI Goggles Integra',
-    'zv902': 'DJI Goggles 3',
-}
+# model code -> name, from the </dji> id attribute / product_type.
+# The registry in device_profiles is the only model table (contract 5).
+MODELS = device_profiles.model_names()
 
 
 def model_name(device_id):
-    if not device_id:
-        return None
-    low = device_id.lower()
-    for code, name in MODELS.items():
-        if code in low:
-            return name
-    return None
+    code = device_profiles.code_of(device_id)
+    return MODELS[code] if code else None
 
 
 if __name__ == '__main__':

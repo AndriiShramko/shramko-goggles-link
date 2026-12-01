@@ -132,7 +132,11 @@ not available that day: 1.3.0 ships with item 6 listed as not verified, item 6 r
 camera session.
 
 ## Status
-- [ ] 1 registry  - [ ] 2 refuse  - [ ] 3 pick device  - [ ] 4 SELinux guard  - [ ] 5 verity/space
+- [x] 1 registry (`tests/test_device_profiles.py` 6 passed, NEG OK vs train-1; paths: zv902 `receiver`,
+  zv901/zv900 `bridge`, zv300/unknown `refused`; `code_of` refuses ambiguous ids)  - [ ] 2 refuse  - [ ] 3 pick device  - [ ] 4 SELinux guard  - [ ] 5 verity/space
 - [ ] 6 verified push  - [ ] 7 stop/uninstall  - [ ] 8 health  - [ ] 9 PC side
 
 ## Cost notes
+- Stage 1 (run 1): ~12 turns; most went to finding the import style (flat sys.path modules) and what
+  zv300 is (N3, from t4 plan). G3 `simulate_waiting.py` runs over 2 min: run it in background, and a
+  `--scene` filter would make stage 2 checks cheaper.
