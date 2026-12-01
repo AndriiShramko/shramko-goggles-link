@@ -206,3 +206,6 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
   script, while the goggles were unreachable (both devices stock, verdict defect). Cheaper: fix the
   device verdict before handing out live stages; a committed `scripts/pipeline_probe.py` with a
   thumbnail-diff mode; measure the owner's real desktop before picking a threshold.
+- Fix-round review (~9 replies): most went to reading the 2.6k-line diff (deploy_goggles3 and
+  eyepiece_pc alone are 1.4k); neg controls of the stream tests vs 9c7882b only hit import errors.
+  Cheaper: a per-defect file list in the status file and tests that keep the old API importable.
