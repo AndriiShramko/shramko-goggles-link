@@ -210,6 +210,18 @@ def test_spill_touching_the_monitor_does_not_hide_a_separate_eyepiece():
     assert not (other & gog).any() and other.sum() == 5 * 14
 
 
+def test_heavier_spill_at_another_lag_and_a_stray_do_not_take_the_eyepiece():
+    """live run-07: the spill (heavier, a few frames apart in lag) and two stray shelf blocks."""
+    rho, lag, shape = _lag_map(gog_spill_touches=True)
+    r, g = rho.reshape(shape), lag.reshape(shape)
+    g[15:20, 16:30] = 120
+    g[4:8, 20:24] = 127
+    r[0, 25:27], g[0, 25:27] = 0.7, 120
+    mon, gog, other = analyze.find_regions(r.ravel(), g.ravel(), shape, FPS, dict(analyze.OPTS))
+    assert gog.sum() == 16 and gog[4:8, 20:24].all()
+    assert other[0, 25:27].all() and other[15:20, 16:30].all()
+
+
 def test_stray_early_blocks_do_not_take_the_monitor_lag():
     rho, lag, shape = _lag_map(gog_spill_touches=False)
     r, g = rho.reshape(shape), lag.reshape(shape)

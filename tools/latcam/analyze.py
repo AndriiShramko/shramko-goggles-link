@@ -244,36 +244,21 @@ def find_regions(rho, lag, shape, fps, o):
         raise Refuse('one_region', 'found the monitor only; no eyepiece light follows the pattern later',
                      'move the camera or the goggles so the lit eyepiece is in the frame (its light is '
                      'enough, it may be out of focus), not covered and not touching the monitor')
-    # cluster goggles components by lag, keep the heaviest cluster
-    gog_cands.sort(key=lambda c: c[0])
-    clusters = []
-    for lg, m in gog_cands:
-        if clusters and lg - clusters[-1][0] <= tol:
-            clusters[-1][1].append(m)
-        else:
-            clusters.append([lg, [m]])
-    best = max(clusters, key=lambda c: sum(float(rho.reshape(shape)[m].sum()) for m in c[1]))
-    # Light the goggles spill on the desk lags like the eyepiece and may touch the desk lit by the
-    # monitor (live run-01, 01.12.2026). Keep only the parts of the cluster that stand apart from the
-    # monitor when there are any; an eyepiece that itself touches the monitor is still refused below.
+    # The eyepiece = the heaviest later component that stands apart from the monitor. Light the goggles
+    # spill on the desk lags like the eyepiece and touches the desk lit by the monitor (live run-01,
+    # 01.12.2026); stray dim blocks at a similar lag (the shelf, run-07) are lighter. Both are ignored.
+    # Components are connected over all later lags, so the eyepiece with its rim is one component.
     near = dilate(mon, 1)
-    apart = [m for m in best[1] if not (near & m).any()]
-    if apart:
-        for m in best[1]:
-            if not any(m is a for a in apart):
-                other |= m
-        best[1] = apart                # in place: `best` is matched by identity below
-    gog = np.zeros(shape, bool)
-    for m in best[1]:
-        gog |= m
-    for c in clusters:
-        if c is not best:
-            for m in c[1]:
-                other |= m
-    if (dilate(mon, 1) & gog).any():
+    apart = [m for _lg, m in gog_cands if not (near & m).any()]
+    if not apart:
         raise Refuse('regions_touch', 'the eyepiece light touches the monitor in the picture',
                      'move the goggles (or the camera) so a dark gap separates the eyepiece from the '
                      'monitor')
+    r2 = rho.reshape(shape)
+    gog = max(apart, key=lambda m: float(r2[m].sum())).copy()
+    for _lg, m in gog_cands:
+        other |= m
+    other &= ~gog
     return mon, gog, other
 
 
