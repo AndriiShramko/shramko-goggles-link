@@ -120,3 +120,16 @@ safety-notice purpose (only the form text on the goggles page says it).
   has it; `-I` hides its user site) and to making `--selfcheck` USB-safe while the goggles are
   plugged in. Cheaper: ENV.md naming the build Python, and a `--selfcheck --no-usb` flag.
 - Follow-up run (2026-12-01, ~30 turns): most went to locating the build inputs again (pwsh missing, ffmpeg in an old scratchpad) and the site texts in 4 locales. Cheaper: ENV.md naming powershell.exe, the 3 build env vars and a durable ffmpeg path.
+
+## Re-run 2026-12-01 on `909acfa` (tip of `train-1`)
+
+`python -X utf8 scripts/gates.py --base origin/main`: `gates: 7 run, 0 failed`. G1 PASS (0.1 s), G2 PASS (3.4 s),
+G3 PASS (225.9 s), G4 PASS `159 passed`, G5 PASS `All checks passed!`, G6 PASS 0 hard / 5 notices, LINKS PASS 0 missing.
+
+G7: `scripts/build_onefile.ps1` via powershell.exe, Python 3.11 Store, same ffmpeg (SHA-256 `ed8f66cb...`, from 1.2.0),
+`SHRAMKO_ADB_DIR=C:/dev/_tools/platform-tools`. `installer-out/onefile-dist/ShramkoGogglesLink-Setup-1.3.0.exe`,
+54397043 bytes, SHA-256 `04fef4b7f2ced13a97bc06b73c424ef1991cb0d46a50afaee5f0f82431e328ba`
+(864 KB larger than the build on `402a513`; bundle not listed again). `--version` -> `1.3.0` rc 0.
+`--selfcheck --goggles NO-SUCH-DEVICE` rc 0 `selfcheck: PASS`: PASS ffmpeg, PASS adb 1.0.41, PASS receiver files,
+`INFO goggles: no device named 'NO-SUCH-DEVICE' is connected`. Note: selfcheck listed the plugged-in Goggles 3 over
+the Windows device list (read only, no ADB, no stream).
