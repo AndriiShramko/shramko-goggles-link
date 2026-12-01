@@ -272,10 +272,33 @@ def test_uninstall_ends_old_watchdog_before_its_selinux_step(monkeypatch):
     order = []
 
     def perm(adb_, log=print):
-        order.append(adb.watchdog)
+        order.append((adb.wd_stop_requests, adb.wd_starts, adb.watchdog))
         return True
     err, _ = run_uninstall(adb, monkeypatch, permissive=perm)
-    assert err is None and order == [None], order
+    # round 2: the old one finished its own stop, then this session's watchdog started (take_guard)
+    assert err is None and order == [(1, 1, 'watching')], order
+
+
+@pytest.mark.parametrize('at', [r'^mount -o remount,rw /vendor$', r'^rm -rf /vendor/natartos$',
+                                r'^cd /data/local/tmp && rm -f eyepiece', r'^sync$'])
+def test_close_during_uninstall_reaches_a_watchdog_that_holds_the_restore(at):
+    """Round-2 review 2: --uninstall runs under the deploy guard; a close while /vendor is rw reaches a
+    living watchdog with the restore file (its pid file is not removed by the rm)."""
+    adb = armed()
+    seen, hit = {}, []
+
+    def fire(m):
+        if hit:
+            return None
+        hit.append(1)
+        adb.handlers.pop(0)
+        seen['restore'] = adb.wd_restore
+        close_window_now(adb, seen)
+    adb.handlers[:0] = [(at, fire)]
+    with pytest.raises(Gone):
+        dg.uninstall(adb, log=lambda s: None)
+    assert guarded(seen) and seen['before'][0] == 'watching' and seen['restore'], seen
+    assert adb.wd_writes == 1 and adb._enforcing()
 
 
 def test_keepalive_touches_only_while_active():
@@ -333,11 +356,14 @@ def test_uninstall_ends_watchdog_and_removes_its_files(monkeypatch):
     err, _lines = run_uninstall(adb, monkeypatch)
     assert err is None, err
     assert adb.watchdog is None
-    rm = next(c for c in adb.calls if c.startswith('cd /data/local/tmp && rm -f'))
+    rms = [i for i, c in enumerate(adb.calls) if c.startswith('cd /data/local/tmp && rm -f')]
+    assert len(rms) == 2
+    wd_rm = adb.calls[rms[1]].split()
     for n in ('natartos_watchdog.pid', 'natartos_watchdog.log', 'natartos_watchdog.state',
-              'natartos_watchdog.restore', 'natartos_watchdog.stop'):
-        assert n in rm.split()
-    assert adb.calls.index(dg.WD_STOP) < adb.calls.index('rm -rf /vendor/natartos')
+              'natartos_watchdog.restore', 'natartos_watchdog.stop', 'natartos_watchdog.sh'):
+        assert n in wd_rm and n not in adb.calls[rms[0]].split()     # not while it guards the removal
+    last_stop = len(adb.calls) - 1 - adb.calls[::-1].index(dg.WD_STOP)
+    assert adb.calls.index('rm -rf /vendor/natartos') < rms[0] < last_stop < rms[1]
 
 
 def test_watchdog_stop_command_waits_while_acting_and_never_matches_itself():

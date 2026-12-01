@@ -601,13 +601,7 @@ def deploy(adb, log=print, warn=None):
     take_guard(adb, sums['natartos_watchdog.sh'], log=log, warn=warn)
     try:
         log('[1/6] SELinux permissive...')
-        _ON_OWED[:] = [lambda: write_restore(adb)]
-        try:
-            ok = selinux_permissive(adb, log=log)     # False can follow a write whose effect never showed
-        finally:
-            _ON_OWED.clear()
-        if SESSION['selinux_wrote']:
-            write_restore(adb)          # again after the step: the restore file matches the session
+        ok = permissive_guarded(adb, log=log)     # False can follow a write whose effect never showed
         if not ok:
             raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
                              'switched to permissive)')
@@ -863,6 +857,19 @@ def take_guard(adb, want_sha, log=print, warn=None):
     start_watchdog(adb, log=log, warn=warn)     # its first-client grace covers deploy; the PC keeps it alive
 
 
+def permissive_guarded(adb, log=print):
+    """Deploy and --uninstall, after take_guard: the SELinux step, its restore handed to the watchdog the
+    moment it is owed, and again after the step (the restore file matches the session)."""
+    _ON_OWED[:] = [lambda: write_restore(adb)]
+    try:
+        ok = selinux_permissive(adb, log=log)
+    finally:
+        _ON_OWED.clear()
+    if SESSION['selinux_wrote']:
+        write_restore(adb)
+    return ok
+
+
 def request_stop(adb, timeout=2.5):
     """The one short command the PC sends when its window is closed (orchestrator/deadman.py): the
     watchdog on the goggles does the stop at once. Raises on adb errors and timeouts."""
@@ -896,7 +903,7 @@ def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
     return False
 
 
-def stop_receiver(adb, log=print, restore_selinux=True, warn=None):
+def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True):
     """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first). The watchdog does the stop
     (stop_by_watchdog) while it still guards the goggles; then the PC checks each part and does what is
     left: stop the bridge, the goggles' own dji_glasses (restore_stock_ui), enforcing if still owed
@@ -922,37 +929,45 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None):
         log(f'      receiver not stopped: {e}')
     except Exception as e:  # noqa: BLE001
         _recovery(log, warn, f'Stopping the receiver failed ({e}).')
-    if restore_selinux:             # the quit path; uninstall prints it once at its end
+    if restore_selinux and stays_on:     # the quit path; uninstall prints it once at its end
         log(STAYS_ON)
 
 
 def uninstall(adb, log=print):
-    """--uninstall: model and /vendor checks (read-only), permissive (guarded, as deploy), stop the
-    bridge and bring the stock dji_glasses back (nothing of ours stays mapped, the loop and its pid
-    file are gone), remove /vendor/natartos and our /data/local/tmp files, remount ro + check, read
-    back with ls; enforcing is restored (when owed) on every way out, Ctrl+C included."""
+    """--uninstall: model and /vendor checks (read-only), then the deploy guard (take_guard: an earlier
+    watchdog finishes, this session's starts; permissive_guarded hands it the restore). Stop the bridge and
+    bring the stock dji_glasses back (nothing of ours stays mapped, the loop and its pid file are gone),
+    remove /vendor/natartos and our /data/local/tmp files except the watchdog's own, remount ro + check.
+    Every way out (Ctrl+C included) ends through stop_receiver: the watchdog finishes (ro, enforcing when
+    owed), the PC checks, the watchdog is ended. Only then its files go, and ls reads back.
+    Order (round-2 review 2): the watchdog acts only on a stop request (sent by stop_receiver after the
+    removal, or by the close handler as the process ends) or after 90 s with no keep-alive; the removal
+    leaves its pid file in place, so it never exits or acts because of the rm."""
+    sums = verify_dist(['natartos_watchdog.sh'])
     model_gate(adb)
     vendor_gate(adb, 0, log=log)
     if OUR_DIRS[0] != '/vendor/natartos':       # the rm below is literal; refuse if the constant drifted
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
-    left = []
-    stop_watchdog(adb)      # as deploy: an earlier session's watchdog must not act on SELinux during this
+    wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
+    take_guard(adb, sums['natartos_watchdog.sh'], log=log)
     try:
-        if not selinux_permissive(adb, log=log):
+        if not permissive_guarded(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
-        stop_receiver(adb, log=log, restore_selinux=False)
+        adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
+        restore_stock_ui(adb, log=log)
         adb.shell('mount -o remount,rw /vendor')
         try:
             adb.shell('rm -rf /vendor/natartos')
-            adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
+            adb.shell(f'cd {TMP} && rm -f {" ".join(n for n in OUR_TMP_FILES if n not in wd_files)}')
             adb.shell('sync')
         finally:
             vendor_readonly(adb, log=log)
-        left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
-                         + ' 2>/dev/null')
-        left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
     finally:
-        restore_enforcing(adb, log=log)       # uninstall's log is the console already
+        stop_receiver(adb, log=log, stays_on=False)       # uninstall's log is the console already
+    adb.shell(f'cd {TMP} && rm -f {" ".join(wd_files)}')
+    left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
+                     + ' 2>/dev/null')
+    left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
     if left:
         raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')

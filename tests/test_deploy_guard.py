@@ -311,6 +311,9 @@ def test_our_dirs_755_not_777(monkeypatch):
 # -- stage 7: stop hook and --uninstall ------------------------------------------------------------
 
 TMP_RM = 'cd /data/local/tmp && rm -f ' + ' '.join(dg.OUR_TMP_FILES)
+TMP_RM_NOT_WD = 'cd /data/local/tmp && rm -f ' + ' '.join(n for n in dg.OUR_TMP_FILES
+                                                         if not n.startswith('natartos_watchdog.'))
+TMP_RM_WD = 'cd /data/local/tmp && rm -f ' + ' '.join(n for n in dg.OUR_TMP_FILES if n.startswith('natartos_watchdog.'))
 PID_RM = ('P=$(cat /data/local/tmp/natartos_inject.pid 2>/dev/null); [ -n "$P" ] && kill -0 "$P" '
           '2>/dev/null || rm -f /data/local/tmp/natartos_inject.pid')
 LS_LEFT = ('ls -d /vendor/natartos ' + ' '.join(f'/data/local/tmp/{n}' for n in dg.OUR_TMP_FILES)
@@ -355,20 +358,30 @@ def test_uninstall_exact_command_list(monkeypatch):
     adb = uninstall_adb()
     err, lines = run_uninstall(adb, monkeypatch)
     assert err is None, err
-    assert adb.calls == [
+    wd_state = f'cat {dg.WD_STATE} 2>/dev/null'
+    sha = f'sha256sum {dg.WD_REMOTE}'
+    calls = [c for c in adb.calls if not c.startswith(('push ', sha, 'mv -f ' + dg.WD_REMOTE))]   # push_verified
+    assert calls == [
         'getprop ro.product.device',                                    # model_gate: first command
         'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
-        dg.WD_STOP,                                                     # an old watchdog ends before SELinux
-        'getprop ro.product.device',                                    # stop_receiver's model_gate
-        dg.WD_STOP,                                                     # no watchdog asked (uninstall keeps permissive)
+        wd_state, dg.WD_STOP,                                           # take_guard: no old watchdog runs; end
+        'rm -f ' + dg.WD_RESTORE, next(c for c in calls if 'setsid sh ' + dg.WD_REMOTE in c),
+        wd_state,                                                       # ... this session's watchdog watches
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',       # stock dji_glasses already runs
         'mount -o remount,rw /vendor',
         'rm -rf /vendor/natartos',                                      # literal path, the only rm -rf
-        TMP_RM, 'sync',
+        TMP_RM_NOT_WD, 'sync',                                          # the watchdog's files stay meanwhile
         'mount -o remount,ro /vendor', 'mount',                         # ro and its check
+        'getprop ro.product.device',                                    # stop_receiver: the watchdog finishes
+        wd_state, dg.WD_STOP_REQUEST, wd_state,
+        'busybox pkill -9 eyepiece_bridge 2>/dev/null',                 # ... the PC checks
+        dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',
+        dg.WD_STOP,                                                     # ... and ends it
+        TMP_RM_WD,                                                      # then its files go
         LS_LEFT,
     ]
+    assert sorted(TMP_RM_NOT_WD.split()[5:] + TMP_RM_WD.split()[5:]) == sorted(dg.OUR_TMP_FILES)
     assert adb.devmem_writes() == []                # this session never wrote SELinux
     assert lines[-2:] == ['UNINSTALL-DONE-TEXT', dg.STAYS_ON]
     assert 'powered off' in dg.STAYS_ON and '--restore-usb' in dg.STAYS_ON
@@ -408,7 +421,7 @@ def test_uninstall_reports_leftovers_and_still_makes_vendor_ro(monkeypatch):
     adb = uninstall_adb(rm_works=False)
     err, lines = run_uninstall(adb, monkeypatch)
     assert isinstance(err, dg.UninstallFailed) and '/vendor/natartos' in str(err)
-    assert adb.calls[-3:] == ['mount -o remount,ro /vendor', 'mount', LS_LEFT]
+    assert adb.calls.index('mount -o remount,ro /vendor') < adb.calls.index(LS_LEFT) == len(adb.calls) - 1
     assert 'UNINSTALL-DONE-TEXT' not in lines
 
 
@@ -416,9 +429,9 @@ def test_uninstall_restores_enforcing_it_wrote_after_ro(monkeypatch):
     adb = uninstall_adb()
     err, _lines = run_uninstall(adb, monkeypatch, permissive=permissive_wrote)
     assert err is None, err
-    write = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01'
-    assert adb.devmem_writes() == [write]
-    assert adb.calls.index(write) > adb.calls.index('mount -o remount,ro /vendor')
+    # the watchdog holds the restore all through and sets enforcing after ro; the PC reads it and writes nothing
+    assert adb.devmem_writes() == [] and adb.wd_writes == 1
+    assert adb.calls.index(dg.WD_STOP_REQUEST) > adb.calls.index('mount -o remount,ro /vendor')
     assert adb._enforcing() and dg.SESSION['selinux_wrote'] is False
 
 
@@ -569,7 +582,7 @@ def test_uninstall_failure_after_write_restores_enforcing():
     adb.handlers.insert(0, (r'^rm -rf /vendor/natartos$', boom))
     with pytest.raises(KeyboardInterrupt):
         dg.uninstall(adb, log=lambda s: None)
-    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert watchdog_restored(adb)
 
 
 def test_ro_not_confirmed_reaches_the_console():

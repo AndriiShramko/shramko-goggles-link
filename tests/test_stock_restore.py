@@ -73,8 +73,8 @@ def test_started_permissive_uninstall_ends_enforcing(monkeypatch):
     monkeypatch.setattr(notices, 'UNINSTALL_DONE', 'UNINSTALL-DONE-TEXT')
     lines = []
     dg.uninstall(adb, log=lines.append)
-    assert adb.devmem_writes() == [W1] and adb._enforcing()
-    assert adb.calls.index(W1) > adb.calls.index('mount -o remount,ro /vendor')
+    assert adb.devmem_writes() == [] and adb.wd_writes == 1 and adb._enforcing()     # the watchdog, after ro
+    assert adb.calls.index(dg.WD_STOP_REQUEST) > adb.calls.index('mount -o remount,ro /vendor')
 
 
 def test_launcher_quit_from_permissive_start_restores(monkeypatch):
