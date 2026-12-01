@@ -232,4 +232,7 @@ Branch `train-1`, base `9c7882b`. Evidence: `U:/Temp/goggles-video/train-1/fix/`
 - Review-problems stage R1/R2 (~20 replies): most turns went to reading the simulation harness
   (Scene/per_node/fake_setup wiring) to build the both-stock scenes. Cheaper: a short docstring map at
   the top of `scripts/simulate_waiting.py` on how to add a WinUSB per-node scene.
+- G8 run 2 (2026-12-01, ~14 replies): blocked in 2 min by the UAC prompt of the WinUSB setup (the fix
+  stage had restored libusb0, whose DLLs are missing) and the Integra was not on USB. Cheaper: the lead
+  checks `--selfcheck` (driver line + device count) and has the owner click UAC once before a live stage.
 - Gates re-run (2026-12-01): most turns went to finding the Store Python 3.11 and the ffmpeg copy; cheaper: ENV.md naming both paths for G7.
