@@ -75,7 +75,8 @@ trademarks of their owner.
 UNINSTALL_DONE = """\
 Uninstall finished: the receiver files were removed from the goggles.
 Debugging, root and SELinux permissive last until the goggles are powered
-off: power-cycle them now to return to the stock state.
+off: power-cycle them now to end the root session. A WinUSB driver set up
+on your PC stays until --restore-usb.
 If anything still looks wrong, see the recovery steps in docs/warnings.md.
 """
 
