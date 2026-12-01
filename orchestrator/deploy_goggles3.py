@@ -789,6 +789,12 @@ def restore_enforcing(adb, log=print, warn=None):
         _recovery(log, warn, 'SELinux: an earlier write did not read back; nothing written.')
         return False
     word = _devmem_read(adb, addr, 32)
+    if word == SELINUX_ENFORCING:
+        # Set back already (the watchdog's stop). getenforce can lag behind the uncached write for a while
+        # (see selinux_permissive): live 01.12 23:41 it still said Permissive and the console got a false RECOVERY.
+        log(f'      SELinux state at {_hex(addr)} reads enforcing; nothing written')
+        SESSION['selinux_wrote'] = False
+        return False
     if word != SELINUX_PERMISSIVE:
         log(f'SELinux report (nothing written): address={_hex(addr)}, read={_hex(word, 8)}, '
             'expected the permissive value')

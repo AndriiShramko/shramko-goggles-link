@@ -424,6 +424,22 @@ def test_close_during_the_selinux_write_or_its_read_back_keeps_the_goggles_guard
     assert seen['requests'] == 1 and seen['restore'], seen
 
 
+def test_quit_after_the_watchdog_restore_no_false_recovery_while_getenforce_lags():
+    """Live 01.12 23:41 (r3 step b): the watchdog set the byte back, getenforce still said Permissive (cache),
+    and the PC printed RECOVERY to the console. Enforcing bytes at the checked address = nothing owed."""
+    adb = uninstall_adb()
+    permissive_wrote(adb)
+    adb.watchdog = 'watching'
+    adb.wd_restore = f'0x{KNOWN_ADDR:X} 0x{KNOWN_ADDR + 1:X} 0x01000000'
+    dg.SESSION.update(receiver_started=True)
+    adb.handlers.insert(0, (r'^getenforce', lambda m: 'Permissive\n0\n'))
+    lines, said = [], []
+    dg.stop_receiver(adb, log=lines.append, warn=said.append)
+    assert adb.wd_writes == 1 and adb.devmem_writes() == []
+    assert said == [] and not any('RECOVERY' in ln for ln in lines), (said, lines)
+    assert dg.SESSION['selinux_wrote'] is False
+
+
 def test_read_back_mismatch_leaves_no_restore_file(monkeypatch):
     adb = armed()
     adb.handlers.insert(0, (r'^busybox devmem 0x[0-9A-F]+ 8 2>/dev/null$', lambda m: '0x01\n'))

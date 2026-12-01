@@ -70,6 +70,19 @@ End state: the normal after-quit state. Left over from the older layout: `/vendo
 | 3 minor | restore recorded only after the write and its read-back | real | `selinux_permissive`: `selinux_wrote`/`selinux_addr` and `_owed()` (restore file) just before the one write; on a read-back mismatch `blocked` and `_owed()` again removes the file; `selinux_wrote` stays True then (restore_enforcing says RECOVERY, writes nothing; `test_readback_mismatch_one_write_then_never_again` updated). Tests `test_close_during_the_selinux_write_or_its_read_back_keeps_the_goggles_guarded` (2, NEG OK vs `ac2772f`), `test_read_back_mismatch_leaves_no_restore_file` |
 | 4 minor | keep-alive had no link to the main loop | real | `KeepAlive` touches only within `PROGRESS_S`=45 s of the last `progress()`; `deadman.progress()` counts only on the main thread; the launcher's `log_only`, `console_status`, `say` call it (deploy steps, probes each log within 25 s, the stream loop's stats every 3 s; the reader thread's goggles lines do not count). Hung main loop: touches stop 45 s after the last line, then the watchdog's own 20/60/90 s rules. Tests `test_keepalive_needs_recent_main_thread_progress`, `test_launcher_log_lines_are_progress` (NEG OK vs `54db532`) |
 
+Gates after 1-4 (commit `20cf1e8`): whole `tests/` 248 passed, ruff all checks passed, G3 rc 0 (`window_closed` PASS),
+review file `test_t1d_round2.py` 5 passed.
+
+### Live smoke r3 (from source), 01.12 23:39-
+
+Found before (23:39:18): no program process, no lock, Enforcing, stock `dji_glasses`, no bridge, `/vendor` ro, no
+watchdog process, `wd_state` empty (log ends "done" 23:13:31). Lock taken 23:39. Evidence `U:/Temp/goggles-video/train-1/t1d-r3/`.
+
+| Step | What happened | State after (read-only) | Camera |
+|---|---|---|---|
+| a: stream, WM_CLOSE | picture 4 s after the log check; program gone 1.2 s after the close ("asked the goggles to return", exit after 0.1 s) | +10 s and +30 s: Enforcing, svc running, stock `dji_glasses`, no bridge, `/vendor` ro, no watchdog process, `wd_state=done` | `A-streaming.png` desktop; `A-close+30s.png` stock DJI "Connecting to DJI" |
+| b: start again, Ctrl+C | picture in 18 s; gone 7 s after Ctrl+C; the watchdog stopped it. **Live finding**: the PC's check then read the enforcing bytes (0x01000100) but `getenforce` still said Permissive (cache lag) and printed a false RECOVERY to the console twice. Fixed in the next commit: enforcing bytes at the checked address = nothing owed (test `test_quit_after_the_watchdog_restore_no_false_recovery_while_getenforce_lags`, NEG OK vs `20cf1e8`) | Enforcing, svc running, stock, no bridge, ro, no watchdog process | `B-streaming.png` desktop; `B-ctrlc-after.png` stock DJI screen |
+
 ## Design
 
 - PC (`orchestrator/deadman.py`): SetConsoleCtrlHandler for CLOSE/LOGOFF/SHUTDOWN/BREAK, signal handlers for
