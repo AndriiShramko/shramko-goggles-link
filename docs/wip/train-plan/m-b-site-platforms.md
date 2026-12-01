@@ -24,6 +24,12 @@ Nothing is deployed by the lane; the lead deploys with the site's own `deploy.sh
 
 ## Stages
 
+Changed by line RI and R39 (2026-12-01): schema 2 is a per-platform `versions` list (contract 11 as
+amended, shape in `ri-b-site-link.md`), landed by the near-term "site versions" lane and ri-b before
+m-b branches. m-b then only adds the `macos-*` platforms (each with its own version list, `testedBy`
+per version), `set_release.py --platform` for them (through `--from-official`), the platform field,
+picker and admin column; the example below is the pre-RI shape, read it with that change.
+
 1. **Release file for several platforms** (think). Schema version 2 of `api/goggles-release.json`:
    ```
    {"product": "Shramko Goggles Link", "schema": 2, "linkTtlMinutes": 30, "maxDownloadsPerLink": 5,

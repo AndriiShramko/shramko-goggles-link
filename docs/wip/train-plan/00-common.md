@@ -15,6 +15,7 @@ cites a line number, it is a line in `f27650e`.
 | T4 | Integra, Goggles 2, other models, community ports | `t4-a-bridge`, `t4-b-registry-ui`, `t4-c-intake` | 1.6.0 |
 | T5 | 360 video with head tracking, YouTube 360, DeoVR | `t5-a-player`, `t5-b-web360`, `t5-c-partner` | 1.7.0 |
 | M | macOS package: CI build, site for several platforms, testers loop | `m-a-build-ci`, `m-b-site-platforms`, `m-c-testers` | macOS package line `1.0.0` and up (own version) |
+| RI | Release integrity: CI build with attestation, immutable releases in the downloads repo, site hands out a GitHub link, external watchdog, code signing, server audit | `ri-a-ci-build`, `ri-b-site-link`, `ri-c-watch-sign` | first CI-built Windows release after 1.3.0 (no own version) |
 
 Train M runs parallel to T2-T5 (different files; see the ownership tables). Detailed lane files exist
 for T1, T2 (`t2-a-pipeline.md`, `t2-b-autotune.md`, `t2-c-latprobe.md`) and M (`m-a-build-ci.md`,
@@ -242,6 +243,93 @@ into a lane's file while that lane is open.
 4. Every later Windows release that changes common code on the Mac path gets a new Mac candidate; the
    macOS line only moves when the loop passes again.
 
+## Line RI (release integrity), written 2026-12-01
+
+Decision: vault note "Shramko Goggles Link — проект поездов (01.12)", section "Защита готовых пакетов
+от подмены" (seven layers). Lane files: `ri-a-ci-build.md` (layers 1, 2, build side of 5, threat
+model), `ri-b-site-link.md` (layer 3, version list R39), `ri-c-watch-sign.md` (layers 4, 5, 6, layer 7
+handed to T3). Fixed: e-mail before download stays mandatory; no ready-made file in the main repo's
+Releases; 1.3.0 ships by today's scheme; RI starts right after 1.3.0 is merged.
+
+### File ownership for RI
+
+| File | Lane |
+|---|---|
+| `.github/workflows/release-windows.yml` (new), `packaging/windows/deps.lock`, `packaging/windows/requirements-build.txt` (new) | ri-a |
+| `scripts/fetch_deps.py`, `scripts/rc_fetch.py`, `scripts/rc_manifest.py`, `scripts/compare_builds.py`, `scripts/check_repo_settings.py` (new) | ri-a |
+| `scripts/build_onefile.ps1` (`-DepsDir`), `packaging/ShramkoGogglesLink-Setup.spec` (deps dir only), `packaging/version_info.txt` | ri-a |
+| `scripts/scan_injection.py` (build-path rule), `tests/test_workflow_rules.py`: ri-a if RI lands before m-a, else m-a; the second lane only adds its paths | ri-a / m-a |
+| `docs/VERIFY.md`, `docs/release/SETTINGS.md`, `docs/release/compare-*.md` (new) | ri-a |
+| `tests/test_deps_lock.py`, `test_manifest.py`, `test_repo_settings.py`, `test_compare_builds.py`, `test_verify_doc.py` (new) | ri-a |
+| downloads repo: `.github/workflows/publish.yml`, `scripts/publish_check.py`, `tests/test_publish_rules.py` | ri-a |
+| downloads repo: `watch/**`, `.github/workflows/watch.yml` | ri-c |
+| `docs/CODE_SIGNING.md`, `docs/release/signpath-application.md`, `tests/test_code_signing_doc.py` (new) | ri-c |
+| site repo: `api/server.py` (release reader, `installer_state`, tokens, `download_offer`, `record_download`, `_dl`, admin counts), `api/goggles-release.json` (schema; entries: lead), `tools/goggles/set_release.py` + test, `GogglesPage.astro`, `goggles.ts`, `i18n/*` goggles block, `api/tests/gate.py`, `release_schema.py`, `web/scripts/verify-live.mjs` block 6, `deploy/README.md`, `deploy/deploy.sh` (`--sync-files`) | ri-b (after the near-term "site versions" lane, before m-b; one lane at a time in these files) |
+| `.github/CODEOWNERS` (paths of ri-a and m-a together), `downloads repo` creation and settings, `official.json` withdrawn flags, `goggles-release.json` entries and `lacks` notes, `README.md` "Download" section, publication | lead only |
+
+### Contracts for RI
+
+11 (amended). `goggles-release.json` schema 2 is per platform a `versions` list (shape and rules in
+    `ri-b-site-link.md`): `version`, `date`, `bytes`, `sha256`, `delivery` (`server` | `github`),
+    `lacks` (four languages), `withdrawn`, `withdrawnWhy`; optional `url`, `tag`, `build`, `signed`,
+    `testedBy` (m-b, per version). The near-term "site versions" lane adopts it with `server` only; ri-b
+    adds `github`; m-b adds `macos-*` platforms. Readers skip versions with an unknown `delivery`.
+15. **Official record** (ri-a's `publish.yml` writes, ri-b, ri-c and T3 read): `official.json` on the
+    downloads repo's `main`: `{"schema": 1, "platforms": {"<platform>": [{"version", "tag", "name",
+    "bytes", "sha256", "url", "build": "ci"|"laptop", "sourceRepo", "sourceRef", "sourceCommit",
+    "signed", "publishedAt", "g8": "<report URL>", "withdrawn": false, "withdrawnWhy": null}]}}`.
+    Entries are never removed. Laptop-built 1.2.0 and 1.3.0 are recorded once by the lead with
+    `build: "laptop"`, no tag, their known hashes (so their users' copies verify as official).
+16. **Verify this copy** (ri-c defines, T3-C builds): on click only, own SHA-256 against
+    `official.json` and the immutable release; five answers as in `ri-c-watch-sign.md` stage 5.
+17. **Windows candidate** (ri-a): artifact `rc-windows-<version>-<run>` with the exe and
+    `rc-manifest.json` (contract 12 fields plus `signed`, `signer`, attestation URL). The G8 report
+    `docs/wip/g8/<version>.md` ends with `G8 PASS sha256=<hex> run=<id>`; `publish.yml` publishes only
+    that hash, after `gh attestation verify` against `release-windows.yml` and the tag.
+18. **Downloads repo addresses**: tag `<platform>-v<version>` (e.g. `windows-x64-v1.4.0`,
+    `macos-arm64-v1.0.0`); URL `https://github.com/AndriiShramko/shramko-goggles-link-downloads/releases/download/<tag>/<name>`;
+    immutable releases only; no release is ever deleted (R39). The macOS publication (m-c step 4) goes
+    through the same `publish.yml` with `rc_gate.py` exit 0 in place of the G8 line.
+
+### Release order (RI)
+
+1. 1.3.0 ships by today's scheme (laptop build, file on the server). Right after: the near-term "site
+   versions" lane (schema 2 with `server`, "Previous versions" block; not part of RI).
+2. Lead, once: creates the public repo `shramko-goggles-link-downloads` (README: what it is, link to the
+   site form, verify commands), enables release immutability (Settings > Releases), no collaborators;
+   in the main repo the rulesets of `docs/release/SETTINGS.md`; CODEOWNERS pre-commit on `main`;
+   records 1.2.0 and 1.3.0 in `official.json` as `build: "laptop"`.
+3. ri-a and ri-c (stages 1, 2, 4) start in parallel after 1.3.0 is in `main`; ri-c stage 3 (SignPath
+   files) right away, the owner request goes out with it.
+4. ri-a merges into `main` (before m-a, which then rebases its `.github/**` work). First CI candidate =
+   the next Windows version (1.3.1 or 1.4.0, whichever comes first): candidate -> `rc_fetch.py` -> G8 on
+   that exe -> `publish.yml` -> `official.json`.
+5. ri-b: after "site versions" is deployed and step 4 produced a release; switches that version to
+   `github`; lead deploys; `verify-live --only=gate`. Then `watch.yml` is switched on (it needs the
+   `github` entry to check links; before that it checks pages and hashes only).
+6. Server audit (ri-c stage 4) by a separate agent before step 5's deploy if possible, else right after.
+7. When SignPath approves: `SIGNING=on`, the next candidate is signed, the site shows the SignPath lines.
+8. m-b branches after ri-b is deployed.
+
+### Open decisions with defaults (owner only)
+
+| What | Why the owner | Default |
+|---|---|---|
+| SignPath application and one approval click per Windows release | his account, terms, MFA | releases unsigned with attestation until done |
+| Dedicated Telegram bot for the watchdog | his Telegram account | no Telegram alert; GitHub's failed-run e-mail only |
+| Paid code-signing certificate if SignPath refuses | money | unsigned |
+| Apple Developer ID (already open in M) | money | unsigned macOS package |
+
+### Order of implementation against the Mac lanes
+
+- Before the Mac lanes (needs only 1.3.0 in `main`): all of ri-a, ri-c stages 1-4, ri-b once the
+  "site versions" lane is deployed. RI does not wait for the Mac intake.
+- Waits for 1.3.0 in `main`: everything in the main repo (ri-a touches `packaging/**` and `.github/**`,
+  owned by t1-c until then). The downloads repo and the SignPath texts can be prepared earlier.
+- Mac lanes after RI in shared files: m-a rebases on ri-a (`scan_injection.py` build-path rule,
+  `test_workflow_rules.py`, CODEOWNERS); m-b branches after ri-b; m-c's publication uses `publish.yml`.
+- T3-C builds layer 7 (contract 16) once `official.json` exists.
+
 ## Device-safety rules (every lane, every train)
 
 1. Never write to `/system`. On goggles write only under `/vendor/natartos/` and `/data/local/tmp/`.
@@ -300,4 +388,8 @@ into a lane's file while that lane is open.
 ## Cost notes (planning)
 
 - plan-t2-m (2026-12-01, ~25 replies): most turns went to reading the sources (five vault notes, two train-1 status files, site server code); a one-page brief with entry points per file (function names + lines) would have halved it. gh was not logged in, the issues were read through the public API.
+- RI planning (2026-12-01, ~20 replies): most turns went to fetching outside facts (GitHub docs as
+  markdown via `docs.github.com/api/article/body?pathname=`, SignPath terms as HTML) and to Git Bash
+  mangling `ref:path` (set `MSYS_NO_PATHCONV=1` before `git show origin/x:path`). Cheaper: a cached
+  facts file of the outside docs in the vault research folder.
 - plan-t2-m review fix (2026-12-01, ~12 replies): reading the six lane files took the most turns; 10 findings fixed in one batch of edits. Cheaper: the reviewer quoting the exact old lines, so edits need no full read.
