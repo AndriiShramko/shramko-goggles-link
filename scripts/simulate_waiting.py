@@ -26,6 +26,7 @@ packets it gets; the script exits 1 if a refused device got more than one 00/ff 
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
+import os
 import sys
 import time
 from pathlib import Path
@@ -231,6 +232,41 @@ def same_serial_scene(g3_first):
 SCENES['same_serial_integra_first'] = lambda: same_serial_scene(False)
 SCENES['same_serial_g3_first'] = lambda: same_serial_scene(True)
 
+def adb_mode_device(inst, bus_name, tag):
+    out = [node(inst, 'USB Composite Device', bus_name)]
+    out.append(node(f'USB\\VID_2CA3&PID_0020&MI_00\\6&{tag}&0&0000', 'USB Serial Device (COM9)',
+                    service='usbser', parent=inst))
+    out.append(node(f'USB\\VID_2CA3&PID_0020&MI_02\\6&{tag}&0&0002', 'ADB Interface', service='WINUSB', parent=inst))
+    return out
+
+
+def goggles_name_scene():
+    """train-1-t1e: --goggles Goggles3-753XN9N702FSPF (the name --selfcheck prints), the goggles already in
+    service mode next to an Integra in ADB mode; adb reports both as 987654321ABCDEF. The real
+    deploy_goggles3.Adb.find_goggles runs over a made-up `adb devices -l` / getprop."""
+    import subprocess
+
+    import deploy_goggles3 as dg
+    listing = ('List of devices attached\n'
+               f'{SHARED_SERIAL} device product:e3t_zv900 device:e3t_zv900 transport_id:8\n'
+               f'{SHARED_SERIAL} device product:e3t_zv902 device:e3t_zv902 transport_id:7\n')
+
+    def run(args, timeout=60, targeted=True):
+        if args[:1] == ['devices']:
+            return subprocess.CompletedProcess(args, 0, listing, '')
+        return subprocess.CompletedProcess(args, 0, {'7': 'e3t_zv902\n', '8': 'e3t_zv900\n'}[args[1]], '')
+    adb = dg.Adb('adb')
+    adb._run = run
+    bus = adb_mode_device('USB\\VID_2CA3&PID_0020\\' + GENERATED_ID, 'e3t-5VPDKCA00399NQ', 'INT') + \
+        adb_mode_device('USB\\VID_2CA3&PID_0020\\' + SHARED_SERIAL, 'Goggles3-753XN9N702FSPF', 'G3')
+    scene = Scene(8, lambda t: bus)
+    scene.adb, scene.env, scene.want_transport = adb, 'Goggles3-753XN9N702FSPF', '7'
+    dg.PNP_LIST = True
+    return scene
+
+
+SCENES['goggles_name_adb_mode'] = goggles_name_scene
+
 STOCK_G3 = 'USB\\VID_2CA3&PID_0020\\' + SHARED_SERIAL
 STOCK_INT = 'USB\\VID_2CA3&PID_0020\\' + GENERATED_ID
 STOCK_INT_MI04 = 'USB\\VID_2CA3&PID_0020&MI_04\\8&INT&0&0004'
@@ -413,20 +449,39 @@ def run_scene(name):
     real_sleep = time.sleep
     print('\n' + '=' * 30 + ' scene: %s ' % name + '=' * 30, flush=True)
     refused = False
+    adb = getattr(scene, 'adb', None)
+    env_before = os.environ.get('SHRAMKO_GOGGLES')
+    if adb is not None:
+        os.environ['SHRAMKO_GOGGLES'] = scene.env
     try:
-        app.reach_service_mode(FakeAdb())
+        app.reach_service_mode(adb or FakeAdb())
+        if adb is not None:
+            ok = adb.transport == scene.want_transport
+            print(f'[simulation] {name}: --goggles {scene.env}: adb device taken: {adb.serial} transport '
+                  f'{adb.transport} (wanted transport {scene.want_transport}) -> {"PASS" if ok else "FAIL"}',
+                  flush=True)
+            return ok
     except Done:
-        pass
+        if adb is not None:
+            print(f'[simulation] {name}: --goggles {scene.env}: not found in time -> FAIL', flush=True)
+            return False
     except app.Fatal as e:
         refused = True
         print(f'[window] {e}', flush=True)
     finally:
+        if adb is not None:
+            os.environ.pop('SHRAMKO_GOGGLES', None)
+            if env_before is not None:
+                os.environ['SHRAMKO_GOGGLES'] = env_before
         time.sleep = real_sleep
         winpnp.usb_nodes = REAL_NODES
         goggles_usb.Goggles.open = REAL_OPEN
         winpnp.interface_guids, winpnp.interface_path, goggles_usb.WinUsbLink = real_winusb
         (usb.core.find, usb.util.get_string, goggles_usb._libusb0_backend, goggles_usb._system32,
          goggles_usb.libusb0_dlls, goggles_usb.Libusb0Link) = real_usb0
+    if adb is not None:     # refused instead of taken
+        print(f'[simulation] {name}: --goggles {scene.env}: refused -> FAIL', flush=True)
+        return False
     if scene.per_node is not None:
         g3 = next(d for d in scene.per_node.values() if 'ZV902' in d.identity)
         integra = next(d for d in scene.per_node.values() if d is not g3)
