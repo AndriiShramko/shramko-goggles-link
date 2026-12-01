@@ -12,7 +12,7 @@ if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
   echo "the macOS SDK was not found. Apple's developer tools look incomplete or out of date:"
   echo "  developer tools folder: $(xcode-select -p 2>/dev/null || echo none)"
   echo "  fix: install the Command Line Tools update in System Settings > General > Software Update,"
-  echo "       or run: sudo rm -rf /Library/Developer/CommandLineTools && xcode-select --install"
+  echo "       or reinstall the Command Line Tools as Apple describes: https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/"
   exit 1
 fi
 
