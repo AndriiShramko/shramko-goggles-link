@@ -11,7 +11,10 @@ Camera.get() itself, so no caller can reach them through this module.
 
 Command line (python tools/latcam/gopro.py --help):
   find | info | state | keepalive | save | modes | set-mode | start | stop |
-  record | list | download-newest | restore
+  record | list | download-newest | restore | rehearse
+
+Module interface for run.py: set_mode, start, stop, download_newest, restore
+(see the section "interface used by tools/latcam/run.py").
 """
 from __future__ import annotations
 
@@ -39,6 +42,18 @@ S_FRAMING = 232
 S_LENS = 121
 S_HYPERSMOOTH = 135
 S_AUTO_POWER_DOWN = 59
+# Protune exposure (gopro-sync docs/api/settings-recording.md; Control Mode Pro, 175=1, required).
+# There is no "exposure lock" ID: the lock is a fixed shutter + ISO min == ISO max + fixed WB.
+S_SHUTTER = 145
+S_ISO_MIN = 102
+S_ISO_MAX = 13
+S_WHITE_BALANCE = 115
+
+LENS_OPTIONS = {"linear": 4, "wide": 0}
+SHUTTER_OPTIONS = {"auto": 0, "1/60": 8, "1/120": 13, "1/240": 18, "1/480": 22, "1/960": 23}
+ISO_OPTIONS = {"100": 8, "200": 7, "400": 2, "800": 4, "1600": 1, "3200": 3, "6400": 0}
+WB_OPTIONS = {"auto": 0, "5000K": 12, "5500K": 2, "native": 4}
+HYPERSMOOTH_OFF = 0
 
 # Status IDs.
 ST_BATTERY_BARS = "2"      # 4 = charging (powered over USB)
@@ -62,7 +77,7 @@ DEFAULT_MODE = "hfr240-2.7k"
 
 # Settings saved before any change and written back by restore().
 SAVED_SETTINGS = (S_FRAMING, S_RESOLUTION, S_FRAME_RATE, S_LENS, S_HYPERSMOOTH,
-                  S_AUTO_POWER_DOWN)
+                  S_AUTO_POWER_DOWN, S_SHUTTER, S_ISO_MIN, S_ISO_MAX, S_WHITE_BALANCE)
 
 
 class CameraError(RuntimeError):
@@ -247,10 +262,11 @@ class Camera:
             self.save_settings(save_to)
         return self.apply(MODES[name])
 
-    def restore(self, path: Path | str) -> dict:
+    def restore(self, path: Path | str | dict) -> dict:
         """Load the saved preset, then write back the saved settings. The frame
-        rate goes first and again last, since the resolution limits it."""
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        rate goes first and again last, since the resolution limits it.
+        `path`: the file save_settings wrote, or its content as a dict."""
+        data = path if isinstance(path, dict) else json.loads(Path(path).read_text(encoding="utf-8"))
         if data.get("preset_id") is not None:
             self.get(f"/gopro/camera/presets/load?id={data['preset_id']}")
             time.sleep(0.5)
@@ -326,6 +342,139 @@ class Camera:
         return self.download(self.newest(), dest_dir)
 
 
+# -- interface used by tools/latcam/run.py -------------------------------------
+# saved = set_mode(...); start(); stop(); download_newest(dir); restore(saved)
+
+STATE_DIR = Path(os.environ.get("LATCAM_STATE_DIR")
+                 or Path.home() / ".latcam")  # saved-settings files (restore by hand: CLI restore)
+_cam: Camera | None = None
+_before: str | None = None  # newest clip name before start(), so a stale clip is never taken
+
+
+def camera() -> Camera:
+    """The camera of this process (found once; GOPRO_IP overrides discovery)."""
+    global _cam
+    if _cam is None:
+        _cam = find_camera()
+        _cam.enable_wired()
+    return _cam
+
+
+def _try(cam: Camera, sid: int, opt: int) -> bool:
+    ok = cam.set_setting(sid, opt).status == 200
+    time.sleep(0.3)
+    return ok and cam.state().get("settings", {}).get(str(sid)) == opt
+
+
+def set_mode(fps: int = 240, resolution: str = "2.7k", lens: str = "linear",
+             shutter: str = "1/240", iso: str | None = "400", white_balance: str = "5500K",
+             hypersmooth_off: bool = True, save_dir: Path | str | None = None) -> dict:
+    """Save the current settings to a file, then set the recording mode.
+    Resolution + frame rate are required (CameraError, settings put back). Lens,
+    Hypersmooth off, shutter, ISO lock (min = max) and white balance are applied
+    one by one; the result says which the camera took ('set') and which not
+    ('not_set'). Returns the dict restore() needs."""
+    cam = camera()
+    mode = {("2.7k", 240): "hfr240-2.7k", ("1080", 240): "hfr240-1080"}.get(
+        (str(resolution).lower(), int(fps)))
+    if mode is None:
+        raise CameraError(f"no mode for {resolution} at {fps} fps")
+    path = Path(save_dir or STATE_DIR) / time.strftime("saved-settings-%Y%m%d-%H%M%S.json")
+    data = cam.save_settings(path)
+    saved = {"path": str(path), "data": data, "set": {}, "not_set": {}}
+    cam.start_keep_alive()
+    try:
+        cam.apply(MODES[mode])
+        saved["set"]["mode"] = mode
+        wanted = [("lens", S_LENS, LENS_OPTIONS.get(lens))]
+        if hypersmooth_off:
+            wanted.append(("hypersmooth", S_HYPERSMOOTH, HYPERSMOOTH_OFF))
+        wanted.append(("shutter", S_SHUTTER, SHUTTER_OPTIONS.get(shutter)))
+        if iso is not None:
+            wanted += [("iso_max", S_ISO_MAX, ISO_OPTIONS.get(str(iso))),
+                       ("iso_min", S_ISO_MIN, ISO_OPTIONS.get(str(iso)))]
+        wanted.append(("white_balance", S_WHITE_BALANCE, WB_OPTIONS.get(white_balance)))
+        for name, sid, opt in wanted:
+            if opt is not None and _try(cam, sid, opt):
+                saved["set"][name] = opt
+            else:
+                saved["not_set"][name] = opt
+        # the frame rate must survive the exposure settings
+        s = cam.state().get("settings", {})
+        if s.get(str(S_FRAME_RATE)) != dict(MODES[mode])[S_FRAME_RATE]:
+            raise CameraError(f"frame rate changed to option {s.get(str(S_FRAME_RATE))}")
+    except BaseException:
+        restore(saved)
+        raise
+    return saved
+
+
+def start() -> None:
+    """Start recording; return when the camera reports encoding."""
+    global _before
+    cam = camera()
+    try:
+        _before = cam.newest()["name"]
+    except CameraError:
+        _before = None
+    code = cam.start()
+    if code != 200:
+        raise CameraError(f"shutter start -> HTTP {code}")
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 5.0:
+        if cam.state().get("status", {}).get(ST_ENCODING):
+            return
+        time.sleep(0.1)
+    raise CameraError("camera did not report recording within 5 s")
+
+
+def stop() -> None:
+    """Stop recording; return when the file is closed (camera idle)."""
+    cam = camera()
+    code = cam.stop()
+    if code != 200:
+        raise CameraError(f"shutter stop -> HTTP {code}")
+    if not cam.wait_idle():
+        raise CameraError("camera still busy 30 s after stop")
+
+
+def download_newest(dest_dir: Path | str) -> Path:
+    """Copy the clip recorded since start() to dest_dir; refuses an older clip."""
+    cam = camera()
+    item = cam.newest()
+    if _before is not None and item["name"] == _before:
+        raise CameraError(f"no new clip on the card (newest is still {_before})")
+    return cam.download(item, dest_dir)
+
+
+def restore(saved: dict) -> dict:
+    """Put back what set_mode saved (preset + settings); stop the keep-alive."""
+    cam = camera()
+    try:
+        return cam.restore(saved["data"])
+    finally:
+        cam.stop_keep_alive()
+
+
+def rehearse(seconds: float, dest: Path | str, **mode) -> dict:
+    """Camera only: set_mode, record `seconds`, stop, download, restore (always)."""
+    saved = set_mode(**mode)
+    out = {"saved_file": saved["path"], "set": saved["set"], "not_set": saved["not_set"]}
+    try:
+        start()
+        try:
+            time.sleep(seconds)
+        finally:
+            stop()
+        out["file"] = str(download_newest(dest))
+    finally:
+        out["restored"] = restore(saved)
+    s = camera().state().get("settings", {})
+    out["restore_check"] = {k: (v, s.get(k)) for k, v in saved["data"]["settings"].items()
+                            if s.get(k) != v}
+    return out
+
+
 def _camera(args) -> Camera:
     if args.ip:
         return Camera(args.ip, args.port)
@@ -353,7 +502,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("dest")
     p = sub.add_parser("restore")
     p.add_argument("saved")
+    p = sub.add_parser("rehearse", help="stand mode, record, download, restore (camera only)")
+    p.add_argument("--seconds", type=float, default=4)
+    p.add_argument("--resolution", default="2.7k", choices=("2.7k", "1080"))
+    p.add_argument("dest")
     a = ap.parse_args(argv)
+    if a.cmd == "rehearse":
+        if a.ip:
+            os.environ["GOPRO_IP"] = a.ip
+        print(json.dumps(rehearse(a.seconds, a.dest, resolution=a.resolution), indent=1, default=str))
+        return 0
 
     if a.cmd == "modes":
         print(json.dumps(MODES, indent=1))

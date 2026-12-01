@@ -4,7 +4,7 @@ Part of Shramko Goggles Link (AGPL-3.0-or-later).
 
 Interface this file expects from tools/latcam/gopro.py (owned by the camera lane, not this file):
 
-    saved = gopro.set_mode(fps=240, resolution='1080', lens='linear', shutter='1/240')
+    saved = gopro.set_mode(fps=240, resolution='2.7k', lens='linear', shutter='1/240')
         Put the camera in the recording mode; return an opaque dict of the settings it changed.
     gopro.start()                     start recording (returns when the camera confirms)
     gopro.stop()                      stop recording (returns when the file is closed)
@@ -16,6 +16,8 @@ Why these settings: 240 fps gives 4.2 ms per frame. A shutter of 1/240 (360 degr
 edge a ramp of at least one frame, so the 50 % crossing interpolates linearly (shorter exposures leave
 up to +-(frame - exposure)/2 per edge; see analyze.py). Linear lens keeps the screen rectangular.
 Exposure and white balance locked, so the brightness does not drift during the pattern.
+2.7K rather than 1080: analyze.decode of a 2.89 s 2.7K/240 clip (GX013466) took 4.6 s on the laptop
+(1.6 x real time, 01.12.2026), so a ~45 s run decodes in about a minute; 1080 stays as a fallback.
 
 Order of one run (the analyzer finds both regions itself every run, so the camera and the goggles may
 be moved between runs, never during one):
@@ -40,7 +42,7 @@ import pattern  # noqa: E402
 def live(run_dir, seed=None, short=False, pre_s=2.0, post_s=2.5, mode=None):
     import gopro  # provided by the camera lane; see the interface above
     os.makedirs(run_dir, exist_ok=True)
-    mode = mode or {'fps': 240, 'resolution': '1080', 'lens': 'linear', 'shutter': '1/240'}
+    mode = mode or {'fps': 240, 'resolution': '2.7k', 'lens': 'linear', 'shutter': '1/240'}
     saved = gopro.set_mode(**mode)
     try:
         gopro.start()
@@ -67,7 +69,7 @@ def main(argv=None):
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args(argv)
     if a.dry_run:
-        print('would: gopro.set_mode(240 fps, 1080, linear, 1/240); gopro.start(); wait 2 s; '
+        print('would: gopro.set_mode(240 fps, 2.7k, linear, 1/240, ISO 400 locked, WB 5500K); gopro.start(); wait 2 s; '
               'pattern.py full screen -> %s/pattern.json; wait 2.5 s; gopro.stop(); '
               'gopro.download_newest(%s); gopro.restore(); analyze -> %s/report.json, regions.png'
               % (a.run_dir, a.run_dir, a.run_dir))

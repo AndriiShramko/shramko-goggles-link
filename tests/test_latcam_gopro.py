@@ -123,6 +123,40 @@ def test_set_mode_then_restore(tmp_path):
         srv.shutdown()
 
 
+def test_run_interface_mode_record_restore(tmp_path, monkeypatch):
+    """The module functions run.py calls: set_mode -> start -> stop -> download_newest -> restore."""
+    fake, srv, cam = _setup()
+    fake.settings.update({"145": 0, "102": 8, "13": 1, "115": 0})
+    monkeypatch.setattr(gopro, "_cam", cam)
+    before = dict(fake.settings)
+    try:
+        saved = gopro.set_mode(fps=240, resolution="2.7k", lens="linear", shutter="1/240",
+                               save_dir=tmp_path)
+        assert fake.settings["2"] == 4 and fake.settings["234"] == 0
+        assert fake.settings["145"] == 18 and fake.settings["102"] == fake.settings["13"] == 2
+        assert set(saved["set"]) >= {"mode", "lens", "shutter", "iso_min", "iso_max"}
+        assert saved["not_set"] == {}
+        gopro.start()
+        assert fake.encoding == 1
+        gopro.stop()
+        assert fake.encoding == 0
+        path = gopro.download_newest(tmp_path / "clips")
+        assert path.name == "GX010002.MP4" and path.read_bytes() == CLIP
+        gopro.restore(saved)
+        assert fake.settings == before
+        # a clip that was already on the card before start() is never taken as the new one
+        gopro.start()
+        fake.encoding = 0  # recording ended without a new file on the card
+        try:
+            gopro.download_newest(tmp_path / "clips")
+            raise AssertionError("stale clip accepted")
+        except gopro.CameraError:
+            pass
+    finally:
+        cam.stop_keep_alive()
+        srv.shutdown()
+
+
 def test_never_deletes_or_formats():
     fake, srv, cam = _setup()
     try:
