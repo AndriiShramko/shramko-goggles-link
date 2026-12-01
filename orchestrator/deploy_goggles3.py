@@ -916,7 +916,9 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
     (read-before-write: after the watchdog it reads enforcing and writes nothing). When the watchdog did
     not finish it is ended first (one SELinux writer at a time), else its files are cleared last.
     receiver_started goes False only after the stop, so a close during the stop still sends the request.
-    Never raises (it runs in a finally). Safe to call more than once."""
+    Never raises (it runs in a finally). Safe to call more than once. Returns True only when every step
+    ran and no SELinux restore is still owed (--uninstall removes the watchdog's files only then)."""
+    finished = False
     try:
         model_gate(adb)
         by_watchdog = restore_selinux and stop_by_watchdog(adb, log=log)
@@ -930,6 +932,7 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
         if by_watchdog:
             stop_watchdog(adb)
         SESSION['receiver_started'] = False
+        finished = not (restore_selinux and SESSION['selinux_wrote'])
     except VendorRefused as e:
         SESSION['receiver_started'] = False      # not a Goggles 3: nothing of ours to stop there
         log(f'      receiver not stopped: {e}')
@@ -937,6 +940,7 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
         _recovery(log, warn, f'Stopping the receiver failed ({e}).')
     if restore_selinux and stays_on:     # the quit path; uninstall prints it once at its end
         log(STAYS_ON)
+    return finished
 
 
 def uninstall(adb, log=print):
@@ -956,6 +960,7 @@ def uninstall(adb, log=print):
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
     wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
     take_guard(adb, sums['natartos_watchdog.sh'], log=log)
+    stopped = False
     try:
         if not permissive_guarded(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
@@ -969,7 +974,12 @@ def uninstall(adb, log=print):
         finally:
             vendor_readonly(adb, log=log)
     finally:
-        stop_receiver(adb, log=log, stays_on=False)       # uninstall's log is the console already
+        stopped = stop_receiver(adb, log=log, stays_on=False)       # uninstall's log is the console already
+    if not stopped:
+        # Round-3 review: the watchdog may still owe the SELinux restore; removing its pid file would make it
+        # exit without acting. Its files stay, it acts on its own timers once this process is gone.
+        _recovery(log, None, 'The receiver stop did not finish; the watchdog on the goggles was left to finish it.')
+        raise UninstallFailed('the receiver stop did not finish; the watchdog files were left on the goggles')
     adb.shell(f'cd {TMP} && rm -f {" ".join(wd_files)}')
     left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
                      + ' 2>/dev/null')

@@ -30,6 +30,19 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
   - [x] 9.3 restore file before the SELinux write
   - [x] 9.4 keep-alive only while the main loop progresses
   - [x] 9.5 gates (tests, ruff, G3, review file), then live smoke r3 (PASS; one live finding fixed in `8a81b5c`)
+- [ ] 10. Third adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round3.py`)
+  - [x] 10.1 (major, real) `--uninstall` removed `natartos_watchdog.*` even when `stop_receiver` had failed (adb hiccup
+    in model_gate / wd_state / VendorRefused): the rm of the pid file makes a living watchdog exit without acting,
+    goggles stay permissive, UNINSTALL_DONE printed. Fix: `stop_receiver` returns True only when every step ran and
+    no SELinux restore is owed; `uninstall` removes the watchdog files only then, else RECOVERY + `UninstallFailed`
+    (the watchdog keeps its pid/restore files and acts on its own timers). `tests/fake_adb.py`: rm of the pid file =
+    watchdog exits without acting. Test `tests/test_uninstall_unfinished_stop.py` (4; NEG OK vs `8c67261`: 3 fail).
+    Whole `tests/` 253 passed, ruff clean, review file 3 passed
+  - [x] 10.2 G3 (`scripts/simulate_waiting.py`): `window_closed` PASS
+  - [ ] 10.3 live smoke r4 (evidence `U:/Temp/goggles-video/train-1/t1d-r4/`): NOT RUN 02.12 00:23 — limit guard
+    (5-hour window 87 % used, reset 02:50 local). Next worker: run it after the reset with the steps of the task
+    (stream + WM_CLOSE, restart + Ctrl+C, `--uninstall`, one minute + Ctrl+C), helpers in `t1d-r2/`, `t1d-r3/`;
+    record a fresh camera frame and a new eyepiece region first (framing moved 22:30)
 
 ## 8. Live smoke after the adversary fixes (from source)
 
@@ -181,3 +194,6 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
 - adversary round 3 t1-d (02.12, ~17 turns): most went to reading deploy_goggles3.py's stop/uninstall region and the
   fake adb's watchdog model (it does not model "pid file removed = watchdog exits without acting"; the test adds it).
   Cheaper: that rule in fake_adb itself. Tests: C:/dev/ggl-wt/review/test_t1d_round3.py (3 FAIL = open, one finding).
+- round-3 fix t1-d (02.12 00:23, ~12 turns): the whole tests/ (1:43) and G3 (>2 min, went to background) were the
+  slowest; the fix itself was 6 edits. Cheaper: start G3 in the background right after the targeted tests. Live
+  smoke r4 skipped by the limit guard (5-hour window 87 %).

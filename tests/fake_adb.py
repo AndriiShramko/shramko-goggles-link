@@ -126,6 +126,10 @@ class FakeAdb:
         if cmd == 'rm -f /data/local/tmp/natartos_watchdog.restore':
             self.wd_restore = None
             return ''
+        if 'rm -f' in cmd and 'natartos_watchdog.pid' in cmd:
+            # natartos_watchdog.sh: once its pid file is gone the watchdog exits WITHOUT acting
+            self.watchdog, self.wd_restore = None, None
+            return ''
         return None
 
     # -- Adb interface -------------------------------------------------------------------
