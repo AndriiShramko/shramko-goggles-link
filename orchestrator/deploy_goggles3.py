@@ -409,6 +409,7 @@ VENDOR = '/vendor'
 GOGGLES3_PRODUCT = 'e3t_zv902'
 VENDOR_SPARE_KB = 1024      # free space kept on /vendor above the payload
 PAYLOAD = ['natartos_loader.so', *MODS, 'eyepiece_bridge', 'inject.sh', 'natartos_watchdog.sh']
+VENDOR_PAYLOAD = [n for n in PAYLOAD if n != 'natartos_watchdog.sh']     # the watchdog goes to /data/local/tmp
 
 
 class VendorRefused(SystemExit):
@@ -516,7 +517,9 @@ REMOTE = {'natartos_loader.so': '/vendor/natartos/natartos_loader.so',
           **{m: '/vendor/natartos/mods/' + m for m in MODS},
           'eyepiece_bridge': BRIDGE_REMOTE,
           'inject.sh': '/vendor/natartos/inject.sh',
-          'natartos_watchdog.sh': '/vendor/natartos/natartos_watchdog.sh'}
+          # the watchdog runs from /data/local/tmp: started before the /vendor pushes, a copy in /vendor would
+          # be replaced under it and its open deleted file keeps remount,ro from working (live 01.12 23:02)
+          'natartos_watchdog.sh': '/data/local/tmp/natartos_watchdog.sh'}
 
 
 class DistTampered(SystemExit):
@@ -592,6 +595,7 @@ def deploy(adb, log=print, warn=None):
     need = payload_kb()
     vendor_gate(adb, need, log=log)
     stop_watchdog(adb)      # a new session first ends the old watchdog (it waits if that one is acting)
+    push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, sums['natartos_watchdog.sh'], log=log)
     start_watchdog(adb, log=log, warn=warn)     # its first-client grace covers deploy; the PC keeps it alive
     try:
         log('[1/6] SELinux permissive...')
@@ -616,10 +620,10 @@ def deploy(adb, log=print, warn=None):
             adb.shell(f'mkdir -p {" ".join(OUR_DIRS)} /data/local/tmp; chmod 755 {" ".join(OUR_DIRS)}; '
                       'chmod 777 /data/local/tmp')
             log('[3/6] push loader + mods + bridge + inject (verified)...')
-            for name in PAYLOAD:
+            for name in VENDOR_PAYLOAD:
                 push_verified(adb, name, REMOTE[name], sums[name], log=log)
             adb.shell('chmod 644 /vendor/natartos/natartos_loader.so /vendor/natartos/mods/*.so; '
-                      f'chmod 755 {BRIDGE_REMOTE} /vendor/natartos/inject.sh {WD_REMOTE}')
+                      f'chmod 755 {BRIDGE_REMOTE} /vendor/natartos/inject.sh')
             log('[4/6] enable mods...')
             adb.shell('for m in %s; do touch /vendor/natartos/enabled/$m; done; sync' % ' '.join(MODS))
         finally:
@@ -675,9 +679,10 @@ TMP = '/data/local/tmp'
 OUR_TMP_FILES = ['eyepiece.lock', 'eyepiece.log', 'eyepiece_fb.log', 'fb_shared', 'fb_stop', 'fb_override', 'fb_write.bin',
                  'natartos.log', 'natartos_inject.log', 'natartos_restart', 'screencap.bin', 'screencap.log',
                  'natartos_watchdog.pid', 'natartos_watchdog.log', 'natartos_watchdog.state',
-                 'natartos_watchdog.restore', 'natartos_watchdog.stop', 'natartos_watchdog.alive']
+                 'natartos_watchdog.restore', 'natartos_watchdog.stop', 'natartos_watchdog.alive',
+                 'natartos_watchdog.sh']
 # Dead-man watchdog (lane t1-d): goggles-mods/dist/natartos_watchdog.sh, started detached by deploy.
-WD_REMOTE = '/vendor/natartos/natartos_watchdog.sh'
+WD_REMOTE = TMP + '/natartos_watchdog.sh'
 WD_STATE = TMP + '/natartos_watchdog.state'
 WD_RESTORE = TMP + '/natartos_watchdog.restore'
 WD_STOPF = TMP + '/natartos_watchdog.stop'

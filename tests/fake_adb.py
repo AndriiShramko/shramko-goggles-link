@@ -101,7 +101,7 @@ class FakeAdb:
         'watchdog_fails'), deploy_goggles3.WD_STOP ends it, `touch ...stop` is a stop request, `echo '...' >
         ...restore` writes the restore file. State in self.watchdog ('watching' or None), self.wd_restore,
         self.wd_stop_requests, self.wd_starts."""
-        if 'setsid sh /vendor/natartos/natartos_watchdog.sh' in cmd:
+        if 'setsid sh /data/local/tmp/natartos_watchdog.sh' in cmd:
             self.wd_starts += 1
             if not getattr(self, 'watchdog_fails', False):
                 self.watchdog = 'watching'

@@ -141,6 +141,20 @@ def test_deploy_pushes_and_checks_the_watchdog(monkeypatch):
     assert any(c.startswith(f'sha256sum {dg.WD_REMOTE}.tmp') for c in adb.calls)
 
 
+def test_watchdog_runs_from_data_not_from_vendor(monkeypatch):
+    """Live 01.12 23:02: started from /vendor before the pushes, its script was replaced under it and the
+    open deleted file kept /vendor rw. It is pushed to /data/local/tmp before it starts; /vendor never gets it."""
+    adb = deploy_armed(monkeypatch)
+    dg.deploy(adb, log=lambda s: None)
+    assert dg.WD_REMOTE == '/data/local/tmp/natartos_watchdog.sh'
+    push_i = next(i for i, c in enumerate(adb.calls) if c.startswith('push ') and c.endswith(dg.WD_REMOTE + '.tmp'))
+    start_i = next(i for i, c in enumerate(adb.calls) if 'setsid sh ' + dg.WD_REMOTE in c)
+    rw_i = next(i for i, c in enumerate(adb.calls) if 'remount,rw' in c)
+    assert push_i < start_i < rw_i
+    assert not any('/vendor/natartos/natartos_watchdog.sh' in c for c in adb.calls)
+    assert 'natartos_watchdog.sh' in dg.OUR_TMP_FILES                     # --uninstall removes it
+
+
 def test_deploy_without_owed_restore_writes_no_restore_file(monkeypatch):
     adb = armed()
     run_deploy(adb, monkeypatch)             # selinux_permissive stand-in: nothing written by us
@@ -232,7 +246,7 @@ def test_close_during_the_clean_stop_keeps_the_goggles_guarded(at):
 
 
 @pytest.mark.parametrize('at', [r'^mount -o remount,rw /vendor$', r'^mkdir -p ',
-                                r'^sha256sum ', r'setsid sh /vendor/natartos/inject'])
+                                r'^sha256sum /vendor/', r'setsid sh /vendor/natartos/inject'])
 def test_close_during_deploy_after_the_selinux_write_keeps_the_goggles_guarded(at):
     """Adversary review: closed between the SELinux write and the end of deploy (real SELinux model)."""
     adb = armed()

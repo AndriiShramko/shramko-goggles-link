@@ -536,7 +536,11 @@ def test_deploy_push_mismatch_restores_enforcing():
 def test_deploy_ctrl_c_during_push_restores_enforcing():
     adb = armed()
 
+    real_push = adb.push
+
     def interrupted(local, remote):
+        if not remote.startswith('/vendor/'):          # the watchdog goes to /data/local/tmp first
+            return real_push(local, remote)
         raise KeyboardInterrupt
     adb.push = interrupted
     err, _lines = call_deploy(adb)
@@ -578,7 +582,11 @@ def test_ro_not_confirmed_reaches_the_console():
 def test_ro_check_with_adb_gone_warns_and_keeps_the_original_error():
     adb = armed()
 
+    real_push = adb.push
+
     def gone(local, remote):
+        if not remote.startswith('/vendor/'):
+            return real_push(local, remote)
         adb.handlers.insert(0, (r'mount', lambda m: (_ for _ in ()).throw(OSError('adb gone'))))
         raise RuntimeError('push failed: device offline')
     adb.push = gone
