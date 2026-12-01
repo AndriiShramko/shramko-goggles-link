@@ -85,10 +85,11 @@ Stage 1 and 5 tests: `python -X utf8 "$HOME/.claude/skills/limit-safe-work/scrip
 must print `NEG OK`. Text-only stages have the grep checks as their gate.
 
 ## Status
-- [x] 1 notices (tests/test_notices.py 6 passed, NEG OK)  - [x] 2 SECURITY/warnings/FAQ  - [x] 3 README etc. (relative links checked by ad-hoc script: 0 missing; scripts/gates.py link check comes with stage 5)  - [ ] 4 agent docs
+- [x] 1 notices (tests/test_notices.py 6 passed, NEG OK)  - [x] 2 SECURITY/warnings/FAQ  - [x] 3 README etc. (relative links checked by ad-hoc script: 0 missing; scripts/gates.py link check comes with stage 5)  - [x] 4 agent docs (CLAUDE.md pointer was in base; AGENTS/AGENT_SETUP/llms.txt fixed, docs/agent-map.md new; scan_injection check waits for stage 5)
 - [ ] 5 gates/CI  - [ ] 6 licences  - [ ] 7 site page
 
 ## Cost notes
 - Run 1: stage 1 only; most turns went to reading plan files. Cheaper: lead pre-pastes the text blocks into the lane file.
 - Run 2: stage 2 only; cheap (one read batch). Cheaper if the lane file lists which README phrases stage 3 must also fix.
 - Run 3: stage 3 only; one read batch plus two edit scripts. Cheaper if the lane file listed the README sentences that claim 'temporary' and 'licensing'.
+- Run 4: stage 4 only; one read batch plus one edit script. Cheaper if the lane file said CLAUDE.md and the Mac move were already done in the base.

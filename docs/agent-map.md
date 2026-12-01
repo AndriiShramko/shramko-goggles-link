@@ -1,0 +1,27 @@
+# Agent map: where to look for what
+
+Entry points by area. Line numbers drift; search the function name. Rules and checks: [AGENTS.md](../AGENTS.md). Device-safety rules: [docs/wip/train-plan/00-common.md](wip/train-plan/00-common.md). Do not run anything against real goggles unless your task says so.
+
+| Area | Where | Function or note |
+|---|---|---|
+| Launcher, one entry for the user | `shramko_goggles_link.py` | `main()`, `run()`; service-mode step `reach_service_mode()`; waiting for goggles `AbsentWait`; `--restore-usb` = `restore_usb()` |
+| Windows USB driver (WinUSB bind, PnP list) | `orchestrator/winpnp.py` | `list_goggles()`, `usb_nodes()`, `bind_winusb()`, `other_dji()`, `close_dji_assistant()` |
+| USB access, model detect, ADB enable | `orchestrator/goggles_usb.py` | `detect()` reads the model only; `enable()` turns ADB on |
+| DUML protocol | `orchestrator/duml.py` | `enable_plan()`; self-test `python orchestrator/duml.py` |
+| Deploy to Goggles 3 | `orchestrator/deploy_goggles3.py` | `deploy(adb)` (push, inject, start bridge); `selinux_permissive()`; class `Adb`; `find_adb()` |
+| User-facing notices (banner, recovery text) | `orchestrator/notices.py` | constants `BANNER`, `FIRST_RUN`, `ABOUT`, `UNINSTALL_DONE`, `RECOVERY`; test `tests/test_notices.py` |
+| Resource paths in the frozen build | `orchestrator/_paths.py` | `resource_path()`, `bundled_exe()` |
+| Encoder command (ffmpeg line) | `eyepiece-pc/eyepiece_pc.py` | `encoder_command()`, `_encoder_args()`, `probe()`, `working_pipelines()` |
+| Streaming session and head pose | `eyepiece-pc/eyepiece_pc.py` | `session()`, `run()`, `reader_loop()`, `OpentrackForwarder` |
+| Eyepiece wire protocol | `eyepiece-pc/ep_protocol.py` | frame layout, flags |
+| H.264 Annex-B splitting | `eyepiece-pc/annexb.py` | access units at AUD, IDR detection |
+| Sender self-test, no goggles | `eyepiece-pc/selftest.py` | `--source test --frames 300` |
+| Waiting and reconnect simulation | `scripts/simulate_waiting.py` | no goggles needed |
+| Receiver on the goggles (C, Android NDK) | `goggles-mods/` | `build.sh`; checksums in `goggles-mods/dist/SHA256SUMS.txt` |
+| Upstream sources | `scripts/fetch_upstreams.ps1`, `THIRD_PARTY.md` | pinned commits |
+| Installer build | `scripts/build_onefile.ps1`, `packaging/` | PyInstaller spec, version info |
+| macOS port | `mac/` | `HANDOFF-mac-port.md`, `goggles_link_mac.py`, `selftest_mac.sh` |
+| Tests | `tests/` | `python -m pytest -q tests` |
+| Risks, recovery, what stays on the goggles | `SECURITY.md`, `docs/warnings.md`, `docs/FAQ.md` | rewrite these from the change table when behaviour changes |
+| Architecture and encoder requirements | `docs/ARCHITECTURE.md` | 1080p exact, 1 reference frame, no B-frames |
+| Current state | `docs/STATUS.md` | what works, next step |
