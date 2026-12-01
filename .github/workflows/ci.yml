@@ -7,6 +7,9 @@
 # - G5 (ruff) runs as a separate non-blocking step until the repo has a ruff config; the base
 #   has 241 findings with ruff defaults.
 # - G6 compares with the PR base branch, or with the previous commit on a push.
+# - G3 (scripts/simulate_waiting.py) simulates the Windows USB stack (PnP data, libusb0 nodes) and
+#   runs on the windows job only: on Linux goggles_usb.Goggles.open() takes the libusb1 path,
+#   which the simulation does not fake (TypeError in _open_libusb1). pyusb is installed for it.
 name: ci
 
 on:
@@ -49,9 +52,9 @@ jobs:
           else
             echo "GATE_BASE=HEAD~1" >> "$GITHUB_ENV"
           fi
-      - name: Gates G1-G4, G6, links
+      - name: Gates G1-G4, G6, links (G2 Linux only, G3 Windows only)
         run: |
-          skip=G5
+          skip=G5,G3
           if [ "$RUNNER_OS" != "Linux" ]; then skip=G5,G2; fi
           python -X utf8 scripts/gates.py --skip "$skip" --base "$GATE_BASE"
       - name: G5 ruff (non-blocking until a ruff config lands)
