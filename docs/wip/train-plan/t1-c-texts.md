@@ -85,7 +85,8 @@ Stage 1 and 5 tests: `python -X utf8 "$HOME/.claude/skills/limit-safe-work/scrip
 must print `NEG OK`. Text-only stages have the grep checks as their gate.
 
 ## Status
-- [ ] 1 notices  - [ ] 2 SECURITY/warnings/FAQ  - [ ] 3 README etc.  - [ ] 4 agent docs
+- [x] 1 notices (tests/test_notices.py 6 passed, NEG OK)  - [ ] 2 SECURITY/warnings/FAQ  - [ ] 3 README etc.  - [ ] 4 agent docs
 - [ ] 5 gates/CI  - [ ] 6 licences  - [ ] 7 site page
 
 ## Cost notes
+- Run 1: stage 1 only; most turns went to reading plan files. Cheaper: lead pre-pastes the text blocks into the lane file.
