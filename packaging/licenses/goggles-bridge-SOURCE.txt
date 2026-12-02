@@ -1,0 +1,17 @@
+goggles-bridge used by Shramko Goggles Link (Goggles 2 / Integra path, experimental)
+================================================================================
+
+The DJI Goggles 2 / Goggles Integra path (--experimental-bridge, orchestrator/bridge_goggles2.py)
+starts the goggles-bridge engine by Ammaar-Alam. goggles-bridge is licensed under the
+GNU General Public License version 3 only (GPL-3.0-only); the full text is in
+goggles-bridge-LICENSE.GPLv3.txt next to this file. Its files are not copied into this
+repository: scripts/fetch_upstreams.ps1 fetches them into _upstream/goggles-bridge at the
+pinned commit, and they keep their own copyright and licence notices there.
+
+Project:  https://github.com/Ammaar-Alam/goggles-bridge
+Pinned:   f15306426c0ba063daec9acf4dfdcf4538f5be69 (release 0.3.2, 2026-11-30), see THIRD_PARTY.md
+Source:   https://github.com/Ammaar-Alam/goggles-bridge/archive/f15306426c0ba063daec9acf4dfdcf4538f5be69.zip
+
+This program as a whole is AGPL-3.0-or-later, which is compatible with GPL-3.0 code it runs.
+A release build that ships goggles-bridge files must carry this file, the licence text and the
+corresponding source (the archive above or a mirror of it). This file is not legal advice.

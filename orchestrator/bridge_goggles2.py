@@ -1,0 +1,564 @@
+"""Goggles 2 / Integra path ("path A" in docs/ARCHITECTURE.md): the PC screen into stock DJI Goggles 2
+(zv900) or DJI Goggles Integra (zv901) while they show More > DJI Virtual Flight, through goggles-bridge
+(Ammaar-Alam, GPL-3.0). The goggles keep their firmware; nothing is written to them.
+
+Experimental. The launcher reaches this module only with --experimental-bridge (device_profiles.BRIDGE_FLAG).
+Without the flag it behaves as 1.3.1: these models are refused and nothing is sent to them.
+
+What this path sends, and nothing else: heartbeat 00/00, identity 00/ff, simulator mode 0b/1a and video
+0b/53 (ALLOWED). GuardedTransport reads every outgoing USB write and refuses any other DUML command, so no
+service mode (cmd 0x64), no ADB, no command scan, no file ever reaches a device on this path. The device is
+chosen by its USB bus name / port from PnP data, never "the first DJI device" (two DJI devices share 2ca3:0020).
+The PC's driver is never changed here: the DJI driver 5.0.0.7 (libusb0_device, from DJI Assistant 2
+Consumer Drones Series) is required and WinUSB is not bound for these models.
+
+Frame guard: a frame of about 65 KB or more can leave the goggles' screen black until they are power-cycled.
+goggles-bridge caps the encoder buffer at MAX_FRAME_BYTES (56 000 bytes) and skips larger frames on Windows;
+GuardedTransport refuses a larger frame on every OS as well and stops the stream when it repeats
+(OVERSIZE_STOP in OVERSIZE_WINDOW_S). These limits are never raised.
+
+goggles-bridge is a dependency: scripts/fetch_upstreams.ps1 puts it in _upstream/goggles-bridge at the commit
+in THIRD_PARTY.md. It is not copied into this tree and its files keep their licence.
+
+No head tracking on this path: Virtual Flight sends no pose to the PC.
+
+Part of Shramko Goggles Link, AGPL-3.0-or-later.
+"""
+import os
+import shutil
+import struct
+import sys
+import threading
+import time
+import types
+from pathlib import Path
+
+import device_profiles
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+FLAG = device_profiles.BRIDGE_FLAG
+UPSTREAM_ENV = 'SHRAMKO_GOGGLES_BRIDGE'           # another checkout of goggles-bridge (tests, packaging)
+UPSTREAM_DIR = REPO / '_upstream' / 'goggles-bridge'
+PINNED_COMMIT = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'      # THIRD_PARTY.md: goggles-bridge 0.3.2
+FETCH_HINT = 'powershell -ExecutionPolicy Bypass -File scripts\\fetch_upstreams.ps1'
+DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
+DRIVER_SERVICE = 'libusb0_device'                 # DJI driver 5.0.0.7 on the control interface MI_04
+
+MAX_FRAME_BYTES = 56_000                          # = goggles_bridge.engine.MAX_FRAME_BYTES; never raised
+MAX_VBV_BITS = MAX_FRAME_BYTES * 8
+OVERSIZE_STOP, OVERSIZE_WINDOW_S = 3, 10.0        # guard drops within the window that stop the stream
+# DUML V1 on the wire: 1023-byte packets, 13 bytes framing + 32 bytes video metadata, 978 encoded bytes each
+V1_PACKET, V1_FRAMING, V1_CHUNK = 1023, 45, 978
+V1_HEADER = 13
+
+HEARTBEAT, IDENTITY, SIM_MODE, VIDEO = (0x00, 0x00), (0x00, 0xFF), (0x0B, 0x1A), (0x0B, 0x53)
+ALLOWED = {HEARTBEAT: 'heartbeat', IDENTITY: 'identity', SIM_MODE: 'simulator mode', VIDEO: 'video'}
+MODELS = {'ZV900': 'DJI Goggles 2', 'ZV901': 'DJI Goggles Integra'}      # identity codes this path streams to
+
+FPS_CHOICES = (60, 75, 90, 100)
+BITRATE_CHOICES = (8, 10, 12, 16, 20, 24, 30, 32, 40)
+ENCODERS = {'nvenc': 'nvenc', 'h264_nvenc': 'nvenc', 'amf': 'amf', 'h264_amf': 'amf'}
+CAPTURES = ('gfxcapture', 'ddagrab')
+VALUE_OPTIONS = ('--fps', '--encoder', '--capture', '--bridge-bitrate-mbps', '--bridge-seconds')
+HINT_AFTER_S, REMIND_EVERY_S = 12.0, 25.0
+
+EXPERIMENTAL_NOTICE = ('Experimental: DJI Goggles 2 / Goggles Integra path (--experimental-bridge). The goggles keep '
+                       'their firmware;\n  this program sends them only the Virtual Flight handshake and the picture. '
+                       'No head tracking on this path.')
+VIRTUAL_FLIGHT_HINT = ('On the goggles, open More > DJI Virtual Flight and leave that screen showing.\n'
+                       '  The goggles answer, but outside that screen they do not take the picture. '
+                       'This window keeps waiting.')
+READY_TEXT = 'READY: the goggles are showing your screen (no head tracking on this path).'
+READY_STOP = 'Put the goggles on. Leave this window open; close it or press Ctrl+C to stop.'
+LOST_TEXT = 'The goggles left USB (cable pulled or switched off). Waiting for them to come back...'
+BACK_TEXT = 'The goggles are back on USB.'
+
+
+class BridgeError(RuntimeError):
+    """The bridge path cannot run or had to stop; the message is for the window."""
+
+
+class ForbiddenPacket(BridgeError):
+    """A write held a DUML command this path never sends (device-safety rule 2)."""
+
+
+class FrameTooLarge(BridgeError):
+    """Frames over MAX_FRAME_BYTES kept coming (hard safety rule 2)."""
+
+
+# ---------------------------------------------------------------------------------------------
+# The guard: what may go out, and how large a frame may be
+# ---------------------------------------------------------------------------------------------
+
+def packets_in(data):
+    """(cmd_set, cmd_id) of every DUML V1 packet in one USB write, in order.
+
+    Walks the 0x55 header and the 10-bit length field; anything else raises ForbiddenPacket, so bytes that
+    are not V1 packets never go out either."""
+    data = bytes(data)
+    k, out = 0, []
+    while k < len(data):
+        if len(data) - k < V1_HEADER or data[k] != 0x55:
+            raise ForbiddenPacket('not a DUML V1 packet at byte %d of the write' % k)
+        size = struct.unpack_from('<H', data, k + 1)[0] & 0x3FF
+        if size < V1_HEADER or k + size > len(data):
+            raise ForbiddenPacket('bad DUML V1 length at byte %d of the write' % k)
+        out.append((data[k + 9], data[k + 10]))
+        k += size
+    return out
+
+
+def check_outgoing(data):
+    """The commands of one write; ForbiddenPacket if any of them is outside ALLOWED."""
+    cmds = packets_in(data)
+    for cmd in cmds:
+        if cmd not in ALLOWED:
+            raise ForbiddenPacket('refused to send DUML %02x/%02x: this path sends only %s'
+                                  % (cmd[0], cmd[1], ', '.join(ALLOWED.values())))
+    return cmds
+
+
+def wire_limit(frame_bytes=MAX_FRAME_BYTES):
+    """Bytes one video frame of `frame_bytes` takes on the wire once packetized (978 encoded bytes a packet)."""
+    full, rest = divmod(frame_bytes, V1_CHUNK)
+    return full * V1_PACKET + (rest + V1_FRAMING if rest else 0)
+
+
+class GuardedTransport:
+    """The upstream USB transport behind the allowlist and the frame guard.
+
+    write(): every packet must be in ALLOWED; a video write larger than one MAX_FRAME_BYTES frame on the
+    wire is not sent (event 'frame_guard') and the OVERSIZE_STOP-th such write inside OVERSIZE_WINDOW_S
+    raises FrameTooLarge, which ends the stream. On Windows goggles-bridge skips such frames before they
+    get here; on other systems this is the only guard."""
+
+    def __init__(self, inner, on_event=None, limit=MAX_FRAME_BYTES, clock=time.monotonic):
+        self.inner = inner
+        self.on_event = on_event or (lambda event, **fields: None)
+        self.limit = limit
+        self.wire_limit = wire_limit(limit)
+        self.clock = clock
+        self.dropped = []                 # clock() of every frame the guard held back
+        self.sent = {}                    # (cmd_set, cmd_id) -> packets written
+
+    def write(self, data):
+        data = bytes(data)
+        cmds = check_outgoing(data)
+        if cmds and all(cmd == VIDEO for cmd in cmds) and len(data) > self.wire_limit:
+            now = self.clock()
+            self.dropped = [t for t in self.dropped if now - t < OVERSIZE_WINDOW_S] + [now]
+            self.on_event('frame_guard', wire_bytes=len(data), limit=self.limit, dropped=len(self.dropped))
+            if len(self.dropped) >= OVERSIZE_STOP:
+                raise FrameTooLarge('%d frames larger than the goggles accept (%d bytes) within %d seconds. '
+                                    'The stream stopped; lower the bitrate (--bridge-bitrate-mbps=16)'
+                                    % (len(self.dropped), self.limit, OVERSIZE_WINDOW_S))
+            return
+        for cmd in cmds:
+            self.sent[cmd] = self.sent.get(cmd, 0) + 1
+        self.inner.write(data)
+
+    def read(self, timeout_ms=100):
+        return self.inner.read(timeout_ms)
+
+    def close(self):
+        close = getattr(self.inner, 'close', None)
+        if close is not None:
+            close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        exit_ = getattr(self.inner, '__exit__', None)
+        if exit_ is not None:
+            return exit_(*exc)
+        self.close()
+        return False
+
+
+# ---------------------------------------------------------------------------------------------
+# goggles-bridge, the dependency
+# ---------------------------------------------------------------------------------------------
+
+def upstream_root():
+    return Path(os.environ.get(UPSTREAM_ENV) or UPSTREAM_DIR)
+
+
+def load_upstream(root=None):
+    """Import goggles-bridge from its fetched checkout. BridgeError when it is not there or its limit differs."""
+    root = Path(root or upstream_root())
+    if not (root / 'goggles_bridge' / 'engine.py').is_file():
+        raise BridgeError('goggles-bridge is not fetched (%s).\n  Run: %s' % (root, FETCH_HINT))
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    import goggles_bridge.engine as engine
+    import goggles_bridge.session as session
+    import goggles_bridge.usb_transport as usb
+    if engine.MAX_FRAME_BYTES != MAX_FRAME_BYTES:
+        raise BridgeError('goggles-bridge at %s limits frames at %d bytes; this program expects %d. '
+                          'Fetch the pinned commit: %s' % (root, engine.MAX_FRAME_BYTES, MAX_FRAME_BYTES, FETCH_HINT))
+    return types.SimpleNamespace(engine=engine, session=session, usb=usb, root=root)
+
+
+def upstream_commit(root=None):
+    """The checked-out goggles-bridge commit (short), from its .git, or '' when unknown. Reads files only."""
+    root = Path(root or upstream_root())
+    try:
+        head = (root / '.git' / 'HEAD').read_text(encoding='ascii').strip()
+        if head.startswith('ref: '):
+            head = (root / '.git' / head[5:]).read_text(encoding='ascii').strip()
+        return head[:7]
+    except OSError:
+        return ''
+
+
+def find_ffmpeg():
+    """FFmpeg for this path: SHRAMKO_FFMPEG, GOGGLES_FFMPEG, PATH, or winget's links folder; else None."""
+    for env in ('SHRAMKO_FFMPEG', 'GOGGLES_FFMPEG'):
+        p = os.environ.get(env, '')
+        if p and Path(p).is_file():
+            return str(Path(p))
+    links = Path(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'WinGet', 'Links')
+    found = shutil.which('ffmpeg') or shutil.which('ffmpeg', path=str(links))
+    return str(Path(found)) if found else None
+
+
+def parse_options(argv):
+    """Stream options from the launcher's argv (--name=value), checked here so a typo never starts a run."""
+    opts = dict(fps=None, bitrate_mbps=None, seconds=0, capture=None, encoder=None, once='--once' in argv)
+    for a in argv:
+        if '=' not in a or not a.startswith(VALUE_OPTIONS):
+            continue
+        name, value = a.split('=', 1)
+        if name == '--fps':
+            if not value.isdigit() or int(value) not in FPS_CHOICES:
+                raise BridgeError('--fps on this path: %s' % ', '.join(map(str, FPS_CHOICES)))
+            opts['fps'] = int(value)
+        elif name == '--bridge-bitrate-mbps':
+            if not value.isdigit() or int(value) not in BITRATE_CHOICES:
+                raise BridgeError('--bridge-bitrate-mbps: %s' % ', '.join(map(str, BITRATE_CHOICES)))
+            opts['bitrate_mbps'] = int(value)
+        elif name == '--bridge-seconds':
+            if not value.isdigit() or not 0 <= int(value) <= 3600:
+                raise BridgeError('--bridge-seconds: 0 (no limit) to 3600')
+            opts['seconds'] = int(value)
+        elif name == '--encoder':
+            if value.lower() not in ENCODERS:
+                raise BridgeError('--encoder on this path: nvenc (NVIDIA) or amf (AMD); the processor and Intel '
+                                  'encoders of the Goggles 3 path are not available here')
+            opts['encoder'] = ENCODERS[value.lower()]
+        elif name == '--capture':
+            if value.lower() not in CAPTURES:
+                raise BridgeError('--capture on this path: %s' % ' or '.join(CAPTURES))
+            opts['capture'] = value.lower()
+    return opts
+
+
+def make_settings(up, opts, dll, ffmpeg):
+    kw = {k: v for k, v in opts.items() if k in ('fps', 'bitrate_mbps', 'capture', 'encoder') and v is not None}
+    try:
+        return up.engine.BridgeSettings(Path(dll), Path(ffmpeg), **kw)
+    except ValueError as e:
+        raise BridgeError(str(e)) from None
+
+
+def check_settings(up, settings):
+    """The encoder contract (hard safety rule 2) read from the command goggles-bridge would run: NVENC or AMF,
+    no B-frames, rate-control buffer at most MAX_VBV_BITS. Returns the command."""
+    if not settings.windows:
+        raise BridgeError('this path streams with NVENC (NVIDIA) or AMF (AMD) through gfxcapture or ddagrab')
+    cmd = [str(c) for c in up.engine.encoder_command(settings)]
+
+    def option(name):
+        try:
+            return cmd[cmd.index(name) + 1]
+        except (ValueError, IndexError):
+            return None
+
+    problems = []
+    if not any(c in ('h264_nvenc', 'h264_amf') for c in cmd):
+        problems.append('no NVENC or AMF encoder')
+    if option('-bf') != '0':
+        problems.append('B-frames not disabled')
+    bufsize = option('-bufsize')
+    if bufsize is None or not bufsize.isdigit() or int(bufsize) > MAX_VBV_BITS:
+        problems.append('encoder buffer %s bits > %d' % (bufsize, MAX_VBV_BITS))
+    if problems:
+        raise BridgeError('goggles-bridge encoder settings refused: %s' % '; '.join(problems))
+    return cmd
+
+
+# ---------------------------------------------------------------------------------------------
+# Which device, and is the PC ready for it (PnP data and files only: nothing is opened or sent)
+# ---------------------------------------------------------------------------------------------
+
+def control_node(dev):
+    """The PnP node of the control interface MI_04 of one winpnp.dji_devices() entry, or None."""
+    return next((n for n in dev.get('nodes') or [] if n.get('mi') == 4), None)
+
+
+def driver_problem(dev, dll=None):
+    """Why this PC cannot run the bridge path for `dev`, or None. Never changes a driver."""
+    node = control_node(dev)
+    service = (node or {}).get('service') or ''
+    if node is None or service.lower() != DRIVER_SERVICE:
+        return ('The goggles\' control interface (MI_04) is on driver "%s"; this path needs DJI driver 5.0.0.7 '
+                '(%s).\n  Install DJI Assistant 2 (Consumer Drones Series) and plug the goggles in again:\n  %s\n'
+                '  No driver was changed on this PC.' % (service or 'none', DRIVER_SERVICE, DJI_ASSISTANT))
+    dll = Path(dll) if dll else Path(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'libusb0_device.dll')
+    if not dll.is_file():
+        return ('%s is missing; it comes with DJI Assistant 2 (Consumer Drones Series): %s' % (dll, DJI_ASSISTANT))
+    return None
+
+
+def selfcheck_lines(dev):
+    """--selfcheck lines for one DJI device that would take this path. Reads PnP data and files only."""
+    code, verdict = dev.get('code'), dev.get('verdict')
+    if device_profiles.dispatch(code, verdict, experimental=True) != 'bridge':
+        return []
+    name = device_profiles.lookup(code).name if code else 'DJI Goggles 2 / Integra by USB layout (identity decides)'
+    lines = ['INFO  Goggles 2 / Integra path (experimental, %s): %s' % (FLAG, name)]
+    commit = upstream_commit()
+    lines.append('%s  goggles-bridge: %s' % (('PASS', 'at ' + (commit or 'unknown commit') + ' in ' + str(upstream_root()))
+                                          if (upstream_root() / 'goggles_bridge' / 'engine.py').is_file()
+                                          else ('INFO', 'not fetched - run ' + FETCH_HINT)))
+    problem = driver_problem(dev)
+    lines.append('INFO  ' + problem.splitlines()[0] if problem else 'PASS  DJI driver 5.0.0.7 on MI_04 and libusb0_device.dll present')
+    return lines
+
+
+def wait_for_device(winpnp, say, log_only, *, sleep=time.sleep, clock=time.monotonic):
+    """The DJI device the launcher would use, from PnP data, waiting until one is there. Sends nothing."""
+    since, hinted, last = clock(), False, 0.0
+    while True:
+        try:
+            dev = winpnp.pick_device()
+        except device_profiles.TwoGoggles as e:
+            raise BridgeError('Two or more DJI Goggles 3 are connected: %s.\n  Run again with --goggles <name>'
+                              % ', '.join(e.names)) from None
+        if dev is not None:
+            return dev
+        waited = clock() - since
+        if not hinted and waited >= HINT_AFTER_S:
+            hinted, last = True, clock()
+            say('Waiting for the goggles on USB. Switch them on and connect the USB data cable '
+                '(a USB-A to USB-C cable if the PC does not see them).')
+        elif hinted and clock() - last >= REMIND_EVERY_S:
+            last = clock()
+            say('Still waiting for the goggles on USB (%d s).' % waited)
+        sleep(1.0)
+
+
+# ---------------------------------------------------------------------------------------------
+# The run
+# ---------------------------------------------------------------------------------------------
+
+class Reporter:
+    """Turns goggles-bridge events into window lines, the status line and the log; keeps the summary."""
+
+    def __init__(self, say, log_only, status=None, remember_device=None, clock=time.monotonic):
+        self.say, self.log_only, self.status = say, log_only, status or (lambda line: None)
+        self.remember_device = remember_device or (lambda name: None)
+        self.clock = clock
+        self.summary = dict(model=None, identity=None, frames=0, bytes=0, largest_frame=0, oversize_frames=0,
+                            guard_dropped=0, sessions=0, lost=0, errors=[])
+        self.waiting = None               # ('virtual_flight' | 'usb' | 'other', since)
+        self.stats_seen = 0
+        self.ready_said = False
+
+    def __call__(self, row):
+        """on_event of BridgeEngine: `row` is the logged dict (event + fields)."""
+        event = row.get('event')
+        handler = getattr(self, 'on_' + str(event), None)
+        if handler is not None:
+            handler(row)
+        if event not in ('stats', 'control_send', 'control_receive'):
+            self.log_only('[bridge] %s' % {k: v for k, v in row.items() if k != 'seconds'})
+
+    def on_connected(self, row):
+        self.summary['sessions'] += 1
+        if self.waiting and self.waiting[0] in ('usb', 'other'):
+            self.say(BACK_TEXT)
+            self.waiting = None
+        # a 'virtual_flight' wait stays: the engine reopens the link for every handshake retry and repeats
+        # its waiting event only when the reason changes, so the reminders keep their clock here
+
+    def on_waiting(self, row):
+        message = str(row.get('message', ''))
+        low = message.lower()
+        if 'waiting for powered goggles' in low or 'not attached' in low or 'no such device' in low:
+            kind = 'usb'                  # upstream DeviceNotFoundError: the goggles are not on USB
+        elif 'simulator' in low or 'virtual flight' in low:
+            kind = 'virtual_flight'       # upstream SIMULATOR_SILENT: they answer, Virtual Flight is closed
+        else:
+            kind = 'other'                # the USB link failed (cable pulled during the picture)
+        if self.waiting and self.waiting[0] == kind:
+            return
+        self.waiting = (kind, self.clock())
+        if kind == 'virtual_flight':
+            self.say(VIRTUAL_FLIGHT_HINT)
+        elif kind == 'usb':
+            self.summary['lost'] += 1
+            self.say(LOST_TEXT if self.summary['sessions'] else
+                     'Waiting for the goggles on USB (switched on, data cable, DJI Assistant 2 closed)...')
+        else:
+            self.summary['lost'] += 1 if self.summary['sessions'] else 0
+            self.say('The USB link ended (%s). Waiting for the goggles...' % message)
+
+    def remind(self):
+        """Called about once a second from the run: a calm reminder while Virtual Flight stays closed."""
+        if self.waiting and self.waiting[0] == 'virtual_flight' and self.clock() - self.waiting[1] >= REMIND_EVERY_S:
+            self.waiting = ('virtual_flight', self.clock())
+            self.say('Still waiting for More > DJI Virtual Flight on the goggles.')
+
+    def on_ready(self, row):
+        self.waiting = None
+        self.summary['model'], self.summary['identity'] = row.get('model'), row.get('identity')
+        self.say('%s answered (%s). Starting the picture...' % (row.get('model'), row.get('identity')))
+        self.remember_device(row.get('model'))
+
+    def on_streaming(self, row):
+        if not self.ready_said:
+            self.ready_said = True
+            self.say('')
+            self.say(READY_TEXT)
+            self.say(READY_STOP)
+            self.say('')
+        else:
+            self.say('The picture is back.')
+
+    def on_stats(self, row):
+        self.stats_seen += 1
+        s = self.summary
+        s['largest_frame'] = max(s['largest_frame'], int(row.get('frame_bytes_max', 0) or 0))
+        s['oversize_frames'] = max(s['oversize_frames'], int(row.get('oversize_frames', 0) or 0))
+        line = ('sent %.1f fps | largest frame %d KB | oversize %d | guard %d | usb send p95 %s ms'
+                % (row.get('fps', 0), (row.get('frame_bytes_max', 0) or 0) // 1000, row.get('oversize_frames', 0),
+                   s['guard_dropped'], row.get('send_ms_p95', 0)))
+        self.status(line)
+        if self.stats_seen % 6 == 1:
+            self.log_only('[bridge] ' + line)
+
+    def on_oversize_frame(self, row):
+        self.say('A frame was larger than the goggles accept (%s bytes, limit %s): not sent, encoder restarted.'
+                 % (row.get('bytes'), row.get('limit')))
+
+    def on_frame_guard(self, row):
+        self.summary['guard_dropped'] = int(row.get('dropped', 0) or 0)
+        self.say('Frame guard: a %s-byte write exceeded one %s-byte frame; it was not sent.'
+                 % (row.get('wire_bytes'), row.get('limit')))
+
+    def on_session_ended(self, row):
+        self.summary['frames'] = int(row.get('frames', 0) or 0)
+        self.summary['bytes'] = int(row.get('bytes', 0) or 0)
+
+    def on_error(self, row):
+        self.summary['errors'].append(str(row.get('message')))
+
+
+def device_selector(up, bus_name, strict, product_of):
+    """select_control_device that first keeps only the chosen device (USB product string = PnP bus name).
+
+    With `strict` (more than one DJI device on USB) a node whose product string is missing or different is
+    left alone; with one DJI device an unreadable product string is accepted (as goggles_usb._libusb0_links).
+    goggles-bridge then still refuses an ambiguous result and checks the MI_04 descriptor."""
+    base = up.usb.select_control_device
+
+    def select(devices):
+        chosen = []
+        for dev in devices:
+            if bus_name or strict:
+                got = (product_of(dev) or '').strip().lower()
+                same = bool(got and bus_name and got == bus_name.strip().lower())
+                if not same and (strict or got):
+                    continue
+            chosen.append(dev)
+        return base(chosen)
+    return select
+
+
+def _product_of(dev):
+    import usb.util
+    try:
+        return usb.util.get_string(dev, dev.iProduct) if dev.iProduct else None
+    except Exception:  # noqa: BLE001 - unreadable name: the selector decides
+        return None
+
+
+def transport_factory(up, bus_name, strict, on_event, write_size=16384):
+    """BridgeEngine transport_factory: the chosen device only, behind GuardedTransport."""
+    def factory(dll):
+        real = up.usb.select_control_device
+        up.usb.select_control_device = device_selector(up, bus_name, strict, _product_of)
+        try:
+            inner = up.usb.ControlUsb(dll, write_size=write_size)
+        finally:
+            up.usb.select_control_device = real
+        return GuardedTransport(inner, on_event)
+    return factory
+
+
+def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=None, strict=False,
+               remember_device=None, transport=None, process_factory=None, dll=None, up=None):
+    """Stream to one PnP-chosen device on the bridge path until Ctrl+C, --bridge-seconds or a fatal error.
+
+    `dev` is a winpnp.dji_devices() entry already dispatched to 'bridge'. With `transport` (a factory
+    dll -> transport) and `process_factory` the run is simulated and the PC prerequisites are not checked.
+    Returns the Reporter summary. Raises BridgeError (the window text) when the run cannot start or had to stop."""
+    opts = parse_options(argv)
+    up = up or load_upstream()
+    simulated = transport is not None
+    if not simulated:
+        problem = driver_problem(dev, dll)
+        if problem:
+            raise BridgeError(problem)
+        dll = dll or up.usb.find_dll()
+        ffmpeg = ffmpeg or find_ffmpeg()
+        if not ffmpeg:
+            raise BridgeError('FFmpeg not found. Run "winget install Gyan.FFmpeg" (NVENC or AMF build), or set SHRAMKO_FFMPEG')
+    settings = make_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe')
+    check_settings(up, settings)
+    reporter = Reporter(say, log_only, status, remember_device)
+    stop = threading.Event()
+    log_dir = Path(log_dir or Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs')
+    log_path = log_dir / time.strftime('bridge-%Y%m%d-%H%M%S.jsonl')
+    k = 0
+    while log_path.exists():
+        k += 1
+        log_path = log_dir / (time.strftime('bridge-%Y%m%d-%H%M%S') + '-%d.jsonl' % k)
+    factory = transport or transport_factory(up, dev.get('bus_name') or '', strict, reporter)
+    kw = dict(on_event=reporter, stop_event=stop, duration=opts['seconds'], reconnect=not opts['once'],
+              transport_factory=factory)
+    if process_factory is not None:
+        kw['process_factory'] = process_factory
+    say('%s: %s at %d fps, %d Mbps, %s + %s. %s'
+        % (device_profiles.lookup(dev.get('code')).name if dev.get('code') else 'Goggles 2 / Integra (by USB layout)',
+           'picture' if not opts['seconds'] else '%d s picture' % opts['seconds'], settings.fps, settings.bitrate_mbps,
+           settings.capture, settings.encoder, 'Reads the identity first; only ZV900 / ZV901 get the picture.'))
+    log_only('bridge path: device %s (%s) port %s; goggles-bridge %s at %s; settings %s; log %s'
+             % (dev.get('bus_name'), dev.get('instance_id'), dev.get('port'), upstream_commit(up.root), up.root,
+                settings, log_path))
+    engine = up.engine.BridgeEngine(settings, log_path, **kw)
+
+    def reminders():
+        while not stop.is_set():
+            reporter.remind()
+            stop.wait(1.0)
+    threading.Thread(target=reminders, daemon=True).start()
+    try:
+        engine.run()
+    except KeyboardInterrupt:
+        stop.set()
+        say('\nStopped. The goggles go back to their Virtual Flight screen by themselves.')
+    except FrameTooLarge as e:
+        raise BridgeError(str(e)) from None
+    except up.session.SessionError as e:
+        raise BridgeError('%s\n  Nothing else was sent to them.' % e) from None
+    except RuntimeError as e:
+        if 'exceed the size limit' in str(e):
+            raise BridgeError('%s (--bridge-bitrate-mbps=16).' % e) from None
+        raise BridgeError(str(e)) from None
+    finally:
+        stop.set()
+    return reporter.summary
