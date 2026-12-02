@@ -141,7 +141,8 @@ own exit and reads the goggles' state before and after.
 - [x] 2. device-name text, tests, NEG, gates (2026-12-02: shared helper `_goggles3_product`, text `NO_ANSWER`
   in `deploy_goggles3.py`; `tests/test_model_gate_text.py` 34 passed, NEG OK vs train-2 (30 failed on old
   code). The launcher wraps it as "Setting up the receiver in the goggles failed: ..." plus the off-and-on hint;
-  no launcher text change needed)
+  no launcher text change needed. G4 full: 588 passed, 1 skipped (337 s); G5 on changed files clean; G6 0 hard,
+  0 notice)
 - [ ] 2b. stale receiver check before `/vendor` is opened, tests, NEG
 - [ ] 2c. receiver metrics switch `SHRAMKO_RX_METRICS=1`, tests, NEG
 - [ ] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
@@ -153,3 +154,5 @@ own exit and reads the goggles' state before and after.
 - Stage 1 (opus, ~30 replies): most turns went to tracing which code prints each log line (SELinux silent
   branch only in the v1.3.0 tag, watchdog state messages, reach_service_mode loop). Cheaper: a log-line to
   source index in agent-map, and timestamps on every launcher log line.
+- Stage 2 (opus, ~10 replies): the full G4 run (5.6 min) was the costliest step; a "G4 own tests" file list per
+  stage in the lane file would let a worker skip the whole suite.
