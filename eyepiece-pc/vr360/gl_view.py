@@ -15,6 +15,7 @@ framebuffer row y = 0, which `glReadPixels` returns first; so no flips anywhere.
 No GL 3.3 or no moderngl: `GLView` raises `GLUnavailable` with one line; the desktop mode is not affected.
 """
 import math
+import os
 
 from . import view_math as vm
 
@@ -101,6 +102,21 @@ class GLUnavailable(RuntimeError):
     """No moderngl or no OpenGL 3.3 context: 360 is refused with this one line."""
 
 
+GPU_DEFAULT = 'default'     # the system's default GL adapter (Intel on an Optimus laptop)
+GPU_DISCRETE = 'discrete'   # ask NVIDIA Optimus for the discrete GPU
+
+
+def prefer_discrete_gpu():
+    """Ask NVIDIA Optimus to give this process's OpenGL contexts to the discrete GPU.
+
+    `SHIM_MCCOMPAT=0x800000001` is read when the NVIDIA OpenGL driver is loaded, that is at the first GL context
+    of the process; setting it later has no effect. Process-local: no registry, no driver setting changes.
+    No-op elsewhere (no Optimus, AMD, Intel only). Measured stage 2: Intel UHD -> RTX 3070 Laptop in-process.
+    """
+    if os.name == 'nt':
+        os.environ.setdefault('SHIM_MCCOMPAT', '0x800000001')
+
+
 def nv12_size(w, h):
     return w * h * 3 // 2
 
@@ -109,9 +125,11 @@ class GLView:
     """Offscreen renderer. Use: upload_nv12(frame, w, h) when a new source frame is decoded (in the thread that
     owns the view), then render(pose) + read_into(buf) for every output frame (the newest pose each time)."""
 
-    def __init__(self, width=OUT_W, height=OUT_H, ctx=None):
+    def __init__(self, width=OUT_W, height=OUT_H, ctx=None, gpu=GPU_DEFAULT):
         if width % 4 or height % 2:
             raise ValueError('output width must be a multiple of 4 and height even (NV12 packed in RGBA8)')
+        if gpu == GPU_DISCRETE:
+            prefer_discrete_gpu()
         try:
             import moderngl
         except ImportError as e:

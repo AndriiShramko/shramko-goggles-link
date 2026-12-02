@@ -76,6 +76,16 @@ class PoseFeed(threading.Thread):
             return self.latest
 
 
+def gpu_temp():
+    """NVIDIA GPU temperature in C via nvidia-smi, None when not available (best effort, for the record)."""
+    try:
+        out = subprocess.run(['nvidia-smi', '--query-gpu=temperature.gpu', '--format=csv,noheader'],
+                             capture_output=True, text=True, timeout=10).stdout.strip().splitlines()
+        return int(out[0]) if out else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def encoder_proc(ffmpeg, encoder, hz, w, h):
     import eyepiece_pc
     enc = eyepiece_pc._encoder_args(encoder, int(hz), 20, 1)
@@ -86,7 +96,8 @@ def encoder_proc(ffmpeg, encoder, hz, w, h):
 
 
 def bench(args):
-    view = gl_view.GLView()
+    gpu_temp_start = gpu_temp()
+    view = gl_view.GLView(gpu=args.gpu)
     sw, sh = args.src
     frames = source_frames(sw, sh)
     feed = PoseFeed(args.pose_hz)
@@ -162,7 +173,8 @@ def bench(args):
                 proc.kill()
         renderer = view.renderer
         view.release()
-    res = {'gl_renderer': renderer, 'frames': args.frames, 'hz': args.hz, 'src': '%dx%d' % (sw, sh),
+    res = {'gl_renderer': renderer, 'gpu': args.gpu, 'rtx_temp_c': [gpu_temp_start, gpu_temp()],
+           'on_pose': args.on_pose, 'frames': args.frames, 'hz': args.hz, 'src': '%dx%d' % (sw, sh),
            'src_fps': args.src_fps, 'encoder': args.encoder, 'wall_s': round(wall, 2),
            'out_fps': round((args.frames + warm) / wall, 1), 'encoder_stderr': enc_err}
     for k, xs in rec.items():
@@ -206,6 +218,7 @@ def main(argv=None):
     ap.add_argument('--src', type=lambda s: tuple(int(x) for x in s.lower().split('x')), default=(3840, 1920))
     ap.add_argument('--src-fps', type=float, default=30.0)
     ap.add_argument('--fov', type=float, default=60.0)
+    ap.add_argument('--gpu', default=gl_view.GPU_DEFAULT, choices=(gl_view.GPU_DEFAULT, gl_view.GPU_DISCRETE))
     ap.add_argument('--on-pose', action='store_true',
                     help='render on every new pose instead of a fixed --hz clock (smaller pose age)')
     ap.add_argument('--encoder', default='h264_nvenc', help='h264_nvenc | h264_qsv | h264_amf | libx264 | none')
@@ -220,7 +233,8 @@ def main(argv=None):
     if args.v360:
         import eyepiece_pc
         res['v360'] = v360_numbers(eyepiece_pc.find_ffmpeg())
-    print('GL_RENDERER: %s' % res['gl_renderer'])
+    print('GL_RENDERER: %s (gpu %s; NVIDIA temperature before/after: %s C)'
+          % (res['gl_renderer'], res['gpu'], res['rtx_temp_c']))
     print('frames %d at %s (achieved %.1f fps), source %s at %.0f fps, encoder %s'
           % (res['frames'], 'each new pose' if args.on_pose else '%.0f Hz' % res['hz'], res['out_fps'],
              res['src'], res['src_fps'], res['encoder']))

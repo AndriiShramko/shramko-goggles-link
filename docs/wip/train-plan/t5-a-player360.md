@@ -239,7 +239,10 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
 
 - [x] Plan written (2026-12-02, planner, branch `plan-t2-m`)
 - [x] 1. view math + prediction, tests in CI (13 tests pass in 0.11 s; built-in NEG: pose-ignoring renderer > 45 deg; predictor dead band 10 deg/s, smooth 0.2; sign table SIGN_YAW/PITCH/ROLL in view_math.py)
-- [ ] 2. GPU renderer, bench, `v360` rejection numbers
+- [x] 2. GPU renderer, bench, `v360` rejection numbers (6 tests pass in 0.55 s incl. built-in NEG; render+readback
+  p95 4.01 ms and PC-side budget p95 8.75 ms on the RTX with render-on-pose; on the default adapter (Intel UHD)
+  p95 5.24 ms at light load but 7.3-10.4 ms while other agents load the PC (CPU 61-69 %): see "Stage 2 result",
+  adapter choice for stage 4 there)
 - [ ] 3. decoder + audio clock, pipe throughput numbers
 - [ ] 4. player loop, end-to-end test without goggles
 - [ ] 5. wiring after t2-a/t2-b merge, NEG, lead lines requested (spec, build env, licences, FAQ)
@@ -250,6 +253,7 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
 - Planning (2026-12-02, ~12 replies): most turns went to reading the T2 plans to find free files and the hook
   point in `session`; a T2 ownership table with "free after merge" marks would have saved two reads.
 
+- Stage 2 (2026-12-02, ~25 replies): most turns went to readback experiments (R8 vs RGBA, PBO, BGRA, priority) on a PC loaded by other agents; a quiet machine or a fixed CPU-load note in ENV.md would have made the 6 ms gate decidable in one run.
 - Stage 1 (2026-12-02): most turns went to tuning the noise dead band; 0.2 uniform noise needs full-history start and zeroing sub-band initial rates.
 
 ## Owner requirement: head-turn latency (2026-12-02, after this plan was written)
@@ -295,3 +299,48 @@ and what the next work is. Targets stay 30 ms (goal), 60 ms (line for the notice
 ## Stage 0 result (2026-12-02, live run of lane t2-s stage 3, firmware 01.00.1400; for the plan only, never published)
 
 Report: `docs/wip/t2-s-live.md`, run B with `SHRAMKO_RX_METRICS=1`. Push to latch in the receiver: p50 about 5.8 ms (4.7-7.4), p95 10.2-11.2 ms, max 11-15 ms (one window at 103.8 ms right after the start). Display queue depth (pushed - returned - reclaimed) was 2 frames in every line, nothing reclaimed. Refresh interval p50 about 20 ms, p95 about 30 ms, at a receive rate of 37-85 fps (median 45) on the desktop path of 1.3.1. So the display FIFO is not the 60 ms term of the recon on this unit: the goggles-side wait is about one to two frames. The receiver has no option that changes the queue (`docs/wip/t2-s-report.md`, "Display queue"). Stage 2 and stage 4 keep their PC-side budget line (15 ms p95).
+
+## Stage 2 result (2026-12-02, lane PC: i7-11800H, Intel UHD + RTX 3070 Laptop, no goggles)
+
+Files: `eyepiece-pc/vr360/gl_view.py` (`GLView(width, height, ctx, gpu)`, `upload_nv12(frame, w, h)`,
+`render(pose, fov, mode, stereo)`, `read_into(buf)`, `new_buffer()`, `release()`, `GLUnavailable`,
+`prefer_discrete_gpu()`), `scripts/vr360_bench.py`, `tests/test_vr360_gl.py`.
+- Output is ONE RGBA8 framebuffer of 480 x 1620 whose bytes are the NV12 frame (Y rows, then UV rows), one draw,
+  one `read_into`. First version (R8 + RG8 targets, two reads) gave render+readback p95 8.16 ms on Intel; the
+  same 2 MB read as RGBA8 took 1.04 ms against 3.28 ms for R8+RG8 (3 MB). PBO readback: worse (map p50 16.3 ms).
+  BGRA / 8_8_8_8_REV via ctypes: no gain (p50 1.75-1.82, p95 5.8-6.3 ms).
+- Test: 20 poses x 9 points on the 5 deg colour-cell equirect: 0 samples off by more than one cell, >= 80 % exact;
+  built-in NEG (fixed pose for all 20 views) must give > 90 bad samples and does; yaw 30 / pitch 20 move the
+  centre by 6 / 4 cells; 180 mode black behind; side-by-side shows only the left half; buffer reused.
+- Bench (1000 frames, source 3840x1920 NV12 uploaded at 30 fps, 1920x1080 out, real `h264_nvenc` with the
+  product `_encoder_args` on the pipe, pose thread at 100 Hz). Other agents were loading the PC (CPU 61-69 %).
+  p95 in ms:
+
+  | adapter | clock | pose age | render+readback | handoff | budget |
+  |---|---|---|---|---|---|
+  | Intel UHD (default) | 100 Hz timer | 8.58 | 10.32 FAIL | 1.83 | 22.06 FAIL |
+  | Intel UHD (default) | on each pose | 3.82 | 9.66 FAIL | 1.65 | 16.75 FAIL |
+  | RTX 3070 (`--gpu discrete`) | 100 Hz timer | 11.25 | 5.06 | 1.40 | 18.54 FAIL |
+  | RTX 3070 (`--gpu discrete`) | on each pose | 2.35 | 4.01 | 1.32 | **8.75 PASS** |
+
+  Earlier runs on Intel at lighter load: render+readback p95 5.24 ms (no encoder), 7.27 ms (NVENC), budget p95
+  13.07-14.72 ms. Budget = pose sampling age + source upload + render + readback + pipe write; USB transit and
+  `reader_loop` time are not in it. RTX temperature 86-87 C before and after each 10 s run (already hot from other
+  load; not caused by the bench).
+- `prefer_discrete_gpu()` sets `SHIM_MCCOMPAT=0x800000001` in the process before the first GL context: measured,
+  `GL_RENDERER` becomes the RTX in-process (no registry, no driver setting). Must run before any other GL context.
+- **For stage 4 (decided):** render on every new pose (wake on `stats['pose_t']` change, timeout 20 ms so the
+  picture keeps moving without poses), not on a fixed 100 Hz clock: pose age p95 2.4-3.8 ms instead of 8.6-11.3.
+  Adapter: `gpu=discrete` first, fall back to the default adapter; log `GL_RENDERER` and print the render p95 in
+  the 360 line. Intel alone does not hold 6 ms p95 under load on this laptop.
+- `v360` rejection numbers (local ffmpeg 7.1 essentials, gyan.dev; whether it equals the bundled one: not checked):
+  runtime commands of `v360` include `yaw`, `pitch`, `roll`, `h_fov`, `v_fov`, `reset_rot` (22 in total), and the
+  `zmq` filter is present in this build; but one 7680x3840 -> 1920x1080 remap took 78.3 ms (148.3 ms with v360 vs
+  70.0 ms without, one frame, wall time incl. process start). The GL path renders a view in 1.5-6 ms. Rejection
+  stands.
+
+Lead lines needed (lead-only files): build env `pip install moderngl` (5.13.0 here, pulls `glcontext`);
+`packaging/ShramkoGogglesLink-Setup.spec`: `hiddenimports += ['vr360', 'vr360.view_math', 'vr360.pose_predict',
+'vr360.gl_view', 'moderngl', 'glcontext', 'glcontext.wgl']` and `collect_dynamic_libs('glcontext')`;
+`THIRD_PARTY.md` + `packaging/licenses/`: moderngl (MIT), glcontext (MIT). CI: `tests/test_vr360_gl.py` skips
+without moderngl / GL 3.3 (`importorskip` + `GLUnavailable`).
