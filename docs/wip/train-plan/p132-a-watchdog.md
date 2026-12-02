@@ -201,7 +201,8 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 1. Read-only before the run: `id -Z`, `grep Cap /proc/self/status`, `ls -lZ /acct/cgroup.procs`, `grep cgroup
    /proc/mounts`. Explains a failed write if item 2 fails.
 2. After READY: `cat /proc/$(cat /data/local/tmp/natartos_watchdog.pid)/cgroup` has no `/uid_` path; watchdog log has
-   `cgroup: left /acct/uid_0/pid_<adbd>`; `run.log` has the quiet line, `SESSION['wd_cgroup']='outside'`.
+   `cgroup: left /acct/uid_0/pid_<adbd>`; `run.log` has the quiet line between `[1/6]` and `[2/6]` (D7),
+   `SESSION['wd_cgroup']='outside'`.
 3. Normal start and Ctrl+C stop unchanged: `done`, stock `dji_glasses`, `/vendor` ro, enforcing (as run A).
 4. Cable pull as in train 1: the watchdog acts by its rule, `done`, stock view seen by a person.
 5. Bridge and our `dji_glasses` still in adbd's group (only the watchdog moved).
@@ -279,6 +280,21 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 - [x] lane gates on `train-132` (t2-gates, 2026-12-02): G3 PASS (simulate_waiting, 229.8 s), G4 PASS (25 passed: `test_watchdog_cgroup.py` + `test_watchdog_cgroup_pc.py`), G5 PASS (ruff on 5 changed .py files, HEAD and base both clean, 0 new findings), G6 PASS (scan_injection 0 hard, 0 notice); logs in `C:/dev/ggl-wt/review-t2/gates-p132-a-watchdog-G*.log`
 - [x] review (normal + adversary) SHIP
 - [x] SHIP: reviewed head 43b27fd4cfe735dd3f603c54ffc820db053e42c3; review files C:/dev/ggl-wt/review-t2/w1-r1-review.md, C:/dev/ggl-wt/review-t2/w1-r1-adversary.md; live notes: none
+- [x] review round 1 fix (D7; adversary F1, review minors 1 and 2)
+  - `deploy` calls `watchdog_cgroup` right after `permissive_guarded` returned True, before the stale-receiver
+    block and `[2/6]`, every round; the call after `[6/6]` removed. Polling: first read at once, then every
+    `WD_CGROUP_STEP_S` 0.5 s, at most `WD_CGROUP_WAIT_S` 5 s (10 sleeps, 11 reads); `'outside'`/`'unknown'` end
+    at once; after an earlier `'inside'` in this launcher process: one read, no sleep, no warning. Ctrl+C in
+    the wait unwinds through deploy's first `except BaseException` (stop_receiver).
+  - Tests: `test_watchdog_cgroup_pc.py` 11 (F1 ported; inside polls; round after inside; every round reads;
+    unknown no wait no refusal); `test_watchdog_cgroup.py` new `test_layout_not_as_d2_says_so_once_and_never_tries`
+    (root groups, ext4 mount): the D3 line unconditionally, exactly once, no other `cgroup:` line.
+    The 17 deploy/fake_adb test files with the PC file: 298 passed. ruff clean. `fake_adb.py` unchanged.
+  - NEG vs `d3baca8` (`--files orchestrator/deploy_goggles3.py`): whole PC file NEG OK (6 failed, 5 passed:
+    the unchanged-behaviour cases); `-k f1` NEG OK (1 failed).
+  - Docs: counts are the bound (one at start plus at most 120 on ticks, 121 writes, repeated only while the
+    read-back shows the old group); the PC read's new place in warnings, SECURITY, STATUS, agent-map.
+    G8 item 2 now says where the quiet line sits. `natartos_watchdog.sh` untouched.
 - [ ] G8 items 1-5 (lead); item 6 asked in issue #9
 - [ ] 4. version 1.3.2 and release notes (lead)
 
@@ -296,3 +312,4 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
   background waits return at once and no Monitor tool is loaded; cheaper: gates.py printing a line per gate as it
   finishes, and a lane G4 target that names the lane's test files so the full suite is not the default.
 - SHIP record (p132-a, t2-ship): ~4 replies; most went to reading the prompt and the status file; cheaper: the status file's SHIP line format given as a ready-made line in the task.
+- Review r1 fix (p132-a, D7): ~16 replies; most went to the slow shell harness run (test_watchdog_cgroup.py, ~150 s) and finding the doc sentences; cheaper: D7 naming the exact doc lines and the harness file runnable by -k for the one new case.
