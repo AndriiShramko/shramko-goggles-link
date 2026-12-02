@@ -1,6 +1,9 @@
 """Lane p131-b, stage 2: the bridge starts with -b (it holds the goggles buttons and ends on Back), the PC
 reads a Back exit with ended_on_goggles (contract 2: read-only, never raises, doubt = False), and
 stop_by_watchdog accepts a watchdog that already finished the stop by itself. Fake adb only."""
+import re
+from pathlib import Path
+
 import pytest
 
 import deploy_goggles3 as dg
@@ -60,9 +63,72 @@ def test_back_exit_is_read_as_ended(log):
     assert adb.calls == [dg.ENDED_CMD]
 
 
-def test_bridge_still_running_is_not_ended():
+def test_bridge_that_never_ends_after_its_back_line_is_not_ended_after_bounded_reads():
     adb = goggles(pid='4321', log=BACK_CLICK)
     assert dg.ended_on_goggles(adb) is False
+    assert len(adb.reads) == 4          # the first read, then 3 more while it would still be exiting, never more
+
+
+def test_bridge_running_without_a_back_line_is_not_ended_at_once():
+    adb = goggles(pid='4321', log='back: buttons grabbed (gpio_keys)\nclient connected\n')
+    assert dg.ended_on_goggles(adb) is False
+    assert len(adb.reads) == 1
+
+
+def test_back_line_with_the_bridge_still_exiting_waits_for_it_to_end():
+    """Adversary b r1 F4: Back logged, the PC's connection closed, the bridge still in its own cleanup: a
+    pid with a Back line is re-read until the pid is gone (a Back exit never redeploys)."""
+    seen = []
+
+    def answer(m):
+        seen.append(1)
+        return ('pid=4321\n' if len(seen) == 1 else 'pid=\n') + BACK_CLICK
+    adb = FakeAdb(handlers=[(r'^echo pid=\$\(pidof eyepiece_bridge\); tail', answer)])
+    assert dg.ended_on_goggles(adb) is True
+    assert len(seen) == 2
+
+
+def test_every_back_exit_line_of_the_shipped_binary_is_known():
+    """Adversary b r1 F3: the list is pinned against the binary's own strings ('<what> -> exiting')."""
+    data = (Path(__file__).resolve().parent.parent / 'goggles-mods' / 'dist' / 'eyepiece_bridge').read_bytes()
+    exits = {s.decode('utf-8').split(' → ')[0]
+             for s in re.findall(rb'[ -~\x80-\xff]{4,}', data) if s.endswith('→ exiting'.encode())}
+    back = {s for s in exits if 'Back' in s}
+    assert back and back <= set(dg.BACK_LINES), (back, exits)
+    adb = goggles(pid='', log='back: grab 3 failed: busy\nfb_stop seen (long-hold Back) → exiting\n')
+    assert dg.ended_on_goggles(adb) is True
+
+
+@pytest.mark.parametrize('out', ['adb: warning pid=\nBack clicked\n', 'xx pid=4321 Back held', 'pid', ''])
+def test_answer_without_its_own_pid_line_is_not_ended_and_never_raises(out):
+    """Review b r1 #2: 'pid=' only inside a line (a warning glued to the echo) is doubt: False, no raise."""
+    adb = FakeAdb(handlers=[(r'pidof eyepiece_bridge', lambda m: out)])
+    assert dg.ended_on_goggles(adb) is False
+
+
+def test_bridge_that_survives_kill_9_is_reported_with_the_power_cycle_line():
+    """Adversary b r1 F1: after the PC's pkill -9 a receiver that still runs holds the buttons: one line to
+    the user, never a second kill."""
+    from test_deploy_guard import vendor_adb
+    adb = vendor_adb()
+    adb.watchdog = 'done'
+    adb.handlers.append((r'^echo pid=\$\(pidof eyepiece_bridge\)$', lambda m: 'pid=300\n'))
+    lines, said = [], []
+    dg.stop_receiver(adb, log=lines.append, warn=said.append)
+    assert said == [dg.BUTTONS_HELD]
+    assert 'off and on' in dg.BUTTONS_HELD and 'buttons' in dg.BUTTONS_HELD
+    assert sum('pkill -9 eyepiece_bridge' in c for c in adb.calls) == 1
+    assert not any('bridge stopped' in ln for ln in lines)
+
+
+def test_bridge_that_ended_after_kill_9_says_nothing_more():
+    from test_deploy_guard import vendor_adb
+    adb = vendor_adb()
+    adb.watchdog = 'done'
+    adb.handlers.append((r'^echo pid=\$\(pidof eyepiece_bridge\)$', lambda m: 'pid=\n'))
+    lines, said = [], []
+    dg.stop_receiver(adb, log=lines.append, warn=said.append)
+    assert dg.BUTTONS_HELD not in said and any('bridge stopped' in ln for ln in lines)
 
 
 def test_no_back_line_is_not_ended_after_one_retry():

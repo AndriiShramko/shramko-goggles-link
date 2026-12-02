@@ -231,6 +231,8 @@ still=0
 quiet=0                                     # s since the last keep-alive (since the start while none came)
 alive_seen=0
 gone=0                                      # ticks in a row without a receiver process
+pre=$(pidof eyepiece_bridge)                # receivers that predate this watchdog: they never arm "ended"
+ours=0                                      # 1 once a receiver started after this watchdog was seen
 last=$(rx)
 why=
 while :; do
@@ -268,12 +270,24 @@ while :; do
     limit=$GRACE
     [ $alive_seen = 1 ] && limit=$ALIVE_LOST
     [ $quiet -ge "$limit" ] && lost="no keep-alive from the PC for $quiet s"
-    # the receiver ended on the goggles (Back pressed with -b, a crash, a kill) after a PC client was seen in
-    # this session: two ticks in a row without it. Before "never act while frames flow": with no receiver
-    # nothing flows (the vanishing read counter looks like one tick of change). Never during deploy: the
-    # session's watchdog starts before deploy kills and restarts the receiver, and no client is seen then.
-    if [ -z "$now" ]; then gone=$((gone + 1)); else gone=0; fi
-    if [ $seen = 1 ] && [ $gone -ge 2 ]; then
+    # the receiver ended on the goggles (Back pressed with -b, also on the waiting screen before any PC
+    # client, a crash, a kill): two ticks in a row without it, once a receiver that started after this
+    # watchdog was seen. Before "never act while frames flow": with no receiver nothing flows (the vanishing
+    # read counter looks like one tick of change). Never during deploy: the session's watchdog starts before
+    # deploy kills an earlier receiver (pid in $pre, or any client on it) and starts its own only at [6/6].
+    p=$(pidof eyepiece_bridge)
+    if [ -z "$p" ]; then
+        gone=$((gone + 1))
+        pre=                                # every receiver from here on is a new one (pid reuse too)
+    else
+        gone=0
+        if [ $ours = 0 ]; then
+            for q in $p; do
+                case " $pre " in *" $q "*) ;; *) ours=1; log "receiver of this session seen (pid $q)"; break;; esac
+            done
+        fi
+    fi
+    if [ $ours = 1 ] && [ $gone -ge 2 ]; then
         why=${lost:-the receiver ended on the goggles}
     elif [ $flowing = 1 ]; then
         [ -z "$lost" ] && continue          # otherwise never act while frames flow
