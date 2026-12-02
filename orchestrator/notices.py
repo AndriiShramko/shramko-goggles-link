@@ -73,6 +73,12 @@ Shramko Goggles Link is still running in another window. Close that window;
 the removal starts here by itself as soon as it is closed.
 """
 
+# The --uninstall wait ended (10 minutes or Ctrl+C) while the other copy still runs: nothing was removed.
+UNINSTALL_NOT_DONE = """\
+Nothing was removed, because the other window is still open. Close that
+window, then start the removal again.
+"""
+
 # Contract 2 + 4: the bridge ended by Back on the goggles; the launcher stops cleanly with rc 0.
 BACK_STOPPED = """You pressed Back on the goggles: the picture has stopped and the goggles show
 their own menu again. To show the screen again, start Shramko Goggles Link
@@ -86,4 +92,4 @@ started. Close that window first.
 """
 
 __all__ = ['ABOUT', 'ALREADY_RUNNING', 'BACK_STOPPED', 'BUSY_OTHER_MODE', 'RECOVERY', 'START', 'UNINSTALL_DONE',
-           'UNINSTALL_WAITS']
+           'UNINSTALL_NOT_DONE', 'UNINSTALL_WAITS']

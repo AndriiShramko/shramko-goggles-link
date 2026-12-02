@@ -118,8 +118,13 @@ def test_busy_modes_beside_a_running_copy(rig, mode):
 def test_uninstall_waits_then_times_out_with_rc_3(rig):
     assert rig.main('--uninstall') == 3
     assert _device_calls(rig.calls) == []
-    assert rig.out == [notices.UNINSTALL_WAITS.rstrip()]          # said once, nothing else
+    # WAITS said once; at the end one calm line that nothing was removed (review a r1 finding 2)
+    assert rig.out == [notices.UNINSTALL_WAITS.rstrip(), notices.UNINSTALL_NOT_DONE.rstrip()]
     assert len(rig.guard_calls) > 3                               # it kept trying for the whole wait
+    flat = ' '.join(notices.UNINSTALL_NOT_DONE.split())
+    assert flat == ('Nothing was removed, because the other window is still open. Close that window, then start '
+                    'the removal again.')
+    assert all(len(line) <= 80 for line in notices.UNINSTALL_NOT_DONE.splitlines())
 
 
 def test_uninstall_after_two_waits_calls_uninstall_once(rig):

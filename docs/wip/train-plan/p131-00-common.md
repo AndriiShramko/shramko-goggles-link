@@ -54,8 +54,9 @@ also the cause of run 5 defect E (see Q1).
 
 1. **Instance guard** (lane A, new `orchestrator/instance_guard.py`):
    `acquire(name='ShramkoGogglesLink') -> Guard | None`; `Guard.release()`; `wait_free(timeout_s, on_wait) -> Guard | None`.
-   Windows: named mutex `Global\ShramkoGogglesLink-1` (all user sessions); `Local\` fallback with one log line if
-   `Global\` is refused. macOS/Linux: `fcntl.flock(LOCK_EX|LOCK_NB)` on `<tempdir>/shramko-goggles-link.lock`.
+   Windows: named mutex `Global\ShramkoGogglesLink-1` (all user sessions), created with an explicit DACL that
+   grants SYNCHRONIZE to Authenticated Users and opened for SYNCHRONIZE only; access denied on it = another copy
+   (None), never a fallback to `Local\` (review a r1 finding 1). macOS/Linux: `fcntl.flock(LOCK_EX|LOCK_NB)` on `<tempdir>/shramko-goggles-link.lock`.
    The kernel releases both when the process dies; there is no lock file to go stale and no time-out logic.
    Nothing in the guard talks to USB, adb or the goggles. No other lane imports it.
 2. **Back stop** (lane B provides in `orchestrator/deploy_goggles3.py`, lane A calls in `shramko_goggles_link.py`):
@@ -76,6 +77,8 @@ also the cause of run 5 defect E (see Q1).
      closes by itself. To stop the picture, close the other window."
    - `UNINSTALL_WAITS`: "Shramko Goggles Link is still running in another window. Close that window; the removal
      starts here by itself as soon as it is closed."
+   - `UNINSTALL_NOT_DONE` (after the 10-minute wait ends without the other window closing, or Ctrl+C): "Nothing
+     was removed, because the other window is still open. Close that window, then start the removal again."
    - `BUSY_OTHER_MODE`: "Shramko Goggles Link is running in another window, so {mode} was not started. Close that
      window first." (`{mode}` = `--selfcheck`, `--restore-usb`, `--scan-report`)
    - `BACK_STOPPED`: "You pressed Back on the goggles: the picture has stopped and the goggles show their own

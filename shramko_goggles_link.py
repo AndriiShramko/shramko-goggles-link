@@ -862,6 +862,7 @@ def take_instance_guard(argv):
             log_only('the other copy is gone; uninstall goes on')
             return guard
         log_only('uninstall: stopped waiting for the other copy (time-out or Ctrl+C)')
+        say(notices.UNINSTALL_NOT_DONE.rstrip())     # UNINSTALL_WAITS promised removal; say it did not happen
     elif mode is None:
         say(notices.ALREADY_RUNNING.rstrip())
     else:

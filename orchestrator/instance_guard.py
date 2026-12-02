@@ -2,8 +2,11 @@
 
 The guard is an OS object that the kernel frees when its owner process dies, so a killed copy never leaves a
 stale lock behind:
-- Windows: the named mutex ``Global\\ShramkoGogglesLink-1`` (all user sessions). If ``Global\\`` is refused
-  (access denied), ``Local\\`` (this session) with one log line.
+- Windows: the named mutex ``Global\\ShramkoGogglesLink-1`` (all user sessions). It is created with an
+  explicit DACL that lets every authenticated user (other users, elevated and non-elevated windows of the same
+  user) open it for SYNCHRONIZE, and every copy opens it asking only for that right. A named mutex exists only
+  while some process holds a handle to it, so access denied on it can only mean another copy holds it: that is
+  "another copy" (None), never a fallback to a different, empty object.
 - macOS/Linux: ``fcntl.flock(LOCK_EX | LOCK_NB)`` on ``<tempdir>/shramko-goggles-link.lock``.
 
 Nothing here talks to USB, adb or the goggles, and no stop path may read or wait on the guard. The launcher
@@ -21,6 +24,11 @@ WAIT_OBJECT_0 = 0x00000000
 WAIT_ABANDONED = 0x00000080
 WAIT_TIMEOUT = 0x00000102
 ERROR_ACCESS_DENIED = 5
+SYNCHRONIZE = 0x00100000
+# SYSTEM and Administrators: full access; Authenticated Users (every user, elevated or not): SYNCHRONIZE only,
+# which is all WaitForSingleObject needs. Without it a copy of another user, or a non-elevated window after an
+# elevated one, gets access denied on the existing mutex (the creator's default DACL).
+MUTEX_SDDL = 'D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x00100000;;;AU)'
 
 # Guards taken by this process. A dropped mutex handle or lock file would free the guard silently, so every
 # guard stays referenced here for the process lifetime; only Guard.release() (tests) removes it.
@@ -55,26 +63,52 @@ class Guard:
 
 
 class _Kernel32:
-    """The three kernel32 calls the guard needs; tests replace it with a fake of the same shape."""
+    """The kernel32 calls the guard needs; tests replace it with a fake of the same shape."""
 
-    def __init__(self):
+    def __init__(self, log=None):
         import ctypes
         from ctypes import wintypes
         self._ctypes = ctypes
+        self._log = log or (lambda text: None)
+
+        class _SA(ctypes.Structure):
+            _fields_ = [('nLength', wintypes.DWORD), ('lpSecurityDescriptor', wintypes.LPVOID),
+                        ('bInheritHandle', wintypes.BOOL)]
+        self._SA = _SA
         k = ctypes.WinDLL('kernel32', use_last_error=True)
-        k.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
-        k.CreateMutexW.restype = wintypes.HANDLE
+        k.CreateMutexExW.argtypes = (ctypes.POINTER(_SA), wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD)
+        k.CreateMutexExW.restype = wintypes.HANDLE
         k.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
         k.WaitForSingleObject.restype = wintypes.DWORD
         k.CloseHandle.argtypes = (wintypes.HANDLE,)
         k.CloseHandle.restype = wintypes.BOOL
-        self._k = k
+        k.LocalFree.argtypes = (wintypes.LPVOID,)
+        k.LocalFree.restype = wintypes.LPVOID
+        a = ctypes.WinDLL('advapi32', use_last_error=True)
+        a.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = (
+            wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID), wintypes.LPVOID)
+        a.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+        self._k, self._a = k, a
 
     def create_mutex(self, name):
-        """-> (handle or None, last error)."""
-        self._ctypes.set_last_error(0)
-        h = self._k.CreateMutexW(None, False, name)
-        return (h or None), self._ctypes.get_last_error()
+        """Create or open the named mutex for SYNCHRONIZE only, with MUTEX_SDDL if it is new.
+        -> (handle or None, last error)."""
+        ctypes = self._ctypes
+        sd = ctypes.c_void_p()
+        if not self._a.ConvertStringSecurityDescriptorToSecurityDescriptorW(MUTEX_SDDL, 1, ctypes.byref(sd), None):
+            # Default DACL then: later copies of other users may get access denied, which still counts as
+            # "another copy" (fail closed), never as free.
+            self._log('instance guard: security descriptor not built, error %s; default DACL'
+                      % ctypes.get_last_error())
+            sd = ctypes.c_void_p()
+        sa = self._SA(ctypes.sizeof(self._SA), sd, False)
+        try:
+            ctypes.set_last_error(0)
+            h = self._k.CreateMutexExW(ctypes.byref(sa), name, 0, SYNCHRONIZE)
+            return (h or None), ctypes.get_last_error()
+        finally:
+            if sd.value:
+                self._k.LocalFree(sd)
 
     def wait(self, handle):
         return self._k.WaitForSingleObject(handle, 0)
@@ -84,13 +118,14 @@ class _Kernel32:
 
 
 def _acquire_windows(name, log, kernel32):
-    k = kernel32 if kernel32 is not None else _Kernel32()
+    k = kernel32 if kernel32 is not None else _Kernel32(log)
     full = mutex_name(name, 'Global')
     h, err = k.create_mutex(full)
     if h is None and err == ERROR_ACCESS_DENIED:
-        log('instance guard: %s refused (access denied), using the session mutex' % full)
-        full = mutex_name(name, 'Local')
-        h, err = k.create_mutex(full)
+        # The mutex exists (only a live holder keeps it), made in a security context this copy cannot open:
+        # another copy runs. Never take another, empty object instead.
+        log('instance guard: %s exists but access is denied; another copy holds it' % full)
+        return None
     if h is None:
         log('instance guard: CreateMutexW(%s) failed, error %s; treated as another copy' % (full, err))
         return None
