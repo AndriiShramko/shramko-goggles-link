@@ -3,7 +3,7 @@ Timeouts in these runs: no client 3 ticks, first client 5, stall 4 (the script's
 import pytest
 
 from watchdog_harness import (ADDR, BYTE, ENFORCING, FLOWING, PERMISSIVE, WD_PID_OTHER, Goggles, drop_client_at,
-                              find_sh)
+                              find_sh, pc_blocked_at)
 
 pytestmark = pytest.mark.skipif(find_sh() is None, reason='no POSIX shell on this machine')
 
@@ -203,3 +203,20 @@ def test_stop_request_wins_over_keepalive(tmp_path):
     g.hook('touch "$ROOT/tmp/natartos_watchdog.alive"; [ "$1" -eq 3 ] && touch "$ROOT/tmp/natartos_watchdog.stop"\n')
     g.run()
     assert ticks_before_act(g) <= 4 and 'the PC asked to stop' in g.log()
+
+
+# -- round 5, rule B: a read-back mismatch is remembered on the goggles as state 'blocked' --------------
+
+def test_read_back_mismatch_leaves_state_blocked_not_done(tmp_path):
+    g = Goggles(tmp_path)
+    g.put('sim/stuck', '1')
+    g.hook(drop_client_at(2))
+    g.run()
+    assert len(g.writes()) == 1 and g.state() == 'blocked'
+
+
+def test_pc_blocked_state_survives_the_watchdogs_stop(tmp_path):
+    g = Goggles(tmp_path)
+    g.hook(pc_blocked_at(1) + drop_client_at(2))
+    g.run()
+    assert g.writes() == [] and 'kill -9 700' in g.calls() and g.state() == 'blocked'

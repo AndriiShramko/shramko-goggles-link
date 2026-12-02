@@ -165,10 +165,14 @@ restore_selinux() {
         return 0
     fi
     log "SELinux report (read-back mismatch): address=$addr read_back=$b; no second write. Power the goggles off and on"
+    end=blocked
     return 1
 }
 
 act() {
+    # 'blocked' (an SELinux write did not read back; the PC's own or ours below) stays until a restart
+    end=done
+    [ "$(cat "$STATEF" 2>/dev/null)" = blocked ] && end=blocked
     echo acting > "$STATEF"
     log "acting: $1"
     busybox pkill -9 eyepiece_bridge 2>/dev/null
@@ -177,8 +181,8 @@ act() {
     vendor_readonly
     restore_selinux
     rm -f "$STOPF" "$PIDF" "$ALIVEF"
-    echo done > "$STATEF"
-    log "done: the goggles are back in their own state"
+    echo $end > "$STATEF"
+    log "$end: the goggles are back in their own state"
 }
 
 # -- one instance per session ---------------------------------------------------------------------

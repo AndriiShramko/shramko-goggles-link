@@ -62,6 +62,36 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
   - [x] 11.3 gates: whole `tests/` 257 passed (1:43), ruff all checks passed, G3 rc 0 (`window_closed` PASS, no
     traceback), review file `test_t1d_round4.py` 2 passed
   - [ ] 11.4 live smoke r4: PENDING, a separate stage after the next independent review (no live runs here)
+- [ ] 12. Fifth adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round5.py`), lead's rules A and B
+  - [x] 12.1 (major, real) the watchdog acted on its own timer (PC asleep, cable out and back) and its write did
+    not read back; state 'done' before the quit, `stop_by_watchdog` False, the PC wrote the byte again. Fix by
+    the lead's rules instead of the reported path only:
+    **Rule A, one restorer** (verified: `selinux_permissive` is called only through `permissive_guarded`, after
+    `take_guard` started this session's watchdog, in deploy and `--uninstall`; `stop_receiver` is the only way
+    out, from deploy failures, uninstall's finally and the launcher's `stop_once`). `restore_enforcing` lost its
+    `write` parameter and its write branch: it only reads; permissive = `blocked` + RECOVERY. `stop_receiver`
+    lost `by_watchdog`: stop request (`stop_by_watchdog`), then `stop_watchdog` always, then the PC's bridge/UI
+    steps and the read. No normal flow needs the PC write: the only flows that reached it were faults (watchdog
+    did not start, gone, ended, did not finish in 30 s / not 'acting' within 5 s, restore file not delivered);
+    they now print RECOVERY. Residual: slow goggles whose watchdog needs > 5 s to say 'acting' now end in
+    RECOVERY instead of a PC write.
+    **Rule B, blocked remembered**: the watchdog writes state `blocked` instead of `done` after its mismatch, and
+    keeps a `blocked` it finds at the start of `act` (3 lines in `act`/`restore_selinux`); the PC writes
+    `echo blocked > state` once on its permissive-write mismatch (adb error ignored, in-memory flag as before);
+    `WD_STOP` no longer removes the state file (a removed rm); `take_guard` reads the state first: `blocked` +
+    getenforce permissive = `SelinuxWriteMismatch` (launcher: "stopped for safety" + RECOVERY), no write, no
+    watchdog start; `blocked` + enforcing = goes on, `start_watchdog` clears it. `stop_by_watchdog` takes
+    `blocked` as finished. Residual (by the rule's own discriminator): a PC permissive write that did not read
+    back leaves the word enforcing, so the next session cannot tell it from a restart and writes once more (as
+    before round 5); a boot id in the state would close it, not done (new content).
+    Tests `tests/test_one_restorer.py` (8) + 2 in `tests/test_watchdog_sh.py` (harness helper `pc_blocked_at`,
+    `Goggles.state`); NEG OK vs `4fdc427`: 9 of 10 fail (the "restarted since" control passes). 6 old tests
+    that pinned the PC write or the old order rewritten (test_deadman 2, test_deploy_guard 3, test_stock_restore 2:
+    the watchdog holds the restore there now). `tests/fake_adb.py`: watchdog 'blocked', state outlives WD_STOP.
+    Review file: 1 of 2 fails only on its line `adb.watchdog == 'done'`, which encodes the old state value (rule B
+    makes it 'blocked'); with that one word changed both pass
+  - [ ] 12.2 gates: whole `tests/`, ruff, G3
+  - [ ] 12.3 live smoke r4/r5: PENDING, a separate stage after the next independent review (no live runs here)
 
 ## 8. Live smoke after the adversary fixes (from source)
 

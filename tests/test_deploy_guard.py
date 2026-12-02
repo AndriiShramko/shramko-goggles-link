@@ -364,7 +364,8 @@ def test_uninstall_exact_command_list(monkeypatch):
     assert calls == [
         'getprop ro.product.device',                                    # model_gate: first command
         'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
-        wd_state, dg.WD_STOP,                                           # take_guard: no old watchdog runs; end
+        wd_state,                                                       # take_guard: not 'blocked' (round 5)
+        wd_state, dg.WD_STOP,                                           # no old watchdog runs; end
         'rm -f ' + dg.WD_RESTORE, next(c for c in calls if 'setsid sh ' + dg.WD_REMOTE in c),
         wd_state,                                                       # ... this session's watchdog watches
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',
@@ -375,9 +376,9 @@ def test_uninstall_exact_command_list(monkeypatch):
         'mount -o remount,ro /vendor', 'mount',                         # ro and its check
         'getprop ro.product.device',                                    # stop_receiver: the watchdog finishes
         wd_state, dg.WD_STOP_REQUEST, wd_state,
+        dg.WD_STOP,                                                     # ... is ended
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',                 # ... the PC checks
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',
-        dg.WD_STOP,                                                     # ... and ends it
         TMP_RM_WD,                                                      # then its files go
         LS_LEFT,
     ]
@@ -441,12 +442,13 @@ def stopped(adb):
     return '\n'.join(lines)
 
 
-def test_stop_restores_enforcing_once():
+def test_stop_without_a_watchdog_writes_nothing_and_says_recovery():
+    """Round 5, rule A: only the watchdog restores; with none left the PC reads permissive, writes nothing."""
     adb = uninstall_adb()
     permissive_wrote(adb)
     log = stopped(adb)
-    assert adb.devmem_writes() == [f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01']
-    assert adb._enforcing() and 'set back to enforcing' in log and dg.STAYS_ON in log
+    assert adb.devmem_writes() == [] and not adb._enforcing() and dg.SESSION['blocked']
+    assert 'RECOVERY-TEXT' in log and dg.STAYS_ON in log
     assert adb.calls[0] == 'getprop ro.product.device'
     assert adb.calls[1] == f'cat {dg.WD_STATE} 2>/dev/null'           # no watchdog runs: the PC stop
     assert adb.calls[2] == dg.WD_STOP
@@ -469,14 +471,17 @@ def test_stop_no_write_when_preread_is_not_what_we_wrote():
     assert adb.devmem_writes() == [] and 'nothing written' in log
 
 
-def test_stop_readback_mismatch_one_write_recovery_no_raise():
+def test_stop_after_the_watchdogs_mismatch_no_write_recovery_no_raise():
     adb = uninstall_adb()
     permissive_wrote(adb)
     adb.stuck.add(KNOWN_ADDR + 1)
+    adb.watchdog = 'watching'
+    dg.write_restore(adb)
     log = stopped(adb)
-    assert len(adb.devmem_writes()) == 1 and 'RECOVERY-TEXT' in log and dg.SESSION['blocked']
-    stopped(adb)                                    # a second stop never writes again
-    assert len(adb.devmem_writes()) == 1
+    assert adb.devmem_writes() == [] and adb.wd_writes == 1 and adb.watchdog == 'blocked'
+    assert 'RECOVERY-TEXT' in log and dg.SESSION['blocked']
+    stopped(adb)                                    # a second stop never writes either
+    assert adb.devmem_writes() == [] and adb.wd_writes == 1
 
 
 def test_stop_never_raises():

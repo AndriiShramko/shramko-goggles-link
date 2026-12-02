@@ -42,8 +42,9 @@ UNVERIFIED_ADDRS = [0x17e6888]
 # 4 bytes at selinux_state read as a 32-bit word: disabled=0, enforcing=1/0, checkreqprot=0, initialized=1.
 SELINUX_ENFORCING = 0x01000100
 SELINUX_PERMISSIVE = 0x01000000
-# What this process did to SELinux; stage 7 restores enforcing only from here. 'blocked' is set after
-# a read-back mismatch: from then on this process never writes /dev/mem again.
+# What this process did to SELinux; the watchdog's restore file and the stop's check use it (only the
+# watchdog writes enforcing, round 5). 'blocked' is set after a read-back mismatch: from then on this
+# process never writes /dev/mem again.
 # selinux_wrote: this session owes the restore to enforcing (it wrote permissive, or found the goggles
 # already permissive at a checked address). unrestorable: permissive at start, address not checkable.
 SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'receiver_started': False,
@@ -394,6 +395,10 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
         if back != 0:
             SESSION['blocked'] = True
             _owed()                     # blocked: the restore file goes away (no write after a mismatch)
+            try:                        # remembered on the goggles until they restart (round 5, rule B)
+                adb.shell(f'echo blocked > {WD_STATE}')
+            except Exception:  # noqa: BLE001 - the in-memory flag still blocks this session
+                pass
             rep['read_back'] = _hex(back, 2)
             log('SELinux report (read-back mismatch): ' + _report_line(rep))
             log(notices.RECOVERY or 'Power the goggles off and on.')
@@ -625,7 +630,7 @@ def deploy(adb, log=print, warn=None):
         finally:
             vendor_readonly(adb, log=log, warn=warn)
     except BaseException:
-        stop_receiver(adb, log=log, warn=warn)   # nothing injected yet: the watchdog or the PC sets enforcing back
+        stop_receiver(adb, log=log, warn=warn)   # nothing injected yet: the watchdog sets enforcing back
         raise
     try:
         log('[5/6] inject loader into dji_glasses...')
@@ -695,7 +700,9 @@ WD_STOP = ('W=; for p in $(pidof sh); do [ "$p" != "$$" ] && case "$(tr "\\0" " 
            'in *natartos_watchdo[g].s[h]*) W="$W $p";; esac; done; '
            'if [ -n "$W" ]; then i=0; while [ $i -lt 30 ] && [ "$(cat ' + WD_STATE + ' 2>/dev/null)" = acting ] '
            '&& kill -0 $W 2>/dev/null; do sleep 1; i=$((i+1)); done; kill -9 $W 2>/dev/null; fi; '
-           f'rm -f {TMP}/natartos_watchdog.pid {WD_STOPF} {WD_RESTORE} {WD_STATE} {WD_ALIVEF}; echo watchdog_stopped')
+           f'rm -f {TMP}/natartos_watchdog.pid {WD_STOPF} {WD_RESTORE} {WD_ALIVEF}; echo watchdog_stopped')
+# WD_STOP leaves the state file (round 5, rule B): a 'blocked' must outlive the session; take_guard reads it
+# first and start_watchdog clears it.
 INJECT_PID = TMP + '/natartos_inject.pid'
 # Read-only: the init service state, our inject loops (the [t] keeps this command from matching its own
 # shell) and every dji_glasses as 'ours' (our files mapped) or 'stock'.
@@ -770,15 +777,13 @@ class UninstallFailed(SystemExit):
     """--uninstall finished its commands but `ls` still shows some of our files."""
 
 
-def restore_enforcing(adb, log=print, warn=None, write=True):
-    """Set SELinux back to enforcing when this session owes it (stage 4 rule): it wrote permissive, or
-    found the goggles already permissive at a checked address (D3). The address is the one SESSION
-    recorded, the 4 bytes read right before must be SELINUX_PERMISSIVE, then one single-byte write and
-    a read-back. A mismatch never triggers another write. When the restore is owed but cannot be done
-    the RECOVERY text goes to `log` and `warn` (the console). Returns True if enforcing was written
-    and read back. write=False (the watchdog already did its stop, round-4 review): read only; if the
-    word still reads permissive the watchdog's write did not take, so the session is blocked and nothing
-    is written (one writer; a read-back mismatch never triggers another write)."""
+def restore_enforcing(adb, log=print, warn=None):
+    """Check that SELinux is back to enforcing when this session owed it (it wrote permissive, or found
+    the goggles already permissive at a checked address, D3). Read only (round-5 review, rule A: one
+    restorer): every session that owes the restore started a watchdog first (take_guard), and only the
+    watchdog writes enforcing. If the word at the recorded address still reads permissive (the watchdog
+    is gone, ended before acting, did not finish in time, or its write did not read back) the session is
+    blocked and the RECOVERY text goes to `log` and `warn` (the console); nothing is written. Returns False."""
     addr = SESSION['selinux_addr']
     if not SESSION['selinux_wrote'] or addr is None:
         if SESSION.get('unrestorable'):
@@ -805,21 +810,10 @@ def restore_enforcing(adb, log=print, warn=None, write=True):
             return False
         _recovery(log, warn, 'SELinux stays permissive: its state did not read as expected, so it was not touched.')
         return False
-    if not write:
-        SESSION['blocked'] = True
-        log(f'SELinux report (nothing written): address={_hex(addr)} still reads permissive after the watchdog\'s stop')
-        _recovery(log, warn, 'SELinux: the watchdog\'s write to set it back did not take; the PC writes nothing.')
-        return False
-    adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x01')
-    back = _devmem_read(adb, addr + 1, 8)
-    if back != 1:
-        SESSION['blocked'] = True
-        log(f'SELinux report (read-back mismatch on restore): address={_hex(addr)}, read_back={_hex(back, 2)}')
-        _recovery(log, warn, 'SELinux: the write to set it back did not read back; no second write is made.')
-        return False
-    SESSION['selinux_wrote'] = False
-    log(f'      SELinux state at {_hex(addr)} set back to enforcing')
-    return True
+    SESSION['blocked'] = True
+    log(f'SELinux report (nothing written): address={_hex(addr)} still reads permissive after the stop')
+    _recovery(log, warn, 'SELinux: the watchdog on the goggles did not set it back; the PC writes nothing.')
+    return False
 
 
 def stop_watchdog(adb):
@@ -863,7 +857,17 @@ def start_watchdog(adb, log=print, warn=None):
 def take_guard(adb, want_sha, log=print, warn=None):
     """Deploy and --uninstall, before their SELinux step: an earlier run's watchdog that still watches
     finishes its own stop first (it owes that run's restore; round-2 review: killing it first left nobody
-    owing it), then it is ended and this session's watchdog is pushed (hash-checked) and started."""
+    owing it), then it is ended and this session's watchdog is pushed (hash-checked) and started.
+    First of all (round 5, rule B) the state file is read before anything here clears it: 'blocked' (an
+    SELinux write of an earlier session did not read back) with SELinux still permissive = the goggles were
+    not restarted since: this session writes nothing and stops with the power-cycle text. 'blocked' with
+    enforcing = restarted since; start_watchdog clears the stale value."""
+    if adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip() == 'blocked':
+        if _selinux_is_permissive(adb):
+            SESSION['blocked'] = True
+            raise SelinuxWriteMismatch('an earlier SELinux write on these goggles did not read back and they '
+                                       'have not been restarted since; nothing was written')
+        log('      an earlier SELinux write did not read back, but the goggles were restarted since')
     stop_by_watchdog(adb, log=log)
     stop_watchdog(adb)
     push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
@@ -907,8 +911,9 @@ def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
     for i in range(int(wait_s)):
         time.sleep(1)
         st = wd_state()
-        if st == 'done':
-            log('      the watchdog on the goggles stopped the receiver and set their own state back')
+        if st in ('done', 'blocked'):
+            log('      the watchdog on the goggles stopped the receiver and set their own state back' if st == 'done'
+                else '      the watchdog on the goggles stopped the receiver; its SELinux write did not read back')
             return True
         if st not in ('watching', 'acting') or (st == 'watching' and i >= WD_REACT_S):
             break       # a living watchdog is 'acting' within 1-2 s; 'watching' left by a power-off is stale
@@ -918,10 +923,10 @@ def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
 
 def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True):
     """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first). The watchdog does the stop
-    (stop_by_watchdog) while it still guards the goggles; then the PC checks each part and does what is
-    left: stop the bridge, the goggles' own dji_glasses (restore_stock_ui), enforcing if still owed
-    (read-before-write: after the watchdog it reads enforcing and writes nothing). When the watchdog did
-    not finish it is ended first (one SELinux writer at a time), else its files are cleared last.
+    (stop_by_watchdog) while it still guards the goggles, whether or not it acted already on its own timer;
+    then it is ended and the PC checks each part and does what is left: stop the bridge, the goggles' own
+    dji_glasses (restore_stock_ui), and it reads SELinux (restore_enforcing: never a write; permissive
+    still = blocked, RECOVERY).
     receiver_started goes False only after the stop, so a close during the stop still sends the request.
     Never raises (it runs in a finally). Safe to call more than once. Returns 'finished' when every step
     ran and no SELinux restore is still owed (--uninstall removes the watchdog's files only then), else
@@ -930,17 +935,15 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
     finished = 'left'
     try:
         model_gate(adb)
-        by_watchdog = restore_selinux and stop_by_watchdog(adb, log=log)
-        if not by_watchdog:
-            stop_watchdog(adb)
+        if restore_selinux:
+            stop_by_watchdog(adb, log=log)
+        stop_watchdog(adb)      # finished or not: from here no watchdog acts beside the PC's checks
         finished = 'ended'      # the watchdog did its stop and exited, or it was ended: nobody acts any more
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         log('      bridge stopped')
         restore_stock_ui(adb, log=log, warn=warn)
-        if restore_selinux:     # one SELinux writer: after the watchdog's stop the PC only reads (round 4)
-            restore_enforcing(adb, log=log, warn=warn, write=not by_watchdog)
-        if by_watchdog:
-            stop_watchdog(adb)
+        if restore_selinux:     # one restorer, the watchdog (round 5, rule A): the PC only reads
+            restore_enforcing(adb, log=log, warn=warn)
         SESSION['receiver_started'] = False
         if not (restore_selinux and SESSION['selinux_wrote']):
             finished = 'finished'

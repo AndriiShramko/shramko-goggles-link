@@ -126,6 +126,10 @@ class Goggles:
     def tcp(self, client):
         self.put('proc/net/tcp', TCP_HEAD + LISTEN + (CLIENT if client else ''))
 
+    def state(self):
+        """natartos_watchdog.state: watching / acting / done / blocked (round 5, rule B)."""
+        return (self.read('tmp/natartos_watchdog.state') or '').strip()
+
     def hook(self, body):
         """Shell run at every tick with $1 = tick; $ROOT is the goggles folder."""
         self.put('sim/hook.sh', body)
@@ -164,3 +168,10 @@ FLOWING = 'r=$(sed -n "s/^rchar: //p" "$ROOT/proc/300/io" 2>/dev/null); [ -n "$r
 def drop_client_at(tick):
     return (FLOWING + f'if [ "$1" -ge {tick} ]; then head -2 "$ROOT/proc/net/tcp" > "$ROOT/proc/net/tcp.n"; '
             'mv "$ROOT/proc/net/tcp.n" "$ROOT/proc/net/tcp"; fi\n')
+
+
+def pc_blocked_at(tick):
+    """The PC's own SELinux write did not read back at `tick`: deploy removes the restore file and writes
+    'blocked' into the state file of the running watchdog (round 5, rule B)."""
+    return (f'if [ "$1" -eq {tick} ]; then rm -f "$ROOT/tmp/natartos_watchdog.restore"; '
+            'echo blocked > "$ROOT/tmp/natartos_watchdog.state"; fi\n')

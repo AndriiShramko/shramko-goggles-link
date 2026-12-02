@@ -170,14 +170,14 @@ def test_watchdog_not_starting_warns_on_console(monkeypatch):
     assert len(said) == 1 and 'watchdog' in said[0] and 'powered off' in said[0]
 
 
-def test_quit_lets_the_watchdog_stop_and_clears_it_last():
+def test_quit_lets_the_watchdog_stop_then_ends_it_before_the_pc_checks():
     adb = uninstall_adb()
     adb.watchdog = 'watching'
     dg.SESSION.update(receiver_started=True)
     dg.stop_receiver(adb, log=lambda s: None)
-    assert adb.wd_stop_requests == 1 and adb.watchdog is None
+    assert adb.wd_stop_requests == 1 and adb.watchdog == 'done'          # WD_STOP leaves the state file
     assert adb.calls.index(dg.WD_STOP_REQUEST) < adb.calls.index(dg.WD_STOP)
-    assert adb.calls.index('busybox pkill -9 eyepiece_bridge 2>/dev/null') < adb.calls.index(dg.WD_STOP)
+    assert adb.calls.index(dg.WD_STOP) < adb.calls.index('busybox pkill -9 eyepiece_bridge 2>/dev/null')
     assert dg.SESSION['receiver_started'] is False
 
 
@@ -188,15 +188,15 @@ def test_quit_without_a_watchdog_falls_back_to_the_pc_stop():
     assert adb.calls.index(dg.WD_STOP) < adb.calls.index('busybox pkill -9 eyepiece_bridge 2>/dev/null')
 
 
-def test_watchdog_that_does_not_finish_is_ended_before_the_pc_writes(monkeypatch):
-    """One SELinux writer at a time: the PC restores only after the watchdog is ended."""
+def test_watchdog_that_does_not_finish_is_ended_and_the_pc_writes_nothing(monkeypatch):
+    """Round 5, rule A: one restorer. A watchdog that does not finish is ended; the PC only reads."""
     adb = uninstall_adb()
     permissive_wrote(adb)
     adb.watchdog, adb.wd_stuck = 'watching', True
-    dg.stop_receiver(adb, log=lambda s: None)
-    w1 = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01'
-    assert adb.wd_stop_requests == 1 and adb.devmem_writes() == [w1] and adb._enforcing()
-    assert adb.calls.index(dg.WD_STOP) < adb.calls.index(w1)
+    lines = []
+    dg.stop_receiver(adb, log=lines.append)
+    assert adb.wd_stop_requests == 1 and adb.devmem_writes() == [] and not adb._enforcing()
+    assert dg.SESSION['blocked'] and any('RECOVERY' in ln for ln in lines)
 
 
 class Gone(BaseException):
