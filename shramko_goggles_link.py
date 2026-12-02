@@ -15,7 +15,7 @@ Run it and it does the rest, whatever the PC looks like:
 
     python shramko_goggles_link.py            # the normal run
     python shramko_goggles_link.py --selfcheck
-    python shramko_goggles_link.py --goggles Goggles3-<serial>   # several DJI devices on USB
+    python shramko_goggles_link.py --goggles <name>   # several DJI devices on USB; name as --selfcheck prints it
 
 AGPL-3.0-or-later.
 """
@@ -156,7 +156,8 @@ def check_argv(argv):
 def usage():
     return (f'Shramko Goggles Link {__version__}\n'
             '  (no options)              the normal run: service mode, receiver install, picture\n'
-            '  --goggles <name>          which DJI device to use when several are on USB (see --selfcheck)\n'
+            '  --goggles <name>          which DJI device to use when several are on USB: the name\n'
+            '                            --selfcheck prints, e.g. Goggles3-753XN9N702FSPF\n'
             '  --selfcheck               list the DJI devices on USB, change nothing\n'
             '  --scan-report             read-only SELinux report for a bug report\n'
             '  --uninstall               remove the receiver files from the goggles\n'
@@ -538,6 +539,33 @@ def not_goggles3_text(bus_name, code):
             '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
 
 
+def adb_wait_text(adb, winpnp):
+    """Why service mode did not come up after the wait: what was looked for and what was seen."""
+    seen = getattr(adb, 'seen', None) or {}
+    want = os.environ.get('SHRAMKO_GOGGLES')
+    rows = seen.get('adb') or []
+    g3 = [s for s, st, p in rows if p == 'e3t_zv902']
+    if not want and not g3:
+        return ('The goggles are in service mode but Windows did not attach them.\n'
+                '  Unplug the USB cable, plug it in again and run this program again.')
+    bus = seen.get('bus')
+    if bus is None:
+        try:
+            bus = [(d['bus_name'] or d['instance_id'], winpnp.mode(d['nodes'])) for d in winpnp.dji_devices()]
+        except Exception as e:  # noqa: BLE001 - the message must still come out
+            log_only('listing the bus for the message failed: %r' % e)
+            bus = []
+    lines = ['The goggles were not found in service mode.',
+             '  Looked for: %s' % (want or 'one DJI Goggles 3 (no --goggles given)'),
+             '  On USB: %s' % (', '.join('%s (%s mode)' % b for b in bus) or 'no DJI device'),
+             '  Over adb: %s' % (', '.join('%s %s product=%s' % (s, st, p or '?') for s, st, p in rows) or 'nothing')]
+    if g3 and want:
+        lines.append('  A DJI Goggles 3 answers over adb, but it could not be tied to %s: that name must be\n'
+                     '  the only Goggles 3 in service mode. Check the name with --selfcheck.' % want)
+    lines.append('  Unplug the USB cable, plug it in again and run this program again.')
+    return '\n'.join(lines)
+
+
 def _bind_allowed(nodes):
     """Service-mode driver setup only on a device PnP calls Goggles 3 or cannot classify."""
     import winpnp
@@ -569,6 +597,12 @@ def reach_service_mode(adb, first=True):
                 return
             nodes = winpnp.list_goggles()
         except device_profiles.TwoGoggles as e:
+            want = os.environ.get('SHRAMKO_GOGGLES')
+            if want:        # adb cannot tell two Goggles 3 apart: never a guess (device-safety rule)
+                raise Fatal(f'Two or more DJI Goggles 3 are connected: {", ".join(e.names)}.\n'
+                            f'  In service mode this program cannot tell which of them is {want}.\n'
+                            f'  Unplug the other goggles (or switch them off) and run again with --goggles {want}.'
+                            ) from None
             raise Fatal(f'Two or more DJI Goggles 3 are connected: {", ".join(e.names)}.\n'
                         f'  Run again with --goggles <name> to choose one, e.g. --goggles {e.names[0]}') from None
         m = winpnp.mode(nodes)
@@ -609,8 +643,7 @@ def reach_service_mode(adb, first=True):
                 adb.kill_server()      # a stale adb server sometimes misses a new device
             if waited > 150:
                 log_only(winpnp.describe(nodes))
-                raise Fatal('The goggles are in service mode but Windows did not attach them.\n'
-                            '  Unplug the USB cable, plug it in again and run this program again.')
+                raise Fatal(adb_wait_text(adb, winpnp))
             time.sleep(1.0)
             continue
         # stock mode: send the enable command over the control interface

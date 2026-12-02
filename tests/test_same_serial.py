@@ -38,8 +38,14 @@ def test_adb_picks_goggles3_by_transport_when_serials_match(order, monkeypatch):
 
 
 @pytest.mark.parametrize('order', [[G3, INTEGRA], [INTEGRA, G3]], ids=['g3_first', 'integra_first'])
-def test_goggles_flag_with_the_shared_serial_still_takes_only_zv902(order, monkeypatch):
-    monkeypatch.setenv('SHRAMKO_GOGGLES', f'Goggles3-{SERIAL}')
+def test_goggles_flag_with_the_bus_name_still_takes_only_zv902(order, monkeypatch):
+    import fake_pnp
+    import winpnp
+    bus = fake_pnp.adb_mode(SERIAL, 'Goggles3-753XN9N702FSPF', 'G3') + \
+        fake_pnp.adb_mode('5&1F10FE4B&0&1', 'e3t-5VPDKCA00399NQ', 'INT')
+    monkeypatch.setenv('SHRAMKO_GOGGLES', 'Goggles3-753XN9N702FSPF')
+    monkeypatch.setattr(dg, 'PNP_LIST', True)
+    monkeypatch.setattr(winpnp, 'usb_nodes', lambda present=True: bus)
     monkeypatch.setattr(dg.Adb, '_run', real_adb(order, []))
     a = dg.Adb('adb')
     assert a.find_goggles() == SERIAL and a.transport == '7'

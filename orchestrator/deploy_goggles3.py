@@ -59,12 +59,23 @@ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 ADB_ENV = dict(os.environ, ADB_MDNS='0')
 
 
-def wanted_serial():
-    """USB serial chosen with --goggles Goggles3-<serial> (env SHRAMKO_GOGGLES), or None."""
-    name = os.environ.get('SHRAMKO_GOGGLES', '').strip()
-    if '-' not in name:
-        return None
-    return name.rsplit('-', 1)[1].strip() or None
+def wanted_bus_name():
+    """Bus name chosen with --goggles <name as --selfcheck prints it> (env SHRAMKO_GOGGLES), or None.
+
+    It is a bus name, not an adb serial: the serial inside it ('Goggles3-753XN9N702FSPF') is not
+    what adb reports (987654321ABCDEF, shared with the Integra; G8 run 3, train-1-t1e)."""
+    return os.environ.get('SHRAMKO_GOGGLES', '').strip() or None
+
+
+PNP_LIST = os.name == 'nt'      # winpnp lists the USB bus only on Windows
+NAME_NOT_CHECKED = ('Note: --goggles {want} cannot be checked against the USB devices on this system; the one '
+                    'DJI Goggles 3 found over adb is used (two would be refused).')
+_NAME_UNCHECKED_SAID = set()
+
+
+def _could_be_goggles3(dev):
+    """A bus device that may be a Goggles 3: named one, or a 'goggles' name PnP cannot classify."""
+    return dev['verdict'] == 'zv902' or (dev['verdict'] == 'unknown' and dev['kind'] == 'goggles')
 
 
 def find_adb(explicit=None):
@@ -146,24 +157,54 @@ class Adb:
 
         Device-safety rule 2: a serial is taken only if `getprop ro.product.device` is exactly
         e3t_zv902; names in `adb devices -l` and running processes are never a reason (an Integra
-        or Goggles 2 in ADB mode answers to 'dji' too). With --goggles Goggles3-<serial>
-        (SHRAMKO_GOGGLES) only that serial is taken; two Goggles 3 without it raise
-        device_profiles.TwoGoggles. That the USB serial in the bus name equals the adb serial
-        is NOT a way to tell devices apart: the Goggles 3 and the Integra report the same serial
-        (G8, train-1-fix D9), so the device is pinned by its adb transport id from then on."""
+        or Goggles 2 in ADB mode answers to 'dji' too). Two Goggles 3 raise
+        device_profiles.TwoGoggles. With --goggles <bus name> (SHRAMKO_GOGGLES) see
+        _tie_to_bus_name. The USB serial is NOT a way to tell devices apart: the Goggles 3 and the
+        Integra report the same serial (G8, train-1-fix D9), so the device is pinned by its adb
+        transport id from then on. What was seen stays in self.seen for the waiting message."""
         g3 = []
+        self.seen = {'adb': [], 'bus': None, 'want': wanted_bus_name()}
         for s, st, d in self.devices():
             t = self._transport_of(d)
-            if st == 'device' and self.product_of(s, t) == GOGGLES3_PRODUCT:
+            product = self.product_of(s, t) if st == 'device' else ''
+            self.seen['adb'].append((s, st, product))
+            if product == GOGGLES3_PRODUCT:
                 g3.append((s, t))
-        want = wanted_serial()
-        if want:
-            g3 = [g for g in g3 if g[0].lower() == want.lower()]
+        if self.seen['want'] and g3:
+            g3 = self._tie_to_bus_name(self.seen['want'], g3)
         if len(g3) > 1:
             import device_profiles
             raise device_profiles.TwoGoggles(f'Goggles3-{s}' for s, _t in g3)
         self.serial, self.transport = g3[0] if g3 else (None, None)
         return self.serial
+
+    def _tie_to_bus_name(self, want, g3):
+        """The adb Goggles 3 that is the USB device named `want`, as a list: [] or [(serial, transport)].
+
+        No property readable over adb is proven to carry the serial of the bus name, and the adb
+        serial is shared (987654321ABCDEF on a Goggles 3 and an Integra alike), so the tie is by
+        exclusion: taken only when exactly one adb device says e3t_zv902, exactly one bus device
+        carries the wanted name (matched as winpnp.pick_device does), that one is in ADB mode, and
+        no other bus device that could be a Goggles 3 is in ADB mode. Anything ambiguous raises
+        device_profiles.TwoGoggles (never a guess); a named device not in ADB mode gives []."""
+        import device_profiles
+        import winpnp
+        if not PNP_LIST:
+            # no PnP list here: only the single-zv902 rule holds; two are refused below as before.
+            # The name cannot be checked: say so once (adversary review), do not ignore it silently.
+            if want not in _NAME_UNCHECKED_SAID:
+                _NAME_UNCHECKED_SAID.add(want)
+                print(NAME_NOT_CHECKED.format(want=want), flush=True)
+            return g3
+        devs = [d for d in winpnp.dji_devices() if d['kind'] != 'other']
+        in_adb = [d for d in devs if winpnp.mode(d['nodes']) == 'adb']
+        self.seen['bus'] = [(d['bus_name'] or d['instance_id'], winpnp.mode(d['nodes'])) for d in devs]
+        named = [d for d in devs if winpnp._chosen(d, want, None)]
+        rivals = [d for d in in_adb if _could_be_goggles3(d)]
+        if len(g3) > 1 or len(named) > 1 or len(rivals) > 1:
+            names = [d['bus_name'] or d['instance_id'] for d in (rivals if len(rivals) > 1 else named)]
+            raise device_profiles.TwoGoggles(names or [f'Goggles3-{s}' for s, _t in g3])
+        return g3 if len(named) == 1 and rivals == named else []
 
     def online(self):
         return bool(self.find_goggles())

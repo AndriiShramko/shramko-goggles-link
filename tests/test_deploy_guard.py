@@ -647,10 +647,11 @@ def test_find_goggles_two_zv902_needs_goggles_flag(monkeypatch):
     monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
     with pytest.raises(device_profiles.TwoGoggles):
         dg.Adb('adb').find_goggles()
-    monkeypatch.setenv('SHRAMKO_GOGGLES', 'Goggles3-G3OTHER')
-    assert dg.Adb('adb').find_goggles() == 'G3OTHER'
-    monkeypatch.setenv('SHRAMKO_GOGGLES', 'Goggles3-NOTHERE')
-    assert dg.Adb('adb').find_goggles() is None
+    # --goggles names a bus device, never an adb serial: two zv902 over adb stay a refusal (t1-e)
+    for name in ('Goggles3-G3OTHER', 'Goggles3-NOTHERE'):
+        monkeypatch.setenv('SHRAMKO_GOGGLES', name)
+        with pytest.raises(device_profiles.TwoGoggles):
+            dg.Adb('adb').find_goggles()
 
 
 def launcher(monkeypatch, adb, stream):
