@@ -4,7 +4,7 @@ Timeouts in these runs: no client 3 ticks, first client 5, stall 4, no keep-aliv
 import pytest
 
 from watchdog_harness import (ADDR, ALIVE, BYTE, ENFORCING, FLOWING, PERMISSIVE, WD_PID_OTHER, Goggles,
-                              drop_client_at, find_sh, pc_blocked_at)
+                              bridge_back_at, bridge_gone_at, drop_client_at, find_sh, pc_blocked_at)
 
 pytestmark = pytest.mark.skipif(find_sh() is None, reason='no POSIX shell on this machine')
 
@@ -265,3 +265,110 @@ def test_gap_of_15_s_that_ends_is_logged_once_and_does_not_act(tmp_path):
     g.run(WD_MAX_TICKS=50, WD_ALIVE_LOST=30)
     assert not any(c.startswith('busybox pkill') for c in g.calls())
     assert g.log().count('keep-alive back after') == 1 and 'keep-alive back after 18 s' in g.log()
+
+
+# -- lane p131-b: the receiver runs with -b (holds the goggles' buttons) and ends itself on Back ------------
+HUNG_WARNING = 'WARNING: the receiver did not end; the goggles buttons may stay held until power-off'
+# deploy: the receiver running at the watchdog's start (pid 300) is an earlier one; deploy kills it and
+# starts this session's at [6/6]. Only a receiver that started after the watchdog arms "receiver ended".
+DEPLOY_RESTART = bridge_gone_at(1) + bridge_back_at(2)
+STALE_CLIENT_DROPS_AT_3 = ('[ "$1" -ge 3 ] && { head -2 "$ROOT/proc/net/tcp" > "$ROOT/t.n"; '
+                           'mv "$ROOT/t.n" "$ROOT/proc/net/tcp"; }\n')
+
+
+def test_earlier_receiver_with_a_stale_client_killed_by_deploy_never_arms_the_rule(tmp_path):
+    """Review b r1 #1: an earlier receiver (1.2.0 leftover, a session whose watchdog did not start) still
+    holds an ESTABLISHED connection from a dead PC when this session's watchdog starts. Deploy kills it and
+    starts its own 6 s later under keep-alives: the watchdog must not act in the middle of the deploy."""
+    g = Goggles(tmp_path)
+    g.hook(ALIVE + bridge_gone_at(3) + STALE_CLIENT_DROPS_AT_3 + bridge_back_at(9))
+    g.run(WD_MAX_TICKS=30)
+    assert not any(c.startswith('busybox pkill') for c in g.calls()), g.log()
+    assert g.state() == 'watching' and 'receiver ended' not in g.log()
+
+
+def test_earlier_receiver_with_a_client_that_ends_for_good_never_arms_the_rule(tmp_path):
+    """--uninstall (or a deploy that fails before [6/6]) beside an earlier receiver with a client: that
+    receiver predates the watchdog, so its end is the PC's own doing, never 'the receiver ended'."""
+    g = Goggles(tmp_path)
+    g.hook(ALIVE + bridge_gone_at(3))
+    g.run(WD_MAX_TICKS=30)
+    assert not any(c.startswith('busybox pkill') for c in g.calls()), g.log()
+    assert 'receiver ended' not in g.log()
+
+
+def test_back_on_the_waiting_screen_before_any_client_is_undone_by_the_watchdog(tmp_path):
+    """Adversary b r1 F2: Back while the bridge waits for the PC's first connection ends it with no client
+    ever seen; keep-alives keep every other rule off. The watchdog still brings stock back within seconds."""
+    g = Goggles(tmp_path, client=False)
+    g.hook(ALIVE + bridge_gone_at(1) + bridge_back_at(5) + bridge_gone_at(15))
+    g.run(WD_MAX_TICKS=40)
+    log = g.log()
+    assert 'acting: the receiver ended on the goggles' in log, log[-600:]
+    assert ticks_before_act(g) <= 15 + 3 and g.state() == 'done'
+    assert in_order(g.calls(), ORDER)
+
+
+def test_receiver_ended_acts_within_3_s_while_keepalives_continue(tmp_path):
+    g = Goggles(tmp_path)
+    # deploy kills the earlier receiver (tick 1) and starts this session's (tick 2); client and frames, the
+    # PC's keep-alive every tick; Back at tick 6 ends the receiver
+    g.hook(FLOWING + ALIVE + DEPLOY_RESTART + bridge_gone_at(6))
+    r = g.run()
+    assert r.returncode == 0, r.stderr
+    assert 'acting: the receiver ended on the goggles' in g.log()
+    assert 6 < ticks_before_act(g) <= 6 + 3
+    assert in_order(g.calls(), ORDER)
+    assert g.writes() == [f'busybox devmem {BYTE} 8 0x01'] and g.state() == 'done'
+    assert HUNG_WARNING not in g.log()
+
+
+def test_receiver_ended_acts_when_the_client_goes_with_it(tmp_path):
+    g = Goggles(tmp_path)
+    # the forward's connection closes with the receiver; the PC still sends keep-alives (it reads the end)
+    g.hook(ALIVE + FLOWING + DEPLOY_RESTART + bridge_gone_at(4)
+           + '[ "$1" -ge 4 ] && { head -2 "$ROOT/proc/net/tcp" > "$ROOT/t.n"; mv "$ROOT/t.n" "$ROOT/proc/net/tcp"; }\n')
+    r = g.run()
+    assert r.returncode == 0, r.stderr
+    assert 'acting: the receiver ended on the goggles' in g.log()
+    assert ticks_before_act(g) <= 4 + 3 and g.state() == 'done'
+
+
+def test_receiver_ended_rule_never_fires_before_a_client_deploy_window(tmp_path):
+    """Must-not-act guard (passes on the base too): deploy kills the earlier receiver and starts its own
+    while this session's watchdog watches with no client yet."""
+    g = Goggles(tmp_path, client=False)
+    g.hook(ALIVE + bridge_gone_at(2) + bridge_back_at(5))
+    g.run(WD_MAX_TICKS=30)
+    assert g.ticks() > 30
+    assert not any(c.startswith('busybox pkill') for c in g.calls()) and g.writes() == []
+    assert g.state() == 'watching' and 'receiver ended' not in g.log()
+
+
+def test_receiver_ended_rule_never_fires_in_an_uninstall_session(tmp_path):
+    """--uninstall: take_guard starts a fresh watchdog (no client in this session), then kills the receiver
+    for good; that watchdog must not act on the missing receiver (the uninstall's own stop follows)."""
+    g = Goggles(tmp_path, client=False)
+    g.hook(ALIVE + bridge_gone_at(2))
+    g.run(WD_MAX_TICKS=30)
+    assert g.ticks() > 30
+    assert not any(c.startswith('busybox pkill') for c in g.calls())
+    assert g.state() == 'watching' and 'receiver ended' not in g.log()
+
+
+def test_hung_receiver_warns_once_and_the_restore_still_runs(tmp_path):
+    g = Goggles(tmp_path)
+    g.put('sim/bridge_hung', '1')                           # kill -9 leaves the pid (process stuck in the kernel)
+    g.hook(drop_client_at(2))
+    r = g.run()
+    assert r.returncode == 0, r.stderr
+    log = g.log()
+    assert log.count(HUNG_WARNING) == 1
+    assert log.index(HUNG_WARNING) < log.index('receiver stopped')
+    assert in_order(g.calls(), ORDER)
+    assert sum(c.startswith('busybox pkill') for c in g.calls()) == 1      # never loops on the kill
+    assert g.writes() == [f'busybox devmem {BYTE} 8 0x01'] and g.state() == 'done'
+    lines = g.read('sim/calls').splitlines()
+    pk = next(i for i, c in enumerate(lines) if c.startswith('busybox pkill'))
+    k7 = next(i for i, c in enumerate(lines) if c.startswith('kill -9 700'))
+    assert sum(c.startswith('sleep') for c in lines[pk:k7]) == 2            # the 2 s wait, no more

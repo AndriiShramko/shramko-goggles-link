@@ -7,13 +7,16 @@ them. Importing this module must print nothing and have no side effects. Not leg
 """
 
 # Printed on every start, before any packet or write to the goggles. Asks nothing (no typed
-# answer, no pause): using the program means accepting the terms in line 3. At most 4 lines,
+# answer, no pause): using the program means accepting the terms in line 3. At most 6 lines
+# (lines 5-6: the daily update check, contract 6),
 # each fits a 120-column Windows console. The launcher logs its SHA-256 with the version.
 START = """\
 Shramko Goggles Link {version}. Goggles 3; experimental Goggles 2 / Integra video.
 Goggles 3 uses temporary service mode. Goggles 2 / Integra uses the DJI Virtual Flight screen.
 Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.
-How it works and what to know: {url}"""
+How it works and what to know: {url}
+Once a day this program asks GitHub whether a newer version exists. Nothing about you or your goggles is sent.
+To switch this off, start it with --no-update-check."""
 
 # AGPL section 5(d) notice and source link.
 ABOUT = """\
@@ -58,4 +61,46 @@ To bring the goggles back, in this order:
   4. Contact DJI support.
 """
 
-__all__ = ['ABOUT', 'RECOVERY', 'START', 'UNINSTALL_DONE']
+# Train 1.3.1, contract 4: one running copy per PC. A second copy prints one of these and exits
+# with rc 3; it never touches USB, adb or the goggles.
+ALREADY_RUNNING = """\
+Shramko Goggles Link is already running in another window. This window does
+nothing and closes by itself. To stop the picture, close the other window.
+"""
+
+UNINSTALL_WAITS = """\
+Shramko Goggles Link is still running in another window. Close that window;
+the removal starts here by itself as soon as it is closed.
+"""
+
+# The --uninstall wait ended (10 minutes or Ctrl+C) while the other copy still runs: nothing was removed.
+UNINSTALL_NOT_DONE = """\
+Nothing was removed, because the other window is still open. Close that
+window, then start the removal again.
+"""
+
+# Contract 2 + 4: the bridge ended by Back on the goggles; the launcher stops cleanly with rc 0.
+BACK_STOPPED = """You pressed Back on the goggles: the picture has stopped and the goggles go back
+to their own menu; their own screen comes back in about 15 seconds. To show
+the screen again, start Shramko Goggles Link again.
+"""
+
+# Printed once at a stream start with --goggles-buttons (experimental in 1.3.1); {issues} is the
+# launcher's ISSUES address.
+BUTTONS_EXPERIMENTAL = """\
+--goggles-buttons is experimental: pressing the goggles buttons by finger and
+the power button during the picture have not been tried on real goggles yet.
+If the goggles do not react to their buttons, close this program on the PC:
+that frees them at once. An unplugged USB cable frees them in about a minute,
+and while this program stays open it takes them again when the cable is back.
+Please tell us how it worked: {issues}
+"""
+
+# {mode} is filled by the caller: --selfcheck, --restore-usb or --scan-report.
+BUSY_OTHER_MODE = """\
+Shramko Goggles Link is running in another window, so {mode} was not
+started. Close that window first.
+"""
+
+__all__ = ['ABOUT', 'ALREADY_RUNNING', 'BACK_STOPPED', 'BUSY_OTHER_MODE', 'BUTTONS_EXPERIMENTAL', 'RECOVERY', 'START', 'UNINSTALL_DONE',
+           'UNINSTALL_NOT_DONE', 'UNINSTALL_WAITS']

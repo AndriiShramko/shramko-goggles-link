@@ -84,12 +84,13 @@ def test_old_consent_file_left_alone_and_not_needed(monkeypatch, tmp_path):
 def test_notice_short_with_terms_and_details_url():
     text = sl.start_notice_text()
     lines = text.splitlines()
-    assert 1 <= len(lines) <= 4
+    assert 1 <= len(lines) <= 6                       # lines 5-6: the daily update check (contract 6)
     assert lines[0].startswith(f'Shramko Goggles Link {sl.__version__}.')
     assert any('provided as is' in ln and 'own risk' in ln for ln in lines)
     assert sl.DETAILS == sl.PAGE + 'safety/'
     assert sl.DETAILS == 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/safety/'
-    assert lines[-1].endswith(sl.DETAILS)
+    assert lines[3].endswith(sl.DETAILS)
+    assert lines[-1] == 'To switch this off, start it with --no-update-check.'
     assert '{' not in text and 'yes' not in text.lower().split()
 
 

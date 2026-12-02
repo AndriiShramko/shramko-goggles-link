@@ -34,6 +34,13 @@ Go in this order: switch the goggles off and on; run `--uninstall`; reflash the 
 ### Does a DJI update still work?
 Not verified. Whether a DJI over-the-air update installs with our folder present has not been tested. Run `--uninstall` first.
 
+### What do the goggles' buttons do during the picture?
+By default, as in 1.3.0, the receiver leaves the goggles' buttons alone: the DJI menu is hidden under the picture but still gets the presses, so leave the buttons untouched while the picture is on and stop with the window on the PC. If Back is held for about 2 seconds without the key, the picture stops and the program brings it back by itself in about 35 seconds (seen on real goggles, press sent from the PC). With `--goggles-buttons` (experimental, off by default) the goggles' own buttons belong to the receiver during the picture: the 5D does nothing and the DJI menu gets no presses. **Back** ends the picture: the receiver stops by itself, the program on the PC ends calmly (it does not start the picture again), and the goggles' own screen comes back in about 15 seconds. To show the screen again, start Shramko Goggles Link again. This was checked from the PC with simulated presses; a finger on the buttons and the power button during the picture are not yet tried. If the goggles do not react to their buttons, close the program on the PC or unplug the USB cable, and please tell us how it went in the [issues](https://github.com/AndriiShramko/shramko-goggles-link/issues).
+
+**Versions 1.2.0 and 1.3.0, and 1.3.1 without `--goggles-buttons`, do not hold the buttons.** If you pressed the 5D or other buttons during the picture, DJI's hidden menu may have received those presses and changed a setting of the goggles (for example a display or OSD size). The program cannot undo that. Reset it in the goggles' own settings; which menu item holds it is not verified, so look through the display and OSD settings, or reset the goggles' settings to default as DJI describes.
+
+**One copy per PC.** Run one Shramko Goggles Link window at a time. A second window tells you that another one is running, does nothing and closes by itself (to stop the picture, close the first window).
+
 ### Does it affect my warranty?
 It may affect the DJI warranty, DJI Care Refresh or your DJI account. Your statutory consumer rights against the seller are not changed by this text.
 

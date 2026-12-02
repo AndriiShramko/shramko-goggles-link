@@ -26,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = '1.3.0'
+__version__ = '1.3.1'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -155,9 +155,13 @@ def say(text=''):
 # ---------------------------------------------------------------------------------------------
 
 FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report', '--uninstall', '--once',
-         '--help', '-h'}
+         '--help', '-h',
+         '--no-update-check',             # 1.3.1 contract 6: read by update_notice.at_start (lane d)
+         '--goggles-buttons'}             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
+BUTTONS_FLAG = '--goggles-buttons'
 VALUE_FLAGS = {'--goggles'}
-STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes')  # passed on as --name=value
+STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes',
+                   '--x264-threads')      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
 
 
 def check_argv(argv):
@@ -185,11 +189,70 @@ def usage():
             '  --restore-usb             undo the USB driver change on this PC\n'
             '  --once                    do not wait for the goggles again after the picture ends\n'
             '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
-            '  --idle-minutes=<m>        dim the picture after it has not changed for m minutes\n'
+            '  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
+            '                            more is faster on a weak PC but may break the picture\n'
+            '  --no-update-check         do not look for a newer version on GitHub\n'
+            '  --goggles-buttons         experimental: during the picture the receiver on the goggles\n'
+            '                            takes their buttons, Back on the goggles stops the picture\n'
+            '  --idle-minutes=<m>       dim the picture after it has not changed for m minutes\n'
             '                            (default 10, 0 = never; protects the goggles\' screens)\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
+
+
+# --- 1.3.1 hooks (contracts commit). Each one is a no-op until the lane that provides the other half is merged:
+# lane b `deploy_goggles3.ended_on_goggles` (contract 2), lane d `orchestrator/update_notice.py` (contract 6).
+BACK_STOPPED_TEXT = ('You pressed Back on the goggles: the picture has stopped and the goggles go back to their '
+                     'own menu; their own screen comes back in about 15 seconds. To show the screen again, '
+                     'start Shramko Goggles Link again.')   # contract 4 + lane b2 (G8 H3/H4: 13 s and 15 s)
+READY_STOP = 'Put the goggles on. Leave this window open; close it or press Ctrl+C to stop.'   # as 1.3.0
+READY_STOP_BUTTONS = ('Put the goggles on. Leave this window open; to stop, press Back on the goggles, close this '
+                      'window or press Ctrl+C.')                         # contract 4, only with --goggles-buttons
+
+
+def _update_notice():
+    """Lane d's module (contract 6), or None while it is not part of this build. Never raises."""
+    try:
+        import update_notice
+    except Exception:  # noqa: BLE001
+        return None
+    return update_notice
+
+
+def update_check_at_start(argv):
+    """Contract 6, hook 1: plain stream start only, right after show_start_notice(); never waits, never raises."""
+    un = _update_notice()
+    if un is None:
+        return
+    try:
+        un.at_start(__version__, argv, PAGE, say, log_only)
+    except Exception as e:  # noqa: BLE001
+        log_only('update check: start hook failed: %r' % e)
+
+
+def remember_device(name):
+    """Contract 6, hook 2: the goggles model, where it is known. Never raises."""
+    un = _update_notice()
+    if un is None or not name:
+        return
+    try:
+        un.remember_device(name)
+    except Exception as e:  # noqa: BLE001
+        log_only('update check: remember_device failed: %r' % e)
+
+
+def ended_on_goggles(deploy, adb):
+    """Contract 2: True only when lane b's read-only check says the bridge ended by a Back press.
+    Missing function, error or doubt = False (the 1.3.0 behaviour: wait and redeploy)."""
+    check = getattr(deploy, 'ended_on_goggles', None)
+    if check is None:
+        return False
+    try:
+        return check(adb) is True
+    except Exception as e:  # noqa: BLE001
+        log_only('back stop check failed: %r' % e)
+        return False
 
 
 def notice(text):
@@ -657,6 +720,8 @@ def reach_service_mode(adb, first=True):
         except goggles_usb.NotConnected:
             continue
         except goggles_usb.NotGoggles3 as e:
+            if e.code:
+                remember_device(device_profiles.lookup(e.code).name)    # contract 6, hook 2
             raise Fatal(not_goggles3_text(e.bus_name, e.code)) from None
         except goggles_usb.NoDriver as e:
             if e.verdict not in ('zv902', 'unknown'):     # never a driver change on another model
@@ -777,6 +842,42 @@ def environment_report():
     return '\n'.join(lines)
 
 
+SECOND_COPY_RC = 3        # contract 5: another copy runs; this one touched nothing
+UNINSTALL_WAIT_S = 600    # Q6: --uninstall waits at most 10 min for the other copy to close
+BUSY_MODES = ('--restore-usb', '--selfcheck', '--scan-report')
+
+
+def take_instance_guard(argv):
+    """Lane p131-a: one running copy per PC. Called once in main(), before the first USB, adb or goggles contact.
+
+    Plain start and the busy modes: take the guard or exit with rc 3. --uninstall: wait (touching nothing) until
+    the other copy is gone, at most UNINSTALL_WAIT_S; Ctrl+C or the time-out = rc 3. The guard (an OS object the
+    kernel frees when this process dies) is kept for the process lifetime; no stop path ever reads it.
+    """
+    import instance_guard
+    import notices
+    mode = next((m for m in BUSY_MODES if m in argv), None)
+    if mode is None and '--uninstall' in argv:
+        mode = '--uninstall'
+    guard = instance_guard.acquire(log=log_only)
+    if guard is not None:
+        return guard
+    log_only('another copy of Shramko Goggles Link holds the one-copy guard; mode: %s' % (mode or 'stream'))
+    if mode == '--uninstall':
+        guard = instance_guard.wait_free(UNINSTALL_WAIT_S, lambda: say(notices.UNINSTALL_WAITS.rstrip()),
+                                         log=log_only)
+        if guard is not None:
+            log_only('the other copy is gone; uninstall goes on')
+            return guard
+        log_only('uninstall: stopped waiting for the other copy (time-out or Ctrl+C)')
+        say(notices.UNINSTALL_NOT_DONE.rstrip())     # UNINSTALL_WAITS promised removal; say it did not happen
+    elif mode is None:
+        say(notices.ALREADY_RUNNING.rstrip())
+    else:
+        say(notices.BUSY_OTHER_MODE.replace('{mode}', mode).rstrip())
+    raise SystemExit(SECOND_COPY_RC)
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] == ['--bind-winusb']:
@@ -798,18 +899,21 @@ def main():
             raise SystemExit('--goggles needs the USB name of the goggles (see --selfcheck)')
         os.environ['SHRAMKO_GOGGLES'] = argv[k + 1]     # read by winpnp.pick_device / Goggles.open
     start_log()
+    if '--version' in argv:
+        say(__version__)
+        return
+    take_instance_guard(argv)            # one copy per PC: decided here, before any USB, adb or goggles contact
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
         raise SystemExit(selfcheck())
-    if '--version' in argv:
-        say(__version__)
-        return
 
     import deploy_goggles3 as deploy
     import eyepiece_pc
 
     show_start_notice()                  # printed before any packet or write to goggles; asks nothing
+    if '--scan-report' not in argv and '--uninstall' not in argv:
+        update_check_at_start(argv)      # contract 6, hook 1: plain stream start only
     if os.name == 'nt':
         try:
             import ctypes
@@ -856,6 +960,10 @@ def main():
             raise Fatal(f'Uninstall stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
         return
+    if BUTTONS_FLAG in argv:             # lane b2: one calm line, stream start only
+        import notices
+        say(notices.BUTTONS_EXPERIMENTAL.replace('{issues}', ISSUES).rstrip())
+        log_only('goggles buttons: on (--goggles-buttons, bridge -b)')
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
     stream_args += [a for a in argv if a.startswith(STREAM_PREFIXES)]
     args = eyepiece_pc.parse_args(stream_args)
@@ -870,7 +978,7 @@ def main():
     def on_picture(capture, encoder, fps, stats):
         say()
         say('READY: the goggles are showing your screen (%d frames on their display so far).' % stats['shown'])
-        say('Put the goggles on. Leave this window open; close it or press Ctrl+C to stop.')
+        say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
 
@@ -896,12 +1004,19 @@ def main():
 def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
     """Deploy and stream until the user quits; redeploys after the goggles come back."""
     rounds = 0
+    buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     while True:
         rounds += 1
         reach_service_mode(adb, first=(rounds == 1))
+        if rounds == 1:
+            import device_profiles
+            remember_device(device_profiles.lookup('zv902').name)   # contract 6, hook 2: Goggles 3 confirmed
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
-            deploy.deploy(adb, log=log_only, warn=say)
+            if buttons:
+                deploy.deploy(adb, log=log_only, warn=say, buttons=True)
+            else:
+                deploy.deploy(adb, log=log_only, warn=say)              # the 1.3.0 call
         except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
             import notices
             raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
@@ -914,11 +1029,18 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             raise Fatal('Setting up the receiver in the goggles failed: %s\n'
                         '  Switch the goggles off and on, connect them again and run this program again.\n'
                         '  If it repeats, send us the report file named below - it has the firmware version.' % e)
+        if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
+            say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')
         try:
             eyepiece_pc.run(args, log=say)
             return
         except eyepiece_pc.GogglesLost as e:
+            if buttons and ended_on_goggles(deploy, adb):   # contract 2: Back on the goggles = a normal stop
+                import notices
+                say()
+                say((getattr(notices, 'BACK_STOPPED', '') or BACK_STOPPED_TEXT).rstrip())
+                return                                   # main()'s finally: stop_once() does the checked stop
             say()
             say('The connection to the goggles ended (%s).' % e)
             if '--once' in argv:
@@ -987,7 +1109,14 @@ def run():
         log_only(traceback.format_exc())
         say('\nUnexpected problem: %s' % e)
     _stop_bundled_adb()
-    if code and sys.argv[1:2] != ['--bind-winusb']:
+    if code == SECOND_COPY_RC and sys.argv[1:2] != ['--bind-winusb']:
+        # contract 5: nothing went wrong here; no report hint, nothing to press; an own window closes by itself
+        if _owns_console():
+            try:
+                time.sleep(10)
+            except KeyboardInterrupt:
+                pass
+    elif code and sys.argv[1:2] != ['--bind-winusb']:
         if LOG['path']:
             say('\nA report of this run was saved here:\n  %s' % LOG['path'])
             say('If it keeps happening, send that file to us: %s' % ISSUES)
