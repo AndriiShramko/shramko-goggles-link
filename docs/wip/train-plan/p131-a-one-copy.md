@@ -107,9 +107,10 @@ the base it fails on import, which counts; additionally state in Status that the
 
 ## Status
 
-- [ ] 1. guard module + tests, NEG
+- [x] 1. guard module + tests, NEG (8d2abcf): `tests/test_instance_guard.py` 12 passed, 1 skipped (POSIX-only) on Windows; ruff clean. NEG OK vs train-131 (module absent, import error). Plain O_EXCL lock-file variant of `acquire`: stale-lock test `test_second_copy_gets_none_and_a_killed_copy_frees_the_guard` FAILED (variant run once, discarded). API beyond contract 1: keyword args `acquire(name, log=None, kernel32=None)`, `wait_free(timeout_s, on_wait, name, log, poll_s, sleep, clock)`; stage 2 should pass `log=log_only`. CreateMutexW failure other than access denied, or WAIT_FAILED, = another copy (None) with a log line.
 - [ ] 2. launcher placement, rc 3, texts + tests, NEG
 - [ ] 3. wiring of B and C + tests, NEG
 - [ ] G3, G4 (own files), G5, G6; review `SHIP`
 
 ## Cost notes
+- Stage 1 (lane a): 6 replies; most cost was reading the contract and ownership slices; a ready-made sample of a child-process lock test would have saved one design step.
