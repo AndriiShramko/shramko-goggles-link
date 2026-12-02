@@ -645,6 +645,32 @@ def push_verified(adb, name, remote, want, log=print):
     return True
 
 
+STALE_WAIT_S = 3.0
+STALE_STEP_S = 0.5
+STALE_LEFT = ('An earlier receiver in the goggles did not end, so this run stopped before /vendor was opened '
+              'for writing and copied nothing. The lines above show how the goggles were set back. Switch '
+              'the goggles off and on, wait until they show their own screen, then start this program again.')
+
+
+def _stale_receiver_gone(adb, total_s=STALE_WAIT_S, step_s=STALE_STEP_S):
+    """Stage 2b (t2-s): after the pkill -9 of an earlier receiver, read again (read-only: pidof of the bridge
+    and ui_state) for at most total_s until no eyepiece_bridge, no inject loop and no dji_glasses with our
+    files mapped is seen. Only a clear 'pid=' with no pid counts as gone; an answer in doubt is not gone
+    (fail-closed). Sends nothing that changes the goggles. Sleep and clock come from the module's `time`."""
+    end = time.monotonic() + total_s
+    while True:
+        try:
+            pids = _bridge_pids(adb.shell(BRIDGE_PID_CMD, timeout=10))
+            st = ui_state(adb)
+            if pids == '' and not st['loop'] and not st['ours']:
+                return True
+        except Exception:  # noqa: BLE001 - no answer is doubt, never a pass
+            pass
+        if time.monotonic() >= end:
+            return False
+        time.sleep(step_s)
+
+
 def deploy(adb, log=print, warn=None, buttons=False):
     """Install and start the receiver. buttons=True (launcher --goggles-buttons, experimental in 1.3.1) starts
     the bridge with -b: it grabs the goggles buttons and ends on Back; the default starts it as 1.3.0 did,
@@ -669,6 +695,9 @@ def deploy(adb, log=print, warn=None, buttons=False):
             log('      an earlier receiver still runs; stopping it first')
             adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
             restore_stock_ui(adb, log=log, warn=warn)
+            if not _stale_receiver_gone(adb):    # never remount,rw beside it: the unwind below sets back
+                raise SystemExit(STALE_LEFT)
+            log('      the earlier receiver has ended')
         log('[2/6] remount /vendor rw + dirs...')
         adb.shell('mount -o remount,rw /vendor')
         try:
