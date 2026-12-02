@@ -224,7 +224,7 @@ def save_state(state, path=None):
     days = state.get('notice_day', {})
     if len(days) > MAX_RECORDS:
         state['notice_day'] = dict(list(days.items())[-MAX_RECORDS:])
-    tmp = '%s.%d.tmp' % (path, os.getpid())
+    tmp = '%s.%d.%s.tmp' % (path, os.getpid(), secrets.token_hex(4))  # unique per write
     try:
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(state, f, ensure_ascii=True, separators=(',', ':'))

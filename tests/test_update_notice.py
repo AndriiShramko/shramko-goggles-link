@@ -461,7 +461,6 @@ def test_switched_off_starts_no_thread_and_opens_no_socket(home, monkeypatch, ho
     said, logs = [], []
     un.at_start('1.3.0', argv, PAGE, said.append, logs.append)
     assert said == [] and logs == []
-    assert not any(t.name == 'update-check' for t in threading.enumerate())
 
 
 def test_shows_from_cache_without_the_network(home, monkeypatch):
@@ -510,3 +509,21 @@ def test_remember_device_feeds_the_model_filter(home):
 def test_hiddenimports_lists_the_module():
     spec = (ROOT / 'packaging' / 'ShramkoGogglesLink-Setup.spec').read_text(encoding='utf-8')
     assert "'update_notice'" in spec
+
+
+def test_two_writers_never_share_a_temp_file(home, monkeypatch):
+    names = []
+    real = un.os.replace
+
+    def spy(src, dst):
+        names.append(src)
+        return real(src, dst)
+    monkeypatch.setattr(un.os, 'replace', spy)
+    un.save_state(state(), str(home))
+    un.save_state(state(), str(home))
+    assert len(names) == 2 and names[0] != names[1]
+    assert un.load_state(str(home)) is not None
+
+
+def test_state_read_cap_matches_the_documented_16_kb():
+    assert un.MAX_STATE_BYTES == 16384

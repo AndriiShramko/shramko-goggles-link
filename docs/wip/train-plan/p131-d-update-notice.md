@@ -60,7 +60,7 @@ Items 1-3 are already on the base (contracts commit on `train-131`, `docs/wip/p1
 
 The module cannot reach the goggles: no import of `deploy_goggles3`, `goggles_usb`, `winpnp`, `deadman`; a test
 asserts that by scanning the module's imports. Harm paths left: a hang at start (excluded: the start reads only
-a local file under 4 KB; the network is in a daemon thread that never joins), console noise during a stream
+a local file under 16 KB; the network is in a daemon thread that never joins), console noise during a stream
 (excluded: the thread never calls `say`), a crash at start (excluded: `at_start` catches everything; lane a wraps
 it again). Exit is never delayed: daemon thread, the process ends without waiting for it.
 
@@ -115,7 +115,7 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
 
 ## Status
 
-- Feed live (Pages 200/304, jsDelivr 200/304, no redirect); facts and the serial-2 note: `docs/wip/p131-d-feed.md`.
+- Feed live (Pages 200/304, jsDelivr 200/304, no redirect); facts and the serial-2 note: `docs/wip/train-plan/p131-d-feed.md`.
 - [x] 1. feed parsing and decision + tests, NEG. `orchestrator/update_notice.py` (parse_feed, validate_feed,
   decide, version_tuple/is_newer, load_state/save_state (temp + os.replace; missing/corrupt/>16 KB = fresh;
   cached feed re-validated on load), store_feed, check_due, os_label, 4 texts, FEED_URLS, USER_AGENT);
@@ -160,3 +160,11 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
   written wrong); a script file via Write worked first time. Cheaper: write any text-rewrite as a script file.
 - Gate rerun G4-G6 worker 02.12, ~4 replies: git/status/ENV/gates help in one batch, one gate run (G4 takes 267 s,
   foreground fine), status edit. Cheaper: gates.py `--help` text listing the gate names exactly is already enough.
+
+## Review round 1 fixes
+
+- [x] F1 test no longer scans global threads (Thread.start is already patched to raise); passes twice in a row.
+- [x] F2 temp file name unique per write (pid + random); test `test_two_writers_never_share_a_temp_file`, NEG OK.
+- [x] F3 claim corrected to 16 KB (code cap unchanged); test pins the constant.
+- [x] F4 `p131-d-feed.md` moved to `docs/wip/train-plan/` (owned path). Lead: baseline feed must use serial 2 (see that file).
+- Cost: round 1 fix, ~5 replies; cheap because findings were precise.
