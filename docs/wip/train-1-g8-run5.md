@@ -135,3 +135,6 @@ Commit 3c47ece (no live run; the live smoke is a later stage after an independen
 - Defect D fix: most time went to the shell test runs (about 2.5 min per watchdog suite under Git sh, each run of the
   harness spawns a process per stub call); tracing every keep-alive flow took several reads. A short table of the
   PC's quiet steps and their worst-case durations in docs/agent-map.md would have saved most of those reads.
+- Adversary review of the defect-D fix: most turns went to tracing who calls deploy() and sends keep-alives (the macOS
+  launcher and deploy_goggles3.main were found by a grep for deploy callers); a list of every entry point that calls
+  deploy() in docs/agent-map.md, marked with or without deadman.install, would have found it in one read.
