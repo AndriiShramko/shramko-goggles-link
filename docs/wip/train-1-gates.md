@@ -167,3 +167,31 @@ Bundle compared with the `909acfa` build (`04fef4b7...`, PyInstaller `CArchiveRe
   was not checked). Unchanged: `ffmpeg.exe`, `adb.exe`, both Adb DLLs, `goggles-mods/` 7, `licenses/` 6.
 - inside `PYZ-00.pyz` (140 modules both): changed `deploy_goggles3`, `notices`, `winpnp`; nothing added or removed.
   The merged community files (macos-native/, flvdemux) are not in the bundle.
+
+## Integration of t1-d (watchdog), t1-e (bus name), t1-f (calm notice) and origin/main, 2026-12-02
+
+| Commit | What |
+|---|---|
+| merge `t1-d-deadman` (`f5a8324`) | goggles-side watchdog `natartos_watchdog.sh`, close handler, one SELinux writer, rule B (no second write after a mismatch); lane live smoke r4 from source PASS |
+| merge `t1-e-goggles-name` (`c0d9e49`) | `--goggles <bus name>` ties the adb device to the chosen bus name (ADB mode) |
+| merge `t1-f-calm-notice` (`c73fbb5`) | short notice on every start, no typed consent (R40). `git diff t1-d-deadman...t1-f-calm-notice --stat`: launcher, notices, device_profiles texts only, simulate_waiting scene, tests, docs; no device logic |
+| merge `origin/main` (`d62aec0`) | community: `tests/test_ep_protocol.py`, `docs/research/` (N3 pack), CONTRIBUTORS, README team table. No conflicts; the 47 files main changed are byte-equal to main except README.md (train-1's own texts; team table unchanged) |
+| `c7e5bb1` | t4 plan: `docs/n3` -> `docs/research/n3` |
+| `4a4244e` | release notes 1.3.0 updated |
+
+`python -X utf8 scripts/gates.py --base origin/main` on `4a4244e`: `gates: 7 run, 0 failed`.
+G1 PASS (0.1 s), G2 PASS (3.8 s), G3 PASS (229.5 s), G4 PASS `307 passed`, G5 PASS `All checks passed!`,
+G6 PASS 0 hard / 5 notices, LINKS PASS 0 missing.
+
+G7 on `4a4244e`: `scripts/build_onefile.ps1` via powershell.exe, `SHRAMKO_PY` = Store Python 3.11, `SHRAMKO_FFMPEG` =
+the same ffmpeg (SHA-256 `ed8f66cb...62bc07`, extracted from 1.2.0), `SHRAMKO_ADB_DIR=C:/dev/_tools/platform-tools`.
+`installer-out/onefile-dist/ShramkoGogglesLink-Setup-1.3.0.exe`, 53539629 bytes, SHA-256
+`4330746d29e55be64482324a36c4271837f5787539d7f5cf963601f87c331cc6`. Bundle 43 members; `goggles-mods/dist` 8 files
+(now with `natartos_watchdog.sh`). `--version` -> `1.3.0` rc 0. `--selfcheck --goggles NO-SUCH-DEVICE` (fresh
+APPDATA, stdin closed) rc 0 `selfcheck: PASS`: PASS ffmpeg (h264_nvenc, h264_amf, h264_qsv, libx264), PASS adb
+1.0.41, PASS receiver files, `INFO goggles: no device named 'NO-SUCH-DEVICE' is connected`. The plugged-in Goggles 3
+was listed from the Windows device list (read only; no adb to it). G7 PASS. G8 (live gate on this installer) not run
+here (no live runs in this stage).
+
+- Cost note (integration 02.12): most turns went to finding the build inputs (extracted ffmpeg in an old scratchpad).
+  Cheaper: a durable ffmpeg path and the three build env vars in ENV.md.
