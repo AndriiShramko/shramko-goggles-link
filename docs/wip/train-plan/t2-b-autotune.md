@@ -154,7 +154,14 @@ defaults fails it.
   `--tuning-json` and `--list-monitors` output (only if they offer; the lane never waits).
 
 ## Status
+- [x] SHIP: reviewed head d1b8334420b648017c47ee4ba61e4bfa85b35f82; review files C:/dev/ggl-wt/review-t2/ba-r1-review.md; live notes: none
 - [ ] 1 adapters and monitors  - [ ] 2 monitor choice (#4)  - [ ] 3 hybrid messages (#3)  - [ ] 4 choice by measurement
-- [ ] 5 presets and limits + gpuload.py (early merge)  - [ ] 6 step-down  - [ ] 7 dual-GPU table  - [ ] 8 settings + JSON
+- [x] 5 presets and limits + gpuload.py (early merge; `autotune.py` Options/limits/PRESETS/default_preset/fit_start_bitrate, test_presets; request to t2-a: `--preset latency|fps|quality` in parse_args builds `autotune.Options` and calls `limits(opts, hybrid)`)  - [ ] 6 step-down  - [ ] 7 dual-GPU table  - [ ] 8 settings + JSON
+
+- 7-script done: `scripts/gpuload.py` committed (12 s run: 91-97 % GPU, 84-86 C, 780 MHz; needs the full ffmpeg build with libplacebo, the essentials build on PATH fails). Stage 5 (presets) and the stage 7 table are still open.
 
 ## Cost notes
+- gpuload: first run failed because PATH ffmpeg lacks libplacebo; docstring now says so (one extra turn).
+- presets: one pass; the spec line 'fps 50 keeps 30 Mbit/s' conflicts with 'constant bpp', resolved as cap-wins (noted in code).
+- gates G4-G6 run (train-2 base, worktree clean): most time was G4's 8-minute full suite; a run with `--only` on the touched test files would have been cheaper for a lane check.
+- ship record: 3 turns (read map and status, one git check, one edit pair); a SHIP record needs only the head, the status-file slice and the verdict line, so the ship prompt could read the review file's first line directly.
