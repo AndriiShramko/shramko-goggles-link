@@ -369,6 +369,7 @@ def test_uninstall_exact_command_list(monkeypatch):
         'rm -f ' + dg.WD_RESTORE, next(c for c in calls if 'setsid sh ' + dg.WD_REMOTE in c),
         wd_state,                                                       # ... this session's watchdog watches
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',
+        dg.BRIDGE_PID_CMD,                                              # read-only: a receiver kill -9 left?
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',       # stock dji_glasses already runs
         'mount -o remount,rw /vendor',
         'rm -rf /vendor/natartos',                                      # literal path, the only rm -rf
@@ -378,6 +379,7 @@ def test_uninstall_exact_command_list(monkeypatch):
         wd_state, dg.WD_STOP_REQUEST, wd_state,
         dg.WD_STOP,                                                     # ... is ended
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',                 # ... the PC checks
+        dg.BRIDGE_PID_CMD,
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',
         TMP_RM_WD,                                                      # then its files go
         LS_LEFT,

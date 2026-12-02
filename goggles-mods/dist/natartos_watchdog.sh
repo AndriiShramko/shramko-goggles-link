@@ -23,6 +23,8 @@
 #   - the PC asked to stop (file natartos_watchdog.stop, written by the program as it is closed) and no
 #     frames flow;
 #   - a client was seen and none has been there for NOCLIENT s (default 20);
+#   - a client was seen and the receiver process is gone on two ticks in a row (Back on the goggles: the
+#     receiver runs with -b and ends itself; also a crash or a kill); this rule acts even with keep-alives;
 #   - no client ever came within GRACE s (default 90: deploy and the first connect);
 #   - a client is connected but its read counter did not change for STALL s (default 60).
 # Each keep-alive also resets the no-client, first-client and stall counters, so encoder probes without a
@@ -192,6 +194,16 @@ act() {
     echo acting > "$STATEF"
     log "acting: $1"
     busybox pkill -9 eyepiece_bridge 2>/dev/null
+    # with -b the receiver holds the goggles' buttons until it ends: wait up to 2 s, then carry on anyway
+    i=0
+    while [ -n "$(pidof eyepiece_bridge)" ]; do
+        if [ $i -ge 2 ]; then
+            log "WARNING: the receiver did not end; the goggles buttons may stay held until power-off"
+            break
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
     log "receiver stopped"
     restore_stock_ui
     vendor_readonly
@@ -218,6 +230,9 @@ idle=0
 still=0
 quiet=0                                     # s since the last keep-alive (since the start while none came)
 alive_seen=0
+gone=0                                      # ticks in a row without a receiver process
+pre=$(pidof eyepiece_bridge)                # receivers that predate this watchdog: they never arm "ended"
+ours=0                                      # 1 once a receiver started after this watchdog was seen
 last=$(rx)
 why=
 while :; do
@@ -255,7 +270,26 @@ while :; do
     limit=$GRACE
     [ $alive_seen = 1 ] && limit=$ALIVE_LOST
     [ $quiet -ge "$limit" ] && lost="no keep-alive from the PC for $quiet s"
-    if [ $flowing = 1 ]; then
+    # the receiver ended on the goggles (Back pressed with -b, also on the waiting screen before any PC
+    # client, a crash, a kill): two ticks in a row without it, once a receiver that started after this
+    # watchdog was seen. Before "never act while frames flow": with no receiver nothing flows (the vanishing
+    # read counter looks like one tick of change). Never during deploy: the session's watchdog starts before
+    # deploy kills an earlier receiver (pid in $pre, or any client on it) and starts its own only at [6/6].
+    p=$(pidof eyepiece_bridge)
+    if [ -z "$p" ]; then
+        gone=$((gone + 1))
+        pre=                                # every receiver from here on is a new one (pid reuse too)
+    else
+        gone=0
+        if [ $ours = 0 ]; then
+            for q in $p; do
+                case " $pre " in *" $q "*) ;; *) ours=1; log "receiver of this session seen (pid $q)"; break;; esac
+            done
+        fi
+    fi
+    if [ $ours = 1 ] && [ $gone -ge 2 ]; then
+        why=${lost:-the receiver ended on the goggles}
+    elif [ $flowing = 1 ]; then
         [ -z "$lost" ] && continue          # otherwise never act while frames flow
         why=$lost
     elif [ -f "$STOPF" ]; then
