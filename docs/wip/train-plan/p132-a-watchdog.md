@@ -235,7 +235,19 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
     NEG BAD as planned: cases (c), (d), (f) are must-not-write guards that pass on the base.
   - Case (b) "target is a directory": D2's `-f` test means no write is ever tried at a directory; the test
     proves no write, the 120-tick give-up line, still `watching`, then acts as before.
-- [ ] 2. PC read of the watchdog's group + tests, NEG
+- [x] 2. PC read of the watchdog's group + tests, NEG
+  - `deploy_goggles3.watchdog_cgroup(adb)`, read-only `WD_CGROUP_CMD` (pid from the pid file, digits only,
+    `cat /proc/$p/cgroup`); called in `deploy` after `adb.forward` of `[6/6]`, inside its try (Ctrl+C in the
+    wait unwinds as before), only while `SESSION['wd_cgroup']` is None (once per launcher process, as D4;
+    `start_watchdog` and `uninstall` unchanged). cpuacct path not `/uid_` -> quiet line, `'outside'`; `/uid_`
+    -> re-read once per second up to 5 s, then `WD_CGROUP_WARN` once (log + warn), `'inside'`; no pid file,
+    no cpuacct line, adb timeout text or an exception -> `'unknown'`, one line. Never raises, never refuses.
+  - `tests/fake_adb.py`: answers `WD_CGROUP_CMD` from `adb.wd_cgroup` (text or list in turn; default
+    `WD_CGROUP_OUTSIDE`; `cg_nopid` when no watchdog runs). Pinned lists in `test_deploy_guard.py` unchanged
+    (uninstall does not read).
+  - `tests/test_watchdog_cgroup_pc.py`: 8 cases; with the deploy/fake_adb test files 186 passed (4 s); ruff
+    clean. NEG on `ea08aab` (stage-1 head): NEG OK, 8 failed. `test_blind_stop.py` not re-run (it never
+    calls deploy; the fake_adb branch only matches commands with both `/cgroup` and the pid file name).
 - [ ] 3. docs
 - [x] lead accepts the rule-1 exception, narrowed: section "Lead decisions" D1-D6 (`/acct/cgroup.procs`, own pid, bounded attempts)
 - [ ] review (normal + adversary) SHIP
@@ -249,3 +261,5 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 - Stage 1 (p132-a): ~16 replies; most wall time went to the shell harness on Windows (64 old tests 382 s,
   NEG 83 s, 120-tick case 83 s); cheaper: a pytest marker for the slow watchdog files so a stage can run
   them once in the background while writing the status, and the NEG repo path in the plan fixed to `p132-a`.
+- Stage 2 (p132-a): ~10 replies; most went to finding how fake_adb models the watchdog and which tests pin
+  deploy's command list; cheaper: an agent-map line for fake_adb's watchdog attributes and the pinned lists.
