@@ -503,14 +503,34 @@ def payload_kb():
     return sum(-(-(DIST / n).stat().st_size // 1024) for n in PAYLOAD)
 
 
+_PRODUCT_NAME = re.compile(r'[A-Za-z0-9_.-]{1,64}')
+NO_ANSWER = ('the goggles did not answer over ADB (check the USB cable and that they are switched on; '
+             'they may still be starting); nothing was changed')
+NO_ANSWER_CHANGED = ('the goggles did not answer over ADB (check the USB cable and that they are switched on); '
+                     'this run had already changed their settings for the receiver, so switch the goggles off '
+                     'and on before flying')
+
+
+def _goggles3_product(adb):
+    """Read-only `getprop ro.product.device`, checked for both gates. A product name is one token; anything
+    else (empty, several lines, adb's own error text when the goggles are gone) is no answer, never a model
+    name. Only e3t_zv902 passes; every other outcome raises VendorRefused. "Nothing was changed" is said
+    only when this session has not changed the goggles (no SELinux write, no receiver started): on the stop
+    path after a change the no-answer text asks for an off-and-on instead (review r1, finding 2)."""
+    product = adb.shell('getprop ro.product.device').strip()
+    if not _PRODUCT_NAME.fullmatch(product):
+        changed = SESSION.get('receiver_started') or SESSION.get('selinux_wrote')
+        raise VendorRefused(NO_ANSWER_CHANGED if changed else NO_ANSWER)
+    if product != GOGGLES3_PRODUCT:
+        raise VendorRefused(f'these goggles report ro.product.device={product}, '
+                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
+    return product
+
+
 def model_gate(adb):
     """Device-safety rule 2 on the adb path: the first device command of deploy, uninstall and the stop
     hook. Read-only `getprop ro.product.device`; anything but e3t_zv902 raises VendorRefused."""
-    product = adb.shell('getprop ro.product.device').strip()
-    if product != GOGGLES3_PRODUCT:
-        raise VendorRefused(f'these goggles report ro.product.device={product or "(empty)"}, '
-                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
-    return product
+    return _goggles3_product(adb)
 
 
 def vendor_gate(adb, need_kb, log=print):
@@ -524,10 +544,7 @@ def vendor_gate(adb, need_kb, log=print):
     dev, opts = m
     if _is_dm(dev):
         raise VendorRefused(f'/vendor is a verified (dm) device {dev}; nothing was changed')
-    product = adb.shell('getprop ro.product.device').strip()
-    if product != GOGGLES3_PRODUCT:
-        raise VendorRefused(f'these goggles report ro.product.device={product or "(empty)"}, '
-                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
+    product = _goggles3_product(adb)
     free = _vendor_free_kb(adb.shell(f'df -k {VENDOR}'))
     if need_kb > 0:
         if free is None:
@@ -634,6 +651,38 @@ def push_verified(adb, name, remote, want, log=print):
     return True
 
 
+STALE_WAIT_S = 3.0
+STALE_STEP_S = 0.5
+STALE_LEFT = ('An earlier receiver in the goggles did not end, so this run stopped before /vendor was opened '
+              'for writing and copied nothing. The lines above show how the goggles were set back. Switch '
+              'the goggles off and on, wait until they show their own screen, then start this program again.')
+
+
+def _stale_receiver_gone(adb, total_s=STALE_WAIT_S, step_s=STALE_STEP_S):
+    """Stage 2b (t2-s): after the pkill -9 of an earlier receiver, read again (read-only: pidof of the bridge
+    and ui_state) for at most total_s until no eyepiece_bridge, no inject loop and no dji_glasses with our
+    files mapped is seen. Gone only from a complete read: the pidof answer has its own 'pid=' line with no
+    pid AND the UI_STATE answer has its own 'svc=' line and no loop/ours. An answer without its marker line
+    (adb error text, empty, exception) is doubt and never ends the wait early (review r1). Sends nothing that
+    changes the goggles. Sleep and clock come from the module's `time`."""
+    end = time.monotonic() + total_s
+    while True:
+        try:
+            pids = _bridge_pids(adb.shell(BRIDGE_PID_CMD, timeout=10))
+            ui = adb.shell(UI_STATE)
+            lines = ui.splitlines() if isinstance(ui, str) else []
+            kv = [ln.strip().partition('=') for ln in lines]
+            complete = any(k == 'svc' and s for k, s, _ in kv)
+            running = any(k in ('loop', 'ours') and v.strip() for k, _, v in kv)
+            if pids == '' and complete and not running:
+                return True
+        except Exception:  # noqa: BLE001 - no answer is doubt, never a pass
+            pass
+        if time.monotonic() >= end:
+            return False
+        time.sleep(step_s)
+
+
 def deploy(adb, log=print, warn=None, buttons=False):
     """Install and start the receiver. buttons=True (launcher --goggles-buttons, experimental in 1.3.1) starts
     the bridge with -b: it grabs the goggles buttons and ends on Back; the default starts it as 1.3.0 did,
@@ -658,6 +707,9 @@ def deploy(adb, log=print, warn=None, buttons=False):
             log('      an earlier receiver still runs; stopping it first')
             adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
             restore_stock_ui(adb, log=log, warn=warn)
+            if not _stale_receiver_gone(adb):    # never remount,rw beside it: the unwind below sets back
+                raise SystemExit(STALE_LEFT)
+            log('      the earlier receiver has ended')
         log('[2/6] remount /vendor rw + dirs...')
         adb.shell('mount -o remount,rw /vendor')
         try:
@@ -693,9 +745,12 @@ def deploy(adb, log=print, warn=None, buttons=False):
             raise SystemExit('dji_glasses did not come up with the loader')
         log('[6/6] start bridge + forward...')
         SESSION['buttons'] = bool(buttons)
+        # SHRAMKO_RX_METRICS=1 (exactly) adds -M: the receiver logs "dispout[M]:" push-to-latch and refresh
+        # interval every 3 s (measurement switch for live checks, t2-s stage 2c); any other value: no change
+        metrics = ' -M' if os.environ.get('SHRAMKO_RX_METRICS') == '1' else ''
         adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
-                  'setsid sh -c "exec %s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
-                  % (BRIDGE_REMOTE, ' -b' if buttons else ''))
+                  'setsid sh -c "exec %s%s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
+                  % (BRIDGE_REMOTE, ' -b' if buttons else '', metrics))
         # -b only with --goggles-buttons: the bridge holds the goggles buttons and ends on Back (lane p131-b2)
         time.sleep(3)
         listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')

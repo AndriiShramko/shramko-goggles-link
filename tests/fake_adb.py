@@ -15,6 +15,7 @@ Model:
             deploy_goggles3.UI_STATE; `kill -9 <loop>` ends the loop, `kill <ours>` ends that
             dji_glasses (unless 'stubborn': then only kill -9), `start dji_glasses` starts the stock one
             (unless 'no_start'). Default: the stock dji_glasses runs, nothing of ours.
+            Optional 'bridge': [pid] answers `echo pid=$(pidof eyepiece_bridge)` (default none: `pid=`).
 """
 import hashlib
 import re
@@ -78,6 +79,9 @@ class FakeAdb:
             if rest:
                 self.files.pop(rest.group(1), None)
             return ''
+        if cmd == 'echo pid=$(pidof eyepiece_bridge)':
+            # a real shell always prints the pid= line; ui['bridge'] lists running receiver pids
+            return 'pid=' + ' '.join(u.get('bridge', [])) + '\n'
         if cmd == 'start dji_glasses':
             if not u.get('no_start'):
                 u['svc'], u['stock'] = 'running', ['901']

@@ -135,12 +135,81 @@ own exit and reads the goggles' state before and after.
 ## Status
 
 - [x] Plan written (2026-12-02, lead)
-- [ ] 1. diagnosis report `docs/wip/t2-s-report.md`
-- [ ] 2. device-name text, tests, NEG, gates
-- [ ] 2b. stale receiver check before `/vendor` is opened, tests, NEG
-- [ ] 2c. receiver metrics switch `SHRAMKO_RX_METRICS=1`, tests, NEG
-- [ ] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
+- [x] 1. diagnosis report `docs/wip/t2-s-report.md` (2026-12-02: CAUSE NOT FOUND, 6 excluded, 4 open; not a
+  reboot (SELinux still permissive at the redeploy), drops also without a stream (1.2.0 log); lead decision
+  needed on H7: the watchdog dies with adbd, a safety gap; stage 3 checklist in the report)
+- [x] 2. device-name text, tests, NEG, gates (2026-12-02: shared helper `_goggles3_product`, text `NO_ANSWER`
+  in `deploy_goggles3.py`; `tests/test_model_gate_text.py` 34 passed, NEG OK vs train-2 (30 failed on old
+  code). The launcher wraps it as "Setting up the receiver in the goggles failed: ..." plus the off-and-on hint;
+  no launcher text change needed. G4 full: 588 passed, 1 skipped (337 s); G5 on changed files clean; G6 0 hard,
+  0 notice)
+- [x] 2b. stale receiver check before `/vendor` is opened, tests, NEG (2026-12-02, d94bf66: helper
+  `_stale_receiver_gone` reads `BRIDGE_PID_CMD` + `ui_state` every 0.5 s for at most 3 s after the kill and
+  `restore_stock_ui`; only a clear `pid=` with no pid and no loop/ours counts as gone, doubt is not gone. Still
+  there: `SystemExit(STALE_LEFT)` inside the existing try, so the existing `stop_receiver` unwind runs; no
+  remount,rw, no push. `tests/test_deploy_stale_bridge.py` 4 passed; NEG OK vs train-2 for the "never dies"
+  case. ruff clean on both files.
+  REQUEST to the lead (file not owned by this lane): `tests/test_stock_restore.py::
+  test_deploy_over_an_earlier_receiver_stops_it_before_remount_rw` now fails, because `tests/fake_adb.py`
+  answers `''` (doubt, fail-closed refusal) to `echo pid=$(pidof eyepiece_bridge)`. Fix: in `FakeAdb._ui`, before
+  `if cmd == 'start dji_glasses':`, add `if cmd == 'echo pid=$(pidof eyepiece_bridge)': return 'pid=\n'`
+  (a real shell always prints the `pid=` line). Checked locally, then reverted: 225 passed across
+  test_stock_restore, test_deploy_guard, test_bridge_back, test_bridge_left_after_buttons_run, test_buttons_flag,
+  test_deadman, test_blind_stop, test_deploy_stale_bridge, test_deploy_callers_keepalive, test_model_gate_text.
+  G8 live item: start the program while an earlier receiver runs; the log shows the kill, "the earlier receiver
+  has ended" and a normal start)
+- [x] 2c. receiver metrics switch `SHRAMKO_RX_METRICS=1`, tests, NEG (2026-12-02: `-M` read first in
+  `_upstream/natartos/mods/eyepiece/bridge`: `eyepiece_bridge.c:673` only sets `EYEPIECE_METRICS`; `dispout.c`
+  127-135 records two timestamps per pop into fixed arrays under the existing mutex, 159-172 sorts at most 512
+  values and logs `dispout[M]:` every 3 s from the push path. No buffer, queue, timing parameter or goggles
+  command changes; cost is a few microseconds of CPU per frame and a qsort every 3 s (not measured). `M` is in the
+  optstring and `EYEPIECE_METRICS` is in `goggles-mods/dist/eyepiece_bridge`. Wiring: exactly `'1'` adds ` -M`
+  after ` -b`; anything else gives the old command. `tests/test_deploy_rx_metrics.py` 21 passed; NEG OK vs
+  train-2 (3 failed on old code). Related: 177 passed (deadman, deploy_guard, bridge_back, stale_bridge,
+  model_gate_text) + test_buttons_flag; ruff clean. REQUEST to the lead: name `SHRAMKO_RX_METRICS=1` in
+  `docs/agent-map.md` as the measurement switch for the stage 3 / t5-a stage 0 live run)
+- [x] 2d. gate fix G4 (2026-12-02, gates-t2-s-stability-G3-G6.log: 1 failed
+  `test_stock_restore.py::test_deploy_over_an_earlier_receiver_stops_it_before_remount_rw`). Cause: `tests/fake_adb.py`
+  answered `''` to `BRIDGE_PID_CMD`, which stage 2b rightly reads as doubt. Fix in the fake (owner t1-a is train 1,
+  merged; the lead's request from 2b is applied here to make the lane gate pass): the fake prints `pid=` plus the
+  pids of optional `ui['bridge']`, as a real shell does. Product code unchanged. NEG OK (the failing test fails on
+  the old fake); 262 passed across the 12 deploy/fake test files; ruff clean on new and train-2 fake_adb.
+- [x] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
+  - [x] r1 fixes (2026-12-02, findings `C:/dev/ggl-wt/review-t2/s2-r1-review.md`, reviewed 689abf4):
+    Review 1 (whitespace `free =_vendor_free_kb`): restored to the train-2 bytes; test
+    `test_vendor_gate_free_line_unchanged`. Review 2 (stop path says "nothing was changed" after this session
+    changed the goggles): `_goggles3_product` picks `NO_ANSWER_CHANGED` (asks to switch the goggles off and on,
+    no "nothing was changed") when `SESSION['receiver_started']` or `SESSION['selinux_wrote']`; `NO_ANSWER`
+    otherwise; model-name refusal unchanged. Tests `test_stop_after_change_no_answer_asks_power_cycle` (4),
+    `test_stop_without_change_no_answer_keeps_calm_text`. REQUEST to the lead: approve or reword
+    `NO_ANSWER_CHANGED`, and consider sending the `VendorRefused` line of `stop_receiver` also to `warn`
+    (today log only; `stop_receiver` is not owned by this lane). Device safety 1 (doubtful UI_STATE read as
+    gone): `_stale_receiver_gone` now counts gone only from a complete read (own `pid=` line with no pid AND
+    UI_STATE with its own `svc=` line and no non-empty `loop=`/`ours=`); anything else is doubt. Adversary
+    tests ported into `tests/test_deploy_stale_bridge.py` (svc-line doubt x5, clean read gone, glitch/no-glitch
+    deploy). NEG OK vs 689abf4 for both groups (6 and 5 failed on the old code). Lane files 52 passed; adversary
+    file + 10 related deploy/fake files 211 passed; ruff clean. Note (not a finding): BRIDGE_LEFT before
+    remount,rw left to the lead.
+    G8 live item added: during a stream pull the USB cable, then quit; the stop line says the goggles did not
+    answer and asks to switch them off and on, never "nothing was changed"; then power-cycle the goggles.
+- [x] SHIP: reviewed head 4461127ecfc053ef174bd13bb3b0070adf55d6c6; review files C:/dev/ggl-wt/review-t2/s2-r2-review.md; live notes: none
 - [ ] 3. live run: reproduction attempt, display queue depth
 - [ ] 4. fix of the cause (after stage 1 and the lead's decision)
 
 ## Cost notes
+
+- Stage 1 (opus, ~30 replies): most turns went to tracing which code prints each log line (SELinux silent
+  branch only in the v1.3.0 tag, watchdog state messages, reach_service_mode loop). Cheaper: a log-line to
+  source index in agent-map, and timestamps on every launcher log line.
+- Stage 2 (opus, ~10 replies): the full G4 run (5.6 min) was the costliest step; a "G4 own tests" file list per
+  stage in the lane file would let a worker skip the whole suite.
+- Stage 2b (opus, ~15 replies): a 5-min related-test run (test_watchdog_sh dominates) found a fake_adb gap in a
+  file this lane does not own. Cheaper: list in the lane file which shared fixtures a stage may extend.
+- Stage 2c (opus, ~10 replies): finding a reusable happy-path deploy fixture (`test_deadman.deploy_armed`) and
+  reading the `-M` code took most turns. Cheaper: name the deploy fixture and the receiver source path in agent-map.
+- Gates G3-G6 run (gate runner, about 6 replies): one gates.py run took 4 min 49 s for G4 plus G3 229 s; the
+  log stays empty until the end, so polling took several replies. Cheaper: per-gate progress lines in the log.
+- 2d G4 fix (2026-12-02): 6 turns; cheapest part was the ready fix text in the 2b lead request; a full-suite rerun (4.5 min) was the main cost, could be left to the lead. Full suite after fix: 613 passed, 1 skipped.
+- Gate runner G3-G6 after the 2d fix (2026-12-02, about 8 replies): the log stays empty until the end (4 min 41 s G4), so polling with a size check took most turns. Cheaper: per-gate progress lines in gates.py.
+- r1 fix (2026-12-02, about 12 replies): the ready adversary test made the major fix cheap; one turn lost to a heredoc-built test edit (broke a string). Cheaper: always Edit, and name the G8 list location in 00-common.
+- SHIP record (haiku, about 7 replies): the SHIP line was committed with the wrong cost-note source; the grep for the SHIP line exited 1 and stopped the chained checks. Cheaper: the task names the checkbox line numbers and the review file's first line.
