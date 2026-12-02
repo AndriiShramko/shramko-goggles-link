@@ -17,7 +17,14 @@
 - [x] G5 PASS (rc 0): All checks passed!
 - [x] G6 PASS (rc 0): scan_injection: 0 hard, 5 notice
 - [x] LINKS PASS: 0 missing relative link(s); gates: 7 run, 0 failed
-- [ ] G7 build (SHRAMKO_ADB_DIR=C:/dev/_tools/platform-tools, ffmpeg from 1.2.0 at C:/dev/_tools/ffmpeg-1.2.0/ffmpeg.exe, SHA-256 ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07, 110590976 bytes), then --selfcheck
+- [x] G7 build PASS: `scripts/build_onefile.ps1` (SHRAMKO_PY = Store Python 3.11, SHRAMKO_ADB_DIR=C:/dev/_tools/platform-tools, SHRAMKO_FFMPEG = ffmpeg from 1.2.0 at C:/dev/_tools/ffmpeg-1.2.0/ffmpeg.exe, SHA-256 ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07, 110590976 bytes). Log `C:/dev/ggl-wt/review-131/gates-train-G7-build.log`.
+  - Installer: `C:/dev/ggl-wt/p131-int/installer-out/onefile-dist/ShramkoGogglesLink-Setup-1.3.0.exe`, 54152228 bytes, SHA-256 a788db937f0da2b79566c4926181a1672a99e9723703fa05b6cfc82a3d024988
+  - [x] `--selfcheck --goggles NO-SUCH-DEVICE` (fresh APPDATA, stdin /dev/null) rc 0, `selfcheck: PASS` (ffmpeg encoders h264_nvenc, h264_amf, h264_qsv, libx264; adb 1.0.41; receiver files). Log `C:/dev/ggl-wt/review-131/gates-train-G7-selfcheck.log`. The USB-open line not exercised (no-USB option).
+  - Not run: G8 (live, lead's).
+
+## Cost notes
+
+- Gates (~14 turns): the 5-minute G4 and 4-minute G3 ran serially in one background job; cheaper would be to start G7's ffmpeg extraction in parallel with gates (done) and to record the 1.2.0 ffmpeg path in ENV.md so no search or extraction is needed.
 
 ## Cost notes
 
