@@ -174,7 +174,7 @@ own exit and reads the goggles' state before and after.
   merged; the lead's request from 2b is applied here to make the lane gate pass): the fake prints `pid=` plus the
   pids of optional `ui['bridge']`, as a real shell does. Product code unchanged. NEG OK (the failing test fails on
   the old fake); 262 passed across the 12 deploy/fake test files; ruff clean on new and train-2 fake_adb.
-- [ ] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
+- [x] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
   - [x] r1 fixes (2026-12-02, findings `C:/dev/ggl-wt/review-t2/s2-r1-review.md`, reviewed 689abf4):
     Review 1 (whitespace `free =_vendor_free_kb`): restored to the train-2 bytes; test
     `test_vendor_gate_free_line_unchanged`. Review 2 (stop path says "nothing was changed" after this session
@@ -192,6 +192,7 @@ own exit and reads the goggles' state before and after.
     remount,rw left to the lead.
     G8 live item added: during a stream pull the USB cable, then quit; the stop line says the goggles did not
     answer and asks to switch them off and on, never "nothing was changed"; then power-cycle the goggles.
+- [x] SHIP: reviewed head 4461127ecfc053ef174bd13bb3b0070adf55d6c6; review files C:/dev/ggl-wt/review-t2/s2-r2-review.md; live notes: none
 - [ ] 3. live run: reproduction attempt, display queue depth
 - [ ] 4. fix of the cause (after stage 1 and the lead's decision)
 
@@ -211,3 +212,4 @@ own exit and reads the goggles' state before and after.
 - 2d G4 fix (2026-12-02): 6 turns; cheapest part was the ready fix text in the 2b lead request; a full-suite rerun (4.5 min) was the main cost, could be left to the lead. Full suite after fix: 613 passed, 1 skipped.
 - Gate runner G3-G6 after the 2d fix (2026-12-02, about 8 replies): the log stays empty until the end (4 min 41 s G4), so polling with a size check took most turns. Cheaper: per-gate progress lines in gates.py.
 - r1 fix (2026-12-02, about 12 replies): the ready adversary test made the major fix cheap; one turn lost to a heredoc-built test edit (broke a string). Cheaper: always Edit, and name the G8 list location in 00-common.
+- SHIP record (haiku, about 7 replies): the SHIP line was committed with the wrong cost-note source; the grep for the SHIP line exited 1 and stopped the chained checks. Cheaper: the task names the checkbox line numbers and the review file's first line.
