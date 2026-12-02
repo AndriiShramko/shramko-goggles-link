@@ -12,28 +12,21 @@
 
 **Mirror your PC screen into DJI Goggles 3 over the USB cable — fly any FPV simulator in your goggles, with head tracking. Free and open source.** No HDMI input, no capture card: one launcher turns your monitor into a USB display for the goggles and streams it at 1080p, ~100 fps.
 
+**Works on DJI Goggles 3 today.** Pilots run it on firmware 01.00.1300, 1400 and 1600, and many pilots use it. Free and open source.
+
+The program uses the goggles' own service mode and puts a small receiver on them. When you close it, the goggles return to the DJI screen by themselves. [How it works and what to know →](docs/warnings.md)
+
+<sub>Using it means accepting the terms of use: free open-source software (AGPL-3.0), provided as is, used at your own risk. [Terms →](docs/warnings.md#terms-of-use)</sub>
+
 **▶ Download the ready-to-run installer and see everything it does → https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/**
 
 **▶ Watch it work — 35 s demo, DJI Goggles 3 plugged into a PC: https://youtu.be/kaMC9F0RkKg**
 
 [![Shramko Goggles Link demo: the Windows desktop inside DJI Goggles 3 over USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Status (2026-11-29, v1.2.0):** verified working **live on DJI Goggles 3** — the PC monitor shows inside the goggles over USB at ~100 fps, 1080p, with 100 Hz head tracking. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested yet — planned / in progress**, never claim it works. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.2.0.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
+> **Status (v1.3.0):** verified working **live on DJI Goggles 3** — the PC monitor shows inside the goggles over USB at ~100 fps, 1080p, with 100 Hz head tracking. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested yet — planned / in progress**, never claim it works. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.3.0.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
 
 > **🍎 macOS (unofficial port):** there is now a macOS version — mirror your Mac screen into DJI Goggles 3 using Apple's hardware encoder, at ~100 fps / 1080p with head tracking. Setup and usage are in **[mac/README.md](mac/README.md)**. Tested on Apple Silicon (M1 Pro), macOS 15+, Goggles 3 firmware 01.00.1600.
-
-### ⚠️ Risks — read before you use it
-
-Shramko Goggles Link is an unofficial tool, built by volunteers from the FPV community, that talks to DJI goggles in ways DJI does not document or support. You use it entirely at your own risk.
-
-- **On DJI Goggles 3 it changes the goggles.** It turns on USB debugging (ADB) through an undocumented DJI command, runs as root, temporarily relaxes a security setting (SELinux) in memory, and copies a small receiver program to `/vendor/natartos/` and `/data`. It never writes to `/system`. Exactly what stays after a reboot and how to remove it: [docs/warnings.md](docs/warnings.md#what-stays-and-how-to-remove-it).
-- **It can go wrong.** A bug, an unknown firmware version, a cable pulled at the wrong moment or a future DJI update could make the goggles misbehave, refuse an update, or in the worst case stop booting. We take care to avoid this (see SECURITY.md) but we cannot rule it out, and we cannot repair your goggles.
-- **Warranty and DJI services.** DJI's warranty excludes damage caused by unauthorized modification. Using this tool may affect your warranty, DJI Care Refresh or your DJI account. Your statutory consumer rights against the seller are not affected by anything we write, but we cannot tell you how DJI or a seller will treat a modified device.
-- **Hardware and health.** Long sessions can heat the goggles and drain the battery; the goggles' own menus and anti-fog may not be available while the stream runs; static images can wear the panels. Take breaks; stop if you feel discomfort, eye strain, dizziness or nausea. Never use the goggles with this tool to fly a real aircraft — it shows your PC screen, not a live drone feed.
-- **Only the goggles listed as verified.** Other models are experimental or refused.
-- **Your country's law.** Modifying devices you own for interoperability is lawful in many places, but rules differ. You are responsible for checking the law where you live.
-
-**No warranty.** This program is free software under the GNU AGPL-3.0-or-later and comes WITH NO WARRANTY, to the extent permitted by applicable law (sections 15 and 16 of the [LICENSE](LICENSE)). Nothing here excludes liability that the law does not allow to be excluded.
 
 ---
 
@@ -118,7 +111,7 @@ Shramko Goggles Link is the companion to **ShramkoGSFPV**, our free, open-source
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the two paths, the goggles protocol, the diagram.
 - [docs/STATUS.md](docs/STATUS.md) — what works, what does not, the next step.
-- [docs/warnings.md](docs/warnings.md) — honest risks (what stays on the goggles, warranty, SmartScreen, hardware limits).
+- [docs/warnings.md](docs/warnings.md) — how it works and safety: what the program does on the goggles, what stays and how to remove it, verified firmware, warranty, the terms of use.
 - [THIRD_PARTY.md](THIRD_PARTY.md) — the open-source projects this builds on and their licenses.
 - [AGENTS.md](AGENTS.md), [AGENT_SETUP.md](AGENT_SETUP.md), [llms.txt](llms.txt) — map and setup for AI coding agents.
 - [SECURITY.md](SECURITY.md) — responsible disclosure and what the program changes and the recovery order.
@@ -153,4 +146,4 @@ Join them, programmer or not: an AI coding agent with a top model is enough to m
 
 Shramko Goggles Link is an independent, unofficial open-source project. It is not made, endorsed, sponsored or supported by DJI (SZ DJI Technology Co., Ltd.) or any of its affiliates. DJI, DJI Goggles, DJI Goggles 3, DJI Goggles 2, DJI Goggles Integra and DJI Goggles N3 are trademarks of their owner; they are used here only to say which goggles this tool works with.
 
-This program is free software under the GNU AGPL-3.0-or-later and comes WITH NO WARRANTY, to the extent permitted by applicable law. Use is at your own risk; see the risks section above.
+This program is free software under the GNU AGPL-3.0-or-later and comes WITH NO WARRANTY, to the extent permitted by applicable law (sections 15 and 16 of the [LICENSE](LICENSE)). It is provided as is and used at your own risk; the full terms and everything the program does are in [docs/warnings.md](docs/warnings.md). Nothing here excludes liability that the law does not allow to be excluded.

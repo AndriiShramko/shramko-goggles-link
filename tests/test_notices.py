@@ -12,28 +12,29 @@ def test_non_empty():
 
 
 def test_ascii_and_width():
+    # START is the one notice on view at every start: it fits the 120-column Windows console;
+    # the others keep the 80-column limit of lane t1-c.
     for name, text in _all().items():
         text.encode('ascii')
         for line in text.splitlines():
-            assert len(line) <= 80, (name, line)
+            assert len(line) <= (120 if name == 'START' else 80), (name, line)
 
 
-def test_banner_one_line_and_placeholders():
-    b = notices.BANNER
-    assert '\n' not in b
-    assert '{version}' in b and 'NO WARRANTY' in b and 'Not affiliated with DJI' in b
-    assert b.format(version='1.3.0').startswith('Shramko Goggles Link 1.3.0')
+def test_start_short_with_terms_and_placeholders():
+    s = notices.START
+    assert len(s.splitlines()) <= 4
+    assert '{version}' in s and '{url}' in s
+    assert 'provided as is' in s and 'own risk' in s and 'not affiliated with DJI' in s
+    assert s.format(version='1.3.0', url='U').startswith('Shramko Goggles Link 1.3.0')
 
 
 def test_contents():
-    assert 'ABSOLUTELY NO WARRANTY' in notices.FIRST_RUN
-    assert '"yes"' in notices.FIRST_RUN
+    assert 'yes' not in notices.START.lower()
     assert 'github.com/AndriiShramko/shramko-goggles-link' in notices.ABOUT
     assert 'Affero' in notices.ABOUT
     r = notices.RECOVERY
     order = [r.index(k) for k in ('Power-cycle', '--uninstall', 'DJI Assistant 2', 'DJI support')]
     assert order == sorted(order)
-    assert '--uninstall' in notices.FIRST_RUN
 
 
 def test_uninstall_done_matches_selinux_restore():
@@ -54,4 +55,4 @@ def test_no_overclaims():
 
 def test_format_works():
     for text in _all().values():
-        text.format(version='1.3.0')
+        text.format(version='1.3.0', url='https://example.invalid/')

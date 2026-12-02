@@ -19,7 +19,8 @@ Scenes:
     integra_refused  DJI Goggles Integra (zv901) answers the identity request: refused, nothing else sent
     two_dji_devices  Integra listed first (model only in its PnP layout) and a Goggles 3: the real
                      Goggles.open picks the Goggles 3; the Integra gets no packet beyond one 00/ff
-    first_run_consent  no consent.json: "no" refuses before service mode, "yes" is stored, not asked again
+    start_notice     the short notice is printed before service mode on every start, nothing is asked,
+                     an old consent.json is left as it is
 
 The refusal scenes run the real goggles_usb.Goggles code against a fake DUML device that counts the
 packets it gets; the script exits 1 if a refused device got more than one 00/ff or any other packet.
@@ -313,30 +314,38 @@ class Done(Exception):
     pass
 
 
-def first_run_consent():
-    """The launcher's main() three times on a PC without consent.json (APPDATA in a temp folder);
-    reach_service_mode is replaced by a recorder, so no packet can go anywhere.
-    1: the person types "no" -> refused, service mode never tried, nothing stored;
-    2: "yes" -> consent.json written, then service mode; 3: not asked again."""
+def start_notice():
+    """The launcher's main() twice (APPDATA in a temp folder, an old consent.json from 1.2.x there);
+    reach_service_mode is replaced by a recorder, so no packet can go anywhere. Each start prints
+    the short notice first and goes straight on to service mode; input() raises if anything asks;
+    the old consent.json is not read, changed or removed."""
+    import builtins
     import os
     import tempfile
+    from pathlib import Path
 
     import deploy_goggles3 as deploy
-    tmp = tempfile.mkdtemp(prefix='sgl-consent-')
+    tmp = tempfile.mkdtemp(prefix='sgl-notice-')
+    old = Path(tmp) / 'ShramkoGogglesLink' / 'consent.json'
+    old.parent.mkdir(parents=True)
+    old.write_text('{"accepted": true, "text_sha256": "from-1.2.x"}', encoding='utf-8')
     saved = (os.environ.get('APPDATA'), sys.argv, app.reach_service_mode, app.start_log,
-             app.environment_report, deploy.Adb, deploy.find_adb, app.require_consent.__defaults__)
-    calls, asked = [], []
+             app.environment_report, deploy.Adb, deploy.find_adb, builtins.input, app.say)
+    calls, asked, shown = [], [], []
 
     def reach(adb, first=True):
         calls.append('service mode')
         raise Done()
 
-    def run(answer):
-        def ask(prompt):
-            asked.append(answer)
-            print(f'[window] {prompt}{answer}', flush=True)
-            return answer
-        app.require_consent.__defaults__ = (ask,)
+    def ask(prompt=''):
+        asked.append(prompt)
+        raise EOFError('the start path asked a question')
+
+    def say(text=''):
+        shown.append(text)
+        print(f'[window] {text}', flush=True)
+
+    def run():
         try:
             app.main()
         except Done:
@@ -350,24 +359,25 @@ def first_run_consent():
     sys.argv = ['shramko_goggles_link.py']
     app.reach_service_mode, app.start_log, app.environment_report = reach, lambda: None, lambda: ''
     deploy.Adb, deploy.find_adb = (lambda path: object()), (lambda explicit=None: 'adb-simulated')
-    print('\n' + '=' * 30 + ' scene: first_run_consent ' + '=' * 30, flush=True)
+    builtins.input, app.say = ask, say
+    print('\n' + '=' * 30 + ' scene: start_notice ' + '=' * 30, flush=True)
     try:
-        r1, c1, f1 = run('no'), len(calls), app.consent_path().exists()
-        r2, c2, f2 = run('yes'), len(calls), app.consent_path().exists()
-        n_asked = len(asked)
-        r3, c3 = run('must-not-be-asked'), len(calls)
+        r1 = run()
+        r2 = run()
     finally:
         (appdata, sys.argv, app.reach_service_mode, app.start_log, app.environment_report, deploy.Adb,
-         deploy.find_adb, app.require_consent.__defaults__) = saved
+         deploy.find_adb, builtins.input, app.say) = saved
         if appdata is None:
             os.environ.pop('APPDATA', None)
         else:
             os.environ['APPDATA'] = appdata
-    ok = (r1 == 'refused' and c1 == 0 and not f1 and r2 == 'reached service mode' and c2 == 1 and f2
-          and r3 == 'reached service mode' and c3 == 2 and len(asked) == n_asked == 2)
-    print(f'[simulation] first_run_consent: "no" -> {r1}, service mode calls {c1}, consent stored {f1}; '
-          f'"yes" -> {r2}, stored {f2}; next run asked again: {len(asked) > n_asked} -> '
-          f'{"PASS" if ok else "FAIL"}', flush=True)
+    text = app.start_notice_text()
+    printed = sum(s == text for s in shown)
+    kept = old.read_text(encoding='utf-8') == '{"accepted": true, "text_sha256": "from-1.2.x"}'
+    ok = (r1 == r2 == 'reached service mode' and len(calls) == 2 and not asked and printed == 2 and kept
+          and shown[0] == text)
+    print(f'[simulation] start_notice: two starts -> {r1}, {r2}; notice printed {printed}x, questions '
+          f'asked {len(asked)}, old consent.json untouched {kept} -> {"PASS" if ok else "FAIL"}', flush=True)
     return ok
 
 
@@ -420,8 +430,8 @@ def window_closed():
 
 
 def run_scene(name):
-    if name == 'first_run_consent':
-        return first_run_consent()
+    if name == 'start_notice':
+        return start_notice()
     if name == 'window_closed':
         return window_closed()
     scene = SCENES[name]()
@@ -558,7 +568,7 @@ REAL_OPEN = goggles_usb.Goggles.__dict__['open']
 def main():
     # compressed time: the hints come after 4 s and 6 s instead of 12 s and 25 s
     app.HINT_AFTER_S, app.REMIND_EVERY_S, app.SILENT_HINT_S = 4, 6, 6
-    failed = [name for name in (sys.argv[1:] or [*SCENES, 'first_run_consent', 'window_closed']) if not run_scene(name)]
+    failed = [name for name in (sys.argv[1:] or [*SCENES, 'start_notice', 'window_closed']) if not run_scene(name)]
     if failed:
         print(f'[simulation] FAILED: {", ".join(failed)}', flush=True)
     return 1 if failed else 0

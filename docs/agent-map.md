@@ -9,7 +9,7 @@ Entry points by area. Line numbers drift; search the function name. Rules and ch
 | USB access, model detect, ADB enable | `orchestrator/goggles_usb.py` | `detect()` reads the model only; `enable()` turns ADB on |
 | DUML protocol | `orchestrator/duml.py` | `enable_plan()`; self-test `python orchestrator/duml.py` |
 | Deploy to Goggles 3 | `orchestrator/deploy_goggles3.py` | `deploy(adb)` (push, inject, start bridge); `selinux_permissive()`; class `Adb`; `find_adb()` |
-| User-facing notices (banner, recovery text) | `orchestrator/notices.py` | constants `BANNER`, `FIRST_RUN`, `ABOUT`, `UNINSTALL_DONE`, `RECOVERY`; test `tests/test_notices.py` |
+| User-facing notices (start notice, recovery text) | `orchestrator/notices.py` | constants `START` (printed by `show_start_notice()` on every start, asks nothing, logs its SHA-256), `ABOUT`, `UNINSTALL_DONE`, `RECOVERY`; tests `tests/test_notices.py`, `tests/test_start_notice.py` (incl. banned-phrase scan of the tone brief) |
 | Resource paths in the frozen build | `orchestrator/_paths.py` | `resource_path()`, `bundled_exe()` |
 | Encoder command (ffmpeg line) | `eyepiece-pc/eyepiece_pc.py` | `encoder_command()`, `_encoder_args()`, `probe()`, `working_pipelines()` |
 | Streaming session and head pose | `eyepiece-pc/eyepiece_pc.py` | `session()`, `run()`, `reader_loop()`, `OpentrackForwarder` |

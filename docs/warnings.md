@@ -1,46 +1,88 @@
-# Warnings: what can go wrong, and the risks you accept
+# How it works and safety
 
-An honest list. Read it before you run Shramko Goggles Link on your own goggles. Unofficial project, not affiliated with or endorsed by DJI. Not legal advice.
+Everything there is to know about what Shramko Goggles Link does with your goggles, in one place. This page is the GitHub copy of the details page on the project site: <https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/safety/>.
+
+Shramko Goggles Link is an unofficial tool made by an FPV pilot for other pilots. It is not made, endorsed or supported by DJI. This text is not legal advice.
+
+## What the program does on the goggles
+
+On DJI Goggles 3 the program uses the goggles' own service mode and puts a small receiver on them:
+
+- **Service mode and root ADB.** It turns on USB debugging (ADB) through an undocumented DJI command. The debugging session runs as root and is open to anything on the USB link until the goggles are powered off. Connect the goggles only to a PC you trust.
+- **SELinux permissive during the session.** While the picture runs, a security setting of the goggles (SELinux) is set to permissive in memory and the goggles' `dji_glasses` service is replaced by an injected copy. When the session ends, SELinux is set back to enforcing and the goggles' own `dji_glasses` starts again. If SELinux cannot be set back safely, nothing is written, the recovery steps are printed (or logged on the goggles) and it stays permissive until power-off.
+- **Receiver files.** A small receiver is copied to `/vendor/natartos/` and `/data/local/tmp/`. These files stay until you run `--uninstall`. `/vendor` is remounted read-only after each write.
+- **Never touched:** `/system`.
+- **On the PC:** if no DJI driver is present, Windows' own WinUSB driver is set up on one USB interface of the goggles (one Windows confirmation, first run only). Undo it with `--restore-usb`.
+
+The table with every change, where it lives and how long it lasts is in [SECURITY.md](../SECURITY.md#what-this-tool-changes-on-the-goggles-dji-goggles-3).
+
+## How the goggles get back to normal
+
+- **Close the program** (close the window or press Ctrl+C). Since 1.3.0 the goggles return to the DJI screen by themselves: the receiver stops, the goggles' own `dji_glasses` starts again, `/vendor` is read-only and SELinux is enforcing again.
+- **The watchdog.** A small script on the goggles starts before the program changes anything. If the PC goes away without a word (the process was killed, the PC sleeps or crashed, the cable was pulled), it does the same stop by itself after 20 seconds without a PC connection. We checked the return to the DJI screen on real goggles (firmware 01.00.1400) for a closed window, Ctrl+C and a killed process; a sleeping PC and a pulled cable use the same watchdog but were not tested on real goggles yet. If the goggles ever stay on the last picture, switch them off and on.
+- **Power off and on.** A power cycle ends service mode, root ADB and everything that runs in memory. It is the first step whenever something looks wrong.
 
 ## What stays and how to remove it
 
-- **Until power-off:** service mode, root ADB (open to anything on the USB link) and the injected `dji_glasses` service. Power-cycling the goggles ends them.
-- **While the program runs:** SELinux permissive, the injected `dji_glasses` and the receiver. The program undoes them when it stops and at `--uninstall`; when the window is closed or the PC goes away (killed, asleep, crashed, cable pulled), a watchdog on the goggles undoes them by itself (at once on the program's stop request, else after 20 s without a PC connection). When SELinux cannot be set back safely the recovery steps are printed (or logged on the goggles) and it stays permissive until power-off.
-- **Older versions (before this change):** closing the window or losing the link left the goggles frozen until power-off. Power-cycle the goggles after using an older version. One user reported goggles that did not power on until a charger was connected (cause unknown): if yours do not power on, connect a charger.
-- **Until `--uninstall`:** receiver files in `/vendor/natartos/` and `/data/local/tmp/`.
-- **Never touched:** `/system`. `/vendor` is remounted read-only after each write.
-- **On the PC:** a WinUSB driver on one interface if no DJI driver was present (undo with `--restore-usb`).
-- **Recovery order:** power-cycle; `--uninstall`; reflash with DJI Assistant 2; DJI support.
-- **Unknown:** whether a DJI OTA update installs with our folder present. Uninstall first.
+- **Until power-off:** service mode and root ADB.
+- **Until `--uninstall`:** the receiver files in `/vendor/natartos/` and `/data/local/tmp/`.
+- **On the PC until `--restore-usb`:** the WinUSB driver, if the program set it up.
+- **To remove everything:** run the program with `--uninstall` (with the goggles connected), then switch the goggles off and on. Run `--restore-usb` only if you want DJI Assistant 2 to use its own driver again.
+- **If something goes wrong, in this order:** power-cycle the goggles; run `--uninstall`; reflash the firmware with DJI Assistant 2; contact DJI support. This project cannot repair goggles.
+- **DJI updates:** whether a DJI over-the-air update installs while our folder is present is not verified. Run `--uninstall` before you update the goggles.
 
-## Goggles modification risk
+## Which goggles and firmware are verified
 
-- It may affect your DJI warranty, DJI Care Refresh or your DJI account. The risk is yours to accept.
-- A bug, an unknown firmware, a cable pulled at the wrong moment or a DJI update can make the goggles misbehave or refuse an update. We cannot repair your goggles.
-- Never modify the deploy steps to write to `/system`.
-- Goggles binaries are cross-compiled from upstream sources; check `goggles-mods/dist/SHA256SUMS.txt`.
+- **Verified by us on real goggles:** DJI Goggles 3, firmware 01.00.1400, on a Windows laptop with an RTX 3070 (the 1.3.0 live gate).
+- **Reported working by users:** DJI Goggles 3 on firmware 01.00.1300, 01.00.1400 and 01.00.1600.
+- **Not verified:** other firmware versions, AMD and Intel hardware encoders on real hardware, a DJI update with our files present.
+- **Other models are refused:** DJI Goggles Integra, Goggles 2, Goggles N3 and unknown devices get no service-mode command; the program says what it found and changes nothing. Integra and Goggles 2 support is being worked on by the community. Two DJI Goggles 3 on one PC need `--goggles <name>`.
 
-## Hardware and health
+## What users reported
 
-- **Heat.** Long sessions heat the goggles. The Goggles 3 firmware we tested does not report its temperature, so there is no heat pause (the program says so once when the picture starts). Take breaks and stop if the goggles feel hot.
-- **Battery** drains during streaming. The program cannot read the battery level on this firmware and does not pause for a low battery.
-- **Burn-in.** Static images can wear the panels.
-- **Menus.** The goggles' own menu and anti-fog may be unavailable while streaming.
-- **Health.** Stop on discomfort, eye strain, dizziness or nausea. Never fly a real aircraft with this tool: it shows your PC screen, not a live drone feed.
+- Many pilots use it on DJI Goggles 3 without problems.
+- One report on an older version: after the window was closed, the goggles froze on the last picture, and later they did not power on until a charger was connected (cause unknown). With 1.2.0 and earlier, closing the window left the goggles frozen until power-off. Since 1.3.0 the goggles return to the DJI screen by themselves. After using an older version, switch the goggles off and on; if they do not power on, connect a charger.
+
+## Heat, battery and comfort
+
+- **Heat and battery.** The Goggles 3 firmware we tested reports neither its temperature nor its battery level, so the program cannot pause for heat or a low battery and does not promise to. It says so once when the picture starts. In long sessions give the goggles airflow, take breaks and stop if they feel hot.
+- **Screens.** A picture that does not change for a long time can wear the panels; the program dims a static picture after 10 minutes (`--idle-minutes`).
+- **Menus.** The goggles' own menu and anti-fog may be unavailable while the picture runs.
+- **You.** Stop on discomfort, eye strain, dizziness or nausea. Do not fly a real aircraft with this tool: it shows your PC screen, not a drone feed.
 
 ## Hardware and software limits
 
-- **DJI Goggles 3 is the verified model.** Integra and other models are experimental or refused. Two devices with the same USB VID:PID on one PC are not supported.
-- **Encoder.** A hardware encoder is used when one is found; a software x264 encoder exists as a fallback.
-- **DJI Assistant 2** must be closed while the program runs; the program sets up the USB driver it needs.
-- **Exact 1080p and timing.** The panel has no scaler and the decoder is strict (one reference frame, one slice, Annex-B).
+- **Encoder.** NVIDIA, AMD and Intel hardware encoders are tried first; the processor (x264) is the fallback.
+- **DJI Assistant 2** must be closed while the program runs; the program closes it when it finds it open.
+- **Exact 1080p.** The goggles' panel has no scaler and its decoder is strict (one reference frame, one slice, Annex-B).
+- **Updates elsewhere.** DJI firmware or driver updates, antivirus software and graphics driver changes can break a working setup. Open an issue with the goggles model, firmware, graphics card and the log.
 
 ## The installer and Windows SmartScreen
 
-- The installer is not code-signed; SmartScreen may warn. Choose **More info, Run anyway**.
-- Check the SHA-256 on the download page: `certutil -hashfile <installer>.exe SHA256`.
-- It is distributed only from the project's own site (<https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/>).
+- The installer is not code-signed, so SmartScreen may show a notice. Choose **More info, Run anyway**.
+- Check the SHA-256 shown on the download page: `certutil -hashfile <installer>.exe SHA256`.
+- It is distributed only from the project's own site: <https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/>.
 
-## Unpredictable
+## Warranty and DJI
 
-DJI firmware or driver updates, antivirus software and GPU driver changes can break a working setup. Open an issue with goggles model, firmware, GPU and the log.
+- Shramko Goggles Link is unofficial and not affiliated with DJI. DJI, DJI Goggles, DJI Goggles 3, DJI Goggles 2, DJI Goggles Integra and DJI Goggles N3 are trademarks of their owner.
+- DJI's warranty excludes damage caused by unauthorized modification. Using this tool may affect your DJI warranty, DJI Care Refresh or your DJI account. Your statutory consumer rights against the seller are not changed by anything written here, but we cannot say how DJI or a seller will treat a modified device.
+- Modifying a device you own for interoperability is lawful in many places, but rules differ. Check the law where you live.
+
+## Terms of use
+
+Using the program means accepting these terms. The program prints them in short at every start; the download page shows them next to the button.
+
+Shramko Goggles Link is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License, version 3 or (at your option) any later version ([LICENSE](../LICENSE)). It is provided as is and you use it at your own risk. Sections 15 and 16 of the license say:
+
+> **15. Disclaimer of Warranty.** THERE IS NO WARRANTY FOR THE PROGRAM, TO THE EXTENT PERMITTED BY APPLICABLE LAW. EXCEPT WHEN OTHERWISE STATED IN WRITING THE COPYRIGHT HOLDERS AND/OR OTHER PARTIES PROVIDE THE PROGRAM "AS IS" WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE. THE ENTIRE RISK AS TO THE QUALITY AND PERFORMANCE OF THE PROGRAM IS WITH YOU. SHOULD THE PROGRAM PROVE DEFECTIVE, YOU ASSUME THE COST OF ALL NECESSARY SERVICING, REPAIR OR CORRECTION.
+>
+> **16. Limitation of Liability.** IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN WRITING WILL ANY COPYRIGHT HOLDER, OR ANY OTHER PARTY WHO MODIFIES AND/OR CONVEYS THE PROGRAM AS PERMITTED ABOVE, BE LIABLE TO YOU FOR DAMAGES, INCLUDING ANY GENERAL, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF THE USE OR INABILITY TO USE THE PROGRAM (INCLUDING BUT NOT LIMITED TO LOSS OF DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU OR THIRD PARTIES OR A FAILURE OF THE PROGRAM TO OPERATE WITH ANY OTHER PROGRAMS), EVEN IF SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+Nothing here excludes liability that the law does not allow to be excluded.
+
+## Contact
+
+- Questions and problems: <https://github.com/AndriiShramko/shramko-goggles-link/issues> (attach the log named at the end of the run).
+- Security reports: e-mail **zmei116@gmail.com** with "SECURITY" in the subject (see [SECURITY.md](../SECURITY.md)).
+- Author: Andrii Shramko, <https://github.com/AndriiShramko>.
