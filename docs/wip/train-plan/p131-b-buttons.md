@@ -143,7 +143,13 @@ buttons).
   deploy_guard, stock_restore, uninstall_unfinished_stop, g8r4_review: 142 passed; ruff clean. NEG (ref
   `train-131`, file `orchestrator/deploy_goggles3.py`): `NEG OK`, 12 failed, 1 passed on the base (the passing
   one is the "no watchdog -> False" guard).
-- [ ] 2b. only if Q1 = unfixed
+- [x] 2b. skipped: fixed in 1.3.0 by `bd8b9a3` (rule E: `restore_stock_ui` takes the watchdog's verdict via
+  `_blind_verdict` when the shell is blind under enforcing; in `v1.3.0` and `origin/main`, pinned by
+  `tests/test_blind_stop.py`; the local `main` ref is stale at `f27650e`). Per Q1 only the Back test was added:
+  `test_quit_after_a_back_stop_with_a_blind_shell_prints_no_recovery` in `tests/test_bridge_back.py` (watchdog
+  `done` + act "the receiver ended on the goggles", blind shell -> `stop_receiver` prints BLIND_OK, no RECOVERY).
+  bridge_back + blind_stop: 31 passed; ruff clean. NEG (ref `train-131`, file `orchestrator/deploy_goggles3.py`,
+  `-k back_stop_with_a_blind`): `NEG OK` (fails on the base: no `done` handling in `stop_by_watchdog`).
 - [ ] 3. docs (repo) ; D2 site branch
 - [ ] G4 (own files + `test_g8r4_review.py`, `test_deploy_guard.py`), G5, G6; review `SHIP`
 - [ ] G8 (lead): `getevent -l` log on event0, event2, event3 for the whole live session; H6/H7 by the owner (no ship without them)
@@ -152,3 +158,5 @@ buttons).
 - Stage 1 (lane b): most turns/time went to the shell-harness runs (173 tests 4m44s, NEG 3m); cheaper: run only test_watchdog_sh.py plus the 2 script-pin files (blind_stop, g8r4) instead of deadman/deploy_guard for a script-only change.
 - Stage 2 (lane b): 9 replies; most turns went to finding a fake-adb helper for a successful `deploy()`
   (it is `test_deadman.deploy_armed`); cheaper: name that helper in the lane file's style samples.
+- Stage 2b (lane b): ~10 replies; most went to tracing where the defect E fix lives (local `main` is stale,
+  the fix is `bd8b9a3` in v1.3.0/origin/main); cheaper: the prompt should say "check `origin/main` or `v1.3.0`".

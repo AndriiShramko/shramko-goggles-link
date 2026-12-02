@@ -108,3 +108,32 @@ def test_stop_by_watchdog_on_done_returns_true_quietly():
 def test_stop_by_watchdog_without_a_watchdog_is_still_false():
     adb = FakeAdb()
     assert dg.stop_by_watchdog(adb, log=lambda s: None) is False
+
+
+# -- Q1 / stage 2b: run 5 defect E is fixed in 1.3.0 (bd8b9a3, rule E); the Back stop takes that path ------
+
+BACK_ACT = ['08:00:01 watching (pid 4242): no keep-alive 45 s (90 s before the first), no client 60 s',
+            '08:00:05 first keep-alive after 3 s',
+            '08:03:00 acting: the receiver ended on the goggles',
+            '08:03:00 receiver stopped',
+            '08:03:02 the goggles run their own dji_glasses again',
+            '08:03:02 /vendor is read-only',
+            '08:03:02 SELinux state at 0x8C3E0000 set back to enforcing',
+            '08:03:02 done: the goggles are back in their own state']
+
+
+def test_quit_after_a_back_stop_with_a_blind_shell_prints_no_recovery():
+    from test_blind_stop import LOG_RX
+    from test_deploy_guard import vendor_adb
+    adb = vendor_adb()
+    adb.watchdog = 'done'       # Back: the watchdog saw the bridge gone and did the whole stop before the PC asked
+    adb.handlers.append((LOG_RX, lambda m: ''.join(ln + '\n' for ln in BACK_ACT)))
+    # enforcing again: the PC's root shell sees the service but no dji_glasses at all (defect E of run 5)
+    adb.handlers.append((r'^echo svc=\$\(getprop init\.svc\.dji_glasses\)', lambda m: 'svc=running\n'))
+    lines, said = [], []
+    dg.stop_receiver(adb, log=lines.append, warn=said.append)
+    out = '\n'.join(lines)
+    assert 'the watchdog on the goggles had already set their own state back' in out
+    assert dg.BLIND_OK in out
+    assert 'did not finish' not in out and 'did not bring' not in out
+    assert 'RECOVERY-TEXT' not in out and said == []
