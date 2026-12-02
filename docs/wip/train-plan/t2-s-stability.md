@@ -193,7 +193,11 @@ own exit and reads the goggles' state before and after.
     G8 live item added: during a stream pull the USB cable, then quit; the stop line says the goggles did not
     answer and asks to switch them off and on, never "nothing was changed"; then power-cycle the goggles.
 - [x] SHIP: reviewed head 4461127ecfc053ef174bd13bb3b0070adf55d6c6; review files C:/dev/ggl-wt/review-t2/s2-r2-review.md; live notes: none
-- [ ] 3. live run: reproduction attempt, display queue depth
+- [x] 3. live run: reproduction attempt, display queue depth (2026-12-02, `docs/wip/t2-s-live.md`: runs A 300 s
+  and B 120 s `SHRAMKO_RX_METRICS=1`, both exit rc 0, no #9 drop, transport id 1 constant, queue depth 2 of 6,
+  push to latch p50 5.8 ms median. H7 = yes: watchdog, inject sh, bridge, our dji_glasses sit in adbd's cgroup
+  `/uid_0/pid_5009` (own sessions, ppid 1), init's stop of adbd kills that cgroup. Lead to decide: after B
+  `getenforce` is `Permission denied` (enforcing; likely AVC cache from the permissive window, see report))
 - [ ] 4. fix of the cause (after stage 1 and the lead's decision)
 
 ## Cost notes
@@ -213,3 +217,4 @@ own exit and reads the goggles' state before and after.
 - Gate runner G3-G6 after the 2d fix (2026-12-02, about 8 replies): the log stays empty until the end (4 min 41 s G4), so polling with a size check took most turns. Cheaper: per-gate progress lines in gates.py.
 - r1 fix (2026-12-02, about 12 replies): the ready adversary test made the major fix cheap; one turn lost to a heredoc-built test edit (broke a string). Cheaper: always Edit, and name the G8 list location in 00-common.
 - SHIP record (haiku, about 7 replies): the SHIP line was committed with the wrong cost-note source; the grep for the SHIP line exited 1 and stopped the chained checks. Cheaper: the task names the checkbox line numbers and the review file's first line.
+- Stage 3 live (2026-12-02, about 30 replies): most turns went to discovering on-device quirks (`ps -A` hides dji_glasses, no SID column, binary grep on cmdline, the run log path in %%LOCALAPPDATA%%) and to waiting loops. Cheaper: a ready h7/state read tool in the workflows tools folder and the run-log path in the prompt.
