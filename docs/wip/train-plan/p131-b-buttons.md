@@ -157,10 +157,11 @@ buttons).
   not quoted; recheck against `notices.py` at review. D2: site repo branch `p131-d-site` (from main), commit
   `ff9658a`: only hint card with "вы" in the goggles block was `dlWaiting` ru/uk -> "ты"; pl/en unchanged (Q5);
   site not rebuilt, not deployed, not pushed.
-- [ ] G4 (own files + `test_g8r4_review.py`, `test_deploy_guard.py`), G5, G6; review `SHIP`
+- [x] G4 PASS: 187 passed (pytest on test_watchdog_sh, test_bridge_back, test_g8r4_review, test_deploy_guard, test_blind_stop, test_deadman; log review-131/gates-p131-b-G4.log); G5 PASS: ruff on the 4 changed .py files, 0 new findings vs train-131 (all "All checks passed!"; log gates-p131-b-G5.log); G6 PASS: scan_injection 0 hard, 0 notice (log gates-p131-b-G6.log); review `SHIP`: not run by the gate runner
 - [ ] G8 (lead): `getevent -l` log on event0, event2, event3 for the whole live session; H6/H7 by the owner (no ship without them)
 
 ## Cost notes
+- Gates G4-G6 (gate run, lane b): most time went to the 6-file pytest run (264 s); cheaper: the gate runner should take a lane-file list for G4 and a per-file ruff compare against train-131 built in, instead of a full `pytest tests` and a repo-wide `ruff check .` (241 base findings).
 - Stage 1 (lane b): most turns/time went to the shell-harness runs (173 tests 4m44s, NEG 3m); cheaper: run only test_watchdog_sh.py plus the 2 script-pin files (blind_stop, g8r4) instead of deadman/deploy_guard for a script-only change.
 - Stage 2 (lane b): 9 replies; most turns went to finding a fake-adb helper for a successful `deploy()`
   (it is `test_deadman.deploy_armed`); cheaper: name that helper in the lane file's style samples.
