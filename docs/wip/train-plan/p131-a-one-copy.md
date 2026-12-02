@@ -116,6 +116,7 @@ the base it fails on import, which counts; additionally state in Status that the
   - Finding 2 (uninstall time-out left the "removal starts by itself" promise): fixed. New `notices.UNINSTALL_NOT_DONE` ("Nothing was removed, because the other window is still open. Close that window, then start the removal again."), said after the wait ends without the guard (time-out or Ctrl+C); added to contract 4. `test_uninstall_waits_then_times_out_with_rc_3` checks it. NEG OK vs 5601ad5 (1 failed).
   - Tests: test_instance_guard, test_launcher_131, test_notices, test_start_notice: 59 passed, 1 skipped; ruff clean on touched files.
   - Not verified: a real second Windows user or a real elevated first copy (no second account; launcher must not be started). G8 has no step for it: live_note asks for one.
+- [x] SHIP: reviewed head 8d5333544fc625ac53fb85034316937ad9fa7e70; review files C:/dev/ggl-wt/review-131/a-r2-review.md, C:/dev/ggl-wt/review-131/a-r2-adversary.md; live notes: a: Add a G8 step S6: with copy 1 started via "Run as administrator" and streaming, double-click a normal (non-elevated) copy 2 in the same session; it passes when copy 2 prints ALREADY_RUNNING, exits rc 3 within 3 s, and its runlog has zero adb/USB lines and no "access denied" fallback.
 
 ## Cost notes
 - Review r1 fix (lane a): 14 replies; most cost was the Windows DACL test (GetSecurityInfo by ctypes) and a failed heredoc edit; a findings file carrying a ready SDDL and the ported test would save two steps.
@@ -123,3 +124,4 @@ the base it fails on import, which counts; additionally state in Status that the
 - Stage 1 (lane a): 6 replies; most cost was reading the contract and ownership slices; a ready-made sample of a child-process lock test would have saved one design step.
 - Stage 2 (lane a): 13 replies; most cost was locating main()/run()/contract slices; a line-range index of `main()` in agent-map would save two reads.
 - Gates G3-G6 run (gate runner): 3 replies; the 4-minute G4 suite was the only cost, nothing to cut; the gate-runner prompt could name the exact `--only` spelling (comma or space) to skip one guess.
+- Ship record (lane a): 4 replies; most cost was reading the prompt and the status slice; a status line for the SHIP record in the prompt's example would save one check.
