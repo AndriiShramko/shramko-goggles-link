@@ -14,6 +14,7 @@ triple buffer; the render thread takes it with `acquire()` / `release()` without
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -179,6 +180,57 @@ def decode_command(ffmpeg, info, pos_s=0.0, cap_w=DEFAULT_CAP_W, hwaccel='auto')
     return cmd
 
 
+_HWACCEL_PICKED = {}
+
+
+def pick_hwaccel(ffmpeg):
+    """'cuda' when ffmpeg can open a CUDA device (NVIDIA GPU), else 'auto'. On the lane PC `-hwaccel auto`
+    chose dxva2 and gave 34 fps for HEVC 5760x2880 to the pipe; `cuda` gave 65 fps, d3d11va 26 fps."""
+    if ffmpeg not in _HWACCEL_PICKED:
+        choice = 'auto'
+        try:
+            p = subprocess.run([ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error', '-init_hw_device', 'cuda',
+                                '-f', 'lavfi', '-i', 'nullsrc=s=64x64:d=0.04', '-f', 'null', '-'],
+                               capture_output=True, timeout=15, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            if p.returncode == 0:
+                choice = 'cuda'
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        _HWACCEL_PICKED[ffmpeg] = choice
+    return _HWACCEL_PICKED[ffmpeg]
+
+
+PIPE_BYTES = 4 << 20
+
+
+def popen_big_pipe(cmd, stderr=subprocess.DEVNULL):
+    """Popen with stdout on a pipe of PIPE_BYTES (Windows). The default anonymous pipe of Popen gives ~32 KB per
+    read and held 692 MB/s (5760x2880 at 27.8 fps) on the lane PC; a 1 MB+ pipe gave 1411 MB/s (56.7 fps)."""
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    if sys.platform == 'win32':
+        try:
+            import _winapi
+            import msvcrt
+            r, w = _winapi.CreatePipe(None, PIPE_BYTES)
+            rfd = msvcrt.open_osfhandle(r, os.O_RDONLY)
+            wfd = msvcrt.open_osfhandle(w, 0)
+        except (ImportError, OSError):
+            pass
+        else:
+            try:
+                proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=wfd, stderr=stderr,
+                                        creationflags=flags)
+            except BaseException:
+                os.close(rfd)
+                raise
+            finally:
+                os.close(wfd)
+            proc.stdout = open(rfd, 'rb', buffering=0)  # noqa: SIM115 (closed by VideoDecoder._close)
+            return proc
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=stderr, bufsize=0,
+                            creationflags=flags)
+
+
 def _read_full(f, mv):
     got, n = 0, len(mv)
     while got < n:
@@ -192,7 +244,12 @@ def _read_full(f, mv):
 class VideoDecoder:
     """One file, decoded to NV12 out_w x out_h. Frame n has media time pos + n / fps."""
 
-    def __init__(self, info, ffmpeg, cap_w=DEFAULT_CAP_W, clock=None, hwaccel='auto', log=None):
+    def __init__(self, info, ffmpeg, cap_w=DEFAULT_CAP_W, clock=None, hwaccel='pick', log=None):
+        """hwaccel: 'pick' (pick_hwaccel), an ffmpeg -hwaccel name, or None / 'none' (software)."""
+        if hwaccel == 'pick':
+            hwaccel = pick_hwaccel(ffmpeg)
+        elif hwaccel == 'none':
+            hwaccel = None
         self.info = info
         self.ffmpeg = ffmpeg
         self.cap_w = cap_w
@@ -233,9 +290,7 @@ class VideoDecoder:
                 self.stderr_tail.append(line)
 
     def _open(self, pos_s):
-        proc = subprocess.Popen(self.command(pos_s), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, bufsize=0,
-                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        proc = popen_big_pipe(self.command(pos_s), stderr=subprocess.PIPE)
         threading.Thread(target=self._drain_stderr, args=(proc,), daemon=True, name='vr360-dec-err').start()
         return proc
 

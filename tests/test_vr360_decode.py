@@ -146,6 +146,20 @@ def test_name_layout(name, stereo, is180):
     assert d.name_layout(name) == (None, stereo, is180)
 
 
+def test_big_pipe_carries_bytes_intact():
+    import sys
+    code = 'import sys; sys.stdout.buffer.write(bytes(range(256)) * 20000)'
+    proc = d.popen_big_pipe([sys.executable, '-c', code])
+    buf = bytearray(256 * 20000)
+    try:
+        assert d._read_full(proc.stdout, memoryview(buf)) == len(buf)
+        assert proc.stdout.read(1) == b''
+    finally:
+        proc.stdout.close()
+        proc.wait(timeout=10)
+    assert buf == bytes(range(256)) * 20000
+
+
 def test_decoder_thread_follows_the_clock(ffmpeg, clip):
     info = d.probe(clip, ffmpeg)
     clock = audio_win.PerfClock()

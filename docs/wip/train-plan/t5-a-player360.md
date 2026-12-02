@@ -243,7 +243,9 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   p95 4.01 ms and PC-side budget p95 8.75 ms on the RTX with render-on-pose; on the default adapter (Intel UHD)
   p95 5.24 ms at light load but 7.3-10.4 ms while other agents load the PC (CPU 61-69 %): see "Stage 2 result",
   adapter choice for stage 4 there)
-- [ ] 3. decoder + audio clock, pipe throughput numbers
+- [x] 3. decoder + audio clock, pipe throughput numbers (26 tests pass in 15.5 s: 21 decode incl. a real
+  6 s 3840x1920 clip, 5 audio incl. a real waveOut smoke; 4 MB pipe 692 -> 1411 MB/s; cap stays 3840: see
+  "Stage 3 result")
 - [ ] 4. player loop, end-to-end test without goggles
 - [ ] 5. wiring after t2-a/t2-b merge, NEG, lead lines requested (spec, build env, licences, FAQ)
 - [ ] G4 (own tests), G5, G6; review `SHIP`; lead G8 V1-V8
@@ -254,6 +256,9 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   point in `session`; a T2 ownership table with "free after merge" marks would have saved two reads.
 
 - Stage 2 (2026-12-02, ~25 replies): most turns went to readback experiments (R8 vs RGBA, PBO, BGRA, priority) on a PC loaded by other agents; a quiet machine or a fixed CPU-load note in ENV.md would have made the 6 ms gate decidable in one run.
+- Stage 3 (2026-12-02, ~22 replies): most turns went to the throughput hunt (pipe size, dxva2 vs cuda vs
+  d3d11va); a note in ENV.md that Popen's default Windows pipe caps at ~700 MB/s and `-hwaccel auto` picks dxva2
+  would have saved four runs.
 - Stage 1 (2026-12-02): most turns went to tuning the noise dead band; 0.2 uniform noise needs full-history start and zeroing sub-band initial rates.
 
 ## Owner requirement: head-turn latency (2026-12-02, after this plan was written)
@@ -344,3 +349,51 @@ Lead lines needed (lead-only files): build env `pip install moderngl` (5.13.0 he
 'vr360.gl_view', 'moderngl', 'glcontext', 'glcontext.wgl']` and `collect_dynamic_libs('glcontext')`;
 `THIRD_PARTY.md` + `packaging/licenses/`: moderngl (MIT), glcontext (MIT). CI: `tests/test_vr360_gl.py` skips
 without moderngl / GL 3.3 (`importorskip` + `GLUnavailable`).
+
+## Stage 3 result (2026-12-02, lane PC: i7-11800H, Intel UHD + RTX 3070 Laptop, ffmpeg 7.1 essentials, no goggles)
+
+Files: `eyepiece-pc/vr360/decode.py` (`probe`, `parse_probe`, `name_layout`, `Refused` + `refusal_line`,
+`output_size`, `decode_command`, `pick_hwaccel`, `popen_big_pipe`, `VideoDecoder` with `frames()` (unpaced),
+`start/seek/stop`, `acquire(newer_than)/release()` triple buffer, `decoded`, `dropped`, `decoded_fps()`,
+`hwaccel_used`), `eyepiece-pc/vr360/audio_win.py` (`WaveOutSink`, `AudioPlayer(sink_factory, source_factory)`
+with `for_file(ffmpeg, path)`, `PerfClock`; both clocks: `start(pos)`, `now()`, `pause()`, `resume()`, `stop()`),
+`eyepiece-pc/vr360/clipgen.py` (cells Y = 16+3*ix, U = 16+6*iy as in the GL test; time marker square top-left,
+luma 16+8*floor(4t); beep 0.1 s each second), `scripts/vr360_run.py` (`--make-test-clip`, `--decode-bench`),
+`tests/test_vr360_decode.py`, `tests/test_vr360_audio.py`, `tests/fixtures/vr360/` (two synthetic `ffmpeg -i`
+texts + README).
+- Tests: 6 s 3840x1920 H.264 clip -> 180 +-1 frames at cap 1920 (1920x960), times strictly increasing, cell
+  colours right; seek 3.0 s -> marker 3.0 s; `_LR` -> 1920x1920 and the far right edge shows cell 35 (left half),
+  `_TB` -> 1920x480 and the bottom edge shows latitude cell 17 (top half); `_cubemap`, `_EAC`, `.360`,
+  `_fisheye` names and `spherical: cubemap` side data refused with one line `360: cannot play <name>: <reason>.
+  Only equirectangular 360 or 180 video is supported (mp4, mkv, mov, webm).`; paced thread follows a PerfClock
+  (lag < 0.15 s). Audio: fake real-time sink, clock rate 1.0 +-2 % twice per test, frozen while paused, seek
+  position, perf continuation after the sound ends; real waveOut plays 0.4 s of silence and its position moves.
+  Plan NEG note: stage 3 has no built-in pose NEG; the crop tests assert the other half's colour is absent.
+- Pipe throughput (`vr360_run.py --decode-bench`, 10 s clips of flat colour cells, so decode is easier than real
+  video; CPU load 21-37 % from other agents). Decoded fps / MB/s into Python:
+
+  | clip | out | Popen default pipe | 4 MB pipe, `-hwaccel auto` | 4 MB pipe, `cuda` | 4 MB pipe, software |
+  |---|---|---|---|---|---|
+  | H.264 3840x1920 | 3840 | 85.2 / 942 | 86.7 / 959 | - | - |
+  | HEVC 3840x1920 | 3840 | 85.4 / 944 | 84.8 / 937 | 70.9 / 784 | - |
+  | H.264 5760x2880 | 5760 | 29.7 / 739 | 56.5 / 1405 | 44.6 / 1110 | - |
+  | HEVC 5760x2880 | 5760 | 29.9 / 744 | 34.0 / 846 (dxva2) | 65.0-66.1 / 1617-1645 | 54.0 / 1343 |
+  | HEVC 5760x2880 | 3840 | 36.7 / 406 | - | 84.3 / 933 | 81.5 / 901 |
+
+  Popen's default pipe gives ~32 KB per read and caps at ~700 MB/s (5760 at 27.8 fps in a bare loop, ffmpeg to
+  NUL without Python: 96 fps); a 1 MB or 8 MB pipe (`_winapi.CreatePipe`) gives ~70 KB per read and 1411-1418
+  MB/s. `popen_big_pipe` uses 4 MB. `-hwaccel auto` picks dxva2 (34 fps at HEVC 5760: the readback is the
+  limit), d3d11va 26 fps, `cuda` (NVDEC) 65 fps: `pick_hwaccel` uses `cuda` when `-init_hw_device cuda` works,
+  else `auto`. H.264 5760 has no hardware decoder (vendor limit 4096) and decodes in software here.
+- **Decision: `DEFAULT_CAP_W` stays 3840.** 5760 fits the pipe now (746 MB/s needed at 30 fps vs 1405-1645
+  measured) but: the GL upload of a 24.9 MB source frame in the render thread was not measured (stage 2 uploaded
+  3840 and was at the 6 ms edge on Intel), real 5.7K content decodes slower than flat cells, and the RTX is
+  the NVDEC, NVENC and maybe GL device at once (86-87 C in stage 2). Stage 4 measures render p95 with a 5760
+  source and changes the constant (one line) when the budget holds.
+- Not verified: real (non-synthetic) 5.7K/8K files; VFR sources (frame time = pos + n / fps); `hwaccel_used`
+  text with the bundled ffmpeg; waveOut drift over minutes; position wrap after 2^32 bytes (6.2 h); the bundled
+  ffmpeg having `cuda`; behaviour of `pick_hwaccel` on a PC without NVIDIA (falls to `auto` by the rc, not run).
+
+Lead lines needed (in addition to stage 2): `hiddenimports += ['vr360.decode', 'vr360.audio_win',
+'vr360.clipgen']` (clipgen only if `vr360_run.py` is shipped; the player does not import it). No new packages.
+ENV.md note: Popen default pipe on Windows caps ~700 MB/s; `-hwaccel auto` picks dxva2 on this laptop.
