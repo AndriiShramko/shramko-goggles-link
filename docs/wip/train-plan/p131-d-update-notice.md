@@ -143,7 +143,8 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
   Other owned files: scan clean. 103 passed (both test files), ruff clean; NEG (scan of the old files): NEG OK.
 - [x] G4 (own files) PASS 457 passed (266.77 s), G5 PASS (All checks passed), G6 PASS (scan_injection 0 hard,
   0 notice), gate runner run on 0 failed; log `C:/dev/ggl-wt/review-131/gates-lane-d-G4-G6.log`.
-- [ ] review `SHIP` (not this worker's step)
+- [x] review `SHIP` (not this worker's step)
+- [x] SHIP: reviewed head e018f8bf37dafaf7e44e68430e60bc8277e241a1; review files C:/dev/ggl-wt/review-131/d-r2-review.md; live notes: none
 
 ## Cost notes
 
@@ -160,6 +161,8 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
   written wrong); a script file via Write worked first time. Cheaper: write any text-rewrite as a script file.
 - Gate rerun G4-G6 worker 02.12, ~4 replies: git/status/ENV/gates help in one batch, one gate run (G4 takes 267 s,
   foreground fine), status edit. Cheaper: gates.py `--help` text listing the gate names exactly is already enough.
+- SHIP record worker 02.12, ~4 replies: head, status and log in one batch, one read of the status tail, one review
+  grep. Cheaper: the review file's first line already states the verdict, so the grep for blockers could be skipped.
 
 ## Review round 1 fixes
 
