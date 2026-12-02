@@ -222,6 +222,89 @@ if [ -f "$PIDF" ]; then
     fi
 fi
 echo $$ > "$PIDF"
+
+# -- leave adbd's service group (release 1.3.2, rule-1 exception of the lead, decisions D1-D3) -----------
+# Started from `adb shell`, this shell sits in adbd's cpuacct group /uid_0/pid_<adbd>; when adbd is stopped
+# (the goggles leave service mode), init kills that whole group, this watchdog included, exactly when it is
+# needed. The one write allowed: our own pid ($$) into exactly ${WD_CGROOT}/acct/cgroup.procs, only when
+# /proc/mounts shows /acct as a `cgroup` mount with the whole option `cpuacct`, our own cpuacct line starts
+# /uid_, and that file already exists as a regular file (never created). The value is a process attribute
+# kept by the kernel: nothing is stored, it ends with the process and at power-off. Under enforcing the
+# file is not even visible to the root shell (live read, fw 01.00.1400) and deploy makes SELinux permissive
+# only after this watchdog started, so the attempt is repeated once per tick while watching, at most
+# CG_TICKS ticks. The proof is a read-back of our own line, never the exit status of echo. Our cgroup file
+# is read by redirection, so it is the shell's own (a `cat` would show cat's).
+CGROOT=${WD_CGROOT:-}
+CG_TARGET=$CGROOT/acct/cgroup.procs
+CG_TICKS=${WD_CG_TICKS:-120}
+cg=no                                       # no / trying / left / gave_up
+cg_n=0                                      # attempts made
+cg_tick=0                                   # loop ticks spent trying
+cg_why=
+cg_path=
+cg_wrote=0                                  # 1: the last attempt wrote, its read-back is checked once more
+cg_said=0                                   # 1: the first failure is in the log
+
+# our own cpuacct path into cg_now (empty when there is no cpuacct line)
+cg_read() {
+    cg_now=
+    [ -r "$PROC/self/cgroup" ] || return 0
+    while IFS=: read -r cg_num cg_ctl cg_p; do
+        case ",$cg_ctl," in *,cpuacct,*) cg_now=$cg_p;; esac
+    done < "$PROC/self/cgroup"
+}
+
+# /acct mounted as cgroup v1 with the whole option cpuacct
+cg_mount_ok() {
+    [ -r "$PROC/mounts" ] || return 1
+    cg_m=1
+    while read -r cg_dev cg_mnt cg_type cg_opt cg_rest; do
+        [ "$cg_mnt" = /acct ] && [ "$cg_type" = cgroup ] || continue
+        case ",$cg_opt," in *,cpuacct,*) cg_m=0;; esac
+    done < "$PROC/mounts"
+    return $cg_m
+}
+
+# one attempt: our line already out = the previous write took; else check D2, one write, read back
+cg_try() {
+    cg_read
+    case "$cg_now" in
+        /uid_*) ;;
+        "") cg_why="no cpuacct line in our cgroup file any more"; return 1;;
+        *) cg=left; log "cgroup: left /acct$cg_path (attempt $cg_n)"; return 0;;
+    esac
+    # a write that did not show at once and still does not show one tick later: now it is a failure
+    if [ "$cg_wrote" = 1 ] && [ "$cg_said" = 0 ]; then
+        cg_said=1
+        log "cgroup: not yet out of /acct$cg_path ($cg_why), trying again"
+    fi
+    cg_wrote=0
+    [ "$1" = check ] && return 1
+    cg_n=$((cg_n + 1))
+    if ! cg_mount_ok; then
+        cg_why="/acct is not a cgroup mount with cpuacct"
+    elif [ ! -f "$CG_TARGET" ]; then
+        cg_why="/acct/cgroup.procs is not visible as a file"
+    elif ! echo $$ 2>/dev/null > "$CG_TARGET"; then
+        cg_why="the write of our pid was refused"
+    else
+        cg_read
+        case "$cg_now" in
+            /uid_*) cg_why="still there after the write"; cg_wrote=1; return 1;;
+            "") cg_why="no cpuacct line in our cgroup file after the write";;
+            *) cg=left; log "cgroup: left /acct$cg_path (attempt $cg_n)"; return 0;;
+        esac
+    fi
+    if [ "$cg_said" = 0 ]; then cg_said=1; log "cgroup: not yet out of /acct$cg_path ($cg_why), trying again"; fi
+    return 1
+}
+
+cg_read
+case "$cg_now" in
+    /uid_*) if cg_mount_ok; then cg=trying; cg_path=$cg_now; cg_try; fi;;
+esac
+[ $cg = no ] && log "cgroup: not in a known service group"
+
 echo watching > "$STATEF"
 log "watching (pid $$): no keep-alive ${ALIVE_LOST} s (${GRACE} s before the first), no client ${NOCLIENT} s, first client ${GRACE} s, stall ${STALL} s"
 
@@ -240,6 +323,15 @@ while :; do
     if [ "$(cat "$PIDF" 2>/dev/null)" != "$$" ]; then
         log "the pid file is not ours any more (a new session): exit without acting"
         exit 0
+    fi
+    if [ $cg = trying ]; then              # leave adbd's group: one attempt per tick, at most CG_TICKS ticks
+        cg_tick=$((cg_tick + 1))
+        if [ $cg_tick -le "$CG_TICKS" ]; then
+            cg_try
+        elif ! cg_try check; then
+            cg=gave_up
+            log "cgroup: could not leave /acct$cg_path ($cg_why); if the goggles leave service mode, this watchdog ends with it"
+        fi
     fi
     c=$(clients)
     now=$(rx)

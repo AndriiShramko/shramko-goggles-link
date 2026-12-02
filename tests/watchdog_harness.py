@@ -33,6 +33,7 @@ sleep)
     # set -- first: dash (Ubuntu's /bin/sh) ignores arguments given to '.', so the hook would see $1 = 1
     set -- "$t"
     [ -f "$S/hook.sh" ] && . "$S/hook.sh"
+    [ -f "$S/kernel.sh" ] && . "$S/kernel.sh"
     [ $t -gt "${WD_MAX_TICKS:-200}" ] && { echo "tick limit" >> "$S/calls"; kill -9 $PPID; }
     exit 0;;
 pidof)
@@ -75,6 +76,32 @@ exit 0
 TCP_HEAD = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n'
 LISTEN = '   2: 0100007F:A5B4 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 351165 1\n'
 CLIENT = '   3: 0100007F:A5B4 0100007F:9C40 01 00000000:00000000 00:00000000 00000000     0        0 351166 1\n'
+
+
+# cgroup layout read live on fw 01.00.1400 (eleventh lead chat, t2-s-live.md H7): the shell started from
+# `adb shell` sits in adbd's cpuacct group, every other hierarchy at the root
+CGROUP_1400 = '4:memory:/\n3:cpuset:/\n2:cpuacct:/uid_0/pid_5009\n1:cpu:/\n0::/\n'
+CGROUP_ROOT = '4:memory:/\n3:cpuset:/\n2:cpuacct:/\n1:cpu:/\n0::/\n'
+MOUNTS_1400 = ('rootfs / rootfs ro,seclabel 0 0\n'
+               'tmpfs /dev tmpfs rw,seclabel,nosuid,relatime,mode=755 0 0\n'
+               'proc /proc proc rw,relatime,gid=3009,hidepid=2 0 0\n'
+               'none /acct cgroup rw,nosuid,nodev,noexec,relatime,cpuacct 0 0\n'
+               'none /dev/cpuctl cgroup rw,nosuid,nodev,noexec,relatime,cpu 0 0\n'
+               'none /dev/cpuset cgroup rw,nosuid,nodev,noexec,relatime,cpuset,noprefix,release_agent=/sbin/cpuset_release_agent 0 0\n'
+               '/dev/block/mmcblk0p15 /vendor ext4 ro,seclabel,relatime 0 0\n')
+
+# The kernel model of the cgroup move, sourced by the sleep stub after the test's hook: the move written into
+# acct/cgroup.procs shows in proc/self/cgroup from the next tick on (on the goggles it is at once; the script
+# accepts both, its read-back runs again before every next attempt). sim/deny_until N: acct/cgroup.procs is
+# not visible before tick N (models enforcing, under which the root shell cannot see the file).
+KERNEL = r'''K="$ROOT/acct/cgroup.procs"
+if [ -f "$S/deny_until" ] && [ "$1" -ge "$(cat "$S/deny_until")" ] && [ ! -e "$K" ]; then : > "$K"; fi
+if [ -f "$K" ] && [ -s "$K" ] && [ ! -f "$S/moved" ]; then
+    sed 's#^\([0-9]*\):cpuacct:/uid_.*$#\1:cpuacct:/#' "$ROOT/proc/self/cgroup" > "$ROOT/proc/self/cgroup.n"
+    mv "$ROOT/proc/self/cgroup.n" "$ROOT/proc/self/cgroup"
+    echo "$1" > "$S/moved"
+fi
+'''
 
 
 def find_sh():
@@ -133,6 +160,23 @@ class Goggles:
         """natartos_watchdog.state: watching / acting / done / blocked (round 5, rule B)."""
         return (self.read('tmp/natartos_watchdog.state') or '').strip()
 
+    def service_group(self, cgroup=CGROUP_1400, mounts=MOUNTS_1400, target='file', deny=0):
+        """The watchdog's own cgroup file and /proc/mounts (WD_PROC), and the fake /acct (WD_CGROOT):
+        target 'file' (empty cgroup.procs), 'dir' (a directory: the write fails) or None (missing);
+        deny N: the file is not visible for the first N attempts (start + N-1 ticks)."""
+        if cgroup is not None:
+            self.put('proc/self/cgroup', cgroup)
+        if mounts is not None:
+            self.put('proc/mounts', mounts)
+        (self.root / 'acct').mkdir(exist_ok=True)
+        if deny:
+            self.put('sim/deny_until', str(deny))
+        elif target == 'file':
+            self.put('acct/cgroup.procs', '')
+        elif target == 'dir':
+            (self.root / 'acct' / 'cgroup.procs').mkdir()
+        self.put('sim/kernel.sh', KERNEL)
+
     def hook(self, body):
         """Shell run at every tick with $1 = tick; $ROOT is the goggles folder."""
         self.put('sim/hook.sh', body)
@@ -141,7 +185,7 @@ class Goggles:
         sh = find_sh()
         e = dict(os.environ, ROOT=self.root.as_posix(), WD_TMP=self.tmp.as_posix(), WD_PROC=self.proc.as_posix(),
                  WD_KILL=(self.bin / 'kill').as_posix(), WD_NOCLIENT='3', WD_GRACE='5', WD_STALL='4',
-                 WD_ALIVE_LOST='8')
+                 WD_ALIVE_LOST='8', WD_CGROOT=self.root.as_posix())
         e['PATH'] = str(self.bin) + os.pathsep + e.get('PATH', '')
         e.update({k: str(v) for k, v in env.items()})
         r = subprocess.run([sh, SCRIPT.as_posix()], env=e, capture_output=True, text=True, timeout=timeout)
