@@ -289,3 +289,7 @@ the 360 player, README, FAQ, site):
 - no latency number in the text.
 The stand measurement stays a mandatory G8 step: it decides which text goes out (with or without the notice)
 and what the next work is. Targets stay 30 ms (goal), 60 ms (line for the notice), 15 ms (direction).
+
+## Stage 0 result (2026-12-02, live run of lane t2-s stage 3, firmware 01.00.1400; for the plan only, never published)
+
+Report: `docs/wip/t2-s-live.md`, run B with `SHRAMKO_RX_METRICS=1`. Push to latch in the receiver: p50 about 5.8 ms (4.7-7.4), p95 10.2-11.2 ms, max 11-15 ms (one window at 103.8 ms right after the start). Display queue depth (pushed - returned - reclaimed) was 2 frames in every line, nothing reclaimed. Refresh interval p50 about 20 ms, p95 about 30 ms, at a receive rate of 37-85 fps (median 45) on the desktop path of 1.3.1. So the display FIFO is not the 60 ms term of the recon on this unit: the goggles-side wait is about one to two frames. The receiver has no option that changes the queue (`docs/wip/t2-s-report.md`, "Display queue"). Stage 2 and stage 4 keep their PC-side budget line (15 ms p95).
