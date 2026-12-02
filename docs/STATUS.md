@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-02, version 1.3.1 (released 2026-12-02); 1.3.0 released 2026-12-02.
+Updated: 2026-12-03, version 1.3.2 (released 2026-12-03); 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
@@ -11,9 +11,9 @@ Updated: 2026-12-02, version 1.3.1 (released 2026-12-02); 1.3.0 released 2026-12
 
 **DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. The Integra / Goggles 2 path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
 
-## Next patch (in work, not released)
+## What 1.3.2 changes
 
-One change on `train-132`: the goggles' watchdog writes its own pid into `/acct/cgroup.procs` so that it can leave the process group of the USB debugging service (details: [warnings](warnings.md), [SECURITY.md](../SECURITY.md)). The watchdog tries at its start and then at most once a second, at most 120 more times (121 writes at most, only while its group has not changed), and logs which attempt worked or why not; right after the SELinux switch, before anything else changes on the goggles, the program reads the watchdog's group (up to 10 s, every connection round) and logs it. Checked with the simulated goggles in the tests only. Not verified: that it changes anything on real goggles, whether the write is allowed with SELinux enforcing, that init stops that group when the goggles leave service mode (inferred), and the firmware 01.00.1600 layout. The repeated connection drops reported in issue #9 are not explained by this change.
+One change, in the watchdog (full list: [release notes](releases/1.3.2.md)): the goggles' watchdog writes its own pid into `/acct/cgroup.procs` so that it can leave the process group of the USB debugging service (details: [warnings](warnings.md), [SECURITY.md](../SECURITY.md)). The watchdog tries at its start and then at most once a second, at most 120 more times (121 writes at most, only while its group has not changed), and logs which attempt worked or why not; right after the SELinux switch, before anything else changes on the goggles, the program reads the watchdog's group (up to 10 s, every connection round) and logs it. Checked live on 2026-12-02 and 2026-12-03 on one Goggles 3 (firmware 01.00.1400), four runs: the watchdog was outside the group every time (on its attempt 7 in three runs, on its first in one; the attempts made before the SELinux switch did not see the file), the receiver and `adbd` stayed in the group, the program saw the watchdog outside 6 to 7 seconds after the SELinux switch, and every normal quit left the goggles in their own state. Not verified: the moment itself (the goggles leaving service mode; that init then stops that group is inferred from the goggles' own start-up script and from Android 9), a start from goggles just switched on (the goggles refused the restart command of the check; `orchestrator/goggles_usb.py` and `orchestrator/duml.py` are unchanged since 1.3.0), and the firmware 01.00.1600 layout. On at least one Goggles 3 with 01.00.1600 the program stops at the upload of the watchdog before it changes anything (issue #71, open). The repeated connection drops reported in issue #9 are not explained by this change.
 
 ## What 1.3.1 changes
 

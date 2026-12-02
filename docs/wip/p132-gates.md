@@ -48,7 +48,7 @@
     54158654 bytes, SHA-256 `675e57e89461b89f5ad1cfa4c7e039c7c1b27aaff999522249d0e95378600d7e`.
     The build of the first G8 run (SHA-256 `bfd0dc42...`) was deleted before this build.
   - [x] `--selfcheck --goggles NO-SUCH-DEVICE`: rc 0, `selfcheck: PASS`.
-- [ ] G8 step S5 on this build (prompt `C:/dev/ggl-wt/workflows/prompts/p132-g8b.md`): section S5 of `docs/wip/p132-g8.md`.
+- [x] G8 step S5 on this build: PASS, two runs (prompt `C:/dev/ggl-wt/workflows/prompts/p132-g8b.md`): section S5 of `docs/wip/p132-g8.md`.
 
 Runner: `C:/dev/ggl-wt/lead-tools/p132_gates.sh` (one background command: gates, build, selfcheck; summary
 `C:/dev/ggl-wt/review-132/summary.txt`).
