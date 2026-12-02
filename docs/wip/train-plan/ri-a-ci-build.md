@@ -182,7 +182,10 @@ Branch `ri-a-ci-build` from `main` after 1.3.0 (worktree `C:/dev/ggl-wt/ri-a`).
    prints `ok` / `MISSING` / `unreadable` per setting; exit 1 on `MISSING`; `unreadable` passes only
    with a named behavioural proof. `tests/test_repo_settings.py` on JSON fixtures. Trial T8 runs it
    with the bot token against the REAL MAIN and records which settings are unreadable.
-4. **Signing** (think; waits for SignPath; off by default). With `SIGNING=on`: `build` uploads the
+4. **APPENDIX, NOT IN SCOPE UNTIL THE LEAD REOPENS IT (02.12 D2): signing.** SignPath needs the
+   unsigned exe as a plain workflow artifact, which breaks П1, and SignPath approval is not granted;
+   `SIGNING` stays `off`, no `sign` job runs, no owner click is spent on it. The text below is kept
+   for the day the lead reopens it. (Think; waits for SignPath; off by default.) With `SIGNING=on`: `build` uploads the
    unsigned exe as a workflow artifact (SignPath requires this, F13), `sign` (env `sign`, owner click)
    submits it with `signpath/github-action-submit-signing-request` (pinned SHA, `github-artifact-id`,
    `wait-for-completion: true`), checks `Get-AuthenticodeSignature` = `Valid`, signer `SignPath
@@ -301,7 +304,7 @@ tests/test_rc_guard.py tests/test_publish_rules.py` must print `NEG OK`.
 
 ## Live gate items (lead)
 
-0. Trial run `ri-d-trial-run.md` green (T1-T12) and probe TP1-TP6 decided B or A. No real `v*` tag is
+0. Trial run `ri-d-trial-run.md` green (T1-T13; T13 decides whether R7 is closed by prevention) and probe TP1-TP6 (on a throwaway private repo, 02.12 D1) decided B or A. No real `v*` tag is
    used for a CI build before that.
 1. First real candidate: `CANDIDATE OK`; G8 PASS; owner's click; FILES release exists, MAIN release
    `v<version>` has no assets and reads `immutable: true`; both `gh attestation verify` lines of

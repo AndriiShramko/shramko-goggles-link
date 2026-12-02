@@ -12,6 +12,8 @@ collaborators, the watchdog lives in a repo nobody but the owner can touch.
 - [x] 4 ri-d rewritten (public throwaway repos + probe of the private repo)
 - [x] 5 00-common "Owner's hands for RI" and "Accepted residuals of RI"
 - [x] 6 this file complete, grep proof, pushed
+- [x] 7 `00-common.md` amended outside the RI sections of revision 3 (11 places), grep proof repeated
+- [x] 8 lead decisions 02.12 D1 (probe on a throwaway private repo), D2 (signing off, appendix), D3 (check T13 against R7) applied to `00-common.md`, `ri-a`, `ri-c`, `ri-d`, this file
 
 ## Design chosen: B (private files repo + short-lived GitHub URL after the form), conditional; A is the written fallback
 
@@ -28,8 +30,8 @@ Why B, and why only conditionally (П1, П7):
   "The API will either redirect the client to the location, or stream it directly if possible" (REST
   release assets, F9). So B is possible with a token that cannot write.
 - Not documented: how long the redirect URL lives, and whether a private repo answers with a redirect
-  rather than a stream (F9 says either). These are probe TP1-TP2 of `ri-d-trial-run.md`, run once on the
-  real FILES with a text file and a `probe-*` tag. B is taken only on `DESIGN B` (302, refused by 60
+  rather than a stream (F9 says either). These are probe TP1-TP2 of `ri-d-trial-run.md`, run once on a
+  throwaway private repo (lead decision D1) with a text file and a `probe-*` tag. B is taken only on `DESIGN B` (302, refused by 60
   minutes, write token works); otherwise A (file on the server behind the form, ri-b stage 6), with the
   same publication path.
 - B beats A on the threat that matters: in B the site server never holds the bytes; in A a server root
@@ -86,17 +88,16 @@ runs there.
 Once: H1 bot account (alias in admin.google.com, captcha, e-mail, MFA, classic token): 1 sitting; H2
 three own fine-grained tokens (`FILES_WRITE`, `FILES_READ`, `WATCH_GH_READ`): 1 sitting; H3 logout of
 the agent profile: 1 action; H4 revoke the setup credential: 1 click; H5 trial: 1 bot sitting + 5
-clicks; H6 merge the watcher PR: 1 click; H7 Telegram bot: 1 sitting; H8 SignPath (optional): 1 sitting
-+ 2 inputs per signing switch.
-Per release: 1 click unsigned (H9), 3 signed (H9 + H10). Per build-path PR or withdrawal: 1 (H11).
+clicks; H6 merge the watcher PR: 1 click; H7 Telegram bot: 1 sitting; H8 SignPath: not now (D2).
+Per release: 1 click (H9). Per build-path PR or withdrawal: 1 (H11).
 Per watcher update: 1 (H6). Yearly: H12 (1 bot sitting). On anomaly: H13 (2 clicks). Money: H14.
 
 ## Accepted residuals (full text in `00-common.md`)
 
 R1 form bypass by a forwarded short-lived URL or a stolen read token, no swap; R2 the readable unsigned
-artifact while signing is on (signing only if the lead accepts it); R3 no bot; R4 owner account or
+artifact while signing is on (signing is off, D2); R3 no bot; R4 owner account or
 session; R5 server cloaking; R6 non-build source on the lead's sign-off; R7 bot-made MAIN release or
-binary until the owner deletes it; R8 the G8 line is not a security control.
+binary until the owner deletes it (conditional: closed by prevention if T13 shows it, D3); R8 the G8 line is not a security control.
 
 ## Still not verified -> which check settles it
 
@@ -120,19 +121,16 @@ binary until the owner deletes it; R8 the G8 line is not a security control.
 | `FILES_WRITE` can create and upload; `FILES_READ` cannot write | TP5 |
 | Immutability offered on a private repo (information only) | TP6 |
 | Whether a weekly `GITHUB_TOKEN` commit counts against the 60-day schedule disable | not a trial check: the dead-man read catches it |
-| Whether the lead counts the TP probe on the real FILES as compatible with П6 | lead's decision; without it, B is undecidable by docs and A applies |
+| Whether the lead counts the TP probe on the real FILES as compatible with П6 | settled by D1: the probe runs on a throwaway private repo, not on the real FILES |
+| Ruleset on all tags and immutable releases on MAIN close R7 | T13 |
 
-## Outside my write scope: the lead must amend these parts of `00-common.md`
+## Amendments to `00-common.md` (done in revision 3b, 02.12)
 
-They still describe the public downloads repo of revision 2 (grep below): line 18 (train table "immutable
-releases in the downloads repo"), "Line RI" preamble (255), "File ownership for RI" rows for the
-downloads repo (270-271, 274: replace by MAIN `publish.yml`, `scripts/publish_check.py`,
-`tests/test_publish_rules.py` for ri-a; WATCH `watch/**`, `watch.yml` for ri-c; FILES and WATCH
-creation and settings for the lead), contracts 15 and 18 (283-298: replace by the text in
-`ri-a-ci-build.md` "Contracts amended by this revision"), "Release order (RI)" step 2 and step 4 (305
-onward: the setup session in the preamble of "Owner's hands for RI"; dispatch on `main`; owner approves
-`publish`), and "Order of implementation" (395: "the downloads repo" -> "FILES and WATCH").
-`m-*`, `t*` and `p131-*` files do not mention the downloads repo (grep, empty).
+The places that still described the public downloads repo of revision 2 were replaced in
+`00-common.md`: train table row RI, "Line RI" preamble, "File ownership for RI" rows (MAIN
+`publish.yml` and tests, WATCH files, FILES and WATCH creation for the lead), contracts 15-18 (text of
+`ri-a-ci-build.md` "Contracts amended by this revision"), "Release order (RI)" steps 2-5 and 7, "Order of
+implementation". 11 places in all (list in the commit message).
 
 ## Proof: no leftover of a public downloads repository
 
@@ -140,8 +138,37 @@ onward: the setup session in the preamble of "Owner's hands for RI"; dispatch on
 `ri-a-ci-build.md`, `ri-b-site-link.md`, `ri-c-watch-sign.md`, `ri-d-trial-run.md` finds three lines,
 each saying the old design is gone (ri-a 12 "The public downloads repository of revisions 1-2 is gone",
 ri-b 9 "there is no public downloads repository", ri-c 12 "The laptop watcher of revision 2 is
-removed"). In `00-common.md` the two RI sections I own have no hit; the hits at lines 18, 255, 270,
-271, 274, 284, 295, 296, 305, 395 are the out-of-scope parts listed above.
+removed"). The same grep over all files except `ri-review.md`, `ri-review-2.md`, `ri-review-response.md`
+(run 02.12 after revision 3b) adds: `00-common.md` 328 (says there is no laptop watcher) and this file's
+own lines 4, 71, 73, 82 (old-design wording inside findings and this proof). No line presents a public
+downloads repository as the current design; `shramko-goggles-link-downloads` has no hit at all.
+
+## Lead decisions 02.12
+
+- D1. The probe TP1-TP6 (does a private repo redirect or stream a release asset, how long the link
+  lives, what raises the download count, that the read token cannot write) runs on a THROWAWAY private
+  repository `ggl-probe-private` created by the bot for the probe and deleted after it, with a text
+  file and a `probe-*` tag, not on the real FILES (rule П6: no real repository, tag or immutable
+  release is consumed before the first real release). Changed: `ri-d-trial-run.md` (repo table, probe
+  section, TP6, Ready), this file (design B paragraph, open-facts table), `ri-a-ci-build.md` live gate
+  0. Owner's hands: the probe adds no owner action; H5 stays "1 bot sitting + 5 clicks" (see D2, D3).
+  Not verified by D1: any behaviour that differs between a throwaway private repo and the real FILES
+  (recorded as such in the trial report).
+- D2. Signing stays OFF. SignPath needs the unsigned exe as a plain workflow artifact, which breaks П1,
+  and SignPath approval is not granted. The signing stage is kept as a marked appendix "not in scope
+  until the lead reopens it" (`ri-a` stage 4, `ri-c` stage 3 and live gate 3, `00-common` release order
+  7 and file-ownership row). Owner's clicks: per release 1 (H9); H10 removed; H8 marked "not now"; T6
+  loses its `sign` click, so H5 is accept invitation, T7 PR, T9, T10, T13 = 5 clicks.
+- D3. Residual R7 is attacked by prevention first: new check T13 in `ri-d-trial-run.md` tests (a) a
+  repository ruleset restricting creation of ALL tags to the owner and to the `publish` job after the
+  owner's approval, so that the bot can create neither a tag nor a release, and (b) immutable releases
+  on MAIN so that assets cannot be added to an existing release. Whether either works as intended, and
+  whether the `publish` job can be let through the ruleset, is to be settled by check T13; nothing is
+  claimed as GitHub behaviour here. If both work, R7 is closed by prevention and the report names the
+  setting that does it; if not, R7 stays an accepted residual with the 15-minute alarm
+  (conditional text in `00-common.md` "Accepted residuals of RI"). Known knock-on, also for T13: today
+  the bot pushes the tag `v<version>` before the build; under the ruleset that step may move to the
+  `publish` job and ri-a stage 2 and the release order would be rewritten after T13.
 
 ## Cost notes
 - Rev3 (one agent, ~25 replies, 13 doc fetches): the fetches were cheap and settled П7; most cost was reading the four old files whole once; writing each file with one Write kept edits few.

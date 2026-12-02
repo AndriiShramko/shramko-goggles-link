@@ -1,7 +1,11 @@
-# RI-D trial run: the whole chain on public throwaway repos, plus one probe of the private files repo
+# RI-D trial run: the whole chain on public throwaway repos, plus a probe on a throwaway private repo
+
+Lead decisions 02.12 (see `ri-rev3-response.md` "Lead decisions 02.12"): D1 the probe TP runs on a
+throwaway PRIVATE repo, not on the real FILES; D2 signing is off (T6 is reduced, no `sign` click); D3 new
+check T13 (tag ruleset and immutable releases on MAIN against R7).
 
 Revision 3 (2026-12-02, rules П1-П7). П6: the trial uses only public throwaway repositories and no real
-tag. П1: no program build becomes public, so the trial builds a stub. П7: every GitHub behaviour the
+tag (the probe uses a throwaway private repo, D1). П1: no program build becomes public, so the trial builds a stub. П7: every GitHub behaviour the
 plan uses without a documentation quote is a numbered check here (the list of open facts is in
 `ri-rev3-response.md` "Still not verified").
 
@@ -15,7 +19,7 @@ After `ri-a-ci-build` is merged into MAIN `main` (no workflow runs on merge: bot
 after ri-c stages 1-2 exist on the bot's fork of WATCH, before the first real CI build. T12 also needs
 ri-b stages 1-3 on its branch; if ri-b is late, T12 runs later and gates the ri-b deploy instead.
 
-## Throwaway repositories (all public, all owned by the bot, all deleted the same day)
+## Throwaway repositories (three public, one private for the probe; all owned by the bot, all deleted the same day)
 
 | Repo | What |
 |---|---|
@@ -23,7 +27,9 @@ ri-b stages 1-3 on its branch; if ri-b is late, T12 runs later and gates the ri-
 | `shramko-ggl-bot/ggl-files-trial` | stand-in for FILES: README only, releases made by `publish.yml`. Public by П6, so its download behaviour says nothing about a private repo: that is the probe below. |
 | `shramko-ggl-bot/ggl-watch-trial` | copy of the ri-c watcher with a trial `config.json` (the fork as MAIN, the local site of T12 or pages-only mode); environment `watch` with the Telegram secrets if the watchdog bot exists, and `WATCH_GH_READ` = the bot's public read-only token. |
 
-Without a bot account (R3) the three repos are created under the owner's account by the lead in the
+| `shramko-ggl-bot/ggl-probe-private` | PRIVATE throwaway, created for the probe TP1-TP6 only (D1), no collaborators, README plus one text file `probe.txt` on a release with a `probe-*` tag; deleted after the probe (same short-lived `delete_repo` token). It is not the real FILES. |
+
+Without a bot account (R3) the repos are created under the owner's account by the lead in the
 setup session; prevent self-review is off there (as in R3), so T10 is skipped and says so.
 
 ## Checks (each one line in the report: what, expected, seen, run URL)
@@ -47,9 +53,9 @@ setup session; prevent self-review is off there (as in R3), so T10 is skipped an
 - T5. Environment walls: a branch workflow with `environment: publish` is refused by the branch rule
   (record the message); a branch workflow with a new `environment: publish-x` runs and sees
   `FILES_WRITE` empty.
-- T6. `SIGNING` off: no `sign` job, no approval asked. `SIGNING=on` with no SignPath secret: `sign`
-  waits for the owner's approval before it starts (owner click), fails at the SignPath step; record how
-  long the unsigned artifact existed and that it was readable while it did (input for R2).
+- T6. `SIGNING` off (D2: signing is not in scope): no `sign` job, no approval asked, no unsigned
+  artifact exists (list the run's artifacts). The `SIGNING=on` variant is part of the signing appendix
+  and is not run until the lead reopens signing; no owner click here.
 - T7. A bot PR touching `.github/workflows/` waits for the owner's code-owner approval (owner click); a
   bot PR touching only `docs/wip/` merges with 0 approvals. If the second also waits, fallback
   approvals 1 (`SETTINGS.md`, "Owner's hands" recount).
@@ -77,15 +83,30 @@ setup session; prevent self-review is off there (as in R3), so T10 is skipped an
   `set_release.py --from-official windows-x64 0.0.1` writes the entry; it refuses `v0.0.2` (no owner
   click); form -> `/dl/` -> API -> 302 -> bytes equal the record.
 
-## Probe of the private files repo (TP; not part of the throwaway trial, why it is allowed)
+- T13. (D3, against residual R7; every outcome is recorded, none is assumed.) On the fork, with the
+  bot's role as close to MAIN's as the fork allows (record which part the fork cannot reproduce; that
+  part stays unchecked and R7 then stays residual): (a) a repository ruleset restricting creation of
+  ALL tags to the owner and to the `publish` job after the owner's approval: the bot tries `git push`
+  of a new tag, creating a tag through the API and creating a release (each recorded: refused or not);
+  the `publish` job, after the owner's approval (owner click: the fifth of H5), creates its tag and
+  release (recorded: works or not, and which bypass entry made it work, if any); the owner creates a
+  tag; (b) immutable releases enabled: after `publish.yml` made a release, the bot tries to add an
+  asset to it and to edit it (recorded). Also recorded: whether the bot's tag push for `build` (T1)
+  still works under (a); if it does not, who creates the tag moves to the `publish` job and ri-a stage 2
+  and the release order are rewritten after T13. Result line: `R7 CLOSED BY PREVENTION (setting: ...)`
+  only if (a) and (b) both held; otherwise `R7 STAYS RESIDUAL` with the failing part.
+
+## Probe of a private repo (TP; on a throwaway private repo, not on the real FILES)
 
 Design B rests on behaviour of a PRIVATE repo that the documentation does not state (F9) and that a
-public throwaway repo cannot show. The probe therefore runs once on the real FILES while it is still
-empty, with a text file `probe.txt` (no program, so П1 holds) on a release tag `probe-<yyyymmdd>`
-(not `v*`, not `<platform>-v*`, so no real tag is used, П6), before release immutability is enabled on
-FILES. The lead runs it from the laptop with `FILES_WRITE` and `FILES_READ` from the vault note. If the
-lead's rule-keeper reads П6 as forbidding even this, B is decided by documentation alone, which today
-means design A.
+public throwaway repo cannot show. Rule П6 forbids consuming a real repository, tag or immutable
+release before the first real release (lead decision 02.12 D1), so the probe runs on
+`ggl-probe-private`, created by the bot for this purpose and deleted after it, with a text file
+`probe.txt` (no program, so П1 holds) on a release with a tag `probe-<yyyymmdd>`. The probe repo is
+set up like FILES (private, no collaborators, a fine-grained read token and a write token limited to
+that one repo); the lead runs it from the laptop with those two probe tokens. A difference between a
+throwaway private repo and the real FILES (for example immutability, which TP6 only observes) is
+recorded as not verified.
 
 - TP1. `GET /repos/<FILES>/releases/assets/<id>` with `FILES_READ`, `Accept: application/octet-stream`,
   no redirect following: 302 (B possible) or 200 stream (B impossible -> A).
@@ -96,25 +117,27 @@ means design A.
   stage 5 formula.
 - TP5. `FILES_WRITE` creates a release and uploads an asset (upload host recorded); `FILES_READ` trying
   to create a release is refused.
-- TP6. Probe release and tag deleted; FILES holds the README only; then release immutability is
-  enabled if offered (recorded as information).
+- TP6. Whether release immutability is offered on a private repo (enable it on the probe repo, record
+  the answer; information only); then the probe repo is deleted with the rest.
 Decision line in the report: `DESIGN B` (TP1 302, TP2 <= 60 min, TP5 ok) or `DESIGN A` with the failing
 check.
 
 ## Ready
 
-`docs/release/trial-<date>.md` in MAIN: one line per T0-T12 and TP1-TP6 with run URLs; the decisions
+`docs/release/trial-<date>.md` in MAIN: one line per T0-T13 and TP1-TP6 with run URLs; the decisions
 it settles (design B or A, artifact download across runs, code-owner fallback, unreadable settings,
-digest format, counting, which token the watcher uses, layer 7 without a token); the deletion of the
-three repos (`gh repo view` answers 404) with the bot's short-lived `delete_repo` token, which is then
-revoked. Live gate 0 of `ri-a-ci-build.md` = T1-T11 green and a decision line; T12 gates the ri-b deploy.
+digest format, counting, which token the watcher uses, layer 7 without a token, R7 closed or residual); the
+deletion of the four repos (`gh repo view` answers 404) with the bot's short-lived `delete_repo` token,
+which is then revoked. Live gate 0 of `ri-a-ci-build.md` = T1-T11 and T13 green and a decision line; T12
+gates the ri-b deploy.
 
 ## Owner's clicks in this stage (once, counted in 00-common H5)
 
-Accept the fork invitation (1), approve `sign` in T6 (1), approve the code-owner PR in T7 (1), approve
-`publish` in T9 (1), press "Run workflow" in T10 (1): 5 clicks, one sitting, one request with the order.
+Accept the fork invitation (1), approve the code-owner PR in T7 (1), approve `publish` in T9 (1), press
+"Run workflow" in T10 (1), approve `publish` under the tag ruleset in T13 (1): 5 clicks, one sitting,
+one request with the order. (The `sign` click of T6 is gone, D2.)
 
 ## Status
-- [ ] T0-T12 run  - [ ] TP1-TP6 run, design decided  - [ ] report committed  - [ ] trial repos deleted
+- [ ] T0-T13 run  - [ ] TP1-TP6 run on the throwaway private repo, design decided  - [ ] report committed  - [ ] trial repos deleted
 
 ## Cost notes
