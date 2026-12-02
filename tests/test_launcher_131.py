@@ -17,6 +17,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import shramko_goggles_link as sl  # noqa: E402
+
+REAL_UPDATE_HOOK = sl.update_check_at_start           # the rig stubs it; stage 3 tests put it back
 import instance_guard  # noqa: E402
 import notices  # noqa: E402
 
@@ -210,3 +212,151 @@ def test_texts_are_contract_4_verbatim():
                                        'window; the removal starts here by itself as soon as it is closed.')
     assert flat['BUSY_OTHER_MODE'] == ('Shramko Goggles Link is running in another window, so {mode} was not '
                                        'started. Close that window first.')
+
+
+# --- stage 3: wiring of lanes b, c, d (contracts 2, 3, 4, 6) ---
+
+BACK_TEXT = ('You pressed Back on the goggles: the picture has stopped and the goggles show their own menu '
+             'again. To show the screen again, start Shramko Goggles Link again.')
+READY_TEXT = ('Put the goggles on. Leave this window open; to stop, press Back on the goggles, close this window '
+              'or press Ctrl+C.')
+UPDATE_TEXT = ('Once a day this program asks GitHub whether a newer version exists. Nothing about you or your '
+               'goggles is sent. To switch this off, start it with --no-update-check.')
+
+
+def test_back_stopped_and_start_sentence_are_contract_texts():
+    assert ' '.join(notices.BACK_STOPPED.split()) == BACK_TEXT
+    assert ' '.join(notices.START.split()).endswith(UPDATE_TEXT)
+    assert ' '.join(sl.start_notice_text().split()).endswith(UPDATE_TEXT)
+
+
+def test_launcher_passes_option_on():                 # contract 3, taken from 7731f89:tests/test_x264_args.py
+    assert sl.check_argv(['--x264-threads=2']) is None
+    assert sl.check_argv(['--x264-threads', '2']) == '--x264-threads'
+    assert '--x264-threads' in sl.STREAM_PREFIXES
+    usage = sl.usage()
+    assert ('  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
+            '                            more is faster on a weak PC but may break the picture') in usage
+    assert usage.index('--encoder=') < usage.index('--x264-threads=')
+
+
+class _Lost(Exception):
+    pass
+
+
+class _StreamError(Exception):
+    pass
+
+
+def _stream_rig(monkeypatch, back, lost_rounds=1):
+    """stream_rounds with a fake deploy and a fake sender; the sender loses the goggles `lost_rounds` times."""
+    calls, out = [], []
+    monkeypatch.setattr(sl, 'say', lambda text='': out.append(text))
+    monkeypatch.setattr(sl, 'log_only', lambda text: None)
+    monkeypatch.setattr(sl, 'remember_device', lambda name: None)
+    monkeypatch.setattr(sl, 'reach_service_mode', lambda adb, first=False: calls.append('reach_service_mode'))
+    monkeypatch.setattr(sl.time, 'sleep', lambda s: None)
+
+    def ended_on_goggles(adb):
+        calls.append(('ended_on_goggles', adb))
+        return back
+
+    deploy = types.SimpleNamespace(deploy=lambda adb, log=None, warn=None: calls.append('deploy'),
+                                   ended_on_goggles=ended_on_goggles,
+                                   SelinuxWriteMismatch=type('SelinuxWriteMismatch', (Exception,), {}))
+    left = [lost_rounds]
+
+    def run(args, log=None):
+        calls.append('run')
+        if left[0]:
+            left[0] -= 1
+            raise _Lost('no frames')
+
+    eyepiece_pc = types.SimpleNamespace(run=run, GogglesLost=_Lost, StreamError=_StreamError)
+    sl.stream_rounds([], 'adb-simulated', object(), deploy, eyepiece_pc)
+    return calls, out
+
+
+def test_back_on_the_goggles_ends_after_one_round(monkeypatch):
+    calls, out = _stream_rig(monkeypatch, back=True)
+    assert calls == ['reach_service_mode', 'deploy', 'run', ('ended_on_goggles', 'adb-simulated')]
+    assert notices.BACK_STOPPED.rstrip() in out
+    assert not any('connection to the goggles ended' in t for t in out)
+
+
+def test_lost_goggles_without_back_redeploys_as_1_3_0(monkeypatch):
+    calls, out = _stream_rig(monkeypatch, back=False)
+    assert calls == ['reach_service_mode', 'deploy', 'run', ('ended_on_goggles', 'adb-simulated'),
+                     'reach_service_mode', 'deploy', 'run']
+    assert notices.BACK_STOPPED.rstrip() not in out
+    assert any('connection to the goggles ended' in t for t in out)
+
+
+def test_back_check_error_counts_as_no_back(monkeypatch):
+    log = []
+    monkeypatch.setattr(sl, 'log_only', log.append)
+    deploy = types.SimpleNamespace(ended_on_goggles=lambda adb: (_ for _ in ()).throw(OSError('adb gone')))
+    assert sl.ended_on_goggles(deploy, 'adb') is False
+    assert sl.ended_on_goggles(types.SimpleNamespace(), 'adb') is False          # lane b not merged yet
+    assert sl.ended_on_goggles(types.SimpleNamespace(ended_on_goggles=lambda adb: 'yes'), 'adb') is False
+
+
+def _plain_start(rig, run):
+    """A first copy's plain stream start up to the sender, with every device step faked."""
+    import deploy_goggles3 as deploy
+    import eyepiece_pc
+    rig.answers.append(FakeGuard())
+    rig.monkeypatch.setattr(sl, 'remember_device', lambda name: None)
+    rig.monkeypatch.setattr(deploy, 'deploy', lambda adb, log=None, warn=None: rig.calls.append('deploy'))
+    rig.monkeypatch.setattr(deploy, 'SESSION', {})
+    rig.monkeypatch.setattr(eyepiece_pc, 'run', run)
+    rig.monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py'])
+    sl.main()
+
+
+def test_ready_line_names_back_window_and_ctrl_c(rig):
+    def run(args, log=None):
+        args.on_picture('desktop', 'libx264', 30, {'shown': 12})
+
+    _plain_start(rig, run)
+    assert READY_TEXT in rig.out
+    assert any(t.startswith('READY: the goggles are showing your screen (12 frames') for t in rig.out)
+
+
+def test_update_check_runs_on_a_plain_start_right_after_the_start_notice(rig):
+    seen = []
+    fake = types.ModuleType('update_notice')
+    fake.at_start = lambda version, argv, page, say, log: seen.append((version, argv, page, say, log,
+                                                                       len(rig.out)))
+    fake.remember_device = lambda name: None
+    rig.monkeypatch.setitem(sys.modules, 'update_notice', fake)
+    rig.monkeypatch.setattr(sl, 'update_check_at_start', REAL_UPDATE_HOOK)
+    _plain_start(rig, lambda args, log=None: None)
+    assert len(seen) == 1
+    version, argv, page, say, log, printed = seen[0]
+    assert (version, argv, page, say, log) == (sl.__version__, [], sl.PAGE, sl.say, sl.log_only)
+    assert rig.out[printed - 2] == sl.start_notice_text()          # START, then one empty line, then the check
+    assert 'Adb' in rig.calls
+
+
+@pytest.mark.parametrize('mode', ['--uninstall', '--scan-report'])
+def test_update_check_never_runs_in_other_modes(rig, mode):
+    seen = []
+    fake = types.ModuleType('update_notice')
+    fake.at_start = lambda *a: seen.append(a)
+    rig.monkeypatch.setitem(sys.modules, 'update_notice', fake)
+    rig.monkeypatch.setattr(sl, 'update_check_at_start', REAL_UPDATE_HOOK)
+    rig.answers.append(FakeGuard())
+    rig.monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', mode])
+    sl.main()
+    assert seen == []
+
+
+def test_update_check_failure_is_only_logged(rig):
+    log = []
+    fake = types.ModuleType('update_notice')
+    fake.at_start = lambda *a: (_ for _ in ()).throw(RuntimeError('feed down'))
+    rig.monkeypatch.setitem(sys.modules, 'update_notice', fake)
+    rig.monkeypatch.setattr(sl, 'log_only', log.append)
+    REAL_UPDATE_HOOK([])
+    assert any('update check: start hook failed' in t for t in log)

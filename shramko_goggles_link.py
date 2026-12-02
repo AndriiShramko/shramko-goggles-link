@@ -945,7 +945,8 @@ def main():
     def on_picture(capture, encoder, fps, stats):
         say()
         say('READY: the goggles are showing your screen (%d frames on their display so far).' % stats['shown'])
-        say('Put the goggles on. Leave this window open; close it or press Ctrl+C to stop.')
+        say('Put the goggles on. Leave this window open; to stop, press Back on the goggles, close this window '
+            'or press Ctrl+C.')                                          # contract 4
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
 
@@ -1000,7 +1001,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             if ended_on_goggles(deploy, adb):            # contract 2: Back on the goggles = a normal stop
                 import notices
                 say()
-                say(getattr(notices, 'BACK_STOPPED', '') or BACK_STOPPED_TEXT)
+                say((getattr(notices, 'BACK_STOPPED', '') or BACK_STOPPED_TEXT).rstrip())
                 return                                   # main()'s finally: stop_once() does the checked stop
             say()
             say('The connection to the goggles ended (%s).' % e)

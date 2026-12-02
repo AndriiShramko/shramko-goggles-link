@@ -22,7 +22,7 @@ def test_ascii_and_width():
 
 def test_start_short_with_terms_and_placeholders():
     s = notices.START
-    assert len(s.splitlines()) <= 4
+    assert len(s.splitlines()) <= 6                   # lines 5-6: the daily update check (contract 6)
     assert '{version}' in s and '{url}' in s
     assert 'provided as is' in s and 'own risk' in s and 'not affiliated with DJI' in s
     assert s.format(version='1.3.0', url='U').startswith('Shramko Goggles Link 1.3.0')
