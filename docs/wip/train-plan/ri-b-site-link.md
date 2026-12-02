@@ -7,6 +7,11 @@ Layer 3 of the RI decision: the site hands out only a link to the immutable rele
 `AndriiShramko/shramko-goggles-link-downloads`; the server neither stores nor serves the file. The
 e-mail form stays mandatory in front of every version (`EMAIL_OPTIONAL = false`, pinned by a test).
 Nothing is deployed by the lane; the lead deploys with `deploy/deploy.sh` after review.
+Revised 2026-12-02 after `ri-review.md` (see `ri-review-response.md`): the site is the only clickable
+route to the files; the residual bypass and the rollback threshold are written in `00-common.md`
+"Accepted residuals of RI" (R1), and our own tools' downloads never count as leakage (stage 5).
+The code of stages 1-6 can be written and tested before the first CI release exists (fixtures); only
+the deploy waits for it and for trial check T12 (`ri-d-trial-run.md`).
 
 Owner requirement R39 (2026-12-01 ~22:15): the user can choose a version; previous versions stay
 downloadable (a new version may fail for someone the previous one worked for). Each version carries a
@@ -95,8 +100,13 @@ Rules (the near-term lane implements them now; RI only adds the `github` value a
    `delivery: "github"`, `url`, `tag`, `build: "ci"`, `signed`; `--lacks <json file>` sets the note;
    `--withdraw <platform> <version> --why <json file>`; `--deliver server|github <platform> <version>`
    (rollback, stage 6); `--check` validates every version (server ones: file present, size, SHA-256;
-   github ones: the release still answers with the same digest). A local file path for a `github`
-   version is refused: the hash comes from the official record, never from the laptop.
+   github ones: the release by `tag` answers through the REST API with `immutable: true`, an asset of
+   that exact name, its `digest` equal to the entry and the asset URL equal to `url`; this catches a
+   wrong-but-valid tag before deploy (m7) and never touches the asset itself, so it adds nothing to
+   `download_count`, M7). A local file path for a `github` version is refused: the hash comes from the
+   official record, never from the laptop. The allowed downloads repo is
+   `AndriiShramko/shramko-goggles-link-downloads`; the env override `GOGGLES_DOWNLOADS_REPO` exists only
+   for the local trial (T12) and the production compose never sets it (a test reads the compose file).
    Ready: `tools/goggles/test_set_release.py` with a fake GitHub API (local HTTP server, fixtures):
    `immutable: false` -> exit 1, JSON unchanged; digest != official hash -> 1; good -> the entry equals
    the expected dict; `--withdraw` keeps the entry and sets the flag; the plain Windows call of today
@@ -108,7 +118,8 @@ Rules (the near-term lane implements them now; RI only adds the `github` value a
    (the form is still in front of all of them; another platform = another submit, m-b).
    The token binds the file: `lead.exp.sig` with the signature over `lead.exp.<file name>`, so a link
    for 1.3.0 never fetches 1.4.0. `/dl/<name>?t=` for a `github` version: valid token -> `record_download`
-   (same cap, ranged continuations not counted, `delivery` and `version` logged) -> 302 to the exact
+   (same cap, ranged continuations not counted, `delivery`, `version` and `test` = the lead is a test
+   lead, logged) -> 302 to the exact
    `url` from the release file; HEAD answers the same 302 without counting. For `server` versions the
    route works as today. `/go/dl-goggles` keeps sending everyone to the form.
    Ready: `api/tests/gate.py` cases: token for 1.3.0 used on the 1.4.0 name -> form; github version ->
@@ -120,24 +131,47 @@ Rules (the near-term lane implements them now; RI only adds the `github` value a
    `docs/VERIFY.md` of the main repo); "Previous versions" block (collapsed): per version date, size,
    SHA-256, the `lacks` sentence, and its link only after the form; withdrawn versions with the reason,
    no link. Before the form the HTML contains no `/dl/` link and no `shramko-goggles-link-downloads`
-   URL (less leakage past the form). When the main version has `signed: true`: the SignPath lines
-   required by https://signpath.org/terms ("Free code signing provided by SignPath.io, certificate by
-   SignPath Foundation", link to the code signing policy, ri-c stage 3).
+   URL (less leakage past the form). SignPath terms (https://signpath.org/terms) want the policy and
+   privacy text "on download pages"; our download page is this page, and the text sits on it BEFORE
+   the form (a form-gated page would otherwise hide it): always the privacy sentence of ri-c stage 3
+   ("This program will not transfer any information to other networked systems unless specifically
+   requested by the user or the person installing or operating it") and a link to
+   `docs/CODE_SIGNING.md` of the main repo; when the main version has `signed: true` also "Free code
+   signing provided by SignPath.io, certificate by SignPath Foundation". When it is unsigned: one line
+   that Windows SmartScreen may warn and how to check the hash instead (the M8 fallback).
    Ready: the site build passes; the page test checks four languages: the block lists every
    non-withdrawn version from the JSON with its hash and note, `required` on the e-mail input, no
-   downloads-repo URL and no `/dl/` link in the static HTML, the SignPath text present only when signed.
+   downloads-repo URL, no `github.com/.../releases` URL and no `/dl/` link in the static HTML, the
+   privacy sentence and the policy link present always and outside the form, the SignPath line present
+   only when signed, the SmartScreen line only when unsigned.
 5. **Counts and leakage** (by spec). Admin view per platform and version: leads, started downloads
    (server 302s from `downloads.jsonl`), and the GitHub `download_count` of the asset (REST, no token,
    read by the server at most once an hour and cached; a failed read shows "unknown", never 0).
-   Leakage estimate per version = GitHub count minus server starts, shown with the period. CSV gains
-   `version` (and later m-b's `platform`) at the end; old columns keep their order.
-   Ready: `gate.py` admin case with a fake GitHub count: the row shows both numbers and the difference;
-   API failure -> "unknown".
+   Leakage estimate per version = GitHub count minus ALL server 302 starts (real and test leads:
+   the watchdog and `verify-live` fetch a GitHub asset only by a full GET through a `/dl/` link, so each
+   of their downloads has its own server start and cancels out, M7) minus tool downloads recorded in
+   `data/tool-downloads.jsonl` (`set_release.py --deliver server` writes one line per asset fetch).
+   Neither the watchdog nor `verify-live` sends HEAD or GET to an asset host directly (whether HEAD
+   counts is trial check T12; until it is known, never). Shown with the period and the three inputs.
+   CSV gains `version` (and later m-b's `platform`) at the end; old columns keep their order; test
+   leads are not in the CSV.
+   Test leads (header `X-Drony-Test`, about 96 a day from the watchdog) and their `downloads.jsonl`
+   lines are purged after 7 days by the same daily job that keeps the counts: the count of test starts
+   per version and day is kept as a number, the e-mails are not (m3).
+   Ready: `gate.py` admin case with a fake GitHub count: the row shows GitHub count, real starts, test
+   starts, tool downloads and the difference; a test start lowers the leakage by one; API failure ->
+   "unknown"; a test lead older than 7 days is gone and its day count stays.
 6. **Rollback to server delivery** (by spec). `set_release.py --deliver server windows-x64 <version>`
    downloads the asset from the immutable release, checks its SHA-256 against the entry, copies it to
    `installer/` and flips that version to `server`; `deploy.sh --sync-files` puts it on the hub. Layers
    1, 2, 4, 5 stay. Rule (lead decides, owner told in one line): flip when, over 28 days after the
-   switch, GitHub downloads exceed server starts by more than 50% and by more than 100 downloads.
+   switch, the leakage of stage 5 (GitHub count minus all server starts minus tool downloads) is more
+   than 50% of the real server starts and more than 100 downloads.
+   What rollback does and does not do (said plainly, M6): it stops NEW versions from going to GitHub
+   and sends the site's links of the flipped version to the server copy. Every version already
+   published stays public in the downloads repo forever (immutable release, R39), so rollback cannot
+   close the leak it measures; it caps it at the versions published so far. The rest of the bypass is
+   accepted residual R1 in `00-common.md`.
    Ready: `test_set_release.py`: rollback with a fake asset whose hash differs -> exit 1, nothing
    flipped; good -> entry `server`, file in `installer/` with the hash.
 7. **Server stops storing, migration, live check** (by spec). `deploy/README.md` "A new installer
@@ -146,9 +180,14 @@ Rules (the near-term lane implements them now; RI only adds the `github` value a
    Old links: signed links live 30 minutes, so nothing old survives the switch except `/go/dl-goggles`
    and `/dl/<name>` without a token, which keep landing on the form; letters link the page, not files.
    `verify-live.mjs` block 6: for every listed version the offer is present; HEAD on each `/dl/` link
-   -> 302 with `Location` = the JSON `url`; the newest version fetched from GitHub in full: bytes and
-   SHA-256 equal the JSON; withdrawn versions have no link; the doors-closed checks stay; the page
-   before the form has no downloads-repo URL.
+   -> 302 with `Location` = the JSON `url` (HEAD on our server only, never followed to GitHub); the
+   newest version fetched in full by GET through its `/dl/` link (so it has a server start, stage 5):
+   bytes and SHA-256 equal the JSON; withdrawn versions have no link; the doors-closed checks stay; the
+   page before the form has no downloads-repo URL.
+   Deploy timing (m7): links issued in the 30 minutes before the ri-b deploy stop working (the token
+   now binds the file name); the lead deploys at the night low, the form answers an old token with
+   "link expired, submit again" (today's behaviour), and `set_release.py --check` (stage 2) runs
+   before every deploy.
    Ready: `node web/scripts/verify-live.mjs --only=gate` green after the lead's deploy.
 
 ## Negative control
@@ -158,6 +197,7 @@ must print `NEG OK` (the old server serves the file itself and accepts a token f
 
 ## Live gate items for the lead
 
+0. Before deploy: trial check T12 of `ri-d-trial-run.md` green.
 1. After deploy: four languages show the main button and "Previous versions" with hashes and notes;
    form -> link -> browser lands on the GitHub asset; file SHA-256 = JSON = `official.json`.
 2. A previous version downloads the same way; a withdrawn one has no link.

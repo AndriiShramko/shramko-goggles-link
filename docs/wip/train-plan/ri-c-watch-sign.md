@@ -36,8 +36,9 @@ separate agent; stage 5 is a contract for T3.
 
 1. **Watchdog check** (think). `watch/check.py` in the downloads repo, Python standard library only
    (no pip install in the watch job). Reads the truth only from GitHub: `official.json` at the repo's
-   `main` plus, for each entry, the release by its tag (`immutable` true, asset name and `digest` equal
-   to the entry). Then the site (`https://<site>/` from `watch/config.json`, committed, no secrets):
+   `main` plus, for each entry with a `tag`, the release by its tag (`immutable` true, asset name and
+   `digest` equal to the entry); entries with `build: "laptop"` and no tag (1.2.0, 1.3.0) skip the
+   release lookup and are checked by hash only (m2). Then the site (`https://<site>/` from `watch/config.json`, committed, no secrets):
    a. the four pages `/pl/gogle-dji/`, `/en/dji-goggles/`, `/uk/dji-goggles/`, `/ru/dji-goggles/`: 200,
       every non-withdrawn version of every platform listed in `official.json` and offered by the site
       appears with its exact SHA-256 (R39: all versions, not only the newest); no 64-hex string on the
@@ -48,21 +49,41 @@ separate agent; stage 5 is a contract for T3.
       offered version, `sha256` and `bytes` equal `official.json`; each `/dl/` link answers HEAD with a
       302 whose `Location` equals the official URL byte for byte (contract 18 pattern); a `server`
       version (before ri-b, or after a rollback) is fetched once a day in full and its SHA-256 compared;
-   c. GitHub side of each offered link: HEAD follows the redirect to a GitHub asset host
-      (`github.com` -> `release-assets.githubusercontent.com` or `objects.githubusercontent.com`; the
-      host list is in `config.json` and changes only by a commit) and `Content-Length` = bytes; once a
-      day the newest version per platform is downloaded in full and hashed;
+   c. GitHub side of each offered link, without inflating the leakage count (M7): every 15 minutes
+      only the `Location` string is checked (b) and the asset's size and digest are read from the
+      release REST metadata, never by HEAD or GET on the asset URL (whether HEAD raises
+      `download_count` is trial check T12); once a day the newest version per platform is downloaded
+      in full by GET through its `/dl/` link (a test-lead start on our server, so the admin view
+      subtracts it, ri-b stage 5), the redirect host must be in the asset-host list of `config.json`
+      (`release-assets.githubusercontent.com`, `objects.githubusercontent.com`; changes only by a
+      commit), and bytes and SHA-256 must equal `official.json`. Test leads are purged by the site
+      after 7 days (ri-b stage 5, m3); `X-Drony-Test` lets a cloaking server recognise the watcher
+      (admitted, threat model);
    d. doors: `/go/dl-goggles`, `/dl/<name>` without a token, `/files/<name>` give no file (no `MZ`, no
       `attachment`);
-   e. withdrawn versions: listed with no link, `/dl/` with the watch lead's token -> form.
+   e. withdrawn versions: listed with no link, `/dl/` with the watch lead's token -> form;
+   f. trust domain (M3, M5): a stolen owner token can change the truth and the watcher, so every such
+      change is announced, legitimate or not. The previous run's `watch-state.json` holds the last
+      seen release ids, the last commit SHAs of `official.json`, `watch/**`, `.github/**` in the
+      downloads repo, the newest `v*` tag and `release-windows.yml` run id in the main repo, and the
+      settings snapshot. Alert class `notice` (one Telegram line, no failure) on: a new release in the
+      downloads repo (tag, asset hash); a new `v*` tag or `release-windows.yml` run in the main repo;
+      a commit to `official.json` (author and workflow run, or "not by publish.yml" as `fail`); a
+      commit to `watch/**` or `.github/**` (with the new tree hash). `check_repo_settings.py --profile
+      downloads` and `--profile main` (ri-a stage 3; readable settings only, with this job's
+      `GITHUB_TOKEN`) run daily: a `MISSING` setting or a change against the snapshot is a `fail`;
+      a release with `immutable` not true is a `fail` (behavioural proof of the immutability toggle).
    Output: one JSON line per check (`ok` / `fail` / `unreachable`, what, expected, seen), exit 0 all ok,
    1 a mismatch, 2 the site or GitHub unreachable.
    Ready: `watch/test_check.py` (plain asserts, local HTTP fixtures standing in for the site and the
    GitHub API): honest site -> 0; page hash of one previous version changed -> 1; `Location` to
    `github.com/someone-else/...` -> 1; `Location` to the right repo with another tag -> 1; extra 64-hex on
    the page -> 1; release `immutable: false` -> 1; `official.json` hash != release digest -> 1; site
-   down -> 2; a withdrawn version offered with a link -> 1. Negative control against the empty repo
-   (`NEG OK`).
+   down -> 2; a withdrawn version offered with a link -> 1; a laptop entry without a tag -> no release
+   request made, 0 (m2); a new release in the fixture -> one `notice`, 0; a commit to `official.json`
+   not from `publish.yml` -> 1; a fixture settings answer with immutability off or the `publish`
+   reviewer missing -> 1; no request ever goes to an asset host except the daily GET that came through
+   `/dl/`. Negative control against the empty repo (`NEG OK`).
 2. **Schedule, alerts, staying alive** (by spec). `.github/workflows/watch.yml` in the downloads repo:
    `schedule: cron '7,22,37,52 * * * *'` (every 15 min, off the hour peak), plus `workflow_dispatch`;
    `permissions: contents: read, actions: read`; pinned SHAs; runs on `ubuntu-24.04`.
@@ -75,8 +96,17 @@ separate agent; stage 5 is a contract for T3.
    downloads repo's Actions secrets; values from the vault's sensitive-data note (a dedicated bot, see
    owner request; the site's own bot token lives on the server, and whoever owns the server could use it
    to delete the bot's own alert messages, so the watchdog must not share it).
-   Alive: every Monday 09:00 Europe/Warsaw the run sends "watch alive: N checks, M failures this week";
-   silence on Monday = the watchdog is dead. Against the 60-day auto-disable: the Monday run also
+   Alive: every Monday 09:00 Europe/Warsaw the run sends "watch alive: N checks, M failures this week",
+   the current official hash of the newest version per platform, and the SHA-256 of the `watch/` tree
+   it runs; silence on Monday = the watchdog is dead, a changed tree hash without a `notice` = it was
+   tampered with.
+   Second watcher outside GitHub (M3: someone who can edit `watch/**` can silence the first one): the
+   lead's laptop runs `watch/check.py` from a copy pinned by commit SHA (not pulled automatically;
+   updated only by the lead after reading the diff) once an hour as a vault service (`/service`,
+   `svc_watch.py`), with the same Telegram secrets from the vault's sensitive-data note and its own
+   state file; it sends the same `notice` and `fail` lines prefixed `[laptop]`. It needs no GitHub
+   token (public REST, 60 requests per hour is enough for one run an hour). If the laptop is off, the
+   GitHub watcher still runs; if `watch/**` is changed, the laptop copy still runs the old code. Against the 60-day auto-disable: the Monday run also
    commits `watch/last-alive.txt` (one date line) to `main` with `contents: write` in that one job (the
    repo activity rule; what exactly counts as "activity" is not confirmed, the weekly commit is the
    safe side).
@@ -100,10 +130,23 @@ separate agent; stage 5 is a contract for T3.
    Risk said plainly: the product enables a service mode on DJI goggles, writes under `/vendor` and
    changes SELinux on the goggles (device-safety rules); a reviewer may read that as "circumventing
    security measures". The application states it openly (user's own device, consent screen, uninstall,
-   no exploit of the PC it runs on). Outcome not confirmed. If refused: unsigned + attestation + layer 7
-   stay; a paid certificate is the owner's money decision.
-   Ready: both files exist; `tests/test_code_signing_doc.py`: the doc contains the exact SignPath line,
-   the roles and the privacy sentence; the list of network calls in the doc matches the grep at the
+   no exploit of the PC it runs on). Outcome not confirmed.
+   Reputation (M8): the terms say that for executables "we require a certain verifiable reputation".
+   The application cites numbers the lane reads on the day, each with its source: GitHub stars,
+   forks, contributors, outside PRs merged, releases so far, site leads (admin count, no personal
+   data), Facebook posts and their reach. The download page is behind a form and shows no public
+   counter, so these numbers are the evidence. The privacy sentence and the policy link go on the
+   download page itself, before the form (ri-b stage 4).
+   The plan does NOT depend on SignPath (M8). Fallback, the default until a grant: releases ship
+   unsigned with the attestation (ri-a), the hash on the page, layer 7 and the SmartScreen line on the
+   page; the application is resubmitted when the numbers have grown (the lead decides when). A paid
+   certificate (an OV certificate, or Azure Trusted Signing where it accepts individuals in Poland: not
+   confirmed) is only the owner's money decision; the `sign` job then calls that signer instead, the
+   rest of the chain is unchanged.
+   Ready: both files exist; `signpath-application.md` has the reputation section with numbers and
+   sources; `tests/test_code_signing_doc.py`: the doc contains the exact SignPath line,
+   the roles (committers: the bot account as author of agent changes, reviewer and approver
+   `AndriiShramko`) and the privacy sentence; the list of network calls in the doc matches the grep at the
    commit (test fails when a new call appears without a doc line).
 4. **Server audit brief** (by spec; a separate agent runs it, not this lane). `docs/wip/ri-server-audit.md`
    in this plan branch's successor, given to that agent as its brief. Scope: only our site on the shared
@@ -147,18 +190,11 @@ must print `NEG OK`.
 3. After SignPath approval: the first signed candidate shows publisher "SignPath Foundation" in
    Properties > Digital Signatures on the laptop, and the site shows the SignPath lines.
 
-## Needs the owner (one request, sent once by the lead)
+## Needs the owner
 
-1. SignPath: open https://signpath.org/apply, submit with the answers from
-   `docs/release/signpath-application.md`, accept the terms; confirm MFA is on for GitHub (and on the
-   SignPath account when it is created). Afterwards, per Windows release: one approval click in SignPath
-   for the signing request (SignPath requires a human approver per release). Default while not done:
-   releases ship unsigned with attestation.
-2. Telegram: create a bot with @BotFather named for the watchdog, press Start in it, put its token and
-   the chat id into the vault's sensitive-data note (the lead copies them into the downloads repo
-   secrets). Default while not done: no Telegram alert; the watchdog's failed runs only show in GitHub
-   (GitHub's own failure e-mail to the owner account).
-3. Money, only if SignPath refuses: a paid code-signing certificate. Default: unsigned.
+The single list is `00-common.md` "Owner's hands for RI" (items H4 SignPath, H5 Telegram bot, H9 paid
+certificate concern this file). Defaults while not done: releases unsigned with attestation; no
+Telegram alert (GitHub's failed-run e-mail to the owner account only, and the laptop watcher logs).
 
 ## Status
 - [ ] 1 check.py  - [ ] 2 watch.yml + alerts + alive  - [ ] 3 SignPath files  - [ ] 4 audit brief  - [ ] 5 layer 7 contract to T3
