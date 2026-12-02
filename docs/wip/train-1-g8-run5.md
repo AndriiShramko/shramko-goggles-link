@@ -212,6 +212,12 @@ Other reads of another process when the goggles may be enforcing (file:line at `
   "restarted since", correct.
 - :1123 uninstall's `ls -d` of our files (files, not processes): under enforcing a denied ls prints nothing and
   would read as "removed". Not seen live; reported, not changed.
+- :657, :679, :1070, :1109 (line numbers at e880a28) `busybox pkill -9 eyepiece_bridge` (name-based kill: reads
+  /proc of every process): under enforcing it cannot see processes of other domains and would be a silent no-op
+  there. Safe: our bridge is started from the su shell, stays in the shell's own domain and so stays visible
+  and killable in every SELinux state. Not changed.
+- :248 `cat /proc/iomem` (SELinux address search): denied under enforcing; already handled there (the search
+  falls back to a fixed low-memory range of /dev/mem, see the comment at :253), never a process read, no alarm. Not changed.
 - mac/goggles_link_mac.py:129 already_deployed reads /proc/net/tcp: empty = full deploy (safe, no alarm).
 - Launcher state lines: shramko_goggles_link.py calls only stop_receiver/uninstall/deploy/read_health;
   read_health (HEALTH_CMD) reads thermal/power/df only.
@@ -251,3 +257,4 @@ Status:
 - Adversary review of the defect-E fix (1 finding, C:/dev/ggl-wt/review/test_g8r5_e.py): most turns went to tracing which
   stops reach the watchdog's act under enforcing (unsupported firmware, permissive never shown); a note in the watchdog
   script of the SELinux state its own checks assume would have made the premise visible in one read.
+- Defect-E adversary fixes (e880a28 verdict under enforcing, inventory lines; 354 tests, ruff clean, simulation rc 0, review file 1 passed): the 3.4 min full suite was the longest step; the review's ready test file and line numbers made the fix itself four turns.
