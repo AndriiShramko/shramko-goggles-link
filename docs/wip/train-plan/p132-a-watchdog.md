@@ -314,4 +314,5 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
   background waits return at once and no Monitor tool is loaded; cheaper: gates.py printing a line per gate as it
   finishes, and a lane G4 target that names the lane's test files so the full suite is not the default.
 - SHIP record (p132-a, t2-ship): ~4 replies; most went to reading the prompt and the status file; cheaper: the status file's SHIP line format given as a ready-made line in the task.
+- G8 live (p132, lead chat 11 worker): ~30 replies; most went to adapting the t2 tools (READY-relative reads, a timestamped run-log tail added only after S1) and to the 4-minute wait after the refused `adb reboot`; cheaper: tools that already time the run log, and knowing beforehand that this firmware refuses `adb reboot` (S3/S4 need a person).
 - Review r1 fix (p132-a, D7): ~16 replies; most went to the slow shell harness run (test_watchdog_cgroup.py, ~150 s) and finding the doc sentences; cheaper: D7 naming the exact doc lines and the harness file runnable by -k for the one new case.
