@@ -413,3 +413,99 @@ def test_check_once_never_raises(tmp_path):
         raise RuntimeError('log broken')
     assert un.check_once(['http://127.0.0.1:9/x'], str(tmp_path), bad_log, now=NOW, sleep=lambda s: None,
                          timeout=0.2) == 'error'
+
+
+# --- stage 3: the start hook -------------------------------------------------------------------------------
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    monkeypatch.delenv('SHRAMKO_NO_UPDATE_CHECK', raising=False)
+    return tmp_path / 'ShramkoGogglesLink' / 'update-check.json'
+
+
+def seed_cache(path, name='normal.json', **kw):
+    st = state(**kw)
+    st['feed'] = un.parse_feed(raw(name), st)
+    assert st['feed']
+    path.parent.mkdir(parents=True, exist_ok=True)
+    un.save_state(st, str(path))
+
+
+def test_at_start_returns_fast_while_the_feed_stalls(stub, home, monkeypatch):
+    monkeypatch.setattr(un, 'FEED_URLS', (stub.url('stall'),))
+    monkeypatch.setattr(un.random, 'uniform', lambda a, b: 0)
+    said, logs = [], []
+    t0 = time.perf_counter()
+    un.at_start('1.3.0', ['x'], PAGE, said.append, logs.append)
+    assert time.perf_counter() - t0 < 0.1
+    import threading
+    assert any(t.name == 'update-check' and t.daemon for t in threading.enumerate())
+
+
+@pytest.mark.parametrize('how', ['flag', 'env'])
+def test_switched_off_starts_no_thread_and_opens_no_socket(home, monkeypatch, how):
+    import socket
+    import threading
+
+    def boom(*a, **k):
+        raise AssertionError('socket opened')
+    monkeypatch.setattr(socket, 'socket', boom)
+    monkeypatch.setattr(socket, 'create_connection', boom)
+    monkeypatch.setattr(threading.Thread, 'start', boom)
+    argv = ['--no-update-check'] if how == 'flag' else []
+    if how == 'env':
+        monkeypatch.setenv('SHRAMKO_NO_UPDATE_CHECK', '1')
+    seed_cache(home)
+    said, logs = [], []
+    un.at_start('1.3.0', argv, PAGE, said.append, logs.append)
+    assert said == [] and logs == []
+    assert not any(t.name == 'update-check' for t in threading.enumerate())
+
+
+def test_shows_from_cache_without_the_network(home, monkeypatch):
+    seed_cache(home)
+    ran = []
+    monkeypatch.setattr(un.threading.Thread, 'start', lambda self: ran.append(self))
+    said = []
+    un.at_start('1.3.0', [], PAGE, said.append, lambda m: None)
+    assert any(PAGE in s for s in said) and len(ran) == 1
+    said2 = []
+    un.at_start('1.3.0', [], PAGE, said2.append, lambda m: None)
+    assert said2 == []                       # once per day per version
+
+
+def test_thread_never_says_anything(stub, home, monkeypatch):
+    monkeypatch.setattr(un, 'FEED_URLS', (stub.url('ok'),))
+    monkeypatch.setattr(un.random, 'uniform', lambda a, b: 0)
+    said, logs = [], []
+    un.at_start('1.3.0', [], PAGE, said.append, logs.append)
+    import threading
+    for t in threading.enumerate():
+        if t.name == 'update-check':
+            t.join(10)
+    assert said == [] and len(logs) == 1 and logs[0].startswith('update check:')
+
+
+def test_at_start_never_raises(home, monkeypatch):
+    def bad(*a, **k):
+        raise RuntimeError('x')
+    monkeypatch.setattr(un, 'load_state', bad)
+    monkeypatch.setattr(un.threading.Thread, 'start', lambda self: None)
+    logs = []
+    un.at_start('1.3.0', [], PAGE, bad, logs.append)
+    un.at_start('1.3.0', [], PAGE, bad, bad)
+    assert logs
+
+
+def test_remember_device_feeds_the_model_filter(home):
+    un.remember_device('DJI Goggles 3')
+    assert un.load_state(str(home))['model'] == 'DJI Goggles 3'
+    un.remember_device('')
+    un.remember_device(None)
+    assert un.load_state(str(home))['model'] == 'DJI Goggles 3'
+
+
+def test_hiddenimports_lists_the_module():
+    spec = (ROOT / 'packaging' / 'ShramkoGogglesLink-Setup.spec').read_text(encoding='utf-8')
+    assert "'update_notice'" in spec

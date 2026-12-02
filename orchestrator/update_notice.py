@@ -11,6 +11,8 @@ import os
 import random
 import re
 import secrets
+import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -419,3 +421,56 @@ def decide(feed, state, version, os_name, page=DEFAULT_PAGE, now=None):
             lines.append(HELP_WANTED.format(text=h['text'], url=h['url']))
             state['help_shown'].append(key)
     return lines
+
+
+# --- the hooks the launcher calls (contract 6) ------------------------------------------------------------
+
+OFF_FLAG = '--no-update-check'
+OFF_ENV = 'SHRAMKO_NO_UPDATE_CHECK'
+
+
+def switched_off(argv):
+    """True when the user asked for no update check (flag or SHRAMKO_NO_UPDATE_CHECK=1)."""
+    return OFF_FLAG in list(argv or ()) or os.environ.get(OFF_ENV, '').strip() == '1'
+
+
+def at_start(version, argv, page, say, log):
+    """Plain stream start: show what the local cache says, then refresh the cache in a daemon thread.
+
+    Off switch first: no file read, no thread, no socket. The start never waits for the network and the
+    thread never calls `say` (only `log`). Never raises."""
+    try:
+        if switched_off(argv):
+            return
+        path = default_state_path()
+        try:
+            state = load_state(path)
+            lines = decide(state.get('feed'), state, version, os_label(sys.platform), page=page)
+            if lines:
+                save_state(state, path)
+                for line in lines:
+                    say(line)
+        except Exception as e:  # noqa: BLE001
+            log('update check: show failed: %s' % type(e).__name__)
+        threading.Thread(target=check_once, args=(tuple(FEED_URLS), path, log), name='update-check',
+                         daemon=True).start()
+    except Exception as e:  # noqa: BLE001
+        try:
+            log('update check: start failed: %s' % type(e).__name__)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def remember_device(model):
+    """Remember the goggles model for help-line filters (the next start reads it). Never raises."""
+    try:
+        text = _clean_text(model, 40) if isinstance(model, str) else None
+        if not text:
+            return
+        path = default_state_path()
+        state = load_state(path)
+        if state.get('model') != text:
+            state['model'] = text
+            save_state(state, path)
+    except Exception:  # noqa: BLE001
+        pass
