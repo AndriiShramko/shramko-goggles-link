@@ -1038,8 +1038,10 @@ ENDED_CMD = f'echo pid=$(pidof eyepiece_bridge); tail -n 20 {BRIDGE_LOG} 2>/dev/
 BRIDGE_PID_CMD = 'echo pid=$(pidof eyepiece_bridge)'
 BUTTONS_HELD = ('The receiver on the goggles did not end, so the goggles buttons may stay held: '
                 'switch the goggles off and on to free them.')
-# the same case for a bridge without -b (the default): it holds no buttons, the power cycle still ends it
-BRIDGE_LEFT = 'The receiver on the goggles did not end: switch the goggles off and on to end it.'
+# the same case when this session started no -b (the default); an earlier --goggles-buttons run (or another
+# process) may have left a -b bridge, which this process cannot know: the power cycle ends either
+BRIDGE_LEFT = ('The receiver on the goggles did not end: switch the goggles off and on to end it. If this program '
+               'ran with --goggles-buttons before, the goggles buttons may stay held until then.')
 
 
 def _bridge_pids(out):

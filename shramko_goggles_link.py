@@ -192,8 +192,8 @@ def usage():
             '  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
             '                            more is faster on a weak PC but may break the picture\n'
             '  --no-update-check         do not look for a newer version on GitHub\n'
-            '  --goggles-buttons         experimental: during the picture the goggles buttons go to\n'
-            '                            this program, Back on the goggles stops it\n'
+            '  --goggles-buttons         experimental: during the picture the receiver on the goggles\n'
+            '                            takes their buttons, Back on the goggles stops the picture\n'
             '  --idle-minutes=<m>       dim the picture after it has not changed for m minutes\n'
             '                            (default 10, 0 = never; protects the goggles\' screens)\n'
             '  --about, --version, --help\n'
@@ -1009,6 +1009,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             raise Fatal('Setting up the receiver in the goggles failed: %s\n'
                         '  Switch the goggles off and on, connect them again and run this program again.\n'
                         '  If it repeats, send us the report file named below - it has the firmware version.' % e)
+        if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
+            say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')
         try:
             eyepiece_pc.run(args, log=say)

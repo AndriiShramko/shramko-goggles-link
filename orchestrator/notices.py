@@ -88,10 +88,12 @@ the screen again, start Shramko Goggles Link again.
 # Printed once at a stream start with --goggles-buttons (experimental in 1.3.1); {issues} is the
 # launcher's ISSUES address.
 BUTTONS_EXPERIMENTAL = """\
---goggles-buttons is experimental: the power button during the picture has not
-been tried by hand on real goggles yet. If the goggles do not react to their
-buttons, close this program on the PC or unplug the USB cable. Please tell us
-how it worked: {issues}
+--goggles-buttons is experimental: pressing the goggles buttons by finger and
+the power button during the picture have not been tried on real goggles yet.
+If the goggles do not react to their buttons, close this program on the PC:
+that frees them at once. An unplugged USB cable frees them in about a minute,
+and while this program stays open it takes them again when the cable is back.
+Please tell us how it worked: {issues}
 """
 
 # {mode} is filled by the caller: --selfcheck, --restore-usb or --scan-report.

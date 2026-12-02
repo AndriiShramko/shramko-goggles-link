@@ -60,7 +60,8 @@ def test_bridge_left_line_names_buttons_only_with_b(buttons, text):
     assert dg.report_bridge_left(adb, log=lambda s: None, warn=said.append) is True
     assert said == [getattr(dg, text)]
     assert 'off and on' in said[0]
-    assert ('buttons' in said[0]) is buttons
+    assert 'may stay held' in said[0]
+    assert ('--goggles-buttons' in said[0]) is not buttons   # without -b here: only "if an earlier run had the key"
 
 
 # -- launcher: the key, the round loop, the texts ---------------------------------------------------------------
@@ -109,6 +110,16 @@ def test_with_the_key_deploy_gets_buttons_and_back_ends_the_program(monkeypatch)
     assert notices.BACK_STOPPED.rstrip() in out
 
 
+AGAIN = 'The receiver on the goggles holds the goggles buttons again (--goggles-buttons).'
+
+
+@pytest.mark.parametrize('argv, times', [(['--goggles-buttons'], 1), ([], 0)])
+def test_every_new_bridge_with_the_key_says_the_buttons_are_held_again(monkeypatch, argv, times):
+    calls, out = _rounds(monkeypatch, argv, back=False)   # the goggles go and come back: a second round
+    assert calls.count('run') == 2
+    assert out.count(AGAIN) == times
+
+
 def _picture(args, log=None):
     args.on_picture('desktop', 'libx264', 30, {'shown': 12})
 
@@ -127,6 +138,7 @@ def test_start_with_the_key_prints_the_experimental_notice_once(rig):  # noqa: F
     _plain_start(rig, _picture, '--goggles-buttons')
     want = notices.BUTTONS_EXPERIMENTAL.replace('{issues}', sl.ISSUES).rstrip()
     assert rig.out.count(want) == 1
+    assert rig.out.index(want) < rig.out.index('Service mode is on. Installing the receiver in the goggles...')
     assert sl.READY_STOP_BUTTONS in rig.out and sl.READY_STOP not in rig.out
 
 
@@ -134,8 +146,9 @@ def test_experimental_notice_is_calm_and_says_what_to_do():
     text = notices.BUTTONS_EXPERIMENTAL
     flat = ' '.join(text.split())
     assert '{issues}' in text and 'experimental' in flat
-    assert 'power button' in flat and 'not been tried by hand' in flat
-    assert 'close this program on the PC' in flat and 'unplug the USB cable' in flat
+    assert 'by finger' in flat and 'power button' in flat and 'not been tried on real goggles' in flat
+    assert 'close this program on the PC: that frees them at once' in flat
+    assert 'unplugged USB cable frees them in about a minute' in flat and 'takes them again' in flat
     low = flat.lower()
     assert not any(w in low for w in ('danger', 'brick', 'warning'))
     assert not any(w.isupper() and len(w) > 2 for w in flat.replace('USB', '').replace('PC', '').split())
