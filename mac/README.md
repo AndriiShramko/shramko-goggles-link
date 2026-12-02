@@ -38,8 +38,6 @@ System Settings → Privacy & Security → Screen Recording → enable Terminal 
 
 ## Use it
 
-![The Goggles window: preview, zoom, Start, and a picture of every display and window](docs/goggles-app-idle.png)
-
 1. Plug the goggles into the Mac, **then power them on**.
 2. Double-click **`mac/Goggles.app`**. On first launch macOS blocks unsigned apps —
    right-click the app → **Open** → **Open** (just once).
