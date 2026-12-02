@@ -67,13 +67,18 @@ def normalize_fps(fps):
 FFMPEG_CANDIDATES = [
     bundled_exe('ffmpeg.exe'),        # frozen build: ffmpeg.exe next to the app; None in dev
     os.environ.get('SHRAMKO_FFMPEG', ''),
-    r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
-    r'C:\ffmpeg\bin\ffmpeg.exe',
-    '/opt/homebrew/bin/ffmpeg',       # macOS, Homebrew on Apple Silicon
-    '/usr/local/bin/ffmpeg',          # macOS, Homebrew on Intel
 ]
-if IS_LINUX:
+# Fixed paths only for their own system: on Windows '/usr/local/bin/ffmpeg' means the root of the
+# current drive (writable by ordinary users), and on macOS/Linux 'C:\...' is a file name relative
+# to the current folder.
+if IS_MAC:
+    FFMPEG_CANDIDATES += ['/opt/homebrew/bin/ffmpeg',   # Homebrew on Apple Silicon
+                          '/usr/local/bin/ffmpeg']      # Homebrew on Intel
+elif IS_LINUX:
     FFMPEG_CANDIDATES.append('/usr/bin/ffmpeg')
+else:
+    FFMPEG_CANDIDATES += [r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
+                          r'C:\ffmpeg\bin\ffmpeg.exe']
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
@@ -95,7 +100,7 @@ def find_ffmpeg(explicit=None):
     raise SystemExit('ffmpeg not found; set SHRAMKO_FFMPEG')
 
 
-def _encoder_args(encoder, fps, mbit, keyframe_s):
+def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1):
     """Encoder settings the goggles' hardware decoder accepts.
 
     1 reference frame, no B-frames, real IDRs on a fixed period (the receiver waits for an IDR
@@ -136,15 +141,20 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
                  '-constant_bit_rate', '1', '-profile:v', 'high', '-level:v', '5.1'] + rate +
                 ['-bf', '0', '-max_ref_frames', '1', '-bsf:v', 'h264_metadata=aud=insert'] + gop)
     if encoder == 'libx264':
+        # threads=1: with -tune zerolatency x264 uses sliced threads, one slice per thread, and the
+        # goggles' decoder wants one slice per frame. 8x8dct=1: ultrafast switches it off, which
+        # drops the stream to Constrained Baseline; the hardware encoders send High. No colour
+        # tags: the hardware branches send none either (the grab is converted with swscale defaults).
         x264 = ('aud=1:keyint=%d:min-keyint=%d:scenecut=0:ref=1:bframes=0:nal-hrd=cbr:force-cfr=1:'
-                'repeat-headers=1' % (period, period))
+                'repeat-headers=1:threads=%d:8x8dct=1' % (period, period, max(1, int(x264_threads))))
         return (['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',
                  '-profile:v', 'high', '-level:v', '5.1'] + rate + ['-x264-params', x264] + gop)
     raise ValueError('unknown encoder %r' % encoder)
 
 
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
-                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, region=None, pan_port=0):
+                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
+                    region=None, pan_port=0):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264."""
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
@@ -191,7 +201,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     # microsecond timestamps collide in the encoder's 1/fps time base, and passthrough then
     # printed ~2.3 KB/s of "non monotonically increasing dts" errors (train-1 D1); vfr drops the
     # colliding picture instead, without a message.
-    cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s)
+    cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads)
     cmd += ['-flush_packets', '1']
     if frames:
         cmd += ['-frames:v', str(frames)]
@@ -782,8 +792,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         args.headtrack = True
     cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
                           frames=args.frames, encoder=encoder, capture=capture,
-                          zoom=getattr(args, 'zoom', 1.0), region=getattr(args, 'region', None),
-                          pan_port=pan_port)
+                          zoom=getattr(args, 'zoom', 1.0),
+                          x264_threads=getattr(args, 'x264_threads', 1),
+                          region=getattr(args, 'region', None), pan_port=pan_port)
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -1094,6 +1105,10 @@ def parse_args(argv=None):
                    help='0 = automatic (100 on a graphics card encoder, 50 on the processor); '
                         'only 50 and 100 are used, 60/75/90/120 are mapped to the nearest')
     p.add_argument('--mbit', type=int, default=40)
+    p.add_argument('--x264-threads', type=int, default=1, dest='x264_threads',
+                   help='processor encoder (x264) only. 1 = one slice per frame, which the goggles want. '
+                        'More threads are faster on a weak processor but make x264 cut each frame into '
+                        'as many slices as threads; the goggles may then show nothing or a broken picture')
     p.add_argument('--keyframe-seconds', type=int, default=1)
     p.add_argument('--frames', type=int, default=0, help='stop after N frames (testing)')
     p.add_argument('--headtrack', action='store_true', help='ask goggles for head pose')
@@ -1112,9 +1127,15 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     if not IS_LINUX:
         for flag, used in (('--pan', args.pan), ('--region', args.region),
-                           ('--encoder h264_vaapi', args.encoder == 'h264_vaapi')):
+                           ('--encoder h264_vaapi', args.encoder == 'h264_vaapi'),
+                           ('--capture x11grab', args.capture == 'x11grab')):
             if used:
                 p.error('%s is only available on Linux' % flag)
+    elif args.pan:
+        try:
+            import zmq  # noqa: F401
+        except ImportError:
+            p.error('--pan needs the Python package pyzmq (pip install pyzmq)')
     args.on_stats = print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
     args.on_picture = lambda capture, encoder, fps, stats: print(

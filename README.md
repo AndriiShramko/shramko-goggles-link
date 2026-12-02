@@ -24,7 +24,7 @@ The program uses the goggles' own service mode and puts a small receiver on them
 
 [![Shramko Goggles Link demo: the Windows desktop inside DJI Goggles 3 over USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Status (v1.3.0):** verified working **live on DJI Goggles 3** — the PC monitor shows inside the goggles over USB at ~100 fps, 1080p, with 100 Hz head tracking. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested yet — planned / in progress**, never claim it works. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.3.0.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
+> **Status (v1.3.1):** verified working **live on DJI Goggles 3** — the PC monitor shows inside the goggles over USB at ~100 fps, 1080p, with 100 Hz head tracking. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested yet — planned / in progress**, never claim it works. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.3.1.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
 
 > **🍎 macOS (unofficial port):** there is now a macOS version — mirror your Mac screen into DJI Goggles 3 using Apple's hardware encoder, at ~100 fps / 1080p with head tracking. Setup and usage are in **[mac/README.md](mac/README.md)**. Tested on Apple Silicon (M1 Pro), macOS 15+, Goggles 3 firmware 01.00.1600.
 
@@ -84,6 +84,8 @@ python shramko_goggles_link.py
 ```
 
 The launcher detects the goggles, enables the USB-debug path, installs the receiver and starts streaming. Full agent/developer walkthrough: [AGENT_SETUP.md](AGENT_SETUP.md). You can check the Windows sender on its own, without goggles, with `python eyepiece-pc/selftest.py`.
+
+**Goggles buttons** (1.3.1, experimental, off by default): by default the receiver leaves the goggles' buttons alone, as in 1.3.0, so leave them untouched during the picture (DJI's hidden menu still gets the presses) and stop with the window on the PC. Started with `--goggles-buttons`, the receiver takes the goggles' buttons during the picture (the 5D does nothing) and Back on the goggles ends the picture; the goggles' own screen comes back in about 15 seconds; start the program again to show the screen. This was checked from the PC with simulated presses; a finger on the buttons and the power button during the picture are not yet tried. If you try it, please tell us how it went in the [issues](https://github.com/AndriiShramko/shramko-goggles-link/issues). Run one window per PC. If you used 1.2.0 or 1.3.0, presses during the picture could have changed DJI settings; see [docs/FAQ.md](docs/FAQ.md). 
 
 **Reset:** power-cycle the goggles to end the root session; close the program, then run `python shramko_goggles_link.py --uninstall` to remove the files the program put on the goggles. Details and the recovery order: [docs/warnings.md](docs/warnings.md#what-stays-and-how-to-remove-it) and [SECURITY.md](SECURITY.md).
 

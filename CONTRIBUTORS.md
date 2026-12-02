@@ -14,11 +14,15 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@Mazen-alshryfy](https://github.com/Mazen-alshryfy) — unit tests for the eyepiece wire protocol `tests/test_ep_protocol.py` (PR #44): message builders, `Reader.feed` across every split point and random chunks, resync and the payload limit, the pose/frame/info parsers.
 - [@Zethrus](https://github.com/Zethrus) — the DJI Goggles N3 research pack `docs/research/n3/` (PR #20): stock-firmware analysis, authorization and secure-debug notes, root risks and why not to run them, with an import manifest. N3 is still not supported; this is the map for whoever takes it next.
 
-## In the 1.3.0 safety release (on the release branch, not released yet)
+## In the 1.3.0 safety release
 
 - [@Zethrus](https://github.com/Zethrus) — device guards: model profiles, refusing several DJI devices on one USB id, picking Goggles 3 over ADB without shell probes, with tests.
 - [@IIIEBA](https://github.com/IIIEBA) — checking the receiver files against `SHA256SUMS` before anything is sent to the goggles.
 - [@Timon-sys](https://github.com/Timon-sys) — the localized-Windows WinUSB fix (match the driver, not its translated name) and the N3 report in #7.
+
+## In the 1.3.1 release
+
+- [@wolfik958](https://github.com/wolfik958) — the x264 report in #48: the processor encoder sent one slice per thread in the Constrained Baseline profile, with the cause (`-tune zerolatency` turns on sliced threads, `ultrafast` turns off `8x8dct`) and the arguments that fix it (`threads=1:8x8dct=1`), measured with a stream validator. 1.3.1 sends one slice per frame in the High profile because of this report.
 
 ## In progress (not merged yet)
 
@@ -29,7 +33,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 ## Testing and reports
 
-- [@wolfik958](https://github.com/wolfik958) — Goggles 3 firmware 01.00.1300 works, AMD GPU on Linux.
+- [@wolfik958](https://github.com/wolfik958) — Goggles 3 firmware 01.00.1300 works (1.2.0 on Windows, AMD GPU).
 - [@MrPepon](https://github.com/MrPepon) — N3 logs (#2) that showed 1.2.0 tries the Goggles 3 command on other models; this is why 1.3.0 checks the model first.
 - [@zoladkow](https://github.com/zoladkow) — N3 log on firmware 01.00.1100 (#7).
 - [@Timon-sys](https://github.com/Timon-sys) — N3 on firmware 01.00.0500: the ADB command scan changes nothing, the USB Client mode tip (#7).
