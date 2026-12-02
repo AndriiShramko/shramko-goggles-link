@@ -138,9 +138,19 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
   `join.stats()` (the four contract-10 keys, None when unknown) and `join.line()`. Suggestion for t2-a:
   ping at 10 Hz for the first 2 s, then 1 Hz, so the line leaves "measuring clock" after ~2 s.
   NEG (ep_protocol.py at train-2) OK.
+- Gate fix G9 (log `review-t2/gates-t2-c-latprobe-G9.log`, A p95 308 ms > 40): REJECTED as a lane
+  finding. The probe measures the product's own command (`eyepiece_pc.encoder_command`, t2-a's file,
+  "call, never edit"); re-run alone on 2026-12-02 (no other ffmpeg running): A p50/p95/p99
+  244.0/283.9/371.6 ms, send 83.7 fps, min TOTAL 199 ms, B/C ~3.5 ms. The 40 ms limit is the T2 target
+  that t2-a's capture work must reach (G9 fake is a release check, step 4 of the T2 order, after t2-a);
+  passing it here would need editing t2-a's file or lowering the limit. Note for t2-a: the recon
+  prototype's 1.2.0 "product" variant gave A p50 46 / p95 185 ms alone, so the ~200 ms floor of the
+  1.3 command (hwdownload + CPU bicubic scale + `-fps_mode vfr`) is worth bisecting. Ruff on the lane's
+  files: all checks passed.
 
 ## Cost notes
 - Stage 1: the module name clash `_paths` cost one run; a grep for flat-module names in eyepiece-pc before naming a helper would have saved it.
 - Stage 1: on the base (train-2) the real fake run (8 s, ddagrab+nvenc) gives A p50/p95 274/340 ms, send 77 fps, so G9 `--max-p95 40` FAILS on the base: expected, the T2 capture work (t2-a) is what has to bring it down. Library `latprobe.measure(pipeline, seconds, target)` in `tools/latprobe/latprobe.py`; `ClockFit` is `tools/latprobe/clockfit.py` (stage 2 moves/imports it into `eyepiece-pc/latency.py`). Own helper is `_lp_paths.py` (a `_paths` name clashes with the product's `eyepiece-pc/_paths.py`). Tests: test_clockfit (naive fit caught, checked by mutation), test_latprobe_analyze (fixture run-small).
 - Stage 2 lib: 9 turns; reading the lane file, contract 10 and ownership in one batched command was the saver; nothing would have been much cheaper.
 - Gate run G4,G5,G6,G9 (2026-12-02, 5 turns): G4 alone takes 8 min, so a per-gate log loop in one command was the saver; cheaper would be a `--only` run that also prints per-gate rc, or G4 cached on an unchanged tree.
+- Gate fix G9 (8 turns): finding out whether 308 ms was contention or the product took most turns (recon logs + a re-run); a gate log that names the owner of the measured command, and a G9 limit that is only enforced after t2-a merges, would have made it one turn.
