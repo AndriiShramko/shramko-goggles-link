@@ -206,9 +206,15 @@ phone and says what he sees after each numbered step.
 
 - [x] Sources read (train-1 `5b8c76b`, `fix-x264-args` `7731f89`, run 4/5 reports, vault OSD note, handoffs)
 - [x] p131-00-common.md
-- [ ] p131-a-one-copy.md
-- [ ] p131-b-buttons.md
-- [ ] p131-c-x264.md
-- [ ] consistency pass, push
+- [x] p131-a-one-copy.md
+- [x] p131-b-buttons.md (G8 H7 power-off added to the common list after the safety analysis)
+- [x] p131-c-x264.md
+- [x] consistency pass (contracts 1-5 named in each lane, every touched file in one row of the ownership table), push
 
 ## Cost notes
+
+- p131 planning (2026-12-02, ~30 replies): most turns went to locating behaviour across train-1 files (launcher
+  flag order, uninstall/take_guard, watchdog loop, bridge strings) and to the vault notes; saving
+  `git show train-1:<file>` copies to the scratchpad once and reading slices from them was the cheap part. Cheaper:
+  a per-release "where the stop paths are" section in `docs/agent-map.md` (deploy, stop, uninstall, watchdog
+  rules, bridge flags) would have saved about 6 reads.
