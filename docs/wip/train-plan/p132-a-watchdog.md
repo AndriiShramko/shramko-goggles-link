@@ -148,6 +148,32 @@ form, because this lane adds a write on the goggles.
 t2-s: the log shows the stop, "the earlier receiver has ended", then a normal start); the watchdog log of the
 fresh session shows on which attempt it left the group (tells us whether enforcing lets the write through).
 
+**D7. No change on the goggles after the SELinux write until the watchdog is seen outside the group**
+(2026-12-02 22:58, after review round 1: finding F1 of `C:/dev/ggl-wt/review-t2/w1-r1-adversary.md`; it replaces
+the place of the read in D4 and the sentence of D3 "the window before the move is harmless").
+The watchdog can leave the group only on its first tick after `[1/6]`, and `deploy` went on to `remount,rw`
+without waiting; a goggles that leave service mode in that second would be left as before this lane. So:
+
+- `deploy` calls the read-only `watchdog_cgroup` right after `permissive_guarded` returned True, before the
+  stale-receiver block and before `[2/6]`; nothing between the SELinux write and that read changes the goggles.
+  The call after `[6/6]` is removed: one place.
+- It runs in every `deploy` round (every round starts a new watchdog). Exception: a round after a result
+  `'inside'` in this launcher process does not wait again (one read, no sleep, no second warning).
+- Polling: first read at once, then every 0.5 s, at most `WD_CGROUP_WAIT_S` (5 s) in all. `'outside'` ends the
+  wait at once. `'unknown'` never waits.
+- Unchanged: read-only, never a refusal, never raises, never a PC write; the log and warning texts.
+- Tests: the adversary's `test_f1_watchdog_move_confirmed_before_vendor_rw`
+  (`C:/dev/ggl-wt/review-t2/test_p132-a-watchdog_adversary_r1.py`) moves into
+  `tests/test_watchdog_cgroup_pc.py` (fails on `d3baca8`, passes after); a round after `'inside'` does not
+  wait; `'unknown'` neither delays nor refuses; every round with a new watchdog reads again. NEG as before.
+- Review minors of round 1 go into the same fix: the counts in the user texts (`docs/warnings.md`,
+  `SECURITY.md`, `docs/STATUS.md`) must be the bound the code enforces (one attempt at start plus at most 120
+  on ticks; the write is repeated only while the read-back still shows the old group), and the D3 line
+  `cgroup: not in a known service group` gets an unconditional assertion in `tests/test_watchdog_cgroup.py`.
+- Answers to the stage requests: the re-check on the next tick before an attempt counts as failed matches D3;
+  the directory case (the `-f` test fails first, nothing is written) meets the intent; the NEG command of the
+  plan runs with `--repo C:/dev/ggl-wt/p132-a`.
+
 ## Stages
 
 | # | Stage | Kind | Model | Files | Ready (no goggles) |
@@ -175,7 +201,8 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 1. Read-only before the run: `id -Z`, `grep Cap /proc/self/status`, `ls -lZ /acct/cgroup.procs`, `grep cgroup
    /proc/mounts`. Explains a failed write if item 2 fails.
 2. After READY: `cat /proc/$(cat /data/local/tmp/natartos_watchdog.pid)/cgroup` has no `/uid_` path; watchdog log has
-   `cgroup: left /acct/uid_0/pid_<adbd>`; `run.log` has the quiet line, `SESSION['wd_cgroup']='outside'`.
+   `cgroup: left /acct/uid_0/pid_<adbd>`; `run.log` has the quiet line between `[1/6]` and `[2/6]` (D7),
+   `SESSION['wd_cgroup']='outside'`.
 3. Normal start and Ctrl+C stop unchanged: `done`, stock `dji_glasses`, `/vendor` ro, enforcing (as run A).
 4. Cable pull as in train 1: the watchdog acts by its rule, `done`, stock view seen by a person.
 5. Bridge and our `dji_glasses` still in adbd's group (only the watchdog moved).
@@ -218,15 +245,73 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 
 ## Status
 
-- [ ] 1. watchdog leaves the service group + harness cases, SHA256SUMS, NEG
-- [ ] 2. PC read of the watchdog's group + tests, NEG
-- [ ] 3. docs
+- [x] 1. watchdog leaves the service group + harness cases, SHA256SUMS, NEG
+  - Script: only target `${WD_CGROOT}/acct/cgroup.procs`; D2 checked on every attempt; start attempt before
+    `watching`, then one per loop tick while watching, `WD_CG_TICKS` (default 120); proof = read-back of the
+    own cpuacct line. A write whose read-back still shows `/uid_` is re-checked at the next tick before it
+    counts as failed (the harness kernel shows the move one tick late; on the goggles it is at once). Log
+    lines as D3 (`not in a known service group`, `not yet out of ... trying again` once, `left ... (attempt
+    n)`, `could not leave ...` once). Only shell builtins, no new commands. SHA256SUMS line updated
+    (`1f66bc6a...`, checked against the committed blob).
+  - Harness: `Goggles.service_group(cgroup, mounts, target='file'|'dir'|None, deny=N)`, kernel model
+    `sim/kernel.sh` sourced by the sleep stub, `WD_CGROOT` = the goggles folder in every run.
+  - Tests `tests/test_watchdog_cgroup.py`: 17 passed (16 in 69 s + the 120-tick case in 83 s);
+    `test_watchdog_sh.py`, `test_blind_stop.py`, `test_g8r4_review.py`: 64 passed (382 s). ruff clean.
+  - NEG `-k "layout or fails"`: NEG OK, 5 failed on `137b18e` (the 1 that passed is the constant check
+    `test_guard_layout_constant_is_the_live_one`, matched by "layout"). `-k guard` on `137b18e`: 12 passed,
+    NEG BAD as planned: cases (c), (d), (f) are must-not-write guards that pass on the base.
+  - Case (b) "target is a directory": D2's `-f` test means no write is ever tried at a directory; the test
+    proves no write, the 120-tick give-up line, still `watching`, then acts as before.
+- [x] 2. PC read of the watchdog's group + tests, NEG
+  - `deploy_goggles3.watchdog_cgroup(adb)`, read-only `WD_CGROUP_CMD` (pid from the pid file, digits only,
+    `cat /proc/$p/cgroup`); called in `deploy` after `adb.forward` of `[6/6]`, inside its try (Ctrl+C in the
+    wait unwinds as before), only while `SESSION['wd_cgroup']` is None (once per launcher process, as D4;
+    `start_watchdog` and `uninstall` unchanged). cpuacct path not `/uid_` -> quiet line, `'outside'`; `/uid_`
+    -> re-read once per second up to 5 s, then `WD_CGROUP_WARN` once (log + warn), `'inside'`; no pid file,
+    no cpuacct line, adb timeout text or an exception -> `'unknown'`, one line. Never raises, never refuses.
+  - `tests/fake_adb.py`: answers `WD_CGROUP_CMD` from `adb.wd_cgroup` (text or list in turn; default
+    `WD_CGROUP_OUTSIDE`; `cg_nopid` when no watchdog runs). Pinned lists in `test_deploy_guard.py` unchanged
+    (uninstall does not read).
+  - `tests/test_watchdog_cgroup_pc.py`: 8 cases; with the deploy/fake_adb test files 186 passed (4 s); ruff
+    clean. NEG on `ea08aab` (stage-1 head): NEG OK, 8 failed. `test_blind_stop.py` not re-run (it never
+    calls deploy; the fake_adb branch only matches commands with both `/cgroup` and the pid file name).
+- [x] 3. docs (warnings, SECURITY, agent-map line, STATUS; no version bump, no release notes)
 - [x] lead accepts the rule-1 exception, narrowed: section "Lead decisions" D1-D6 (`/acct/cgroup.procs`, own pid, bounded attempts)
-- [ ] review (normal + adversary) SHIP
+- [x] lane gates on `train-132` (t2-gates, 2026-12-02): G3 PASS (simulate_waiting, 229.8 s), G4 PASS (25 passed: `test_watchdog_cgroup.py` + `test_watchdog_cgroup_pc.py`), G5 PASS (ruff on 5 changed .py files, HEAD and base both clean, 0 new findings), G6 PASS (scan_injection 0 hard, 0 notice); logs in `C:/dev/ggl-wt/review-t2/gates-p132-a-watchdog-G*.log`
+- [x] review (normal + adversary) SHIP
+- [x] SHIP: reviewed head 43b27fd4cfe735dd3f603c54ffc820db053e42c3; review files C:/dev/ggl-wt/review-t2/w1-r1-review.md, C:/dev/ggl-wt/review-t2/w1-r1-adversary.md; live notes: none
+- [x] review round 1 fix (D7; adversary F1, review minors 1 and 2)
+  - `deploy` calls `watchdog_cgroup` right after `permissive_guarded` returned True, before the stale-receiver
+    block and `[2/6]`, every round; the call after `[6/6]` removed. Polling: first read at once, then every
+    `WD_CGROUP_STEP_S` 0.5 s, at most `WD_CGROUP_WAIT_S` 5 s (10 sleeps, 11 reads); `'outside'`/`'unknown'` end
+    at once; after an earlier `'inside'` in this launcher process: one read, no sleep, no warning. Ctrl+C in
+    the wait unwinds through deploy's first `except BaseException` (stop_receiver).
+  - Tests: `test_watchdog_cgroup_pc.py` 11 (F1 ported; inside polls; round after inside; every round reads;
+    unknown no wait no refusal); `test_watchdog_cgroup.py` new `test_layout_not_as_d2_says_so_once_and_never_tries`
+    (root groups, ext4 mount): the D3 line unconditionally, exactly once, no other `cgroup:` line.
+    The 17 deploy/fake_adb test files with the PC file: 298 passed. `test_watchdog_cgroup.py`: 19 passed
+    (127 s). ruff clean. `fake_adb.py` unchanged.
+  - NEG vs `d3baca8` (`--files orchestrator/deploy_goggles3.py`): whole PC file NEG OK (6 failed, 5 passed:
+    the unchanged-behaviour cases); `-k f1` NEG OK (1 failed).
+  - Docs: counts are the bound (one at start plus at most 120 on ticks, 121 writes, repeated only while the
+    read-back shows the old group); the PC read's new place in warnings, SECURITY, STATUS, agent-map.
+    G8 item 2 now says where the quiet line sits. `natartos_watchdog.sh` untouched.
 - [ ] G8 items 1-5 (lead); item 6 asked in issue #9
 - [ ] 4. version 1.3.2 and release notes (lead)
+- [x] review round 2 (the D7 fix, head 3970133): SHIP, 0 blocker, 0 major, 2 minor, 1 nit (C:/dev/ggl-wt/review-t2/w1-r2-review.md). The lead closed all three by hand: R2-1 the warned state of this launcher process is kept in SESSION['wd_cgroup_warned'] apart from the last result (inside, unknown, inside: no second wait, no second warning, and no wrong "could not read" line); R2-2 --uninstall calls the same read-only watchdog_cgroup after its SELinux step, before pkill and remount,rw (the pinned command list of tests/test_deploy_guard.py has the read); nit: docs/warnings.md says 120 ticks, not 120 seconds. Tests: both adversary tests of round 2 ported into tests/test_watchdog_cgroup_pc.py; that file and tests/test_deploy_guard.py: 79 passed; ruff clean on the changed files. Not run on the goggles.
 
 ## Cost notes
 
 - Planning (p132-a): ~14 replies; most went to reading the 300-line watchdog script and the start/guard code in
   slices; cheaper: an agent-map line naming `take_guard` order and the harness fixture layout.
+- Stage 1 (p132-a): ~16 replies; most wall time went to the shell harness on Windows (64 old tests 382 s,
+  NEG 83 s, 120-tick case 83 s); cheaper: a pytest marker for the slow watchdog files so a stage can run
+  them once in the background while writing the status, and the NEG repo path in the plan fixed to `p132-a`.
+- Stage 2 (p132-a): ~10 replies; most went to finding how fake_adb models the watchdog and which tests pin
+  deploy's command list; cheaper: an agent-map line for fake_adb's watchdog attributes and the pinned lists.
+- Stage 3 (p132-a): ~5 replies; most went to reading the doc slices; cheaper: nothing, the stage was small.
+- Gates t2 (p132-a, train-132): ~45 replies; most went to waiting for G3 (230 s real time) with one-liner polls, since
+  background waits return at once and no Monitor tool is loaded; cheaper: gates.py printing a line per gate as it
+  finishes, and a lane G4 target that names the lane's test files so the full suite is not the default.
+- SHIP record (p132-a, t2-ship): ~4 replies; most went to reading the prompt and the status file; cheaper: the status file's SHIP line format given as a ready-made line in the task.
+- Review r1 fix (p132-a, D7): ~16 replies; most went to the slow shell harness run (test_watchdog_cgroup.py, ~150 s) and finding the doc sentences; cheaper: D7 naming the exact doc lines and the harness file runnable by -k for the one new case.

@@ -11,6 +11,10 @@ Updated: 2026-12-02, version 1.3.1 (released 2026-12-02); 1.3.0 released 2026-12
 
 **DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. The Integra / Goggles 2 path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
 
+## Next patch (in work, not released)
+
+One change on `train-132`: the goggles' watchdog writes its own pid into `/acct/cgroup.procs` so that it can leave the process group of the USB debugging service (details: [warnings](warnings.md), [SECURITY.md](../SECURITY.md)). The watchdog tries at its start and then at most once a second, at most 120 more times (121 writes at most, only while its group has not changed), and logs which attempt worked or why not; right after the SELinux switch, before anything else changes on the goggles, the program reads the watchdog's group (up to 5 s, every connection round) and logs it. Checked with the simulated goggles in the tests only. Not verified: that it changes anything on real goggles, whether the write is allowed with SELinux enforcing, that init stops that group when the goggles leave service mode (inferred), and the firmware 01.00.1600 layout. The repeated connection drops reported in issue #9 are not explained by this change.
+
 ## What 1.3.1 changes
 
 Small release on top of 1.3.0; the 1.3.0 guards and the way into service mode are unchanged. Full list: [release notes](releases/1.3.1.md).
