@@ -79,7 +79,10 @@ class GogglesDelegate(NSObject):
             cmd += ['--zoom', str(self.zoom)]
         _log('starting', source, 'zoom', self.zoom)
         self._ever_started = True
-        self.proc = subprocess.Popen(cmd, cwd=str(ROOT), start_new_session=True)
+        # apps launched from Finder get a bare PATH without Homebrew: add it for adb/ffmpeg
+        env = dict(os.environ)
+        env['PATH'] = '/opt/homebrew/bin:/usr/local/bin:' + env.get('PATH', '/usr/bin:/bin')
+        self.proc = subprocess.Popen(cmd, cwd=str(ROOT), start_new_session=True, env=env)
 
     @objc.python_method
     def _kill_sender(self):

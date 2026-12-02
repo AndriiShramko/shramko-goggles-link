@@ -21,6 +21,7 @@ Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
 import argparse
 import os
+import select
 import shutil
 import socket
 import struct
@@ -39,12 +40,25 @@ from _paths import bundled_exe  # noqa: E402
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
 ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_videotoolbox', 'libx264']
-ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation']
+ALL_CAPTURES = ['ddagrab', 'gdigrab', 'sck', 'avfoundation']
 # macOS: Apple's hardware encoder (VideoToolbox) first, then the processor. Screen via AVFoundation.
 ENCODERS = ['h264_videotoolbox', 'libx264'] if IS_MAC else ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
 ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel',
                  'h264_videotoolbox': 'Apple VideoToolbox', 'libx264': 'processor (x264)'}
-CAPTURES = ['avfoundation'] if IS_MAC else ['ddagrab', 'gdigrab']
+
+
+def find_sck():
+    """The ScreenCaptureKit helper (mac/build_sck.sh): grabs + encodes with less latency than
+    ffmpeg's avfoundation. None if it isn't built."""
+    for c in (os.environ.get('SHRAMKO_SCK', ''),
+              str(Path(__file__).resolve().parent.parent / 'mac' / 'bin' / 'sck-h264')):
+        if c and os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+# macOS: the ScreenCaptureKit helper first (if built), then ffmpeg's avfoundation as the fallback.
+CAPTURES = ((['sck'] if find_sck() else []) + ['avfoundation']) if IS_MAC else ['ddagrab', 'gdigrab']
 SOFTWARE_FPS = 60          # x264 on the processor: 60 frames per second is what most PCs keep up with
 FFMPEG_CANDIDATES = [
     bundled_exe('ffmpeg.exe'),        # frozen build: ffmpeg.exe next to the app; None in dev
@@ -115,13 +129,18 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
 
 
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
-                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0):
+                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0,
+                    scale_flags='bicubic'):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264."""
+    if capture == 'sck' and source != 'test':
+        # ScreenCaptureKit helper: does grab + scale + VideoToolbox encode itself, Annex-B to stdout
+        return [find_sck() or 'sck-h264', '--display', str(display), '--fps', str(fps), '--mbit', str(mbit),
+                '--keyint', str(keyframe_s), '--zoom', '%g' % zoom, '--frames', str(frames)]
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
-    fit = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,'
-           'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, WIDTH, HEIGHT))
+    fit = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=%s,'
+           'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, scale_flags, WIDTH, HEIGHT))
     cmd = [ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error']
     if source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
@@ -167,7 +186,7 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
         captures = ['test']
     found = False
     for capture in captures:
-        for encoder in encoders:
+        for encoder in (['h264_videotoolbox'] if capture == 'sck' else encoders):
             fps = SOFTWARE_FPS if encoder == 'libx264' else 100
             ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
             log('  try %-8s + %-10s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
@@ -213,6 +232,13 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                 stats['shown'] += 1
                 stats['dropped'] = fr['dropped']
                 stats['decode_us'] = fr['decode_us']
+                # pts is our own send time (time.monotonic in us), echoed back when shown:
+                # now - pts = Mac send -> goggles display (+ the tiny trip back over USB)
+                lat = stats['lat']
+                lat['total'].append(time.monotonic() * 1e6 - fr['pts'])
+                if fr['t_shown'] and fr['t_recv'] and fr['t_shown'] >= fr['t_recv']:
+                    lat['goggles'].append(fr['t_shown'] - fr['t_recv'])
+                lat['queue'].append(fr['queue_depth'])
             elif mtype == ep.EP_INFO:
                 stats['info'] = ep.parse_info(payload)
             elif mtype == ep.EP_LOG:
@@ -233,7 +259,13 @@ def session(args, ffmpeg, capture, encoder, fps):
     """
     cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
                           frames=args.frames, encoder=encoder, capture=capture,
-                          zoom=getattr(args, 'zoom', 1.0))
+                          zoom=getattr(args, 'zoom', 1.0),
+                          scale_flags='fast_bilinear' if args.low_latency else 'bicubic')
+    # Low latency: the splitter only knows a frame is complete when the NEXT frame's AUD
+    # arrives, i.e. every frame waits one frame period (10 ms at 100 fps). ffmpeg writes each
+    # frame in one go, so a short pause on the pipe also means "frame complete": send it then.
+    # the sck helper always writes one whole frame per write(), so it gets this unconditionally
+    idle_flush = os.name == 'posix' and (args.low_latency or capture == 'sck')
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -241,7 +273,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     sock.settimeout(None)
     stats = dict(sent=0, keys=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
-                 goggles_log=[], lost=False)
+                 goggles_log=[], lost=False, lat=dict(total=[], goggles=[], queue=[]))
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
     proc = None
@@ -263,7 +295,10 @@ def session(args, ffmpeg, capture, encoder, fps):
             chunk = proc.stdout.read(1 << 16)
             if not chunk:
                 break
-            for au in splitter.feed(chunk):
+            aus = splitter.feed(chunk)
+            if idle_flush and not select.select([proc.stdout], [], [], 0.002)[0]:
+                aus += splitter.flush()
+            for au in aus:
                 key = is_idr(au)
                 sock.sendall(ep.video_msg(au, int(time.monotonic() * 1e6), key))
                 stats['sent'] += 1
@@ -281,6 +316,15 @@ def session(args, ffmpeg, capture, encoder, fps):
                 line = ("send %5.1f fps avg | %5.1f Mbit/s | keys %d | shown %d dropped %d decode %dus"
                         % (stats['sent'] / max(now - t0, 1e-6), stats['bytes'] * 8 / dt / 1e6, stats['keys'],
                            stats['shown'], stats['dropped'], stats['decode_us']))
+                lat = stats['lat']
+                if lat['total']:
+                    tot = sorted(lat['total'])
+                    line += ('\n  latency Mac->goggles screen: median %.1f ms, p95 %.1f ms | inside goggles '
+                             '(recv->shown) median %s | goggles queue max %d'
+                             % (tot[len(tot) // 2] / 1000, tot[int(len(tot) * .95)] / 1000,
+                                ('%.1f ms' % (sorted(lat['goggles'])[len(lat['goggles']) // 2] / 1000))
+                                if lat['goggles'] else 'n/a', max(lat['queue'] or [0])))
+                    stats['lat'] = dict(total=[], goggles=[], queue=[])
                 args.on_stats(line)
                 stats['bytes'] = 0
                 last = now
@@ -381,6 +425,10 @@ def parse_args(argv=None):
                    help='force one screen grabber')
     p.add_argument('--blind-seconds', type=float, default=10.0,
                    help='give up on an encoder when the goggles show nothing for this long')
+    p.add_argument('--low-latency', action='store_true',
+                   default=os.environ.get('SHRAMKO_LOW_LATENCY', '') not in ('', '0'),
+                   help='send each frame as soon as ffmpeg writes it (-1 frame of delay) and use '
+                        'a faster scaler; also SHRAMKO_LOW_LATENCY=1')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)

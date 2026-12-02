@@ -25,3 +25,4 @@ mac/__pycache__/
 .venv-gui/
 .DS_Store
 **/.DS_Store
+mac/bin/
