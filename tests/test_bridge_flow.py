@@ -18,6 +18,14 @@ from stock_bridge.control import V1Stream
 from test_bridge_protocol import reply
 
 
+def real_ffmpeg():
+    """ffmpeg for the tests that encode for real; the Windows CI runner has none."""
+    try:
+        return eyepiece_pc.find_ffmpeg()
+    except SystemExit:
+        pytest.skip('needs ffmpeg')
+
+
 class FakeLink:
     iface, kind = 4, 'fake'
 
@@ -122,6 +130,7 @@ def test_recovered_keyframes_reset_oversize_streak_in_a_long_session():
                                                                     (120, 100, '40000000'),
                                                                     (50, 50, '20000000')])
 def test_native_mode_keeps_full_rate_and_has_no_global_quality_floor(monkeypatch, requested_fps, expected_fps, expected_rate):
+    monkeypatch.setattr(eyepiece_pc, 'find_ffmpeg', lambda explicit=None: 'ffmpeg')   # not run here
     monkeypatch.setattr(eyepiece_pc, 'IS_MAC', True)
     args = eyepiece_pc.parse_args([])
     args.fps = requested_fps
@@ -193,7 +202,7 @@ def test_launchers_dispatch_stock_without_adb_or_deployment(monkeypatch, entry):
 
 def test_real_h264_through_fake_usb_decodes_all_sent_frames(tmp_path):
     """Real ffmpeg encoder -> stock packetizer -> fake goggles -> real ffmpeg decoder."""
-    ffmpeg = eyepiece_pc.find_ffmpeg()
+    ffmpeg = real_ffmpeg()
     args = eyepiece_pc.parse_args(['--source', 'test', '--encoder', 'libx264', '--frames', '20'])
     cmd = bridge.encoder_command(args, ffmpeg, 'test', 'libx264', 50, 8)
     link, logs = FakeLink(), []
@@ -232,6 +241,7 @@ def test_stock_stream_refuses_goggles3_before_opening_usb():
 
 
 def test_usb_reconnect_pins_name_port_and_refuses_a_changed_model(monkeypatch):
+    monkeypatch.setattr(eyepiece_pc, 'find_ffmpeg', lambda explicit=None: 'ffmpeg')   # not run here
     args = eyepiece_pc.parse_args(['--source', 'test'])
     selected = gc.Connection(device_profiles.lookup('zv900'), goggles(FakeLink()), 'e3t-A', '1-2')
     monkeypatch.setattr(eyepiece_pc, 'working_pipelines', lambda *a, **k: [('test', 'libx264')])
@@ -318,7 +328,7 @@ def test_automatic_size_retries_are_bounded_and_never_send_oversized_video(monke
 
 def test_stop_then_new_source_waits_for_virtual_flight_to_reopen(monkeypatch):
     args = eyepiece_pc.parse_args(['--source', 'test', '--frames', '3'])
-    cmd = bridge.encoder_command(args, eyepiece_pc.find_ffmpeg(), 'test', 'libx264', 50, 8)
+    cmd = bridge.encoder_command(args, real_ffmpeg(), 'test', 'libx264', 50, 8)
     link, started, logs = FakeLink(), [], []
 
     def factory(*a, **k):
