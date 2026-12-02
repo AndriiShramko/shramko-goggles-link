@@ -149,3 +149,4 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
   signatures so the module need not be read whole.
 - Stage 3 worker 02.12, ~9 replies: most went to reading design rules and module slices; one test assertion slip (help line last). Cheaper: Status listing function signatures.
 - Stage 4 worker 02.12, ~6 replies: reading the module slice and design rule 6; no problems. Cheaper: nothing.
+- Gate run G4-G6 (02.12, gate runner, 3 replies): G4 PASS 457 passed (263 s), G5 PASS, G6 FAIL (2 hard: `tests/update_feed_fixtures/garbage.bin` binary fixture, `tests/test_update_notice.py:161` U+202E in a test string; both look intentional, the lane owner decides). Cheaper: gates.py should print scan_injection's finding lines in its log.
