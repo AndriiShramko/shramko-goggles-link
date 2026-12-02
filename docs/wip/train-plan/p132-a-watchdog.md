@@ -218,7 +218,23 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 
 ## Status
 
-- [ ] 1. watchdog leaves the service group + harness cases, SHA256SUMS, NEG
+- [x] 1. watchdog leaves the service group + harness cases, SHA256SUMS, NEG
+  - Script: only target `${WD_CGROOT}/acct/cgroup.procs`; D2 checked on every attempt; start attempt before
+    `watching`, then one per loop tick while watching, `WD_CG_TICKS` (default 120); proof = read-back of the
+    own cpuacct line. A write whose read-back still shows `/uid_` is re-checked at the next tick before it
+    counts as failed (the harness kernel shows the move one tick late; on the goggles it is at once). Log
+    lines as D3 (`not in a known service group`, `not yet out of ... trying again` once, `left ... (attempt
+    n)`, `could not leave ...` once). Only shell builtins, no new commands. SHA256SUMS line updated
+    (`1f66bc6a...`, checked against the committed blob).
+  - Harness: `Goggles.service_group(cgroup, mounts, target='file'|'dir'|None, deny=N)`, kernel model
+    `sim/kernel.sh` sourced by the sleep stub, `WD_CGROOT` = the goggles folder in every run.
+  - Tests `tests/test_watchdog_cgroup.py`: 17 passed (16 in 69 s + the 120-tick case in 83 s);
+    `test_watchdog_sh.py`, `test_blind_stop.py`, `test_g8r4_review.py`: 64 passed (382 s). ruff clean.
+  - NEG `-k "layout or fails"`: NEG OK, 5 failed on `137b18e` (the 1 that passed is the constant check
+    `test_guard_layout_constant_is_the_live_one`, matched by "layout"). `-k guard` on `137b18e`: 12 passed,
+    NEG BAD as planned: cases (c), (d), (f) are must-not-write guards that pass on the base.
+  - Case (b) "target is a directory": D2's `-f` test means no write is ever tried at a directory; the test
+    proves no write, the 120-tick give-up line, still `watching`, then acts as before.
 - [ ] 2. PC read of the watchdog's group + tests, NEG
 - [ ] 3. docs
 - [x] lead accepts the rule-1 exception, narrowed: section "Lead decisions" D1-D6 (`/acct/cgroup.procs`, own pid, bounded attempts)
@@ -230,3 +246,6 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 
 - Planning (p132-a): ~14 replies; most went to reading the 300-line watchdog script and the start/guard code in
   slices; cheaper: an agent-map line naming `take_guard` order and the harness fixture layout.
+- Stage 1 (p132-a): ~16 replies; most wall time went to the shell harness on Windows (64 old tests 382 s,
+  NEG 83 s, 120-tick case 83 s); cheaper: a pytest marker for the slow watchdog files so a stage can run
+  them once in the background while writing the status, and the NEG repo path in the plan fixed to `p132-a`.
