@@ -368,6 +368,7 @@ def test_uninstall_exact_command_list(monkeypatch):
         wd_state,                                                       # not 'blocked' (rule B, round 6: after)
         'rm -f ' + dg.WD_RESTORE, next(c for c in calls if 'setsid sh ' + dg.WD_REMOTE in c),
         wd_state,                                                       # ... this session's watchdog watches
+        dg.WD_CGROUP_CMD,                                               # D7: the watchdog's group, read-only
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',
         dg.BRIDGE_PID_CMD,                                              # read-only: a receiver kill -9 left?
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',       # stock dji_glasses already runs
