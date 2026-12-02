@@ -41,9 +41,21 @@ How this lane could harm or strand the goggles: (1) the bridge holds the buttons
 (PC gone, PC not noticing Back, a hung bridge), the user has no 5D and no Back in the DJI menu; (2) if the power key
 sits on `gpio_keys`, a grab could swallow a power-off by button (not known from code: power is most likely handled
 by the MCU, verified only by G8 H6/H7); (3) a Back exit the PC reads as "goggles lost" would redeploy at once and
-trap the user in the receiver; (4) a new watchdog rule that fires during deploy (bridge killed and restarted on
+trap the user in the receiver; [item 2 revised below by the lead's input map] (4) a new watchdog rule that fires during deploy (bridge killed and restarted on
 purpose) would undo a deploy half way; (5) a stop path that misreads the watchdog's finished stop prints the
 RECOVERY text (reflash!) on a healthy stop (run 5 defect E).
+
+**Item 2 after the input map (lead, 2026-12-02 10:13, read-only under the lock; facts in `docs/wip/p131-g8.md`).**
+`gpio_keys` (event0) declares only KEY_ENTER (28) and KEY_BACK (158), no KEY_POWER (116): the risk "the power key
+sits on `gpio_keys`" is ruled out by the bitmap. `ext_key` (event2) and `omc_keys` (event3) are virtual and declare
+every key code, so their bitmap proves nothing. `-b` grabs event0 and event3 (upstream `eyepiece_bridge.c`
+lines 180-232, acts only on KEY_BACK); `omc_keys` is a uinput device that `dji_glasses` itself creates, so a power
+press `dji_glasses` handles is handled before our grab could see it. Still open: another process reading KEY_POWER
+from `omc_keys`. **Lead decision: lane b is not redesigned; it does not ship without G8 H6/H7 (owner steps, stop
+status OWNER).** G8 addition for lane b: during the whole lane-b live session, before asking for the owner's hand,
+log `getevent -l` on `/dev/input/event0`, `event2` and `event3` (read-only, needs the live run: under enforcing
+`getevent` gets "Permission denied"), so the owner's one power press also shows which device carries it. Lane b
+starts in the second wave, with lane d.
 
 **Invariant (rule): the goggles' buttons belong to the goggles whenever no PC session is actively showing the
 picture; every way our bridge ends (Back, crash, kill, PC gone) leads to the stock `dji_glasses` through the
@@ -118,5 +130,6 @@ buttons).
 - [ ] 2b. only if Q1 = unfixed
 - [ ] 3. docs (repo) ; D2 site branch
 - [ ] G4 (own files + `test_g8r4_review.py`, `test_deploy_guard.py`), G5, G6; review `SHIP`
+- [ ] G8 (lead): `getevent -l` log on event0, event2, event3 for the whole live session; H6/H7 by the owner (no ship without them)
 
 ## Cost notes
