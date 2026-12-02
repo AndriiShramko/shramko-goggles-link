@@ -138,3 +138,6 @@ Commit 3c47ece (no live run; the live smoke is a later stage after an independen
 - Adversary review of the defect-D fix: most turns went to tracing who calls deploy() and sends keep-alives (the macOS
   launcher and deploy_goggles3.main were found by a grep for deploy callers); a list of every entry point that calls
   deploy() in docs/agent-map.md, marked with or without deadman.install, would have found it in one read.
+- Fixes of that review (7465c1b Mac/CLI keep-alive via deadman.install + run_stream, 6d35ef3 QuickEdit off; 337 tests,
+  ruff clean, simulation rc 0, review file 3 passed): the 2.7 min full suite was the longest step; a faster tests-only
+  marker for the watchdog shell harness would let the full run fit in one foreground call.
