@@ -100,10 +100,16 @@ own exit and reads the goggles' state before and after.
 ## Status
 
 - [x] Plan written (2026-12-02, lead)
-- [ ] 1. diagnosis report `docs/wip/t2-s-report.md`
+- [x] 1. diagnosis report `docs/wip/t2-s-report.md` (2026-12-02: CAUSE NOT FOUND, 6 excluded, 4 open; not a
+  reboot (SELinux still permissive at the redeploy), drops also without a stream (1.2.0 log); lead decision
+  needed on H7: the watchdog dies with adbd, a safety gap; stage 3 checklist in the report)
 - [ ] 2. device-name text, tests, NEG, gates
 - [ ] review + device-safety adversary of stage 2 (one agent, diff under 300 lines)
 - [ ] 3. live run: reproduction attempt, display queue depth
 - [ ] 4. fix of the cause (after stage 1 and the lead's decision)
 
 ## Cost notes
+
+- Stage 1 (opus, ~30 replies): most turns went to tracing which code prints each log line (SELinux silent
+  branch only in the v1.3.0 tag, watchdog state messages, reach_service_mode loop). Cheaper: a log-line to
+  source index in agent-map, and timestamps on every launcher log line.
