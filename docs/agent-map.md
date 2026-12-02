@@ -25,3 +25,5 @@ Entry points by area. Line numbers drift; search the function name. Rules and ch
 | Risks, recovery, what stays on the goggles | `SECURITY.md`, `docs/warnings.md`, `docs/FAQ.md` | rewrite these from the change table when behaviour changes |
 | Architecture and encoder requirements | `docs/ARCHITECTURE.md` | 1080p exact, 1 reference frame, no B-frames |
 | Current state | `docs/STATUS.md` | what works, next step |
+
+Live runs: after the watchdog or the PC sets SELinux back to enforcing, the root adb shell (`u:r:su:s0`) reads `getenforce` as "Permission denied" and `pidof`/`ps` no longer see `dji_glasses` or `/proc/uptime` for a while; that means enforcing, not a fault. Confirm stock by `init.svc.dji_glasses=running` and the watchdog log. Buttons: the bridge runs with `-b` (`deploy()`); Back = normal stop (`ended_on_goggles`, watchdog rule "the receiver ended on the goggles").

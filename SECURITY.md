@@ -29,6 +29,14 @@ A small watchdog script on the goggles is started before the program changes any
 
 **Older versions (1.2.0 and earlier, and builds of 1.3.0 before this change):** closing the window or losing the link left the goggles frozen on the last picture, with the receiver and SELinux permissive until power-off. After using an older version, power-cycle the goggles. One user reported that after such a frozen session the goggles did not power on until he connected a charger; the cause is unknown. If your goggles do not power on, connect a charger and try again.
 
+### Goggles buttons (1.3.1 and later)
+
+During the picture the goggles' own buttons belong to the receiver: the 5D does nothing and the DJI menu gets no presses. **Back** ends the picture: the receiver stops by itself, the goggles return to their own menu, and the program on the PC ends calmly (it does not start the picture again). To show the screen again, start Shramko Goggles Link again. The return after Back is not yet timed on real goggles; expect a few seconds, not an exact number. The receiver takes the inputs `gpio_keys` and `omc_keys` only while it runs; the grab ends with the process. When the receiver ends, the watchdog starts the goggles' own `dji_glasses`. Whether a power press is still handled by the goggles during the picture is checked on real goggles before release; until then do not rely on the power button during the picture, and use the close-the-window route.
+
+**Versions 1.2.0 and 1.3.0 did not hold the buttons.** If you pressed the 5D or other buttons during the picture, DJI's hidden menu may have received those presses and changed a setting of the goggles (for example a display or OSD size). The program cannot undo that. Reset it in the goggles' own settings; which menu item holds it is not verified, so look through the display and OSD settings, or reset the goggles' settings to default as DJI describes.
+
+**One copy per PC.** Run one Shramko Goggles Link window at a time. A second window tells you that another one is running, does nothing and closes by itself (to stop the picture, close the first window).
+
 ## Recovery order
 
 1. Power-cycle the goggles (debugging, SELinux and the injected service go away).

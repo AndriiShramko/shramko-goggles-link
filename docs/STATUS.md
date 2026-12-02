@@ -70,6 +70,10 @@ PC: nothing is installed. On a PC where the goggles' control interface has no dr
 
 Goggles: service mode (ADB, root) lasts until the goggles are switched off; SELinux is set back to enforcing when the program stops and at `--uninstall`, or the recovery steps are printed. The receiver files are copied to `/vendor/natartos/` (the `/system` partition is never written); they stay there after a reboot but are only started by this program.
 
+## Buttons (1.3.1)
+
+The receiver is started with `-b`: during the picture it holds the goggles' buttons, Back ends the picture and the goggles return to their own menu; the program on the PC ends with exit code 0. Checked so far with the fake adb and the watchdog harness only; not yet tried on real goggles (live check pending), and the time from Back to the DJI screen is not measured.
+
 ## Not yet
 
 1. Integra / Goggles 2 path (goggles-bridge).

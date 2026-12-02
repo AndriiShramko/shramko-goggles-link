@@ -150,7 +150,13 @@ buttons).
   `done` + act "the receiver ended on the goggles", blind shell -> `stop_receiver` prints BLIND_OK, no RECOVERY).
   bridge_back + blind_stop: 31 passed; ruff clean. NEG (ref `train-131`, file `orchestrator/deploy_goggles3.py`,
   `-k back_stop_with_a_blind`): `NEG OK` (fails on the base: no `done` handling in `stop_by_watchdog`).
-- [ ] 3. docs (repo) ; D2 site branch
+- [x] 3. docs: `docs/warnings.md` (receiver holds buttons, Back, D3 getenforce, old-version reset, one copy),
+  `README.md`, `docs/FAQ.md`, `SECURITY.md`, `docs/STATUS.md` (Buttons 1.3.1), `docs/agent-map.md` (D3 + buttons).
+  No timing number for Back (said: not yet timed, a few seconds); DJI menu item marked not verified; power button
+  during the picture marked as awaiting G8 H6/H7. Request to lane A/lead: READY/BACK_STOPPED wording is paraphrased,
+  not quoted; recheck against `notices.py` at review. D2: site repo branch `p131-d-site` (from main), commit
+  `ff9658a`: only hint card with "вы" in the goggles block was `dlWaiting` ru/uk -> "ты"; pl/en unchanged (Q5);
+  site not rebuilt, not deployed, not pushed.
 - [ ] G4 (own files + `test_g8r4_review.py`, `test_deploy_guard.py`), G5, G6; review `SHIP`
 - [ ] G8 (lead): `getevent -l` log on event0, event2, event3 for the whole live session; H6/H7 by the owner (no ship without them)
 
@@ -160,3 +166,4 @@ buttons).
   (it is `test_deadman.deploy_armed`); cheaper: name that helper in the lane file's style samples.
 - Stage 2b (lane b): ~10 replies; most went to tracing where the defect E fix lives (local `main` is stale,
   the fix is `bd8b9a3` in v1.3.0/origin/main); cheaper: the prompt should say "check `origin/main` or `v1.3.0`".
+- Stage 3 (lane b): ~12 replies; most went to finding the D2 hint card in the site repo (it is `dlWaiting` in `web/src/i18n/*.ts`); cheaper: the plan should name that key.
