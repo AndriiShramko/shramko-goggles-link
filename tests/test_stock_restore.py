@@ -38,13 +38,21 @@ def left_permissive(ui=None, known=True):
 
 
 # -- D3 ---------------------------------------------------------------------------------------
+def with_watchdog(adb):
+    """As take_guard + permissive_guarded leave it: this session's watchdog watches with the restore file."""
+    adb.watchdog = 'watching'
+    dg.write_restore(adb)
+
+
 def test_started_permissive_quit_restores_enforcing():
     adb = left_permissive()
     assert dg.selinux_permissive(adb, wait_s=0.1, log=lambda s: None)
+    with_watchdog(adb)
     lines, said = [], []
     dg.stop_receiver(adb, log=lines.append, warn=said.append)
-    assert adb.devmem_writes() == [W1] and adb._enforcing()
-    assert said == [] and 'set back to enforcing' in '\n'.join(lines)
+    assert adb.devmem_writes() == [] and adb.calls.count(W1) == 0     # the watchdog's write, not the PC's
+    assert adb.wd_writes == 1 and adb._enforcing()
+    assert said == [] and 'reads enforcing; nothing written' in '\n'.join(lines)
 
 
 def test_started_permissive_unknown_address_prints_recovery_on_console():
@@ -73,15 +81,15 @@ def test_started_permissive_uninstall_ends_enforcing(monkeypatch):
     monkeypatch.setattr(notices, 'UNINSTALL_DONE', 'UNINSTALL-DONE-TEXT')
     lines = []
     dg.uninstall(adb, log=lines.append)
-    assert adb.devmem_writes() == [W1] and adb._enforcing()
-    assert adb.calls.index(W1) > adb.calls.index('mount -o remount,ro /vendor')
+    assert adb.devmem_writes() == [] and adb.wd_writes == 1 and adb._enforcing()     # the watchdog, after ro
+    assert adb.calls.index(dg.WD_STOP_REQUEST) > adb.calls.index('mount -o remount,ro /vendor')
 
 
 def test_launcher_quit_from_permissive_start_restores(monkeypatch):
     adb = armed()
     adb.mem.update(mem_at(KNOWN_ADDR, PERMISSIVE))
     code = launcher(monkeypatch, adb, lambda args, log=print: None)
-    assert code == 0 and adb.devmem_writes() == [W1] and adb._enforcing()
+    assert code == 0 and adb.devmem_writes() == [] and adb.wd_writes == 1 and adb._enforcing()
     assert W0 not in adb.calls
 
 
@@ -103,8 +111,10 @@ def test_started_permissive_unknown_firmware_found_by_permissive_shape():
     adb.dump = permissive_dump(off)
     assert dg.selinux_permissive(adb, wait_s=0.1, log=lambda s: None)
     assert dg.SESSION['selinux_addr'] == addr and not dg.SESSION['unrestorable']
+    with_watchdog(adb)
+    assert adb.wd_restore == f'0x{addr:X} 0x{addr + 1:X} 0x01000000'
     dg.stop_receiver(adb, log=lambda s: None)
-    assert adb.devmem_writes() == [f'busybox devmem 0x{addr + 1:X} 8 0x01'] and adb._enforcing()
+    assert adb.devmem_writes() == [] and adb.wd_writes == 1 and adb._enforcing()
 
 
 def test_deploy_over_an_earlier_receiver_stops_it_before_remount_rw():

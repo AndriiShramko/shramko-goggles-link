@@ -39,6 +39,9 @@ Risks:
   - take breaks; stop on eye strain, dizziness or nausea. Do not fly a real
     aircraft with this tool: it shows your PC screen, not a drone feed.
 
+Quit with Ctrl+C. If the window is closed or the PC goes away, the goggles
+return to their own screen by themselves (at once, or after 20 s without
+the PC).
 If anything goes wrong: power-cycle the goggles first, then run --uninstall.
 Use it entirely at your own risk. Check the law where you live.
 

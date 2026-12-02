@@ -94,8 +94,17 @@ def start_log():
     sys.stderr = Tee(sys.stderr, fh)
 
 
+def _progress():
+    """A log or status line from the main thread = the program is making progress (the keep-alive for the
+    goggles' watchdog needs it, t1-d round 2)."""
+    dm = sys.modules.get('deadman')
+    if dm is not None:
+        dm.progress()
+
+
 def log_only(text):
     """Details for the log file that would only be noise in the window."""
+    _progress()
     if LOG['fh']:
         try:
             LOG['fh'].write(text.rstrip('\n') + '\n')
@@ -106,6 +115,7 @@ def log_only(text):
 
 def console_status(line):
     """A status line that overwrites itself in the window (and is not written to the log)."""
+    _progress()
     out = LOG['console'] or sys.stdout
     try:
         out.write('\r' + line[:118].ljust(118))
@@ -115,6 +125,7 @@ def console_status(line):
 
 
 def say(text=''):
+    _progress()
     print(text, flush=True)
 
 
@@ -776,6 +787,8 @@ def main():
         deploy.scan_report(adb, log=say)
         say('Nothing was changed on the goggles. Send the line above and the report file named below.')
         return
+    import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
+    deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
     if '--uninstall' in argv:            # remove our files from the goggles; the rest resets on power-off
         reach_service_mode(adb)
         say('Service mode is on. Removing the receiver files from the goggles...')

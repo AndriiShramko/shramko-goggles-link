@@ -35,6 +35,7 @@ class FakeAdb:
         self.handlers = list(handlers or [])   # [(regex, callable(match) -> str)] tried first
         self.calls = []                        # every shell / exec_out / push / forward, in order
         self.serial = 'FAKE'
+        self.watchdog, self.wd_restore, self.wd_stop_requests, self.wd_starts = None, None, 0, 0
 
     # -- what tests look at --------------------------------------------------------------
     def devmem_writes(self):
@@ -83,6 +84,64 @@ class FakeAdb:
             return ''
         return None
 
+    def _watchdog_acts(self):
+        """What natartos_watchdog.sh act() does (set wd_stuck to make it never finish): bridge gone,
+        stock dji_glasses, restore file used once (4 bytes must read 0x01000000, one byte write of 1,
+        counted in self.wd_writes), state 'done', or 'blocked' when its write did not read back or the
+        state already said 'blocked' (the PC's own write did not read back)."""
+        self.ui.update(loop=[], ours=[], svc='running', stock=self.ui['stock'] or ['902'])
+        end = 'blocked' if self.watchdog == 'blocked' else 'done'
+        if self.wd_restore:
+            addr, byte, _want = (int(v, 16) for v in self.wd_restore.split())
+            if self._word(addr, 32) == 0x01000000:
+                if byte not in self.stuck:      # a stuck byte: the write does not read back
+                    self.mem[byte] = 1
+                else:
+                    end = 'blocked'
+                self.wd_writes = getattr(self, 'wd_writes', 0) + 1
+        self.wd_restore, self.watchdog = None, end
+
+    def _watchdog(self, cmd):
+        """The dead-man watchdog (t1-d): `setsid sh .../natartos_watchdog.sh` starts it (unless
+        'watchdog_fails'), deploy_goggles3.WD_STOP ends it, `touch ...stop` is a stop request, `echo '...' >
+        ...restore` writes the restore file. State in self.watchdog ('watching' or None), self.wd_restore,
+        self.wd_stop_requests, self.wd_starts."""
+        if 'setsid sh /data/local/tmp/natartos_watchdog.sh' in cmd:
+            self.wd_starts += 1
+            if not getattr(self, 'watchdog_fails', False):
+                self.watchdog = 'watching'
+            return ''
+        if cmd.startswith('cat /data/local/tmp/natartos_watchdog.state'):
+            return (self.watchdog or '') + '\n'
+        if cmd.endswith('echo watchdog_stopped'):
+            # WD_STOP leaves the state file: a finished one ('done'/'blocked') still reads so afterwards
+            self.watchdog = self.watchdog if self.watchdog in ('done', 'blocked') else None
+            self.wd_restore = None
+            return 'watchdog_stopped\n'
+        if cmd == 'echo blocked > /data/local/tmp/natartos_watchdog.state':
+            self.watchdog = 'blocked'
+            return ''
+        if cmd == 'touch /data/local/tmp/natartos_watchdog.stop':
+            self.wd_stop_requests += 1
+            if self.watchdog == 'watching' and not getattr(self, 'wd_stuck', False):
+                self._watchdog_acts()
+            return ''
+        if cmd.endswith('touch /data/local/tmp/natartos_watchdog.alive'):
+            self.wd_alive = getattr(self, 'wd_alive', 0) + 1
+            return ''
+        m = re.match(r"echo '([^']*)' > /data/local/tmp/natartos_watchdog.restore$", cmd)
+        if m:
+            self.wd_restore = m.group(1)
+            return ''
+        if cmd == 'rm -f /data/local/tmp/natartos_watchdog.restore':
+            self.wd_restore = None
+            return ''
+        if 'rm -f' in cmd and 'natartos_watchdog.pid' in cmd:
+            # natartos_watchdog.sh: once its pid file is gone the watchdog exits WITHOUT acting
+            self.watchdog, self.wd_restore = None, None
+            return ''
+        return None
+
     # -- Adb interface -------------------------------------------------------------------
     def shell(self, cmd, check=False, timeout=60):
         self.calls.append(cmd)
@@ -90,6 +149,9 @@ class FakeAdb:
             m = re.search(rx, cmd)
             if m:
                 return fn(m)
+        wd = self._watchdog(cmd)
+        if wd is not None:
+            return wd
         ui = self._ui(cmd)
         if ui is not None:
             return ui

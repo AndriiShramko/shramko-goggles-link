@@ -99,7 +99,9 @@ def test_readback_mismatch_one_write_then_never_again():
     with pytest.raises(dg.SelinuxWriteMismatch):
         dg.selinux_permissive(adb, wait_s=0.5, log=lines.append)
     assert len(adb.devmem_writes()) == 1
-    assert not dg.SESSION['selinux_wrote']
+    # owed from just before the write (round-2 review 3); blocked: every restore says RECOVERY, writes nothing
+    assert dg.SESSION['blocked'] and dg.SESSION['selinux_wrote']
+    assert dg.restore_enforcing(adb, log=lines.append) is False and len(adb.devmem_writes()) == 1
 
 
 def test_known_build_right_bytes_one_write():
@@ -279,7 +281,8 @@ def test_remote_hash_mismatch_no_mv(monkeypatch):
     tmp = dg.BRIDGE_REMOTE + '.tmp'
     assert not any(c.startswith(f'mv -f {tmp}') for c in adb.calls)
     assert f'rm -f {tmp}' in adb.calls and dg.BRIDGE_REMOTE not in adb.files
-    assert adb.calls[-2:] == ['mount -o remount,ro /vendor', 'mount']   # /vendor made ro again
+    ro = adb.calls.index('mount -o remount,ro /vendor')                 # /vendor made ro again
+    assert adb.calls[ro + 1] == 'mount' and ro > adb.calls.index(f'rm -f {tmp}')
 
 
 def test_push_goes_to_tmp_then_mv_and_skips_same_hash(monkeypatch):
@@ -308,6 +311,9 @@ def test_our_dirs_755_not_777(monkeypatch):
 # -- stage 7: stop hook and --uninstall ------------------------------------------------------------
 
 TMP_RM = 'cd /data/local/tmp && rm -f ' + ' '.join(dg.OUR_TMP_FILES)
+TMP_RM_NOT_WD = 'cd /data/local/tmp && rm -f ' + ' '.join(n for n in dg.OUR_TMP_FILES
+                                                         if not n.startswith('natartos_watchdog.'))
+TMP_RM_WD = 'cd /data/local/tmp && rm -f ' + ' '.join(n for n in dg.OUR_TMP_FILES if n.startswith('natartos_watchdog.'))
 PID_RM = ('P=$(cat /data/local/tmp/natartos_inject.pid 2>/dev/null); [ -n "$P" ] && kill -0 "$P" '
           '2>/dev/null || rm -f /data/local/tmp/natartos_inject.pid')
 LS_LEFT = ('ls -d /vendor/natartos ' + ' '.join(f'/data/local/tmp/{n}' for n in dg.OUR_TMP_FILES)
@@ -352,18 +358,31 @@ def test_uninstall_exact_command_list(monkeypatch):
     adb = uninstall_adb()
     err, lines = run_uninstall(adb, monkeypatch)
     assert err is None, err
-    assert adb.calls == [
+    wd_state = f'cat {dg.WD_STATE} 2>/dev/null'
+    sha = f'sha256sum {dg.WD_REMOTE}'
+    calls = [c for c in adb.calls if not c.startswith(('push ', sha, 'mv -f ' + dg.WD_REMOTE))]   # push_verified
+    assert calls == [
         'getprop ro.product.device',                                    # model_gate: first command
         'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
-        'getprop ro.product.device',                                    # stop_receiver's model_gate
+        wd_state, dg.WD_STOP,                                           # take_guard: no old watchdog runs; end
+        wd_state,                                                       # not 'blocked' (rule B, round 6: after)
+        'rm -f ' + dg.WD_RESTORE, next(c for c in calls if 'setsid sh ' + dg.WD_REMOTE in c),
+        wd_state,                                                       # ... this session's watchdog watches
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',       # stock dji_glasses already runs
         'mount -o remount,rw /vendor',
         'rm -rf /vendor/natartos',                                      # literal path, the only rm -rf
-        TMP_RM, 'sync',
+        TMP_RM_NOT_WD, 'sync',                                          # the watchdog's files stay meanwhile
         'mount -o remount,ro /vendor', 'mount',                         # ro and its check
+        'getprop ro.product.device',                                    # stop_receiver: the watchdog finishes
+        wd_state, dg.WD_STOP_REQUEST, wd_state,
+        dg.WD_STOP,                                                     # ... is ended
+        'busybox pkill -9 eyepiece_bridge 2>/dev/null',                 # ... the PC checks
+        dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',
+        TMP_RM_WD,                                                      # then its files go
         LS_LEFT,
     ]
+    assert sorted(TMP_RM_NOT_WD.split()[5:] + TMP_RM_WD.split()[5:]) == sorted(dg.OUR_TMP_FILES)
     assert adb.devmem_writes() == []                # this session never wrote SELinux
     assert lines[-2:] == ['UNINSTALL-DONE-TEXT', dg.STAYS_ON]
     assert 'powered off' in dg.STAYS_ON and '--restore-usb' in dg.STAYS_ON
@@ -403,7 +422,7 @@ def test_uninstall_reports_leftovers_and_still_makes_vendor_ro(monkeypatch):
     adb = uninstall_adb(rm_works=False)
     err, lines = run_uninstall(adb, monkeypatch)
     assert isinstance(err, dg.UninstallFailed) and '/vendor/natartos' in str(err)
-    assert adb.calls[-3:] == ['mount -o remount,ro /vendor', 'mount', LS_LEFT]
+    assert adb.calls.index('mount -o remount,ro /vendor') < adb.calls.index(LS_LEFT) == len(adb.calls) - 1
     assert 'UNINSTALL-DONE-TEXT' not in lines
 
 
@@ -411,9 +430,9 @@ def test_uninstall_restores_enforcing_it_wrote_after_ro(monkeypatch):
     adb = uninstall_adb()
     err, _lines = run_uninstall(adb, monkeypatch, permissive=permissive_wrote)
     assert err is None, err
-    write = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01'
-    assert adb.devmem_writes() == [write]
-    assert adb.calls.index(write) > adb.calls.index('mount -o remount,ro /vendor')
+    # the watchdog holds the restore all through and sets enforcing after ro; the PC reads it and writes nothing
+    assert adb.devmem_writes() == [] and adb.wd_writes == 1
+    assert adb.calls.index(dg.WD_STOP_REQUEST) > adb.calls.index('mount -o remount,ro /vendor')
     assert adb._enforcing() and dg.SESSION['selinux_wrote'] is False
 
 
@@ -423,14 +442,17 @@ def stopped(adb):
     return '\n'.join(lines)
 
 
-def test_stop_restores_enforcing_once():
+def test_stop_without_a_watchdog_writes_nothing_and_says_recovery():
+    """Round 5, rule A: only the watchdog restores; with none left the PC reads permissive, writes nothing."""
     adb = uninstall_adb()
     permissive_wrote(adb)
     log = stopped(adb)
-    assert adb.devmem_writes() == [f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01']
-    assert adb._enforcing() and 'set back to enforcing' in log and dg.STAYS_ON in log
+    assert adb.devmem_writes() == [] and not adb._enforcing() and dg.SESSION['blocked']
+    assert 'RECOVERY-TEXT' in log and dg.STAYS_ON in log
     assert adb.calls[0] == 'getprop ro.product.device'
-    assert adb.calls[1].startswith('busybox pkill -9 eyepiece_bridge')
+    assert adb.calls[1] == f'cat {dg.WD_STATE} 2>/dev/null'           # no watchdog runs: the PC stop
+    assert adb.calls[2] == dg.WD_STOP
+    assert adb.calls[3].startswith('busybox pkill -9 eyepiece_bridge')
     assert 'bridge stopped' in log
 
 
@@ -449,14 +471,17 @@ def test_stop_no_write_when_preread_is_not_what_we_wrote():
     assert adb.devmem_writes() == [] and 'nothing written' in log
 
 
-def test_stop_readback_mismatch_one_write_recovery_no_raise():
+def test_stop_after_the_watchdogs_mismatch_no_write_recovery_no_raise():
     adb = uninstall_adb()
     permissive_wrote(adb)
     adb.stuck.add(KNOWN_ADDR + 1)
+    adb.watchdog = 'watching'
+    dg.write_restore(adb)
     log = stopped(adb)
-    assert len(adb.devmem_writes()) == 1 and 'RECOVERY-TEXT' in log and dg.SESSION['blocked']
-    stopped(adb)                                    # a second stop never writes again
-    assert len(adb.devmem_writes()) == 1
+    assert adb.devmem_writes() == [] and adb.wd_writes == 1 and adb.watchdog == 'blocked'
+    assert 'RECOVERY-TEXT' in log and dg.SESSION['blocked']
+    stopped(adb)                                    # a second stop never writes either
+    assert adb.devmem_writes() == [] and adb.wd_writes == 1
 
 
 def test_stop_never_raises():
@@ -480,6 +505,11 @@ def armed(product='e3t_zv902', **kw):
 
 W0 = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x00'
 W1 = f'busybox devmem 0x{KNOWN_ADDR + 1:X} 8 0x01'
+
+
+def watchdog_restored(adb):
+    """The PC wrote permissive once; the watchdog (asked by the clean stop) set enforcing back once."""
+    return adb.devmem_writes() == [W0] and getattr(adb, 'wd_writes', 0) == 1 and adb._enforcing()
 
 
 def call_deploy(adb, warn=None):
@@ -519,19 +549,23 @@ def test_deploy_push_mismatch_restores_enforcing():
     adb.corrupt.add('eyepiece_bridge')
     err, _lines = call_deploy(adb)
     assert isinstance(err, dg.PushMismatch)
-    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
-    assert adb.calls.index(W1) > adb.calls.index('mount -o remount,ro /vendor')
+    assert watchdog_restored(adb)
+    assert adb.calls.index(dg.WD_STOP_REQUEST) > adb.calls.index('mount -o remount,ro /vendor')
 
 
 def test_deploy_ctrl_c_during_push_restores_enforcing():
     adb = armed()
 
+    real_push = adb.push
+
     def interrupted(local, remote):
+        if not remote.startswith('/vendor/'):          # the watchdog goes to /data/local/tmp first
+            return real_push(local, remote)
         raise KeyboardInterrupt
     adb.push = interrupted
     err, _lines = call_deploy(adb)
     assert isinstance(err, KeyboardInterrupt)
-    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert watchdog_restored(adb)
     assert 'mount -o remount,ro /vendor' in adb.calls
 
 
@@ -540,7 +574,7 @@ def test_deploy_bridge_not_listening_stops_receiver_and_restores():
     adb.handlers.insert(0, (r'cat /proc/net/tcp', lambda m: ''))
     err, _lines = call_deploy(adb)
     assert isinstance(err, SystemExit) and 'not listening' in str(err)
-    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert watchdog_restored(adb)
     assert any(c.startswith('busybox pkill -9 eyepiece_bridge') and 'fb_stop' in c for c in adb.calls)
     assert not dg.SESSION['receiver_started']
 
@@ -553,7 +587,7 @@ def test_uninstall_failure_after_write_restores_enforcing():
     adb.handlers.insert(0, (r'^rm -rf /vendor/natartos$', boom))
     with pytest.raises(KeyboardInterrupt):
         dg.uninstall(adb, log=lambda s: None)
-    assert adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert watchdog_restored(adb)
 
 
 def test_ro_not_confirmed_reaches_the_console():
@@ -568,7 +602,11 @@ def test_ro_not_confirmed_reaches_the_console():
 def test_ro_check_with_adb_gone_warns_and_keeps_the_original_error():
     adb = armed()
 
+    real_push = adb.push
+
     def gone(local, remote):
+        if not remote.startswith('/vendor/'):
+            return real_push(local, remote)
         adb.handlers.insert(0, (r'mount', lambda m: (_ for _ in ()).throw(OSError('adb gone'))))
         raise RuntimeError('push failed: device offline')
     adb.push = gone
@@ -638,7 +676,7 @@ def launcher(monkeypatch, adb, stream):
 def test_launcher_quit_restores_without_on_stop_from_sender(monkeypatch):
     adb = armed()
     code = launcher(monkeypatch, adb, lambda args, log=print: None)    # sender returns, never calls on_stop
-    assert code == 0 and adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert code == 0 and watchdog_restored(adb)
 
 
 def test_launcher_ctrl_c_during_stream_restores(monkeypatch):
@@ -647,14 +685,14 @@ def test_launcher_ctrl_c_during_stream_restores(monkeypatch):
     def ctrl_c(args, log=print):
         raise KeyboardInterrupt
     code = launcher(monkeypatch, adb, ctrl_c)
-    assert code == 0 and adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert code == 0 and watchdog_restored(adb)
 
 
 def test_launcher_deploy_failure_after_write_restores(monkeypatch):
     adb = armed()
     adb.corrupt.add('hook_menu.so')
     code = launcher(monkeypatch, adb, lambda args, log=print: None)
-    assert code == 1 and adb.devmem_writes() == [W0, W1] and adb._enforcing()
+    assert code == 1 and watchdog_restored(adb)
 
 
 # -- stage 8: health read (contract 2) ---------------------------------------------------------

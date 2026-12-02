@@ -5,7 +5,8 @@ An honest list. Read it before you run Shramko Goggles Link on your own goggles.
 ## What stays and how to remove it
 
 - **Until power-off:** service mode, root ADB (open to anything on the USB link) and the injected `dji_glasses` service. Power-cycling the goggles ends them.
-- **While the program runs:** SELinux permissive. The program sets it back to enforcing when it stops and at `--uninstall`; when it cannot do that safely it prints the recovery steps, and then it stays permissive until power-off.
+- **While the program runs:** SELinux permissive, the injected `dji_glasses` and the receiver. The program undoes them when it stops and at `--uninstall`; when the window is closed or the PC goes away (killed, asleep, crashed, cable pulled), a watchdog on the goggles undoes them by itself (at once on the program's stop request, else after 20 s without a PC connection). When SELinux cannot be set back safely the recovery steps are printed (or logged on the goggles) and it stays permissive until power-off.
+- **Older versions (before this change):** closing the window or losing the link left the goggles frozen until power-off. Power-cycle the goggles after using an older version. One user reported goggles that did not power on until a charger was connected (cause unknown): if yours do not power on, connect a charger.
 - **Until `--uninstall`:** receiver files in `/vendor/natartos/` and `/data/local/tmp/`.
 - **Never touched:** `/system`. `/vendor` is remounted read-only after each write.
 - **On the PC:** a WinUSB driver on one interface if no DJI driver was present (undo with `--restore-usb`).

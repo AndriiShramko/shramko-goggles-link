@@ -42,8 +42,9 @@ UNVERIFIED_ADDRS = [0x17e6888]
 # 4 bytes at selinux_state read as a 32-bit word: disabled=0, enforcing=1/0, checkreqprot=0, initialized=1.
 SELINUX_ENFORCING = 0x01000100
 SELINUX_PERMISSIVE = 0x01000000
-# What this process did to SELinux; stage 7 restores enforcing only from here. 'blocked' is set after
-# a read-back mismatch: from then on this process never writes /dev/mem again.
+# What this process did to SELinux; the watchdog's restore file and the stop's check use it (only the
+# watchdog writes enforcing, round 5). 'blocked' is set after a read-back mismatch: from then on this
+# process never writes /dev/mem again.
 # selinux_wrote: this session owes the restore to enforcing (it wrote permissive, or found the goggles
 # already permissive at a checked address). unrestorable: permissive at start, address not checkable.
 SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'receiver_started': False,
@@ -333,6 +334,14 @@ def _adopt_permissive(adb, log, firmware=None):
     return False
 
 
+_ON_OWED = []       # deploy puts write_restore here while it runs (the watchdog gets the restore at once)
+
+
+def _owed():
+    for hook in list(_ON_OWED):
+        hook()
+
+
 def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     """Clear selinux_state.enforcing through /dev/mem, then wait until the kernel sees it.
 
@@ -348,13 +357,15 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     SELINUX_PERMISSIVE: then nothing is written); else refuse with zero writes. Then exactly one
     single-byte write and a read-back. A read-back mismatch raises SelinuxWriteMismatch and blocks
     every later write in this process. Every refusal logs a read-only report (_refuse).
+    _owed() runs as soon as this session owes the restore (deploy hands it to the watchdog at once).
     """
     if _selinux_is_permissive(adb):
         # Left so by an earlier run that never reached its stop (killed, cable pulled). The stock
         # state is enforcing, so this session takes over the restore (D3), but only at an address
         # that passes the same checks as a write; otherwise the end of the run prints RECOVERY.
         if not SESSION['selinux_wrote'] and not SESSION['blocked']:
-            _adopt_permissive(adb, log, firmware)
+            if _adopt_permissive(adb, log, firmware):
+                _owed()
         return True
     if SESSION['blocked']:
         raise SelinuxWriteMismatch('an earlier SELinux write in this session did not read back; '
@@ -374,16 +385,25 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
         return False
     else:
         log(f'      SELinux state at {_hex(addr)} ({rep["source"]}, firmware {rep["firmware"]}): one byte write')
+        # Owed from just before the write (round-2 review 3): a close or a pulled cable during the write or
+        # its read-back still finds the session active and the restore file in place. Early is harmless:
+        # every restore (PC and watchdog) reads the 4 bytes first and writes only on the permissive value.
+        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
+        _owed()
         adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x00')
         back = _devmem_read(adb, addr + 1, 8)
         if back != 0:
             SESSION['blocked'] = True
+            _owed()                     # blocked: the restore file goes away (no write after a mismatch)
+            try:                        # remembered on the goggles until they restart (round 5, rule B)
+                adb.shell(f'echo blocked > {WD_STATE}')
+            except Exception:  # noqa: BLE001 - the in-memory flag still blocks this session
+                pass
             rep['read_back'] = _hex(back, 2)
             log('SELinux report (read-back mismatch): ' + _report_line(rep))
             log(notices.RECOVERY or 'Power the goggles off and on.')
             raise SelinuxWriteMismatch(f'the SELinux byte did not read back as 0 after the write '
                                        f'({rep["read_back"]}); no second write is made')
-        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
     t0 = time.time()
     while time.time() - t0 < wait_s:
         if _selinux_is_permissive(adb):
@@ -397,7 +417,8 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
 VENDOR = '/vendor'
 GOGGLES3_PRODUCT = 'e3t_zv902'
 VENDOR_SPARE_KB = 1024      # free space kept on /vendor above the payload
-PAYLOAD = ['natartos_loader.so', *MODS, 'eyepiece_bridge', 'inject.sh']
+PAYLOAD = ['natartos_loader.so', *MODS, 'eyepiece_bridge', 'inject.sh', 'natartos_watchdog.sh']
+VENDOR_PAYLOAD = [n for n in PAYLOAD if n != 'natartos_watchdog.sh']     # the watchdog goes to /data/local/tmp
 
 
 class VendorRefused(SystemExit):
@@ -504,7 +525,10 @@ OUR_DIRS = ['/vendor/natartos', '/vendor/natartos/mods', '/vendor/natartos/enabl
 REMOTE = {'natartos_loader.so': '/vendor/natartos/natartos_loader.so',
           **{m: '/vendor/natartos/mods/' + m for m in MODS},
           'eyepiece_bridge': BRIDGE_REMOTE,
-          'inject.sh': '/vendor/natartos/inject.sh'}
+          'inject.sh': '/vendor/natartos/inject.sh',
+          # the watchdog runs from /data/local/tmp: started before the /vendor pushes, a copy in /vendor would
+          # be replaced under it and its open deleted file keeps remount,ro from working (live 01.12 23:02)
+          'natartos_watchdog.sh': '/data/local/tmp/natartos_watchdog.sh'}
 
 
 class DistTampered(SystemExit):
@@ -571,15 +595,19 @@ def push_verified(adb, name, remote, want, log=print):
 
 def deploy(adb, log=print, warn=None):
     """Install and start the receiver. Order of device commands: read-only model and /vendor checks
-    (rules 2 and 5), then the one SELinux write, then remount,rw. Any failure or Ctrl+C after the
-    SELinux write undoes it: before inject restore_enforcing, after inject stop_receiver (stage 7)."""
+    (rules 2 and 5), end the old watchdog and start this session's one (adversary review: the goggles
+    are guarded before anything changes), then the one SELinux write (the restore file for the watchdog
+    is written at once), then remount,rw. Any failure or Ctrl+C after the SELinux write undoes it
+    through stop_receiver (the watchdog does the stop, the PC checks it; stage 7)."""
     sums = verify_dist()
     model_gate(adb)
     need = payload_kb()
     vendor_gate(adb, need, log=log)
+    take_guard(adb, sums['natartos_watchdog.sh'], log=log, warn=warn)
     try:
         log('[1/6] SELinux permissive...')
-        if not selinux_permissive(adb, log=log):    # False can follow a write whose effect never showed
+        ok = permissive_guarded(adb, log=log)     # False can follow a write whose effect never showed
+        if not ok:
             raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
                              'switched to permissive)')
         st = ui_state(adb)
@@ -593,7 +621,7 @@ def deploy(adb, log=print, warn=None):
             adb.shell(f'mkdir -p {" ".join(OUR_DIRS)} /data/local/tmp; chmod 755 {" ".join(OUR_DIRS)}; '
                       'chmod 777 /data/local/tmp')
             log('[3/6] push loader + mods + bridge + inject (verified)...')
-            for name in PAYLOAD:
+            for name in VENDOR_PAYLOAD:
                 push_verified(adb, name, REMOTE[name], sums[name], log=log)
             adb.shell('chmod 644 /vendor/natartos/natartos_loader.so /vendor/natartos/mods/*.so; '
                       f'chmod 755 {BRIDGE_REMOTE} /vendor/natartos/inject.sh')
@@ -602,7 +630,7 @@ def deploy(adb, log=print, warn=None):
         finally:
             vendor_readonly(adb, log=log, warn=warn)
     except BaseException:
-        restore_enforcing(adb, log=log, warn=warn)   # nothing of ours runs yet: enforcing back is safe
+        stop_receiver(adb, log=log, warn=warn)   # nothing injected yet: the watchdog sets enforcing back
         raise
     try:
         log('[5/6] inject loader into dji_glasses...')
@@ -650,7 +678,31 @@ TMP = '/data/local/tmp'
 # natartos_inject.pid is removed by restore_stock_ui once its inject loop is ended (it guards a second loop).
 # eyepiece_fb.log: written by scripts/roundtrip_frame.py (receiver started with -O fb).
 OUR_TMP_FILES = ['eyepiece.lock', 'eyepiece.log', 'eyepiece_fb.log', 'fb_shared', 'fb_stop', 'fb_override', 'fb_write.bin',
-                 'natartos.log', 'natartos_inject.log', 'natartos_restart', 'screencap.bin', 'screencap.log']
+                 'natartos.log', 'natartos_inject.log', 'natartos_restart', 'screencap.bin', 'screencap.log',
+                 'natartos_watchdog.pid', 'natartos_watchdog.log', 'natartos_watchdog.state',
+                 'natartos_watchdog.restore', 'natartos_watchdog.stop', 'natartos_watchdog.alive',
+                 'natartos_watchdog.sh']
+# Dead-man watchdog (lane t1-d): goggles-mods/dist/natartos_watchdog.sh, started detached by deploy.
+WD_REMOTE = TMP + '/natartos_watchdog.sh'
+WD_STATE = TMP + '/natartos_watchdog.state'
+WD_RESTORE = TMP + '/natartos_watchdog.restore'
+WD_STOPF = TMP + '/natartos_watchdog.stop'
+WD_STOP_REQUEST = f'touch {WD_STOPF}'
+WD_ALIVEF = TMP + '/natartos_watchdog.alive'
+# The PC's keep-alive (deadman.KeepAlive, every few seconds while a receiver of this session runs): resets
+# the watchdog's idle and stall counters, so encoder probes and pauses without a client never trip it.
+# Only while a watchdog runs (its pid file), so no file is left behind after the stop.
+WD_ALIVE = f'[ -f {TMP}/natartos_watchdog.pid ] && touch {WD_ALIVEF}'
+WD_FINISH_S = 30        # how long the clean stop waits for the watchdog to report 'done'
+WD_REACT_S = 5          # a stop request still unanswered ('watching') after this: no living watchdog
+# The [g] and [h] keep this command's own shell from matching itself.
+WD_STOP = ('W=; for p in $(pidof sh); do [ "$p" != "$$" ] && case "$(tr "\\0" " " < /proc/$p/cmdline 2>/dev/null)" '
+           'in *natartos_watchdo[g].s[h]*) W="$W $p";; esac; done; '
+           'if [ -n "$W" ]; then i=0; while [ $i -lt 30 ] && [ "$(cat ' + WD_STATE + ' 2>/dev/null)" = acting ] '
+           '&& kill -0 $W 2>/dev/null; do sleep 1; i=$((i+1)); done; kill -9 $W 2>/dev/null; fi; '
+           f'rm -f {TMP}/natartos_watchdog.pid {WD_STOPF} {WD_RESTORE} {WD_ALIVEF}; echo watchdog_stopped')
+# WD_STOP leaves the state file (round 5, rule B): a 'blocked' must outlive the session; take_guard reads it
+# first and start_watchdog clears it.
 INJECT_PID = TMP + '/natartos_inject.pid'
 # Read-only: the init service state, our inject loops (the [t] keeps this command from matching its own
 # shell) and every dji_glasses as 'ours' (our files mapped) or 'stock'.
@@ -726,12 +778,12 @@ class UninstallFailed(SystemExit):
 
 
 def restore_enforcing(adb, log=print, warn=None):
-    """Set SELinux back to enforcing when this session owes it (stage 4 rule): it wrote permissive, or
-    found the goggles already permissive at a checked address (D3). The address is the one SESSION
-    recorded, the 4 bytes read right before must be SELINUX_PERMISSIVE, then one single-byte write and
-    a read-back. A mismatch never triggers another write. When the restore is owed but cannot be done
-    the RECOVERY text goes to `log` and `warn` (the console). Returns True if enforcing was written
-    and read back."""
+    """Check that SELinux is back to enforcing when this session owed it (it wrote permissive, or found
+    the goggles already permissive at a checked address, D3). Read only (round-5 review, rule A: one
+    restorer): every session that owes the restore started a watchdog first (take_guard), and only the
+    watchdog writes enforcing. If the word at the recorded address still reads permissive (the watchdog
+    is gone, ended before acting, did not finish in time, or its write did not read back) the session is
+    blocked and the RECOVERY text goes to `log` and `warn` (the console); nothing is written. Returns False."""
     addr = SESSION['selinux_addr']
     if not SESSION['selinux_wrote'] or addr is None:
         if SESSION.get('unrestorable'):
@@ -744,6 +796,12 @@ def restore_enforcing(adb, log=print, warn=None):
         _recovery(log, warn, 'SELinux: an earlier write did not read back; nothing written.')
         return False
     word = _devmem_read(adb, addr, 32)
+    if word == SELINUX_ENFORCING:
+        # Set back already (the watchdog's stop). getenforce can lag behind the uncached write for a while
+        # (see selinux_permissive): live 01.12 23:41 it still said Permissive and the console got a false RECOVERY.
+        log(f'      SELinux state at {_hex(addr)} reads enforcing; nothing written')
+        SESSION['selinux_wrote'] = False
+        return False
     if word != SELINUX_PERMISSIVE:
         log(f'SELinux report (nothing written): address={_hex(addr)}, read={_hex(word, 8)}, '
             'expected the permissive value')
@@ -752,64 +810,199 @@ def restore_enforcing(adb, log=print, warn=None):
             return False
         _recovery(log, warn, 'SELinux stays permissive: its state did not read as expected, so it was not touched.')
         return False
-    adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x01')
-    back = _devmem_read(adb, addr + 1, 8)
-    if back != 1:
-        SESSION['blocked'] = True
-        log(f'SELinux report (read-back mismatch on restore): address={_hex(addr)}, read_back={_hex(back, 2)}')
-        _recovery(log, warn, 'SELinux: the write to set it back did not read back; no second write is made.')
+    SESSION['blocked'] = True
+    log(f'SELinux report (nothing written): address={_hex(addr)} still reads permissive after the stop')
+    _recovery(log, warn, 'SELinux: the watchdog on the goggles did not set it back; the PC writes nothing.')
+    return False
+
+
+def stop_watchdog(adb):
+    """End the watchdog of an earlier or this session (deploy, quit, uninstall). If it is in the middle of
+    its own stop ('acting'), wait up to 30 s for it to finish instead of cutting it off half way. Then drop
+    its pid, stop request, restore and state files. Returns the shell output ('watchdog_stopped')."""
+    return adb.shell(WD_STOP, timeout=60)
+
+
+def write_restore(adb):
+    """The restore file for the watchdog: the SELinux address this session checked and the 4 bytes the
+    watchdog must read before its one write; removed when this session owes no restore (the watchdog
+    then writes nothing). Called by deploy the moment the restore becomes owed."""
+    addr = SESSION['selinux_addr']
+    if SESSION['selinux_wrote'] and addr is not None and not SESSION['blocked']:
+        adb.shell(f"echo '{_hex(addr)} {_hex(addr + 1)} {_hex(SELINUX_PERMISSIVE, 8)}' > {WD_RESTORE}")
+    else:
+        adb.shell(f'rm -f {WD_RESTORE}')
+
+
+def start_watchdog(adb, log=print, warn=None):
+    """Start the dead-man watchdog of this session (deploy, before its SELinux step) with the restore
+    file as write_restore leaves it. True when the watchdog reports 'watching'; else a console warning
+    (the stream still runs)."""
+    write_restore(adb)
+    adb.shell(f'rm -f {WD_STOPF} {WD_STATE} {WD_ALIVEF}; setsid sh {WD_REMOTE} </dev/null >/dev/null 2>&1 &')
+    for _ in range(5):
+        time.sleep(1)
+        if adb.shell(f'cat {WD_STATE} 2>/dev/null').strip() == 'watching':
+            log('      watchdog on the goggles is watching (they return to their own state by themselves '
+                'if this PC goes away)')
+            return True
+    line = ('WARNING: the safety watchdog on the goggles did not start. If this window is closed or the '
+            'cable is pulled, the goggles keep the receiver until they are powered off.')
+    log('      ' + line)
+    if warn is not None and warn is not log:
+        warn(line)
+    return False
+
+
+def take_guard(adb, want_sha, log=print, warn=None):
+    """Deploy and --uninstall, before their SELinux step: an earlier run's watchdog that still watches
+    finishes its own stop first (it owes that run's restore; round-2 review: killing it first left nobody
+    owing it), then it is ended and this session's watchdog is pushed (hash-checked) and started.
+    Rule B (round 5; round 6: read only after the old watchdog is ended, so its own stop can no longer
+    change the state, and before start_watchdog clears it; WD_STOP keeps the state file): 'blocked' (an
+    SELinux write of an earlier session did not read back) with SELinux still permissive = the goggles were
+    not restarted since: this session writes nothing and stops with the power-cycle text. 'blocked' with
+    enforcing = restarted since; start_watchdog clears the stale value."""
+    stop_by_watchdog(adb, log=log)
+    stop_watchdog(adb)
+    if adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip() == 'blocked':
+        if _selinux_is_permissive(adb):
+            SESSION['blocked'] = True
+            raise SelinuxWriteMismatch('an earlier SELinux write on these goggles did not read back and they '
+                                       'have not been restarted since; nothing was written')
+        log('      an earlier SELinux write did not read back, but the goggles were restarted since')
+    push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
+    start_watchdog(adb, log=log, warn=warn)     # its first-client grace covers deploy; the PC keeps it alive
+
+
+def permissive_guarded(adb, log=print):
+    """Deploy and --uninstall, after take_guard: the SELinux step, its restore handed to the watchdog the
+    moment it is owed, and again after the step (the restore file matches the session)."""
+    _ON_OWED[:] = [lambda: write_restore(adb)]
+    try:
+        ok = selinux_permissive(adb, log=log)
+    finally:
+        _ON_OWED.clear()
+    if SESSION['selinux_wrote']:
+        write_restore(adb)
+    return ok
+
+
+def request_stop(adb, timeout=2.5):
+    """The one short command the PC sends when its window is closed (orchestrator/deadman.py): the
+    watchdog on the goggles does the stop at once. Raises on adb errors and timeouts."""
+    return adb.shell(WD_STOP_REQUEST, timeout=timeout)
+
+
+def keep_alive(adb, timeout=3.0):
+    """The PC's keep-alive for the watchdog (deadman.KeepAlive). Raises on adb errors and timeouts."""
+    return adb.shell(WD_ALIVE, timeout=timeout)
+
+
+def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
+    """The clean stop through the watchdog: the stop request, then up to wait_s for it to report 'done'
+    (receiver stopped, stock dji_glasses, /vendor ro, enforcing). The watchdog stays alive all the while,
+    so a window closed or a cable pulled during the stop still ends in the stock state. False when no
+    watchdog runs or it did not finish."""
+    def wd_state():
+        return adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip()
+    if wd_state() not in ('watching', 'acting'):
         return False
-    SESSION['selinux_wrote'] = False
-    log(f'      SELinux state at {_hex(addr)} set back to enforcing')
-    return True
+    request_stop(adb, timeout=10)
+    for i in range(int(wait_s)):
+        time.sleep(1)
+        st = wd_state()
+        if st in ('done', 'blocked'):
+            log('      the watchdog on the goggles stopped the receiver and set their own state back' if st == 'done'
+                else '      the watchdog on the goggles stopped the receiver; its SELinux write did not read back')
+            return True
+        if st not in ('watching', 'acting') or (st == 'watching' and i >= WD_REACT_S):
+            break       # a living watchdog is 'acting' within 1-2 s; 'watching' left by a power-off is stale
+    log('      the watchdog on the goggles did not finish the stop; the PC goes on')
+    return False
 
 
-def stop_receiver(adb, log=print, restore_selinux=True, warn=None):
-    """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first), stop the bridge, bring
-    the goggles' own dji_glasses back (restore_stock_ui), then restore enforcing if this session owes
-    it. Never raises (it runs in a finally). Safe to call more than once."""
+def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True):
+    """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first). The watchdog does the stop
+    (stop_by_watchdog) while it still guards the goggles, whether or not it acted already on its own timer;
+    then it is ended and the PC checks each part and does what is left: stop the bridge, the goggles' own
+    dji_glasses (restore_stock_ui), and it reads SELinux (restore_enforcing: never a write; permissive
+    still = blocked, RECOVERY).
+    receiver_started goes False only after the stop, so a close during the stop still sends the request.
+    Never raises (it runs in a finally). Safe to call more than once. Returns 'finished' when every step
+    ran and no SELinux restore is still owed (--uninstall removes the watchdog's files only then), else
+    'ended' when this stop already ended the watchdog (nobody restores: power cycle), else 'left' (it
+    stopped before ending the watchdog, which keeps its files and acts on its own timers)."""
+    finished = 'left'
     try:
         model_gate(adb)
-        SESSION['receiver_started'] = False
+        if restore_selinux:
+            stop_by_watchdog(adb, log=log)
+        stop_watchdog(adb)      # finished or not: from here no watchdog acts beside the PC's checks
+        finished = 'ended'      # the watchdog did its stop and exited, or it was ended: nobody acts any more
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         log('      bridge stopped')
         restore_stock_ui(adb, log=log, warn=warn)
-        if restore_selinux:
+        if restore_selinux:     # one restorer, the watchdog (round 5, rule A): the PC only reads
             restore_enforcing(adb, log=log, warn=warn)
+        SESSION['receiver_started'] = False
+        if not (restore_selinux and SESSION['selinux_wrote']):
+            finished = 'finished'
     except VendorRefused as e:
+        SESSION['receiver_started'] = False      # not a Goggles 3: nothing of ours to stop there
         log(f'      receiver not stopped: {e}')
     except Exception as e:  # noqa: BLE001
         _recovery(log, warn, f'Stopping the receiver failed ({e}).')
-    if restore_selinux:             # the quit path; uninstall prints it once at its end
+    if restore_selinux and stays_on:     # the quit path; uninstall prints it once at its end
         log(STAYS_ON)
+    return finished
 
 
 def uninstall(adb, log=print):
-    """--uninstall: model and /vendor checks (read-only), permissive (guarded, as deploy), stop the
-    bridge and bring the stock dji_glasses back (nothing of ours stays mapped, the loop and its pid
-    file are gone), remove /vendor/natartos and our /data/local/tmp files, remount ro + check, read
-    back with ls; enforcing is restored (when owed) on every way out, Ctrl+C included."""
+    """--uninstall: model and /vendor checks (read-only), then the deploy guard (take_guard: an earlier
+    watchdog finishes, this session's starts; permissive_guarded hands it the restore). Stop the bridge and
+    bring the stock dji_glasses back (nothing of ours stays mapped, the loop and its pid file are gone),
+    remove /vendor/natartos and our /data/local/tmp files except the watchdog's own, remount ro + check.
+    Every way out (Ctrl+C included) ends through stop_receiver: the watchdog finishes (ro, enforcing when
+    owed), the PC checks, the watchdog is ended. Only then its files go, and ls reads back.
+    Order (round-2 review 2): the watchdog acts only on a stop request (sent by stop_receiver after the
+    removal, or by the close handler as the process ends) or after 90 s with no keep-alive; the removal
+    leaves its pid file in place, so it never exits or acts because of the rm."""
+    sums = verify_dist(['natartos_watchdog.sh'])
     model_gate(adb)
     vendor_gate(adb, 0, log=log)
     if OUR_DIRS[0] != '/vendor/natartos':       # the rm below is literal; refuse if the constant drifted
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
-    left = []
+    wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
+    take_guard(adb, sums['natartos_watchdog.sh'], log=log)
+    stopped = 'left'
     try:
-        if not selinux_permissive(adb, log=log):
+        if not permissive_guarded(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
-        stop_receiver(adb, log=log, restore_selinux=False)
+        adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
+        restore_stock_ui(adb, log=log)
         adb.shell('mount -o remount,rw /vendor')
         try:
             adb.shell('rm -rf /vendor/natartos')
-            adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
+            adb.shell(f'cd {TMP} && rm -f {" ".join(n for n in OUR_TMP_FILES if n not in wd_files)}')
             adb.shell('sync')
         finally:
             vendor_readonly(adb, log=log)
-        left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
-                         + ' 2>/dev/null')
-        left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
     finally:
-        restore_enforcing(adb, log=log)       # uninstall's log is the console already
+        stopped = stop_receiver(adb, log=log, stays_on=False)       # uninstall's log is the console already
+    if stopped == 'left':
+        # Round-3 review: the watchdog may still owe the SELinux restore; removing its pid file would make it
+        # exit without acting. Its files stay, it acts on its own timers once this process is gone.
+        _recovery(log, None, 'The receiver stop did not finish; the watchdog on the goggles was left to finish it.')
+        raise UninstallFailed('the receiver stop did not finish; the watchdog files were left on the goggles')
+    if stopped == 'ended':
+        # Round-4 review: the watchdog was ended already, nobody restores SELinux: only the power cycle helps.
+        _recovery(log, None, 'The receiver stop did not finish and no watchdog runs on the goggles any more.')
+        raise UninstallFailed('the receiver stop did not finish; the goggles need a power cycle')
+    adb.shell(f'cd {TMP} && rm -f {" ".join(wd_files)}')
+    left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
+                     + ' 2>/dev/null')
+    left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
     if left:
         raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
