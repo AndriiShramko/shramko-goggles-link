@@ -162,3 +162,4 @@ defaults fails it.
 ## Cost notes
 - gpuload: first run failed because PATH ffmpeg lacks libplacebo; docstring now says so (one extra turn).
 - presets: one pass; the spec line 'fps 50 keeps 30 Mbit/s' conflicts with 'constant bpp', resolved as cap-wins (noted in code).
+- gates G4-G6 run (train-2 base, worktree clean): most time was G4's 8-minute full suite; a run with `--only` on the touched test files would have been cheaper for a lane check.
