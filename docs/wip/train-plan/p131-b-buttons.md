@@ -179,6 +179,7 @@ buttons).
     5 passed; `ruff check .` clean. Not run: the whole G4 suite (lead's).
   - G8 gap for the lead: S4 should also check that copy 2's watchdog state is `watching` after READY and its log
     has no `acting:` line before Ctrl+C.
+- [x] SHIP: reviewed head 3bd2c360732e2a2c8973e27eb21bb4db50e1fd0f; review files C:/dev/ggl-wt/review-131/b-r2-review.md, C:/dev/ggl-wt/review-131/b-r2-adversary.md (adversary: 0 blocker, 0 major, 1 minor R2-1); live notes: b: G8 S4 (taskkill /F copy 1, then start copy 2 at once) should also check: after copy 2 reports READY, the watchdog state is `watching` and natartos_watchdog.log has no `acting:` line before Ctrl+C; that shows an earlier receiver killed by deploy does not set off the "receiver ended" rule
 - [ ] G8 (lead): `getevent -l` log on event0, event2, event3 for the whole live session; H6/H7 by the owner (no ship without them)
 
 ## Cost notes
@@ -189,4 +190,5 @@ buttons).
 - Stage 2b (lane b): ~10 replies; most went to tracing where the defect E fix lives (local `main` is stale,
   the fix is `bd8b9a3` in v1.3.0/origin/main); cheaper: the prompt should say "check `origin/main` or `v1.3.0`".
 - Stage 3 (lane b): ~12 replies; most went to finding the D2 hint card in the site repo (it is `dlWaiting` in `web/src/i18n/*.ts`); cheaper: the plan should name that key.
+- SHIP record (lane b, r2): 4 replies; the lane file and the two review files were read in full, which was enough; cheaper: a SHIP run could read only the review verdict line and the adversary's result line.
 - Review r1 fix (lane b): ~30 replies; most went to the 7-min shell-harness run and to the exact uninstall command list test that pins every adb call; cheaper: a fast `-k` subset of test_watchdog_sh listed in the lane file, and the pinned-list tests named in the ownership table.
