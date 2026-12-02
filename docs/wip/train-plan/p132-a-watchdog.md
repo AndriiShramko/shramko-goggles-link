@@ -289,7 +289,8 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
   - Tests: `test_watchdog_cgroup_pc.py` 11 (F1 ported; inside polls; round after inside; every round reads;
     unknown no wait no refusal); `test_watchdog_cgroup.py` new `test_layout_not_as_d2_says_so_once_and_never_tries`
     (root groups, ext4 mount): the D3 line unconditionally, exactly once, no other `cgroup:` line.
-    The 17 deploy/fake_adb test files with the PC file: 298 passed. ruff clean. `fake_adb.py` unchanged.
+    The 17 deploy/fake_adb test files with the PC file: 298 passed. `test_watchdog_cgroup.py`: 19 passed
+    (127 s). ruff clean. `fake_adb.py` unchanged.
   - NEG vs `d3baca8` (`--files orchestrator/deploy_goggles3.py`): whole PC file NEG OK (6 failed, 5 passed:
     the unchanged-behaviour cases); `-k f1` NEG OK (1 failed).
   - Docs: counts are the bound (one at start plus at most 120 on ticks, 121 writes, repeated only while the
