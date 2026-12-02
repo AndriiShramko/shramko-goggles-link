@@ -67,13 +67,18 @@ def normalize_fps(fps):
 FFMPEG_CANDIDATES = [
     bundled_exe('ffmpeg.exe'),        # frozen build: ffmpeg.exe next to the app; None in dev
     os.environ.get('SHRAMKO_FFMPEG', ''),
-    r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
-    r'C:\ffmpeg\bin\ffmpeg.exe',
-    '/opt/homebrew/bin/ffmpeg',       # macOS, Homebrew on Apple Silicon
-    '/usr/local/bin/ffmpeg',          # macOS, Homebrew on Intel
 ]
-if IS_LINUX:
+# Fixed paths only for their own system: on Windows '/usr/local/bin/ffmpeg' means the root of the
+# current drive (writable by ordinary users), and on macOS/Linux 'C:\...' is a file name relative
+# to the current folder.
+if IS_MAC:
+    FFMPEG_CANDIDATES += ['/opt/homebrew/bin/ffmpeg',   # Homebrew on Apple Silicon
+                          '/usr/local/bin/ffmpeg']      # Homebrew on Intel
+elif IS_LINUX:
     FFMPEG_CANDIDATES.append('/usr/bin/ffmpeg')
+else:
+    FFMPEG_CANDIDATES += [r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
+                          r'C:\ffmpeg\bin\ffmpeg.exe']
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
