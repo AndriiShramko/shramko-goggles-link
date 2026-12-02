@@ -17,6 +17,15 @@ from pathlib import Path
 FIX = Path(__file__).resolve().parent / 'update_feed_fixtures'
 STALL_S = 10
 
+# The 'garbage.bin' fixture is built here, not stored: gate G6 refuses new binary files in a change.
+# A UTF-16 BOM, the start of a feed, then bytes that are not UTF-8 and not JSON.
+GARBAGE = b'\xff\xfe{"schema": 1' + bytes((i * 151 + 0xA1) % 256 for i in range(300))
+
+
+def fixture_bytes(name):
+    """Bytes of a feed fixture by name; 'garbage.bin' is generated (see GARBAGE)."""
+    return GARBAGE if name == 'garbage.bin' else (FIX / name).read_bytes()
+
 
 class StubServer:
     def __init__(self, body=None, etag='"feed-v1"'):

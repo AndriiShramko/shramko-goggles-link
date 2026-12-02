@@ -15,7 +15,8 @@ PUBLISHED = (12, '1.3.2')     # what normal.json says
 
 
 def run(name, published=None):
-    return ufc.check((FIX / name).read_bytes(), published)
+    from update_stub_server import fixture_bytes
+    return ufc.check(fixture_bytes(name), published)
 
 
 def test_normal_accepted():

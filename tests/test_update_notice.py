@@ -24,7 +24,8 @@ def state(**kw):
 
 
 def raw(name):
-    return (FIX / name).read_bytes()
+    from update_stub_server import fixture_bytes
+    return fixture_bytes(name)
 
 
 def lines_for(name, st=None, version='1.3.1', now=NOW):
@@ -158,7 +159,7 @@ def mutate(**kw):
     return un.parse_feed(json.dumps(obj).encode(), state())
 
 
-@pytest.mark.parametrize('bad', ['bidi ‮ line', 'cr\rline', 'tab\tline', 'see www.example.com',
+@pytest.mark.parametrize('bad', ['bidi \u202e line', 'cr\rline', 'tab\tline', 'see www.example.com',
                                  'mail me@example.com', '', 'x' * 101])
 def test_text_filters(bad):
     assert mutate(fixed=['ok', bad]) is None
