@@ -744,10 +744,13 @@ WD_REACT_S = 5          # a stop request still unanswered ('watching') after thi
 # of cat drops the NUL bytes, so `sh /data/local/tmp/natartos_watchdog.sh` arrives as one glued word; the
 # pattern needs no separator: an argument ending in `sh` glued to our exact path, at the very end. A
 # foreign `sh -c 'cat .../natartos_watchdog.sh'` has a space before the path and does not match.
+# W also holds the watchdog's short-lived command-substitution forks (same cmdline); the wait goes on while
+# ANY pid in W lives, so one exited fork does not cut an acting watchdog short.
 WD_STOP = ('W=; for p in $(pidof sh); do [ "$p" != "$$" ] && case "$(cat /proc/$p/cmdline 2>/dev/null)" '
            f'in *sh{TMP}/natartos_watchdo[g].s[h]) W="$W $p";; esac; done; '
-           'if [ -n "$W" ]; then i=0; while [ $i -lt 30 ] && [ "$(cat ' + WD_STATE + ' 2>/dev/null)" = acting ] '
-           '&& kill -0 $W 2>/dev/null; do sleep 1; i=$((i+1)); done; kill -9 $W 2>/dev/null; fi; '
+           'if [ -n "$W" ]; then i=0; while [ $i -lt 30 ] && [ "$(cat ' + WD_STATE + ' 2>/dev/null)" = acting ]; '
+           'do a=; for w in $W; do kill -0 $w 2>/dev/null && a=1; done; [ -n "$a" ] || break; '
+           'sleep 1; i=$((i+1)); done; kill -9 $W 2>/dev/null; fi; '
            f'rm -f {TMP}/natartos_watchdog.pid {WD_STOPF} {WD_RESTORE} {WD_ALIVEF}; echo watchdog_stopped')
 # WD_STOP leaves the state file (round 5, rule B): a 'blocked' must outlive the session; take_guard reads it
 # first and start_watchdog clears it.
