@@ -770,13 +770,15 @@ class UninstallFailed(SystemExit):
     """--uninstall finished its commands but `ls` still shows some of our files."""
 
 
-def restore_enforcing(adb, log=print, warn=None):
+def restore_enforcing(adb, log=print, warn=None, write=True):
     """Set SELinux back to enforcing when this session owes it (stage 4 rule): it wrote permissive, or
     found the goggles already permissive at a checked address (D3). The address is the one SESSION
     recorded, the 4 bytes read right before must be SELINUX_PERMISSIVE, then one single-byte write and
     a read-back. A mismatch never triggers another write. When the restore is owed but cannot be done
     the RECOVERY text goes to `log` and `warn` (the console). Returns True if enforcing was written
-    and read back."""
+    and read back. write=False (the watchdog already did its stop, round-4 review): read only; if the
+    word still reads permissive the watchdog's write did not take, so the session is blocked and nothing
+    is written (one writer; a read-back mismatch never triggers another write)."""
     addr = SESSION['selinux_addr']
     if not SESSION['selinux_wrote'] or addr is None:
         if SESSION.get('unrestorable'):
@@ -802,6 +804,11 @@ def restore_enforcing(adb, log=print, warn=None):
             SESSION['selinux_wrote'] = False      # enforcing already: nothing owed
             return False
         _recovery(log, warn, 'SELinux stays permissive: its state did not read as expected, so it was not touched.')
+        return False
+    if not write:
+        SESSION['blocked'] = True
+        log(f'SELinux report (nothing written): address={_hex(addr)} still reads permissive after the watchdog\'s stop')
+        _recovery(log, warn, 'SELinux: the watchdog\'s write to set it back did not take; the PC writes nothing.')
         return False
     adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x01')
     back = _devmem_read(adb, addr + 1, 8)
@@ -927,8 +934,8 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         log('      bridge stopped')
         restore_stock_ui(adb, log=log, warn=warn)
-        if restore_selinux:
-            restore_enforcing(adb, log=log, warn=warn)
+        if restore_selinux:     # one SELinux writer: after the watchdog's stop the PC only reads (round 4)
+            restore_enforcing(adb, log=log, warn=warn, write=not by_watchdog)
         if by_watchdog:
             stop_watchdog(adb)
         SESSION['receiver_started'] = False

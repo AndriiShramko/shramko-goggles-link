@@ -92,7 +92,8 @@ class FakeAdb:
         if self.wd_restore:
             addr, byte, _want = (int(v, 16) for v in self.wd_restore.split())
             if self._word(addr, 32) == 0x01000000:
-                self.mem[byte] = 1
+                if byte not in self.stuck:      # a stuck byte: the write does not read back
+                    self.mem[byte] = 1
                 self.wd_writes = getattr(self, 'wd_writes', 0) + 1
         self.wd_restore, self.watchdog = None, 'done'
 

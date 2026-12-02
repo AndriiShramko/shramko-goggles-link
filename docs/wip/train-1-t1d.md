@@ -43,6 +43,17 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
     (5-hour window 87 % used, reset 02:50 local). Next worker: run it after the reset with the steps of the task
     (stream + WM_CLOSE, restart + Ctrl+C, `--uninstall`, one minute + Ctrl+C), helpers in `t1d-r2/`, `t1d-r3/`;
     record a fresh camera frame and a new eyepiece region first (framing moved 22:30)
+- [ ] 11. Fourth adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round4.py`)
+  - [x] 11.1 (major, real) after the watchdog's stop (`stop_by_watchdog` True) whose enforcing write did not read
+    back (it still reports 'done'), `restore_enforcing` read permissive and wrote the byte again: two writers, a
+    write after a mismatch. Fix (single-writer rule, no new state or file): `stop_receiver` calls
+    `restore_enforcing(write=not by_watchdog)`; with write=False it only reads, and on permissive sets
+    `SESSION['blocked']`, prints RECOVERY, writes nothing. The path without a watchdog stop keeps its one guarded
+    PC restore. `tests/fake_adb.py`: the watchdog's write honours `stuck`. Test `tests/test_single_writer.py` (2;
+    NEG OK vs `ed86900`: 1 fails). Checked case for the lead's exception: a restore file that never reached the
+    goggles (adb error on its echo, D3 adoption) would leave the watchdog writing nothing and the PC now writing
+    nothing too (RECOVERY); not taken as an exception, because the PC cannot tell "no file" from "file used and
+    the write did not take" without a new state, and the second is the very double write of this finding
 
 ## 8. Live smoke after the adversary fixes (from source)
 
