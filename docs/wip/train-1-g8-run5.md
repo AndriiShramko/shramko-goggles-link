@@ -127,8 +127,59 @@ Commit 3c47ece (no live run; the live smoke is a later stage after an independen
 - Not verified: mksh on the goggles (only Git sh and dash ran here); tick = 1 s plus the loop body, so N in the
   log counts loop rounds and is at least N real seconds.
 
+## Live smoke of the gate-5 fix (from source, HEAD `6170b4b`), 02.12 07:33-07:53
+
+Verdict: the keep-alive rule works live (A, B, C and D passed by the goggles' own state), but step C showed a new
+user-facing defect E (below), so the smoke is not a clean pass.
+
+Found before (07:34:26 goggles time, `00-found.state.txt`): no ShramkoGogglesLink process, no lock; `getenforce`
+"Permission denied" (= enforcing), svc running, stock `dji_glasses` (0 natartos maps), no bridge, `/vendor` ro, no
+watchdog, `wd_state=done` (log ends "done" 06:47:28, the end of gate 5), 0 leftovers. One ADB device `987654321ABCDEF`,
+`e3t_zv902` (the Integra got nothing). Lock taken 07:33, removed 07:53:25. Limit guard: 5-hour window 71 % used.
+
+Helper: `U:/Temp/goggles-video/train-1/g8d-smoke/tools/d.py` (new; starts `conhost python -X utf8
+C:/dev/shramko-goggles-link/shramko_goggles_link.py [args]`, refuses if any run is alive; Ctrl+C through a detached
+helper with AttachConsole + GenerateConsoleCtrlEvent, `<step>.ctrlc.txt` attach=1 sent=1; window close by WM_CLOSE;
+`killall` = one `taskkill /F` of the adb server, the program's python and its ffmpeg child; `suspend`/`resume` =
+NtSuspendProcess/NtResumeProcess of the program's python only; `one` = a single adb call reading goggles date,
+watchdog log, stock lines and `ps`). Evidence in that folder: `events.log`, `state.log`, `<step>.state.txt`,
+`<step>.one.txt`, `<step>.ps.txt`, program logs `A/B/C/D/D-uninstall.runlog.txt`. The goggles' clock was about 9 s
+ahead of the PC (PC 07:39:08 / goggles 07:39:17 in one call); goggles times below are converted with that.
+
+| Step | What happened | Watchdog log (goggles time) | State after | Leftovers |
+|---|---|---|---|---|
+| A: 4 min stream, no input, WM_CLOSE | picture in 23 s; at 4 min Permissive, 1 client; log showed only the watching line (07:34:55) until the close; window closed 07:38:51, program gone after 0.2 s | "acting: the PC asked to stop" 07:39:01, done 07:39:04 = about 4 s after the close | +15 s and +35 s: Enforcing, svc running, stock `dji_glasses` 19030, no bridge, `/vendor` ro, no watchdog, `wd_state=done` | 0 and 0 |
+| B: adb server + program killed together | picture in 22 s; `taskkill /F` of adb server 30528, python 28740, ffmpeg 30400 at 07:40:20 (all SUCCESS); no adb call for 75 s; the one call at 07:41:35 (`B-kill+75.one.txt`) | "acting: no keep-alive from the PC for 45 s" 07:41:17, done 07:41:20 = about 51 s after the kill, about 24 s before the first adb call | "Permission denied" (= enforcing), svc running, stock `dji_glasses` 20361 (0 maps), no bridge, ro, no watchdog, done | 0 (`B-final`) |
+| C: launcher suspended | picture in 24 s; python 7072 suspended 07:42:46 (rc 0); frames stopped: the ffmpeg child's CPU time did not change in 10 s (`C-ffmpeg.txt`) and the receiver log has no rx/dispout line after the suspend, only "headtrack: MCU attitude ~1002 packets/10 s" (`C-eyepiece-after.txt`); first adb call 07:48:50 = 363 s after the suspend (not 75 s: the helper's own wait blocked on a `tail` without a file; no adb call happened in between) | "acting: no keep-alive from the PC for 45 s" 07:43:43, done 07:43:46 = about 51 s after the suspend | Enforcing, svc running, stock 21701, no bridge, ro, no watchdog, done | 0 (the one-call listing matched only its own `sh -c`) |
+| C after resume (07:49:14) | program: "The connection to the goggles ended ([WinError 10054] ...)", "Leave this window open: the picture comes back by itself", redeploy: watchdog watching **before** "[1/6] SELinux permissive", picture again | new watchdog pid 22537 "watching" 07:49:28; reads at +9/+19/+28/+38 s: Enforcing+watchdog, then Permissive with the watchdog, then bridge + ours with the watchdog: the receiver state never came back without a living watchdog | Ctrl+C 07:50:00, gone after 19.8 s; "acting: the PC asked to stop" 07:50:12, done 07:50:15; PC "reads enforcing; nothing written", "Stopped." but see defect E | end (07:50:38): "Permission denied", svc running, `pidof dji_glasses` empty, no bridge, ro, done; 0 |
+| D: `--uninstall` (no run alive) | gone after 14 s; "Uninstall finished: the receiver files were removed from the goggles."; watchdog did the stop, "reads enforcing; nothing written" | acting/done as before | Enforcing, svc running, stock 23283, ro, no watchdog, no state file, `/vendor/natartos`: no such file, `/data/local/tmp`: only `usb_away.log` (not ours) | 0 |
+| D: fresh deploy, 60 s, Ctrl+C | "[3/6] push loader + mods + bridge + inject (verified)"; the watchdog was pushed new (the uninstall run's "natartos_watchdog.sh: already on the goggles, unchanged" line is absent); picture in 26 s; +60 s Permissive, watching, 1 client; Ctrl+C 07:52:55, gone after 5.5 s | "the PC asked to stop" 07:53:05, done 07:53:08 | +8 s: Enforcing, svc running, stock 25137, no bridge, ro, no watchdog, done; recovery texts 0 | 0 |
+
+Keep-alive gaps: no "keep-alive back after" and no "first keep-alive after" line in any of the five watchdog sessions
+(each log goes from the watching line straight to the acting line), so no gap of 15 s or more on any stream, including
+the 4 min of A.
+
+**Defect E (new, user-facing).** After the take-over in C, the clean Ctrl+C printed the recovery block twice
+(`C.runlog.txt` lines 138-147): "The goggles did not bring their own screen program back (service running, ours 0,
+theirs 0). To bring the goggles back, in this order: 1. Power-cycle ... 2. Run the program with --uninstall ...
+3. Reflash the goggles firmware with DJI Assistant 2. 4. Contact DJI support." The watchdog log of the same stop says
+"the goggles run their own dji_glasses again" (07:50:14), and init reports `init.svc.dji_glasses=running`; but from
+the adb shell (`u:r:su:s0`) both `pidof dji_glasses` and `ps -A` showed no `dji_glasses` at 07:50:38 and 07:50:48 (the
+known enforcing-cache observation of gate 5). `restore_stock_ui` (`orchestrator/deploy_goggles3.py:816-823`) waits 10 s
+for a visible stock `dji_glasses`, does not see it and calls `_recovery`; this also made the Ctrl+C take 19.8 s. A user
+who pressed Ctrl+C on a working stop is told to reflash the firmware. The other four stops (A, B, D twice) printed no
+recovery text. Whether the goggles' screen really ran the stock interface between 07:50:15 and the uninstall at 07:51
+is not verified (see camera); the uninstall run found a stock `dji_glasses` (23283) visible again.
+
+Not verified: the camera look. The fresh frames (`00-fresh-small.png`, `A-stream-small.png`) show the monitor (with the
+Windows Firewall question for `adb.exe`, untouched) and two green LEDs but no eyepiece picture, so no region was saved
+and every result above is taken from the goggles' state and the program's logs.
+
 ## Cost notes
 
+- g8d-smoke: most turns went to step C's wait, which hung on a `tail -1 $L` with an empty `$L` (wrong log path) and
+  had to be finished by hand; a helper subcommand for "newest program log" instead of inline shell, and building the
+  whole step as one d.py subcommand, would have saved two turns and kept the 75 s timing exact.
 - g8-run5: most turns went to the item 4 retry (Git Bash turned `/F` into `F:/`) and to reading console output with
   carriage-return stat lines. Exporting `MSYS_NO_PATHCONV=1` in every live helper and a stats-free console copy from
   drive.py would have saved two turns.
