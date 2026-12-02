@@ -19,6 +19,10 @@ struct Smoke {
     @MainActor
     static func main() async throws {
         setvbuf(stdout, nil, _IOLBF, 0)
+        if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--lifetime-worker" {
+            try await lifetimeWorker(mode: CommandLine.arguments[2], pidPath: CommandLine.arguments[3])
+            return
+        }
         let checkout = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
@@ -28,6 +32,30 @@ struct Smoke {
         try await testSupervisor(checkout: checkout, temporary: temporary)
         try await testSimulation(checkout: checkout, temporary: temporary)
         print("PASS headless SwiftUI session and Simulation regressions")
+    }
+
+    @MainActor
+    static func lifetimeWorker(mode: String, pidPath: String) async throws {
+        let session = Session()
+        let limit: SessionLimit = mode == "recovery" ? .frames(20) : .continuous
+        let request = SessionRequest(capture: .synthetic, limit: limit, fps: 100, bitrate: 40)
+        let pidFile = URL(fileURLWithPath: pidPath)
+        let adapter = SimulationBackend(python: "python3", fault: mode == "starting" ? "startup-hang" : nil,
+                                        pidFile: pidFile)
+        precondition(session.start(request, using: adapter))
+        if mode == "recovery" {
+            await expect(.completed, session)
+            try await assertExited(pidFile)
+            return
+        }
+        await wait(mode) {
+            if mode == "starting" {
+                return session.state == .starting && session.lines.contains { $0.contains("fault injection") }
+            }
+            return session.state == .streaming && (session.transport?.sent ?? 0) > 0
+        }
+        print("ready \(try String(contentsOf: pidFile, encoding: .utf8))")
+        while session.running { try await Task.sleep(for: .seconds(1)) }
     }
 
     static func testRecords() {

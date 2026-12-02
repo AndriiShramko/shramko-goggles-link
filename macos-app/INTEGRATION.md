@@ -31,9 +31,11 @@ The app never deploys, provisions or talks to USB or ADB. It never retries a ses
 
 **Request.** Source is the test pattern, a CoreGraphics display ID or a ScreenCaptureKit window ID (from the app's source list). Frame rate is 60 or 100. Bitrate is 1 to 100 Mbit/s. Length is continuous, 1 to 300 seconds or 1 to 30,000 frames. If the combined sender selects displays by index or does not support windows, the adapter has to map IDs with fail-closed checks, or the app has to hide unsupported choices. This needs agreement.
 
-**Process.** The backend stays in the process group the app creates. Any helpers it starts must stay in that group too. It ends cleanly on SIGTERM within five seconds, otherwise the group is killed. Exit status 0 with a matching completion record means a finite session completed. Any other exit is a failure. Its stdin is `/dev/null` and its stdout and stderr share one pipe.
+**Process.** The backend and its helpers stay in the process group the app creates. Stop requests graceful termination with SIGTERM, escalating to the group after five seconds if required. Exit status 0 with a matching completion record means a finite session completed. Stdout and stderr share one pipe. Stdin defaults to `/dev/null`. The Simulation adapter instead gives stdin a dedicated pipe whose EOF tells the fixture that its supervisor exited. The shared sender's behavior after abrupt app exit still needs agreement.
 
 **Telemetry.** One JSON object per line on stdout. Other lines are diagnostics. Lines over 8 KiB are dropped. Unknown fields are ignored and all fields are optional except `event`.
+
+In this draft Capture FPS is intentionally blank. Encode and send FPS count synthetic payloads, bitrate uses their byte count over time, timing measures scheduled slots through local writes, and FRAME reports count fixture acknowledgements. Source discovery lists displays and windows without capturing them. The fixture has no encoder, Eyepiece, network streaming, USB or hardware path. Earlier native-sender results do not apply.
 
 | `event` | Fields the app reads | Meaning |
 |---|---|---|

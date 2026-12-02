@@ -13,10 +13,11 @@ flags=(-target arm64-apple-macos14.0 -module-cache-path "$out/cache" -warnings-a
 
 swiftc --version
 python3 --version
-for script in "$app/simulated-backend.py" "$app/supervisor-fixture.py"; do
+for script in "$app/simulated-backend.py" "$app/supervisor-fixture.py" "$app/test-supervisor-lifetime.py"; do
     python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$script"
 done
 swiftc -typecheck "${flags[@]}" "${core[@]}" "$app/LensLink.swift" "$app/DemoView.swift"
 swiftc -O "${flags[@]}" "${core[@]}" "$app/smoke.swift" -o "$out/gui-smoke"
 cd "$root"
 PYTHONDONTWRITEBYTECODE=1 "$out/gui-smoke"
+python3 "$app/test-supervisor-lifetime.py" "$out/gui-smoke"

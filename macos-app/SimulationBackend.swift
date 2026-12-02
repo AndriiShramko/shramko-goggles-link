@@ -20,7 +20,8 @@ struct SimulationBackend: SessionBackend {
         }
         let pythonPath = (python.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         guard !pythonPath.isEmpty else { throw SetupFailure("Set a Python executable under Backend settings.") }
-        var arguments = [pythonPath, "-u", script.path, "--fps", String(request.fps), "--mbit", String(request.bitrate)]
+        var arguments = [pythonPath, "-u", script.path, "--watch-supervisor",
+                         "--fps", String(request.fps), "--mbit", String(request.bitrate)]
         switch request.capture {
         case .synthetic: arguments += ["--source", "test"]
         case .display(let id): arguments += ["--source", "display", "--source-id", String(id)]
@@ -40,7 +41,7 @@ struct SimulationBackend: SessionBackend {
         if let pidFile { arguments += ["--pid-file", pidFile.path] }
         return BackendCommand(executable: "/usr/bin/env", arguments: arguments, directory: directory,
                               logDirectory: directory.appendingPathComponent("work/macos/gui-logs"),
-                              interpret: Self.interpret)
+                              interpret: Self.interpret, watchesSupervisorOnStdin: true)
     }
 
     static let interpret: @Sendable (String) -> BackendOutput = { line in

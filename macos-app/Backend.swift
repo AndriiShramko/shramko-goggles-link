@@ -83,6 +83,7 @@ struct BackendCommand: Sendable {
     let directory: URL
     let logDirectory: URL
     let interpret: @Sendable (String) -> BackendOutput
+    var watchesSupervisorOnStdin = false
 }
 
 enum BackendExit: Equatable, Sendable {
@@ -230,10 +231,21 @@ final class BackendProcess: @unchecked Sendable {
             close(writeEnd)
             return .startupTimedOut
         }
+        // The Simulation fixture blocks on stdin. This worker holds the only writer, so
+        // the fixture sees EOF even if the operating system kills the app before cleanup.
+        var lifetime: [Int32] = [-1, -1]
+        defer { if lifetime[1] >= 0 { close(lifetime[1]) } }
         let pid: pid_t
         do {
             defer { close(writeEnd) }
-            pid = try spawn(command, readEnd: readEnd, writeEnd: writeEnd)
+            if command.watchesSupervisorOnStdin {
+                guard pipe(&lifetime) == 0 else { throw ProcessFailure("Could not create the lifetime pipe", errno) }
+            }
+            defer { if lifetime[0] >= 0 { close(lifetime[0]) } }
+            if lifetime[1] >= 0 && fcntl(lifetime[1], F_SETFD, FD_CLOEXEC) == -1 {
+                throw ProcessFailure("Could not configure the lifetime pipe", errno)
+            }
+            pid = try spawn(command, readEnd: readEnd, writeEnd: writeEnd, lifetimeRead: lifetime[0])
         }
 
         var lines = BackendLines()
@@ -359,7 +371,7 @@ final class BackendProcess: @unchecked Sendable {
         }
     }
 
-    private func spawn(_ command: BackendCommand, readEnd: Int32, writeEnd: Int32) throws -> pid_t {
+    private func spawn(_ command: BackendCommand, readEnd: Int32, writeEnd: Int32, lifetimeRead: Int32) throws -> pid_t {
         var attributes: posix_spawnattr_t?
         var actions: posix_spawn_file_actions_t?
         func check(_ code: Int32) throws {
@@ -383,7 +395,12 @@ final class BackendProcess: @unchecked Sendable {
         try check(posix_spawnattr_setflags(&attributes, Int16(flags)))
         try check(posix_spawnattr_setpgroup(&attributes, 0))
         try check(posix_spawn_file_actions_addchdir_np(&actions, command.directory.path))
-        try check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
+        if lifetimeRead >= 0 {
+            try check(posix_spawn_file_actions_adddup2(&actions, lifetimeRead, STDIN_FILENO))
+            try check(posix_spawn_file_actions_addclose(&actions, lifetimeRead))
+        } else {
+            try check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
+        }
         try check(posix_spawn_file_actions_addclose(&actions, readEnd))
         try check(posix_spawn_file_actions_adddup2(&actions, writeEnd, STDOUT_FILENO))
         try check(posix_spawn_file_actions_adddup2(&actions, writeEnd, STDERR_FILENO))

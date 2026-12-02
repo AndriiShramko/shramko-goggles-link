@@ -71,6 +71,7 @@ def parse_args(argv):
     p.add_argument("--fault", choices=FAULTS, default="none",
                    help="inject a failure after %d frames, or withhold readiness" % FAULT_AFTER_FRAMES)
     p.add_argument("--pid-file", help="test hook: record this process ID")
+    p.add_argument("--watch-supervisor", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     if (args.source == "test") != (args.source_id is None):
         p.error("--source-id is required for display and window sources only")
@@ -273,11 +274,24 @@ def run(args):
         host.close()
 
 
+def watch_supervisor():
+    # No data is sent. EOF means the app's writer closed, including after SIGKILL.
+    # Exit directly even if the main thread is blocked in the simulated transport.
+    try:
+        while os.read(0, 1):
+            pass
+    finally:
+        os._exit(1)
+
+
 def main(argv=None):
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: stopping.set())
     try:
-        return run(parse_args(argv))
+        args = parse_args(argv)
+        if args.watch_supervisor:
+            threading.Thread(target=watch_supervisor, daemon=True).start()
+        return run(args)
     except BrokenPipeError:
         # The app closed its end of the pipe; nobody is left to report to.
         os._exit(1)

@@ -31,7 +31,7 @@ bash macos-app/launch.sh
 
 **Continuous** runs until Stop. **Timed** runs for 1 to 300 seconds with a countdown. **Fixed frames** sends 1 to 30,000 frames. Bitrate is 1 to 100 Mbit/s. Invalid values are rejected before anything starts.
 
-Performance values in Simulation describe the fixture: "encode" timings measure synthetic frame generation and socket writes, FRAME reports are fixture acknowledgements, and receiver drops are always zero. They say nothing about capture, encoding, display latency or hardware throughput.
+Capture FPS is intentionally blank. The encode and send FPS values count synthetic payloads, bitrate measures their bytes over time, and the timing fields measure the delay from a scheduled slot through local socket writes. FRAME reports count fixture acknowledgements, and the displayed drop count is always zero. These are no measure of real capture, encoding, streaming or display latency. Previous native-sender results do not apply to this draft.
 
 For manual recovery checks, launch with a fault injected into every Simulation session:
 
@@ -45,7 +45,7 @@ SHRAMKO_SIMULATION_FAULT=exit bash macos-app/launch.sh   # also: crash, disconne
 
 The app shows **Starting** until the backend reports readiness, then **Running**. **Stop** cancels either state. A finite session shows **Completed** only after the backend reports a matching result and exits successfully. Failure and disconnect leave Start available and keep Diagnostics and the last statistics until the next Start.
 
-The app supervises one backend in its own process group. Start expects readiness within 20 seconds. Stop and quit request graceful termination, then force the app-owned group after five seconds. Descendants left by an unexpected exit are cleaned up, and the final pipe drain is bounded to 500 ms. Only one app session can own a checkout at a time. Diagnostics keep 200 lines on screen and up to 512 KiB in `work/macos/gui-logs/latest.log`, which Git ignores.
+The app supervises one backend in its own process group. Start expects readiness within 20 seconds. Stop and quit request graceful termination, then force the app-owned group after five seconds. While the supervisor is alive it cleans up processes remaining in that group after a backend exit, and the final pipe drain is bounded to 500 ms. If the app exits abruptly, the Simulation fixture also exits when it sees EOF on its dedicated lifetime pipe. Only one app session can own a checkout at a time. Diagnostics keep 200 lines on screen and up to 512 KiB in `work/macos/gui-logs/latest.log`, which Git ignores.
 
 ## Device-free checks
 
@@ -53,7 +53,7 @@ The app supervises one backend in its own process group. Start expects readiness
 bash macos-app/test.sh
 ```
 
-This type-checks every app source with warnings as errors for ARM64, checks the Python fixtures' syntax, and runs the headless harness (`smoke.swift`). The harness drives the real session controller and process supervisor without a window. It covers telemetry framing, typed request validation, duplicate Start, cancellation before readiness, startup timeout, crash, early exit, an orphan holding the pipe, disconnect, bounded diagnostics, repeated Start/Stop, checkout ownership and shutdown with forced descendant cleanup ([`supervisor-fixture.py`](supervisor-fixture.py)). It then runs the Simulation backend for every source at 60 and 100 FPS, timed and continuous sessions, Stop with retained telemetry, restart, missing Python or backend, a rejected request, each injected fault and shutdown during a session. Every check confirms the backend process has exited.
+This type-checks every app source with warnings as errors for ARM64, checks the Python fixtures' syntax, and runs the headless harness (`smoke.swift`). The harness covers telemetry, request validation, ownership, Stop, timeout, group cleanup, failure and restart. It exercises every source at 60 and 100 FPS and checks the exit of fixtures that record a PID. [The lifetime test](test-supervisor-lifetime.py) delivers SIGKILL to the Swift supervisor during Simulation startup and normal running, observes the backend's exit, and starts a new session afterward.
 
 After closing the app during a session, this should print nothing:
 
