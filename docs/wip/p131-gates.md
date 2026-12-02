@@ -33,8 +33,26 @@
   (GitHub API). Installer size and SHA-256 not in the notes yet (written after the final build, step 6).
 - [x] 4. `git diff --stat v1.3.0..HEAD -- orchestrator/goggles_usb.py orchestrator/duml.py`: empty (rc 0, 0 commits);
   same against `origin/main` (9a1118f). The service-mode path did not change since 1.3.0.
-- [ ] 5. Gates G1-G6 + links, G7 build + `--selfcheck`
-- [ ] 6. Installer record
+- [x] 5. `python -X utf8 scripts/gates.py --base main` on `b4c043d`, log `C:/dev/ggl-wt/review-131/gates-131-G1-G6.log`,
+  gates: 7 run, 0 failed:
+  - G1 PASS: duml self-check OK; enable packet 550e04662a1b112740076401349d
+  - G2 PASS (4.5 s): PASS no B-frames
+  - G3 PASS (229.5 s): window_closed: PC side ok, goggles side ok -> PASS
+  - G4 PASS (326.3 s): 554 passed, 1 skipped
+  - G5 PASS: All checks passed!
+  - G6 PASS: scan_injection: 0 hard, 5 notice
+  - LINKS PASS: 0 missing relative link(s)
+  - After the hash went into the notes: G6 + LINKS again PASS, test_start_notice + test_notices 19 passed.
+- [x] 5b. G7 build PASS (rc 0): same command and variables as the first run (SHRAMKO_PY =
+  `C:/Users/andri/AppData/Local/Microsoft/WindowsApps/python3.11.exe`, SHRAMKO_ADB_DIR, SHRAMKO_FFMPEG = 1.2.0 ffmpeg),
+  `powershell -ExecutionPolicy Bypass -File scripts/build_onefile.ps1`, built from `b4c043d` (code identical to the
+  final top; later commits are docs only). Log `C:/dev/ggl-wt/review-131/gates-131-G7-build.log`.
+  - Installer: `C:/dev/ggl-wt/p131-int/installer-out/onefile-dist/ShramkoGogglesLink-Setup-1.3.1.exe`, 54154044 bytes,
+    SHA-256 939506d76694baa3a4ba5a81729605b31678dad6467a4349fce1628d8e9e3785, build log `version 1.3.1`
+  - [x] `--selfcheck --goggles NO-SUCH-DEVICE` (fresh APPDATA in the scratchpad, stdin /dev/null) rc 0,
+    `selfcheck: PASS` (ffmpeg h264_nvenc, h264_amf, h264_qsv, libx264; adb 1.0.41; receiver files). Log
+    `C:/dev/ggl-wt/review-131/gates-131-G7-selfcheck.log`. `--version` not run (task rule: only `--selfcheck`).
+- [x] 6. Installer size and SHA-256 written into `docs/releases/1.3.1.md`.
 
 ## Cost notes
 
@@ -43,3 +61,4 @@
 ## Cost notes
 
 - Integrator p131 (~8 turns): most time went to the 6-minute test run; cheaper would be running only the lanes' own files (not every test changed since main) and testing README banned phrases across lanes before merge.
+- Integrator 1.3.1 (~20 turns): most went to waiting on the 5-minute G4 + 4-minute G3 and to finding the exact G7 command (the status recorded variables, not the command line). Cheaper: record the literal G7 build and selfcheck command lines in ENV.md.
