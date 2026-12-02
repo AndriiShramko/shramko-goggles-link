@@ -19,7 +19,7 @@ The table with every change, where it lives and how long it lasts is in [SECURIT
 ## How the goggles get back to normal
 
 - **Close the program** (close the window or press Ctrl+C). Since 1.3.0 the goggles return to the DJI screen by themselves: the receiver stops, the goggles' own `dji_glasses` starts again, `/vendor` is read-only and SELinux is enforcing again.
-- **The watchdog.** A small script on the goggles starts before the program changes anything. If the PC goes away without a word (the process was killed, the PC sleeps or crashed, the cable was pulled), it does the same stop by itself after 20 seconds without a PC connection. We checked the return to the DJI screen on real goggles (firmware 01.00.1400) for a closed window, Ctrl+C and a killed process; a sleeping PC and a pulled cable use the same watchdog but were not tested on real goggles yet. If the goggles ever stay on the last picture, switch them off and on.
+- **The watchdog.** A small script on the goggles starts before the program changes anything. If the PC goes away without a word (the process was killed, the PC sleeps or crashed, the cable was pulled), it does the same stop by itself. What we measured on real goggles (firmware 01.00.1400): after you close the window they are back within about a quarter of a minute; if the program is killed or the PC crashes, in about half a minute; if the connection is lost while the program keeps running (a pulled cable, a sleeping PC), in about a minute or a little more. A sleeping PC and a pulled cable use the same watchdog but are covered by tests only, not yet tried on real goggles. If the goggles ever stay on the last picture, switch them off and on.
 - **Power off and on.** A power cycle ends service mode, root ADB and everything that runs in memory. It is the first step whenever something looks wrong.
 
 ## What stays and how to remove it
@@ -27,7 +27,7 @@ The table with every change, where it lives and how long it lasts is in [SECURIT
 - **Until power-off:** service mode and root ADB.
 - **Until `--uninstall`:** the receiver files in `/vendor/natartos/` and `/data/local/tmp/`.
 - **On the PC until `--restore-usb`:** the WinUSB driver, if the program set it up.
-- **To remove everything:** run the program with `--uninstall` (with the goggles connected), then switch the goggles off and on. Run `--restore-usb` only if you want DJI Assistant 2 to use its own driver again.
+- **To remove everything:** close the program first, then run it with `--uninstall` (with the goggles connected) and switch the goggles off and on. Run `--restore-usb` only if you want DJI Assistant 2 to use its own driver again.
 - **If something goes wrong, in this order:** power-cycle the goggles; run `--uninstall`; reflash the firmware with DJI Assistant 2; contact DJI support. This project cannot repair goggles.
 - **DJI updates:** whether a DJI over-the-air update installs while our folder is present is not verified. Run `--uninstall` before you update the goggles.
 
@@ -48,6 +48,7 @@ The table with every change, where it lives and how long it lasts is in [SECURIT
 - **Heat and battery.** The Goggles 3 firmware we tested reports neither its temperature nor its battery level, so the program cannot pause for heat or a low battery and does not promise to. It says so once when the picture starts. In long sessions give the goggles airflow, take breaks and stop if they feel hot.
 - **Screens.** A picture that does not change for a long time can wear the panels; the program dims a static picture after 10 minutes (`--idle-minutes`).
 - **Menus.** The goggles' own menu and anti-fog may be unavailable while the picture runs.
+- **Buttons during a stream.** Leave the buttons on the goggles alone while the PC picture is on. The DJI menu is hidden under the picture but still gets the presses, so a setting (for example the size of the on-screen display) can change without you seeing it. We read this from the code after one user report; it is not yet reproduced on our goggles.
 - **You.** Stop on discomfort, eye strain, dizziness or nausea. Do not fly a real aircraft with this tool: it shows your PC screen, not a drone feed.
 
 ## Hardware and software limits
