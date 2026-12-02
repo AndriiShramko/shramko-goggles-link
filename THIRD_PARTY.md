@@ -15,4 +15,12 @@ This project stands on open work of the community. We use and modify it; authors
 
 Because this repository includes and modifies GPL-3.0 and AGPL-3.0 software, it is **AGPL-3.0-or-later**. Goggles-side code built from natartos / Eyepiece stays AGPL; toolya attribution is kept per their NOTICE. Ideas adopted from community forks are rewritten and credited with a `Co-authored-by` line in the commit and in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
+`orchestrator/stock_bridge/` vendors the pure-Python `control.py`, `duml.py`,
+`pc_video.py` and `session.py` from goggles-bridge commit
+`b307f4d08f3c361a5b823094d487328dd7d08738` (Ammaar-Alam and contributors,
+GPL-3.0-only). Changes: model names come from our device registry and identity
+matching requires a complete model token. `tests/fixtures/bridge/v1-oracle.json`
+comes from the same commit. The original licence is bundled as
+`packaging/licenses/goggles-bridge-GPL-3.0.txt`. No upstream executable is bundled.
+
 Not affiliated with or endorsed by DJI. See [NOTICE](NOTICE).

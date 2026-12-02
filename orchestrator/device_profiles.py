@@ -7,7 +7,8 @@ import from here and never keep their own model lists.
 Rule (device-safety rule 2): service mode (DUML cmd 0x64) and the Goggles 3 handshake
 are allowed only for a device identified as zv902 (DJI Goggles 3). Everything else is
 refused for service mode; Goggles 2 / Integra are marked for the separate `bridge` path,
-which is not supported in this release.
+which is experimental until locally checked on real hardware. The `supported`
+field records that validation; the launcher dispatches by `path`.
 
 The idea of a conservative registry that refuses anything not explicitly identified as
 Goggles 3 comes from Zethrus (branch explore-goggles-n3-video-port), rewritten here.
@@ -21,7 +22,7 @@ ISSUE_N3 = 'https://github.com/AndriiShramko/shramko-goggles-link/issues/7'
 ROADMAP = 'https://github.com/AndriiShramko/shramko-goggles-link/discussions/18'
 
 # path: 'receiver' = our receiver deployed via service mode (Goggles 3);
-#       'bridge'   = goggles-bridge style path, no service mode (not supported yet);
+#       'bridge'   = stock Virtual Flight path (experimental; live validation pending);
 #       'refused'  = nothing is sent beyond identification.
 # why: one calm line for the person (where to follow the work); service mode is never used on
 # any of these, whatever the text says.
@@ -30,9 +31,9 @@ Profile = namedtuple('Profile', 'code name path service_mode_allowed supported w
 PROFILES = {
     'zv902': Profile('zv902', 'DJI Goggles 3', 'receiver', True, True, ''),
     'zv901': Profile('zv901', 'DJI Goggles Integra', 'bridge', False, False,
-                     'Support for Goggles Integra is being worked on; follow it here: ' + ROADMAP),
+                     'Experimental Virtual Flight video; local hardware validation pending.'),
     'zv900': Profile('zv900', 'DJI Goggles 2', 'bridge', False, False,
-                     'Support for Goggles 2 is being worked on; follow it here: ' + ROADMAP),
+                     'Experimental Virtual Flight video; local hardware validation pending.'),
     'zv300': Profile('zv300', 'DJI Goggles N3', 'refused', False, False,
                      'Goggles N3 is not supported; the research is here: ' + ISSUE_N3),
 }

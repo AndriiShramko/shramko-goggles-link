@@ -21,6 +21,9 @@ fi
 TARGET="$(uname -m)-apple-macos13.0"
 echo "swiftc: $(xcrun swiftc --version 2>&1 | head -1)"
 echo "sdk:    $SDK"
-xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -o "$OUT" "$HERE/sgl-capture.swift"
-chmod 755 "$OUT"
+BUILD_OUT="$OUT.building.$$"
+trap 'rm -f "$BUILD_OUT"' EXIT
+xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -o "$BUILD_OUT" "$HERE/sgl-capture.swift"
+chmod 755 "$BUILD_OUT"
+mv -f "$BUILD_OUT" "$OUT"  # an active sender keeps its old executable inode
 echo "built $OUT"

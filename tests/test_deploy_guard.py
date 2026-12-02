@@ -664,6 +664,10 @@ def launcher(monkeypatch, adb, stream):
     import eyepiece_pc
 
     import shramko_goggles_link as sl
+    import goggles_connection
+    import device_profiles
+    monkeypatch.setattr(goggles_connection, 'wait_for_connection', lambda *a, **k:
+                        goggles_connection.Connection(device_profiles.lookup('zv902')))
     monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', '--once'])
     for name in ('start_log', 'show_start_notice', 'reach_service_mode', '_stop_bundled_adb'):
         monkeypatch.setattr(sl, name, lambda *a, **k: None)

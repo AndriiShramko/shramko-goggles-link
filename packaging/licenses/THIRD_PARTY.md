@@ -16,3 +16,8 @@ This project stands on open work of the community. We use and modify it; authors
 Because this repository includes and modifies GPL-3.0 and AGPL-3.0 software, it is **AGPL-3.0-or-later**. Goggles-side code built from natartos / Eyepiece stays AGPL; toolya attribution is kept per their NOTICE. Ideas adopted from community forks are rewritten and credited with a `Co-authored-by` line in the commit and in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
 Not affiliated with or endorsed by DJI. See [NOTICE](NOTICE).
+
+The stock Virtual Flight protocol in `orchestrator/stock_bridge/` and its native
+packet fixture come from goggles-bridge commit
+`b307f4d08f3c361a5b823094d487328dd7d08738`, by Ammaar-Alam and contributors.
+Those files retain GPL-3.0-only; see `goggles-bridge-GPL-3.0.txt` in this folder.

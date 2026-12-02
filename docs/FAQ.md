@@ -7,6 +7,13 @@ Unofficial project, not affiliated with or endorsed by DJI. Not legal advice. Ev
 ### Does it work, and on which goggles?
 Yes. DJI Goggles 3 is verified on real goggles, and pilots run it on firmware 01.00.1300, 1400 and 1600. Other models (Integra, Goggles 2, N3) are not supported yet: the program says what it found and leaves them as they are.
 
+The development branch adds experimental stock USB video for Goggles 2 and
+Integra on Windows and Mac, selected automatically. Open More > DJI Virtual
+Flight in the goggles; the app tells you when it needs opening again. On Mac
+use USB-A to USB-C, with an adapter if necessary. This integration has not yet
+been checked on real Goggles 2 / Integra. Built-in head tracking and automatic
+idle dimming are unavailable on that path. The released installer is unchanged.
+
 ### Do I have to accept anything before it starts?
 No question, no typing. Every start shows a short notice: what the program does, the terms (free and open source, provided as is, used at your own risk) and a link to the details. Using the program means accepting those terms; the full text is in [warnings.md](warnings.md#terms-of-use).
 

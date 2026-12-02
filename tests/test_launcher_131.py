@@ -35,6 +35,16 @@ class FakeGuard:
         pass
 
 
+@pytest.fixture(autouse=True)
+def _identified_as_goggles3(monkeypatch):
+    """The launcher identifies the model before anything else (goggles_connection). These tests are about
+    the Goggles 3 route and have no USB: the identification answers Goggles 3 at once."""
+    import device_profiles
+    import goggles_connection
+    monkeypatch.setattr(goggles_connection, 'wait_for_connection', lambda *a, **k:
+                        goggles_connection.Connection(device_profiles.lookup('zv902')))
+
+
 def _forbidden_input(*a, **k):
     raise AssertionError('input() called')
 

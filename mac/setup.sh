@@ -31,6 +31,9 @@ else
   echo "WARNING: no Homebrew Python found. Run 'brew install python', then re-run this script."
 fi
 
+# Native capture helper (optional): the app's "Choose…" picker for another display or a single window.
+bash macos-native/build.sh || echo "NOTE: native capture helper not built; streaming the whole screen still works."
+
 echo
 echo "ffmpeg: $(ffmpeg -version | head -1)"
 ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "videotoolbox|libx264" || true

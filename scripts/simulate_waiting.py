@@ -325,6 +325,11 @@ def start_notice():
     from pathlib import Path
 
     import deploy_goggles3 as deploy
+    import device_profiles
+    import goggles_connection
+    real_select = goggles_connection.wait_for_connection
+    goggles_connection.wait_for_connection = lambda *a, **k: goggles_connection.Connection(
+        device_profiles.lookup('zv902'))
     tmp = tempfile.mkdtemp(prefix='sgl-notice-')
     old = Path(tmp) / 'ShramkoGogglesLink' / 'consent.json'
     old.parent.mkdir(parents=True)
@@ -365,6 +370,7 @@ def start_notice():
         r1 = run()
         r2 = run()
     finally:
+        goggles_connection.wait_for_connection = real_select
         (appdata, sys.argv, app.reach_service_mode, app.start_log, app.environment_report, deploy.Adb,
          deploy.find_adb, builtins.input, app.say) = saved
         if appdata is None:
@@ -511,9 +517,11 @@ def run_scene(name):
     refused = False
     adb = getattr(scene, 'adb', None)
     env_before = os.environ.get('SHRAMKO_GOGGLES')
+    platform_before = sys.platform
     if adb is not None:
         os.environ['SHRAMKO_GOGGLES'] = scene.env
     try:
+        sys.platform = 'win32'  # this harness supplies fake Windows PnP / USB backends, also on a Mac
         app.reach_service_mode(adb or FakeAdb())
         if adb is not None:
             ok = adb.transport == scene.want_transport
@@ -529,6 +537,7 @@ def run_scene(name):
         refused = True
         print(f'[window] {e}', flush=True)
     finally:
+        sys.platform = platform_before
         if adb is not None:
             os.environ.pop('SHRAMKO_GOGGLES', None)
             if env_before is not None:

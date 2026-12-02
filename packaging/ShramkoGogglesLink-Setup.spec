@@ -33,7 +33,9 @@ with open(VERSION_FILE, 'w', encoding='utf-8') as _f:
     _f.write(_info)
 
 hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_pc', 'ep_protocol', 'annexb',
-                 'winpnp', 'winreg', 'deadman', 'update_notice']
+                 'winpnp', 'winreg', 'deadman', 'update_notice', 'goggles_connection', 'bridge_goggles2']
+hiddenimports += ['stock_bridge', 'stock_bridge.control', 'stock_bridge.duml',
+                  'stock_bridge.pc_video', 'stock_bridge.session']
 hiddenimports += collect_submodules('usb')
 
 a = Analysis(

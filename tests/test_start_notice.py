@@ -37,6 +37,10 @@ def _forbidden_input(*a, **k):
 def run_main_until_service_mode(monkeypatch, tmp_path, argv=()):
     """main() with a clean APPDATA; stops at the first device step (reach_service_mode)."""
     import deploy_goggles3 as deploy
+    import goggles_connection
+    import device_profiles
+    monkeypatch.setattr(goggles_connection, 'wait_for_connection', lambda *a, **k:
+                        goggles_connection.Connection(device_profiles.lookup('zv902')))
     out = []
     monkeypatch.setenv('APPDATA', str(tmp_path))
     monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', *argv])

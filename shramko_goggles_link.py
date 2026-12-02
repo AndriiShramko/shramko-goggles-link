@@ -180,7 +180,7 @@ def check_argv(argv):
 
 def usage():
     return (f'Shramko Goggles Link {__version__}\n'
-            '  (no options)              the normal run: service mode, receiver install, picture\n'
+            '  (no options)              detect the model and start its video connection\n'
             '  --goggles <name>          which DJI device to use when several are on USB: the name\n'
             '                            --selfcheck prints, e.g. Goggles3-753XN9N702FSPF\n'
             '  --selfcheck               list the DJI devices on USB, change nothing\n'
@@ -519,8 +519,8 @@ class AbsentWait:
                     '  That is what a charge-only or damaged cable, a loose plug or a weak port looks like.\n'
                     '  Use the USB-C cable from the goggles\' box and a port on the PC itself.' % n['name'])
             elif n['vid'] == 0x2CA3:
-                say('A DJI device appeared on USB, but it is not the goggles: %s.\n'
-                    '  This program works with DJI Goggles 3.' % self.winpnp.usb_label(n))
+                say('A DJI device appeared on USB, but it is not the selected goggles: %s.\n'
+                    '  This program selects Goggles 3, Goggles 2 or Integra.' % self.winpnp.usb_label(n))
             else:
                 say('A USB device appeared, but it is not the goggles: %s.' % self.winpnp.usb_label(n))
         for key in [k for k in self.baseline if k not in devs]:
@@ -922,6 +922,26 @@ def main():
         except Exception:  # noqa: BLE001
             pass
     log_only(environment_report())
+    if '--scan-report' not in argv and '--uninstall' not in argv:
+        import goggles_connection
+        waiting = []
+
+        def absent_hint():
+            if os.name == 'nt':
+                import winpnp
+                if not waiting:
+                    waiting.append(AbsentWait(winpnp, first=False))
+                waiting[0].tick()
+
+        connection = goggles_connection.wait_for_connection(say, on_absent=absent_hint)
+        if connection.profile.path == 'bridge':
+            import bridge_goggles2
+            stream_args = ['--source', 'desktop'] + [a for a in argv if a.startswith(STREAM_PREFIXES)]
+            args = eyepiece_pc.parse_args(stream_args)
+            bridge_goggles2.run(args, connection, log=say, reconnect='--once' not in argv)
+            return
+        if connection.bus_name:
+            os.environ['SHRAMKO_GOGGLES'] = connection.bus_name
     adb = deploy.Adb(deploy.find_adb())
     if '--scan-report' in argv:          # read-only SELinux report for volunteers: never writes
         reach_service_mode(adb)
