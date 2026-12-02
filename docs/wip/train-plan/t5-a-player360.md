@@ -249,3 +249,29 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
 
 - Planning (2026-12-02, ~12 replies): most turns went to reading the T2 plans to find free files and the hook
   point in `session`; a T2 ownership table with "free after merge" marks would have saved two reads.
+
+## Owner requirement: head-turn latency (2026-12-02, after this plan was written)
+
+The owner set the acceptance numbers for this lane. Head turn to changed picture in the eyepiece (motion-to-photon):
+**target 30 ms, hard maximum 60 ms, ideal 15 ms.** Above 60 ms the 360 player is "absolutely useless" (his words)
+and is not released to users.
+
+What this changes in the plan:
+- The lane gets a measured gate, not an estimate: G8 step V-latency on the camera stand (GoPro 240 fps, 4.2 ms per
+  frame): a physical turn of the goggles and the picture change are both in the frame; the result is the p50 and
+  p95 over at least 20 turns, with and without prediction. The recon estimate of 40-100 ms stays an estimate until
+  then. The number is for the owner and the plan; it is not published.
+- Stage 2 and stage 4 carry a budget line in their readiness tests: pose age + render + encode handoff on the PC
+  side <= 15 ms p95 (measured in-process), so that the remaining budget belongs to USB, goggles decode and display.
+- The goggles display FIFO (up to 60 ms in the recon) is the largest single term. Stage 0 (new, read-only, before
+  stage 2 is merged): measure the receiver's real queue depth on the stand with the current stream, and write down
+  what the receiver options allow without rebuilding it.
+- Pose prediction (`--predict360-ms auto`) is part of the first release of the lane, not an option for later: it
+  is the only PC-side way under about 30 ms. Its error on direction changes is measured in V-latency.
+- If the measured p95 stays above 60 ms with prediction: the lane does not ship; the next step is "late crop on the
+  goggles" (render wider, crop by a fresh pose in the receiver). That touches the receiver on the goggles and needs
+  its own plan, device-safety adversary and lead decision; it is out of this lane.
+- 15 ms is not promised: encode, USB, decode and one display refresh already take about that much. It is the
+  direction for the goggles-side work above.
+- Order with train 2: the stand method of lane t2-c (latency measurement) is reused here; t5-a stage 5 waits for
+  t2-a as before.
