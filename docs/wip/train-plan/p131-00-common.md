@@ -16,7 +16,7 @@ and "Линия buttons"), lead handoffs of 01.12 night and 02.12 morning (1.3.1
 | Lane | File | What | Live part |
 |---|---|---|---|
 | `p131-a-one-copy` | `p131-a-one-copy.md` | One running copy per PC (OS mutex, released by the kernel when the process dies). Second start: calm message, exits, touches nothing. `--uninstall` beside a running copy: waits for that copy to close, then continues by itself. Also owns the launcher wiring of lanes B and C (contracts 2-4). | G8 items S1-S5 |
-| `p131-b-buttons` | `p131-b-buttons.md` | Bridge starts with `-b` (goggles buttons captured, DJI's hidden menu gets no presses). Back on the goggles = a normal stop: watchdog brings stock back at once, the PC says so calmly and exits rc 0 instead of redeploying. Docs of the train (buttons, one copy, getenforce note). | G8 items H1-H6 (owner's hands) |
+| `p131-b-buttons` | `p131-b-buttons.md` | Bridge starts with `-b` (goggles buttons captured, DJI's hidden menu gets no presses). Back on the goggles = a normal stop: watchdog brings stock back at once, the PC says so calmly and exits rc 0 instead of redeploying. Docs of the train (buttons, one copy, getenforce note). | G8 items H1-H7 (owner's hands) |
 | `p131-c-x264` | `p131-c-x264.md` | Land `fix-x264-args` (one slice per frame, High profile, `--x264-threads`) on the train base, plus a real-ffmpeg stream test. | G8 item X1 |
 | small items | this file | D1 old-layout watchdog file, D2 site "ты" (site repo, text only), D3 getenforce note | D1 in G8 item P0/U1; D3 docs by lane B |
 
@@ -142,7 +142,7 @@ goggles)." Lanes do not touch goggles, adb or USB at all; only the lead's G8 doe
 Lead only, once, on the built exe (G7), lock `C:/dev/.goggles-lock` held for the whole list, Integra unplugged or
 off (rule 3). Evidence per step in `U:/Temp/goggles-video/p131/<step>/` (console + runlog of every program start,
 `state.txt` = the read-only state poll of run 4: `getprop init.svc.dji_glasses`, `getenforce`, natartos maps count,
-`pidof eyepiece_bridge`, `mount | grep vendor`, watchdog state and log). Steps H1-H6 are the owner's visit and run
+`pidof eyepiece_bridge`, `mount | grep vendor`, watchdog state and log). Steps H1-H7 are the owner's visit and run
 back to back; all other steps need no one.
 
 | Step | What | Pass |
@@ -154,6 +154,7 @@ back to back; all other steps need no one.
 | H4 | Lead restarts; Back held 2 s (owner) | as H3 (log line `Back held`) |
 | H5 | Lead restarts, then closes the window (WM_CLOSE) without Back; owner moves the 5D and opens Settings > Display, photo | DJI menu moves (grab released); photo equal to H1's photo; stock state as H3 |
 | H6 | Lead restarts; owner short-presses power once during the picture | same reaction as stock goggles (battery level shown, no power-off); picture continues; then lead Ctrl+C: rc 0, stock state |
+| H7 | Lead restarts; owner holds power 2 s during the picture, waits 10 s, powers on again | goggles switch off as stock goggles do (the grab does not swallow power-off); after power-on stock state, no bridge, no watchdog process (reboot clears everything). If they do NOT switch off: stop the list, Back or close the program, mark `-b` as release blocker |
 | X1 | `--encoder=libx264` | READY <= 60 s; `send_fps` 45-50 over 120 s; goggles `shown` counter grows >= 45/s; `eyepiece.log` no decoder error lines; console no "stopped answering"; Ctrl+C rc 0, stock state. Program log line `picture confirmed: ... + libx264 at 50 fps` |
 | S1 | Copy 1 streaming (no flags); start copy 2 (no flags) | copy 2 prints `ALREADY_RUNNING`, rc 3 within 3 s, its runlog has zero adb/USB lines; copy 1 `shown` keeps growing, no GogglesLost |
 | S2 | Copy 1 streaming; start `--uninstall` | uninstall prints `UNINSTALL_WAITS` and does nothing else (runlog: zero adb lines while waiting); lead closes copy 1 (WM_CLOSE); uninstall continues by itself: rc 0, `UNINSTALL_DONE`, `/vendor/natartos` absent (D1 file gone), no leftover watchdog shell (`ps` read-only, run 4 check), enforcing |
@@ -165,7 +166,7 @@ back to back; all other steps need no one.
 Not live in this train (stated in the report): two Windows user sessions (needs a second account; unit-tested),
 PC sleep with two copies, a hung bridge in D-state (harness only), a pulled cable.
 
-## Owner's hands (one visit, about 10 minutes; the lead has everything running before calling)
+## Owner's hands (one visit, about 12 minutes; the lead has everything running before calling)
 
 Ask once, with this whole list. The lead starts and stops the program; the owner only touches the goggles and his
 phone and says what he sees after each numbered step.
@@ -178,8 +179,9 @@ phone and says what he sees after each numbered step.
 6. The lead says "picture is on" again. Hold Back for 2 seconds. Say what you see.
 7. The lead says "picture is on", then closes the program. Move the 5D: does the DJI menu move? Open Settings >
    Display, phone photo, Back to home.
-8. The lead says "picture is on". Press the power button once, short (not hold). Say what happened. Done; leave the
-   goggles on and connected.
+8. The lead says "picture is on". Press the power button once, short (not hold). Say what happened.
+9. The lead says "picture is on" again. Hold the power button 2 s. Say whether the goggles switched off. Wait 10 s,
+   switch on as in step 1 and wait for the home screen. Done; leave the goggles on and connected.
 
 ## Open questions for the lead (each has a default; lanes work on the default)
 
