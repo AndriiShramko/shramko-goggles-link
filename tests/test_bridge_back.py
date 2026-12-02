@@ -1,4 +1,4 @@
-"""Lane p131-b, stage 2: the bridge starts with -b (it holds the goggles buttons and ends on Back), the PC
+"""Lane p131-b, stage 2 (since lane b2: with buttons=True / --goggles-buttons only): the bridge starts with -b (it holds the goggles buttons and ends on Back), the PC
 reads a Back exit with ended_on_goggles (contract 2: read-only, never raises, doubt = False), and
 stop_by_watchdog accepts a watchdog that already finished the stop by itself. Fake adb only."""
 import re
@@ -22,9 +22,9 @@ def clean(monkeypatch):
 
 # -- deploy starts the bridge with -b -------------------------------------------------------------
 
-def test_deploy_starts_the_bridge_with_b_before_l(monkeypatch):
+def test_deploy_starts_the_bridge_with_b_before_l(monkeypatch):     # lane b2: only with buttons=True
     adb = deploy_armed(monkeypatch)
-    dg.deploy(adb, log=lambda s: None)
+    dg.deploy(adb, log=lambda s: None, buttons=True)
     starts = [c for c in adb.calls if 'exec ' + dg.BRIDGE_REMOTE in c]
     assert len(starts) == 1
     start = starts[0]
@@ -113,6 +113,7 @@ def test_bridge_that_survives_kill_9_is_reported_with_the_power_cycle_line():
     adb = vendor_adb()
     adb.watchdog = 'done'
     adb.handlers.append((r'^echo pid=\$\(pidof eyepiece_bridge\)$', lambda m: 'pid=300\n'))
+    dg.SESSION['buttons'] = True        # lane b2: this session's bridge ran with -b (--goggles-buttons)
     lines, said = [], []
     dg.stop_receiver(adb, log=lines.append, warn=said.append)
     assert said == [dg.BUTTONS_HELD]

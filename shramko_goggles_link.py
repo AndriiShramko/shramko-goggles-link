@@ -156,7 +156,9 @@ def say(text=''):
 
 FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report', '--uninstall', '--once',
          '--help', '-h',
-         '--no-update-check'}             # 1.3.1 contract 6: read by update_notice.at_start (lane d)
+         '--no-update-check',             # 1.3.1 contract 6: read by update_notice.at_start (lane d)
+         '--goggles-buttons'}             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
+BUTTONS_FLAG = '--goggles-buttons'
 VALUE_FLAGS = {'--goggles'}
 STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes',
                    '--x264-threads')      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
@@ -190,6 +192,8 @@ def usage():
             '  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
             '                            more is faster on a weak PC but may break the picture\n'
             '  --no-update-check         do not look for a newer version on GitHub\n'
+            '  --goggles-buttons         experimental: during the picture the goggles buttons go to\n'
+            '                            this program, Back on the goggles stops it\n'
             '  --idle-minutes=<m>       dim the picture after it has not changed for m minutes\n'
             '                            (default 10, 0 = never; protects the goggles\' screens)\n'
             '  --about, --version, --help\n'
@@ -199,8 +203,12 @@ def usage():
 
 # --- 1.3.1 hooks (contracts commit). Each one is a no-op until the lane that provides the other half is merged:
 # lane b `deploy_goggles3.ended_on_goggles` (contract 2), lane d `orchestrator/update_notice.py` (contract 6).
-BACK_STOPPED_TEXT = ('You pressed Back on the goggles: the picture has stopped and the goggles show their own '
-                     'menu again. To show the screen again, start Shramko Goggles Link again.')   # contract 4
+BACK_STOPPED_TEXT = ('You pressed Back on the goggles: the picture has stopped and the goggles go back to their '
+                     'own menu; their own screen comes back in about 15 seconds. To show the screen again, '
+                     'start Shramko Goggles Link again.')   # contract 4 + lane b2 (G8 H3/H4: 13 s and 15 s)
+READY_STOP = 'Put the goggles on. Leave this window open; close it or press Ctrl+C to stop.'   # as 1.3.0
+READY_STOP_BUTTONS = ('Put the goggles on. Leave this window open; to stop, press Back on the goggles, close this '
+                      'window or press Ctrl+C.')                         # contract 4, only with --goggles-buttons
 
 
 def _update_notice():
@@ -932,6 +940,10 @@ def main():
             raise Fatal(f'Uninstall stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
         return
+    if BUTTONS_FLAG in argv:             # lane b2: one calm line, stream start only
+        import notices
+        say(notices.BUTTONS_EXPERIMENTAL.replace('{issues}', ISSUES).rstrip())
+        log_only('goggles buttons: on (--goggles-buttons, bridge -b)')
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
     stream_args += [a for a in argv if a.startswith(STREAM_PREFIXES)]
     args = eyepiece_pc.parse_args(stream_args)
@@ -946,8 +958,7 @@ def main():
     def on_picture(capture, encoder, fps, stats):
         say()
         say('READY: the goggles are showing your screen (%d frames on their display so far).' % stats['shown'])
-        say('Put the goggles on. Leave this window open; to stop, press Back on the goggles, close this window '
-            'or press Ctrl+C.')                                          # contract 4
+        say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
 
@@ -973,6 +984,7 @@ def main():
 def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
     """Deploy and stream until the user quits; redeploys after the goggles come back."""
     rounds = 0
+    buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     while True:
         rounds += 1
         reach_service_mode(adb, first=(rounds == 1))
@@ -981,7 +993,10 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             remember_device(device_profiles.lookup('zv902').name)   # contract 6, hook 2: Goggles 3 confirmed
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
-            deploy.deploy(adb, log=log_only, warn=say)
+            if buttons:
+                deploy.deploy(adb, log=log_only, warn=say, buttons=True)
+            else:
+                deploy.deploy(adb, log=log_only, warn=say)              # the 1.3.0 call
         except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
             import notices
             raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
@@ -999,7 +1014,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             eyepiece_pc.run(args, log=say)
             return
         except eyepiece_pc.GogglesLost as e:
-            if ended_on_goggles(deploy, adb):            # contract 2: Back on the goggles = a normal stop
+            if buttons and ended_on_goggles(deploy, adb):   # contract 2: Back on the goggles = a normal stop
                 import notices
                 say()
                 say((getattr(notices, 'BACK_STOPPED', '') or BACK_STOPPED_TEXT).rstrip())

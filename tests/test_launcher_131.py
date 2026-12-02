@@ -221,8 +221,9 @@ def test_texts_are_contract_4_verbatim():
 
 # --- stage 3: wiring of lanes b, c, d (contracts 2, 3, 4, 6) ---
 
-BACK_TEXT = ('You pressed Back on the goggles: the picture has stopped and the goggles show their own menu '
-             'again. To show the screen again, start Shramko Goggles Link again.')
+BACK_TEXT = ('You pressed Back on the goggles: the picture has stopped and the goggles go back to their own menu; '
+             'their own screen comes back in about 15 seconds. To show the screen again, start Shramko Goggles '
+             'Link again.')                     # lane b2: the 15 s sentence (G8 H3/H4: 13 s and 15 s)
 READY_TEXT = ('Put the goggles on. Leave this window open; to stop, press Back on the goggles, close this window '
               'or press Ctrl+C.')
 UPDATE_TEXT = ('Once a day this program asks GitHub whether a newer version exists. Nothing about you or your '
@@ -253,7 +254,7 @@ class _StreamError(Exception):
     pass
 
 
-def _stream_rig(monkeypatch, back, lost_rounds=1):
+def _stream_rig(monkeypatch, back, lost_rounds=1, argv=('--goggles-buttons',)):
     """stream_rounds with a fake deploy and a fake sender; the sender loses the goggles `lost_rounds` times."""
     calls, out = [], []
     monkeypatch.setattr(sl, 'say', lambda text='': out.append(text))
@@ -266,7 +267,7 @@ def _stream_rig(monkeypatch, back, lost_rounds=1):
         calls.append(('ended_on_goggles', adb))
         return back
 
-    deploy = types.SimpleNamespace(deploy=lambda adb, log=None, warn=None: calls.append('deploy'),
+    deploy = types.SimpleNamespace(deploy=lambda adb, log=None, warn=None, **k: calls.append('deploy'),
                                    ended_on_goggles=ended_on_goggles,
                                    SelinuxWriteMismatch=type('SelinuxWriteMismatch', (Exception,), {}))
     left = [lost_rounds]
@@ -278,7 +279,7 @@ def _stream_rig(monkeypatch, back, lost_rounds=1):
             raise _Lost('no frames')
 
     eyepiece_pc = types.SimpleNamespace(run=run, GogglesLost=_Lost, StreamError=_StreamError)
-    sl.stream_rounds([], 'adb-simulated', object(), deploy, eyepiece_pc)
+    sl.stream_rounds(list(argv), 'adb-simulated', object(), deploy, eyepiece_pc)
     return calls, out
 
 
@@ -306,24 +307,24 @@ def test_back_check_error_counts_as_no_back(monkeypatch):
     assert sl.ended_on_goggles(types.SimpleNamespace(ended_on_goggles=lambda adb: 'yes'), 'adb') is False
 
 
-def _plain_start(rig, run):
+def _plain_start(rig, run, *argv):
     """A first copy's plain stream start up to the sender, with every device step faked."""
     import deploy_goggles3 as deploy
     import eyepiece_pc
     rig.answers.append(FakeGuard())
     rig.monkeypatch.setattr(sl, 'remember_device', lambda name: None)
-    rig.monkeypatch.setattr(deploy, 'deploy', lambda adb, log=None, warn=None: rig.calls.append('deploy'))
+    rig.monkeypatch.setattr(deploy, 'deploy', lambda adb, log=None, warn=None, **k: rig.calls.append('deploy'))
     rig.monkeypatch.setattr(deploy, 'SESSION', {})
     rig.monkeypatch.setattr(eyepiece_pc, 'run', run)
-    rig.monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py'])
+    rig.monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', *argv])
     sl.main()
 
 
-def test_ready_line_names_back_window_and_ctrl_c(rig):
+def test_ready_line_names_back_window_and_ctrl_c(rig):          # lane b2: only with --goggles-buttons
     def run(args, log=None):
         args.on_picture('desktop', 'libx264', 30, {'shown': 12})
 
-    _plain_start(rig, run)
+    _plain_start(rig, run, '--goggles-buttons')
     assert READY_TEXT in rig.out
     assert any(t.startswith('READY: the goggles are showing your screen (12 frames') for t in rig.out)
 

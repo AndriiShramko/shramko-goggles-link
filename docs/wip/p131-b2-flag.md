@@ -1,0 +1,43 @@
+# P131-B2: the button grab ships off by default, behind `--goggles-buttons`
+
+Branch `p131-b2-buttons-flag` from `train-131` (`849bada`). Lead decision (chat 8, after G8 part PC run 2): lane b's
+button grab (bridge `-b`) ships in 1.3.1 off by default, behind an explicit key; volunteers on GitHub test it.
+H6/H7 (finger, power button during the picture) are not done.
+
+## Decisions
+
+- Key name: `--goggles-buttons` (free; fits the `--goggles <name>` family and the plain-flag style of `FLAGS`).
+- `deploy(adb, log, warn, buttons=False)`: `-b` only with `buttons=True`; `SESSION['buttons']` records it. The
+  launcher calls `deploy.deploy(adb, log=..., warn=...)` exactly as 1.3.0 without the key, adds `buttons=True`
+  only with it.
+- `stream_rounds`: without the key `ended_on_goggles` is never asked, so a lost link always redeploys as in 1.3.0
+  (even an upstream `fb_stop seen (long-hold Back)` exit cannot end the program).
+- READY line: without the key the 1.3.0 text (`READY_STOP`), with it the contract 4 text naming Back.
+- `BUTTONS_EXPERIMENTAL` (notices.py, `{issues}` = launcher `ISSUES`), printed once at a stream start with the key.
+- `BACK_STOPPED`: "...go back to their own menu; their own screen comes back in about 15 seconds..." (G8 H3/H4).
+
+## Places that relied on "the bridge ends itself on Back"
+
+- Watchdog `natartos_watchdog.sh` rule "the receiver ended on the goggles": armed by a receiver of this session
+  that vanishes; also covers a crash or kill, so it stays as is and works without `-b` (Back simply never ends the
+  bridge). Its `act()` WARNING "the goggles buttons may stay held" is a goggles-side log line, hedged with "may";
+  left unchanged (no script change, SHA256SUMS untouched).
+- `stop_by_watchdog` on `done` at entry: also the crash path, independent of `-b`; unchanged.
+- `ended_on_goggles`: unchanged, but the launcher asks it only with the key.
+- `report_bridge_left` (after the PC's kill -9): `BUTTONS_HELD` only when this session ran `-b`, otherwise the new
+  `BRIDGE_LEFT` (power cycle, no buttons claim). `uninstall()` runs in a fresh process: always `BRIDGE_LEFT`.
+- READY line and `BACK_STOPPED` fallback text in the launcher: see Decisions.
+
+## Status
+
+- [x] 1. Code + tests + NEG. Files: `shramko_goggles_link.py`, `orchestrator/deploy_goggles3.py`,
+  `orchestrator/notices.py`; tests: new `tests/test_buttons_flag.py` (11), `test_launcher_131.py` (Back/READY tests
+  moved to "with the key", BACK text), `test_bridge_back.py` (`-b` start and BUTTONS_HELD now with buttons),
+  `test_notices.py` (`issues=` in the format check). Touched tests + deadman, deploy_guard, stock_restore,
+  uninstall_unfinished_stop, blind_stop: 227 passed; ruff on the 7 files: All checks passed. NEG (ref `train-131`,
+  the 3 code files, `tests/test_buttons_flag.py`): `NEG OK`, 10 failed, 1 passed on the old code (the passing one is
+  the "with -b, BUTTONS_HELD" guard, which the old code also met).
+- [ ] 2. Docs: warnings, README, FAQ, SECURITY, STATUS, agent-map.
+- [ ] 3. Gates G4 (touched), G5, G6.
+
+## Cost notes
