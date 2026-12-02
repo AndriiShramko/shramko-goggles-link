@@ -503,14 +503,28 @@ def payload_kb():
     return sum(-(-(DIST / n).stat().st_size // 1024) for n in PAYLOAD)
 
 
+_PRODUCT_NAME = re.compile(r'[A-Za-z0-9_.-]{1,64}')
+NO_ANSWER = ('the goggles did not answer over ADB (check the USB cable and that they are switched on; '
+             'they may still be starting); nothing was changed')
+
+
+def _goggles3_product(adb):
+    """Read-only `getprop ro.product.device`, checked for both gates. A product name is one token; anything
+    else (empty, several lines, adb's own error text when the goggles are gone) is no answer, never a model
+    name. Only e3t_zv902 passes; every other outcome raises VendorRefused."""
+    product = adb.shell('getprop ro.product.device').strip()
+    if not _PRODUCT_NAME.fullmatch(product):
+        raise VendorRefused(NO_ANSWER)
+    if product != GOGGLES3_PRODUCT:
+        raise VendorRefused(f'these goggles report ro.product.device={product}, '
+                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
+    return product
+
+
 def model_gate(adb):
     """Device-safety rule 2 on the adb path: the first device command of deploy, uninstall and the stop
     hook. Read-only `getprop ro.product.device`; anything but e3t_zv902 raises VendorRefused."""
-    product = adb.shell('getprop ro.product.device').strip()
-    if product != GOGGLES3_PRODUCT:
-        raise VendorRefused(f'these goggles report ro.product.device={product or "(empty)"}, '
-                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
-    return product
+    return _goggles3_product(adb)
 
 
 def vendor_gate(adb, need_kb, log=print):
@@ -524,11 +538,8 @@ def vendor_gate(adb, need_kb, log=print):
     dev, opts = m
     if _is_dm(dev):
         raise VendorRefused(f'/vendor is a verified (dm) device {dev}; nothing was changed')
-    product = adb.shell('getprop ro.product.device').strip()
-    if product != GOGGLES3_PRODUCT:
-        raise VendorRefused(f'these goggles report ro.product.device={product or "(empty)"}, '
-                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
-    free = _vendor_free_kb(adb.shell(f'df -k {VENDOR}'))
+    product = _goggles3_product(adb)
+    free =_vendor_free_kb(adb.shell(f'df -k {VENDOR}'))
     if need_kb > 0:
         if free is None:
             raise VendorRefused('free space on /vendor not readable; nothing was changed')

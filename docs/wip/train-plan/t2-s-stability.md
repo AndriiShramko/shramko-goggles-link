@@ -138,7 +138,10 @@ own exit and reads the goggles' state before and after.
 - [x] 1. diagnosis report `docs/wip/t2-s-report.md` (2026-12-02: CAUSE NOT FOUND, 6 excluded, 4 open; not a
   reboot (SELinux still permissive at the redeploy), drops also without a stream (1.2.0 log); lead decision
   needed on H7: the watchdog dies with adbd, a safety gap; stage 3 checklist in the report)
-- [ ] 2. device-name text, tests, NEG, gates
+- [x] 2. device-name text, tests, NEG, gates (2026-12-02: shared helper `_goggles3_product`, text `NO_ANSWER`
+  in `deploy_goggles3.py`; `tests/test_model_gate_text.py` 34 passed, NEG OK vs train-2 (30 failed on old
+  code). The launcher wraps it as "Setting up the receiver in the goggles failed: ..." plus the off-and-on hint;
+  no launcher text change needed)
 - [ ] 2b. stale receiver check before `/vendor` is opened, tests, NEG
 - [ ] 2c. receiver metrics switch `SHRAMKO_RX_METRICS=1`, tests, NEG
 - [ ] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
