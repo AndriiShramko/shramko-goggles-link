@@ -91,6 +91,38 @@ def test_blind_no_verdict_calm_line_no_recovery(clean):
     assert 'RECOVERY' not in out + said and 'did not bring' not in out and clean == []
 
 
+@pytest.mark.parametrize('sel_line', [
+    '07:50:10 SELinux: no restore file (this session did not switch it, or the PC already set it back): '
+    'nothing written',
+    '07:50:10 SELinux report (nothing written): address=0x8C3E0000 read=0x00000001, expected 0x00000000',
+])
+def test_blind_watchdog_warning_from_an_enforcing_act_is_no_verdict(clean, sel_line):
+    """Adversary review: a session that never got to permissive (firmware not supported, the write never
+    took effect). The watchdog's own check ran under enforcing, as blind as the PC: its WARNING is no
+    verdict. Calm line, no recovery block."""
+    adb = adb_with(log_lines=GOOD_ACT[:1] + BAD_ACT[:4] + [sel_line] + BAD_ACT[4:])
+    ok, out, said = run(adb)
+    assert ok is False
+    assert dg.BLIND_UNKNOWN in out and said == dg.BLIND_UNKNOWN
+    assert dg.BLIND_BAD not in out + said and 'RECOVERY' not in out + said and clean == []
+
+
+def test_unswitched_session_stop_prints_no_recovery(clean):
+    """deploy: permissive_guarded False -> stop_receiver, the watchdog acted blind under enforcing."""
+    adb = vendor_adb()
+    adb.watchdog = 'watching'
+    act = GOOD_ACT[:1] + BAD_ACT[:4] + [
+        '07:50:10 SELinux: no restore file (this session did not switch it, or the PC already set it back): '
+        'nothing written'] + BAD_ACT[4:]
+    adb.handlers.append((LOG_RX, lambda m: ''.join(ln + '\n' for ln in act)))
+    adb.handlers.append((r'^echo svc=\$\(getprop init\.svc\.dji_glasses\)', lambda m: 'svc=running\n'))
+    lines, said = [], []
+    dg.stop_receiver(adb, log=lines.append, warn=said.append)
+    out = '\n'.join(lines + said)
+    assert 'this session did not change it' in out
+    assert 'RECOVERY' not in out and dg.BLIND_BAD not in out, out
+
+
 def test_blind_latest_watchdog_never_acted_is_no_verdict(clean):
     """An older act, then a new watchdog started and did not act: the old verdict is not this stop's."""
     adb = adb_with(log_lines=GOOD_ACT + ['07:55:00 watching (pid 5555): no keep-alive 45 s'])
@@ -171,7 +203,9 @@ def test_markers_match_the_watchdog_script():
     assert [ln for ln in logged if dg.WD_MARK_STOCK_OK in ln] == [dg.WD_MARK_STOCK_OK]
     bad = [ln for ln in logged if dg.WD_MARK_STOCK_BAD in ln]
     assert len(bad) == 1 and bad[0].startswith(dg.WD_MARK_STOCK_BAD)
-    text = WD_SH.read_text(encoding='utf-8')
+    assert len([ln for ln in logged if ln.startswith(dg.WD_MARK_SEL_NONE)]) == 1
+    assert len([ln for ln in logged if ln.startswith(dg.WD_MARK_SEL_REPORT)]) == 2
+    text =WD_SH.read_text(encoding='utf-8')
     assert 'LOG=$T/natartos_watchdog.log' in text and 'T=${WD_TMP:-/data/local/tmp}' in text
     assert dg.WD_LOG == '/data/local/tmp/natartos_watchdog.log'
 

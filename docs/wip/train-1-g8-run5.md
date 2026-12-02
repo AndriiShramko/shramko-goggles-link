@@ -224,6 +224,11 @@ Status:
 - [x] negative control vs 5b8c76b: NEG OK (9 failed, 3 passed = the "as today" ones, pins deselected)
 - [x] whole tests folder 351 passed, ruff clean, simulate_waiting.py exit 0 (10 PASS, 0 FAIL)
 - [ ] live check of the three texts (no live runs in this stage; the lead's)
+- [x] adversary review, major: a session that never got to permissive (firmware not supported, write never took
+  effect) still started its watchdog; that watchdog checked under enforcing, as blind as the PC, and its WARNING
+  gave the recovery block. Fix: watchdog_stock_verdict takes a WARNING as no verdict (calm BLIND_UNKNOWN line) when
+  the same act logged `SELinux: no restore file` or `SELinux report (nothing written)` (both pinned against
+  natartos_watchdog.sh). 3 new tests in tests/test_blind_stop.py; NEG OK vs c526e28; review file 1 passed.
 
 ## Cost notes
 

@@ -799,6 +799,8 @@ WD_MARK_START = 'watching (pid '
 WD_MARK_ACT = 'acting: '
 WD_MARK_STOCK_OK = 'the goggles run their own dji_glasses again'
 WD_MARK_STOCK_BAD = "WARNING: the goggles' own dji_glasses did not come back"
+WD_MARK_SEL_NONE = 'SELinux: no restore file'
+WD_MARK_SEL_REPORT = 'SELinux report (nothing written)'
 WD_LOG_TAIL = 200
 BLIND_OK = ("      the goggles' watchdog confirmed that their own screen program runs again (this PC cannot "
             "see the goggles' processes once their protection is back on)")
@@ -827,9 +829,14 @@ def watchdog_stock_verdict(adb):
     start = max((i for i, ln in enumerate(lines) if WD_MARK_START in ln), default=None)
     if act is None or (start is not None and start > act):
         return None
-    for ln in lines[act + 1:]:
+    tail = lines[act + 1:]
+    # A WARNING counts only from an act made while the goggles were permissive. An act that found no
+    # restore file, or a restore it would not write, ran under enforcing (this session never switched
+    # SELinux: firmware not supported, write never took effect): its check was as blind as the PC's.
+    blind_act = any(WD_MARK_SEL_NONE in ln or WD_MARK_SEL_REPORT in ln for ln in tail)
+    for ln in tail:
         if WD_MARK_STOCK_BAD in ln:
-            return 'bad'
+            return None if blind_act else 'bad'
         if WD_MARK_STOCK_OK in ln:
             return 'ok'
     return None
