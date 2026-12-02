@@ -789,16 +789,83 @@ def _stock_ok(st):
     return st['svc'] == 'running' and st['stock'] and not st['ours'] and not st['loop']
 
 
+# Rule E (defect E, live 02.12): under enforcing the PC's root shell (u:r:su:s0) cannot see processes of
+# other domains, so pidof finds no dji_glasses at all once the goggles' protection is back; it saw them
+# before only while the kernel's access cache still held decisions made while permissive. Then the PC
+# takes the verdict of the watchdog, which made the same check while it could still see. These are the
+# watchdog's own log lines (goggles-mods/dist/natartos_watchdog.sh); tests/test_blind_stop.py pins them.
+WD_LOG = TMP + '/natartos_watchdog.log'
+WD_MARK_START = 'watching (pid '
+WD_MARK_ACT = 'acting: '
+WD_MARK_STOCK_OK = 'the goggles run their own dji_glasses again'
+WD_MARK_STOCK_BAD = "WARNING: the goggles' own dji_glasses did not come back"
+WD_LOG_TAIL = 200
+BLIND_OK = ("      the goggles' watchdog confirmed that their own screen program runs again (this PC cannot "
+            "see the goggles' processes once their protection is back on)")
+BLIND_BAD = "The goggles' watchdog reports that their own screen program did not come back."
+BLIND_UNKNOWN = ('The goggles report their screen service running; this PC could not check further. If the '
+                 'goggles do not show their own screen, switch them off and on.')
+
+
+def _nothing_visible(st):
+    """Service running and no dji_glasses (ours or theirs) and no inject loop visible to the PC's shell."""
+    return st['svc'] == 'running' and not st['stock'] and not st['ours'] and not st['loop']
+
+
+def _shell_blind(adb):
+    """True when the PC's shell cannot be trusted to see other processes: the goggles are enforcing
+    (getenforce answers Enforcing) or getenforce itself is denied."""
+    out = adb.shell('getenforce 2>&1', timeout=10).lower()
+    return 'enforcing' in out or 'denied' in out
+
+
+def watchdog_stock_verdict(adb):
+    """The watchdog's own result of its LAST act: 'ok' (its own dji_glasses again), 'bad' (its WARNING)
+    or None (no act of the latest watchdog in the log, or no result line after it). Read-only."""
+    lines = adb.shell(f'tail -n {WD_LOG_TAIL} {WD_LOG} 2>/dev/null', timeout=10).splitlines()
+    act = max((i for i, ln in enumerate(lines) if WD_MARK_ACT in ln), default=None)
+    start = max((i for i, ln in enumerate(lines) if WD_MARK_START in ln), default=None)
+    if act is None or (start is not None and start > act):
+        return None
+    for ln in lines[act + 1:]:
+        if WD_MARK_STOCK_BAD in ln:
+            return 'bad'
+        if WD_MARK_STOCK_OK in ln:
+            return 'ok'
+    return None
+
+
+def _blind_verdict(adb, log, warn):
+    """Rule E: the stop when the PC's shell sees nothing and cannot see (enforcing). No wait."""
+    adb.shell(f'rm -f {INJECT_PID}')
+    v = watchdog_stock_verdict(adb)
+    if v == 'ok':
+        log(BLIND_OK)
+        return True
+    if v == 'bad':
+        _recovery(log, warn, BLIND_BAD)
+        return False
+    log('      ' + BLIND_UNKNOWN)
+    if warn is not None and warn is not log:
+        warn(BLIND_UNKNOWN)
+    return False
+
+
 def restore_stock_ui(adb, log=print, warn=None):
     """Bring the goggles' own dji_glasses back without a reboot (see the Stage 7 note): kill -9 our
     inject loop (so it cannot respawn) and drop its pid file, end the dji_glasses that has our files
     mapped (TERM, then KILL after 5 s), `start dji_glasses`, then wait up to 10 s for the init service
-    with a dji_glasses that maps nothing of ours. True when that is seen; else RECOVERY. Never raises."""
+    with a dji_glasses that maps nothing of ours. True when that is seen; else RECOVERY. Never raises.
+    Rule E: when the first read shows the service running and no dji_glasses and no loop at all while
+    the goggles are enforcing (or getenforce is denied), the PC's shell is blind: the watchdog's verdict
+    decides at once (_blind_verdict), no wait."""
     try:
         st = ui_state(adb)
         if _stock_ok(st):
             adb.shell(f'rm -f {INJECT_PID}')
             return True
+        if _nothing_visible(st) and _shell_blind(adb):
+            return _blind_verdict(adb, log, warn)
         adb.shell((f'kill -9 {" ".join(st["loop"])} 2>/dev/null; ' if st['loop'] else '') + f'rm -f {INJECT_PID}')
         if st['ours']:
             adb.shell('kill ' + ' '.join(st['ours']))
