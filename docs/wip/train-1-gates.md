@@ -225,3 +225,28 @@ goggles. G7 PASS. G8 (fifth live check on this installer) not run here.
 
 - Cost note (gate-4 integration): few turns; the ffmpeg was found by size under Temp. Cheaper still: a durable
   ffmpeg path in ENV.md.
+
+## Gates after the gate-5 fixes (defects D and E), 2026-12-02
+
+Installer content is from `d3d316d` (fix D `3c47ece`, keep-alive for the Mac launcher and the deploy CLI `7465c1b`,
+QuickEdit off `6d35ef3`, rule E `bd8b9a3` + `e880a28`; texts `d3d316d`). The next commit changes only
+`docs/releases/1.3.0.md` and this file (not in the bundle). The installers `4330746d...` and `d04971d6...` are
+superseded and are not the one to publish.
+
+`python -X utf8 scripts/gates.py --base origin/main` on `d3d316d`: `gates: 7 run, 0 failed`. G1 PASS (0.1 s),
+G2 PASS (3.5 s), G3 PASS (228.2 s, includes `window_closed`), G4 PASS `354 passed`, G5 PASS `All checks passed!`,
+G6 PASS 0 hard / 5 notices, LINKS PASS 0 missing.
+
+G7 on `d3d316d`: `scripts/build_onefile.ps1` via powershell.exe, `SHRAMKO_PY` = Store Python 3.11, `SHRAMKO_FFMPEG` =
+the same ffmpeg (SHA-256 `ed8f66cb...62bc07` re-verified, extracted from 1.2.0; copy in this run's scratchpad
+`ff/ffmpeg.exe`), `SHRAMKO_ADB_DIR=C:/dev/_tools/platform-tools`.
+`installer-out/onefile-dist/ShramkoGogglesLink-Setup-1.3.0.exe`, 53542201 bytes, SHA-256
+`e386525f59aab46b44da2a7d1c34716b15326b625976d18c1d302c677ae7926f`. Bundle 43 members; `ffmpeg.exe` SHA-256 equal to
+the source copy; `goggles-mods/dist` 8 files, each byte-equal to the source tree (SHA-256 via `CArchiveReader`).
+`--version` -> `1.3.0` rc 0. `--selfcheck --goggles NO-SUCH-DEVICE` (fresh APPDATA, stdin closed) rc 0
+`selfcheck: PASS`: PASS ffmpeg (h264_nvenc, h264_amf, h264_qsv, libx264), PASS adb 1.0.41, PASS receiver files,
+`INFO goggles: no device named 'NO-SUCH-DEVICE' is connected`. No adb to a device, no program start against the
+goggles. G7 PASS. G8 (sixth live check on this installer) not run here.
+
+- Cost note (gate-5 integration): about 15 turns; most went to the text edits across five documents. The ffmpeg
+  copy was still in the same scratchpad. Cheaper: one shared paragraph for the return times that the other docs link to.
