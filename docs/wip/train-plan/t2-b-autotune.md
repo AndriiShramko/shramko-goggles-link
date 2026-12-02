@@ -157,4 +157,7 @@ defaults fails it.
 - [ ] 1 adapters and monitors  - [ ] 2 monitor choice (#4)  - [ ] 3 hybrid messages (#3)  - [ ] 4 choice by measurement
 - [ ] 5 presets and limits + gpuload.py (early merge)  - [ ] 6 step-down  - [ ] 7 dual-GPU table  - [ ] 8 settings + JSON
 
+- 7-script done: `scripts/gpuload.py` committed (12 s run: 91-97 % GPU, 84-86 C, 780 MHz; needs the full ffmpeg build with libplacebo, the essentials build on PATH fails). Stage 5 (presets) and the stage 7 table are still open.
+
 ## Cost notes
+- gpuload: first run failed because PATH ffmpeg lacks libplacebo; docstring now says so (one extra turn).
