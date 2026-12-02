@@ -22,10 +22,12 @@ def test_region_rejects_garbage():
 
 def test_vaapi_uses_hwupload_and_device(monkeypatch):
     monkeypatch.delenv('SHRAMKO_VAAPI_DEVICE', raising=False)
+    monkeypatch.delenv('SHRAMKO_VAAPI_QP', raising=False)
     cmd = _cmd(encoder='h264_vaapi')
     assert cmd[cmd.index('-vf') + 1].endswith('format=nv12,hwupload')
     assert cmd[cmd.index('-vaapi_device') + 1] == '/dev/dri/renderD128'
     assert '-c:v' in cmd and cmd[cmd.index('-c:v') + 1] == 'h264_vaapi'
+    assert cmd[cmd.index('-rc_mode') + 1] == 'CQP' and cmd[cmd.index('-qp') + 1] == '22'
     assert cmd[cmd.index('-aud') + 1] == '1' and 'h264_metadata' not in ' '.join(cmd)
 
 

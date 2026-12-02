@@ -121,9 +121,11 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
     if encoder == 'h264_vaapi':
         # LINUX PORT. Frames arrive as nv12 in system memory and are uploaded by encoder_command's
         # hwupload filter. 1 reference frame, no B-frames, AUD from the encoder itself (-aud; the
-        # h264_metadata filter crashed on VAAPI output).
+        # h264_metadata filter crashed on VAAPI output). Constant quality, not CBR: AMD VAAPI CBR sat at a
+        # very high quantiser on a still desktop (blocky text at 0.1 Mbit/s); QP 22 is sharp. Tune with SHRAMKO_VAAPI_QP.
         return (['-vaapi_device', os.environ.get('SHRAMKO_VAAPI_DEVICE', '/dev/dri/renderD128'),
-                 '-c:v', 'h264_vaapi', '-rc_mode', 'CBR', '-profile:v', 'high'] + rate +
+                 '-c:v', 'h264_vaapi', '-rc_mode', 'CQP', '-qp', os.environ.get('SHRAMKO_VAAPI_QP', '22'),
+                 '-profile:v', 'high'] +
                 ['-bf', '0', '-refs', '1', '-aud', '1'] + gop)
     if encoder == 'h264_videotoolbox':
         # MAC PORT - UNTESTED ON GOGGLES. The goggles' decoder wants 1 reference frame, no B-frames,
