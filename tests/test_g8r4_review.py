@@ -56,6 +56,48 @@ def test_wd_stop_waits_while_the_watchdog_acts_even_if_a_fork_of_it_exits(tmp_pa
 
 
 @needs_sh
+@pytest.mark.parametrize('cmd, hit', [
+    (b'sh /data/local/tmp/natartos_watchdog.sh', True),        # the shell keeps a separator
+    (b'sh/data/local/tmp/natartos_watchdog.sh', True),         # NULs dropped, words glued
+    (b'sh -c cat /data/local/tmp/natartos_watchdog.sh', False),
+    (b'sh-ccat /data/local/tmp/natartos_watchdog.sh', False),
+])
+def test_wd_stop_finds_our_watchdog_glued_or_with_a_separator(tmp_path, cmd, hit):
+    (tmp_path / 'proc' / '11').mkdir(parents=True)
+    (tmp_path / 'proc' / '11' / 'cmdline').write_bytes(cmd)
+    (tmp_path / 'pidof_sh').write_text('11\n')
+    r = _wd_stop_in_fake(tmp_path, state='watching')
+    assert 'watchdog_stopped' in r.stdout, r.stderr
+    assert [k.rsplit(' after', 1)[0] for k in _kills(tmp_path)] == (['kill -9 11'] if hit else [])
+
+
+WD_TEXT = (REPO / 'goggles-mods/dist/natartos_watchdog.sh').read_text(encoding='utf-8')
+
+
+def _case_pattern(func):
+    m = re.search(func + r'\(\) \{.*?case "\$\(cmdline "\$[p1]"\)" in (\S+)\)', WD_TEXT, re.S)
+    assert m, func
+    return m.group(1)
+
+
+@needs_sh
+@pytest.mark.parametrize('func, cmd, hit', [
+    ('inject_loops', b'sh /vendor/natartos/inject.sh', True),
+    ('inject_loops', b'sh/vendor/natartos/inject.sh', True),
+    ('inject_loops', b'sh -c cat /vendor/natartos/inject.sh', False),
+    ('is_watchdog', b'sh /data/local/tmp/natartos_watchdog.sh', True),
+    ('is_watchdog', b'sh/data/local/tmp/natartos_watchdog.sh', True),
+    ('is_watchdog', b'sh -c cat /data/local/tmp/natartos_watchdog.sh', False),
+])
+def test_watchdog_patterns_match_glued_or_with_a_separator(tmp_path, func, cmd, hit):
+    f = tmp_path / 'c'
+    f.write_bytes(cmd)
+    script = f'case "$(cat {f.as_posix()})" in {_case_pattern(func)}) echo hit;; *) echo miss;; esac'
+    r = subprocess.run([find_sh(), '-c', script], capture_output=True, text=True, timeout=30)
+    assert r.stdout.strip() == ('hit' if hit else 'miss')
+
+
+@needs_sh
 def test_wd_stop_does_not_wait_when_every_watchdog_pid_is_gone(tmp_path):
     (tmp_path / 'proc' / '17').mkdir(parents=True)
     (tmp_path / 'proc' / '17' / 'cmdline').write_bytes(b'sh\0/data/local/tmp/natartos_watchdog.sh\0')

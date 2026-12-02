@@ -41,11 +41,12 @@ log() { echo "$(date '+%H:%M:%S') $1" >> "$LOG"; }
 # The command line as the shell's command substitution of cat gives it: the NUL bytes between the words are
 # dropped, so `sh /x/inject.sh` arrives as `sh/x/inject.sh`. No tr here: toybox tr on the goggles spins
 # forever when the process exits between the open and the read (live gate 4, 2026-12-02). Every pattern
-# below needs no separator: `sh` glued to the path, the path at the very end.
+# below needs no separator: `sh` glued to the path, the path at the very end. Glued is not yet checked on
+# the goggles' sh, so each pattern also accepts one separator character there (`sh?/path`).
 cmdline() { cat "$PROC/$1/cmdline" 2>/dev/null; }
 
 is_watchdog() {
-    case "$(cmdline "$1")" in *sh/*/natartos_watchdog.sh) return 0;; esac
+    case "$(cmdline "$1")" in *sh/*/natartos_watchdog.sh|*sh?/*/natartos_watchdog.sh) return 0;; esac
     return 1
 }
 
@@ -74,7 +75,7 @@ rx() {
 inject_loops() {
     for p in $(pidof sh); do
         [ "$p" = "$$" ] && continue
-        case "$(cmdline "$p")" in *sh/vendor/natartos/inject.sh) echo "$p";; esac
+        case "$(cmdline "$p")" in *sh/vendor/natartos/inject.sh|*sh?/vendor/natartos/inject.sh) echo "$p";; esac
     done
 }
 
