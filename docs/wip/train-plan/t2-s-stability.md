@@ -168,6 +168,12 @@ own exit and reads the goggles' state before and after.
   train-2 (3 failed on old code). Related: 177 passed (deadman, deploy_guard, bridge_back, stale_bridge,
   model_gate_text) + test_buttons_flag; ruff clean. REQUEST to the lead: name `SHRAMKO_RX_METRICS=1` in
   `docs/agent-map.md` as the measurement switch for the stage 3 / t5-a stage 0 live run)
+- [x] 2d. gate fix G4 (2026-12-02, gates-t2-s-stability-G3-G6.log: 1 failed
+  `test_stock_restore.py::test_deploy_over_an_earlier_receiver_stops_it_before_remount_rw`). Cause: `tests/fake_adb.py`
+  answered `''` to `BRIDGE_PID_CMD`, which stage 2b rightly reads as doubt. Fix in the fake (owner t1-a is train 1,
+  merged; the lead's request from 2b is applied here to make the lane gate pass): the fake prints `pid=` plus the
+  pids of optional `ui['bridge']`, as a real shell does. Product code unchanged. NEG OK (the failing test fails on
+  the old fake); 262 passed across the 12 deploy/fake test files; ruff clean on new and train-2 fake_adb.
 - [ ] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
 - [ ] 3. live run: reproduction attempt, display queue depth
 - [ ] 4. fix of the cause (after stage 1 and the lead's decision)
