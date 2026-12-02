@@ -248,7 +248,7 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
   - `tests/test_watchdog_cgroup_pc.py`: 8 cases; with the deploy/fake_adb test files 186 passed (4 s); ruff
     clean. NEG on `ea08aab` (stage-1 head): NEG OK, 8 failed. `test_blind_stop.py` not re-run (it never
     calls deploy; the fake_adb branch only matches commands with both `/cgroup` and the pid file name).
-- [ ] 3. docs
+- [x] 3. docs (warnings, SECURITY, agent-map line, STATUS; no version bump, no release notes)
 - [x] lead accepts the rule-1 exception, narrowed: section "Lead decisions" D1-D6 (`/acct/cgroup.procs`, own pid, bounded attempts)
 - [ ] review (normal + adversary) SHIP
 - [ ] G8 items 1-5 (lead); item 6 asked in issue #9
@@ -263,3 +263,4 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
   them once in the background while writing the status, and the NEG repo path in the plan fixed to `p132-a`.
 - Stage 2 (p132-a): ~10 replies; most went to finding how fake_adb models the watchdog and which tests pin
   deploy's command list; cheaper: an agent-map line for fake_adb's watchdog attributes and the pinned lists.
+- Stage 3 (p132-a): ~5 replies; most went to reading the doc slices; cheaper: nothing, the stage was small.
