@@ -24,7 +24,7 @@
 
 > **Community team:** macOS, Linux, Goggles 2 / Integra and N3 versions are being built by contributors — [meet the team](#build-it-with-us-the-team) and join.
 >
-> **🤝 Help build it with your AI agent — no programming needed.** A coding agent on a top plan can take [good first issues](https://github.com/AndriiShramko/shramko-goggles-link/labels/good%20first%20issue); a $20 chat plan is enough for [research](https://github.com/AndriiShramko/shramko-goggles-link/labels/research); owners of DJI Goggles 3 can send a [test report](https://github.com/AndriiShramko/shramko-goggles-link/labels/test-on-your-goggles). Every contributor is credited. Start in **[CONTRIBUTING.md](CONTRIBUTING.md#start-here-contribute-with-your-ai-agent)**.
+> **🤝 Help build it with your AI agent — no programming needed.** Every open issue has a level: [$20 chat plan](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+20%24-chat%22) (research, tests on your goggles, translations), [coding agent ~$100](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-100%22), [top-plan agent](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-200%22), [pro](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+pro%22). Every contributor is credited. Start here: **[the guide](https://github.com/AndriiShramko/shramko-goggles-link/discussions/55)** and [CONTRIBUTING.md](CONTRIBUTING.md#start-here-contribute-with-your-ai-agent).
 
 ## Questions this answers
 

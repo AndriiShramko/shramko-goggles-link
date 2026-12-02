@@ -6,12 +6,16 @@ This project is built together with the FPV community. Programmers and non-progr
 
 You do not need to be a programmer. Most work on this project is done by people driving their own AI agent with their own subscription. Pick what fits the plan you already have:
 
-| What you have | What you can take | Labels to look for |
+| What you have | What you can take | Issues |
 |---|---|---|
-| A coding agent on a top plan (Claude Code with the Max plan, or Codex / Cursor / Gemini on their top tier) | Code: fixes, features, tests, ports. Your agent reads the repo, makes the change, runs the tests; you check it and open the pull request. | [`good first issue`](https://github.com/AndriiShramko/shramko-goggles-link/labels/good%20first%20issue), [`code-agent`](https://github.com/AndriiShramko/shramko-goggles-link/labels/code-agent) |
-| A $20 chat plan (Claude Pro, ChatGPT Plus...) or no AI at all | Research from public sources, test reports from your own goggles and PC, ideas, translations, docs. | [`research`](https://github.com/AndriiShramko/shramko-goggles-link/labels/research), [`test-on-your-goggles`](https://github.com/AndriiShramko/shramko-goggles-link/labels/test-on-your-goggles), [`any-ai-plan`](https://github.com/AndriiShramko/shramko-goggles-link/labels/any-ai-plan) |
+| A $20 chat plan (Claude Pro, ChatGPT Plus, Gemini...) or no AI at all | Research from public sources, test reports from your own goggles and PC, translations, docs. | [`level: 20$-chat`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+20%24-chat%22) |
+| A coding agent on a ~$100 plan (Claude Code Max 5x, Cursor Pro+, Codex...) | Unit tests, small fixes, command-line options. Your agent reads the repo, makes the change, runs the tests; you check it and open the pull request. | [`level: agent-100`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-100%22) |
+| A coding agent on a top plan (Claude Code Max 20x or another Ultra-tier plan) | Bigger work: the Mac and Linux versions, support for another goggles model, more languages. | [`level: agent-200`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-200%22) |
+| You know USB, Android/SELinux, H.264 or security review yourself | Protocol, goggles firmware, USB dropouts, codecs, security review. Pull requests on the goggles side go through a separate goggles-safety review. | [`level: pro`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+pro%22) |
 | DJI Goggles 3 and a PC or Mac | A test report on your setup is one of the most useful things you can send: we have one PC and one pair of goggles. | [`test-on-your-goggles`](https://github.com/AndriiShramko/shramko-goggles-link/labels/test-on-your-goggles) |
 | An idea | Open a [feature proposal](https://github.com/AndriiShramko/shramko-goggles-link/issues/new?template=feature_proposal.yml) or post in [Discussions → Ideas](https://github.com/AndriiShramko/shramko-goggles-link/discussions/categories/ideas). | [`feature proposal`](https://github.com/AndriiShramko/shramko-goggles-link/labels/feature%20proposal) |
+
+The step-by-step guide with ready prompts, for people who have never sent a pull request: [Start here: help with your AI agent, even if you are not a programmer](https://github.com/AndriiShramko/shramko-goggles-link/discussions/55).
 
 How to do it, step by step:
 
