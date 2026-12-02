@@ -1,0 +1,195 @@
+# T2-A pipeline: capture and encode on the GPU that owns the screen, no internal queues
+
+Branch `t2-a-pipeline` from the T2 contract commit (`train-2`). Read `00-common.md` first (T2 contracts
+6-9). Requirements: R21 (main part), R33 (two GPUs). Release 1.4.0.
+Gate of this lane: G9 `latprobe --target fake` (t2-c stage 1, merged into `train-2` before this lane's
+stage 3). Target: **screen -> send p95 <= 40 ms on the test laptop, measured by G9, not promised**. If
+the target is not reached, the lane reports the measured number and the reason; no text anywhere says
+40 ms until G9 printed it.
+
+## Evidence this lane acts on
+
+- Recon (latency probe, 2026-12-01, fake receiver, test laptop: Intel iGPU owns the 2560x1440 165 Hz
+  screen, the RTX has no output): product 1.2.0 screen -> send **308 / 361 / 433 ms** p50/p95/p99;
+  capture alone (ddagrab -> crop, no scale, no encoder) **32-35 / 44-48 ms**; NVENC itself 4-5 ms.
+- ffmpeg `-debug_ts` (`latency(...)` lines): demux->decode 83-98 ms and decode->filter 97-102 ms.
+  Frames wait in ffmpeg's scheduler queues **before** the scale filter, because `hwdownload` of the
+  full screen + CPU bicubic is slower than ddagrab delivers: ~20 frames of constant delay.
+  `-thread_queue_size 1` does not reach that queue.
+- The GPU-scale variant (`scale_qsv` -> download -> NVENC, passthrough) also measured ~300 ms p50:
+  cause not found (likely the `hwdownload` from the QSV surface). This lane must find it.
+- Load (pipeline recon): `ddagrab -> scale_qsv -> h264_qsv` costs 0.20-0.26 cores and leaves the RTX to
+  the game; product CPU path 1.55-2.0 cores; CPU scale +15 ms/frame for 3440x1440.
+- `AccessUnitSplitter` releases AU N only when the AUD of N+1 arrives: +1 frame (10 ms at 100 fps).
+- Train 1 learned (`docs/wip/train-1-fix.md`): `-fps_mode passthrough` with ddagrab microsecond
+  timestamps made ffmpeg print "non monotonically increasing dts" and block on its full stderr pipe;
+  1.3.0 uses `-fps_mode vfr`, `StderrTail` drains stderr, `STALL_S` 5 s watchdog restarts; a display
+  that the power plan turned off makes ddagrab fail (`KeepAwake` holds the display; `BetterCapture`
+  re-probes ddagrab every 60 s while on gdigrab). Raw H.264 carries no capture time, so a slow drain
+  with an empty queue is invisible to `FreshQueue` and only `PileUpGuard` cuts it after 6 s.
+  None of this may regress: every stage below keeps tests `test_sender_stall`, `test_capture_fallback`,
+  `test_resume_after_pause`, `test_stream_guard`, `test_idle_dim` green.
+- Goggles limits: 1920x1080, <= 100 fps, <= 60 Mbit/s CBR, VBV 1-2 frames, IDR <= 1 MiB, 1 reference.
+
+## Entry points (lines at train-1 `bda5d4d`; re-find by name on the T2 base)
+
+| What | Where |
+|---|---|
+| ffmpeg command: capture, `hwdownload`, CPU scale, `-fps_mode vfr` | `eyepiece-pc/eyepiece_pc.py` `encoder_command` (128) |
+| Encoder args (CBR, VBV, AUD, keyframes) | `eyepiece_pc.py` `_encoder_args` (89) |
+| Probe, error lines, encoder skip by adapter name | `probe` (166), `error_lines` (180), `encoder_possible` (192), `_adapter_names` (200) |
+| Candidate list | `working_pipelines` (233), constants `CAPTURES` / `ALL_CAPTURES` (43-48) |
+| Fallback and re-probe | `fallback_note` (263), `BetterCapture` (275) |
+| Keep display awake, stderr drain | `KeepAwake` (307), `StderrTail` (358) |
+| Drop-old queue, pile-up guard | `FreshQueue` (409, `pick` 452), `PileUpGuard` (488) |
+| ffmpeg stdout reader, AU split, pts | `encoder_reader` (583); `annexb.AccessUnitSplitter` (69), `annexb.PtsClock` (50) |
+| Length-prefixed demux already in the repo (from PR #12, JF-Belanger) | `eyepiece-pc/flvdemux.py` `FlvDemuxer` (22), `NativeDemuxer` (104); tests `tests/test_flvdemux.py` |
+| Send loop, stats, stall watchdog | `session` (673), `stats_tail` (664) |
+| Retry and pipeline walk | `run` (818), `_run` (837), `_stream_pipelines` (884), `_stream_one` (906) |
+| Options | `parse_args` (961) |
+| Sender self-test (G2) | `eyepiece-pc/selftest.py` |
+| Recon tools to adapt (our own code) | `U:/Temp/goggles-video/recon-1201/L4b/debugts.py`, `rawcap.py`; `L4a/bench.py` |
+
+## Stages
+
+1. **Pipeline probe script** (by spec). Commit `scripts/pipeline_probe.py`: runs one product pipeline
+   (`encoder_command` output, or a `Pipeline` from contract 6) for N seconds with `-debug_ts`, prints
+   AU rate, stderr bytes, the `latency(...)` breakdown per stage (p50/p95: demux->decode,
+   decode->filter, filter->enc, enc), CPU per frame and GPU temperature (NVML through t2-b's
+   `gpu_probe.gpu_temps()` when merged, else `nvidia-smi --query-gpu=temperature.gpu` once a second).
+   Output to a file, one summary line to the console. This is the tool for stages 2-5; it replaces the
+   three scratch scripts of the train-1 fix round.
+   Ready: `tests/test_pipeline_probe.py` parses a recorded `-debug_ts` sample (committed fixture,
+   trimmed from `debugts-h264_nvenc-passthrough.txt`) into the expected per-stage p50 (decode->filter
+   97-102 ms in the sample). Fails if the parser drops the `latency(...)` lines. A second fixture with
+   no `latency(...)` lines -> the parser reports `no stage data`, never a p95; the script exits non-zero
+   when the stage lines expected for the command shape (lavfi input: demux->decode->filter; source
+   filter in one graph: filter->enc, enc) are absent.
+2. **Capture never faster than the filter** (think). Find the setting that keeps the pre-filter queue
+   at depth <= 1 on the current CPU path first (cheapest, works on every PC): candidates
+   `ddagrab framerate=<target>` plus `dup_frames=0`, `-filter_threads 1`, `-filter_complex_threads 1`,
+   a single `-filter_complex` graph with `ddagrab` as its source filter instead of `-f lavfi -i ddagrab`
+   (the lavfi input is a demuxer, so its demux->decode->filter queues go away). Measure each with stage 1 and
+   G9 fake; write the decision and the numbers here.
+   Ready: G9 fake A (screen -> send) p95 for the chosen command on the test laptop, recorded next to the
+   1.2.0 baseline row (361 ms p95) and lower than it; stage 1's breakdown for the same command recorded
+   (a missing stage is `no stage data`, never read as "no queue"), and
+   `tests/test_encoder_command.py` pins the chosen command shape (fails if a future edit brings back the
+   demuxer path or a second filter thread).
+3. **Zero-copy path on the screen owner** (think). When the adapter that owns the chosen monitor has an
+   encoder: Intel `ddagrab -> hwmap=derive_device=qsv -> scale_qsv=1920:1080:format=nv12 -> h264_qsv`
+   (`low_delay_brc 1`, `async_depth 1`, `look_ahead 0`, CBR, VBV per preset); NVIDIA owner
+   `ddagrab -> hwmap=derive_device=cuda -> scale_cuda -> h264_nvenc` (`p1 ull`, `delay 0`,
+   `zerolatency 1`); AMD owner `ddagrab -> scale (d3d11) -> h264_amf` (`usage ultralowlatency`). Find
+   why the recon's GPU-scale variant measured ~300 ms (expected: `hwdownload` from the QSV surface or
+   `async_depth` default 4) and remove it. Letterbox (21:9 -> 16:9) with `pad` on the GPU filter, never
+   a CPU pad.
+   Ready: G9 fake on the test laptop for the Intel path: p95 printed; `tests/test_encoder_command.py`
+   cases for each owner vendor (command text: no `hwdownload` before the scale, `async_depth 1`).
+   Not provable on the test laptop: the NVIDIA-owner and AMD-owner paths (no such screen owner here; a
+   MUX switch to the RTX is not tried by agents). Those two stay "built, not measured" and are
+   tried live only by a contributor (see below).
+4. **Owner without encoder** (by spec). Screen owner has no usable encoder (or t2-b's plan says "not on
+   the game's GPU" and the owner is the game's GPU): scale on the owner, download only 1080p nv12
+   (3 MB instead of 15-20 MB a frame), encode on the other adapter. Recon measured 0.8-1 core.
+   Ready: G9 fake p95 for `scale_qsv -> hwdownload(1080p nv12) -> h264_nvenc` on the test laptop;
+   command test as in stage 3.
+5. **AU released when complete** (think). Replace the "wait for the next AUD" rule: ffmpeg writes FLV
+   (`-f flv -flvflags no_duration_filesize`) and `flvdemux.FlvDemuxer` yields one tag = one AU with its
+   timestamp, so an AU leaves as soon as its last byte is read. Decide between FLV (in repo, tested, no
+   new dependency) and PyAV (in-process, but a new 30 MB dependency in the onefile build); default FLV.
+   The FLV timestamp must be the capture time on a clock shared with `perf_counter`; never anchor it
+   at the read time of the first AU (that hides the first frame's whole capture -> read delay, ~300 ms
+   on 1.2.0, from every later pts and from `FreshQueue`'s age). ddagrab stamps frames with the DXGI
+   frame time (QPC), the clock of `perf_counter` on Windows: keep it with `-copyts` (no rebasing to 0)
+   and verify once with `pipeline_probe` (marker shown at a known `perf_counter` time vs the FLV
+   timestamp of the frame that carries it; record the measured offset here). If it does not match
+   within 2 ms, the fallback anchor is `perf_counter` taken right before ffmpeg is spawned plus
+   ffmpeg's own first-frame timestamp offset: it can only over-state age (startup counted), never
+   under-state it; the mode used is logged once. FLV timestamps are 1 ms steps: `PtsClock` keeps them
+   unique. Use it as `pts` (contract 7) and as the AU age in `FreshQueue`,
+   which closes the train-1 gap "slow drain with an empty queue is invisible". `PileUpGuard` stays.
+   Raw Annex-B mode stays selectable (`--framing annexb`) for one release.
+   In the same stage, contract 10 wiring: the session sends `ep_protocol.ping_msg` once a second,
+   feeds PONGs to `latency.ClockFit` and `EP_FRAME`s to `latency.FrameJoin` in `reader_loop` (both from
+   t2-c's early merge), fills the four stats keys and prints the 3 s line `capture->push p95 N ms (+ up
+   to ~30 ms panel, not measured)` ("measuring clock" until the fit is trusted).
+   Send-side IDR cap (R22, goggles limit 1 MiB): an AU larger than 1 MiB is never sent. It is dropped
+   with one log line, the following AUs up to the next IDR that fits are dropped too (they reference
+   it), a 10 % bitrate step-down is requested (stage 7 restart inside the session; through
+   `autotune.step_down` when present, else the sender's own -10 %), and `stats['idr_over_cap']` counts
+   the events.
+   Ready: `tests/test_au_framing.py`: (a) FLV bytes fed in 1-byte, 7-byte and whole chunks -> each AU
+   yielded at the end of its tag, before any byte of the next tag; (b) one IDR split in two reads with a
+   pause -> one AU, not two (the race found in PR #13); (c) a capture time 3 periods old -> dropped by
+   `FreshQueue` with an empty queue (fails on the old code: age there is "time since it left ffmpeg");
+   (d) fake ffmpeg whose first AU arrives 300 ms after its capture timestamp -> that AU's age is
+   300 +-2 ms and `FreshQueue` drops it (fails with a first-AU anchor, which gives age 0); (e) a
+   1.2 MiB IDR from fake ffmpeg -> zero bytes of it reach the fake receiver, a step-down is requested,
+   `idr_over_cap` = 1. `tests/test_latency_stats.py`: fake receiver with a known clock offset and 12 ms
+   receive -> push delay -> session stats `lat_c_p95_ms` 12 +-0.2 and the 3 s line printed.
+   G2 PASS with FLV framing. G9 fake p50 drops by about one frame against stage 4 (record both).
+6. **Capture backend interface** (by spec, contract 6). New `eyepiece-pc/capture_base.py`
+   (`Pipeline`, `CaptureBackend` protocol: `candidates(analysis) -> [Pipeline]`, `command(pipeline,
+   options) -> argv`, `framing`), `eyepiece-pc/capture_win.py` (ddagrab, gdigrab, the commands of stages
+   2-4). `working_pipelines` and `BetterCapture` walk `CaptureBackend.candidates`. The darwin branch keeps
+   calling the macOS code exactly as on the base (the PR #13 helper and avfoundation); train M moves it
+   into `capture_mac.py` (owned by m-a) against this interface. Linux: x11grab/kmsgrab stays as on the base.
+   Ready: `tests/test_capture_backend.py`: a fake backend with two candidates, the first failing its
+   probe -> the second streams, `fallback_note` names the first one's first error line; existing tests
+   unchanged and green.
+7. **Plan from t2-b** (by spec, contract 8). `_run` asks `autotune.plan(analysis, options)` for the
+   ordered candidates and the encoder numbers (fps, Mbit/s, VBV frames, keyframe seconds, scaler) when
+   `autotune` is importable; otherwise the stage-6 default order. A step-down request from autotune
+   (`plan.step_down()`) restarts the pipeline inside the same session (socket kept, `EP_STREAM` sent
+   again with the new fps), never as `lost`.
+   `parse_args` (t2-a's file) gains the contract 9 options `--preset latency|fps|quality`, `--monitor
+   <n|name>`, `--list-monitors`, `--tune-full`, `--tuning-json` (passed to `autotune`; without it:
+   `--list-monitors`/`--tuning-json` print "autotune not available" and exit 2) and the contract 14
+   options `--latprobe <seconds>`, `--latprobe-dir <dir>` (record sent AUs with send times, PONGs,
+   `EP_FRAME`s; stop after the seconds through the normal `on_stop` path).
+   Ready: `tests/test_step_down.py`: fake ffmpeg + fake receiver, a step-down at 2 s -> one receiver
+   connection for the whole run, `EP_STREAM` fps 100 then 50, no `GogglesLost`.
+   `tests/test_sender_options.py`: each of the seven options parses and reaches `autotune.Options` /
+   the run dir writer; `--latprobe 2` with fake ffmpeg + fake receiver ends after 2 s, the run dir holds
+   AUs, PONGs and `EP_FRAME`s, and `on_stop` was called once.
+8. **G9 on every pipeline** (by spec). Run G9 fake for each pipeline that opens on the test laptop
+   (CPU path, Intel zero-copy, owner-scale + NVENC, x264 50 fps), 20 s each, idle and under
+   `scripts/gpuload.py` (t2-b's early merge, with the preset table of t2-b stage 5), GPU temperature logged. Table here: p50/p95/p99, send fps, repeats,
+   CPU cores, GPU temp. The lane is done when the default pipeline of each preset has a measured row.
+   Ready: the table exists with numbers printed by G9; a pipeline above 40 ms p95 is marked so, with the
+   stage-1 breakdown of where the time goes.
+
+## Negative control
+
+`python -X utf8 "$HOME/.claude/skills/limit-safe-work/scripts/neg_control.py" --repo C:/dev/shramko-goggles-link --ref <T2 base> --files eyepiece-pc/eyepiece_pc.py eyepiece-pc/annexb.py eyepiece-pc/flvdemux.py -- python -X utf8 -m pytest -q tests/<test file>`
+must print `NEG OK`. Tests of new modules (`capture_base.py`, `capture_win.py`, `pipeline_probe.py`)
+fail on the base only by import; each such test also carries one behaviour assertion that a stub would
+fail (for example stage 5 (c) uses the base `FreshQueue`), so it proves behaviour, not only presence.
+Keep the old API importable (`AccessUnitSplitter`, `encoder_command` signature) so the train-1 tests
+still run against the new code.
+
+## Live gate items for the lead (G8, G9)
+
+1. G9 `--target goggles` 60 s per preset default pipeline: screen -> push p95 logged per segment
+   (A from G9 fake, B and C from t2-c's clock fit).
+2. 10 min desktop on the zero-copy Intel path: `send_fps` 100 +-2 (or the desktop rate if lower: the
+   desktop at 165 Hz delivered 55-71 new frames a second in the recon; record it), no stall line.
+3. `scripts/gpuload.py` 90 s on the RTX while streaming on the Intel path: send fps unchanged within 5 %,
+   the game-side GPU load not reduced by the stream (log NVENC 0 % on the RTX), no catch-up after.
+4. Display turned off by the power plan is impossible while streaming (`KeepAwake`); lock screen
+   (Win+L) 30 s -> fallback note, back to ddagrab within 60 s after unlock.
+5. Idle dim and resume still work with FLV framing (train-1 D10 scenario, `--idle-minutes 0.25`).
+
+## Needs the owner or a contributor
+
+- Owner: nothing for this lane (the camera session belongs to t2-c).
+- Contributor: a PC whose screen is driven by an NVIDIA or AMD GPU (desktop or MUX laptop) runs
+  `scripts/pipeline_probe.py` and `latprobe --target fake` once and posts the summary lines (requested
+  in the T2 release candidate notes; until then those paths ship as "built, not measured").
+
+## Status
+- [ ] 1 pipeline probe  - [ ] 2 no pre-filter queue  - [ ] 3 zero-copy owner path  - [ ] 4 owner scale + other encoder
+- [ ] 5 AU when complete (FLV)  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
+
+## Cost notes
