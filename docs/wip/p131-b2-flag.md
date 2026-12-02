@@ -37,7 +37,13 @@ H6/H7 (finger, power button during the picture) are not done.
   uninstall_unfinished_stop, blind_stop: 227 passed; ruff on the 7 files: All checks passed. NEG (ref `train-131`,
   the 3 code files, `tests/test_buttons_flag.py`): `NEG OK`, 10 failed, 1 passed on the old code (the passing one is
   the "with -b, BUTTONS_HELD" guard, which the old code also met).
-- [ ] 2. Docs: warnings, README, FAQ, SECURITY, STATUS, agent-map.
+- [x] 2. Docs: `docs/warnings.md`, `README.md`, `docs/FAQ.md`, `SECURITY.md`, `docs/STATUS.md`, `docs/agent-map.md`:
+  experimental, off by default, the key; checked from the PC with simulated presses; not tried: finger and power
+  button during the picture; "about 15 seconds" after Back; 1.3.1 without the key holds no buttons (leave them
+  alone). SECURITY's "checked on real goggles before release" sentence replaced (no longer true). Test
+  `test_button_behaviour_sentences_carry_the_not_yet_tried_mark` now asks each behaviour paragraph for the key,
+  "experimental", "not yet tried" and "power button" (it caught one unmarked paragraph in warnings.md). NEG (ref
+  `train-131`, the 4 pages, `-k not_yet_tried`): `NEG OK`, 4 failed on the old pages.
 - [ ] 3. Gates G4 (touched), G5, G6.
 
 ## Cost notes

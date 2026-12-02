@@ -213,9 +213,12 @@ BEHAVIOUR = ('belong to the receiver', 'swallows the 5D', 'Back on the goggles e
 
 @pytest.mark.parametrize('page', ['README.md', 'docs/warnings.md', 'docs/FAQ.md', 'SECURITY.md'])
 def test_button_behaviour_sentences_carry_the_not_yet_tried_mark(page):
-    """Review b r1 #3. The lead removes the mark (and this test) once G8 H2-H5 confirm it on real goggles."""
+    """Review b r1 #3, since lane b2: every button/Back behaviour paragraph names the key --goggles-buttons, says
+    it is experimental and says what is not yet tried (finger, power button during the picture: G8 H6/H7)."""
     text = (Path(__file__).resolve().parent.parent / page).read_text(encoding='utf-8')
     hits = [p for p in text.split('\n') if any(b in p for b in BEHAVIOUR)]
     assert hits, page
     for p in hits:
-        assert 'not yet tried on real goggles' in p.lower(), (page, p[:120])
+        low = p.lower()
+        assert '--goggles-buttons' in p and 'experimental' in low, (page, p[:120])
+        assert 'not yet tried' in low and 'power button' in low, (page, p[:120])
