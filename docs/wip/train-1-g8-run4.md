@@ -89,8 +89,25 @@ defect 1 is still there until power-off. `consent.json` is back in place.
 - Item 7 from stock mode after a power cycle (no reboot allowed), the wrong-name case, and the Integra-in-ADB transport line.
 - PC sleep and a pulled cable (not in this run).
 
+## Lead's diagnosis
+
+Cause of defect 1 (defect A of the fix): `WD_STOP` walked over `pidof sh` and gave each `/proc/<pid>/cmdline` to `tr`
+(toybox 0.7.6 on the goggles). One scanned shell (pid 12142) exited after the scanning shell had opened its cmdline
+file and before `tr` read it. From then on every read failed and this `tr` never ended: runnable at about 94 % of one
+core, mostly system time, for 20 minutes, its parent shell waiting on the pipe, no message to the user. Any short-lived
+`sh` can trigger it, and the program makes them itself (every keep-alive and state poll is an `adb shell`); the second
+instance of the program in this run made it likely. The same construct was in `cmdline()` of
+`goggles-mods/dist/natartos_watchdog.sh` and in the `environ` check of `dji_glasses` during deploy. Evidence:
+`06-leftover-12152.txt`, `08-lead-readonly.txt`, `09-lead-cleanup-2.txt`. Fixed on train-1 in b3c8bd3: every scan reads
+with `$(cat ... 2>/dev/null)` inside a `case`, no `tr` on any `/proc` file.
+
+The lead ended the two leftover processes (12152 and 12163) by hand at 05:20 after checking that they were the program's own.
+
 ## Cost notes
 
 - g8-run4: most turns went to the abrupt-run harness and to the recovery after the Ctrl+C that did not arrive. A shared
   live helper in the repo (start/close/kill/ctrlc that clears the inherited Ctrl+C flag, and refuses to start while
   another instance lives) would have saved about 5 turns and avoided the rule (a) break.
+- fix of gate 4 (A-E): most turns went to finding every place that names a return time (FAQ and SECURITY.md were not in
+  the brief) and to the slow shell-harness runs (about 80 s each); a list of files that carry user-facing timing would
+  have saved two turns.
