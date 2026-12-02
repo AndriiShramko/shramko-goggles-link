@@ -54,6 +54,14 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
     goggles (adb error on its echo, D3 adoption) would leave the watchdog writing nothing and the PC now writing
     nothing too (RECOVERY); not taken as an exception, because the PC cannot tell "no file" from "file used and
     the write did not take" without a new state, and the second is the very double write of this finding
+  - [x] 11.2 (minor, real) `UninstallFailed` said "the watchdog ... was left to finish it" also when the stop had
+    already ended it (or it had acted and exited). Fix: `stop_receiver` returns 'finished' / 'ended' (the
+    watchdog did its stop or was ended: nobody acts any more) / 'left' (it stopped before ending the watchdog);
+    `uninstall` says "left to finish it" only for 'left', for 'ended' "no watchdog runs on the goggles any more"
+    + RECOVERY. Tests in `tests/test_single_writer.py` (2 more; NEG OK vs `527ffa2`: 2 fail)
+  - [x] 11.3 gates: whole `tests/` 257 passed (1:43), ruff all checks passed, G3 rc 0 (`window_closed` PASS, no
+    traceback), review file `test_t1d_round4.py` 2 passed
+  - [ ] 11.4 live smoke r4: PENDING, a separate stage after the next independent review (no live runs here)
 
 ## 8. Live smoke after the adversary fixes (from source)
 
@@ -211,3 +219,4 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
 - adversary round 4 t1-d (02.12, ~16 turns): most went to the lane's whole tests/ run (1:33) and reading the
   stop/uninstall region again. Cheaper: a short map of stop_receiver's outcomes (who owes the restore after each
   step) in this file. Tests: C:/dev/ggl-wt/review/test_t1d_round4.py (2 FAIL = open, 1 major + 1 minor).
+- round-4 fix t1-d (02.12, ~14 turns): most went to the whole tests/ run (1:43) and G3; the fixes were 7 edits. Cheaper: run tests, ruff and G3 in one command from the start (ruff only as python -m ruff here).

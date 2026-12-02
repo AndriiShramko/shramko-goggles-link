@@ -923,14 +923,17 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
     (read-before-write: after the watchdog it reads enforcing and writes nothing). When the watchdog did
     not finish it is ended first (one SELinux writer at a time), else its files are cleared last.
     receiver_started goes False only after the stop, so a close during the stop still sends the request.
-    Never raises (it runs in a finally). Safe to call more than once. Returns True only when every step
-    ran and no SELinux restore is still owed (--uninstall removes the watchdog's files only then)."""
-    finished = False
+    Never raises (it runs in a finally). Safe to call more than once. Returns 'finished' when every step
+    ran and no SELinux restore is still owed (--uninstall removes the watchdog's files only then), else
+    'ended' when this stop already ended the watchdog (nobody restores: power cycle), else 'left' (it
+    stopped before ending the watchdog, which keeps its files and acts on its own timers)."""
+    finished = 'left'
     try:
         model_gate(adb)
         by_watchdog = restore_selinux and stop_by_watchdog(adb, log=log)
         if not by_watchdog:
             stop_watchdog(adb)
+        finished = 'ended'      # the watchdog did its stop and exited, or it was ended: nobody acts any more
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         log('      bridge stopped')
         restore_stock_ui(adb, log=log, warn=warn)
@@ -939,7 +942,8 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
         if by_watchdog:
             stop_watchdog(adb)
         SESSION['receiver_started'] = False
-        finished = not (restore_selinux and SESSION['selinux_wrote'])
+        if not (restore_selinux and SESSION['selinux_wrote']):
+            finished = 'finished'
     except VendorRefused as e:
         SESSION['receiver_started'] = False      # not a Goggles 3: nothing of ours to stop there
         log(f'      receiver not stopped: {e}')
@@ -967,7 +971,7 @@ def uninstall(adb, log=print):
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
     wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
     take_guard(adb, sums['natartos_watchdog.sh'], log=log)
-    stopped = False
+    stopped = 'left'
     try:
         if not permissive_guarded(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
@@ -982,11 +986,15 @@ def uninstall(adb, log=print):
             vendor_readonly(adb, log=log)
     finally:
         stopped = stop_receiver(adb, log=log, stays_on=False)       # uninstall's log is the console already
-    if not stopped:
+    if stopped == 'left':
         # Round-3 review: the watchdog may still owe the SELinux restore; removing its pid file would make it
         # exit without acting. Its files stay, it acts on its own timers once this process is gone.
         _recovery(log, None, 'The receiver stop did not finish; the watchdog on the goggles was left to finish it.')
         raise UninstallFailed('the receiver stop did not finish; the watchdog files were left on the goggles')
+    if stopped == 'ended':
+        # Round-4 review: the watchdog was ended already, nobody restores SELinux: only the power cycle helps.
+        _recovery(log, None, 'The receiver stop did not finish and no watchdog runs on the goggles any more.')
+        raise UninstallFailed('the receiver stop did not finish; the goggles need a power cycle')
     adb.shell(f'cd {TMP} && rm -f {" ".join(wd_files)}')
     left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
                      + ' 2>/dev/null')

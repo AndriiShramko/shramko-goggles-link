@@ -38,6 +38,37 @@ def test_after_the_watchdog_write_did_not_read_back_the_pc_writes_nothing():
     assert dg.SESSION['blocked'] and any('RECOVERY' in ln for ln in lines)
 
 
+def test_uninstall_failed_text_after_the_watchdog_write_did_not_take_claims_no_watchdog():
+    adb = armed()
+    enforcing_write_sticks_not(adb)
+    lines = []
+    with pytest.raises(dg.UninstallFailed):
+        dg.uninstall(adb, log=lines.append)
+    assert not any('left to finish it' in ln for ln in lines) and any('RECOVERY' in ln for ln in lines)
+
+
+def test_uninstall_failed_text_when_the_pc_ended_a_stuck_watchdog_and_its_restore_failed():
+    """The watchdog does not finish (ended by stop_watchdog), then the PC's own restore hits an adb error."""
+    adb = armed()
+    adb.wd_stuck = True
+    orig = adb.shell
+    state = {'ended': False, 'failed': False}
+
+    def shell(cmd, check=False, timeout=60):
+        if 'echo watchdog_stopped' in cmd and 'sync' in adb.calls:
+            state['ended'] = True
+        elif state['ended'] and not state['failed'] and cmd.startswith('busybox devmem'):
+            state['failed'] = True
+            raise RuntimeError('adb timeout')
+        return orig(cmd, check=check, timeout=timeout)
+    adb.shell = shell
+    lines = []
+    with pytest.raises(dg.UninstallFailed):
+        dg.uninstall(adb, log=lines.append)
+    assert state['failed'] and adb.watchdog is None and not adb._enforcing()
+    assert not any('left to finish it' in ln for ln in lines) and any('RECOVERY' in ln for ln in lines)
+
+
 def test_after_the_watchdog_restored_the_pc_reads_enforcing_and_writes_nothing():
     adb = armed()
     lines = []
