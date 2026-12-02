@@ -189,7 +189,8 @@ still run against the new code.
   in the T2 release candidate notes; until then those paths ship as "built, not measured").
 
 ## Status
-- [ ] 1 pipeline probe  - [ ] 2 no pre-filter queue  - [ ] 3 zero-copy owner path  - [ ] 4 owner scale + other encoder
+- [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [ ] 2 no pre-filter queue  - [ ] 3 zero-copy owner path  - [ ] 4 owner scale + other encoder
 - [ ] 5 AU when complete (FLV)  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
 
 ## Cost notes
+- stage 1: most turns went to reading the recon sample for real stage names; the plan should name ffmpeg's printed labels.
