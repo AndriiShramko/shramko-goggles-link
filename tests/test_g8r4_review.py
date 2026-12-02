@@ -97,6 +97,29 @@ def test_watchdog_patterns_match_glued_or_with_a_separator(tmp_path, func, cmd, 
     assert r.stdout.strip() == ('hit' if hit else 'miss')
 
 
+DOCS = ['README.md', 'SECURITY.md', 'docs/FAQ.md', 'docs/releases/1.3.0.md', 'docs/warnings.md']
+
+
+def _sentences(path):
+    t = re.sub(r'\s+', ' ', (REPO / path).read_text(encoding='utf-8'))
+    return re.split(r'(?<=[.!?])\s', t)
+
+
+def test_a_pc_crash_is_not_put_with_the_killed_process():
+    """A PC crash is the lost-link case (about a minute), not tried live; only a killed process took ~24 s."""
+    bad = [f'{p}: {s[:160]}' for p in DOCS for s in _sentences(p)
+           if 'half a minute' in s and re.search(r'crash', s, re.I)]
+    assert bad == []
+
+
+def test_unmeasured_cases_are_not_called_measured():
+    """Measured live: closed window, killed program, lost link. Not: pulled cable, sleeping PC, PC crash."""
+    bad = [f'{p}: {s[:160]}' for p in DOCS for s in _sentences(p)
+           if re.search(r'measured', s, re.I) and re.search(r'pulled cable|cable pulled|sleeping PC|crash', s)
+           and not re.search(r'\bnot\b', s)]
+    assert bad == []
+
+
 @needs_sh
 def test_wd_stop_does_not_wait_when_every_watchdog_pid_is_gone(tmp_path):
     (tmp_path / 'proc' / '17').mkdir(parents=True)

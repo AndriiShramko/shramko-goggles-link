@@ -103,6 +103,18 @@ with `$(cat ... 2>/dev/null)` inside a `case`, no `tr` on any `/proc` file.
 
 The lead ended the two leftover processes (12152 and 12163) by hand at 05:20 after checking that they were the program's own.
 
+## Adversary findings on the gate-4 fix (02.12, no live run)
+
+- [x] WD_STOP ended its wait as soon as any pid in W (a watchdog comsub fork) exited: now waits while any lives
+  (e933383, tests/test_g8r4_review.py).
+- [x] Anchored cmdline patterns assumed glued words: WD_STOP, inject_loops and is_watchdog also accept one separator
+  character (`sh?/path`) (6bf679a; SHA256SUMS updated).
+- [ ] Probe coverage: C:/dev/ggl-wt/workflows/tools/probe_readers.sh (outside the repo) now also probes `read` on
+  /proc/<pid>/io, prints how `$(cat cmdline)` joins words, and stress-runs pidof, busybox pkill and ps|while read
+  against short `sh -c :` processes. Open: only the live smoke settles it; GLUED and no SPINS line are release
+  conditions.
+- [x] Texts: a PC crash moved to the lost-link group, unmeasured cases no longer called measured.
+
 ## Cost notes
 
 - g8-run4: most turns went to the abrupt-run harness and to the recovery after the Ctrl+C that did not arrive. A shared
@@ -113,3 +125,6 @@ The lead ended the two leftover processes (12152 and 12163) by hand at 05:20 aft
   have saved two turns.
 - review of the gate-4 fix: most turns went to faking WD_STOP's kill/sleep/state in a shell and to listing every
   /proc reader by hand; a test helper that runs WD_STOP against a fake /proc with recorded kills would have saved two.
+- adversary round on the gate-4 fix: most turns went to the full suite (about 110 s, run twice) and to fitting the
+  separator pattern to a regex in the adversary's test (\S+ rules out a space, so `sh?/path` instead of `sh\ /path`); a
+  note in the brief that shell patterns are parsed by tests as one word would have saved one turn.
