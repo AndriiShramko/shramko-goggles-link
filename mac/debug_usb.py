@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only USB debug for the Mac port: shows each interface/endpoint and tries the DUML
-handshake on every link, printing errors instead of hiding them. Changes nothing on the goggles."""
+handshake on every Goggles 3 link, printing errors instead of hiding them. Other models get no handshake.
+Changes nothing on the goggles."""
 import sys, time, traceback
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +33,10 @@ for link in g._each_open_link():
     print('\n== link', link.label)
     try:
         g._drain(link)
+        code = g._classify(link)        # not known as zv902: at most the identity request (device-safety rule 2)
+        if code != 'zv902':
+            print('  not DJI Goggles 3 (%s) - no handshake sent' % (code or 'no identity'))
+            continue
         for i, pkt in enumerate(plan['handshake'][:3]):
             n = link.write(pkt)
             time.sleep(0.1)
