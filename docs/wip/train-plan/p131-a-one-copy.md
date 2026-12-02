@@ -108,9 +108,10 @@ the base it fails on import, which counts; additionally state in Status that the
 ## Status
 
 - [x] 1. guard module + tests, NEG (8d2abcf): `tests/test_instance_guard.py` 12 passed, 1 skipped (POSIX-only) on Windows; ruff clean. NEG OK vs train-131 (module absent, import error). Plain O_EXCL lock-file variant of `acquire`: stale-lock test `test_second_copy_gets_none_and_a_killed_copy_frees_the_guard` FAILED (variant run once, discarded). API beyond contract 1: keyword args `acquire(name, log=None, kernel32=None)`, `wait_free(timeout_s, on_wait, name, log, poll_s, sleep, clock)`; stage 2 should pass `log=log_only`. CreateMutexW failure other than access denied, or WAIT_FAILED, = another copy (None) with a log line.
-- [ ] 2. launcher placement, rc 3, texts + tests, NEG
+- [x] 2. launcher placement, rc 3, texts + tests, NEG: `take_instance_guard(argv)` in `main()` right after `start_log()` + `--version`, before `--restore-usb`/`--selfcheck` (moved below it) and any `deploy`/`winpnp`; `run()` rc 3 = no report hint, no Enter, 10 s sleep only with its own console. `notices.ALREADY_RUNNING`, `UNINSTALL_WAITS`, `BUSY_OTHER_MODE` (contract 4 words, wrapped to 80 columns; `tests/test_notices.py::test_format_works` now passes `mode=`). Uninstall time-out/Ctrl+C prints nothing beyond `UNINSTALL_WAITS` (log line only), rc 3. `tests/test_launcher_131.py` 15 passed; 15 launcher-related test files 237 passed; ruff clean. NEG OK vs train-131 (10 of 15 fail on base; the 5 that pass are the no-guard modes and rc 1 regression checks).
 - [ ] 3. wiring of B and C + tests, NEG
 - [ ] G3, G4 (own files), G5, G6; review `SHIP`
 
 ## Cost notes
 - Stage 1 (lane a): 6 replies; most cost was reading the contract and ownership slices; a ready-made sample of a child-process lock test would have saved one design step.
+- Stage 2 (lane a): 13 replies; most cost was locating main()/run()/contract slices; a line-range index of `main()` in agent-map would save two reads.

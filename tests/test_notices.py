@@ -55,4 +55,4 @@ def test_no_overclaims():
 
 def test_format_works():
     for text in _all().values():
-        text.format(version='1.3.0', url='https://example.invalid/')
+        text.format(version='1.3.0', url='https://example.invalid/', mode='--selfcheck')

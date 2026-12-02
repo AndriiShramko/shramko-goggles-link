@@ -834,6 +834,41 @@ def environment_report():
     return '\n'.join(lines)
 
 
+SECOND_COPY_RC = 3        # contract 5: another copy runs; this one touched nothing
+UNINSTALL_WAIT_S = 600    # Q6: --uninstall waits at most 10 min for the other copy to close
+BUSY_MODES = ('--restore-usb', '--selfcheck', '--scan-report')
+
+
+def take_instance_guard(argv):
+    """Lane p131-a: one running copy per PC. Called once in main(), before the first USB, adb or goggles contact.
+
+    Plain start and the busy modes: take the guard or exit with rc 3. --uninstall: wait (touching nothing) until
+    the other copy is gone, at most UNINSTALL_WAIT_S; Ctrl+C or the time-out = rc 3. The guard (an OS object the
+    kernel frees when this process dies) is kept for the process lifetime; no stop path ever reads it.
+    """
+    import instance_guard
+    import notices
+    mode = next((m for m in BUSY_MODES if m in argv), None)
+    if mode is None and '--uninstall' in argv:
+        mode = '--uninstall'
+    guard = instance_guard.acquire(log=log_only)
+    if guard is not None:
+        return guard
+    log_only('another copy of Shramko Goggles Link holds the one-copy guard; mode: %s' % (mode or 'stream'))
+    if mode == '--uninstall':
+        guard = instance_guard.wait_free(UNINSTALL_WAIT_S, lambda: say(notices.UNINSTALL_WAITS.rstrip()),
+                                         log=log_only)
+        if guard is not None:
+            log_only('the other copy is gone; uninstall goes on')
+            return guard
+        log_only('uninstall: stopped waiting for the other copy (time-out or Ctrl+C)')
+    elif mode is None:
+        say(notices.ALREADY_RUNNING.rstrip())
+    else:
+        say(notices.BUSY_OTHER_MODE.replace('{mode}', mode).rstrip())
+    raise SystemExit(SECOND_COPY_RC)
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] == ['--bind-winusb']:
@@ -855,13 +890,14 @@ def main():
             raise SystemExit('--goggles needs the USB name of the goggles (see --selfcheck)')
         os.environ['SHRAMKO_GOGGLES'] = argv[k + 1]     # read by winpnp.pick_device / Goggles.open
     start_log()
+    if '--version' in argv:
+        say(__version__)
+        return
+    take_instance_guard(argv)            # one copy per PC: decided here, before any USB, adb or goggles contact
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
         raise SystemExit(selfcheck())
-    if '--version' in argv:
-        say(__version__)
-        return
 
     import deploy_goggles3 as deploy
     import eyepiece_pc
@@ -1034,7 +1070,14 @@ def run():
         log_only(traceback.format_exc())
         say('\nUnexpected problem: %s' % e)
     _stop_bundled_adb()
-    if code and sys.argv[1:2] != ['--bind-winusb']:
+    if code == SECOND_COPY_RC and sys.argv[1:2] != ['--bind-winusb']:
+        # contract 5: nothing went wrong here; no report hint, nothing to press; an own window closes by itself
+        if _owns_console():
+            try:
+                time.sleep(10)
+            except KeyboardInterrupt:
+                pass
+    elif code and sys.argv[1:2] != ['--bind-winusb']:
         if LOG['path']:
             say('\nA report of this run was saved here:\n  %s' % LOG['path'])
             say('If it keeps happening, send that file to us: %s' % ISSUES)

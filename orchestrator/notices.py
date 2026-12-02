@@ -58,4 +58,23 @@ To bring the goggles back, in this order:
   4. Contact DJI support.
 """
 
-__all__ = ['ABOUT', 'RECOVERY', 'START', 'UNINSTALL_DONE']
+# Train 1.3.1, contract 4: one running copy per PC. A second copy prints one of these and exits
+# with rc 3; it never touches USB, adb or the goggles.
+ALREADY_RUNNING = """\
+Shramko Goggles Link is already running in another window. This window does
+nothing and closes by itself. To stop the picture, close the other window.
+"""
+
+UNINSTALL_WAITS = """\
+Shramko Goggles Link is still running in another window. Close that window;
+the removal starts here by itself as soon as it is closed.
+"""
+
+# {mode} is filled by the caller: --selfcheck, --restore-usb or --scan-report.
+BUSY_OTHER_MODE = """\
+Shramko Goggles Link is running in another window, so {mode} was not
+started. Close that window first.
+"""
+
+__all__ = ['ABOUT', 'ALREADY_RUNNING', 'BUSY_OTHER_MODE', 'RECOVERY', 'START', 'UNINSTALL_DONE',
+           'UNINSTALL_WAITS']
