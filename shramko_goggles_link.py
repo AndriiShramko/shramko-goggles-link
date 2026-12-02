@@ -103,6 +103,26 @@ def _progress():
         dm.progress()
 
 
+ENABLE_QUICK_EDIT_MODE, ENABLE_EXTENDED_FLAGS = 0x0040, 0x0080
+
+
+def quick_edit_off(kernel32):
+    """Clear conhost's QuickEdit (Windows 10 default): one click into the window starts a selection that
+    blocks every console write of the main thread, the stuck loop stops the keep-alive after 45 s and the
+    goggles' watchdog then ends the stream (gate-5 review). True when the mode was changed."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        h = kernel32.GetStdHandle(-10)                       # STD_INPUT_HANDLE
+        mode = wintypes.DWORD()
+        if not kernel32.GetConsoleMode(h, ctypes.byref(mode)):
+            return False                                     # no console of ours (redirected, pythonw)
+        new = (mode.value | ENABLE_EXTENDED_FLAGS) & ~ENABLE_QUICK_EDIT_MODE
+        return new != mode.value and bool(kernel32.SetConsoleMode(h, new))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def log_only(text):
     """Details for the log file that would only be noise in the window."""
     _progress()
@@ -794,6 +814,7 @@ def main():
         try:
             import ctypes
             ctypes.windll.kernel32.SetConsoleTitleW('Shramko Goggles Link %s' % __version__)
+            quick_edit_off(ctypes.windll.kernel32)
         except Exception:  # noqa: BLE001
             pass
     log_only(environment_report())
