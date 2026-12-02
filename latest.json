@@ -1,6 +1,4 @@
-{"schema": 1, "serial": 2, "latest": "1.3.1", "date": "2026-12-02", "safety": false,
- "fixed": ["Only one copy of the program runs at a time; a second start touches nothing",
-           "The processor encoder (x264) sends one slice per frame in the High profile",
-           "A once-a-day notice when a newer version is out",
-           "Experimental key --goggles-buttons: the goggles buttons are held during the picture"],
+{"schema": 1, "serial": 3, "latest": "1.3.2", "date": "2026-12-03", "safety": false,
+ "fixed": ["The watchdog on the goggles no longer runs inside the group stopped with the goggles USB service",
+           "Before, goggles that left service mode by themselves could stay black until a power cycle"],
  "rollout_percent": 100}
