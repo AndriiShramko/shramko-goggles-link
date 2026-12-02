@@ -1,3 +1,5 @@
+> SUPERSEDED 02.12.2026 by ri-min.md: kept for history, not a plan
+
 # RI-D trial run: the whole chain on public throwaway repos, plus a probe on a throwaway private repo
 
 Lead decisions 02.12 (see `ri-rev3-response.md` "Lead decisions 02.12"): D1 the probe TP runs on a

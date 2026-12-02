@@ -1,3 +1,5 @@
+> SUPERSEDED 02.12.2026 by ri-min.md: kept for history, not a plan
+
 # RI-C watchdog in its own repo, Windows code signing, server audit, "Verify this copy"
 
 Layers 4, 5, 6 of the RI decision and the hand-over of layer 7 to train 3. Read `00-common.md`

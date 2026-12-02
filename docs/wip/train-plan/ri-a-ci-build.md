@@ -1,3 +1,5 @@
+> SUPERSEDED 02.12.2026 by ri-min.md: kept for history, not a plan
+
 # RI-A release integrity: build from `main` in GitHub Actions, publish only after the owner's click
 
 Line RI ("release integrity") protects the ready-made installer from being swapped. Lanes:

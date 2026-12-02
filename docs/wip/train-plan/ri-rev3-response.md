@@ -1,3 +1,5 @@
+> SUPERSEDED 02.12.2026 by ri-min.md: kept for history, not a plan
+
 # RI revision 3: redesign by the lead's rules П1-П7 (answer to `ri-review-2.md`, HOLD)
 
 Source of the rules: vault note "Shramko Goggles Link — ТЗ 01.12, требования и линии", entry 02.12

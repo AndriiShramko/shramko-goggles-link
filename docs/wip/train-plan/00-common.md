@@ -15,7 +15,7 @@ cites a line number, it is a line in `f27650e`.
 | T4 | Integra, Goggles 2, other models, community ports | `t4-a-bridge`, `t4-b-registry-ui`, `t4-c-intake` | 1.6.0 |
 | T5 | 360 video with head tracking, YouTube 360, DeoVR | `t5-a-player`, `t5-b-web360`, `t5-c-partner` | 1.7.0 |
 | M | macOS package: CI build, site for several platforms, testers loop | `m-a-build-ci`, `m-b-site-platforms`, `m-c-testers` | macOS package line `1.0.0` and up (own version) |
-| RI | Release integrity: CI build from `main` with attestation, publication only after the owner's click, files in a private repo, site hands out a short-lived GitHub link, external watchdog in its own repo, server audit (code signing: not in scope until the lead reopens it) | `ri-a-ci-build`, `ri-b-site-link`, `ri-c-watch-sign` | first CI-built Windows release after 1.3.0 (no own version) |
+| RI | Release integrity (R38): CI build from the release tag with a GitHub build attestation, laptop deploys the verified CI file to the unchanged site, SHA-256 in release notes, `docs/VERIFY.md`, scheduled watchdog in the main repo; no owner action, no signing | `ri-min` | first CI-built Windows release after 1.3.0 (no own version) |
 
 Train M runs parallel to T2-T5 (different files; see the ownership tables). Detailed lane files exist
 for T1, T2 (`t2-a-pipeline.md`, `t2-b-autotune.md`, `t2-c-latprobe.md`) and M (`m-a-build-ci.md`,
@@ -243,170 +243,47 @@ into a lane's file while that lane is open.
 4. Every later Windows release that changes common code on the Mac path gets a new Mac candidate; the
    macOS line only moves when the loop passes again.
 
-## Line RI (release integrity), written 2026-12-01
+## Line RI (release integrity), rewritten 2026-12-02
 
-Decision: vault note "Shramko Goggles Link — проект поездов (01.12)", section "Защита готовых пакетов
-от подмены" (seven layers). Lane files: `ri-a-ci-build.md` (layers 1, 2, build side of 5, threat
-model), `ri-b-site-link.md` (layer 3, version list R39), `ri-c-watch-sign.md` (layers 4, 5, 6, layer 7
-handed to T3), `ri-d-trial-run.md` (whole chain rehearsed on throwaway repos before the first real
-release). Fixed: e-mail before download stays mandatory; no ready-made file in the main repo's
-Releases; 1.3.0 ships by today's scheme; RI starts right after 1.3.0 is merged.
-Revised 2026-12-02 after `ri-review.md` (HOLD); answers per finding in `ri-review-response.md`. Lead's
-direction of 02.12: no clickable route from the main repo to the private files repo FILES (verification by hash
-and attestation only); revision 3 (`ri-rev3-response.md`): jobs `build` / `publish` with the owner as
-required approver on `publish` (job `sign` only if the lead reopens signing); formerly: jobs
-`build` / `sign` / `publish` with the owner as required approver on the
-last two; agents use a machine user without admin rights; full trial run before the first release.
+The plan is `ri-min.md` (one lane `ri-min`, stages 1-3, needs nothing from the owner). Owner's words of
+02.12: the e-mail form need not resist bypass; no logins, tokens or other actions from him. Goal is R38
+"ready packages are protected from substitution on the server": CI build from the release tag with a
+GitHub build attestation, SHA-256 in the release notes, `docs/VERIFY.md`, scheduled watchdog in the main
+repo. The site, its form and its version list do not change. `ri-a`..`ri-d` and `ri-rev3-response.md`
+are SUPERSEDED (history only); the owner's-hands list H1-H14, FILES, WATCH, the bot account, environments
+and `official.json` of revision 3 are dropped.
 
 ### File ownership for RI
 
-| File | Lane |
-|---|---|
-| `.github/workflows/release-windows.yml` (new), `packaging/windows/deps.lock`, `packaging/windows/requirements-build.txt` (new) | ri-a |
-| `scripts/fetch_deps.py`, `scripts/rc_guard.py`, `scripts/rc_fetch.py`, `scripts/rc_manifest.py`, `scripts/compare_builds.py`, `scripts/check_repo_settings.py` (new) | ri-a |
-| `docs/release/trial-<date>.md` (trial report), the throwaway trial repos | ri-d (lead) |
-| `scripts/build_onefile.ps1` (`-DepsDir`), `packaging/ShramkoGogglesLink-Setup.spec` (deps dir only), `packaging/version_info.txt` | ri-a |
-| `scripts/scan_injection.py` (build-path rule), `tests/test_workflow_rules.py`: ri-a if RI lands before m-a, else m-a; the second lane only adds its paths | ri-a / m-a |
-| `docs/VERIFY.md`, `docs/release/SETTINGS.md`, `docs/release/compare-*.md` (new) | ri-a |
-| `tests/test_deps_lock.py`, `test_rc_guard.py`, `test_manifest.py`, `test_repo_settings.py`, `test_compare_builds.py`, `test_verify_doc.py` (new) | ri-a |
-| MAIN: `.github/workflows/publish.yml`, `scripts/publish_check.py`, `tests/test_publish_rules.py` | ri-a |
-| WATCH repo (own public repo, no collaborators): `watch/**`, `.github/workflows/watch.yml` | ri-c |
-| `docs/CODE_SIGNING.md`, `docs/release/signpath-application.md`, `tests/test_code_signing_doc.py` (new): appendix, not in scope until the lead reopens signing (02.12 D2) | ri-c |
-| site repo: `api/server.py` (release reader, `installer_state`, tokens, `download_offer`, `record_download`, `_dl`, admin counts), `api/goggles-release.json` (schema; entries: lead), `tools/goggles/set_release.py` + test, `GogglesPage.astro`, `goggles.ts`, `i18n/*` goggles block, `api/tests/gate.py`, `release_schema.py`, `web/scripts/verify-live.mjs` block 6, `deploy/README.md`, `deploy/deploy.sh` (`--sync-files`) | ri-b (after the near-term "site versions" lane, before m-b; one lane at a time in these files) |
-| `.github/CODEOWNERS` (paths of ri-a and m-a together), creation and settings of FILES and WATCH, `official.json` withdrawn flags, `goggles-release.json` entries and `lacks` notes, `README.md` "Download" section, publication | lead only |
+As in `ri-min.md` "File ownership": `.github/workflows/release-windows.yml`, `.github/workflows/watch-release.yml`,
+`packaging/windows/*`, `scripts/fetch_deps.py`, `scripts/fetch_release.py`, `scripts/watch_release.py`,
+their tests, `docs/VERIFY.md`, `docs/agent-map.md` row "Installer build": ri-min. Release-notes hash
+lines, tags, deploy, README "Download" section: lead. Site repo: only the site lane, on ri-min's request
+(test leads not counted). m-a rebases on ri-min in `.github/workflows/**` and `scripts/scan_injection.py`.
 
 ### Contracts for RI
 
-11 (amended). `goggles-release.json` schema 2 is per platform a `versions` list (shape and rules in
-    `ri-b-site-link.md`): `version`, `date`, `bytes`, `sha256`, `delivery` (`server` | `github`),
-    `lacks` (four languages), `withdrawn`, `withdrawnWhy`; optional `url`, `tag`, `build`, `signed`,
-    `testedBy` (m-b, per version). The near-term "site versions" lane adopts it with `server` only; ri-b
-    adds `github`; m-b adds `macos-*` platforms. Readers skip versions with an unknown `delivery`.
-15. **Official record** (ri-a's `publish.yml` writes, ri-b, ri-c and T3 read): for CI builds, the MAIN
-    release `v<version>` with the `official-record` block AND a publish attestation of that hash from
-    `publish.yml@refs/heads/main`; for laptop builds and withdrawals, `docs/release/official.json` on
-    MAIN `main` (`{"schema": 2, "laptop": [{"platform", "version", "name", "bytes", "sha256"}],
-    "withdrawn": [{"platform", "version", "why": {en,pl,uk,ru}}]}`), code-owner path. Laptop-built 1.2.0
-    and 1.3.0 are recorded once by the lead in `laptop`, no tag, their known hashes (so their users'
-    copies verify as official).
-16. **Verify this copy** (ri-c defines, T3-C builds): on click only, own SHA-256 against the record on
-    MAIN (contract 15); five answers as in `ri-c-watch-sign.md` stage 5.
-17. **Windows candidate** (ri-a): artifact `rc-windows-<version>-<run>` = `rc.age` +
-    `rc-manifest.json`; the G8 report `docs/wip/g8/<version>.md` ends with `G8 PASS sha256=<hex>
-    run=<id>`; `publish.yml` publishes only that hash after the identity-pinned attestation check.
-18. **FILES addresses**: tag `<platform>-v<version>` (e.g. `windows-x64-v1.4.0`, `macos-arm64-v1.0.0`),
-    asset `ShramkoGogglesLink-Setup-<version>.exe`; FILES is private, so no public URL exists; the site
-    gets a short-lived URL per download (ri-b). The macOS publication (m-c step 4) goes through the same
-    `publish.yml` with `rc_gate.py` exit 0 in place of the G8 line.
+11 (amended, not RI). `goggles-release.json` schema 2 per platform `versions` list belongs to the
+    near-term "site versions" lane and m-b; RI does not change it (no `github` delivery).
+15. **Official record**: for a CI build, the "SHA-256: <hex>" line in `docs/releases/<version>.md` and
+    in the GitHub Release `v<version>` notes (no assets), plus the build attestation of that digest by
+    `release-windows.yml`; for laptop builds 1.2.0 and 1.3.0, the hash line only.
+16. **Verify this copy** (T3-C): on click only, own SHA-256 against contract 15.
+17., 18. Dropped (encrypted candidate, FILES addresses). m-c's macOS publication, written against
+    `publish.yml`, needs a new path when M reaches it (not decided here).
 
 ### Release order (RI)
 
-1. 1.3.0 ships by today's scheme (laptop build, file on the server). Right after: the near-term "site
-   versions" lane (schema 2 with `server`, "Previous versions" block; not part of RI).
-2. Lead, once, in one setup session (the last use of admin rights by an agent): the owner request
-   with H1-H4 below goes out first (the setup session of the preamble of "Owner's hands for RI"). Creates
-   FILES (private, no collaborators) and WATCH (public, no collaborators); sets MAIN's rulesets and
-   environment `publish` (and WATCH's environment `watch`) of `docs/release/SETTINGS.md`, their secrets
-   and variables; invites the bot (H1) to MAIN only (it accepts with its own token); commits CODEOWNERS
-   and `docs/release/official.json` (1.2.0 and 1.3.0 as `laptop`) on `main`; switches the agents' `gh`
-   to the bot token; the owner revokes the admin credential the agents used (H4). From here on any
-   settings change is the owner's own browser click, and the watchdog reports it.
-3. ri-a and ri-c (stages 1, 2, 4) start in parallel after 1.3.0 is in `main`; the SignPath files of
-   ri-c stage 3 are an appendix, not started. ri-b's code (stages 1-6) may be written in parallel; its
-   deploy waits (step 5).
-4. ri-a merges into `main` (before m-a, which then rebases its `.github/**` work); no tag is pushed.
-   Then the trial run `ri-d-trial-run.md` (checks T1-T13 green, probe TP1-TP6 on a throwaway private
-   repo, report committed, throwaway repos deleted). Only then the first CI candidate = the next
-   Windows version (1.3.1 or 1.4.0, whichever comes first): bot dispatches `release-windows.yml` on
-   `main` for a tag whose commit is in `main` -> `build` -> `rc.age` + attestation -> `rc_fetch.py` ->
-   lead decrypts, G8 -> bot dispatches `publish.yml` -> owner approves env `publish` on his phone ->
-   upload to FILES, MAIN release `v<version>` without assets with the `official-record` block, publish
-   attestation -> `rc_fetch.py --cleanup`. (Who creates the tag may change after check T13.)
-5. ri-b: after "site versions" is deployed, step 4 produced a release and trial check T12 is green;
-   switches that version to `github`; lead deploys; `verify-live --only=gate`. Then `watch.yml` is
-   switched on (it needs the `github` entry to check links; before that it checks pages, hashes and
-   the trust-domain alerts only); the watcher lives in WATCH (ri-c), there is no laptop watcher.
-6. Server audit (ri-c stage 4) by a separate agent before step 5's deploy if possible, else right after.
-7. Signing (SignPath): not in scope until the lead reopens it (02.12 D2; SignPath needs the unsigned exe
-   as a plain workflow artifact, which breaks rule П1, and no SignPath approval is granted).
-8. m-b branches after ri-b is deployed.
-
-### Owner's hands for RI (the single list; every lane file points here)
-
-Revision 3 (rules П1-П7, see `ri-rev3-response.md`). The owner gives clicks, passwords and money only.
-Approvals are made on his phone (GitHub Mobile or the phone's browser), never in a browser an agent
-drives. Before H4 the agents still hold today's admin credential for ONE setup session: they create
-FILES (private) and WATCH (public, no collaborators), set MAIN's rulesets, environments `sign` and
-`publish`, their secrets (`FILES_WRITE`, `RC_AGE_KEY`) and variables, WATCH's environment `watch`,
-invite the bot to MAIN, commit CODEOWNERS and `docs/release/official.json` (1.2.0, 1.3.0 laptop hashes),
-then ask for H4. After H4 every settings change is the owner's own click. Sent as one request with the
-order.
-
-| # | Action | When | Count | Default if not done |
-|---|---|---|---|---|
-| H1 | Machine user `shramko-ggl-bot`: Workspace alias for its e-mail (admin.google.com: his password and phone), sign-up captcha, confirm e-mail, its MFA in his authenticator, while logged in as the bot create the classic token `repo` + `workflow` (1 year) into the vault's sensitive-data note | once | 1 sitting (~8 inputs) | R3 |
-| H2 | On his own account create three fine-grained tokens, no expiry, into the vault note: `FILES_WRITE` (only repo FILES, Contents read and write), `FILES_READ` (only repo FILES, Contents read), `WATCH_GH_READ` (public repositories, read-only) | once | 1 sitting (3 tokens) | no publication (`FILES_WRITE`), no site delivery (`FILES_READ`), watcher on unauthenticated reads (`WATCH_GH_READ`) |
-| H3 | Log the agent-driven Chrome profile out of github.com; from then on approve only on the phone | once, then a standing rule | 1 action | residual R4 includes every agent session |
-| H4 | Revoke the admin credential the agents used for setup (a token, or the "GitHub CLI" OAuth authorization: revoking that logs `gh` out on his other PCs too, he logs in again there) | once, end of setup | 1 click (+ re-login elsewhere if OAuth) | agents keep admin: П2 does not hold |
-| H5 | Trial (`ri-d-trial-run.md`): as the bot (MFA) create the trial token (fine-grained, only `ggl-files-trial`, Contents read and write) and a classic `delete_repo` token with 7-day expiry; then accept the fork invitation, approve a code-owner PR (T7), approve `publish` (T9), press "Run workflow" (T10), approve `publish` once more under the tag ruleset (T13); the probe TP1-TP6 uses a throwaway private repo the bot creates and deletes, so it adds no click | once | 1 bot sitting + 5 clicks (D2 removed the `sign` click, D3 added the T13 click) | no first CI release (live gate 0) |
-| H6 | Merge the bot's PR that brings the watcher into WATCH | once, then per watcher update | 1 click each | no watchdog |
-| H7 | Telegram: create the watchdog bot with @BotFather, press Start, token and chat id into the vault note | once | 1 sitting | `ALARM`/`FAIL` reach him only as GitHub's failed-run e-mail |
-| H8 | SignPath: NOT NOW (02.12 D2: signing is off in this plan; appendix only until the lead reopens it) | - | 0 | unsigned with attestation |
-| H9 | Approve environment `publish` on the phone after checking that the run name shows the version and the first 12 hex the lead sent | every release | 1 click | not published |
-| H10 | (signing approvals: NOT NOW, same reason as H8) | - | 0 | - |
-| H11 | Code-owner approval of a bot PR touching build paths, `.github/**` or `docs/release/**` (including a withdrawal in `official.json`) | per such PR (after T7 fallback: every PR) | 1 click each | the PR waits |
-| H12 | Renew the bot's classic token (log in as the bot, MFA, new token into the vault note; the lead switches `gh`) | yearly | 1 sitting | agents stop at expiry |
-| H13 | Rotate `FILES_READ` (new token, revoke the old, value into the vault note; the lead updates the server `.env`) | only on the anomaly rule of ri-b stage 5 | 2 clicks | the misused token keeps working |
-| H14 | Money: a paid code-signing certificate | only by his decision | 0 by default | unsigned |
-| - | Apple Developer ID (already open in M) | money | - | unsigned macOS package |
-
-Per release: 1 click (H9). Per build-path PR: 1 (H11). Once: H1, H2,
-H3, H4, H5 (1 bot sitting + 5 clicks), H6, H7 (H8 SignPath: not now). Yearly: H12. On anomaly: H13.
+1. 1.3.0 ships by today's scheme. 2. ri-min stages 1-3 after 1.3.0 is in `main`. 3. The next version
+tag is the first CI build; the lead runs G8 on the CI file, then deploys it through
+`fetch_release.py` and the unchanged site chain. 4. Watchdog switched on with the first-use checks of
+`ri-min.md` answered. No owner action at any step.
 
 ### Accepted residuals of RI
 
-- R1 Form bypass without any public copy: a user can forward GitHub's redirect URL during its lifetime
-  (TP2 decides B only if it is at most 60 minutes); a thief of `FILES_READ` (site server root, or the
-  lead's vault note) can download every version without the form; a thief of the laptop's age key can
-  read unpublished candidates. None of them can swap a byte. Measured by ri-b stage 5; answered by H13.
-- R2 (applies only if the lead reopens signing; signing is off in this plan, 02.12 D2) With signing on, the unsigned exe that SignPath requires as a workflow artifact is readable by
-  anyone for the minutes until the `sign` job deletes it. This breaks П1 for that window; signing is
-  switched on only if the lead accepts R2 in writing.
-- R3 Without the bot (H1 not done): agents use an owner fine-grained token without Administration,
-  Deployments, Environments or Secrets permissions; code-owner review cannot apply to their PRs;
-  prevent self-review is off on both environments. Layer 1 rests on G6 and the lead's sign-off.
-- R4 A thief of the owner's account or logged-in session (phone or any browser) can approve, change
-  settings, edit or disable WATCH and create tokens. MFA, phone-only approvals (H3) and the
-  `RELEASE OK` line after every approval make an unexpected approval visible to him, unless the thief
-  also silences WATCH; then the missing Monday line and the lead's dead-man read are what is left.
-- R5 A site-server root who cloaks (honest answers to the watcher's header or GitHub's IP ranges, a
-  foreign redirect for real users) is caught only by users who verify on MAIN (`docs/VERIFY.md`) and by
-  layer 7.
-- R6 A malicious change outside the build paths, merged on the lead's sign-off, is built, attested and
-  published after a routine click. Visible as `NOTICE MERGE`; closing it needs CODEOWNERS `*` (every PR
-  an owner click): the lead's call.
-- R7 A thief of the bot token can create MAIN releases, edit their notes and attach a binary
-  (collaborators "Create and edit releases"). Such a release has no publish attestation, so
-  `set_release.py` and layer 7 reject it and the watcher raises `ALARM NO OWNER CLICK` or `ALARM BINARY
-  IN MAIN RELEASE` within 15 minutes; a binary stays public until the owner deletes that release. He can
-  also disable MAIN's workflows (no release until fixed).
-  Conditional (02.12 D3), to be settled by check T13 of `ri-d-trial-run.md`: prevention is tried
-  first, by (a) a repository ruleset on MAIN restricting creation of ALL tags to the owner and to the
-  `publish` job after the owner's approval, so that the bot can create neither a tag nor a release, and
-  (b) immutable releases on MAIN, so that assets cannot be added to an existing release. If T13 shows
-  both work, R7 is closed by prevention and the report names the setting that does it; if T13 shows
-  either does not, R7 stays an accepted residual as written above, with the 15-minute alarm.
-- R8 The G8 PASS line is a process record the bot can write; it does not protect against a swap.
-
-### Order of implementation against the Mac lanes
-
-- Before the Mac lanes (needs only 1.3.0 in `main`): all of ri-a, ri-c stages 1-4, ri-b once the
-  "site versions" lane is deployed. RI does not wait for the Mac intake.
-- Waits for 1.3.0 in `main`: everything in the main repo (ri-a touches `packaging/**` and `.github/**`,
-  owned by t1-c until then). FILES and WATCH can be prepared earlier.
-- Mac lanes after RI in shared files: m-a rebases on ri-a (`scan_injection.py` build-path rule,
-  `test_workflow_rules.py`, CODEOWNERS); m-b branches after ri-b; m-c's publication uses `publish.yml`.
-- T3-C builds layer 7 (contract 16) once `official.json` exists.
+In `ri-min.md` "Accepted residuals": detection within the watchdog period, not prevention; whoever
+controls the laptop or its GitHub credential is not stopped (as today); cloaking caught only by people
+who verify; unsigned; 1.2.0 and 1.3.0 without attestation.
 
 ## Device-safety rules (every lane, every train)
 

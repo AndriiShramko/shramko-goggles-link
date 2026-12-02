@@ -1,3 +1,5 @@
+> SUPERSEDED 02.12.2026 by ri-min.md: kept for history, not a plan
+
 # RI-B site: after the form, a short-lived GitHub link to the private files repo; every version listed
 
 Site repo `C:/dev/shramko-drony-bydgoszcz`, new worktree on branch `ri-b-site-link` cut from the
