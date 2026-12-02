@@ -183,3 +183,5 @@ own exit and reads the goggles' state before and after.
   file this lane does not own. Cheaper: list in the lane file which shared fixtures a stage may extend.
 - Stage 2c (opus, ~10 replies): finding a reusable happy-path deploy fixture (`test_deadman.deploy_armed`) and
   reading the `-M` code took most turns. Cheaper: name the deploy fixture and the receiver source path in agent-map.
+- Gates G3-G6 run (gate runner, about 6 replies): one gates.py run took 4 min 49 s for G4 plus G3 229 s; the
+  log stays empty until the end, so polling took several replies. Cheaper: per-gate progress lines in the log.
