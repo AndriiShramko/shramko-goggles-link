@@ -158,6 +158,27 @@ buttons).
   `ff9658a`: only hint card with "вы" in the goggles block was `dlWaiting` ru/uk -> "ты"; pl/en unchanged (Q5);
   site not rebuilt, not deployed, not pushed.
 - [x] G4 PASS: 187 passed (pytest on test_watchdog_sh, test_bridge_back, test_g8r4_review, test_deploy_guard, test_blind_stop, test_deadman; log review-131/gates-p131-b-G4.log); G5 PASS: ruff on the 4 changed .py files, 0 new findings vs train-131 (all "All checks passed!"; log gates-p131-b-G5.log); G6 PASS: scan_injection 0 hard, 0 notice (log gates-p131-b-G6.log); review `SHIP`: not run by the gate runner
+- [x] Review round 1 fixes (findings `review-131/b-r1-review.md`, `b-r1-adversary.md`), commits `23e69e6`, docs
+  commit after it. All findings fixed, none rejected:
+  - review #1 (major) + adversary F2: the "receiver ended" rule is armed only by a receiver pid that started after
+    this watchdog (`pre` = pids at the start, cleared once none runs, so a reused pid counts as new), not by
+    `seen`; a client on an earlier receiver never arms it; Back on the waiting screen before any client now acts.
+    Tests (a)/(a2) now model deploy's kill + restart (`DEPLOY_RESTART`); 3 new harness cases. NEG (ref `69b9b89`,
+    watchdog + SHA256SUMS, `-k "earlier or waiting_screen"`): `NEG OK`, 3 failed on the old code.
+  - review #2, adversary F3, F4, F1 (`deploy_goggles3.py`): `_bridge_pids` (no own `pid=` line = doubt, False,
+    never raises); `BACK_LINES` + `fb_stop seen (long-hold Back)`, pinned against the binary's `-> exiting`
+    strings; pid + Back line = still exiting, up to 3 more reads 1 s apart; `report_bridge_left` after the PC's
+    pkill in `stop_receiver` and `uninstall` (pidof only, 2 reads, one `BUTTONS_HELD` line through warn, never a
+    second kill). `test_deploy_guard` exact uninstall list gets the two `BRIDGE_PID_CMD` reads. NEG (ref
+    `69b9b89`, `deploy_goggles3.py`): `NEG OK`, 7 failed, 5 passed on the old code.
+  - review #3: README, warnings, FAQ, SECURITY button/Back sentences carry "not yet tried on real goggles";
+    test `test_button_behaviour_sentences_carry_the_not_yet_tried_mark` (the lead removes mark + test after G8
+    H2-H5). NEG (ref `23e69e6`, 4 pages): `NEG OK`, 4 failed.
+  - Checks: watchdog_sh, bridge_back, g8r4_review, deploy_guard, blind_stop, deadman, stock_restore,
+    uninstall_unfinished_stop: 219 passed; one_restorer 8 passed; adversary + review r1 tests on this tree:
+    5 passed; `ruff check .` clean. Not run: the whole G4 suite (lead's).
+  - G8 gap for the lead: S4 should also check that copy 2's watchdog state is `watching` after READY and its log
+    has no `acting:` line before Ctrl+C.
 - [ ] G8 (lead): `getevent -l` log on event0, event2, event3 for the whole live session; H6/H7 by the owner (no ship without them)
 
 ## Cost notes
@@ -168,3 +189,4 @@ buttons).
 - Stage 2b (lane b): ~10 replies; most went to tracing where the defect E fix lives (local `main` is stale,
   the fix is `bd8b9a3` in v1.3.0/origin/main); cheaper: the prompt should say "check `origin/main` or `v1.3.0`".
 - Stage 3 (lane b): ~12 replies; most went to finding the D2 hint card in the site repo (it is `dlWaiting` in `web/src/i18n/*.ts`); cheaper: the plan should name that key.
+- Review r1 fix (lane b): ~30 replies; most went to the 7-min shell-harness run and to the exact uninstall command list test that pins every adb call; cheaper: a fast `-k` subset of test_watchdog_sh listed in the lane file, and the pinned-list tests named in the ownership table.
