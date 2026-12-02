@@ -174,7 +174,7 @@ without waiting; a goggles that leave service mode in that second would be left 
   the directory case (the `-f` test fails first, nothing is written) meets the intent; the NEG command of the
   plan runs with `--repo C:/dev/ggl-wt/p132-a`.
 
-**D8. Margin for the wait of D7** (2026-12-02 23:55, after the first G8 run, `docs/wip/p132-g8.md`). Live on fw 01.00.1400 the
+**D8. Margin for the wait of D7** (2026-12-02 23:49, after the first G8 run, `docs/wip/p132-g8.md`). Live on fw 01.00.1400 the
 watchdog left the group on its attempt 7 in both runs: about 5 s after the PC saw permissive, and the quiet line
 came 6.5 s after `[1/6]`, on the last reads of the 5 s wait. Cause (inference from the SELinux step, which has the
 same effect): the byte is written through an uncached mapping and the CPU that runs the watchdog keeps the stale
