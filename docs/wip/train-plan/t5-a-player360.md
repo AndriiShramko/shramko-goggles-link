@@ -238,7 +238,7 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
 ## Status
 
 - [x] Plan written (2026-12-02, planner, branch `plan-t2-m`)
-- [ ] 1. view math + prediction, tests in CI
+- [x] 1. view math + prediction, tests in CI (13 tests pass in 0.11 s; built-in NEG: pose-ignoring renderer > 45 deg; predictor dead band 10 deg/s, smooth 0.2; sign table SIGN_YAW/PITCH/ROLL in view_math.py)
 - [ ] 2. GPU renderer, bench, `v360` rejection numbers
 - [ ] 3. decoder + audio clock, pipe throughput numbers
 - [ ] 4. player loop, end-to-end test without goggles
@@ -249,6 +249,8 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
 
 - Planning (2026-12-02, ~12 replies): most turns went to reading the T2 plans to find free files and the hook
   point in `session`; a T2 ownership table with "free after merge" marks would have saved two reads.
+
+- Stage 1 (2026-12-02): most turns went to tuning the noise dead band; 0.2 uniform noise needs full-history start and zeroing sub-band initial rates.
 
 ## Owner requirement: head-turn latency (2026-12-02, after this plan was written)
 
