@@ -34,6 +34,14 @@ def test_vaapi_uses_hwupload_and_device(monkeypatch):
     assert cmd[cmd.index('-aud') + 1] == '1' and 'h264_metadata' not in ' '.join(cmd)
 
 
+@pytest.mark.parametrize('value, qp', (('18', '18'), (' 30 ', '30'), ('51', '51'), ('52', '22'),
+                                       ('-5', '22'), ('22 -y', '22'), ('abc', '22'), ('', '22')))
+def test_vaapi_qp_from_environment_is_validated(monkeypatch, value, qp):
+    monkeypatch.setenv('SHRAMKO_VAAPI_QP', value)
+    cmd = _cmd(encoder='h264_vaapi')
+    assert cmd[cmd.index('-qp') + 1] == qp
+
+
 def test_pan_filter_string_is_zmq_then_crop_pan():
     vf = _cmd(encoder='h264_vaapi', pan_port=5555)
     vf = vf[vf.index('-vf') + 1]

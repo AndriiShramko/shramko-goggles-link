@@ -124,12 +124,16 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1):
                  '-low_delay_brc', '1', '-profile:v', 'high'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-idr_interval', '0'] + gop)
     if encoder == 'h264_vaapi':
+        def _vaapi_qp():
+            # SHRAMKO_VAAPI_QP: an H.264 QP 0..51; anything else falls back to 22 (PR #52 intake).
+            v = os.environ.get('SHRAMKO_VAAPI_QP', '').strip()
+            return str(int(v)) if v.isdigit() and int(v) <= 51 else '22'
         # LINUX PORT. Frames arrive as nv12 in system memory and are uploaded by encoder_command's
         # hwupload filter. 1 reference frame, no B-frames, AUD from the encoder itself (-aud; the
         # h264_metadata filter crashed on VAAPI output). Constant quality, not CBR: AMD VAAPI CBR sat at a
         # very high quantiser on a still desktop (blocky text at 0.1 Mbit/s); QP 22 is sharp. Tune with SHRAMKO_VAAPI_QP.
         return (['-vaapi_device', os.environ.get('SHRAMKO_VAAPI_DEVICE', '/dev/dri/renderD128'),
-                 '-c:v', 'h264_vaapi', '-rc_mode', 'CQP', '-qp', os.environ.get('SHRAMKO_VAAPI_QP', '22'),
+                 '-c:v', 'h264_vaapi', '-rc_mode', 'CQP', '-qp', _vaapi_qp(),
                  '-profile:v', 'high'] +
                 ['-bf', '0', '-refs', '1', '-aud', '1'] + gop)
     if encoder == 'h264_videotoolbox':
