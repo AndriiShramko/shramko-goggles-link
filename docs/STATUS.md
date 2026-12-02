@@ -1,23 +1,25 @@
 # Status
 
-Updated: 2026-12-02, version 1.3.1 (release branch, not released yet); 1.3.0 released 2026-12-02.
+Updated: 2026-12-02, version 1.3.1 (released 2026-12-02); 1.3.0 released 2026-12-02.
 
 ## In short
 
-**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.1.exe`, does everything and needs nothing else installed. 1.3.0 works only with Goggles 3: other models are refused before any command is sent to them.
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.1.exe`, does everything and needs nothing else installed. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
 
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
 **DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. The Integra / Goggles 2 path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
 
-## What 1.3.1 changes (not released yet)
+## What 1.3.1 changes
 
 Small release on top of 1.3.0; the 1.3.0 guards and the way into service mode are unchanged. Full list: [release notes](releases/1.3.1.md).
 
 - What users get: only one copy runs at a time (a second start says so and touches nothing; `--uninstall` waits for the running copy); the processor encoder (x264) sends one slice per frame in the High profile (issue #48), with `--x264-threads`; a once-a-day notice when a newer version exists (`--no-update-check` switches it off); the goggles buttons can be held during the picture with the experimental key `--goggles-buttons`, off by default.
-- Checked live on 2026-12-02 from the PC on one Goggles 3 (firmware 01.00.1400): second copy, `--selfcheck` and `--uninstall` beside a running copy, a 2 min x264 stream, the update check with and without a network, button presses and Back sent from the PC with the grab on. Report: `docs/wip/p131-g8.md`.
-- Not verified: finger presses and the power button with `--goggles-buttons`; the default start without the key on 1.3.1 (same receiver start as 1.3.0); a start from goggles just switched on; an administrator copy beside a normal copy; the update line with a feed newer than the program; other firmware, AMD and Intel encoders, Integra, N3, macOS, Linux.
+- Checked live on 2026-12-02 from the PC on one Goggles 3 (firmware 01.00.1400): second copy, `--selfcheck` and `--uninstall` beside a running copy, a 2 min x264 stream, the update check with and without a network, button presses and Back sent from the PC with the grab on. On the released file itself (run 3): the default start without the key (receiver started without `-b`, 60 s of picture, normal Ctrl+C), a second copy, and the start with `--goggles-buttons` (the notice comes before the receiver is installed, 5D presses open no menu, a short Back ends the program with code 0). Report: `docs/wip/p131-g8.md`.
+- Seen without the key (presses sent from the PC): 5D down and up opened no DJI menu over the picture; Back held 2 s stopped the picture, and the program set the receiver up again and brought the picture back about 35 s later.
+- Seen once, as an observation: a copy started as administrator showed the picture, and a normal copy started beside it said "already running" and ended with code 3 without a single adb or USB step. The Windows administrator prompt was not part of the check: the test did not handle it, and who accepted it is not recorded.
+- Not verified: finger presses and the power button, with or without `--goggles-buttons` (every press was sent from the PC); a short Back without the key; a start from goggles just switched on (not repeated for 1.3.1; `orchestrator/goggles_usb.py` and `orchestrator/duml.py` are unchanged since 1.3.0); the update line with a feed newer than the program; other firmware, AMD and Intel encoders, Integra, N3, macOS, Linux.
 
 ## What 1.3.0 changes
 
@@ -114,7 +116,7 @@ Goggles: service mode (ADB, root) lasts until the goggles are switched off; SELi
 
 ## Buttons (1.3.1)
 
-Experimental, off by default. Without a key the receiver starts as in 1.3.0 (no `-b`: the goggles' buttons act on the goggles' own menu behind the picture as in 1.3.0, and there is no need to press them during the picture). With the launcher key `--goggles-buttons` it starts with `-b`: during the picture it holds the goggles' buttons, Back ends the picture and the program on the PC ends with exit code 0; the goggles' own screen comes back in about 15 seconds (13 s and 15 s measured). Checked on real goggles from the PC with simulated presses (`sendevent`): the 5D is swallowed, Back short and held 2 s end the program normally, closing the window frees the buttons. Not tried: a finger on the buttons, and the power button during the picture (live steps H6/H7); that is why the key is off by default. Volunteers are asked to try it and report in the GitHub issues.
+Experimental, off by default. Without a key the receiver starts as in 1.3.0 (no `-b`: the goggles' buttons act on the goggles' own menu behind the picture as in 1.3.0, and there is no need to press them during the picture). Seen live without the key, presses sent from the PC: 5D down and up opened no DJI menu over the picture; Back held 2 s stopped the picture (the receiver stops by itself on a long Back), and the program set the receiver up again and brought the picture back about 35 s later. With the launcher key `--goggles-buttons` it starts with `-b`: during the picture it holds the goggles' buttons, Back ends the picture and the program on the PC ends with exit code 0; the goggles' own screen comes back in about 15 seconds (13 s and 15 s measured). Checked on real goggles from the PC with simulated presses (`sendevent`): the 5D is swallowed, Back short and held 2 s end the program normally, closing the window frees the buttons. Not tried: a finger on the buttons, and the power button during the picture (live steps H6/H7); that is why the key is off by default. Volunteers are asked to try it and report in the GitHub issues.
 
 ## Not yet
 
