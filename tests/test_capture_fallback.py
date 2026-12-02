@@ -13,6 +13,13 @@ PERM = ('[Parsed_ddagrab_0 @ 0] Failed to configure output pad on Parsed_ddagrab
         '[in#0 @ 0] Error opening input: Operation not permitted')
 
 
+@pytest.fixture(autouse=True)
+def windows_grabbers(monkeypatch):
+    """These tests are about the Windows grabbers; macOS and Linux have their own lists."""
+    monkeypatch.setattr(ep_pc, 'CAPTURES', ['ddagrab', 'gdigrab'])
+    monkeypatch.setattr(ep_pc, 'ENCODERS', ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264'])
+
+
 class FakeK32:
     def __init__(self):
         self.calls = []

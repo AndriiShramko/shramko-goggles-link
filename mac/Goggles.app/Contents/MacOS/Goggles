@@ -1,3 +1,5 @@
 #!/bin/bash
 REPO="$(cd "$(dirname "$0")/../../../.." && pwd)"
+# Apps opened from Finder get only /usr/bin:/bin:/usr/sbin:/sbin, so Homebrew's adb is not found.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 exec "$REPO/.venv-gui/bin/python" "$REPO/mac/menubar_app.py" >> /tmp/goggles-menubar.log 2>&1

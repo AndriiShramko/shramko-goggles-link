@@ -12,12 +12,19 @@
 //
 // Build:  swiftc -O -o sgl-capture sgl-capture.swift        (see build.sh)
 // Usage:  sgl-capture --fps 100 --bitrate 40000000 --display 0 --keyint 100 [--frames N] [--probe]
+//         sgl-capture --list                 displays and windows that can be captured, as JSON on stdout
+//         sgl-capture --list --thumbs DIR    also a small picture of each one (JPEG in DIR; macOS 14+)
+//         sgl-capture --window ID ...        one window (ID from --list) instead of a whole display
+//         sgl-capture --zoom 1.5 ...         the centre of the display, enlarged (displays only)
+//         sgl-capture --annexb ...           plain Annex-B on stdout, no SGLF record headers
+//                                            (what eyepiece_pc.py reads, like ffmpeg's output)
 //
 // Part of Shramko Goggles Link (AGPL-3.0-or-later).
 
 import CoreMedia
 import CoreVideo
 import Foundation
+import ImageIO
 import ScreenCaptureKit
 import VideoToolbox
 
@@ -25,6 +32,11 @@ struct Options {
     var fps = 100
     var bitrate = 40_000_000
     var display = 0
+    var window = 0                 // window ID from --list; 0 = capture the display
+    var zoom = 1.0                 // > 1: only the centre of the display (1/zoom of each side)
+    var annexB = false             // raw access units on stdout, without the SGLF header
+    var list = false
+    var thumbs = ""                // --list: folder for a small picture of every display and window
     var keyint = 100
     var width = 1920
     var height = 1080
@@ -87,6 +99,11 @@ func parseOptions() -> Options {
         case "--fps": o.fps = Int(it.next() ?? "") ?? o.fps
         case "--bitrate": o.bitrate = Int(it.next() ?? "") ?? o.bitrate
         case "--display": o.display = Int(it.next() ?? "") ?? o.display
+        case "--window": o.window = Int(it.next() ?? "") ?? o.window
+        case "--zoom": o.zoom = Double(it.next() ?? "") ?? o.zoom
+        case "--annexb": o.annexB = true
+        case "--list": o.list = true
+        case "--thumbs": o.thumbs = it.next() ?? o.thumbs
         case "--keyint": o.keyint = Int(it.next() ?? "") ?? o.keyint
         case "--width": o.width = Int(it.next() ?? "") ?? o.width
         case "--height": o.height = Int(it.next() ?? "") ?? o.height
@@ -261,16 +278,20 @@ final class Encoder {
             off += len
         }
 
-        var record = [UInt8]()
-        record.reserveCapacity(out.count + 17)
-        record += Array("SGLF".utf8)
-        var length = UInt32(out.count).littleEndian
-        withUnsafeBytes(of: &length) { record += $0 }
-        record.append(key ? 1 : 0)
-        var stamp = captureMicros.littleEndian
-        withUnsafeBytes(of: &stamp) { record += $0 }
-        record += out
-        writeAll(record)
+        if opts.annexB {
+            writeAll(out)
+        } else {
+            var record = [UInt8]()
+            record.reserveCapacity(out.count + 17)
+            record += Array("SGLF".utf8)
+            var length = UInt32(out.count).littleEndian
+            withUnsafeBytes(of: &length) { record += $0 }
+            record.append(key ? 1 : 0)
+            var stamp = captureMicros.littleEndian
+            withUnsafeBytes(of: &stamp) { record += $0 }
+            record += out
+            writeAll(record)
+        }
         stats.output(latencyNanos: DispatchTime.now().uptimeNanoseconds - began, bytes: out.count)
 
         emitted += 1
@@ -299,8 +320,24 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             throw NSError(domain: "sgl-capture", code: 1, userInfo: [NSLocalizedDescriptionKey: "no display found"])
         }
         let display = content.displays[min(max(opts.display, 0), content.displays.count - 1)]
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        var filter = SCContentFilter(display: display, excludingWindows: [])
+        var what = "display \(display.displayID) (\(display.width)x\(display.height) points)"
         let cfg = SCStreamConfiguration()
+        if opts.window != 0 {
+            // One window, wherever it is and whatever covers it. It is scaled to fit 1920x1080 and
+            // keeps its shape; the rest of the picture is black.
+            guard let w = content.windows.first(where: { Int($0.windowID) == opts.window }) else {
+                throw NSError(domain: "sgl-capture", code: 7, userInfo: [NSLocalizedDescriptionKey:
+                    "window \(opts.window) not found (closed, minimised or on another desktop?)"])
+            }
+            filter = SCContentFilter(desktopIndependentWindow: w)
+            what = "window \(w.windowID) \"\(w.title ?? "")\" of \(w.owningApplication?.applicationName ?? "?") "
+                + "(\(Int(w.frame.width))x\(Int(w.frame.height)) points)"
+        } else if opts.zoom > 1.0 {
+            let w = Double(display.width) / opts.zoom, h = Double(display.height) / opts.zoom
+            cfg.sourceRect = CGRect(x: (Double(display.width) - w) / 2, y: (Double(display.height) - h) / 2,
+                                    width: w, height: h)
+        }
         cfg.width = opts.width
         cfg.height = opts.height
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(opts.fps))
@@ -315,7 +352,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await s.startCapture()
         stream = s
-        logLine("capturing display \(display.displayID) (\(display.width)x\(display.height) points) -> \(opts.width)x\(opts.height) at up to \(opts.fps) fps")
+        logLine("capturing \(what) -> \(opts.width)x\(opts.height) at up to \(opts.fps) fps")
 
         // The system only delivers frames when the screen changes. Repeat the last one when it has
         // been quiet for two frame intervals, so the goggles keep receiving a steady stream.
@@ -354,9 +391,65 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        logLine("screen capture stopped: \(error.localizedDescription)")
+        logLine("screen capture stopped: \(error.localizedDescription)"
+                + (opts.window != 0 ? " (was the window closed?)" : ""))
         exit(3)
     }
+}
+
+/// One still picture of a display or window, at most 640 points wide, written as JPEG. Returns the
+/// path, or nil when it could not be made (macOS 13: no screenshot call; the list then has no pictures).
+@available(macOS 12.3, *)
+func thumbnail(_ filter: SCContentFilter, width: Int, height: Int, to path: String) async -> String? {
+    guard #available(macOS 14.0, *), width > 0, height > 0 else { return nil }
+    let cfg = SCStreamConfiguration()
+    let scale = min(1.0, 640.0 / Double(width))
+    cfg.width = max(Int(Double(width) * scale), 2)
+    cfg.height = max(Int(Double(height) * scale), 2)
+    cfg.showsCursor = false
+    guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg),
+          let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL,
+                                                     "public.jpeg" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+    return CGImageDestinationFinalize(dest) ? path : nil
+}
+
+/// --list: what can be captured, as one JSON object on stdout:
+///   {"displays": [{"index": 0, "id": 1, "width": 3440, "height": 1440}],
+///    "windows":  [{"id": 1234, "app": "Safari", "title": "Apple", "width": 1200, "height": 800}]}
+/// Windows: normal application windows on the current desktop, at least 160x120 points, front to back
+/// as the system lists them.
+@available(macOS 12.3, *)
+func listContent() async throws {
+    let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+    let me = ProcessInfo.processInfo.processIdentifier
+    let thumbs = options.thumbs
+    var displays = [[String: Any]]()
+    for (i, d) in content.displays.enumerated() {
+        var item: [String: Any] = ["index": i, "id": Int(d.displayID), "width": d.width, "height": d.height]
+        if !thumbs.isEmpty, let path = await thumbnail(SCContentFilter(display: d, excludingWindows: []),
+                                                       width: d.width, height: d.height,
+                                                       to: "\(thumbs)/display-\(i).jpg") {
+            item["thumb"] = path
+        }
+        displays.append(item)
+    }
+    var windows = [[String: Any]]()
+    for w in content.windows {
+        guard w.windowLayer == 0, w.isOnScreen, let app = w.owningApplication, app.processID != me,
+              w.frame.width >= 160, w.frame.height >= 120 else { continue }
+        var item: [String: Any] = ["id": Int(w.windowID), "app": app.applicationName, "title": w.title ?? "",
+                                   "width": Int(w.frame.width), "height": Int(w.frame.height)]
+        if !thumbs.isEmpty, let path = await thumbnail(SCContentFilter(desktopIndependentWindow: w),
+                                                       width: Int(w.frame.width), height: Int(w.frame.height),
+                                                       to: "\(thumbs)/window-\(w.windowID).jpg") {
+            item["thumb"] = path
+        }
+        windows.append(item)
+    }
+    let data = try JSONSerialization.data(withJSONObject: ["displays": displays, "windows": windows])
+    FileHandle.standardOutput.write(data)
+    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
 }
 
 // ---- main ---------------------------------------------------------------------------------------
@@ -364,7 +457,32 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
 signal(SIGPIPE, SIG_IGN)
 let options = parseOptions()
 
-if #available(macOS 12.3, *) {
+if !options.list && isatty(1) != 0 {
+    // Opened by hand (double-click, or run bare in a terminal): the video would be written as raw
+    // bytes into the window. This program is a part the Goggles app starts, not an app of its own.
+    print("""
+    sgl-capture is a helper of Shramko Goggles Link, not an app: it writes video for the sender to read.
+
+    To stream to the goggles:   open mac/Goggles.app   (button "Choose…" for a display or one window)
+    To see what can be captured:   sgl-capture --list
+    From a terminal, in the project folder:
+        .venv/bin/python mac/goggles_link_mac.py --window <ID from --list>
+        .venv/bin/python mac/goggles_link_mac.py --capture sck --display 0
+    """)
+    exit(64)
+} else if #available(macOS 12.3, *), options.list {
+    Task {
+        do {
+            try await listContent()
+            exit(0)
+        } catch {
+            logLine("cannot list displays and windows: \(error.localizedDescription) "
+                    + "(allow Screen Recording for this app in System Settings > Privacy & Security)")
+            exit(2)
+        }
+    }
+    dispatchMain()
+} else if #available(macOS 12.3, *) {
     do {
         let encoder = try Encoder(opts: options)
         let capture = Capture(encoder: encoder, opts: options)
@@ -372,8 +490,12 @@ if #available(macOS 12.3, *) {
             do {
                 try await capture.start()
             } catch {
-                logLine("cannot start screen capture: \(error.localizedDescription) "
-                        + "(allow Screen Recording for this app in System Settings > Privacy & Security)")
+                if (error as NSError).domain == "sgl-capture" {
+                    logLine("cannot start screen capture: \(error.localizedDescription)")
+                } else {
+                    logLine("cannot start screen capture: \(error.localizedDescription) "
+                            + "(allow Screen Recording for this app in System Settings > Privacy & Security)")
+                }
                 exit(2)
             }
         }

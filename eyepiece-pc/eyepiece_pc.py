@@ -40,7 +40,11 @@ from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_p
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
 ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_videotoolbox', 'libx264']
-ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation']
+ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation', 'sck']
+# 'sck' (macOS): the native helper macos-native/sgl-capture (ScreenCaptureKit + VideoToolbox in one
+# process, no ffmpeg). It is the only grabber that can take a single window; it is used when asked for
+# (--window, or --capture sck), the default on a Mac stays avfoundation.
+SCK_ENCODER = 'h264_videotoolbox'
 # macOS: Apple's hardware encoder (VideoToolbox) first, then the processor. Screen via AVFoundation.
 ENCODERS = ['h264_videotoolbox', 'libx264'] if IS_MAC else ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
 ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel',
@@ -125,9 +129,34 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
     raise ValueError('unknown encoder %r' % encoder)
 
 
+def find_sck():
+    """Path of the native macOS capture helper (it may not exist: build it with macos-native/build.sh)."""
+    return os.environ.get('SHRAMKO_SCK') or str(Path(__file__).resolve().parent.parent / 'macos-native' / 'sgl-capture')
+
+
+def sck_command(fps, mbit, display, keyframe_s, frames=0, zoom=1.0, window=0):
+    """The helper's command: it grabs, scales to 1920x1080 and encodes, and writes Annex-B like ffmpeg."""
+    cmd = [find_sck(), '--annexb', '--fps', str(fps), '--bitrate', str(mbit * 1_000_000),
+           '--keyint', str(fps * keyframe_s)]
+    if window:
+        cmd += ['--window', str(window)]
+    else:
+        cmd += ['--display', str(display)]
+        if zoom > 1.0:
+            cmd += ['--zoom', '%g' % zoom]
+    if frames:
+        cmd += ['--frames', str(frames)]
+    return cmd
+
+
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
-                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0):
-    """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264."""
+                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, window=0):
+    """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
+
+    capture 'sck' (macOS) is not ffmpeg: the native helper's command, same output on stdout.
+    `window` (a window ID of the helper's --list) is for 'sck' only."""
+    if capture == 'sck' and source != 'test':
+        return sck_command(fps, mbit, display, keyframe_s, frames, zoom, window)
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
@@ -167,6 +196,8 @@ def probe(ffmpeg, source, capture, encoder, fps, display):
     """Encode a few real frames with this grabber + encoder. Returns (ok, last error lines)."""
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
                           out='null')
+    if capture == 'sck' and source != 'test' and not Path(cmd[0]).is_file():
+        return False, 'the native capture helper is not built (run: bash macos-native/build.sh)'
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
@@ -241,7 +272,7 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
     found = False
     names = _adapter_names()
     for capture in captures:
-        for encoder in encoders:
+        for encoder in ([SCK_ENCODER] if capture == 'sck' else encoders):     # the helper has its own encoder
             fps = SOFTWARE_FPS if encoder == 'libx264' else 100
             if source != 'test' and not want_encoder and not encoder_possible(encoder, names):
                 log('  skip %-10s: no %s graphics adapter' % (encoder, ENCODER_VENDOR[encoder]))
@@ -678,7 +709,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     """
     cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
                           frames=args.frames, encoder=encoder, capture=capture,
-                          zoom=getattr(args, 'zoom', 1.0))
+                          zoom=getattr(args, 'zoom', 1.0), window=getattr(args, 'window', 0))
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -970,6 +1001,9 @@ def parse_args(argv=None):
     p.add_argument('--port', type=int, default=ep.EP_PORT)
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
     p.add_argument('--display', type=int, default=0, help='monitor index (ddagrab on Windows, avfoundation screen on macOS)')
+    p.add_argument('--window', type=int, default=0,
+                   help='macOS: stream one window instead of the screen (its ID, from '
+                        '`macos-native/sgl-capture --list`); uses the native capture helper')
     p.add_argument('--zoom', type=float, default=1.0,
                    help='zoom into the centre of the screen so it looks bigger in the goggles '
                         '(1 = whole screen, 1.5 = 1.5x, 2 = half the screen filling the view)')
@@ -993,6 +1027,10 @@ def parse_args(argv=None):
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)
+    if args.window and args.source == 'desktop':
+        if not IS_MAC:
+            p.error('--window works on macOS only')
+        args.capture = 'sck'            # the only grabber that can take one window
     args.on_stats = print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
     args.on_picture = lambda capture, encoder, fps, stats: print(

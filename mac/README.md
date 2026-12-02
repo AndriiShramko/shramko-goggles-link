@@ -38,14 +38,26 @@ System Settings → Privacy & Security → Screen Recording → enable Terminal 
 
 ## Use it
 
+![The Goggles window: preview, zoom, Start, and a picture of every display and window](docs/goggles-app-idle.png)
+
 1. Plug the goggles into the Mac, **then power them on**.
 2. Double-click **`mac/Goggles.app`**. On first launch macOS blocks unsigned apps —
    right-click the app → **Open** → **Open** (just once).
-3. A dialog checks for the goggles:
-   - **Goggles connected** → choose **My screen** or **Test pattern**.
-   - **No goggles detected** → plug in / power on, then **Check again**.
-4. While streaming, a dialog offers **Stop**, **Zoom** (whole screen / 1.5× / 2×) and
-   **Restart**. **Stop** returns the goggles to their normal view.
+3. The Goggles window opens. On the left is a preview of what the goggles will show; below it
+   is a small picture of every display and every open window, plus a test pattern.
+   - Click a picture to choose it. A window is streamed even when other windows cover it; it
+     must stay on the current desktop and not be minimised.
+   - **Zoom** (whole / 1.5× / 2×) applies to whole displays; the preview shows the cut.
+   - Press **Start** (or Space). The line under "Goggles" says what is happening: looking for
+     the goggles, setting them up, then "The picture is in the goggles."
+   - While streaming, click another picture to switch to it; **Stop** returns the goggles to
+     their normal view.
+   - If the streamer ends by itself, a dialog shows its last lines; the full output is in
+     `/tmp/goggles-stream.log`.
+   The pictures and the single-window capture come from the native helper
+   (`macos-native/sgl-capture`, built by `setup.sh`; pictures need macOS 14 or newer). The app
+   needs the **Screen Recording** permission for them; without it only "My screen" (the main
+   display) and the test pattern are offered.
 
 The first start of a session takes about 10 seconds to set the goggles up; after that,
 start/stop and zoom reconnect in a second or two.
@@ -58,6 +70,9 @@ To keep the app handy, drag `Goggles.app` to your Applications folder or Dock.
 .venv/bin/python mac/goggles_link_mac.py                  # stream your screen
 .venv/bin/python mac/goggles_link_mac.py --detect         # read-only check, changes nothing
 .venv/bin/python mac/goggles_link_mac.py --source test --zoom 1.5
+macos-native/sgl-capture --list                           # displays and windows, with their IDs
+.venv/bin/python mac/goggles_link_mac.py --window 1234    # stream one window
+.venv/bin/python mac/goggles_link_mac.py --capture sck --display 1   # second display
 ```
 
 ## Troubleshooting
@@ -66,8 +81,8 @@ To keep the app handy, drag `Goggles.app` to your Applications folder or Dock.
   different port, avoid hubs. On Apple Silicon, approve the USB accessory if macOS asks.
 - **Frozen image in the goggles** — click **Stop** (or quit the app); it tells the goggles to
   repaint their normal UI. If ADB is already gone, power the goggles off and on.
-- **The app seems to do nothing on launch** — it's dialog-driven (no window or menu-bar icon);
-  a dialog appears a moment after launch. If in doubt, check `/tmp/goggles-menubar.log`.
+- **The app seems to do nothing on launch** — check `/tmp/goggles-menubar.log`; the app's own
+  errors land there.
 - **"unidentified developer"** — right-click `Goggles.app` → **Open** → **Open** (first launch
   only; the app is unsigned).
 - **Different firmware** — the service-mode enable is proven on `01.00.1400` and `01.00.1600`;
