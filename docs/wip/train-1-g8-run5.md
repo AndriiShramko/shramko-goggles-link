@@ -243,3 +243,6 @@ Status:
   ruff clean, simulation rc 0, review file 3 passed): the 2.7 min full suite was the longest step; a faster tests-only
   marker for the watchdog shell harness would let the full run fit in one foreground call.
 - Defect E fix (bd8b9a3, 351 tests, ruff clean, simulation rc 0): most turns went to the inventory of point 5 (finding which entry points read processes); a list in docs/agent-map.md of every adb.shell that reads /proc or pidof, with its SELinux state, would have made it one read.
+- Adversary review of the defect-E fix (1 finding, C:/dev/ggl-wt/review/test_g8r5_e.py): most turns went to tracing which
+  stops reach the watchdog's act under enforcing (unsupported firmware, permissive never shown); a note in the watchdog
+  script of the SELinux state its own checks assume would have made the premise visible in one read.
