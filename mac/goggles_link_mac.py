@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""macOS launcher for Shramko Goggles Link (DJI Goggles 3).
+"""macOS launcher for Shramko Goggles Link (Goggles 3, Goggles 2 and Integra).
 
 Does on a Mac what shramko_goggles_link.py does on Windows, minus all the Windows driver work
 (winpnp.py). macOS needs no USB driver: libusb-1.0 talks to the goggles directly, and
@@ -19,6 +19,7 @@ Steps:
 Part of Shramko Goggles Link (AGPL-3.0-or-later). Mac port by Dean.
 """
 import argparse
+import os
 import signal
 import sys
 import time
@@ -30,6 +31,7 @@ for p in (ROOT / 'orchestrator', ROOT / 'eyepiece-pc'):
 
 import goggles_usb  # noqa: E402
 import deploy_goggles3 as deploy  # noqa: E402
+import goggles_connection  # noqa: E402
 
 
 def say(msg):
@@ -55,6 +57,7 @@ def wait_for_goggles(timeout_s=120):
 
 SILENT_HINT_S = 25      # on USB but silent this long: most likely switched off and only charging
 SILENT_MAX_S = 180      # then give up
+BUSY_MAX_ROUNDS = 150   # another program holds the goggles: asked every 2 s, about 5 minutes
 
 
 def reach_service_mode(adb, sleep=time.sleep, clock=time.monotonic):
@@ -63,7 +66,20 @@ def reach_service_mode(adb, sleep=time.sleep, clock=time.monotonic):
     Goggles that were just switched on are on USB several seconds before they answer (and goggles
     that are off but charging show all their interfaces and never answer), so a silent device is
     asked again every 2 s instead of failing at once, like the Windows launcher does."""
-    silent_since, hinted = None, False
+    silent_since, hinted, busy_rounds = None, False, 0
+
+    def busy():
+        # the same wait as the Windows launcher: say it, keep asking, end plainly after a few minutes
+        nonlocal busy_rounds
+        busy_rounds += 1
+        if busy_rounds == 1 or busy_rounds % 10 == 0:
+            say('Another program is using the goggles over USB. Quit DJI Assistant 2 and any other DJI '
+                'program - this continues by itself.')
+        if busy_rounds > BUSY_MAX_ROUNDS:
+            raise SystemExit('Another program keeps the goggles busy. Quit DJI Assistant 2, or restart the Mac, '
+                             'and try again.')
+        sleep(2.0)
+
     while True:
         g = wait_for_goggles()
         if silent_since is None:
@@ -71,8 +87,21 @@ def reach_service_mode(adb, sleep=time.sleep, clock=time.monotonic):
         if g.adb_mode or adb.online():
             say('Already in service mode.')
             return
-        info = g.detect()
+        try:
+            info = g.detect()
+        except goggles_usb.UsbBusy:
+            busy()
+            continue
         if info.get('handshake_ok'):
+            say('Model: %s, firmware: %s' % (info.get('model'), info.get('firmware')))
+            say('Enabling temporary service mode (undone by rebooting the goggles)...')
+            try:
+                enabled = g.enable(log=say)
+            except goggles_usb.UsbBusy:
+                busy()
+                continue
+            if not enabled:
+                raise SystemExit('The goggles did not switch to service mode.')
             break
         if info.get('refused'):
             raise SystemExit('This is not a DJI Goggles 3 (%s): %s' % (info.get('model'), info.get('why')))
@@ -89,10 +118,6 @@ def reach_service_mode(adb, sleep=time.sleep, clock=time.monotonic):
             raise SystemExit('The goggles are on USB but never answered. Switch them on (or off and on again) '
                              'and try again.')
         sleep(2.0)
-    say('Model: %s, firmware: %s' % (info.get('model'), info.get('firmware')))
-    say('Enabling temporary service mode (undone by rebooting the goggles)...')
-    if not g.enable(log=say):
-        raise SystemExit('The goggles did not switch to service mode.')
     say('Waiting for adb...')
     for _ in range(60):
         sleep(1)
@@ -103,20 +128,52 @@ def reach_service_mode(adb, sleep=time.sleep, clock=time.monotonic):
 
 
 def main():
-    p = argparse.ArgumentParser(description='Mirror the Mac screen into DJI Goggles 3.')
+    p = argparse.ArgumentParser(description='Mirror the Mac screen into DJI Goggles 3, Goggles 2 or Integra.')
     p.add_argument('--detect', action='store_true', help='only identify the goggles, change nothing')
+    p.add_argument('--goggles', help='USB name of the goggles to use when several are connected')
+    p.add_argument('--once', action='store_true', help='stop instead of reconnecting after USB loss')
     p.add_argument('--adb')
     p.add_argument('--no-stream', action='store_true')
     p.add_argument('--no-restore', action='store_true',
                    help="don't repaint the goggles' normal view when the stream ends")
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
     args, rest = p.parse_known_args()
+    if args.goggles:
+        os.environ['SHRAMKO_GOGGLES'] = args.goggles
+
+    # Identify first: stock video must work without adb and must never reach
+    # any Goggles 3 setup / cleanup function.
+    connection = goggles_connection.wait_for_connection(say, bus_name=args.goggles, timeout_s=120)
 
     if args.detect:
-        g = wait_for_goggles()
-        say('Interfaces: %s' % '; '.join(g.iface_summary))
-        say('Detect: %s' % g.detect())
+        say('Model: %s; connection: %s; USB name: %s' %
+            (connection.profile.name, connection.profile.path, connection.bus_name))
+        if connection.profile.path == 'bridge':
+            from bridge_goggles2 import OPEN_FLIGHT
+            say(OPEN_FLIGHT)
         return
+
+    def _on_sigterm(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _on_sigterm)
+
+    if connection.profile.path == 'bridge':
+        import bridge_goggles2
+        import eyepiece_pc
+        if args.no_stream:
+            say(bridge_goggles2.OPEN_FLIGHT)
+            say('Stock video needs no receiver deployment. Start again without --no-stream to send video.')
+            return
+        stream_args = eyepiece_pc.parse_args(['--source', args.source, *rest])
+        try:
+            bridge_goggles2.run(stream_args, connection, log=say, reconnect=not args.once)
+        except KeyboardInterrupt:
+            say('Stopped. Leave DJI Virtual Flight on the goggles to return to their normal view.')
+        return
+
+    # Pin the G3 reconnect/deploy path to the device we selected above.
+    if connection.bus_name:
+        os.environ['SHRAMKO_GOGGLES'] = connection.bus_name
 
     adb = deploy.Adb(deploy.find_adb(args.adb))
     # The goggles' watchdog acts when the keep-alive stops (defect D, gate 5); a receiver left by an earlier
@@ -137,9 +194,6 @@ def main():
     import eyepiece_pc
 
     # SIGTERM (the app's Stop) should unwind cleanly like Ctrl+C does
-    def _on_sigterm(*_):
-        raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, _on_sigterm)
     try:
         deadman.run_stream(eyepiece_pc, ['--source', args.source, '--headtrack', *rest])
     except KeyboardInterrupt:
@@ -162,15 +216,9 @@ def already_deployed(adb):
 
 
 def restore_goggles(adb, log=say):
-    """Tell the goggles' overlay to drop our frames and repaint their normal UI.
-
-    The overlay watches for /data/local/tmp/fb_stop; touching it makes it clean up and
-    restart dji_glasses, so the goggles return to normal without a reboot. Without this the
-    goggles just hold the last streamed frame, frozen.
-    """
+    """Stop the selected Goggles 3 receiver and restore it through the guarded stop hook."""
     try:
-        adb.shell('touch /data/local/tmp/fb_stop')
-        log('goggles returned to their normal view')
+        deploy.stop_receiver(adb, log=log)
     except Exception as e:  # noqa: BLE001
         log('could not restore the goggles (%s); power them off and on to clear the frozen frame' % e)
 

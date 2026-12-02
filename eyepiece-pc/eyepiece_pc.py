@@ -1020,7 +1020,8 @@ def parse_args(argv=None):
     p.add_argument('--opentrack-port', type=int, default=4242, help='0 disables')
     p.add_argument('--encoder', choices=ALL_ENCODERS, default=os.environ.get('SHRAMKO_ENCODER') or None,
                    help='force one encoder instead of trying them in order')
-    p.add_argument('--capture', choices=ALL_CAPTURES, default=os.environ.get('SHRAMKO_CAPTURE') or None,
+    # 'sck' is the native macOS helper: not offered elsewhere
+    p.add_argument('--capture', choices=[c for c in ALL_CAPTURES if c != 'sck' or IS_MAC], default=os.environ.get('SHRAMKO_CAPTURE') or None,
                    help='force one screen grabber')
     p.add_argument('--blind-seconds', type=float, default=10.0,
                    help='give up on an encoder when the goggles show nothing for this long')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Goggles: the macOS app of Shramko Goggles Link (DJI Goggles 3).
+"""Goggles: the macOS app of Shramko Goggles Link (Goggles 3, 2 and Integra).
 
 One window: a large preview of what the goggles will show, a grid with a small picture of every
 display and open window to pick from, zoom, and one Start / Stop button. The real work lives in
@@ -11,10 +11,13 @@ Needs a framework Python (.venv-gui), see mac/setup.sh.
 """
 import json
 import os
+import re
+import shutil
 import signal
 import subprocess
 import tempfile
 import threading
+from collections import deque
 from pathlib import Path
 
 import objc
@@ -25,6 +28,7 @@ from AppKit import (NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicat
                     NSTextAlignmentCenter, NSView, NSWindow, NSWorkspace, NSZeroRect)
 from Foundation import NSURL, NSObject, NSString, NSTimer
 from PyObjCTools import AppHelper
+from stream_messages import failure_message
 
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON = str(ROOT / '.venv' / 'bin' / 'python')        # uv venv runs the actual streamer
@@ -117,8 +121,27 @@ def stream_status(lines):
     for ln in lines:
         t = ln.strip()
         if t.startswith('PICTURE IN GOGGLES') or t.startswith('send '):
-            return 'The picture is in the goggles.'
-        if t.startswith('The goggles are connected but not answering') or t.startswith('The goggles are on USB but'):
+            step = 'The picture is in the goggles.'
+        elif t.startswith(('VIDEO SENT:', 'BRIDGE STATS:')):
+            step = 'Video is being sent. Check the picture in the goggles.'
+        elif t.startswith('MODEL:'):
+            model = t.split('|')[0].removeprefix('MODEL:').strip()
+            step = model + (' connected. Open More > DJI Virtual Flight.' if 'path=bridge' in t else ' connected. Setting up…')
+        elif t.startswith('ACTION:'):
+            step = t.removeprefix('ACTION:').strip()
+        elif t.startswith('ADAPTING:'):
+            step = 'Adjusting the video to fit these goggles. Please wait…'
+        elif t.startswith('RECOVERING:'):
+            step = 'Reconnecting to the selected window. Please wait…'
+        elif t.startswith('Virtual Flight connected:'):
+            step = 'Virtual Flight connected. Starting the video…'
+        elif t.startswith('Starting stock video:'):
+            step = 'Open More > DJI Virtual Flight. Waiting for the goggles…'
+        elif t.startswith('The goggles disconnected'):
+            step = 'Reconnect the goggles, then reopen More > DJI Virtual Flight.'
+        elif t.startswith('Waiting for the goggles on USB'):
+            step = 'Connect a data cable, then switch the goggles on. For Goggles 2 / Integra, use USB-A to USB-C.'
+        elif t.startswith('The goggles are connected but not answering') or t.startswith('The goggles are on USB but'):
             step = 'Waiting for the goggles to answer. Are they switched on?'
         elif t.startswith('Enabling temporary service mode') or t.startswith('Waiting for adb'):
             step = 'Turning on service mode…'
@@ -134,9 +157,23 @@ def stream_status(lines):
 def read_status(path=None):
     try:
         with open(path or STREAM_LOG, 'r', errors='replace') as f:
-            return stream_status(f.readlines()[:400])
+            return stream_status(deque(f, maxlen=400))
     except OSError:
         return stream_status([])
+
+
+def usb_connected(registry_text):
+    """IORegistry prints DJI's VID as decimal on some Macs, including generic e3t products."""
+    return bool('goggles' in registry_text.lower() or
+                re.search(r'"idVendor"\s*=\s*(?:11427\b|0x2ca3\b)', registry_text, re.I))
+
+
+def goggles_on_usb(run=subprocess.run):
+    # -l includes idVendor for products named just 'e3t'. Limit the query to
+    # USB device nodes instead of collecting the entire IORegistry root.
+    result = run(['/usr/sbin/ioreg', '-p', 'IOUSB', '-r', '-c', 'IOUSBHostDevice', '-l', '-w0'],
+                 capture_output=True, text=True, timeout=5)
+    return result.returncode == 0 and usb_connected(result.stdout)
 
 
 def build_sources(listing):
@@ -146,9 +183,11 @@ def build_sources(listing):
     args (extra streamer arguments), thumb (picture file or None)."""
     out = []
     for d in listing.get('displays', []):
+        # The main display stays on the sender's default grabber (ffmpeg + avfoundation), the path proven in
+        # the goggles; the helper serves the other displays and the windows.
         out.append(dict(key='display:%d' % d['index'], kind='display', title='Display %d' % (d['index'] + 1),
                         sub='%d × %d' % (d['width'], d['height']), thumb=d.get('thumb'),
-                        args=['--capture', 'sck', '--display', str(d['index'])]))
+                        args=['--capture', 'sck', '--display', str(d['index'])] if d['index'] else []))
     if not out:
         # no list from the helper (not built, no permission yet): the whole main screen through ffmpeg
         out.append(dict(key='screen', kind='display', title='My screen', sub='the main display', thumb=None,
@@ -236,18 +275,20 @@ class Canvas(NSView):
             dot = GREEN if app.live else AMBER
         rgb(dot).setFill()
         NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(sx + 1, PAD + 44, 9, 9)).fill()
-        draw_text(app.status_text(), NSMakeRect(sx + 18, PAD + 38, SIDE_W - 18, 56), font(13), TEXT, lines=3)
+        draw_text(app.status_text(), NSMakeRect(sx + 18, PAD + 38, SIDE_W - 18, 70), font(13), TEXT, lines=4)
         if src:
             draw_text(src['title'], NSMakeRect(sx, PAD + 110, SIDE_W, 22), font(16, SEMIBOLD), TEXT)
             draw_text(src['sub'], NSMakeRect(sx, PAD + 134, SIDE_W, 18), font(12), MUTED)
-        draw_text('Zoom' if app.zoom_allowed() else 'Zoom is for whole displays',
-                  NSMakeRect(sx, PAD + 176, SIDE_W, 16), font(12, MEDIUM), MUTED)
+        if app.zoom_shown():                               # a window always fills the view: no zoom to offer
+            draw_text('Stop to change zoom' if app.settings_locked() else 'Zoom',
+                      NSMakeRect(sx, PAD + 176, SIDE_W, 16), font(12, MEDIUM), MUTED)
 
         # grid heading, or why there is no list
-        if app.list_error:
+        if app.list_error and not app.settings_locked():
             draw_text(app.list_error, NSMakeRect(PAD, GRID_Y - 38, W - 2 * PAD - 240, 32), font(12), RED, lines=2)
         else:
-            draw_text('Pick what the goggles show', NSMakeRect(PAD, GRID_Y - 29, 400, 18), font(13, SEMIBOLD), MUTED)
+            heading = 'Stop to change screen or window' if app.settings_locked() else 'Pick what the goggles show'
+            draw_text(heading, NSMakeRect(PAD, GRID_Y - 29, 400, 18), font(13, SEMIBOLD), MUTED)
 
 
 class Grid(NSView):
@@ -284,13 +325,16 @@ class Tile(NSView):
             draw_text(s['title'][:1].upper(), NSMakeRect(2, TILE_IMG_H / 2 - 22, TILE_W - 4, 40),
                       font(30, BOLD, True), rgb(MUTED, 0.6), True)
         NSGraphicsContext.restoreGraphicsState()
+        if app.settings_locked() and not chosen:
+            rgb(BASE, .5).setFill()
+            path.fill()
         if chosen:
             rgb(AMBER).setStroke()
             ring = rounded(NSMakeRect(1.5, 1.5, TILE_W - 3, TILE_IMG_H - 3), 10.5)
             ring.setLineWidth_(3)
             ring.stroke()
         draw_text(s['title'], NSMakeRect(4, TILE_IMG_H + 6, TILE_W - 8, 18), font(13, SEMIBOLD),
-                  AMBER if chosen else TEXT)
+                  AMBER if chosen else (MUTED if app.settings_locked() else TEXT))
         draw_text(s['sub'], NSMakeRect(4, TILE_IMG_H + 25, TILE_W - 8, 16), font(11), MUTED)
 
 
@@ -372,6 +416,7 @@ class GogglesDelegate(NSObject):
     # any quit (Cmd-Q, Dock > Quit, closing the window) cleans up and unfreezes the goggles
     def applicationWillTerminate_(self, _note):
         self.stop_hard()
+        shutil.rmtree(self._thumbs, ignore_errors=True)    # it holds a picture of every open window
 
     def applicationShouldTerminateAfterLastWindowClosed_(self, _app):
         return True
@@ -392,6 +437,7 @@ class GogglesDelegate(NSObject):
         self.live = False
         self.status = ''
         self._ever_started = False
+        self._stopping = False
         self._images = {}                  # source key -> (thumb path, mtime, NSImage)
         self._pattern = test_pattern()
         self._pending = None
@@ -465,12 +511,18 @@ class GogglesDelegate(NSObject):
     def sync(self):
         """Bring buttons and drawing in line with the state."""
         running = self.streaming()
-        self.main_button.title = 'Stop' if running else 'Start'
+        locked = self.settings_locked()
+        self.main_button.title = 'Stopping…' if self._stopping else ('Stop' if running else 'Start')
         self.main_button.style = 'stop' if running else 'primary'
-        self.main_button.enabled = running or self.connected
+        self.main_button.enabled = not self._stopping and (running or self.connected)
+        self.refresh_button.enabled = not locked
         for b, z in zip(self.zoom_buttons, ZOOMS):
             b.selected = self.zoom == z
             b.enabled = self.zoom_allowed()
+            b.setHidden_(not self.zoom_shown())
+            b.setToolTip_('Stop the stream to change zoom.' if locked else None)
+        for tile in self.tiles:
+            tile.setToolTip_('Stop the stream to change its source.' if locked else None)
         self.settings_button.setHidden_('System Settings' not in self.list_error)
         for v in [self.canvas, self.main_button, self.refresh_button, self.settings_button] + self.zoom_buttons + self.tiles:
             v.setNeedsDisplay_(True)
@@ -480,21 +532,31 @@ class GogglesDelegate(NSObject):
         return self.proc is not None and self.proc.poll() is None
 
     @objc.python_method
+    def settings_locked(self):
+        return self.streaming() or self._stopping
+
+    @objc.python_method
     def selected_source(self):
         return next((s for s in self.sources if s['key'] == self.selected), None)
 
     @objc.python_method
-    def zoom_allowed(self):
+    def zoom_shown(self):
         s = self.selected_source()
-        return bool(s) and s['kind'] == 'display'          # a window always fills the view
+        return bool(s) and s['kind'] == 'display'
+
+    @objc.python_method
+    def zoom_allowed(self):
+        return not self.settings_locked() and self.zoom_shown()
 
     @objc.python_method
     def status_text(self):
         if self.streaming():
             return self.status or 'Starting…'
         if not self.connected:
-            return 'No goggles yet. Plug the DJI Goggles 3 in with a data cable, then switch them on.'
-        return 'Goggles connected. Pick a screen or window below, then press Start.'
+            return 'Connect Goggles 3, Goggles 2 or Integra with a data cable, then switch them on.'
+        if self.status.startswith('Stopped.'):
+            return self.status
+        return 'Goggles connected. Pick a screen or window, then Start. Goggles 2 / Integra: open More > DJI Virtual Flight.'
 
     @objc.python_method
     def image_for(self, source):
@@ -519,22 +581,16 @@ class GogglesDelegate(NSObject):
     # ---- actions ---------------------------------------------------------------------------------------
     @objc.python_method
     def select(self, key):
-        if key == self.selected:
+        if self.settings_locked() or key == self.selected:
             return
         self.selected = key
-        if self.streaming():                               # switch what is shown: fast, the goggles stay set up
-            self.stop_soft()
-            self.start()
         self.sync()
 
     @objc.python_method
     def set_zoom(self, z):
-        if z == self.zoom:
+        if not self.zoom_allowed() or z == self.zoom:
             return
         self.zoom = z
-        if self.streaming() and self.zoom_allowed():
-            self.stop_soft()
-            self.start()
         self.sync()
 
     @objc.python_method
@@ -551,7 +607,7 @@ class GogglesDelegate(NSObject):
 
     @objc.python_method
     def command_for(self, source):
-        cmd = [PYTHON, LAUNCHER, '--source', 'test' if source['kind'] == 'test' else 'desktop', '--no-restore']
+        cmd = [PYTHON, LAUNCHER, '--source', 'test' if source['kind'] == 'test' else 'desktop']
         cmd += source['args']
         if source['kind'] == 'display' and self.zoom > 1.0:
             cmd += ['--zoom', str(self.zoom)]
@@ -560,7 +616,7 @@ class GogglesDelegate(NSObject):
     @objc.python_method
     def start(self):
         source = self.selected_source()
-        if source is None or self.streaming():
+        if source is None or self.settings_locked():
             return
         _log('starting', source['key'], source['title'], 'zoom', self.zoom)
         self._ever_started = True
@@ -585,6 +641,11 @@ class GogglesDelegate(NSObject):
         # a streamer we stopped ourselves is no longer self.proc by the time this runs
         if self.proc is None or self.proc.pid != pid:
             return
+        if self._stopping:
+            self.proc, self.live, self._stopping = None, False, False
+            self.status = 'Stopped. Pick a source, then Start. Goggles 2 / Integra: reopen Virtual Flight.'
+            self.sync()
+            return
         again = self._report_death()
         self.sync()
         if again:
@@ -594,43 +655,31 @@ class GogglesDelegate(NSObject):
     @objc.python_method
     def _kill_sender(self):
         p = self.proc
+        self._stopping, self.live = False, False
         self.proc = None                                   # first: streamerDied_ must not take it for a crash
         if p and p.poll() is None:
             try:
                 os.killpg(os.getpgid(p.pid), signal.SIGTERM)
                 p.wait(timeout=6)
-            except (ProcessLookupError, subprocess.TimeoutExpired):
+            except ProcessLookupError:
                 pass
-
-    @objc.python_method
-    def stop_soft(self):
-        # switching source or zoom: stop the video but leave the goggles set up, so the next start
-        # reconnects in a second or two
-        self._kill_sender()
-        _log('sender stopped (soft)')
+            except subprocess.TimeoutExpired:
+                # Cleanup can outlive the UI's wait budget. Keep ownership of
+                # the child: never start a second receiver while it is stopping.
+                self.proc, self._stopping = p, True
+                self.status = 'Stopping the previous stream…'
 
     @objc.python_method
     def stop_hard(self):
-        # Stop / quit: also repaint the goggles' normal view
+        # Stop / quit: the launcher cleans up the selected model itself.
         was = self._ever_started
         self._kill_sender()
         self.live = False
         if was:
             self._ever_started = False
-            self._restore_goggles()
+            if not self._stopping:
+                self.status = 'Stopped. Goggles 2 / Integra: leave Virtual Flight; reopen it before the next Start.'
             _log('stopped (hard)')
-
-    @objc.python_method
-    def _restore_goggles(self):
-        # make sure the goggles drop the frozen frame and repaint their normal view
-        adb = '/opt/homebrew/bin/adb'
-        if not os.path.exists(adb):
-            import shutil
-            adb = shutil.which('adb') or adb
-        try:
-            subprocess.run([adb, 'shell', 'touch /data/local/tmp/fb_stop'], timeout=8, capture_output=True)
-        except Exception:  # noqa: BLE001
-            pass
 
     @objc.python_method
     def _alert(self, title, info, buttons):
@@ -654,17 +703,10 @@ class GogglesDelegate(NSObject):
         _log('streamer ended by itself, exit code', code)
         for ln in lines[-15:]:
             _log('  |', ln)
-        tail = '\n'.join(ln.strip()[:200] for ln in lines[-6:]) or '(the streamer printed nothing)'
-        hint = ''
-        if any('no frames within' in ln for ln in lines):
-            hint = ('\n\nThe screen grab gave no pictures. Allow Goggles (or Python) under System Settings > '
-                    'Privacy & Security > Screen & System Audio Recording, then quit and reopen this app.')
-        elif any('not found (closed' in ln or 'was the window closed' in ln for ln in lines):
-            hint = '\n\nThe window is gone (closed, minimised or on another desktop). Pick another one.'
-        i = self._alert('Streaming stopped',
-                        'The streamer ended by itself (exit code %s). Its last lines:\n\n%s%s\n\n'
-                        'Full output: %s' % (code, tail, hint, STREAM_LOG),
-                        ['Try again', 'Close'])
+        title, message = failure_message(lines, code)
+        i = self._alert(title, message, ['Try again', 'Close', 'Open log'])
+        if i == 2:
+            NSWorkspace.sharedWorkspace().openURL_(NSURL.fileURLWithPath_(STREAM_LOG))
         return i == 0
 
     # ---- background work ---------------------------------------------------------------------------------
@@ -672,7 +714,7 @@ class GogglesDelegate(NSObject):
         self._ticks += 1
         if self.streaming():
             status = read_status()
-            live = status.startswith('The picture is in')
+            live = status.startswith(('The picture is in', 'Video is being sent'))
             if status != self.status or live != self.live:
                 self.status, self.live = status, live
                 self.sync()
@@ -686,9 +728,7 @@ class GogglesDelegate(NSObject):
     def check_connected(self):
         def work():
             try:
-                out = subprocess.run(['ioreg', '-p', 'IOUSB', '-w0'], capture_output=True, text=True,
-                                     timeout=5).stdout.lower()
-                found = 'goggles' in out or '2ca3' in out
+                found = goggles_on_usb()
             except Exception:  # noqa: BLE001
                 found = False
             self.performSelectorOnMainThread_withObject_waitUntilDone_('setConnected:', found, False)
@@ -702,7 +742,7 @@ class GogglesDelegate(NSObject):
 
     @objc.python_method
     def refresh(self):
-        if self._refreshing:
+        if self._refreshing or self.settings_locked():
             return
         self._refreshing = True
 
@@ -721,6 +761,10 @@ class GogglesDelegate(NSObject):
 
     @objc.python_method
     def apply_sources(self, sources, err):
+        # A background refresh begun before Start must not replace the active
+        # source or its preview while the sender is still using it.
+        if self.settings_locked():
+            return
         keys = [s['key'] for s in sources]
         changed = [(s['key'], s['title'], s['sub']) for s in sources] != \
             [(s['key'], s['title'], s['sub']) for s in self.sources]

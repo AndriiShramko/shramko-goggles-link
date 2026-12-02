@@ -31,6 +31,8 @@ import VideoToolbox
 struct Options {
     var fps = 100
     var bitrate = 40_000_000
+    var maxFrameBytes = 0          // optional stock Virtual Flight burst budget
+    var testPattern = false       // deterministic local encoder check; no screen or USB
     var display = 0
     var window = 0                 // window ID from --list; 0 = capture the display
     var zoom = 1.0                 // > 1: only the centre of the display (1/zoom of each side)
@@ -98,6 +100,8 @@ func parseOptions() -> Options {
         case "--probe": o.probe = true
         case "--fps": o.fps = Int(it.next() ?? "") ?? o.fps
         case "--bitrate": o.bitrate = Int(it.next() ?? "") ?? o.bitrate
+        case "--max-frame-bytes": o.maxFrameBytes = max(0, Int(it.next() ?? "") ?? 0)
+        case "--test-pattern": o.testPattern = true
         case "--display": o.display = Int(it.next() ?? "") ?? o.display
         case "--window": o.window = Int(it.next() ?? "") ?? o.window
         case "--zoom": o.zoom = Double(it.next() ?? "") ?? o.zoom
@@ -144,12 +148,63 @@ func writeAll(_ bytes: [UInt8]) {
     }
 }
 
+struct EncodedUnit {
+    let bytes: [UInt8]
+    let key: Bool
+    let idr: Bool
+}
+
+// The output handler can run on VideoToolbox's queue. CompleteFrames joins the
+// submitted frame, and the lock also makes its result handoff explicit.
+final class EncodeResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sample: CMSampleBuffer?
+    private var status: OSStatus = noErr
+
+    func store(_ status: OSStatus, _ sample: CMSampleBuffer?) {
+        lock.lock()
+        self.status = status
+        self.sample = sample
+        lock.unlock()
+    }
+
+    func take() -> (OSStatus, CMSampleBuffer?) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (status, sample)
+    }
+}
+
 final class Encoder {
     private var session: VTCompressionSession?
     private let opts: Options
     private var frameIndex: Int64 = 0
     private var emitted = 0
+    private var repaired = 0
+    private var attempts = 0
+    private var largestSent = 0
+    private var supportsFrameQP = false
+    // Two QPs between keyframes. A game drawn at 60 fps and sent at 100 has an unchanged picture after
+    // most new ones; it costs almost nothing, and taken as a sign of room it made the next new picture
+    // finer until that one overflowed. New pictures learn only from new pictures (motionQP); unchanged
+    // ones sharpen the still image on their own QP (stillQP), which starts again at every new picture.
+    private var motionQP = 22
+    private var stillQP = 22
+    private var repeats = 0
+    private var rescuedRepeats = 0
+    // QP at which the last keyframe fitted. Keyframes start there: started at the QP of the pictures
+    // between them they are many times too large, and the retry ladder lands on the coarsest QP.
+    private var keyFrameQP = 40
+    private var byteCredit = 0.0
+    private var rateClock: UInt64 = 0
+    private var firstOutput: UInt64 = 0
+    private var outputBytes = 0
+    private var lastOutputQP = 0
+    private var softened = 0
+    private var transfer: VTPixelTransferSession?
     private let startCode: [UInt8] = [0, 0, 0, 1]
+    // Below this the picture does not look better and a still screen costs megabytes per keyframe attempt.
+    static let finestQP = 16
 
     init(opts: Options) throws {
         self.opts = opts
@@ -157,7 +212,7 @@ final class Encoder {
         let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl as String: true] as CFDictionary
         var created: VTCompressionSession?
         var status: OSStatus = -1
-        if opts.lowLatency {
+        if opts.lowLatency || opts.maxFrameBytes > 0 {
             status = VTCompressionSessionCreate(
                 allocator: kCFAllocatorDefault, width: Int32(opts.width), height: Int32(opts.height),
                 codecType: kCMVideoCodecType_H264, encoderSpecification: lowLatency,
@@ -186,9 +241,35 @@ final class Encoder {
         if set(kVTCompressionPropertyKey_ProfileLevel, level) != noErr {
             set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Main_AutoLevel)
         }
-        set(kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(value: opts.keyint))
+        // With a frame budget the keyframes are forced by us, counted in sent pictures. The encoder counts
+        // rejected attempts too and would add its own keyframe, at the wrong QP, shortly before ours.
+        set(kVTCompressionPropertyKey_MaxKeyFrameInterval,
+            NSNumber(value: opts.maxFrameBytes > 0 ? opts.keyint * 8 : opts.keyint))
         set(kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: opts.fps))
         set(kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: opts.bitrate))
+        if opts.maxFrameBytes > 0 {
+            var supported: Unmanaged<CFTypeRef>?
+            let supportStatus = VTSessionCopyProperty(s, key: kVTCompressionPropertyKey_SupportsBaseFrameQP,
+                                                      allocator: kCFAllocatorDefault, valueOut: &supported)
+            let supportValue = supported?.takeRetainedValue()
+            supportsFrameQP = supportStatus == noErr && (supportValue as? NSNumber)?.boolValue == true
+            logLine("stock encoder: per-frame QP supported=\(supportsFrameQP)")
+            guard supportsFrameQP else {
+                throw NSError(domain: "sgl-capture", code: 8, userInfo:
+                    [NSLocalizedDescriptionKey: "This Mac encoder does not support per-frame H.264 quality control"])
+            }
+            // Start every source frame without the old persistent QP floor.
+            // Only a measured oversize retries this source frame at higher QP.
+            let qpStatus = set(kVTCompressionPropertyKey_MinAllowedFrameQP, NSNumber(value: 0))
+            if qpStatus != noErr {
+                throw NSError(domain: "sgl-capture", code: Int(qpStatus), userInfo:
+                    [NSLocalizedDescriptionKey: "per-frame H.264 compression is unavailable on this encoder"])
+            }
+            logLine("stock encoder: per-frame budget \(opts.maxFrameBytes) bytes, target \(opts.bitrate) bit/s @\(opts.fps)")
+            let rateStatus = set(kVTCompressionPropertyKey_DataRateLimits,
+                [NSNumber(value: opts.maxFrameBytes), NSNumber(value: 1.0 / Double(opts.fps))] as CFArray)
+            if rateStatus != noErr { logLine("stock frame budget not supported (\(rateStatus)); sender guard remains active") }
+        }
         // Newer systems only; passed by name so this still compiles against older SDKs, ignored if unknown.
         set("ReferenceBufferCount" as CFString, NSNumber(value: 1))
         set("PrioritizeEncodingSpeedOverQuality" as CFString, kCFBooleanTrue)
@@ -203,6 +284,10 @@ final class Encoder {
     }
 
     func encode(_ pixelBuffer: CVPixelBuffer, captureMicros: UInt64, isRepeat: Bool = false) {
+        if opts.maxFrameBytes > 0 {
+            encodeBudgeted(pixelBuffer, captureMicros: captureMicros, isRepeat: isRepeat)
+            return
+        }
         guard let s = session else { return }
         let began = DispatchTime.now().uptimeNanoseconds
         var pts = CMTime(value: frameIndex, timescale: CMTimeScale(opts.fps))
@@ -214,8 +299,11 @@ final class Encoder {
             props = [kVTEncodeFrameOptionKey_ForceKeyFrame as String: true] as CFDictionary
         }
         frameIndex += 1
+        // VideoToolbox's data-rate limits need source timing. Supply the frame
+        // duration for stock video, where oversized access units cannot be sent.
+        let duration = opts.maxFrameBytes > 0 ? CMTime(value: 1, timescale: CMTimeScale(opts.fps)) : CMTime.invalid
         let status = VTCompressionSessionEncodeFrame(
-            s, imageBuffer: pixelBuffer, presentationTimeStamp: pts, duration: CMTime.invalid,
+            s, imageBuffer: pixelBuffer, presentationTimeStamp: pts, duration: duration,
             frameProperties: props, infoFlagsOut: nil
         ) { [weak self] status, _, sampleBuffer in
             guard status == noErr, let sb = sampleBuffer, let me = self else { return }
@@ -227,18 +315,118 @@ final class Encoder {
         }
     }
 
-    private func emit(_ sb: CMSampleBuffer, captureMicros: UInt64, began: UInt64) {
+    private func encodeBudgeted(_ pixelBuffer: CVPixelBuffer, captureMicros: UInt64, isRepeat: Bool) {
+        guard let s = session else { return }
+        let began = DispatchTime.now().uptimeNanoseconds
+        if rateClock == 0 { byteCredit = Double(opts.maxFrameBytes) }
+        else {
+            byteCredit += Double(began - rateClock) / 1e9 * Double(opts.bitrate) / 8.0
+        }
+        byteCredit = min(Double(opts.maxFrameBytes), byteCredit)
+        rateClock = began
+        let frameLimit = max(1, Int(byteCredit))
+        let scheduledKey = emitted % opts.keyint == 0
+        let between = isRepeat ? stillQP : motionQP
+        var qp = scheduledKey ? max(between, keyFrameQP) : between
+        if isRepeat { repeats += 1 }
+        var source = pixelBuffer
+        var scale = 1
+        for attempt in 0..<12 {
+            let pts = CMTime(value: frameIndex, timescale: CMTimeScale(opts.fps))
+            frameIndex += 1 // VT requires strictly increasing PTS, including rejected attempts
+            let properties = [kVTEncodeFrameOptionKey_ForceKeyFrame: scheduledKey || attempt > 0,
+                              kVTEncodeFrameOptionKey_BaseFrameQP: qp] as [CFString: Any] as CFDictionary
+            let result = EncodeResult()
+            let status = VTCompressionSessionEncodeFrame(s, imageBuffer: source, presentationTimeStamp: pts,
+                duration: CMTime(value: 1, timescale: CMTimeScale(opts.fps)), frameProperties: properties,
+                infoFlagsOut: nil) { status, _, sample in result.store(status, sample) }
+            let completed = VTCompressionSessionCompleteFrames(s, untilPresentationTimeStamp: pts)
+            let (outputStatus, sample) = result.take()
+            guard status == noErr, completed == noErr, outputStatus == noErr, let sample = sample,
+                  let unit = accessUnit(sample) else {
+                logLine("per-frame encode failed: submit=\(status), complete=\(completed), output=\(outputStatus)")
+                exit(5)
+            }
+            attempts += 1
+            // A rejected picture has changed the encoder's reference state.
+            // Retrying as a verified IDR resets that state for the receiver.
+            if unit.bytes.count <= frameLimit && (attempt == 0 || unit.idr) {
+                if attempt > 0 { repaired += 1 }
+                if scale > 1 { softened += 1 }
+                let pressure = Double(unit.bytes.count) / Double(frameLimit)
+                if unit.idr {
+                    // Aim the next keyframe at about 80 % of the limit (the size halves every 6 QP);
+                    // come down at most 3 a time, a miss costs a second encode.
+                    let ideal = qp + Int((6 * log2(max(pressure, 0.01) / 0.8)).rounded(.up))
+                    keyFrameQP = min(51, max(Encoder.finestQP, max(ideal, qp - 3)))
+                }
+                if unit.idr {
+                    // The pictures after a keyframe refine it step by step. Much finer at once and the
+                    // first of them carries the whole difference and overflows.
+                    motionQP = max(Encoder.finestQP, qp - 2)
+                    stillQP = motionQP
+                    if attempt > 0 && isRepeat { rescuedRepeats += 1 }
+                } else {
+                    // Hold the in-between pictures near 60 % of the limit (the size halves every 6 QP), so
+                    // a busier picture still fits. Finer in small steps, coarser at once: every overflow
+                    // costs a coarse keyframe, which is what shows as a jump in quality on moving pictures.
+                    let ideal = (6 * log2(max(pressure, 0.01) / 0.6)).rounded()
+                    let next = min(51, max(Encoder.finestQP, qp + Int(min(8, max(-4, ideal)))))
+                    if isRepeat { stillQP = next } else { motionQP = next; stillQP = next }
+                }
+                largestSent = max(largestSent, unit.bytes.count)
+                lastOutputQP = qp
+                byteCredit -= Double(unit.bytes.count)
+                stats.input(repeated: isRepeat, callNanos: DispatchTime.now().uptimeNanoseconds - began)
+                emit(unit, captureMicros: captureMicros, began: began)
+                return
+            }
+            let ratio = max(Double(unit.bytes.count) / (Double(frameLimit) * 0.85), 1.0)
+            let increase = max(3, Int(ceil(8 * log2(ratio))))
+            // The retry is a keyframe: the size of a rejected in-between picture says little about it.
+            let nextQP = attempt == 0 && !unit.idr ? max(keyFrameQP, min(51, qp + 3)) : min(51, max(28, qp + increase))
+            logLine("FRAME_RETRY bytes=\(unit.bytes.count) qp=\(qp) next_qp=\(nextQP) idr=\(unit.idr)")
+            if qp == 51 {
+                // Some noise/detail cannot fit even at the strongest H.264
+                // quantizer. Reduce detail for this source frame only while
+                // keeping the encoded dimensions exactly 1920x1080.
+                if scale >= 8 { break }
+                scale *= 2
+                do { source = try soften(pixelBuffer, scale: scale) }
+                catch { logLine("cannot fit complex frame: \(error.localizedDescription)"); exit(7) }
+                qp = 46
+                continue
+            }
+            qp = nextQP
+        }
+        // Never leak an oversize AU or a reference to an untransmitted frame.
+        logLine("Encoded frames exceed the Virtual Flight size limit even at maximum frame compression")
+        exit(7)
+    }
+
+    private func soften(_ source: CVPixelBuffer, scale: Int) throws -> CVPixelBuffer {
+        if transfer == nil { VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &transfer) }
+        guard let transfer = transfer else { throw NSError(domain: "sgl-capture", code: 9) }
+        let small = try makeNV12(width: max(2, (opts.width / scale) & ~1), height: max(2, (opts.height / scale) & ~1))
+        let restored = try makeNV12(width: opts.width, height: opts.height)
+        let down = VTPixelTransferSessionTransferImage(transfer, from: source, to: small)
+        let up = VTPixelTransferSessionTransferImage(transfer, from: small, to: restored)
+        guard down == noErr && up == noErr else { throw NSError(domain: "sgl-capture", code: Int(down != noErr ? down : up)) }
+        return restored
+    }
+
+    private func accessUnit(_ sb: CMSampleBuffer) -> EncodedUnit? {
         var key = true
         if let list = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[CFString: Any]],
            let first = list.first,
            let notSync = first[kCMSampleAttachmentKey_NotSync] as? Bool, notSync {
             key = false
         }
-        guard let block = CMSampleBufferGetDataBuffer(sb) else { return }
+        guard let block = CMSampleBufferGetDataBuffer(sb) else { return nil }
         let total = CMBlockBufferGetDataLength(block)
-        if total <= 0 { return }
+        if total <= 0 { return nil }
         var data = [UInt8](repeating: 0, count: total)
-        if CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: total, destination: &data) != noErr { return }
+        if CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: total, destination: &data) != noErr { return nil }
 
         var out = [UInt8]()
         out.reserveCapacity(total + 128)
@@ -265,19 +453,30 @@ final class Encoder {
         }
         let header = Int(nalLength) > 0 && Int(nalLength) <= 4 ? Int(nalLength) : 4
         var off = 0
+        var idr = false
         while off + header <= total {                          // length-prefixed NAL units -> start codes
             var len = 0
             for k in 0..<header { len = (len << 8) | Int(data[off + k]) }
             off += header
             if len <= 0 || off + len > total { break }
             let type = data[off] & 0x1F
+            if type == 5 { idr = true }
             if type != 9 && type != 7 && type != 8 {           // our own AUD / SPS / PPS are already in
                 out += startCode
                 out += data[off..<(off + len)]
             }
             off += len
         }
+        return EncodedUnit(bytes: out, key: key, idr: idr)
+    }
 
+    private func emit(_ sb: CMSampleBuffer, captureMicros: UInt64, began: UInt64) {
+        guard let unit = accessUnit(sb) else { return }
+        emit(unit, captureMicros: captureMicros, began: began)
+    }
+
+    private func emit(_ unit: EncodedUnit, captureMicros: UInt64, began: UInt64) {
+        let out = unit.bytes
         if opts.annexB {
             writeAll(out)
         } else {
@@ -286,7 +485,7 @@ final class Encoder {
             record += Array("SGLF".utf8)
             var length = UInt32(out.count).littleEndian
             withUnsafeBytes(of: &length) { record += $0 }
-            record.append(key ? 1 : 0)
+            record.append(unit.key ? 1 : 0)
             var stamp = captureMicros.littleEndian
             withUnsafeBytes(of: &stamp) { record += $0 }
             record += out
@@ -295,8 +494,67 @@ final class Encoder {
         stats.output(latencyNanos: DispatchTime.now().uptimeNanoseconds - began, bytes: out.count)
 
         emitted += 1
+        if opts.maxFrameBytes > 0 {
+            if firstOutput == 0 { firstOutput = DispatchTime.now().uptimeNanoseconds }
+            outputBytes += out.count
+        }
+        if opts.maxFrameBytes > 0 && (emitted % opts.fps == 0 || emitted == opts.frames) {
+            let elapsed = max(Double(DispatchTime.now().uptimeNanoseconds - firstOutput) / 1e9, 0.001)
+            let fps = String(format: "%.1f", Double(emitted - 1) / elapsed)
+            let mbit = String(format: "%.2f", Double(outputBytes) * 8 / elapsed / 1e6)
+            logLine("FRAME_BUDGET sent=\(emitted) unchanged=\(emitted - repaired) recompressed=\(repaired) softened=\(softened) repeats=\(repeats) recompressed_repeats=\(rescuedRepeats) attempts=\(attempts) max_bytes=\(largestSent) fps=\(fps) mbit=\(mbit) last_qp=\(lastOutputQP)")
+        }
         if opts.frames > 0 && emitted >= opts.frames { exit(0) }
     }
+}
+
+// Test source for the same hardware encoder used by screen/window capture.
+// Dense deterministic glyphs plus changes between keyframes exercise both IDR
+// and P-picture retries. Pixels stay local; no screen permission or USB needed.
+func makeNV12(width: Int, height: Int) throws -> CVPixelBuffer {
+    var created: CVPixelBuffer?
+    let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height,
+        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &created)
+    guard status == kCVReturnSuccess, let buffer = created else {
+        throw NSError(domain: "sgl-capture", code: Int(status), userInfo:
+            [NSLocalizedDescriptionKey: "cannot allocate the encoder test pattern"])
+    }
+    return buffer
+}
+
+func patternBuffer(_ opts: Options, variant: Int) throws -> CVPixelBuffer {
+    let buffer = try makeNV12(width: opts.width, height: opts.height)
+    CVPixelBufferLockBaseAddress(buffer, [])
+    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+    let yPlane = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)!.assumingMemoryBound(to: UInt8.self)
+    let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+    for y in 0..<opts.height {
+        for x in 0..<opts.width {
+            let glyph = UInt32(((x / 8) * 37 + (y / 14) * 19 + variant * 47) % 97 + 1)
+            let bits = glyph &* 0x45d9f3b
+            let ink = y % 14 < 10 && x % 8 < 6 && ((bits >> UInt32((x % 8 + y % 14 * 3) % 24)) & 1) != 0
+            yPlane[y * stride + x] = y < opts.height / 4 || variant == 2 ? (ink ? 216 : 24) : UInt8(24 + (x / 32 + y / 16) % 80)
+        }
+    }
+    let uv = CVPixelBufferGetBaseAddressOfPlane(buffer, 1)!
+    memset(uv, 128, CVPixelBufferGetBytesPerRowOfPlane(buffer, 1) * CVPixelBufferGetHeightOfPlane(buffer, 1))
+    return buffer
+}
+
+func runPattern(_ opts: Options, encoder: Encoder) throws -> Never {
+    let buffers = [try patternBuffer(opts, variant: 0), try patternBuffer(opts, variant: 1), try patternBuffer(opts, variant: 2)]
+    let queue = DispatchQueue(label: "sgl.pattern", qos: .userInteractive)
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    var index = 0
+    timer.schedule(deadline: .now(), repeating: 1.0 / Double(opts.fps), leeway: .microseconds(100))
+    timer.setEventHandler {
+        let variant = index == opts.fps / 2 ? 2 : (index / opts.fps) % 2
+        encoder.encode(buffers[variant], captureMicros: nowMicros())
+        index += 1
+    }
+    timer.resume()
+    return withExtendedLifetime(timer) { dispatchMain() }
 }
 
 @available(macOS 12.3, *)
@@ -307,6 +565,9 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     private let queue = DispatchQueue(label: "sgl.capture", qos: .userInteractive)
     private var lastBuffer: CVPixelBuffer?
     private var lastEncodeNanos: UInt64 = 0
+    private var lastCaptureMicros: UInt64 = 0
+    private var generation: UInt64 = 0
+    private var encodedGeneration: UInt64 = 0
     private var timer: DispatchSourceTimer?
 
     init(encoder: Encoder, opts: Options) {
@@ -360,8 +621,20 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(1))
         t.setEventHandler { [weak self] in
-            guard let me = self, me.opts.repeatFrames, let buffer = me.lastBuffer else { return }
+            guard let me = self, let buffer = me.lastBuffer else { return }
             let now = DispatchTime.now().uptimeNanoseconds
+            if me.opts.maxFrameBytes > 0 {
+                // One clock for stock video: source callbacks only replace the
+                // latest image. Timer events coalesce if encoding is slow, so
+                // a missed tick cannot build a queue or a catch-up burst.
+                let repeated = me.encodedGeneration == me.generation
+                if repeated && !me.opts.repeatFrames { return }
+                me.encoder.encode(buffer, captureMicros: me.lastCaptureMicros, isRepeat: repeated)
+                me.encodedGeneration = me.generation
+                me.lastEncodeNanos = now
+                return
+            }
+            if !me.opts.repeatFrames { return }
             if now &- me.lastEncodeNanos >= UInt64(interval * 2.0 * 1_000_000_000) {
                 me.lastEncodeNanos = now
                 me.encoder.encode(buffer, captureMicros: now / 1000, isRepeat: true)
@@ -386,6 +659,9 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             if seconds > 0 { micros = UInt64(seconds * 1_000_000) }
         }
         lastBuffer = pixelBuffer
+        lastCaptureMicros = micros
+        generation += 1
+        if opts.maxFrameBytes > 0 { return }
         lastEncodeNanos = DispatchTime.now().uptimeNanoseconds
         encoder.encode(pixelBuffer, captureMicros: micros)
     }
@@ -485,6 +761,7 @@ if !options.list && isatty(1) != 0 {
 } else if #available(macOS 12.3, *) {
     do {
         let encoder = try Encoder(opts: options)
+        if options.testPattern { try runPattern(options, encoder: encoder) }
         let capture = Capture(encoder: encoder, opts: options)
         Task {
             do {

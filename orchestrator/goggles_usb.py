@@ -175,7 +175,9 @@ class Libusb0Link:
     def write(self, data, timeout_ms=500):
         import usb.core
         try:
-            self.dev.write(self.ep_out, data, timeout=timeout_ms)
+            n = self.dev.write(self.ep_out, data, timeout=timeout_ms)
+            if n != len(data):
+                raise UsbGone('short USB write (%s of %s bytes)' % (n, len(data)))
         except usb.core.USBError as e:
             raise UsbGone(str(e).strip())
 
@@ -323,6 +325,8 @@ class WinUsbLink:
         n = C.c_uint32(0)
         if not self.w.WinUsb_WritePipe(self.wh, self.ep_out, bytes(data), len(data), C.byref(n), None):
             raise UsbGone('write failed: Windows error %d' % C.get_last_error())
+        if n.value != len(data):
+            raise UsbGone('short USB write (%d of %d bytes)' % (n.value, len(data)))
 
     def read(self, length=65536, timeout_ms=HS_MS):
         self._timeout(self.ep_in, timeout_ms)
@@ -361,7 +365,7 @@ class Goggles:
         return links
 
     @classmethod
-    def open(cls, bus_name=None, port=None):
+    def open(cls, bus_name=None, port=None, *, allow_bridge=False):
         """Open the DUML link of one DJI device whatever driver it is on. Raises NotConnected / NoDriver.
 
         The device is chosen from PnP data before anything is opened (winpnp.pick_device; on
@@ -371,25 +375,40 @@ class Goggles:
         = unknown: it gets only the identity request)."""
         plan_ports = duml.enable_plan()['ports']
         wanted = {(p.ep_out, p.ep_in | 0x80) for p in plan_ports}
+        if allow_bridge:
+            wanted = {(0x04, 0x85)}  # stock video/identity uses MI04 only
         if sys.platform != 'win32':
+            if allow_bridge:
+                return cls._open_libusb1(wanted, bus_name, port, allow_bridge=True)
             return cls._open_libusb1(wanted, bus_name, port)
         import winpnp
         all_nodes = winpnp.usb_nodes()
         dev = winpnp.pick_device(all_nodes, bus_name, port)
         if dev is None:
             raise NotConnected('goggles not found (VID 0x2CA3 PID 0x0020) - plugged in?')
+        if allow_bridge:
+            rivals = [d for d in winpnp.dji_devices(all_nodes) if d['kind'] != 'other'
+                      and (winpnp._chosen(d, bus_name or os.environ.get('SHRAMKO_GOGGLES'), port))]
+            priority = [d for d in rivals if d['verdict'] == 'zv902'] or rivals
+            if len(priority) > 1:
+                raise device_profiles.TwoGoggles(d['bus_name'] or d['instance_id'] for d in priority)
         nodes = dev['nodes']
         n_dji = sum(1 for d in winpnp.dji_devices(all_nodes))
-        if dev['verdict'] == 'not_zv902':
+        if dev['verdict'] == 'not_zv902' and not allow_bridge:
             raise NotGoggles3(dev['bus_name'], dev['code'])
         if winpnp.mode(nodes) == 'adb':
-            return cls([], adb_mode=True, driver='adb', n_devices=1)
+            g = cls([], adb_mode=True, driver='adb', n_devices=1)
+            g.device_code, g.bus_name, g.port = dev['code'], dev['bus_name'], dev['port']
+            g.candidate_count = n_dji
+            return g
         try:
             g = cls._open_windows(nodes, wanted, dev['bus_name'], n_dji > 1)
         except NoDriver as e:
             e.verdict = dev['verdict']
             raise
         cls._mark(g.links, dev['code'], dev['verdict'], dev['bus_name'])
+        g.device_code, g.bus_name, g.port = dev['code'], dev['bus_name'], dev['port']
+        g.candidate_count = n_dji
         return g
 
     @classmethod
@@ -431,7 +450,7 @@ class Goggles:
         raise NoDriver(node['id'], 'unsupported driver "%s" on the control interface' % node['service'])
 
     @classmethod
-    def _open_libusb1(cls, wanted, bus_name=None, port=None):
+    def _open_libusb1(cls, wanted, bus_name=None, port=None, *, allow_bridge=False):
         """Linux / macOS: PyUSB's default libusb-1.0 backend, one device with all interfaces.
 
         The device is chosen and classified from its USB descriptors (product string, interface
@@ -447,6 +466,7 @@ class Goggles:
 
         bus_name = bus_name or os.environ.get('SHRAMKO_GOGGLES')
         found = []
+        import winpnp  # usb_kind is pure; no Windows APIs are called here
         for dev in devices:
             try:
                 product = usb.util.get_string(dev, dev.iProduct) if dev.iProduct else ''
@@ -457,15 +477,22 @@ class Goggles:
                 tags[intf.bInterfaceNumber] = _desc_tag(intf)
             where = f'{dev.bus}-{".".join(str(p) for p in (dev.port_numbers or ()))}'
             code, verdict = device_profiles.classify_usb(product, tags)
+            if allow_bridge and winpnp.usb_kind(product) == 'other':
+                continue
             if (bus_name and bus_name.lower() not in (product or '').lower()) or (port and port != where):
                 continue
             found.append((dev, code, verdict, product))
         g3 = [f for f in found if f[2] == 'zv902']
+        if allow_bridge and (bus_name or port) and len(found) > 1:
+            raise device_profiles.TwoGoggles(f'{f[3]} at {f[0].bus}-{f[0].address}' for f in found)
         if len(g3) > 1 and not (bus_name or port):
             raise device_profiles.TwoGoggles(f'{f[3]} at {f[0].bus}-{f[0].address}' for f in g3)
-        order = g3 or [f for f in found if f[2] == 'unknown'] or found
+        order = g3 or ([f for f in found if f[1] in ('zv900', 'zv901')] if allow_bridge else []) or \
+            [f for f in found if f[2] == 'unknown'] or found
         if not order:
             raise NotConnected(f'the chosen goggles ({bus_name or port}) are not on USB')
+        if allow_bridge and len(order) > 1:
+            raise device_profiles.TwoGoggles(f'{f[3]} at {f[0].bus}-{f[0].address}' for f in order)
         chosen, code, verdict, product = order[0]
 
         links, summary, adb = [], [], False
@@ -476,11 +503,18 @@ class Goggles:
                                                        intf.bInterfaceSubClass, intf.bInterfaceProtocol))
                 if (intf.bInterfaceClass, intf.bInterfaceSubClass, intf.bInterfaceProtocol) == (0xFF, 0x42, 0x01):
                     adb = True
+                if allow_bridge and (intf.bInterfaceNumber != 4 or
+                        (intf.bInterfaceClass, intf.bInterfaceSubClass, intf.bInterfaceProtocol) != (0xFF, 0x43, 0x01)):
+                    continue
                 for ep_out, ep_in in wanted:
                     if ep_out in addrs and ep_in in addrs:
                         links.append(Link1(dev, intf.bInterfaceNumber, ep_out, ep_in, 'libusb-1.0'))
         cls._mark(links, code, verdict, product)
-        return cls(links, summary, adb_mode=adb, driver='libusb-1.0', n_devices=1)
+        g = cls(links, summary, adb_mode=adb, driver='libusb-1.0', n_devices=1)
+        g.device_code, g.bus_name = code, product
+        g.port = f'{chosen.bus}-{".".join(str(p) for p in (chosen.port_numbers or ()))}'
+        g.candidate_count = len(devices)
+        return g
 
     # ---- low level -------------------------------------------------------
     def _drain(self, link):

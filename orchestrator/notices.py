@@ -10,8 +10,8 @@ them. Importing this module must print nothing and have no side effects. Not leg
 # answer, no pause): using the program means accepting the terms in line 3. At most 4 lines,
 # each fits a 120-column Windows console. The launcher logs its SHA-256 with the version.
 START = """\
-Shramko Goggles Link {version}. Works with DJI Goggles 3.
-It uses the goggles' service mode until power-off; close the program and they return to the DJI screen by themselves.
+Shramko Goggles Link {version}. Goggles 3; experimental Goggles 2 / Integra video.
+Goggles 3 uses temporary service mode. Goggles 2 / Integra uses the DJI Virtual Flight screen.
 Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.
 How it works and what to know: {url}"""
 

@@ -2,6 +2,73 @@
 
 Updated: 2026-12-02, version 1.3.0 (released 2026-12-02).
 
+## Unreleased: automatic stock video routing
+
+The development branch adds experimental Goggles 2 / Integra video on Windows
+and macOS. Both launchers identify the goggles first: Goggles 3 uses Eyepiece;
+Goggles 2 (`zv900`) and Integra (`zv901`) use stock DJI Virtual Flight. The Mac
+app keeps display / window selection and zoom, and shows the actions needed.
+No ADB, service-mode enable, filesystem writes or driver installation are used
+on the stock video path. Unknown models and N3 remain refused.
+
+The stock protocol is pinned to goggles-bridge `b307f4d`; upstream reports
+Goggles 2 firmware 01.14 working. The owner confirmed a live picture on Goggles 2 with the earlier conservative
+Mac encoder. The newer per-frame mode is locally verified with fake USB and
+strict H.264 decoding; its optical results and Integra remain unverified. The
+`supported` registry field stays false until broader hardware validation.
+
+Open **More > DJI Virtual Flight** inside the goggles. On Mac use USB-A to
+USB-C, with an adapter if needed. After Stop or a source/zoom change, leave
+Virtual Flight and reopen it if the goggles refuse the next session. USB
+reconnect waits for the same selected goggles. Built-in head tracking and idle
+dimming are unavailable on this path. Every encoded frame is limited to
+56,000 bytes on all platforms; no display acknowledgement is available, so the
+app reports video sent rather than claiming the lenses show it.
+
+The native Mac path now targets 40 Mbit/s and 100 fps with a per-picture byte
+budget. A fitting AU passes through; an oversized source picture is retried
+at higher QP and forced to an IDR, verified before output. Only after a valid
+picture is available may the next source frame enter the encoder, preserving
+the H.264 reference chain. Rate credits bound average encoded throughput;
+the independent Python 56,000-byte guard remains. Extremely complex noise may
+need spatial detail reduction for that picture, keeping 1920x1080 output.
+There is no whole-stream fallback to 8/5/3 Mbit/s on this native path. Other
+capture/encoder paths retain their existing recovery. Goggles 3 is unchanged.
+
+A frame clock targets 100 encoded fps; fresh pictures still depend on source
+cadence. Timer overruns coalesce instead of building a backlog. Synthetic and
+real-window tests include strict ffmpeg decoding after stock packetization.
+Error dialogs show recovery guidance; tracebacks stay in the separate log.
+
+Earlier conservative encoder results (before the per-frame mode):
+Local reproduction (2026-12-02): the failing Warp window generated 133,025-byte
+keyframes at a minimum QP of 28 despite a 12 Mbit/s average target; at QP 40 the
+largest measured keyframe was 45,555 bytes. The adjusted sender was then checked
+with the real native capture helper against fake USB, in the reported order:
+whole display (300 frames), Stop, Warp window (1,000 frames). All 1,300 sent
+frames decoded with ffmpeg. Maximum sent AU sizes were 41,463 and 47,413 bytes;
+the window run included ten keyframes. This verifies capture, adaptation,
+packetization and source switching locally, not the physical goggles' display.
+More detailed sources may need stronger compression to stay within the limit.
+
+Live result (2026-12-02): the owner confirmed that the picture appears in
+connected DJI Goggles 2 with this Mac build after the keyframe-size fix. The
+app's live log also recorded 1,782 sent frames without oversized frames or
+sender drops before macOS interrupted the selected window capture. That
+transient capture interruption now has two bounded encoder-only reconnect
+attempts; a missing window still asks the owner to choose another source.
+Firmware version, optical frame rate/latency, long-session stability and the
+Windows stock-video path remain unverified. The registry remains experimental
+until those broader checks are complete.
+
+Mac source/zoom selection is locked while streaming and while the previous
+sender is cleaning up. Other source tiles are dimmed with a Stop instruction;
+selection and zoom become available again after Stop completes. An asynchronous
+source refresh cannot replace the active selection or its preview. This avoids
+showing one selected source while an older Virtual Flight session still runs.
+
+The released installer and the historical results below still describe 1.3.0.
+
 ## In short
 
 **Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.0.exe`, does everything and needs nothing else installed. 1.3.0 works only with Goggles 3: other models are refused before any command is sent to them.

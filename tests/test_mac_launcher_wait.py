@@ -22,7 +22,10 @@ class FakeGoggles:
         self.answers, self.enabled = answers, enabled
 
     def detect(self):
-        return self.answers.pop(0)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     def enable(self, log=print):
         self.enabled.append(1)
@@ -78,3 +81,22 @@ def test_goggles_already_in_service_mode_are_left_alone(monkeypatch):
     enabled, said, now, sleep, clock = _setup(monkeypatch, [])
     launcher.reach_service_mode(FakeAdb(online_after=0), sleep=sleep, clock=clock)
     assert enabled == [] and said[-1] == 'Already in service mode.'
+
+
+def test_goggles_held_by_another_program_are_waited_for(monkeypatch):
+    busy = launcher.goggles_usb.UsbBusy('claimed')
+    said, enabled = [], []
+    g = FakeGoggles([busy, busy, dict(OK)], enabled)
+    monkeypatch.setattr(launcher, 'wait_for_goggles', lambda: g)
+    monkeypatch.setattr(launcher, 'say', said.append)
+    launcher.reach_service_mode(FakeAdb(online_after=4), sleep=lambda s: None, clock=lambda: 0.0)
+    assert enabled == [1] and sum('Another program is using the goggles' in m for m in said) == 1
+
+
+def test_goggles_that_stay_busy_end_plainly(monkeypatch):
+    busy = launcher.goggles_usb.UsbBusy('claimed')
+    g = FakeGoggles([busy] * (launcher.BUSY_MAX_ROUNDS + 2), [])
+    monkeypatch.setattr(launcher, 'wait_for_goggles', lambda: g)
+    monkeypatch.setattr(launcher, 'say', lambda m: None)
+    with pytest.raises(SystemExit, match='keeps the goggles busy'):
+        launcher.reach_service_mode(FakeAdb(online_after=10 ** 6), sleep=lambda s: None, clock=lambda: 0.0)

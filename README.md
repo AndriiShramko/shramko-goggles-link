@@ -28,6 +28,13 @@ The program uses the goggles' own service mode and puts a small receiver on them
 
 > **🍎 macOS (unofficial port):** there is now a macOS version — mirror your Mac screen into DJI Goggles 3 using Apple's hardware encoder, at ~100 fps / 1080p with head tracking. Setup and usage are in **[mac/README.md](mac/README.md)**. Tested on Apple Silicon (M1 Pro), macOS 15+, Goggles 3 firmware 01.00.1600.
 
+> **Development branch:** Windows and Mac now select the connection by model.
+> Goggles 2 / Integra have experimental stock USB video: open **More > DJI Virtual
+> Flight** inside the goggles. The Mac app shows connection instructions and keeps
+> screen/window selection and zoom. This integration still needs hardware
+> validation; head tracking is available on the Goggles 3 path only. The released
+> 1.3.0 installer above still supports Goggles 3 only. [Development status](docs/STATUS.md#unreleased-automatic-stock-video-routing)
+
 ---
 
 > **Community team:** macOS, Linux, Goggles 2 / Integra and N3 versions are being built by contributors — [meet the team](#build-it-with-us-the-team) and join.
