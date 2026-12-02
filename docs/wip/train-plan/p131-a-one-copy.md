@@ -76,7 +76,10 @@ acquired; `flock` released on close), so the 1.3.0 take-over through `take_guard
    `winpnp.*`; `--bind-winusb`, `--help`, `--version` never call `acquire`; uninstall with a guard after two waits
    calls `deploy.uninstall` once. Style sample: `tests/test_start_notice.py` (runs `main()` with fakes).
 3. **Wiring of B and C** (by spec, contracts 2-4). `STREAM_PREFIXES` + usage line (contract 3); `stream_rounds`
-   Back branch (contract 2); READY line (contract 4).
+   Back branch (contract 2); READY line (contract 4). **Already on the base** (contracts commit on `train-131`,
+   see `docs/wip/p131-prep.md`): `--x264-threads` prefix and usage, `--no-update-check`, the Back branch through
+   `ended_on_goggles(deploy, adb)`, the update-notice hooks of contract 6. Left to lane a: `notices.BACK_STOPPED`
+   and the `START` sentence of contract 6 in `notices.py`, the READY line, and the tests below.
    Ready: in `tests/test_launcher_131.py`: `check_argv(['--x264-threads=2'])` is None and `['--x264-threads', '2']`
    is refused (taken from `7731f89`); a fake `eyepiece_pc.run` raising `GogglesLost` with
    `deploy.ended_on_goggles` -> True: `stream_rounds` returns after one round, prints `BACK_STOPPED`, never calls

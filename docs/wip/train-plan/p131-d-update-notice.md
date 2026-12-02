@@ -53,6 +53,8 @@ the design `upd-00-design.md` (endpoint, schema, client rules 1-11, texts, threa
    `  --no-update-check         do not look for a newer version on GitHub`.
 4. The disclosure sentence appended to `notices.START` (contract 4 text in `upd-00-design.md`).
 Until lane a is merged, lane d's tests call `at_start` directly; the launcher test is lane a's.
+Items 1-3 are already on the base (contracts commit on `train-131`, `docs/wip/p131-prep.md`): the launcher calls
+`at_start` / `remember_device` through `_update_notice()` (no-op while the module is absent); item 4 is lane a's.
 
 ## Device-safety analysis
 

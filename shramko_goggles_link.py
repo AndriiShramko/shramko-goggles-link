@@ -155,9 +155,11 @@ def say(text=''):
 # ---------------------------------------------------------------------------------------------
 
 FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report', '--uninstall', '--once',
-         '--help', '-h'}
+         '--help', '-h',
+         '--no-update-check'}             # 1.3.1 contract 6: read by update_notice.at_start (lane d)
 VALUE_FLAGS = {'--goggles'}
-STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes')  # passed on as --name=value
+STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes',
+                   '--x264-threads')      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
 
 
 def check_argv(argv):
@@ -185,11 +187,64 @@ def usage():
             '  --restore-usb             undo the USB driver change on this PC\n'
             '  --once                    do not wait for the goggles again after the picture ends\n'
             '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
-            '  --idle-minutes=<m>        dim the picture after it has not changed for m minutes\n'
+            '  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
+            '                            more is faster on a weak PC but may break the picture\n'
+            '  --no-update-check         do not look for a newer version on GitHub\n'
+            '  --idle-minutes=<m>       dim the picture after it has not changed for m minutes\n'
             '                            (default 10, 0 = never; protects the goggles\' screens)\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
+
+
+# --- 1.3.1 hooks (contracts commit). Each one is a no-op until the lane that provides the other half is merged:
+# lane b `deploy_goggles3.ended_on_goggles` (contract 2), lane d `orchestrator/update_notice.py` (contract 6).
+BACK_STOPPED_TEXT = ('You pressed Back on the goggles: the picture has stopped and the goggles show their own '
+                     'menu again. To show the screen again, start Shramko Goggles Link again.')   # contract 4
+
+
+def _update_notice():
+    """Lane d's module (contract 6), or None while it is not part of this build. Never raises."""
+    try:
+        import update_notice
+    except Exception:  # noqa: BLE001
+        return None
+    return update_notice
+
+
+def update_check_at_start(argv):
+    """Contract 6, hook 1: plain stream start only, right after show_start_notice(); never waits, never raises."""
+    un = _update_notice()
+    if un is None:
+        return
+    try:
+        un.at_start(__version__, argv, PAGE, say, log_only)
+    except Exception as e:  # noqa: BLE001
+        log_only('update check: start hook failed: %r' % e)
+
+
+def remember_device(name):
+    """Contract 6, hook 2: the goggles model, where it is known. Never raises."""
+    un = _update_notice()
+    if un is None or not name:
+        return
+    try:
+        un.remember_device(name)
+    except Exception as e:  # noqa: BLE001
+        log_only('update check: remember_device failed: %r' % e)
+
+
+def ended_on_goggles(deploy, adb):
+    """Contract 2: True only when lane b's read-only check says the bridge ended by a Back press.
+    Missing function, error or doubt = False (the 1.3.0 behaviour: wait and redeploy)."""
+    check = getattr(deploy, 'ended_on_goggles', None)
+    if check is None:
+        return False
+    try:
+        return check(adb) is True
+    except Exception as e:  # noqa: BLE001
+        log_only('back stop check failed: %r' % e)
+        return False
 
 
 def notice(text):
@@ -657,6 +712,8 @@ def reach_service_mode(adb, first=True):
         except goggles_usb.NotConnected:
             continue
         except goggles_usb.NotGoggles3 as e:
+            if e.code:
+                remember_device(device_profiles.lookup(e.code).name)    # contract 6, hook 2
             raise Fatal(not_goggles3_text(e.bus_name, e.code)) from None
         except goggles_usb.NoDriver as e:
             if e.verdict not in ('zv902', 'unknown'):     # never a driver change on another model
@@ -810,6 +867,8 @@ def main():
     import eyepiece_pc
 
     show_start_notice()                  # printed before any packet or write to goggles; asks nothing
+    if '--scan-report' not in argv and '--uninstall' not in argv:
+        update_check_at_start(argv)      # contract 6, hook 1: plain stream start only
     if os.name == 'nt':
         try:
             import ctypes
@@ -879,6 +938,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
     while True:
         rounds += 1
         reach_service_mode(adb, first=(rounds == 1))
+        if rounds == 1:
+            import device_profiles
+            remember_device(device_profiles.lookup('zv902').name)   # contract 6, hook 2: Goggles 3 confirmed
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
             deploy.deploy(adb, log=log_only, warn=say)
@@ -899,6 +961,11 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             eyepiece_pc.run(args, log=say)
             return
         except eyepiece_pc.GogglesLost as e:
+            if ended_on_goggles(deploy, adb):            # contract 2: Back on the goggles = a normal stop
+                import notices
+                say()
+                say(getattr(notices, 'BACK_STOPPED', '') or BACK_STOPPED_TEXT)
+                return                                   # main()'s finally: stop_once() does the checked stop
             say()
             say('The connection to the goggles ended (%s).' % e)
             if '--once' in argv:
