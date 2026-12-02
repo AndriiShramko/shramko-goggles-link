@@ -1,4 +1,7 @@
 """Linux branch: --region parsing, VAAPI arguments, zmq crop@pan filter, Linux-only refusals."""
+import sys
+import types
+
 import pytest
 import eyepiece_pc as ep_pc
 
@@ -51,5 +54,6 @@ def test_linux_only_flags_refused_elsewhere(monkeypatch, argv, capsys):
 
 def test_linux_only_flags_accepted_on_linux(monkeypatch):
     monkeypatch.setattr(ep_pc, 'IS_LINUX', True)
+    monkeypatch.setitem(sys.modules, 'zmq', types.ModuleType('zmq'))  # --pan checks pyzmq at parsing
     a = ep_pc.parse_args(['--pan', '--region', '1920x1080+0+0', '--encoder', 'h264_vaapi'])
     assert a.pan and a.encoder == 'h264_vaapi'
