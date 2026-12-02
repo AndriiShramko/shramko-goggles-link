@@ -170,7 +170,7 @@ back to back; all other steps need no one.
 | P0 | Before the owner: no program running, read-only state; `ls -l /vendor/natartos/` (D1) | state recorded; D1 file present or absent recorded |
 | H1 | **Stock path from powered-off goggles** (owner: power-off, power-on, photo of Settings > Display), then the exe with no flags | READY <= 60 s from start; stats ~100 fps (hardware encoder) |
 | H2 | During the picture, 5D presses (owner) | picture unchanged, no DJI menu appears; `eyepiece.log` has `5D: swallowed`-type lines or no key lines, and no `back:` exit |
-| H3 | Short Back (owner) | DJI home screen <= 3 s (owner says); console prints `BACK_STOPPED`, rc 0, no RECOVERY text, no redeploy; `state.txt` +10 s stock (svc running, enforcing, no bridge, `/vendor` ro, watchdog `done`) |
+| H3 | Short Back (owner) | eyepiece leaves the PC picture <= 3 s and the DJI home screen is back <= 20 s (the stock interface restarts; measured 13 s and 15 s); console prints `BACK_STOPPED`, rc 0, no RECOVERY text, no redeploy; `state.txt` +10 s stock (svc running, enforcing, no bridge, `/vendor` ro, watchdog `done`) |
 | H4 | Lead restarts; Back held 2 s (owner) | as H3 (log line `Back held`) |
 | H5 | Lead restarts, then closes the window (WM_CLOSE) without Back; owner moves the 5D and opens Settings > Display, photo | DJI menu moves (grab released); photo equal to H1's photo; stock state as H3 |
 | H6 | Lead restarts; owner short-presses power once during the picture | same reaction as stock goggles (battery level shown, no power-off); picture continues; then lead Ctrl+C: rc 0, stock state |
