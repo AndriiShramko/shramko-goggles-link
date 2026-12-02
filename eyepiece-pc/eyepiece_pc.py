@@ -21,6 +21,7 @@ Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
 import argparse
 import os
+import re
 import shutil
 import socket
 import struct
@@ -33,7 +34,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
-from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
+from annexb import AccessUnitSplitter, PtsClock, is_idr, nal_types, strip_filler  # noqa: E402
+from flvdemux import NativeDemuxer  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
@@ -167,8 +169,73 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     return cmd + ['-f', 'h264', out]
 
 
+def native_command(fps, mbit, display, keyframe_s, frames=0, zoom=1.0, encoder='h264_videotoolbox'):
+    """Explicit opt-in only; the helper owns ScreenCaptureKit and VideoToolbox."""
+    if not IS_MAC:
+        raise StreamError('ScreenCaptureKit requires macOS.')
+    if encoder != 'h264_videotoolbox' or zoom != 1.0:
+        raise StreamError('ScreenCaptureKit requires h264_videotoolbox and --zoom 1.')
+    if fps <= 0 or mbit <= 0 or display < 0 or keyframe_s <= 0 or frames < 0:
+        raise StreamError('Invalid native capture rate, display, keyframe interval or frame count.')
+    helper = Path(os.environ.get('SHRAMKO_SCK') or
+                  Path(__file__).resolve().parent.parent / 'macos-native/sgl-capture')
+    if not helper.is_file() or not os.access(helper, os.X_OK):
+        raise StreamError('Native helper missing: build macos-native/sgl-capture or set SHRAMKO_SCK.')
+    return [str(helper), '--fps', str(fps), '--bitrate', str(mbit * 1_000_000),
+            '--display', str(display), '--keyint', str(fps * keyframe_s), '--frames', str(frames)]
+
+
+def native_units(demuxer, data):
+    """SGLF carries complete pictures, so forward without waiting for the next AUD."""
+    units = demuxer.feed(data)
+    for au, key in units:
+        types = nal_types(au)
+        if (not au.startswith(b'\0\0\0\1\x09') or types.count(9) != 1 or
+                not any(t in (1, 5) for t in types) or key != (5 in types) or
+                (key and types[:3] != [9, 7, 8])):
+            raise StreamError('Invalid access unit from native capture helper.')
+    return units
+
+
+def native_probe(ffmpeg, encoder, fps, display):
+    cmd = native_command(fps, 20, display, 1, frames=6, encoder=encoder) + ['--probe']
+    captured = subprocess.run(cmd, capture_output=True, timeout=12)
+    if captured.returncode:
+        raise StreamError(captured.stderr.decode('utf-8', 'replace')[-800:] or 'Native capture failed.')
+    demuxer = NativeDemuxer()
+    units = native_units(demuxer, captured.stdout)
+    if len(units) != 6 or demuxer.buf or not units[0][1]:
+        raise StreamError('Native capture probe returned incomplete frames.')
+    stream = b''.join(au for au, _ in units)
+    parsed = subprocess.run([ffmpeg, '-nostdin', '-v', 'info', '-xerror', '-f', 'h264', '-i', 'pipe:0',
+                             '-c:v', 'copy', '-bsf:v', 'trace_headers', '-f', 'null', '-'],
+                            input=stream, capture_output=True, timeout=10)
+    trace = parsed.stderr.decode('utf-8', 'replace')
+    def fields(name):
+        return [int(n) for n in re.findall(r'\b' + name + r'\s+[01]+\s+=\s+(\d+)', trace)]
+
+    refs, bits, slices = (fields(name) for name in ('max_num_ref_frames', 'log2_max_frame_num_minus4', 'slice_type'))
+    # Previously checked Mac FFmpeg and native samples use five-bit frame_num. Four is also supported.
+    if (parsed.returncode or not refs or set(refs) != {1} or not bits or
+            not set(bits) <= {0, 1} or not slices or any(n % 5 not in (0, 2) for n in slices)):
+        raise StreamError('Native H.264 must have one reference frame, I/P slices and 4–5-bit frame numbers.')
+    decoded = subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-f', 'h264', '-i', 'pipe:0',
+                              '-map', '0:v:0', '-f', 'framehash', '-'],
+                             input=stream, capture_output=True, timeout=10)
+    hashes = decoded.stdout.decode('utf-8', 'replace')
+    pictures = [line for line in hashes.splitlines() if line and not line.startswith('#')]
+    if decoded.returncode or '#dimensions 0: 1920x1080' not in hashes or len(pictures) != 6:
+        raise StreamError('Native H.264 probe failed independent 1920×1080 decoding.')
+    return True, ''
+
+
 def probe(ffmpeg, source, capture, encoder, fps, display):
     """Encode a few real frames with this grabber + encoder. Returns (ok, last error lines)."""
+    if source == 'desktop' and capture == 'sck':
+        try:
+            return native_probe(ffmpeg, encoder, fps, display)
+        except (OSError, ValueError, StreamError, subprocess.TimeoutExpired) as error:
+            return False, str(error)
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
                           out='null')
     try:
@@ -240,6 +307,13 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
     `failed` (dict or None) gets the first probe error of each grabber that failed."""
     encoders = [want_encoder] if want_encoder else ENCODERS
     captures = [want_capture] if want_capture else CAPTURES
+    if want_capture == 'sck':
+        if not IS_MAC:
+            raise StreamError('--capture sck requires macOS.')
+        if source != 'test':
+            if want_encoder not in (None, 'h264_videotoolbox'):
+                raise StreamError('--capture sck requires --encoder h264_videotoolbox.')
+            encoders = ['h264_videotoolbox']
     if source == 'test':
         captures = ['test']
     found = False
@@ -584,15 +658,14 @@ class KeyframeThumbs:
             self.cond.notify()
 
 
-def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on_key=None):
+def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on_key=None, native=False):
     """Thread: split the encoder output into AUs, strip filler, stamp pts, queue them.
     ``on_key(au)`` gets every keyframe (the idle dim's picture check)."""
-    splitter = AccessUnitSplitter()
+    splitter = NativeDemuxer() if native else AccessUnitSplitter()
 
     def queue(units):
-        for au in units:
+        for au, key in units:
             now = clock()
-            key = is_idr(au)
             au, cut = strip_filler(au)
             if key and on_key is not None:
                 on_key(au)
@@ -606,9 +679,16 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
             chunk = stdout.read(1 << 16)
             if not chunk:
                 break
-            queue(splitter.feed(chunk))
-        queue(splitter.flush())
-    except (OSError, ValueError) as e:
+            if native:
+                queue(native_units(splitter, chunk))
+            else:
+                queue((au, is_idr(au)) for au in splitter.feed(chunk))
+        if native:
+            if splitter.buf:
+                raise StreamError('Native screen capture ended in an incomplete frame record.')
+        else:
+            queue((au, is_idr(au)) for au in splitter.flush())
+    except (OSError, ValueError, StreamError) as e:
         stats['reader_err'] = str(e)
     finally:
         fq.close()
@@ -680,10 +760,15 @@ def session(args, ffmpeg, capture, encoder, fps):
     Returns a dict: reason ('lost' = goggles gone, 'ended' = ffmpeg stopped, 'blind' = the
     goggles never displayed a frame), shown, sent, seconds, err.
     """
-    cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
-                          frames=args.frames, encoder=encoder, capture=capture,
-                          zoom=getattr(args, 'zoom', 1.0),
-                          x264_threads=getattr(args, 'x264_threads', 1))
+    native = args.source == 'desktop' and capture == 'sck'
+    if native:
+        cmd = native_command(fps, args.mbit, args.display, args.keyframe_seconds,
+                             frames=args.frames, encoder=encoder, zoom=getattr(args, 'zoom', 1.0))
+    else:
+        cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
+                              frames=args.frames, encoder=encoder, capture=capture,
+                              zoom=getattr(args, 'zoom', 1.0),
+                              x264_threads=getattr(args, 'x264_threads', 1))
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -711,7 +796,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         fq = FreshQueue(fps, args.keyframe_seconds)
         feeder = threading.Thread(target=encoder_reader,
                                   args=(proc.stdout, fq, PileUpGuard(), stats, PtsClock()),
-                                  kwargs={'on_key': getattr(args, 'on_keyframe', None)}, daemon=True)
+                                  kwargs={'on_key': getattr(args, 'on_keyframe', None), 'native': native}, daemon=True)
         feeder.start()
         t0 = time.monotonic()
         last = t0
@@ -995,13 +1080,19 @@ def parse_args(argv=None):
     p.add_argument('--opentrack-port', type=int, default=4242, help='0 disables')
     p.add_argument('--encoder', choices=ALL_ENCODERS, default=os.environ.get('SHRAMKO_ENCODER') or None,
                    help='force one encoder instead of trying them in order')
-    p.add_argument('--capture', choices=ALL_CAPTURES, default=os.environ.get('SHRAMKO_CAPTURE') or None,
+    captures = ALL_CAPTURES + (['sck'] if IS_MAC else [])
+    p.add_argument('--capture', choices=captures, default=os.environ.get('SHRAMKO_CAPTURE') or None,
                    help='force one screen grabber')
     p.add_argument('--blind-seconds', type=float, default=10.0,
                    help='give up on an encoder when the goggles show nothing for this long')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)
+    # argparse checks explicit choices, but not string defaults from the environment.
+    if args.capture is not None and args.capture not in captures:
+        p.error('unsupported SHRAMKO_CAPTURE value %r; choose from %s' % (args.capture, ', '.join(captures)))
+    if args.capture == 'sck' and args.source != 'test' and args.encoder not in (None, 'h264_videotoolbox'):
+        p.error('--capture sck requires --encoder h264_videotoolbox')
     args.on_stats = print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
     args.on_picture = lambda capture, encoder, fps, stats: print(
