@@ -125,11 +125,70 @@ buttons).
 
 ## Status
 
-- [ ] 1. watchdog rule + harness cases, SHA256SUMS, NEG
-- [ ] 2. `-b`, `ended_on_goggles`, `stop_by_watchdog` on `done` + tests, NEG
-- [ ] 2b. only if Q1 = unfixed
-- [ ] 3. docs (repo) ; D2 site branch
-- [ ] G4 (own files + `test_g8r4_review.py`, `test_deploy_guard.py`), G5, G6; review `SHIP`
+- [x] 1. watchdog rule + harness cases, SHA256SUMS, NEG. Rule `gone` (empty `rx()` two ticks, `seen=1`) sits
+  after the keep-alive rule and before the flowing check (`why=${lost:-the receiver ended on the goggles}`);
+  `act()` waits up to 2 s after `pkill -9` (one WARNING, never loops). 5 new cases in `test_watchdog_sh.py`;
+  watchdog sh/blind_stop/deadman/deploy_guard/g8r4 tests: 173 passed. The two "never fires" cases (deploy
+  window, uninstall session) are must-not-act guards: they pass on the base too, so no NEG for them; the NEG
+  rests on cases (a), (a2) and (c). NEG (ref `train-131`, files watchdog + SHA256SUMS, `-k "receiver_ended or hung"`):
+  `NEG OK`, 3 failed (a, a2, c), 2 passed (the must-not-act guards) on the base.
+- [x] 2. `-b`, `ended_on_goggles`, `stop_by_watchdog` on `done` + tests, NEG. `deploy()` starts
+  `exec <bridge> -b -l /data/local/tmp/eyepiece.log` (log still removed first, so a Back line is this session's).
+  `ended_on_goggles(adb, timeout=5)`: one read-only command `echo pid=$(pidof eyepiece_bridge); tail -n 20
+  <log>`; True only with an empty pid and `Back clicked`/`Back held` in the tail; one retry after 1 s when the
+  pid is empty but no Back line yet (flush race); any exception or an answer without `pid=` -> False.
+  `stop_by_watchdog()`: state `done` at entry -> logs "the watchdog on the goggles had already set their own
+  state back", returns True, sends no stop request (stale `done` after a failed `start_watchdog` is not possible
+  unless its `rm -f` of the state file failed too). New `tests/test_bridge_back.py`: 13 passed; deadman,
+  deploy_guard, stock_restore, uninstall_unfinished_stop, g8r4_review: 142 passed; ruff clean. NEG (ref
+  `train-131`, file `orchestrator/deploy_goggles3.py`): `NEG OK`, 12 failed, 1 passed on the base (the passing
+  one is the "no watchdog -> False" guard).
+- [x] 2b. skipped: fixed in 1.3.0 by `bd8b9a3` (rule E: `restore_stock_ui` takes the watchdog's verdict via
+  `_blind_verdict` when the shell is blind under enforcing; in `v1.3.0` and `origin/main`, pinned by
+  `tests/test_blind_stop.py`; the local `main` ref is stale at `f27650e`). Per Q1 only the Back test was added:
+  `test_quit_after_a_back_stop_with_a_blind_shell_prints_no_recovery` in `tests/test_bridge_back.py` (watchdog
+  `done` + act "the receiver ended on the goggles", blind shell -> `stop_receiver` prints BLIND_OK, no RECOVERY).
+  bridge_back + blind_stop: 31 passed; ruff clean. NEG (ref `train-131`, file `orchestrator/deploy_goggles3.py`,
+  `-k back_stop_with_a_blind`): `NEG OK` (fails on the base: no `done` handling in `stop_by_watchdog`).
+- [x] 3. docs: `docs/warnings.md` (receiver holds buttons, Back, D3 getenforce, old-version reset, one copy),
+  `README.md`, `docs/FAQ.md`, `SECURITY.md`, `docs/STATUS.md` (Buttons 1.3.1), `docs/agent-map.md` (D3 + buttons).
+  No timing number for Back (said: not yet timed, a few seconds); DJI menu item marked not verified; power button
+  during the picture marked as awaiting G8 H6/H7. Request to lane A/lead: READY/BACK_STOPPED wording is paraphrased,
+  not quoted; recheck against `notices.py` at review. D2: site repo branch `p131-d-site` (from main), commit
+  `ff9658a`: only hint card with "вы" in the goggles block was `dlWaiting` ru/uk -> "ты"; pl/en unchanged (Q5);
+  site not rebuilt, not deployed, not pushed.
+- [x] G4 PASS: 187 passed (pytest on test_watchdog_sh, test_bridge_back, test_g8r4_review, test_deploy_guard, test_blind_stop, test_deadman; log review-131/gates-p131-b-G4.log); G5 PASS: ruff on the 4 changed .py files, 0 new findings vs train-131 (all "All checks passed!"; log gates-p131-b-G5.log); G6 PASS: scan_injection 0 hard, 0 notice (log gates-p131-b-G6.log); review `SHIP`: not run by the gate runner
+- [x] Review round 1 fixes (findings `review-131/b-r1-review.md`, `b-r1-adversary.md`), commits `23e69e6`, docs
+  commit after it. All findings fixed, none rejected:
+  - review #1 (major) + adversary F2: the "receiver ended" rule is armed only by a receiver pid that started after
+    this watchdog (`pre` = pids at the start, cleared once none runs, so a reused pid counts as new), not by
+    `seen`; a client on an earlier receiver never arms it; Back on the waiting screen before any client now acts.
+    Tests (a)/(a2) now model deploy's kill + restart (`DEPLOY_RESTART`); 3 new harness cases. NEG (ref `69b9b89`,
+    watchdog + SHA256SUMS, `-k "earlier or waiting_screen"`): `NEG OK`, 3 failed on the old code.
+  - review #2, adversary F3, F4, F1 (`deploy_goggles3.py`): `_bridge_pids` (no own `pid=` line = doubt, False,
+    never raises); `BACK_LINES` + `fb_stop seen (long-hold Back)`, pinned against the binary's `-> exiting`
+    strings; pid + Back line = still exiting, up to 3 more reads 1 s apart; `report_bridge_left` after the PC's
+    pkill in `stop_receiver` and `uninstall` (pidof only, 2 reads, one `BUTTONS_HELD` line through warn, never a
+    second kill). `test_deploy_guard` exact uninstall list gets the two `BRIDGE_PID_CMD` reads. NEG (ref
+    `69b9b89`, `deploy_goggles3.py`): `NEG OK`, 7 failed, 5 passed on the old code.
+  - review #3: README, warnings, FAQ, SECURITY button/Back sentences carry "not yet tried on real goggles";
+    test `test_button_behaviour_sentences_carry_the_not_yet_tried_mark` (the lead removes mark + test after G8
+    H2-H5). NEG (ref `23e69e6`, 4 pages): `NEG OK`, 4 failed.
+  - Checks: watchdog_sh, bridge_back, g8r4_review, deploy_guard, blind_stop, deadman, stock_restore,
+    uninstall_unfinished_stop: 219 passed; one_restorer 8 passed; adversary + review r1 tests on this tree:
+    5 passed; `ruff check .` clean. Not run: the whole G4 suite (lead's).
+  - G8 gap for the lead: S4 should also check that copy 2's watchdog state is `watching` after READY and its log
+    has no `acting:` line before Ctrl+C.
+- [x] SHIP: reviewed head 3bd2c360732e2a2c8973e27eb21bb4db50e1fd0f; review files C:/dev/ggl-wt/review-131/b-r2-review.md, C:/dev/ggl-wt/review-131/b-r2-adversary.md (adversary: 0 blocker, 0 major, 1 minor R2-1); live notes: b: G8 S4 (taskkill /F copy 1, then start copy 2 at once) should also check: after copy 2 reports READY, the watchdog state is `watching` and natartos_watchdog.log has no `acting:` line before Ctrl+C; that shows an earlier receiver killed by deploy does not set off the "receiver ended" rule
 - [ ] G8 (lead): `getevent -l` log on event0, event2, event3 for the whole live session; H6/H7 by the owner (no ship without them)
 
 ## Cost notes
+- Gates G4-G6 (gate run, lane b): most time went to the 6-file pytest run (264 s); cheaper: the gate runner should take a lane-file list for G4 and a per-file ruff compare against train-131 built in, instead of a full `pytest tests` and a repo-wide `ruff check .` (241 base findings).
+- Stage 1 (lane b): most turns/time went to the shell-harness runs (173 tests 4m44s, NEG 3m); cheaper: run only test_watchdog_sh.py plus the 2 script-pin files (blind_stop, g8r4) instead of deadman/deploy_guard for a script-only change.
+- Stage 2 (lane b): 9 replies; most turns went to finding a fake-adb helper for a successful `deploy()`
+  (it is `test_deadman.deploy_armed`); cheaper: name that helper in the lane file's style samples.
+- Stage 2b (lane b): ~10 replies; most went to tracing where the defect E fix lives (local `main` is stale,
+  the fix is `bd8b9a3` in v1.3.0/origin/main); cheaper: the prompt should say "check `origin/main` or `v1.3.0`".
+- Stage 3 (lane b): ~12 replies; most went to finding the D2 hint card in the site repo (it is `dlWaiting` in `web/src/i18n/*.ts`); cheaper: the plan should name that key.
+- SHIP record (lane b, r2): 4 replies; the lane file and the two review files were read in full, which was enough; cheaper: a SHIP run could read only the review verdict line and the adversary's result line.
+- Review r1 fix (lane b): ~30 replies; most went to the 7-min shell-harness run and to the exact uninstall command list test that pins every adb call; cheaper: a fast `-k` subset of test_watchdog_sh listed in the lane file, and the pinned-list tests named in the ownership table.

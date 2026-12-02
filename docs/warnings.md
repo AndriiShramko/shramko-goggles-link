@@ -11,6 +11,7 @@ On DJI Goggles 3 the program uses the goggles' own service mode and puts a small
 - **Service mode and root ADB.** It turns on USB debugging (ADB) through an undocumented DJI command. The debugging session runs as root and is open to anything on the USB link until the goggles are powered off. Connect the goggles only to a PC you trust.
 - **SELinux permissive during the session.** While the picture runs, a security setting of the goggles (SELinux) is set to permissive in memory and the goggles' `dji_glasses` service is replaced by an injected copy. When the session ends, SELinux is set back to enforcing and the goggles' own `dji_glasses` starts again. If SELinux cannot be set back safely, nothing is written, the recovery steps are printed (or logged on the goggles) and it stays permissive until power-off.
 - **Receiver files.** A small receiver is copied to `/vendor/natartos/` and `/data/local/tmp/`. These files stay until you run `--uninstall`. `/vendor` is remounted read-only after each write.
+- **Goggles buttons** (1.3.1; not yet tried on real goggles: checked with test stand-ins only, so this says what the receiver is built to do). The receiver is started with `-b`: it takes over the goggles' button inputs (`gpio_keys` and `omc_keys`) while it runs and swallows the 5D. Back (a short click, or held 1.5 s; ignored in the first 2 s) ends it. The buttons are held only as long as the receiver lives: when it ends for any reason (Back, program closed, PC gone), the watchdog starts the goggles' own `dji_glasses` again and the buttons are theirs. If a receiver ever stayed alive, the program says so, and a power cycle frees them.
 - **Never touched:** `/system`.
 - **On the PC:** if no DJI driver is present, Windows' own WinUSB driver is set up on one USB interface of the goggles (one Windows confirmation, first run only). Undo it with `--restore-usb`.
 
@@ -20,7 +21,14 @@ The table with every change, where it lives and how long it lasts is in [SECURIT
 
 - **Close the program** (close the window or press Ctrl+C). Since 1.3.0 the goggles return to the DJI screen by themselves: the receiver stops, the goggles' own `dji_glasses` starts again, `/vendor` is read-only and SELinux is enforcing again.
 - **The watchdog.** A small script on the goggles starts before the program changes anything. If the PC goes away without a word (the process was killed, the PC sleeps or crashed, the cable was pulled), it does the same stop by itself. What we measured on real goggles (firmware 01.00.1400): after you close the window they are back within about a quarter of a minute; if the program is killed, in about half a minute; if the PC's side is gone while the cable stays connected (the program is stuck or its connection service died), in under a minute (measured from source). A sleeping PC and a pulled cable use the same watchdog but are covered by tests only, not yet tried on real goggles. If the goggles ever stay on the last picture, switch them off and on.
+- **Back on the goggles** (1.3.1; not yet tried on real goggles). Back ends the picture and the goggles show their own menu again; the watchdog does the same stop as above and the program on the PC ends with no error and does not start the picture again.
 - **Power off and on.** A power cycle ends service mode, root ADB and everything that runs in memory. It is the first step whenever something looks wrong.
+
+When you check by adb: right after the goggles' SELinux is set back to enforcing, the root adb shell can for a while answer `getenforce` with "Permission denied" and no longer see `dji_glasses` or `/proc/uptime` in `pidof` or `ps`. That means enforcing, not a fault. Confirm the stock `dji_glasses` by `getprop init.svc.dji_glasses` (`running`) and by `/data/local/tmp/natartos_watchdog.log`, not by its process maps.
+
+**Versions 1.2.0 and 1.3.0 did not hold the buttons.** If you pressed the 5D or other buttons during the picture, DJI's hidden menu may have received those presses and changed a setting of the goggles (for example a display or OSD size). The program cannot undo that. Reset it in the goggles' own settings; which menu item holds it is not verified, so look through the display and OSD settings, or reset the goggles' settings to default as DJI describes.
+
+**One copy per PC.** Run one Shramko Goggles Link window at a time. A second window tells you that another one is running, does nothing and closes by itself (to stop the picture, close the first window).
 
 ## What stays and how to remove it
 

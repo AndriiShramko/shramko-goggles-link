@@ -691,7 +691,8 @@ def deploy(adb, log=print, warn=None):
             raise SystemExit('dji_glasses did not come up with the loader')
         log('[6/6] start bridge + forward...')
         adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
-                  'setsid sh -c "exec %s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &' % BRIDGE_REMOTE)
+                  'setsid sh -c "exec %s -b -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
+                  % BRIDGE_REMOTE)     # -b: the bridge holds the goggles buttons and ends on Back (lane p131-b)
         time.sleep(3)
         listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')
         if not listening:
@@ -1026,6 +1027,78 @@ def keep_alive(adb, timeout=3.0):
     return adb.shell(WD_ALIVE, timeout=timeout)
 
 
+BRIDGE_LOG = '/data/local/tmp/eyepiece.log'
+# every exit line of the shipped binary that names Back (-b; pinned against its strings by a test)
+BACK_LINES = ('Back clicked', 'Back held', 'fb_stop seen (long-hold Back)')
+ENDED_CMD = f'echo pid=$(pidof eyepiece_bridge); tail -n 20 {BRIDGE_LOG} 2>/dev/null'
+BRIDGE_PID_CMD = 'echo pid=$(pidof eyepiece_bridge)'
+BUTTONS_HELD = ('The receiver on the goggles did not end, so the goggles buttons may stay held: '
+                'switch the goggles off and on to free them.')
+
+
+def _bridge_pids(out):
+    """The pids from an answer of 'echo pid=$(pidof eyepiece_bridge)...', or None when the answer has no line
+    of its own that starts with 'pid=' (adb error text, a warning glued to it): doubt. Never raises."""
+    if not isinstance(out, str):
+        return None
+    for ln in out.splitlines():
+        if ln.startswith('pid='):
+            return ln[4:].strip()
+    return None
+
+
+def ended_on_goggles(adb, timeout=5, retry_s=1.0, exit_reads=3):
+    """Contract 2 (p131): True only when no eyepiece_bridge runs AND the tail of its log holds its own Back
+    line, i.e. the user ended the picture with Back on the goggles. Read-only (pidof, tail), never raises;
+    any error or doubt is False (the caller then keeps its old behaviour). deploy removes the log before the
+    bridge starts, so a Back line is this session's. One retry after retry_s when the bridge is gone but
+    its last lines are not in the log yet (exit vs tail race). A Back line while the bridge still runs means
+    it is still exiting (its own cleanup after closing the PC's connection): up to exit_reads more reads,
+    retry_s apart, until it is gone; only a bridge that outlives them is False."""
+    flush_retry = True
+    exiting = exit_reads
+    while True:
+        try:
+            out = adb.shell(ENDED_CMD, timeout=timeout)
+        except Exception:  # noqa: BLE001 - contract 2: any error is False
+            return False
+        pid = _bridge_pids(out)
+        if pid is None:
+            return False        # no answer of its own from the goggles (adb timed out, offline, garbled)
+        back = any(b in out for b in BACK_LINES)
+        if not pid and back:
+            return True
+        if pid and not back:
+            return False        # a bridge runs and logged no Back: not a Back exit
+        if pid:                 # Back logged, the bridge is still exiting
+            if exiting <= 0:
+                return False
+            exiting -= 1
+        else:                   # gone, no Back line yet: one retry for the flush race
+            if not flush_retry:
+                return False
+            flush_retry = False
+        time.sleep(retry_s)
+
+
+def report_bridge_left(adb, log=print, warn=None, reads=2, wait_s=1.0):
+    """After the PC's pkill -9: read (pidof only) whether a receiver still runs; one that outlives `reads`
+    reads wait_s apart (stuck in the kernel, kill -9 cannot end it) holds the goggles buttons until power-off,
+    so the user gets that line once. Never kills again, never raises; doubt (no answer) says nothing."""
+    try:
+        for i in range(reads):
+            if not _bridge_pids(adb.shell(BRIDGE_PID_CMD, timeout=10)):
+                return False
+            if i < reads - 1:
+                time.sleep(wait_s)
+    except Exception:  # noqa: BLE001 - a report only
+        return False
+    log('      ' + BUTTONS_HELD)
+    if warn is not None and warn is not log:
+        warn(BUTTONS_HELD)
+    return True
+
+
 def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
     """The clean stop through the watchdog: the stop request, then up to wait_s for it to report 'done'
     (receiver stopped, stock dji_glasses, /vendor ro, enforcing). The watchdog stays alive all the while,
@@ -1033,7 +1106,13 @@ def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
     watchdog runs or it did not finish."""
     def wd_state():
         return adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip()
-    if wd_state() not in ('watching', 'acting'):
+    first = wd_state()
+    if first == 'done':
+        # start_watchdog clears the state file each session, so 'done' is this session's watchdog: it saw the
+        # receiver end (Back on the goggles, a crash) and already did the whole stop by itself
+        log('      the watchdog on the goggles had already set their own state back')
+        return True
+    if first not in ('watching', 'acting'):
         return False
     request_stop(adb, timeout=10)
     for i in range(int(wait_s)):
@@ -1068,7 +1147,8 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
         stop_watchdog(adb)      # finished or not: from here no watchdog acts beside the PC's checks
         finished = 'ended'      # the watchdog did its stop and exited, or it was ended: nobody acts any more
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
-        log('      bridge stopped')
+        if not report_bridge_left(adb, log=log, warn=warn):
+            log('      bridge stopped')
         restore_stock_ui(adb, log=log, warn=warn)
         if restore_selinux:     # one restorer, the watchdog (round 5, rule A): the PC only reads
             restore_enforcing(adb, log=log, warn=warn)
@@ -1107,6 +1187,7 @@ def uninstall(adb, log=print):
         if not permissive_guarded(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
+        report_bridge_left(adb, log=log)
         restore_stock_ui(adb, log=log)
         adb.shell('mount -o remount,rw /vendor')
         try:
