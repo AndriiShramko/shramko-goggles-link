@@ -147,6 +147,11 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
   prototype's 1.2.0 "product" variant gave A p50 46 / p95 185 ms alone, so the ~200 ms floor of the
   1.3 command (hwdownload + CPU bicubic scale + `-fps_mode vfr`) is worth bisecting. Ruff on the lane's
   files: all checks passed.
+- Gate fix G9 again (log `review-t2/gates-t2-c-latprobe-G5-G6-G9.log`, A p95 349.1 ms > 40): REJECTED,
+  same cause as above. Checked 2026-12-02: train-2 (137b18e) still has no `capture_base.Pipeline`, t2-a
+  is at its stage 1 (probe script, 20301dc), so the measured command is still t2-a's unchanged
+  `encoder_command`. G9 can only pass after t2-a's capture work merges (T2 order step 4). G5, G6 PASS.
+  Side fix: G9 line in `scripts/gates.py` now runs `--seconds 20` as 00-common's gate table says (was 10).
 
 ## Cost notes
 - Stage 1: the module name clash `_paths` cost one run; a grep for flat-module names in eyepiece-pc before naming a helper would have saved it.
@@ -158,3 +163,4 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
 - Stage 1 resume check (1 turn): work already committed (f6f22e0); re-ran the 3 stage tests, 12 passed; nothing redone. A resume check before a full read of the lane file would have been cheaper.
 - Stage 2-lib resume check (3 turns): already committed (0c68541); test_clockfit + test_latency_join 8 passed; nothing redone. The workflow could skip dispatch when the stage box is already ticked.
 - Gate run G4,G5,G6,G9 (2026-12-02, third time): tree unchanged since 93d062c (diff = status file only), so G4 (8 min) was carried, not re-run; G5, G6 PASS and G9 re-run 349.1 ms p95 (limit 40, known t2-a item). Cheaper: a gate runner that skips gates whose input hash is unchanged since the last PASS.
+- Gate fix G9 second time (4 turns): only checking whether t2-a's Pipeline had landed; the workflow should not dispatch a G9 fix to t2-c while a known t2-a dependency is open (gate it on capture_base existing on train-2).

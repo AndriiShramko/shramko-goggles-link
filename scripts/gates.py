@@ -38,7 +38,7 @@ def gate_commands(base: str) -> dict[str, list[str]]:
         'G5': [PY, '-m', 'ruff', 'check', '.'],
         'G6': [PY, '-X', 'utf8', 'scripts/scan_injection.py', '--diff', f'{base}...HEAD'],
         # G9 is opt-in (--with-g9 or --only G9): needs a desktop session and a GPU, fake receiver only.
-        'G9': [PY, '-X', 'utf8', 'tools/latprobe/latprobe.py', '--target', 'fake', '--seconds', '10',
+        'G9': [PY, '-X', 'utf8', 'tools/latprobe/latprobe.py', '--target', 'fake', '--seconds', '20',
                '--max-p95', '40'],
     }
 
