@@ -162,3 +162,39 @@ def test_parser():
     assert dg._cpuacct_path('3:cpu,cpuacct:/uid_0/pid_1\n') == '/uid_0/pid_1'
     assert dg._cpuacct_path('2:cpuacctx:/uid_0\n0::/\n') is None
     assert dg._cpuacct_path('') is None
+
+
+def test_r2_1_no_second_warning_or_wait_after_inside_even_with_an_unknown_round_between(clean):
+    """Round 2, R2-1: the 'inside' of this launcher process is remembered apart from the last result."""
+    class Answers:
+        def __init__(self, outs):
+            self.outs = list(outs)
+
+        def shell(self, cmd, timeout=60, check=False):
+            assert cmd == dg.WD_CGROUP_CMD
+            return self.outs.pop(0)
+
+    warns = []
+    dg.watchdog_cgroup(Answers([WD_CGROUP_INSIDE] * 11), log=lambda *a: None, warn=warns.append)
+    assert dg.SESSION['wd_cgroup'] == 'inside' and warns == [dg.WD_CGROUP_WARN]
+    dg.watchdog_cgroup(Answers(['adb timed out after 10 s']), log=lambda *a: None, warn=warns.append)
+    assert dg.SESSION['wd_cgroup'] == 'unknown'
+    clean.clear()
+    lines = []
+    dg.watchdog_cgroup(Answers([WD_CGROUP_INSIDE] * 11), log=lines.append, warn=warns.append)
+    assert wait_sleeps(clean) == [], 'a round after an earlier inside waited again: %r' % clean
+    assert warns == [dg.WD_CGROUP_WARN], 'second warning in one launcher process: %r' % warns
+    assert lines == [], 'a silent round was expected after the one warning: %r' % lines
+
+
+def test_r2_2_uninstall_reads_the_watchdog_group_before_it_changes_the_goggles(monkeypatch):
+    """Round 2, R2-2: --uninstall holds the D7 rule too (read after its SELinux step, before pkill and rw)."""
+    from test_deploy_guard import run_uninstall, uninstall_adb
+    adb = uninstall_adb()
+    err, lines = run_uninstall(adb, monkeypatch)
+    assert err is None, err
+    rw = adb.calls.index(RW)
+    kill = next(i for i, c in enumerate(adb.calls) if 'pkill -9 eyepiece_bridge' in c)
+    reads = [i for i, c in enumerate(adb.calls) if '/cgroup' in c]
+    assert reads and reads[0] < kill < rw, ('uninstall changes the goggles (pkill at %d, rw at %d) before it '
+                                            'read the watchdog group (reads at %r)' % (kill, rw, reads))

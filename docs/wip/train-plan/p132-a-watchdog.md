@@ -149,7 +149,7 @@ t2-s: the log shows the stop, "the earlier receiver has ended", then a normal st
 fresh session shows on which attempt it left the group (tells us whether enforcing lets the write through).
 
 **D7. No change on the goggles after the SELinux write until the watchdog is seen outside the group**
-(2026-12-02 23:20, after review round 1: finding F1 of `C:/dev/ggl-wt/review-t2/w1-r1-adversary.md`; it replaces
+(2026-12-02 22:58, after review round 1: finding F1 of `C:/dev/ggl-wt/review-t2/w1-r1-adversary.md`; it replaces
 the place of the read in D4 and the sentence of D3 "the window before the move is harmless").
 The watchdog can leave the group only on its first tick after `[1/6]`, and `deploy` went on to `remount,rw`
 without waiting; a goggles that leave service mode in that second would be left as before this lane. So:
@@ -298,6 +298,7 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
     G8 item 2 now says where the quiet line sits. `natartos_watchdog.sh` untouched.
 - [ ] G8 items 1-5 (lead); item 6 asked in issue #9
 - [ ] 4. version 1.3.2 and release notes (lead)
+- [x] review round 2 (the D7 fix, head 3970133): SHIP, 0 blocker, 0 major, 2 minor, 1 nit (C:/dev/ggl-wt/review-t2/w1-r2-review.md). The lead closed all three by hand: R2-1 the warned state of this launcher process is kept in SESSION['wd_cgroup_warned'] apart from the last result (inside, unknown, inside: no second wait, no second warning, and no wrong "could not read" line); R2-2 --uninstall calls the same read-only watchdog_cgroup after its SELinux step, before pkill and remount,rw (the pinned command list of tests/test_deploy_guard.py has the read); nit: docs/warnings.md says 120 ticks, not 120 seconds. Tests: both adversary tests of round 2 ported into tests/test_watchdog_cgroup_pc.py; that file and tests/test_deploy_guard.py: 79 passed; ruff clean on the changed files. Not run on the goggles.
 
 ## Cost notes
 

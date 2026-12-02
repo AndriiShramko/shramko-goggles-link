@@ -49,7 +49,8 @@ SELINUX_PERMISSIVE = 0x01000000
 # already permissive at a checked address). unrestorable: permissive at start, address not checkable.
 SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'receiver_started': False,
            'unrestorable': False, 'buttons': False,   # buttons: this session's bridge runs with -b
-           'wd_cgroup': None}   # 'outside'/'inside'/'unknown': the watchdog's cpuacct group, read once (D4)
+           'wd_cgroup': None,   # 'outside'/'inside'/'unknown': the watchdog's cpuacct group, last read (D7)
+           'wd_cgroup_warned': False}   # an 'inside' was seen and warned in this process: no wait, no warning again
 EP_PORT = 42420
 MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
@@ -1068,10 +1069,11 @@ def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S, step_s=W
     """Deploy, every round, right after the SELinux write and before anything else changes the goggles
     (p132-a D7): did this round's watchdog leave adbd's cpuacct group (/uid_*), so it outlives the goggles
     leaving service mode? First read at once, then every step_s, at most wait_s in all; 'outside' or
-    'unknown' end it at once. After an 'inside' earlier in this launcher process: one read, no wait, no
-    second warning. Read-only; never refuses and never raises (Ctrl+C passes through to deploy's unwind).
+    'unknown' end it at once. After an 'inside' earlier in this launcher process (whatever later rounds
+    read): one read, no wait, no second warning. Also called by --uninstall at the same place. Read-only;
+    never refuses and never raises (Ctrl+C passes through to the caller's unwind).
     Sets and returns SESSION['wd_cgroup']: 'outside', 'inside' or 'unknown'."""
-    warned = SESSION.get('wd_cgroup') == 'inside'
+    warned = bool(SESSION.get('wd_cgroup_warned'))
     rounds = 0 if warned else int(round(wait_s / step_s))
     result, why = 'unknown', 'no answer'
     try:
@@ -1094,10 +1096,11 @@ def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S, step_s=W
     if result == 'outside':
         log('      the watchdog on the goggles runs outside the USB service (it outlives a dropped connection)')
     elif result == 'inside' and not warned:
+        SESSION['wd_cgroup_warned'] = True
         log('      ' + WD_CGROUP_WARN)
         if warn is not None and warn is not log:
             warn(WD_CGROUP_WARN)
-    else:
+    elif result == 'unknown':
         log("      could not read the watchdog's group on the goggles (%s); the stream goes on" % why)
     return result
 
@@ -1311,6 +1314,7 @@ def uninstall(adb, log=print):
     try:
         if not permissive_guarded(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
+        watchdog_cgroup(adb, log=log)      # D7: nothing more changes until the watchdog is seen outside (or 5 s)
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         report_bridge_left(adb, log=log)
         restore_stock_ui(adb, log=log)
