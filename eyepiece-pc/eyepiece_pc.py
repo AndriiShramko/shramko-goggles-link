@@ -21,6 +21,7 @@ Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
 import argparse
 import os
+import re
 import shutil
 import socket
 import struct
@@ -39,13 +40,19 @@ from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_p
 
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
-ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_videotoolbox', 'libx264']
-ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation']
+IS_LINUX = sys.platform.startswith('linux')
+ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_vaapi', 'h264_videotoolbox', 'libx264']
+ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation', 'x11grab']
 # macOS: Apple's hardware encoder (VideoToolbox) first, then the processor. Screen via AVFoundation.
-ENCODERS = ['h264_videotoolbox', 'libx264'] if IS_MAC else ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
+if IS_MAC:
+    ENCODERS = ['h264_videotoolbox', 'libx264']
+elif IS_LINUX:
+    ENCODERS = ['h264_nvenc', 'h264_vaapi', 'h264_qsv', 'libx264']
+else:
+    ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
 ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel',
-                 'h264_videotoolbox': 'Apple VideoToolbox', 'libx264': 'processor (x264)'}
-CAPTURES = ['avfoundation'] if IS_MAC else ['ddagrab', 'gdigrab']
+                 'h264_videotoolbox': 'Apple VideoToolbox', 'h264_vaapi': 'VAAPI (Intel/AMD)', 'libx264': 'processor (x264)'}
+CAPTURES = ['avfoundation'] if IS_MAC else ['x11grab'] if IS_LINUX else ['ddagrab', 'gdigrab']
 SOFTWARE_FPS = 50          # x264 on the processor: 50 divides the ~100 Hz panel evenly and is what most PCs keep up with
 ALLOWED_FPS = (50, 100)    # the panel runs about 100 Hz: only 50 and 100 divide it evenly
 
@@ -62,6 +69,7 @@ FFMPEG_CANDIDATES = [
     os.environ.get('SHRAMKO_FFMPEG', ''),
     r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
     r'C:\ffmpeg\bin\ffmpeg.exe',
+    '/usr/bin/ffmpeg',                # Linux
     '/opt/homebrew/bin/ffmpeg',       # macOS, Homebrew on Apple Silicon
     '/usr/local/bin/ffmpeg',          # macOS, Homebrew on Intel
 ]
@@ -109,6 +117,13 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
         return (['-c:v', 'h264_qsv', '-preset', 'veryfast', '-async_depth', '1', '-look_ahead', '0',
                  '-low_delay_brc', '1', '-profile:v', 'high'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-idr_interval', '0'] + gop)
+    if encoder == 'h264_vaapi':
+        # LINUX PORT. Frames arrive as nv12 in system memory and are uploaded by encoder_command's
+        # hwupload filter. 1 reference frame, no B-frames, AUD from the encoder itself (-aud; the
+        # h264_metadata filter crashed on VAAPI output).
+        return (['-vaapi_device', os.environ.get('SHRAMKO_VAAPI_DEVICE', '/dev/dri/renderD128'),
+                 '-c:v', 'h264_vaapi', '-rc_mode', 'CBR', '-profile:v', 'high'] + rate +
+                ['-bf', '0', '-refs', '1', '-aud', '1'] + gop)
     if encoder == 'h264_videotoolbox':
         # MAC PORT - UNTESTED ON GOGGLES. The goggles' decoder wants 1 reference frame, no B-frames,
         # one slice per frame and an AUD before each picture. VideoToolbox does no B-frames with -bf 0;
@@ -126,22 +141,41 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
 
 
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
-                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0):
+                    encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, region=None, pan_port=0):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264."""
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
     fit = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,'
            'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, WIDTH, HEIGHT))
+    if pan_port and capture == 'x11grab' and source != 'test':
+        # head-tracked pan: grab the whole screen, crop a 1920x1080 window whose x/y the PanController
+        # moves live through ffmpeg's zmq filter (no scaling, text stays 1:1)
+        fit = ("zmq=bind_address=tcp\\\\://127.0.0.1\\\\:%d,crop@pan=%d:%d:(in_w-out_w)/2:(in_h-out_h)/2,format=nv12"
+               % (pan_port, WIDTH, HEIGHT))
+    upload = ',hwupload' if encoder == 'h264_vaapi' else ''
+    fit += upload
     cmd = [ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error']
     if source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
-                '-vf', 'format=nv12']
+                '-vf', 'format=nv12' + upload]
     elif capture == 'avfoundation':
         # macOS screen grab. Needs Screen Recording permission for Terminal (System Settings >
         # Privacy & Security > Screen Recording). `display` picks the screen: 0 = main display.
         cmd += ['-f', 'avfoundation', '-capture_cursor', '1', '-framerate', str(fps),
                 '-pixel_format', 'nv12', '-i', 'Capture screen %d:none' % display, '-vf', fit]
+    elif capture == 'x11grab':
+        # Linux X11 screen grab. `region` 'WxH+X+Y' grabs just that part of the X screen (1:1, no
+        # shrinking on a wide desktop). Wayland sessions need XWayland or a different grabber.
+        src = os.environ.get('DISPLAY', ':0')
+        grab = []
+        if region:
+            m = re.fullmatch(r'(\d+)x(\d+)\+(\d+)\+(\d+)', region)
+            if not m:
+                raise SystemExit('--region must look like 1920x1080+0+600')
+            grab = ['-video_size', '%sx%s' % m.group(1, 2)]
+            src += '+%s,%s' % m.group(3, 4)
+        cmd += ['-f', 'x11grab', '-draw_mouse', '1', '-framerate', str(fps)] + grab + ['-i', src, '-vf', fit]
     elif capture == 'gdigrab':
         cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', fit]
     else:
@@ -610,6 +644,67 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
         fq.close()
 
 
+class PanController(threading.Thread):
+    """Move the 1920x1080 crop window over a large screen with the goggles' head pose.
+
+    The first pose sample is the centre. Turning the head right/left moves the window, nodding
+    up/down moves it vertically. ppd = screen pixels per degree of head movement (about 38 keeps
+    the screen fixed in space for the goggles' ~50 degree view). crop clamps at the screen edge.
+    """
+
+    def __init__(self, port, stats, ppd=38.0, invert_yaw=False, invert_pitch=False, smooth=0.35, hz=60):
+        super().__init__(daemon=True)
+        import zmq
+        self.zmq = zmq
+        self.port, self.stats, self.ppd = port, stats, ppd
+        self.sy = -1.0 if invert_yaw else 1.0
+        self.sp = -1.0 if invert_pitch else 1.0
+        self.smooth, self.period = smooth, 1.0 / hz
+        self.stop = threading.Event()
+        self.centre = None
+        self.dx = self.dy = 0.0
+
+    def _connect(self):
+        sock = self.zmq.Context.instance().socket(self.zmq.REQ)
+        sock.setsockopt(self.zmq.LINGER, 0)
+        sock.setsockopt(self.zmq.RCVTIMEO, 200)
+        sock.setsockopt(self.zmq.SNDTIMEO, 200)
+        sock.connect('tcp://127.0.0.1:%d' % self.port)
+        return sock
+
+    def recentre(self):
+        self.centre = None
+
+    def run(self):
+        sock = self._connect()
+        n = 0
+        while not self.stop.wait(self.period):
+            pose = self.stats.get('pose')
+            n += 1
+            if os.environ.get('SHRAMKO_POSE_DEBUG') and n % 30 == 0:
+                print('POSE', pose, flush=True)
+            if not pose:
+                continue
+            if self.centre is None:
+                self.centre = (pose['yaw'], pose['pitch'])
+            dyaw = (pose['yaw'] - self.centre[0] + 180.0) % 360.0 - 180.0
+            dpitch = pose['pitch'] - self.centre[1]
+            tx, ty = self.sy * dyaw * self.ppd, -self.sp * dpitch * self.ppd
+            self.dx += (tx - self.dx) * self.smooth
+            self.dy += (ty - self.dy) * self.smooth
+            try:
+                for arg, val in (('x', '(in_w-out_w)/2%+d' % round(self.dx)),
+                                 ('y', '(in_h-out_h)/2%+d' % round(self.dy))):
+                    sock.send_string('crop@pan %s %s' % (arg, val))
+                    rep = sock.recv()
+                    if os.environ.get('SHRAMKO_POSE_DEBUG') and n % 30 == 0:
+                        print('PAN', arg, val, rep, flush=True)
+            except self.zmq.ZMQError:
+                sock.close()           # ffmpeg not listening yet, or restarted: reconnect
+                sock = self._connect()
+        sock.close()
+
+
 class OpentrackForwarder:
     """Send yaw/pitch/roll to opentrack's 'UDP over network' input (6 doubles)."""
 
@@ -676,9 +771,16 @@ def session(args, ffmpeg, capture, encoder, fps):
     Returns a dict: reason ('lost' = goggles gone, 'ended' = ffmpeg stopped, 'blind' = the
     goggles never displayed a frame), shown, sent, seconds, err.
     """
+    pan_port = 0
+    if getattr(args, 'pan', False) and capture == 'x11grab' and args.source != 'test':
+        with socket.socket() as probe_sock:
+            probe_sock.bind(('127.0.0.1', 0))
+            pan_port = probe_sock.getsockname()[1]
+        args.headtrack = True
     cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
                           frames=args.frames, encoder=encoder, capture=capture,
-                          zoom=getattr(args, 'zoom', 1.0))
+                          zoom=getattr(args, 'zoom', 1.0), region=getattr(args, 'region', None),
+                          pan_port=pan_port)
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -700,6 +802,10 @@ def session(args, ffmpeg, capture, encoder, fps):
         t.start()
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                                 creationflags=NO_WINDOW)
+        if pan_port:
+            pan = PanController(pan_port, stats, ppd=args.pan_ppd, invert_yaw=args.pan_invert_yaw,
+                                invert_pitch=args.pan_invert_pitch)
+            pan.start()
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
         err_tail = StderrTail(proc.stderr)
         err_tail.start()
@@ -804,6 +910,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                 tail.join(1.0)
                 result['err'] = (result['err'] + ' ' + tail.text()[-800:]).strip()
         stop.set()
+        if locals().get('pan'):
+            pan.stop.set()
         try:
             sock.close()
         except OSError:
@@ -970,6 +1078,11 @@ def parse_args(argv=None):
     p.add_argument('--port', type=int, default=ep.EP_PORT)
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
     p.add_argument('--display', type=int, default=0, help='monitor index (ddagrab on Windows, avfoundation screen on macOS)')
+    p.add_argument('--pan', action='store_true', help='Linux: head-track pans a 1920x1080 window over the whole screen')
+    p.add_argument('--pan-ppd', type=float, default=38.0, help='screen pixels per degree of head turn (default 38)')
+    p.add_argument('--pan-invert-yaw', action='store_true')
+    p.add_argument('--pan-invert-pitch', action='store_true')
+    p.add_argument('--region', default=None, help='Linux x11grab: grab only WxH+X+Y of the screen, e.g. 1920x1080+0+600')
     p.add_argument('--zoom', type=float, default=1.0,
                    help='zoom into the centre of the screen so it looks bigger in the goggles '
                         '(1 = whole screen, 1.5 = 1.5x, 2 = half the screen filling the view)')
