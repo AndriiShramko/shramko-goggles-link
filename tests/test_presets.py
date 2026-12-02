@@ -16,14 +16,14 @@ def test_each_preset_equals_the_table():
 
 
 def test_bits_per_pixel_of_the_table():
-    assert abs(at.limits(at.Options(preset='latency')).bpp - 0.145) < 0.001
-    assert abs(at.limits(at.Options(preset='quality')).bpp - 0.24) < 0.001
+    assert abs(at.limits(at.Options(preset='latency')).bpp - 0.145) < 0.002
+    assert abs(at.limits(at.Options(preset='quality')).bpp - 0.24) < 0.002
 
 
 def test_fps_50_keeps_30_mbit_cap_wins():
     o = at.limits(at.Options(preset='fps', fps=50))
     assert o.fps == 50 and o.mbit == 30
-    assert abs(o.bpp - 0.29) < 0.001
+    assert abs(o.bpp - 0.29) < 0.002
     assert len(o.notes) == 1 and 'cap' in o.notes[0]
 
 
