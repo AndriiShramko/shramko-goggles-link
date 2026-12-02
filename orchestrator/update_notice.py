@@ -8,9 +8,13 @@ downloads nothing besides the feed (client rule 11). Nothing here prints: caller
 """
 import json
 import os
+import random
 import re
 import secrets
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 # --- fixed values -----------------------------------------------------------------------------------------
 
@@ -27,6 +31,9 @@ MAX_LINE_CHARS = 100
 MAX_HELP_TEXT_CHARS = 200
 MAX_URL_CHARS = 200
 MAX_RECORDS = 20             # kept entries per "already shown" record
+TIMEOUT_S = 5                # socket timeout: connect, and each read (client rule 4)
+JITTER_MAX_S = 30            # the thread first sleeps a random 0-30 s
+MAX_ETAG_CHARS = 200
 
 VERSION_RE = re.compile(r'[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}')     # used with fullmatch (no "\n" tail)
 HELP_ID_RE = re.compile(r'[A-Za-z0-9._-]{1,40}')
@@ -242,6 +249,119 @@ def check_due(state, now=None):
     if now - last_ok < day:
         return False
     return now - last_fail >= 6 * 3600
+
+
+# --- background check (client rules 4, 5; the thread body, never prints) ---------------------------------
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is a failure: the feed URLs answer directly (measured), so a 3xx is not followed."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _opener():
+    # build_opener has no cookie handler: no cookie is stored or sent. The system proxy is honoured.
+    return urllib.request.build_opener(_NoRedirect())
+
+
+def _fetch(url, etag, timeout, opener):
+    """One GET. Returns (status, body or None, etag or None). Raises on network errors and HTTP errors
+    other than 304. The body read is capped at MAX_FEED_BYTES + 1 (a longer body is refused later)."""
+    headers = {'User-Agent': USER_AGENT}
+    if etag:
+        headers['If-None-Match'] = etag
+    req = urllib.request.Request(url, headers=headers, method='GET')
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            body = resp.read(MAX_FEED_BYTES + 1)
+            return resp.status, body, resp.headers.get('ETag')
+    except urllib.error.HTTPError as e:
+        try:
+            e.close()
+        except Exception:  # noqa: BLE001
+            pass
+        if e.code == 304:
+            return 304, None, None
+        raise
+
+
+def _host(url):
+    return urllib.parse.urlsplit(url).hostname or '?'
+
+
+def _reason(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        return 'HTTP %d' % exc.code
+    if isinstance(exc, urllib.error.URLError):
+        exc = exc.reason if isinstance(exc.reason, BaseException) else exc
+    return type(exc).__name__
+
+
+def check_once(urls, state_path, log, now=None, sleep=time.sleep, jitter=None, timeout=TIMEOUT_S, opener=None):
+    """Thread body: refresh the local cache from the feed, at most once per 24 h (6 h after a failure).
+
+    Sleeps `jitter` seconds first (default random 0-30 s), then one GET per URL in order; the next URL is
+    tried only after a network error, 5xx, 429 or an invalid body. 304 keeps the cache and updates the stamp.
+    Writes only `log` lines (one per call), never prints, never raises. Returns 'not-due', 'ok',
+    'not-modified', 'unchanged' or 'failed' ('error' if something unexpected broke)."""
+    try:
+        state = load_state(state_path)
+        if not check_due(state, now):
+            return 'not-due'
+        sleep(random.uniform(0, JITTER_MAX_S) if jitter is None else jitter)
+        opener = opener or _opener()
+        etags = dict(state.get('etags', {}))
+        result, feed, why = None, None, []
+        used = None
+        for url in urls:
+            used = url
+            try:
+                status, body, etag = _fetch(url, etags.get(url), timeout, opener)
+            except urllib.error.HTTPError as e:
+                why.append('%s %s' % (_host(url), _reason(e)))
+                if e.code >= 500 or e.code == 429:
+                    continue
+                break                                   # 404 and the like: no fallback (design, endpoint)
+            except Exception as e:  # noqa: BLE001 - network error, timeout, broken answer: try the next URL
+                why.append('%s %s' % (_host(url), _reason(e)))
+                continue
+            if status == 304:
+                result = 'not-modified'
+                break
+            feed = parse_feed(body, state)
+            if feed is not None:
+                result = 'ok'
+            else:
+                same = parse_feed(body, {'serial': max(0, state.get('serial', 0) - 1)})
+                if same is not None and same['serial'] == state.get('serial'):
+                    result = 'unchanged'                # same serial again (new ETag only): keep the cache
+            if result:
+                if etag and len(etag) <= MAX_ETAG_CHARS and etag.isprintable():
+                    etags[url] = etag
+                break
+            why.append('%s %d invalid feed' % (_host(url), status))
+        # Re-read the state just before writing: the start may have recorded shown lines meanwhile.
+        stamp = time.time() if now is None else now
+        state = load_state(state_path)
+        if result:
+            state['last_ok'] = stamp
+            state['etags'] = {u: e for u, e in etags.items() if u in urls}
+            if result == 'ok':
+                store_feed(state, feed)
+            save_state(state, state_path)
+            log('update check: %s from %s' % ({'ok': '200', 'not-modified': '304',
+                                               'unchanged': '200 unchanged'}[result], _host(used)))
+            return result
+        state['last_fail'] = stamp
+        save_state(state, state_path)
+        log('update check: failed (%s); cache kept' % ('; '.join(why) or 'no URL'))
+        return 'failed'
+    except Exception as e:  # noqa: BLE001 - the thread must never raise
+        try:
+            log('update check: error %s' % type(e).__name__)
+        except Exception:  # noqa: BLE001
+            pass
+        return 'error'
 
 
 # --- decision: which lines to show at this start ----------------------------------------------------------

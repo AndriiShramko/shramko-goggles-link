@@ -260,3 +260,156 @@ def test_module_cannot_reach_the_goggles():
     names = {a.name.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     names |= {n.module.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
     assert not names & {'deploy_goggles3', 'goggles_usb', 'winpnp', 'deadman', 'subprocess', 'usb'}
+
+
+# --- stage 2: background check against the local stub server ----------------------------------------------
+
+ALLOWED_HEADERS = {'host', 'user-agent', 'accept-encoding', 'connection', 'if-none-match'}
+
+
+@pytest.fixture
+def stub():
+    from update_stub_server import StubServer
+    s = StubServer()
+    yield s
+    s.close()
+
+
+class Run:
+    """check_once with a fake clock, no jitter wait and short timeouts; collects log lines and sleeps."""
+    def __init__(self, tmp_path):
+        self.path = str(tmp_path / 'update-check.json')
+        self.logs, self.sleeps = [], []
+
+    def __call__(self, urls, now=NOW, timeout=0.5, jitter=0):
+        return un.check_once(urls, self.path, self.logs.append, now=now, sleep=self.sleeps.append,
+                             jitter=jitter, timeout=timeout)
+
+    def state(self):
+        return un.load_state(self.path)
+
+    def seed(self, **kw):
+        st = state(**kw)
+        un.save_state(st, self.path)
+        return st
+
+
+def test_200_stores_feed_etag_and_stamp(stub, tmp_path, capsys):
+    run = Run(tmp_path)
+    assert run([stub.url('ok'), stub.url('e500')]) == 'ok'
+    st = run.state()
+    assert st['feed']['latest'] == '1.3.2' and st['serial'] == 12 and st['last_ok'] == NOW
+    assert st['etags'] == {stub.url('ok'): '"feed-v1"'}
+    assert len(stub.requests) == 1                         # fallback not asked when the primary answers
+    assert run.logs == ['update check: 200 from 127.0.0.1'] and run.sleeps == [0]
+    assert capsys.readouterr().out == ''                    # the thread never prints
+
+
+def test_304_keeps_cache_and_updates_stamp(stub, tmp_path):
+    run = Run(tmp_path)
+    assert run([stub.url('ok')]) == 'ok'
+    before = run.state()
+    later = NOW + DAY + 60
+    assert run([stub.url('ok')], now=later) == 'not-modified'
+    after = run.state()
+    assert dict(stub.requests[1]['headers']).get('If-None-Match') == '"feed-v1"'
+    assert after['feed'] == before['feed'] and after['serial'] == 12 and after['last_ok'] == later
+    assert run.logs[-1] == 'update check: 304 from 127.0.0.1'
+
+
+@pytest.mark.parametrize('primary', ['e500', 'e429', 'stall', 'big'])
+def test_primary_failure_uses_fallback(stub, tmp_path, primary):
+    run = Run(tmp_path)
+    t0 = time.monotonic()
+    assert run([stub.url(primary), stub.url('ok')]) == 'ok'
+    assert time.monotonic() - t0 < 5                       # the stall is cut by the timeout, not waited out
+    assert [r['path'].split('/')[1] for r in stub.requests] == [primary, 'ok']
+    assert run.state()['feed']['serial'] == 12
+
+
+def test_both_failing_keeps_cache_one_log_line(stub, tmp_path):
+    run = Run(tmp_path)
+    seeded = run.seed(feed=un.parse_feed(raw('safety.json'), {'serial': 0}), last_ok=NOW - 2 * DAY)
+    assert run([stub.url('e500'), stub.url('stall')]) == 'failed'
+    st = run.state()
+    assert st['feed'] == seeded['feed'] and st['serial'] == seeded['serial']
+    assert st['last_fail'] == NOW and st['last_ok'] == NOW - 2 * DAY
+    assert len(run.logs) == 1 and run.logs[0].startswith('update check: failed (')
+    # retry not within 6 h of the failure, then due again
+    n = len(stub.requests)
+    assert run([stub.url('ok')], now=NOW + 3600) == 'not-due' and len(stub.requests) == n
+    assert run([stub.url('ok')], now=NOW + 6 * 3600 + 1) == 'ok'
+
+
+def test_404_and_redirect_do_not_fall_back(stub, tmp_path):
+    run = Run(tmp_path)
+    assert run([stub.url('e404'), stub.url('ok')]) == 'failed'
+    run2 = Run(tmp_path / 'b')
+    assert run2([stub.url('redirect')]) == 'failed'        # 302 is not followed
+    assert [r['path'].split('/')[1] for r in stub.requests] == ['e404', 'redirect']
+
+
+def test_not_due_sends_nothing(stub, tmp_path):
+    run = Run(tmp_path)
+    run.seed(last_ok=NOW - 3600)
+    assert run([stub.url('ok')]) == 'not-due'
+    assert stub.requests == [] and run.sleeps == [] and run.logs == []
+
+
+def test_same_serial_with_new_etag_is_unchanged(stub, tmp_path):
+    run = Run(tmp_path)
+    feed = un.parse_feed(raw('normal.json'), {'serial': 0})
+    run.seed(feed=feed, serial=12, last_ok=NOW - 2 * DAY)
+    assert run([stub.url('ok')]) == 'unchanged'
+    assert run.state()['feed'] == feed and run.state()['last_ok'] == NOW
+
+
+def test_rollback_serial_on_primary_is_invalid(stub, tmp_path):
+    run = Run(tmp_path)
+    run.seed(serial=40, last_ok=NOW - 2 * DAY)
+    assert run([stub.url('ok')]) == 'failed'
+    assert run.state()['serial'] == 40 and 'invalid feed' in run.logs[0]
+
+
+def test_request_headers_allow_list(stub, tmp_path):
+    run = Run(tmp_path)
+    run([stub.url('ok')])
+    run([stub.url('ok')], now=NOW + 2 * DAY)              # the 304 request with If-None-Match
+    assert len(stub.requests) == 2
+    for req in stub.requests:
+        assert '?' not in req['path'] and '#' not in req['path']
+        names = [k.lower() for k, _ in req['headers']]
+        assert set(names) <= ALLOWED_HEADERS, names
+        assert 'cookie' not in names
+        assert [v for k, v in req['headers'] if k.lower() == 'user-agent'] == [un.USER_AGENT]
+        values = ' '.join(v for _, v in req['headers']).lower()
+        assert '1.3' not in values and 'python' not in values and 'bucket' not in values
+
+
+def test_defaults_jitter_and_timeout():
+    import inspect
+    assert un.TIMEOUT_S == 5 and un.JITTER_MAX_S == 30
+    assert inspect.signature(un.check_once).parameters['timeout'].default == 5
+    assert un.USER_AGENT == 'ShramkoGogglesLink-update-check'
+
+
+def test_default_jitter_is_random_0_to_30(tmp_path):
+    slept, seen = [], []
+
+    class Opener:
+        def open(self, req, timeout):
+            seen.append(timeout)
+            raise OSError('offline')
+
+    for _ in range(20):
+        p = str(tmp_path / ('s%d.json' % len(slept)))
+        un.check_once(['http://127.0.0.1:9/x'], p, lambda m: None, now=NOW, sleep=slept.append, opener=Opener())
+    assert all(0 <= s <= 30 for s in slept) and len(set(slept)) > 1
+    assert set(seen) == {5}
+
+
+def test_check_once_never_raises(tmp_path):
+    def bad_log(msg):
+        raise RuntimeError('log broken')
+    assert un.check_once(['http://127.0.0.1:9/x'], str(tmp_path), bad_log, now=NOW, sleep=lambda s: None,
+                         timeout=0.2) == 'error'

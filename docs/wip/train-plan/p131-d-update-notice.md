@@ -126,7 +126,15 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
   rollout applies to safety notices too (lead sets 100 for safety); `at_start`/`remember_device`/`check_once`
   not written yet (launcher's hook logs one `update check: start hook failed` line until stage 3);
   `'update_notice'` not yet in the spec's hiddenimports (stage 3).
-- [ ] 2. background check + stub server tests, NEG
+- [x] 2. background check + stub server tests, NEG. `check_once(urls, state_path, log, now=, sleep=, jitter=,
+  timeout=5, opener=)`: urllib opener without cookies and without redirects (3xx = failure), UA
+  `USER_AGENT` only, `If-None-Match` per URL, read capped at 4097 bytes, fallback only on network error/timeout,
+  5xx, 429 or invalid body (404 stops); same serial again = `unchanged` (stamp only); rollback serial = invalid;
+  state re-read just before the write; exactly one `update check:` log line per call; returns
+  `not-due`/`ok`/`not-modified`/`unchanged`/`failed`/`error`, never raises. `tests/update_stub_server.py`
+  (ok+ETag/304, 500, 429, 404, 10 s stall, 5 KB, 302; records path and header list). 15 new tests,
+  `tests/test_update_notice.py` 83 passed (8.3 s); ruff clean. NEG base `train-131`: NEG OK (import);
+  NEG against the stage-1 module (HEAD before this commit): 15 failed, NEG OK.
 - [ ] 3. start hook + timing/off-switch tests, NEG
 - [ ] 4. feed checker tool + tests
 - [ ] G4 (own files), G5, G6; review `SHIP`
@@ -136,3 +144,6 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
 - Stage 1 worker 02.12, ~12 replies: most went to reading the design and lane file; the module and tests were
   written in one pass each (one real bug caught: `$` in the version regex accepted a trailing newline). Cheaper:
   nothing big; a ready mutation-NEG helper (replace string, run one test, restore) in the skill would save a turn.
+- Stage 2 worker 02.12, ~12 replies: most went to reading the design's client rules and the stage-1 module
+  (300 lines) once; tests passed first run. Cheaper: the stage-1 Status could list the module's function
+  signatures so the module need not be read whole.
