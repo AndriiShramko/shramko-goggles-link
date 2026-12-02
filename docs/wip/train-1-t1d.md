@@ -254,3 +254,4 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
 - round-5 fix t1-d (02.12, ~25 turns): most went to the 7 old tests that pinned the PC's enforcing write or the
   stop order, and to finding that rule B's word check cannot see a PC permissive-write mismatch. Cheaper: tests
   that assert "who wrote" (wd_writes vs devmem_writes) instead of exact call lists.
+- round-6 review t1-d (02.12, ~14 turns): most went to reading take_guard/stop_by_watchdog/start_watchdog together to see the order of the 'blocked' read against the old watchdog's stop. Cheaper: a who-owes-the-restore table per take_guard step in this file. Tests: C:/dev/ggl-wt/review/test_t1d_round6.py (2 FAIL = open, 1 major).
