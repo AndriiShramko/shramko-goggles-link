@@ -11,6 +11,10 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 PROBE = r'''
 import json, sys
+# The standard library is imported under the REAL platform first: shutil and subprocess pick their
+# Windows-only internals (_winapi) by sys.platform, which does not exist on Linux (PR #52 report).
+# Only the module-level branches of eyepiece_pc then see the faked platform.
+import argparse, os, re, shutil, socket, struct, subprocess, threading, time, pathlib  # noqa: F401,E401
 sys.platform = sys.argv[1]
 sys.path[:0] = [sys.argv[2], sys.argv[3]]
 import eyepiece_pc as m
