@@ -70,7 +70,7 @@ def test_outside_is_one_quiet_line_before_anything_changes(clean):
     assert i1 < iq < i2
 
 
-def test_inside_polls_half_seconds_within_5s_warns_once_and_deploy_goes_on(clean):
+def test_inside_polls_half_seconds_within_the_wait_warns_once_and_deploy_goes_on(clean):
     adb = vendor_adb()
     adb.wd_cgroup = WD_CGROUP_INSIDE
     lines, warns = deploy(adb)
@@ -78,7 +78,9 @@ def test_inside_polls_half_seconds_within_5s_warns_once_and_deploy_goes_on(clean
     assert warns == [dg.WD_CGROUP_WARN]
     assert sum(dg.WD_CGROUP_WARN in ln for ln in lines) == 1
     steps = round(dg.WD_CGROUP_WAIT_S / dg.WD_CGROUP_STEP_S)
-    assert dg.WD_CGROUP_STEP_S == 0.5 and dg.WD_CGROUP_WAIT_S == 5
+    assert dg.WD_CGROUP_STEP_S == 0.5 and dg.WD_CGROUP_WAIT_S == 10        # D8: 10 s, was 5
+    assert adb.calls.count(dg.WD_CGROUP_NUDGE) == steps                  # D8: one read-only nudge per wait step
+    assert dg.WD_CGROUP_NUDGE == 'busybox dd if=/dev/zero of=/dev/null bs=4M count=8 2>/dev/null'
     assert len(cg_reads(adb)) == steps + 1                            # first at once, then every 0.5 s
     assert len(wait_sleeps(clean)) == steps and sum(wait_sleeps(clean)) == dg.WD_CGROUP_WAIT_S
     assert dg.WD_STOP_REQUEST not in adb.calls                       # no stop: the stream goes on
@@ -171,11 +173,13 @@ def test_r2_1_no_second_warning_or_wait_after_inside_even_with_an_unknown_round_
             self.outs = list(outs)
 
         def shell(self, cmd, timeout=60, check=False):
+            if cmd == dg.WD_CGROUP_NUDGE:
+                return ''
             assert cmd == dg.WD_CGROUP_CMD
             return self.outs.pop(0)
 
     warns = []
-    dg.watchdog_cgroup(Answers([WD_CGROUP_INSIDE] * 11), log=lambda *a: None, warn=warns.append)
+    dg.watchdog_cgroup(Answers([WD_CGROUP_INSIDE] * 21), log=lambda *a: None, warn=warns.append)
     assert dg.SESSION['wd_cgroup'] == 'inside' and warns == [dg.WD_CGROUP_WARN]
     dg.watchdog_cgroup(Answers(['adb timed out after 10 s']), log=lambda *a: None, warn=warns.append)
     assert dg.SESSION['wd_cgroup'] == 'unknown'
@@ -198,3 +202,31 @@ def test_r2_2_uninstall_reads_the_watchdog_group_before_it_changes_the_goggles(m
     reads = [i for i, c in enumerate(adb.calls) if '/cgroup' in c]
     assert reads and reads[0] < kill < rw, ('uninstall changes the goggles (pkill at %d, rw at %d) before it '
                                             'read the watchdog group (reads at %r)' % (kill, rw, reads))
+
+
+def test_d8_outside_at_the_first_read_sends_no_nudge_and_a_late_move_is_still_quiet(clean):
+    """D8: no extra command when the watchdog is already out; a move seen on a later read (live: about 6 s
+    after [1/6]) ends the wait without the warning, with one read-only nudge per step waited."""
+    adb = vendor_adb()
+    lines, warns = deploy(adb)
+    assert dg.SESSION['wd_cgroup'] == 'outside' and dg.WD_CGROUP_NUDGE not in adb.calls and warns == []
+
+    class Late:
+        def __init__(self, inside):
+            self.left, self.calls = inside, []
+
+        def shell(self, cmd, timeout=60, check=False):
+            self.calls.append(cmd)
+            if cmd == dg.WD_CGROUP_NUDGE:
+                return ''
+            assert cmd == dg.WD_CGROUP_CMD
+            self.left -= 1
+            return WD_CGROUP_INSIDE if self.left >= 0 else WD_CGROUP_OUTSIDE
+
+    dg.SESSION['wd_cgroup'] = None
+    clean.clear()
+    late, out, warns = Late(13), [], []          # 13 reads inside (6.5 s of steps), the 14th outside
+    assert dg.watchdog_cgroup(late, log=out.append, warn=warns.append) == 'outside'
+    assert warns == [] and len(out) == 1 and QUIET in out[0]
+    assert late.calls.count(dg.WD_CGROUP_NUDGE) == 13 and len(wait_sleeps(clean)) == 13
+    assert all(c in (dg.WD_CGROUP_CMD, dg.WD_CGROUP_NUDGE) for c in late.calls)

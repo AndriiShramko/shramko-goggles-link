@@ -1050,7 +1050,11 @@ def start_watchdog(adb, log=print, warn=None):
 # Read-only (p132-a D4): the watchdog's own cgroup lines, by the pid from its pid file. No write, no `>`.
 WD_CGROUP_CMD = (f'p=$(cat {TMP}/natartos_watchdog.pid 2>/dev/null); case "$p" in ""|*[!0-9]*) echo cg_nopid;; '
                  '*) cat /proc/$p/cgroup 2>/dev/null || echo cg_noread;; esac')
-WD_CGROUP_WAIT_S = 5        # the whole wait, first read at once included (D7)
+WD_CGROUP_WAIT_S = 10       # the whole wait, first read at once included (D7; 5 s until D8)
+# D8 (live 2026-12-02, fw 01.00.1400): the watchdog's CPU kept the stale enforcing value for about 5 s while
+# the PC waited idle, so it left the group only on its attempt 7, at the very end of the old 5 s wait. The
+# same read-only memory touch selinux_permissive uses between its polls gets that stale cache line evicted.
+WD_CGROUP_NUDGE = 'busybox dd if=/dev/zero of=/dev/null bs=4M count=8 2>/dev/null'
 WD_CGROUP_STEP_S = 0.5      # between reads
 WD_CGROUP_WARN = ('the watchdog on the goggles may not outlive the USB service; if the goggles leave service '
                   'mode by themselves, power them off and on to get their own view back')
@@ -1089,6 +1093,7 @@ def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S, step_s=W
                 break
             result = 'inside'
             if i < rounds:
+                adb.shell(WD_CGROUP_NUDGE, timeout=10)      # D8: read-only, see WD_CGROUP_NUDGE
                 time.sleep(step_s)
     except Exception as e:     # never a refusal: the stream goes on
         result, why = 'unknown', str(e)[:80]
