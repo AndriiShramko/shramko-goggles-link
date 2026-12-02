@@ -18,6 +18,7 @@ and "Линия buttons"), lead handoffs of 01.12 night and 02.12 morning (1.3.1
 | `p131-a-one-copy` | `p131-a-one-copy.md` | One running copy per PC (OS mutex, released by the kernel when the process dies). Second start: calm message, exits, touches nothing. `--uninstall` beside a running copy: waits for that copy to close, then continues by itself. Also owns the launcher wiring of lanes B and C (contracts 2-4). | G8 items S1-S5 |
 | `p131-b-buttons` | `p131-b-buttons.md` | Bridge starts with `-b` (goggles buttons captured, DJI's hidden menu gets no presses). Back on the goggles = a normal stop: watchdog brings stock back at once, the PC says so calmly and exits rc 0 instead of redeploying. Docs of the train (buttons, one copy, getenforce note). | G8 items H1-H7 (owner's hands) |
 | `p131-c-x264` | `p131-c-x264.md` | Land `fix-x264-args` (one slice per frame, High profile, `--x264-threads`) on the train base, plus a real-ffmpeg stream test. | G8 item X1 |
+| `p131-d-update-notice` | `p131-d-update-notice.md` | "A newer version exists" notice from a static GitHub feed (design `upd-00-design.md`): new module, once a day in the background, nothing personal, fixed download page. | G8 item N1 |
 | small items | this file | D1 old-layout watchdog file, D2 site "ты" (site repo, text only), D3 getenforce note | D1 in G8 item P0/U1; D3 docs by lane B |
 
 Non-goals of the whole train: the Mac launcher (`mac/goggles_link_mac.py`, train M owns it), the deploy CLI
@@ -86,6 +87,16 @@ also the cause of run 5 defect E (see Q1).
    for rc 3: it waits 10 s and closes when it owns its console. Back stop = rc 0. `--uninstall` after waiting = its
    own result (0 or 1, as 1.3.0).
 
+6. **Update notice** (lane D provides `orchestrator/update_notice.py`, lane A calls in `shramko_goggles_link.py`):
+   in `main()`, plain stream start only, right after `show_start_notice()`:
+   `update_notice.at_start(__version__, argv, PAGE, say, log_only)` (never raises, never waits on the network;
+   lane A still wraps it in `try/except Exception` -> `log_only`); where the model is known (after
+   `reach_service_mode`, and at the not-Goggles-3 refusal) `update_notice.remember_device(name)`; `check_argv`
+   accepts `--no-update-check` with usage line `  --no-update-check         do not look for a newer version on
+   GitHub`; contract 4 gains the sentence appended to `START`: "Once a day this program asks GitHub whether a
+   newer version exists. Nothing about you or your goggles is sent. To switch this off, start it with
+   --no-update-check." Until D is merged, A's tests monkeypatch `update_notice`.
+
 ## File ownership (each file exactly one lane)
 
 | File | Lane |
@@ -103,6 +114,9 @@ also the cause of run 5 defect E (see Q1).
 | site repo `shramko-drony-bydgoszcz`, branch `p131-d-site` (D2, text only) | b (or a text agent the lead names; still one owner) |
 | `eyepiece-pc/eyepiece_pc.py` (`_encoder_args`, `encoder_command`, `session`, `parse_args`) | c |
 | `tests/test_x264_args.py`, `tests/test_x264_stream.py` (new), `docs/wip/fix-x264-args.md` | c |
+| `orchestrator/update_notice.py`, `tests/test_update_notice.py`, `tests/update_feed_fixtures/`, `tests/update_stub_server.py`, `tools/update_feed_check.py`, `tests/test_update_feed_check.py` (all new) | d |
+| `packaging/ShramkoGogglesLink-Setup.spec` (only `'update_notice'` in `hiddenimports`) | d |
+| branch `update-feed` of the main repo (`latest.json`, `.nojekyll`; Pages source) | lead only |
 | `docs/wip/train-plan/p131-<lane>*.md` (`## Status`, `## Cost notes`) | its lane |
 | `__version__`, `goggles-release.json`, release notes, `docs/wip/p131-g8.md` (live report) | lead only |
 
@@ -113,11 +127,14 @@ the contract; it never edits that file.
 
 1. Lead: 1.3.0 merged to `main`; base commit `p131-base` on `main` (only if needed: nothing is planned in it).
 2. Lanes A, B, C branch from that commit in parallel worktrees (`git worktree add`).
-3. Merge order: **C** (smallest, already reviewed by its NEG run), then **B** (provides contract 2), then **A**
+3. Merge order: **C** (smallest, already reviewed by its NEG run), then **B** (provides contract 2), then **D**
+   (provides contract 6, touches no launcher code), then **A**
    (wires contracts 2-3; its tests monkeypatch `deploy.ended_on_goggles` until B is merged, then the lead runs them
    on the merge). Each merge needs a `SHIP` from one adversary review.
 4. Once per train: G1-G6 on the merge, G7 build + `--selfcheck` of the exe, G8 list below, then release 1.3.1,
-   then the site branch D2.
+   then the site branch D2. Update feed: before the release the lead publishes `latest.json` with `latest`
+   "1.3.1", `serial` 1 (baseline, no notice); for every later release the feed changes only after the installer
+   was downloaded from the live site and its SHA-256 checked (`upd-00-design.md`, "When the file changes").
 
 ## Gates
 
@@ -161,6 +178,7 @@ back to back; all other steps need no one.
 | S3 | Copy 1 streaming; `--selfcheck` | `BUSY_OTHER_MODE`, rc 3, copy 1 unaffected |
 | S4 | Copy 1 streaming; `taskkill /F` copy 1 (both processes); start copy 2 at once | copy 2 gets the guard (no "already running"); its deploy takes over through `take_guard` as 1.3.0; READY; Ctrl+C rc 0, stock |
 | S5 | End: fresh start, 60 s picture, Ctrl+C | rc 0, stock state, no RECOVERY text |
+| N1 | Network adapter off (lead), plain start; then network on, fresh start | READY time within 2 s of S5; runlog has `update check:` lines (failed, then 200/304 from Pages), console shows no update line (feed = 1.3.1) |
 | D3 | During S2/S5 stops: `getenforce` and `pidof dji_glasses` every 5 s for 60 s after the stop | recorded for the docs sentence (no pass/fail) |
 
 Not live in this train (stated in the report): two Windows user sessions (needs a second account; unit-tested),
