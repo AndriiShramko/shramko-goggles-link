@@ -690,7 +690,8 @@ def deploy(adb, log=print, warn=None, buttons=False):
     without -b, buttons left to the goggles. Order of device commands: read-only model and /vendor checks
     (rules 2 and 5), end the old watchdog and start this session's one (adversary review: the goggles
     are guarded before anything changes), then the one SELinux write (the restore file for the watchdog
-    is written at once), then remount,rw. Any failure or Ctrl+C after the SELinux write undoes it
+    is written at once), then the read-only check that the watchdog left adbd's group (p132-a D7), then
+    remount,rw. Any failure or Ctrl+C after the SELinux write undoes it
     through stop_receiver (the watchdog does the stop, the PC checks it; stage 7)."""
     sums = verify_dist()
     model_gate(adb)
@@ -703,6 +704,9 @@ def deploy(adb, log=print, warn=None, buttons=False):
         if not ok:
             raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
                              'switched to permissive)')
+        # D7: nothing changes the goggles between the SELinux write and this read-only check that the
+        # watchdog left adbd's group (up to 5 s); every round, it started a new watchdog
+        watchdog_cgroup(adb, log=log, warn=warn)
         st = ui_state(adb)
         if st['loop'] or st['ours']:     # an earlier run's receiver: its mapped files would keep /vendor rw
             log('      an earlier receiver still runs; stopping it first')
@@ -758,8 +762,6 @@ def deploy(adb, log=print, warn=None, buttons=False):
         if not listening:
             raise SystemExit('bridge not listening on %d; see adb shell cat /data/local/tmp/eyepiece.log' % EP_PORT)
         adb.forward(EP_PORT)
-        if SESSION.get('wd_cgroup') is None:    # once per launcher process, never per reconnect round (D4)
-            watchdog_cgroup(adb, log=log, warn=warn)
     except BaseException:
         stop_receiver(adb, log=log, warn=warn)   # bridge, stock dji_glasses, enforcing; never raises
         raise
@@ -1047,7 +1049,8 @@ def start_watchdog(adb, log=print, warn=None):
 # Read-only (p132-a D4): the watchdog's own cgroup lines, by the pid from its pid file. No write, no `>`.
 WD_CGROUP_CMD = (f'p=$(cat {TMP}/natartos_watchdog.pid 2>/dev/null); case "$p" in ""|*[!0-9]*) echo cg_nopid;; '
                  '*) cat /proc/$p/cgroup 2>/dev/null || echo cg_noread;; esac')
-WD_CGROUP_WAIT_S = 5
+WD_CGROUP_WAIT_S = 5        # the whole wait, first read at once included (D7)
+WD_CGROUP_STEP_S = 0.5      # between reads
 WD_CGROUP_WARN = ('the watchdog on the goggles may not outlive the USB service; if the goggles leave service '
                   'mode by themselves, power them off and on to get their own view back')
 
@@ -1061,13 +1064,18 @@ def _cpuacct_path(out):
     return None
 
 
-def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S):
-    """Deploy, after [6/6], once per launcher process (p132-a D4): did this session's watchdog leave adbd's
-    cpuacct group (/uid_*), so it outlives the goggles leaving service mode? Read-only; never refuses and
-    never raises. Sets and returns SESSION['wd_cgroup']: 'outside', 'inside' (warning once) or 'unknown'."""
+def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S, step_s=WD_CGROUP_STEP_S):
+    """Deploy, every round, right after the SELinux write and before anything else changes the goggles
+    (p132-a D7): did this round's watchdog leave adbd's cpuacct group (/uid_*), so it outlives the goggles
+    leaving service mode? First read at once, then every step_s, at most wait_s in all; 'outside' or
+    'unknown' end it at once. After an 'inside' earlier in this launcher process: one read, no wait, no
+    second warning. Read-only; never refuses and never raises (Ctrl+C passes through to deploy's unwind).
+    Sets and returns SESSION['wd_cgroup']: 'outside', 'inside' or 'unknown'."""
+    warned = SESSION.get('wd_cgroup') == 'inside'
+    rounds = 0 if warned else int(round(wait_s / step_s))
     result, why = 'unknown', 'no answer'
     try:
-        for i in range(wait_s + 1):
+        for i in range(rounds + 1):
             out = adb.shell(WD_CGROUP_CMD, timeout=10)
             path = _cpuacct_path(out)
             if path is None:
@@ -1078,14 +1086,14 @@ def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S):
                 result = 'outside'
                 break
             result = 'inside'
-            if i < wait_s:
-                time.sleep(1)
+            if i < rounds:
+                time.sleep(step_s)
     except Exception as e:     # never a refusal: the stream goes on
         result, why = 'unknown', str(e)[:80]
     SESSION['wd_cgroup'] = result
     if result == 'outside':
         log('      the watchdog on the goggles runs outside the USB service (it outlives a dropped connection)')
-    elif result == 'inside':
+    elif result == 'inside' and not warned:
         log('      ' + WD_CGROUP_WARN)
         if warn is not None and warn is not log:
             warn(WD_CGROUP_WARN)

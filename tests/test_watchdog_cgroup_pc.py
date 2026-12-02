@@ -1,4 +1,5 @@
-"""p132-a stage 2 (D4): after [6/6] the PC reads the watchdog's cgroup once, read-only, never refuses.
+"""p132-a stage 2 (D4), moved by D7: right after the SELinux write, before anything else changes the goggles,
+the PC reads the watchdog's cgroup, read-only, every deploy round, and never refuses.
 Against tests/fake_adb.py; no device is touched."""
 import os
 import re
@@ -13,6 +14,7 @@ from fake_adb import WD_CGROUP_INSIDE, WD_CGROUP_OUTSIDE
 from test_deploy_guard import vendor_adb
 
 QUIET = 'runs outside the USB service'
+RW = 'mount -o remount,rw /vendor'
 
 
 @pytest.fixture(autouse=True)
@@ -34,33 +36,80 @@ def cg_reads(adb):
     return [c for c in adb.calls if '/cgroup' in c]
 
 
-def test_outside_is_one_quiet_line():
+def wait_sleeps(sleeps):
+    return [s for s in sleeps if s == dg.WD_CGROUP_STEP_S]
+
+
+def test_f1_watchdog_move_confirmed_before_vendor_rw():
+    """Adversary r1 F1, ported (D7): the PC sees the watchdog's group before it opens /vendor rw."""
+    adb = vendor_adb()
+    dg.deploy(adb, log=lambda *a: None, warn=lambda *a: None)
+    rw = adb.calls.index(RW)
+    reads = [i for i, c in enumerate(adb.calls) if '/cgroup' in c]
+    assert reads, 'no read of the watchdog group at all'
+    assert reads[0] < rw, ('the PC opens /vendor rw (call %d) before it ever checks the watchdog left adbd\'s '
+                           'group (first read at call %d): a drop in that gap strands permissive + rw'
+                           % (rw, reads[0]))
+
+
+def test_outside_is_one_quiet_line_before_anything_changes(clean):
     adb = vendor_adb()
     lines, warns = deploy(adb)
     assert dg.SESSION['wd_cgroup'] == 'outside'
     assert cg_reads(adb) == [dg.WD_CGROUP_CMD]
     assert sum(QUIET in ln for ln in lines) == 1 and warns == []
     assert not any(dg.WD_CGROUP_WARN in ln for ln in lines)
-    # read after [6/6] and the forward, never before
-    assert adb.calls.index(dg.WD_CGROUP_CMD) > adb.calls.index('forward %d' % dg.EP_PORT)
+    assert wait_sleeps(clean) == []                                  # 'outside' ends the wait at once
+    read = adb.calls.index(dg.WD_CGROUP_CMD)
+    starts = [i for i, c in enumerate(adb.calls) if 'setsid sh /data/local/tmp/natartos_watchdog.sh' in c]
+    assert starts and starts[-1] < read < adb.calls.index(RW)
+    # the read comes after [1/6] and before [2/6] in the log
+    i1 = next(i for i, ln in enumerate(lines) if ln.startswith('[1/6]'))
+    i2 = next(i for i, ln in enumerate(lines) if ln.startswith('[2/6]'))
+    iq = next(i for i, ln in enumerate(lines) if QUIET in ln)
+    assert i1 < iq < i2
 
 
-def test_inside_warns_once_and_deploy_goes_on(clean):
+def test_inside_polls_half_seconds_within_5s_warns_once_and_deploy_goes_on(clean):
     adb = vendor_adb()
     adb.wd_cgroup = WD_CGROUP_INSIDE
     lines, warns = deploy(adb)
     assert dg.SESSION['wd_cgroup'] == 'inside'
     assert warns == [dg.WD_CGROUP_WARN]
     assert sum(dg.WD_CGROUP_WARN in ln for ln in lines) == 1
-    assert len(cg_reads(adb)) == dg.WD_CGROUP_WAIT_S + 1          # re-read once per second, up to 5 s
-    assert clean.count(1) >= dg.WD_CGROUP_WAIT_S
-    assert dg.WD_STOP_REQUEST not in adb.calls                     # no stop: the stream goes on
-    # a reconnect round in the same launcher process: no new read, no second warning
-    adb2 = vendor_adb()
+    steps = round(dg.WD_CGROUP_WAIT_S / dg.WD_CGROUP_STEP_S)
+    assert dg.WD_CGROUP_STEP_S == 0.5 and dg.WD_CGROUP_WAIT_S == 5
+    assert len(cg_reads(adb)) == steps + 1                            # first at once, then every 0.5 s
+    assert len(wait_sleeps(clean)) == steps and sum(wait_sleeps(clean)) == dg.WD_CGROUP_WAIT_S
+    assert dg.WD_STOP_REQUEST not in adb.calls                       # no stop: the stream goes on
+    assert RW in adb.calls
+
+
+def test_round_after_inside_reads_once_without_wait_or_second_warning(clean):
+    adb = vendor_adb()
+    adb.wd_cgroup = WD_CGROUP_INSIDE
+    deploy(adb)
+    clean.clear()
+    adb2 = vendor_adb()                                               # reconnect round: a new watchdog
     adb2.wd_cgroup = WD_CGROUP_INSIDE
     lines2, warns2 = deploy(adb2)
-    assert cg_reads(adb2) == [] and warns2 == []
+    assert cg_reads(adb2) == [dg.WD_CGROUP_CMD]
+    assert wait_sleeps(clean) == [] and warns2 == []
     assert not any(dg.WD_CGROUP_WARN in ln for ln in lines2)
+    assert dg.SESSION['wd_cgroup'] == 'inside'
+    assert RW in adb2.calls
+
+
+def test_every_round_with_a_new_watchdog_reads_again():
+    adb = vendor_adb()
+    deploy(adb)
+    assert dg.SESSION['wd_cgroup'] == 'outside'
+    adb2 = vendor_adb()
+    adb2.wd_cgroup = [WD_CGROUP_INSIDE, WD_CGROUP_OUTSIDE]
+    lines2, _ = deploy(adb2)
+    assert len(cg_reads(adb2)) == 2
+    assert cg_reads(adb2)[0] == dg.WD_CGROUP_CMD and adb2.calls.index(dg.WD_CGROUP_CMD) < adb2.calls.index(RW)
+    assert sum(QUIET in ln for ln in lines2) == 1
 
 
 def test_inside_then_outside_within_the_wait():
@@ -71,13 +120,14 @@ def test_inside_then_outside_within_the_wait():
     assert len(cg_reads(adb)) == 3 and sum(QUIET in ln for ln in lines) == 1
 
 
-def test_adb_timeout_is_unknown_and_deploy_goes_on():
+def test_adb_timeout_is_unknown_no_wait_and_deploy_goes_on(clean):
     adb = vendor_adb()
     adb.handlers.insert(0, (r'/proc/\$p/cgroup', lambda m: 'adb timed out after 10 s'))
     lines, warns = deploy(adb)
     assert dg.SESSION['wd_cgroup'] == 'unknown' and warns == []
     assert any("could not read the watchdog's group" in ln and 'timed out' in ln for ln in lines)
-    assert dg.WD_STOP_REQUEST not in adb.calls
+    assert len(cg_reads(adb)) == 1 and wait_sleeps(clean) == []      # 'unknown' never waits
+    assert dg.WD_STOP_REQUEST not in adb.calls and RW in adb.calls   # never a refusal
 
 
 def test_exception_in_the_read_is_unknown():

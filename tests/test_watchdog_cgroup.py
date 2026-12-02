@@ -114,6 +114,24 @@ def test_guard_all_groups_at_root_no_attempt(tmp_path):
         assert log.count('cgroup: not in a known service group') == 1, log
 
 
+@pytest.mark.parametrize('cgroup,mounts', [
+    (CGROUP_ROOT, MOUNTS_1400),
+    (CGROUP_1400, MOUNTS_1400.replace('none /acct cgroup', 'none /acct ext4')),
+], ids=['root-groups', 'mount-ext4'])
+def test_layout_not_as_d2_says_so_once_and_never_tries(tmp_path, cgroup, mounts):
+    """Review r1 minor 2 (D7): the D3 line for a layout not as D2 is pinned without a condition; no attempt
+    line of any kind follows it."""
+    g = Goggles(tmp_path)
+    g.service_group(cgroup=cgroup, mounts=mounts)
+    g.hook(FLOWING + ALIVE)
+    g.run(WD_MAX_TICKS=5)
+    log = g.log()
+    assert log.count('cgroup: not in a known service group') == 1, log
+    assert sum('cgroup:' in ln for ln in log.splitlines()) == 1, log       # that line and no other
+    assert 'trying again' not in log and 'cgroup: left' not in log and 'could not leave' not in log
+    assert g.read('acct/cgroup.procs') == ''
+
+
 @pytest.mark.parametrize('mounts', [
     MOUNTS_1400.replace('none /acct cgroup', 'none /acct ext4'),
     MOUNTS_1400.replace('none /acct cgroup', 'none /acct\\040x cgroup'),
