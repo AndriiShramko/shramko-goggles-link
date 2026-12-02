@@ -250,6 +250,7 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
     calls deploy; the fake_adb branch only matches commands with both `/cgroup` and the pid file name).
 - [x] 3. docs (warnings, SECURITY, agent-map line, STATUS; no version bump, no release notes)
 - [x] lead accepts the rule-1 exception, narrowed: section "Lead decisions" D1-D6 (`/acct/cgroup.procs`, own pid, bounded attempts)
+- [x] lane gates on `train-132` (t2-gates, 2026-12-02): G3 PASS (simulate_waiting, 229.8 s), G4 PASS (25 passed: `test_watchdog_cgroup.py` + `test_watchdog_cgroup_pc.py`), G5 PASS (ruff on 5 changed .py files, HEAD and base both clean, 0 new findings), G6 PASS (scan_injection 0 hard, 0 notice); logs in `C:/dev/ggl-wt/review-t2/gates-p132-a-watchdog-G*.log`
 - [ ] review (normal + adversary) SHIP
 - [ ] G8 items 1-5 (lead); item 6 asked in issue #9
 - [ ] 4. version 1.3.2 and release notes (lead)
@@ -264,3 +265,6 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 - Stage 2 (p132-a): ~10 replies; most went to finding how fake_adb models the watchdog and which tests pin
   deploy's command list; cheaper: an agent-map line for fake_adb's watchdog attributes and the pinned lists.
 - Stage 3 (p132-a): ~5 replies; most went to reading the doc slices; cheaper: nothing, the stage was small.
+- Gates t2 (p132-a, train-132): ~45 replies; most went to waiting for G3 (230 s real time) with one-liner polls, since
+  background waits return at once and no Monitor tool is loaded; cheaper: gates.py printing a line per gate as it
+  finishes, and a lane G4 target that names the lane's test files so the full suite is not the default.
