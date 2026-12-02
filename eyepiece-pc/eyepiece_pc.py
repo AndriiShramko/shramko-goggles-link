@@ -1129,6 +1129,11 @@ def parse_args(argv=None):
                            ('--capture x11grab', args.capture == 'x11grab')):
             if used:
                 p.error('%s is only available on Linux' % flag)
+    elif args.pan:
+        try:
+            import zmq  # noqa: F401
+        except ImportError:
+            p.error('--pan needs the Python package pyzmq (pip install pyzmq)')
     args.on_stats = print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
     args.on_picture = lambda capture, encoder, fps, stats: print(
