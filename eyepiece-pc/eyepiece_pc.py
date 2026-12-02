@@ -1125,7 +1125,8 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     if not IS_LINUX:
         for flag, used in (('--pan', args.pan), ('--region', args.region),
-                           ('--encoder h264_vaapi', args.encoder == 'h264_vaapi')):
+                           ('--encoder h264_vaapi', args.encoder == 'h264_vaapi'),
+                           ('--capture x11grab', args.capture == 'x11grab')):
             if used:
                 p.error('%s is only available on Linux' % flag)
     args.on_stats = print
