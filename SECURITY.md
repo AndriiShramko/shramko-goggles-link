@@ -1,23 +1,56 @@
 # Security and privacy
 
+Shramko Goggles Link is an independent, unofficial open-source project. It is not made, endorsed, sponsored or supported by DJI. This text is not legal advice.
+
 ## Reporting a vulnerability
 
 Please email **zmei116@gmail.com** with **"SECURITY"** in the subject. Do not open a public issue for vulnerabilities. You will get an answer within a few days.
 
-## What this tool does to the goggles
+## What this tool changes on the goggles (DJI Goggles 3)
 
-- **Temporary root only (DJI Goggles 3).** ADB (USB debugging) is enabled on the goggles over the USB cable using a DUML command. This is a *temporary* root: it is **reset as soon as you reboot the goggles** (power off, then on). There is no permanent modification.
-- **Never writes to `/system`.** The on-goggles receiver is placed only in `/vendor/natartos/` and `/data`. Writing to `/system` can brick DJI goggles beyond repair, so this tool never does it.
-- **Built from source, not blindly executed.** The binaries that run in the goggles are cross-compiled from upstream sources (natartos PR #5) with the Android NDK — see `goggles-mods/build.sh`. Their SHA-256 hashes are in `goggles-mods/dist/SHA256SUMS.txt`. We do not run third parties' prebuilt binaries as root.
-- **This may affect your DJI warranty or account.** The risk is yours to accept — see [docs/warnings.md](docs/warnings.md).
+| What | Where | How long it lasts | How to remove |
+|---|---|---|---|
+| Service mode, USB debugging (ADB) as root | goggles, in memory | until the goggles are powered off | power-cycle the goggles |
+| SELinux set to permissive | goggles, in memory | while the program runs: set back to enforcing when it stops, at `--uninstall`, and by the watchdog on the goggles when the PC goes away (see below); if that cannot be done safely nothing is written, the program prints the recovery steps and it stays until power-off | automatic, else power-cycle the goggles |
+| Injected `dji_glasses` service and the receiver process | goggles, in memory | while the program runs: the goggles' own `dji_glasses` is started again when the program stops or the PC goes away | automatic, else power-cycle the goggles |
+| Watchdog script (`natartos_watchdog.sh`) | goggles, in memory, one per session | while the program runs; it ends after it has acted or when the program quits; no boot hook, gone after power-off | automatic |
+| Receiver files | `/vendor/natartos/` and `/data/local/tmp/` | stay until you remove them | `--uninstall` |
+| `/system` | - | never touched | - |
+| `/vendor` mount | - | remounted read-only after each write | - |
+| WinUSB driver on one USB interface (only if no DJI driver is present) | your PC | stays | `--restore-usb` |
+
+`/vendor` on Goggles 3 is not under dm-verity (seen on firmware 1400); other models are refused. Logs stay on your PC in `%LOCALAPPDATA%\ShramkoGogglesLink\logs`.
+
+So the change is not "temporary": the receiver files survive a reboot until you run `--uninstall`.
+
+## When the window is closed or the PC goes away (1.3.0 and later)
+
+A small watchdog script on the goggles is started before the program changes anything (before the SELinux step) and stays until the goggles are back in their own state. Ctrl+C asks the watchdog to do the stop and the PC then checks each part, so closing the window during that stop is also covered. Closing the window, logging off or shutting Windows down sends the goggles one short stop request and the program ends within about 3 seconds. The watchdog then stops the receiver, starts the goggles' own `dji_glasses` again, remounts `/vendor` read-only and sets SELinux back to enforcing. While the program runs it tells the watchdog every 5 seconds that it is still there. If those messages stop and no stop request arrives (the process was killed, the PC sleeps or crashed, the cable was pulled), the watchdog acts by itself after 45 seconds without that message (90 seconds after its start if none has come yet), and sooner once no PC client has been connected for 20 seconds. A connection that the goggles still hold open does not keep it waiting: only the program's message does. Measured on real goggles, the whole return took about a quarter of a minute after the window was closed (5 s and 14 s), about half a minute after the program was killed (24-25 s), and under a minute when the PC's side was gone while the cable stayed connected (its adb server killed, or the program suspended; about 50 s, measured from source). A sleeping PC and a pulled cable are covered by tests only. For SELinux it follows the same rule as the PC: it writes one byte only at the address this session checked and only if the 4 bytes there read exactly the permissive value, reads it back and never writes twice; on any mismatch it writes nothing and logs it in `/data/local/tmp/natartos_watchdog.log`. Root ADB and service mode still last until power-off.
+
+**Older versions (1.2.0 and earlier, and builds of 1.3.0 before this change):** closing the window or losing the link left the goggles frozen on the last picture, with the receiver and SELinux permissive until power-off. After using an older version, power-cycle the goggles. One user reported that after such a frozen session the goggles did not power on until he connected a charger; the cause is unknown. If your goggles do not power on, connect a charger and try again.
+
+## Recovery order
+
+1. Power-cycle the goggles (debugging, SELinux and the injected service go away).
+2. Run `--uninstall` to remove the receiver files.
+3. Reflash the goggles with DJI Assistant 2.
+4. Contact DJI support.
+
+## Not verified
+
+Whether a DJI over-the-air update installs normally while our folder is present in `/vendor/natartos/` is unknown. Run `--uninstall` before you update the goggles.
+
+## Built from source
+
+The binaries that run in the goggles are cross-compiled from upstream sources (natartos PR #5) with the Android NDK, see `goggles-mods/build.sh`. Their SHA-256 hashes are in `goggles-mods/dist/SHA256SUMS.txt`. We do not run third parties' prebuilt binaries as root. Using this tool may affect your DJI warranty or account; the risk is yours, see [docs/warnings.md](docs/warnings.md).
 
 ## What leaves your computer
 
-- **Nothing about your screen or your goggles is sent anywhere by this tool.** Screen capture, encoding and the USB/TCP stream to the goggles are all local to your PC; the head-tracking pose is sent only to opentrack on `127.0.0.1`.
-- The prebuilt installer is downloaded from the project's own site (<https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/>) behind an email form you fill in yourself.
+- Nothing about your screen or your goggles is sent anywhere by the streaming part. Capture, encoding and the stream to the goggles are local; the head-tracking pose goes only to opentrack on `127.0.0.1`.
+- The installer is downloaded from the project's own site (<https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/>). The site's privacy text says what it stores.
 
 ## For contributors
 
-- Do not commit build output, captures or local tool paths (see `.gitignore`: `work/`, `dist/` except `goggles-mods/dist/`, `_upstream/`, `platform-tools/`, `*.h264`, `*.mp4`).
-- Do not commit device-unique identifiers (goggles serials, MCU IDs) — strip them from any logs or captures before adding a file.
+- Do not commit build output, captures or local tool paths (see `.gitignore`).
+- Do not commit device-unique identifiers (goggles serials, MCU IDs); strip them from logs and captures.
 - Run a secret scan before every push.

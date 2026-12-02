@@ -9,6 +9,7 @@ Approach adapted from Ammaar-Alam/goggles-bridge goggles_bridge/annexb.py
 (GPL-3.0); here the AUD is kept, not stripped.
 """
 import re
+import time
 
 _AUD = re.compile(rb'\x00\x00\x00\x01\x09|\x00\x00\x01\x09')
 _START = re.compile(rb'\x00\x00\x00\x01|\x00\x00\x01')
@@ -22,6 +23,42 @@ def nal_types(au):
         if i < len(au):
             types.append(au[i] & 0x1F)
     return types
+
+
+def strip_filler(au):
+    """Remove filler NAL units (type 12) with their start codes; other bytes stay identical.
+
+    NVENC CBR pads pictures with filler NALs (80 % of sent bytes in the recon); the decoder
+    does not need them. Returns (stripped_au, bytes_removed).
+    """
+    starts = [(m.start(), m.end()) for m in _START.finditer(au)]
+    if not starts:
+        return au, 0
+    out = bytearray()
+    removed = 0
+    for k, (a, e) in enumerate(starts):
+        b = starts[k + 1][0] if k + 1 < len(starts) else len(au)
+        if e < len(au) and (au[e] & 0x1F) == 12:
+            removed += b - a
+        else:
+            out += au[a:b]
+    if not removed:
+        return au, 0
+    return bytes(out), removed
+
+
+class PtsClock:
+    """Microsecond pts that is strictly increasing (perf_counter, not the 15.6 ms monotonic tick)."""
+
+    def __init__(self):
+        self.last = -1
+
+    def next(self):
+        t = time.perf_counter_ns() // 1000
+        if t <= self.last:
+            t = self.last + 1
+        self.last = t
+        return t
 
 
 def is_idr(au):

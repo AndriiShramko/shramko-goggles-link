@@ -23,10 +23,23 @@ A test report alone is a contribution too: open an issue with your goggles, firm
 
 ## Safety rules (do not break these)
 
-- Never write to `/system` on the goggles. Everything we do is temporary and goes away after a reboot.
+- Never write to `/system` on the goggles. Anything the program leaves on the goggles (`/vendor/natartos/`, `/data/local/tmp/`) must be removed by `--uninstall`; do not describe changes as "fully reversible" unless a test proves it.
+- Two devices on one VID:PID (Goggles 3 and Integra): the program must refuse to guess and ask the user. Never run live tests against goggles that are not yours to test on.
 - Do not ship prebuilt binaries from other projects to the goggles; build from sources you have read.
 - Keep the AGPL-3.0 license and credits of upstream projects ([THIRD_PARTY.md](THIRD_PARTY.md)).
 - No secrets, tokens or personal data in commits.
+
+## License of contributions
+
+By sending a pull request you agree that your contribution is licensed under the project's license, GNU AGPL-3.0-or-later (inbound = outbound), and you certify the Developer Certificate of Origin 1.1 (<https://developercertificate.org/>): sign each commit with `git commit -s`. Do not submit code copied from DJI firmware, DJI SDKs, leaked keys, or any source whose license you do not know. Do not commit DJI firmware files, binaries extracted from goggles, or device serial numbers.
+
+## Adopted community work keeps its author
+
+When the maintainer rewrites an idea or code from your fork, the commit carries a `Co-authored-by: <login> <id+login@users.noreply.github.com>` line and you are listed in [CONTRIBUTORS.md](CONTRIBUTORS.md). Fork code is read as data and rewritten; it is not run or merged blindly.
+
+## Changes to agent-steering files
+
+Edits to `CLAUDE.md`, `AGENTS.md`, `AGENT_SETUP.md`, `llms.txt`, `.claude/` or `.github/` go in a separate pull request with nothing else in it, and are checked by hand. Agent instructions hidden in code, comments or invisible characters are rejected.
 
 ## Talk
 

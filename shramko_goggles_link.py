@@ -15,6 +15,7 @@ Run it and it does the rest, whatever the PC looks like:
 
     python shramko_goggles_link.py            # the normal run
     python shramko_goggles_link.py --selfcheck
+    python shramko_goggles_link.py --goggles <name>   # several DJI devices on USB; name as --selfcheck prints it
 
 AGPL-3.0-or-later.
 """
@@ -25,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = '1.2.0'
+__version__ = '1.3.0'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -33,6 +34,7 @@ sys.path.insert(0, str(HERE / 'eyepiece-pc'))
 
 ISSUES = 'https://github.com/AndriiShramko/shramko-goggles-link/issues'
 PAGE = 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/'
+DETAILS = PAGE + 'safety/'               # "How it works and safety" page (mirror: docs/warnings.md)
 DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
 
 
@@ -93,8 +95,37 @@ def start_log():
     sys.stderr = Tee(sys.stderr, fh)
 
 
+def _progress():
+    """A log or status line from the main thread = the program is making progress (the keep-alive for the
+    goggles' watchdog needs it, t1-d round 2)."""
+    dm = sys.modules.get('deadman')
+    if dm is not None:
+        dm.progress()
+
+
+ENABLE_QUICK_EDIT_MODE, ENABLE_EXTENDED_FLAGS = 0x0040, 0x0080
+
+
+def quick_edit_off(kernel32):
+    """Clear conhost's QuickEdit (Windows 10 default): one click into the window starts a selection that
+    blocks every console write of the main thread, the stuck loop stops the keep-alive after 45 s and the
+    goggles' watchdog then ends the stream (gate-5 review). True when the mode was changed."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        h = kernel32.GetStdHandle(-10)                       # STD_INPUT_HANDLE
+        mode = wintypes.DWORD()
+        if not kernel32.GetConsoleMode(h, ctypes.byref(mode)):
+            return False                                     # no console of ours (redirected, pythonw)
+        new = (mode.value | ENABLE_EXTENDED_FLAGS) & ~ENABLE_QUICK_EDIT_MODE
+        return new != mode.value and bool(kernel32.SetConsoleMode(h, new))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def log_only(text):
     """Details for the log file that would only be noise in the window."""
+    _progress()
     if LOG['fh']:
         try:
             LOG['fh'].write(text.rstrip('\n') + '\n')
@@ -105,6 +136,7 @@ def log_only(text):
 
 def console_status(line):
     """A status line that overwrites itself in the window (and is not written to the log)."""
+    _progress()
     out = LOG['console'] or sys.stdout
     try:
         out.write('\r' + line[:118].ljust(118))
@@ -114,7 +146,77 @@ def console_status(line):
 
 
 def say(text=''):
+    _progress()
     print(text, flush=True)
+
+
+# ---------------------------------------------------------------------------------------------
+# Command line: an unknown flag never starts a run (a smoke test must not reach the goggles)
+# ---------------------------------------------------------------------------------------------
+
+FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report', '--uninstall', '--once',
+         '--help', '-h'}
+VALUE_FLAGS = {'--goggles'}
+STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes')  # passed on as --name=value
+
+
+def check_argv(argv):
+    """Return the first argument this launcher does not know, or None."""
+    k = 0
+    while k < len(argv):
+        a = argv[k]
+        if a in VALUE_FLAGS:
+            k += 2
+            continue
+        if a not in FLAGS and not (a.startswith(STREAM_PREFIXES) and '=' in a):
+            return a
+        k += 1
+    return None
+
+
+def usage():
+    return (f'Shramko Goggles Link {__version__}\n'
+            '  (no options)              the normal run: service mode, receiver install, picture\n'
+            '  --goggles <name>          which DJI device to use when several are on USB: the name\n'
+            '                            --selfcheck prints, e.g. Goggles3-753XN9N702FSPF\n'
+            '  --selfcheck               list the DJI devices on USB, change nothing\n'
+            '  --scan-report             read-only SELinux report for a bug report\n'
+            '  --uninstall               remove the receiver files from the goggles\n'
+            '  --restore-usb             undo the USB driver change on this PC\n'
+            '  --once                    do not wait for the goggles again after the picture ends\n'
+            '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
+            '  --idle-minutes=<m>        dim the picture after it has not changed for m minutes\n'
+            '                            (default 10, 0 = never; protects the goggles\' screens)\n'
+            '  --about, --version, --help\n'
+            'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
+            f'How it works and the full terms: {DETAILS}')
+
+
+def notice(text):
+    """A notices.py text with the version filled in ('' while lane t1-c has not filled it)."""
+    return (text or '').replace('{version}', __version__)
+
+
+def start_notice_text():
+    """notices.START with the version and the details link filled in."""
+    import notices
+    return notice(notices.START).replace('{url}', DETAILS)
+
+
+def show_start_notice():
+    """Every start, before any packet or write to the goggles: print notices.START. Asks nothing.
+
+    Using the program means accepting the terms in the notice (owner requirement R40: no typed
+    answer, no pause). The log gets one line with the version and the SHA-256 of the text shown,
+    so a run log says which terms were on screen. A consent.json left by an older version in
+    %APPDATA%\\ShramkoGogglesLink is neither read nor removed. Returns the SHA-256."""
+    import hashlib
+    text = start_notice_text()
+    digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
+    say(text)
+    say()
+    log_only(f'start notice shown: version {__version__}, text sha256 {digest}')
+    return digest
 
 
 # ---------------------------------------------------------------------------------------------
@@ -156,11 +258,22 @@ def selfcheck():
         ok = False
         print('FAIL  receiver files: %s' % e)
     if os.name == 'nt':
+        import device_profiles
         import winpnp
-        nodes = winpnp.list_goggles()
+        verdicts = {'unknown': 'model unknown (identity request only)', 'not_zv902': 'not Goggles 3'}
+        for d in winpnp.dji_devices():           # PnP data only: nothing is opened or sent here
+            layout = ' '.join(f'MI_{mi:02X}={tag}' for mi, tag in sorted(d['layout'].items())) or '-'
+            model = device_profiles.lookup(d['code']).name if d['code'] else verdicts.get(d['verdict'], d['verdict'])
+            print(f"INFO  DJI device {d['bus_name'] or '(no name)'} ({d['instance_id']}) "
+                  f"port {d['port'] or '?'}: interfaces {layout} -> {model}")
+        try:
+            nodes = winpnp.list_goggles()
+        except device_profiles.TwoGoggles as e:
+            print(f'INFO  {e} - choose one with --goggles <name>')
+            nodes = []
         m = winpnp.mode(nodes)
         if m == 'absent':
-            print('INFO  goggles: not connected right now (connect them and run the program)')
+            print(absent_text(os.environ.get('SHRAMKO_GOGGLES')))
         else:
             print('PASS  goggles on USB, mode: %s' % m)
             print(winpnp.describe(nodes))
@@ -174,6 +287,14 @@ def selfcheck():
         print('INFO  DJI USB libraries on this PC: %s' % (', '.join(goggles_usb.libusb0_dlls()) or 'none (not needed)'))
     print('selfcheck: %s' % ('PASS' if ok else 'FAIL'))
     return 0 if ok else 1
+
+
+def absent_text(chosen):
+    """Selfcheck line when no goggles are found; names the --goggles choice if one was given."""
+    if chosen:
+        return (f"INFO  goggles: no device named '{chosen}' is connected "
+                '(the DJI device lines above show the names; pass one of them to --goggles)')
+    return 'INFO  goggles: not connected right now (connect them and run the program)'
 
 
 def bind_winusb_elevated(argv):
@@ -202,7 +323,7 @@ def setup_winusb(instance_id, model, why):
     import winpnp
     say()
     say('First run on this PC: the goggles need a one-time USB setup in Windows (no DJI software required).')
-    say('Windows will now ask "Do you want to allow this app to make changes?" - choose Yes.')
+    say(ELEVATION_WAIT_LINE)
     log_only('driver setup for %s (%s): %s' % (instance_id, model, why))
     result = os.path.join(tempfile.gettempdir(), 'shramko-goggles-driver-%d.txt' % os.getpid())
     try:
@@ -225,11 +346,28 @@ def setup_winusb(instance_id, model, why):
         say('Driver is set up.')
         time.sleep(2)
         return True
-    if code is None:
-        say('The Windows confirmation was declined, so the driver was not set up.')
+    if isinstance(code, str):
+        say(elevation_message(code, 'the driver was not set up'))
     else:
         say('Driver setup did not work: %s' % (text.strip().splitlines() or ['no details'])[-1])
     return False
+
+
+ELEVATION_WAIT_LINE = ('Windows will now ask "Do you want to allow this app to make changes?" - click Yes. '
+                       'The program waits about 2 minutes for your answer.')
+
+
+def elevation_message(code, what):
+    """One line for a run_elevated() result that is not an exit code; `what` says what did not happen."""
+    import winpnp
+    if code == winpnp.ELEVATION_DECLINED:
+        return 'The Windows confirmation was declined (No), so %s.' % what
+    if code == winpnp.ELEVATION_NO_ANSWER:
+        return ('The Windows confirmation got no answer in time and closed by itself, so %s. '
+                'Run the program again and click Yes.' % what)
+    if code == winpnp.ELEVATION_UNFINISHED:
+        return 'The step with administrator rights did not finish in time, so %s.' % what
+    return 'Windows could not start the step with administrator rights, so %s.' % what
 
 
 def restore_usb():
@@ -245,10 +383,14 @@ def restore_usb():
             'not on the WinUSB driver. Switch the goggles off and on, connect them and run this again.')
         return 0
     if not winpnp.is_admin():
-        say('Windows will ask "Do you want to allow this app to make changes?" - choose Yes.')
+        say(ELEVATION_WAIT_LINE)
         code = winpnp.run_elevated(['--restore-usb'])
-        say('Done. DJI Assistant 2 can use the goggles again.' if code == 0 else
-            'Not changed (the Windows confirmation was declined or the step failed).')
+        if code == 0:
+            say('Done. DJI Assistant 2 can use the goggles again.')
+        elif isinstance(code, str):
+            say(elevation_message(code, 'nothing was changed'))
+        else:
+            say('Not changed: the step failed (exit code %s).' % code)
         return 0 if code == 0 else 1
     for n in nodes:
         subprocess.run(['pnputil', '/remove-device', n['id']], capture_output=True)
@@ -379,8 +521,65 @@ class AbsentWait:
             log_only('wait hint failed: %r' % e)
 
 
+def refuse_service_mode(info):
+    """Fatal unless the device that answered is one service mode is allowed on (device-safety rule 2)."""
+    import device_profiles
+    if not (info.get('refused') or info.get('handshake_ok')):
+        return                  # silent: nothing identified yet, nothing was sent beyond identification
+    prof = device_profiles.lookup(info.get('device_id'))
+    if info.get('refused') or not prof.service_mode_allowed:
+        raise Fatal(f'{prof.name} found on USB. It is not supported yet, so this program left it as it is:\n'
+                    f'  no service mode, nothing changed on the device. {device_profiles.SUPPORTED_TEXT}\n'
+                    f'  {prof.why}')
+
+
+def not_goggles3_text(bus_name, code):
+    """The refusal for a DJI device known from PnP data as another model (nothing sent, no driver change)."""
+    import device_profiles
+    prof = device_profiles.lookup(code)
+    name = prof.name if code else 'The DJI device %s' % (bus_name or '2CA3:0020')
+    return (f'{name} found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.\n'
+            f'  {device_profiles.SUPPORTED_TEXT} Nothing was sent to it and its USB driver was not changed.\n'
+            '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
+
+
+def adb_wait_text(adb, winpnp):
+    """Why service mode did not come up after the wait: what was looked for and what was seen."""
+    seen = getattr(adb, 'seen', None) or {}
+    want = os.environ.get('SHRAMKO_GOGGLES')
+    rows = seen.get('adb') or []
+    g3 = [s for s, st, p in rows if p == 'e3t_zv902']
+    if not want and not g3:
+        return ('The goggles are in service mode but Windows did not attach them.\n'
+                '  Unplug the USB cable, plug it in again and run this program again.')
+    bus = seen.get('bus')
+    if bus is None:
+        try:
+            bus = [(d['bus_name'] or d['instance_id'], winpnp.mode(d['nodes'])) for d in winpnp.dji_devices()]
+        except Exception as e:  # noqa: BLE001 - the message must still come out
+            log_only('listing the bus for the message failed: %r' % e)
+            bus = []
+    lines = ['The goggles were not found in service mode.',
+             '  Looked for: %s' % (want or 'one DJI Goggles 3 (no --goggles given)'),
+             '  On USB: %s' % (', '.join('%s (%s mode)' % b for b in bus) or 'no DJI device'),
+             '  Over adb: %s' % (', '.join('%s %s product=%s' % (s, st, p or '?') for s, st, p in rows) or 'nothing')]
+    if g3 and want:
+        lines.append('  A DJI Goggles 3 answers over adb, but it could not be tied to %s: that name must be\n'
+                     '  the only Goggles 3 in service mode. Check the name with --selfcheck.' % want)
+    lines.append('  Unplug the USB cable, plug it in again and run this program again.')
+    return '\n'.join(lines)
+
+
+def _bind_allowed(nodes):
+    """Service-mode driver setup only on a device PnP calls Goggles 3 or cannot classify."""
+    import winpnp
+    devs = winpnp.dji_devices(nodes)
+    return not devs or devs[0]['verdict'] in ('zv902', 'unknown')
+
+
 def reach_service_mode(adb, first=True):
     """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in."""
+    import device_profiles
     import goggles_usb
     import winpnp
     wait = None
@@ -395,11 +594,21 @@ def reach_service_mode(adb, first=True):
     adb_since = None
     adb_bound = False
     while True:
-        if adb.find_goggles():
-            if wait is not None:
-                say('The goggles are back on USB.')
-            return
-        nodes = winpnp.list_goggles()
+        try:
+            if adb.find_goggles():      # only a serial whose getprop says e3t_zv902 (rule 2)
+                if wait is not None:
+                    say('The goggles are back on USB.')
+                return
+            nodes = winpnp.list_goggles()
+        except device_profiles.TwoGoggles as e:
+            want = os.environ.get('SHRAMKO_GOGGLES')
+            if want:        # adb cannot tell two Goggles 3 apart: never a guess (device-safety rule)
+                raise Fatal(f'Two or more DJI Goggles 3 are connected: {", ".join(e.names)}.\n'
+                            f'  In service mode this program cannot tell which of them is {want}.\n'
+                            f'  Unplug the other goggles (or switch them off) and run again with --goggles {want}.'
+                            ) from None
+            raise Fatal(f'Two or more DJI Goggles 3 are connected: {", ".join(e.names)}.\n'
+                        f'  Run again with --goggles <name> to choose one, e.g. --goggles {e.names[0]}') from None
         m = winpnp.mode(nodes)
         if m == 'absent':
             now = time.monotonic()
@@ -428,7 +637,8 @@ def reach_service_mode(adb, first=True):
                 say('Service mode is on. Waiting for Windows to attach it (the first time can take a minute)...')
             waited = time.monotonic() - adb_since
             node = next((n for n in nodes if n['mi'] == 2), None)
-            if node and waited > 20 and not adb_bound and (node['problem'] or not node['service']):
+            if node and waited > 20 and not adb_bound and (node['problem'] or not node['service']) \
+                    and _bind_allowed(nodes):
                 adb_bound = True       # older Windows without the in-box ADB entry: bind WinUSB ourselves
                 log_only('ADB interface has no driver:\n' + winpnp.describe(nodes))
                 setup_winusb(node['id'], 'ADB Device', 'service-mode interface')
@@ -437,8 +647,7 @@ def reach_service_mode(adb, first=True):
                 adb.kill_server()      # a stale adb server sometimes misses a new device
             if waited > 150:
                 log_only(winpnp.describe(nodes))
-                raise Fatal('The goggles are in service mode but Windows did not attach them.\n'
-                            '  Unplug the USB cable, plug it in again and run this program again.')
+                raise Fatal(adb_wait_text(adb, winpnp))
             time.sleep(1.0)
             continue
         # stock mode: send the enable command over the control interface
@@ -447,7 +656,11 @@ def reach_service_mode(adb, first=True):
             g = goggles_usb.Goggles.open()
         except goggles_usb.NotConnected:
             continue
+        except goggles_usb.NotGoggles3 as e:
+            raise Fatal(not_goggles3_text(e.bus_name, e.code)) from None
         except goggles_usb.NoDriver as e:
+            if e.verdict not in ('zv902', 'unknown'):     # never a driver change on another model
+                raise Fatal(not_goggles3_text(winpnp.goggles_name(nodes), None)) from None
             # Right after plugging in, Windows is still attaching the interfaces and installing its
             # own drivers (on a PC that sees the goggles for the first time this takes a while).
             # Acting on a half-built device list would ask for a driver setup nobody needs.
@@ -500,6 +713,7 @@ def reach_service_mode(adb, first=True):
                             'and run this program again.')
             time.sleep(2.0)
             continue
+        refuse_service_mode(info)
         if not info.get('handshake_ok'):
             # On USB but silent. Seen live: goggles that are switched off while the cable is in sit in
             # a charging mode that still shows all the USB interfaces - and answers nothing.
@@ -529,8 +743,6 @@ def reach_service_mode(adb, first=True):
         model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
         say('%s, firmware %s - turning on service mode (temporary, until the goggles are switched off)...'
             % (model, info.get('firmware')))
-        if 'Goggles 3' not in model:
-            say('Note: this version is tested on DJI Goggles 3. Trying anyway.')
         try:
             ok = g.enable(log=lambda s: log_only('    ' + s))
         except goggles_usb.UsbBusy:
@@ -569,6 +781,22 @@ def main():
     argv = sys.argv[1:]
     if argv[:1] == ['--bind-winusb']:
         raise SystemExit(bind_winusb_elevated(argv[1:]))
+    unknown = check_argv(argv)
+    if unknown is not None:
+        say(usage())
+        raise SystemExit(f'unknown option {unknown!r}: nothing was started')
+    if '--help' in argv or '-h' in argv:
+        say(usage())
+        return
+    import notices
+    if '--about' in argv:
+        say(notice(notices.ABOUT) or f'Shramko Goggles Link {__version__}, AGPL-3.0-or-later. Source: {ISSUES[:-7]}')
+        return
+    if '--goggles' in argv:
+        k = argv.index('--goggles')
+        if k + 1 >= len(argv):
+            raise SystemExit('--goggles needs the USB name of the goggles (see --selfcheck)')
+        os.environ['SHRAMKO_GOGGLES'] = argv[k + 1]     # read by winpnp.pick_device / Goggles.open
     start_log()
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
@@ -581,18 +809,35 @@ def main():
     import deploy_goggles3 as deploy
     import eyepiece_pc
 
-    say('== Shramko Goggles Link %s ==' % __version__)
+    show_start_notice()                  # printed before any packet or write to goggles; asks nothing
     if os.name == 'nt':
         try:
             import ctypes
             ctypes.windll.kernel32.SetConsoleTitleW('Shramko Goggles Link %s' % __version__)
+            quick_edit_off(ctypes.windll.kernel32)
         except Exception:  # noqa: BLE001
             pass
     log_only(environment_report())
     adb = deploy.Adb(deploy.find_adb())
+    if '--scan-report' in argv:          # read-only SELinux report for volunteers: never writes
+        reach_service_mode(adb)
+        deploy.scan_report(adb, log=say)
+        say('Nothing was changed on the goggles. Send the line above and the report file named below.')
+        return
+    import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
+    deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
+    if '--uninstall' in argv:            # remove our files from the goggles; the rest resets on power-off
+        reach_service_mode(adb)
+        say('Service mode is on. Removing the receiver files from the goggles...')
+        try:
+            deploy.uninstall(adb, log=say)
+        except deploy.SelinuxWriteMismatch as e:
+            import notices
+            raise Fatal(f'Uninstall stopped for safety: {e}\n'
+                        f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
+        return
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
-    stream_args += [a for a in argv if a.startswith('--encoder') or a.startswith('--capture')
-                    or a.startswith('--fps') or a.startswith('--frames')]
+    stream_args += [a for a in argv if a.startswith(STREAM_PREFIXES)]
     args = eyepiece_pc.parse_args(stream_args)
     state = {'n': 0}
 
@@ -612,14 +857,35 @@ def main():
     args.on_stats = on_stats
     args.on_picture = on_picture
     args.on_goggles_log = lambda line: log_only('[goggles] ' + line)
+    args.on_progress = _progress                                         # quiet steps keep the keep-alive going
+    def stop_once():
+        """Contract 3 stop hook; also the launcher's own finally, so quitting never depends on the
+        sender calling on_stop. Does nothing when nothing of ours runs and SELinux was not written."""
+        if (deploy.SESSION.get('receiver_started') or deploy.SESSION.get('selinux_wrote')
+                or deploy.SESSION.get('unrestorable')):
+            deploy.stop_receiver(adb, log=log_only, warn=say)   # RECOVERY reaches the console
 
+    args.on_stop = stop_once                                             # contract 3
+    args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
+    try:
+        stream_rounds(argv, adb, args, deploy, eyepiece_pc)
+    finally:
+        stop_once()
+
+
+def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
+    """Deploy and stream until the user quits; redeploys after the goggles come back."""
     rounds = 0
     while True:
         rounds += 1
         reach_service_mode(adb, first=(rounds == 1))
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
-            deploy.deploy(adb, log=log_only)
+            deploy.deploy(adb, log=log_only, warn=say)
+        except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
+            import notices
+            raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
+                        f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
         except (RuntimeError, SystemExit) as e:
             if not adb.find_goggles() and rounds < 5:
                 say('The goggles went away during setup. Starting over...')

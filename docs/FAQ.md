@@ -1,0 +1,37 @@
+# FAQ
+
+Unofficial project, not affiliated with or endorsed by DJI. Not legal advice. Everything in one place: [How it works and safety](warnings.md); the technical table: [SECURITY.md](../SECURITY.md).
+
+## Safety
+
+### Does it work, and on which goggles?
+Yes. DJI Goggles 3 is verified on real goggles, and pilots run it on firmware 01.00.1300, 1400 and 1600. Other models (Integra, Goggles 2, N3) are not supported yet: the program says what it found and leaves them as they are.
+
+### Do I have to accept anything before it starts?
+No question, no typing. Every start shows a short notice: what the program does, the terms (free and open source, provided as is, used at your own risk) and a link to the details. Using the program means accepting those terms; the full text is in [warnings.md](warnings.md#terms-of-use).
+
+### What does the program change on my goggles?
+On DJI Goggles 3 it uses the goggles' service mode: root ADB in memory until power-off. While the picture runs, an injected `dji_glasses` service and SELinux permissive; when the program stops, and also when the PC goes away, the goggles' own `dji_glasses` comes back and SELinux is set back to enforcing (if that cannot be done safely, the recovery steps are printed and SELinux stays permissive until power-off). A small receiver stays in `/vendor/natartos/` and `/data/local/tmp/` until `--uninstall`. `/system` is never touched; `/vendor` is remounted read-only after each write.
+
+### What goes away after a reboot, and what does not?
+A power cycle ends debugging, the injected service and SELinux permissive if the program could not set it back. The receiver files stay until you run `--uninstall`. A WinUSB driver set up on your PC stays until `--restore-usb`.
+
+### What happens if I close the window, the PC sleeps or the cable comes out?
+Since 1.3.0 the goggles go back to the DJI screen by themselves. Closing the window sends them a stop request and they are back within about a quarter of a minute. If the PC cannot reach them, a watchdog on the goggles does the same stop. After the program was killed that took about half a minute. When the PC's side is gone while the cable stays connected (the program is stuck or its connection service died), it took under a minute (measured from source). A pulled cable and a sleeping PC are covered by tests only, not yet tried on real goggles. Ctrl+C does the full stop from the PC. Details: [SECURITY.md](../SECURITY.md#when-the-window-is-closed-or-the-pc-goes-away-130-and-later).
+
+With older versions the goggles stayed frozen on the last picture until power-off, so switch them off and on after using one. One user reported that after this his goggles did not power on until he connected a charger (cause unknown); if yours do not power on, connect a charger.
+
+### What if something goes wrong?
+Go in this order: switch the goggles off and on; run `--uninstall`; reflash the firmware with DJI Assistant 2; contact DJI support. This project cannot repair goggles, and it cannot rule out every problem on firmware it has not seen.
+
+### Does a DJI update still work?
+Not verified. Whether a DJI over-the-air update installs with our folder present has not been tested. Run `--uninstall` first.
+
+### Does it affect my warranty?
+It may affect the DJI warranty, DJI Care Refresh or your DJI account. Your statutory consumer rights against the seller are not changed by this text.
+
+### Can the goggles get hot?
+Long sessions warm them up. The Goggles 3 firmware we tested reports neither temperature nor battery level, so the program cannot pause for heat or a low battery and does not promise to; it says so once when the picture starts. Give the goggles airflow, take breaks and stop if they feel hot.
+
+### Anything else to know?
+The battery drains while the picture runs; a picture that never changes can wear the panels (the program dims it after 10 minutes); the goggles' menu and anti-fog may be unavailable while streaming; root ADB is open on the USB link until power-off, so connect the goggles only to a PC you trust. Do not use it to fly a real aircraft.

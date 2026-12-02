@@ -45,11 +45,11 @@ failure, reporting what failed:
 
 5. Plug a DJI Goggles 3 in over USB and deploy + stream in one launch:
      python shramko_goggles_link.py
-   It detects the model over USB, enables the temporary ADB root (DUML over USB, never touches
+   It detects the model over USB, enables ADB root (until power-off) (DUML over USB, never touches
    /system), pushes and starts the receiver, forwards tcp:42420, and streams the desktop. When it
    reports the goggles' receiver "ready" and rx fps, the monitor is visible inside the goggles.
 
-Do not run anyone's prebuilt goggles binaries as root; build from source (step 3). Never write to
+Never run two goggles-side steps against two devices at once: if another DJI device is plugged in on the same USB ID, stop and ask the person. Do not run anyone's prebuilt goggles binaries as root; build from source (step 3). Never write to
 the goggles' /system. Report the sender self-test result and the live rx fps at the end.
 ```
 
@@ -62,12 +62,12 @@ the goggles' /system. Report the sender self-test result and the live rx fps at 
 
 ## Uninstall / reset
 
-- **Reboot the goggles (power off, then on).** The temporary root and the pushed receiver are gone and the goggles return to stock. Nothing was ever written to `/system`.
-- To stop streaming without rebooting: close the launcher; the goggles stay rooted until the next reboot.
-- On the PC, just delete the cloned folder. The tool stores nothing outside it.
+- **Power-cycle the goggles (power off, then on).** The root, SELinux permissive and the injected process are gone. The files in `/vendor/natartos/` and `/data/local/tmp/` stay until you run `python shramko_goggles_link.py --uninstall`. Nothing is written to `/system`. Full list: [docs/warnings.md](docs/warnings.md).
+- To stop streaming without rebooting: close the launcher; the goggles stay rooted until the next power-off.
+- On the PC: delete the cloned folder. If the program bound WinUSB to the goggles, undo it with `--restore-usb`. Logs are in `%LOCALAPPDATA%\ShramkoGogglesLink\logs`.
 
 ## Safety
 
-- The goggles use a **temporary** root: ADB enabled over the USB cable, reset on reboot, and the receiver lives only in `/vendor` and `/data`, never `/system` (writing `/system` can brick the goggles). This may affect your DJI warranty or account — see [docs/warnings.md](docs/warnings.md).
+- The goggles get root ADB over the USB cable; root lasts until power-off, SELinux is set back to enforcing when the program stops and at `--uninstall` (or the recovery steps are printed), the receiver files in `/vendor/natartos/` and `/data/local/tmp/` stay until `--uninstall`, and `/system` is never written (that can brick the goggles). This may affect your DJI warranty or account — see [docs/warnings.md](docs/warnings.md).
 - Build the goggles binaries from source; do not run untrusted prebuilt binaries as root.
 - Never commit build output, captures or local tool paths. See [SECURITY.md](SECURITY.md).

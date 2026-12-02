@@ -14,7 +14,6 @@ both come back as the full, correct picture.
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
-import os
 import socket
 import subprocess
 import sys

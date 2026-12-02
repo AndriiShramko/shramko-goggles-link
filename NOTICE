@@ -37,5 +37,10 @@ under AGPL-3.0.
 ffmpeg, when present, is used as a separate program for screen capture and NVENC encoding; it is
 not linked into this project (mere aggregation).
 
-DJI and Goggles are trademarks of their owner. This project is independent and not affiliated with,
-or endorsed by, DJI.
+Shramko Goggles Link is an independent, unofficial open-source project. It is not made, endorsed,
+sponsored or supported by DJI (SZ DJI Technology Co., Ltd.) or any of its affiliates. DJI, DJI Goggles,
+DJI Goggles 3, DJI Goggles 2, DJI Goggles Integra and DJI Goggles N3 are trademarks of their owner;
+they are used here only to say which goggles this tool works with.
+
+The installer also carries ffmpeg (GPL, separate program) and Android Platform-Tools (adb); their
+licence texts are in the licenses/ folder of the installation.

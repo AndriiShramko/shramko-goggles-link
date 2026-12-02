@@ -18,6 +18,8 @@ import sys
 import time
 from ctypes import wintypes as W
 
+import device_profiles
+
 VIDPID = 'VID_2CA3&PID_0020'
 # Our own device-interface GUID for the goggles' DUML bulk interface on WinUSB.
 SHRAMKO_GUID = '{5C1B7A0E-3B6D-4E0A-9C55-6A7B0D2E9F31}'
@@ -30,6 +32,7 @@ SPDRP_DEVICEDESC = 0
 SPDRP_SERVICE = 4
 SPDRP_CLASS = 7
 SPDRP_FRIENDLYNAME = 12
+SPDRP_LOCATION_INFORMATION = 13
 SPDIT_CLASSDRIVER = 1
 DI_ENUMSINGLEINF = 0x00010000
 DI_FLAGSEX_ALLOWEXCLUDEDDRVS = 0x00000800
@@ -66,6 +69,49 @@ class SP_DRVINFO_DATA(C.Structure):
                 ('DriverDate', W.FILETIME), ('DriverVersion', C.c_ulonglong)]
 
 
+class SP_DRVINFO_DETAIL_DATA(C.Structure):
+    _fields_ = [('cbSize', W.DWORD), ('InfDate', W.FILETIME), ('CompatIDsOffset', W.DWORD),
+                ('CompatIDsLength', W.DWORD), ('Reserved', C.c_size_t), ('SectionName', W.WCHAR * 256),
+                ('InfFileName', W.WCHAR * 260), ('DrvDescription', W.WCHAR * 256), ('HardwareID', W.WCHAR * 1)]
+
+
+# Entries of C:\Windows\INF\winusb.inf by install section and hardware id. Their descriptions are
+# localized ("WinUSB-Gerät" on German Windows, issue #7 by Timon-sys), these two never are.
+WINUSB_INF_ENTRIES = {
+    'winusb device': ('WINUSB', 'USB\\MS_COMP_WINUSB'),
+    'adb device': ('ADB', 'USB\\Class_ff&SubClass_42&Prot_01'),
+}
+
+
+def pick_inf_entry(entries, model):
+    """Index of the winusb.inf entry for `model` ('WinUsb Device' or 'ADB Device') in
+    `entries` = [(description, section, hardware id)], matched by section or hardware id, never by
+    the (localized) description. Raises KeyError for an unknown model, returns None if absent."""
+    section, hwid = WINUSB_INF_ENTRIES[model.strip().lower()]
+    both = either = None
+    for i, (_desc, sec, hw) in enumerate(entries):
+        s_ok = (sec or '').strip().lower() == section.lower()
+        h_ok = (hw or '').strip().lower() == hwid.lower()
+        if s_ok and h_ok and both is None:
+            both = i
+        elif (s_ok or h_ok) and either is None:
+            either = i
+    return both if both is not None else either
+
+
+def _drv_detail(s, h, dd, drv):
+    """(section name, first hardware id) of a driver entry; ('', '') if Windows does not say."""
+    size = 8192
+    buf = C.create_string_buffer(size)
+    det = C.cast(buf, C.POINTER(SP_DRVINFO_DETAIL_DATA)).contents
+    det.cbSize = C.sizeof(SP_DRVINFO_DETAIL_DATA)
+    need = W.DWORD(0)
+    if not s.SetupDiGetDriverInfoDetailW(h, C.byref(dd), C.byref(drv), buf, size, C.byref(need)):
+        return '', ''
+    hwid = C.wstring_at(C.addressof(det) + SP_DRVINFO_DETAIL_DATA.HardwareID.offset)
+    return det.SectionName, hwid
+
+
 class SP_DEVINSTALL_PARAMS(C.Structure):
     _fields_ = [('cbSize', W.DWORD), ('Flags', W.DWORD), ('FlagsEx', W.DWORD), ('hwndParent', W.HWND),
                 ('InstallMsgHandler', C.c_void_p), ('InstallMsgHandlerContext', C.c_void_p),
@@ -98,6 +144,8 @@ def _api():
     s.SetupDiBuildDriverInfoList.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), W.DWORD]
     s.SetupDiEnumDriverInfoW.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), W.DWORD, W.DWORD,
                                          C.POINTER(SP_DRVINFO_DATA)]
+    s.SetupDiGetDriverInfoDetailW.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), C.POINTER(SP_DRVINFO_DATA),
+                                              C.c_void_p, W.DWORD, C.POINTER(W.DWORD)]
     s.SetupDiSetSelectedDriverW.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), C.POINTER(SP_DRVINFO_DATA)]
     s.SetupDiOpenDevRegKey.restype = C.c_void_p
     s.SetupDiOpenDevRegKey.argtypes = [C.c_void_p, C.POINTER(SP_DEVINFO_DATA), W.DWORD, W.DWORD, W.DWORD, W.DWORD]
@@ -194,7 +242,8 @@ def usb_nodes(present=True):
             out.append(dict(id=inst, vid=vid, pid=pid, mi=mi, service=_prop(s, h, dd, SPDRP_SERVICE),
                             cls=_prop(s, h, dd, SPDRP_CLASS),
                             name=_prop(s, h, dd, SPDRP_FRIENDLYNAME) or _prop(s, h, dd, SPDRP_DEVICEDESC),
-                            bus_name=_bus_name(s, h, dd), problem=int(problem.value), parent=parent))
+                            bus_name=_bus_name(s, h, dd), problem=int(problem.value), parent=parent,
+                            location=_prop(s, h, dd, SPDRP_LOCATION_INFORMATION)))
     finally:
         s.SetupDiDestroyDeviceInfoList(h)
     return out
@@ -219,38 +268,99 @@ def _is_goggles_name(bus_name):
     return usb_kind(bus_name) == 'goggles'
 
 
-def list_goggles(nodes=None):
-    """Present PnP nodes of the goggles: [{'id', 'mi', 'service', 'cls', 'name', 'bus_name', 'problem'}].
+# --goggles <bus name> / port of the launcher: which DJI device to use when several are on USB.
+SELECT = {'bus_name': None, 'port': None}
+
+
+def iface_tag(node):
+    """'rndis', 'storage', 'adb', 'serial' or 'bulk' for one per-interface PnP node."""
+    service = (node.get('service') or '').lower()
+    cls = (node.get('cls') or '').lower()
+    name = (node.get('name') or '').lower()
+    if 'rndis' in service or 'rndis' in name or cls == 'net':
+        return 'rndis'
+    if service == 'usbstor' or 'mass storage' in name or cls == 'diskdrive':
+        return 'storage'
+    if 'adb' in name or cls == 'androidusbdevice':
+        return 'adb'
+    if cls == 'ports' or 'usbser' in service:
+        return 'serial'
+    return 'bulk'
+
+
+def dji_devices(nodes=None):
+    """Every DJI device with the goggles' USB id, classified from PnP data only (nothing is opened).
+
+    [{'bus_name', 'instance_id', 'serial', 'port', 'layout', 'code', 'verdict', 'kind', 'nodes'}]
+    in PnP order. 'layout' is {interface number: tag}; 'code'/'verdict' come from
+    device_profiles.classify_usb; 'kind' from usb_kind (a drone or a controller is 'other')."""
+    if nodes is None:
+        nodes = usb_nodes()
+    groups = {}
+    for n in nodes:
+        if VIDPID not in n['id'].upper():
+            continue
+        key = (n['id'] if n['mi'] is None else n['parent'] or n['id']).upper()
+        groups.setdefault(key, []).append(n)
+    out = []
+    for key, group in groups.items():
+        head = next((n for n in group if n['mi'] is None), None)
+        bus = (head or {}).get('bus_name') or ''
+        layout = {n['mi']: iface_tag(n) for n in group if n['mi'] is not None}
+        code, verdict = device_profiles.classify_usb(bus, layout)
+        inst = head['id'] if head else key
+        # 'serial' is for messages only: DJI devices share one serial string and Windows hands the
+        # serial-based instance id to whichever enumerates first, so nothing selects by it (D9).
+        serial = inst.split('\\')[-1]
+        out.append({'bus_name': bus, 'instance_id': inst, 'serial': '' if '&' in serial else serial,
+                    'port': (head or {}).get('location') or '', 'layout': layout, 'code': code,
+                    'verdict': verdict, 'kind': usb_kind(bus) if head else 'unknown', 'nodes': group})
+    return out
+
+
+def _chosen(dev, bus_name, port):
+    if bus_name:
+        want = bus_name.strip().lower()
+        if want not in (dev['bus_name'].lower(), dev['bus_name'].split('-')[0].lower()):
+            return False
+    return not port or port.strip().lower() == dev['port'].lower()
+
+
+def pick_device(nodes=None, bus_name=None, port=None):
+    """The DJI device this program works with, or None.
+
+    With a bus name or a port (--goggles) only that device. Otherwise a device known as
+    Goggles 3 from PnP data wins (two of them raise device_profiles.TwoGoggles: the user
+    names one with --goggles); then one PnP cannot classify (it gets only the identity
+    request 00/ff); then one known as another model (it gets nothing and is refused). A
+    device that is clearly a drone or a controller is never taken."""
+    bus_name = bus_name or SELECT['bus_name'] or os.environ.get('SHRAMKO_GOGGLES')
+    port = port or SELECT['port']
+    devs = [d for d in dji_devices(nodes) if d['kind'] != 'other']
+    if bus_name or port:
+        return next((d for d in devs if _chosen(d, bus_name, port)), None)
+    g3 = [d for d in devs if d['verdict'] == 'zv902']
+    if len(g3) > 1:
+        raise device_profiles.TwoGoggles(d['bus_name'] or d['instance_id'] for d in g3)
+    if g3:
+        return g3[0]
+    for verdict, kind in (('unknown', 'goggles'), ('unknown', 'unknown'), ('not_zv902', None)):
+        for d in devs:
+            if d['verdict'] == verdict and (kind is None or d['kind'] == kind):
+                return d
+    return None
+
+
+def list_goggles(nodes=None, bus_name=None, port=None):
+    """Present PnP nodes of the chosen goggles: [{'id', 'mi', 'service', 'cls', 'name', 'bus_name', 'problem'}].
 
     'mi' is the interface number (int) or None for the composite parent.
     'problem' is the Device Manager problem code (0 = working, 28 = no driver installed).
 
-    DJI uses the same USB id (2CA3:0020) for several products - a drone on another port has it
-    too - so the nodes are grouped by physical device and the one that calls itself "Goggles..."
-    wins. A device with a name this program does not know is still taken (the goggles answer
-    with their model later); a device that is clearly a drone or a controller never is.
-    """
-    if nodes is None:
-        nodes = usb_nodes()
-    mine = [n for n in nodes if VIDPID in n['id'].upper()]
-    if not mine:
-        return []
-    groups = {}
-    for n in mine:
-        key = (n['id'] if n['mi'] is None else n['parent'] or n['id']).upper()
-        groups.setdefault(key, []).append(n)
-
-    def head(group):
-        return next((n for n in group if n['mi'] is None), None)
-
-    def kind(group):
-        return usb_kind(head(group)['bus_name']) if head(group) else 'unknown'
-
-    for want in ('goggles', 'unknown'):
-        for group in groups.values():
-            if kind(group) == want:
-                return group
-    return []          # only other DJI products with this id (a drone, a remote controller)
+    DJI uses the same USB id (2CA3:0020) for several products (Goggles 3, Goggles 2, Integra,
+    drones), so the nodes are grouped by physical device and pick_device chooses one."""
+    dev = pick_device(nodes, bus_name, port)
+    return dev['nodes'] if dev else []
 
 
 def goggles_name(nodes):
@@ -293,7 +403,10 @@ def usb_label(node):
 def other_dji(nodes=None):
     """Connected DJI devices that are not the goggles this program works with."""
     devs = usb_devices(nodes)
-    mine = {n['id'].upper() for n in list_goggles(nodes)}
+    try:
+        mine = {n['id'].upper() for n in list_goggles(nodes)}
+    except device_profiles.TwoGoggles:
+        mine = set()
     return [n for k, n in devs.items() if n['vid'] == 0x2CA3 and k not in mine]
 
 
@@ -443,8 +556,8 @@ def bind_winusb(instance_id, model='WinUsb Device', guid=SHRAMKO_GUID, log=print
             raise OSError('SetupDiSetDeviceInstallParams failed: %d' % C.get_last_error())
         if not s.SetupDiBuildDriverInfoList(h, C.byref(dd), SPDIT_CLASSDRIVER):
             raise OSError('SetupDiBuildDriverInfoList failed: %d' % C.get_last_error())
-        chosen = None
-        seen = []
+        # matched by INF section / hardware id, not by the localized description (issue #7)
+        drivers, entries = [], []
         i = 0
         while True:
             drv = SP_DRVINFO_DATA()
@@ -452,12 +565,13 @@ def bind_winusb(instance_id, model='WinUsb Device', guid=SHRAMKO_GUID, log=print
             if not s.SetupDiEnumDriverInfoW(h, C.byref(dd), SPDIT_CLASSDRIVER, i, C.byref(drv)):
                 break
             i += 1
-            seen.append(drv.Description)
-            if drv.Description.strip().lower() == model.lower():
-                chosen = drv
-                break
-        if chosen is None:
-            raise OSError('winusb.inf has no "%s" entry (found: %s)' % (model, ', '.join(seen) or 'nothing'))
+            drivers.append(drv)
+            entries.append((drv.Description,) + _drv_detail(s, h, dd, drv))
+        k = pick_inf_entry(entries, model)
+        if k is None:
+            found = ', '.join(f'{d} [{sec}]' for d, sec, _hw in entries) or 'nothing'
+            raise OSError(f'winusb.inf has no "{model}" entry (found: {found})')
+        chosen = drivers[k]
         if not s.SetupDiSetSelectedDriverW(h, C.byref(dd), C.byref(chosen)):
             raise OSError('SetupDiSetSelectedDriver failed: %d' % C.get_last_error())
         reboot = W.BOOL(0)
@@ -491,10 +605,31 @@ def bind_winusb(instance_id, model='WinUsb Device', guid=SHRAMKO_GUID, log=print
         s.SetupDiDestroyDeviceInfoList(h)
 
 
+# run_elevated() results that are not an exit code.
+ELEVATION_DECLINED = 'declined'     # the person chose No in the Windows prompt
+ELEVATION_NO_ANSWER = 'no-answer'   # the prompt closed without an answer (nobody at the PC, it timed out)
+ELEVATION_UNFINISHED = 'unfinished'  # Yes was chosen, but the elevated step did not finish in time
+ELEVATION_FAILED = 'failed'         # Windows could not start the elevated step at all
+ERROR_CANCELLED = 1223              # ShellExecuteEx: "The operation was canceled by the user" (No)
+# Windows closes an unanswered prompt by itself after about 2 minutes; a "cancelled" that comes that late
+# is that timeout, not a No (seen live 2026-12-01: the run waited ~2 min and nobody was at the PC).
+PROMPT_TIMEOUT_S = 100
+
+
+def elevation_failure(err, elapsed_s):
+    """Name why ShellExecuteEx('runas') returned no process: Windows error code and seconds it took."""
+    if err == ERROR_CANCELLED:
+        return ELEVATION_NO_ANSWER if elapsed_s >= PROMPT_TIMEOUT_S else ELEVATION_DECLINED
+    if err == 1460:                 # ERROR_TIMEOUT
+        return ELEVATION_NO_ANSWER
+    return ELEVATION_FAILED
+
+
 def run_elevated(args, wait_s=120):
     """Run this program again with administrator rights (one Windows prompt) and wait for it.
 
-    Returns the exit code, or None when the person declined the prompt.
+    Returns the exit code, or one of ELEVATION_DECLINED / ELEVATION_NO_ANSWER / ELEVATION_UNFINISHED /
+    ELEVATION_FAILED.
     """
     class SHELLEXECUTEINFO(C.Structure):
         _fields_ = [('cbSize', W.DWORD), ('fMask', W.ULONG), ('hwnd', W.HWND), ('lpVerb', C.c_wchar_p),
@@ -514,15 +649,19 @@ def run_elevated(args, wait_s=120):
     sei.lpFile = exe
     sei.lpParameters = params
     sei.nShow = 0
-    if not C.windll.shell32.ShellExecuteExW(C.byref(sei)):
-        return None
+    shell32 = C.WinDLL('shell32', use_last_error=True)
+    t0 = time.monotonic()
+    if not shell32.ShellExecuteExW(C.byref(sei)):
+        return elevation_failure(C.get_last_error(), time.monotonic() - t0)
     if not sei.hProcess:
-        return None
+        return ELEVATION_FAILED
     k32 = C.windll.kernel32
-    k32.WaitForSingleObject(W.HANDLE(sei.hProcess), int(wait_s * 1000))
+    waited = k32.WaitForSingleObject(W.HANDLE(sei.hProcess), int(wait_s * 1000))
     code = W.DWORD(0)
     k32.GetExitCodeProcess(W.HANDLE(sei.hProcess), C.byref(code))
     k32.CloseHandle(W.HANDLE(sei.hProcess))
+    if waited != 0:                 # WAIT_TIMEOUT / WAIT_FAILED: the exit code would be STILL_ACTIVE (259)
+        return ELEVATION_UNFINISHED
     return int(code.value)
 
 
@@ -585,24 +724,58 @@ def dji_assistant_processes():
     return out
 
 
-def close_dji_assistant(log=print):
-    """End DJI Assistant 2 so it lets go of the goggles. Returns (closed, still_running)."""
-    procs = dji_assistant_processes()
-    if not procs:
-        return 0, 0
+def _post_wm_close(pids):
+    """Post WM_CLOSE to every top-level window of `pids` (a polite "please close"). Returns the count."""
+    u32 = C.WinDLL('user32', use_last_error=True)
+    proto = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    u32.EnumWindows.argtypes = [proto, W.LPARAM]
+    u32.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
+    u32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+    want = set(pids)
+    sent = [0]
+
+    def each(hwnd, _lp):
+        pid = W.DWORD(0)
+        u32.GetWindowThreadProcessId(hwnd, C.byref(pid))
+        if pid.value in want and u32.PostMessageW(hwnd, 0x0010, 0, 0):     # WM_CLOSE
+            sent[0] += 1
+        return True
+
+    u32.EnumWindows(proto(each), 0)
+    return sent[0]
+
+
+def _terminate(pid):
     k32 = C.WinDLL('kernel32', use_last_error=True)
     k32.OpenProcess.restype = C.c_void_p
     k32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
     k32.TerminateProcess.argtypes = [C.c_void_p, W.UINT]
     k32.CloseHandle.argtypes = [C.c_void_p]
-    closed = 0
-    for pid, _name, _path in procs:
-        h = k32.OpenProcess(0x0001, False, pid)    # PROCESS_TERMINATE
-        if h:
-            if k32.TerminateProcess(h, 0):
-                closed += 1
-            k32.CloseHandle(h)
-    time.sleep(1.5)
+    h = k32.OpenProcess(0x0001, False, pid)    # PROCESS_TERMINATE
+    if not h:
+        return False
+    ok = bool(k32.TerminateProcess(h, 0))
+    k32.CloseHandle(h)
+    return ok
+
+
+def close_dji_assistant(log=print, wait_s=5.0):
+    """Ask DJI Assistant 2 to close (WM_CLOSE), wait up to `wait_s`, and only then end what is
+    still running, so it lets go of the goggles. Returns (closed, still_running)."""
+    procs = dji_assistant_processes()
+    if not procs:
+        return 0, 0
+    _post_wm_close([pid for pid, _n, _p in procs])
+    end = time.monotonic() + wait_s
+    left = procs
+    while left and time.monotonic() < end:
+        time.sleep(0.5)
+        left = dji_assistant_processes()
+    closed = len(procs) - len(left)
+    if left:
+        log(f'DJI Assistant did not close within {wait_s:.0f} s; ending it')
+        closed += sum(1 for pid, _n, _p in left if _terminate(pid))
+        time.sleep(1.5)
     return closed, len(dji_assistant_processes())
 
 

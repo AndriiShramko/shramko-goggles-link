@@ -33,7 +33,7 @@ with open(VERSION_FILE, 'w', encoding='utf-8') as _f:
     _f.write(_info)
 
 hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_pc', 'ep_protocol', 'annexb',
-                 'winpnp', 'winreg']
+                 'winpnp', 'winreg', 'deadman']
 hiddenimports += collect_submodules('usb')
 
 a = Analysis(
@@ -45,7 +45,8 @@ a = Analysis(
         (os.path.join(ADB_DIR, 'AdbWinApi.dll'), '.'),
         (os.path.join(ADB_DIR, 'AdbWinUsbApi.dll'), '.'),
     ],
-    datas=[(os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist')],
+    datas=[(os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
+           (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
