@@ -1,15 +1,23 @@
 # Status
 
-Updated: 2026-12-02, version 1.3.0 (released 2026-12-02).
+Updated: 2026-12-02, version 1.3.1 (release branch, not released yet); 1.3.0 released 2026-12-02.
 
 ## In short
 
-**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.0.exe`, does everything and needs nothing else installed. 1.3.0 works only with Goggles 3: other models are refused before any command is sent to them.
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.1.exe`, does everything and needs nothing else installed. 1.3.0 works only with Goggles 3: other models are refused before any command is sent to them.
 
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
 **DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. The Integra / Goggles 2 path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
+
+## What 1.3.1 changes (not released yet)
+
+Small release on top of 1.3.0; the 1.3.0 guards and the way into service mode are unchanged. Full list: [release notes](releases/1.3.1.md).
+
+- What users get: only one copy runs at a time (a second start says so and touches nothing; `--uninstall` waits for the running copy); the processor encoder (x264) sends one slice per frame in the High profile (issue #48), with `--x264-threads`; a once-a-day notice when a newer version exists (`--no-update-check` switches it off); the goggles buttons can be held during the picture with the experimental key `--goggles-buttons`, off by default.
+- Checked live on 2026-12-02 from the PC on one Goggles 3 (firmware 01.00.1400): second copy, `--selfcheck` and `--uninstall` beside a running copy, a 2 min x264 stream, the update check with and without a network, button presses and Back sent from the PC with the grab on. Report: `docs/wip/p131-g8.md`.
+- Not verified: finger presses and the power button with `--goggles-buttons`; the default start without the key on 1.3.1 (same receiver start as 1.3.0); a start from goggles just switched on; an administrator copy beside a normal copy; the update line with a feed newer than the program; other firmware, AMD and Intel encoders, Integra, N3, macOS, Linux.
 
 ## What 1.3.0 changes
 
@@ -100,7 +108,7 @@ The messages for states that cannot be produced on a desk are checked with made-
 
 ## What changes on the PC and on the goggles
 
-PC: nothing is installed. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.3.0.exe --restore-usb` gives the interface back to its previous driver; installing DJI Assistant 2 later also takes the interface back.
+PC: nothing is installed. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.3.1.exe --restore-usb` gives the interface back to its previous driver; installing DJI Assistant 2 later also takes the interface back.
 
 Goggles: service mode (ADB, root) lasts until the goggles are switched off; SELinux is set back to enforcing when the program stops and at `--uninstall`, or the recovery steps are printed. The receiver files are copied to `/vendor/natartos/` (the `/system` partition is never written); they stay there after a reboot but are only started by this program.
 

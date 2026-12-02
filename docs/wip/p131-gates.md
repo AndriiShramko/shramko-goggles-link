@@ -22,6 +22,19 @@
   - [x] `--selfcheck --goggles NO-SUCH-DEVICE` (fresh APPDATA, stdin /dev/null) rc 0, `selfcheck: PASS` (ffmpeg encoders h264_nvenc, h264_amf, h264_qsv, libx264; adb 1.0.41; receiver files). Log `C:/dev/ggl-wt/review-131/gates-train-G7-selfcheck.log`. The USB-open line not exercised (no-USB option).
   - Not run: G8 (live, lead's).
 
+## After the buttons flag and version 1.3.1
+
+- [x] 1. Merged `p131-b2-buttons-flag` (3ded2d4) into `train-131` (849bada), --no-ff, no conflicts: `3694afe`
+- [x] 2. Version 1.3.1: `__version__` in `shramko_goggles_link.py`; `README.md` status line (v1.3.1, installer name);
+  `docs/STATUS.md` (Updated line, installer name in "In short" and in `--restore-usb`). `llms.txt`, `AGENTS.md`:
+  no version named. 1.3.0 history, notes and "as in 1.3.0" sentences left. No test pins the version literal
+  (tests use `sl.__version__`).
+- [x] 3. `docs/releases/1.3.1.md`; `docs/STATUS.md` section "What 1.3.1 changes". Issue #48 author: @wolfik958
+  (GitHub API). Installer size and SHA-256 not in the notes yet (written after the final build, step 6).
+- [ ] 4. diff of `goggles_usb.py`, `duml.py` since v1.3.0
+- [ ] 5. Gates G1-G6 + links, G7 build + `--selfcheck`
+- [ ] 6. Installer record
+
 ## Cost notes
 
 - Gates (~14 turns): the 5-minute G4 and 4-minute G3 ran serially in one background job; cheaper would be to start G7's ffmpeg extraction in parallel with gates (done) and to record the 1.2.0 ffmpeg path in ENV.md so no search or extraction is needed.
