@@ -149,6 +149,18 @@ Out of scope, one line each: PR #50 (jonkers71, SwiftUI shell) stays a draft unt
 5. Close #11 with links; leave #12 open for t2-a and train M parts; then `train-m` can be cut
    (00-common "Release order (train M)" step 1).
 
+## Lead decision, 2026-12-02 (tenth lead chat): one Mac capture helper
+
+Question 1 is decided against its default below. The only runtime Mac capture helper is
+`macos-native/sgl-capture` (already in `main`). Reasons: two independent pull requests that arrived after
+this document was written, #62 (IIIEBA) and #64 (mj-hwp), both wire that helper into the sender, and #64
+reports a live run on Goggles 3; a second Swift helper for the same task would break J-rules 4.
+`mac/sck-h264/` of PR #13 is not merged. From #13 we take its latency measurement, `--low-latency` and
+the adb lookup paths, with the author's credit. Step 2 of "Order" changes accordingly: the base of the
+Mac capture is the sender wiring of `sgl-capture` (which of #62 and #64 is the base, and one option name
+for it, is decided after the #64 intake report `review-t2/pr64-intake.md`), then the parts of #13, then
+the remainders of #12 and #11. Questions 2 and 3 keep their defaults.
+
 ## Open questions for the lead
 
 1. Helper layout: `mac/sck-h264/` (#13) next to `macos-native/sgl-capture.swift` (#12) means two Swift

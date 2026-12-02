@@ -80,12 +80,47 @@ state, stop conditions); at most five questions or experiments for the user in #
   "did not answer" text and without `ro.product.device=adb`; the stub records that no command after
   `getprop` was sent on refusal. Negative control: `neg_control.py` against the base ref prints `NEG OK`.
 
+### Stage 2b: the earlier receiver must be gone before `/vendor` is opened (spec, same agent as stage 2)
+
+- In `deploy()` (`orchestrator/deploy_goggles3.py`, the branch that logs "an earlier receiver still runs;
+  stopping it first"): the code sends `busybox pkill -9 eyepiece_bridge`, calls `restore_stock_ui` and goes on
+  to `mount -o remount,rw /vendor` without checking that the process died. Its mapped files would keep
+  `/vendor` busy, and two receivers would fight for the display.
+- New behaviour: after the kill, read the state again (the same read-only check `ui_state` uses) for a short,
+  bounded time (injected sleep and clock, about 3 s in total). Gone: continue as now. Still there: stop before
+  `remount,rw`, leave through the existing unwind path of `deploy()` (the one that puts back what step 1
+  changed; read it first and do not write a second one), and tell the user calmly what to do (switch the
+  goggles off and on, start again) and in which state the goggles are, by the facts of that path, with no
+  claim it does not prove.
+- Nothing is added that changes the goggles: no new command besides the repeated read-only check.
+- Tests in a new file `tests/test_deploy_stale_bridge.py` with the fake adb (`tests/fake_adb.py`): the bridge
+  dies on the first check; dies on the third; never dies (refusal, and the recorded commands contain no
+  `remount,rw` and no push after the kill, and the unwind commands are there). `NEG OK` against the base ref
+  for the "never dies" case.
+- Live item for the lead's G8 list: start the program while an earlier receiver is still running; the log
+  shows the kill, the check and a normal start.
+
+### Stage 2c: receiver metrics switch for measurements (spec, same agent as stage 2)
+
+- Stage 1 found that the receiver has a metrics flag `-M` (push-to-latch p50/p95/max and the refresh interval
+  every 3 s, line `dispout[M]:`). `deploy()` passes only `-b` and `-l` today, so the display queue of t5-a
+  stage 0 cannot be measured.
+- New: when the environment variable `SHRAMKO_RX_METRICS` is exactly `1` on the PC, the receiver start command
+  gets `-M`. In every other case (unset, empty, `0`, anything else) the command is byte-identical to today's.
+  No launcher option and no user text: it is a measurement switch for live checks, named in `docs/agent-map.md`
+  by the lead.
+- Read what `-M` does in the receiver source first (`_upstream/natartos`, `mods/eyepiece/bridge/`): it must
+  only add log lines. If it changes timing, buffers or anything on the goggles besides log output, stop and
+  write that into Status instead of wiring it.
+- Tests in a new file `tests/test_deploy_rx_metrics.py`: the start command with the variable unset, empty and
+  `0` equals the current one; with `1` it differs by exactly the ` -M` flag. `NEG OK` against the base ref.
+
 ### File ownership
 
 | File | Owner |
 |---|---|
-| `orchestrator/deploy_goggles3.py` (`model_gate`, `vendor_gate`, one new helper; nothing else) | t2-s stage 2 |
-| `tests/test_model_gate_text.py` (new) | t2-s stage 2 |
+| `orchestrator/deploy_goggles3.py` (`model_gate`, `vendor_gate`, one new helper; the stale-receiver branch and the receiver start command of `deploy()`; nothing else) | t2-s stages 2, 2b, 2c |
+| `tests/test_model_gate_text.py`, `tests/test_deploy_stale_bridge.py`, `tests/test_deploy_rx_metrics.py` (new) | t2-s stages 2, 2b, 2c |
 | `docs/wip/t2-s-report.md` (new), this file | t2-s |
 | everything else | not touched; requests go into Status |
 
@@ -104,7 +139,9 @@ own exit and reads the goggles' state before and after.
   reboot (SELinux still permissive at the redeploy), drops also without a stream (1.2.0 log); lead decision
   needed on H7: the watchdog dies with adbd, a safety gap; stage 3 checklist in the report)
 - [ ] 2. device-name text, tests, NEG, gates
-- [ ] review + device-safety adversary of stage 2 (one agent, diff under 300 lines)
+- [ ] 2b. stale receiver check before `/vendor` is opened, tests, NEG
+- [ ] 2c. receiver metrics switch `SHRAMKO_RX_METRICS=1`, tests, NEG
+- [ ] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
 - [ ] 3. live run: reproduction attempt, display queue depth
 - [ ] 4. fix of the cause (after stage 1 and the lead's decision)
 
