@@ -506,15 +506,21 @@ def payload_kb():
 _PRODUCT_NAME = re.compile(r'[A-Za-z0-9_.-]{1,64}')
 NO_ANSWER = ('the goggles did not answer over ADB (check the USB cable and that they are switched on; '
              'they may still be starting); nothing was changed')
+NO_ANSWER_CHANGED = ('the goggles did not answer over ADB (check the USB cable and that they are switched on); '
+                     'this run had already changed their settings for the receiver, so switch the goggles off '
+                     'and on before flying')
 
 
 def _goggles3_product(adb):
     """Read-only `getprop ro.product.device`, checked for both gates. A product name is one token; anything
     else (empty, several lines, adb's own error text when the goggles are gone) is no answer, never a model
-    name. Only e3t_zv902 passes; every other outcome raises VendorRefused."""
+    name. Only e3t_zv902 passes; every other outcome raises VendorRefused. "Nothing was changed" is said
+    only when this session has not changed the goggles (no SELinux write, no receiver started): on the stop
+    path after a change the no-answer text asks for an off-and-on instead (review r1, finding 2)."""
     product = adb.shell('getprop ro.product.device').strip()
     if not _PRODUCT_NAME.fullmatch(product):
-        raise VendorRefused(NO_ANSWER)
+        changed = SESSION.get('receiver_started') or SESSION.get('selinux_wrote')
+        raise VendorRefused(NO_ANSWER_CHANGED if changed else NO_ANSWER)
     if product != GOGGLES3_PRODUCT:
         raise VendorRefused(f'these goggles report ro.product.device={product}, '
                             f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
@@ -539,7 +545,7 @@ def vendor_gate(adb, need_kb, log=print):
     if _is_dm(dev):
         raise VendorRefused(f'/vendor is a verified (dm) device {dev}; nothing was changed')
     product = _goggles3_product(adb)
-    free =_vendor_free_kb(adb.shell(f'df -k {VENDOR}'))
+    free = _vendor_free_kb(adb.shell(f'df -k {VENDOR}'))
     if need_kb > 0:
         if free is None:
             raise VendorRefused('free space on /vendor not readable; nothing was changed')
@@ -655,14 +661,20 @@ STALE_LEFT = ('An earlier receiver in the goggles did not end, so this run stopp
 def _stale_receiver_gone(adb, total_s=STALE_WAIT_S, step_s=STALE_STEP_S):
     """Stage 2b (t2-s): after the pkill -9 of an earlier receiver, read again (read-only: pidof of the bridge
     and ui_state) for at most total_s until no eyepiece_bridge, no inject loop and no dji_glasses with our
-    files mapped is seen. Only a clear 'pid=' with no pid counts as gone; an answer in doubt is not gone
-    (fail-closed). Sends nothing that changes the goggles. Sleep and clock come from the module's `time`."""
+    files mapped is seen. Gone only from a complete read: the pidof answer has its own 'pid=' line with no
+    pid AND the UI_STATE answer has its own 'svc=' line and no loop/ours. An answer without its marker line
+    (adb error text, empty, exception) is doubt and never ends the wait early (review r1). Sends nothing that
+    changes the goggles. Sleep and clock come from the module's `time`."""
     end = time.monotonic() + total_s
     while True:
         try:
             pids = _bridge_pids(adb.shell(BRIDGE_PID_CMD, timeout=10))
-            st = ui_state(adb)
-            if pids == '' and not st['loop'] and not st['ours']:
+            ui = adb.shell(UI_STATE)
+            lines = ui.splitlines() if isinstance(ui, str) else []
+            kv = [ln.strip().partition('=') for ln in lines]
+            complete = any(k == 'svc' and s for k, s, _ in kv)
+            running = any(k in ('loop', 'ours') and v.strip() for k, _, v in kv)
+            if pids == '' and complete and not running:
                 return True
         except Exception:  # noqa: BLE001 - no answer is doubt, never a pass
             pass

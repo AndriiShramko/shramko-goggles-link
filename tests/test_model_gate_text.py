@@ -41,6 +41,12 @@ class StubAdb:
         raise AssertionError(f'unexpected command {cmd!r}')
 
 
+@pytest.fixture(autouse=True)
+def fresh_session(monkeypatch):
+    monkeypatch.setattr(dg, 'SESSION', {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False,
+                                        'receiver_started': False})
+
+
 def gates(product):
     """(gate name, call) for both gates on a fresh stub."""
     return [('model_gate', lambda a: dg.model_gate(a)),
@@ -88,3 +94,34 @@ def test_no_answer_refused_without_model_text(which, reply):
     # nothing was sent after the read-only getprop
     assert adb.cmds[-1] == 'getprop ro.product.device'
     assert adb.cmds.count('getprop ro.product.device') == 1
+
+
+# Review r1 finding 2: on the stop path after this session changed the goggles, a no-answer refusal never
+# says "nothing was changed" and asks for an off-and-on.
+@pytest.mark.parametrize('changed', ['receiver_started', 'selinux_wrote'])
+@pytest.mark.parametrize('reply', ['adb.exe: device offline', ''])
+def test_stop_after_change_no_answer_asks_power_cycle(changed, reply):
+    dg.SESSION[changed] = True
+    adb = StubAdb(reply)
+    lines = []
+    dg.stop_receiver(adb, log=lines.append, stays_on=False)
+    text = ' '.join(lines)
+    assert 'did not answer' in text
+    assert 'nothing was changed' not in text
+    assert 'switch the goggles off and on' in text
+    assert adb.cmds == ['getprop ro.product.device']
+
+
+def test_stop_without_change_no_answer_keeps_calm_text():
+    adb = StubAdb('adb.exe: no devices/emulators found')
+    lines = []
+    dg.stop_receiver(adb, log=lines.append, stays_on=False)
+    text = ' '.join(lines)
+    assert 'did not answer' in text and 'nothing was changed' in text
+
+
+def test_vendor_gate_free_line_unchanged():
+    """Review r1 finding 1: the line outside the shared-helper call stays byte-identical to train-2."""
+    import inspect
+    lines = inspect.getsource(dg.vendor_gate).splitlines()
+    assert "    free = _vendor_free_kb(adb.shell(f'df -k {VENDOR}'))" in lines

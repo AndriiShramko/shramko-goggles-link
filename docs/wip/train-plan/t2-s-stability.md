@@ -175,6 +175,23 @@ own exit and reads the goggles' state before and after.
   pids of optional `ui['bridge']`, as a real shell does. Product code unchanged. NEG OK (the failing test fails on
   the old fake); 262 passed across the 12 deploy/fake test files; ruff clean on new and train-2 fake_adb.
 - [ ] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
+  - [x] r1 fixes (2026-12-02, findings `C:/dev/ggl-wt/review-t2/s2-r1-review.md`, reviewed 689abf4):
+    Review 1 (whitespace `free =_vendor_free_kb`): restored to the train-2 bytes; test
+    `test_vendor_gate_free_line_unchanged`. Review 2 (stop path says "nothing was changed" after this session
+    changed the goggles): `_goggles3_product` picks `NO_ANSWER_CHANGED` (asks to switch the goggles off and on,
+    no "nothing was changed") when `SESSION['receiver_started']` or `SESSION['selinux_wrote']`; `NO_ANSWER`
+    otherwise; model-name refusal unchanged. Tests `test_stop_after_change_no_answer_asks_power_cycle` (4),
+    `test_stop_without_change_no_answer_keeps_calm_text`. REQUEST to the lead: approve or reword
+    `NO_ANSWER_CHANGED`, and consider sending the `VendorRefused` line of `stop_receiver` also to `warn`
+    (today log only; `stop_receiver` is not owned by this lane). Device safety 1 (doubtful UI_STATE read as
+    gone): `_stale_receiver_gone` now counts gone only from a complete read (own `pid=` line with no pid AND
+    UI_STATE with its own `svc=` line and no non-empty `loop=`/`ours=`); anything else is doubt. Adversary
+    tests ported into `tests/test_deploy_stale_bridge.py` (svc-line doubt x5, clean read gone, glitch/no-glitch
+    deploy). NEG OK vs 689abf4 for both groups (6 and 5 failed on the old code). Lane files 52 passed; adversary
+    file + 10 related deploy/fake files 211 passed; ruff clean. Note (not a finding): BRIDGE_LEFT before
+    remount,rw left to the lead.
+    G8 live item added: during a stream pull the USB cable, then quit; the stop line says the goggles did not
+    answer and asks to switch them off and on, never "nothing was changed"; then power-cycle the goggles.
 - [ ] 3. live run: reproduction attempt, display queue depth
 - [ ] 4. fix of the cause (after stage 1 and the lead's decision)
 
@@ -193,3 +210,4 @@ own exit and reads the goggles' state before and after.
   log stays empty until the end, so polling took several replies. Cheaper: per-gate progress lines in the log.
 - 2d G4 fix (2026-12-02): 6 turns; cheapest part was the ready fix text in the 2b lead request; a full-suite rerun (4.5 min) was the main cost, could be left to the lead. Full suite after fix: 613 passed, 1 skipped.
 - Gate runner G3-G6 after the 2d fix (2026-12-02, about 8 replies): the log stays empty until the end (4 min 41 s G4), so polling with a size check took most turns. Cheaper: per-gate progress lines in gates.py.
+- r1 fix (2026-12-02, about 12 replies): the ready adversary test made the major fix cheap; one turn lost to a heredoc-built test edit (broke a string). Cheaper: always Edit, and name the G8 list location in 00-common.

@@ -129,3 +129,66 @@ def test_doubtful_answer_is_not_gone(clean):
     assert dg._stale_receiver_gone(adb) is False
     sent = set(adb.calls)
     assert sent <= {dg.BRIDGE_PID_CMD, dg.UI_STATE}
+
+
+# Review r1 (device safety 1): UI_STATE answered without its svc= line is doubt, not "no loop, no ours".
+ADB_ERR = 'adb.exe: device offline\n'
+UI_RE = r'^echo svc=\$\(getprop init\.svc\.dji_glasses\)'
+
+
+@pytest.mark.parametrize('answer', [ADB_ERR, '', '\r\n', 'error: closed\n', 'stock=7\n'])
+def test_ui_state_without_svc_line_is_not_gone(clean, answer):
+    """pidof answers a clean 'pid=' but UI_STATE lacks its svc= line: doubt for the whole wait."""
+    adb = FakeAdb(handlers=[(UI_RE, lambda m: answer)])
+    assert dg._stale_receiver_gone(adb) is False
+    assert set(adb.calls) <= {dg.BRIDGE_PID_CMD, dg.UI_STATE}
+
+
+def test_complete_clean_read_is_gone(clean):
+    adb = FakeAdb(handlers=[(UI_RE, lambda m: 'svc=running\nstock=7\n')])
+    assert dg._stale_receiver_gone(adb) is True
+
+
+def unkillable_receiver(glitch):
+    """Ported from the r1 adversary: the inject loop and our dji_glasses do not die; the bridge is gone.
+    glitch=True: the first UI_STATE read of the stale check gets adb's error text once (flaky cable)."""
+    state = {'mount': VENDOR, 'pidof_seen': False, 'glitched': False}
+    ref = {}
+
+    def remount(m):
+        state['mount'] = state['mount'].replace('(ro,', f'({m.group(1)},').replace('(rw,', f'({m.group(1)},')
+        return ''
+
+    def pidof(m):
+        state['pidof_seen'] = True
+        return 'pid=\n'
+
+    def ui(m):
+        if glitch and state['pidof_seen'] and not state['glitched']:
+            state['glitched'] = True
+            return ADB_ERR
+        return ref['adb']._ui(m.string)
+
+    handlers = [
+        (r'^mount -o remount,(r[ow]) /vendor', remount),
+        (r'^mount$', lambda m: state['mount']),
+        (r'^df -k /vendor', lambda m: DF),
+        (r'^echo pid=\$\(pidof eyepiece_bridge\)$', pidof),
+        (UI_RE, ui),
+        (r'^kill( -9)? [\d ]+', lambda m: ''),
+        (r'\*LD_PRELOAD=\*natartos_loader\.so\*\) echo loader=', lambda m: 'loader=901\n'),
+        (r'cat /proc/net/tcp', lambda m: '  0: 0100007F:A5B4 00000000:0000 0A\n'),
+    ]
+    adb = FakeAdb(props={'ro.product.device': 'e3t_zv902'}, handlers=handlers,
+                  ui={'svc': 'running', 'loop': ['500'], 'ours': ['501'], 'stock': []})
+    ref['adb'] = adb
+    return adb, state
+
+
+@pytest.mark.parametrize('glitch', [False, True])
+def test_adb_glitch_never_opens_vendor_beside_the_receiver(clean, glitch):
+    adb, state = unkillable_receiver(glitch)
+    err, _ = run(adb)
+    assert state['glitched'] == glitch
+    assert isinstance(err, SystemExit) and str(err) == dg.STALE_LEFT
+    assert not any('remount,rw' in c for c in adb.calls)
