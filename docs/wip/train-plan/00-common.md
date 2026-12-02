@@ -328,49 +328,64 @@ last two; agents use a machine user without admin rights; full trial run before 
 
 ### Owner's hands for RI (the single list; every lane file points here)
 
-The owner gives clicks, passwords and money only. Agents fill everything they can in his visible
-browser tab first; he does the part only he can. Approvals are always his own clicks: agents never
-press an approval button, even in a session they could reach. Sent as one request with the order.
+Revision 3 (rules П1-П7, see `ri-rev3-response.md`). The owner gives clicks, passwords and money only.
+Approvals are made on his phone (GitHub Mobile or the phone's browser), never in a browser an agent
+drives. Before H4 the agents still hold today's admin credential for ONE setup session: they create
+FILES (private) and WATCH (public, no collaborators), set MAIN's rulesets, environments `sign` and
+`publish`, their secrets (`FILES_WRITE`, `RC_AGE_KEY`) and variables, WATCH's environment `watch`,
+invite the bot to MAIN, commit CODEOWNERS and `docs/release/official.json` (1.2.0, 1.3.0 laptop hashes),
+then ask for H4. After H4 every settings change is the owner's own click. Sent as one request with the
+order.
 
 | # | Action | When | Count | Default if not done |
 |---|---|---|---|---|
-| H1 | Machine user `shramko-ggl-bot`: solve the sign-up captcha, confirm its e-mail (an alias of the Workspace mailbox), set up its MFA in his authenticator app, create its two tokens (classic `repo` + `workflow`, 1-year expiry; fine-grained "public repositories, read-only") into the vault's sensitive-data note | once; token renewal once a year | 1 sitting (about 5 clicks/inputs), then 1 a year | R3: no approval counts on rulesets, agents keep working through the lead's sign-off |
-| H2 | Revoke the admin token the agents used before the bot (GitHub Settings > Applications / Tokens) | once, end of setup | 1 click | the admin token stays on the agents' machine; residual R4 widens |
-| H3 | Trial run clicks (`ri-d-trial-run.md`): accept 2 invitations, approve `sign`, approve a code-owner PR, approve `publish`, press "Run workflow" | once | 6 clicks | no first CI release (live gate 0) |
-| H4 | SignPath: submit https://signpath.org/apply with `docs/release/signpath-application.md`, accept the terms, MFA on the SignPath account | once (again if refused and resubmitted) | 1 sitting | releases unsigned with attestation |
-| H5 | Telegram: create the watchdog bot with @BotFather, press Start, token and chat id into the sensitive-data note | once | 1 sitting | no Telegram alert; GitHub's failed-run e-mail and the laptop watcher log only |
-| H6 | Approve environment `publish` in GitHub | every release | 1 click | the release is not published |
-| H7 | Approve environment `sign` and the SignPath signing request | every release once signing is on | 2 clicks | only after H4 is granted |
-| H8 | Code-owner approval of a bot PR touching build paths (`.github/**`, `packaging/**`, build scripts, `goggles-mods/dist/**`) | per such PR, not per release (fallback after trial T7: every PR) | 1 click each | the PR waits |
-| H9 | Money: a paid code-signing certificate | only if he decides after a SignPath refusal | 0 by default | unsigned |
+| H1 | Machine user `shramko-ggl-bot`: Workspace alias for its e-mail (admin.google.com: his password and phone), sign-up captcha, confirm e-mail, its MFA in his authenticator, while logged in as the bot create the classic token `repo` + `workflow` (1 year) into the vault's sensitive-data note | once | 1 sitting (~8 inputs) | R3 |
+| H2 | On his own account create three fine-grained tokens, no expiry, into the vault note: `FILES_WRITE` (only repo FILES, Contents read and write), `FILES_READ` (only repo FILES, Contents read), `WATCH_GH_READ` (public repositories, read-only) | once | 1 sitting (3 tokens) | no publication (`FILES_WRITE`), no site delivery (`FILES_READ`), watcher on unauthenticated reads (`WATCH_GH_READ`) |
+| H3 | Log the agent-driven Chrome profile out of github.com; from then on approve only on the phone | once, then a standing rule | 1 action | residual R4 includes every agent session |
+| H4 | Revoke the admin credential the agents used for setup (a token, or the "GitHub CLI" OAuth authorization: revoking that logs `gh` out on his other PCs too, he logs in again there) | once, end of setup | 1 click (+ re-login elsewhere if OAuth) | agents keep admin: П2 does not hold |
+| H5 | Trial (`ri-d-trial-run.md`): as the bot (MFA) create the trial token (fine-grained, only `ggl-files-trial`, Contents read and write) and a classic `delete_repo` token with 7-day expiry; then accept the fork invitation, approve `sign` (T6), approve a code-owner PR (T7), approve `publish` (T9), press "Run workflow" (T10) | once | 1 bot sitting + 5 clicks | no first CI release (live gate 0) |
+| H6 | Merge the bot's PR that brings the watcher into WATCH | once, then per watcher update | 1 click each | no watchdog |
+| H7 | Telegram: create the watchdog bot with @BotFather, press Start, token and chat id into the vault note | once | 1 sitting | `ALARM`/`FAIL` reach him only as GitHub's failed-run e-mail |
+| H8 | SignPath: submit the application, accept the terms, MFA on SignPath; if granted AND the lead accepts R2: set variable `SIGNING=on` and secret `SIGNPATH_API_TOKEN` in environment `sign` | once (again if refused) | 1 sitting + 2 inputs per signing switch | unsigned with attestation |
+| H9 | Approve environment `publish` on the phone after checking that the run name shows the version and the first 12 hex the lead sent | every release | 1 click | not published |
+| H10 | Approve `sign` and the SignPath signing request | every release while signing is on | 2 clicks | only after H8 |
+| H11 | Code-owner approval of a bot PR touching build paths, `.github/**` or `docs/release/**` (including a withdrawal in `official.json`) | per such PR (after T7 fallback: every PR) | 1 click each | the PR waits |
+| H12 | Renew the bot's classic token (log in as the bot, MFA, new token into the vault note; the lead switches `gh`) | yearly | 1 sitting | agents stop at expiry |
+| H13 | Rotate `FILES_READ` (new token, revoke the old, value into the vault note; the lead updates the server `.env`) | only on the anomaly rule of ri-b stage 5 | 2 clicks | the misused token keeps working |
+| H14 | Money: a paid code-signing certificate | only by his decision | 0 by default | unsigned |
 | - | Apple Developer ID (already open in M) | money | - | unsigned macOS package |
 
-Per release: 1 click unsigned (H6); 3 clicks signed (H6 + H7). Once: H1-H5 (with H3 = 6 clicks).
+Per release: 1 click unsigned (H9); 3 signed (H9 + H10). Per build-path PR: 1 (H11). Once: H1, H2,
+H3, H4, H5 (1 bot sitting + 5 clicks), H6, H7, H8 (optional). Yearly: H12. On anomaly: H13.
 
 ### Accepted residuals of RI
 
-- R1 Form bypass (owner accepted a repo found only by "те, кто ищет специально"). After RI there is
-  no clickable route from README, `docs/VERIFY.md`, the main repo's Releases or the site page before
-  the form to the downloads repo. What remains: the downloads repo is public and appears in GitHub
-  search and the owner's profile list; the 302 `Location` shown after the form reveals the URL pattern
-  (contract 18), which predicts future versions; the repo name is in public source text (T3 layer 7's
-  `official.json` URL, the watcher, these plan files); during the trial, possibly a short-lived public
-  trial release (T0). Measured by ri-b stage 5 (leakage = GitHub count minus all server starts minus
-  tool downloads; the watchdog and `verify-live` download only through `/dl/`, so they do not shift
-  it). Threshold: over 28 days after the switch, leakage above 50 % of real server starts and above
-  100 downloads -> the lead flips new versions back to server delivery (ri-b stage 6) and tells the
-  owner in one line. Rollback does not close what is already published: every published version stays
-  public (immutable, R39).
-- R2 The candidate artifact `rc-windows-<version>-<run>` in the main repo's Actions can be downloaded
-  by any signed-in GitHub user while it exists (max 7 days; deleted by `rc_fetch.py --cleanup` right
-  after publication).
-- R3 Without the bot account (H1 not done): agents use the owner's account, code-owner review cannot
-  apply to their PRs, layer 1 rests on G6 + the lead's sign-off; `SETTINGS.md` says so.
-- R4 A thief with the owner's logged-in browser session or full control of the laptop can approve and
-  change settings; MFA, prevent self-review against token-only theft, and the alerts of ri-c stage 1f
-  plus the laptop watcher make every resulting release or change visible, not impossible.
-- R5 A server attacker who cloaks (honest answers to the watcher's header or GitHub's IPs) is admitted
-  in the threat model of `ri-a-ci-build.md`.
+- R1 Form bypass without any public copy: a user can forward GitHub's redirect URL during its lifetime
+  (TP2 decides B only if it is at most 60 minutes); a thief of `FILES_READ` (site server root, or the
+  lead's vault note) can download every version without the form; a thief of the laptop's age key can
+  read unpublished candidates. None of them can swap a byte. Measured by ri-b stage 5; answered by H13.
+- R2 With signing on, the unsigned exe that SignPath requires as a workflow artifact is readable by
+  anyone for the minutes until the `sign` job deletes it. This breaks П1 for that window; signing is
+  switched on only if the lead accepts R2 in writing.
+- R3 Without the bot (H1 not done): agents use an owner fine-grained token without Administration,
+  Deployments, Environments or Secrets permissions; code-owner review cannot apply to their PRs;
+  prevent self-review is off on both environments. Layer 1 rests on G6 and the lead's sign-off.
+- R4 A thief of the owner's account or logged-in session (phone or any browser) can approve, change
+  settings, edit or disable WATCH and create tokens. MFA, phone-only approvals (H3) and the
+  `RELEASE OK` line after every approval make an unexpected approval visible to him, unless the thief
+  also silences WATCH; then the missing Monday line and the lead's dead-man read are what is left.
+- R5 A site-server root who cloaks (honest answers to the watcher's header or GitHub's IP ranges, a
+  foreign redirect for real users) is caught only by users who verify on MAIN (`docs/VERIFY.md`) and by
+  layer 7.
+- R6 A malicious change outside the build paths, merged on the lead's sign-off, is built, attested and
+  published after a routine click. Visible as `NOTICE MERGE`; closing it needs CODEOWNERS `*` (every PR
+  an owner click): the lead's call.
+- R7 A thief of the bot token can create MAIN releases, edit their notes and attach a binary
+  (collaborators "Create and edit releases"). Such a release has no publish attestation, so
+  `set_release.py` and layer 7 reject it and the watcher raises `ALARM NO OWNER CLICK` or `ALARM BINARY
+  IN MAIN RELEASE` within 15 minutes; a binary stays public until the owner deletes that release. He can
+  also disable MAIN's workflows (no release until fixed).
+- R8 The G8 PASS line is a process record the bot can write; it does not protect against a swap.
 
 ### Order of implementation against the Mac lanes
 
