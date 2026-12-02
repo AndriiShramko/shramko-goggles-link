@@ -11,6 +11,8 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@deanpayne-rgb](https://github.com/deanpayne-rgb) — the macOS version (PR #8): AVFoundation + VideoToolbox sender, the errno 60 USB timeout fix that made the handshake work, `mac/debug_usb.py`, the PyObjC menu-bar app and `Goggles.app`, `--zoom`, clean stop and fast reconnect, `mac/README.md`. Tested live in Goggles 3 on firmware 01.00.1600.
 - [@JF-Belanger](https://github.com/JF-Belanger) — the native macOS capture helper `macos-native/sgl-capture.swift` (ScreenCaptureKit + VideoToolbox) with timestamped SGLF records, `NativeDemuxer` in `eyepiece-pc/flvdemux.py`, `build.sh` and `bench.sh` (part of PR #12). Ran it 2 h live in Goggles 3 on firmware 01.00.1300.
 - [@jonkers71](https://github.com/jonkers71) — the independent FFmpeg `trace_headers`/`framehash` stream validator `macos-native/validate.py` (part of PR #11).
+- [@Mazen-alshryfy](https://github.com/Mazen-alshryfy) — unit tests for the eyepiece wire protocol `tests/test_ep_protocol.py` (PR #44): message builders, `Reader.feed` across every split point and random chunks, resync and the payload limit, the pose/frame/info parsers.
+- [@Zethrus](https://github.com/Zethrus) — the DJI Goggles N3 research pack `docs/research/n3/` (PR #20): stock-firmware analysis, authorization and secure-debug notes, root risks and why not to run them, with an import manifest. N3 is still not supported; this is the map for whoever takes it next.
 
 ## In the 1.3.0 safety release (on the release branch, not released yet)
 
@@ -23,7 +25,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - **macOS:** [@kot-ezhva](https://github.com/kot-ezhva) (PR #13: VideoToolbox helper, the base of the macOS native design, lands after 1.3.0), [@jonkers71](https://github.com/jonkers71) (PR #11: native session lifecycle, SwiftUI app), [@JF-Belanger](https://github.com/JF-Belanger) (PR #12: remaining parts, notarization), [@IIIEBA](https://github.com/IIIEBA), [@Zeyphers](https://github.com/Zeyphers) (fixed-in-space screen, head prediction)
 - **Linux:** [@wolfik958](https://github.com/wolfik958) (PipeWire + VAAPI sender), [@Rockthecasbahh](https://github.com/Rockthecasbahh) (Rust build, source not published yet), [@fricsamuel](https://github.com/fricsamuel)
 - **Goggles 2 / Integra:** [@devilcg](https://github.com/devilcg) (bridge over the stock Virtual Flight mode, seen on Goggles 2 firmware 01.11)
-- **Goggles N3:** [@Zethrus](https://github.com/Zethrus) (stock-firmware research), [@Timon-sys](https://github.com/Timon-sys)
+- **Goggles N3:** [@Zethrus](https://github.com/Zethrus) (the research pack is on main, support itself is not built), [@Timon-sys](https://github.com/Timon-sys)
 
 ## Testing and reports
 
