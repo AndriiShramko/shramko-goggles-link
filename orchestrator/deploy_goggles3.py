@@ -681,8 +681,10 @@ def deploy(adb, log=print, warn=None):
                   'setsid sh /vendor/natartos/inject.sh </dev/null >/dev/null 2>&1 &')
         for _ in range(12):
             time.sleep(1)
-            env = adb.shell('P=$(pidof dji_glasses); tr "\\0" "\\n" < /proc/$P/environ 2>/dev/null | grep LD_PRELOAD')
-            if 'natartos_loader.so' in env:
+            # cat inside a case, never tr on /proc (WD_STOP says why); the environment arrives glued
+            env = adb.shell('for P in $(pidof dji_glasses); do case "$(cat /proc/$P/environ 2>/dev/null)" in '
+                            '*LD_PRELOAD=*natartos_loader.so*) echo loader=$P;; esac; done')
+            if 'loader=' in env:
                 log('      dji_glasses up with loader')
                 break
         else:
@@ -736,9 +738,14 @@ WD_ALIVEF = TMP + '/natartos_watchdog.alive'
 WD_ALIVE = f'[ -f {TMP}/natartos_watchdog.pid ] && touch {WD_ALIVEF}'
 WD_FINISH_S = 30        # how long the clean stop waits for the watchdog to report 'done'
 WD_REACT_S = 5          # a stop request still unanswered ('watching') after this: no living watchdog
-# The [g] and [h] keep this command's own shell from matching itself.
-WD_STOP = ('W=; for p in $(pidof sh); do [ "$p" != "$$" ] && case "$(tr "\\0" " " < /proc/$p/cmdline 2>/dev/null)" '
-           'in *natartos_watchdo[g].s[h]*) W="$W $p";; esac; done; '
+# The [g] and [h] keep this command's own shell (and any other copy of this text) from matching itself.
+# Never tr on /proc/<pid>/: toybox tr 0.7.6 on the goggles spins forever at ~94 % of a core when the
+# process exits between the shell's open and tr's read (live gate 4, 2026-12-02). The command substitution
+# of cat drops the NUL bytes, so `sh /data/local/tmp/natartos_watchdog.sh` arrives as one glued word; the
+# pattern needs no separator: an argument ending in `sh` glued to our exact path, at the very end. A
+# foreign `sh -c 'cat .../natartos_watchdog.sh'` has a space before the path and does not match.
+WD_STOP = ('W=; for p in $(pidof sh); do [ "$p" != "$$" ] && case "$(cat /proc/$p/cmdline 2>/dev/null)" '
+           f'in *sh{TMP}/natartos_watchdo[g].s[h]) W="$W $p";; esac; done; '
            'if [ -n "$W" ]; then i=0; while [ $i -lt 30 ] && [ "$(cat ' + WD_STATE + ' 2>/dev/null)" = acting ] '
            '&& kill -0 $W 2>/dev/null; do sleep 1; i=$((i+1)); done; kill -9 $W 2>/dev/null; fi; '
            f'rm -f {TMP}/natartos_watchdog.pid {WD_STOPF} {WD_RESTORE} {WD_ALIVEF}; echo watchdog_stopped')

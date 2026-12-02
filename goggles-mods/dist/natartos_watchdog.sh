@@ -38,10 +38,14 @@ PERMISSIVE_WORD=0x01000000
 
 log() { echo "$(date '+%H:%M:%S') $1" >> "$LOG"; }
 
-cmdline() { tr '\0' ' ' < "$PROC/$1/cmdline" 2>/dev/null; }
+# The command line as the shell's command substitution of cat gives it: the NUL bytes between the words are
+# dropped, so `sh /x/inject.sh` arrives as `sh/x/inject.sh`. No tr here: toybox tr on the goggles spins
+# forever when the process exits between the open and the read (live gate 4, 2026-12-02). Every pattern
+# below needs no separator: `sh` glued to the path, the path at the very end.
+cmdline() { cat "$PROC/$1/cmdline" 2>/dev/null; }
 
 is_watchdog() {
-    case "$(cmdline "$1")" in *natartos_watchdog.sh*) return 0;; esac
+    case "$(cmdline "$1")" in *sh/*/natartos_watchdog.sh) return 0;; esac
     return 1
 }
 
@@ -70,7 +74,7 @@ rx() {
 inject_loops() {
     for p in $(pidof sh); do
         [ "$p" = "$$" ] && continue
-        case "$(cmdline "$p")" in *natartos/inject.sh*) echo "$p";; esac
+        case "$(cmdline "$p")" in *sh/vendor/natartos/inject.sh) echo "$p";; esac
     done
 }
 

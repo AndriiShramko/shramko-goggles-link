@@ -187,7 +187,7 @@ def vendor_adb(mount=VENDOR_OK, product='e3t_zv902', free_kb=50000):
         (r'^mount -o remount,(r[ow]) /vendor', remount),
         (r'^mount$', lambda m: state['mount']),
         (r'^df -k /vendor', lambda m: df),
-        (r'grep LD_PRELOAD', lambda m: 'LD_PRELOAD=/vendor/natartos/natartos_loader.so\n'),
+        (r'\*LD_PRELOAD=\*natartos_loader\.so\*\) echo loader=', lambda m: 'loader=901\n'),
         (r'cat /proc/net/tcp', lambda m: '  0: 0100007F:A5B4 00000000:0000 0A\n'),
     ]
     return FakeAdb(props={'ro.product.device': product}, handlers=handlers)
