@@ -251,7 +251,8 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 - [x] 3. docs (warnings, SECURITY, agent-map line, STATUS; no version bump, no release notes)
 - [x] lead accepts the rule-1 exception, narrowed: section "Lead decisions" D1-D6 (`/acct/cgroup.procs`, own pid, bounded attempts)
 - [x] lane gates on `train-132` (t2-gates, 2026-12-02): G3 PASS (simulate_waiting, 229.8 s), G4 PASS (25 passed: `test_watchdog_cgroup.py` + `test_watchdog_cgroup_pc.py`), G5 PASS (ruff on 5 changed .py files, HEAD and base both clean, 0 new findings), G6 PASS (scan_injection 0 hard, 0 notice); logs in `C:/dev/ggl-wt/review-t2/gates-p132-a-watchdog-G*.log`
-- [ ] review (normal + adversary) SHIP
+- [x] review (normal + adversary) SHIP
+- [x] SHIP: reviewed head 43b27fd4cfe735dd3f603c54ffc820db053e42c3; review files C:/dev/ggl-wt/review-t2/w1-r1-review.md, C:/dev/ggl-wt/review-t2/w1-r1-adversary.md; live notes: none
 - [ ] G8 items 1-5 (lead); item 6 asked in issue #9
 - [ ] 4. version 1.3.2 and release notes (lead)
 
@@ -268,3 +269,4 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 - Gates t2 (p132-a, train-132): ~45 replies; most went to waiting for G3 (230 s real time) with one-liner polls, since
   background waits return at once and no Monitor tool is loaded; cheaper: gates.py printing a line per gate as it
   finishes, and a lane G4 target that names the lane's test files so the full suite is not the default.
+- SHIP record (p132-a, t2-ship): ~4 replies; most went to reading the prompt and the status file; cheaper: the status file's SHIP line format given as a ready-made line in the task.
