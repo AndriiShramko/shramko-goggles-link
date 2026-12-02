@@ -236,6 +236,47 @@ Status:
   the same act logged `SELinux: no restore file` or `SELinux report (nothing written)` (both pinned against
   natartos_watchdog.sh). 3 new tests in tests/test_blind_stop.py; NEG OK vs c526e28; review file 1 passed.
 
+## Live smoke of the defect-E fix (from source, HEAD `4d7f73c`), 02.12 08:26-08:37
+
+Evidence: `U:/Temp/goggles-video/train-1/g8e-smoke/` (events.log, `*.state.txt`/`*.one.txt`, `*.runlog.txt` = the
+program's run logs, crops `*.png`, helper `tools/d.py` = the g8d-smoke helper copied unchanged). Program started
+from source in its own conhost window, no options. Ctrl+C delivered by `d.py ctrlc` (detached helper process:
+AttachConsole to the program + GenerateConsoleCtrlEvent(0, 0)); window close by `d.py close` (WM_CLOSE to the
+console window). Goggles lock taken and removed; no other ShramkoGogglesLink process was alive at any start.
+Only the Goggles 3 (`e3t_zv902`, serial 987654321ABCDEF) was in `adb devices`.
+
+Found state (08:26:56): stock, Enforcing, svc running, dji_glasses 25137 with natartos_maps 0, no bridge, no
+watchdog, wd_state done (last act 07:53 by the g8d smoke), 0 leftovers. Camera: new region found on a fresh frame
+(x 0.735-0.855, y 0.385-0.575, `region.json`), stock blue screen in the crop (`00-fresh.png`).
+
+| Stop | Printed from "bridge stopped" to the end | Recovery block | pidof dji_glasses right after (shell blind?) | Leftovers |
+|---|---|---|---|---|
+| A Ctrl+C (08:28:32) | "the watchdog on the goggles stopped the receiver and set their own state back", "bridge stopped", "SELinux state at 0x17B6648 reads enforcing; nothing written", the Root ADB/--uninstall note, "Stopped." | none | 29355, natartos_maps 0 (not blind; getenforce: Permission denied) | 0 |
+| B Ctrl+C after the watchdog's own act and the redeploy (08:31:51) | same lines as A | none | 31628, natartos_maps 0 (not blind; getenforce Enforcing) | 0 (the one `sh -c` in B-stop.one.txt is the reading command itself) |
+| C window close (08:33:17) | "the window was closed: asked the goggles to return to their own state now", "exit after 0.1 s" | none | +15 s: 32717, natartos_maps 0 (not blind; getenforce denied) | 0 |
+| D Ctrl+C after 2 min in stock (08:36:33) | same lines as A | none | 2219, natartos_maps 0 (not blind; getenforce Enforcing) | 0 |
+
+Step B detail: launcher suspended 08:29:52-08:31:03 (PC clock; no adb call meanwhile). Watchdog log (goggles clock
+a few s ahead): `08:30:47 acting: no keep-alive from the PC for 45 s`, `08:30:49 the goggles run their own
+dji_glasses again`, `08:30:50 done`. After the resume the program deployed again (new watchdog `watching (pid
+30931)` at 08:31:17) and confirmed the picture a second time within 28 s; the Ctrl+C then gave `acting: the PC
+asked to stop` ... `done` at 08:32:05.
+
+The shell was not blind at any of the four stops: right after a session, the kernel's access cache still holds
+the permissive-time decisions, so the PC's own check took path (1) every time (no "watchdog confirmed" / "could not
+check further" line in any run log). Before step D, after 2 min in stock, the shell WAS blind (`D-pre.state.txt`:
+svc running, `dji_glasses=` empty, getenforce denied), which confirms the mechanism of defect E; the next session's
+permissive write refilled the cache, so D's stop was not blind either. The blind paths (2)/(3) are covered by
+tests/test_blind_stop.py only.
+
+Camera crops: A-stream and D-stream dark with nothing readable (dark desktop or exposure); B-stream, B-back (after
+the redeploy) and C-stream show the streamed desktop with the Windows taskbar and its clock (8:29, 8:31, 8:32);
+every after-stop crop (A-stop, B-stop, C-close, D-stop) shows the stock bright blue DJI screen.
+
+End state (E-end.state.txt): Enforcing, svc running, dji_glasses 2219 with natartos_maps 0, no bridge, no watchdog,
+/vendor read-only, /vendor/natartos files present (normal after-quit state), 0 leftovers, no ShramkoGogglesLink
+process on the PC. Result: no recovery block at any stop, every step ended stock: live OK.
+
 ## Cost notes
 
 - g8d-smoke: most turns went to step C's wait, which hung on a `tail -1 $L` with an empty `$L` (wrong log path) and
@@ -258,3 +299,6 @@ Status:
   stops reach the watchdog's act under enforcing (unsupported firmware, permissive never shown); a note in the watchdog
   script of the SELinux state its own checks assume would have made the premise visible in one read.
 - Defect-E adversary fixes (e880a28 verdict under enforcing, inventory lines; 354 tests, ruff clean, simulation rc 0, review file 1 passed): the 3.4 min full suite was the longest step; the review's ready test file and line numbers made the fix itself four turns.
+- Defect-E live smoke (g8e-smoke): one blocking command per step with the g8d helper kept it to about 15 turns; the
+  most turns went to the camera (fresh region, brightening a dark stream crop). A `d.py step` that writes the stop
+  lines, the blind check and a stacked crop in one go would save three turns.
