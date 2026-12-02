@@ -4,7 +4,7 @@ Updated: 2026-12-02, version 1.3.1 (released 2026-12-02); 1.3.0 released 2026-12
 
 ## In short
 
-**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.1.exe`, does everything and needs nothing else installed. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.2.exe`, does everything and needs nothing else installed. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
 
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
@@ -114,7 +114,7 @@ The messages for states that cannot be produced on a desk are checked with made-
 
 ## What changes on the PC and on the goggles
 
-PC: nothing is installed. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.3.1.exe --restore-usb` gives the interface back to its previous driver; installing DJI Assistant 2 later also takes the interface back.
+PC: nothing is installed. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.3.2.exe --restore-usb` gives the interface back to its previous driver; installing DJI Assistant 2 later also takes the interface back.
 
 Goggles: service mode (ADB, root) lasts until the goggles are switched off; SELinux is set back to enforcing when the program stops and at `--uninstall`, or the recovery steps are printed. The receiver files are copied to `/vendor/natartos/` (the `/system` partition is never written); they stay there after a reboot but are only started by this program.
 
