@@ -93,6 +93,61 @@ Interplay with the PC loop of issue #9 (drop, re-enable service mode, setup agai
 - A drop during deploy before the new bridge starts: the new watchdog (now surviving) acts by grace/keep-alive;
   the next deploy stops it through `take_guard` first.
 
+## Lead decisions (2026-12-02 19:45, eleventh lead chat): binding, they win over the text above and the stage table
+
+**D1. The rule-1 exception is accepted, in a narrower form than asked.** The goggles' watchdog may write its own
+pid (`$$`) into exactly one file: `/acct/cgroup.procs` (in the harness `${WD_CGROOT}/acct/cgroup.procs`). No
+generic parser of hierarchies, no `cgroup2`, no other mount point, no other pid, no file creation. Reason for
+accepting: the value is a process attribute held by the kernel in a pseudo-filesystem, nothing is stored, it ends
+with the process and at power-off; without it the only safety net dies exactly when it is needed. Reason for
+narrowing: a fixed path cannot be steered by the content of `/proc/mounts`; another layout means "no write, one log
+line, today's behaviour", and the log tells us the layout. Rule 1 in `00-common.md` carries the exception from
+this commit on; it is not a precedent for any other write.
+
+**D2. Preconditions of the write (all must hold, else no write):**
+- `$PROC/mounts` has a line whose mount point is exactly `/acct`, type exactly `cgroup`, and whose option list
+  contains `cpuacct` as a whole option;
+- the shell's own `$PROC/self/cgroup` (read by redirection) has a line whose controller list contains `cpuacct`
+  and whose path starts with `/uid_`;
+- `[ -f "${WD_CGROOT}/acct/cgroup.procs" ]` is true (never create the file).
+
+**D3. Attempts are repeated on the watchdog's own 1 s ticks, bounded.** Live read on the goggles (fw 01.00.1400,
+eleventh lead chat, read-only under the lock, SELinux enforcing, shell `uid=0`, `u:r:su:s0`, `CapEff
+0000003fffffffff`): `ls -ldZ /acct/cgroup.procs` and `/acct/tasks` give `Permission denied`, while `/acct` itself
+(`dr-xr-xr-x root root u:object_r:cgroup:s0`), `/proc/self/cgroup` and `/proc/mounts` are readable; own line
+`2:cpuacct:/uid_0/pid_5009`; mounts `none /acct cgroup rw,nosuid,nodev,noexec,relatime,cpuacct 0 0`. With all
+capabilities present that denial is SELinux, and `deploy` starts the watchdog in `take_guard`, BEFORE step `[1/6]`
+makes SELinux permissive. So on a fresh session the `-f` test fails at the watchdog's start and a single attempt
+would never write on real goggles while every harness case passes. Therefore:
+- one attempt at start (before `echo watching`), then one attempt per tick of the main loop while the state is
+  `watching` and the group is not left, for at most 120 ticks; after that one line `cgroup: could not leave
+  /acct<path> (<reason>); if the goggles leave service mode, this watchdog ends with it` and no more attempts;
+- an attempt = check D2, then one `echo $$ > target`, then read `$PROC/self/cgroup` again: success only when
+  the `cpuacct` line no longer starts with `/uid_` (the exit status of `echo` is not the proof);
+- log once on success `cgroup: left /acct<path> (attempt <n>)`; log the first failed attempt's reason once
+  (`cgroup: not yet out of /acct<path> (<reason>), trying again`), not every tick; layout not as D2 at the start:
+  `cgroup: not in a known service group` once and no attempts at all;
+- the window before the move is harmless: until `[1/6]` the goggles are in their stock state (enforcing,
+  `/vendor` ro, nothing injected), so there is nothing for a watchdog to restore. The adversary must confirm that
+  no path changes the goggles before a point where the watchdog can leave (adopted permissive included).
+- the harness gets a switch that makes the `-f` test fail for the first N attempts (models enforcing), with a
+  case: 3 denied attempts, then `left ... (attempt 4)`; and a case for the 120-tick bound.
+
+**D4. Stage 2 reads later.** The PC's read of the watchdog's group is not in `start_watchdog`: it runs once per
+launcher process after step `[6/6]` of `deploy` (SELinux is permissive there and the move has had its ticks):
+read-only `cat /proc/<pid>/cgroup` with the pid from the pid file. `cpuacct` line without `/uid_` -> quiet line,
+`SESSION['wd_cgroup']='outside'`; still `/uid_` -> wait up to 5 s re-reading once per second, then the calm
+warning line of the plan and `'inside'`; read error -> `'unknown'`. Never a refusal, never a write from the PC.
+The uninstall path does not read it.
+
+**D5. Review is split:** one independent review and one device-safety adversary (two agents), not the combined
+form, because this lane adds a write on the goggles.
+
+**D6. Live list additions for G8** (to the items of this file): a start from goggles that were just powered on
+(factory mode, no ADB: the full path from zero); a launch while an earlier receiver still runs (stage 2b of lane
+t2-s: the log shows the stop, "the earlier receiver has ended", then a normal start); the watchdog log of the
+fresh session shows on which attempt it left the group (tells us whether enforcing lets the write through).
+
 ## Stages
 
 | # | Stage | Kind | Model | Files | Ready (no goggles) |
@@ -166,7 +221,7 @@ stage 3; version and release notes to the lead. Nobody else edits these files on
 - [ ] 1. watchdog leaves the service group + harness cases, SHA256SUMS, NEG
 - [ ] 2. PC read of the watchdog's group + tests, NEG
 - [ ] 3. docs
-- [ ] lead accepts the rule-1 exception (`/acct/cgroup.procs`, own pid, once)
+- [x] lead accepts the rule-1 exception, narrowed: section "Lead decisions" D1-D6 (`/acct/cgroup.procs`, own pid, bounded attempts)
 - [ ] review (normal + adversary) SHIP
 - [ ] G8 items 1-5 (lead); item 6 asked in issue #9
 - [ ] 4. version 1.3.2 and release notes (lead)
