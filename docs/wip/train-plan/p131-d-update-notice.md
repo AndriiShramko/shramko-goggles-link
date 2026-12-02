@@ -136,7 +136,7 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
   `tests/test_update_notice.py` 83 passed (8.3 s); ruff clean. NEG base `train-131`: NEG OK (import);
   NEG against the stage-1 module (HEAD before this commit): 15 failed, NEG OK.
 - [x] 3. start hook + timing/off-switch tests, NEG. `at_start` (off switch first, show from cache via decide, daemon thread `update-check` running check_once, never raises), `remember_device`, `switched_off`; `'update_notice'` in hiddenimports. 8 new tests, 91 passed; at_start < 100 ms with stalled stub; off = no thread, socket.socket patched to raise. NEG vs stage-2 module: 7 failed, NEG OK. NEG (b) check_once inline: stall and cache tests fail, NEG OK (restored). ruff clean.
-- [ ] 4. feed checker tool + tests
+- [x] 4. feed checker tool + tests, NEG. `tools/update_feed_check.py <file> [--published <url|file>]`: size < 2 KB, schema, latest, serial (> published), latest not below published, rollout, fixed lines, help url/text via the client's own filters, then the client's `validate_feed` as catch-all; one line `REFUSED <field>: ...` (exit 1) or `OK` (0); 12 tests passed, ruff clean. NEG base `train-131`: NEG OK (tool absent).
 - [ ] G4 (own files), G5, G6; review `SHIP`
 
 ## Cost notes
@@ -148,3 +148,4 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
   (300 lines) once; tests passed first run. Cheaper: the stage-1 Status could list the module's function
   signatures so the module need not be read whole.
 - Stage 3 worker 02.12, ~9 replies: most went to reading design rules and module slices; one test assertion slip (help line last). Cheaper: Status listing function signatures.
+- Stage 4 worker 02.12, ~6 replies: reading the module slice and design rule 6; no problems. Cheaper: nothing.
