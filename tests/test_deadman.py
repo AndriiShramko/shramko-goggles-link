@@ -379,6 +379,20 @@ def test_restore_file_never_written_after_blocked_write(monkeypatch):
     assert adb.wd_restore is None
 
 
+def test_blocked_left_by_the_old_watchdog_during_take_guard_blocks_this_session():
+    """Round-6 review: session 1 was killed while permissive; its watchdog still watches. Its enforcing write
+    during the new session's take_guard does not read back and leaves 'blocked'. Rule B must see that: the
+    new uninstall writes nothing (no restore file, no second enforcing write)."""
+    adb = armed()
+    adb.mem[KNOWN_ADDR + 1] = 0
+    adb.watchdog, adb.wd_restore = 'watching', f'0x{KNOWN_ADDR:X} 0x{KNOWN_ADDR + 1:X} 0x01000000'
+    adb.stuck.add(KNOWN_ADDR + 1)
+    with pytest.raises((dg.SelinuxWriteMismatch, SystemExit)):
+        dg.uninstall(adb, log=lambda s: None)
+    assert adb.wd_writes == 1 and dg.SESSION['blocked'] and not dg.SESSION['selinux_wrote']
+    assert adb.wd_restore is None
+
+
 def test_new_deploy_lets_the_old_watchdog_finish_before_it_is_ended():
     """Round-2 review 1: a killed run left permissive + our dji_glasses + its watchdog watching with a
     restore file. The new deploy must not drop that restore: the old watchdog finishes first (enforcing),

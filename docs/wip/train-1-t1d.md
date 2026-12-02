@@ -92,7 +92,17 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
     makes it 'blocked'); with that one word changed both pass
   - [x] 12.2 gates at `b911e39`: whole `tests/` 267 passed (1:43), ruff all checks passed, G3 rc 0
     (`window_closed` PASS, no traceback); review files round 2-4 all pass, round 5 as in 12.1
-  - [ ] 12.3 live smoke r4/r5: PENDING, a separate stage after the next independent review (no live runs here)
+  - [ ] 12.3 live smoke r4/r5/r6: PENDING, a separate stage after the next independent review (no live runs here)
+- [x] 13. Sixth adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round6.py`), lead's direction
+  - [x] 13.1 (major, real) rule B was read before the old watchdog's stop: its mismatch during take_guard left
+    'blocked', start_watchdog removed it, the new session adopted the permissive word and its watchdog wrote the
+    enforcing byte a second time. Fix: in `take_guard` the one rule-B check (the `cat WD_STATE` read + the
+    permissive/raise/log block, unchanged) moved from before `stop_by_watchdog`/`stop_watchdog` to right after
+    them, before `push_verified`/`start_watchdog`; the early read is gone (one place), docstring updated. No new
+    state, file or timer. Test `tests/test_deadman.py::test_blocked_left_by_the_old_watchdog_during_take_guard_blocks_this_session`,
+    NEG OK vs `3c071d2`. `tests/test_deploy_guard.py::test_uninstall_exact_command_list`: the state read now
+    follows WD_STOP (order only). Gates: whole `tests/` 268 passed, ruff on the 3 touched files all checks passed
+    (same as before), G3 rc 0 (`window_closed` PASS, 0 tracebacks), review round 6: 2 passed
 
 ## 8. Live smoke after the adversary fixes (from source)
 
@@ -255,3 +265,4 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
   stop order, and to finding that rule B's word check cannot see a PC permissive-write mismatch. Cheaper: tests
   that assert "who wrote" (wd_writes vs devmem_writes) instead of exact call lists.
 - round-6 review t1-d (02.12, ~14 turns): most went to reading take_guard/stop_by_watchdog/start_watchdog together to see the order of the 'blocked' read against the old watchdog's stop. Cheaper: a who-owes-the-restore table per take_guard step in this file. Tests: C:/dev/ggl-wt/review/test_t1d_round6.py (2 FAIL = open, 1 major).
+- round-6 fix t1-d (02.12, ~10 turns): most went to the whole tests/ run (2 min, twice: one exact call-list test pinned the old order). Cheaper: grep the tests for the moved command before the first full run.

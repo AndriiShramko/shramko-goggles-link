@@ -364,8 +364,8 @@ def test_uninstall_exact_command_list(monkeypatch):
     assert calls == [
         'getprop ro.product.device',                                    # model_gate: first command
         'mount', 'getprop ro.product.device', 'df -k /vendor',          # vendor_gate(adb, 0)
-        wd_state,                                                       # take_guard: not 'blocked' (round 5)
-        wd_state, dg.WD_STOP,                                           # no old watchdog runs; end
+        wd_state, dg.WD_STOP,                                           # take_guard: no old watchdog runs; end
+        wd_state,                                                       # not 'blocked' (rule B, round 6: after)
         'rm -f ' + dg.WD_RESTORE, next(c for c in calls if 'setsid sh ' + dg.WD_REMOTE in c),
         wd_state,                                                       # ... this session's watchdog watches
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',

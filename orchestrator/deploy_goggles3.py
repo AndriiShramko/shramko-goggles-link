@@ -858,18 +858,19 @@ def take_guard(adb, want_sha, log=print, warn=None):
     """Deploy and --uninstall, before their SELinux step: an earlier run's watchdog that still watches
     finishes its own stop first (it owes that run's restore; round-2 review: killing it first left nobody
     owing it), then it is ended and this session's watchdog is pushed (hash-checked) and started.
-    First of all (round 5, rule B) the state file is read before anything here clears it: 'blocked' (an
+    Rule B (round 5; round 6: read only after the old watchdog is ended, so its own stop can no longer
+    change the state, and before start_watchdog clears it; WD_STOP keeps the state file): 'blocked' (an
     SELinux write of an earlier session did not read back) with SELinux still permissive = the goggles were
     not restarted since: this session writes nothing and stops with the power-cycle text. 'blocked' with
     enforcing = restarted since; start_watchdog clears the stale value."""
+    stop_by_watchdog(adb, log=log)
+    stop_watchdog(adb)
     if adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip() == 'blocked':
         if _selinux_is_permissive(adb):
             SESSION['blocked'] = True
             raise SelinuxWriteMismatch('an earlier SELinux write on these goggles did not read back and they '
                                        'have not been restarted since; nothing was written')
         log('      an earlier SELinux write did not read back, but the goggles were restarted since')
-    stop_by_watchdog(adb, log=log)
-    stop_watchdog(adb)
     push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
     start_watchdog(adb, log=log, warn=warn)     # its first-client grace covers deploy; the PC keeps it alive
 
