@@ -25,6 +25,7 @@ No head tracking on this path: Virtual Flight sends no pose to the PC.
 Part of Shramko Goggles Link, AGPL-3.0-or-later.
 """
 import os
+import re
 import shutil
 import struct
 import sys
@@ -457,24 +458,48 @@ class Reporter:
         self.summary['errors'].append(str(row.get('message')))
 
 
-def device_selector(up, bus_name, strict, product_of):
-    """select_control_device that first keeps only the chosen device (USB product string = PnP bus name).
+def port_number(port):
+    """The port number in a PnP location such as 'Port_#0003.Hub_#0002', or None."""
+    m = re.search(r'port_#(\d+)', port or '', re.IGNORECASE)
+    return int(m.group(1)) if m else None
 
-    With `strict` (more than one DJI device on USB) a node whose product string is missing or different is
-    left alone; with one DJI device an unreadable product string is accepted (as goggles_usb._libusb0_links).
-    goggles-bridge then still refuses an ambiguous result and checks the MI_04 descriptor."""
+
+def location_fields(location):
+    """The numeric fields of the DJI driver's per-node location string ('0007.0000.0003.003.000...')."""
+    return [int(f) for f in (location or '').split('.') if f.isdigit()]
+
+
+def device_selector(up, bus_name, port, strict, product_of, location_of):
+    """select_control_device that first keeps only the chosen device's nodes.
+
+    With one DJI device on USB (`strict` False) every node passes: winpnp.pick_device already chose that
+    device from PnP data, and goggles-bridge picks its MI_04 by descriptor. With several DJI devices
+    (`strict`) a node is kept when its USB product string is the chosen PnP bus name (Goggles 3 report
+    'Goggles3-<serial>' on every node), or when the DJI driver's location string of the node names the
+    chosen PnP port (Goggles 2 / Integra nodes all report 'BULK Interface' as product, and one location per
+    device). Kept nodes from more than one location are never guessed at: BridgeError asks to unplug the
+    other device. Nothing here opens an endpoint; strings and descriptors are read only."""
     base = up.usb.select_control_device
+    want_name = (bus_name or '').strip().lower()
+    want_port = port_number(port)
 
     def select(devices):
-        chosen = []
+        devices = list(devices)
+        if not strict:
+            return base(devices)
+        kept, locations = [], set()
         for dev in devices:
-            if bus_name or strict:
-                got = (product_of(dev) or '').strip().lower()
-                same = bool(got and bus_name and got == bus_name.strip().lower())
-                if not same and (strict or got):
-                    continue
-            chosen.append(dev)
-        return base(chosen)
+            got = (product_of(dev) or '').strip().lower()
+            location = location_of(dev) or ''
+            by_name = bool(got and want_name and got == want_name)
+            by_port = want_port is not None and want_port in location_fields(location)[1:]
+            if by_name or by_port:
+                kept.append(dev)
+                locations.add(location)
+        if len(locations) > 1:
+            raise BridgeError('Several DJI devices on USB look alike to the DJI driver (%s). Unplug the other '
+                              'DJI device (or switch it off) and run again.' % ', '.join(sorted(locations)))
+        return base(kept)
     return select
 
 
@@ -486,11 +511,20 @@ def _product_of(dev):
         return None
 
 
-def transport_factory(up, bus_name, strict, on_event, write_size=16384):
+def _location_of(dev):
+    """The DJI driver's location field of a PyUSB device over goggles-bridge's backend, or ''."""
+    raw = getattr(getattr(dev, '_ctx', None), 'dev', None)
+    location = getattr(raw, 'location', None)
+    if isinstance(location, (bytes, bytearray)):
+        return bytes(location).split(b'\0', 1)[0].decode('ascii', errors='replace')
+    return str(location or '')
+
+
+def transport_factory(up, bus_name, port, strict, on_event, write_size=16384):
     """BridgeEngine transport_factory: the chosen device only, behind GuardedTransport."""
     def factory(dll):
         real = up.usb.select_control_device
-        up.usb.select_control_device = device_selector(up, bus_name, strict, _product_of)
+        up.usb.select_control_device = device_selector(up, bus_name, port, strict, _product_of, _location_of)
         try:
             inner = up.usb.ControlUsb(dll, write_size=write_size)
         finally:
@@ -527,7 +561,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     while log_path.exists():
         k += 1
         log_path = log_dir / (time.strftime('bridge-%Y%m%d-%H%M%S') + '-%d.jsonl' % k)
-    factory = transport or transport_factory(up, dev.get('bus_name') or '', strict, reporter)
+    factory = transport or transport_factory(up, dev.get('bus_name') or '', dev.get('port') or '', strict, reporter)
     kw = dict(on_event=reporter, stop_event=stop, duration=opts['seconds'], reconnect=not opts['once'],
               transport_factory=factory)
     if process_factory is not None:
