@@ -202,3 +202,26 @@ Product code and the installer unchanged.
 
 - Cost note (integration 02.12): most turns went to finding the build inputs (extracted ffmpeg in an old scratchpad).
   Cheaper: a durable ffmpeg path and the three build env vars in ENV.md.
+
+## Gates after the gate-4 fix (defect A), 2026-12-02
+
+Installer content is from `fd7cb20` (fix A `b3c8bd3`, `e933383`, `6bf679a`; texts `941110f`, `03c844e`); `739f492`
+changes only `docs/releases/1.3.0.md` (not in the bundle). The old installer `4330746d...` is superseded and is not
+the one to publish.
+
+`python -X utf8 scripts/gates.py --base origin/main`: `gates: 7 run, 0 failed`. G1 PASS, G2 PASS (3.3 s), G3 PASS
+(228.7 s, includes `window_closed`), G4 PASS `325 passed`, G5 PASS `All checks passed!`, G6 PASS 0 hard / 5 notices,
+LINKS PASS 0 missing.
+
+G7 on `739f492`: `scripts/build_onefile.ps1` via powershell.exe, `SHRAMKO_PY` = Store Python 3.11, `SHRAMKO_FFMPEG` =
+the same ffmpeg (SHA-256 `ed8f66cb...62bc07`, extracted from 1.2.0; copy in this run's scratchpad `ff/ffmpeg.exe`),
+`SHRAMKO_ADB_DIR=C:/dev/_tools/platform-tools`. `installer-out/onefile-dist/ShramkoGogglesLink-Setup-1.3.0.exe`,
+53540724 bytes, SHA-256 `d04971d6ebbb8ffa5ff9cced828205aab3d6e39d208b15c27e09f063c781fe79`. Bundle 43 members;
+`goggles-mods/dist` 8 files, each byte-equal to the source tree (SHA-256 compared via `CArchiveReader`).
+`--version` -> `1.3.0` rc 0. `--selfcheck --goggles NO-SUCH-DEVICE` (fresh APPDATA, stdin closed) rc 0
+`selfcheck: PASS`: PASS ffmpeg (h264_nvenc, h264_amf, h264_qsv, libx264), PASS adb 1.0.41, PASS receiver files,
+`INFO goggles: no device named 'NO-SUCH-DEVICE' is connected`. No adb to a device, no program start against the
+goggles. G7 PASS. G8 (fifth live check on this installer) not run here.
+
+- Cost note (gate-4 integration): few turns; the ffmpeg was found by size under Temp. Cheaper still: a durable
+  ffmpeg path in ENV.md.
