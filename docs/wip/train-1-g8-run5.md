@@ -175,6 +175,56 @@ Not verified: the camera look. The fresh frames (`00-fresh-small.png`, `A-stream
 Windows Firewall question for `adb.exe`, untouched) and two green LEDs but no eyepiece picture, so no region was saved
 and every result above is taken from the goggles' state and the program's logs.
 
+## Defect E: the PC's check under enforcing
+
+Rule E (lead): never judge the goggles by what the PC's shell cannot see. Fix `bd8b9a3`
+(orchestrator/deploy_goggles3.py `restore_stock_ui`, `_nothing_visible`, `_shell_blind`,
+`watchdog_stock_verdict`, `_blind_verdict`; tests/test_blind_stop.py). The watchdog script is unchanged.
+
+Decision, in order, at the FIRST `ui_state` read of `restore_stock_ui`:
+1. stock visible and nothing of ours: good, as today;
+2. service running, no dji_glasses (ours or theirs), no inject loop, AND `getenforce 2>&1` answers Enforcing or
+   is denied: the shell is blind. `tail -n 200 natartos_watchdog.log`; only lines after the last `acting:` that
+   comes after the last `watching (pid ` count. Its OK line: one calm log line, True. Its WARNING line: the
+   recovery text as today. Neither (no act of the latest watchdog, or no result line): one calm line to log and
+   console, no recovery block. No sleep in any of the three;
+3. everything else (ours or a loop visible, service not running, permissive): exactly as today.
+
+Texts the user now sees:
+- OK: `the goggles' watchdog confirmed that their own screen program runs again (this PC cannot see the goggles'
+  processes once their protection is back on)`
+- WARNING: `The goggles' watchdog reports that their own screen program did not come back.` + RECOVERY
+- no verdict: `The goggles report their screen service running; this PC could not check further. If the goggles
+  do not show their own screen, switch them off and on.`
+
+Other reads of another process when the goggles may be enforcing (file:line at `bd8b9a3`):
+- deploy_goggles3.py:751 WD_STOP (pidof sh + /proc/p/cmdline), stop path and take_guard: the watchdog runs in
+  the shell's own domain (su), so it stays visible; if empty, no wait and its pid file goes (a living watchdog
+  then exits without acting). By then stop_by_watchdog already waited for 'done'. Not changed.
+- :874-885 the later reads of restore_stock_ui after ours WAS visible: if ours vanishes from sight under
+  enforcing the 10 s wait ends in the recovery text (rule 3: as today). Not changed; possible false alarm only
+  if the first read saw ours by the access cache and later ones do not.
+- :654/:658 deploy after permissive_guarded, :685 (pidof dji_glasses + /proc/P/environ), :696 /proc/net/tcp,
+  :1103 uninstall's restore_stock_ui: all after the session's permissive write, shell sees everything.
+- :1065 deploy's failure path and uninstall's end (via stop_receiver): the stop path, now rule E.
+- :403, :989, :928 `_selinux_is_permissive` (getenforce + /sys/fs/selinux/enforce, not a process read): denied
+  reads count as not permissive, which is true (a denial means enforcing). take_guard 989: 'blocked' + denied =
+  "restarted since", correct.
+- :1123 uninstall's `ls -d` of our files (files, not processes): under enforcing a denied ls prints nothing and
+  would read as "removed". Not seen live; reported, not changed.
+- mac/goggles_link_mac.py:129 already_deployed reads /proc/net/tcp: empty = full deploy (safe, no alarm).
+- Launcher state lines: shramko_goggles_link.py calls only stop_receiver/uninstall/deploy/read_health;
+  read_health (HEALTH_CMD) reads thermal/power/df only.
+
+Status:
+- [x] rule E in restore_stock_ui, no wait in the blind case
+- [x] tests/test_blind_stop.py, 14 tests (OK verdict with 0 sleeps, denied getenforce, WARNING, no verdict,
+  latest watchdog never acted, last act rules both ways, ours visible as today x2, permissive as today with 10
+  sleeps, service stopped as today, whole quit path, 2 marker pins against natartos_watchdog.sh)
+- [x] negative control vs 5b8c76b: NEG OK (9 failed, 3 passed = the "as today" ones, pins deselected)
+- [x] whole tests folder 351 passed, ruff clean, simulate_waiting.py exit 0 (10 PASS, 0 FAIL)
+- [ ] live check of the three texts (no live runs in this stage; the lead's)
+
 ## Cost notes
 
 - g8d-smoke: most turns went to step C's wait, which hung on a `tail -1 $L` with an empty `$L` (wrong log path) and
@@ -192,3 +242,4 @@ and every result above is taken from the goggles' state and the program's logs.
 - Fixes of that review (7465c1b Mac/CLI keep-alive via deadman.install + run_stream, 6d35ef3 QuickEdit off; 337 tests,
   ruff clean, simulation rc 0, review file 3 passed): the 2.7 min full suite was the longest step; a faster tests-only
   marker for the watchdog shell harness would let the full run fit in one foreground call.
+- Defect E fix (bd8b9a3, 351 tests, ruff clean, simulation rc 0): most turns went to the inventory of point 5 (finding which entry points read processes); a list in docs/agent-map.md of every adb.shell that reads /proc or pidof, with its SELinux state, would have made it one read.
