@@ -8,17 +8,26 @@
 #
 # A PC client = an ESTABLISHED TCP connection on the receiver port 42420 (0x A5B4) in /proc/net/tcp; adbd
 # holds it for the PC program through `adb forward` and closes it when the program or the cable goes.
-# Frames flowing = a client is connected AND the receiver's read counter (/proc/<pid>/io rchar) grows.
-# It never acts while frames flow. It acts when:
+# adbd keeps that connection ESTABLISHED for as long as the USB link is up, even when nothing is behind it
+# on the PC (the PC asleep or frozen, the PC's adb server dead): live gate 5, 2026-12-02.
+# "Frames flowing" = a client is connected AND the receiver's read counter (/proc/<pid>/io rchar) changed.
+# That counter includes the receiver's own reads of the goggles' head-tracking packets (about 100 a second,
+# no PC needed), so "frames flowing" only means "a client is connected and the receiver reads something";
+# with the link up it stays true without any PC. The stall rule below therefore cannot be relied on.
+# The PC program touches natartos_watchdog.alive through adb every 5 s while it runs and its main loop
+# makes progress (orchestrator/deadman.py KeepAlive); a killed program, a sleeping or stuck PC, a dead adb
+# server or a pulled cable stop the touches. That keep-alive is the dead-man signal. It acts when:
+#   - no keep-alive came for ALIVE_LOST s (default 45) once one was seen, or for GRACE s (default 90)
+#     since its start if none ever came; this rule acts even while "frames flow": it is the one that covers
+#     a sleeping or stuck PC and a dead adb server;
 #   - the PC asked to stop (file natartos_watchdog.stop, written by the program as it is closed) and no
 #     frames flow;
 #   - a client was seen and none has been there for NOCLIENT s (default 20);
 #   - no client ever came within GRACE s (default 90: deploy and the first connect);
-#   - a client is connected but nothing arrived for STALL s (default 60: the PC sleeps with the link up).
-# The PC program touches natartos_watchdog.alive through adb every few seconds while it runs; each touch
-# resets the no-client, first-client and stall counters. So encoder probes without a client (up to 25 s
-# each) and pauses that send nothing never trip it while the program and the cable are there; a killed
-# program, a sleeping PC or a pulled cable stop the touches.
+#   - a client is connected but its read counter did not change for STALL s (default 60).
+# Each keep-alive also resets the no-client, first-client and stall counters, so encoder probes without a
+# client (up to 25 s each) and pauses that send nothing never trip those rules while the program is there.
+# A keep-alive after a gap of 15 s or more is logged once ("keep-alive back after N s"): the margin.
 # The WD_* variables exist for the test harness only; deploy starts the script without them.
 T=${WD_TMP:-/data/local/tmp}
 PROC=${WD_PROC:-/proc}
@@ -26,6 +35,7 @@ KILL=${WD_KILL:-kill}
 NOCLIENT=${WD_NOCLIENT:-20}
 GRACE=${WD_GRACE:-90}
 STALL=${WD_STALL:-60}
+ALIVE_LOST=${WD_ALIVE_LOST:-45}
 PORT_HEX=A5B4
 PIDF=$T/natartos_watchdog.pid
 LOG=$T/natartos_watchdog.log
@@ -59,7 +69,8 @@ clients() {
     echo "$n"
 }
 
-# read counters of the receiver processes, as one string that changes when it reads anything
+# read counters of the receiver processes, as one string that changes when it reads anything (the PC's
+# frames and also the goggles' own head-tracking packets: it changes with no PC at all)
 rx() {
     s=
     for p in $(pidof eyepiece_bridge); do
@@ -200,11 +211,13 @@ if [ -f "$PIDF" ]; then
 fi
 echo $$ > "$PIDF"
 echo watching > "$STATEF"
-log "watching (pid $$): no client ${NOCLIENT} s, first client ${GRACE} s, stall ${STALL} s"
+log "watching (pid $$): no keep-alive ${ALIVE_LOST} s (${GRACE} s before the first), no client ${NOCLIENT} s, first client ${GRACE} s, stall ${STALL} s"
 
 seen=0
 idle=0
 still=0
+quiet=0                                     # s since the last keep-alive (since the start while none came)
+alive_seen=0
 last=$(rx)
 why=
 while :; do
@@ -225,13 +238,26 @@ while :; do
         idle=$((idle + 1))
     fi
     if [ $flowing = 1 ]; then still=0; else still=$((still + 1)); fi
+    quiet=$((quiet + 1))
     if [ -f "$ALIVEF" ]; then               # the PC program is there (its keep-alive)
         rm -f "$ALIVEF"
         idle=0
         still=0
+        if [ $quiet -ge 15 ]; then
+            if [ $alive_seen = 1 ]; then log "keep-alive back after $quiet s"; else log "first keep-alive after $quiet s"; fi
+        fi
+        quiet=0
+        alive_seen=1
     fi
+    # the keep-alive rule comes before "never act while frames flow": a client stays connected and the read
+    # counter grows (head tracking) with no PC behind them; a PC that sends no keep-alive is gone or stuck
+    lost=
+    limit=$GRACE
+    [ $alive_seen = 1 ] && limit=$ALIVE_LOST
+    [ $quiet -ge "$limit" ] && lost="no keep-alive from the PC for $quiet s"
     if [ $flowing = 1 ]; then
-        continue                            # never act while frames flow
+        [ -z "$lost" ] && continue          # otherwise never act while frames flow
+        why=$lost
     elif [ -f "$STOPF" ]; then
         why="the PC asked to stop"
     elif [ "$c" -gt 0 ]; then
@@ -241,6 +267,7 @@ while :; do
     else
         [ $idle -ge "$GRACE" ] && why="no PC client came within $GRACE s"
     fi
+    [ -z "$why" ] && why=$lost              # another rule that fires in the same second names its own reason
     [ -n "$why" ] && break
 done
 act "$why"

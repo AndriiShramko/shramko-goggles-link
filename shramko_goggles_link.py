@@ -836,6 +836,7 @@ def main():
     args.on_stats = on_stats
     args.on_picture = on_picture
     args.on_goggles_log = lambda line: log_only('[goggles] ' + line)
+    args.on_progress = _progress                                         # quiet steps keep the keep-alive going
     def stop_once():
         """Contract 3 stop hook; also the launcher's own finally, so quitting never depends on the
         sender calling on_stop. Does nothing when nothing of ours runs and SELinux was not written."""

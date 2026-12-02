@@ -139,7 +139,8 @@ class Goggles:
     def run(self, timeout=120, **env):
         sh = find_sh()
         e = dict(os.environ, ROOT=self.root.as_posix(), WD_TMP=self.tmp.as_posix(), WD_PROC=self.proc.as_posix(),
-                 WD_KILL=(self.bin / 'kill').as_posix(), WD_NOCLIENT='3', WD_GRACE='5', WD_STALL='4')
+                 WD_KILL=(self.bin / 'kill').as_posix(), WD_NOCLIENT='3', WD_GRACE='5', WD_STALL='4',
+                 WD_ALIVE_LOST='8')
         e['PATH'] = str(self.bin) + os.pathsep + e.get('PATH', '')
         e.update({k: str(v) for k, v in env.items()})
         r = subprocess.run([sh, SCRIPT.as_posix()], env=e, capture_output=True, text=True, timeout=timeout)
@@ -165,11 +166,15 @@ class Goggles:
 
 # hooks: frames flow (rchar grows) on every tick while the client is there
 FLOWING = 'r=$(sed -n "s/^rchar: //p" "$ROOT/proc/300/io" 2>/dev/null); [ -n "$r" ] && printf "rchar: %s\\n" $((r + 100)) > "$ROOT/proc/300/io"\n'
+# the PC's keep-alive at every tick (the program runs and its main loop makes progress)
+ALIVE = 'touch "$ROOT/tmp/natartos_watchdog.alive"\n'
 
 
 def drop_client_at(tick):
+    """Frames and keep-alives until `tick`, then the client and the keep-alive go together (window closed,
+    process killed)."""
     return (FLOWING + f'if [ "$1" -ge {tick} ]; then head -2 "$ROOT/proc/net/tcp" > "$ROOT/proc/net/tcp.n"; '
-            'mv "$ROOT/proc/net/tcp.n" "$ROOT/proc/net/tcp"; fi\n')
+            'mv "$ROOT/proc/net/tcp.n" "$ROOT/proc/net/tcp"; else ' + ALIVE.strip() + '; fi\n')
 
 
 def pc_blocked_at(tick):

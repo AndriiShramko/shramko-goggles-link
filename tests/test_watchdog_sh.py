@@ -1,9 +1,10 @@
 """natartos_watchdog.sh in a POSIX shell against a made-up goggles (tests/watchdog_harness.py), lane t1-d.
-Timeouts in these runs: no client 3 ticks, first client 5, stall 4 (the script's defaults are 20/90/60 s)."""
+Timeouts in these runs: no client 3 ticks, first client 5, stall 4, no keep-alive 8 (5 before the first one)
+(the script's defaults are 20/90/60/45 s)."""
 import pytest
 
-from watchdog_harness import (ADDR, BYTE, ENFORCING, FLOWING, PERMISSIVE, WD_PID_OTHER, Goggles, drop_client_at,
-                              find_sh, pc_blocked_at)
+from watchdog_harness import (ADDR, ALIVE, BYTE, ENFORCING, FLOWING, PERMISSIVE, WD_PID_OTHER, Goggles,
+                              drop_client_at, find_sh, pc_blocked_at)
 
 pytestmark = pytest.mark.skipif(find_sh() is None, reason='no POSIX shell on this machine')
 
@@ -21,7 +22,7 @@ def in_order(calls, wanted):
 
 def test_client_present_and_frames_flowing_never_acts(tmp_path):
     g = Goggles(tmp_path)
-    g.hook(FLOWING)
+    g.hook(FLOWING + ALIVE)
     r = g.run(WD_MAX_TICKS=40)
     assert g.ticks() > 40, r.stderr            # ran until the tick limit stopped it
     assert g.calls() == [c for c in g.calls() if c.startswith(('kill -0', 'tick limit'))]
@@ -53,7 +54,7 @@ def test_client_gone_acts_once_in_order_after_timeout(tmp_path):
 def test_short_gap_shorter_than_timeout_does_not_act(tmp_path):
     g = Goggles(tmp_path)
     # client away for ticks 4-5 (2 ticks < 3), then back with frames
-    g.hook(FLOWING + 'case "$1" in 4|5) head -2 "$ROOT/proc/net/tcp" > "$ROOT/t.n"; mv "$ROOT/t.n" "$ROOT/proc/net/tcp";; '
+    g.hook(FLOWING + ALIVE + 'case "$1" in 4|5) head -2 "$ROOT/proc/net/tcp" > "$ROOT/t.n"; mv "$ROOT/t.n" "$ROOT/proc/net/tcp";; '
            '6) printf "%s\\n" "   3: 0100007F:A5B4 0100007F:9C40 01 0" >> "$ROOT/proc/net/tcp";; esac\n')
     g.run(WD_MAX_TICKS=20)
     assert not any(c.startswith('busybox pkill') for c in g.calls())
@@ -117,7 +118,7 @@ def test_stop_request_acts_at_once_when_frames_stop(tmp_path):
 def test_stop_request_waits_while_frames_flow(tmp_path):
     g = Goggles(tmp_path)
     g.put('tmp/natartos_watchdog.stop', '')
-    g.hook(FLOWING)
+    g.hook(FLOWING + ALIVE)
     g.run(WD_MAX_TICKS=15)
     assert not any(c.startswith('busybox pkill') for c in g.calls())
 
@@ -220,3 +221,47 @@ def test_pc_blocked_state_survives_the_watchdogs_stop(tmp_path):
     g.hook(pc_blocked_at(1) + drop_client_at(2))
     g.run()
     assert g.writes() == [] and 'kill -9 700' in g.calls() and g.state() == 'blocked'
+
+
+# -- defect D of live gate 5: the PC's keep-alive is the dead-man signal ---------------------------------
+# adbd keeps the forwarded connection ESTABLISHED while the USB link is up, and the receiver's read counter
+# grows with the goggles' own head tracking: "frames flowing" holds with no PC behind it.
+EVERY_2 = '[ $(($1 % 2)) = 0 ] && touch "$ROOT/tmp/natartos_watchdog.alive"\n'
+
+
+def test_keepalive_lost_acts_while_client_connected_and_counter_grows(tmp_path):
+    g = Goggles(tmp_path)
+    g.hook(FLOWING + '[ "$1" -le 10 ] && ' + EVERY_2)      # PC asleep from tick 10 on, link and client stay
+    r = g.run()
+    assert r.returncode == 0, r.stderr
+    assert ticks_before_act(g) == 10 + 8 and 'no keep-alive from the PC for 8 s' in g.log()
+    assert in_order(g.calls(), ORDER)
+    assert g.writes() == [f'busybox devmem {BYTE} 8 0x01'] and g.state() == 'done'
+
+
+def test_no_keepalive_ever_acts_after_grace_while_client_connected_and_counter_grows(tmp_path):
+    g = Goggles(tmp_path)
+    g.hook(FLOWING)
+    r = g.run()
+    assert r.returncode == 0, r.stderr
+    assert ticks_before_act(g) == 5 and 'no keep-alive from the PC for 5 s' in g.log()
+    assert in_order(g.calls(), ORDER)
+
+
+def test_keepalives_arriving_never_act_whatever_the_counter_does(tmp_path):
+    g = Goggles(tmp_path)
+    # the counter grows on 3 ticks of every 7 and stands still on the others; a keep-alive every 2 ticks
+    g.hook('[ $(($1 % 7)) -lt 3 ] && { ' + FLOWING.strip() + '; }\n' + EVERY_2)
+    g.run(WD_MAX_TICKS=150)
+    assert g.ticks() > 150
+    assert not any(c.startswith('busybox pkill') for c in g.calls()) and g.writes() == []
+    assert g.state() == 'watching' and 'keep-alive back' not in g.log()
+
+
+def test_gap_of_15_s_that_ends_is_logged_once_and_does_not_act(tmp_path):
+    g = Goggles(tmp_path)
+    # keep-alives every 2 ticks, none from tick 11 to 27 (last at 10, back at 28: an 18 s gap)
+    g.hook(FLOWING + '{ [ "$1" -le 10 ] || [ "$1" -ge 28 ]; } && ' + EVERY_2)
+    g.run(WD_MAX_TICKS=50, WD_ALIVE_LOST=30)
+    assert not any(c.startswith('busybox pkill') for c in g.calls())
+    assert g.log().count('keep-alive back after') == 1 and 'keep-alive back after 18 s' in g.log()

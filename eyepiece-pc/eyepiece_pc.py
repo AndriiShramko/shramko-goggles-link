@@ -843,8 +843,12 @@ def _run(args, log=print):
     total = dict(sent=0, shown=0, sessions=0)
     tried = []
     probe_fn = getattr(args, 'health_probe', None)
+    # each make_pause_frame may take up to 2 x 20 s with no log line; the launcher's keep-alive for the goggles'
+    # watchdog stops after 45 s without main-loop progress, so mark progress before each (defect D, gate 5)
+    beat = getattr(args, 'on_progress', None) or (lambda: None)
     if probe_fn is not None:
         args.health_monitor = HealthMonitor(probe_fn, log=log)
+        beat()
         args.pause_frame = make_pause_frame(ffmpeg)
         if args.pause_frame is None:
             log('Could not make the pause picture; the picture will stop without a message when paused.')
@@ -853,7 +857,9 @@ def _run(args, log=print):
     thumbs = None
     if idle_min > 0 and getattr(args, 'idle_watch', None) is None:
         args.idle_watch = IdleWatch(idle_min, log=log)
+        beat()
         args.idle_frame = make_pause_frame(ffmpeg, text=IDLE_TEXT)
+        beat()
         thumbs = KeyframeThumbs(ffmpeg, args.idle_watch.thumb, log=log).start()
         args.on_keyframe = thumbs.feed
     keep = KeepAwake(log=log).hold() if args.source != 'test' else None
