@@ -193,5 +193,12 @@ APPDATA, stdin closed) rc 0 `selfcheck: PASS`: PASS ffmpeg (h264_nvenc, h264_amf
 was listed from the Windows device list (read only; no adb to it). G7 PASS. G8 (live gate on this installer) not run
 here (no live runs in this stage).
 
+CI on `2fe3a9d`: windows PASS, ubuntu FAIL (G4: 14 failed, all `tests/test_watchdog_sh.py`). Cause in the test
+harness, not in the watchdog: the `sleep` stub sourced the hook with `. hook.sh "$t"`; dash (Ubuntu's `/bin/sh`)
+ignores arguments to `.`, so every hook saw `$1 = 1`, the scripted world never changed and runs hit the tick limit.
+Fix: `set -- "$t"` before `.` in `tests/watchdog_harness.py`. Reproduced here with Git's dash as watchdog and stub
+shell: old harness 14 failed / 7 passed (the same 14 as CI), fixed harness 21 passed; with Git sh 21 passed.
+Product code and the installer unchanged.
+
 - Cost note (integration 02.12): most turns went to finding the build inputs (extracted ffmpeg in an old scratchpad).
   Cheaper: a durable ffmpeg path and the three build env vars in ENV.md.

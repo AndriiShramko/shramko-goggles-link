@@ -29,7 +29,9 @@ echo "$n $*" >> "$S/calls"
 case "$n" in
 sleep)
     t=$(cat "$S/tick"); t=$((t + 1)); echo $t > "$S/tick"
-    [ -f "$S/hook.sh" ] && . "$S/hook.sh" "$t"
+    # set -- first: dash (Ubuntu's /bin/sh) ignores arguments given to '.', so the hook would see $1 = 1
+    set -- "$t"
+    [ -f "$S/hook.sh" ] && . "$S/hook.sh"
     [ $t -gt "${WD_MAX_TICKS:-200}" ] && { echo "tick limit" >> "$S/calls"; kill -9 $PPID; }
     exit 0;;
 pidof)
