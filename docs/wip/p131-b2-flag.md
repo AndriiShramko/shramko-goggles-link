@@ -44,6 +44,20 @@ H6/H7 (finger, power button during the picture) are not done.
   `test_button_behaviour_sentences_carry_the_not_yet_tried_mark` now asks each behaviour paragraph for the key,
   "experimental", "not yet tried" and "power button" (it caught one unmarked paragraph in warnings.md). NEG (ref
   `train-131`, the 4 pages, `-k not_yet_tried`): `NEG OK`, 4 failed on the old pages.
-- [ ] 3. Gates G4 (touched), G5, G6.
+- [x] 3. Gates (log `C:/dev/ggl-wt/p131-b2-gates.log`): G4 touched = buttons_flag, launcher_131, bridge_back,
+  notices, start_notice, deadman, deploy_guard, stock_restore, uninstall_unfinished_stop, blind_stop, g8r4_review,
+  deploy_callers_keepalive, idle_dim: 254 passed, rc 0; G5 `ruff check .`: All checks passed, rc 0; G6
+  `scan_injection.py --diff train-131...HEAD` (this lane's diff): 0 hard, 0 notice, rc 0. Not run: the whole G4
+  suite and `test_watchdog_sh.py` (script unchanged; lead's), G7 build, G8 live.
+
+## Not verified
+
+- On real goggles nothing of this lane (no live run by rule): the default start without `-b`, the notice, the new
+  `BACK_STOPPED` text on screen.
+- Whether the upstream bridge without `-b` still shows its waiting-screen text `PRESS BACK TO EXIT` (binary
+  string; 1.3.0 started it without `-b` too, so the default looks as in 1.3.0).
 
 ## Cost notes
+
+- Lane b2 (about 25 replies): most turns went to reading lane b's plan/status and the launcher/deploy slices to
+  find every Back-dependent place; cheaper: lane b's status could list "places that assume -b" as one table.
