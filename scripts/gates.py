@@ -8,6 +8,8 @@
 G1 DUML self-check, G2 sender self-test (needs ffmpeg), G3 simulated waiting scenes,
 G4 unit tests, G5 ruff, G6 injection scan of BASE...HEAD, LINKS relative links in
 the top-level and docs/ Markdown files (docs/wip/ excluded).
+G9 (opt-in, --with-g9) latency probe on the fake target: segment A p95 <= 40 ms; needs a desktop session
+and a GPU, so not on hosted CI runners. It opens no USB device.
 G7 (build) and G8 (live goggles) are the lead's and are not run here. Nothing here opens USB
 devices or calls adb against a device. Full output of each gate goes to logs/gates/<gate>.log.
 Exit code 0 only when every selected gate passed.
@@ -35,6 +37,9 @@ def gate_commands(base: str) -> dict[str, list[str]]:
         'G4': [PY, '-X', 'utf8', '-m', 'pytest', '-q', 'tests'],
         'G5': [PY, '-m', 'ruff', 'check', '.'],
         'G6': [PY, '-X', 'utf8', 'scripts/scan_injection.py', '--diff', f'{base}...HEAD'],
+        # G9 is opt-in (--with-g9 or --only G9): needs a desktop session and a GPU, fake receiver only.
+        'G9': [PY, '-X', 'utf8', 'tools/latprobe/latprobe.py', '--target', 'fake', '--seconds', '20',
+               '--max-p95', '40'],
     }
 
 
@@ -78,11 +83,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--only', help='comma list, e.g. G1,G4,LINKS')
     ap.add_argument('--skip', default='', help='comma list of gates to skip')
+    ap.add_argument('--with-g9', action='store_true', help='also run G9 (latprobe, fake target; needs desktop + GPU)')
     ap.add_argument('--base', default='origin/main', help='base ref for G6 (default origin/main)')
     a = ap.parse_args(argv)
 
     cmds = gate_commands(a.base)
-    names = list(cmds) + ['LINKS']
+    names = [n for n in cmds if n != 'G9' or a.with_g9] + ['LINKS']
+    if a.only and 'G9' in a.only.upper().split(','):
+        names = [n for n in cmds] + ['LINKS']
     if a.only:
         names = [n for n in names if n in a.only.upper().split(',')]
     skip = set(a.skip.upper().split(',')) - {''}
