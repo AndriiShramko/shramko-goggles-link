@@ -31,7 +31,8 @@
   (tests use `sl.__version__`).
 - [x] 3. `docs/releases/1.3.1.md`; `docs/STATUS.md` section "What 1.3.1 changes". Issue #48 author: @wolfik958
   (GitHub API). Installer size and SHA-256 not in the notes yet (written after the final build, step 6).
-- [ ] 4. diff of `goggles_usb.py`, `duml.py` since v1.3.0
+- [x] 4. `git diff --stat v1.3.0..HEAD -- orchestrator/goggles_usb.py orchestrator/duml.py`: empty (rc 0, 0 commits);
+  same against `origin/main` (9a1118f). The service-mode path did not change since 1.3.0.
 - [ ] 5. Gates G1-G6 + links, G7 build + `--selfcheck`
 - [ ] 6. Installer record
 
