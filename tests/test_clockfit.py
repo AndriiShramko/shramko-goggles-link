@@ -6,9 +6,13 @@ import os
 import random
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'latprobe'))
+_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(_REPO, 'tools', 'latprobe'))
+sys.path.insert(0, os.path.join(_REPO, 'eyepiece-pc'))
 
-from clockfit import fit_clock, fit_clock_naive  # noqa: E402
+import clockfit  # noqa: E402
+import latency  # noqa: E402
+from latency import ClockProbes, fit_clock, fit_clock_naive  # noqa: E402
 
 OFFSET = 123_456_789
 DRIFT = 2e-6
@@ -54,3 +58,20 @@ def test_naive_fit_over_all_probes_is_caught():
 
 def test_too_few_probes_gives_no_fit():
     assert fit_clock(synthetic(4)) is None
+
+
+def test_latprobe_uses_the_product_fit():
+    assert clockfit.fit_clock is latency.fit_clock
+
+
+def test_probes_trusted_from_twenty_and_to_pc_inverts_offset():
+    probes = synthetic(40)
+    cp = ClockProbes()
+    for p in probes[:latency.TRUST_MIN_PROBES - 1]:
+        cp.add(*p)
+    assert cp.fit() is None
+    cp.add(*probes[latency.TRUST_MIN_PROBES - 1])
+    fit = cp.fit()
+    assert fit is not None and fit.n_used == latency.MIN_BEST
+    t_pc = T0 + 5_000_000
+    assert abs(fit.to_pc(t_pc + true_offset(t_pc)) - t_pc) <= LIMIT_US

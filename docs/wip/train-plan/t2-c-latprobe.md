@@ -128,8 +128,18 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
   segment) is not comparable and is not mixed into our table.
 
 ## Status
-- [x] 1 latprobe fake + G9  - [ ] 2 latency library (early merge with 1)  - [ ] 3 goggles target (launcher probe mode)  - [ ] 4 camera stand
+- [x] 1 latprobe fake + G9  - [x] 2 latency library (early merge with 1; library only, wiring is t2-a's)  - [ ] 3 goggles target (launcher probe mode)  - [ ] 4 camera stand
+- Stage 2 (library): `eyepiece-pc/latency.py` = `ClockFit`, `fit_clock`, `ClockProbes`, `FrameJoin`, `pct`;
+  `ep_protocol.parse_pong` (+ `_PONG`), `ping_msg` already existed; `tools/latprobe/clockfit.py` now
+  re-exports the product's fit (one implementation). Decision: fit trusted from 20 probes (best 5, error
+  <= RTT_min/2); before that the line is `measuring clock (k/20)`. API for t2-a's wiring: `join =
+  FrameJoin()`; per PONG `join.pong(t_pc, t_dev, t_pc_recv)`; per sent AU `join.sent(pts, t_send_us,
+  t_capture_us)` (same PC clock as the ping value); per EP_FRAME `join.frame(parse_frame(p))`; every 3 s
+  `join.stats()` (the four contract-10 keys, None when unknown) and `join.line()`. Suggestion for t2-a:
+  ping at 10 Hz for the first 2 s, then 1 Hz, so the line leaves "measuring clock" after ~2 s.
+  NEG (ep_protocol.py at train-2) OK.
 
 ## Cost notes
 - Stage 1: the module name clash `_paths` cost one run; a grep for flat-module names in eyepiece-pc before naming a helper would have saved it.
 - Stage 1: on the base (train-2) the real fake run (8 s, ddagrab+nvenc) gives A p50/p95 274/340 ms, send 77 fps, so G9 `--max-p95 40` FAILS on the base: expected, the T2 capture work (t2-a) is what has to bring it down. Library `latprobe.measure(pipeline, seconds, target)` in `tools/latprobe/latprobe.py`; `ClockFit` is `tools/latprobe/clockfit.py` (stage 2 moves/imports it into `eyepiece-pc/latency.py`). Own helper is `_lp_paths.py` (a `_paths` name clashes with the product's `eyepiece-pc/_paths.py`). Tests: test_clockfit (naive fit caught, checked by mutation), test_latprobe_analyze (fixture run-small).
+- Stage 2 lib: 9 turns; reading the lane file, contract 10 and ownership in one batched command was the saver; nothing would have been much cheaper.
