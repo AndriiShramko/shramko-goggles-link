@@ -192,3 +192,4 @@ own exit and reads the goggles' state before and after.
 - Gates G3-G6 run (gate runner, about 6 replies): one gates.py run took 4 min 49 s for G4 plus G3 229 s; the
   log stays empty until the end, so polling took several replies. Cheaper: per-gate progress lines in the log.
 - 2d G4 fix (2026-12-02): 6 turns; cheapest part was the ready fix text in the 2b lead request; a full-suite rerun (4.5 min) was the main cost, could be left to the lead. Full suite after fix: 613 passed, 1 skipped.
+- Gate runner G3-G6 after the 2d fix (2026-12-02, about 8 replies): the log stays empty until the end (4 min 41 s G4), so polling with a size check took most turns. Cheaper: per-gate progress lines in gates.py.
