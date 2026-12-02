@@ -28,7 +28,7 @@ Go in this order: switch the goggles off and on; run `--uninstall`; reflash the 
 Not verified. Whether a DJI over-the-air update installs with our folder present has not been tested. Run `--uninstall` first.
 
 ### Why do the goggles' buttons do nothing during the picture?
-During the picture the goggles' own buttons belong to the receiver: the 5D does nothing and the DJI menu gets no presses. **Back** ends the picture: the receiver stops by itself, the goggles return to their own menu, and the program on the PC ends calmly (it does not start the picture again). To show the screen again, start Shramko Goggles Link again. The return after Back is not yet timed on real goggles; expect a few seconds, not an exact number.
+Not yet tried on real goggles: 1.3.1 is checked with test stand-ins only, so this answer says what the receiver is built to do. During the picture the goggles' own buttons belong to the receiver: the 5D does nothing and the DJI menu gets no presses. **Back** ends the picture: the receiver stops by itself, the goggles return to their own menu, and the program on the PC ends calmly (it does not start the picture again). To show the screen again, start Shramko Goggles Link again. The return after Back is not yet timed on real goggles; expect a few seconds, not an exact number.
 
 **Versions 1.2.0 and 1.3.0 did not hold the buttons.** If you pressed the 5D or other buttons during the picture, DJI's hidden menu may have received those presses and changed a setting of the goggles (for example a display or OSD size). The program cannot undo that. Reset it in the goggles' own settings; which menu item holds it is not verified, so look through the display and OSD settings, or reset the goggles' settings to default as DJI describes.
 

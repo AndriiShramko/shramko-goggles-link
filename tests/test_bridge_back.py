@@ -203,3 +203,18 @@ def test_quit_after_a_back_stop_with_a_blind_shell_prints_no_recovery():
     assert dg.BLIND_OK in out
     assert 'did not finish' not in out and 'did not bring' not in out
     assert 'RECOVERY-TEXT' not in out and said == []
+
+
+# -- user pages: no button/Back behaviour sentence ships unmarked before G8 H2-H5 confirm it ------------
+
+BEHAVIOUR = ('belong to the receiver', 'swallows the 5D', 'Back on the goggles ends', 'Back ends')
+
+
+@pytest.mark.parametrize('page', ['README.md', 'docs/warnings.md', 'docs/FAQ.md', 'SECURITY.md'])
+def test_button_behaviour_sentences_carry_the_not_yet_tried_mark(page):
+    """Review b r1 #3. The lead removes the mark (and this test) once G8 H2-H5 confirm it on real goggles."""
+    text = (Path(__file__).resolve().parent.parent / page).read_text(encoding='utf-8')
+    hits = [p for p in text.split('\n') if any(b in p for b in BEHAVIOUR)]
+    assert hits, page
+    for p in hits:
+        assert 'not yet tried on real goggles' in p.lower(), (page, p[:120])
