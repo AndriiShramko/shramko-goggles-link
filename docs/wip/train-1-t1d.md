@@ -90,7 +90,8 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
     the watchdog holds the restore there now). `tests/fake_adb.py`: watchdog 'blocked', state outlives WD_STOP.
     Review file: 1 of 2 fails only on its line `adb.watchdog == 'done'`, which encodes the old state value (rule B
     makes it 'blocked'); with that one word changed both pass
-  - [ ] 12.2 gates: whole `tests/`, ruff, G3
+  - [x] 12.2 gates at `b911e39`: whole `tests/` 267 passed (1:43), ruff all checks passed, G3 rc 0
+    (`window_closed` PASS, no traceback); review files round 2-4 all pass, round 5 as in 12.1
   - [ ] 12.3 live smoke r4/r5: PENDING, a separate stage after the next independent review (no live runs here)
 
 ## 8. Live smoke after the adversary fixes (from source)
@@ -250,3 +251,6 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
   stop/uninstall region again. Cheaper: a short map of stop_receiver's outcomes (who owes the restore after each
   step) in this file. Tests: C:/dev/ggl-wt/review/test_t1d_round4.py (2 FAIL = open, 1 major + 1 minor).
 - round-4 fix t1-d (02.12, ~14 turns): most went to the whole tests/ run (1:43) and G3; the fixes were 7 edits. Cheaper: run tests, ruff and G3 in one command from the start (ruff only as python -m ruff here).
+- round-5 fix t1-d (02.12, ~25 turns): most went to the 7 old tests that pinned the PC's enforcing write or the
+  stop order, and to finding that rule B's word check cannot see a PC permissive-write mismatch. Cheaper: tests
+  that assert "who wrote" (wd_writes vs devmem_writes) instead of exact call lists.
