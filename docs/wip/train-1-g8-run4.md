@@ -111,3 +111,5 @@ The lead ended the two leftover processes (12152 and 12163) by hand at 05:20 aft
 - fix of gate 4 (A-E): most turns went to finding every place that names a return time (FAQ and SECURITY.md were not in
   the brief) and to the slow shell-harness runs (about 80 s each); a list of files that carry user-facing timing would
   have saved two turns.
+- review of the gate-4 fix: most turns went to faking WD_STOP's kill/sleep/state in a shell and to listing every
+  /proc reader by hand; a test helper that runs WD_STOP against a fake /proc with recorded kills would have saved two.
