@@ -48,7 +48,7 @@ SELINUX_PERMISSIVE = 0x01000000
 # selinux_wrote: this session owes the restore to enforcing (it wrote permissive, or found the goggles
 # already permissive at a checked address). unrestorable: permissive at start, address not checkable.
 SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'receiver_started': False,
-           'unrestorable': False}
+           'unrestorable': False, 'buttons': False}   # buttons: this session's bridge runs with -b
 EP_PORT = 42420
 MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
@@ -634,8 +634,10 @@ def push_verified(adb, name, remote, want, log=print):
     return True
 
 
-def deploy(adb, log=print, warn=None):
-    """Install and start the receiver. Order of device commands: read-only model and /vendor checks
+def deploy(adb, log=print, warn=None, buttons=False):
+    """Install and start the receiver. buttons=True (launcher --goggles-buttons, experimental in 1.3.1) starts
+    the bridge with -b: it grabs the goggles buttons and ends on Back; the default starts it as 1.3.0 did,
+    without -b, buttons left to the goggles. Order of device commands: read-only model and /vendor checks
     (rules 2 and 5), end the old watchdog and start this session's one (adversary review: the goggles
     are guarded before anything changes), then the one SELinux write (the restore file for the watchdog
     is written at once), then remount,rw. Any failure or Ctrl+C after the SELinux write undoes it
@@ -690,9 +692,11 @@ def deploy(adb, log=print, warn=None):
         else:
             raise SystemExit('dji_glasses did not come up with the loader')
         log('[6/6] start bridge + forward...')
+        SESSION['buttons'] = bool(buttons)
         adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
-                  'setsid sh -c "exec %s -b -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
-                  % BRIDGE_REMOTE)     # -b: the bridge holds the goggles buttons and ends on Back (lane p131-b)
+                  'setsid sh -c "exec %s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
+                  % (BRIDGE_REMOTE, ' -b' if buttons else ''))
+        # -b only with --goggles-buttons: the bridge holds the goggles buttons and ends on Back (lane p131-b2)
         time.sleep(3)
         listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')
         if not listening:
@@ -1034,6 +1038,10 @@ ENDED_CMD = f'echo pid=$(pidof eyepiece_bridge); tail -n 20 {BRIDGE_LOG} 2>/dev/
 BRIDGE_PID_CMD = 'echo pid=$(pidof eyepiece_bridge)'
 BUTTONS_HELD = ('The receiver on the goggles did not end, so the goggles buttons may stay held: '
                 'switch the goggles off and on to free them.')
+# the same case when this session started no -b (the default); an earlier --goggles-buttons run (or another
+# process) may have left a -b bridge, which this process cannot know: the power cycle ends either
+BRIDGE_LEFT = ('The receiver on the goggles did not end: switch the goggles off and on to end it. If this program '
+               'ran with --goggles-buttons before, the goggles buttons may stay held until then.')
 
 
 def _bridge_pids(out):
@@ -1083,8 +1091,8 @@ def ended_on_goggles(adb, timeout=5, retry_s=1.0, exit_reads=3):
 
 def report_bridge_left(adb, log=print, warn=None, reads=2, wait_s=1.0):
     """After the PC's pkill -9: read (pidof only) whether a receiver still runs; one that outlives `reads`
-    reads wait_s apart (stuck in the kernel, kill -9 cannot end it) holds the goggles buttons until power-off,
-    so the user gets that line once. Never kills again, never raises; doubt (no answer) says nothing."""
+    reads wait_s apart (stuck in the kernel, kill -9 cannot end it) lives until power-off (with -b it also
+    holds the goggles buttons: BUTTONS_HELD, otherwise BRIDGE_LEFT), so the user gets that line once. Never kills again, never raises; doubt (no answer) says nothing."""
     try:
         for i in range(reads):
             if not _bridge_pids(adb.shell(BRIDGE_PID_CMD, timeout=10)):
@@ -1093,9 +1101,10 @@ def report_bridge_left(adb, log=print, warn=None, reads=2, wait_s=1.0):
                 time.sleep(wait_s)
     except Exception:  # noqa: BLE001 - a report only
         return False
-    log('      ' + BUTTONS_HELD)
+    text = BUTTONS_HELD if SESSION.get('buttons') else BRIDGE_LEFT     # buttons are held only with -b
+    log('      ' + text)
     if warn is not None and warn is not log:
-        warn(BUTTONS_HELD)
+        warn(text)
     return True
 
 
