@@ -132,7 +132,17 @@ buttons).
   window, uninstall session) are must-not-act guards: they pass on the base too, so no NEG for them; the NEG
   rests on cases (a), (a2) and (c). NEG (ref `train-131`, files watchdog + SHA256SUMS, `-k "receiver_ended or hung"`):
   `NEG OK`, 3 failed (a, a2, c), 2 passed (the must-not-act guards) on the base.
-- [ ] 2. `-b`, `ended_on_goggles`, `stop_by_watchdog` on `done` + tests, NEG
+- [x] 2. `-b`, `ended_on_goggles`, `stop_by_watchdog` on `done` + tests, NEG. `deploy()` starts
+  `exec <bridge> -b -l /data/local/tmp/eyepiece.log` (log still removed first, so a Back line is this session's).
+  `ended_on_goggles(adb, timeout=5)`: one read-only command `echo pid=$(pidof eyepiece_bridge); tail -n 20
+  <log>`; True only with an empty pid and `Back clicked`/`Back held` in the tail; one retry after 1 s when the
+  pid is empty but no Back line yet (flush race); any exception or an answer without `pid=` -> False.
+  `stop_by_watchdog()`: state `done` at entry -> logs "the watchdog on the goggles had already set their own
+  state back", returns True, sends no stop request (stale `done` after a failed `start_watchdog` is not possible
+  unless its `rm -f` of the state file failed too). New `tests/test_bridge_back.py`: 13 passed; deadman,
+  deploy_guard, stock_restore, uninstall_unfinished_stop, g8r4_review: 142 passed; ruff clean. NEG (ref
+  `train-131`, file `orchestrator/deploy_goggles3.py`): `NEG OK`, 12 failed, 1 passed on the base (the passing
+  one is the "no watchdog -> False" guard).
 - [ ] 2b. only if Q1 = unfixed
 - [ ] 3. docs (repo) ; D2 site branch
 - [ ] G4 (own files + `test_g8r4_review.py`, `test_deploy_guard.py`), G5, G6; review `SHIP`
@@ -140,3 +150,5 @@ buttons).
 
 ## Cost notes
 - Stage 1 (lane b): most turns/time went to the shell-harness runs (173 tests 4m44s, NEG 3m); cheaper: run only test_watchdog_sh.py plus the 2 script-pin files (blind_stop, g8r4) instead of deadman/deploy_guard for a script-only change.
+- Stage 2 (lane b): 9 replies; most turns went to finding a fake-adb helper for a successful `deploy()`
+  (it is `test_deadman.deploy_armed`); cheaper: name that helper in the lane file's style samples.

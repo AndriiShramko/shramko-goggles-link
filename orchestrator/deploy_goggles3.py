@@ -691,7 +691,8 @@ def deploy(adb, log=print, warn=None):
             raise SystemExit('dji_glasses did not come up with the loader')
         log('[6/6] start bridge + forward...')
         adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
-                  'setsid sh -c "exec %s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &' % BRIDGE_REMOTE)
+                  'setsid sh -c "exec %s -b -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
+                  % BRIDGE_REMOTE)     # -b: the bridge holds the goggles buttons and ends on Back (lane p131-b)
         time.sleep(3)
         listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')
         if not listening:
@@ -1026,6 +1027,34 @@ def keep_alive(adb, timeout=3.0):
     return adb.shell(WD_ALIVE, timeout=timeout)
 
 
+BRIDGE_LOG = '/data/local/tmp/eyepiece.log'
+BACK_LINES = ('Back clicked', 'Back held')     # the bridge's own log lines on a Back exit (-b, shipped binary)
+ENDED_CMD = f'echo pid=$(pidof eyepiece_bridge); tail -n 20 {BRIDGE_LOG} 2>/dev/null'
+
+
+def ended_on_goggles(adb, timeout=5, retry_s=1.0):
+    """Contract 2 (p131): True only when no eyepiece_bridge runs AND the tail of its log holds its own Back
+    line, i.e. the user ended the picture with Back on the goggles. Read-only (pidof, tail), never raises;
+    any error or doubt is False (the caller then keeps its old behaviour). deploy removes the log before the
+    bridge starts, so a Back line is this session's. One retry after retry_s when the bridge is gone but
+    its last lines are not in the log yet (exit vs tail race)."""
+    for attempt in range(2):
+        try:
+            out = adb.shell(ENDED_CMD, timeout=timeout)
+        except Exception:  # noqa: BLE001 - contract 2: any error is False
+            return False
+        if not isinstance(out, str) or 'pid=' not in out:
+            return False        # no answer from the goggles (adb timed out or offline)
+        pid_line = next(ln for ln in out.splitlines() if ln.startswith('pid='))
+        if pid_line[4:].strip():
+            return False        # a bridge still runs: not a Back exit
+        if any(b in out for b in BACK_LINES):
+            return True
+        if attempt == 0:
+            time.sleep(retry_s)
+    return False
+
+
 def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
     """The clean stop through the watchdog: the stop request, then up to wait_s for it to report 'done'
     (receiver stopped, stock dji_glasses, /vendor ro, enforcing). The watchdog stays alive all the while,
@@ -1033,7 +1062,13 @@ def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
     watchdog runs or it did not finish."""
     def wd_state():
         return adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip()
-    if wd_state() not in ('watching', 'acting'):
+    first = wd_state()
+    if first == 'done':
+        # start_watchdog clears the state file each session, so 'done' is this session's watchdog: it saw the
+        # receiver end (Back on the goggles, a crash) and already did the whole stop by itself
+        log('      the watchdog on the goggles had already set their own state back')
+        return True
+    if first not in ('watching', 'acting'):
         return False
     request_stop(adb, timeout=10)
     for i in range(int(wait_s)):
