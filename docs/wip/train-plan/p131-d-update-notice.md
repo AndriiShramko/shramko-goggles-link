@@ -115,6 +115,7 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
 
 ## Status
 
+- Feed live (Pages 200/304, jsDelivr 200/304, no redirect); facts and the serial-2 note: `docs/wip/p131-d-feed.md`.
 - [ ] 1. feed parsing and decision + tests, NEG
 - [ ] 2. background check + stub server tests, NEG
 - [ ] 3. start hook + timing/off-switch tests, NEG
