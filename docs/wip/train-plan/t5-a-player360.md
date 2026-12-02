@@ -253,8 +253,8 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
 ## Owner requirement: head-turn latency (2026-12-02, after this plan was written)
 
 The owner set the acceptance numbers for this lane. Head turn to changed picture in the eyepiece (motion-to-photon):
-**target 30 ms, hard maximum 60 ms, ideal 15 ms.** Above 60 ms the 360 player is "absolutely useless" (his words)
-and is not released to users.
+**target 30 ms, hard maximum 60 ms, ideal 15 ms.** Above 60 ms he first called the player "absolutely useless"; the same day he allowed a release above 60 ms
+with a calm notice (see "Owner correction" below).
 
 What this changes in the plan:
 - The lane gets a measured gate, not an estimate: G8 step V-latency on the camera stand (GoPro 240 fps, 4.2 ms per
@@ -268,10 +268,24 @@ What this changes in the plan:
   what the receiver options allow without rebuilding it.
 - Pose prediction (`--predict360-ms auto`) is part of the first release of the lane, not an option for later: it
   is the only PC-side way under about 30 ms. Its error on direction changes is measured in V-latency.
-- If the measured p95 stays above 60 ms with prediction: the lane does not ship; the next step is "late crop on the
+- If the measured p95 stays above 60 ms with prediction: the lane still ships, marked as in development, with the calm notice below; the next step is "late crop on the
   goggles" (render wider, crop by a fresh pose in the receiver). That touches the receiver on the goggles and needs
   its own plan, device-safety adversary and lead decision; it is out of this lane.
 - 15 ms is not promised: encode, USB, decode and one display refresh already take about that much. It is the
   direction for the goggles-side work above.
 - Order with train 2: the stand method of lane t2-c (latency measurement) is reused here; t5-a stage 5 waits for
   t2-a as before.
+
+## Owner correction: above 60 ms the player still ships, with a calm notice (2026-12-02)
+
+The owner, the same day: a result above 60 ms does not block the release. The player then goes out marked as
+still in development, and the program and the docs say so calmly. Requirements for that text (program start of
+the 360 player, README, FAQ, site):
+- say that there is a noticeable delay between a head turn and the picture;
+- say that people who are sensitive to motion sickness had better not try it yet;
+- say that this part is still in development and may get considerably better after the next tests or with the
+  reader's help (link to the issues page);
+- no alarm words, no capitals, no "danger" or "warning" headings; one or two plain sentences;
+- no latency number in the text.
+The stand measurement stays a mandatory G8 step: it decides which text goes out (with or without the notice)
+and what the next work is. Targets stay 30 ms (goal), 60 ms (line for the notice), 15 ms (direction).
