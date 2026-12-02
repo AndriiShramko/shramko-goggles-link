@@ -125,7 +125,12 @@ buttons).
 
 ## Status
 
-- [ ] 1. watchdog rule + harness cases, SHA256SUMS, NEG
+- [x] 1. watchdog rule + harness cases, SHA256SUMS, NEG. Rule `gone` (empty `rx()` two ticks, `seen=1`) sits
+  after the keep-alive rule and before the flowing check (`why=${lost:-the receiver ended on the goggles}`);
+  `act()` waits up to 2 s after `pkill -9` (one WARNING, never loops). 5 new cases in `test_watchdog_sh.py`;
+  watchdog sh/blind_stop/deadman/deploy_guard/g8r4 tests: 173 passed. The two "never fires" cases (deploy
+  window, uninstall session) are must-not-act guards: they pass on the base too, so no NEG for them; the NEG
+  rests on cases (a), (a2) and (c). NEG result: see the commit after this one.
 - [ ] 2. `-b`, `ended_on_goggles`, `stop_by_watchdog` on `done` + tests, NEG
 - [ ] 2b. only if Q1 = unfixed
 - [ ] 3. docs (repo) ; D2 site branch

@@ -4,6 +4,7 @@ Nothing here touches a device. The goggles are a folder:
   proc/net/tcp, proc/<pid>/{cmdline,io,maps}   what the script reads (WD_PROC)
   tmp/                                         /data/local/tmp (WD_TMP)
   sim/                                         the model: pidof lists, init service, memory, mount, calls
+                                               (sim/bridge_hung: pkill -9 leaves the receiver's pid)
   bin/                                         stubs found first on PATH: busybox (pkill, devmem), pidof,
                                                getprop, start, mount, sleep; kill comes through WD_KILL
 `sleep` is the clock: each call is one tick (1 s on the goggles); it runs sim/hook.sh <tick> first, so a
@@ -55,7 +56,7 @@ kill)
     exit 0;;
 busybox)
     case "$1" in
-    pkill) : > "$S/pidof_eyepiece_bridge"; exit 0;;
+    pkill) [ -f "$S/bridge_hung" ] || : > "$S/pidof_eyepiece_bridge"; exit 0;;
     devmem)
         if [ -z "$4" ]; then
             if [ "$2" = "$(cat "$S/addr")" ] && [ "$3" = 32 ]; then cat "$S/word"; exit 0; fi
@@ -175,6 +176,17 @@ def drop_client_at(tick):
     process killed)."""
     return (FLOWING + f'if [ "$1" -ge {tick} ]; then head -2 "$ROOT/proc/net/tcp" > "$ROOT/proc/net/tcp.n"; '
             'mv "$ROOT/proc/net/tcp.n" "$ROOT/proc/net/tcp"; else ' + ALIVE.strip() + '; fi\n')
+
+
+def bridge_gone_at(tick):
+    """The receiver process ends by itself at `tick` (Back on the goggles with -b, a crash) and stays gone."""
+    return (f'[ "$1" -eq {tick} ] && {{ : > "$ROOT/sim/pidof_eyepiece_bridge"; rm -rf "$ROOT/proc/300"; }}\n')
+
+
+def bridge_back_at(tick):
+    """The receiver process is there again from `tick` on (deploy starts it after killing the earlier one)."""
+    return (f'[ "$1" -eq {tick} ] && {{ echo 300 > "$ROOT/sim/pidof_eyepiece_bridge"; mkdir -p "$ROOT/proc/300"; '
+            'printf "rchar: 1000\\n" > "$ROOT/proc/300/io"; }\n')
 
 
 def pc_blocked_at(tick):
