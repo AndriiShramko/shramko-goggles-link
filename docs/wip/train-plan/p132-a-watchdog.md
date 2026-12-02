@@ -148,6 +148,32 @@ form, because this lane adds a write on the goggles.
 t2-s: the log shows the stop, "the earlier receiver has ended", then a normal start); the watchdog log of the
 fresh session shows on which attempt it left the group (tells us whether enforcing lets the write through).
 
+**D7. No change on the goggles after the SELinux write until the watchdog is seen outside the group**
+(2026-12-02 23:20, after review round 1: finding F1 of `C:/dev/ggl-wt/review-t2/w1-r1-adversary.md`; it replaces
+the place of the read in D4 and the sentence of D3 "the window before the move is harmless").
+The watchdog can leave the group only on its first tick after `[1/6]`, and `deploy` went on to `remount,rw`
+without waiting; a goggles that leave service mode in that second would be left as before this lane. So:
+
+- `deploy` calls the read-only `watchdog_cgroup` right after `permissive_guarded` returned True, before the
+  stale-receiver block and before `[2/6]`; nothing between the SELinux write and that read changes the goggles.
+  The call after `[6/6]` is removed: one place.
+- It runs in every `deploy` round (every round starts a new watchdog). Exception: a round after a result
+  `'inside'` in this launcher process does not wait again (one read, no sleep, no second warning).
+- Polling: first read at once, then every 0.5 s, at most `WD_CGROUP_WAIT_S` (5 s) in all. `'outside'` ends the
+  wait at once. `'unknown'` never waits.
+- Unchanged: read-only, never a refusal, never raises, never a PC write; the log and warning texts.
+- Tests: the adversary's `test_f1_watchdog_move_confirmed_before_vendor_rw`
+  (`C:/dev/ggl-wt/review-t2/test_p132-a-watchdog_adversary_r1.py`) moves into
+  `tests/test_watchdog_cgroup_pc.py` (fails on `d3baca8`, passes after); a round after `'inside'` does not
+  wait; `'unknown'` neither delays nor refuses; every round with a new watchdog reads again. NEG as before.
+- Review minors of round 1 go into the same fix: the counts in the user texts (`docs/warnings.md`,
+  `SECURITY.md`, `docs/STATUS.md`) must be the bound the code enforces (one attempt at start plus at most 120
+  on ticks; the write is repeated only while the read-back still shows the old group), and the D3 line
+  `cgroup: not in a known service group` gets an unconditional assertion in `tests/test_watchdog_cgroup.py`.
+- Answers to the stage requests: the re-check on the next tick before an attempt counts as failed matches D3;
+  the directory case (the `-f` test fails first, nothing is written) meets the intent; the NEG command of the
+  plan runs with `--repo C:/dev/ggl-wt/p132-a`.
+
 ## Stages
 
 | # | Stage | Kind | Model | Files | Ready (no goggles) |
