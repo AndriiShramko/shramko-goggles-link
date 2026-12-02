@@ -143,7 +143,21 @@ own exit and reads the goggles' state before and after.
   code). The launcher wraps it as "Setting up the receiver in the goggles failed: ..." plus the off-and-on hint;
   no launcher text change needed. G4 full: 588 passed, 1 skipped (337 s); G5 on changed files clean; G6 0 hard,
   0 notice)
-- [ ] 2b. stale receiver check before `/vendor` is opened, tests, NEG
+- [x] 2b. stale receiver check before `/vendor` is opened, tests, NEG (2026-12-02, d94bf66: helper
+  `_stale_receiver_gone` reads `BRIDGE_PID_CMD` + `ui_state` every 0.5 s for at most 3 s after the kill and
+  `restore_stock_ui`; only a clear `pid=` with no pid and no loop/ours counts as gone, doubt is not gone. Still
+  there: `SystemExit(STALE_LEFT)` inside the existing try, so the existing `stop_receiver` unwind runs; no
+  remount,rw, no push. `tests/test_deploy_stale_bridge.py` 4 passed; NEG OK vs train-2 for the "never dies"
+  case. ruff clean on both files.
+  REQUEST to the lead (file not owned by this lane): `tests/test_stock_restore.py::
+  test_deploy_over_an_earlier_receiver_stops_it_before_remount_rw` now fails, because `tests/fake_adb.py`
+  answers `''` (doubt, fail-closed refusal) to `echo pid=$(pidof eyepiece_bridge)`. Fix: in `FakeAdb._ui`, before
+  `if cmd == 'start dji_glasses':`, add `if cmd == 'echo pid=$(pidof eyepiece_bridge)': return 'pid=\n'`
+  (a real shell always prints the `pid=` line). Checked locally, then reverted: 225 passed across
+  test_stock_restore, test_deploy_guard, test_bridge_back, test_bridge_left_after_buttons_run, test_buttons_flag,
+  test_deadman, test_blind_stop, test_deploy_stale_bridge, test_deploy_callers_keepalive, test_model_gate_text.
+  G8 live item: start the program while an earlier receiver runs; the log shows the kill, "the earlier receiver
+  has ended" and a normal start)
 - [ ] 2c. receiver metrics switch `SHRAMKO_RX_METRICS=1`, tests, NEG
 - [ ] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
 - [ ] 3. live run: reproduction attempt, display queue depth
@@ -156,3 +170,5 @@ own exit and reads the goggles' state before and after.
   source index in agent-map, and timestamps on every launcher log line.
 - Stage 2 (opus, ~10 replies): the full G4 run (5.6 min) was the costliest step; a "G4 own tests" file list per
   stage in the lane file would let a worker skip the whole suite.
+- Stage 2b (opus, ~15 replies): a 5-min related-test run (test_watchdog_sh dominates) found a fake_adb gap in a
+  file this lane does not own. Cheaper: list in the lane file which shared fixtures a stage may extend.
