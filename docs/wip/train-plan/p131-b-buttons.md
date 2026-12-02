@@ -130,7 +130,8 @@ buttons).
   `act()` waits up to 2 s after `pkill -9` (one WARNING, never loops). 5 new cases in `test_watchdog_sh.py`;
   watchdog sh/blind_stop/deadman/deploy_guard/g8r4 tests: 173 passed. The two "never fires" cases (deploy
   window, uninstall session) are must-not-act guards: they pass on the base too, so no NEG for them; the NEG
-  rests on cases (a), (a2) and (c). NEG result: see the commit after this one.
+  rests on cases (a), (a2) and (c). NEG (ref `train-131`, files watchdog + SHA256SUMS, `-k "receiver_ended or hung"`):
+  `NEG OK`, 3 failed (a, a2, c), 2 passed (the must-not-act guards) on the base.
 - [ ] 2. `-b`, `ended_on_goggles`, `stop_by_watchdog` on `done` + tests, NEG
 - [ ] 2b. only if Q1 = unfixed
 - [ ] 3. docs (repo) ; D2 site branch
@@ -138,3 +139,4 @@ buttons).
 - [ ] G8 (lead): `getevent -l` log on event0, event2, event3 for the whole live session; H6/H7 by the owner (no ship without them)
 
 ## Cost notes
+- Stage 1 (lane b): most turns/time went to the shell-harness runs (173 tests 4m44s, NEG 3m); cheaper: run only test_watchdog_sh.py plus the 2 script-pin files (blind_stop, g8r4) instead of deadman/deploy_guard for a script-only change.
