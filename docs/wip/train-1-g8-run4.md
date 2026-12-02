@@ -128,3 +128,47 @@ The lead ended the two leftover processes (12152 and 12163) by hand at 05:20 aft
 - adversary round on the gate-4 fix: most turns went to the full suite (about 110 s, run twice) and to fitting the
   separator pattern to a regex in the adversary's test (\S+ rules out a space, so `sh?/path` instead of `sh\ /path`); a
   note in the brief that shell patterns are parsed by tests as one word would have saved one turn.
+- live smoke of the gate-4 fix: most turns went to the probe's stress part, which kills its own shell on the goggles'
+  mksh (rc 143 after `kill $g; wait`), and to looking for the eyepiece in a camera frame that no longer shows it; a
+  stress part that waits for its generator instead of killing it, and a re-aimed camera, would have saved four.
+
+## Live smoke of the gate-4 fix (from source, HEAD `03c844e`), 02.12 05:51-05:59
+
+Found before (05:51:59): no ShramkoGogglesLink process, no lock, `getenforce` "Permission denied" (= enforcing), svc
+running, no bridge, `/vendor` ro, no watchdog process, watchdog state `done` (log ends "done" 05:05:19), no `tr` and no
+`sh` of ours in `ps`. Only one ADB device: `987654321ABCDEF`, `ro.product.device` e3t_zv902 (the Goggles 3; the Integra
+got nothing). Lock taken 05:51, removed 05:59:43. Limit guard: 5-hour window 53 % used.
+
+Helpers in `U:/Temp/goggles-video/train-1/g8fix-smoke/tools/`: `live.py` (copied unchanged from `t1d-r4/`), `step.py`
+(pointed at `C:/dev/shramko-goggles-link/shramko_goggles_link.py`; the `typein` of "yes" removed because the first
+start asks nothing), `chk.py` (read-only state + `ps -A -o PID,PPID,S,TIME,ARGS` leftover check: any `tr`, any `sh`
+whose command line names natartos, pidof or eyepiece, anything else naming natartos/eyepiece_bridge). The program was
+started as `conhost python -X utf8 shramko_goggles_link.py [--uninstall]`. Ctrl+C was delivered by `step.py ctrlc`,
+which runs `live.py ctrlc` as a detached process (AttachConsole + GenerateConsoleCtrlEvent CTRL_C; `ctrlc.txt`:
+attach=1 sent=1); the window close by `live.py close` (WM_CLOSE). Evidence: `state.log`, `ps-<step>.txt`, program
+logs `run-20261202-055451/055607/055708/055734.log`, probe outputs `01*.txt`.
+
+**Probe P** (`probe_readers.sh` sent to the goggles' shell, `01-probe.txt`): toybox 0.7.6-android; `cat_cmdline ENDS`,
+`cat_environ ENDS`, `grep_maps ENDS`, `tr_cmdline SPINS state=R (ended by the probe)` (the old defect, on purpose),
+`read_io ENDS`, `glue_sleep GLUED`. The probe's stress part never printed its lines: its shell got SIGTERM right after
+`kill $g; wait` of the first stress (rc 143, traced in `01e-probe-stress-trace.txt`; all 50 `pidof sh` runs had ended
+in about 4 s). It is a fault of the probe tool, not of the product. Rerun in the same form with a generator that is
+waited for instead of killed (`tools/probe_stress_v2.sh`, `01f-probe-stress-v2.txt`): `pidof_sh`, `busybox_pkill`,
+`ps_read` each "done 50 runs spun=0"; leftovers: only the listing `ps` itself. `ps` after the probe: no `tr`, `sleep`,
+`pidof`, `cat` or `busybox` left. Read-only listing (`02-graphics-ls.txt`): `/dev/graphics`, `/dev/fb*` and
+`/system/bin/screencap` do not exist.
+
+| Step | What happened | State after (read-only) | Leftovers |
+|---|---|---|---|
+| A: stream, WM_CLOSE | picture confirmed 18 s after the start (Permissive, ours, watchdog, 1 client); window closed 05:55:23, all gone after 1.1 s | +12 s (05:55:35) and +32 s: Enforcing, svc running, stock `dji_glasses`, no bridge, `/vendor` ro, no watchdog process, `wd_state=done` | 0 and 0 |
+| B: start again, Ctrl+C | picture in 18 s; Ctrl+C 05:56:42, gone after 6 s; "the watchdog on the goggles stopped the receiver ...", "reads enforcing; nothing written", "Stopped."; RECOVERY lines: 0 | +8 s: Enforcing, svc running, stock, no bridge, ro, `wd_state=done` | 0 |
+| C: `--uninstall` (tasklist: no run of ours alive) | gone after 10 s; watchdog watching, permissive after 0.1 s, `/vendor` ro again, watchdog did the stop, "reads enforcing; nothing written", UNINSTALL_DONE text ("Uninstall finished: the receiver files were removed from the goggles."); RECOVERY 0 | Enforcing, svc running, stock, no bridge, ro, no watchdog; `/vendor/natartos`: no such file; `/data/local/tmp`: only `usb_away.*` (not ours) | 0 |
+| D: fresh deploy, 60 s of picture, Ctrl+C | "[3/6] push loader + mods + bridge + inject (verified)", picture in 20 s; +60 s still Permissive/ours/`wd_state=watching`/1 client; Ctrl+C 05:59:00, gone after 7 s; watchdog did the stop, PC "reads enforcing; nothing written", RECOVERY 0 | +8 s and end (05:59:42): Enforcing, svc running, stock `dji_glasses`, no bridge, `/vendor` ro, no watchdog process, `wd_state=done` | 0 and 0 |
+
+Result: PASS. No `tr` and no `sh` of ours survived any stop; the goggles were left in the normal after-quit state.
+
+Not verified: the camera look. The fresh frame (`fresh-full.png`, `tools/A-streaming.png`) shows the monitor and a
+green LED but no eyepiece picture after the camera moved, so the picture is taken from the program's "picture
+confirmed" and the goggles' state, not from the camera. On the monitor a Windows Firewall question for `adb.exe`
+("allow public and private networks") was open during the whole run; it was not touched, and ADB over USB worked.
+
