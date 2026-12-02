@@ -128,6 +128,7 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
   segment) is not comparable and is not mixed into our table.
 
 ## Status
+- [x] SHIP: reviewed head 3ae90e03ac46929e8c2267e45ab59f8c936d01cc; review files review-t2/ca-r1-review.md; live notes: none
 - [x] 1 latprobe fake + G9  - [x] 2 latency library (early merge with 1; library only, wiring is t2-a's)  - [ ] 3 goggles target (launcher probe mode)  - [ ] 4 camera stand
 - Stage 2 (library): `eyepiece-pc/latency.py` = `ClockFit`, `fit_clock`, `ClockProbes`, `FrameJoin`, `pct`;
   `ep_protocol.parse_pong` (+ `_PONG`), `ping_msg` already existed; `tools/latprobe/clockfit.py` now
@@ -165,4 +166,5 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
 - Gate run G4,G5,G6,G9 (2026-12-02, third time): tree unchanged since 93d062c (diff = status file only), so G4 (8 min) was carried, not re-run; G5, G6 PASS and G9 re-run 349.1 ms p95 (limit 40, known t2-a item). Cheaper: a gate runner that skips gates whose input hash is unchanged since the last PASS.
 - Gate fix G9 second time (4 turns): only checking whether t2-a's Pipeline had landed; the workflow should not dispatch a G9 fix to t2-c while a known t2-a dependency is open (gate it on capture_base existing on train-2).
 - Gate run G4,G5,G6,G9 after 3470d66 (2026-12-02, 6 turns): G4 294.8 s, G5/G6 PASS, G9 FAIL p95 201.2 ms (limit 40, known t2-a item); the most turns went to the resume read of the status file and a background wait loop (Monitor tool not available here); a gate runner that prints the status-file gate state up front and an in-process wait would have cut it.
+- SHIP record (2026-12-02, 3 turns): the review file had to be found by path and read in full; a SHIP line in the status file that names the review file and the reviewed head made the record one batched command.
 - Gate run G4,G5,G6 (2026-12-02, 4 turns): G4 331.6 s, G5/G6 PASS, G9 not in this run; the resume read and one foreground run with the log tail took most turns; a gate runner that carries G4 when the tree is unchanged since the last PASS would have saved the 5.5 min.
