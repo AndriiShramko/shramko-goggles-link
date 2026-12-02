@@ -85,7 +85,7 @@ python shramko_goggles_link.py
 
 The launcher detects the goggles, enables the USB-debug path, installs the receiver and starts streaming. Full agent/developer walkthrough: [AGENT_SETUP.md](AGENT_SETUP.md). You can check the Windows sender on its own, without goggles, with `python eyepiece-pc/selftest.py`.
 
-**Buttons and Back** (1.3.1, not yet tried on real goggles): during the picture the goggles' buttons belong to the receiver (the 5D does nothing). Back on the goggles ends the picture and returns the goggles to their own menu; start the program again to show the screen. Run one window per PC. 1.2.0/1.3.0 users: presses during the picture may have changed DJI settings; see [docs/FAQ.md](docs/FAQ.md). 
+**Buttons and Back** (1.3.1, not yet tried on real goggles): during the picture the goggles' buttons belong to the receiver (the 5D does nothing). Back on the goggles ends the picture and returns the goggles to their own menu; start the program again to show the screen. Run one window per PC. If you used 1.2.0 or 1.3.0, presses during the picture could have changed DJI settings; see [docs/FAQ.md](docs/FAQ.md). 
 
 **Reset:** power-cycle the goggles to end the root session; close the program, then run `python shramko_goggles_link.py --uninstall` to remove the files the program put on the goggles. Details and the recovery order: [docs/warnings.md](docs/warnings.md#what-stays-and-how-to-remove-it) and [SECURITY.md](SECURITY.md).
 
