@@ -30,7 +30,7 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
   - [x] 9.3 restore file before the SELinux write
   - [x] 9.4 keep-alive only while the main loop progresses
   - [x] 9.5 gates (tests, ruff, G3, review file), then live smoke r3 (PASS; one live finding fixed in `8a81b5c`)
-- [ ] 10. Third adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round3.py`)
+- [x] 10. Third adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round3.py`)
   - [x] 10.1 (major, real) `--uninstall` removed `natartos_watchdog.*` even when `stop_receiver` had failed (adb hiccup
     in model_gate / wd_state / VendorRefused): the rm of the pid file makes a living watchdog exit without acting,
     goggles stay permissive, UNINSTALL_DONE printed. Fix: `stop_receiver` returns True only when every step ran and
@@ -39,11 +39,9 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
     watchdog exits without acting. Test `tests/test_uninstall_unfinished_stop.py` (4; NEG OK vs `8c67261`: 3 fail).
     Whole `tests/` 253 passed, ruff clean, review file 3 passed
   - [x] 10.2 G3 (`scripts/simulate_waiting.py`): `window_closed` PASS
-  - [ ] 10.3 live smoke r4 (evidence `U:/Temp/goggles-video/train-1/t1d-r4/`): NOT RUN 02.12 00:23 — limit guard
-    (5-hour window 87 % used, reset 02:50 local). Next worker: run it after the reset with the steps of the task
-    (stream + WM_CLOSE, restart + Ctrl+C, `--uninstall`, one minute + Ctrl+C), helpers in `t1d-r2/`, `t1d-r3/`;
-    record a fresh camera frame and a new eyepiece region first (framing moved 22:30)
-- [ ] 11. Fourth adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round4.py`)
+  - [x] 10.3 live smoke r4 at `ea4e313` (evidence `U:/Temp/goggles-video/train-1/t1d-r4/`), 02.12 03:40-03:46:
+    PASS on the goggles' read-only state, all four steps (table "Live smoke r4" below); camera not usable (see there)
+- [x] 11. Fourth adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round4.py`)
   - [x] 11.1 (major, real) after the watchdog's stop (`stop_by_watchdog` True) whose enforcing write did not read
     back (it still reports 'done'), `restore_enforcing` read permissive and wrote the byte again: two writers, a
     write after a mismatch. Fix (single-writer rule, no new state or file): `stop_receiver` calls
@@ -61,8 +59,8 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
     + RECOVERY. Tests in `tests/test_single_writer.py` (2 more; NEG OK vs `527ffa2`: 2 fail)
   - [x] 11.3 gates: whole `tests/` 257 passed (1:43), ruff all checks passed, G3 rc 0 (`window_closed` PASS, no
     traceback), review file `test_t1d_round4.py` 2 passed
-  - [ ] 11.4 live smoke r4: PENDING, a separate stage after the next independent review (no live runs here)
-- [ ] 12. Fifth adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round5.py`), lead's rules A and B
+  - [x] 11.4 live smoke r4: PASS, see 10.3
+- [x] 12. Fifth adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round5.py`), lead's rules A and B
   - [x] 12.1 (major, real) the watchdog acted on its own timer (PC asleep, cable out and back) and its write did
     not read back; state 'done' before the quit, `stop_by_watchdog` False, the PC wrote the byte again. Fix by
     the lead's rules instead of the reported path only:
@@ -92,7 +90,7 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
     makes it 'blocked'); with that one word changed both pass
   - [x] 12.2 gates at `b911e39`: whole `tests/` 267 passed (1:43), ruff all checks passed, G3 rc 0
     (`window_closed` PASS, no traceback); review files round 2-4 all pass, round 5 as in 12.1
-  - [ ] 12.3 live smoke r4/r5/r6: PENDING, a separate stage after the next independent review (no live runs here)
+  - [x] 12.3 live smoke r4/r5/r6: PASS, see 10.3 (one run at `ea4e313` covers rounds 3-6)
 - [x] 13. Sixth adversary round (review file `C:/dev/ggl-wt/review/test_t1d_round6.py`), lead's direction
   - [x] 13.1 (major, real) rule B was read before the old watchdog's stop: its mismatch during take_guard left
     'blocked', start_watchdog removed it, the new session adopted the permissive word and its watchdog wrote the
@@ -103,6 +101,29 @@ Live helper (not in git): scratchpad `live.py` (read-only state lines, camera cr
     NEG OK vs `3c071d2`. `tests/test_deploy_guard.py::test_uninstall_exact_command_list`: the state read now
     follows WD_STOP (order only). Gates: whole `tests/` 268 passed, ruff on the 3 touched files all checks passed
     (same as before), G3 rc 0 (`window_closed` PASS, 0 tracebacks), review round 6: 2 passed
+
+## Live smoke r4 (from source, HEAD `ea4e313`), 02.12 03:40-03:46
+
+Found before (03:40:10): no ShramkoGogglesLink process, no lock, Enforcing, svc running, stock `dji_glasses`, no
+bridge, `/vendor` ro, no watchdog process (watchdog log ends "done" 23:47:03). Lock taken 03:40, removed 03:45:50.
+Only the Goggles 3 on USB (`--selfcheck`: Goggles3-753XN9N702FSPF, "Other DJI devices on USB: none"). Helpers:
+`live.py`, `typein.py` (copied from `t1d-r3/`) and `step.py` in the evidence folder; the program started as
+`conhost python -X utf8 shramko_goggles_link.py [--uninstall]` (no other options). Ctrl+C was delivered by
+`live.py ctrlc` run as a detached process (AttachConsole + GenerateConsoleCtrlEvent CTRL_C; `ctrlc.txt`:
+attach=1 sent=1); WM_CLOSE by `live.py close`. State lines: `state.log`; program logs `run-20261202-0341*.log` to
+`run-20261202-034357.log` under `%LOCALAPPDATA%/ShramkoGogglesLink/logs`.
+
+| Step | What happened | State after (read-only) |
+|---|---|---|
+| A: stream, WM_CLOSE | picture 12 s after the start (Permissive, ours, watchdog watching, 1 client); program gone 1.0 s after WM_CLOSE ("the window was closed: asked the goggles to return", exit after 0.1 s) | +10 s and +30 s: Enforcing (at +30 s `getenforce`: permission denied = enforcing), svc running, stock `dji_glasses`, no bridge, `/vendor` ro, no watchdog process, `wd_state=done` |
+| B: start again, Ctrl+C | picture in 12 s; gone 6 s after Ctrl+C; "the watchdog ... set their own state back", "reads enforcing; nothing written", "Stopped."; RECOVERY lines in the log: 0 | +8 s: Enforcing, svc running, stock, no bridge, ro, no watchdog process |
+| C: `--uninstall` | gone after 3 s; watchdog watching, one permissive write, `/vendor` ro again, watchdog restored, "reads enforcing; nothing written", UNINSTALL_DONE text ("Uninstall finished: the receiver files were removed") | Enforcing, svc running, stock, no bridge, ro, no watchdog; `ls -d /vendor/natartos`: no such file; `/data/local/tmp`: only `usb_away.*` (not ours) |
+| D: fresh deploy, 60 s of picture, Ctrl+C | "[3/6] push ... (verified)", picture in 14 s (ddagrab + h264_nvenc 100 fps); +60 s still Permissive/ours/watching/1 client; gone 7 s after Ctrl+C; watchdog did the stop, PC "reads enforcing; nothing written", RECOVERY 0 | +8 s and end (03:45:40): Enforcing, svc running, stock `dji_glasses`, no bridge, `/vendor` ro, no watchdog process |
+
+Camera: not usable in this run. Fresh frames (`fresh-frame.png`, `fresh-bright.png`, `A-stream-full.png`) show
+the monitor only; the eyepiece is not in the frame, neither on the stock screen nor while streaming, so no new
+region was saved and no camera look counts. The goggles' picture is confirmed by the program log and the state
+lines only.
 
 ## 8. Live smoke after the adversary fixes (from source)
 
@@ -266,3 +287,6 @@ readable (`rchar` grows while frames arrive); the bridge logs `client disconnect
   that assert "who wrote" (wd_writes vs devmem_writes) instead of exact call lists.
 - round-6 review t1-d (02.12, ~14 turns): most went to reading take_guard/stop_by_watchdog/start_watchdog together to see the order of the 'blocked' read against the old watchdog's stop. Cheaper: a who-owes-the-restore table per take_guard step in this file. Tests: C:/dev/ggl-wt/review/test_t1d_round6.py (2 FAIL = open, 1 major).
 - round-6 fix t1-d (02.12, ~10 turns): most went to the whole tests/ run (2 min, twice: one exact call-list test pinned the old order). Cheaper: grep the tests for the moved command before the first full run.
+- live smoke r4 t1-d (02.12 03:40, ~17 turns): most went to finding the eyepiece in the camera frame (it is out of
+  frame now) and to the helper sequencing. Cheaper: a committed `tools/live/` with one `smoke` command running all
+  four steps, and a camera re-aim before the next live stage.
