@@ -1,0 +1,122 @@
+# P131-B buttons: goggles buttons no longer reach DJI's hidden menu during the picture
+
+Branch `p131-b-buttons` from the 1.3.1 base on `main`. Read `p131-00-common.md` first (contract 2 is yours to
+provide, contract 4 gives your docs wording, Q1 decides stage 2b) and `00-common.md` (device-safety rules).
+Code read: `train-1` `5b8c76b`. Cause analysis: vault note "Shramko Goggles Link — крупный OSD после сеанса (разбор
+02.12)", sections "Кандидаты по вероятности" (candidate 1) and "Линия buttons (1.3.1)".
+
+## Goal
+
+- The bridge runs with `-b`: it grabs `gpio_keys` and `omc_keys` (`EVIOCGRAB`), swallows the 5D, and ends itself on
+  a short Back click or Back held 1.5 s (ignored the first 2 s). DJI's hidden menu gets no presses while our
+  receiver runs (candidate 1 of the large-OSD report).
+- Back = a normal stop, on both sides: the watchdog sees the bridge gone and brings the stock state back at once;
+  the PC sees `GogglesLost`, asks `ended_on_goggles(adb)` (contract 2) and ends calmly with rc 0 (lane A prints
+  `BACK_STOPPED`), never redeploys, never prints RECOVERY.
+- Docs of the train: buttons and Back, one copy per PC (texts of contract 4), the getenforce note (D3), and the site
+  hint cards (D2, site repo, text only).
+
+## Non-goals
+
+- Forwarding any button to DJI or to the PC (the bridge forwards nothing; changing the binary is out of scope: no
+  rebuild of `eyepiece_bridge`, its sha in `SHA256SUMS.txt` stays).
+- Undoing settings a 1.2.0/1.3.0 user already changed by blind presses (docs tell how to reset them).
+- Launcher code: the Back branch in `stream_rounds`, READY text and notices are lane A's (contracts 2 and 4).
+
+## Entry points (5b8c76b)
+
+| What | Where |
+|---|---|
+| Bridge start (no `-b` today) | `orchestrator/deploy_goggles3.py` `deploy()`, step `[6/6] start bridge + forward` (`setsid sh -c "exec %s -l /data/local/tmp/eyepiece.log"` with `BRIDGE_REMOTE`) |
+| Every bridge kill | `deploy()` (earlier receiver; step 5), `stop_receiver()`, `uninstall()`: `busybox pkill -9 eyepiece_bridge`; watchdog `act()` |
+| PC stop through the watchdog | `deploy_goggles3.stop_by_watchdog()` (returns False and logs "did not finish the stop" when the state is already `done`), `stop_receiver()`, `restore_stock_ui()` (defect E path), `restore_enforcing()` |
+| Watchdog loop and rules | `goggles-mods/dist/natartos_watchdog.sh`: `rx()` (`pidof eyepiece_bridge` + `/proc/<pid>/io`), `clients()`, main `while` loop (rules: keep-alive, stop file, stall, no client, grace), `act()`; harness `tests/watchdog_harness.py`, tests `tests/test_watchdog_sh.py`, `tests/test_g8r4_review.py` |
+| PC side of a lost link | `eyepiece-pc/eyepiece_pc.py` raises `GogglesLost` ("the goggles stopped answering (connection closed)") in its reader; launcher `stream_rounds()` (lane A) |
+| Bridge behaviour with `-b` (binary strings, natartos `f51ba1d` `mods/eyepiece/bridge/eyepiece_bridge.c`) | log lines `back: buttons grabbed (gpio_keys%s)`, `back: key %s at +%.2f s`, `Back clicked` / `Back held` + `exiting`, `back: grab %d failed: %s`, `back: cannot open gpio_keys: %s`; on-screen text `PRESS BACK TO EXIT` (waiting screen); option `-b  exit on Back key (menu launches)` |
+| Docs | `README.md` (Status line, usage), `docs/warnings.md` (sections "What the program does on the goggles", "How the goggles get back to normal"), `docs/FAQ.md`, `SECURITY.md`, `docs/STATUS.md`, `docs/agent-map.md` |
+
+## Device-safety analysis
+
+How this lane could harm or strand the goggles: (1) the bridge holds the buttons; if it lives on after the session
+(PC gone, PC not noticing Back, a hung bridge), the user has no 5D and no Back in the DJI menu; (2) if the power key
+sits on `gpio_keys`, a grab could swallow a power-off by button (not known from code: power is most likely handled
+by the MCU, verified only by G8 H6/H7); (3) a Back exit the PC reads as "goggles lost" would redeploy at once and
+trap the user in the receiver; (4) a new watchdog rule that fires during deploy (bridge killed and restarted on
+purpose) would undo a deploy half way; (5) a stop path that misreads the watchdog's finished stop prints the
+RECOVERY text (reflash!) on a healthy stop (run 5 defect E).
+
+**Invariant (rule): the goggles' buttons belong to the goggles whenever no PC session is actively showing the
+picture; every way our bridge ends (Back, crash, kill, PC gone) leads to the stock `dji_glasses` through the
+watchdog within seconds, without waiting for the PC; the PC only reads and confirms.** Consequences: the watchdog
+acts on "bridge gone" only after a PC client was seen in its own session (never during deploy); the PC never
+restarts a receiver after a Back exit; a bridge that survives `kill -9` is logged and reported with the power-cycle
+line (the grab ends with the process or at power-off; no autostart exists, so a power cycle always frees the
+buttons).
+
+## Stages
+
+1. **Watchdog rule "receiver ended"** (think). In `natartos_watchdog.sh`: after `seen=1` (a client was seen), an
+   empty `pidof eyepiece_bridge` on two consecutive ticks -> `why="the receiver ended on the goggles"`; this rule
+   sits after the keep-alive rule and before "never act while frames flow" (no bridge = nothing flows). In `act()`:
+   after `pkill -9`, up to 2 s for `pidof eyepiece_bridge` to be empty; still there -> log "WARNING: the receiver did
+   not end; the goggles buttons may stay held until power-off" and carry on with the restore (never loop). Update
+   `SHA256SUMS.txt`. No `tr` on `/proc` (run 4 defect 1); reuse `rx()` output or one `pidof`.
+   Ready: `tests/test_watchdog_sh.py` new cases through `tests/watchdog_harness.py`: (a) client seen, bridge pid
+   vanishes, keep-alives continue -> `acting: the receiver ended on the goggles` within 3 s, state `done`;
+   (b) no client ever (deploy window), bridge absent then present -> no act; (c) fake `kill -9` leaves the pid ->
+   WARNING line once, restore still runs, state `done`; the existing cases all still pass. Style sample: the
+   existing cases in `tests/test_watchdog_sh.py`.
+2. **Bridge with `-b`, PC reading of a Back stop** (by spec). `deploy()`: `exec %s -b -l ...`. New
+   `ended_on_goggles(adb)` per contract 2 (read-only: `pidof eyepiece_bridge`, `tail -n 20` of `eyepiece.log`;
+   timeout 5 s; any exception -> False). `stop_by_watchdog()`: state already `done` at entry -> log "the watchdog on
+   the goggles had already set their own state back" and return True (the state file is cleared by
+   `start_watchdog` each session, so `done` is this session's).
+   Ready: `tests/test_bridge_back.py` with `tests/fake_adb.py`: deploy's command list starts the bridge with `-b`
+   before `-l`; `ended_on_goggles` True for log tail `Back clicked\n exiting` and no pid; False with a pid, with no
+   Back line, with an adb timeout; `stop_by_watchdog` on `done` returns True with no "did not finish" line. Style
+   sample: `tests/test_stock_restore.py` and `tests/test_uninstall_unfinished_stop.py`.
+   **2b (only if Q1 = unfixed in 1.3.0, think):** `restore_stock_ui()`: when the root shell cannot see any
+   `dji_glasses` but `init.svc.dji_glasses=running` and the watchdog state is `done`, accept as stock (log the
+   reason), no `_recovery`. Ready: fake-adb case of run 5 defect E -> no RECOVERY text, return within 3 s.
+3. **Docs** (by spec). `docs/warnings.md`, `README.md`, `docs/FAQ.md`, `SECURITY.md`: during the picture the
+   goggles buttons are held by the receiver (5D does nothing), Back ends the picture and the goggles return to
+   their own menu; 1.2.0/1.3.0 users: presses during the picture may have changed DJI settings, reset them in
+   Settings (menu item not verified, say so); one copy per PC (contract 4 wording); D3 getenforce sentences in
+   `docs/warnings.md` and `docs/agent-map.md`; `docs/STATUS.md` line. No timing promise beyond what G8 measures
+   (Back -> stock "within a few seconds" until H3 gives a number). D2: site hint cards, branch `p131-d-site` in the
+   site repo, text only (direction: Q5 default).
+   Ready: `tests/test_notices.py`-style grep test is not needed; the reviewer checks every sentence against the
+   code and G8; G6 sign-off for `docs/agent-map.md`.
+
+## Negative controls
+
+- Stage 1: `neg_control.py --repo <worktree> --ref <base> --files goggles-mods/dist/natartos_watchdog.sh
+  goggles-mods/dist/SHA256SUMS.txt -- python -X utf8 -m pytest -q tests/test_watchdog_sh.py -k "receiver_ended or
+  hung"` -> `NEG OK`.
+- Stage 2: `--files orchestrator/deploy_goggles3.py -- python -X utf8 -m pytest -q tests/test_bridge_back.py` ->
+  `NEG OK` (fails on import of `ended_on_goggles` and on the missing `-b`).
+- Case (b) of stage 1 is a "must not act" test: it passes on the base too; it guards against an over-eager rule, so
+  state that in Status instead of a NEG.
+
+## What the adversary reviewer should attack
+
+- Can the "receiver ended" rule fire during deploy, during a redeploy after `GogglesLost`, or during `uninstall`
+  (which kills the bridge while its own watchdog watches)? Note `uninstall()` kills the bridge after `take_guard`;
+  `seen` must be 0 there (no client in an uninstall session) - prove it with a harness case.
+- A Back press in the first 2 s, a Back press while the PC is in an encoder probe (no client for up to 25 s): what
+  does the PC print, does it redeploy?
+- `ended_on_goggles` false positives (an old `Back clicked` line from a previous session: deploy removes
+  `eyepiece.log` before the bridge start - check it still does) and false negatives (log not flushed: bridge exit
+  vs `tail` race; allow one retry after 1 s).
+- `stop_by_watchdog` returning True on a stale `done` after a failed `start_watchdog`.
+- Docs: no promise the code or G8 does not back; menu item names of DJI marked unverified.
+
+## Status
+
+- [ ] 1. watchdog rule + harness cases, SHA256SUMS, NEG
+- [ ] 2. `-b`, `ended_on_goggles`, `stop_by_watchdog` on `done` + tests, NEG
+- [ ] 2b. only if Q1 = unfixed
+- [ ] 3. docs (repo) ; D2 site branch
+- [ ] G4 (own files + `test_g8r4_review.py`, `test_deploy_guard.py`), G5, G6; review `SHIP`
+
+## Cost notes
