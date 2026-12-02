@@ -733,9 +733,12 @@ def deploy(adb, log=print, warn=None, buttons=False):
             raise SystemExit('dji_glasses did not come up with the loader')
         log('[6/6] start bridge + forward...')
         SESSION['buttons'] = bool(buttons)
+        # SHRAMKO_RX_METRICS=1 (exactly) adds -M: the receiver logs "dispout[M]:" push-to-latch and refresh
+        # interval every 3 s (measurement switch for live checks, t2-s stage 2c); any other value: no change
+        metrics = ' -M' if os.environ.get('SHRAMKO_RX_METRICS') == '1' else ''
         adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
-                  'setsid sh -c "exec %s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
-                  % (BRIDGE_REMOTE, ' -b' if buttons else ''))
+                  'setsid sh -c "exec %s%s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
+                  % (BRIDGE_REMOTE, ' -b' if buttons else '', metrics))
         # -b only with --goggles-buttons: the bridge holds the goggles buttons and ends on Back (lane p131-b2)
         time.sleep(3)
         listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')

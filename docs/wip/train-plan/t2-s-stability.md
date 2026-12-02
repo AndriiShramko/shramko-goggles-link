@@ -158,7 +158,16 @@ own exit and reads the goggles' state before and after.
   test_deadman, test_blind_stop, test_deploy_stale_bridge, test_deploy_callers_keepalive, test_model_gate_text.
   G8 live item: start the program while an earlier receiver runs; the log shows the kill, "the earlier receiver
   has ended" and a normal start)
-- [ ] 2c. receiver metrics switch `SHRAMKO_RX_METRICS=1`, tests, NEG
+- [x] 2c. receiver metrics switch `SHRAMKO_RX_METRICS=1`, tests, NEG (2026-12-02: `-M` read first in
+  `_upstream/natartos/mods/eyepiece/bridge`: `eyepiece_bridge.c:673` only sets `EYEPIECE_METRICS`; `dispout.c`
+  127-135 records two timestamps per pop into fixed arrays under the existing mutex, 159-172 sorts at most 512
+  values and logs `dispout[M]:` every 3 s from the push path. No buffer, queue, timing parameter or goggles
+  command changes; cost is a few microseconds of CPU per frame and a qsort every 3 s (not measured). `M` is in the
+  optstring and `EYEPIECE_METRICS` is in `goggles-mods/dist/eyepiece_bridge`. Wiring: exactly `'1'` adds ` -M`
+  after ` -b`; anything else gives the old command. `tests/test_deploy_rx_metrics.py` 21 passed; NEG OK vs
+  train-2 (3 failed on old code). Related: 177 passed (deadman, deploy_guard, bridge_back, stale_bridge,
+  model_gate_text) + test_buttons_flag; ruff clean. REQUEST to the lead: name `SHRAMKO_RX_METRICS=1` in
+  `docs/agent-map.md` as the measurement switch for the stage 3 / t5-a stage 0 live run)
 - [ ] review + device-safety adversary of stages 2, 2b and 2c (one agent, diff under 300 lines)
 - [ ] 3. live run: reproduction attempt, display queue depth
 - [ ] 4. fix of the cause (after stage 1 and the lead's decision)
@@ -172,3 +181,5 @@ own exit and reads the goggles' state before and after.
   stage in the lane file would let a worker skip the whole suite.
 - Stage 2b (opus, ~15 replies): a 5-min related-test run (test_watchdog_sh dominates) found a fake_adb gap in a
   file this lane does not own. Cheaper: list in the lane file which shared fixtures a stage may extend.
+- Stage 2c (opus, ~10 replies): finding a reusable happy-path deploy fixture (`test_deadman.deploy_armed`) and
+  reading the `-M` code took most turns. Cheaper: name the deploy fixture and the receiver source path in agent-map.
