@@ -230,3 +230,29 @@ def test_d8_outside_at_the_first_read_sends_no_nudge_and_a_late_move_is_still_qu
     assert warns == [] and len(out) == 1 and QUIET in out[0]
     assert late.calls.count(dg.WD_CGROUP_NUDGE) == 13 and len(wait_sleeps(clean)) == 13
     assert all(c in (dg.WD_CGROUP_CMD, dg.WD_CGROUP_NUDGE) for c in late.calls)
+
+
+def test_r3_wait_ends_on_the_clock_and_on_a_nudge_that_timed_out(clean, monkeypatch):
+    """Round 3: the bound of the wait is wall time (slow adb answers cannot stretch it past wait_s by more than
+    one read), and a nudge that timed out ends the wait as 'unknown' without the warning."""
+    class Inside:
+        def __init__(self, nudge=''):
+            self.calls, self.nudge = [], nudge
+
+        def shell(self, cmd, timeout=60, check=False):
+            self.calls.append(cmd)
+            return self.nudge if cmd == dg.WD_CGROUP_NUDGE else WD_CGROUP_INSIDE
+
+    now = [1000.0]
+    monkeypatch.setattr(dg.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(dg.time, 'sleep', lambda s: now.__setitem__(0, now[0] + 4.0))   # each step costs 4 s
+    slow, warns = Inside(), []
+    assert dg.watchdog_cgroup(slow, log=lambda *a: None, warn=warns.append) == 'inside'
+    assert slow.calls.count(dg.WD_CGROUP_CMD) == 4, slow.calls      # reads at 0, 4, 8 and 12 s; then the deadline
+    assert warns == [dg.WD_CGROUP_WARN]
+
+    dg.SESSION.update(wd_cgroup=None, wd_cgroup_warned=False)
+    hung, warns, lines = Inside(nudge='adb timed out after 10 s'), [], []
+    assert dg.watchdog_cgroup(hung, log=lines.append, warn=warns.append) == 'unknown'
+    assert hung.calls == [dg.WD_CGROUP_CMD, dg.WD_CGROUP_NUDGE] and warns == []
+    assert len(lines) == 1 and 'could not read' in lines[0]

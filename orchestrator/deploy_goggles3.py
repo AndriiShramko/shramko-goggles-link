@@ -706,7 +706,7 @@ def deploy(adb, log=print, warn=None, buttons=False):
             raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
                              'switched to permissive)')
         # D7: nothing changes the goggles between the SELinux write and this read-only check that the
-        # watchdog left adbd's group (up to 5 s); every round, it started a new watchdog
+        # watchdog left adbd's group (up to 10 s); every round, it started a new watchdog
         watchdog_cgroup(adb, log=log, warn=warn)
         st = ui_state(adb)
         if st['loop'] or st['ours']:     # an earlier run's receiver: its mapped files would keep /vendor rw
@@ -1080,6 +1080,7 @@ def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S, step_s=W
     warned = bool(SESSION.get('wd_cgroup_warned'))
     rounds = 0 if warned else int(round(wait_s / step_s))
     result, why = 'unknown', 'no answer'
+    deadline = time.monotonic() + wait_s      # round 3: the bound is wall time, the step count only caps it
     try:
         for i in range(rounds + 1):
             out = adb.shell(WD_CGROUP_CMD, timeout=10)
@@ -1092,9 +1093,12 @@ def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S, step_s=W
                 result = 'outside'
                 break
             result = 'inside'
-            if i < rounds:
-                adb.shell(WD_CGROUP_NUDGE, timeout=10)      # D8: read-only, see WD_CGROUP_NUDGE
-                time.sleep(step_s)
+            if i >= rounds or time.monotonic() >= deadline:
+                break
+            if 'adb timed out' in (adb.shell(WD_CGROUP_NUDGE, timeout=10) or ''):   # D8: read-only nudge
+                result, why = 'unknown', 'the goggles did not answer in time'    # round 3: no long wait
+                break
+            time.sleep(step_s)
     except Exception as e:     # never a refusal: the stream goes on
         result, why = 'unknown', str(e)[:80]
     SESSION['wd_cgroup'] = result
@@ -1319,7 +1323,7 @@ def uninstall(adb, log=print):
     try:
         if not permissive_guarded(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
-        watchdog_cgroup(adb, log=log)      # D7: nothing more changes until the watchdog is seen outside (or 5 s)
+        watchdog_cgroup(adb, log=log)      # D7: nothing more changes until the watchdog is seen outside (or 10 s)
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         report_bridge_left(adb, log=log)
         restore_stock_ui(adb, log=log)
