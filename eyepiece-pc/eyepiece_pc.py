@@ -69,10 +69,11 @@ FFMPEG_CANDIDATES = [
     os.environ.get('SHRAMKO_FFMPEG', ''),
     r'C:\Program Files\Shutter Encoder\Library\ffmpeg.exe',
     r'C:\ffmpeg\bin\ffmpeg.exe',
-    '/usr/bin/ffmpeg',                # Linux
     '/opt/homebrew/bin/ffmpeg',       # macOS, Homebrew on Apple Silicon
     '/usr/local/bin/ffmpeg',          # macOS, Homebrew on Intel
 ]
+if IS_LINUX:
+    FFMPEG_CANDIDATES.append('/usr/bin/ffmpeg')
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
@@ -792,6 +793,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
     proc = None
+    pan = None
     try:
         sock.sendall(ep.stream_msg(WIDTH, HEIGHT, fps))
         if args.headtrack:
@@ -910,7 +912,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 tail.join(1.0)
                 result['err'] = (result['err'] + ' ' + tail.text()[-800:]).strip()
         stop.set()
-        if locals().get('pan'):
+        if pan is not None:
             pan.stop.set()
         try:
             sock.close()
@@ -1106,6 +1108,11 @@ def parse_args(argv=None):
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)
+    if not IS_LINUX:
+        for flag, used in (('--pan', args.pan), ('--region', args.region),
+                           ('--encoder h264_vaapi', args.encoder == 'h264_vaapi')):
+            if used:
+                p.error('%s is only available on Linux' % flag)
     args.on_stats = print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
     args.on_picture = lambda capture, encoder, fps, stats: print(
