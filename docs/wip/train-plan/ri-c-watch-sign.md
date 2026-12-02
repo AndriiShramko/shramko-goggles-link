@@ -95,9 +95,9 @@ PR to WATCH `main`.
    runs list (public REST, no token) and tells the owner if the newest successful run is older than 2
    hours.
    Ready: `watch/test_alert.py` (no token pattern in any message; three equal failures -> one message;
-   `ALARM` lines start with `ALARM`, `RELEASE OK` lines never do). Live: the lead dispatches `watch.yml`
-   with input `config` pointing at a branch config that names a wrong hash; one `ALARM` arrives (seen in
-   the run log).
+   `ALARM` lines start with `ALARM`, `RELEASE OK` lines never do). Live: nobody but the owner can dispatch
+   in WATCH, so the planted-hash check runs in the throwaway watch repo of the trial (T11): a config
+   naming a wrong hash gives exactly one `ALARM` (seen in the run log).
 3. **SignPath application and code signing policy** (think; the lane prepares, the owner submits).
    `docs/CODE_SIGNING.md` in MAIN: "Free code signing provided by SignPath.io, certificate by SignPath
    Foundation"; roles (committers: `AndriiShramko` and the bot as author of agent changes; reviewer and
@@ -147,7 +147,7 @@ watch/test_check.py` must print `NEG OK`.
 
 1. One week of `watch.yml` on the real site: no `ALARM`/`FAIL` on the honest state; the Monday line
    arrived; the first real release produced exactly one `RELEASE OK`.
-2. The planted-hash dispatch produced exactly one `ALARM`.
+2. Trial T11 showed the planted hash producing exactly one `ALARM`.
 3. After SignPath approval (only if R2 accepted): publisher "SignPath Foundation" on the first signed
    candidate; the site shows the SignPath lines.
 
