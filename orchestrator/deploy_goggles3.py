@@ -1195,7 +1195,9 @@ def main():
     adb = Adb(find_adb(args.adb))
     if not adb.online():
         raise SystemExit('no adb device. Enable ADB first: python goggles_usb.py then enable().')
-    deploy(adb)
+    import deadman                       # the watchdog acts without the keep-alive (defect D, gate 5)
+    deadman.install(adb, active=lambda: deadman.session_active(SESSION))
+    deploy(adb, log=deadman.marking(print))
     if args.no_stream:
         print('Deployed. Start the stream with: python eyepiece-pc/eyepiece_pc.py', flush=True)
         return
@@ -1203,8 +1205,8 @@ def main():
     # In-process so this works both from the dev tree and a frozen build (no
     # python/sys.executable script to relaunch when frozen).
     import eyepiece_pc
-    eyepiece_pc.main(['--source', args.source, '--keyframe-seconds', str(args.keyframe_seconds),
-                      '--headtrack', *rest])
+    deadman.run_stream(eyepiece_pc, ['--source', args.source, '--keyframe-seconds', str(args.keyframe_seconds),
+                                     '--headtrack', *rest])
 
 
 if __name__ == '__main__':

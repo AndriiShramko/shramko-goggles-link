@@ -110,6 +110,27 @@ def progress():
             ka.progress()
 
 
+def marking(log):
+    """log, wrapped so that each line also marks progress (deploy steps of the Mac and CLI entry points)."""
+    def out(*a, **k):
+        progress()
+        return log(*a, **k)
+    return out
+
+
+def run_stream(eyepiece_pc, argv):
+    """eyepiece_pc.main(argv) for the entry points other than the Windows launcher (mac/goggles_link_mac.py,
+    deploy_goggles3.main): the stream loop's stats lines and quiet steps mark progress, so the keep-alive
+    of install() keeps going while the stream runs (gate-5 review: without it the watchdog acts ~90 s in)."""
+    eyepiece_pc.utf8_line_output()
+    args = eyepiece_pc.parse_args(argv)
+    args.on_stats = marking(args.on_stats)
+    args.on_progress = progress
+    total = eyepiece_pc.run(args)
+    print('done: sent %d frames, goggles displayed %d' % (total['sent'], total['shown']))
+    return total
+
+
 class KeepAlive:
     """While active() and the main loop made progress within progress_s, touch() every every_s
     (deploy_goggles3.keep_alive: the watchdog's keep-alive file). The watchdog's no-client and stall timers

@@ -90,12 +90,17 @@ def main():
         return
 
     adb = deploy.Adb(deploy.find_adb(args.adb))
-    if already_deployed(adb):
+    # The goggles' watchdog acts when the keep-alive stops (defect D, gate 5); a receiver left by an earlier
+    # run (already_deployed) has its watchdog too, so this run keeps it alive and stops it on SIGHUP as well.
+    import deadman
+    adopted = already_deployed(adb)
+    deadman.install(adb, active=lambda: adopted or deadman.session_active(deploy.SESSION), log=say)
+    if adopted:
         say('Goggles already set up \u2014 starting video...')
         adb.forward(deploy.EP_PORT)          # ensure the port forward is in place (idempotent)
     else:
         reach_service_mode(adb)
-        deploy.deploy(adb, log=say)
+        deploy.deploy(adb, log=deadman.marking(say))
     if args.no_stream:
         say('Deployed. Stream with: python3 eyepiece-pc/eyepiece_pc.py --headtrack')
         return
@@ -107,7 +112,7 @@ def main():
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, _on_sigterm)
     try:
-        eyepiece_pc.main(['--source', args.source, '--headtrack', *rest])
+        deadman.run_stream(eyepiece_pc, ['--source', args.source, '--headtrack', *rest])
     except KeyboardInterrupt:
         pass
     finally:
