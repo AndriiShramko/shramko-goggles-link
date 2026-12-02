@@ -29,7 +29,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 ## Testing and reports
 
-- [@wolfik958](https://github.com/wolfik958) — Goggles 3 firmware 01.00.1300 works, AMD GPU on Linux.
+- [@wolfik958](https://github.com/wolfik958) — Goggles 3 firmware 01.00.1300 works (1.2.0 on Windows, AMD GPU).
 - [@MrPepon](https://github.com/MrPepon) — N3 logs (#2) that showed 1.2.0 tries the Goggles 3 command on other models; this is why 1.3.0 checks the model first.
 - [@zoladkow](https://github.com/zoladkow) — N3 log on firmware 01.00.1100 (#7).
 - [@Timon-sys](https://github.com/Timon-sys) — N3 on firmware 01.00.0500: the ADB command scan changes nothing, the USB Client mode tip (#7).
