@@ -102,8 +102,36 @@ No ShramkoGogglesLink process. Goggles: Enforcing, `/vendor` ro, stock `dji_glas
   measured.
 - Item 7 from stock mode after a power cycle (no reboot allowed).
 
+## Defect D: the keep-alive rule
+
+Commit 3c47ece (no live run; the live smoke is a later stage after an independent read).
+
+- [x] Rule C in `goggles-mods/dist/natartos_watchdog.sh`: `quiet` = s since the last keep-alive (since the start
+      while none came); no keep-alive for `ALIVE_LOST` s (45, `WD_ALIVE_LOST`) once one was seen, or `GRACE` s (90)
+      if none ever came: act with "no keep-alive from the PC for N s". Evaluated before "never act while frames
+      flow"; when another rule fires in the same second, that rule's reason is logged. Other rules, `rx()`, the stall
+      code, `act` and the SELinux part unchanged. Header and `rx()` comments say that the read counter includes head
+      tracking and the stall rule cannot be relied on.
+- [x] Diagnostic: "keep-alive back after N s" once per gap of 15 s or more ("first keep-alive after N s" when the
+      first one comes 15 s or more after the start).
+- [x] PC side: `eyepiece_pc._run` marks main-loop progress (`args.on_progress`, set by the launcher) before and after
+      each pause frame. Before this, two pause frames that time out (2 x 2 x 20 s, no log line) could stop the
+      keep-alive for up to about 48 s.
+- [x] Checksum of `natartos_watchdog.sh` in `goggles-mods/dist/SHA256SUMS.txt` (6148b781...).
+- [x] Tests: 4 new in `tests/test_watchdog_sh.py`, 1 in `tests/test_keepalive_progress.py`. Old tests whose world has a
+      living PC now send keep-alives too (harness: `ALIVE`, `drop_client_at` stops the keep-alive with the client).
+      25 passed under Git sh and 25 passed with Git's dash as the watchdog shell. Negative controls against b1699d1:
+      NEG OK for both (3 new watchdog tests fail on the old script; the progress test fails on the old eyepiece_pc).
+- [ ] Live: a PC whose adb server is killed with the cable in place must come back about 45 s after the last
+      keep-alive (log: "no keep-alive from the PC for 45 s"). Not run in this stage.
+- Not verified: mksh on the goggles (only Git sh and dash ran here); tick = 1 s plus the loop body, so N in the
+  log counts loop rounds and is at least N real seconds.
+
 ## Cost notes
 
 - g8-run5: most turns went to the item 4 retry (Git Bash turned `/F` into `F:/`) and to reading console output with
   carriage-return stat lines. Exporting `MSYS_NO_PATHCONV=1` in every live helper and a stats-free console copy from
   drive.py would have saved two turns.
+- Defect D fix: most time went to the shell test runs (about 2.5 min per watchdog suite under Git sh, each run of the
+  harness spawns a process per stub call); tracing every keep-alive flow took several reads. A short table of the
+  PC's quiet steps and their worst-case durations in docs/agent-map.md would have saved most of those reads.
