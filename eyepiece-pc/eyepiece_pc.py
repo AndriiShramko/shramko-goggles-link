@@ -34,18 +34,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
 from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
+from flvdemux import NativeDemuxer  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
-ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_videotoolbox', 'libx264']
-ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation']
+ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_videotoolbox', 'libx264', 'native']
+ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation', 'sgl']
 # macOS: Apple's hardware encoder (VideoToolbox) first, then the processor. Screen via AVFoundation.
 ENCODERS = ['h264_videotoolbox', 'libx264'] if IS_MAC else ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
 ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel',
-                 'h264_videotoolbox': 'Apple VideoToolbox', 'libx264': 'processor (x264)'}
+                 'h264_videotoolbox': 'Apple VideoToolbox', 'libx264': 'processor (x264)',
+                 'native': 'ScreenCaptureKit + VideoToolbox (native)'}
 CAPTURES = ['avfoundation'] if IS_MAC else ['ddagrab', 'gdigrab']
+# 'sgl' (macOS only): capture + encode in one native helper (macos-native/sgl-capture), opt-in with
+# --capture sgl. Lower latency than the ffmpeg/avfoundation path - ScreenCaptureKit is not gated by
+# the window compositor the way AVFoundation screen grab is, and each encoded picture arrives
+# length-framed, so it is forwarded at once with no one-frame wait in a raw-stream splitter.
 SOFTWARE_FPS = 50          # x264 on the processor: 50 divides the ~100 Hz panel evenly and is what most PCs keep up with
 ALLOWED_FPS = (50, 100)    # the panel runs about 100 Hz: only 50 and 100 divide it evenly
 
@@ -245,6 +251,27 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
     found = False
     names = _adapter_names()
     for capture in captures:
+        if capture == 'sgl':
+            if source == 'test':
+                log('  skip sgl      : the native helper grabs the real screen, not the test pattern')
+                continue
+            path = sgl_capture_path()
+            if not path:
+                log('  try sgl      + native    : no (not built - run macos-native/build.sh)')
+                if failed is not None:
+                    failed.setdefault('sgl', 'the native helper is not built (macos-native/build.sh)')
+                continue
+            ok, err = sgl_probe(path, display)
+            log('  try sgl      + native    : %s' % ('ok' if ok else 'no (%s)' % (err or 'failed')))
+            if not ok:
+                if failed is not None:
+                    failed.setdefault('sgl', err or 'failed')
+                continue
+            found = True
+            yield 'sgl', 'native'
+            if not want_capture:
+                return
+            continue
         for encoder in encoders:
             fps = SOFTWARE_FPS if encoder == 'libx264' else 100
             if source != 'test' and not want_encoder and not encoder_possible(encoder, names):
@@ -584,6 +611,73 @@ class KeyframeThumbs:
             self.cond.notify()
 
 
+def sgl_capture_path():
+    """Path to the built native macOS capture helper, or None if it is not there."""
+    p = Path(__file__).resolve().parent.parent / 'macos-native' / 'sgl-capture'
+    return str(p) if p.exists() and os.access(str(p), os.X_OK) else None
+
+
+def sgl_command(path, fps, mbit, display, keyframe_s, frames=0):
+    """Command line for the native helper: one process that captures and encodes to stdout (SGLF)."""
+    cmd = [path, '--fps', str(fps), '--bitrate', str(int(mbit) * 1_000_000),
+           '--display', str(display), '--keyint', str(max(1, fps * keyframe_s))]
+    if frames:
+        cmd += ['--frames', str(frames)]
+    return cmd
+
+
+def sgl_probe(path, display, timeout=6.0):
+    """True if the native helper emits a frame record within `timeout` (e.g. Screen Recording is granted)."""
+    try:
+        proc = subprocess.Popen(sgl_command(path, 60, 20, display, 1, frames=2),
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        return False, str(e)
+    deadline = time.monotonic() + timeout
+    buf = b''
+    try:
+        while time.monotonic() < deadline:
+            chunk = proc.stdout.read(4)
+            if not chunk:
+                break
+            buf += chunk
+            if b'SGLF' in buf:
+                return True, ''
+        return False, 'no frame from the native helper within %.0f s (grant Screen Recording?)' % timeout
+    finally:
+        proc.kill()
+        try:
+            proc.wait(timeout=2)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def native_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on_key=None):
+    """Thread: read SGLF records from the native helper, queue each access unit at once.
+
+    Same contract as encoder_reader, but the helper already frames each picture (length-prefixed)
+    and flags keyframes, so there is no splitter and no one-frame wait."""
+    demux = NativeDemuxer()
+    try:
+        while True:
+            chunk = stdout.read(1 << 16)
+            if not chunk:
+                break
+            for au, key in demux.feed(chunk):
+                now = clock()
+                au, cut = strip_filler(au)
+                if key and on_key is not None:
+                    on_key(au)
+                stats['filler_bytes'] += cut
+                if guard.count(now):
+                    fq.pileup = True
+                fq.put((au, pts_clock.next()), key, now)
+    except (OSError, ValueError) as e:
+        stats['reader_err'] = str(e)
+    finally:
+        fq.close()
+
+
 def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on_key=None):
     """Thread: split the encoder output into AUs, strip filler, stamp pts, queue them.
     ``on_key(au)`` gets every keyframe (the idle dim's picture check)."""
@@ -680,10 +774,16 @@ def session(args, ffmpeg, capture, encoder, fps):
     Returns a dict: reason ('lost' = goggles gone, 'ended' = ffmpeg stopped, 'blind' = the
     goggles never displayed a frame), shown, sent, seconds, err.
     """
-    cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
-                          frames=args.frames, encoder=encoder, capture=capture,
-                          zoom=getattr(args, 'zoom', 1.0),
-                          x264_threads=getattr(args, 'x264_threads', 1))
+    if capture == 'sgl':
+        if (getattr(args, 'zoom', 1.0) or 1.0) > 1.0:
+            args.on_stats('note: --zoom is ignored on the native capture path')
+        cmd = sgl_command(sgl_capture_path(), fps, args.mbit, args.display, args.keyframe_seconds,
+                          frames=args.frames)
+    else:
+        cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
+                              frames=args.frames, encoder=encoder, capture=capture,
+                              zoom=getattr(args, 'zoom', 1.0),
+                              x264_threads=getattr(args, 'x264_threads', 1))
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -709,7 +809,8 @@ def session(args, ffmpeg, capture, encoder, fps):
         err_tail = StderrTail(proc.stderr)
         err_tail.start()
         fq = FreshQueue(fps, args.keyframe_seconds)
-        feeder = threading.Thread(target=encoder_reader,
+        reader = native_reader if capture == 'sgl' else encoder_reader
+        feeder = threading.Thread(target=reader,
                                   args=(proc.stdout, fq, PileUpGuard(), stats, PtsClock()),
                                   kwargs={'on_key': getattr(args, 'on_keyframe', None)}, daemon=True)
         feeder.start()
