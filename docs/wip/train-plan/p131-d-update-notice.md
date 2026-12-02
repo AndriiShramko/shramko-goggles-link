@@ -116,10 +116,23 @@ start with the goggles connected: READY time within 2 s of S5's time; the run lo
 ## Status
 
 - Feed live (Pages 200/304, jsDelivr 200/304, no redirect); facts and the serial-2 note: `docs/wip/p131-d-feed.md`.
-- [ ] 1. feed parsing and decision + tests, NEG
+- [x] 1. feed parsing and decision + tests, NEG. `orchestrator/update_notice.py` (parse_feed, validate_feed,
+  decide, version_tuple/is_newer, load_state/save_state (temp + os.replace; missing/corrupt/>16 KB = fresh;
+  cached feed re-validated on load), store_feed, check_due, os_label, 4 texts, FEED_URLS, USER_AGENT);
+  10 fixtures; `tests/test_update_notice.py` 68 passed. NEG base (module absent at `train-131`): NEG OK.
+  NEG (a) `://` filter removed -> `test_link_line_refused` fails: NEG OK. NEG (c) serial rule dropped ->
+  `test_old_serial_is_a_rollback` fails: NEG OK. Notes for stages 2-3: `decide(feed, state, version, os_name,
+  page=, now=)` takes the page and a fake clock as keywords and records what it returns in `state` (caller saves);
+  rollout applies to safety notices too (lead sets 100 for safety); `at_start`/`remember_device`/`check_once`
+  not written yet (launcher's hook logs one `update check: start hook failed` line until stage 3);
+  `'update_notice'` not yet in the spec's hiddenimports (stage 3).
 - [ ] 2. background check + stub server tests, NEG
 - [ ] 3. start hook + timing/off-switch tests, NEG
 - [ ] 4. feed checker tool + tests
 - [ ] G4 (own files), G5, G6; review `SHIP`
 
 ## Cost notes
+
+- Stage 1 worker 02.12, ~12 replies: most went to reading the design and lane file; the module and tests were
+  written in one pass each (one real bug caught: `$` in the version regex accepted a trailing newline). Cheaper:
+  nothing big; a ready mutation-NEG helper (replace string, run one test, restore) in the skill would save a turn.
