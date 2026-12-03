@@ -53,7 +53,7 @@ goggles back by itself instead of streaming into a frozen screen; the tests that
   c2, d fail without the confirmation check. `ruff check` on both files: all passed. Not run: G1-G9, live (not
   confirmed on goggles).
 - [x] 2. keep-alive marks progress only when `shown` grew (deadman helper, tests, NEG; launcher wiring = request R-b1
-  to t3-d), 2026-12-04, commit `COMMIT2` ("t3-b stage 2: keep-alive only on progress"). Code: `orchestrator/deadman.py`
+  to t3-d), 2026-12-04, commit `37e6890` ("t3-b stage 2: keep-alive only on progress"). Code: `orchestrator/deadman.py`
   `stats_progress`, `ShownProgress`, `reset_stats_progress`, `stats_marking`; `run_stream` (Mac, Linux, CLI entry
   points, file of this lane) now wraps `on_stats` with `stats_marking` instead of `marking`. Rules: section "Stage 2"
   below. Tests: `tests/test_deadman_progress.py` 37 passed (real line of live76/sim1; flat, growing, first line 0,
