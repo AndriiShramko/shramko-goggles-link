@@ -107,10 +107,27 @@ Goggles; 60/120 Hz monitors; Edge; logged-in/premium DeoVR quality; YouTube IFra
 
 ## Status
 - [x] Stage 1 browser + CDP: `eyepiece-pc/web360/{__init__,browser,cdp_ws}.py`, `tests/test_web360_cdp.py` (16 tests, 1000 evaluates 0.049 s)
-- [ ] Stage 2 site adapters
+- [x] Stage 2 site adapters: `eyepiece-pc/web360/sites.py` (YouTube, DeoVR direct hook by code shape + image
+  self-check, DeoVR gyroscope fallback, `detect`, `open_adapter`, quality/zoom/fullscreen/gyro switch; conventions
+  `SITE_SIGN`, `HEAD_TO_SITE`, `PoseMap` in one place), `eyepiece-pc/web360/proof.py` (pure Python: PNG decode,
+  FFT, two-stage phase correlation on centre bands; no numpy, the frozen build has none), `tests/test_web360_sites.py`
+  + local page `tests/web360_fixture/` (WebGL equirect sphere, YouTube-like API and DeoVR-shaped render loop with
+  other names). 15 passed + 1 opt-in skipped; with stage 1 31 passed in 89 s.
+  - Local page 960x720 headless, steps yaw/pitch 1,2,5,10,-5,-10: worst error YouTube 0.018 deg, DeoVR direct
+    0.019, DeoVR gyro 0.019 (steps 1,5,10,-10); NEG driver off 0.000 px; NEG pose without hook 0 px; NEG wrong fov
+    fails the self-check; drift 120 s (`GGL_WEB360_LONG=1`, 11129 / 11138 poses) 0.0000 deg both.
+  - Live opt-in (`GGL_WEB360_LIVE=1`, 2026-12-04 00:22, `U:/Temp/goggles-video/web360-tests/live-20261204-002346.json`):
+    YouTube tR8ZtyhSDYw windowed, highres 7680 wide, worst 0.017 deg, NEG 0 px. DeoVR 00ypyv headless: direct hook
+    found and self-check PASSED (5 deg -> 5.009), worst 0.0095 deg, NEG 0; quality 3840p picked; gyro fallback
+    worst 0.045 deg, NEG 0.
+  - For stage 3/5: YouTube must run windowed (headless + paused 8K draws a black canvas); the live DeoVR bar has 6
+    unlabelled buttons ['', '', '', '2160p', '', ''] (paused): buttons are found by the '<n>p' label and place.
+    `HEAD_TO_SITE` = (-1, +1, +1) is NOT confirmed on goggles. Fullscreen (both sites) not exercised by any test.
+    The live harness (test only) rejects the YouTube consent and pauses videos for still pictures; the product does not.
 - [ ] Stage 3 pose pump + session
 - [ ] Stage 4 sender/launcher flag + UI
 - [ ] Stage 5 self-test + latency notice
 
 ## Cost notes
 - Stage 1: 5 steps; the codec/fake-server test was the longest to write; a ready test helper for a fake ws server would be cheaper. Test run is ~29 s (PowerShell process scans in close()).
+- Stage 2: ~35 turns; most went to the correlation (whitening of empty bins, candidate choice by NCC) and three live re-runs (YouTube black canvas headless). Cheaper: a synthetic-shift unit test before the browser tests, and a one-shot live probe that dumps canvas pixel range before measuring.
