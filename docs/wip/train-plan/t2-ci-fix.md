@@ -24,6 +24,16 @@ Brief: `C:/dev/ggl-wt/review-t2/brief17-ci-fix.md`. Worktree `C:/dev/ggl-wt/t2-c
   `vr360_gl_children.fake_gl` to `sl.PLAY360_GL_CHECK` (the child path stays real; NEG OK: the old test fails in
   a clean venv with only pytest+pyusb, as on the runner); `test_parent_dies` skipped off Windows with the reason
   (the guard under test is a Windows job object; a Linux guard is a change of `scripts/gpuload.py`, not mine).
-- [ ] 4. Touched tests and ruff; clean-venv run (CI packages only) of the whole suite.
+- [x] 4. Clean venv with the CI packages only (pytest 8.3.5, pyusb 1.2.1) on the laptop, whole suite on
+  `train-2`: `1 failed, 1080 passed, 9 skipped`, the failure is the play360 test (the windows-runner red,
+  reproduced). Touched tests after the fix, venv and C:/Python313: 7 passed each; test_gates_report 4 passed;
+  ruff clean on all touched files. Not verified locally: the two Linux-only failures (no Linux here) and the
+  ci.yml limits; the next CI run shows them, and any new failure is now named in the step log.
+- Next: the lead runs the gates and the CI. Optional, not mine: a Linux dead-parent guard in
+  `scripts/gpuload.py` (prctl PR_SET_PDEATHSIG) would let test_parent_dies run on Linux again.
 
 ## Cost notes
+
+- Most turns: waiting for the 9.5 min clean-venv suite (two polling loops moved to the background). Cheaper:
+  read the G4.log artifacts first (they named all failures at once) and start the venv run in the background
+  before any editing, with one blocking wait.
