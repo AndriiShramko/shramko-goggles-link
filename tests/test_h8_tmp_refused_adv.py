@@ -61,7 +61,6 @@ def test_hostile_answers_never_build_a_new_command(pidof):
     assert '\x00' not in '\n'.join(body)                                 # NULs dropped from every logged answer
 
 
-@pytest.mark.xfail(strict=True, reason='m2: the summary takes the fingerprint raw, NULs and all')
 def test_summary_has_no_nul():
     summary = dg.tmp_refusal_report(Hostile('1\n'), log=lambda s: None)
     assert '\x00' not in summary
@@ -98,8 +97,31 @@ def test_budget_no_command_starts_after_the_cap(monkeypatch):
     lines = []
     dg.tmp_refusal_report(adb, log=lines.append)
     assert bad == []
-    assert clock['t'] <= dg.H8_BUDGET_S + dg.H8_TIMEOUT_S                  # worst case 70 s, not 60 (finding m1)
+    assert clock['t'] <= dg.H8_BUDGET_S                                   # the last read is cut to the cap (m1)
     assert any('skipped' in ln for ln in lines)
+
+
+def test_answer_lines_are_capped_in_length():
+    class Long(RefusingAdb):
+        def shell(self, cmd, check=False, timeout=60):
+            if cmd.endswith(' 2>&1'):
+                self.calls.append(cmd)
+                return 'Cap' + 'y' * 100_000 + ' /data\n'
+            return super().shell(cmd, check=check, timeout=timeout)
+    lines = []
+    dg.tmp_refusal_report(Long(), log=lines.append)
+    assert lines and max(len(ln) for ln in lines) <= dg.H8_MAX_COLS + 200   # m3: no 100 kB line in the log
+
+
+@pytest.mark.parametrize('err', [
+    'stat failed when trying to push to /data/local/tmp/natartos_watchdog.sh.tmp: Permission denied',
+    "adb: error: failed to copy 'natartos_watchdog.sh' to '/data/local/tmp/natartos_watchdog.sh': "
+    "remote couldn't create file: Permission denied",
+])
+def test_remote_refusal_wordings_still_count(err):
+    adb = RefusingAdb(push_error=err)
+    with pytest.raises(dg.TmpRefused):
+        dg.deploy(adb, log=lambda s: None)
 
 
 @pytest.mark.parametrize('product', ['e3t_zv901', 'wa530', ''])
@@ -166,7 +188,6 @@ def test_enforcing_stays_silent(answer):
 
 # -- finding M1: a PC-side "Permission denied" is blamed on the goggles ------------------------------------
 
-@pytest.mark.xfail(strict=True, reason='M1: take_guard matches Permission denied anywhere in the push error')
 def test_local_permission_denied_is_not_a_goggles_refusal(monkeypatch):
     real = dg.Adb('adb-simulated', serial='S1')
     local = r'C:\Users\Jane\AppData\Local\Temp\_MEI1\goggles-mods\dist\natartos_watchdog.sh'

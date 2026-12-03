@@ -57,7 +57,15 @@ decides between the candidates C1-C6 of h8-plan without asking the person to typ
   (no second `getprop` dump); summary in `rep['h8']`. T8 in `test_deploy_guard.py`
   (`test_scan_report_sends_the_h8_set_and_nothing_else_new`): NEG OK on 79be78b (1 failed). G4 own tests:
   170 passed; `test_launcher_131.py` 25 passed; ruff clean on the 3 changed files.
-- [ ] review + device-safety adversary of the diff: `SHIP`/`HOLD`
+- [x] review + device-safety adversary of the diff: `SHIP` (review 18, M1, M2, m1-m7)
+- [x] fix round on review 18: M1 refusal matched only on the goggles' side (`H8_REMOTE_REFUSAL`: target under
+  `/data/local/tmp/` or adb's "remote ...: Permission denied"); m1 each read's timeout cut to the time left of 60 s;
+  m2 NULs dropped from fingerprint and firmware in the summary; m3 answer lines cut at `H8_MAX_COLS` 300. Both strict
+  xfails now pass; new tests: line-length cap, two remote wordings still `TmpRefused`. Four test files: 141 passed;
+  ruff clean. NEG OK on d451321 (adv file: 3 failed: M1, m2, m3). m1's tightened bound (<= 60) does not fail on the
+  old code with 10 s steps (it lands on 60 exactly): not a negative control. Skipped: m4 (needs `Adb.push`
+  path-prefix rule, widen later), m5 (scan_report order + launcher "lines above" text: t3-d's file), m6 (T5a widening,
+  outside this round's list), m7 (wording note only). R-c1 now says: no merge without it, no retry of `TmpRefused`.
 - [ ] live scenario L1-L4 (lead, under the lock)
 
 ## Entry points (verified with `grep -n` on `origin/main` 79be78b, 2026-12-03; same lines as `081b930`)
@@ -168,6 +176,8 @@ branch, next to `SelinuxWriteMismatch`, `except deploy.TmpRefused as e: raise
 Fatal(deploy.UNINSTALL_TMP_REFUSED_TEXT.format(summary=e.summary)) from e`. Optional: after `--scan-report` the
 line "Send the line above" becomes "Send the lines above" (the H8 block now follows the SELinux line). Test idea for
 t3-d: a fake `deploy` raising `TmpRefused('S')` gives `Fatal` whose text has `S` and no "run this program again".
+Review 18 (M2): lane t3-c must not be merged without R-c1 in the same train, and the launcher must not retry a
+`TmpRefused` round (no "goggles went away" retry, no second read set): without R-c1 the read set can run up to 5 times.
 Requests in: R-b2 from t3-b (state `stuck` in `stop_by_watchdog`, only after t3-b stage 3); R-d1 from t3-d (none
 needed if t3-d keeps its end-state reads in its own file; see `t3-00-common.md`).
 
@@ -205,3 +215,5 @@ Stage 1b; options O1-O4; replies to #71, #79, #85, #87 (fixes R1-R5 of the adver
 - 2026-12-03 reviewer/adversary (chat 18): ~17 turns, SHIP with M1/M2; most went to one mutation retry because
   asserts inside a fake `shell` are swallowed by the report's `except Exception` (record violations instead).
   Cheaper: a reusable mutation script beside `neg_control.py`.
+- 2026-12-03 fix round (review 18): ~12 turns; one turn lost to a heredoc Python replace script whose escapes broke
+  (`\x00` in a heredoc). Cheaper: write replace scripts with Write from the start.

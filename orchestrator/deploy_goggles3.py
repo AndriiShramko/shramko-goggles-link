@@ -390,6 +390,11 @@ H8_PID = re.compile(r'[0-9]+')
 H8_TIMEOUT_S = 10
 H8_BUDGET_S = 60
 H8_MAX_LINES = 40
+H8_MAX_COLS = 300                                       # m3: one answer line is cut here
+# M1: a refusal counts only on the goggles' side: adb names the target under /data/local/tmp, or says "remote".
+# A PC-side "cannot stat '<local file>': Permission denied" (antivirus lock) stays a normal error.
+H8_REMOTE_REFUSAL = re.compile(r"/data/local/tmp/[^\s'\"]*'?: Permission denied"
+                               r"|\bremote [\w' ]+: Permission denied")
 H8_HEADER = 'goggles read-only facts (H8)'
 H8_STATUS_KEEP = ('Cap', 'NoNewPrivs', 'Seccomp')
 
@@ -455,21 +460,22 @@ def tmp_refusal_report(adb, log=print, firmware=None):
         log(f'      firmware: {firmware}')
     while queue:
         cmd = queue.pop(0)
-        if time.monotonic() - start >= H8_BUDGET_S:
+        left = H8_BUDGET_S - (time.monotonic() - start)
+        if left <= 0:
             log(f'      read set stopped after {H8_BUDGET_S} s; skipped: ' + ', '.join([cmd] + queue))
             break
         try:
             if cmd == 'firmware':
-                fw = firmware_of(adb, timeout=H8_TIMEOUT_S)
+                fw = firmware_of(adb, timeout=min(H8_TIMEOUT_S, left))   # m1: the cap holds at 60 s
                 ans[cmd] = fw or 'unknown'
                 log(f'      firmware: {ans[cmd]}')
                 continue
-            out = adb.shell(f'{cmd} 2>&1', timeout=H8_TIMEOUT_S)
+            out = adb.shell(f'{cmd} 2>&1', timeout=min(H8_TIMEOUT_S, left))
         except Exception as e:  # noqa: BLE001 - a fact we could not read is a fact, never a new failure
             out = f'(read failed: {str(e)[:80]})'
         out = out if isinstance(out, str) else ''
         ans[cmd] = out
-        lines = [ln.rstrip() for ln in out.replace('\x00', '').splitlines()[:H8_MAX_LINES]]
+        lines = [ln.rstrip()[:H8_MAX_COLS] for ln in out.replace('\x00', '').splitlines()[:H8_MAX_LINES]]
         kept = _h8_keep(cmd, lines)
         log(f'      {cmd}: ' + ('(no answer)' if not kept else kept[0] if len(kept) == 1 else ''))
         if len(kept) > 1:
@@ -485,11 +491,12 @@ def tmp_refusal_report(adb, log=print, firmware=None):
     ls = ans.get('ls -ldZ / /data /data/local /data/local/tmp', '').splitlines()
     statable = any(ln.rstrip().endswith(' /data/local/tmp') and not ln.startswith('ls:') for ln in ls)
     enforce = ans.get('cat /sys/fs/selinux/enforce', '').strip() in ('0', '1')
-    fp = ans.get('getprop ro.build.fingerprint', '').strip().splitlines()
+    fp = ans.get('getprop ro.build.fingerprint', '').replace('\x00', '').strip().splitlines()
     summary = (f'shell context {ctx[0][:80] if ctx else "unknown"}; '
                f'/data/local/tmp statable {"yes" if statable else "no"}; '
                f'enforce readable {"yes" if enforce else "no"}; '
-               f'fingerprint {fp[0][:120] if fp else "unknown"}; firmware {ans.get("firmware", "unknown")}')
+               f'fingerprint {fp[0][:120] if fp else "unknown"}; '
+               f'firmware {str(ans.get("firmware", "unknown")).replace(chr(0), "")[:80]}')
     log('      summary: ' + summary)
     return summary
 
@@ -1315,7 +1322,7 @@ def take_guard(adb, want_sha, log=print, warn=None):
     except RuntimeError as e:
         # H8: the first write of the run refused with Permission denied. Before it only reads and WD_STOP ran,
         # so there is nothing to undo (S1-c); the read set is logged and the refusal named. Other errors: as before.
-        if 'Permission denied' not in str(e):
+        if not H8_REMOTE_REFUSAL.search(str(e)):
             raise
         raise TmpRefused(tmp_refusal_report(adb, log=log)) from e
     start_watchdog(adb, log=log, warn=warn)     # its first-client grace covers deploy; the PC keeps it alive
