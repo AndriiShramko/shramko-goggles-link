@@ -182,6 +182,8 @@ def check_argv(argv):
         if a not in flags and not (a.startswith(prefixes) and '=' in a):
             return a
         k += 1
+    if bridge and PROBE_FLAG_ARG in argv and ('--restore-usb' in argv or '--selfcheck' in argv):
+        return PROBE_FLAG_ARG        # t4-c r2: the probe is never silently ignored next to another command
     return None
 
 
@@ -654,14 +656,23 @@ def adb_wait_text(adb, winpnp):
     return '\n'.join(lines)
 
 
+PROBE_FLAG_ARG = '--bridge-probe'
 BRIDGE_UNAVAILABLE_TEXT = ('--experimental-bridge is not available in this build. Nothing was sent to the goggles.')
 
 
 def probe_not_bridge_text(dev):
-    """--bridge-probe with a device the dispatch does not send to the bridge path (t4-c r1 B1)."""
-    return ('--bridge-probe is for DJI Goggles 2 / Goggles Integra only. The device on USB (%s, %s) is a Goggles 3 '
-            'or could not be told apart by its USB data.\n  Nothing was sent to it, no driver was set up and no '
-            'program was closed.' % (dev.get('bus_name') or 'no name', dev.get('verdict') or 'no verdict'))
+    """--bridge-probe with a device the dispatch does not send to the bridge path (t4-c r1 B1, r2 wording)."""
+    import device_profiles
+    code, verdict = dev.get('code'), dev.get('verdict')
+    shown = '%s, %s' % (dev.get('bus_name') or 'no name', verdict or 'no verdict')
+    if verdict == 'zv902':
+        what = 'a DJI Goggles 3'
+    elif code:
+        what = 'another model (%s), not a Goggles 2' % device_profiles.lookup(code).name
+    else:
+        what = 'a device that could not be told apart by its USB data'
+    return ('--bridge-probe is for DJI Goggles 2 / Goggles Integra only. The device on USB (%s) is %s.\n'
+            '  Nothing was sent to it, no driver was set up and no program was closed.' % (shown, what))
 
 
 def bridge_frozen_stop():
@@ -985,6 +996,9 @@ def main():
     unknown = check_argv(argv)
     if unknown is not None:
         say(usage())
+        if unknown == PROBE_FLAG_ARG and BRIDGE_FLAG in argv:
+            raise SystemExit('--bridge-probe cannot be combined with --restore-usb or --selfcheck: '
+                             'nothing was started')
         raise SystemExit(f'unknown option {unknown!r}: nothing was started')
     if '--help' in argv or '-h' in argv:
         say(usage())

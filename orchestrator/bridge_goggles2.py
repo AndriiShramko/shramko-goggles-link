@@ -954,7 +954,7 @@ def run_probe(open_inner, dll, say, *, clock=time.monotonic):
     except BridgeError:
         raise
     except Exception as e:
-        raise BridgeError('Identity probe: reading the reply failed (%s).\n  Only the identity request was sent.'
+        raise BridgeError('Identity probe: sending the identity request or reading its reply failed (%s).\n  Only the identity request was sent.'
                           % e) from None
     finally:
         guarded.close()
