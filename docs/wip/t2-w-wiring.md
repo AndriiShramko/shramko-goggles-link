@@ -25,7 +25,45 @@ The sender runs only as `eyepiece-pc/selftest.py --source test` (fake receiver).
       opened `encoder_command` (source test, 30 frames, null out) with nvenc `p4`/vbv 2, nvenc `p1 ull`/vbv 1 and
       qsv `low_delay_brc`/vbv 1: rc 0 each. Full suite started in the background at the W2 commit, log
       `C:/dev/ggl-wt/review-t2/t2-w-W2-pytest.log` (the lead reads its tail; not awaited by the W2 worker).
-- [ ] W3 requests 8-9 and `vr360.player` in hiddenimports
+  Full W2 suite (log `t2-w-W2-pytest.log`): 917 passed, 1 skipped, 473.65 s.
+- [x] W3 requests 8-9 and `vr360.player` in hiddenimports; full suite (log `t2-w-W3-pytest.log`): 927 passed,
+      1 skipped, 467.50 s. Merged as `0990e90`; lead gates on `0990e90` (`t2w-gates-r1.log`): 7 run, 0 failed
+      (G4 938 passed, 1 skipped).
+- [x] Fix round 1 (review + adversary HOLD on `0990e90`), commit `1cabe55`: M1, probe dir/N, m1-m4 below.
+      Tests `tests/test_t2w_fix1.py` (14) + the m1 flush test in `test_sender_wiring_w2.py`. NEG against
+      `0990e90` (launcher + sender): 9 failed, 5 passed (the 5 are guards: known monitor goes on, no monitor
+      list leaves it to the sender, no --fps keeps the plan, no --display/--monitor = primary, --monitor wins
+      over --display). m1 flush test NEG against `1a55a65`: fails with `AssertionError: []` (the flush).
+      Touched tests (fix1, sender_wiring w1/w2, sender_options, step_down, launcher_latprobe,
+      launcher_passes_tuning, encoder_command, latprobe_pipeline_args, sender_stall): 116 passed.
+      G2 libx264: rc 0, 8 PASS, 0 FAIL (`t2-w-fix1-g2.log`). `ruff check .` all passed. Full suite started
+      in the background at `1cabe55`, log `C:/dev/ggl-wt/review-t2/t2-w-fix1-pytest.log` (not awaited).
+
+## Fix round 1 decisions
+
+- M1: `shramko_goggles_link.monitor_option(argv, options)` runs in `main()` right after `latprobe_options`,
+  before the report path, the instance guard, adb, USB and the goggles. Same check as the sender:
+  `autotune.analyse()` + `autotune.resolve_monitor` behind the same guard (`analysis['monitors']` present).
+  Unknown = autotune's message with the list, then "Unknown --monitor ...: nothing was started", exit 2.
+  Decision: when the monitor list cannot be read (autotune missing, analyse raises, empty list) the launcher
+  does NOT stop the session; the sender keeps the decision (its old lookup or its own exit 2). Skipped for
+  modes without a picture session (`LATPROBE_NOT_WITH`: report flags, selfcheck, restore-usb, ...).
+- Probe dir: `run_dir_unwritable()` in `latprobe_options` makes and removes `.ggl_write_check`, and opens the
+  run files that already exist for append (Excel holding frames.csv fails here). `--latprobe` max 600 s
+  (`LATPROBE_MAX_S`).
+- m2: `RunDirWriter.update_meta(fps=)` rewrites meta.json on change; `_stream_one` records the fps before
+  each session and after it (a step inside the session). run_goggles reads meta after the child exits, so
+  it sees the last fps. One fps per run only (a mid-run step is not split per segment).
+- m3: `apply_plan(..., user_fps)` replaces a dataclass plan's fps with `normalize_fps(user_fps)` while its
+  `policy` is still None, so `StepPolicy` starts from the fps that runs. Fake plans are left as they are.
+- m4: sender `--display` default None -> `args.display_given`; given without `--monitor` = that ddagrab
+  index as before autotune (no device args), and `plan_display` keeps it over the plan's `Pipeline.monitor`.
+
+## Known limitations (not fixed, lead's decision)
+
+- Foreign files named sends.csv/pongs.csv/frames.csv/sent.h264/meta.json in `--latprobe-dir` are overwritten.
+- A full disk during a probe shows as "The connection to the goggles ended (No space left on device)".
+- `run_goggles` reaches the PyInstaller build through `latprobe.py`'s function import (unreachable from the exe).
 
 ## Items
 
@@ -101,3 +139,8 @@ W2 (done):
   probe's expectations (run_goggles meta/frames checks); requests 5-7 share eyepiece_pc.py hunks, so they
   went into one commit instead of three. Reusing the test_step_down harness (import FakePlan/Receiver)
   saved writing a fake receiver.
+
+- Fix r1 (one worker, about 30 replies): most turns went to waiting for the lead's gates to free the
+  worktree (one wait loop backgrounded itself) and to finding test harnesses; the reports' ready tests and
+  the rig of test_launcher_passes_tuning made the fixes cheap. One combined code commit: the six items share
+  hunks in two files. Cheaper: start the fix stage after the gates, and a map line for test rigs.
