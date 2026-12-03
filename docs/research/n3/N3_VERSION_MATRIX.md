@@ -36,9 +36,9 @@ Readings:
   and `dji_sys` by 904, and this is the build the #7 scan (0x60–0x6F) was run on.
 - **0900 and 1000** add one more ELF (601 total) and keep the same `dji_sys`
   size with different hashes, so both carry a patch to the same code path.
-- **1100 and 1300 cannot be unpacked offline** — see
-  [N3_FIRMWARE_ENCRYPTION.md](N3_FIRMWARE_ENCRYPTION.md). Any static analysis of
-  the N3 has to be done on 01.00.1000 or older.
+- **1100 and 1300 were not unpacked offline**: their payload starts with the
+  `UFIE` header instead of a plain image, so the columns above are empty for
+  them. Static analysis of the N3 in this folder stays on 01.00.1000 or older.
 
 The file counts are the whole `system.img` tree, not just binaries; the ELF
 column counts files with a valid ELF header. `dji_sys` is the process that owns

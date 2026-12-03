@@ -14,6 +14,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@Mazen-alshryfy](https://github.com/Mazen-alshryfy) — unit tests for the eyepiece wire protocol `tests/test_ep_protocol.py` (PR #44): message builders, `Reader.feed` across every split point and random chunks, resync and the payload limit, the pose/frame/info parsers.
 - [@guy111a](https://github.com/guy111a) — the Linux (X11) port (PR #52): `x11grab` capture, the VAAPI encoder with constant quality, head-tracked pan (`--pan`), the launcher `linux/goggles_link_linux.py`, the udev rule and `linux/setup.sh`. Ran it live in his own Goggles 3 on firmware 01.00.1600 (Debian 13, AMD graphics). Experimental: on the project side it was read and tested without goggles, not run on Linux.
 - [@Zethrus](https://github.com/Zethrus) — the DJI Goggles N3 research pack `docs/research/n3/` (PR #20): stock-firmware analysis, authorization and secure-debug notes, root risks and why not to run them, with an import manifest. N3 is still not supported; this is the map for whoever takes it next.
+- [@LAP87](https://github.com/LAP87) — the DJI Goggles N3 firmware version matrix `docs/research/n3/N3_VERSION_MATRIX.md` (PR #70): sizes and hashes of `dji_sys` and `dji_upgrade` across system firmware 01.00.0112 to 01.00.1000, taken offline from the signed OTA modules. A community measurement, not reproduced on the project side.
 
 ## In the 1.3.0 safety release
 
