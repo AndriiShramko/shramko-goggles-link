@@ -20,6 +20,7 @@ Usage:
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
 import argparse
+import dataclasses
 import json
 import os
 import re
@@ -1209,6 +1210,13 @@ def apply_plan(args, plan, fps, user_fps=0):
     `user_fps` is the user's `--fps` at the start (0 = not given): a given one wins over the start plan's
     (request 4). A step-down passes none: its lower fps applies even under `--fps`. `fps` is the
     fallback when the plan has no fps."""
+    if user_fps:
+        runs = normalize_fps(int(user_fps))[0]        # what _stream_one will really stream
+        # t2-w r1 m3: the step policy judges the fps that really runs, so the plan carries the user's fps
+        # (before its StepPolicy exists: `Plan._policy` is made from `plan.fps` on the first step)
+        if getattr(plan, 'fps', None) not in (None, runs) and dataclasses.is_dataclass(plan) \
+                and getattr(plan, 'policy', None) is None:
+            plan = dataclasses.replace(plan, fps=runs)
     args.plan = plan
     if getattr(plan, 'mbit', None):
         args.mbit = plan.mbit
@@ -1311,6 +1319,8 @@ def resolve_monitor(args, log=print, analyse=None, analysis=None):
     m = getattr(args, 'monitor', None)
     display = getattr(args, 'display', 0)
     text = None if m is None or str(m).strip() == '' else str(m).strip()
+    if text is None and getattr(args, 'display_given', False):
+        return int(display)             # t2-w r1 m4: the sender's own --display N, as before autotune
     try:
         import autotune
         if not hasattr(autotune, 'resolve_monitor'):
@@ -1361,7 +1371,7 @@ def plan_display(args, capture, encoder):
     it is kept so the device args reach the command."""
     if isinstance(getattr(args, 'display', None), DdaOutput):
         return args.display
-    if getattr(args, 'monitor', None) is None:
+    if getattr(args, 'monitor', None) is None and not getattr(args, 'display_given', False):
         for p in getattr(getattr(args, 'plan', None), 'pipelines', None) or ():
             if (getattr(p, 'capture', None), getattr(p, 'encoder', None)) == (capture, encoder):
                 mon = getattr(p, 'monitor', None)
@@ -1696,7 +1706,17 @@ class RunDirWriter:
         meta = dict(meta or {})
         meta.setdefault('pid', os.getpid())
         meta.setdefault('session_id', os.environ.get(LATPROBE_SESSION_ENV) or None)
+        self.meta = meta
         (self.path / 'meta.json').write_text(json.dumps(meta), encoding='utf-8')
+
+    def update_meta(self, **kw):
+        """Rewrite meta.json when a value changed: `fps` = the frame rate the stream really runs at (the start
+        plan's, then each step), which run_goggles hands to analyze (t2-w r1 m2: not the CLI's 0)."""
+        with self.lock:
+            if all(self.meta.get(k) == v for k, v in kw.items()):
+                return
+            self.meta.update(kw)
+            (self.path / 'meta.json').write_text(json.dumps(self.meta), encoding='utf-8')
 
     def _row(self, name, *vals):
         with self.lock:
@@ -1859,6 +1879,13 @@ def _stream_pipelines(args, ffmpeg, pipelines, failed, total, tried, log):
     return False
 
 
+def _record_fps(args, fps):
+    """The stream's fps into the latprobe run dir's meta.json (t2-w r1 m2); no recorder = nothing."""
+    update = getattr(getattr(args, 'recorder', None), 'update_meta', None)
+    if update is not None:
+        update(fps=int(fps))
+
+
 def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
     """Keep one grabber + encoder going; True = switch to the better grabber."""
     if True:
@@ -1872,9 +1899,11 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
         log('Streaming with %s (%s%s), %d frames per second.' % (ENCODER_NAMES.get(encoder, encoder), capture, gpu, fps))
         quick_fails = 0
         while True:
+            _record_fps(args, fps)
             r = session(args, ffmpeg, capture, encoder, fps)
             fps = r.get('fps', fps)          # a step-down inside the session lowered it
             total['fps'] = fps               # what the goggles' last EP_STREAM said (self-test G2 checks it)
+            _record_fps(args, fps)
             total['sent'] += r['sent']
             total['shown'] += r['shown']
             total['sessions'] += 1
@@ -1923,7 +1952,9 @@ def parse_args(argv=None):
     p.add_argument('--host', default='127.0.0.1')
     p.add_argument('--port', type=int, default=ep.EP_PORT)
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
-    p.add_argument('--display', type=int, default=0, help='monitor index (ddagrab on Windows, avfoundation screen on macOS)')
+    p.add_argument('--display', type=int, default=None,
+                   help='capture this ddagrab output / avfoundation screen as is (old option; --monitor wins; '
+                        'without both: the primary monitor)')
     p.add_argument('--pan', action='store_true', help='Linux: head-track pans a 1920x1080 window over the whole screen')
     p.add_argument('--pan-ppd', type=float, default=38.0, help='screen pixels per degree of head turn (default 38)')
     p.add_argument('--pan-invert-yaw', action='store_true')
@@ -1976,6 +2007,10 @@ def parse_args(argv=None):
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)
+    # t2-w r1 m4: a given --display (without --monitor) keeps its old meaning; absent = the primary monitor
+    args.display_given = args.display is not None
+    if args.display is None:
+        args.display = 0
     if bool(args.latprobe) != bool(args.latprobe_dir) or args.latprobe < 0:
         p.error('--latprobe SECONDS and --latprobe-dir DIR go together')
     if not IS_LINUX:

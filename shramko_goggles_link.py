@@ -218,13 +218,69 @@ def latprobe_options(argv, options):
         raise SystemExit(f'--latprobe needs a number of seconds, not {raw!r}: nothing was started') from None
     if not math.isfinite(seconds) or seconds <= 0:
         raise SystemExit(f'--latprobe needs more than 0 seconds, not {raw!r}: nothing was started')
+    if seconds > LATPROBE_MAX_S:
+        raise SystemExit(f'--latprobe is at most {LATPROBE_MAX_S} seconds (sent.h264 keeps every frame), '
+                         f'not {raw!r}: nothing was started')
     run_dir = vals['--latprobe-dir']
     if not run_dir or not os.path.isdir(run_dir):
         raise SystemExit(f'--latprobe-dir {run_dir!r} is not an existing folder: nothing was started')
     clash = [f for f in LATPROBE_NOT_WITH if f in argv]
     if clash:
         raise SystemExit(f'--latprobe is a picture session and does not go with {clash[0]}: nothing was started')
+    why = run_dir_unwritable(run_dir)
+    if why:
+        raise SystemExit(f'--latprobe-dir {run_dir!r} cannot be written ({why}): nothing was started')
     return seconds, run_dir
+
+
+LATPROBE_MAX_S = 600                      # sent.h264 grows by every AU (about 3.7 MB/s at 30 Mbit/s)
+LATPROBE_FILES = ('sends.csv', 'pongs.csv', 'frames.csv', 'sent.h264', 'meta.json')   # the sender's RunDirWriter
+WRITE_CHECK = '.ggl_write_check'
+
+
+def run_dir_unwritable(run_dir):
+    """'' when a probe file can be made and removed in `run_dir` and the run files that already exist open for
+    writing (a frames.csv held by Excel fails here, not after the goggles were set up); else the reason."""
+    test = os.path.join(run_dir, WRITE_CHECK)
+    try:
+        with open(test, 'w', encoding='utf-8') as fh:
+            fh.write('ok\n')
+        os.remove(test)
+        for name in LATPROBE_FILES:
+            path = os.path.join(run_dir, name)
+            if os.path.exists(path):
+                with open(path, 'ab'):
+                    pass
+    except OSError as e:
+        return '%s: %s' % (type(e).__name__, e.strerror or e)
+    return ''
+
+
+NOT_STREAMING = LATPROBE_NOT_WITH     # modes without a picture session
+
+
+def monitor_option(argv, options):
+    """An unknown `--monitor` stops here with the monitor list, before the instance guard, adb, USB or the goggles
+    (t2-w r1 M1): a typo must not cost the goggles a service-mode cycle. The check is the sender's own
+    (`autotune.resolve_monitor` via `eyepiece_pc._autotune_monitor`). No monitor list (autotune missing, other OS,
+    DXGI failed): nothing is decided here, the sender keeps its own lookup."""
+    if any(f in argv for f in NOT_STREAMING):
+        return                           # no picture session: the report path resolves the monitor itself
+    text = next((o.partition('=')[2] for o in options if o.partition('=')[0] == '--monitor'), None)
+    if text is None or not text.strip():
+        return
+    try:
+        import autotune
+        analysis = autotune.analyse()
+        if not isinstance(analysis, dict) or not analysis.get('monitors'):
+            return                       # same guard as the sender's `_autotune_monitor`
+        autotune.resolve_monitor(analysis, text.strip())
+    except Exception as e:  # noqa: BLE001 - autotune failing must not stop the picture; the sender decides
+        if type(e).__name__ != 'MonitorNotFound':
+            return
+        say(str(e))                      # autotune's message carries the monitor list
+        say('Unknown --monitor %r: nothing was started (see --list-monitors).' % text)
+        raise SystemExit(2) from None
 
 
 def tune_before_goggles(options):
@@ -999,6 +1055,7 @@ def main():
         return
     options = stream_options(argv)       # a missing value stops here, before anything is started
     probe = latprobe_options(argv, options)   # contract 14: a wrong probe value stops here too
+    monitor_option(argv, options)        # t2-w r1 M1: an unknown --monitor stops here, before the goggles
     if any(f in argv for f in REPORT_FLAGS):   # contract 9: no USB, no adb, no goggles, no elevation
         if '--tune-full' in argv:        # it starts measuring ffmpeg runs: one copy per PC first
             take_instance_guard(argv)

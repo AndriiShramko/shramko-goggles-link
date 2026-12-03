@@ -160,15 +160,24 @@ def test_run_dir_session_id_null_without_env(tmp_path, monkeypatch):
     assert 'session_id' in meta and meta['session_id'] is None and meta['pid'] == os.getpid()
 
 
-def test_frames_csv_readable_before_close_and_sent_h264(tmp_path):
+def test_frames_csv_readable_before_close(tmp_path):
+    """Reviewer's version (t2-w r1 m1): no au=, so on the pre-W2 writer it fails on the flush, not a TypeError."""
     w = e.RunDirWriter(tmp_path, {})
     try:
-        au = bytes([0, 0, 0, 1, 9, 16, 0, 0, 0, 1, 0x65]) + b'\x88' * 20
-        w.sent(7000, 1234, len(au), 1, au=au)
+        w.sent(7000, 1234, 31, 1)
         w.frame(dict(pts=7000, t_recv=1, t_shown=2, decode_us=3, convert_us=4, queue_depth=0, dropped=0), 99)
         with open(tmp_path / 'frames.csv', encoding='utf-8') as fh:
             rows = fh.read().splitlines()
         assert len(rows) == 2 and rows[1].startswith('1234,'), rows
+    finally:
+        w.close()
+
+
+def test_sent_h264_has_the_aus_as_sent(tmp_path):
+    w = e.RunDirWriter(tmp_path, {})
+    try:
+        au = bytes([0, 0, 0, 1, 9, 16, 0, 0, 0, 1, 0x65]) + b'\x88' * 20
+        w.sent(7000, 1234, len(au), 1, au=au)
     finally:
         w.close()
     assert (tmp_path / 'sent.h264').read_bytes() == au
