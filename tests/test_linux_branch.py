@@ -35,7 +35,8 @@ def test_vaapi_uses_hwupload_and_device(monkeypatch):
 
 
 @pytest.mark.parametrize('value, qp', (('18', '18'), (' 30 ', '30'), ('51', '51'), ('52', '22'),
-                                       ('-5', '22'), ('22 -y', '22'), ('abc', '22'), ('', '22')))
+                                       ('-5', '22'), ('22 -y', '22'), ('abc', '22'), ('', '22'),
+                                       ('²', '22')))  # a superscript two: str.isdigit() says yes, int() refuses
 def test_vaapi_qp_from_environment_is_validated(monkeypatch, value, qp):
     monkeypatch.setenv('SHRAMKO_VAAPI_QP', value)
     cmd = _cmd(encoder='h264_vaapi')

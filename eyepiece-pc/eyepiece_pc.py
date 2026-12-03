@@ -127,7 +127,7 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1):
         def _vaapi_qp():
             # SHRAMKO_VAAPI_QP: an H.264 QP 0..51; anything else falls back to 22 (PR #52 intake).
             v = os.environ.get('SHRAMKO_VAAPI_QP', '').strip()
-            return str(int(v)) if v.isdigit() and int(v) <= 51 else '22'
+            return str(int(v)) if v.isascii() and v.isdigit() and int(v) <= 51 else '22'
         # LINUX PORT. Frames arrive as nv12 in system memory and are uploaded by encoder_command's
         # hwupload filter. 1 reference frame, no B-frames, AUD from the encoder itself (-aud; the
         # h264_metadata filter crashed on VAAPI output). Constant quality, not CBR: AMD VAAPI CBR sat at a
@@ -1108,7 +1108,11 @@ def parse_args(argv=None):
     p.add_argument('--fps', type=int, default=0, choices=(0, 50, 60, 75, 90, 100, 120),
                    help='0 = automatic (100 on a graphics card encoder, 50 on the processor); '
                         'only 50 and 100 are used, 60/75/90/120 are mapped to the nearest')
-    p.add_argument('--mbit', type=int, default=40)
+    p.add_argument('--mbit', type=int, default=40,
+                   help='stream bitrate in Mbit/s. On Linux with VAAPI (h264_vaapi) the stream uses constant '
+                        'quality, not a fixed bitrate, so --mbit has no effect: the bitrate follows the screen '
+                        'content. If the picture stutters or drops on a busy screen, raise SHRAMKO_VAAPI_QP '
+                        '(default 22, range 0 to 51; higher means fewer bits and a softer picture)')
     p.add_argument('--x264-threads', type=int, default=1, dest='x264_threads',
                    help='processor encoder (x264) only. 1 = one slice per frame, which the goggles want. '
                         'More threads are faster on a weak processor but make x264 cut each frame into '
