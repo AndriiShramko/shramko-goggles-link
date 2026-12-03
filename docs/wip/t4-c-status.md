@@ -56,7 +56,22 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
   which worked live, implies it); that upstream `ControlUsb` lets an exception from `select_control_device`
   through (the PR's selector relied on the same); the real `winpnp.dji_devices` port and bus name staying equal
   across a replug in the same port.
-- [ ] S5 loader, manifest, frozen message, NEG
+- [x] S5 loader, manifest, frozen message, NEG: `orchestrator/goggles_bridge.sha256` (21 files of
+  `goggles_bridge/` at `f153064`, hashes of the git blobs read with `git cat-file` + hashlib from a fresh clone in
+  `C:/dev/ggl-wt/untrusted/goggles-bridge-pin/`, `rev-parse HEAD` = pin, nothing in it run or imported; disk files
+  equal the blobs after CRLF -> LF, 0 mismatches). `read_manifest`, `verified_sources` (every file under
+  `goggles_bridge/` hashed before any import, CRLF read as LF, `__pycache__` skipped; changed, missing or extra
+  file: BridgeError), `_VerifiedFinder`/`_VerifiedLoader` on `sys.meta_path` serve the checked bytes only (no
+  folder on `sys.path`, no bytecode read or written, package `__path__` = []), `load_pyusb` (`usb.core`,
+  `usb.util`, `usb.backend.libusb0` first; a `usb` found inside the upstream folder refuses before import),
+  `load_upstream(root, *, manifest=MANIFEST)`, frozen: `FROZEN_TEXT` before anything, `upstream_root()` ignores
+  `SHRAMKO_GOGGLES_BRIDGE`, `upstream_commit()` = '', `selfcheck_lines` ends with FROZEN_TEXT (no powershell).
+  `tests/test_bridge_loader.py` 17 passed; NEG OK on `ccbed7c` (17 failed; most of the non-frozen ones fail at
+  the new `manifest=` keyword, the frozen ones on behaviour); `tests/test_bridge_*.py` 128 passed, 5 skipped;
+  ruff clean on the 2 touched .py files. Guard without NEG of its own: `test_default_manifest_is_the_pinned_commit`
+  (the file is new). Not verified here: the real goggles-bridge loading through the finder (needs_upstream, CI
+  only, D18; `mac_capture.helper_path` and other `__file__` uses get the real path as `__file__`); PyUSB is in the
+  user site of this PC, the tests use a fake PyUSB only.
 - [ ] S4 launcher side (Assistant, update check, selfcheck, console close, ffmpeg), NEG
 - [ ] S6 user texts, docs, licence note
 - [ ] Review: reviewer and device-safety adversary SHIP
@@ -92,6 +107,14 @@ Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchest
   `check_one_device`; `docs/agent-map.md` row may name "one DJI device, checked at every open (pnp + backend)".
 - S3 to S4: `bridge_path` selector lines done (`pnp=winpnp.dji_devices`, `n_dji` gone); the rest is S4's.
 
+- S5 to S4: in a frozen build `bridge_path` still prints the notice and waits for a device (PnP only) before
+  `run_bridge` -> `load_upstream` refuses with `bridge.FROZEN_TEXT`; S4 can check `bridge._paths.frozen()` first
+  in `bridge_path` and say `FROZEN_TEXT` at once. The launcher's `selfcheck` gets the frozen line from
+  `selfcheck_lines`.
+- S5 to the lead: `scripts/simulate_goggles2.py:158` still puts `upstream_root()/tests` on `sys.path` (not an S5
+  file); `load_upstream` now needs PyUSB importable (D13), CI's needs_upstream job must have it.
+  `C:/dev/ggl-wt/untrusted/goggles-bridge-pin/` (the pinned clone, data only) can be deleted or kept for review.
+
 ## Cost notes
 
 - S0 (lead): one merge without conflicts and one pytest run.
@@ -101,3 +124,4 @@ Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchest
 - S3: few turns; the most went to deciding how to count the backend list without upstream on the PC (per-node
   vs per-device entries); a plan line saying what one Goggles 2 looks like in upstream's backend list would have
   settled it at once.
+- S5: few turns; the most went to the PyUSB question (not in requirements, but present in the user site, so a 'missing' test first passed); a plan line on where PyUSB comes from in source runs and CRLF in a Windows checkout would have saved two rounds.

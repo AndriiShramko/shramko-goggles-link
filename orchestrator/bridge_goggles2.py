@@ -27,6 +27,10 @@ No head tracking on this path: Virtual Flight sends no pose to the PC.
 Part of Shramko Goggles Link, AGPL-3.0-or-later.
 """
 import collections
+import hashlib
+import importlib.abc
+import importlib.machinery
+import importlib.util
 import os
 import re
 import shutil
@@ -37,16 +41,21 @@ import time
 import types
 from pathlib import Path
 
+import _paths
 import device_profiles
 import duml
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 FLAG = device_profiles.BRIDGE_FLAG
-UPSTREAM_ENV = 'SHRAMKO_GOGGLES_BRIDGE'           # another checkout of goggles-bridge (tests, packaging)
+UPSTREAM_ENV = 'SHRAMKO_GOGGLES_BRIDGE'           # another checkout of goggles-bridge (source runs only; D8)
 UPSTREAM_DIR = REPO / '_upstream' / 'goggles-bridge'
+UPSTREAM_PACKAGE = 'goggles_bridge'
 PINNED_COMMIT = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'      # THIRD_PARTY.md: goggles-bridge 0.3.2
-FETCH_HINT = 'powershell -ExecutionPolicy Bypass -File scripts\\fetch_upstreams.ps1'
+MANIFEST = HERE / 'goggles_bridge.sha256'         # SHA-256 of every file of goggles_bridge/ at PINNED_COMMIT (D13)
+FETCH_HINT = 'powershell -ExecutionPolicy Bypass -File scripts\\fetch_upstreams.ps1'      # source runs only
+FROZEN_TEXT = ('The DJI Goggles 2 / Goggles Integra path (%s) is not available in this build. Nothing was sent '
+               'to the goggles.' % device_profiles.BRIDGE_FLAG)
 DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
 DRIVER_SERVICE = 'libusb0_device'                 # DJI driver 5.0.0.7 on the control interface MI_04
 
@@ -367,16 +376,125 @@ def no_reply_text(attempts):
 # ---------------------------------------------------------------------------------------------
 
 def upstream_root():
+    """The goggles-bridge checkout: UPSTREAM_ENV in a source run, else UPSTREAM_DIR. A frozen build ignores the
+    environment (D8)."""
+    if _paths.frozen():
+        return UPSTREAM_DIR
     return Path(os.environ.get(UPSTREAM_ENV) or UPSTREAM_DIR)
 
 
-def load_upstream(root=None):
-    """Import goggles-bridge from its fetched checkout. BridgeError when it is not there or its limit differs."""
+def read_manifest(path=MANIFEST):
+    """{'goggles_bridge/<file>': sha256 hex} from a sha256sum-style manifest ('#' lines are comments)."""
+    out = {}
+    for line in Path(path).read_text(encoding='ascii').splitlines():
+        line = line.strip()
+        if line and not line.startswith('#'):
+            digest, name = line.split(None, 1)
+            out[name.strip().lstrip('*')] = digest.lower()
+    return out
+
+
+def verified_sources(root, manifest=MANIFEST):
+    """Bytes of every file under root/goggles_bridge, checked against the manifest before anything is imported.
+
+    CRLF is read as LF (a Windows checkout); `__pycache__` folders are skipped (the loader never reads bytecode).
+    BridgeError when a file is changed, missing or extra. Returns {'goggles_bridge/<file>': bytes}."""
+    expected = read_manifest(manifest)
+    pkg = Path(root) / UPSTREAM_PACKAGE
+    found = {}
+    for p in sorted(pkg.rglob('*')):
+        if '__pycache__' in p.relative_to(pkg).parts or p.is_dir():
+            continue
+        found[p.relative_to(root).as_posix()] = p.read_bytes().replace(b'\r\n', b'\n')
+    changed = sorted(n for n in expected if n in found and hashlib.sha256(found[n]).hexdigest() != expected[n])
+    missing = sorted(set(expected) - set(found))
+    extra = sorted(set(found) - set(expected))
+    if changed or missing or extra:
+        what = ['%s: %s' % (k, ', '.join(v[:3]) + (' ...' if len(v) > 3 else ''))
+                for k, v in (('changed', changed), ('missing', missing), ('extra', extra)) if v]
+        raise BridgeError('goggles-bridge at %s is not the pinned commit %s (%s). Nothing was imported or sent.\n'
+                          '  Fetch it again: %s' % (root, PINNED_COMMIT[:7], '; '.join(what), FETCH_HINT))
+    return found
+
+
+class _VerifiedLoader(importlib.abc.Loader):
+    """Runs the checked bytes, never the file read again and never bytecode."""
+
+    def __init__(self, path, source):
+        self.path, self.source = path, source
+
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, module):
+        exec(compile(self.source, self.path, 'exec', dont_inherit=True), module.__dict__)
+
+
+class _VerifiedFinder(importlib.abc.MetaPathFinder):
+    """Finds goggles_bridge and its submodules among the checked sources only; nothing goes on sys.path."""
+
+    def __init__(self, root, sources):
+        self.root, self.sources = Path(root), sources
+
+    def find_spec(self, name, path=None, target=None):
+        if name != UPSTREAM_PACKAGE and not name.startswith(UPSTREAM_PACKAGE + '.'):
+            return None
+        rel = name.replace('.', '/')
+        for key, is_pkg in ((rel + '/__init__.py', True), (rel + '.py', False)):
+            if key in self.sources:
+                origin = str(self.root / key)
+                spec = importlib.machinery.ModuleSpec(name, _VerifiedLoader(origin, self.sources[key]),
+                                                      origin=origin, is_package=is_pkg)
+                spec.has_location = True        # __file__ = origin; __path__ stays [] so no other finder looks
+                return spec
+        raise ModuleNotFoundError('%s is not in the checked goggles-bridge files' % name, name=name)
+
+
+def _inside(path, root):
+    if not path:
+        return False
+    try:
+        return Path(path).resolve().is_relative_to(Path(root).resolve())
+    except (OSError, TypeError, ValueError):
+        return True
+
+
+def load_pyusb(root):
+    """PyUSB (usb.core, usb.util, usb.backend.libusb0) from the Python install, never from the upstream folder."""
+    if 'usb' not in sys.modules:
+        try:
+            spec = importlib.util.find_spec('usb')
+        except (ImportError, ValueError):
+            spec = None
+        if spec is None:
+            raise BridgeError('PyUSB is missing: python -m pip install pyusb. Nothing was sent.')
+        if _inside(spec.origin or '', root) or any(_inside(p, root) for p in spec.submodule_search_locations or ()):
+            raise BridgeError('A "usb" package inside %s would replace PyUSB; refused before import.' % root)
+    import usb.backend.libusb0
+    import usb.core
+    import usb.util  # noqa: F401 - imported first, before goggles-bridge (D13)
+    if _inside(getattr(usb, '__file__', None) or '', root):
+        raise BridgeError('PyUSB was loaded from inside %s (%s); refused.' % (root, usb.__file__))
+    return usb
+
+
+def load_upstream(root=None, *, manifest=MANIFEST):
+    """Import goggles-bridge from its fetched checkout, every file checked against the manifest first (D13).
+
+    A frozen build refuses at once (D7): FROZEN_TEXT, nothing read or imported. No folder is put on sys.path:
+    the package is served by a meta path finder from the checked bytes. BridgeError when it is not there,
+    differs from the pin, PyUSB is missing or shadowed, or its frame limit differs."""
+    if _paths.frozen():
+        raise BridgeError(FROZEN_TEXT)
     root = Path(root or upstream_root())
-    if not (root / 'goggles_bridge' / 'engine.py').is_file():
+    if not (root / UPSTREAM_PACKAGE / 'engine.py').is_file():
         raise BridgeError('goggles-bridge is not fetched (%s).\n  Run: %s' % (root, FETCH_HINT))
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
+    sources = verified_sources(root, manifest)
+    load_pyusb(root)
+    for name in [n for n in sys.modules if n == UPSTREAM_PACKAGE or n.startswith(UPSTREAM_PACKAGE + '.')]:
+        del sys.modules[name]
+    sys.meta_path[:] = [f for f in sys.meta_path if not isinstance(f, _VerifiedFinder)]
+    sys.meta_path.insert(0, _VerifiedFinder(root, sources))
     import goggles_bridge.engine as engine
     import goggles_bridge.session as session
     import goggles_bridge.usb_transport as usb
@@ -387,7 +505,10 @@ def load_upstream(root=None):
 
 
 def upstream_commit(root=None):
-    """The checked-out goggles-bridge commit (short), from its .git, or '' when unknown. Reads files only."""
+    """The checked-out goggles-bridge commit (short), from its .git, or '' when unknown or frozen. Reads files
+    only."""
+    if _paths.frozen():
+        return ''
     root = Path(root or upstream_root())
     try:
         head = (root / '.git' / 'HEAD').read_text(encoding='ascii').strip()
@@ -505,6 +626,8 @@ def selfcheck_lines(dev):
         return []
     name = device_profiles.lookup(code).name if code else 'DJI Goggles 2 / Integra by USB layout (identity decides)'
     lines = ['INFO  Goggles 2 / Integra path (experimental, %s): %s' % (FLAG, name)]
+    if _paths.frozen():
+        return lines + ['INFO  ' + FROZEN_TEXT]
     commit = upstream_commit()
     lines.append('%s  goggles-bridge: %s' % (('PASS', 'at ' + (commit or 'unknown commit') + ' in ' + str(upstream_root()))
                                           if (upstream_root() / 'goggles_bridge' / 'engine.py').is_file()
