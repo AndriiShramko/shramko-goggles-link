@@ -30,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1120,7 +1121,7 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                     with lock:
                         join.frame(fr)
                 if stats.get('recorder') is not None:
-                    stats['recorder'].frame(fr)
+                    stats['recorder'].frame(fr, t_recv)
             elif mtype == ep.EP_INFO:
                 stats['info'] = ep.parse_info(payload)
             elif mtype == ep.EP_LOG:
@@ -1478,18 +1479,29 @@ def session(args, ffmpeg, capture, encoder, fps):
 class RunDirWriter:
     """Contract 14: the sent AUs with send times, the PONGs and the EP_FRAMEs, as csv in a run dir.
 
-    Files (read by tools/latprobe/analyze.py): sends.csv (i, pts, t_read, bytes, key), pongs.csv
-    (t_pc, t_dev, t_pc_recv), frames.csv (EP_FRAME fields), meta.json. Times are perf_counter us."""
+    Read by tools/latprobe/analyze.py with the column meanings of latprobe's own writer:
+    - sends.csv (i, pts, t_read, bytes, key): `pts` is the SEND time (analyze takes it as the send
+      time and as the key of frames.csv); `t_read` is the pts on the wire (contract 7: the capture
+      time with a trusted capture clock, else the read time). analyze never reads `t_read`.
+    - frames.csv (pts, t_recv, t_shown, decode_us, convert_us, queue_depth, dropped, t_pc_arrival):
+      the EP_FRAME's wire pts is translated to the send time of that AU, so it matches sends.csv;
+      `t_pc_arrival` is when the message reached the PC. A frame for an AU not recorded is skipped.
+    - pongs.csv (t_pc, t_dev, t_pc_recv), meta.json.
+    Times are perf_counter (QPC) microseconds."""
+    SEND_COLS = ('i', 'pts', 't_read', 'bytes', 'key')
     FRAME_COLS = ('pts', 't_recv', 't_shown', 'decode_us', 'convert_us', 'queue_depth', 'dropped')
+    FRAME_HEAD = FRAME_COLS + ('t_pc_arrival',)
+    MAX_PENDING = 4096          # wire pts -> send time kept for AUs the goggles have not reported yet
 
     def __init__(self, path, meta=None):
         self.path = Path(path)
         self.path.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
         self.n = 0
+        self.send_of = OrderedDict()
         self.files = {}
-        for name, head in (('sends', 'i,pts,t_read,bytes,key'), ('pongs', 't_pc,t_dev,t_pc_recv'),
-                           ('frames', ','.join(self.FRAME_COLS))):
+        for name, head in (('sends', ','.join(self.SEND_COLS)), ('pongs', 't_pc,t_dev,t_pc_recv'),
+                           ('frames', ','.join(self.FRAME_HEAD))):
             fh = open(self.path / (name + '.csv'), 'w', newline='', encoding='utf-8')
             fh.write(head + '\n')
             self.files[name] = fh
@@ -1502,15 +1514,23 @@ class RunDirWriter:
                 fh.write(','.join(str(int(v)) for v in vals) + '\n')
 
     def sent(self, pts, t_send_us, size, key):
+        """pts: the pts sent on the wire; t_send_us: when the AU went onto the socket."""
         with self.lock:
             i, self.n = self.n, self.n + 1
-        self._row('sends', i, pts, t_send_us, size, key)
+            self.send_of[pts] = t_send_us
+            while len(self.send_of) > self.MAX_PENDING:
+                self.send_of.popitem(last=False)
+        self._row('sends', i, t_send_us, pts, size, key)
 
     def pong(self, t_pc, t_dev, t_pc_recv):
         self._row('pongs', t_pc, t_dev, t_pc_recv)
 
-    def frame(self, fr):
-        self._row('frames', *[fr[c] for c in self.FRAME_COLS])
+    def frame(self, fr, t_pc_arrival):
+        with self.lock:
+            t_send = self.send_of.pop(fr['pts'], None)
+        if t_send is None:
+            return
+        self._row('frames', t_send, *[fr[c] for c in self.FRAME_COLS[1:]], t_pc_arrival)
 
     def close(self):
         with self.lock:

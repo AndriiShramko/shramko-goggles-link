@@ -119,3 +119,40 @@ def test_latprobe_run_ends_after_the_seconds_and_fills_the_run_dir(monkeypatch, 
     assert len(sends) == total['sent'] and len(sends) > 100
     assert len(pongs) >= 5 and len(frames) > 50, (len(pongs), len(frames))
     assert (run_dir / 'meta.json').exists()
+    # the run dir goes through latprobe's own loader and analyzer (review a3-r1 finding 1)
+    res = analyze_run_dir(run_dir)
+    assert res['reported'] > 50, res['reported']
+    assert res['B']['n'] > 50 and -5 < res['B']['p50'] < 100, res['B']
+
+
+def analyze_run_dir(run_dir):
+    sys.path.insert(0, str(ROOT / 'tools' / 'latprobe'))
+    import analyze
+    return analyze.analyze_data([], analyze.load(run_dir, 'sends.csv'), [], analyze.load(run_dir, 'frames.csv'),
+                                analyze.load(run_dir, 'pongs.csv'))
+
+
+def test_run_dir_has_latprobe_column_meanings(tmp_path):
+    """sends.pts = send time, frames keyed by it with t_pc_arrival; B = send -> goggles receive."""
+    off = 7_000_000_000
+    w = e.RunDirWriter(tmp_path, {})
+    for k in range(40):
+        t = 1_000_000 + k * 50_000
+        w.pong(t, t + 1000 + off, t + 2000)                       # 2 ms round trip, symmetric
+    for k in range(50):
+        t_send = 5_000_000 + k * 10_000
+        wire_pts = t_send - 40_000                                # captured 40 ms before the send
+        w.sent(wire_pts, t_send, 900, k == 0)
+        w.frame(dict(pts=wire_pts, t_recv=t_send + 5_000 + off, t_shown=t_send + 17_000 + off, decode_us=900,
+                     convert_us=100, queue_depth=1, dropped=0), t_send + 18_000)
+    w.frame(dict(pts=123, t_recv=0, t_shown=0, decode_us=0, convert_us=0, queue_depth=0, dropped=0), 1)
+    w.close()
+    with open(tmp_path / 'sends.csv', newline='') as fh:
+        head, first = list(csv.reader(fh))[:2]
+    assert head == ['i', 'pts', 't_read', 'bytes', 'key'] and first[1:3] == ['5000000', '4960000'], first
+    with open(tmp_path / 'frames.csv', newline='') as fh:
+        rows = list(csv.reader(fh))
+    assert rows[0][-1] == 't_pc_arrival' and len(rows[0]) == 8 and len(rows) == 51, rows[:2]
+    res = analyze_run_dir(tmp_path)
+    assert res['reported'] == 50
+    assert abs(res['B']['p50'] - 5.0) < 1.5, res['B']             # 45 if the capture time stood in for the send
