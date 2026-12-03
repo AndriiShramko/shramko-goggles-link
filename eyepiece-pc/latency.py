@@ -31,7 +31,9 @@ TRUST_MIN_PROBES = 20
 MAX_PROBES = 600            # ten minutes at 1 Hz; older probes are dropped (drift stays linear)
 MAX_PENDING = 4096          # sent frames waiting for their EP_FRAME
 WINDOW = 300                # joined frames kept for the percentiles (3 s at 100 fps)
-PANEL_NOTE = '(+ up to ~30 ms panel, not measured)'
+MIN_DRIFT_SPAN_US = 10_000_000   # best probes spread over < 10 s: offset-only fit (slope 0)
+MAX_DRIFT = 500e-6               # |drift| above 500 ppm is noise, not a clock: offset-only fit
+PANEL_NOTE ='(+ up to ~30 ms panel, not measured)'
 
 
 class ClockFit:
@@ -73,6 +75,11 @@ def fit_clock(probes, best_fraction=BEST_FRACTION, min_best=MIN_BEST):
     best = ranked[:max(min_best, int(len(ranked) * best_fraction))]
     pts = [((p[0] + p[2]) / 2, p[1] - (p[0] + p[2]) / 2) for p in best]
     mx, my, slope = _linear(pts)
+    span = max(x for x, _ in pts) - min(x for x, _ in pts)
+    if span < MIN_DRIFT_SPAN_US or abs(slope) > MAX_DRIFT:
+        # Drift is not resolvable over a short span (RTT noise / span can be percent, not ppm) and a
+        # crystal never drifts by more than MAX_DRIFT: fit the offset only.
+        slope = 0.0
     resid = max(abs(y - (my + slope * (x - mx))) for x, y in pts)
     rtt_min = ranked[0][2] - ranked[0][0]
     return ClockFit(mx, my, slope, len(best), len(probes), rtt_min, resid)
