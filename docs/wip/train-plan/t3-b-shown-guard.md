@@ -1,0 +1,147 @@
+# Lane t3-b-shown-guard: the picture stops after it was confirmed and nobody notices (issue #76)
+
+Train 3 (after 1.4.0). Branch `t3-b-shown-guard`, worktree `C:/dev/ggl-wt/t3-b`, base: the `train-3` commit that
+adds this file. Planned 2026-12-03 (planner of chat 18) from `C:/dev/ggl-wt/review-t2/sim17-diagnosis.md`, section
+"Protection lane" (there named `t2-x-shown-guard`) and the diagnosis above it. Read first: `t3-00-common.md`,
+`00-common.md` ("Device-safety rules", "Gates"), this file, `docs/agent-map.md`.
+
+DEVIATION: the owner asked why a version that freezes the goggles with simulators went out and which checks were
+missing, and that the check skills keep improving. This lane does not answer the "which checks" part: that answer is
+the vault file `.claude/skills/goggles/references/checks.md` (written 2026-12-03, journal rows of #76). This lane also
+does not fix the cause (the trigger is unknown, sim17-diagnosis C1-C3): it makes the program notice a stopped picture
+and give the goggles back. The source plan's item 1 says "EP_OP_QUIT": no sender code sends it today
+(`eyepiece-pc/ep_protocol.py:34` defines it, `eyepiece_pc.py` never uses it), so stage 1 ends the session through the
+existing stop path instead; sending EP_OP_QUIT is a new command to the receiver and waits for stage 3's adversary read.
+
+## Owner requirement
+
+Brief, 2026-12-03 about 18:50 (`Бриф Андрія — Shramko Goggles Link (дословно).md`, lines 630-634), the relevant part:
+
+> Также я заглянул на Git, и там пользователи ругаются, что почему-то новая версия зависает на очках, когда они
+> какие-то симуляторы включают. Почему ты выпустил версию, в которой такие баги? Какие проверки ты не продумал? Какие
+> проверки нужно продумать, чтобы не повторялись больше подобные ситуации с выпущенным на рынок новой версией
+> продукта? Скиллы этих проверок всегда должны совершенствоваться, дорабатываться так, чтобы на нужных этапах
+> использовать нужные проверки и на финальном этапе использовать финальные проверки, чтобы минимизировать выпуск
+> испорченных и поломанных версий.
+
+English: "I also looked at Git, and users complain there that for some reason the new version freezes on the goggles
+when they start some simulators. Why did you release a version with such bugs? Which checks did you not think
+through? Which checks must be thought through so that such situations with a new product version released to the
+market do not repeat? The skills of these checks must always be improved and refined, so that the right checks are
+used at the right stages and the final checks at the final stage, to minimise releasing spoiled and broken versions."
+
+Issue #76 (igoromelchuk997 and an Instagram user). How this lane serves it: after the first confirmed picture the
+program checks that the goggles keep showing frames; when they stop, it says so, tries once more and then gives the
+goggles back by itself instead of streaming into a frozen screen; the tests that would have caught #76 become part of G4.
+
+## Status
+
+- [ ] Plan written (2026-12-03, planner chat 18)
+- [ ] 1. sender guard: stopped picture after READY (code, tests, NEG)
+- [ ] 2. keep-alive marks progress only when `shown` grew (deadman helper, tests, NEG; launcher wiring = request R-b1 to t3-d)
+- [ ] 3a. device-safety adversary read of stage 3 (watchdog change, EP_OP_QUIT) before any code
+- [ ] 3. watchdog: receiver that survives `kill -9` is named and reported (only after 3a SHIP and the lead's decision)
+- [ ] review + device-safety adversary of stages 1, 2 (and 3 if done): `SHIP`/`HOLD`
+- [ ] live scenario (lead, under the lock)
+
+## Entry points (verified with `grep -n` on `origin/main` 79be78b, 2026-12-03)
+
+| What | Where |
+|---|---|
+| Stream loop of one connection; `confirmed` set when `shown >= 30` | `eyepiece-pc/eyepiece_pc.py` `session` (1468), `confirmed = True` (1705), blind rule before confirmation (1707-1708) |
+| 3 s stats line printed whatever `shown` does | `eyepiece_pc.py` 1712-1715 (`line = ("send %5.1f fps avg ...`), `stats_tail` (1175) |
+| `shown` counted from EP_FRAME acks | `eyepiece_pc.py` `reader_loop` (1123), `stats['shown'] += 1` (1152) |
+| Restart reasons inside a session (encoder stall, step-down, no keyframe) | `eyepiece_pc.py` 1627-1678; `STALL_S` (650) |
+| Per-run loop over sessions, reasons `blind`/`restart` | `eyepiece_pc.py` `_stream_one` (1991), 2010-2050 |
+| Exceptions the launcher catches | `eyepiece_pc.py` `StreamError` (97), `GogglesLost` (101); launcher `stream_rounds` (1320) |
+| Keep-alive progress | `orchestrator/deadman.py` `progress` (105), `marking` (113), `KeepAlive` (134); launcher `_progress` (99), `on_stats` (1282), `args.on_progress` (1304) |
+| Watchdog kill of the receiver, "did not end" warning | `goggles-mods/dist/natartos_watchdog.sh` `act()` (about 190-205: `pkill -9`, warning at 201); "never act while frames flow" (385) |
+| PC reading the watchdog state at the stop | `orchestrator/deploy_goggles3.py` `stop_by_watchdog` (1239), `BRIDGE_LEFT` (1171), `report_bridge_left` (1220) |
+| Fake receiver socket and fake ffmpeg | `tests/test_sender_stall.py` `Receiver` (18), `run_session` (68); `tests/fake_ffmpeg_d1.py`; `tests/watchdog_harness.py`, `tests/test_watchdog_sh.py` |
+| `EP_OP_QUIT` (defined, not sent by the sender) | `eyepiece-pc/ep_protocol.py:34` |
+
+## Stages
+
+| # | Kind, model | What | Ready when |
+|---|---|---|---|
+| 1 | code that decides when a stream to the goggles ends (opus) | Sender guard, spec below | Tests of stage 1 pass, `NEG OK` on 79be78b, G4 own tests, G5 on changed files, G6 |
+| 2 | code on the keep-alive path (opus) | Keep-alive helper, spec below | Same as stage 1 |
+| 3a | adversary read (opus), no code | Read the receiver's EP_OP_QUIT handling in `_upstream/natartos/mods/eyepiece/bridge` and the stage 3 watchdog change; verdict `SHIP`/`HOLD` with findings | Findings file `C:/dev/ggl-wt/review-18/t3b-3a-adversary.md` |
+| 3 | goggles-side script (opus), only after 3a `SHIP` and the lead's decision (it changes a pushed file and `SHA256SUMS.txt`) | Watchdog names a receiver that survives `kill -9` | Tests pass, NEG OK, SHA-256 line updated by the build path, adversary re-read of the diff |
+
+### Stage 1: sender guard (sim17 "Protection lane" item 1)
+
+In `session` after `confirmed`: when not paused, `sent` grew and `shown` did not grow for `SHOWN_STALL_S = 5.0` s,
+print one stats line `picture stopped: the goggles showed no new frame for 5 s while the PC kept sending` and end the
+session with `result['reason'] = 'restart'`, `result['err'] = 'picture stopped'` (new connection = resync on an IDR,
+the same path as an encoder restart). `_stream_one` counts these per run: if the next session does not reach
+`shown` growth within `SHOWN_BACK_S = 10.0` s, raise a new `PictureStopped(StreamError)` with a plain text (the goggles
+stopped showing the picture; the program stops the stream so they return to their own screen; if they do not, switch
+them off and on). No reconnect loop: one retry per run. The guard never fires while `paused`, in the 360 player's own
+pause, or before `confirmed` (the `blind` rule covers that). Until request R-b1 is wired by t3-d, `PictureStopped`
+reaches the launcher's `StreamError` branch: the run ends through `stop_once` (the checked stop of today) with the
+right first line and the old "could not encode" second line; safe, wording fixed by R-b1.
+
+### Stage 2: keep-alive only on progress (item 2)
+
+`deadman.stats_progress(line)`: parses `shown N` of a stats line and returns True only when N grew since the last
+call; lines without `shown` (deploy steps, probes) keep today's behaviour. The launcher's `on_stats` calling it
+instead of `_progress()` is request R-b1 (file owned by t3-d). Effect: a PC bug that keeps printing lines with a flat
+`shown` lets the keep-alive lapse, and the watchdog's existing `ALIVE_LOST` rule (45 s) gives the goggles back.
+
+### Stage 3: watchdog and a receiver that survives `kill -9` (item 3; gated)
+
+In `act()`: when the receiver is still there after the 2 s wait, log `/proc/<pid>/stat` state field and
+`/proc/<pid>/wchan`, write state `stuck` instead of `done`. PC side (`stop_by_watchdog` reads `stuck` and prints the
+power-cycle text) is in `deploy_goggles3.py`, owned by t3-c: request R-b2 to t3-c. Writes: only the existing state
+file in `/data/local/tmp`; reads under `/proc`. Not started before 3a `SHIP` and the lead's decision.
+
+### Test of done
+
+| Stage | Test file | Cases (each fails on 79be78b unless said) |
+|---|---|---|
+| 1 | `tests/test_shown_guard.py` (new; reuses `Receiver` and `run_session` of `tests/test_sender_stall.py`) | (a) receiver acks 50 EP_FRAMEs then reads on without acks: the `picture stopped` line appears, one restart, then `PictureStopped` within 5 + 10 s + margin (sim17 missing check 1). (b) 3 s of encoder silence then 300 AUs at once: no `picture stopped` line, no `PictureStopped` (missing check 4; passes today: control by mutation, set `SHOWN_STALL_S = 2`). (c) paused stream with no acks: guard silent. (d) before confirmation: only `blind`, never the new reason |
+| 2 | `tests/test_deadman_progress.py` (new) | flat `shown` lines give no progress; growing `shown` gives progress; non-stats lines unchanged |
+| 3 | extend `tests/test_watchdog_sh.py` with `watchdog_harness.py` and a `WD_KILL` that ignores -9 | warning line, state `stuck`, `stat`/`wchan` lines logged, no other write (missing check 5) |
+
+Negative control: `python -X utf8 "$HOME/.claude/skills/limit-safe-work/scripts/neg_control.py" --repo
+C:/dev/ggl-wt/t3-b --ref 79be78b --files eyepiece-pc/eyepiece_pc.py orchestrator/deadman.py -- <venv python> -m
+pytest -q tests/test_shown_guard.py tests/test_deadman_progress.py`. G4 own tests: `test_shown_guard`,
+`test_deadman_progress`, `test_sender_stall`, `test_au_framing`, `test_step_policy`, `test_deadman`.
+
+### File ownership
+
+| File | Owner |
+|---|---|
+| `eyepiece-pc/eyepiece_pc.py` (`session`, `_stream_one`, new `PictureStopped`, constants) | t3-b |
+| `orchestrator/deadman.py` | t3-b |
+| `goggles-mods/dist/natartos_watchdog.sh`, its `SHA256SUMS.txt` line (stage 3 only, gated) | t3-b |
+| `tests/test_shown_guard.py`, `tests/test_deadman_progress.py` (new), `tests/test_watchdog_sh.py` (extend) | t3-b |
+| `shramko_goggles_link.py` | t3-d: request R-b1 |
+| `orchestrator/deploy_goggles3.py` | t3-c: request R-b2 |
+
+Requests: R-b1 (to t3-d stage d0): in `stream_rounds` catch `eyepiece_pc.PictureStopped` before `StreamError`,
+`Fatal` with its text and no "could not encode" line, no reconnect; `on_stats` calls `deadman.stats_progress(line)`
+for stats lines. R-b2 (to t3-c, after stage 3): `stop_by_watchdog` treats state `stuck` like a bridge left
+(`BRIDGE_LEFT` text, power-cycle).
+
+## Live scenario (lead, under `C:/dev/.goggles-lock`, Goggles 3 alone on USB)
+
+Order of `.claude/skills/goggles/references/checks.md`, section "Живые сценарии"; each next step only after `GO`
+and reading `state-after.txt`. The goggles are at the laptop.
+1. Scenario 1 (`short`, `long`): zero `picture stopped` lines on a normal stream (no false alarm), clean exit.
+2. Scenario 3 (display mode change) and 4 (`scripts/gpuload.py`): `shown` grows again after each restart; the guard
+   fires only if `shown` really stays flat for 5 s.
+3. Scenario 5 (`run_live.py sim`, Liftoff started by the Steam command): if the picture stops, the `picture stopped`
+   line within 5 s, `PictureStopped` within 15 s, watchdog log ends `done`, the goggles show the DJI screen without the
+   power button (camera on the eyepiece). If they need the power button, stop the series and write it in the G8 report.
+Not provable here: other GPUs (GTX 1060, RTX 4070 Laptop dGPU-only), other firmware.
+
+## Not in this lane
+
+The trigger of #76 (T1-T4 of sim17); a stall thread inside the receiver (item 4, needs a rebuilt receiver and its
+own plan); in-session restart order and capture-lost tests (sim17 missing checks 2, 3, 6: candidates for a later
+lane); the lead's live tool STOP rules (`run_live.py`, outside the repo); the #76 reply and the 1.4.x known-issue
+text (lead and texts).
+
+## Cost notes
