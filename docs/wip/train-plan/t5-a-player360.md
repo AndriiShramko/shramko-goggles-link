@@ -272,7 +272,7 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   Left to the lead: build environment `pip install moderngl` (5.13.0 + glcontext 3.2.0 on the lane PC), a
   `docs/agent-map.md` row (`vr360/backend.py`: pipe360 backend, `RenderPts`; `eyepiece_pc.new_player360`,
   `predict360_ms`; launcher `dropped_video`, `play360_option`), README 360 line if wanted.
-  Full suite: started in background, log `C:/dev/ggl-wt/review-t2/t5a-s5-pytest.log` (result not read by stage 5).
+  Full suite on 230b234: 1045 passed, 1 skipped in 444.5 s, rc 0, log `C:/dev/ggl-wt/review-t2/t5a-s5-pytest.log`.
 - [x] G4 (own tests): 731 passed, 1 skipped in 604 s; G5 PASS (ruff: All checks passed); G6 PASS (scan_injection 0 hard, 0 notice); run on HEAD `ed43775` (stages 1-4), `gates.py --only G4,G5,G6 --base train-2`, log `C:/dev/ggl-wt/review-t2/gates-t5-a-G456.log`
 - [x] review p1 round 1 (HOLD, 5 findings), all fixed, `tests/test_vr360_review1.py` (7 tests, NEG OK against 643bff1; lane tests 57 passed, ruff clean):
   1 audio sink failure at start or seek -> `AudioPlayer` falls back to `PerfClock` at the same position, one log line; `Player360.start` stops everything and re-raises on any failure after the render thread began.
