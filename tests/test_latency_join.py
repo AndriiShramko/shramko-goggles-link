@@ -89,6 +89,27 @@ def test_synthetic_known_delays_and_measuring_line():
     assert join.line() == 'capture->push p95 20 ms (+ up to ~30 ms panel, not measured)'
 
 
+def test_burst_probes_do_not_fit_a_bogus_drift():
+    """Rule: a fit over probes from a few ms (a ping burst under load) must not turn RTT noise into a
+    percent-sized drift that shrinks C-through-the-fit (G4 2026-12-03: total p95 10.99 < C 12.0)."""
+    join = latency.FrameJoin()
+    t0 = 7_000_000_000
+    for i in range(60):                                  # 60 probes in 6 ms, RTT 300 us, asymmetry drifts
+        t = t0 + i * 100
+        join.pong(t, t + 150 + 2 * i + OFFSET, t + 300)
+    fit = join.clock.fit()
+    assert fit is not None and abs(fit.drift_ppm) <= latency.MAX_DRIFT * 1e6
+    for i in range(100):
+        cap = t0 + 50_000 + i * 10_000
+        recv_dev = cap + 3_000 + OFFSET                  # B 3 ms, capture == send
+        join.sent(i, cap, t_capture_us=cap)
+        join.frame({'pts': i, 't_recv': recv_dev, 't_shown': recv_dev + 12_000})
+    st = join.stats()
+    assert st['lat_c_p95_ms'] == 12.0
+    assert st['lat_total_p95_ms'] >= st['lat_c_p95_ms'] - 0.5
+    assert abs(st['lat_total_p95_ms'] - 15.0) <= 0.2
+
+
 def test_unknown_pts_is_counted_not_joined():
     join = latency.FrameJoin()
     assert not join.frame({'pts': 7, 't_recv': 1, 't_shown': 2})
