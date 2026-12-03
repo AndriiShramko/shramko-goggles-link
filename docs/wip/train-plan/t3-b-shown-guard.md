@@ -37,8 +37,8 @@ goggles back by itself instead of streaming into a frozen screen; the tests that
 ## Status
 
 - [ ] Plan written (2026-12-03, planner chat 18)
-- [x] 1. sender guard: stopped picture after READY (code, tests, NEG), 2026-12-04, commit "t3-b stage 1: sender
-  guard" on `t3-b-shown-guard`. Code: `eyepiece_pc.py` `PictureStopped`, `PICTURE_STOPPED_TEXT`, `SHOWN_STALL_S`,
+- [x] 1. sender guard: stopped picture after READY (code, tests, NEG), 2026-12-04, commit `7bbe4eb` ("t3-b stage 1:
+  sender guard") on `t3-b-shown-guard`. Code: `eyepiece_pc.py` `PictureStopped`, `PICTURE_STOPPED_TEXT`, `SHOWN_STALL_S`,
   `SHOWN_BACK_S`, `PICTURE_STOPPED`, `PICTURE_NOT_BACK`; guard in `session` (timer starts at the first frame sent
   after `shown` last grew; reset while paused: health, idle, `player.paused` of the 360 player; off before
   `confirmed`; the retry session gets `args.shown_back_s`); one retry per run in `_stream_one` (`total['picture_stops']`,
