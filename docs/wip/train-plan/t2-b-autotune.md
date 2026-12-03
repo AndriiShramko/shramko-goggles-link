@@ -158,6 +158,7 @@ defaults fails it.
 - [ ] 1 adapters and monitors  - [ ] 2 monitor choice (#4)  - [ ] 3 hybrid messages (#3)  - [ ] 4 choice by measurement
 - [x] 5 presets and limits + gpuload.py (early merge; `autotune.py` Options/limits/PRESETS/default_preset/fit_start_bitrate, test_presets; request to t2-a: `--preset latency|fps|quality` in parse_args builds `autotune.Options` and calls `limits(opts, hybrid)`)  - [ ] 6 step-down  - [ ] 7 dual-GPU table  - [ ] 8 settings + JSON
 
+- [x] g gpuload cleanup: child stopped on end/Ctrl+C/exception/SIGTERM, watchdog at budget+5 s (terminate, kill), Windows kill-on-close job object for a dead parent; tests/test_gpuload_cleanup.py 5 passed, NEG OK (hung loop and dead parent fail on old code)
 - 7-script done: `scripts/gpuload.py` committed (12 s run: 91-97 % GPU, 84-86 C, 780 MHz; needs the full ffmpeg build with libplacebo, the essentials build on PATH fails). Stage 5 (presets) and the stage 7 table are still open.
 
 ## Cost notes
@@ -165,3 +166,4 @@ defaults fails it.
 - presets: one pass; the spec line 'fps 50 keeps 30 Mbit/s' conflicts with 'constant bpp', resolved as cap-wins (noted in code).
 - gates G4-G6 run (train-2 base, worktree clean): most time was G4's 8-minute full suite; a run with `--only` on the touched test files would have been cheaper for a lane check.
 - ship record: 3 turns (read map and status, one git check, one edit pair); a SHIP record needs only the head, the status-file slice and the verdict line, so the ship prompt could read the review file's first line directly.
+- stage g: first test run failed on a race (child killed before it wrote its pid); patching global time.sleep broke the helper too; waiting for the pid file and patching a namespace would have saved 2 turns.

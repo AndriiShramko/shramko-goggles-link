@@ -10,9 +10,13 @@ load early once the temperature reaches N. Needs an ffmpeg build with libplacebo
 """
 import argparse
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
+
+GRACE_S = 5.0   # hard limit for the child: budget + GRACE_S
 
 QUERY = 'utilization.gpu,temperature.gpu,clocks.sm,power.draw'
 
@@ -39,6 +43,74 @@ def load_command(ff, device, secs):
             '-t', str(secs), '-f', 'null', '-']
 
 
+def _kill_on_close_job():
+    """Windows: a job object that kills its processes when this process ends, however it ends.
+    Returns the handle (keep it alive) or None (other OS or failure)."""
+    if sys.platform != 'win32':
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.CreateJobObjectW.restype = wintypes.HANDLE
+        k.OpenProcess.restype = wintypes.HANDLE
+
+        class Basic(ctypes.Structure):
+            _fields_ = [('a', ctypes.c_int64), ('b', ctypes.c_int64), ('LimitFlags', wintypes.DWORD),
+                        ('c', ctypes.c_size_t), ('d', ctypes.c_size_t), ('e', wintypes.DWORD),
+                        ('f', ctypes.c_size_t), ('g', wintypes.DWORD), ('h', wintypes.DWORD)]
+
+        class IoC(ctypes.Structure):
+            _fields_ = [('x', ctypes.c_uint64 * 6)]
+
+        class Ext(ctypes.Structure):
+            _fields_ = [('Basic', Basic), ('Io', IoC), ('p', ctypes.c_size_t), ('j', ctypes.c_size_t),
+                        ('pm', ctypes.c_size_t), ('pk', ctypes.c_size_t)]
+        job = k.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = Ext()
+        info.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info)):
+            return None
+        return (k, job)
+    except Exception:
+        return None
+
+
+def _assign_to_job(jobh, proc):
+    if not jobh:
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k, job = jobh
+        k.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(int(proc._handle)))
+    except Exception:
+        pass
+
+
+def stop_child(proc):
+    """Terminate, wait 5 s, then kill. Safe to call twice."""
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+    except OSError:
+        pass
+
+
+def _on_signal(signum, frame):
+    raise KeyboardInterrupt
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('seconds', nargs='?', type=float, default=60)
@@ -53,8 +125,21 @@ def main(argv=None):
         print('# nvidia-smi not readable: temperatures empty', file=sys.stderr)
     device = a.device or (first[0] if first else None)
     proc = None
+    watchdog = None
+    jobh = _kill_on_close_job()
+    for name in ('SIGTERM', 'SIGBREAK'):
+        if hasattr(signal, name) and threading.current_thread() is threading.main_thread():
+            try:
+                signal.signal(getattr(signal, name), _on_signal)
+            except (ValueError, OSError):
+                pass
     if not a.no_load:
         proc = subprocess.Popen(load_command(a.ffmpeg, device, a.seconds))
+        _assign_to_job(jobh, proc)
+        # hard limit even if the loop is stuck: budget + GRACE_S
+        watchdog = threading.Timer(a.seconds + GRACE_S, stop_child, (proc,))
+        watchdog.daemon = True
+        watchdog.start()
     print('t_s,gpu_pct,temp_c,clock_mhz,power_w', flush=True)
     t0 = time.monotonic()
     try:
@@ -69,12 +154,9 @@ def main(argv=None):
                 break
             time.sleep(max(0.0, 1 - ((time.monotonic() - t0) % 1)))
     finally:
-        if proc is not None and proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        if watchdog is not None:
+            watchdog.cancel()
+        stop_child(proc)
     return 0
 
 
