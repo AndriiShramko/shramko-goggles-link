@@ -258,9 +258,12 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   3 tiled equirect with non-zero or unreadable bounds is refused.
   4 `SHIM_MCCOMPAT` is removed right after the first GL context attempt (children never inherit it).
   5 probe: timeout and OSError become `Refused`.
-- [ ] review `SHIP`; lead G8 V1-V8
+- [x] review `SHIP`; lead G8 V1-V8
+- [x] SHIP: reviewed head a138df3ea1331f7799606e0469e645ae9f306fc9; review files C:/dev/ggl-wt/review-t2/p1-r2-review.md; live notes: none
 
 ## Cost notes
+
+- SHIP record (2026-12-03, ~4 replies): most turns went to reading the t2-ship prompt and the status file; the status file's Status section could carry the reviewed head and review file path in a fixed template so the record is one edit.
 
 - Review p1 r1 fix (2026-12-03, ~12 replies): most turns went to wiring fake-view player tests; a shared fake-view fixture in tests would have saved two.
 
