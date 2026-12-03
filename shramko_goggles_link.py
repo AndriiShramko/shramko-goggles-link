@@ -203,9 +203,11 @@ def usage():
             '                            takes their buttons, Back on the goggles stops the picture\n'
             '  --idle-minutes=<m>       dim the picture after it has not changed for m minutes\n'
             '                            (default 10, 0 = never; protects the goggles\' screens)\n'
-            '  --experimental-bridge     experimental: DJI Goggles 2 / Goggles Integra in their More > DJI\n'
-            '                            Virtual Flight screen (goggles-bridge path, no head tracking); with it:\n'
-            '                            --fps=60|75|90|100, --bridge-bitrate-mbps=<n>, --bridge-seconds=<s>\n'
+            '  --experimental-bridge     experimental: DJI Goggles 2 in their More > DJI Virtual Flight\n'
+            '                            screen (goggles-bridge path, no head tracking); with it:\n'
+            '                            --fps=60|100, --bridge-bitrate-mbps=<n>, --bridge-seconds=<s>\n'
+            '  --bridge-probe            with --experimental-bridge: send one identity request, print the\n'
+            '                            reply and stop; no picture is sent\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -693,8 +695,8 @@ def bridge_path(argv):
         procs = []
         log_only('DJI Assistant 2 check failed: %r' % e)
     if procs:
-        say('DJI Assistant 2 is open; it may hold the goggles. If the run stops with "Close DJI Assistant 2", '
-            'close it and start again.')
+        say('DJI Assistant 2 is open. This program does not close it. If the run stops with "Close DJI Assistant 2", '
+            'close it yourself and start again.')
         log_only('DJI Assistant 2 running: %d process(es), left open' % len(procs))
     ffmpeg = None
     try:

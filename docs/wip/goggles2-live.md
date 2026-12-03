@@ -62,3 +62,22 @@ Run 4 at first never connected ("Waiting for the goggles on USB"). The DJI libus
 - Runs longer than 120 s; thermal or memory behaviour over an hour.
 - Audio, head tracking: not part of this path.
 - Linux / macOS: the bridge path is Windows only (`check_settings` requires it).
+
+## Reworked branch: live check
+
+For the author, on `intake/pr-73`, with only his Goggles 2 on USB. Fetch the branch, run
+`scripts/fetch_upstreams.ps1` (pinned commit), then:
+
+1. `python -X utf8 shramko_goggles_link.py --selfcheck --experimental-bridge`. Send the output, plus `python --version` and `pip show pyusb`.
+2. Goggles on, Virtual Flight closed: `... --experimental-bridge --bridge-probe`. Send the output.
+3. Open More > DJI Virtual Flight: `... --experimental-bridge --bridge-probe` again. Send the output. (Steps 2 and 3 show what the goggles answer to the identity request in each state.)
+4. Virtual Flight open: `... --experimental-bridge --bridge-seconds=60`. Is there a picture on the goggles (yes/no)?
+5. Start again without `--bridge-seconds`, after a minute press Ctrl+C. Do the goggles show their Virtual Flight screen again by themselves (yes/no)?
+6. Start again, pull the cable for 5 s and plug it back. Is the picture back by itself (yes/no)?
+7. With DJI Assistant 2 open, start again. Expected: Assistant stays open; either the picture runs or the message "Close DJI Assistant 2, then start again". Which one?
+8. Only with a second DJI device at hand (a remote controller is enough): plug it in and start. Expected: the refusal "Unplug the other DJI device". Skip otherwise.
+9. At the end: unplug 10 s, plug back, open the normal menu and Virtual Flight without our program. Everything as before (yes/no)?
+
+Send back the console text of every step and all `bridge-*.jsonl` and `run-*.log` files of the session.
+
+Not asked: testing an Integra, filming the eyepiece, provoking the oversize stop, going above 32 Mbit/s, changing firmware or settings, running DJI Assistant updates, binding any driver, running as administrator, plugging in a Goggles 3.

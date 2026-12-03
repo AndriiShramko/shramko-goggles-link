@@ -107,7 +107,7 @@ EXPERIMENTAL_NOTICE = ('Experimental: DJI Goggles 2 / Goggles Integra path (--ex
 VIRTUAL_FLIGHT_HINT = ('On the goggles, open More > DJI Virtual Flight and leave that screen showing.\n'
                        '  The goggles answer, but outside that screen they do not take the picture. '
                        'This window keeps waiting.')
-READY_TEXT = 'READY: the goggles are showing your screen (no head tracking on this path).'
+READY_TEXT = 'READY: the first frame was sent to the goggles (no head tracking on this path).'
 READY_STOP = 'Put the goggles on. Leave this window open; close it or press Ctrl+C to stop.'
 LOST_TEXT = 'The goggles left USB (cable pulled or switched off). Waiting for them to come back...'
 BACK_TEXT = 'The goggles are back on USB.'
@@ -387,11 +387,11 @@ def probe_identity(inner, seq, *, clock=time.monotonic):
 
 def refused_text(identity):
     return ('The device answered the identity request as "%s", not as DJI Goggles 2 (E3T ZV900) or Goggles '
-            'Integra (E3T ZV901).\n  This path does not stream to it. Nothing else was sent to it.' % identity.text)
+            'Integra (E3T ZV901).\n  This path does not stream to it. Only the identity request was sent to it.' % identity.text)
 
 
 def no_reply_text(attempts):
-    return ('The goggles did not answer the identity request (%d tries). Nothing else was sent to them.\n'
+    return ('The goggles did not answer the identity request (%d tries). Only the identity request was sent to them.\n'
             '  Switch them off and on, plug the cable in again and start again.' % attempts)
 
 
@@ -789,8 +789,8 @@ class Reporter:
 
     def on_frame_guard(self, row):
         self.summary['guard_dropped'] = int(row.get('dropped', 0) or 0)
-        self.say('Frame guard: a %s-byte write exceeded one %s-byte frame; it was not sent.'
-                 % (row.get('wire_bytes'), row.get('limit')))
+        self.say('Stopped: a frame of %s bytes was over the %s-byte limit. It was not sent, and nothing more was '
+                 'written to the goggles.' % (row.get('frame_bytes') or row.get('wire_bytes'), row.get('limit')))
 
     def on_session_ended(self, row):
         self.summary['frames'] = int(row.get('frames', 0) or 0)
@@ -953,7 +953,7 @@ def run_probe(open_inner, dll, say, *, clock=time.monotonic):
     else:
         verdict = 'another model: this path would refuse it'
     say('Identity probe: reply %s' % ('"%s"' % found.text if found else 'none'))
-    say('Identity probe: %s. Nothing else was sent.' % verdict)
+    say('Identity probe: %s. Only the identity request was sent.' % verdict)
     return dict(identity=found.text if found else None, verdict=verdict)
 
 

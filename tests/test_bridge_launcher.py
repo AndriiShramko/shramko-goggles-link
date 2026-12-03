@@ -94,7 +94,7 @@ def test_bridge_path_does_not_close_assistant_up_front(path_rig):
     assert path_rig['kills'] == []                                  # no close, no kill, no process started
     assert len(path_rig['run']) == 1 and path_rig['run'][0]['ffmpeg'] == 'C:/ff/ffmpeg.exe'
     lines = [s for s in path_rig['said'] if 'DJI Assistant 2' in s]
-    assert len(lines) == 1 and 'may hold the goggles' in lines[0] and 'Closing' not in lines[0]
+    assert len(lines) == 1 and 'does not close it' in lines[0] and 'Closing' not in lines[0]
 
 
 def test_frozen_build_says_not_available_before_anything(path_rig, monkeypatch):

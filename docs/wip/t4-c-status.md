@@ -100,7 +100,7 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
   test: the tests pass a fake installer); the simulator's own AVI header against upstream's AVI reader
   (simulator never run here); that `bridge_goggles2` is importable in the frozen bundle (if not, the flag in a
   frozen build ends with an ImportError instead of FROZEN_TEXT; spec untouched by D14).
-- [ ] S6 user texts, docs, licence note
+- [x] S6 user texts, docs, licence note, NEG: help (`usage`) has no "Integra", lists `--fps=60|100` and `--bridge-probe`; `READY_TEXT` "the first frame was sent to the goggles"; `Reporter.on_frame_guard` now "Stopped: a frame of N bytes was over the L-byte limit. It was not sent, and nothing more was written to the goggles." (uses `frame_bytes`); refusal, no-reply and probe lines say "Only the identity request was sent"; Assistant line "This program does not close it ... close it yourself"; licence note sentence as the lead worded it; `docs/wip/goggles2-live.md` section "Reworked branch: live check"; agent-map row. `tests/test_bridge_texts.py` 11 passed; NEG OK on `ccbed7c` (9 failed); guards without NEG: help has no banned phrase, no README or site file in the branch diff. Old test changed: `test_bridge_launcher.py::test_bridge_path_does_not_close_assistant_up_front` (new wording). No logic changed; no request for the lead from S6. Not verified: real window output (never run as a program); `--fps=75|90` still accepted by `parse_options` (FPS_CHOICES unchanged, only the help hides them).
 - [ ] Review: reviewer and device-safety adversary SHIP
 - [ ] Author's live run of `intake/pr-73` read (lead)
 - [ ] S8 merge commit (lead)
@@ -159,3 +159,4 @@ Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchest
   settled it at once.
 - S5: few turns; the most went to the PyUSB question (not in requirements, but present in the user site, so a 'missing' test first passed); a plan line on where PyUSB comes from in source runs and CRLF in a Windows checkout would have saved two rounds.
 - S4: few turns; the most went to reading the launcher and bridge slices and to writing fakes for main/selfcheck; a plan line with the upstream busy-claim exception type (errno, class) would have removed the only guess.
+- S6 cost notes: Python via bash heredoc ate backslashes (one wasted turn); use Edit or Write for any text with a backslash.
