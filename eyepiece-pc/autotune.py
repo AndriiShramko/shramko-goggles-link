@@ -221,3 +221,97 @@ def start_on_monitor(text, start, analysis=None, out=print):
     if m.get('hint'):
         out(m['hint'])
     return start(m, ddagrab_target(m))
+
+
+# ---- messages for the user (issue #3) ---------------------------------------------------------------
+
+NVENC_MIN_DRIVER = 'NVENC API 13.0, driver 570 or newer'
+HW_ENCODERS = ('h264_nvenc', 'h264_amf', 'h264_qsv')
+_VENDOR_ENCODER = {'nvidia': 'h264_nvenc', 'amd': 'h264_amf', 'intel': 'h264_qsv'}
+
+
+def _result(probe_results, encoder):
+    """(state, error) of one probe entry: state is 'ok', 'failed', 'skipped' or None (not probed).
+
+    An entry is ``(ok, error)``, ``{'ok': bool, 'error': str, 'skipped': bool}`` or True/False."""
+    r = (probe_results or {}).get(encoder)
+    if r is None:
+        return None, ''
+    if isinstance(r, dict):
+        ok, err, skipped = r.get('ok'), r.get('error') or '', r.get('skipped')
+    elif isinstance(r, (tuple, list)):
+        ok, err, skipped = r[0], (r[1] if len(r) > 1 else ''), False
+    else:
+        ok, err, skipped = bool(r), '', False
+    return ('skipped' if skipped else 'ok' if ok else 'failed'), err
+
+
+def _first_error(err):
+    return (err or '').split(' | ')[0].strip()
+
+
+def _adapter_of(analysis, vendor):
+    for a in analysis.get('adapters') or ():
+        if a.get('vendor') == vendor and not a.get('software'):
+            return a
+    return None
+
+
+def explain(analysis, probe_results, selected=None):
+    """Plain messages for the user, one per case that applies, each with what the program does.
+
+    ``selected`` is an optional ``{'encoder': name, 'monitor': index}`` of the plan; it enables case (f).
+    No message carries a latency number: it is only known from `--tune-full`."""
+    analysis = analysis or {}
+    msgs = []
+    adapters = [a for a in analysis.get('adapters') or () if not a.get('software')]
+    monitors = analysis.get('monitors') or []
+    state = {e: _result(probe_results, e) for e in HW_ENCODERS}
+    owners = {m.get('adapter_index') for m in monitors}
+    owner = next((a for a in adapters if a.get('index') in owners), None)
+    discrete = [a for a in adapters if a.get('outputs') == [] and a.get('vendor') in ('nvidia', 'amd')]
+
+    # (a) the integrated GPU owns the screen, the discrete one has no monitor
+    if owner and owner.get('vendor') == 'intel' and discrete:
+        d = discrete[0]
+        if state['h264_qsv'][0] in ('ok', None):
+            tail = 'Using Intel Quick Sync: the %s stays free for the game.' % d['name']
+        else:
+            tail = 'Intel Quick Sync did not open, so the next encoder is used instead.'
+        msgs.append('This laptop draws the screen on %s. The %s has no monitor attached, so encoding there '
+                    'costs two extra copies. %s' % (owner['name'], d['name'], tail))
+
+    # (b) the game's GPU is the only hardware encoder that works
+    working = [e for e in HW_ENCODERS if state[e][0] == 'ok']
+    if len(working) == 1:
+        a = _adapter_of(analysis, next(v for v, e in _VENDOR_ENCODER.items() if e == working[0]))
+        if a and a.get('vendor') in ('nvidia', 'amd'):
+            msgs.append('Encoding on %s next to the game; if the game stutters, choose the Simulator fps '
+                        'preset.' % a['name'])
+
+    # (c) NVENC failed to open
+    if state['h264_nvenc'][0] == 'failed':
+        first = _first_error(state['h264_nvenc'][1])
+        msgs.append('NVENC did not open%s. The NVIDIA driver may be too old for this ffmpeg (needs %s), or '
+                    'the GPU is asleep (laptop power saving). Using the next encoder.'
+                    % ((': ' + first) if first else '', NVENC_MIN_DRIVER))
+
+    # (d) AMF skipped
+    if state['h264_amf'][0] == 'skipped' or (state['h264_amf'][0] and not _adapter_of(analysis, 'amd')
+                                              and state['h264_amf'][0] != 'ok'):
+        msgs.append('No AMD graphics found, so the AMD encoder is not tried.')
+
+    # (e) only software encoding
+    probed = [e for e in HW_ENCODERS if state[e][0] is not None]
+    if probed and not working:
+        msgs.append('No hardware encoder opened: 50 fps, higher CPU load.')
+
+    # (f) the monitor and the encoder sit on different adapters
+    sel = selected or {}
+    vendor = next((v for v, e in _VENDOR_ENCODER.items() if e == sel.get('encoder')), None)
+    enc_ad = _adapter_of(analysis, vendor) if vendor else None
+    mon = next((m for m in monitors if m.get('index') == sel.get('monitor')), None)
+    if enc_ad and mon and mon.get('adapter_index') != enc_ad.get('index'):
+        msgs.append('The chosen monitor is drawn by %s but encoding runs on %s, so every frame is copied '
+                    'between the two GPUs (two extra copies).' % (mon.get('adapter'), enc_ad['name']))
+    return msgs
