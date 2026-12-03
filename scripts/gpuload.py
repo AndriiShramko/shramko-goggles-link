@@ -82,7 +82,6 @@ def _assign_to_job(jobh, proc):
     if not jobh:
         return
     try:
-        import ctypes
         from ctypes import wintypes
         k, job = jobh
         k.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(int(proc._handle)))
