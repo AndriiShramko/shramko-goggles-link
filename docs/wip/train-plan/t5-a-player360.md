@@ -282,8 +282,36 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   5 probe: timeout and OSError become `Refused`.
 - [x] review `SHIP`; lead G8 V1-V8
 - [x] SHIP: reviewed head a138df3ea1331f7799606e0469e645ae9f306fc9; review files C:/dev/ggl-wt/review-t2/p1-r2-review.md; live notes: none
+- [x] Stage 5 review r1 (`t5a-s5-r1.md`, SHIP, minors): full suite on 230b234 was 1045 passed, 1 skipped in 444.50s (rc 0).
+- [x] Stage 5 review r1 fixes (lead's pick; one commit, the four items share `eyepiece_pc.py`), `tests/test_play360_fix1.py` 11 tests:
+  m4/m5: `play360_option` now also runs `play360_gl_ready()` (thread, limit `PLAY360_GL_TIMEOUT_S` = 10 s):
+  `gl_view.check_gl()` = import moderngl + one GL 3.3 standalone context on the player's adapter (same discrete
+  hint) + release; refusal "<GLUnavailable line>: nothing was started" before the instance guard, adb, USB,
+  goggles. Real check on the lane PC: RTX 3070 context in 0.384 s. Not run for sessions without `--play360`.
+  A StreamError of a 360 run now says "The 360 player stopped on this PC..." instead of "could not encode the screen".
+  m6: `_stream_one` counts player deaths in a row (`total['player_deaths']`, `PLAYER360_MAX_DEATHS` = 3), then
+  `total['done']` = the normal end (on_stop / stop_once, as 'player quit'); any other end resets the count.
+  m1: `RenderPts` marks a read-time pts and a render time moved up past it; the send loop asks `trusted(pts)`
+  (`stats['render_pts']`). m2: `encoder_reader` calls `pts_clock.skip()` for AUs dropped by the 1 MiB cap.
+  Texts: FAQ (early checks, last picture stays until Q/Esc/Ctrl+C, fov 30-110, prediction 0-200), help and usage range.
+  Checks: touched tests 67 passed (fix1, play360_args, vr360_review1, vr360_gl, vr360_player, launcher_passes_tuning,
+  spec_hiddenimports); NEG OK vs 230b234 (11 failed on old code); m2 alone NEG OK with only `eyepiece_pc.py` old
+  (pts 1002000/1003000 instead of 1004000/1005000); G2 selftest libx264 300 frames rc 0; ruff clean.
+  Full suite: background run, log `C:/dev/ggl-wt/review-t2/t5a-fix1-pytest.log` (result not recorded here).
+  Known limitations (not fixed, lead's decision): the early GL check does not compile the shaders or allocate
+  textures, so a driver that makes a context but fails later still fails after the goggles start (now with the
+  360 text); a hung driver leaves the daemon check thread behind (the program exits on the refusal);
+  m5 build-env check (spec fails without moderngl) is the lead's build item, the runtime check above covers its
+  effect; m7 `stop_pipeline` stops the player (5 s join) before `p.kill()`, so a stall restart waits 5 s;
+  n1 `dropped_video` runs before the `--bind-winusb` check; n3 FAQ lists mp4, mkv, mov, webm while .m4v and .avi
+  are also mapped; n4 `--selfcheck video.mp4` ignores the video. m1/m2 wiring in the send loop is covered by unit
+  tests of `RenderPts`/`encoder_reader`, not by a session test.
 
 ## Cost notes
+
+- Stage 5 r1 fixes (2026-12-03, ~20 replies): most turns went to finding the hook points (launcher refusal,
+  `_stream_one`, reader drop path, send-loop trust); the review's file:line anchors made it cheap. Splitting the
+  four fixes into four commits was skipped because they share one file; a per-item file split would allow it.
 
 - Stage 5 wiring (2026-12-03, ~40 replies): most turns went to reading `session`/`_run`/launcher `main` in slices to
   find the hook points, and one heredoc edit that ate a backslash; a contract-15 hook list with line anchors in the

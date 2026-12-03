@@ -42,13 +42,25 @@ class Pipe360Backend(CaptureBackend):
 class RenderPts:
     """pts of the n-th access unit = `player.capture_time(n)` (perf_counter us of that render), kept strictly
     increasing by `clock` (an annexb.PtsClock). One frame in, one access unit out (vfr, no B-frames); a frame
-    whose time is not known yet (or too old for the ring) gets the read time instead."""
+    whose time is not known yet (or too old for the ring) gets the read time instead.
+
+    Review t5a-s5 m1: a read-time pts, and a render time the clock had to move up past it, is not the render
+    time: `trusted(pts)` is False for those, so the latency line never shows them as measured. m2: an access
+    unit the sender drops (1 MiB cap) still used one frame: `skip()` keeps the frame count in step."""
+
+    KEEP = 256      # untrusted pts kept until the sender asks (the queue may drop some unasked)
 
     def __init__(self, player, clock):
         self.player = player
         self.clock = clock
         self.n = 0
         self.fallbacks = 0
+        self._untrusted = {}
+
+    def _mark(self, pts):
+        self._untrusted[pts] = True
+        while len(self._untrusted) > self.KEEP:
+            del self._untrusted[next(iter(self._untrusted))]
 
     def next(self):
         n = self.n
@@ -56,8 +68,21 @@ class RenderPts:
         t = self.player.capture_time(n)
         if t is None:
             self.fallbacks += 1
-            return self.clock.next()
-        return self.clock.at(t)
+            pts = self.clock.next()
+            self._mark(pts)
+            return pts
+        pts = self.clock.at(t)
+        if pts != int(t):
+            self._mark(pts)
+        return pts
+
+    def skip(self):
+        """One access unit was dropped before it got a pts: its frame is used up all the same."""
+        self.n += 1
+
+    def trusted(self, pts):
+        """False once for a pts that is not the render time of its frame."""
+        return self._untrusted.pop(pts, None) is None
 
     def at(self, t_us):
         return self.clock.at(t_us)

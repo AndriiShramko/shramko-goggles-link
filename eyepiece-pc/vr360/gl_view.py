@@ -125,6 +125,38 @@ def drop_discrete_hint(ours):
         os.environ.pop('SHIM_MCCOMPAT', None)
 
 
+def _import_moderngl():
+    try:
+        import moderngl
+    except ImportError as e:
+        raise GLUnavailable('360 player needs the moderngl library (%s)' % e) from None
+    return moderngl
+
+
+def _standalone_context(moderngl):
+    try:
+        return moderngl.create_standalone_context(require=330)
+    except Exception as e:  # noqa: BLE001 - any driver error means: no GL 3.3 here
+        raise GLUnavailable('360 player needs OpenGL 3.3, not available here (%s)'
+                            % str(e).splitlines()[0][:160]) from None
+
+
+def check_gl(gpu=GPU_DISCRETE):
+    """Before anything is started (review t5a-s5 m4): import moderngl, create one OpenGL 3.3 context on the
+    adapter the player uses and release it at once. Raises GLUnavailable with the player's own line; returns
+    the GL_RENDERER name. The same discrete-GPU hint as GLView, so the first context of the process (which
+    picks the driver) is on the player's adapter. Shaders and textures are not tried here."""
+    ours = prefer_discrete_gpu() if gpu == GPU_DISCRETE else False
+    try:
+        ctx = _standalone_context(_import_moderngl())
+    finally:
+        drop_discrete_hint(ours)
+    try:
+        return ctx.info.get('GL_RENDERER', '?')
+    finally:
+        ctx.release()
+
+
 def nv12_size(w, h):
     return w * h * 3 // 2
 
@@ -138,16 +170,8 @@ class GLView:
             raise ValueError('output width must be a multiple of 4 and height even (NV12 packed in RGBA8)')
         ours = prefer_discrete_gpu() if gpu == GPU_DISCRETE else False
         try:
-            try:
-                import moderngl
-            except ImportError as e:
-                raise GLUnavailable('360 player needs the moderngl library (%s)' % e) from None
-            self._mgl = moderngl
-            try:
-                self.ctx = ctx or moderngl.create_standalone_context(require=330)
-            except Exception as e:  # noqa: BLE001 - any driver error means: no GL 3.3 here
-                raise GLUnavailable('360 player needs OpenGL 3.3, not available here (%s)'
-                                    % str(e).splitlines()[0][:160]) from None
+            self._mgl = _import_moderngl()
+            self.ctx = ctx or _standalone_context(self._mgl)
         finally:
             drop_discrete_hint(ours)
         self.width, self.height = width, height

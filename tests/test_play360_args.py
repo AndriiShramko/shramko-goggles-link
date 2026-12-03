@@ -156,6 +156,8 @@ def test_good_video_reaches_the_sender_with_its_probe(rig):  # noqa: F811
     info = d.parse_probe(str(clip), BASE % 'equirectangular')
     rig.monkeypatch.setattr(d, 'probe', lambda path, ffmpeg: info)
     rig.monkeypatch.setattr(ep_pc, 'find_ffmpeg', lambda explicit=None: 'ffmpeg')
+    from vr360 import gl_view
+    rig.monkeypatch.setattr(gl_view, 'check_gl', lambda gpu=None: 'fake GL')   # review t5a-s5 m4
     rig.main(str(clip), '--once')
     assert rig.runs, rig.out
     args = rig.runs[0]

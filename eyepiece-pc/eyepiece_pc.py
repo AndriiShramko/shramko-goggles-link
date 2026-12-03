@@ -972,6 +972,7 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
     sat in ffmpeg is old even when the queue is empty. Anything else is raw Annex-B (``--framing
     annexb``): split at the next AUD, pts and age from the read time, as before."""
     state = {'demux': None, 'head': b'', 'over_cap': False}
+    skip = getattr(pts_clock, 'skip', None)    # RenderPts: a dropped AU still used its frame (t5a-s5 m2)
 
     def queue(units):
         for item in units:
@@ -989,10 +990,14 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
                 stats['idr_over_cap'] = stats.get('idr_over_cap', 0) + 1
                 stats['idr_over_cap_bytes'] = len(au)
                 stats['step_down'] = True
+                if skip is not None:
+                    skip()
                 continue
             if state['over_cap']:
                 if not key:
                     stats['cap_dropped'] = stats.get('cap_dropped', 0) + 1
+                    if skip is not None:
+                        skip()
                     continue
                 state['over_cap'] = False
             if key and on_key is not None:
@@ -1438,6 +1443,10 @@ def player360_keys():
     return os.name == 'nt' and stdin is not None and stdin.isatty()
 
 
+PLAYER360_STOPPED = '360 player stopped'   # session err when the player died; _stream_one counts them
+PLAYER360_MAX_DEATHS = 3                   # review t5a-s5 m6: player deaths in a row before the run ends
+
+
 def new_player360(args, fps, stats, ffmpeg=None):
     """Contract 15: the 360 player for one encoder. The head pose comes from `stats` (set by reader_loop);
     `args.player360_factory` (tests) replaces `vr360.player.Player360`. The file's probe is kept in
@@ -1512,6 +1521,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             holder['player'] = player
             pts = RenderPts(player, pts)              # pts = the moment the view was rendered (contract 7)
             stats['capture_clock'] = RENDER_CLOCK
+        stats['render_pts'] = pts if player is not None else None
         q = FreshQueue(fps, args.keyframe_seconds)
         threading.Thread(target=encoder_reader,
                          args=(p.stdout, q, PileUpGuard(), stats, pts),
@@ -1606,7 +1616,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                     result['reason'] = 'player quit'
                     break
                 if player.error is not None or not player.alive:
-                    result['err'] = '360 player stopped: %s' % (player.error or 'no reason given')
+                    result['err'] = '%s: %s' % (PLAYER360_STOPPED, player.error or 'no reason given')
                     break
             if item is FreshQueue.END:
                 if stats.get('reader_err'):
@@ -1679,6 +1689,9 @@ def session(args, ffmpeg, capture, encoder, fps):
                 with stats['lat_lock']:
                     t_send = perf_us()
                     trusted = stats.get('capture_clock') in CaptureClock.TRUSTED_MODES + (RENDER_CLOCK,)
+                    render_pts = stats.get('render_pts')      # t5a-s5 m1: a read-time pts is not trusted
+                    if trusted and render_pts is not None and not render_pts.trusted(pts):
+                        trusted = False
                     stats['latency'].sent(pts, t_send, pts if trusted else None)
                 if stats['recorder'] is not None:
                     stats['recorder'].sent(pts, t_send, len(au), key, au=au)
@@ -2000,6 +2013,16 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                 return False
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'))
+            if r['reason'] == 'ended' and (r.get('err') or '').startswith(PLAYER360_STOPPED):
+                total['player_deaths'] = total.get('player_deaths', 0) + 1
+                if total['player_deaths'] >= PLAYER360_MAX_DEATHS:
+                    # review t5a-s5 m6: no endless restarts; the run ends the normal way (on_stop, as Ctrl+C)
+                    log('The 360 player stopped %d times in a row (%s). Ending the session.'
+                        % (total['player_deaths'], r['err'].splitlines()[0][:160]))
+                    total['done'] = True
+                    return False
+            else:
+                total['player_deaths'] = 0
             if r['reason'] == 'restart' and r['err'] == 'better capture':
                 return True
             if r['reason'] == 'restart':
@@ -2098,7 +2121,7 @@ def parse_args(argv=None):
     p.add_argument('--fov360', type=float, default=60.0, metavar='DEG',
                    help='360 player: field of view in degrees (default 60)')
     p.add_argument('--predict360-ms', default='auto', dest='predict360_ms', metavar='MS',
-                   help='360 player: head prediction in ms; auto (default) = measured latency, 0 = off')
+                   help='360 player: head prediction in ms, 0 to 200; auto (default) = measured latency, 0 = off')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)

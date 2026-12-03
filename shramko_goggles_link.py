@@ -205,9 +205,40 @@ def dropped_video(argv):
     return out
 
 
+PLAY360_GL_TIMEOUT_S = 10.0   # one OpenGL context: well under a second on a working driver
+
+
+def play360_gl_ready(timeout=None):
+    """Review t5a-s5 m4: moderngl and one OpenGL 3.3 context on the player's adapter, tried in a thread with a
+    time limit. Raises gl_view.GLUnavailable (no moderngl, no GL 3.3, no answer in time)."""
+    import threading
+    from vr360 import gl_view
+    timeout = PLAY360_GL_TIMEOUT_S if timeout is None else timeout
+    box = {}
+
+    def attempt():
+        try:
+            box['renderer'] = gl_view.check_gl()
+        except BaseException as e:  # noqa: BLE001 - handed to the caller below
+            box['err'] = e
+    t = threading.Thread(target=attempt, name='gl-check', daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        raise gl_view.GLUnavailable('360 player needs OpenGL 3.3: the graphics driver did not create a context '
+                                    'within %g s' % timeout)
+    if 'err' in box:
+        if isinstance(box['err'], gl_view.GLUnavailable):
+            raise box['err']
+        raise gl_view.GLUnavailable('360 player needs OpenGL 3.3, not available here (%s)'
+                                    % (str(box['err']).splitlines() or [repr(box['err'])])[0][:160])
+    return box.get('renderer')
+
+
 def play360_option(args, find_ffmpeg=None, probe=None):
-    """`--play360 FILE` is checked here, before the instance guard, adb, USB or the goggles: a missing file or
-    a file that is not a 360 video stops with one line. `args` = `sender_args(...)` (None: no picture session).
+    """`--play360 FILE` is checked here, before the instance guard, adb, USB or the goggles: a missing file,
+    a file that is not a 360 video, or a PC where the player cannot render (no moderngl, no OpenGL 3.3 context
+    within PLAY360_GL_TIMEOUT_S) stops with one line. `args` = `sender_args(...)` (None: no picture session).
     Returns the probe of the file, or None."""
     path = getattr(args, 'play360', None)
     if not path:
@@ -216,11 +247,13 @@ def play360_option(args, find_ffmpeg=None, probe=None):
         say(f'--play360 {path!r} is not a file: nothing was started')
         raise SystemExit(2)
     import eyepiece_pc
-    from vr360 import decode
+    from vr360 import decode, gl_view
     try:
         ffmpeg = (find_ffmpeg or eyepiece_pc.find_ffmpeg)(getattr(args, 'ffmpeg', None))
-        return (probe or decode.probe)(path, ffmpeg)
-    except decode.Refused as e:
+        info = (probe or decode.probe)(path, ffmpeg)
+        play360_gl_ready()
+        return info
+    except (decode.Refused, gl_view.GLUnavailable) as e:
         say(f'{e}: nothing was started')
         raise SystemExit(2) from None
 
@@ -449,7 +482,7 @@ def usage():
             '  --play360 <file>          play a 360 video (equirectangular) instead of the screen; the\n'
             '                            view follows the head. Dropping a video on the program does the same\n'
             '  --fov360 <deg>            360 player: field of view, 30 to 110 (default 60)\n'
-            '  --predict360-ms <ms>      360 player: head prediction; auto (default) or 0 = off\n'
+            '  --predict360-ms <ms>      360 player: head prediction; auto (default), 0 = off, up to 200\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -1306,6 +1339,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
         except eyepiece_pc.StreamError as e:
+            if getattr(args, 'play360', None):     # review t5a-s5 m4: the 360 player's own failure text
+                raise Fatal('%s\n  The 360 player stopped on this PC. Try another video file, or update the graphics driver and run this program again.'
+                            % e)
             raise Fatal('%s\n  This PC could not encode the screen. Update the graphics driver and run this '
                         'program again.' % e)
 
