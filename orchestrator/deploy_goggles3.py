@@ -229,6 +229,22 @@ def _selinux_is_permissive(adb):
     return 'permissive' in out.lower() or out.strip().endswith('0')
 
 
+_SEL_WORDS = {'enforcing': 'enforcing', '1': 'enforcing', 'permissive': 'permissive', '0': 'permissive'}
+
+
+def selinux_read(adb):
+    """'permissive', 'enforcing' or None (doubt), from the same read-only command as _selinux_is_permissive.
+    Whole lines only (A6): `Enforcing`/`Permissive` from getenforce, `1`/`0` from the enforce file; never a
+    suffix test on output that may carry adb's own error text. No recognised line, or lines that disagree,
+    give None: an unreadable state is never taken for enforcing."""
+    try:
+        out = adb.shell('getenforce 2>/dev/null; cat /sys/fs/selinux/enforce 2>/dev/null')
+    except Exception:  # noqa: BLE001 - no answer is doubt
+        return None
+    seen = {_SEL_WORDS[w] for w in (ln.strip().lower() for ln in (out or '').splitlines()) if w in _SEL_WORDS}
+    return seen.pop() if len(seen) == 1 else None
+
+
 def find_selinux_state(adb):
     """Physical address of the kernel's selinux_state, found by its shape. None unless exactly one fits."""
     found = selinux_candidates(adb)
@@ -1109,8 +1125,15 @@ def restore_enforcing(adb, log=print, warn=None):
     if word != SELINUX_PERMISSIVE:
         log(f'SELinux report (nothing written): address={_hex(addr)}, read={_hex(word, 8)}, '
             'expected the permissive value')
-        if not _selinux_is_permissive(adb):
+        state = selinux_read(adb)
+        if state == 'enforcing':
             SESSION['selinux_wrote'] = False      # enforcing already: nothing owed
+            return False
+        if state is None:
+            # A6: an unreadable state is doubt, not enforcing: selinux_wrote stays True (the stop hook runs the
+            # stop once more, deadman keeps the session, --uninstall keeps the watchdog files); nothing written
+            _recovery(log, warn, 'SELinux: its state could not be read, so this PC cannot tell whether it is back '
+                      'to enforcing; nothing was written.')
             return False
         _recovery(log, warn, 'SELinux stays permissive: its state did not read as expected, so it was not touched.')
         return False

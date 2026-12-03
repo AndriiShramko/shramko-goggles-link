@@ -37,8 +37,16 @@ decides between the candidates C1-C6 of h8-plan without asking the person to typ
   only). Tests T1 (+ budget cut), T2 (+ whitelist mutations), T2b, T7 in `tests/test_h8_tmp_refused.py`: 16 passed;
   NEG OK on 79be78b (9 failed); T7 mutation (catch every `RuntimeError`) MUT OK; `test_deploy_guard` still passes.
   T1 checks the "stop_once" part only through T3 (below): the launcher's `stop_once` is a closure in t3-d's file.
-- [ ] S1-b `selinux_read` and the `None` answer in `restore_enforcing` (incl. A6)
-- [ ] S1-c refusal path sends nothing to undo: pinned by a test
+- [x] S1-b `selinux_read` and the `None` answer in `restore_enforcing` (incl. A6). Same command as
+  `_selinux_is_permissive` (no new command), whole lines only; disagreeing lines = `None`. `take_guard`'s blind
+  read (`_selinux_is_permissive`) unchanged, as planned. T4 (9 parse cases + 3 refused answers): NEG OK on eab8ecf
+  (12 failed). Pinned list (T4): goggles in the stock state (svc running, stock dji_glasses, nothing of ours), each
+  of the two `stop_receiver` calls sends exactly these start/kill-like commands: `WD_STOP`, then
+  `busybox pkill -9 eyepiece_bridge 2>/dev/null`; `restore_stock_ui` itself sends none there (only `UI_STATE` and
+  `rm -f /data/local/tmp/natartos_inject.pid`); no `remount`, `setenforce`, devmem write; RECOVERY twice.
+- [x] S1-c refusal path sends nothing to undo: T3 (deploy and uninstall) passes; mutation "take_guard moved after
+  `[2/6]` remount" MUT OK (deploy case fails). "stop_once sends nothing" is checked as its three SESSION flags all
+  false after the refusal (`stop_once` is a closure in t3-d's launcher). Own tests G4 set: 164 passed; ruff clean.
 - [ ] S1-d texts as constants for the launcher (incl. A4, A5, A8); wiring = request R-c1 to t3-d
 - [ ] S1-e push error without the local folder (privacy)
 - [ ] S1-f `--scan-report` prints the same set
@@ -172,3 +180,8 @@ Stage 1b; options O1-O4; replies to #71, #79, #85, #87 (fixes R1-R5 of the adver
 `take_guard`'s blind read (1128-1133); attaching the facts to a feedback report (t3-d, stage 2b there).
 
 ## Cost notes
+
+- 2026-12-03 S1-a..c worker: ~17 turns; most went to reading `deploy_goggles3.py` and test helpers in slices to
+  learn how `FakeAdb` answers; a short "how to drive deploy against FakeAdb" note (handlers needed for
+  model/vendor gates, push override) in `tests/fake_adb.py`'s docstring would save 3-4 turns. Mutation controls
+  used a scratch replace-and-restore script (pairs of text files); `neg_control.py` cannot do mutations.

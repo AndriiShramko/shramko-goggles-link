@@ -161,6 +161,75 @@ def test_t2b_several_pids_or_text_skip_d11(pidof):
     assert any('adbd domain: skipped' in ln for ln in lines)
 
 
+# -- T3 (S1-c): the refusal path has nothing to undo ---------------------------------------------------
+
+def refused(kind, adb, monkeypatch):
+    # so a mutant that moves take_guard past [1/6] reaches [2/6] instead of stopping at the SELinux step
+    monkeypatch.setattr(dg, 'permissive_guarded', lambda adb, log=print: True)
+    monkeypatch.setattr(dg, 'watchdog_cgroup', lambda adb, log=print, warn=None: 'outside')
+    with pytest.raises(dg.TmpRefused):
+        if kind == 'deploy':
+            dg.deploy(adb, log=lambda s: None)
+        else:
+            dg.uninstall(adb, log=lambda s: None)
+
+
+@pytest.mark.parametrize('kind', ['deploy', 'uninstall'])
+def test_t3_refused_run_sends_nothing_to_undo(kind, monkeypatch):
+    adb = RefusingAdb()
+    refused(kind, adb, monkeypatch)
+    others = [c for c in adb.calls if c != dg.WD_STOP]
+    assert adb.calls.count(dg.WD_STOP) == 1
+    assert [c for c in others if FORBIDDEN.search(c)] == []
+    assert [c for c in others if re.search(r'\brm\b|\bkill\b|pkill', c)] == []
+    assert adb.devmem_writes() == [] and adb.wd_starts == 0
+    # the launcher's stop_once acts only on these three; all false = it sends nothing after the refusal
+    assert not any(dg.SESSION.get(k) for k in ('receiver_started', 'selinux_wrote', 'unrestorable'))
+
+
+# -- T4 (S1-b): an unreadable SELinux state is doubt, not enforcing ------------------------------------
+
+KNOWN_ADDR = dg.KNOWN_BUILDS['01.00.1400']
+STARTS_KILLS = re.compile(r'\bstart\b|\bkill\b|pkill|setenforce|remount')
+
+
+@pytest.mark.parametrize('out, want', [('Enforcing\n1\n', 'enforcing'), ('Permissive\n0\n', 'permissive'),
+                                       ('1\n', 'enforcing'), ('Enforcing\n0\n', None), ('', None),
+                                       ('adb timed out after 60 s', None), ('10\n', None),
+                                       ('cat: enforce: Permission denied 0\n', None), ('permissive\n', 'permissive')])
+def test_t4_selinux_read_whole_lines(out, want):
+    adb = FakeAdb(handlers=[(r'^getenforce 2>/dev/null; cat ', lambda m: out)])
+    assert dg.selinux_read(adb) == want
+
+
+def doubt_adb(answer):
+    adb = FakeAdb(props={'ro.product.device': 'e3t_zv902'},
+                  mem={KNOWN_ADDR + i: b for i, b in enumerate([0x00, 0x01, 0x07, 0x01])},
+                  handlers=[(r'^getenforce 2>/dev/null; cat ', lambda m: answer)])
+    return adb
+
+
+@pytest.mark.parametrize('answer', ['', 'adb timed out after 60 s', 'getenforce: Permission denied\n'])
+def test_t4_refused_reads_keep_the_restore_owed(answer, monkeypatch):
+    baseline = doubt_adb(answer)
+    dg.restore_stock_ui(baseline, log=lambda s: None)      # what it sends today for the same goggles state
+    allowed = [dg.WD_STOP, 'busybox pkill -9 eyepiece_bridge 2>/dev/null'] + \
+        [c for c in baseline.calls if STARTS_KILLS.search(c)]
+    monkeypatch.setitem(dg.SESSION, 'selinux_addr', KNOWN_ADDR)
+    monkeypatch.setitem(dg.SESSION, 'selinux_wrote', True)
+    adb = doubt_adb(answer)
+    lines = []
+    assert dg.stop_receiver(adb, log=lines.append) == 'ended'
+    assert dg.SESSION['selinux_wrote'] is True
+    assert 'could not be read' in '\n'.join(lines) and 'RECOVERY-TEXT' in '\n'.join(lines)
+    first = len(adb.calls)
+    dg.stop_receiver(adb, log=lines.append)              # stop_once runs it again: selinux_wrote is still True
+    for part in (adb.calls[:first], adb.calls[first:]):
+        assert [c for c in part if STARTS_KILLS.search(c)] == allowed
+    assert adb.devmem_writes() == [] and not any('/dev/mem' in c and 'of=' in c for c in adb.calls)
+    assert '\n'.join(lines).count('RECOVERY-TEXT') == 2
+
+
 # -- T7: other push errors go the old way -------------------------------------------------------------
 
 @pytest.mark.parametrize('msg', ['push a -> b failed: adb timed out after 120 s',
