@@ -1,10 +1,11 @@
 # Status
 
-Updated: 2026-12-03, version 1.4.0 (not released yet); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+<!-- LEAD: status line -->
+Updated: 2026-12-03, version 1.4.0 (on a branch, not released yet; live checks of 2026-12-03, installer not checked); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
-**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.4.0.exe`, does everything and needs nothing else installed. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (1.4.0 live checks of 2026-12-03: 99.0 sent on average in the 60 s latency probe run, 53.2 in a 300 s run where the program stepped down to 50), with head tracking forwarded to opentrack. The installer of 1.4.0, `ShramkoGogglesLink-Setup-1.4.0.exe`, was not used in those checks; they ran from the source tree. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
 
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
@@ -22,8 +23,7 @@ Full list: [release notes](releases/1.4.0.md). What was run on real Goggles 3 (f
   Not yet confirmed on the goggles.
 - Goggles 3 reached through DJI's own USB driver `libusb0_device` when it is already installed (DJI Assistant 2 installs it), with no USB setup request and no Windows administrator prompt. It worked in the second 300 s run, which started from power-cycled goggles and went the whole way from the normal mode.
 - The picture in the eyepiece was confirmed by a camera during the second 300 s run.
-- Stop text: if the goggles do not answer after this session changed something on them, the program now asks to switch the goggles off and on and does not say "nothing was changed" (tests; the cable-pull case was not run live with this text).
-- A receiver from an earlier run that is still alive is stopped before `/vendor` is opened for writing (tests; not run live).
+- `--list-monitors` prints the monitor names that `--monitor` accepts; it does not contact the goggles.
 - Not changed: the code that installs the receiver files on the goggles (`git diff` of `orchestrator/deploy_goggles3.py` and `goggles-mods` against 1.3.2 is empty). The 1.3.2 watchdog change stays.
 
 ## What 1.3.2 changes
@@ -120,7 +120,7 @@ The messages for states that cannot be produced on a desk are checked with made-
 ## Not verified, said plainly
 
 - 1.3.0 was checked live only on firmware 01.00.1400. Other firmware is not verified with 1.3.0 (01.00.1300 was reported working with 1.2.0 by a user).
-- A sleeping PC was not tried on real goggles. A pulled cable was tried once during the 1.4.0 checks (the owner pulled it by hand): the program ended with the calm "connection ended" line and exit code 0; what the goggles showed afterwards was not read.
+- A sleeping PC was not tried on real goggles. A pulled cable was tried once during the 1.4.0 checks (the owner pulled it by hand): the program printed "The connection to the goggles ended" and stopped cleanly with exit code 0 when the test tool pressed Ctrl+C; what the goggles showed afterwards was not read.
 - Refusal of other models (Integra, Goggles 2, N3) was not run on real goggles of those models; the Integra was only listed and left alone on the same USB.
 - Starting from stock mode after a power cycle: not run in the 1.3.0 checks; run once in the 1.4.0 checks (second 300 s run, the owner had power-cycled the goggles).
 - AMD (`h264_amf`) and Intel (`h264_qsv`) encoders were not run in the 1.3.0 checks.
@@ -131,9 +131,9 @@ The messages for states that cannot be produced on a desk are checked with made-
 - A first install on goggles that have no receiver files was not run for 1.4.0. In the second 300 s run the three receiver files were already on the goggles ("unchanged"). The install code is the one of 1.3.2.
 - The start from power-off with the new USB path was run once (second 300 s run); a pulled cable with the new stop text was not.
 <!-- LEAD: H8 -->
-- On some Goggles 3 the receiver setup fails (issues #71, #79, #85, #87). 1.4.0 does not change that. Open, in work.
+- On some Goggles 3 the receiver setup fails (issues #71, #79, #85, #87). 1.4.0 does not change that. Not solved in 1.4.0.
 <!-- LEAD: simulators -->
-- Known problem, issue #76: users report that the Goggles 3 stopped responding until a restart when a simulator (Liftoff, Uncrashed, FPV Logic) was started while the stream ran. The cause is not established and 1.4.0 does not address it. We did not start a simulator during a stream in our own checks.
+- Known problem, issue #76: one user reports that the Goggles 3 stopped responding when Liftoff, Uncrashed or FPV Logic was started while the stream ran (he recalls version 1.3.0). Switching the goggles off and on brought them back; unplugging the cable and closing the simulator did not. The program on the PC showed no error. The cause is not established and 1.4.0 does not address it.
 
 
 ## What changes on the PC and on the goggles

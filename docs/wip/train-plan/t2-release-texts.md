@@ -11,3 +11,6 @@
 ## Cost notes
 
 Most turns went to reading six long lane files for the facts; a ready fact table from the lead would have made it cheaper.
+
+## Review fixes applied (rel17)
+M1 and m1-m8 applied; markers added: status line (README, STATUS). Cost note: the review table gave exact sentences, so one batch of edits was enough.
