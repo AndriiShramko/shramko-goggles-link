@@ -313,10 +313,23 @@ by default): 7 PASS, 0 FAIL. ruff on the changed files: clean.
 Not done here: G9 fake p50 against stage 4 (latprobe, t2-c's file, builds its own annexb command; the lead or
 5b measures with a wrapper passing `framing='flv'`); the launcher does not pass `--framing` (default flv applies).
 
+## Stage 5b result (2026-12-03, send-side IDR cap only)
+
+Built: `encoder_reader` drops any AU above `IDR_CAP_BYTES` (1 MiB, after filler strip) before it enters
+`FreshQueue`, then every non-IDR AU up to the next IDR that fits (`stats['cap_dropped']`), counts
+`stats['idr_over_cap']` and sets `stats['step_down']`. `session` sees the flag, calls `args.plan.step_down()` when a
+plan object is present (stage 7), else `args.mbit *= 0.9`, prints ONE line (`... over the goggles' 1 MiB limit
+dropped ...; bitrate 40 -> 36.0 Mbit/s, restarting the pipeline`) and returns `restart` / `idr over cap`
+(`result['idr_over_cap']`). Until stage 7 the restart goes through `_stream_one` (new connection); stage 7 moves
+it inside the session. `autotune.py` on this base has no `step_down` function (only `fit_start_bitrate`).
+Tests: `test_au_framing.py` 11 passed: (e) session with fake ffmpeg (1.2 MiB IDR) + fake receiver -> 0 bytes of
+the IDR received, mbit 40 -> 36, idr_over_cap 1, one log line; (e2) reader drops the 3 P frames after the big IDR
+and resumes at the next IDR. NEG OK on `d365544` (2 failed). Neighbour tests 51 passed; ruff clean.
+
 ## Status
 - [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [x] 3 zero-copy owner path (Intel G9 fake A p95 56.3 ms, 0.18-0.27 cores; NVIDIA/AMD built, not measured; test_encoder_command 12 passed, NEG OK; GPU letterbox open, needs FFmpeg 8 pad/scale_d3d11)  - [x] 4 owner scale + other encoder (Intel owner vpp_qsv -> hwdownload nv12 -> h264_nvenc: G9 fake A p95 58.8-59.8 ms, 3 runs; test_encoder_command 14 passed, NEG OK)
 - Requests: t2-c `latprobe.product_pipeline` should pass `gpu_path` (or take a contract-6 `Pipeline`) so G9 measures the GPU path without a wrapper; lead: bundling FFmpeg 8 would enable the NVIDIA/AMD owner paths and a GPU letterbox.
-- [x] 5a FLV framing (one AU per tag, wall-clock capture stamp for NVENC/x264, age floor 32-AU median cap 50 ms; test_au_framing 9 passed, NEG OK; G2 7 PASS with FLV)  - [ ] 5b contract 10 wiring, IDR cap, test (e), test_latency_stats, G9 p50 vs stage 4  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
+- [x] 5a FLV framing (one AU per tag, wall-clock capture stamp for NVENC/x264, age floor 32-AU median cap 50 ms; test_au_framing 9 passed, NEG OK; G2 7 PASS with FLV)  - [x] 5b IDR cap (AU > 1 MiB never sent, chain dropped to next fitting IDR, -10 % step-down, idr_over_cap; test (e) NEG OK)  - [ ] 5c contract 10 wiring, test_latency_stats, G9 p50 vs stage 4  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
 
 ## Cost notes
 - stage 1: most turns went to reading the recon sample for real stage names; the plan should name ffmpeg's printed labels.
@@ -326,3 +339,4 @@ Not done here: G9 fake p50 against stage 4 (latprobe, t2-c's file, builds its ow
 - gates G4-G6 run: most time was G4 (408 s full suite); a lane gate run could cache or scope G4 to the lane's test files to cut wall time.
 - stage 5a: most turns went to discovering in turn that 7.1 ddagrab drops QPC under -copyts, that h264_qsv refuses a setpts link, and that the raw age kills FreshQueue; a 10-line scratch run of the product command through encoder_reader before writing the design would have found all three at once.
 - gates G4-G6 rerun (gate runner, 2026-12-03): G4 376.6 s (729 passed, 1 skipped), G5 PASS, G6 PASS; the full suite is still the whole wall time, one call of 6 min, no retries.
+- stage 5b: cheap (about 10 turns); most went to reading session/encoder_reader slices; the train-1 fake receiver pattern in test_sender_stall was directly reusable.

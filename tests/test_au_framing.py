@@ -219,6 +219,79 @@ def test_pts_unique_at_one_ms_steps():
     assert pts == sorted(set(pts)) and len(pts) == 3
 
 
+class Receiver:
+    """Fake goggles receiver: accepts one connection and keeps every byte it is sent."""
+
+    def __init__(self):
+        import socket
+        import threading
+        self.srv = socket.socket()
+        self.srv.bind(('127.0.0.1', 0))
+        self.srv.listen(1)
+        self.port = self.srv.getsockname()[1]
+        self.data = bytearray()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        conn, _ = self.srv.accept()
+        while True:
+            try:
+                b = conn.recv(1 << 16)
+            except OSError:
+                break
+            if not b:
+                break
+            self.data += b
+        conn.close()
+        self.srv.close()
+
+
+BIG = 0x5A                       # filler byte of the oversized IDR (small pictures use 0x88)
+
+
+def big_idr(ts, size):
+    nal = b'\x65' + bytes([BIG]) * size
+    return tag(9, ts, b'\x17\x01\x00\x00\x00' + struct.pack('>I', len(nal)) + nal)
+
+
+def test_e_idr_over_1_mib_is_never_sent_and_steps_the_bitrate_down(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    stream = header() + picture(0, True) + big_idr(10, int(1.2 * (1 << 20))) + \
+        b''.join(picture(20 + 10 * k, False) for k in range(3)) + picture(60, True) + picture(70, False)
+    src = tmp_path / 'ffmpeg-out.flv'
+    src.write_bytes(stream)
+    fake = ('import shutil,sys,time;shutil.copyfileobj(open(sys.argv[1],"rb"),sys.stdout.buffer);'
+            'sys.stdout.flush();time.sleep(3)')
+    monkeypatch.setattr(e, 'encoder_command', lambda *a, **k: [sys.executable, '-c', fake, str(src)])
+    monkeypatch.setattr(e, 'FRESH_PERIODS', 1000)     # all pictures arrive at once: judge only the cap
+    rx = Receiver()
+    lines = []
+    args = SimpleNamespace(source='desktop', mbit=40, display=0, keyframe_seconds=1, frames=0,
+                           host='127.0.0.1', port=rx.port, headtrack=False, opentrack_port=0,
+                           blind_seconds=1e9, on_stats=lines.append, on_goggles_log=lambda s: None,
+                           on_picture=lambda *a: None, quiet=True)
+    r = e.session(args, 'ffmpeg', 'ddagrab', 'h264_qsv', FPS)
+    rx.thread.join(3)
+    assert bytes([BIG]) * 64 not in rx.data                        # zero bytes of the big IDR reached it
+    assert len(rx.data) < 1 << 20
+    assert r['idr_over_cap'] == 1
+    assert r['reason'] == 'restart' and r['err'].startswith('idr over cap'), r
+    assert args.mbit == 36.0                                        # 10 % step-down requested
+    assert sum('1 MiB limit' in ln for ln in lines) == 1, lines
+
+
+def test_e_reader_drops_up_to_the_next_idr_that_fits():
+    data = header() + picture(1000, True) + big_idr(1010, (1 << 20) + 1) + \
+        b''.join(picture(1020 + 10 * k, False) for k in range(3)) + picture(1050, True) + picture(1060, False)
+    out = Stdout([data])
+    tap = Tap(out)
+    stats = run_reader(out, tap)
+    assert [i['key'] for i in tap.items] == [True, True, False]
+    assert stats['idr_over_cap'] == 1 and stats['cap_dropped'] == 3 and stats['step_down']
+    assert all(len(i['au']) <= e.IDR_CAP_BYTES for i in tap.items)
+
+
 def test_framing_option_and_commands():
     assert e.parse_args([]).framing == 'flv'
     assert e.parse_args(['--framing', 'annexb']).framing == 'annexb'

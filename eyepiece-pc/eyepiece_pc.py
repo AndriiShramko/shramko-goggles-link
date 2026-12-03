@@ -561,6 +561,8 @@ GUARD_FPS = 105            # encoder output above this rate means it is draining
 GUARD_WINDOW_S = 3
 GUARD_WINDOWS = 2          # consecutive windows above GUARD_FPS before the pipeline restarts
 STALL_S = 5.0              # no access unit from the encoder for this long (not paused) = stalled
+IDR_CAP_BYTES = 1 << 20    # goggles limit: an AU above 1 MiB is never sent (R22)
+STEP_DOWN = 0.9            # bitrate factor after an AU over the cap (sender's own step without autotune)
 
 
 class StderrTail:
@@ -872,7 +874,7 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
     flvdemux.CaptureClock): that time is the pts and sets the AU's age in ``fq``, so a picture that
     sat in ffmpeg is old even when the queue is empty. Anything else is raw Annex-B (``--framing
     annexb``): split at the next AUD, pts and age from the read time, as before."""
-    state = {'demux': None, 'head': b''}
+    state = {'demux': None, 'head': b'', 'over_cap': False}
 
     def queue(units):
         for item in units:
@@ -880,11 +882,24 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
             now = clock()
             key = is_idr(au)
             au, cut = strip_filler(au)
-            if key and on_key is not None:
-                on_key(au)
             stats['filler_bytes'] += cut
             if guard.count(now):
                 fq.pileup = True
+            # send-side IDR cap (R22): the goggles take at most 1 MiB per AU. An AU above it never
+            # leaves; the pictures after it reference it, so they go too, up to the next IDR that fits.
+            if len(au) > IDR_CAP_BYTES:
+                state['over_cap'] = True
+                stats['idr_over_cap'] = stats.get('idr_over_cap', 0) + 1
+                stats['idr_over_cap_bytes'] = len(au)
+                stats['step_down'] = True
+                continue
+            if state['over_cap']:
+                if not key:
+                    stats['cap_dropped'] = stats.get('cap_dropped', 0) + 1
+                    continue
+                state['over_cap'] = False
+            if key and on_key is not None:
+                on_key(au)
             if ts is None:
                 fq.put((au, pts_clock.next()), key, now)
                 continue
@@ -1079,7 +1094,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     sock.settimeout(None)
     stats = dict(window=FrameWindow(), paused=False, sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
-                 goggles_log=[], lost=False)
+                 goggles_log=[], lost=False, idr_over_cap=0)
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
     proc = None
@@ -1147,6 +1162,18 @@ def session(args, ffmpeg, capture, encoder, fps):
                               f'{GUARD_WINDOW_S * GUARD_WINDOWS} s, restarting the pipeline')
                 result['reason'], result['err'] = 'restart', 'pile-up guard'
                 break
+            if stats.pop('step_down', False):
+                old = args.mbit
+                plan = getattr(args, 'plan', None)
+                if plan is not None and hasattr(plan, 'step_down'):
+                    plan.step_down()            # stage 7: autotune owns the numbers
+                else:
+                    args.mbit = round(args.mbit * STEP_DOWN, 2)
+                args.on_stats('picture of %d bytes over the goggles\' 1 MiB limit dropped (not sent, nor the '
+                              'pictures after it up to the next keyframe that fits); bitrate %s -> %s Mbit/s, '
+                              'restarting the pipeline' % (stats.get('idr_over_cap_bytes', 0), old, args.mbit))
+                result['reason'], result['err'] = 'restart', 'idr over cap'
+                break
             better = getattr(args, 'better_capture', None)
             if better is not None and better.ready.is_set():
                 args.on_stats('%s + %s works again (probe ok), restarting the pipeline with it' % better.found)
@@ -1213,6 +1240,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         except OSError:
             pass
     result['shown'], result['sent'] = stats['shown'], stats['sent']
+    result['idr_over_cap'] = stats['idr_over_cap']
     result['goggles_log'] = stats['goggles_log'][-12:]
     if stats['lost'] and result['reason'] not in ('blind', 'restart'):
         result['reason'] = 'lost'
