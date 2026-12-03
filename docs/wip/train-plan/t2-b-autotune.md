@@ -1,0 +1,160 @@
+# T2-B autotune: adapters, monitors, capture and encoder by measurement, three presets
+
+Branch `t2-b-autotune` from the T2 contract commit (`train-2`). Read `00-common.md` first (T2 contracts
+6, 8, 9). Requirements: R22 (core; the sliders are T3-A), R33 (two GPUs), issues #3 and #4.
+Release 1.4.0. Everything this lane decides is exposed as plain options and one JSON document, so the
+T3 window drives it without new logic.
+
+## Evidence this lane acts on
+
+- Issue #3 (Windows 11 laptop, Intel iGPU + NVIDIA RTX): `ddagrab + h264_nvenc` and `h264_amf` both
+  "Invalid argument" (only the generic last lines were kept), `h264_qsv` opened; the stream then hit
+  `decode queue overflow` and `-1001`. Since 1.3.0 `probe` keeps the first error lines and skips
+  encoders without their vendor's adapter, but nothing explains to the user which GPU draws the screen.
+- Issue #4: the program always captures the 49" monitor (output 0); the user wants the 24" 1080p one.
+  Only `--display <index>` exists on the sender; the launcher does not pass it, nothing lists monitors.
+- Pipeline recon: the candidate order NVENC -> AMF -> QSV ignores which adapter owns the screen. On a
+  hybrid laptop the product's path makes 2 extra copies (iGPU -> RAM -> RTX) and shares the RTX with the
+  game; under game load the RTX throttled (780 MHz at 85 C) and the sender fell to 60-65 fps.
+- Presets from the pipeline recon and the UI recon (`link()` keeps bits per pixel constant):
+
+| Preset | fps | Mbit/s | VBV | IDR | Encoder choice |
+|---|---|---|---|---|---|
+| Latency | 100 | 30 | 1 frame | 1 s | screen owner, `ull` / `low_delay_brc` |
+| Simulator fps (default on hybrids) | 100, 50 when short | 30 | 2 frames | 1 s | not the game's GPU (iGPU QSV on hybrids) |
+| Quality | 100 | 50 (cap 60) | 2 frames | 1 s | NVENC `p4`, lanczos on the GPU; else owner encoder |
+
+  Decision (this plan): IDR 1 s in all presets instead of the recon's 2 s, because `FreshQueue` drop
+  recovery and the idle-dim thumbnails (train-1 D6, D10) both wait for the next IDR; 2 s doubles the
+  worst freeze after a drop. After filler removal the cost is small. Bits per pixel at 1920x1080:
+  30 Mbit/s at 100 fps = 0.145, at 50 fps = 0.29; 50 Mbit/s at 100 fps = 0.24. Hard caps: 1920x1080,
+  <= 100 fps, <= 60 Mbit/s, IDR <= 1 MiB (an IDR bigger than 1 MiB at the chosen rate lowers the
+  start bitrate by 10 % steps until the probe's largest IDR fits). The probe only picks the start
+  bitrate: the cap is enforced at runtime by t2-a's send-side guard (t2-a stage 5: an AU over 1 MiB is
+  never sent, a 10 % step-down is requested); `step_down(stats)` treats `idr_over_cap` as a reason and
+  steps bitrate, not fps.
+
+## Entry points (lines at train-1 `bda5d4d`)
+
+| What | Where |
+|---|---|
+| Adapter names (GDI, read-only, owned by nobody in T2: copy, do not edit) | `orchestrator/winpnp.py` `display_adapters` (782) |
+| Candidate walk and probe (t2-a's file: call, never edit) | `eyepiece-pc/eyepiece_pc.py` `working_pipelines` (233), `probe` (166), `encoder_possible` (192) |
+| Sender options | `eyepiece_pc.py` `parse_args` (961): `--display`, `--fps`, `--mbit`, `--keyframe-seconds`, `--encoder`, `--capture` |
+| Options the launcher passes on | `shramko_goggles_link.py` `STREAM_PREFIXES` (128) |
+| Load generator from the recon (our code) | `U:/Temp/goggles-video/recon-1201/L4a/gpuload.py`, `bench.py` |
+
+## Stages
+
+1. **Adapters and monitors** (by spec). New `eyepiece-pc/gpu_probe.py`: Windows DXGI through ctypes
+   (`CreateDXGIFactory1`, `EnumAdapters1`, `GetDesc1`, `EnumOutputs`, `IDXGIOutput::GetDesc`, refresh
+   from `EnumDisplaySettingsW`): per adapter name, vendor id, LUID, dedicated memory, software flag;
+   per output device name, desktop rectangle, refresh, primary flag, the owning adapter. `gpu_temps()`
+   from `nvml.dll` when present (NVIDIA only; others None). macOS and Linux return one adapter
+   "system" with the monitors ffmpeg lists (`avfoundation -list_devices`, `xrandr --listmonitors`), no
+   temperatures. Every call has a 2 s budget and fails to an empty list with a reason, never raises.
+   Ready: `tests/test_gpu_probe.py` with a fake DXGI layer: the test laptop shape (iGPU owns one
+   2560x1440 165 Hz output, RTX none) and a desktop shape (RTX owns two outputs) -> the expected
+   `Analysis` JSON; fixture files under `tests/fixtures/adapters/` hold names and sizes only, no
+   serials, no instance ids.
+2. **Monitor choice, issue #4** (think). Options `--monitor <n|name>` and `--list-monitors` (prints
+   index, size, refresh, adapter, "primary"; same numbers in the JSON). Decide the default (primary
+   monitor, not output 0) and how the DXGI (adapter, output) pair maps to ddagrab `output_idx` (ddagrab
+   counts outputs of its chosen adapter only, plus `adapter=` in newer ffmpeg; check against the
+   bundled ffmpeg by grabbing one frame of each monitor with `-frames:v 1` and comparing sizes, record
+   the rule here). An ultrawide monitor gets a one-line hint: "21:9 shows as 1920x804 in the goggles;
+   `--zoom` crops the sides".
+   Ready: `tests/test_monitor_choice.py`: two monitors (49" 5120x1440 primary on output 0, 24" 1920x1080
+   on output 1) -> `--monitor 1` and `--monitor "<24-inch name>"` give the 1920x1080 output's ddagrab
+   index; an unknown name -> error listing the monitors, exit code 2, nothing started.
+3. **Hybrid-laptop messages, issue #3** (by spec). `autotune.explain(analysis, probe_results) ->
+   [str]`, one message per case, each with what the program does about it:
+   (a) iGPU owns the screen, discrete GPU has none: "This laptop draws the screen on <Intel UHD>. The
+   <RTX> has no monitor attached, so encoding there costs two extra copies. Using Intel Quick Sync:
+   the <RTX> stays free for the game."; (b) the game's GPU is the only encoder: "Encoding on <RTX>
+   next to the game; if the game stutters, choose the Simulator fps preset"; (c) NVENC failed to open:
+   the first error line from `probe` plus "the NVIDIA driver may be too old for this ffmpeg (needs
+   <min>), or the GPU is asleep (laptop power saving)"; (d) AMF skipped: "No AMD graphics found";
+   (e) only software encoding works: "No hardware encoder opened: 50 fps, higher CPU load"; (f) the
+   monitor chosen is on a different adapter than the encoder: says so and the copy cost.
+   Ready: `tests/test_autotune_messages.py`: table of adapter sets and probe results (including the
+   issue #3 stderr, committed as a fixture without the user's paths) -> exactly the expected messages.
+4. **Choice by measurement** (think). Order the candidates (owner encoder zero-copy -> other GPU with
+   owner-side scale -> x264 50 fps), probe each that the analysis allows for 3 s with full stderr:
+   opened or not, AU rate reached, CPU per frame, largest IDR, GPU temperature. Pick by the preset's
+   rule (Latency: lowest pipeline latency known for this machine; Simulator fps: highest AU rate not on
+   the game's GPU; Quality: highest bitrate that keeps 100 fps). The latency of a candidate is known
+   only from `--tune-full` (runs t2-c's `latprobe.measure(pipeline, seconds=5, target='fake')` per
+   candidate; draws the marker strip in the top-left corner, so never at a normal start) and is cached in
+   `settings.json` keyed by adapter LUIDs + driver versions + monitor + ffmpeg version. Without a cache
+   entry the Latency preset uses the static order. Decide and record the start budget (target: the
+   whole quick probe <= 6 s, it runs while the goggles receiver starts).
+   Ready: `tests/test_autotune_choice.py` with fake probe results: the hybrid laptop -> QSV for
+   Simulator fps, NVENC p4 for Quality; a cache hit skips probing; a changed driver version invalidates
+   the cache.
+5. **Linked limits and presets** (by spec; early merge into `train-2` together with
+   `scripts/gpuload.py`, before t2-a stage 3, so t2-a's stage 8 runs per preset under load inside its
+   own lane). `autotune.Options` (preset, monitor, fps, mbit, vbv_frames,
+   keyframe_s, encoder, capture; None = auto) and `autotune.limits(options) -> Options` applying the
+   caps and the constant bits per pixel: changing fps rescales Mbit/s, changing Mbit/s rescales bits per
+   pixel, nothing above the goggles caps; a manual `--encoder` or `--capture` beats the plan with one
+   log line. CLI: `--preset latency|fps|quality` (default `fps` on hybrids, `latency` elsewhere).
+   Ready: `tests/test_presets.py`: each preset's numbers equal the table; fps 50 on Simulator fps keeps
+   30 Mbit/s (cap of the preset, bits per pixel doubles: the cap wins, record it); `--mbit 80` -> 60
+   with a log line.
+6. **Step-down under load** (think). Watch from the session stats (`send_fps`, late drops, queue depth)
+   and `gpu_temps()`: below 95 fps for 2 windows of 3 s, or GPU >= 87 C -> step 100 -> 50 fps, then
+   bitrate -25 %; back up after 60 s stable and GPU <= 80 C. Never drop the link (t2-a stage 7 restarts
+   inside the session). Decide the thresholds from stage 7's runs; fail open (no step-down) when no
+   temperature is readable.
+   Ready: `tests/test_step_policy.py`: scripted stats timelines -> one step down, no flapping (at most
+   one change per 30 s), one step up after recovery.
+7. **Dual-GPU measurement, R33** (by spec). `scripts/gpuload.py` (from the recon, our code; prints GPU
+   load and temperature once a second) is already in `train-2` from the stage-5 early merge. Run on the test laptop, 90 s each, idle and under
+   load: Intel QSV zero-copy vs NVENC with the CPU path vs owner-scale + NVENC. Log send fps, CPU cores,
+   RTX load, RTX temperature (every row with temperature: the laptop's RTX throttles after ~25 s at full
+   load). Old-PC comparison: only the test laptop (default of owner question 5; no old-PC logs in git).
+   Ready: the table in this file with numbers printed by the runs; the Simulator fps default for hybrids
+   is confirmed or changed by it.
+8. **Settings and the JSON for the window** (by spec, contract 9). `settings.json` in
+   `%APPDATA%\ShramkoGogglesLink\` (macOS `~/Library/Application Support/ShramkoGogglesLink/`, Linux
+   `~/.config/shramko-goggles-link/`), written atomically, schema version 1; command-line options beat
+   it. `--tuning-json` prints `{analysis, options, plan, messages}` and exits (no goggles needed); the
+   launcher passes `--preset`, `--monitor`, `--list-monitors`, `--tune-full`, `--tuning-json` on
+   (`STREAM_PREFIXES`; the sender side is t2-a stage 7), and `--latprobe`, `--latprobe-dir` (contract
+   14: the probe mode is a normal launcher session). `--list-monitors` and `--tuning-json` run without
+   goggles and without admin.
+   Ready: `tests/test_settings.py`: round trip, a corrupt file -> defaults + one log line, CLI beats file;
+   `tests/test_launcher_passes_tuning.py`: the five options and the two probe options reach the sender's
+   argv, and with `--latprobe` the device-profile gate and `on_stop` are still in the path (a fake
+   profile that refuses -> nothing deployed, no sender started).
+
+## Negative control
+
+`python -X utf8 "$HOME/.claude/skills/limit-safe-work/scripts/neg_control.py" --repo C:/dev/shramko-goggles-link --ref <T2 base> --files shramko_goggles_link.py -- python -X utf8 -m pytest -q tests/test_launcher_passes_tuning.py`
+must print `NEG OK`. The new modules (`gpu_probe.py`, `autotune.py`) do not exist on the base: their
+tests fail there by import, and each also asserts one case the base behaviour gets wrong (stage 2: the
+base always uses output 0; stage 3: the base prints no explanation), written so that a stub returning
+defaults fails it.
+
+## Live gate items for the lead (G8)
+
+1. `--list-monitors` on the test laptop with an external monitor plugged in: both listed, adapters right.
+2. `--monitor 1` streams the second monitor (lead checks the goggles' bridge screen capture, no owner).
+3. `--tuning-json` on the test laptop: Simulator fps preset picks Intel QSV; messages case (a) printed.
+4. Step-down: `scripts/gpuload.py` until the RTX reaches 87 C while on the NVENC path (`--encoder
+   h264_nvenc --preset quality`) -> one step to 50 fps, link kept, back to 100 after cooling.
+5. A forced NVENC failure (`SHRAMKO_ENCODER=h264_nvenc` with the RTX disabled in Device Manager is NOT
+   allowed: no driver changes by agents) is replaced by the issue #3 stderr fixture in stage 3.
+
+## Needs the owner or a contributor
+
+- Owner: nothing. Owner question 5 (old-PC logs) keeps its default: the laptop only.
+- Contributors: the issue #3 and #4 reporters get the 1.4.0 release candidate note asking for one
+  `--tuning-json` and `--list-monitors` output (only if they offer; the lane never waits).
+
+## Status
+- [ ] 1 adapters and monitors  - [ ] 2 monitor choice (#4)  - [ ] 3 hybrid messages (#3)  - [ ] 4 choice by measurement
+- [ ] 5 presets and limits + gpuload.py (early merge)  - [ ] 6 step-down  - [ ] 7 dual-GPU table  - [ ] 8 settings + JSON
+
+## Cost notes

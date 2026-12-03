@@ -39,6 +39,7 @@ def test_every_deploy_caller_installs_the_keepalive():
     callers = _deploy_callers()
     names = {(p.name, fn.name) for p, fn in callers}
     assert ('goggles_link_mac.py', 'main') in names and ('deploy_goggles3.py', 'main') in names
+    assert ('goggles_link_linux.py', 'main') in names
     # the Windows launcher's main() installs it and then calls stream_rounds(), which calls deploy()
     covered = {p for p, fn in callers if _calls(fn, 'install')}
     covered |= {p for p, _ in callers if any(_calls(f, 'install') for f in ast.walk(ast.parse(
@@ -49,7 +50,7 @@ def test_every_deploy_caller_installs_the_keepalive():
 
 def test_mac_and_cli_stream_through_run_stream():
     for p, fn in _deploy_callers():
-        if p.name in ('goggles_link_mac.py', 'deploy_goggles3.py'):
+        if p.name in ('goggles_link_mac.py', 'goggles_link_linux.py', 'deploy_goggles3.py'):
             assert _calls(fn, 'install'), f'{p.name}:{fn.name} deploys without deadman.install'
             assert _calls(fn, 'run_stream'), f'{p.name}:{fn.name} streams without progress marks'
 
