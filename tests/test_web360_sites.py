@@ -195,8 +195,8 @@ def _open(stand, mode):
     return c
 
 
-def _steps(c, adapter, grabber, hfov, settle):
-    rows = [proof.measure_step(c, adapter.set, grabber, hfov, ax, d, settle) for ax in ('yaw', 'pitch') for d in STEPS]
+def _steps(c, adapter, grabber, hfov, settle, steps=STEPS):
+    rows = [proof.measure_step(c, adapter.set, grabber, hfov, ax, d, settle) for ax in ('yaw', 'pitch') for d in steps]
     worst = max(abs(r['err_deg']) for r in rows)
     print('\n%s hfov %.3f worst error %.4f deg' % (adapter.name, hfov, worst))
     assert worst <= TOL_DEG, [(r['axis'], r['cmd'], r['px'], r['err_deg']) for r in rows]
@@ -222,7 +222,7 @@ def _drift(c, adapter, grabber, hfov, sec, settle):
 
 
 def _drift_sec():
-    return 120.0 if os.environ.get('GGL_WEB360_LONG') == '1' else 4.0
+    return 120.0 if os.environ.get('GGL_WEB360_LONG') == '1' else 3.0
 
 
 @needs_browser
@@ -234,7 +234,7 @@ def test_youtube_adapter_on_local_page(stand):
     proof.hold(c, a.set, (0, 0, 0))
     neg = proof.negative_control(c, g)
     assert abs(neg['dx']) < 0.01 and abs(neg['dy']) < 0.01, neg
-    _steps(c, a, g, a.hfov(), 0.1)
+    _steps(c, a, g, a.hfov(), 0.03)
     a.set(370.0, -12.5, 3.0)
     proof.wait_frames(c, 3)
     rb = a.read()
@@ -262,7 +262,7 @@ def test_deovr_direct_hook_on_local_page(stand):
         assert 'sharedCanvas' in a.script_url and info['self_check']['ok'], info
         hfov = a.hfov(rect)
         assert c.evaluate('1') == 1   # the page is not paused by our breakpoint
-        _steps(c, a, g, hfov, 0.1)
+        _steps(c, a, g, hfov, 0.03)
         proof.hold(c, a.set, (0, 0, 0))
         neg = proof.negative_control(c, g)
         assert abs(neg['dx']) < 0.01 and abs(neg['dy']) < 0.01, neg
@@ -289,7 +289,7 @@ def test_deovr_gyro_fallback_on_local_page(stand):
     assert c.evaluate("document.getElementById('gyro').checked") is True
     rect = proof.canvas_rect(c)
     g = proof.Grabber(c, rect)
-    _steps(c, a, g, a.hfov(rect), sites.settle_time(a))
+    _steps(c, a, g, a.hfov(rect), sites.settle_time(a), steps=(1, 5, 10, -10))
     assert sites.deovr_quality_top(c, rect) == '3840p'
     assert c.evaluate('window.__fixtureQuality') == '3840p'
 

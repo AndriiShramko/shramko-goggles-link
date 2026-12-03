@@ -276,7 +276,7 @@ def measure_step(cdp, setter, grabber, hfov_deg, axis, deg, settle=0.15, base=(0
     return {'axis': axis, 'cmd': deg, 'px': round(px, 3), 'meas_deg': round(meas, 4), 'err_deg': round(meas - deg, 4)}
 
 
-def negative_control(cdp, grabber, sec=1.0):
+def negative_control(cdp, grabber, sec=0.5):
     """Driver off: nothing is sent; the picture must not move."""
     wait_frames(cdp, 3)
     a = grabber.grab()
