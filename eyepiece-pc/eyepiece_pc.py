@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
 from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
 from flvdemux import FlvDemuxer  # noqa: E402
+import latency  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
@@ -563,6 +564,13 @@ GUARD_WINDOWS = 2          # consecutive windows above GUARD_FPS before the pipe
 STALL_S = 5.0              # no access unit from the encoder for this long (not paused) = stalled
 IDR_CAP_BYTES = 1 << 20    # goggles limit: an AU above 1 MiB is never sent (R22)
 STEP_DOWN = 0.9            # bitrate factor after an AU over the cap (sender's own step without autotune)
+PING_S = 1.0               # EP_PING period (contract 10): PONGs feed latency.ClockFit
+LAT_KEYS = ('lat_b_p95_ms', 'lat_c_p95_ms', 'lat_total_p95_ms', 'clock_rtt_min_ms')
+
+
+def perf_us():
+    """PC time for EP_PING, PONG arrival and send times: the perf_counter clock of pts (contract 7)."""
+    return time.perf_counter_ns() // 1000
 
 
 class StderrTail:
@@ -1030,7 +1038,14 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             break
         if not data:
             break
+        t_recv = perf_us()
+        join, lock = stats.get('latency'), stats.get('lat_lock')
         for mtype, _flags, payload in rd.feed(data):
+            if mtype == ep.EP_PONG and join is not None:
+                pong = ep.parse_pong(payload)
+                with lock:
+                    join.pong(pong['t_pc_us'], pong['t_dev_us'], t_recv)
+                continue
             if mtype == ep.EP_POSE:
                 pose = ep.parse_pose(payload)
                 stats['pose'] = pose
@@ -1042,6 +1057,9 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                 stats['dropped'] = fr['dropped']
                 stats['decode_us'] = fr['decode_us']
                 stats['window'].add(time.monotonic(), fr['t_recv'], fr['t_shown'])
+                if join is not None:
+                    with lock:
+                        join.frame(fr)
             elif mtype == ep.EP_INFO:
                 stats['info'] = ep.parse_info(payload)
             elif mtype == ep.EP_LOG:
@@ -1094,7 +1112,10 @@ def session(args, ffmpeg, capture, encoder, fps):
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     sock.settimeout(None)
     stats = dict(window=FrameWindow(), paused=False, sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
-                 goggles_log=[], lost=False, idr_over_cap=0)
+                 goggles_log=[], lost=False, idr_over_cap=0,
+                 latency=latency.FrameJoin(), lat_lock=threading.Lock())
+    stats.update(dict.fromkeys(LAT_KEYS))
+    last_ping = 0.0
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
     proc = None
@@ -1189,9 +1210,17 @@ def session(args, ffmpeg, capture, encoder, fps):
                 args.on_stats('no keyframe after dropping late frames, restarting the pipeline')
                 result['reason'], result['err'] = 'restart', 'no keyframe after drop'
                 break
+            if time.monotonic() - last_ping >= PING_S:
+                # pinged from this thread only: two writers on one socket would interleave messages
+                sock.sendall(ep.ping_msg(perf_us()))
+                last_ping = time.monotonic()
             if item is not None:
                 (au, pts), key = item
                 sock.sendall(ep.video_msg(au, pts, key))
+                # pts is the capture time only when a capture clock stamped it (FLV); Annex-B pts is
+                # the read time, so it gives send->push, never a too-short capture->push
+                with stats['lat_lock']:
+                    stats['latency'].sent(pts, perf_us(), pts if stats.get('capture_clock') else None)
                 stats['sent'] += 1
                 stats['keys'] += key
                 stats['bytes'] += len(au)
@@ -1213,7 +1242,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                 stats.update(w)
                 stats['send_fps'] = (stats['sent'] - stats.get('sent_prev', 0)) / dt
                 stats['sent_prev'] = stats['sent']
-                line += stats_tail(stats, w)
+                with stats['lat_lock']:
+                    lat = stats['latency'].stats()
+                    lat_line = stats['latency'].line(lat)
+                stats.update(lat)
+                line += ' | ' + lat_line + stats_tail(stats, w)
                 args.on_stats(line)
                 stats['bytes'] = 0
                 last = now
@@ -1241,6 +1274,8 @@ def session(args, ffmpeg, capture, encoder, fps):
             pass
     result['shown'], result['sent'] = stats['shown'], stats['sent']
     result['idr_over_cap'] = stats['idr_over_cap']
+    with stats['lat_lock']:
+        result.update(stats['latency'].stats())         # contract 10 keys, also for a short session
     result['goggles_log'] = stats['goggles_log'][-12:]
     if stats['lost'] and result['reason'] not in ('blind', 'restart'):
         result['reason'] = 'lost'

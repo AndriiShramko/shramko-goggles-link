@@ -326,10 +326,24 @@ Tests: `test_au_framing.py` 11 passed: (e) session with fake ffmpeg (1.2 MiB IDR
 the IDR received, mbit 40 -> 36, idr_over_cap 1, one log line; (e2) reader drops the 3 P frames after the big IDR
 and resumes at the next IDR. NEG OK on `d365544` (2 failed). Neighbour tests 51 passed; ruff clean.
 
+## Stage 5c result (2026-12-03, contract 10 wiring only)
+
+`session` sends `ep.ping_msg(perf_us())` every `PING_S` (1 s) from the send loop itself (a second writer
+thread would interleave EP messages on the socket); `reader_loop` feeds `EP_PONG` (arrival time taken right
+after `recv`) and every `EP_FRAME` into one `latency.FrameJoin` kept in `stats['latency']` behind
+`stats['lat_lock']`; each sent AU is recorded with its send time and, when a capture clock stamped it (FLV),
+pts as capture time (Annex-B gives `send->push`, never a too-short capture->push). Every 3 s the four keys
+`lat_b_p95_ms`, `lat_c_p95_ms`, `lat_total_p95_ms`, `clock_rtt_min_ms` go into `stats` and the stats line gains
+` | capture->push p95 N ms (+ up to ~30 ms panel, not measured)` (`measuring clock (k/20)` until 20 PONGs)
+before the send/health tail (health stays last). The session result carries the four keys too.
+Tests `tests/test_latency_stats.py` 2 passed: fake goggles with clock offset 7000 s and 12 ms receive->push
+-> lat_c_p95_ms within 12 +-0.2, B small (offset removed), total >= C, the 3 s line printed; reader_loop unit
+case. NEG OK on `train-2` (2 failed: no pings, no keys). Neighbour tests 83 passed; ruff clean.
+
 ## Status
 - [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [x] 3 zero-copy owner path (Intel G9 fake A p95 56.3 ms, 0.18-0.27 cores; NVIDIA/AMD built, not measured; test_encoder_command 12 passed, NEG OK; GPU letterbox open, needs FFmpeg 8 pad/scale_d3d11)  - [x] 4 owner scale + other encoder (Intel owner vpp_qsv -> hwdownload nv12 -> h264_nvenc: G9 fake A p95 58.8-59.8 ms, 3 runs; test_encoder_command 14 passed, NEG OK)
 - Requests: t2-c `latprobe.product_pipeline` should pass `gpu_path` (or take a contract-6 `Pipeline`) so G9 measures the GPU path without a wrapper; lead: bundling FFmpeg 8 would enable the NVIDIA/AMD owner paths and a GPU letterbox.
-- [x] 5a FLV framing (one AU per tag, wall-clock capture stamp for NVENC/x264, age floor 32-AU median cap 50 ms; test_au_framing 9 passed, NEG OK; G2 7 PASS with FLV)  - [x] 5b IDR cap (AU > 1 MiB never sent, chain dropped to next fitting IDR, -10 % step-down, idr_over_cap; test (e) NEG OK)  - [ ] 5c contract 10 wiring, test_latency_stats, G9 p50 vs stage 4  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
+- [x] 5a FLV framing (one AU per tag, wall-clock capture stamp for NVENC/x264, age floor 32-AU median cap 50 ms; test_au_framing 9 passed, NEG OK; G2 7 PASS with FLV)  - [x] 5b IDR cap (AU > 1 MiB never sent, chain dropped to next fitting IDR, -10 % step-down, idr_over_cap; test (e) NEG OK)  - [x] 5c contract 10 wiring (ping every PING_S = 1 s from the send thread, PONG + EP_FRAME into latency.FrameJoin in reader_loop, four keys in stats and session result, 3 s line; test_latency_stats 2 passed, lat_c 12 +-0.2, NEG OK on train-2)  - [ ] 5d G9 fake p50 with FLV framing vs stage 4 (needs a wrapper passing framing='flv' to latprobe)  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
 
 ## Cost notes
 - stage 1: most turns went to reading the recon sample for real stage names; the plan should name ffmpeg's printed labels.
@@ -340,3 +354,4 @@ and resumes at the next IDR. NEG OK on `d365544` (2 failed). Neighbour tests 51 
 - stage 5a: most turns went to discovering in turn that 7.1 ddagrab drops QPC under -copyts, that h264_qsv refuses a setpts link, and that the raw age kills FreshQueue; a 10-line scratch run of the product command through encoder_reader before writing the design would have found all three at once.
 - gates G4-G6 rerun (gate runner, 2026-12-03): G4 376.6 s (729 passed, 1 skipped), G5 PASS, G6 PASS; the full suite is still the whole wall time, one call of 6 min, no retries.
 - stage 5b: cheap (about 10 turns); most went to reading session/encoder_reader slices; the train-1 fake receiver pattern in test_sender_stall was directly reusable.
+- stage 5c: about 12 turns; one wasted on a first NEG that failed only by a missing attribute (monkeypatch raising) and one on a stray stdin-waiting shell command; writing tests with raising=False and literal key names from the start would have saved both.
