@@ -67,9 +67,10 @@ Proof for invariant 3 (second device arriving between PnP and enumeration): its 
 
 ### Fix round 1 (review `review-t2/t2u-r1-review.md`, HOLD) — done, commit 89d78d6 + this one
 
-- [x] F1 (major): `Libusb0Link.bus_proven` (False by default); `_libusb0_links` sets it only when
-  `_node_bus_name` is True; `_mark` gives `zv902` only to a proven link (WinUSB / libusb-1.0 links have no
-  such attribute and keep the mark); `_classify` does not trust a `zv902` mark on an unproven link, so
+- [x] F1 (major): `Libusb0Link.bus_proven` (since fix r2: class default True); `_libusb0_links` sets it
+  per node explicitly, True only when `_node_bus_name` is True; `_mark` gives `zv902` only to a proven link
+  (WinUSB links have no such attribute, libusb-1.0 `Link1` links get the class default True: both keep the
+  mark); `_classify` does not trust a `zv902` mark on an unproven link, so
   `detect()`/`enable()` send it `00/ff` first and refuse a non-`zv902` answer. Tests (ported adversary F1 x2,
   enable variant, Q3 evidence) in `tests/test_libusb0_device.py`.
 - [x] F2 (minor): scan bounded: `STRING_MS` 200 ms per request (node `default_timeout`, restored after),
@@ -86,6 +87,25 @@ Proof for invariant 3 (second device arriving between PnP and enumeration): its 
 - Not verified: F1/F2 with a real second DJI device or a device whose strings time out (fakes only); the
   exact error text libusb0_device.dll gives on a string timeout (matched by USBTimeoutError, errno 60/110 or
   "timeout" in the message; any other error just skips that index and the time caps still hold).
+
+### Fix round 2 (review `review-t2/t2u-r2-review.md`, HOLD) — done
+
+- [x] R2-1 (major): `bus_proven = True` is now the class default of `Libusb0Link` (no longer set False in
+  `__init__`), so `Link1` of `_open_libusb1` (Linux / macOS) keeps the descriptor `zv902` mark and
+  `_classify` sends it nothing; only `_libusb0_links` (Windows libusb0 nodes) sets it per node
+  (`hit is True`). WinUSB unchanged. Tests: adversary r2 x2 ported, plus `detect()` on the libusb-1.0 path
+  and on the WinUSB path write exactly `enable_plan()['handshake']` in order, no identity request.
+- [x] Minor (shared 3 s cap): `FIRST_REQUESTS = 2`: no time limit (per node or `SCAN_S`) ever stops a
+  node's first two requests (iProduct, then index 2). Worst case of one scan, each request bounded by
+  `STRING_MS` 0.2 s: `SCAN_S + STRING_MS + nodes x 2 x STRING_MS` = 3 + 0.2 + 5 x 0.4 = **5.2 s** with one
+  DJI device (5 nodes), 3 + 0.2 + 10 x 0.4 = **7.2 s** with Goggles 3 + Integra (10 nodes); a node whose
+  strings time out costs one request (0.2 s). Test: the other device's slow nodes come first and use up the
+  cap; the Goggles 3 node still matches (old code: NoDriver). `test_string_scan_has_a_total_cap` now pins
+  the exact new counts (4, 4, 4, 2, 2 requests at 0.25 s each = 4.0 s).
+- [x] Minor (lane file sentence): F1 line above now says what the code does.
+- [x] Tests: lane 18 + `test_device_profiles.py` + adversary r1 3 + adversary r2 2 = 39 passed; ruff clean;
+  NEG OK vs `4b2f621` (5 tests fail on old code: 3 R2-1 libusb-1.0, 2 cap; the WinUSB test passes on old
+  code too, as it should: that path did not change).
 
 ### Follow-up request to the launcher's owner (review F3, not in this lane)
 

@@ -148,13 +148,15 @@ def _libusb0_backend(dll):
 
 class Libusb0Link:
     kind = 'libusb0'
+    # Is the link tied to the chosen device? True by default: a libusb-1.0 link (Link1 of
+    # _open_libusb1) sits on the device chosen from its own descriptors. Only _libusb0_links (Windows,
+    # one node per interface) sets it per node: False unless the node reported the chosen bus name, and
+    # then the link never inherits the PnP 'zv902' mark (review F1, R2-1).
+    bus_proven = True
 
     def __init__(self, dev, iface, ep_out, ep_in, dll):
         self.dev, self.iface, self.ep_out, self.ep_in, self.dll = dev, iface, ep_out, ep_in, dll
         self.label = '%s iface %d' % (os.path.basename(dll), iface)
-        # True only when the node itself reported the chosen bus name (_node_bus_name); otherwise the
-        # node is not proven to belong to the chosen device and never inherits the PnP 'zv902' mark.
-        self.bus_proven = False
 
     def open(self):
         import usb.core
@@ -200,7 +202,8 @@ class Libusb0Link:
 STRING_SCAN = 16     # string descriptor indices searched for the bus name on a libusb0 node
 STRING_MS = 200      # control timeout of one string request during the scan (a DJI device answers in ~1 ms)
 NODE_SCAN_S = 1.0    # total time the scan may spend on one libusb0 node
-SCAN_S = 3.0         # total time the scan may spend on all nodes in one _libusb0_links call
+SCAN_S = 3.0         # total time the scan may spend on all nodes in one _libusb0_links call ...
+FIRST_REQUESTS = 2   # ... except each node's first requests (iProduct, index 2), never cut by a time limit
 _clock = time.monotonic
 
 
@@ -238,7 +241,9 @@ def _node_bus_name(dev, bus_name, deadline=None):
 
     Bounded (review F2): each request has a STRING_MS timeout, the first timeout ends the node's
     scan, and the node may take at most NODE_SCAN_S (and never past `deadline`). The order asks the
-    iProduct index first, then index 2 (where the Goggles 3 keep their product string), then the rest."""
+    iProduct index first, then index 2 (where the Goggles 3 keep their product string), then the rest.
+    The time limits never take a node's first FIRST_REQUESTS requests (review r2 minor): slow nodes of
+    another DJI device cannot use up the shared `deadline` before the chosen device's nodes are asked."""
     want = (bus_name or '').strip().lower()
     end = _clock() + NODE_SCAN_S
     if deadline is not None:
@@ -251,8 +256,8 @@ def _node_bus_name(dev, bus_name, deadline=None):
     try:
         if old_timeout is not None:
             dev.default_timeout = STRING_MS
-        for index in order:
-            if _clock() >= end:
+        for n, index in enumerate(order):
+            if n >= FIRST_REQUESTS and _clock() >= end:
                 return None
             try:
                 got = _string_of(dev, index)
@@ -324,7 +329,7 @@ def _libusb0_links(dll, wanted, bus_name='', strict=False):
             for ep_out, ep_in in wanted:
                 if ep_out in addrs and ep_in in addrs:
                     link = Libusb0Link(dev, intf.bInterfaceNumber, ep_out, ep_in, dll)
-                    link.bus_proven = hit is True
+                    link.bus_proven = hit is True   # explicit per node: the class default is True
                     links.append(link)
     return links, summary, adb, len(devices), be.shramko_layout['name']
 
@@ -423,9 +428,10 @@ class Goggles:
     def _mark(links, code, verdict, bus_name):
         """Put the PnP / descriptor classification on every link (read by _classify).
 
-        'zv902' goes only to a link tied to the chosen device: a WinUSB / libusb-1.0 link (found by
-        the device's instance id or descriptors) or a libusb0 link whose node reported the bus name
-        (bus_proven). Any other link gets None = unknown: identity request first (review F1)."""
+        'zv902' goes only to a link tied to the chosen device: a WinUSB link (no bus_proven attribute,
+        found by the instance id), a libusb-1.0 Link1 (class default bus_proven True, found by the
+        device's descriptors) or a libusb0 link whose node reported the bus name (bus_proven set by
+        _libusb0_links). Any other link gets None = unknown: identity request first (review F1)."""
         if verdict == 'zv902':
             mark = 'zv902'
         elif verdict == 'not_zv902':
