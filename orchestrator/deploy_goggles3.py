@@ -48,7 +48,9 @@ SELINUX_PERMISSIVE = 0x01000000
 # selinux_wrote: this session owes the restore to enforcing (it wrote permissive, or found the goggles
 # already permissive at a checked address). unrestorable: permissive at start, address not checkable.
 SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'receiver_started': False,
-           'unrestorable': False, 'buttons': False}   # buttons: this session's bridge runs with -b
+           'unrestorable': False, 'buttons': False,   # buttons: this session's bridge runs with -b
+           'wd_cgroup': None,   # 'outside'/'inside'/'unknown': the watchdog's cpuacct group, last read (D7)
+           'wd_cgroup_warned': False}   # an 'inside' was seen and warned in this process: no wait, no warning again
 EP_PORT = 42420
 MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
@@ -689,7 +691,8 @@ def deploy(adb, log=print, warn=None, buttons=False):
     without -b, buttons left to the goggles. Order of device commands: read-only model and /vendor checks
     (rules 2 and 5), end the old watchdog and start this session's one (adversary review: the goggles
     are guarded before anything changes), then the one SELinux write (the restore file for the watchdog
-    is written at once), then remount,rw. Any failure or Ctrl+C after the SELinux write undoes it
+    is written at once), then the read-only check that the watchdog left adbd's group (p132-a D7), then
+    remount,rw. Any failure or Ctrl+C after the SELinux write undoes it
     through stop_receiver (the watchdog does the stop, the PC checks it; stage 7)."""
     sums = verify_dist()
     model_gate(adb)
@@ -702,6 +705,9 @@ def deploy(adb, log=print, warn=None, buttons=False):
         if not ok:
             raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
                              'switched to permissive)')
+        # D7: nothing changes the goggles between the SELinux write and this read-only check that the
+        # watchdog left adbd's group (up to 10 s); every round, it started a new watchdog
+        watchdog_cgroup(adb, log=log, warn=warn)
         st = ui_state(adb)
         if st['loop'] or st['ours']:     # an earlier run's receiver: its mapped files would keep /vendor rw
             log('      an earlier receiver still runs; stopping it first')
@@ -1041,6 +1047,73 @@ def start_watchdog(adb, log=print, warn=None):
     return False
 
 
+# Read-only (p132-a D4): the watchdog's own cgroup lines, by the pid from its pid file. No write, no `>`.
+WD_CGROUP_CMD = (f'p=$(cat {TMP}/natartos_watchdog.pid 2>/dev/null); case "$p" in ""|*[!0-9]*) echo cg_nopid;; '
+                 '*) cat /proc/$p/cgroup 2>/dev/null || echo cg_noread;; esac')
+WD_CGROUP_WAIT_S = 10       # the whole wait, first read at once included (D7; 5 s until D8)
+# D8 (live 2026-12-02, fw 01.00.1400): the watchdog's CPU kept the stale enforcing value for about 5 s while
+# the PC waited idle, so it left the group only on its attempt 7, at the very end of the old 5 s wait. The
+# same read-only memory touch selinux_permissive uses between its polls gets that stale cache line evicted.
+WD_CGROUP_NUDGE = 'busybox dd if=/dev/zero of=/dev/null bs=4M count=8 2>/dev/null'
+WD_CGROUP_STEP_S = 0.5      # between reads
+WD_CGROUP_WARN = ('the watchdog on the goggles may not outlive the USB service; if the goggles leave service '
+                  'mode by themselves, power them off and on to get their own view back')
+
+
+def _cpuacct_path(out):
+    """The path of the cpuacct line of /proc/<pid>/cgroup text (`N:ctrl,ctrl:path`), or None."""
+    for ln in (out or '').splitlines():
+        parts = ln.strip().split(':', 2)
+        if len(parts) == 3 and 'cpuacct' in parts[1].split(','):
+            return parts[2]
+    return None
+
+
+def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S, step_s=WD_CGROUP_STEP_S):
+    """Deploy, every round, right after the SELinux write and before anything else changes the goggles
+    (p132-a D7): did this round's watchdog leave adbd's cpuacct group (/uid_*), so it outlives the goggles
+    leaving service mode? First read at once, then every step_s, at most wait_s in all; 'outside' or
+    'unknown' end it at once. After an 'inside' earlier in this launcher process (whatever later rounds
+    read): one read, no wait, no second warning. Also called by --uninstall at the same place. Read-only;
+    never refuses and never raises (Ctrl+C passes through to the caller's unwind).
+    Sets and returns SESSION['wd_cgroup']: 'outside', 'inside' or 'unknown'."""
+    warned = bool(SESSION.get('wd_cgroup_warned'))
+    rounds = 0 if warned else int(round(wait_s / step_s))
+    result, why = 'unknown', 'no answer'
+    deadline = time.monotonic() + wait_s      # round 3: the bound is wall time, the step count only caps it
+    try:
+        for i in range(rounds + 1):
+            out = adb.shell(WD_CGROUP_CMD, timeout=10)
+            path = _cpuacct_path(out)
+            if path is None:
+                result = 'unknown'
+                why = 'no pid file' if 'cg_nopid' in out else (out.strip().splitlines() or ['no answer'])[-1][:80]
+                break
+            if not path.startswith('/uid_'):
+                result = 'outside'
+                break
+            result = 'inside'
+            if i >= rounds or time.monotonic() >= deadline:
+                break
+            if 'adb timed out' in (adb.shell(WD_CGROUP_NUDGE, timeout=10) or ''):   # D8: read-only nudge
+                result, why = 'unknown', 'the goggles did not answer in time'    # round 3: no long wait
+                break
+            time.sleep(step_s)
+    except Exception as e:     # never a refusal: the stream goes on
+        result, why = 'unknown', str(e)[:80]
+    SESSION['wd_cgroup'] = result
+    if result == 'outside':
+        log('      the watchdog on the goggles runs outside the USB service (it outlives a dropped connection)')
+    elif result == 'inside' and not warned:
+        SESSION['wd_cgroup_warned'] = True
+        log('      ' + WD_CGROUP_WARN)
+        if warn is not None and warn is not log:
+            warn(WD_CGROUP_WARN)
+    elif result == 'unknown':
+        log("      could not read the watchdog's group on the goggles (%s); the stream goes on" % why)
+    return result
+
+
 def take_guard(adb, want_sha, log=print, warn=None):
     """Deploy and --uninstall, before their SELinux step: an earlier run's watchdog that still watches
     finishes its own stop first (it owes that run's restore; round-2 review: killing it first left nobody
@@ -1250,6 +1323,7 @@ def uninstall(adb, log=print):
     try:
         if not permissive_guarded(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
+        watchdog_cgroup(adb, log=log)      # D7: nothing more changes until the watchdog is seen outside (or 10 s)
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         report_bridge_left(adb, log=log)
         restore_stock_ui(adb, log=log)

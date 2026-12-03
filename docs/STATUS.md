@@ -1,15 +1,19 @@
 # Status
 
-Updated: 2026-12-02, version 1.3.1 (released 2026-12-02); 1.3.0 released 2026-12-02.
+Updated: 2026-12-03, version 1.3.2 (released 2026-12-03); 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
-**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.1.exe`, does everything and needs nothing else installed. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.2.exe`, does everything and needs nothing else installed. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
 
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
 **DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. The Integra / Goggles 2 path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
+
+## What 1.3.2 changes
+
+One change, in the watchdog (full list: [release notes](releases/1.3.2.md)): the goggles' watchdog writes its own pid into `/acct/cgroup.procs` so that it can leave the process group of the USB debugging service (details: [warnings](warnings.md), [SECURITY.md](../SECURITY.md)). The watchdog tries at its start and then at most once a second, at most 120 more times (121 writes at most, only while its group has not changed), and logs which attempt worked or why not; right after the SELinux switch, before anything else changes on the goggles, the program reads the watchdog's group (up to 10 s, every connection round) and logs it. Checked live on 2026-12-02 and 2026-12-03 on one Goggles 3 (firmware 01.00.1400), four runs: the watchdog was outside the group every time (on its attempt 7 in three runs, on its first in one; the attempts made before the SELinux switch did not see the file), the receiver and `adbd` stayed in the group, the program saw the watchdog outside 6 to 7 seconds after the SELinux switch, and every normal quit left the goggles in their own state. Not verified: the moment itself (the goggles leaving service mode; that init then stops that group is inferred from the goggles' own start-up script and from Android 9), a start from goggles just switched on (the goggles refused the restart command of the check; `orchestrator/goggles_usb.py` and `orchestrator/duml.py` are unchanged since 1.3.0), and the firmware 01.00.1600 layout. On at least one Goggles 3 with 01.00.1600 the program stops at the upload of the watchdog before it changes anything (issue #71, open). The repeated connection drops reported in issue #9 are not explained by this change.
 
 ## What 1.3.1 changes
 
@@ -110,7 +114,7 @@ The messages for states that cannot be produced on a desk are checked with made-
 
 ## What changes on the PC and on the goggles
 
-PC: nothing is installed. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.3.1.exe --restore-usb` gives the interface back to its previous driver; installing DJI Assistant 2 later also takes the interface back.
+PC: nothing is installed. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.3.2.exe --restore-usb` gives the interface back to its previous driver; installing DJI Assistant 2 later also takes the interface back.
 
 Goggles: service mode (ADB, root) lasts until the goggles are switched off; SELinux is set back to enforcing when the program stops and at `--uninstall`, or the recovery steps are printed. The receiver files are copied to `/vendor/natartos/` (the `/system` partition is never written); they stay there after a reboot but are only started by this program.
 
