@@ -331,8 +331,27 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   Not verified: the child process in the frozen onefile exe (freeze_support path) and a real hanging driver;
   the lead's G7 build and an exe run with `--play360` under a live task would show it.
   Outside the ownership table, for the lead to note: the two `__main__` lines in `shramko_goggles_link.py`.
+- [x] Stage 6 fix (2026-12-03, review `review-t2/t5a-s6-r1.md` SHIP, minors m1 m2 m3), `tests/test_play360_fix3.py`
+  8 tests (adversary m2 and q5 tests ported):
+  m3: `selfcheck()` on Windows runs `play360_gl_ready()` once (the same spawn child as `--play360`), after the
+  receiver-files line and before the PnP/USB lines, and prints ONE line; PASS/FAIL unchanged; no USB, adb or goggles
+  in that step. Exact text for G7 (grep `INFO  OpenGL for the 360 player: `):
+  success: `INFO  OpenGL for the 360 player: <GL_RENDERER>` (the renderer string itself not measured here);
+  refusal: `INFO  OpenGL for the 360 player: 360 player needs OpenGL 3.3: <reason>` (e.g. `... the graphics driver
+  did not create a context within 10 s`); whitespace inside the text is folded to one line.
+  m2: `PLAYER360_GOOD_RUN_S = 30.0` in `eyepiece_pc.py`: a death or 360 stall of a session that ran >= 30 s with
+  pictures starts the count again (counts as 1); three stops close together still end the run.
+  m1: the end line is now `The 360 session stopped 3 times in a row (last: no picture from the encoder for 5 s).
+  Ending the session.` (deaths keep the player's own error text after `last:`).
+  Checks: fix3 + fix2 + fix1 + spec_hiddenimports + play360_args + adversary r1: 72 passed in 11.10 s; ruff clean;
+  NEG OK vs 214523e (`--files shramko_goggles_link.py eyepiece-pc/eyepiece_pc.py`, fix3: 7 failed, 1 passed on
+  old code; the passing one is the guard "stops close together still end the run").
+  Not verified: the line from the built exe (G7) and the renderer string of a real driver through `--selfcheck`.
 
 ## Cost notes
+
+- Stage 6 fix (2026-12-03, ~10 replies): most turns went to reading the brief chain (fix brief, prompt, stage brief,
+  findings, adversary tests); a fix brief that inlined the three rules and the test paths would have saved two.
 
 - Stage 6 (2026-12-03, ~16 replies): most turns went to making the NEG fail for the real reason (a GIL-holding
   hang: catastrophic regex) and moving the fix1 tests off in-process patches; a note in the review that the check

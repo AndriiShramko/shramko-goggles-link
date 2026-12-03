@@ -625,6 +625,14 @@ def selfcheck():
         ok = False
         print('FAIL  receiver files: %s' % e)
     if os.name == 'nt':
+        # review t5a-s6 m3: the same OpenGL check process as --play360 (G7 proves the frozen child path with it);
+        # one INFO line, PASS/FAIL unchanged, nothing of USB, adb or the goggles is touched
+        try:
+            gl = 'OpenGL for the 360 player: %s' % play360_gl_ready()
+        except Exception as e:  # noqa: BLE001 - GLUnavailable or anything else: the refusal text, one line
+            gl = 'OpenGL for the 360 player: %s' % (str(e).strip() or repr(e))
+        print('INFO  %s' % ' '.join(gl.split()))
+    if os.name == 'nt':
         import device_profiles
         import winpnp
         verdicts = {'unknown': 'model unknown (identity request only)', 'not_zv902': 'not Goggles 3'}

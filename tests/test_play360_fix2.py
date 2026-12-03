@@ -109,7 +109,7 @@ def test_a_hung_360_player_ends_the_run_after_three_stalls(monkeypatch):
     total = {'sent': 0, 'shown': 0, 'sessions': 0}
     assert ep_pc._stream_one(args, 'ffmpeg', 'pipe360', 'libx264', total, [], lines.append) is False
     assert len(runs) == 3 and total['done'] is True
-    assert any('stopped 3 times in a row (no picture from the player' in ln for ln in lines), lines
+    assert any('stopped 3 times in a row (last: no picture from the encoder' in ln for ln in lines), lines
 
 
 def test_a_screen_session_stall_is_still_a_plain_restart(monkeypatch):
