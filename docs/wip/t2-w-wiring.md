@@ -48,7 +48,7 @@ The sender runs only as `eyepiece-pc/selftest.py --source test` (fake receiver).
       Adversary `test_adv_r2.py`: 3 passed, 1 failed by design: `test_write_check_file_is_removed_even_when_
       the_check_fails` asserts a refusal when `os.remove` is denied; the stage rule is "log it, do not stop
       the session" (tested in fix2). Full suite started in the background at `1052f47`, log
-      `C:/dev/ggl-wt/review-t2/t2-w-fix2-pytest.log` (not awaited).
+      `C:/dev/ggl-wt/review-t2/t2-w-fix2-pytest.log`: 965 passed, 1 skipped, 470.36 s, rc 0.
 
 ## Fix round 2 decisions
 
