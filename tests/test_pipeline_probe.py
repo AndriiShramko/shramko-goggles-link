@@ -4,7 +4,7 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FIX = os.path.join(ROOT, 'tests', 'fixtures', 'pipeline_probe')
+FIX = os.path.join(ROOT, 'tests', 'fixtures', 'debugts', 'pipeline_probe')
 _spec = importlib.util.spec_from_file_location('pipeline_probe', os.path.join(ROOT, 'scripts', 'pipeline_probe.py'))
 pp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pp)

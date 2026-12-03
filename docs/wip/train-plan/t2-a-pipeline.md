@@ -180,6 +180,20 @@ still run against the new code.
 4. Display turned off by the power plan is impossible while streaming (`KeepAwake`); lock screen
    (Win+L) 30 s -> fallback note, back to ddagrab within 60 s after unlock.
 5. Idle dim and resume still work with FLV framing (train-1 D10 scenario, `--idle-minutes 0.25`).
+6. In-session step-down on the real receiver (review a3-r1 finding 5): a second `EP_STREAM` on the live
+   connection followed by a new SPS/IDR. Force one step (`scripts/gpuload.py` until the plan steps down,
+   or an IDR over 1 MiB): the goggles show the picture again within 2 s, no reconnect, no receiver error
+   in `goggles_log`. Until a real autotune plan exists (t2-b), this path only runs on an IDR over the cap.
+7. `--monitor 1` on a two-screen PC streams screen 1 (not 0); `--monitor NOSUCHNAME` prints
+   "Monitor 'NOSUCHNAME' not found ...; streaming display 0 instead." and streams display 0.
+8. G9 fake with the shipped default framing (FLV): `latprobe --target fake --seconds 20` through a
+   product pipeline with `framing='flv'`, p50/p95/p99 next to the stage 8 Annex-B row of the same
+   pipeline (Intel zero-copy, idle). Passes when FLV p95 <= Annex-B p95; otherwise the default goes back
+   to `annexb` before release (review a3-r1 finding 4; this closes stage 5d).
+9. G9 fake row for each preset's plan-chosen default pipeline once t2-b's `autotune.plan` is merged
+   (review a3-r1 finding 7; closes stage 8).
+10. On the QSV/AMF path (capture clock 'spawn') the 3 s line says `send->push p95`, never
+    `capture->push` (review a3-r1 finding 2).
 
 ## Needs the owner or a contributor
 
@@ -405,8 +419,11 @@ under G9, CPU cores of the QSV rows by pipeline_probe in this stage.
 - [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [x] 3 zero-copy owner path (Intel G9 fake A p95 56.3 ms, 0.18-0.27 cores; NVIDIA/AMD built, not measured; test_encoder_command 12 passed, NEG OK; GPU letterbox open, needs FFmpeg 8 pad/scale_d3d11)  - [x] 4 owner scale + other encoder (Intel owner vpp_qsv -> hwdownload nv12 -> h264_nvenc: G9 fake A p95 58.8-59.8 ms, 3 runs; test_encoder_command 14 passed, NEG OK)
 - Requests: t2-c `latprobe.product_pipeline` should pass `gpu_path` (or take a contract-6 `Pipeline`) so G9 measures the GPU path without a wrapper; lead: bundling FFmpeg 8 would enable the NVIDIA/AMD owner paths and a GPU letterbox.
 - [x] 5a FLV framing (one AU per tag, wall-clock capture stamp for NVENC/x264, age floor 32-AU median cap 50 ms; test_au_framing 9 passed, NEG OK; G2 7 PASS with FLV)  - [x] 5b IDR cap (AU > 1 MiB never sent, chain dropped to next fitting IDR, -10 % step-down, idr_over_cap; test (e) NEG OK)  - [x] 5c contract 10 wiring (ping every PING_S = 1 s from the send thread, PONG + EP_FRAME into latency.FrameJoin in reader_loop, four keys in stats and session result, 3 s line; test_latency_stats 2 passed, lat_c 12 +-0.2, NEG OK on train-2)  - [ ] 5d G9 fake p50 with FLV framing vs stage 4 (needs a wrapper passing framing='flv' to latprobe)  - [x] 6 capture backend interface (capture_base.Pipeline/CaptureBackend/ProbeContext, capture_win.WindowsBackend candidates+command, working_pipelines and BetterCapture walk it; mac/Linux keep _legacy_pipelines; test_capture_backend 6 passed, NEG OK on train-2; session still builds argv with encoder_command directly)  - [x] 7a plan + in-session step-down (load_plan/plan_order/apply_plan in _run; plan.step_down(stats) asked every PLAN_CHECK_S = 1 s and on an IDR over the cap, restarts ffmpeg in the same connection with EP_STREAM again; test_step_down 3 passed, NEG OK on train-2)  - [x] 7b contract 9 + 14 options (--preset/--monitor/--list-monitors/--tune-full/--tuning-json -> autotune.Options and tuning_report, exit 2 'autotune not available'; --latprobe/--latprobe-dir -> RunDirWriter sends/pongs/frames csv + meta.json, stop through the normal on_stop; test_sender_options 6 passed, NEG OK on train-2)  - [x] 8 G9 table (4 pipelines x idle/gpuload, 20 s, A p95 52-68 ms, none under 40 ms; per-preset plan defaults wait for t2-b autotune.plan)
+- [x] review a3-r1 (code only; 7 lane + 6 train-1 neighbour tests 84 passed, ruff clean): (1) RunDirWriter writes latprobe's column meanings (sends.pts = send time, t_read = wire pts, frames keyed by send time + t_pc_arrival), test loads the run dir through analyze.load/analyze_data, NEG OK  (2) capture->push only from a trusted clock (wall/qpc); spawn mode gives send->push and lat_total_p95_ms None, test_latency_stats pins it on h264_qsv, NEG OK  (3) `--monitor N|NAME` -> args.display before probing (name via autotune monitors, unresolved = one line, display kept); without `--monitor` the running plan pipeline's `monitor`; test pins ddagrab output_idx=2, NEG OK  (4) not fixable code-only: stays open as 5d, live item 8 (FLV G9 row vs Annex-B, p95 no worse, else default back to annexb); stage 5 NOT claimed done  (5) live item 6  (6) fixtures moved to tests/fixtures/debugts/pipeline_probe  (7) waits on t2-b: live item 9; the lane is NOT reported done until each preset default has a G9 row
+- Open for the lane to be done: 5d (live item 8) and the per-preset G9 rows (live item 9, needs t2-b `autotune.plan`).
 
 ## Cost notes
+- review a3-r1 fix: about 25 turns; most went to tracing the run-dir columns between latprobe.py, analyze.py and RunDirWriter; a column list in contract 14 would have made finding 1 a two-line diff.
 - stage 1: most turns went to reading the recon sample for real stage names; the plan should name ffmpeg's printed labels.
 - stage 2: most turns went to a bogus first-run latprobe number (18 s) that looked like a real pile-up; running the G9 CLI once before any library-driven batch would have exposed it at once.
 - stage 3: most turns went to finding the QSV latency knobs by G9 runs (35 s each) and to a heredoc edit that ate a backslash; a G9 option to append encoder args (or latprobe taking a Pipeline) would have cut the scratch wrapper.
