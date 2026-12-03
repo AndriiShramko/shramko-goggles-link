@@ -205,6 +205,9 @@ def screen_is_16_9(w, h):
 
 
 STAMPED_ENCODERS = ('h264_nvenc', 'libx264')     # FLV framing stamps the capture time (t2-a stage 5)
+# Default framing: annexb. Stage 5d (G9 fake, test laptop, NVENC copy path, idle, 3 runs each): FLV with the
+# wall-clock stamp gave A p95 131.7-133.8 ms against Annex-B 49.5-54.5 ms, so FLV stays opt-in (--framing flv).
+DEFAULT_FRAMING = 'annexb'
 
 
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
@@ -1307,7 +1310,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                x264_threads=getattr(args, 'x264_threads', 1),
                                region=getattr(args, 'region', None), pan_port=pan_port,
                                gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()),
-                               framing=getattr(args, 'framing', None) or 'flv', stamp_epoch=epoch)
+                               framing=getattr(args, 'framing', None) or DEFAULT_FRAMING, stamp_epoch=epoch)
 
     def start_pipeline(fps):
         """Spawn ffmpeg and its stderr drain, queue and reader; returns (proc, err_tail, fq)."""
@@ -1795,9 +1798,9 @@ def parse_args(argv=None):
                    help='force one screen grabber')
     p.add_argument('--blind-seconds', type=float, default=10.0,
                    help='give up on an encoder when the goggles show nothing for this long')
-    p.add_argument('--framing', choices=('flv', 'annexb'), default='flv',
-                   help='how ffmpeg hands over the pictures: flv (default; each picture leaves as soon as it is '
-                        'complete, with its capture time) or annexb (raw H.264 of 1.3, kept for one release)')
+    p.add_argument('--framing', choices=('flv', 'annexb'), default=DEFAULT_FRAMING,
+                   help='how ffmpeg hands over the pictures: annexb (default, raw H.264 as in 1.3) or flv '
+                        '(each picture leaves when complete, with its capture time; measured slower here)')
     p.add_argument('--preset', choices=('latency', 'fps', 'quality'), default=None,
                    help='tuning preset for the automatic plan (needs autotune)')
     p.add_argument('--monitor', default=None, metavar='N|NAME', help='monitor number or name for the plan')

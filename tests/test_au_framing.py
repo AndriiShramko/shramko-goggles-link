@@ -293,7 +293,10 @@ def test_e_reader_drops_up_to_the_next_idr_that_fits():
 
 
 def test_framing_option_and_commands():
-    assert e.parse_args([]).framing == 'flv'
+    # stage 5d: FLV measured A p95 ~133 ms vs Annex-B ~50 ms under G9 fake, so the default is annexb
+    assert e.parse_args([]).framing == 'annexb'
+    assert e.DEFAULT_FRAMING == 'annexb'
+    assert e.parse_args(['--framing', 'flv']).framing == 'flv'
     assert e.parse_args(['--framing', 'annexb']).framing == 'annexb'
     raw = e.encoder_command('ffmpeg', 'desktop', 100, 40, 0, 1, encoder='h264_nvenc', framing='annexb')
     assert raw[-3:] == ['-f', 'h264', 'pipe:1'] and '-copyts' not in raw
