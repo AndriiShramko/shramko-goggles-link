@@ -37,6 +37,8 @@ import ep_protocol as ep  # noqa: E402
 from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
 from flvdemux import FlvDemuxer  # noqa: E402
 import latency  # noqa: E402
+from capture_base import ProbeContext  # noqa: E402
+from capture_win import WindowsBackend  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
@@ -425,7 +427,46 @@ class FrameWindow:
                     shown_fps=len(lat) / self.seconds)
 
 
+def _default_backend():
+    """The capture backend of this platform; None on macOS and Linux (their code stays below, as on the base)."""
+    return None if (IS_MAC or IS_LINUX) else WindowsBackend()
+
+
+def _context(source, display, probe_fn, encoders, want_encoder, want_capture, log, failed, gpu_paths,
+             check_adapters=True):
+    ctx = ProbeContext(source, display, probe_fn, CAPTURES, encoders, want_encoder, want_capture, log, failed,
+                       encoder_possible=lambda e: encoder_possible(e, _adapter_names()),
+                       gpu_capable=getattr(probe, 'gpu_path_capable', False), gpu_encoders=tuple(GPU_SCALE),
+                       software_fps=SOFTWARE_FPS, check_adapters=check_adapters, try_gpu=gpu_paths is not None)
+    ctx.vendors = ENCODER_VENDOR
+    return ctx
+
+
 def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=None, log=print, failed=None,
+                      gpu_paths=None, backend=None):
+    """Yield (capture, encoder) pairs, best first: the walk of `CaptureBackend.candidates` (t2-a stage 6).
+
+    macOS and Linux have no backend yet and walk their own list (`_legacy_pipelines`, as on the base)."""
+    backend = backend or _default_backend()
+    if backend is None:
+        yield from _legacy_pipelines(ffmpeg, source, display, want_encoder, want_capture, log, failed, gpu_paths)
+        return
+
+    def probe_fn(capture, encoder, fps, gpu_path):
+        if gpu_path:
+            return probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
+        return probe(ffmpeg, source, capture, encoder, fps, display)
+    if gpu_paths is not None:
+        for e in GPU_SCALE:
+            gpu_paths.discard(e)
+    ctx = _context(source, display, probe_fn, ENCODERS, want_encoder, want_capture, log, failed, gpu_paths)
+    for p in backend.candidates(ctx):
+        if gpu_paths is not None and p.gpu_path:
+            gpu_paths.add(p.encoder)
+        yield p.capture, p.encoder
+
+
+def _legacy_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=None, log=print, failed=None,
                       gpu_paths=None):
     """Yield (capture, encoder) pairs that really produce frames on this PC, best first.
 
@@ -484,7 +525,8 @@ def fallback_note(capture, encoder, failed):
 class BetterCapture:
     """Background thread: while on a fallback grabber, re-probe the first choice every REPROBE_S."""
 
-    def __init__(self, ffmpeg, source, display, encoders, probe_fn=None, every_s=None):
+    def __init__(self, ffmpeg, source, display, encoders, probe_fn=None, every_s=None, backend=None):
+        self.backend = backend
         self.args = (ffmpeg, source, display)
         self.encoders = encoders
         self.probe_fn = probe_fn or probe
@@ -504,13 +546,24 @@ class BetterCapture:
     def _loop(self):
         ffmpeg, source, display = self.args
         while not self.stop.wait(self.every):
-            for encoder in self.encoders:
-                fps = SOFTWARE_FPS if encoder == 'libx264' else 100
-                ok, _err = self.probe_fn(ffmpeg, source, CAPTURES[0], encoder, fps, display)
-                if ok:
-                    self.found = (CAPTURES[0], encoder)
-                    self.ready.set()
-                    return
+            backend = self.backend or _default_backend()
+            if backend is None:
+                for encoder in self.encoders:
+                    fps = SOFTWARE_FPS if encoder == 'libx264' else 100
+                    ok, _err = self.probe_fn(ffmpeg, source, CAPTURES[0], encoder, fps, display)
+                    if ok:
+                        self.found = (CAPTURES[0], encoder)
+                        self.ready.set()
+                        return
+                continue
+            ctx = _context(source, display,
+                           lambda capture, encoder, fps, gpu: self.probe_fn(ffmpeg, source, capture, encoder, fps,
+                                                                            display),
+                           self.encoders, None, CAPTURES[0], lambda m: None, None, None, check_adapters=False)
+            for p in backend.candidates(ctx):
+                self.found = (p.capture, p.encoder)
+                self.ready.set()
+                return
 
 
 class KeepAwake:
