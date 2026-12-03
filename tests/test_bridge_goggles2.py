@@ -97,21 +97,24 @@ def v1(cmd_set, cmd_id, payload=b'\x00', seq=1):
 def test_allowlist_is_exactly_the_four_virtual_flight_commands():
     assert set(bridge.ALLOWED) == {(0x00, 0x00), (0x00, 0xFF), (0x0B, 0x1A), (0x0B, 0x53)}
     assert (0x07, 0x64) not in bridge.ALLOWED
+    assert {t.cmd for t in bridge.TEMPLATES.values()} == set(bridge.ALLOWED)
+    assert bridge.STAGE_TEMPLATES == {1: ('identity',), 2: ('heartbeat', 'identity', 'simulator mode', 'video')}
 
 
 def test_service_mode_packet_never_passes_the_guard():
-    inner = Recorder()
-    g = bridge.GuardedTransport(inner)
-    with pytest.raises(bridge.ForbiddenPacket):
-        g.write(duml.adb_enable_pkt())
-    plan = duml.enable_plan()
-    for pkt in list(plan['handshake']) + [plan['enable']]:
+    for stage in (1, 2):
+        inner = Recorder()
+        g = bridge.GuardedTransport(inner, stage=stage)
         with pytest.raises(bridge.ForbiddenPacket):
-            g.write(bytes(pkt))
-    for cmd_set, cmd_id in ((0x07, 0x64), (0x00, 0x01), (0x00, 0x51), (0x00, 0x32), (0x00, 0x4F), (0x07, 0x65)):
-        with pytest.raises(bridge.ForbiddenPacket):
-            g.write(v1(cmd_set, cmd_id))
-    assert inner.writes == []                       # nothing reached the USB transport
+            g.write(duml.adb_enable_pkt())
+        plan = duml.enable_plan()
+        for pkt in list(plan['handshake']) + [plan['enable']]:
+            with pytest.raises(bridge.ForbiddenPacket):
+                g.write(bytes(pkt))
+        for cmd_set, cmd_id in ((0x07, 0x64), (0x00, 0x01), (0x00, 0x51), (0x00, 0x32), (0x00, 0x4F), (0x07, 0x65)):
+            with pytest.raises(bridge.ForbiddenPacket):
+                g.write(v1(cmd_set, cmd_id))
+        assert inner.writes == []                   # nothing reached the USB transport
 
 
 def test_enable_plan_handshake_is_outside_the_allowlist():
@@ -125,12 +128,17 @@ def test_enable_plan_handshake_is_outside_the_allowlist():
 
 def test_allowed_packets_pass_and_are_counted():
     inner = Recorder()
-    g = bridge.GuardedTransport(inner)
-    for cmd in bridge.ALLOWED:
-        g.write(v1(*cmd))
-    g.write(v1(0x00, 0x00) + v1(0x00, 0xFF))        # two packets in one write
+    g = bridge.GuardedTransport(inner, stage=2)
+    for name in ('heartbeat', 'identity', 'simulator mode'):
+        g.write(bridge.build_packet(name, 1))
+    g.write(video_write(100))
+    g.write(bridge.build_packet('heartbeat', 2) + bridge.build_packet('identity', 3))     # two packets in one write
     assert len(inner.writes) == 5
     assert g.sent == {(0, 0): 2, (0, 255): 2, (11, 26): 1, (11, 83): 1}
+    for cmd in bridge.ALLOWED:                      # set and id alone are not enough: route and payload count
+        with pytest.raises(bridge.ForbiddenPacket):
+            g.write(v1(*cmd))
+    assert len(inner.writes) == 5
 
 
 def test_bytes_that_are_not_v1_packets_never_go_out():
@@ -148,12 +156,15 @@ def test_bytes_that_are_not_v1_packets_never_go_out():
 # ---- the guard: frame size ---------------------------------------------------------------------
 
 def video_write(frame_bytes):
-    """A video frame of frame_bytes on the wire, as 978-byte chunks in 1023-byte V1 packets."""
+    """A video frame of frame_bytes on the wire, as 978-byte chunks in 1023-byte V1 packets to 28/1 with ack 0;
+    byte 2 of the 32-byte video header is 1 on the last packet."""
     out = b''
     k = 0
     while k < frame_bytes:
         chunk = min(bridge.V1_CHUNK, frame_bytes - k)
-        out += duml.make_pkt(0x1C, 0x0B, 0x53, [0] * (32 + chunk), 0x00, k)
+        header = [0] * 32
+        header[bridge.VIDEO_LAST] = 1 if k + chunk == frame_bytes else 0
+        out += duml.make_pkt(bridge.GOGGLES_1, 0x0B, 0x53, header + [0] * chunk, 0x00, k)
         k += chunk
     assert len(out) == bridge.wire_limit(frame_bytes)
     return out
@@ -165,33 +176,20 @@ def test_frame_limit_is_56000_and_never_raised():
     assert bridge.wire_limit(56_000) == 58_610
 
 
-def test_frame_guard_holds_back_a_larger_frame_and_stops_on_repeats():
-    now = [0.0]
+def test_frame_guard_stops_at_the_first_larger_frame():
     events = []
     inner = Recorder()
-    g = bridge.GuardedTransport(inner, on_event=lambda e, **f: events.append((e, f)), clock=lambda: now[0])
+    g = bridge.GuardedTransport(inner, on_event=lambda e, **f: events.append((e, f)), stage=2)
     g.write(video_write(56_000))                    # exactly the limit: sent
-    assert len(inner.writes) == 1
-    g.write(video_write(56_001))                    # one byte over: held back
-    assert len(inner.writes) == 1
-    assert events[-1][0] == 'frame_guard' and events[-1][1]['dropped'] == 1
-    now[0] = 4.0
-    g.write(video_write(70_000))
-    now[0] = 8.0
+    g.write(video_write(56_000))                    # the next frame starts from zero
+    assert len(inner.writes) == 2
     with pytest.raises(bridge.FrameTooLarge):
-        g.write(video_write(65_000))                # third within 10 s: the stream stops
-    assert len(inner.writes) == 1
-    assert g.sent == {(11, 83): 58}                 # only the fitting frame's 58 packets went out
-
-
-def test_frame_guard_forgets_old_drops():
-    now = [0.0]
-    inner = Recorder()
-    g = bridge.GuardedTransport(inner, clock=lambda: now[0])
-    for t in (0.0, 11.0, 22.0):
-        now[0] = t
-        g.write(video_write(60_000))                # one drop every 11 s never reaches the stop
-    assert inner.writes == []
+        g.write(video_write(56_001))                # one byte over: not sent, the stream stops
+    assert events[-1][0] == 'frame_guard' and events[-1][1]['frame_bytes'] == 56_001
+    with pytest.raises(bridge.FrameTooLarge):
+        g.write(video_write(100))                   # nothing more after the stop
+    assert len(inner.writes) == 2
+    assert g.sent == {(11, 83): 116}                # only the two fitting frames' 58 packets each went out
 
 
 # ---- options -----------------------------------------------------------------------------------

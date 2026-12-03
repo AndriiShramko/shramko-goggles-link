@@ -5,17 +5,19 @@
 Experimental. The launcher reaches this module only with --experimental-bridge (device_profiles.BRIDGE_FLAG).
 Without the flag it behaves as 1.3.1: these models are refused and nothing is sent to them.
 
-What this path sends, and nothing else: heartbeat 00/00, identity 00/ff, simulator mode 0b/1a and video
-0b/53 (ALLOWED). GuardedTransport reads every outgoing USB write and refuses any other DUML command, so no
-service mode (cmd 0x64), no ADB, no command scan, no file ever reaches a device on this path. The device is
+What this path sends, and nothing else: whole packets of TEMPLATES (heartbeat 00/00, identity 00/ff,
+simulator mode 0b/1a, video 0b/53, each with its fixed route, flags and payload). GuardedTransport reads every
+outgoing USB write and refuses anything else; on a new open only the identity request goes out (stage 1),
+the rest only after the goggles named themselves (stage 2). So no service mode (cmd 0x64), no ADB, no
+command scan, no file ever reaches a device on this path. The device is
 chosen by its USB bus name / port from PnP data, never "the first DJI device" (two DJI devices share 2ca3:0020).
 The PC's driver is never changed here: the DJI driver 5.0.0.7 (libusb0_device, from DJI Assistant 2
 Consumer Drones Series) is required and WinUSB is not bound for these models.
 
 Frame guard: a frame of about 65 KB or more can leave the goggles' screen black until they are power-cycled.
 goggles-bridge caps the encoder buffer at MAX_FRAME_BYTES (56 000 bytes) and skips larger frames on Windows;
-GuardedTransport refuses a larger frame on every OS as well and stops the stream when it repeats
-(OVERSIZE_STOP in OVERSIZE_WINDOW_S). These limits are never raised.
+GuardedTransport measures every frame across writes and stops the stream at the first larger one on every
+OS as well. These limits are never raised.
 
 goggles-bridge is a dependency: scripts/fetch_upstreams.ps1 puts it in _upstream/goggles-bridge at the commit
 in THIRD_PARTY.md. It is not copied into this tree and its files keep their licence.
@@ -24,6 +26,7 @@ No head tracking on this path: Virtual Flight sends no pose to the PC.
 
 Part of Shramko Goggles Link, AGPL-3.0-or-later.
 """
+import collections
 import os
 import re
 import shutil
@@ -35,6 +38,7 @@ import types
 from pathlib import Path
 
 import device_profiles
+import duml
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -48,13 +52,29 @@ DRIVER_SERVICE = 'libusb0_device'                 # DJI driver 5.0.0.7 on the co
 
 MAX_FRAME_BYTES = 56_000                          # = goggles_bridge.engine.MAX_FRAME_BYTES; never raised
 MAX_VBV_BITS = MAX_FRAME_BYTES * 8
-OVERSIZE_STOP, OVERSIZE_WINDOW_S = 3, 10.0        # guard drops within the window that stop the stream
 # DUML V1 on the wire: 1023-byte packets, 13 bytes framing + 32 bytes video metadata, 978 encoded bytes each
 V1_PACKET, V1_FRAMING, V1_CHUNK = 1023, 45, 978
 V1_HEADER = 13
+VIDEO_HEADER, VIDEO_LAST = 32, 2                  # video payload: 32-byte header, byte 2 = 1 on a frame's last packet
 
 HEARTBEAT, IDENTITY, SIM_MODE, VIDEO = (0x00, 0x00), (0x00, 0xFF), (0x0B, 0x1A), (0x0B, 0x53)
-ALLOWED = {HEARTBEAT: 'heartbeat', IDENTITY: 'identity', SIM_MODE: 'simulator mode', VIDEO: 'video'}
+# Addresses: type in the low 5 bits, index in the high 3. Flags byte: response bit 0x80, ack type in bits 5-6,
+# encryption in bits 0-2; control packets go out with ack 2 (0x40), video with 0, never a response or encrypted.
+HOST_ADDR = 10 | (1 << 5)                         # the PC, 10/1
+GOGGLES_0, GOGGLES_1 = 28, 28 | (1 << 5)          # the goggles, 28/0 and 28/1
+FLAGS_CONTROL, FLAGS_VIDEO = 0x40, 0x00
+Template = collections.namedtuple('Template', 'cmd receiver flags payload')     # payload None: video, checked by size
+# The whole packets this path ever sends (sender 10/1, version 1, both CRCs valid), by name.
+TEMPLATES = {
+    'heartbeat': Template(HEARTBEAT, GOGGLES_0, FLAGS_CONTROL, bytes.fromhex('000020000000')),
+    'identity': Template(IDENTITY, GOGGLES_1, FLAGS_CONTROL, b'\x00'),
+    'simulator mode': Template(SIM_MODE, GOGGLES_0, FLAGS_CONTROL, bytes.fromhex('01010000')),
+    'video': Template(VIDEO, GOGGLES_1, FLAGS_VIDEO, None),
+}
+# Stage 1: a new open, the goggles have not named themselves. Stage 2: exact Goggles 2 / Integra identity.
+# (A lead amendment N1 would add 'heartbeat' to stage 1 for the probe only: see the lane plan, S7.)
+STAGE_TEMPLATES = {1: ('identity',), 2: ('heartbeat', 'identity', 'simulator mode', 'video')}
+ALLOWED = {t.cmd: name for name, t in TEMPLATES.items()}       # (cmd_set, cmd_id) -> name, for counting and logs
 MODELS = {'ZV900': 'DJI Goggles 2', 'ZV901': 'DJI Goggles Integra'}      # identity codes this path streams to
 
 FPS_CHOICES = (60, 75, 90, 100)
@@ -92,32 +112,81 @@ class FrameTooLarge(BridgeError):
 # The guard: what may go out, and how large a frame may be
 # ---------------------------------------------------------------------------------------------
 
-def packets_in(data):
-    """(cmd_set, cmd_id) of every DUML V1 packet in one USB write, in order.
+Packet = collections.namedtuple('Packet', 'sender receiver seq flags cmd payload')
 
-    Walks the 0x55 header and the 10-bit length field; anything else raises ForbiddenPacket, so bytes that
-    are not V1 packets never go out either."""
+
+def parse_packets(data):
+    """Every DUML V1 packet of one USB write, in order, as Packet.
+
+    Checks the 0x55 start, the 10-bit length, version 1, the header CRC-8 and the packet CRC-16; anything
+    else raises ForbiddenPacket, so bytes that are not whole, valid V1 packets never go out either."""
     data = bytes(data)
     k, out = 0, []
     while k < len(data):
         if len(data) - k < V1_HEADER or data[k] != 0x55:
             raise ForbiddenPacket('not a DUML V1 packet at byte %d of the write' % k)
-        size = struct.unpack_from('<H', data, k + 1)[0] & 0x3FF
+        word = struct.unpack_from('<H', data, k + 1)[0]
+        size, version = word & 0x3FF, word >> 10
         if size < V1_HEADER or k + size > len(data):
             raise ForbiddenPacket('bad DUML V1 length at byte %d of the write' % k)
-        out.append((data[k + 9], data[k + 10]))
+        if version != 1:
+            raise ForbiddenPacket('DUML version %d at byte %d of the write: this path sends only V1' % (version, k))
+        pkt = data[k:k + size]
+        if duml.crc8(pkt[:3]) != pkt[3] or duml.crc16(pkt[:-2]) != struct.unpack_from('<H', pkt, size - 2)[0]:
+            raise ForbiddenPacket('bad DUML V1 checksum at byte %d of the write' % k)
+        out.append(Packet(pkt[4], pkt[5], struct.unpack_from('<H', pkt, 6)[0], pkt[8], (pkt[9], pkt[10]),
+                          pkt[11:-2]))
         k += size
     return out
 
 
-def check_outgoing(data):
-    """The commands of one write; ForbiddenPacket if any of them is outside ALLOWED."""
-    cmds = packets_in(data)
-    for cmd in cmds:
-        if cmd not in ALLOWED:
-            raise ForbiddenPacket('refused to send DUML %02x/%02x: this path sends only %s'
-                                  % (cmd[0], cmd[1], ', '.join(ALLOWED.values())))
-    return cmds
+def packets_in(data):
+    """(cmd_set, cmd_id) of every DUML V1 packet in one USB write, in order (see parse_packets)."""
+    return [p.cmd for p in parse_packets(data)]
+
+
+def template_of(pkt):
+    """The name of the TEMPLATES entry this packet matches as a whole, or None."""
+    for name, t in TEMPLATES.items():
+        if (pkt.sender, pkt.receiver, pkt.flags, pkt.cmd) != (HOST_ADDR, t.receiver, t.flags, t.cmd):
+            continue
+        if t.payload is not None:
+            return name if pkt.payload == t.payload else None
+        size = len(pkt.payload) - VIDEO_HEADER                 # video: 32-byte header + 1 to 978 encoded bytes
+        return name if 1 <= size <= V1_CHUNK else None
+    return None
+
+
+def build_packet(name, seq):
+    """The bytes of a control template (heartbeat, identity, simulator mode) with sequence `seq`."""
+    t = TEMPLATES[name]
+    if t.payload is None:
+        raise ValueError('%s has no fixed payload' % name)
+    body = bytes([HOST_ADDR, t.receiver, seq & 0xFF, (seq >> 8) & 0xFF, t.flags, t.cmd[0], t.cmd[1]]) + t.payload
+    return duml.frame(body)
+
+
+def check_outgoing(data, stage=1):
+    """The packets of one write; ForbiddenPacket unless every packet is a whole template of `stage`
+    (STAGE_TEMPLATES) and video is not mixed with control packets in the same write."""
+    if stage not in STAGE_TEMPLATES:
+        raise ForbiddenPacket('unknown guard stage %r' % (stage,))
+    allowed = STAGE_TEMPLATES[stage]
+    pkts = parse_packets(data)
+    for p in pkts:
+        name = template_of(p)
+        if name is None:
+            raise ForbiddenPacket('refused to send DUML %02x/%02x from %02x to %02x, flags %02x, %d payload bytes: '
+                                  'not one of the packets this path sends (%s)'
+                                  % (p.cmd[0], p.cmd[1], p.sender, p.receiver, p.flags, len(p.payload),
+                                     ', '.join(TEMPLATES)))
+        if name not in allowed:
+            raise ForbiddenPacket('refused to send %s (DUML %02x/%02x) in guard stage %d: before the goggles named '
+                                  'themselves only %s goes out' % (name, p.cmd[0], p.cmd[1], stage, ', '.join(allowed)))
+    kinds = {p.cmd == VIDEO for p in pkts}
+    if len(kinds) > 1:
+        raise ForbiddenPacket('refused a write that mixes video with control packets')
+    return pkts
 
 
 def wire_limit(frame_bytes=MAX_FRAME_BYTES):
@@ -127,37 +196,56 @@ def wire_limit(frame_bytes=MAX_FRAME_BYTES):
 
 
 class GuardedTransport:
-    """The upstream USB transport behind the allowlist and the frame guard.
+    """The upstream USB transport behind the whole-packet guard and the frame guard.
 
-    write(): every packet must be in ALLOWED; a video write larger than one MAX_FRAME_BYTES frame on the
-    wire is not sent (event 'frame_guard') and the OVERSIZE_STOP-th such write inside OVERSIZE_WINDOW_S
-    raises FrameTooLarge, which ends the stream. On Windows goggles-bridge skips such frames before they
-    get here; on other systems this is the only guard."""
+    Stage 1 (every new transport): only the identity template goes out. open_stage2() is called by the
+    wrapper's identity probe after an exact Goggles 2 / Integra reply on this open; then the four templates
+    of STAGE_TEMPLATES[2] go out. A reconnect builds a new transport, so it starts in stage 1 again.
 
-    def __init__(self, inner, on_event=None, limit=MAX_FRAME_BYTES, clock=time.monotonic):
+    write(): every packet must be a whole template of the current stage; a write never mixes video with
+    control packets. The frame guard adds the encoded bytes of the video packets across writes until the
+    packet with the last-fragment flag; the first frame over MAX_FRAME_BYTES raises FrameTooLarge before its
+    write goes out, and every later write is refused (no silent drop, no resync in the middle of a frame).
+    On Windows goggles-bridge skips such frames before they get here; on other systems this is the only guard."""
+
+    def __init__(self, inner, on_event=None, limit=MAX_FRAME_BYTES, stage=1):
+        if stage not in STAGE_TEMPLATES:
+            raise ValueError('unknown guard stage %r' % (stage,))
         self.inner = inner
         self.on_event = on_event or (lambda event, **fields: None)
         self.limit = limit
-        self.wire_limit = wire_limit(limit)
-        self.clock = clock
-        self.dropped = []                 # clock() of every frame the guard held back
+        self.stage = stage
+        self.frame_bytes = 0              # encoded bytes of the video frame in progress
+        self.stopped = None               # the FrameTooLarge message once the guard stopped the stream
         self.sent = {}                    # (cmd_set, cmd_id) -> packets written
+
+    def open_stage2(self):
+        """The goggles named themselves as Goggles 2 / Integra on this open: heartbeat, simulator mode and
+        video may go out from now on. Only the identity probe calls this."""
+        self.stage = 2
 
     def write(self, data):
         data = bytes(data)
-        cmds = check_outgoing(data)
-        if cmds and all(cmd == VIDEO for cmd in cmds) and len(data) > self.wire_limit:
-            now = self.clock()
-            self.dropped = [t for t in self.dropped if now - t < OVERSIZE_WINDOW_S] + [now]
-            self.on_event('frame_guard', wire_bytes=len(data), limit=self.limit, dropped=len(self.dropped))
-            if len(self.dropped) >= OVERSIZE_STOP:
-                raise FrameTooLarge('%d frames larger than the goggles accept (%d bytes) within %d seconds. '
-                                    'The stream stopped; lower the bitrate (--bridge-bitrate-mbps=16)'
-                                    % (len(self.dropped), self.limit, OVERSIZE_WINDOW_S))
-            return
-        for cmd in cmds:
-            self.sent[cmd] = self.sent.get(cmd, 0) + 1
+        if self.stopped:
+            raise FrameTooLarge(self.stopped)
+        pkts = check_outgoing(data, self.stage)
+        frame = self.frame_bytes
+        for p in pkts:
+            if p.cmd != VIDEO:
+                continue
+            frame += len(p.payload) - VIDEO_HEADER
+            if frame > self.limit:
+                self.stopped = ('A frame larger than the goggles accept (over %d bytes) reached the guard; it was '
+                                'not sent. The stream stopped; lower the bitrate (--bridge-bitrate-mbps=16)'
+                                % self.limit)
+                self.on_event('frame_guard', wire_bytes=len(data), frame_bytes=frame, limit=self.limit, dropped=1)
+                raise FrameTooLarge(self.stopped)
+            if p.payload[VIDEO_LAST] == 1:
+                frame = 0
         self.inner.write(data)
+        self.frame_bytes = frame
+        for p in pkts:
+            self.sent[p.cmd] = self.sent.get(p.cmd, 0) + 1
 
     def read(self, timeout_ms=100):
         return self.inner.read(timeout_ms)
