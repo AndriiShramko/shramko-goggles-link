@@ -206,3 +206,13 @@ signature (server side, after d3 data exist); replies to people quoting report i
 
 - d1a (chat 19, adversary): about 12 replies; most turns went to locating the goggles-side constants and the server's
   stored fields across three files; a short "who calls adb when" map in `docs/agent-map.md` would have saved three reads.
+
+## Lead decisions (2026-12-04, lead chat 19) on the adversary read `C:/dev/ggl-wt/review-19/t3d-d1a-adversary.md`
+
+1. The ADV-19 edits are accepted as written; d0 and d1 start from this file.
+2. `X-Drony-Test`: no secret token. Any client may send it; test reports are hidden from the new-reports list, kept
+   7 days and counted against the global limit (the adversary's default).
+3. Telegram: an app report sends a count line only (a new report exists, its signature and program version). No
+   note text, no e-mail, no log lines go to Telegram.
+4. B1 (Ctrl+C with the key thread) is a blocker for d1 until a test on a real Windows console proves that Ctrl+C
+   still ends a stream while the key thread runs; the lead's live run repeats it on goggles.
