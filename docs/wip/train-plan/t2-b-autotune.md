@@ -155,7 +155,7 @@ defaults fails it.
 
 ## Status
 - [x] SHIP: reviewed head d1b8334420b648017c47ee4ba61e4bfa85b35f82; review files C:/dev/ggl-wt/review-t2/ba-r1-review.md; live notes: none
-- [ ] 1 adapters and monitors  - [ ] 2 monitor choice (#4)  - [ ] 3 hybrid messages (#3)  - [ ] 4 choice by measurement
+- [x] 1 adapters and monitors (`eyepiece-pc/gpu_probe.py` analyze()/gpu_temps(); tests/test_gpu_probe.py 8 passed, NEG OK; real call on the test laptop, no serials: 0 Intel(R) UHD Graphics 128 MB owns DISPLAY1 2560x1440 165 Hz primary; 1 NVIDIA GeForce RTX 3070 Laptop GPU 8018 MB no outputs, 79 C via nvml; 2 Microsoft Basic Render Driver software; DXGI rect is DPI-scaled (1707x960) so size comes from EnumDisplaySettingsW)   - [ ] 2 monitor choice (#4)  - [ ] 3 hybrid messages (#3)  - [ ] 4 choice by measurement
 - [x] 5 presets and limits + gpuload.py (early merge; `autotune.py` Options/limits/PRESETS/default_preset/fit_start_bitrate, test_presets; request to t2-a: `--preset latency|fps|quality` in parse_args builds `autotune.Options` and calls `limits(opts, hybrid)`)  - [ ] 6 step-down  - [ ] 7 dual-GPU table  - [ ] 8 settings + JSON
 
 - [x] g gpuload cleanup: child stopped on end/Ctrl+C/exception/SIGTERM, watchdog at budget+5 s (terminate, kill), Windows kill-on-close job object for a dead parent; tests/test_gpuload_cleanup.py 5 passed, NEG OK (hung loop and dead parent fail on old code)
@@ -167,3 +167,4 @@ defaults fails it.
 - gates G4-G6 run (train-2 base, worktree clean): most time was G4's 8-minute full suite; a run with `--only` on the touched test files would have been cheaper for a lane check.
 - ship record: 3 turns (read map and status, one git check, one edit pair); a SHIP record needs only the head, the status-file slice and the verdict line, so the ship prompt could read the review file's first line directly.
 - stage g: first test run failed on a race (child killed before it wrote its pid); patching global time.sleep broke the helper too; waiting for the pid file and patching a namespace would have saved 2 turns.
+- stage 1: only trap was the DXGI rectangle being DPI-scaled in a non-DPI-aware process; running the real call before writing the test expectations would have found it a turn earlier.
