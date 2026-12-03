@@ -15,10 +15,15 @@ Model:
             deploy_goggles3.UI_STATE; `kill -9 <loop>` ends the loop, `kill <ours>` ends that
             dji_glasses (unless 'stubborn': then only kill -9), `start dji_glasses` starts the stock one
             (unless 'no_start'). Default: the stock dji_glasses runs, nothing of ours.
+            Optional 'bridge': [pid] answers `echo pid=$(pidof eyepiece_bridge)` (default none: `pid=`).
 """
 import hashlib
 import re
 from pathlib import Path
+
+# /proc/<watchdog pid>/cgroup on fw 01.00.1400 (t2-s-live H7 layout) after and before the move
+WD_CGROUP_OUTSIDE = '4:memory:/\n3:cpuset:/\n2:cpuacct:/\n1:cpu:/\n0::/\n'
+WD_CGROUP_INSIDE = '4:memory:/\n3:cpuset:/\n2:cpuacct:/uid_0/pid_5009\n1:cpu:/\n0::/\n'
 
 
 class FakeAdb:
@@ -78,6 +83,9 @@ class FakeAdb:
             if rest:
                 self.files.pop(rest.group(1), None)
             return ''
+        if cmd == 'echo pid=$(pidof eyepiece_bridge)':
+            # a real shell always prints the pid= line; ui['bridge'] lists running receiver pids
+            return 'pid=' + ' '.join(u.get('bridge', [])) + '\n'
         if cmd == 'start dji_glasses':
             if not u.get('no_start'):
                 u['svc'], u['stock'] = 'running', ['901']
@@ -111,6 +119,15 @@ class FakeAdb:
             if not getattr(self, 'watchdog_fails', False):
                 self.watchdog = 'watching'
             return ''
+        if '/cgroup' in cmd and 'natartos_watchdog.pid' in cmd:
+            # deploy_goggles3.WD_CGROUP_CMD (read-only): self.wd_cgroup is the text of /proc/<pid>/cgroup,
+            # or a list of texts answered in turn (the last one repeats); default: outside adbd's group
+            if self.watchdog is None:
+                return 'cg_nopid\n'
+            ans = getattr(self, 'wd_cgroup', WD_CGROUP_OUTSIDE)
+            if isinstance(ans, list):
+                ans = ans.pop(0) if len(ans) > 1 else ans[0]
+            return ans
         if cmd.startswith('cat /data/local/tmp/natartos_watchdog.state'):
             return (self.watchdog or '') + '\n'
         if cmd.endswith('echo watchdog_stopped'):
