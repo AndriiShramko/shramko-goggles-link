@@ -246,7 +246,10 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
 - [x] 3. decoder + audio clock, pipe throughput numbers (26 tests pass in 15.5 s: 21 decode incl. a real
   6 s 3840x1920 clip, 5 audio incl. a real waveOut smoke; 4 MB pipe 692 -> 1411 MB/s; cap stays 3840: see
   "Stage 3 result")
-- [ ] 4. player loop, end-to-end test without goggles
+- [x] 4. player loop, end-to-end test without goggles (5 tests pass in 16.8 s: sweep yaw +-90 through libx264
+  with `_encoder_args`: 357 frames written = 357 in the file, 329 checked, yaw err max 2.21 deg, pitch 2.41 deg,
+  right-of-centre pixel right in all 329; built-in NEG (constant pose) yaw err 90.0, 279 bad; PC budget pose ->
+  encoder input p95 11.9 ms (<= 15); see "Stage 4 result")
 - [ ] 5. wiring after t2-a/t2-b merge, NEG, lead lines requested (spec, build env, licences, FAQ)
 - [ ] G4 (own tests), G5, G6; review `SHIP`; lead G8 V1-V8
 
@@ -259,6 +262,9 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
 - Stage 3 (2026-12-02, ~22 replies): most turns went to the throughput hunt (pipe size, dxva2 vs cuda vs
   d3d11va); a note in ENV.md that Popen's default Windows pipe caps at ~700 MB/s and `-hwaccel auto` picks dxva2
   would have saved four runs.
+- Stage 4 (2026-12-03, ~17 replies): the stopped agent's player.py/trace.py were nearly complete, so most turns
+  went to one wrong e2e failure (the trace clock started before GL was ready, the recentre offset made a 10.7 deg
+  "error"); a debug script printing per-frame pose vs decoded centre found it in one run: write that first.
 - Stage 1 (2026-12-02): most turns went to tuning the noise dead band; 0.2 uniform noise needs full-history start and zeroing sub-band initial rates.
 
 ## Owner requirement: head-turn latency (2026-12-02, after this plan was written)
@@ -397,3 +403,36 @@ texts + README).
 Lead lines needed (in addition to stage 2): `hiddenimports += ['vr360.decode', 'vr360.audio_win',
 'vr360.clipgen']` (clipgen only if `vr360_run.py` is shipped; the player does not import it). No new packages.
 ENV.md note: Popen default pipe on Windows caps ~700 MB/s; `-hwaccel auto` picks dxva2 on this laptop.
+
+## Stage 4 result (2026-12-03, lane PC: i7-11800H, RTX 3070 Laptop at 82 C, other agents loading the PC, no goggles)
+
+Files: `eyepiece-pc/vr360/player.py` (`Player360(path, fps, fov, predict_ms, pose_fn, log, *, ffmpeg, gpu,
+cap_w, audio, hwaccel, info, frame_log_path, view_factory)`: `input_args()`, `start(stdin, keys=False)`,
+`capture_time(n)`, `stop()`, `status_line()`, `alive`, `error`, `frames_written`, `frame_log` (n, t_us, pose_t,
+yaw, pitch, roll, media_t, src_n), `budget_ms`, `handle_key(name)`, `map_keys(chars)`, `pick_file()`,
+`WARNING_LINE`, `DEV_NOTICE` + `SHOW_DEV_NOTICE`, `NO_POSE_TEXT`), `eyepiece-pc/vr360/trace.py` (`sweep_points`,
+`load_trace`, `TracePose`: pose_fn from a trace, clock starts on the first call), `scripts/vr360_run.py`
+(`--play FILE --out OUT.h264 [--pose-trace T.json] ...`, `--make-sweep-trace OUT`, `run_to_file()`, `encoder_argv()`
+= the sender's argv with `input_args()` instead of a grabber), `tests/test_vr360_player.py`.
+The two untracked files of the stopped agent were inspected and kept; changes: frame log carries the source frame
+number (black frames before the first decoded frame are not checked), a pose older than 100 ms is no longer
+extrapolated (the view holds where the head was last seen), `budget_ms` (pose sample -> frame written).
+- Render on every new pose (stage 2 decision), timeout 20 ms without one, at most `fps` frames/s; recentre = the
+  first pose seen is front (`R` resets it); render adapter `gpu=discrete` (RTX here).
+- Tests: e2e as in the checklist; no pose for 2.2 s -> all views (0, 0, 0), >= 50 frames still written, status
+  says `no head pose from goggles`; poses for 0.3 s then none -> last 20 views equal the last pose (no runaway
+  prediction); keys (arrow prefixes, seek clamp, pause freezes the clock, fov 30-110, R, Esc); input argv;
+  `_cubemap` name refused at construction (before any goggles step).
+- `vr360_run.py --play`, 8 s, `h264_nvenc` at 100 fps, `--predict-ms 50`, HEVC colour-cell clips (flat, easier
+  than real video): 3840x1920 source: 820 frames, render+readback p95 4.17 ms, pose -> encoder input p95 7.57 ms;
+  5760x2880 source (`--cap 5760`): 819 frames, render p95 3.46 ms, pose -> encoder input p95 10.86 ms (the
+  24.9 MB upload adds ~3 ms). **Decision: `DEFAULT_CAP_W` stays 3840**: 5760 holds the 15 ms budget on the RTX,
+  but the Intel fallback adapter and real 5.7K content are not measured; revisit after V6.
+- Not verified: `pick_file()` dialog (needs a person to click; not called in tests), the msvcrt key thread with a
+  real console (keys tested through `handle_key`/`map_keys`), audio clock with the player (tests run
+  `audio=False`; waveOut itself tested in stage 3), prediction quality on real head motion, Intel adapter in the
+  player loop.
+
+Lead lines needed (in addition to stages 2-3): `hiddenimports += ['vr360.player']` (`vr360.trace` only if
+`vr360_run.py` is shipped). No new packages. Stage 5 uses `vr360.player.Player360` as above; `encoder_argv` in
+`scripts/vr360_run.py` shows the argv shape contract 15 expects.
