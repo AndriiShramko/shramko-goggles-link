@@ -24,6 +24,10 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 - [@wolfik958](https://github.com/wolfik958) — the x264 report in #48: the processor encoder sent one slice per thread in the Constrained Baseline profile, with the cause (`-tune zerolatency` turns on sliced threads, `ultrafast` turns off `8x8dct`) and the arguments that fix it (`threads=1:8x8dct=1`), measured with a stream validator. 1.3.1 sends one slice per frame in the High profile because of this report.
 
+## In the 1.3.2 release
+
+- [@VoltagoSG](https://github.com/VoltagoSG) — the logs of repeated connection drops in #9: they showed that the watchdog on the goggles ended together with the goggles' USB service, which 1.3.2 fixes.
+
 ## In progress (not merged yet)
 
 - **macOS:** [@kot-ezhva](https://github.com/kot-ezhva) (PR #13: VideoToolbox helper, the base of the macOS native design, lands after 1.3.0), [@jonkers71](https://github.com/jonkers71) (PR #11: native session lifecycle, SwiftUI app), [@JF-Belanger](https://github.com/JF-Belanger) (PR #12: remaining parts, notarization), [@IIIEBA](https://github.com/IIIEBA), [@Zeyphers](https://github.com/Zeyphers) (fixed-in-space screen, head prediction)
