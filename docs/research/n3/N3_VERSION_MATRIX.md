@@ -58,5 +58,10 @@ system firmware does not imply a change in radio firmware.
 2. `sdat2img` on `system.new.dat`, mount read-only, hash every file.
 3. Store path, size and SHA-256 per file, one database per version.
 
+The author's per-build file tables (`path,size,sha256`, one CSV per build from
+`n3-0112.csv` to `n3-1000.csv`) are published by LAP87 as a gist:
+<https://gist.github.com/LAP87/6ecf885774d443a606fb3ea6c30c56f7>. This is his
+source data; it is not stored in this repository and we have not verified it.
+
 Only the size and hash of signed DJI modules are recorded; nothing was written
 to any device.
