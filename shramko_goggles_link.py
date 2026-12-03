@@ -654,9 +654,24 @@ def adb_wait_text(adb, winpnp):
     return '\n'.join(lines)
 
 
+BRIDGE_UNAVAILABLE_TEXT = ('--experimental-bridge is not available in this build. Nothing was sent to the goggles.')
+
+
+def probe_not_bridge_text(dev):
+    """--bridge-probe with a device the dispatch does not send to the bridge path (t4-c r1 B1)."""
+    return ('--bridge-probe is for DJI Goggles 2 / Goggles Integra only. The device on USB (%s, %s) is a Goggles 3 '
+            'or could not be told apart by its USB data.\n  Nothing was sent to it, no driver was set up and no '
+            'program was closed.' % (dev.get('bus_name') or 'no name', dev.get('verdict') or 'no verdict'))
+
+
 def bridge_frozen_stop():
-    """--experimental-bridge in a frozen build (D7): Fatal with bridge_goggles2.FROZEN_TEXT, nothing else done."""
-    import bridge_goggles2 as bridge
+    """--experimental-bridge in a frozen build (D7): Fatal with bridge_goggles2.FROZEN_TEXT, nothing else done.
+    A bridge_goggles2 that is missing or cannot be imported (t4-c r1 m2) gives BRIDGE_UNAVAILABLE_TEXT."""
+    try:
+        import bridge_goggles2 as bridge
+    except Exception as e:  # noqa: BLE001 - missing from the bundle or broken: refuse, nothing sent
+        log_only('bridge path: bridge_goggles2 cannot be imported: %r' % e)
+        raise Fatal(BRIDGE_UNAVAILABLE_TEXT) from None
     if bridge._paths.frozen():
         log_only('bridge path: not available in this build')
         raise Fatal(bridge.FROZEN_TEXT)
@@ -683,6 +698,9 @@ def bridge_path(argv):
     path = device_profiles.dispatch(dev['code'], dev['verdict'], experimental=True)
     log_only('bridge path: device %s (%s) code %s verdict %s -> %s'
              % (dev['bus_name'], dev['instance_id'], dev['code'], dev['verdict'], path))
+    if bridge.PROBE_FLAG in argv and path != 'bridge':    # t4-c r1 B1: the probe never reaches another path
+        log_only('bridge path: %s refused, device not on the bridge path' % bridge.PROBE_FLAG)
+        raise Fatal(probe_not_bridge_text(dev))
     if path == 'receiver':
         return False
     if path != 'bridge':
@@ -998,7 +1016,11 @@ def main():
         update_check_at_start(argv)      # contract 6, hook 1: a stream start
         if bridge_path(argv):            # Goggles 2 / Integra: streamed on the bridge path (or refused)
             return
-        # a Goggles 3 is on USB: the 1.3.1 path below, unchanged
+        # a Goggles 3 is on USB: the 1.3.1 path below, unchanged (plan: "Goggles 3 on USB: the 1.3.1 path")
+    if '--bridge-probe' in argv:         # t4-c r1 B1: the probe flag never reaches the 1.3.1 path (any reason)
+        log_only('bridge probe: not on the bridge path, nothing done')
+        raise Fatal('--bridge-probe runs only on the DJI Goggles 2 / Goggles Integra path (Windows, without '
+                    '--scan-report or --uninstall).\n  Nothing was sent to the goggles.')
 
     import deploy_goggles3 as deploy
     import eyepiece_pc

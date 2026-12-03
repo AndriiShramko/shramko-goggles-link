@@ -86,7 +86,8 @@ STAGE_TEMPLATES = {1: ('identity',), 2: ('heartbeat', 'identity', 'simulator mod
 ALLOWED = {t.cmd: name for name, t in TEMPLATES.items()}       # (cmd_set, cmd_id) -> name, for counting and logs
 MODELS = {'ZV900': 'DJI Goggles 2', 'ZV901': 'DJI Goggles Integra'}      # identity codes this path streams to
 
-FPS_CHOICES = (60, 75, 90, 100)
+FPS_CHOICES = (60, 100)                           # only what ran live on Goggles 2 (t4-c r1 m1)
+STOP_TEXT = '\nStopped. Nothing more is sent to the goggles.'      # Ctrl+C: what the program did, nothing more
 BITRATE_CHOICES = (8, 10, 12, 16, 20, 24, 30, 32, 40)
 ENCODERS = {'nvenc': 'nvenc', 'h264_nvenc': 'nvenc', 'amf': 'amf', 'h264_amf': 'amf'}
 CAPTURES = ('gfxcapture', 'ddagrab')
@@ -941,9 +942,20 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
 def run_probe(open_inner, dll, say, *, clock=time.monotonic):
     """--bridge-probe (D16): open, one identity request, print the reply and the verdict, close. Never builds the
     engine; nothing but the identity template is sent. Returns dict(identity, verdict)."""
-    guarded = GuardedTransport(open_inner(dll))
+    try:
+        inner = open_inner(dll)
+    except BridgeError:
+        raise
+    except Exception as e:            # t4-c r1 m1: an open error is raised before any write
+        raise BridgeError('Identity probe: the goggles could not be opened (%s).\n  Nothing was sent.' % e) from None
+    guarded = GuardedTransport(inner)
     try:
         found = probe_identity(guarded, PROBE_SEQ, clock=clock)
+    except BridgeError:
+        raise
+    except Exception as e:
+        raise BridgeError('Identity probe: reading the reply failed (%s).\n  Only the identity request was sent.'
+                          % e) from None
     finally:
         guarded.close()
     if found is None:
@@ -1081,7 +1093,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         engine.run()
     except KeyboardInterrupt:
         stop.set()
-        say('\nStopped. The goggles go back to their Virtual Flight screen by themselves.')
+        say(STOP_TEXT)
     except Refused:
         raise
     except FrameTooLarge as e:

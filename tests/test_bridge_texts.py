@@ -110,3 +110,13 @@ def test_branch_touches_no_readme_or_site_file():
     bad = [n for n in r.stdout.split() if n.lower().startswith(('readme', 'site/', 'docs/site', 'web/'))
            or n.lower().endswith('/readme.md')]
     assert bad == []
+
+
+def test_ctrl_c_stop_text_says_nothing_about_what_the_goggles_do():
+    # t4-c review round 1, reviewer M1 / adversary m2 (a9)
+    src = (ROOT / 'orchestrator' / 'bridge_goggles2.py').read_text(encoding='utf-8')
+    assert 'by themselves' not in src and 'Virtual Flight screen' not in src
+    assert bridge.STOP_TEXT.strip() == 'Stopped. Nothing more is sent to the goggles.'
+    assert not GOGGLES_VERBS.search(bridge.STOP_TEXT)
+    ctrl_c = src.split('except KeyboardInterrupt:', 1)[1].split('except', 1)[0]
+    assert 'say(STOP_TEXT)' in ctrl_c
