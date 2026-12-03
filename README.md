@@ -32,6 +32,18 @@ The program uses the goggles' own service mode and puts a small receiver on them
 
 > **Community team:** macOS, Linux, Goggles 2 / Integra and N3 versions are being built by contributors — [meet the team](#build-it-with-us-the-team) and join.
 
+## Reviews by other pilots
+
+Independent videos about Shramko Goggles Link, made by pilots on their own channels:
+
+| Video | Author | Language | Date | What it shows |
+|---|---|---|---|---|
+| [youtu.be/F5EI0GGxYas](https://youtu.be/F5EI0GGxYas) | FracTaL FPV | French | 2026-12-02 | The whole PC screen (simulators, desktop, videos) in DJI Goggles 3 over the USB cable |
+| [youtu.be/_tWLOj29S60](https://youtu.be/_tWLOj29S60) | MichasWelt | German | 2026-12-01 | DJI Goggles 3 with simulators on the PC, flown through the program |
+| [youtu.be/V4_hgj-oJ9I](https://youtu.be/V4_hgj-oJ9I) | FracTaL FPV | French | 2026-12-03 | Follow-up: getting DJI Assistant 2 to see the goggles again after a session (`--uninstall`, reinstall Assistant); tracked in [#103](https://github.com/AndriiShramko/shramko-goggles-link/issues/103) |
+
+Made a video or a post about it? Open an issue or a discussion with the link and it goes here.
+
 ## Questions this answers
 
 - **How do I use my DJI Goggles 3 as a PC monitor?** Plug the goggles into your PC with the USB cable and run Shramko Goggles Link. It makes the goggles a USB display and streams your Windows screen into them — no HDMI, no capture card.
