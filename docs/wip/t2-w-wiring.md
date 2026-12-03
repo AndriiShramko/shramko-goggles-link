@@ -15,7 +15,8 @@ The sender runs only as `eyepiece-pc/selftest.py --source test` (fake receiver).
 - [x] W0 plan (this file)
 - [x] W1 requests 1-4 and G2 (tests `tests/test_sender_wiring.py`, NEG OK against `4f1cadc`: 13 of 14 fail
       on the old code, the 14th is a guard that adapter 0 gets no device args). G2 command rc 0, 8 PASS,
-      0 FAIL (sender chose 50); `--fps 100` variant rc 0, 9 PASS. Full `pytest -q tests`: see W1 log line below.
+      0 FAIL (sender chose 50); `--fps 100` variant rc 0, 9 PASS. Full `pytest -q tests` at `b769335`: 906 passed,
+      1 skipped, 387 s (log `C:/dev/ggl-wt/review-t2/t2-w-W1-pytest.log`); `ruff check .` all passed.
 - [ ] W2 requests 5-7
 - [ ] W3 requests 8-9 and `vr360.player` in hiddenimports
 
@@ -62,4 +63,10 @@ W1 (done):
   goes next to it (request 6). `encoder_command` has no preset/vbv inputs yet (request 5).
 
 ## Cost notes
+
+- W0+W1 (one worker, about 35 replies): most turns went to reading the sender's monitor/probe plumbing
+  to find how device args reach every ffmpeg command, and to old test fakes (`plan(analysis, opts)`
+  without `**kw`) breaking on the new `ffmpeg=` argument; the full suite takes 6.5 min (watchdog_sh tests
+  are the slow tail), so wait for it with one background run, not polling. A map entry in
+  docs/agent-map.md for "display index -> encoder_command" would have saved three reads.
 
