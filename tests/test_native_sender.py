@@ -232,5 +232,148 @@ class NativeSession(unittest.TestCase):
         self.assertEqual(command.call_args.kwargs['x264_threads'], 4)
 
 
+class FrameDiagnostics(unittest.TestCase):
+    def test_exact_wire_bytes_are_logged_before_send_even_when_send_fails(self):
+        for failure in (None, OSError('socket closed')):
+            with self.subTest(failure=failure):
+                events = []
+                sock = mock.Mock()
+
+                def send(data):
+                    events.append(('send', data))
+                    if failure:
+                        raise failure
+
+                sock.sendall.side_effect = send
+                with mock.patch.object(sender.time, 'monotonic_ns', return_value=9876543210):
+                    if failure:
+                        with self.assertRaises(OSError):
+                            sender.send_video(sock, KEY, 1234, True, lambda line: events.append(('log', line)))
+                    else:
+                        sender.send_video(sock, KEY, 1234, True, lambda line: events.append(('log', line)))
+                self.assertEqual([kind for kind, _ in events], ['log', 'send'])
+                wire = events[1][1]
+                magic, msg_type, flags, payload_size = struct.unpack('<2sBBI', wire[:8])
+                self.assertEqual((magic, msg_type, flags, payload_size), (b'EP', 1, 1, 12 + len(KEY)))
+                self.assertEqual(wire[8:20], struct.pack('<QBBBB', 1234, 0, 0, 0, 0))
+                self.assertEqual(wire[20:], KEY)
+                fields = dict(token.split('=', 1) for token in events[0][1].split()[1:])
+                self.assertEqual(fields, dict(state='attempt', mono_us='9876543', pts_us='1234',
+                                              kind='capture', key='1', au_bytes=str(len(KEY)),
+                                              payload_bytes=str(payload_size), wire_bytes=str(len(wire))))
+
+    def test_payload_limit_includes_twelve_byte_video_metadata(self):
+        for excess in (0, 1):
+            with self.subTest(excess=excess):
+                au = b'x' * (sender.ep.EP_MAX_PAYLOAD - 12 + excess)
+                sock, log = mock.Mock(), mock.Mock()
+                if excess:
+                    with self.assertRaisesRegex(sender.StreamError, 'frame was not sent'):
+                        sender.send_video(sock, au, 9, False, log)
+                    sock.sendall.assert_not_called()
+                    self.assertIn('state=rejected', log.call_args.args[0])
+                else:
+                    sender.send_video(sock, au, 9, False, log)
+                    self.assertEqual(len(sock.sendall.call_args.args[0]), sender.ep.EP_MAX_PAYLOAD + 8)
+                    self.assertIn('state=attempt', log.call_args.args[0])
+                self.assertIn('payload_bytes=%d' % (sender.ep.EP_MAX_PAYLOAD + excess), log.call_args.args[0])
+
+    def test_logging_is_default_off_and_enabled_cli_callback_flushes(self):
+        with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+            self.assertFalse(sender.parse_args([]).log_frames)
+            enabled = sender.parse_args(['--log-frames'])
+        with mock.patch('builtins.print') as output:
+            enabled.on_stats('frame diagnostic')
+        output.assert_called_once_with('frame diagnostic', flush=True)
+        sock = mock.Mock()
+        with mock.patch.object(sender.time, 'monotonic_ns') as clock:
+            sender.send_video(sock, PFRAME, 42, False)
+        clock.assert_not_called()
+        self.assertEqual(sock.sendall.call_args.args[0], sender.ep.video_msg(PFRAME, 42, False))
+
+
+class FrameDiagnosticSession(unittest.TestCase):
+    def run_fake(self, kind='capture', enabled=True, oversized=False):
+        with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+            args = sender.parse_args(['--source', 'test', '--opentrack-port', '0'])
+        args.log_frames = enabled
+        args.on_stats = mock.Mock()
+        au = b'x' * (sender.ep.EP_MAX_PAYLOAD - 11) if oversized else KEY
+        if kind == 'health':
+            args.health_monitor = mock.Mock(paused=True, health='hot')
+            args.pause_frame = au
+        elif kind == 'idle':
+            args.idle_watch = mock.Mock(paused=True)
+            args.idle_frame = au
+        proc, sock, fq, tail = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+        end = sender.FreshQueue.END
+        fq.get.side_effect = [((au, 123), True), end]
+        fq.pileup = False
+        fq.stalled.return_value = False
+        fq.need_restart.return_value = False
+        fq.dropped = 0
+        tail.text.return_value = ''
+        factory = mock.Mock(return_value=fq, END=end)
+        with mock.patch.object(sender, 'encoder_command', return_value=['fake']), \
+             mock.patch.object(sender.socket, 'create_connection', return_value=sock), \
+             mock.patch.object(sender.threading, 'Thread'), \
+             mock.patch.object(sender.subprocess, 'Popen', return_value=proc), \
+             mock.patch.object(sender, 'FreshQueue', factory), \
+             mock.patch.object(sender, 'StderrTail', return_value=tail), \
+             mock.patch.object(sender.time, 'monotonic', return_value=2):
+            if oversized:
+                with self.assertRaises(sender.StreamError):
+                    sender.session(args, 'ffmpeg', 'test', 'libx264', 50)
+            else:
+                sender.session(args, 'ffmpeg', 'test', 'libx264', 50)
+        proc.kill.assert_called_once()
+        proc.wait.assert_called_once_with(timeout=3)
+        tail.join.assert_called_once_with(1.0)
+        sock.close.assert_called_once()
+        messages = [call.args[0] for call in sock.sendall.call_args_list if call.args[0][2] == sender.ep.EP_VIDEO]
+        return args.on_stats, messages
+
+    def test_capture_health_idle_and_disabled_paths_use_consistent_diagnostics(self):
+        for kind, enabled in (('capture', True), ('health', True), ('idle', True), ('capture', False)):
+            with self.subTest(kind=kind, enabled=enabled):
+                log, messages = self.run_fake(kind, enabled)
+                self.assertEqual(len(messages), 1)
+                self.assertEqual(messages[0][20:], KEY)
+                if enabled:
+                    lines = [call.args[0] for call in log.call_args_list]
+                    self.assertEqual(lines[0], 'video_tx_session capture=test encoder=libx264 fps=50 mbit=40 display=0')
+                    frames = [line for line in lines if line.startswith('video_tx ')]
+                    self.assertEqual(len(frames), 1)
+                    self.assertIn('state=attempt', frames[0])
+                    self.assertIn('kind=' + kind, frames[0])
+                else:
+                    log.assert_not_called()
+
+    def test_oversized_capture_and_pause_frames_cleanup_without_video_write(self):
+        for kind in ('capture', 'health', 'idle'):
+            with self.subTest(kind=kind):
+                log, messages = self.run_fake(kind, oversized=True)
+                self.assertEqual(messages, [])
+                frames = [call.args[0] for call in log.call_args_list if call.args[0].startswith('video_tx ')]
+                self.assertEqual(len(frames), 1)
+                self.assertIn('state=rejected', frames[0])
+
+    def test_linux_pan_region_and_x264_thread_arguments_survive_merge(self):
+        with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+            args = sender.parse_args([])
+        args.pan, args.region, args.x264_threads = True, '1920x1080+0+600', 4
+        probe_socket = mock.MagicMock()
+        probe_socket.__enter__.return_value.getsockname.return_value = ('127.0.0.1', 4321)
+        with mock.patch.object(sender.socket, 'socket', return_value=probe_socket), \
+             mock.patch.object(sender.socket, 'create_connection', side_effect=OSError('offline')), \
+             mock.patch.object(sender, 'encoder_command', wraps=sender.encoder_command) as command:
+            with self.assertRaises(sender.GogglesLost):
+                sender.session(args, 'ffmpeg', 'x11grab', 'libx264', 50)
+        self.assertEqual(command.call_args.kwargs['region'], '1920x1080+0+600')
+        self.assertEqual(command.call_args.kwargs['pan_port'], 4321)
+        self.assertEqual(command.call_args.kwargs['x264_threads'], 4)
+        self.assertTrue(args.headtrack)
+
+
 if __name__ == '__main__':
     unittest.main()

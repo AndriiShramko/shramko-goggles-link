@@ -861,6 +861,22 @@ def stats_tail(stats, w):
     return tail
 
 
+def send_video(sock, au, pts, key, log=None, kind='capture'):
+    """Log the exact outgoing AU before a possibly blocking write; never claim receipt."""
+    message = ep.video_msg(au, pts, key)
+    payload_bytes = len(message) - ep.HDR_SIZE
+    oversized = payload_bytes > ep.EP_MAX_PAYLOAD
+    if log is not None:
+        log('video_tx state=%s mono_us=%d pts_us=%d kind=%s key=%d '
+            'au_bytes=%d payload_bytes=%d wire_bytes=%d' %
+            ('rejected' if oversized else 'attempt', time.monotonic_ns() // 1000,
+             pts, kind, key, len(au), payload_bytes, len(message)))
+    if oversized:
+        raise StreamError('Video payload too large: %d bytes (EP limit %d); frame was not sent.' %
+                          (payload_bytes, ep.EP_MAX_PAYLOAD))
+    sock.sendall(message)
+
+
 def session(args, ffmpeg, capture, encoder, fps):
     """One connection to the goggles with one grabber + encoder.
 
@@ -895,7 +911,11 @@ def session(args, ffmpeg, capture, encoder, fps):
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
     proc = None
     pan = None
+    frame_log = args.on_stats if getattr(args, 'log_frames', False) else None
     try:
+        if frame_log is not None:
+            frame_log('video_tx_session capture=%s encoder=%s fps=%d mbit=%d display=%d' %
+                      (capture, encoder, fps, args.mbit, args.display))
         sock.sendall(ep.stream_msg(WIDTH, HEIGHT, fps))
         if args.headtrack:
             sock.sendall(ep.ctrl_msg(ep.EP_OP_HEADTRACK, 1))
@@ -941,7 +961,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                 item = None if item is not FreshQueue.END else item
                 au = pause_au if heat else (idle_au or pause_au)
                 if au and time.monotonic() - last_pause_send >= 1.0:
-                    sock.sendall(ep.video_msg(au, pause_clock.next(), True))
+                    send_video(sock, au, pause_clock.next(), True, frame_log,
+                               kind='health' if heat else 'idle')
                     last_pause_send = time.monotonic()
             else:
                 stats['paused'], stats['pause_reason'] = False, None
@@ -971,7 +992,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 break
             if item is not None:
                 (au, pts), key = item
-                sock.sendall(ep.video_msg(au, pts, key))
+                send_video(sock, au, pts, key, frame_log)
                 stats['sent'] += 1
                 stats['keys'] += key
                 stats['bytes'] += len(au)
@@ -1217,6 +1238,8 @@ def parse_args(argv=None):
                    help='give up on an encoder when the goggles show nothing for this long')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
+    p.add_argument('--log-frames', action='store_true',
+                   help='log each video send attempt and its exact byte size (diagnostic; adds log I/O)')
     args = p.parse_args(argv)
     # argparse checks explicit choices, but not string defaults from the environment.
     if args.capture is not None and args.capture not in captures:
@@ -1234,7 +1257,7 @@ def parse_args(argv=None):
             import zmq  # noqa: F401
         except ImportError:
             p.error('--pan needs the Python package pyzmq (pip install pyzmq)')
-    args.on_stats = print
+    args.on_stats = (lambda line: print(line, flush=True)) if args.log_frames else print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
     args.on_picture = lambda capture, encoder, fps, stats: print(
         'PICTURE IN GOGGLES: %d frames displayed (%s + %s, %d fps)' % (stats['shown'], capture, encoder, fps))
