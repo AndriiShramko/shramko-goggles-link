@@ -1,6 +1,6 @@
 """Analysis of a latprobe run dir (never runs while measuring).
 
-Run dir files: presents.csv (k, t_before_flush, t_present), sends.csv (i, pts, t_read, bytes, key),
+Run dir files (the sender's --latprobe-dir has sends, pongs, frames, meta only: A is then n=0): presents.csv (k, t_before_flush, t_present), sends.csv (i, pts, t_read, bytes, key),
 decoded.csv (i, k, white, black; counter read back from the sent stream, -1 = unreadable),
 frames.csv (EP_FRAME rows), pongs.csv (t_pc, t_dev, t_pc_recv), meta.json (args). Times are QPC
 microseconds on the PC; goggles times are mapped with the clock fit.
@@ -39,7 +39,10 @@ def _stats(v):
     return {'n': len(v), 'p50': pct(v, 50), 'p95': pct(v, 95), 'p99': pct(v, 99)}
 
 
-def load(out, name):
+def load(out, name, optional=False):
+    """optional: a missing file is an empty table (the sender's run dir has no presents/decoded)."""
+    if optional and not (Path(out) / name).exists():
+        return []
     with open(Path(out) / name, newline='') as fh:
         r = csv.reader(fh)
         next(r)
@@ -165,9 +168,9 @@ def analyze_run(out, fps=None):
     if fps is None:
         try:
             fps = json.loads((out / 'meta.json').read_text(encoding='utf-8'))['args']['fps']
-        except (OSError, KeyError, ValueError):
+        except (OSError, KeyError, ValueError, TypeError):
             fps = 100
-    res = analyze_data(load(out, 'presents.csv'), load(out, 'sends.csv'), load(out, 'decoded.csv'),
+    res = analyze_data(load(out, 'presents.csv', True), load(out, 'sends.csv'), load(out, 'decoded.csv', True),
                        load(out, 'frames.csv'), load(out, 'pongs.csv'), fps=fps)
     text = summary_text(out.name, res)
     (out / 'summary.txt').write_text(text, encoding='utf-8')
