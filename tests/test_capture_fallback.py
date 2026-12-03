@@ -9,6 +9,13 @@ import pytest
 
 import eyepiece_pc as ep_pc
 
+@pytest.fixture(autouse=True)
+def _windows_capture_order(monkeypatch):
+    # these tests describe the Windows grabbers (ddagrab first, gdigrab as fallback); on Linux the
+    # platform list is ['x11grab'], so pin the Windows one here
+    monkeypatch.setattr(ep_pc, 'CAPTURES', ['ddagrab', 'gdigrab'])
+
+
 PERM = ('[Parsed_ddagrab_0 @ 0] Failed to configure output pad on Parsed_ddagrab_0 | '
         '[in#0 @ 0] Error opening input: Operation not permitted')
 
