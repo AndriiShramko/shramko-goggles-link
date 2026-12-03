@@ -72,7 +72,7 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
 | GPU and monitors | `eyepiece-pc/gpu_probe.py` `_driver_version` (65), `_mode` (114), `gpu_temps` (265), `_monitors` (316); `eyepiece_pc.working_pipelines` (478) |
 | Watchdog state and log | `orchestrator/deploy_goggles3.py` `WD_STATE` (796), `UI_STATE` (829), `WD_LOG_TAIL` (870), `firmware_of` (291) (read, not edited) |
 | Site report today | site `api/server.py` `LIMITS` (104), `DIAG_KEYS` (653), `DIAG_DROP` (659), `parse_report` (687), `_report` (3000); `api/tests/smoke.py`; `tools/reports/pull.py` |
-| Logs of #85, #87 for the corpus | `C:/dev/ggl-intake-wt/issue85-log/run-20261203-121908.log`, `issue87-log/run-20261203-103443.log` (untrusted data; open with `python -I`) |
+| Logs of #85, #87 for the corpus | fb17 names `C:/dev/ggl-intake-wt/issue85-log/run-20261203-121908.log` and `issue87-log/run-20261203-103443.log`: NOT on this PC (checked 2026-12-03; laptop paths). Download the attachments of #85 and #87 again into `C:/dev/ggl-wt/untrusted-logs/` (untrusted data; open with `python -I`) |
 
 ## Stages
 
