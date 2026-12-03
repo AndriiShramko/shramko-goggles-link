@@ -241,3 +241,69 @@ def test_t7_other_push_errors_unchanged(msg):
         dg.deploy(adb, log=lines.append)
     assert not isinstance(ei.value, dg.TmpRefused) and str(ei.value) == msg
     assert after_push(adb) == [] and dg.H8_HEADER not in '\n'.join(lines)
+
+
+# -- T5a (S1-d): the two texts a person reads at the refusal ---------------------------------------------
+
+SUMMARY = 'shell context u:r:su:s0; /data/local/tmp statable no; enforce readable no; fingerprint x; firmware y'
+CAUSE = re.compile(r'because|caused|due to|the cause|selinux (is|blocks|block|refused|denied|stopped)|'
+                   r'it is selinux', re.I)
+
+
+def texts():
+    return {'setup': dg.TMP_REFUSED_TEXT.format(summary=SUMMARY),
+            'uninstall': dg.UNINSTALL_TMP_REFUSED_TEXT.format(summary=SUMMARY)}
+
+
+@pytest.mark.parametrize('kind', ['setup', 'uninstall'])
+def test_t5a_texts_say_what_this_run_did(kind):
+    import test_start_notice as tone
+    text = texts()[kind]
+    low = text.lower()
+    assert 'refused the first file' in low and '/data/local/tmp' in text
+    assert SUMMARY in text and 'report file' in low and 'would otherwise ask you to type' in low
+    assert 'service mode stays on until you switch the goggles off' in low
+    assert 'run this program again' not in low and 'again' not in low                         # A8
+    assert 'fixed' not in low.split() and 'works' not in low.split()
+    for m in re.finditer(r'nothing', low):                                                     # A8
+        assert 'this run' in low[max(0, m.start() - 20):m.start()]
+    assert 'nothing changed' not in low and not CAUSE.search(text)                             # A7
+    assert [b for b in tone.BANNED if b in low] == []
+    assert not any(rx.search(text) for rx in (tone.LATENCY_NUMBER, tone.SHOUTING, tone.FUTURE_DATE))
+    assert '{' not in text and '}' not in text
+    if kind == 'setup':                                                                        # A5
+        assert 'this run installed nothing' in low and 'did not change selinux or /vendor' in low
+        assert 'earlier version' in low and 'not touched' in low
+    else:                                                                                      # A4
+        assert 'this run removed nothing' in low and 'still in /vendor/natartos' in low
+
+
+def test_t5a_cause_check_catches_a_planted_cause():
+    assert CAUSE.search('The upload was refused because SELinux blocks it.')
+    assert CAUSE.search('It is SELinux.')
+    assert not CAUSE.search('It did not change SELinux or /vendor.')
+
+
+# -- T6 (S1-e): a push error names the local file, never its folder --------------------------------------
+
+@pytest.mark.parametrize('local', [r'C:\Users\Jane Doe\AppData\Local\Temp\_MEI123\dist\natartos_watchdog.sh',
+                                   'C:/Users/Jane Doe/AppData/Local/Temp/_MEI123/dist/natartos_watchdog.sh'])
+def test_t6_push_error_has_no_local_folder(local, monkeypatch):
+    import subprocess
+    adb = dg.Adb('adb-simulated', serial='S1')
+    seen = []
+
+    def run(args, timeout=60, targeted=True):
+        seen.append(args)
+        err = (f"adb: error: cannot stat '{local}': Permission denied\n"
+               'adb: error: stat failed when trying to push to /data/local/tmp/natartos_watchdog.sh.tmp: '
+               'Permission denied\n')
+        return subprocess.CompletedProcess(args, 1, '', err)
+    monkeypatch.setattr(adb, '_run', run)
+    with pytest.raises(RuntimeError) as ei:
+        adb.push(local, '/data/local/tmp/natartos_watchdog.sh.tmp')
+    msg = str(ei.value)
+    assert seen == [['push', local, '/data/local/tmp/natartos_watchdog.sh.tmp']]   # adb still gets the full path
+    assert 'Jane Doe' not in msg and 'Users' not in msg and '_MEI123' not in msg
+    assert msg.startswith('push natartos_watchdog.sh -> /data/local/tmp/natartos_watchdog.sh.tmp failed:')
+    assert 'Permission denied' in msg                                       # take_guard still sees the refusal

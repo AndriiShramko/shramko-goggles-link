@@ -11,6 +11,7 @@ Verified live 2026-11-28 on DJI Goggles 3 fw 01.00.1400: ~100 fps, head tracking
 """
 import argparse
 import hashlib
+import ntpath
 import os
 import re
 import subprocess
@@ -93,6 +94,20 @@ def find_adb(explicit=None):
     raise SystemExit('adb not found; set SHRAMKO_ADB or install platform-tools')
 
 
+def _local_name(local):
+    return ntpath.basename(str(local).replace('/', '\\')) or str(local)
+
+
+def _no_local_folder(text, local):
+    """`text` with every spelling of the local file's folder removed (adb's own stderr may quote the path)."""
+    full = str(local)
+    folder = ntpath.dirname(full.replace('/', '\\'))
+    for f in {folder, folder.replace('\\', '/'), folder.replace('\\', '\\\\')}:
+        if f and f not in ('.', '\\', '/'):
+            text = text.replace(f + '\\', '').replace(f + '/', '').replace(f, '<folder>')
+    return text
+
+
 class Adb:
     """adb pinned to the goggles, so a phone with USB debugging on the same PC does not confuse it."""
 
@@ -124,7 +139,10 @@ class Adb:
         # local must be a native Windows path; remote stays literal
         r = self._run(['push', str(local), remote], timeout=120)
         if r.returncode:
-            raise RuntimeError('push %s -> %s failed: %s' % (local, remote, r.stderr))
+            # H8 S1-e (privacy): the error names the local file only; its folder held the Windows user name,
+            # which reached logs people pasted into issues.
+            raise RuntimeError('push %s -> %s failed: %s' % (_local_name(local), remote,
+                                                            _no_local_folder(r.stderr or '', local)))
 
     def forward(self, port):
         r = self._run(['forward', 'tcp:%d' % port, 'tcp:%d' % port])
@@ -386,6 +404,26 @@ class TmpRefused(RuntimeError):
                          'this run installed nothing. Read-only facts: ' + summary)
 
 
+# H8 S1-d: what a person reads when the first upload is refused (adversary A4, A5, A7, A8). The launcher (lane
+# t3-d, request R-c1) shows them with `.format(summary=err.summary)`. No retry advice, no cause named as a fact,
+# "nothing" always bound to "this run".
+TMP_REFUSED_TEXT = (
+    'Setting up the receiver stopped: the goggles refused the first file this program copies, '
+    'into /data/local/tmp.\n'
+    '  This run installed nothing on the goggles. It did not change SELinux or /vendor.\n'
+    '  Files of an earlier version, if one ran on these goggles before, were not touched.\n'
+    '  Service mode stays on until you switch the goggles off.\n'
+    '  What the program read on the goggles: {summary}\n'
+    '  Please send us the report file named below: it has the facts we would otherwise ask you to type.')
+UNINSTALL_TMP_REFUSED_TEXT = (
+    'Uninstall stopped: the goggles refused the first file this program copies, into /data/local/tmp.\n'
+    '  This run removed nothing from the goggles. Files of an earlier version, if any, are still in '
+    '/vendor/natartos.\n'
+    '  Service mode stays on until you switch the goggles off.\n'
+    '  What the program read on the goggles: {summary}\n'
+    '  Please send us the report file named below: it has the facts we would otherwise ask you to type.')
+
+
 def h8_adbd_read(pidof_out):
     """The D11 command from a `pidof adbd` answer, or None: only an answer that is exactly one pid
     (`^[0-9]+$`) builds it (A2); several pids, text or nothing = skipped."""
@@ -401,15 +439,20 @@ def _h8_keep(cmd, lines):
     return lines
 
 
-def tmp_refusal_report(adb, log=print):
+def tmp_refusal_report(adb, log=print, firmware=None):
     """Send the H8 read set (read-only), log every answer under H8_HEADER and return a short summary:
     shell context, /data/local/tmp statable yes/no, enforce readable yes/no, fingerprint, firmware.
-    The firmware is firmware_of's return value only (A1: its raw getprop dump never reaches the log).
+    The firmware is firmware_of's return value only (A1: its raw getprop dump never reaches the log);
+    a caller that read it already passes it as `firmware` and nothing more is sent for it.
     Never raises."""
     log(H8_HEADER + ':')
     start = time.monotonic()
     ans = {}
     queue = list(H8_READS) + ['firmware']
+    if firmware:
+        queue.pop()
+        ans['firmware'] = firmware
+        log(f'      firmware: {firmware}')
     while queue:
         cmd = queue.pop(0)
         if time.monotonic() - start >= H8_BUDGET_S:
@@ -460,6 +503,8 @@ def scan_report(adb, log=print):
     for a in sorted(set(found) | set(KNOWN_BUILDS.values()) | set(UNVERIFIED_ADDRS)):
         rep['read_' + _hex(a)] = _hex(_devmem_read(adb, a, 32), 8)
     log('SELinux scan report (read-only): ' + _report_line(rep))
+    # H8 S1-f: the same read set as at a refused upload (same caps), so it can be read on any unit
+    rep['h8'] = tmp_refusal_report(adb, log=log, firmware=rep['firmware'])
     return rep
 
 

@@ -47,9 +47,16 @@ decides between the candidates C1-C6 of h8-plan without asking the person to typ
 - [x] S1-c refusal path sends nothing to undo: T3 (deploy and uninstall) passes; mutation "take_guard moved after
   `[2/6]` remount" MUT OK (deploy case fails). "stop_once sends nothing" is checked as its three SESSION flags all
   false after the refusal (`stop_once` is a closure in t3-d's launcher). Own tests G4 set: 164 passed; ruff clean.
-- [ ] S1-d texts as constants for the launcher (incl. A4, A5, A8); wiring = request R-c1 to t3-d
-- [ ] S1-e push error without the local folder (privacy)
-- [ ] S1-f `--scan-report` prints the same set
+- [x] S1-d `TMP_REFUSED_TEXT`, `UNINSTALL_TMP_REFUSED_TEXT` (each with a `{summary}` slot) after `TmpRefused`. T5a
+  (2 texts + planted-cause control) reuses the tone lists of `test_start_notice.py` (that file scans only the
+  launcher, notices and docs, so the constants are scanned by T5a); NEG OK on 79be78b (2 failed);
+  `test_start_notice.py` 20 passed. Request R-c1 to t3-d written below ("Requests out").
+- [x] S1-e `Adb.push` error: local file name only; the folder is also removed from adb's own stderr (`\`, `/`
+  spellings). T6 (2 path spellings): NEG OK on 79be78b (2 failed). `Permission denied` still reaches `take_guard`.
+- [x] S1-f `scan_report` calls `tmp_refusal_report(adb, log, firmware=rep['firmware'])` after its SELinux line
+  (no second `getprop` dump); summary in `rep['h8']`. T8 in `test_deploy_guard.py`
+  (`test_scan_report_sends_the_h8_set_and_nothing_else_new`): NEG OK on 79be78b (1 failed). G4 own tests:
+  170 passed; `test_launcher_131.py` 25 passed; ruff clean on the 3 changed files.
 - [ ] review + device-safety adversary of the diff: `SHIP`/`HOLD`
 - [ ] live scenario L1-L4 (lead, under the lock)
 
@@ -154,6 +161,13 @@ NEG: `neg_control.py --repo C:/dev/ggl-wt/t3-c --ref 79be78b --files orchestrato
 | `orchestrator/deploy_goggles3.py` (all of it in train 3) | t3-c |
 | `tests/test_h8_tmp_refused.py` (new), `tests/test_deploy_guard.py` (T8 only), `tests/fake_adb.py` (refusal answers only, if needed) | t3-c |
 | `shramko_goggles_link.py` | t3-d: request R-c1 |
+Requests out: R-c1 to t3-d (written 2026-12-04, S1-d): in `shramko_goggles_link.py` `stream_rounds`, add
+`except deploy.TmpRefused as e: raise Fatal(deploy.TMP_REFUSED_TEXT.format(summary=e.summary)) from e` before the
+generic `except (RuntimeError, SystemExit)` (no "goggles went away" retry round for it); in the `--uninstall`
+branch, next to `SelinuxWriteMismatch`, `except deploy.TmpRefused as e: raise
+Fatal(deploy.UNINSTALL_TMP_REFUSED_TEXT.format(summary=e.summary)) from e`. Optional: after `--scan-report` the
+line "Send the line above" becomes "Send the lines above" (the H8 block now follows the SELinux line). Test idea for
+t3-d: a fake `deploy` raising `TmpRefused('S')` gives `Fatal` whose text has `S` and no "run this program again".
 Requests in: R-b2 from t3-b (state `stuck` in `stop_by_watchdog`, only after t3-b stage 3); R-d1 from t3-d (none
 needed if t3-d keeps its end-state reads in its own file; see `t3-00-common.md`).
 
@@ -185,3 +199,6 @@ Stage 1b; options O1-O4; replies to #71, #79, #85, #87 (fixes R1-R5 of the adver
   learn how `FakeAdb` answers; a short "how to drive deploy against FakeAdb" note (handlers needed for
   model/vendor gates, push override) in `tests/fake_adb.py`'s docstring would save 3-4 turns. Mutation controls
   used a scratch replace-and-restore script (pairs of text files); `neg_control.py` cannot do mutations.
+- 2026-12-04 S1-d..f worker: ~12 turns; most went to reading context (4 plan files) and the launcher's exit
+  branches for R-c1; the tone test scans a fixed file list without `deploy_goggles3.py`, found only by reading it.
+  Cheaper: the plan naming the launcher line numbers of the `Fatal` branches and that the tone test must be reused.
