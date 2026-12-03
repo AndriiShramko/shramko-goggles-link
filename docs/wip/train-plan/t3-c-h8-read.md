@@ -32,7 +32,11 @@ decides between the candidates C1-C6 of h8-plan without asking the person to typ
 ## Status
 
 - [ ] Plan written (2026-12-03, planner chat 18)
-- [ ] S1-a read set `H8_READS` and `TmpRefused` at the refused push (incl. A1, A2, A3, A7)
+- [x] S1-a read set `H8_READS` and `TmpRefused` at the refused push (incl. A1, A2, A3, A7). `H8_READS` 19
+  entries (the 9 getprops separate), D11 via `h8_adbd_read`, then `firmware_of(adb, timeout=10)` (its return value
+  only). Tests T1 (+ budget cut), T2 (+ whitelist mutations), T2b, T7 in `tests/test_h8_tmp_refused.py`: 16 passed;
+  NEG OK on 79be78b (9 failed); T7 mutation (catch every `RuntimeError`) MUT OK; `test_deploy_guard` still passes.
+  T1 checks the "stop_once" part only through T3 (below): the launcher's `stop_once` is a closure in t3-d's file.
 - [ ] S1-b `selinux_read` and the `None` answer in `restore_enforcing` (incl. A6)
 - [ ] S1-c refusal path sends nothing to undo: pinned by a test
 - [ ] S1-d texts as constants for the launcher (incl. A4, A5, A8); wiring = request R-c1 to t3-d

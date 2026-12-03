@@ -288,14 +288,14 @@ class SelinuxWriteMismatch(Exception):
     """The one /dev/mem write did not read back. Not a RuntimeError: callers must not retry."""
 
 
-def firmware_of(adb):
+def firmware_of(adb, timeout=20):
     """Firmware version like '01.00.1400' from getprop, or None. Read-only.
 
     Which property carries it on the Goggles 3 is not verified live (no live runs in lanes): any
     property whose name has 'version' and whose value looks like NN.NN.NNNN is taken.
     """
     import re
-    for ln in adb.shell('getprop 2>/dev/null', timeout=20).splitlines():
+    for ln in adb.shell('getprop 2>/dev/null', timeout=timeout).splitlines():
         m = re.match(r'\s*\[([^\]]*)\]:\s*\[([^\]]*)\]', ln)
         if m and 'version' in m.group(1) and re.fullmatch(r'\d{2}\.\d{2}\.\d{4}', m.group(2).strip()):
             return m.group(2).strip()
@@ -322,6 +322,117 @@ def _hex(v, width=0):
 def _refuse(rep, log, why):
     log(f'      SELinux not touched: {why}')
     log('SELinux report (nothing written): ' + _report_line(rep))
+
+
+# -- H8 (lane t3-c, stage 1): read-only facts when the goggles refuse the first upload ----------------
+# Issues #71, #79, #85, #87: the first push into /data/local/tmp fails with "Permission denied" and the log named
+# no cause. At that refusal the PC reads this fixed set (h8-plan D1-D11, adversary "13 of 13 read only") and
+# logs it. Every entry only reads; each is sent as its own `adb shell` call with ` 2>&1` appended and an
+# explicit timeout of H8_TIMEOUT_S; the whole set stops after H8_BUDGET_S (the rest is skipped with a log
+# line); filtering happens on the PC. Nothing here writes to the goggles.
+H8_READS = (
+    'id',                                               # D1
+    'cat /proc/self/attr/current',                      # D2 the shell's SELinux context
+    'cat /proc/self/status',                            # D3 (PC keeps Cap*, NoNewPrivs, Seccomp)
+    'ls -ldZ / /data /data/local /data/local/tmp',      # D4 labels and modes
+    'ls -lZ /data/local',                               # D5
+    'getenforce',                                       # D6
+    'cat /sys/fs/selinux/enforce',                      # D7
+    'getprop ro.build.fingerprint',                     # D9 build
+    'getprop ro.vendor.build.fingerprint',
+    'getprop ro.build.type',
+    'getprop ro.debuggable',
+    'getprop ro.secure',
+    'getprop ro.adb.secure',
+    'getprop ro.boot.selinux',
+    'getprop service.adb.root',
+    'getprop init.svc.adbd',
+    'mount',                                            # D8 decisive (C6): PC keeps lines with ' /data'
+    'cat /proc/uptime',                                 # D10
+    'pidof adbd',                                       # D11, step 1: one pid or D11 is skipped
+)
+H8_ADBD_DOMAIN = 'cat /proc/{pid}/attr/current'         # D11, step 2 (decisive): adbd does the push's stat
+H8_PID = re.compile(r'[0-9]+')
+H8_TIMEOUT_S = 10
+H8_BUDGET_S = 60
+H8_MAX_LINES = 40
+H8_HEADER = 'goggles read-only facts (H8)'
+H8_STATUS_KEEP = ('Cap', 'NoNewPrivs', 'Seccomp')
+
+
+class TmpRefused(RuntimeError):
+    """The goggles refused the first upload into /data/local/tmp (Permission denied). Raised by take_guard
+    after the H8 read set was logged; `summary` is its short form. Nothing was installed by this run."""
+
+    def __init__(self, summary):
+        self.summary = summary
+        super().__init__('the goggles refused the first file this program copies (into /data/local/tmp); '
+                         'this run installed nothing. Read-only facts: ' + summary)
+
+
+def h8_adbd_read(pidof_out):
+    """The D11 command from a `pidof adbd` answer, or None: only an answer that is exactly one pid
+    (`^[0-9]+$`) builds it (A2); several pids, text or nothing = skipped."""
+    ans = (pidof_out or '').strip()
+    return H8_ADBD_DOMAIN.format(pid=ans) if H8_PID.fullmatch(ans) else None
+
+
+def _h8_keep(cmd, lines):
+    if cmd == 'cat /proc/self/status':
+        return [ln for ln in lines if ln.startswith(H8_STATUS_KEEP)]
+    if cmd == 'mount':
+        return [ln for ln in lines if ' /data' in ln]
+    return lines
+
+
+def tmp_refusal_report(adb, log=print):
+    """Send the H8 read set (read-only), log every answer under H8_HEADER and return a short summary:
+    shell context, /data/local/tmp statable yes/no, enforce readable yes/no, fingerprint, firmware.
+    The firmware is firmware_of's return value only (A1: its raw getprop dump never reaches the log).
+    Never raises."""
+    log(H8_HEADER + ':')
+    start = time.monotonic()
+    ans = {}
+    queue = list(H8_READS) + ['firmware']
+    while queue:
+        cmd = queue.pop(0)
+        if time.monotonic() - start >= H8_BUDGET_S:
+            log(f'      read set stopped after {H8_BUDGET_S} s; skipped: ' + ', '.join([cmd] + queue))
+            break
+        try:
+            if cmd == 'firmware':
+                fw = firmware_of(adb, timeout=H8_TIMEOUT_S)
+                ans[cmd] = fw or 'unknown'
+                log(f'      firmware: {ans[cmd]}')
+                continue
+            out = adb.shell(f'{cmd} 2>&1', timeout=H8_TIMEOUT_S)
+        except Exception as e:  # noqa: BLE001 - a fact we could not read is a fact, never a new failure
+            out = f'(read failed: {str(e)[:80]})'
+        out = out if isinstance(out, str) else ''
+        ans[cmd] = out
+        lines = [ln.rstrip() for ln in out.replace('\x00', '').splitlines()[:H8_MAX_LINES]]
+        kept = _h8_keep(cmd, lines)
+        log(f'      {cmd}: ' + ('(no answer)' if not kept else kept[0] if len(kept) == 1 else ''))
+        if len(kept) > 1:
+            for ln in kept:
+                log('        ' + ln)
+        if cmd == 'pidof adbd':
+            d11 = h8_adbd_read(out)
+            if d11 is None:
+                log('      adbd domain: skipped (pidof adbd did not give exactly one pid)')
+            else:
+                queue.insert(0, d11)
+    ctx = ans.get('cat /proc/self/attr/current', '').replace('\x00', '').strip().splitlines()
+    ls = ans.get('ls -ldZ / /data /data/local /data/local/tmp', '').splitlines()
+    statable = any(ln.rstrip().endswith(' /data/local/tmp') and not ln.startswith('ls:') for ln in ls)
+    enforce = ans.get('cat /sys/fs/selinux/enforce', '').strip() in ('0', '1')
+    fp = ans.get('getprop ro.build.fingerprint', '').strip().splitlines()
+    summary = (f'shell context {ctx[0][:80] if ctx else "unknown"}; '
+               f'/data/local/tmp statable {"yes" if statable else "no"}; '
+               f'enforce readable {"yes" if enforce else "no"}; '
+               f'fingerprint {fp[0][:120] if fp else "unknown"}; firmware {ans.get("firmware", "unknown")}')
+    log('      summary: ' + summary)
+    return summary
 
 
 def scan_report(adb, log=print):
@@ -1131,7 +1242,14 @@ def take_guard(adb, want_sha, log=print, warn=None):
             raise SelinuxWriteMismatch('an earlier SELinux write on these goggles did not read back and they '
                                        'have not been restarted since; nothing was written')
         log('      an earlier SELinux write did not read back, but the goggles were restarted since')
-    push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
+    try:
+        push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
+    except RuntimeError as e:
+        # H8: the first write of the run refused with Permission denied. Before it only reads and WD_STOP ran,
+        # so there is nothing to undo (S1-c); the read set is logged and the refusal named. Other errors: as before.
+        if 'Permission denied' not in str(e):
+            raise
+        raise TmpRefused(tmp_refusal_report(adb, log=log)) from e
     start_watchdog(adb, log=log, warn=warn)     # its first-client grace covers deploy; the PC keeps it alive
 
 
