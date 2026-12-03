@@ -156,10 +156,45 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1):
     raise ValueError('unknown encoder %r' % encoder)
 
 
+# Zero-copy scale chains after ddagrab (bgra D3D11 texture) per encoder, t2-a stage 3. Each one keeps
+# the frame on the screen owner's GPU: no hwdownload anywhere before the encoder.
+#  - Intel: vpp_qsv, not scale_qsv: vpp_qsv has async_depth (default 4 = up to 4 frames held inside the
+#    VPP, the suspect of the recon's ~300 ms GPU-scale variant together with the hwdownload from the QSV
+#    surface); scale_qsv has no such option. Measured on the test laptop (Intel owns the screen).
+#  - NVIDIA and AMD: scale_d3d11 (FFmpeg 8+) straight into h264_nvenc / h264_amf, both take D3D11 nv12
+#    frames. Not `hwmap=derive_device=cuda,scale_cuda`: FFmpeg 7.1 cannot derive CUDA from D3D11 at all
+#    ("Failed to created derived device context: -40", ENOSYS, test laptop 2026-12-03). Built, not
+#    measured (no NVIDIA- or AMD-owned screen here); on an ffmpeg without scale_d3d11 the probe fails
+#    ("Filter not found") and the copy path is used.
+GPU_SCALE = {
+    'h264_qsv': 'hwmap=derive_device=qsv,format=qsv,vpp_qsv=%sw=%d:h=%d:format=nv12:async_depth=1',
+    'h264_nvenc': 'scale_d3d11=%sw=%d:h=%d:format=nv12',
+    'h264_amf': 'scale_d3d11=%sw=%d:h=%d:format=nv12',
+}
+
+
+def gpu_scale_chain(encoder, zoom=1.0):
+    """The GPU filter chain for `encoder`; zoom > 1 crops the centre on the GPU (vpp_qsv crop, else crop
+    expressions are not available on the GPU filters, so zoom stays on the copy path)."""
+    crop = ''
+    if zoom > 1.0:
+        if encoder != 'h264_qsv':
+            raise ValueError('zoom is only available on the Intel GPU path')
+        crop = 'cw=iw/%g:ch=ih/%g:' % (zoom, zoom)
+    return GPU_SCALE[encoder] % (crop, WIDTH, HEIGHT)
+
+
+def screen_is_16_9(w, h):
+    """True when w x h fills 1920x1080 without bars (1% tolerance: 1366x768 counts)."""
+    return w > 0 and h > 0 and abs(w * 9 - h * 16) <= h * 16 * 0.01
+
+
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
-                    region=None, pan_port=0):
-    """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264."""
+                    region=None, pan_port=0, gpu_path=False):
+    """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
+
+    gpu_path=True (ddagrab only): scale and encode on the GPU that owns the screen (see GPU_SCALE)."""
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
@@ -173,6 +208,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     upload = ',hwupload' if encoder == 'h264_vaapi' else ''
     fit += upload
     cmd = [ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error']
+    extra = []
     if source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
                 '-vf', 'format=nv12' + upload]
@@ -195,6 +231,17 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         cmd += ['-f', 'x11grab', '-draw_mouse', '1', '-framerate', str(fps)] + grab + ['-i', src, '-vf', fit]
     elif capture == 'gdigrab':
         cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', fit]
+    elif gpu_path and encoder in GPU_SCALE and (zoom <= 1.0 or encoder == 'h264_qsv'):
+        # t2-a stage 3, zero-copy on the adapter that owns the screen: the grabbed D3D11 texture is
+        # scaled to 1080p nv12 and encoded on the same GPU, nothing is downloaded. Only offered when
+        # probe_gpu_path() opened it (owner of the screen = encoder's vendor) and the screen is 16:9
+        # (the GPU filters of this ffmpeg have no pad, and a CPU pad would bring the download back).
+        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s[v]'
+                % (display, fps, gpu_scale_chain(encoder, zoom)), '-map', '[v]']
+        if encoder == 'h264_qsv':
+            # VDEnc (fixed-function encoder): G9 fake A p50/p95 43/56 ms against 54-57/67-157 ms without
+            # it (test laptop). Only here: an old iGPU without VDEnc fails this probe and keeps the copy path.
+            extra = ['-low_power', '1']
     else:
         # ddagrab as the source filter of ONE -filter_complex graph, never `-f lavfi -i ddagrab`: the
         # lavfi input is a demuxer, and its demux->decode->filter queues filled up whenever hwdownload +
@@ -213,6 +260,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     # printed ~2.3 KB/s of "non monotonically increasing dts" errors (train-1 D1); vfr drops the
     # colliding picture instead, without a message.
     cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads)
+    cmd += extra
     cmd += ['-flush_packets', '1']
     if frames:
         cmd += ['-frames:v', str(frames)]
@@ -221,8 +269,10 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     return cmd + ['-f', 'h264', out]
 
 
-def probe(ffmpeg, source, capture, encoder, fps, display):
+def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
     """Encode a few real frames with this grabber + encoder. Returns (ok, last error lines)."""
+    if gpu_path:
+        return probe_gpu_path(ffmpeg, encoder, fps, display)
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
                           out='null')
     try:
@@ -233,6 +283,36 @@ def probe(ffmpeg, source, capture, encoder, fps, display):
         return False, str(e)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
     return r.returncode == 0, ' | '.join(error_lines(err))
+
+
+_DXGI_SIZE = re.compile(r'Opened dxgi output \d+ with dimensions (\d+)x(\d+)')
+
+
+def probe_gpu_path(ffmpeg, encoder, fps, display):
+    """Encode a few frames on the zero-copy path. Returns (ok, why not).
+
+    Opens only when the encoder's GPU owns the screen (ddagrab's D3D11 device is the owner's; mapping it
+    to another vendor's encoder fails within a second) and the screen is 16:9 (no GPU pad)."""
+    cmd = encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder, capture='ddagrab',
+                          out='null', gpu_path=True)
+    cmd[cmd.index('-loglevel') + 1] = 'verbose'          # for ddagrab's "Opened dxgi output N with dimensions"
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        return False, 'no frames within 25 s'
+    except OSError as e:
+        return False, str(e)
+    err = (r.stderr or b'').decode('utf-8', 'replace')
+    size = _DXGI_SIZE.search(err)
+    if size and not screen_is_16_9(int(size.group(1)), int(size.group(2))):
+        return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
+    if r.returncode != 0:
+        return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines()
+                                                      if 'error' in ln.lower() or 'fail' in ln.lower())))
+    return True, ''
+
+
+probe.gpu_path_capable = True     # a stand-in probe (tests) without this mark is never asked for the GPU path
 
 
 def error_lines(text):
@@ -288,10 +368,13 @@ class FrameWindow:
                     shown_fps=len(lat) / self.seconds)
 
 
-def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=None, log=print, failed=None):
+def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=None, log=print, failed=None,
+                      gpu_paths=None):
     """Yield (capture, encoder) pairs that really produce frames on this PC, best first.
 
-    `failed` (dict or None) gets the first probe error of each grabber that failed."""
+    `failed` (dict or None) gets the first probe error of each grabber that failed.
+    `gpu_paths` (set or None): for ddagrab, the zero-copy path of each GPU encoder is probed first and the
+    encoders whose path opened are added (the session then builds the command with gpu_path=True)."""
     encoders = [want_encoder] if want_encoder else ENCODERS
     captures = [want_capture] if want_capture else CAPTURES
     if source == 'test':
@@ -304,6 +387,17 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
             if source != 'test' and not want_encoder and not encoder_possible(encoder, names):
                 log('  skip %-10s: no %s graphics adapter' % (encoder, ENCODER_VENDOR[encoder]))
                 continue
+            if (gpu_paths is not None and capture == 'ddagrab' and source != 'test' and encoder in GPU_SCALE
+                    and getattr(probe, 'gpu_path_capable', False)):
+                gpu_paths.discard(encoder)
+                ok, err = probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
+                log('  try %-8s + %-10s on the screen\'s GPU (no copy): %s'
+                    % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
+                if ok:
+                    gpu_paths.add(encoder)
+                    found = True
+                    yield capture, encoder
+                    continue
             ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
             log('  try %-8s + %-10s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
             if not ok and failed is not None:
@@ -805,7 +899,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                           frames=args.frames, encoder=encoder, capture=capture,
                           zoom=getattr(args, 'zoom', 1.0),
                           x264_threads=getattr(args, 'x264_threads', 1),
-                          region=getattr(args, 'region', None), pan_port=pan_port)
+                          region=getattr(args, 'region', None), pan_port=pan_port,
+                          gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()))
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -972,8 +1067,9 @@ def _run(args, log=print):
     ffmpeg = find_ffmpeg(args.ffmpeg)
     log('Choosing how to grab and encode the screen on this PC...')
     failed = {}                # first error per grabber that failed its probe (for the fallback note)
+    args.gpu_paths = set()     # GPU encoders whose zero-copy path opened (t2-a stage 3)
     pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log,
-                                  failed=failed)
+                                  failed=failed, gpu_paths=args.gpu_paths)
     total = dict(sent=0, shown=0, sessions=0)
     tried = []
     probe_fn = getattr(args, 'health_probe', None)
@@ -1018,7 +1114,7 @@ def _stream(args, ffmpeg, pipelines, failed, total, tried, log):
         log('%s works again; switching back to it.' % CAPTURES[0])
         failed.clear()
         pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture,
-                                      log=log, failed=failed)
+                                      log=log, failed=failed, gpu_paths=getattr(args, 'gpu_paths', None))
 
 
 def _stream_pipelines(args, ffmpeg, pipelines, failed, total, tried, log):
@@ -1051,7 +1147,9 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             log(fps_note)
         fps = fps or (SOFTWARE_FPS if encoder == 'libx264' else 100)
         tried.append('%s+%s' % (capture, encoder))
-        log('Streaming with %s (%s), %d frames per second.' % (ENCODER_NAMES.get(encoder, encoder), capture, fps))
+        on_gpu = capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ())
+        gpu = ", on the screen's GPU, no copy" if on_gpu else ''
+        log('Streaming with %s (%s%s), %d frames per second.' % (ENCODER_NAMES.get(encoder, encoder), capture, gpu, fps))
         quick_fails = 0
         while True:
             r = session(args, ffmpeg, capture, encoder, fps)

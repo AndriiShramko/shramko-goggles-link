@@ -216,11 +216,54 @@ Harness artefact (scratch driver calling `latprobe.measure` directly, not the G9
 process gave A p95 ~18.6 s with 550-713 unmatched markers for every command; later measures and the CLI are
 normal. Those runs are discarded. t2-c may want to check `measure()` when called as a library first time.
 
+## Stage 3 result (2026-12-03, test laptop, h264_qsv 100 fps 40 Mbit/s, display 0 = 2560x1440 on the Intel iGPU)
+
+Built: `encoder_command(..., gpu_path=True)` with `GPU_SCALE` per encoder; `probe_gpu_path` (probe with
+`gpu_path=True`) opens it only when the encoder's GPU owns the screen and ddagrab reports a 16:9 output;
+`working_pipelines(gpu_paths=set)` probes the GPU path first for ddagrab + qsv/nvenc/amf, then the copy path;
+`_run` keeps the set in `args.gpu_paths`, `session` passes `gpu_path`. Candidate ORDER is unchanged
+(nvenc first on this laptop, so the default walk still streams NVENC + copy here): putting the screen
+owner's encoder first is stage 7's (`autotune.plan`). A stand-in `probe` without `gpu_path_capable` is never
+asked for the GPU path (keeps the train-1 tests hermetic).
+
+Why the recon's GPU-scale variant measured ~300 ms: two queues. (1) h264_qsv itself: the stage-2 copy command
+with h264_qsv gave A p50 177.9 (p95 193.1) vs 50-58 with NVENC: QSV's default (VME) encoder holds frames;
+`-low_power 1` (VDEnc) removes most of it. (2) `scale_qsv` has no `async_depth` (VPP default 4): scale_qsv
+A p50 119.2 vs vpp_qsv `async_depth=1` 53.5-56.7. Chosen: `hwmap=derive_device=qsv,format=qsv,vpp_qsv=w=1920:
+h=1080:format=nv12:async_depth=1` + h264_qsv `-async_depth 1 -look_ahead 0 -low_delay_brc 1 -low_power 1`
+(low_power only on the GPU path: an iGPU without VDEnc fails that probe and keeps the old copy path).
+
+G9 = `tools/latprobe/latprobe.py` `main()` (CLI path) `--target fake --seconds 20 --encoder h264_qsv`, run
+through a scratch wrapper that binds `encoder_command(gpu_path=True)` (latprobe, t2-c's file, does not pass
+`gpu_path`). GPU temperature: RTX via nvidia-smi before/after (the Intel iGPU has no temperature reader here;
+RTX util and NVENC 0 % during every Intel run).
+
+| Command (all ddagrab one graph) | G9 fake A p50 / p95 / p99 ms | send fps | CPU load before | RTX temp before->after |
+|---|---|---|---|---|
+| copy path + h264_qsv (stage 2 shape) | 177.9 / 193.1 / 212.8 | 64.9 | 5 % | 76->78 C |
+| scale_qsv -> h264_qsv | 119.2 / 144.4 / 150.1 | 89.0 | 13 % | 78->79 C |
+| vpp_qsv async_depth=1 -> h264_qsv | 55.1 / 90.7 / 126.1; 56.7 / 156.7 / 166.2; 53.5 / 67.3 / 93.1 | 74.8-76.1 | 4, 4, 7 % | 74->76, 76->77, 79->79 C |
+| **vpp_qsv async_depth=1 -> h264_qsv low_power 1 (chosen)** | 43.3 / 56.7 / 59.7; 43.4 / 56.1 / 59.4; product code: 43.2 / **56.3** / 60.5; 43.6 / 57.3 / 72.0 | 73.1-74.7 | 8, 8, 4, 10 % | 77->78, 78->78, 76->77, 77->78 C |
+
+pipeline_probe (10 s) on the GPU path: AU 86.5-88.0/s, CPU **0.18-0.27 cores** (copy path 2.21-2.54);
+ffmpeg prints no `latency(...)` stage lines for hardware frames here ("no stage data", not "no queue").
+40 ms p95 is NOT reached: capture alone measured 32-35 / 44-48 ms in the recon, so the ddagrab floor is
+already above 40 ms p95 on this laptop; the GPU path is ~10 ms above that floor at p50.
+
+NVIDIA and AMD owner: built, not measured. `hwmap=derive_device=cuda` (the plan's chain) fails on FFmpeg 7.1
+with "Failed to created derived device context: -40" (ENOSYS: no D3D11->CUDA derive), so both use
+`scale_d3d11=w=1920:h=1080:format=nv12` straight into h264_nvenc / h264_amf (both take D3D11 frames);
+`scale_d3d11` is not in the bundled 7.1 build ("Filter not found", probe falls back to the copy path), it
+needs FFmpeg 8. Letterbox (21:9) on the GPU: not done: no pad filter for QSV/D3D11 in 7.1 and an
+`overlay_qsv` on a black surface gave 0 frames; a non-16:9 screen keeps the stage-2 copy path (CPU pad).
+
 ## Status
-- [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [ ] 3 zero-copy owner path  - [ ] 4 owner scale + other encoder
+- [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [x] 3 zero-copy owner path (Intel G9 fake A p95 56.3 ms, 0.18-0.27 cores; NVIDIA/AMD built, not measured; test_encoder_command 12 passed, NEG OK; GPU letterbox open, needs FFmpeg 8 pad/scale_d3d11)  - [ ] 4 owner scale + other encoder
+- Requests: t2-c `latprobe.product_pipeline` should pass `gpu_path` (or take a contract-6 `Pipeline`) so G9 measures the GPU path without a wrapper; lead: bundling FFmpeg 8 would enable the NVIDIA/AMD owner paths and a GPU letterbox.
 - [ ] 5 AU when complete (FLV)  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
 
 ## Cost notes
 - stage 1: most turns went to reading the recon sample for real stage names; the plan should name ffmpeg's printed labels.
 - stage 2: most turns went to a bogus first-run latprobe number (18 s) that looked like a real pile-up; running the G9 CLI once before any library-driven batch would have exposed it at once.
+- stage 3: most turns went to finding the QSV latency knobs by G9 runs (35 s each) and to a heredoc edit that ate a backslash; a G9 option to append encoder args (or latprobe taking a Pipeline) would have cut the scratch wrapper.
 - gates G4-G6 run: most time was G4 (408 s full suite); a lane gate run could cache or scope G4 to the lane's test files to cut wall time.

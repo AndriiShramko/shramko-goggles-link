@@ -66,6 +66,106 @@ def test_every_encoder_and_zoom_keep_the_shape():
     assert 'hwdownload,format=bgra,crop=iw/2:ih/2,scale=' in g, g
 
 
+def _gpu(encoder, **kw):
+    return _cmd(encoder=encoder, gpu_path=True, **kw)
+
+
+def _assert_no_copy(cmd):
+    """t2-a stage 3: the frame never leaves the GPU before the encoder."""
+    _assert_one_graph_no_demuxer(cmd)
+    g = _graph(cmd)
+    assert 'hwdownload' not in g and 'hwupload' not in g, g
+    assert 'bicubic' not in g and 'scale=' not in g.replace('_d3d11=', ''), 'CPU scale on the GPU path: %r' % g
+    assert 'pad=' not in g, 'CPU pad on the GPU path: %r' % g
+    assert g.endswith('w=1920:h=1080:format=nv12[v]') or 'w=1920:h=1080:format=nv12:' in g, g
+    return g
+
+
+def test_intel_owner_zero_copy():
+    cmd = _gpu('h264_qsv')
+    g = _assert_no_copy(cmd)
+    assert ',hwmap=derive_device=qsv,format=qsv,vpp_qsv=w=1920:h=1080:format=nv12:async_depth=1[v]' in g, g
+    assert 'scale_qsv' not in g, 'scale_qsv has no async_depth (default 4 frames inside the VPP)'
+    assert cmd[cmd.index('-async_depth') + 1] == '1' and cmd[cmd.index('-look_ahead') + 1] == '0'
+    assert cmd[cmd.index('-low_delay_brc') + 1] == '1' and cmd[cmd.index('-low_power') + 1] == '1'
+    assert cmd[cmd.index('-c:v') + 1] == 'h264_qsv'
+    # zoom crops on the GPU (vpp_qsv crop), still no copy
+    g = _assert_no_copy(_gpu('h264_qsv', zoom=2.0))
+    assert 'vpp_qsv=cw=iw/2:ch=ih/2:w=1920:h=1080:' in g, g
+
+
+def test_nvidia_owner_zero_copy():
+    cmd = _gpu('h264_nvenc')
+    g = _assert_no_copy(cmd)
+    assert g.endswith(',scale_d3d11=w=1920:h=1080:format=nv12[v]'), g
+    assert 'derive_device=cuda' not in g, 'FFmpeg 7.1 cannot derive CUDA from D3D11 (ENOSYS)'
+    i = cmd.index('-c:v')
+    assert cmd[i + 1:i + 5] == ['h264_nvenc', '-preset', 'p1', '-tune'] and cmd[i + 5] == 'ull'
+    assert cmd[cmd.index('-delay') + 1] == '0' and cmd[cmd.index('-zerolatency') + 1] == '1'
+    assert '-low_power' not in cmd
+    # no GPU crop on this chain: zoom keeps the copy path
+    assert 'hwdownload' in _graph(_gpu('h264_nvenc', zoom=2.0))
+
+
+def test_amd_owner_zero_copy():
+    cmd = _gpu('h264_amf')
+    g = _assert_no_copy(cmd)
+    assert g.endswith(',scale_d3d11=w=1920:h=1080:format=nv12[v]'), g
+    assert cmd[cmd.index('-usage') + 1] == 'ultralowlatency' and '-low_power' not in cmd
+
+
+def test_gpu_path_only_for_gpu_encoders_and_ddagrab():
+    assert 'hwdownload' in _graph(_gpu('libx264'))
+    assert '-low_power' not in _cmd(encoder='h264_qsv'), 'copy path keeps the old QSV args'
+    cmd = _gpu('h264_qsv', capture='gdigrab')
+    assert '-filter_complex' not in cmd and 'vpp_qsv' not in ' '.join(cmd)
+
+
+def test_screen_16_9():
+    assert ep_pc.screen_is_16_9(2560, 1440) and ep_pc.screen_is_16_9(1366, 768)
+    assert not ep_pc.screen_is_16_9(3440, 1440) and not ep_pc.screen_is_16_9(1920, 1200)
+
+
+def test_working_pipelines_takes_the_gpu_path_first(monkeypatch):
+    calls = []
+
+    def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
+        calls.append((capture, encoder, gpu_path))
+        return (encoder == 'h264_qsv') if gpu_path else True, ('' if encoder == 'h264_qsv' else 'derive failed')
+    probe.gpu_path_capable = True
+    monkeypatch.setattr(ep_pc, 'probe', probe)
+    monkeypatch.setattr(ep_pc, '_adapter_names', lambda: [])
+    monkeypatch.setattr(ep_pc, 'ENCODERS', ['h264_nvenc', 'h264_qsv'])
+    gpu = set()
+    got = list(ep_pc.working_pipelines('ffmpeg', 'desktop', 0, log=lambda m: None, gpu_paths=gpu))
+    assert got == [('ddagrab', 'h264_nvenc'), ('ddagrab', 'h264_qsv')]
+    assert gpu == {'h264_qsv'}
+    assert calls == [('ddagrab', 'h264_nvenc', True), ('ddagrab', 'h264_nvenc', False),
+                     ('ddagrab', 'h264_qsv', True)]
+
+
+def test_stand_in_probe_is_never_asked_for_the_gpu_path(monkeypatch):
+    monkeypatch.setattr(ep_pc, 'probe', lambda ffmpeg, source, capture, encoder, fps, display: (True, ''))
+    monkeypatch.setattr(ep_pc, '_adapter_names', lambda: [])
+    gpu = set()
+    assert list(ep_pc.working_pipelines('ffmpeg', 'desktop', 0, 'h264_qsv', 'ddagrab', log=lambda m: None,
+                                        gpu_paths=gpu)) == [('ddagrab', 'h264_qsv')]
+    assert gpu == set()
+
+
+def test_probe_gpu_path_refuses_a_wide_screen(monkeypatch):
+    class R:
+        returncode = 0
+        stderr = b'[Parsed_ddagrab_0 @ 0] Opened dxgi output 0 with dimensions 3440x1440\n'
+    seen = []
+    monkeypatch.setattr(ep_pc.subprocess, 'run', lambda cmd, **k: seen.append(cmd) or R())
+    ok, why = ep_pc.probe_gpu_path('ffmpeg', 'h264_qsv', 100, 0)
+    assert not ok and '3440x1440 is not 16:9' in why
+    assert seen[0][seen[0].index('-loglevel') + 1] == 'verbose' and 'vpp_qsv' in ' '.join(seen[0])
+    R.stderr = b'Opened dxgi output 0 with dimensions 2560x1440\n'
+    assert ep_pc.probe_gpu_path('ffmpeg', 'h264_qsv', 100, 0) == (True, '')
+
+
 def test_fallback_grabber_unchanged():
     cmd = _cmd(capture='gdigrab')
     assert cmd[cmd.index('-f') + 1] == 'gdigrab' and '-vf' in cmd and '-filter_complex' not in cmd
