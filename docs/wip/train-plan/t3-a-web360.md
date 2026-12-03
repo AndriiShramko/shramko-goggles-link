@@ -168,10 +168,58 @@ how it looks in the goggles."
     unlabelled buttons ['', '', '', '2160p', '', ''] (paused): buttons are found by the '<n>p' label and place.
     `HEAD_TO_SITE` = (-1, +1, +1) is NOT confirmed on goggles. Fullscreen (both sites) not exercised by any test.
     The live harness (test only) rejects the YouTube consent and pauses videos for still pictures; the product does not.
-- [ ] Stage 3 pose pump + session
+- [ ] Stage 3 pose pump + session: PARTLY DONE (commit after 8561fde), not ticked: player full screen fails live.
+  Done: `eyepiece-pc/web360/session.py` (`Web360Session`), `sites.py` additions (`GOGGLES_HFOV_DEG` 44.0,
+  `vfov_from_hfov`, `view_range`/`set_view` per adapter, DeoVR view by wheel, DETECT reports an ad first, the YouTube
+  apply drops poses while `ad-showing`, `Adapter.set(extra=)`), fixture (`?ad=N`, YouTube-like bar with full-screen
+  button, bar/pointer autohide, full-screen request counter, draw log), `tests/test_web360_session.py`
+  (session + sites: 19 passed, 2 opt-in skipped, 129 s; ruff clean).
+  - Local (headless 960x720, frame 33.3 ms = headless 30 Hz): pose -> drawn frame p95 own 44.8 ms, independent
+    (page draw log) 44.9 ms, limit 2 frames + 2 ms = 68.6 ms; pump 90 Hz (cap 100, min gap >= 9 ms) from a 500 Hz
+    writer (write max 0.11 ms). Ad 3 s: one `web360: advertisement, waiting`, 0 poses / 0 inputs reached the page,
+    tracking after it (9.4 s from start); mid-video ad: [0, 0] reached, positive control [1, 4]. Keys Z/X/G/R
+    checked; navigation yt -> deovr re-detects (DeoVR direct, 3840p picked); DeoVR view 70 by the wheel reads like
+    YouTube fov 70 (11.0988 vs 11.0977 for a 10 deg step: the band measure reads 10 as 11.1 at 70 deg, compare like
+    with like); G on DeoVR clamps with one line ("showing 56.9" at canvas 1258x622); reload re-detects; window close
+    ends the session. Full screen: headless Chrome refuses it ("not granted", even with Browser.setPermission
+    allowWithoutGesture) -> the test checks the session pressed the player's button (2 requests) and said so;
+    bar hidden and pointer `cursor:none` after 3.6 s.
+  - Keys chosen: Z narrower, X wider (5 deg steps), G 1:1 (GOGGLES_HFOV_DEG), R recentre; captured on window before
+    the site, ignored in text fields and with Ctrl/Alt. Not in YouTube's documented shortcuts (j k l f m c t i w a s
+    d, digits, + - [ ] , . < > /). Live scan of DeoVR's 40 scripts: 0 references; YouTube scan fetched 0 scripts (not
+    verified).
+  - This monitor runs 30 Hz (Win32_VideoController 30): the calm line fired correctly in both live runs.
+  - Live visible run 00:53 (2 of 4 used; `U:/Temp/goggles-video/web360-tests/live-session-20261204-005317.json`):
+    `session-deovr-20261204-005317.png`: NOT full screen; browser F11 full screen, page scrolled, player strip at top,
+    page and side list visible, no ad. `session-youtube-20261204-005317.png`: NOT full screen; watch page with the
+    360 player at 70 deg, side list and comments visible, no ad, 8K. Tracking on after 17.5 s / 10.9 s.
+  - LEFT for the next worker (in this order): (1) DeoVR: engage only when the video plays (add `playing` to DETECT
+    for deovr; before that say once "press play"); before play the wheel scrolled the page, the direct hook
+    self-check failed and the gyro fallback was taken (live 00:53). (2) Player full screen in a visible window
+    failed on both sites: call the button's own `.click()` through `Runtime.evaluate` with `userGesture: true`
+    (YouTube `.ytp-fullscreen-button`, DeoVR last bar button), keep the coordinate click as fallback; check
+    `document.fullscreenElement` and canvas == screen. (3) YouTube key scan: take base.js from `ytcfg` or
+    Debugger.getScriptSource. (4) Re-run `GGL_WEB360_LIVE=1 ... -k live` once (2 visible runs left), Read both PNGs,
+    write one phrase each here, tick stage 3.
+
+## Stage 4 contract (web360 session)
+- Import: `from web360.session import Web360Session` (module `eyepiece-pc/web360/session.py`; add `web360.session`,
+  `web360.sites`, `web360.proof`, `web360.browser`, `web360.cdp_ws` to spec `hiddenimports`).
+- `Web360Session(target, pose, monitor=None, view_deg=70.0, say=print)`: `target` 'deovr' | 'youtube' | URL (bad
+  value: ValueError at construction); `pose` = the sender's `stats` dict (reads `stats['pose']`, the
+  `ep.parse_pose` dict, degrees) or a callable returning such a dict or (yaw, pitch, roll); `monitor` = the streamed
+  monitor as {'left','top','width','height'} or (x, y, w, h) in Windows screen coordinates (DPI scaling: not
+  verified), None = primary; `view_deg` from `--web360-fov`; `say` = the sender's log line function.
+- Call `start()` once streaming runs (returns at once; the browser opens on its thread). Call `stop()` when streaming
+  ends or the user quits (closes the browser, joins the thread, never raises, safe twice). `alive` turns False when the
+  user closes the window (one line said); the sender may end the mode then. Nothing per pose: the session pulls the
+  newest pose itself, at most 100 Hz.
+- No Chrome or Edge: `start()` returns False after one line ("Google Chrome or Microsoft Edge is needed ..."),
+  streaming goes on unchanged.
 - [ ] Stage 4 sender/launcher flag + UI
 - [ ] Stage 5 self-test + latency notice
 
 ## Cost notes
 - Stage 1: 5 steps; the codec/fake-server test was the longest to write; a ready test helper for a fake ws server would be cheaper. Test run is ~29 s (PowerShell process scans in close()).
 - Stage 2: ~35 turns; most went to the correlation (whitening of empty bins, candidate choice by NCC) and three live re-runs (YouTube black canvas headless). Cheaper: a synthetic-shift unit test before the browser tests, and a one-shot live probe that dumps canvas pixel range before measuring.
+- Stage 3 (first worker): ~38 turns, not finished; most went to headless full screen (refused, 3 probes) and the DeoVR view check (the band measure is biased at 70 deg). Cheaper: know that headless Chrome never grants full screen and that the live DeoVR player needs play before wheel/hook; one 10 s visible probe of the full-screen click before writing the live test.
