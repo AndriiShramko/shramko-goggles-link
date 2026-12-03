@@ -52,7 +52,7 @@ def read_sglf(data):
 def check_sglf(records, allow_adjacent_idr=False):
     """Each record holds one access unit whose keyframe flag matches its IDR slices.
 
-    The layout follows what sgl-capture writes and the sender's native_units() accepts: one AUD first,
+    The layout follows what sgl-capture writes and NativeDemuxer in eyepiece-pc/flvdemux.py reads: one AUD first,
     AUD, SPS, PPS in front of a keyframe, at least one slice. Two keyframe records in a row fail
     unless allow_adjacent_idr.
     """
