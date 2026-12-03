@@ -53,7 +53,7 @@ The sender runs only as `eyepiece-pc/selftest.py --source test` (fake receiver).
 - [x] Review: round 1 HOLD (reviewer and device-safety adversary, one major each, the same one), fix r1; round 2
   HOLD (one major: a repeated `--monitor` passed the launcher check), fix r2; round 3 SHIP at c5d25ce, no blocker
   or major (reports `C:/dev/ggl-wt/review-t2/t2w-r1-review.md`, `t2w-r1-adversary.md`, `t2w-r2.md`, `t2w-r3.md`).
-  Full pytest on c5d25ce: rc=0. Not verified live.
+  Full pytest on c5d25ce: 965 passed, 1 skipped. Not verified live.
 
 ## Fix round 2 decisions
 
