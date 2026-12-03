@@ -286,3 +286,4 @@ the ddagrab floor, 40 ms p95 NOT reached. CPU cores not measured in this stage (
 - stage 3: most turns went to finding the QSV latency knobs by G9 runs (35 s each) and to a heredoc edit that ate a backslash; a G9 option to append encoder args (or latprobe taking a Pipeline) would have cut the scratch wrapper.
 - stage 4: few turns; the stage-3 scratch wrapper was reusable (a heredoc ate `\n` again: use Write/Edit for code).
 - gates G4-G6 run: most time was G4 (408 s full suite); a lane gate run could cache or scope G4 to the lane's test files to cut wall time.
+- gates G4-G6 rerun (gate runner, 2026-12-03): G4 376.6 s (729 passed, 1 skipped), G5 PASS, G6 PASS; the full suite is still the whole wall time, one call of 6 min, no retries.
