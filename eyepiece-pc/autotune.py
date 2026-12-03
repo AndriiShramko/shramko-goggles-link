@@ -361,17 +361,181 @@ class Plan:
     source: str = 'static'          # 'static' | 'probe' | 'cache'
     measurements: dict = field(default_factory=dict)
     cache_key: str = ''
+    # runtime state of the stage 6 policy, shared by every plan stepped from this one (not plain data)
+    policy: Optional['StepPolicy'] = field(default=None, repr=False, compare=False)
+
+    def _policy(self):
+        if self.policy is None:
+            enc = self.pipelines[0].encoder if self.pipelines else None
+            self.policy = StepPolicy(self.fps, self.mbit, encoder=enc)
+        return self.policy
+
+    def _at(self, fps, mbit, why):
+        return replace(self, fps=int(fps), mbit=round(mbit, 2), messages=list(self.messages) + [why])
 
     def step_down(self, stats):
-        """Stage 6 policy (fps, then bitrate). Until it lands: never steps."""
-        return None
+        """Stage 6 policy: a new plan one step lower (fps, then bitrate), or None. See `StepPolicy`."""
+        r = self._policy().down(stats, self.fps, self.mbit)
+        return None if r is None else self._at(*r)
 
     def step_up(self, stats):
-        return None
+        """One step back up after 60 s stable and a cool GPU, or None."""
+        r = self._policy().up(stats, self.fps, self.mbit)
+        return None if r is None else self._at(*r)
 
     def to_dict(self):
         from dataclasses import asdict
-        return asdict(self)
+        d = asdict(replace(self, policy=None))
+        d.pop('policy', None)
+        return d
+
+
+# Stage 6: step-down under load (decision; thresholds checked against the stage 7 table: the NVENC rows
+# under game load ran 86.5 and 69.8 fps and reached 89 C, the QSV rows held 99.6 fps).
+# - Window = one stats line of the session (3 s; a new window is seen when `sent_prev` changes). Paused
+#   windows (heat or idle pause) neither count as low nor as stable.
+# - Low = `send_fps` below 95 % of the current target (95 at 100 fps, 47.5 at 50 fps), 2 windows in a row.
+# - Hot = the encoder runs on an NVIDIA GPU (h264_nvenc, the only temperatures nvml gives) and its
+#   hottest reading is >= 87 C. On QSV/AMF/x264 the game's RTX heat is not ours to fix: no trigger.
+#   No readable temperature (empty dict, nvml missing, an error) = not hot and not blocking a step up
+#   (fail open: the fps rule still works).
+# - Down steps: 100 -> 50 fps (bitrate kept: preset cap), then bitrate x0.75. No step below that: the
+#   link is never dropped by the policy.
+# - Up: after 60 s of good windows (fps >= 95 % of the target, not paused) with the GPU <= 80 C or no
+#   reading, one step back. Any change (down or up) waits 30 s after the previous one.
+# - `idr_over_cap` (a new count since the last call; t2-a's send guard) steps the bitrate by 10 % at once,
+#   fps kept and not limited by the 30 s rule (a goggles cap, not a comfort setting), never undone.
+STEP_LOW_FRAC = 0.95
+STEP_LOW_WINDOWS = 2
+STEP_WINDOW_S = 3.0
+STEP_HOT_C = 87
+STEP_COOL_C = 80
+STEP_STABLE_S = 60.0
+STEP_MIN_GAP_S = 30.0
+STEP_LOW_FPS = 50
+STEP_MBIT_FACTOR = 0.75
+STEP_IDR_FACTOR = 0.9
+
+
+def _default_temps():
+    try:
+        import gpu_probe
+        return gpu_probe.gpu_temps()
+    except Exception:
+        return {}
+
+
+class StepPolicy:
+    """State of the step-down/step-up policy across one session. `temps` -> {gpu name: C};
+    `clock` -> seconds. Both injectable for tests."""
+
+    def __init__(self, base_fps, base_mbit, encoder=None, temps=None, clock=None):
+        import time
+        self.base_fps, self.base_mbit, self.encoder = int(base_fps), float(base_mbit), encoder
+        self.temps = temps or _default_temps
+        self.clock = clock or time.monotonic
+        self.level = 0              # 0 = base, 1 = first step, 2 = second step
+        self.idr_factor = 1.0
+        self.last_change = None
+        self.low_windows = 0
+        self.stable_since = None
+        self.window_id = object()
+        self.window_t = None
+        self.idr_seen = 0
+        self.hot = False
+        self.temp = None
+
+    def steps(self):
+        """[(fps, mbit)] per level, before the IDR factor."""
+        out = [(self.base_fps, self.base_mbit)]
+        if self.base_fps > STEP_LOW_FPS:
+            out.append((STEP_LOW_FPS, self.base_mbit))
+        out.append((min(self.base_fps, STEP_LOW_FPS), self.base_mbit * STEP_MBIT_FACTOR))
+        return out
+
+    def numbers(self, level=None):
+        fps, mbit = self.steps()[self.level if level is None else level]
+        return fps, mbit * self.idr_factor
+
+    def _read_temp(self):
+        if self.encoder not in (None, 'h264_nvenc'):
+            return None
+        try:
+            t = self.temps() or {}
+            vals = [float(v) for v in t.values() if v is not None]
+        except Exception:
+            return None
+        return max(vals) if vals else None
+
+    def _observe(self, stats, fps):
+        """Count a new window from `stats`; returns True when one was seen."""
+        now = self.clock()
+        wid = stats.get('sent_prev')
+        if wid is None:
+            if self.window_t is not None and now - self.window_t < STEP_WINDOW_S:
+                return False
+        elif wid == self.window_id:
+            return False
+        if stats.get('send_fps') is None:
+            return False
+        self.window_id, self.window_t = wid, now
+        self.temp = self._read_temp()
+        self.hot = self.temp is not None and self.temp >= STEP_HOT_C
+        good_temp = self.temp is None or self.temp <= STEP_COOL_C
+        if stats.get('paused'):
+            self.low_windows, self.stable_since = 0, None
+            return True
+        low = float(stats['send_fps']) < STEP_LOW_FRAC * fps
+        self.low_windows = self.low_windows + 1 if low else 0
+        if low or not good_temp:
+            self.stable_since = None
+        elif self.stable_since is None:
+            self.stable_since = now
+        return True
+
+    def _gap_ok(self):
+        return self.last_change is None or self.clock() - self.last_change >= STEP_MIN_GAP_S
+
+    def _changed(self):
+        self.last_change = self.clock()
+        self.low_windows, self.stable_since = 0, None
+
+    def down(self, stats, fps, mbit):
+        """-> (fps, mbit, reason) or None."""
+        over = int(stats.get('idr_over_cap') or 0)
+        if over > self.idr_seen:
+            self.idr_seen = over
+            self.idr_factor *= STEP_IDR_FACTOR
+            self._changed()
+            nf, nm = self.numbers()
+            return nf, nm, 'step-down: picture over the 1 MiB cap, bitrate -10 %% -> %.1f Mbit/s' % nm
+        self._observe(stats, fps)
+        if self.level >= len(self.steps()) - 1 or not self._gap_ok():
+            return None
+        if self.low_windows >= STEP_LOW_WINDOWS:
+            why = 'send rate under %.0f fps for %d windows of %.0f s' % (
+                STEP_LOW_FRAC * fps, STEP_LOW_WINDOWS, STEP_WINDOW_S)
+        elif self.hot:
+            why = 'GPU at %.0f C (>= %d C)' % (self.temp, STEP_HOT_C)
+        else:
+            return None
+        self.level += 1
+        self._changed()
+        nf, nm = self.numbers()
+        return nf, nm, 'step-down: %s -> %d fps %.1f Mbit/s' % (why, nf, nm)
+
+    def up(self, stats, fps, mbit):
+        """-> (fps, mbit, reason) or None."""
+        self._observe(stats, fps)
+        if self.level == 0 or not self._gap_ok() or self.stable_since is None:
+            return None
+        if self.clock() - self.stable_since < STEP_STABLE_S:
+            return None
+        self.level -= 1
+        self._changed()
+        nf, nm = self.numbers()
+        return nf, nm, 'step-up: %.0f s stable, GPU %s -> %d fps %.1f Mbit/s' % (
+            STEP_STABLE_S, 'no reading' if self.temp is None else '%.0f C' % self.temp, nf, nm)
 
 
 def _pkey(p):
