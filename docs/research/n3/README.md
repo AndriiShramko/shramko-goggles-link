@@ -77,6 +77,7 @@ does not retroactively turn an earlier hypothesis into a live result.
 | Root risks and firmware-specific access prerequisites | [Risk assessment](N3_ROOT_RISKS.md), [0600 access review](N3_0600_TEMPORARY_ACCESS.md) | [Access index](n3-0600-access-evidence.json) |
 | Secure-debug implementation and side effects | [Secure debug](N3_0600_SECURE_DEBUG.md) | [Index](n3-0600-secure-debug-evidence.json) |
 | Authorization decoding feasibility and SELinux policies | [Authorization/policy](N3_0600_AUTHORIZATION_POLICY.md) | [Index](n3-0600-authorization-policy-evidence.json) |
+| Firmware version matrix 0112–1300 | [Version matrix](N3_VERSION_MATRIX.md) | Contributor measurements (community, not reproduced here) |
 | Published decoding candidates and player-client contract | [Decoding/player](N3_0600_DECODING_PLAYER.md) | [Index](n3-0600-decoding-player-evidence.json) |
 
 ## Read-only boundary
