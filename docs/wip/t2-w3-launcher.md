@@ -29,8 +29,7 @@ No live run: the launcher and `tools/latprobe/run_goggles.py` were never started
       functions, importlib) and runs the spec's own hiddenimports lines; NEG OK vs `1a55a65`: 3 failed.
       Note for G7: `marker` imports tkinter inside a function, so the build may now carry tkinter (size);
       `--selfcheck` of the build is the lead's G7, not run here.
-- [ ] full suite started in background at the end, log `C:/dev/ggl-wt/review-t2/t2-w-W3-pytest.log`
-      (the lead reads its tail; not awaited by W3)
+- [x] full suite at `632dce9`: 927 passed, 1 skipped, 467 s (log `C:/dev/ggl-wt/review-t2/t2-w-W3-pytest.log`)
 
 ## Requests to other files
 
