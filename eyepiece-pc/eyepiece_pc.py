@@ -106,19 +106,27 @@ def find_ffmpeg(explicit=None):
     raise SystemExit('ffmpeg not found; set SHRAMKO_FFMPEG')
 
 
-def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1):
+def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0):
     """Encoder settings the goggles' hardware decoder accepts.
 
     1 reference frame, no B-frames, real IDRs on a fixed period (the receiver waits for an IDR
     before decoding), an access unit delimiter before each picture, constant bitrate, low latency.
+
+    `preset` is the plan's `encoder_preset[encoder]` (request 5): for h264_nvenc 'PRESET [TUNE]'
+    ('p1 ull' latency, 'p4' quality; no tune keeps ull), for h264_qsv its words ('low_delay_brc' is
+    always on; another word is the qsv -preset). '' = the defaults below. `vbv_frames` (plan) sizes the
+    VBV buffer as vbv_frames x bitrate / fps; 0 = 2 frames.
     """
-    bitrate = mbit * 1_000_000
-    vbv = max(bitrate * 2 // fps, 200_000)
+    bitrate = int(mbit * 1_000_000)
+    vbv = max(bitrate * (int(vbv_frames) or 2) // fps, 200_000)
     period = fps * keyframe_s
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv)]
     gop = ['-g', str(period), '-force_key_frames', 'expr:not(mod(n,%d))' % period]
+    words = str(preset or '').split()
     if encoder == 'h264_nvenc':
-        return (['-c:v', 'h264_nvenc', '-preset', 'p1', '-tune', 'ull', '-rc', 'cbr', '-zerolatency', '1',
+        nv_preset = words[0] if words else 'p1'
+        nv_tune = words[1] if len(words) > 1 else 'ull'
+        return (['-c:v', 'h264_nvenc', '-preset', nv_preset, '-tune', nv_tune, '-rc', 'cbr', '-zerolatency', '1',
                  '-delay', '0', '-profile:v', 'high', '-level:v', '5.1'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced-idr', '1', '-aud', '1'] + gop)
     if encoder == 'h264_amf':
@@ -126,7 +134,8 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1):
                  '-latency', '1', '-profile:v', 'high', '-level', '5.1'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-header_spacing', str(period)] + gop)
     if encoder == 'h264_qsv':
-        return (['-c:v', 'h264_qsv', '-preset', 'veryfast', '-async_depth', '1', '-look_ahead', '0',
+        qsv_preset = next((w for w in words if w != 'low_delay_brc'), 'veryfast')
+        return (['-c:v', 'h264_qsv', '-preset', qsv_preset, '-async_depth', '1', '-look_ahead', '0',
                  '-low_delay_brc', '1', '-profile:v', 'high'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-idr_interval', '0'] + gop)
     if encoder == 'h264_vaapi':
@@ -212,8 +221,11 @@ DEFAULT_FRAMING = 'annexb'
 
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
-                    region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0):
+                    region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
+                    encoder_preset='', vbv_frames=0):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
+
+    encoder_preset / vbv_frames: the plan's numbers for this encoder (see `_encoder_args`).
 
     framing='flv' (t2-a stage 5): write FLV instead (one tag = one access unit, read by
     flvdemux.FlvDemuxer), with `-copyts` and each picture stamped with the wall clock right after the
@@ -304,7 +316,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     # microsecond timestamps collide in the encoder's 1/fps time base, and passthrough then
     # printed ~2.3 KB/s of "non monotonically increasing dts" errors (train-1 D1); vfr drops the
     # colliding picture instead, without a message.
-    cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads)
+    cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads,
+                                                       preset=encoder_preset, vbv_frames=vbv_frames)
     cmd += extra
     cmd += ['-flush_packets', '1']
     if frames:
@@ -1206,6 +1219,17 @@ def apply_plan(args, plan, fps, user_fps=0):
     return int(getattr(plan, 'fps', None) or fps)
 
 
+def plan_encoder_numbers(plan, encoder):
+    """(`plan.encoder_preset[encoder]` or '', `plan.vbv_frames` or 0) of a plan, (``, 0) without one."""
+    presets = getattr(plan, 'encoder_preset', None)
+    preset = presets.get(encoder, '') if isinstance(presets, dict) else ''
+    try:
+        vbv = int(getattr(plan, 'vbv_frames', 0) or 0)
+    except (TypeError, ValueError):
+        vbv = 0
+    return str(preset or ''), max(vbv, 0)
+
+
 def ask_step_down(plan, stats, log):
     """`plan.step_down(stats)` -> a new plan or None; an autotune error is logged and means no step."""
     step = getattr(plan, 'step_down', None)
@@ -1216,6 +1240,22 @@ def ask_step_down(plan, stats, log):
     except Exception as e:
         log('autotune step-down failed (%s: %s); keeping the current numbers' % (type(e).__name__, str(e)[:160]))
         return None
+
+
+def ask_step_up(plan, stats, log, user_fps=0):
+    """`plan.step_up(stats)` -> a new plan or None (request 6). An explicit `--fps` (`user_fps`) is a
+    ceiling: a step up to a higher fps than the user's is not taken. An autotune error = no step."""
+    step = getattr(plan, 'step_up', None)
+    if step is None:
+        return None
+    try:
+        new = step(stats)
+    except Exception as e:
+        log('autotune step-up failed (%s: %s); keeping the current numbers' % (type(e).__name__, str(e)[:160]))
+        return None
+    if new is not None and user_fps and int(getattr(new, 'fps', 0) or 0) > int(user_fps):
+        return None
+    return new
 
 
 def _field(x, *names):
@@ -1380,7 +1420,10 @@ def session(args, ffmpeg, capture, encoder, fps):
     display = plan_display(args, capture, encoder)
 
     def command(fps):
+        # the current plan (a step changes it) gives this encoder's preset and the VBV size (request 5)
+        preset, vbv_frames = plan_encoder_numbers(getattr(args, 'plan', None), encoder)
         return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
+                               encoder_preset=preset, vbv_frames=vbv_frames,
                                frames=args.frames, encoder=encoder, capture=capture,
                                zoom=getattr(args, 'zoom', 1.0),
                                x264_threads=getattr(args, 'x264_threads', 1),
@@ -1489,10 +1532,15 @@ def session(args, ffmpeg, capture, encoder, fps):
                 break
             over_cap = stats.pop('step_down', False)
             plan = getattr(args, 'plan', None)
-            new_plan = None
+            new_plan, step_word = None, 'autotune step-down'
             if plan is not None and (over_cap or time.monotonic() - last_plan_check >= PLAN_CHECK_S):
                 last_plan_check = time.monotonic()
                 new_plan = ask_step_down(plan, stats, args.on_stats)
+                if new_plan is None and not over_cap:
+                    # request 6: no step down in this tick -> may the plan go one step back up?
+                    new_plan = ask_step_up(plan, stats, args.on_stats, getattr(args, 'user_fps', 0) or 0)
+                    if new_plan is not None:
+                        step_word = 'autotune step-up'
             cap_note = ('picture of %d bytes over the goggles\' 1 MiB limit dropped (not sent, nor the pictures '
                         'after it up to the next keyframe that fits)' % stats.get('idr_over_cap_bytes', 0))
             if over_cap and new_plan is None:
@@ -1507,13 +1555,14 @@ def session(args, ffmpeg, capture, encoder, fps):
                 old_fps, old_mbit = fps, args.mbit
                 fps = apply_plan(args, new_plan, fps)
                 args.on_stats('%s: %d fps %s Mbit/s -> %d fps %s Mbit/s, restarting the encoder in the same '
-                              'connection' % (cap_note if over_cap else 'autotune step-down', old_fps, old_mbit,
+                              'connection' % (cap_note if over_cap else step_word, old_fps, old_mbit,
                                               fps, args.mbit))
                 stop_pipeline(proc, err_tail)
                 proc = None
                 sock.sendall(ep.stream_msg(WIDTH, HEIGHT, fps))
                 proc, err_tail, fq = start_pipeline(fps)
-                stats['step_downs'] = stats.get('step_downs', 0) + 1
+                counter = 'step_ups' if step_word == 'autotune step-up' else 'step_downs'
+                stats[counter] = stats.get(counter, 0) + 1
                 continue
             better = getattr(args, 'better_capture', None)
             if better is not None and better.ready.is_set():
@@ -1545,7 +1594,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                     trusted = stats.get('capture_clock') in CaptureClock.TRUSTED_MODES
                     stats['latency'].sent(pts, t_send, pts if trusted else None)
                 if stats['recorder'] is not None:
-                    stats['recorder'].sent(pts, t_send, len(au), key)
+                    stats['recorder'].sent(pts, t_send, len(au), key, au=au)
                 stats['sent'] += 1
                 stats['keys'] += key
                 stats['bytes'] += len(au)
@@ -1608,6 +1657,9 @@ def session(args, ffmpeg, capture, encoder, fps):
     return result
 
 
+LATPROBE_SESSION_ENV = 'GGL_LATPROBE_SESSION'     # set by tools/latprobe/run_goggles.py (t2-c)
+
+
 class RunDirWriter:
     """Contract 14: the sent AUs with send times, the PONGs and the EP_FRAMEs, as csv in a run dir.
 
@@ -1637,21 +1689,33 @@ class RunDirWriter:
             fh = open(self.path / (name + '.csv'), 'w', newline='', encoding='utf-8')
             fh.write(head + '\n')
             self.files[name] = fh
-        (self.path / 'meta.json').write_text(json.dumps(meta or {}), encoding='utf-8')
+        # sent.h264: the AUs as sent (Annex B), so run_goggles can decode segment A (request 7)
+        self.files['h264'] = open(self.path / 'sent.h264', 'wb')
+        # request 7: run_goggles checks that this process (it holds the connection to the receiver) and
+        # the session id it put into the env started this run dir; no env -> null (the probe refuses)
+        meta = dict(meta or {})
+        meta.setdefault('pid', os.getpid())
+        meta.setdefault('session_id', os.environ.get(LATPROBE_SESSION_ENV) or None)
+        (self.path / 'meta.json').write_text(json.dumps(meta), encoding='utf-8')
 
     def _row(self, name, *vals):
         with self.lock:
             fh = self.files.get(name)
             if fh is not None:
                 fh.write(','.join(str(int(v)) for v in vals) + '\n')
+                if name == 'frames':
+                    fh.flush()      # the probe waits for the first EP_FRAME row while the session runs
 
-    def sent(self, pts, t_send_us, size, key):
-        """pts: the pts sent on the wire; t_send_us: when the AU went onto the socket."""
+    def sent(self, pts, t_send_us, size, key, au=None):
+        """pts: the pts sent on the wire; t_send_us: when the AU went onto the socket; au: its bytes."""
         with self.lock:
             i, self.n = self.n, self.n + 1
             self.send_of[pts] = t_send_us
             while len(self.send_of) > self.MAX_PENDING:
                 self.send_of.popitem(last=False)
+            fh = self.files.get('h264')
+            if au and fh is not None:
+                fh.write(au)
         self._row('sends', i, t_send_us, pts, size, key)
 
     def pong(self, t_pc, t_dev, t_pc_recv):
@@ -1722,6 +1786,7 @@ def _run(args, log=print):
     # contract 8 (t2-a stage 7): candidate order and encoder numbers
     args.plan = load_plan(args, log, ffmpeg=ffmpeg, analysis=analysis)
     if args.plan is not None:
+        args.user_fps = args.fps or 0       # the ceiling of an in-session step-up (request 6)
         args.fps = apply_plan(args, args.plan, args.fps, user_fps=args.fps)
         pipelines = plan_order(pipelines, args.plan)
     total = dict(sent=0, shown=0, sessions=0)

@@ -17,7 +17,14 @@ The sender runs only as `eyepiece-pc/selftest.py --source test` (fake receiver).
       on the old code, the 14th is a guard that adapter 0 gets no device args). G2 command rc 0, 8 PASS,
       0 FAIL (sender chose 50); `--fps 100` variant rc 0, 9 PASS. Full `pytest -q tests` at `b769335`: 906 passed,
       1 skipped, 387 s (log `C:/dev/ggl-wt/review-t2/t2-w-W1-pytest.log`); `ruff check .` all passed.
-- [ ] W2 requests 5-7
+- [x] W2 requests 5-7 (tests `tests/test_sender_wiring_w2.py`, 12; NEG OK against `1a55a65`: 11 of 12 fail
+      on the old code, the 12th is the guard "no step-up above the user's --fps"). Touched tests (W2 file,
+      step_down, encoder_command, sender_wiring, latprobe_pipeline_args, sender_options, sender_stall,
+      run_goggles_wait, latprobe_analyze): 97 passed. `ruff check .` all passed. G2 libx264 rc 0, 8 PASS 0 FAIL;
+      G2 h264_nvenc rc 0, 8 PASS 0 FAIL (plan preset `fps`, so the default p1 ull ran); ffmpeg of this PC
+      opened `encoder_command` (source test, 30 frames, null out) with nvenc `p4`/vbv 2, nvenc `p1 ull`/vbv 1 and
+      qsv `low_delay_brc`/vbv 1: rc 0 each. Full suite started in the background at the W2 commit, log
+      `C:/dev/ggl-wt/review-t2/t2-w-W2-pytest.log` (the lead reads its tail; not awaited by the W2 worker).
 - [ ] W3 requests 8-9 and `vr360.player` in hiddenimports
 
 ## Items
@@ -62,6 +69,26 @@ W1 (done):
 - For W2: the session loop's `ask_step_down` is at the `apply_plan(args, new_plan, fps)` call; step-up
   goes next to it (request 6). `encoder_command` has no preset/vbv inputs yet (request 5).
 
+W2 (done):
+- Request 5: `encoder_command(..., encoder_preset='', vbv_frames=0)` -> `_encoder_args(preset=, vbv_frames=)`.
+  nvenc 'PRESET [TUNE]' (no tune keeps ull; 'p4' = `-preset p4 -tune ull`), qsv words (low_delay_brc was
+  already always on; another word = qsv `-preset`), '' = old defaults. bufsize = vbv_frames x bitrate // fps
+  (0 = 2 frames, the old value), floor 200 000. `-b:v` is now an int (plan mbit is a float). The session's
+  `command(fps)` reads the CURRENT `args.plan` via `plan_encoder_numbers(plan, encoder)`, so a step keeps them.
+- Request 6: `ask_step_up(plan, stats, log, user_fps)` in the same PLAN_CHECK_S tick when `ask_step_down`
+  returned None and there was no IDR over-cap; same restart-in-connection path as the step-down, log
+  "autotune step-up: A fps X Mbit/s -> B fps Y Mbit/s ...", counter `stats['step_ups']`. `_run` stores
+  `args.user_fps` (explicit `--fps`, 0 = none): a step-up to a higher fps than that is dropped.
+- Request 7: `RunDirWriter` meta.json gets `pid` = os.getpid() and `session_id` = env
+  `GGL_LATPROBE_SESSION` (const `LATPROBE_SESSION_ENV`; absent -> null) unless the caller's meta already
+  has them; frames.csv flushed after every row; `sent.h264` = the Annex-B AUs as sent (`sent(..., au=)`),
+  buffered, complete after `close()` (run_goggles reads it after the child exits).
+- For W3: the launcher must leave `GGL_LATPROBE_SESSION` in the env of the process that runs the sender
+  (pid in meta.json is the process that calls `RunDirWriter`, i.e. the one holding the socket: if the
+  launcher runs the sender in-process that is the launcher's pid, which run_goggles accepts as its child).
+- Not verified: `-preset p4` and qsv on a real session with goggles (ffmpeg opened them on test source
+  only); step-up against the real `StepPolicy` (60 s stable) in a live session.
+
 ## Cost notes
 
 - W0+W1 (one worker, about 35 replies): most turns went to reading the sender's monitor/probe plumbing
@@ -70,3 +97,7 @@ W1 (done):
   are the slow tail), so wait for it with one background run, not polling. A map entry in
   docs/agent-map.md for "display index -> encoder_command" would have saved three reads.
 
+- W2 (one worker, about 17 replies): most turns went to locating the session loop, RunDirWriter and the
+  probe's expectations (run_goggles meta/frames checks); requests 5-7 share eyepiece_pc.py hunks, so they
+  went into one commit instead of three. Reusing the test_step_down harness (import FakePlan/Receiver)
+  saved writing a fake receiver.
