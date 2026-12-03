@@ -618,6 +618,7 @@ STALL_S = 5.0              # no access unit from the encoder for this long (not 
 IDR_CAP_BYTES = 1 << 20    # goggles limit: an AU above 1 MiB is never sent (R22)
 STEP_DOWN = 0.9            # bitrate factor after an AU over the cap (sender's own step without autotune)
 PING_S = 1.0               # EP_PING period (contract 10): PONGs feed latency.ClockFit
+PLAN_CHECK_S = 1.0         # how often the session asks the plan (contract 8) whether to step down
 LAT_KEYS = ('lat_b_p95_ms', 'lat_c_p95_ms', 'lat_total_p95_ms', 'clock_rtt_min_ms')
 
 
@@ -1136,6 +1137,83 @@ def stats_tail(stats, w):
     return tail
 
 
+def load_plan(args, log=print):
+    """Contract 8: ask `autotune.plan(autotune.analyse(), options)` when autotune provides it.
+
+    Returns the plan or None (autotune missing, without `plan`, or raising: one log line, the default
+    order of `working_pipelines` and the sender's own numbers stay)."""
+    try:
+        import autotune
+    except ImportError:
+        return None
+    if not (hasattr(autotune, 'plan') and hasattr(autotune, 'analyse')):
+        return None
+    try:
+        options = autotune.Options(preset=getattr(args, 'preset', None), monitor=getattr(args, 'monitor', None),
+                                   fps=getattr(args, 'fps', None) or None, encoder=getattr(args, 'encoder', None),
+                                   capture=getattr(args, 'capture', None))
+        plan = autotune.plan(autotune.analyse(), options)
+    except Exception as e:  # autotune must never stop the picture
+        log('Automatic tuning failed (%s: %s); using the default order.' % (type(e).__name__, str(e)[:160]))
+        return None
+    for line in getattr(plan, 'messages', None) or ():
+        log(line)
+    return plan
+
+
+def apply_plan(args, plan, fps):
+    """Take the plan's encoder numbers into `args`; returns the frame rate to stream at."""
+    args.plan = plan
+    if getattr(plan, 'mbit', None):
+        args.mbit = plan.mbit
+    if getattr(plan, 'keyframe_s', None):
+        args.keyframe_seconds = plan.keyframe_s
+    return int(getattr(plan, 'fps', None) or fps)
+
+
+def ask_step_down(plan, stats, log):
+    """`plan.step_down(stats)` -> a new plan or None; an autotune error is logged and means no step."""
+    step = getattr(plan, 'step_down', None)
+    if step is None:
+        return None
+    try:
+        return step(stats)
+    except Exception as e:
+        log('autotune step-down failed (%s: %s); keeping the current numbers' % (type(e).__name__, str(e)[:160]))
+        return None
+
+
+def plan_order(pairs, plan):
+    """Yield the working (capture, encoder) pairs in the plan's order, probing lazily.
+
+    Pairs the plan names come first in its order (a plan pair that does not work is skipped); the rest
+    follow in the default order."""
+    wanted = [(p.capture, p.encoder) for p in (getattr(plan, 'pipelines', None) or ())]
+    if not wanted:
+        yield from pairs
+        return
+    it = iter(pairs)
+    seen = []
+    done = set()
+    for w in wanted:
+        if w in done:
+            continue
+        while w not in seen:
+            nxt = next(it, None)
+            if nxt is None:
+                break
+            seen.append(nxt)
+        if w in seen:
+            done.add(w)
+            yield w
+    for p in seen:
+        if p not in done:
+            yield p
+    for p in it:
+        if p not in done:
+            yield p
+
+
 def session(args, ffmpeg, capture, encoder, fps):
     """One connection to the goggles with one grabber + encoder.
 
@@ -1151,13 +1229,42 @@ def session(args, ffmpeg, capture, encoder, fps):
     # FLV capture stamps count ms from this Unix second; 100000 s back keeps them far from a 0-based
     # tag time (no stamp) and inside the 32-bit FLV millisecond field
     epoch = int(time.time()) - 100000
-    cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
-                          frames=args.frames, encoder=encoder, capture=capture,
-                          zoom=getattr(args, 'zoom', 1.0),
-                          x264_threads=getattr(args, 'x264_threads', 1),
-                          region=getattr(args, 'region', None), pan_port=pan_port,
-                          gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()),
-                          framing=getattr(args, 'framing', None) or 'flv', stamp_epoch=epoch)
+
+    def command(fps):
+        return encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
+                               frames=args.frames, encoder=encoder, capture=capture,
+                               zoom=getattr(args, 'zoom', 1.0),
+                               x264_threads=getattr(args, 'x264_threads', 1),
+                               region=getattr(args, 'region', None), pan_port=pan_port,
+                               gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()),
+                               framing=getattr(args, 'framing', None) or 'flv', stamp_epoch=epoch)
+
+    def start_pipeline(fps):
+        """Spawn ffmpeg and its stderr drain, queue and reader; returns (proc, err_tail, fq)."""
+        cmd = command(fps)
+        capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+                             creationflags=NO_WINDOW)
+        # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
+        tail = StderrTail(p.stderr)
+        tail.start()
+        q = FreshQueue(fps, args.keyframe_seconds)
+        threading.Thread(target=encoder_reader,
+                         args=(p.stdout, q, PileUpGuard(), stats, PtsClock()),
+                         kwargs={'on_key': getattr(args, 'on_keyframe', None),
+                                 'capture_clock': capture_clock,
+                                 'log': None if getattr(args, 'quiet', False) else print},
+                         daemon=True).start()
+        return p, tail, q
+
+    def stop_pipeline(p, tail):
+        p.kill()
+        try:
+            p.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass
+        tail.join(1.0)
+
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -1181,24 +1288,12 @@ def session(args, ffmpeg, capture, encoder, fps):
         t = threading.Thread(target=reader_loop, args=(sock, stats, opentrack, stop, args.on_goggles_log),
                              daemon=True)
         t.start()
-        capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                                creationflags=NO_WINDOW)
+        proc, err_tail, fq = start_pipeline(fps)
         if pan_port:
             pan = PanController(pan_port, stats, ppd=args.pan_ppd, invert_yaw=args.pan_invert_yaw,
                                 invert_pitch=args.pan_invert_pitch)
             pan.start()
-        # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
-        err_tail = StderrTail(proc.stderr)
-        err_tail.start()
-        fq = FreshQueue(fps, args.keyframe_seconds)
-        feeder = threading.Thread(target=encoder_reader,
-                                  args=(proc.stdout, fq, PileUpGuard(), stats, PtsClock()),
-                                  kwargs={'on_key': getattr(args, 'on_keyframe', None),
-                                          'capture_clock': capture_clock,
-                                          'log': None if getattr(args, 'quiet', False) else print},
-                                  daemon=True)
-        feeder.start()
+        last_plan_check = time.monotonic()
         t0 = time.monotonic()
         last = t0
         confirmed = False
@@ -1236,18 +1331,34 @@ def session(args, ffmpeg, capture, encoder, fps):
                               f'{GUARD_WINDOW_S * GUARD_WINDOWS} s, restarting the pipeline')
                 result['reason'], result['err'] = 'restart', 'pile-up guard'
                 break
-            if stats.pop('step_down', False):
+            over_cap = stats.pop('step_down', False)
+            plan = getattr(args, 'plan', None)
+            new_plan = None
+            if plan is not None and (over_cap or time.monotonic() - last_plan_check >= PLAN_CHECK_S):
+                last_plan_check = time.monotonic()
+                new_plan = ask_step_down(plan, stats, args.on_stats)
+            cap_note = ('picture of %d bytes over the goggles\' 1 MiB limit dropped (not sent, nor the pictures '
+                        'after it up to the next keyframe that fits)' % stats.get('idr_over_cap_bytes', 0))
+            if over_cap and new_plan is None:
                 old = args.mbit
-                plan = getattr(args, 'plan', None)
-                if plan is not None and hasattr(plan, 'step_down'):
-                    plan.step_down()            # stage 7: autotune owns the numbers
-                else:
-                    args.mbit = round(args.mbit * STEP_DOWN, 2)
-                args.on_stats('picture of %d bytes over the goggles\' 1 MiB limit dropped (not sent, nor the '
-                              'pictures after it up to the next keyframe that fits); bitrate %s -> %s Mbit/s, '
-                              'restarting the pipeline' % (stats.get('idr_over_cap_bytes', 0), old, args.mbit))
+                args.mbit = round(args.mbit * STEP_DOWN, 2)     # the sender's own step without a plan
+                args.on_stats('%s; bitrate %s -> %s Mbit/s, restarting the pipeline' % (cap_note, old, args.mbit))
                 result['reason'], result['err'] = 'restart', 'idr over cap'
                 break
+            if new_plan is not None:
+                # t2-a stage 7: the plan's step-down restarts only ffmpeg; the connection stays and the
+                # goggles get EP_STREAM again with the new rate before the first picture of the new encoder
+                old_fps, old_mbit = fps, args.mbit
+                fps = apply_plan(args, new_plan, fps)
+                args.on_stats('%s: %d fps %s Mbit/s -> %d fps %s Mbit/s, restarting the encoder in the same '
+                              'connection' % (cap_note if over_cap else 'autotune step-down', old_fps, old_mbit,
+                                              fps, args.mbit))
+                stop_pipeline(proc, err_tail)
+                proc = None
+                sock.sendall(ep.stream_msg(WIDTH, HEIGHT, fps))
+                proc, err_tail, fq = start_pipeline(fps)
+                stats['step_downs'] = stats.get('step_downs', 0) + 1
+                continue
             better = getattr(args, 'better_capture', None)
             if better is not None and better.ready.is_set():
                 args.on_stats('%s + %s works again (probe ok), restarting the pipeline with it' % better.found)
@@ -1327,6 +1438,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             pass
     result['shown'], result['sent'] = stats['shown'], stats['sent']
     result['idr_over_cap'] = stats['idr_over_cap']
+    result['fps'], result['step_downs'] = fps, stats.get('step_downs', 0)
     with stats['lat_lock']:
         result.update(stats['latency'].stats())         # contract 10 keys, also for a short session
     result['goggles_log'] = stats['goggles_log'][-12:]
@@ -1361,6 +1473,10 @@ def _run(args, log=print):
     args.gpu_paths = set()     # GPU encoders whose zero-copy path opened (t2-a stage 3)
     pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log,
                                   failed=failed, gpu_paths=args.gpu_paths)
+    args.plan = load_plan(args, log)    # contract 8 (t2-a stage 7): candidate order and encoder numbers
+    if args.plan is not None:
+        args.fps = apply_plan(args, args.plan, args.fps)
+        pipelines = plan_order(pipelines, args.plan)
     total = dict(sent=0, shown=0, sessions=0)
     tried = []
     probe_fn = getattr(args, 'health_probe', None)
@@ -1406,6 +1522,7 @@ def _stream(args, ffmpeg, pipelines, failed, total, tried, log):
         failed.clear()
         pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture,
                                       log=log, failed=failed, gpu_paths=getattr(args, 'gpu_paths', None))
+        pipelines = plan_order(pipelines, getattr(args, 'plan', None))
 
 
 def _stream_pipelines(args, ffmpeg, pipelines, failed, total, tried, log):
@@ -1444,6 +1561,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
         quick_fails = 0
         while True:
             r = session(args, ffmpeg, capture, encoder, fps)
+            fps = r.get('fps', fps)          # a step-down inside the session lowered it
             total['sent'] += r['sent']
             total['shown'] += r['shown']
             total['sessions'] += 1
