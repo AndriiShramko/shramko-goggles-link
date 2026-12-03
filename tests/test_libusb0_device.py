@@ -135,6 +135,135 @@ def test_node_of_another_device_gives_no_link(usb_world):
     assert e.value.verdict == 'zv902'
 
 
+def _wire_up(monkeypatch, nodes):
+    """Record every DUML packet written to the fake nodes; the nodes never answer."""
+    import usb.util
+    sent = []
+    for node in nodes:
+        node.write = lambda ep, data, timeout=None, _n=node: sent.append((_n.mi, bytes(data)))
+        node.read = lambda ep, length, timeout=None: b''
+    monkeypatch.setattr(usb.util, 'claim_interface', lambda dev, iface: None)
+    monkeypatch.setattr(usb.util, 'release_interface', lambda dev, iface: None)
+    monkeypatch.setattr(goggles_usb.time, 'sleep', lambda s: None)
+    return sent
+
+
+def test_unproven_node_is_not_marked_zv902(usb_world):
+    """Review F1 (adversary r1): PnP saw only the Goggles 3; an Integra arrived before the libusb0 enumeration
+    and does not answer string requests yet. Its MI_04 node may get a link, but never the 'zv902' mark."""
+    usb_world['pnp'] = _pnp('5&1F10FE4B&0&1', G3_BUS, '76028E', 'Port_#0001.Hub_#0001')
+    usb_world['libusb0'] = _device(INTEGRA_BUS, readable=False)
+    g = goggles_usb.Goggles.open()
+    marks = [link.model_code for link in g.links]
+    assert 'zv902' not in marks, f'unproven libusb0 node handed a link marked {marks}'
+
+
+def test_detect_sends_only_identity_to_unproven_node(usb_world, monkeypatch):
+    """Review F1 to the wire: the first and only packet the unproven node gets is the identity request 00/ff."""
+    import duml
+    usb_world['pnp'] = _pnp('5&1F10FE4B&0&1', G3_BUS, '76028E', 'Port_#0001.Hub_#0001')
+    usb_world['libusb0'] = integra = _device(INTEGRA_BUS, readable=False)
+    sent = _wire_up(monkeypatch, integra)
+    goggles_usb.Goggles.open().detect()
+    kinds = [duml.pkt_kind(pkt) for _mi, pkt in sent]
+    assert kinds == [duml.pkt_kind(duml.identity_pkt())], f'{len(kinds)} packets to the Integra node: {kinds[:4]}'
+
+
+def test_enable_sends_only_identity_to_unproven_node(usb_world, monkeypatch):
+    """Review F1 through enable(): no answer to the identity request -> nothing else is sent."""
+    import duml
+    usb_world['pnp'] = _pnp('5&1F10FE4B&0&1', G3_BUS, '76028E', 'Port_#0001.Hub_#0001')
+    usb_world['libusb0'] = integra = _device(INTEGRA_BUS, readable=False)
+    sent = _wire_up(monkeypatch, integra)
+    with pytest.raises(RuntimeError):
+        goggles_usb.Goggles.open().enable(log=lambda s: None)
+    assert [duml.pkt_kind(p) for _mi, p in sent] == [duml.pkt_kind(duml.identity_pkt())]
+
+
+def test_other_device_gets_only_string_requests(usb_world, monkeypatch):
+    """Adversary r1 Q3: with both devices on libusb0 the Integra nodes get string requests only (indices
+    1..15, one scan per node), no DUML packet, no link."""
+    import usb.util
+    usb_world['pnp'] = (_pnp('SERIALG3', INTEGRA_BUS, '1A2B3C', 'Port_#0002.Hub_#0001')
+                        + _pnp('5&1F10FE4B&0&1', G3_BUS, '76028E', 'Port_#0001.Hub_#0001'))
+    integra, g3 = _device(INTEGRA_BUS), _device(G3_BUS)
+    usb_world['libusb0'] = integra + g3
+    asked = []
+    real = usb.util.get_string
+
+    def counting(dev, index, langid=None):
+        asked.append((id(dev) in {id(n) for n in integra}, index))
+        return real(dev, index, langid)
+    monkeypatch.setattr(usb.util, 'get_string', counting)
+    sent = _wire_up(monkeypatch, integra)
+    g = goggles_usb.Goggles.open()
+    to_integra = [i for other, i in asked if other]
+    assert len(to_integra) == 5 * 15 and set(to_integra) == set(range(1, 16))
+    assert [link.dev for link in g.links] == [g3[1]] and sent == []
+
+
+def _slow_world(monkeypatch, usb_world, per_request_s, timeout):
+    """A fake clock; every string request costs `per_request_s` and either times out or finds no string."""
+    import usb.core
+    import usb.util
+    now = [0.0]
+    asked = []
+    monkeypatch.setattr(goggles_usb, '_clock', lambda: now[0], raising=False)
+
+    def get_string(dev, index, langid=None):
+        asked.append((dev.mi, index, getattr(dev, 'default_timeout', None)))
+        now[0] += per_request_s
+        if timeout:
+            raise usb.core.USBTimeoutError('Operation timed out', errno=110)
+        raise ValueError('STALL')
+    monkeypatch.setattr(usb.util, 'get_string', get_string)
+    return now, asked
+
+
+def test_string_scan_stops_at_first_timeout(usb_world, monkeypatch):
+    """Review F2: strings that never answer cost one short request per node, not 16 full timeouts."""
+    usb_world['pnp'] = _pnp('5&1F10FE4B&0&1', G3_BUS, '76028E', 'Port_#0001.Hub_#0001')
+    usb_world['libusb0'] = nodes = _device(G3_BUS)
+    for node in nodes:
+        node.default_timeout = 1000
+    now, asked = _slow_world(monkeypatch, usb_world, 0.2, timeout=True)
+    g = goggles_usb.Goggles.open()
+    assert len(asked) == 5, asked
+    assert {t for _mi, _i, t in asked} == {200} and all(n.default_timeout == 1000 for n in nodes)
+    assert now[0] <= 1.0
+    # accepted unproven (one DJI device): identity first, no 'zv902' mark
+    assert [link.model_code for link in g.links] == [None]
+
+
+def test_string_scan_has_a_total_cap(usb_world, monkeypatch):
+    """Review F2: a device whose strings answer slowly (0.3 s each, none matching) is cut off by the per-node
+    cap and the cap of the whole scan."""
+    usb_world['pnp'] = _pnp('5&1F10FE4B&0&1', G3_BUS, '76028E', 'Port_#0001.Hub_#0001')
+    usb_world['libusb0'] = _device(G3_BUS)
+    now, asked = _slow_world(monkeypatch, usb_world, 0.3, timeout=False)
+    goggles_usb.Goggles.open()
+    per_node = [sum(1 for mi, _i, _t in asked if mi == m) for m in (3, 4, 5, 6, 7)]
+    assert max(per_node) <= 4, per_node
+    assert now[0] <= goggles_usb.SCAN_S + 0.3
+
+
+def test_chosen_device_matches_on_the_first_requests(usb_world, monkeypatch):
+    """Review F2: the Goggles 3 node is matched on its 2nd request (iProduct first, then index 2)."""
+    import usb.util
+    usb_world['pnp'] = _pnp('5&1F10FE4B&0&1', G3_BUS, '76028E', 'Port_#0001.Hub_#0001')
+    usb_world['libusb0'] = g3 = _device(G3_BUS)
+    asked = []
+    real = usb.util.get_string
+
+    def counting(dev, index, langid=None):
+        asked.append((dev.mi, index))
+        return real(dev, index, langid)
+    monkeypatch.setattr(usb.util, 'get_string', counting)
+    g = goggles_usb.Goggles.open()
+    assert [i for mi, i in asked if mi == 4] == [g3[1].iProduct, 2]
+    assert g.links[0].model_code == 'zv902' and g.links[0].bus_proven is True
+
+
 def test_late_second_device_nodes_are_skipped(usb_world):
     """Same race, both devices on libusb0: only the chosen device's node gets the link."""
     usb_world['pnp'] = _pnp('5&1F10FE4B&0&1', G3_BUS, '76028E', 'Port_#0001.Hub_#0001')
