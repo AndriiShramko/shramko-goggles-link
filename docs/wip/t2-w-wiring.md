@@ -38,6 +38,35 @@ The sender runs only as `eyepiece-pc/selftest.py --source test` (fake receiver).
       launcher_passes_tuning, encoder_command, latprobe_pipeline_args, sender_stall): 116 passed.
       G2 libx264: rc 0, 8 PASS, 0 FAIL (`t2-w-fix1-g2.log`). `ruff check .` all passed. Full suite started
       in the background at `1cabe55`, log `C:/dev/ggl-wt/review-t2/t2-w-fix1-pytest.log`: 953 passed, 1 skipped, 417.92 s, rc 0.
+- [x] Fix round 2 (review + adversary HOLD on `be5ea81`, report `review-t2/t2w-r2.md`), commit `1052f47`:
+      M1 class, m1, m2 below. Tests `tests/test_t2w_fix2.py` (12). NEG against `be5ea81` (launcher): 9 failed,
+      4 passed (cases the old code already met: `--monitor=NAME` unknown, `--monitor` without value, known
+      `--monitor=1`, and the fix1 unwritable-dir test). That fix1 test (m2) NEG against `0990e90`: fails
+      because the old code went on (`isinstance(None, str)`), no AttributeError. Touched tests (fix1, fix2,
+      sender_wiring w1/w2, launcher_latprobe, launcher_passes_tuning, step_down, sender_options,
+      device_profiles, launcher_131, idle_dim, buttons_flag): 157 passed. `ruff check .` all passed.
+      Adversary `test_adv_r2.py`: 3 passed, 1 failed by design: `test_write_check_file_is_removed_even_when_
+      the_check_fails` asserts a refusal when `os.remove` is denied; the stage rule is "log it, do not stop
+      the session" (tested in fix2). Full suite started in the background at `1052f47`, log
+      `C:/dev/ggl-wt/review-t2/t2-w-fix2-pytest.log` (not awaited).
+
+## Fix round 2 decisions
+
+- M1 class: `stream_options` passes on only exact names (`STREAM_PREFIXES` is now an exact list, plus
+  `--latprobe-dir`; `stream_name()`), so argparse abbreviations (`--mon=`, `--latprobe-d=`, `--monitorx=`)
+  are "unknown option" in `check_argv`. Every stream value key given twice = "`KEY` is given twice: nothing
+  was started"; an empty or blank value = "`KEY` needs a value" (`--k=` and `--k ''`; this changed the
+  wording for an empty `--latprobe-dir=` in `test_launcher_latprobe`). `sender_args()` runs the sender's own
+  `eyepiece_pc.parse_args` on the same options right after `latprobe_options`, before the guard, adb and the
+  goggles: a value the sender refuses (`--fps=33`, `--encoder=bogus`) = its argparse line + "nothing was
+  started", exit 2. `monitor_option` checks `args.monitor` of that parse.
+- Same gap at other keys, closed by the same rules: `--latprobe-dir=GOOD --latprobe-d=BAD` checked GOOD while
+  the sender took BAD; `--fps`/`--encoder` values were first parsed after `find_adb`/`Adb`.
+- m1: probe file `.ggl_write_check-<pid>-<hex>` created with `O_EXCL` (a user's file is never touched); a
+  failed removal = one `log_only` line, the run goes on. Not `tempfile.mkstemp`: on Windows it retries an
+  access-denied create up to `os.TMP_MAX` = 2**31-1 times while `os.access` says writable (ACL deny); a
+  scratch probe hung > 60 s with it, 0.008 s with the own name.
+- m2: the fix1 unwritable-dir test denies `open`/`os.open` inside the probe folder instead of `sl.WRITE_CHECK`.
 
 ## Fix round 1 decisions
 
@@ -144,3 +173,7 @@ W2 (done):
   worktree (one wait loop backgrounded itself) and to finding test harnesses; the reports' ready tests and
   the rig of test_launcher_passes_tuning made the fixes cheap. One combined code commit: the six items share
   hunks in two files. Cheaper: start the fix stage after the gates, and a map line for test rigs.
+
+- Fix r2 (one worker, about 25 replies): most turns went to a hanging test run (tempfile.mkstemp spins on
+  Windows access-denied) found only by bisecting with `timeout`; always run new tests with `timeout 100` and
+  `-v` to a log. Waiting for the fix1 suite cost one loop.
