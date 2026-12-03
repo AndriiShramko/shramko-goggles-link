@@ -28,7 +28,7 @@ def _bad(tmp):
         (['--latprobe', '5'], 'go together'),
         (['--latprobe-dir', d], 'go together'),
         (['--latprobe', '5', '--latprobe-dir', missing], 'not an existing folder'),
-        (['--latprobe', '5', '--latprobe-dir='], 'not an existing folder'),
+        (['--latprobe', '5', '--latprobe-dir='], 'needs a value'),     # t2-w r2: an empty value of any key
         (['--latprobe', '5', '--latprobe-dir', d, '--latprobe', '6'], 'given twice'),
         (['--latprobe', '5', '--latprobe-dir', d, '--selfcheck'], 'does not go with --selfcheck'),
         (['--latprobe', '5', '--latprobe-dir', d, '--uninstall'], 'does not go with --uninstall'),

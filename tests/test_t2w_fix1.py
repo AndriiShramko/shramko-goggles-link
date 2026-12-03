@@ -72,8 +72,25 @@ def test_no_monitor_list_leaves_the_decision_to_the_sender(rig):  # noqa: F811
 # ---- probe dir and N ------------------------------------------------------------------------------
 
 def test_unwritable_probe_dir_stops_before_any_device_step(rig):  # noqa: F811
-    (rig.tmp / sl.WRITE_CHECK).mkdir()                # the probe file cannot be created: like a read-only dir
-    code = rig.main('--latprobe', '5', '--latprobe-dir', str(rig.tmp))
+    import builtins
+    probe = rig.tmp / 'probe'
+    probe.mkdir()
+    real_open, real_os_open = builtins.open, os.open
+
+    def denied(path):
+        if str(path).startswith(str(probe)):
+            raise PermissionError(13, 'Access is denied', str(path))
+
+    def fake_open(path, *a, **k):                     # a read-only folder: no file can be made in it
+        denied(path)
+        return real_open(path, *a, **k)
+
+    def fake_os_open(path, *a, **k):
+        denied(path)
+        return real_os_open(path, *a, **k)
+    rig.monkeypatch.setattr(builtins, 'open', fake_open)
+    rig.monkeypatch.setattr(os, 'open', fake_os_open)
+    code = rig.main('--latprobe', '5', '--latprobe-dir', str(probe))
     assert isinstance(code, str) and 'cannot be written' in code and 'nothing was started' in code, code
     assert [c for c in rig.calls if c in DEVICE_STEPS] == []
 

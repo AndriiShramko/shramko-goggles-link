@@ -168,27 +168,64 @@ VALUE_FLAGS = {'--goggles', *STREAM_VALUE_FLAGS}
 STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes',
                    '--x264-threads',      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
                    '--preset', '--monitor', '--framing',   # T2 contract 9 (t2-b stage 8); --framing: t2-a
-                   '--latprobe')          # --latprobe=<s>, --latprobe-dir=<dir>: contract 14 probe mode
+                   '--latprobe', '--latprobe-dir')   # contract 14 probe mode
+# t2-w r2 M1: the names are matched exactly (`--mon=X` or `--latprobe-d=X` would be argparse abbreviations in the
+# sender, a value the launcher never checked), and each is taken once: argparse keeps the LAST of a repeated key.
+
+
+def stream_name(a):
+    """`--name` of a `--name=value` the sender gets, else None (exact names only, no abbreviations)."""
+    name, eq, _ = a.partition('=')
+    return name if eq and name in STREAM_PREFIXES else None
 
 
 def stream_options(argv):
-    """The launcher arguments the sender gets, each as one `--name=value` (or a bare tuning flag)."""
-    out, k = [], 0
+    """The launcher arguments the sender gets, each as one `--name=value` (or a bare tuning flag).
+
+    A key without a value, with an empty value or given twice stops here: the launcher checks the same value
+    the sender takes (t2-w r2 M1)."""
+    out, seen, k = [], set(), 0
     while k < len(argv):
         a = argv[k]
         if a in STREAM_VALUE_FLAGS:
             if k + 1 >= len(argv) or argv[k + 1].startswith('--'):
                 raise SystemExit(f'{a} needs a value: nothing was started')
-            out.append(f'{a}={argv[k + 1]}')
+            a = f'{a}={argv[k + 1]}'
+            k += 1
+        elif a in VALUE_FLAGS:
             k += 2
             continue
-        if a in VALUE_FLAGS:
-            k += 2
-            continue
-        if a in TUNING_FLAGS or (a.startswith(STREAM_PREFIXES) and '=' in a):
+        name = stream_name(a)
+        if name:
+            if not a.partition('=')[2].strip():
+                raise SystemExit(f'{name} needs a value: nothing was started')
+            if name in seen:
+                raise SystemExit(f'{name} is given twice: nothing was started')
+            seen.add(name)
+            out.append(a)
+        elif a in TUNING_FLAGS:
             out.append(a)
         k += 1
     return out
+
+
+def sender_args(argv, options):
+    """The sender's own `parse_args` on the options it will get, before the instance guard, adb, USB or the
+    goggles (t2-w r2 M1): a value the sender refuses (`--fps=33`, `--encoder=x`) stops here, not after the
+    deploy, and the checks below read the parsed values the sender uses. None for modes without a picture."""
+    if any(f in argv for f in NOT_STREAMING):
+        return None
+    import contextlib
+    import io
+    import eyepiece_pc
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            return eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'] + options)
+    except SystemExit:
+        lines = [x for x in err.getvalue().splitlines() if x.strip()]
+        say('%s: nothing was started' % (lines[-1] if lines else 'wrong stream option'))
+        raise SystemExit(2) from None
 
 
 LATPROBE_SESSION_ENV = 'GGL_LATPROBE_SESSION'   # set by tools/latprobe/run_goggles.py; the sender writes it to meta.json
@@ -241,11 +278,23 @@ WRITE_CHECK = '.ggl_write_check'
 def run_dir_unwritable(run_dir):
     """'' when a probe file can be made and removed in `run_dir` and the run files that already exist open for
     writing (a frames.csv held by Excel fails here, not after the goggles were set up); else the reason."""
-    test = os.path.join(run_dir, WRITE_CHECK)
+    import secrets
     try:
-        with open(test, 'w', encoding='utf-8') as fh:
-            fh.write('ok\n')
-        os.remove(test)
+        # unique and O_EXCL: a file of the user is never touched. Not tempfile.mkstemp: on Windows it retries
+        # an access-denied create up to os.TMP_MAX (2**31 - 1) times when os.access says writable (ACL deny).
+        test = os.path.join(run_dir, '%s-%d-%s' % (WRITE_CHECK, os.getpid(), secrets.token_hex(4)))
+        fd = os.open(test, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o600)
+        try:
+            os.write(fd, b'ok\n')
+        finally:
+            try:
+                os.close(fd)
+            finally:
+                try:
+                    os.remove(test)
+                except OSError as e:     # t2-w r2 m1: the folder is writable; a leftover probe does not stop the run
+                    log_only('latency probe: could not remove the write check file %s (%s: %s)'
+                             % (test, type(e).__name__, e.strerror or e))
         for name in LATPROBE_FILES:
             path = os.path.join(run_dir, name)
             if os.path.exists(path):
@@ -259,15 +308,19 @@ def run_dir_unwritable(run_dir):
 NOT_STREAMING = LATPROBE_NOT_WITH     # modes without a picture session
 
 
-def monitor_option(argv, options):
+def monitor_option(argv, options, args=None):
     """An unknown `--monitor` stops here with the monitor list, before the instance guard, adb, USB or the goggles
     (t2-w r1 M1): a typo must not cost the goggles a service-mode cycle. The check is the sender's own
     (`autotune.resolve_monitor` via `eyepiece_pc._autotune_monitor`). No monitor list (autotune missing, other OS,
-    DXGI failed): nothing is decided here, the sender keeps its own lookup."""
+    DXGI failed): nothing is decided here, the sender keeps its own lookup. `args` = `sender_args(...)`: the
+    value checked is the one the sender's argparse took (t2-w r2 M1)."""
     if any(f in argv for f in NOT_STREAMING):
         return                           # no picture session: the report path resolves the monitor itself
-    text = next((o.partition('=')[2] for o in options if o.partition('=')[0] == '--monitor'), None)
-    if text is None or not text.strip():
+    if args is not None:
+        text = args.monitor
+    else:
+        text = ([o.partition('=')[2] for o in options if o.partition('=')[0] == '--monitor'] or [None])[-1]
+    if text is None or not str(text).strip():
         return
     try:
         import autotune
@@ -313,7 +366,7 @@ def check_argv(argv):
         if a in VALUE_FLAGS:
             k += 2
             continue
-        if a not in FLAGS and not (a.startswith(STREAM_PREFIXES) and '=' in a):
+        if a not in FLAGS and not stream_name(a):
             return a
         k += 1
     return None
@@ -1055,7 +1108,8 @@ def main():
         return
     options = stream_options(argv)       # a missing value stops here, before anything is started
     probe = latprobe_options(argv, options)   # contract 14: a wrong probe value stops here too
-    monitor_option(argv, options)        # t2-w r1 M1: an unknown --monitor stops here, before the goggles
+    checked = sender_args(argv, options)   # t2-w r2 M1: the sender's own parse, before the goggles
+    monitor_option(argv, options, checked)   # t2-w r1 M1: an unknown --monitor stops here, before the goggles
     if any(f in argv for f in REPORT_FLAGS):   # contract 9: no USB, no adb, no goggles, no elevation
         if '--tune-full' in argv:        # it starts measuring ffmpeg runs: one copy per PC first
             take_instance_guard(argv)
