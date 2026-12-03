@@ -15,11 +15,11 @@ Updated: 2026-12-03, version 1.3.2 (released 2026-12-03); 1.3.1 and 1.3.0 releas
 
 This branch is not a release. What it holds and what was checked on real Goggles 3 (report: [train-2-g8.md](wip/train-2-g8.md)):
 
-- Automatic choice of capture and encoder, with `--monitor` and `--fps`: works for a 60 s picture on one PC; a 300 s run was not confirmed (the goggles stopped answering after about two minutes, cause not known). A bad `--monitor` is refused before the goggles are touched (checked).
+- Automatic choice of capture and encoder, with `--monitor` and `--fps`: works on one PC in a 60 s and a 300 s picture run (an earlier 300 s run ended when the cable was pulled by hand). A bad `--monitor` is refused before the goggles are touched (checked).
 - Latency probe `--latprobe`: works, one 60 s measurement run on one PC.
 - 360 player `--play360`: written and tested without goggles, not confirmed on the goggles.
 - Goggles 3 reached through DJI's own USB driver (when DJI Assistant 2 installed it), with no USB setup request: it worked once in a live start; later runs found the goggles already in service mode.
-- Not seen by a person or a camera: the picture in the eyepiece. Not checked: starting from power-off, other firmware, other goggles.
+- The picture in the eyepiece was confirmed by a camera during the 300 s run. Not checked: a start with nothing installed on the goggles, other firmware, other goggles.
 
 ## What 1.3.2 changes
 

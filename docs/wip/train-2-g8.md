@@ -1,5 +1,7 @@
 # Train 2 G8/G9: live check on the Goggles 3 without a person, 2026-12-03
 
+> **Update 17:42:** the second `long` run is `GO` and a camera confirmed the picture in the eyepiece; see the addendum at the end. The verdict below was written before it.
+
 **Verdict.** The 300 s run (`long`) is `STOP`, not `GO`: the 300 s run is not confirmed. Reason, quoted from
 `live/long/result.txt` (17:13:07): `STOP link lost: "The connection to the goggles ended (the goggles stopped
 answering (connection closed))."`. The picture ran about 108 s (READY 17:11:04, Ctrl+C by the tool 17:12:52), then the
@@ -134,3 +136,55 @@ day's first start.
   Goggles 2, N3; AMD and Intel-only PCs.
 - The built exe was not used for the live run: the program ran from the source tree with the shipped ffmpeg per the
   lead.
+
+## Addendum, 17:35-17:42: second `long` run and the camera check
+
+**Verdict after the addendum: on Goggles 3 the checks `refuse-monitor`, `short` (60 s), `latprobe` (G9) and `long`
+(300 s) are `GO`, and a camera confirmed the picture in the eyepiece. The parts listed under "Still not verified"
+stay "not confirmed on the goggles".**
+
+- **Why the first `long` run lost the goggles at 17:12:52.** The owner unplugged the goggles to put them in front
+  of the camera (his message at about 17:15; later: the goggles were off, he plugged the cable in and switched
+  them on). So that run shows the program's reaction to a cable pulled by hand: the calm "connection ended" line,
+  a clean exit on Ctrl+C, rc 0. Its evidence moved to
+  `U:/Temp/goggles-video/train-2/live-attempts/long-1710-link-lost/` (the paths `live/long/` above mean that
+  folder now).
+- **Windows did not enumerate the goggles after the re-plug.** Device Manager showed `Unknown USB Device (Device
+  Descriptor Request Failed)` (`USB\VID_0000&PID_0002`, port 4; attempts at about 17:16 and 17:29:24). The
+  sequence before it: cable in while the goggles were off, then power on. Restarting the failed node and a
+  rescan did not help; restarting the parent USB root hub did (`C:/dev/ggl-wt/lead-tools/usb_port_reset.ps1`, log
+  `C:/dev/ggl-wt/review-t2/usb-reset-16.log`, 17:33-17:35; the Windows administrator prompt was approved by the
+  owner). The goggles came back as `Goggles3-<serial>` on port 4 with the serial-based instance id. The cable was
+  not touched. Nothing was sent to the goggles by that script (PnP operations on the PC only).
+- **Second `long` run, 17:35:38-17:41:42**, head `880e07f` (the code of `0bcca66`, documents only on top), evidence
+  `U:/Temp/goggles-video/train-2/live/long/`: `GO`.
+  The goggles had been power-cycled by the owner, so this start went the whole way from the normal mode:
+  - `USB link: libusb0_device.dll (dji layout); interfaces: 3 ff/43/01 eps=['0x03', '0x84']; 4 ff/43/01 eps=['0x04', '0x85']; 5 ff/43/01 eps=['0x05', '0x86']; 6 ff/43/01 eps=['0x06', '0`
+  - `DJI Goggles 3, firmware 01.00.1400 - turning on service mode (temporary, until the goggles are switched off)...`
+  - `handshake ok (libusb0_device.dll iface 4) device zv902 fw 01.00.1400`
+  - `natartos_watchdog.sh: already on the goggles, unchanged`
+  - `natartos_loader.so: already on the goggles, unchanged`
+  - `hook_overlay.so: already on the goggles, unchanged`
+  Facts of `result.txt`: `shown` 35 -> 15811, `dispout` pushed 15600
+  returned 15598, display drops 0, late-dropped max 0,
+  `rx` 33.0-88.5 fps, send avg at the end 53.2 fps (ffplay
+  pattern on the screen, as in `short`), `push_errors_1001` 5, GPU max 82 C,
+  stats lines 100, clean stop after the tool's Ctrl+C, rc 0,
+  `SELinux state at 0x17B6648 reads enforcing; nothing written`. `state-after.txt`: `/vendor` mounted `ro`; nodes `usbser`, `WINUSB` (ADB interface),
+  parent `usbccgp`; the tool's own `getenforce` over adb is refused without root (the program's line above is the
+  SELinux proof).
+- **Camera check** (GoPro HERO13 over USB, tool `U:/Temp/goggles-video/camcheck/`, journal `journal.jsonl`; the
+  laptop screen shows a checkerboard that toggles at irregular intervals for 8 s, the camera films the laptop
+  screen and the eyepiece together):
+  - during the stream, 17:37:04, label `g3-live`: `EYEPIECE FOLLOWS SCREEN: yes eye_frac=0.996
+    eye_median_corr=0.992 lag_ms=67 screen_toggles=17 screen_pc1=0.997 frames=240`;
+  - after the stop, 17:42, label `g3-after-stop`: `EYEPIECE FOLLOWS SCREEN: no eye_frac=0.0 screen_toggles=17`.
+  This is the first confirmation by a camera that the eyepiece of Goggles 3 repeats the PC screen while the
+  stream runs and does not after the stop. `lag_ms` is what the camera sees in 33 ms steps; it is not a latency
+  figure for people. After the hub restart the camera refused the shutter (HTTP 500) until wired USB control was
+  switched off and on again.
+- **Still not verified:** a start with nothing installed on the goggles (the receiver files were already there);
+  `--play360` on the goggles; valid `--monitor` / `--fps` values; a second DJI device on USB; other firmware than
+  01.00.1400; Integra, Goggles 2, N3; AMD and Intel-only PCs; the built exe in a live run (the program ran from
+  the source tree with the ffmpeg the installer ships); which driver carried the USB link in this run if no line
+  above names it.
