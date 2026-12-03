@@ -1,25 +1,30 @@
 # Status
 
-Updated: 2026-12-03, version 1.3.2 (released 2026-12-03); 1.3.1 and 1.3.0 released 2026-12-02.
+Updated: 2026-12-03, version 1.4.0 (not released yet); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
-**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.3.2.exe`, does everything and needs nothing else installed. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (89 per second sent on average in a 640 s check at the 100 target), with head tracking forwarded to opentrack. One file, `ShramkoGogglesLink-Setup-1.4.0.exe`, does everything and needs nothing else installed. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
 
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
 **DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. The Integra / Goggles 2 path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
 
-## On branch train-2, not released
+## What 1.4.0 changes
 
-This branch is not a release. What it holds and what was checked on real Goggles 3 (report: [train-2-g8.md](wip/train-2-g8.md)):
+Full list: [release notes](releases/1.4.0.md). What was run on real Goggles 3 (firmware 01.00.1400, one unit): [train-2-g8.md](wip/train-2-g8.md). Everything not named there is "not confirmed on the goggles".
 
-- Automatic choice of capture and encoder, with `--monitor` and `--fps`: works on one PC in a 60 s and a 300 s picture run (an earlier 300 s run ended when the cable was pulled by hand). A bad `--monitor` is refused before the goggles are touched (checked).
-- Latency probe `--latprobe`: works, one 60 s measurement run on one PC.
-- 360 player `--play360`: written and tested without goggles, not confirmed on the goggles.
-- Goggles 3 reached through DJI's own USB driver (when DJI Assistant 2 installed it), with no USB setup request: it worked once in a live start; later runs found the goggles already in service mode.
-- The picture in the eyepiece was confirmed by a camera during the 300 s run. Not checked: a start with nothing installed on the goggles, other firmware, other goggles.
+- Automatic choice of capture and encoder, with `--monitor` and `--fps`: works on one PC in a 60 s and two 300 s picture runs (the first 300 s run ended when the owner pulled the cable by hand, the second one ran to the end). A bad `--monitor` is refused before the goggles are touched (checked).
+- Latency probe `--latprobe`: works, one 60 s measurement run on one PC. No number is quoted here.
+- 360 player `--play360`: written and tested without goggles.
+<!-- LEAD: play360 live -->
+  Not yet confirmed on the goggles.
+- Goggles 3 reached through DJI's own USB driver `libusb0_device` when it is already installed (DJI Assistant 2 installs it), with no USB setup request and no Windows administrator prompt. It worked in the second 300 s run, which started from power-cycled goggles and went the whole way from the normal mode.
+- The picture in the eyepiece was confirmed by a camera during the second 300 s run.
+- Stop text: if the goggles do not answer after this session changed something on them, the program now asks to switch the goggles off and on and does not say "nothing was changed" (tests; the cable-pull case was not run live with this text).
+- A receiver from an earlier run that is still alive is stopped before `/vendor` is opened for writing (tests; not run live).
+- Not changed: the code that installs the receiver files on the goggles (`git diff` of `orchestrator/deploy_goggles3.py` and `goggles-mods` against 1.3.2 is empty). The 1.3.2 watchdog change stays.
 
 ## What 1.3.2 changes
 
@@ -115,16 +120,25 @@ The messages for states that cannot be produced on a desk are checked with made-
 ## Not verified, said plainly
 
 - 1.3.0 was checked live only on firmware 01.00.1400. Other firmware is not verified with 1.3.0 (01.00.1300 was reported working with 1.2.0 by a user).
-- A pulled cable and a sleeping PC were not tried on real goggles; they fall under the same watchdog rule as the killed and suspended program, which were tried.
+- A sleeping PC was not tried on real goggles. A pulled cable was tried once during the 1.4.0 checks (the owner pulled it by hand): the program ended with the calm "connection ended" line and exit code 0; what the goggles showed afterwards was not read.
 - Refusal of other models (Integra, Goggles 2, N3) was not run on real goggles of those models; the Integra was only listed and left alone on the same USB.
-- A case where the goggles are started from stock mode after a power cycle was not run.
+- Starting from stock mode after a power cycle: not run in the 1.3.0 checks; run once in the 1.4.0 checks (second 300 s run, the owner had power-cycled the goggles).
 - AMD (`h264_amf`) and Intel (`h264_qsv`) encoders were not run in the 1.3.0 checks.
 - Windows versions other than the one used on the test laptop.
 - Latency is not measured.
+- 1.4.0, checked live only on firmware 01.00.1400 and on one Goggles 3. Not run on the goggles for 1.4.0: `--play360`, valid `--monitor` and `--fps` values (only the refusal of a bad `--monitor`), `--preset`, `--tune-full`, a second DJI device on USB, AMD and Intel-only PCs, other firmware.
+- The built installer was not used for the live run: the program ran from the source tree.
+- A first install on goggles that have no receiver files was not run for 1.4.0. In the second 300 s run the three receiver files were already on the goggles ("unchanged"). The install code is the one of 1.3.2.
+- The start from power-off with the new USB path was run once (second 300 s run); a pulled cable with the new stop text was not.
+<!-- LEAD: H8 -->
+- On some Goggles 3 the receiver setup fails (issues #71, #79, #85, #87). 1.4.0 does not change that. Open, in work.
+<!-- LEAD: simulators -->
+- Known problem, issue #76: users report that the Goggles 3 stopped responding until a restart when a simulator (Liftoff, Uncrashed, FPV Logic) was started while the stream ran. The cause is not established and 1.4.0 does not address it. We did not start a simulator during a stream in our own checks.
+
 
 ## What changes on the PC and on the goggles
 
-PC: nothing is installed. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.3.2.exe --restore-usb` gives the interface back to its previous driver; installing DJI Assistant 2 later also takes the interface back.
+PC: nothing is installed. Goggles 3 now also work through the DJI driver `libusb0_device` when it is already installed (for example by DJI Assistant 2), without a USB setup step. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.4.0.exe --restore-usb` gives the interface back to its previous driver; installing DJI Assistant 2 later also takes the interface back.
 
 Goggles: service mode (ADB, root) lasts until the goggles are switched off; SELinux is set back to enforcing when the program stops and at `--uninstall`, or the recovery steps are printed. The receiver files are copied to `/vendor/natartos/` (the `/system` partition is never written); they stay there after a reboot but are only started by this program.
 
