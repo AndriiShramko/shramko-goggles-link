@@ -59,6 +59,21 @@ def _guid(a, b, c, *d):
 
 
 IID_FACTORY1 = _guid(0x770AAE78, 0xF26F, 0x4DBA, 0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87)
+IID_DXGI_DEVICE = _guid(0x54EC77FA, 0x1377, 0x44E6, 0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C)
+
+
+def _driver_version(ad):
+    """User-mode driver version of the adapter ("31.0.101.5186"), from IDXGIAdapter::CheckInterfaceSupport."""
+    v = ctypes.c_longlong()
+    try:
+        hr = _vcall(ad, 9, ctypes.POINTER(type(IID_DXGI_DEVICE)), ctypes.POINTER(ctypes.c_longlong))(
+            ctypes.byref(IID_DXGI_DEVICE), ctypes.byref(v))
+    except OSError:
+        return ''
+    if hr != 0:
+        return ''
+    n = v.value & 0xFFFFFFFFFFFFFFFF
+    return '%d.%d.%d.%d' % (n >> 48, (n >> 32) & 0xFFFF, (n >> 16) & 0xFFFF, n & 0xFFFF)
 
 
 class _AdapterDesc1(ctypes.Structure):
@@ -187,7 +202,8 @@ class RealDxgi:
                 _release(op)
             j += 1
         return {'name': desc.Description, 'vendor_id': desc.VendorId, 'luid': [desc.LuidHigh, desc.LuidLow],
-                'dedicated_bytes': desc.DedicatedVideoMemory, 'flags': desc.Flags, 'outputs': outputs}
+                'dedicated_bytes': desc.DedicatedVideoMemory, 'flags': desc.Flags, 'outputs': outputs,
+                'driver': _driver_version(ad)}
 
 
 def _shape_dxgi(raw):
@@ -204,7 +220,7 @@ def _shape_dxgi(raw):
                          'vendor': _vendor(a['vendor_id']), 'luid': '%08x:%08x' % (high & 0xFFFFFFFF, low),
                          'dedicated_mb': a.get('dedicated_bytes', 0) // (1024 * 1024),
                          'software': bool(a.get('flags', 0) & 2) or a['vendor_id'] == 0x1414,
-                         'temp_c': None, 'outputs': outs})
+                         'temp_c': None, 'driver': a.get('driver') or '', 'outputs': outs})
     return adapters
 
 

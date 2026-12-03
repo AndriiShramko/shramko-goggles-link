@@ -31,6 +31,7 @@ class Options:
     keyframe_s: Optional[int] = None
     encoder: Optional[str] = None
     capture: Optional[str] = None
+    tune_full: bool = False         # --tune-full: measure the latency of every candidate (marker strip)
     notes: List[str] = field(default_factory=list, compare=False)
 
     @property
@@ -315,3 +316,355 @@ def explain(analysis, probe_results, selected=None):
         msgs.append('The chosen monitor is drawn by %s but encoding runs on %s, so every frame is copied '
                     'between the two GPUs (two extra copies).' % (mon.get('adapter'), enc_ad['name']))
     return msgs
+
+
+# ---- choice by measurement (stage 4, contract 8) -----------------------------------------------------
+#
+# Start budget (decision, stage 4): a normal start runs no measuring ffmpeg of its own. It costs
+# `analyse()` (DXGI, 2 s budget) and one small file read (the cache); the sender's lazy open probe of the
+# first plan pair is its only ffmpeg start. Measuring runs only with `--tune-full` or when the caller
+# passes `probe=`: QUICK_PROBE_S per candidate, all candidates inside QUICK_BUDGET_S = 6 s (a candidate
+# that would end past the budget is not probed). 1.5 s gives 150 AUs at 100 fps and at least one IDR at
+# keyframe_s 1; the recon's 3 s per candidate would be 9 s for three candidates, over the 6 s target.
+# Results are cached, so every later start picks by measurement at no cost.
+#
+# Cache key (decision): adapter vendor id + name + driver version (non-software adapters), the monitor
+# (name, size, refresh) and the ffmpeg identity (file name, size, mtime: no process start). LUIDs are NOT
+# in the key although the plan named them: Windows assigns adapter LUIDs per boot, so a LUID key would
+# lose the `--tune-full` result at every restart. The cache lives behind `load_cache`/`save_cache` until
+# stage 8 moves it into settings.json.
+
+QUICK_PROBE_S = 1.5
+QUICK_BUDGET_S = 6.0
+TUNE_FULL_S = 5
+SOFTWARE_FPS = 50
+KEEP_FPS = 95              # "keeps 100 fps": a measured AU rate at or above this
+CACHE_SCHEMA = 1
+ENCODER_OF = dict(_VENDOR_ENCODER)
+# encoder preset per plan preset (exposed for the sender's encoder command; not applied by t2-a yet)
+ENCODER_PRESET = {'latency': {'h264_nvenc': 'p1 ull', 'h264_qsv': 'low_delay_brc'},
+                  'fps': {},
+                  'quality': {'h264_nvenc': 'p4'}}
+
+
+@dataclass
+class Plan:
+    """Contract 8. `pipelines` is the ordered `capture_base.Pipeline` list the sender walks."""
+    preset: str
+    pipelines: list
+    fps: int
+    mbit: float
+    vbv_frames: int
+    keyframe_s: int
+    messages: List[str] = field(default_factory=list)
+    encoder_preset: dict = field(default_factory=dict)
+    source: str = 'static'          # 'static' | 'probe' | 'cache'
+    measurements: dict = field(default_factory=dict)
+    cache_key: str = ''
+
+    def step_down(self, stats):
+        """Stage 6 policy (fps, then bitrate). Until it lands: never steps."""
+        return None
+
+    def step_up(self, stats):
+        return None
+
+    def to_dict(self):
+        from dataclasses import asdict
+        return asdict(self)
+
+
+def _pkey(p):
+    """Stable key of a pipeline in measurements and the cache (no LUID, no monitor: those are in the key)."""
+    return '%s|%s|%s' % (p.capture, p.scale, p.encoder)
+
+
+def _hw(analysis):
+    return [a for a in (analysis or {}).get('adapters') or ()
+            if not a.get('software') and a.get('vendor') in ENCODER_OF]
+
+
+def topology(analysis, monitor=None):
+    """{'monitor', 'owner' (adapter drawing that monitor), 'game' (the GPU a game runs on), 'hybrid'}."""
+    try:
+        m = resolve_monitor(analysis or {}, monitor)
+    except MonitorNotFound:
+        m = None                     # the sender reports an unknown monitor itself (exit 2)
+    adapters = _hw(analysis)
+    owner = next((a for a in adapters if m is not None and a.get('index') == m.get('adapter_index')), None)
+    discrete = [a for a in adapters if a.get('vendor') in ('nvidia', 'amd')]
+    game = next((a for a in discrete if a is not owner), None)
+    if game is None and owner is not None and owner.get('vendor') in ('nvidia', 'amd'):
+        game = owner
+    hybrid = bool(owner and owner.get('vendor') == 'intel' and any(not a.get('outputs') for a in discrete))
+    return {'monitor': m, 'owner': owner, 'game': game, 'hybrid': hybrid}
+
+
+def candidates(analysis, options=None):
+    """Static order: owner encoder zero-copy -> other GPUs with owner-side scale -> x264 at 50 fps.
+
+    Windows only; other systems return [] (the sender keeps its own order). A manual encoder or capture
+    keeps only the matching candidates (a capture other than ddagrab has no GPU scale: CPU path)."""
+    from capture_base import SCALE_CPU, SCALE_GPU, SCALE_OWNER, Pipeline
+    o = options or Options()
+    if (analysis or {}).get('platform', 'windows') != 'windows':
+        return []
+    t = topology(analysis, o.monitor)
+    m = t['monitor'] or {}
+    idx = int(m.get('ddagrab_output_idx', m.get('output_index')) or 0)
+    owner = t['owner']
+    out = []
+    if owner is not None:
+        out.append(Pipeline('ddagrab', SCALE_GPU, ENCODER_OF[owner['vendor']], owner.get('luid') or '', idx))
+        for a in _hw(analysis):
+            enc = ENCODER_OF[a['vendor']]
+            if a is owner or any(p.encoder == enc for p in out):
+                continue
+            out.append(Pipeline('ddagrab', SCALE_OWNER + owner['vendor'], enc, a.get('luid') or '', idx))
+    out.append(Pipeline('ddagrab', SCALE_CPU, 'libx264', '', idx))
+    if o.capture and o.capture != 'ddagrab':
+        seen, cpu = set(), []
+        for p in out:
+            if p.encoder not in seen:
+                seen.add(p.encoder)
+                cpu.append(Pipeline(o.capture, SCALE_CPU, p.encoder, p.adapter_luid, idx))
+        out = cpu
+    if o.encoder:
+        out = [p for p in out if p.encoder == o.encoder] or [Pipeline(o.capture or 'ddagrab', SCALE_CPU,
+                                                                     o.encoder, '', idx)]
+    return out
+
+
+def _on_game(p, t):
+    g = t['game']
+    return bool(g) and p.encoder != 'libx264' and p.encoder == ENCODER_OF.get(g.get('vendor'))
+
+
+def order(cands, preset, t, measured=None):
+    """Sort candidates by the preset's rule; without measurements the static rule of each preset.
+
+    latency: lowest measured latency p95 (`--tune-full`), unknown after known, else the static order;
+    fps: not on the game's GPU first, then the highest AU rate; quality: keeps 100 fps first, NVENC (p4)
+    first, then the highest AU rate. Candidates that failed to open go last; x264 is always last."""
+    measured = measured or {}
+    inf = float('inf')
+
+    def key(item):
+        i, p = item
+        r = measured.get(_pkey(p)) or {}
+        failed = r.get('ok') is False
+        x264 = p.encoder == 'libx264'
+        rate = r.get('au_fps') or 0
+        if preset == 'latency':
+            lat = r.get('lat_p95_ms')
+            return (failed, x264, lat if lat is not None else inf, i)
+        if preset == 'quality':
+            keeps = rate >= KEEP_FPS if r else True
+            return (failed, x264, not keeps, p.encoder != 'h264_nvenc', -rate, i)
+        return (failed, x264, _on_game(p, t), -rate, i)
+    return [p for _, p in sorted(enumerate(cands), key=key)]
+
+
+def ffmpeg_identity(ffmpeg):
+    """'ffmpeg.exe:<size>:<mtime>' of the ffmpeg in use; '' when unknown. No process is started."""
+    import os
+    try:
+        st = os.stat(ffmpeg)
+        return '%s:%d:%d' % (os.path.basename(str(ffmpeg)).lower(), st.st_size, int(st.st_mtime))
+    except (OSError, TypeError, ValueError):
+        return ''
+
+
+def _find_ffmpeg():
+    import shutil
+    import sys
+    for name in ('eyepiece_pc', '__main__'):
+        fn = getattr(sys.modules.get(name), 'find_ffmpeg', None)
+        if fn is not None:
+            try:
+                return fn(None)
+            except (SystemExit, Exception):
+                return None
+    return shutil.which('ffmpeg')
+
+
+def cache_key(analysis, monitor=None, ffmpeg_id=''):
+    import hashlib
+    import json
+    m = topology(analysis, monitor)['monitor'] or {}
+    parts = {'adapters': [[a.get('vendor_id'), a.get('name'), a.get('driver') or ''] for a in _hw(analysis)],
+             'monitor': [m.get('name'), m.get('width'), m.get('height'), m.get('refresh_hz')],
+             'ffmpeg': ffmpeg_id or ''}
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode('utf-8')).hexdigest()[:20]
+
+
+def cache_path():
+    """Where the tuning cache lives until stage 8 merges it into settings.json."""
+    import os
+    import sys
+    from pathlib import Path
+    if sys.platform == 'win32':
+        base = Path(os.environ.get('APPDATA') or Path.home()) / 'ShramkoGogglesLink'
+    elif sys.platform == 'darwin':
+        base = Path.home() / 'Library' / 'Application Support' / 'ShramkoGogglesLink'
+    else:
+        base = Path.home() / '.config' / 'shramko-goggles-link'
+    return base / 'tuning-cache.json'
+
+
+def load_cache(path=None):
+    """{'schema': 1, 'entries': {key: {...}}}; a missing, corrupt or other-schema file -> empty cache."""
+    import json
+    empty = {'schema': CACHE_SCHEMA, 'entries': {}}
+    try:
+        with open(path or cache_path(), encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(data, dict) or data.get('schema') != CACHE_SCHEMA or not isinstance(data.get('entries'), dict):
+        return empty
+    return data
+
+
+def save_cache(cache, path=None):
+    """Atomic write (temp file + replace). Returns False instead of raising."""
+    import json
+    import os
+    from pathlib import Path
+    p = Path(path or cache_path())
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + '.tmp')
+        tmp.write_text(json.dumps(cache, indent=1, sort_keys=True), encoding='utf-8')
+        os.replace(tmp, p)
+        return True
+    except OSError:
+        return False
+
+
+def quick_probe(cands, probe, seconds=QUICK_PROBE_S, budget=QUICK_BUDGET_S, clock=None):
+    """Run `probe(pipeline, seconds) -> {ok, au_fps, cpu_ms_per_frame, largest_idr, gpu_temp_c, error}`
+    on each candidate while the whole run stays inside `budget`; returns {pipeline key: result}."""
+    import time
+    clock = clock or time.monotonic
+    t0 = clock()
+    out = {}
+    for p in cands:
+        if clock() - t0 + seconds > budget:
+            break
+        try:
+            r = dict(probe(p, seconds) or {})
+        except Exception as e:   # one failing candidate never stops the plan
+            r = {'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}
+        r.setdefault('ok', bool(r.get('au_fps')))
+        out[_pkey(p)] = r
+    return out
+
+
+def latprobe_measure(ffmpeg, fps, mbit, keyframe_s):
+    """The real `--tune-full` measure: t2-c's `latprobe.measure(command, seconds, target='fake')`."""
+    def measure(pipeline, seconds=TUNE_FULL_S, target='fake'):
+        import sys
+        from pathlib import Path
+        tools = Path(__file__).resolve().parent.parent / 'tools' / 'latprobe'
+        if str(tools) not in sys.path:
+            sys.path.insert(0, str(tools))
+        import latprobe
+        from capture_win import WindowsBackend
+        rate = SOFTWARE_FPS if pipeline.encoder == 'libx264' else fps
+        cmd = WindowsBackend().command(pipeline, dict(ffmpeg=ffmpeg, fps=rate, mbit=mbit, keyframe_s=keyframe_s))
+        return latprobe.measure(cmd, seconds=seconds, target=target, fps=rate, ffmpeg=ffmpeg)
+    return measure
+
+
+def tune_full(cands, measure, measured=None, seconds=TUNE_FULL_S):
+    """Latency p95 per candidate (marker strip in the top-left corner: never at a normal start)."""
+    out = {k: dict(v) for k, v in (measured or {}).items()}
+    for p in cands:
+        r = out.setdefault(_pkey(p), {})
+        if r.get('ok') is False:
+            continue                 # did not open in the quick probe
+        try:
+            res = measure(p, seconds=seconds, target='fake') or {}
+            a = res.get('A') or {}
+            r['lat_p95_ms'] = a.get('p95')
+            r['ok'] = a.get('p95') is not None
+            for k in ('au_fps', 'send_fps', 'fps'):
+                if res.get(k) and not r.get('au_fps'):
+                    r['au_fps'] = res[k]
+        except Exception as e:
+            r.update(ok=False, error='%s: %s' % (type(e).__name__, str(e)[:200]))
+    return out
+
+
+def _probe_results(measured, cands):
+    """Per encoder {ok, error} for `explain` (best entry of that encoder)."""
+    res = {}
+    for p in cands:
+        r = measured.get(_pkey(p))
+        if r is None or p.encoder == 'libx264':
+            continue
+        if res.get(p.encoder, {}).get('ok'):
+            continue
+        res[p.encoder] = {'ok': bool(r.get('ok')), 'error': r.get('error') or ''}
+    return res
+
+
+def plan(analysis, options=None, probe=None, measure=None, cache=None, cache_file=None, ffmpeg=None,
+         clock=None):
+    """Contract 8: the ordered pipelines and the encoder numbers for this PC and preset.
+
+    A cache hit (same adapters, drivers, monitor, ffmpeg) skips every probe. Otherwise `probe` (if given)
+    measures inside QUICK_BUDGET_S, and `options.tune_full` adds the latency of each candidate through
+    `measure` (default: `latprobe.measure`, target fake); measured results are written to the cache.
+    Without measurements the preset's static order is used."""
+    o = options or Options()
+    analysis = analysis or {}
+    t = topology(analysis, o.monitor)
+    lim = limits(o, hybrid=t['hybrid'])
+    preset = lim.preset
+    cands = candidates(analysis, o)
+    if ffmpeg is None and (o.tune_full or probe is not None or cache is None):
+        ffmpeg = _find_ffmpeg()
+    key = cache_key(analysis, o.monitor, ffmpeg_identity(ffmpeg))
+    if cache is None:
+        cache = load_cache(cache_file)
+    entry = (cache.get('entries') or {}).get(key) if not o.tune_full else None
+    measured, source = {}, 'static'
+    if entry and entry.get('measurements'):
+        measured, source = entry['measurements'], 'cache'
+    elif cands and (probe is not None or o.tune_full):
+        if probe is not None:
+            measured = quick_probe(cands, probe, clock=clock)
+        if o.tune_full:
+            measured = tune_full(cands, measure or latprobe_measure(ffmpeg, lim.fps, lim.mbit, lim.keyframe_s),
+                                 measured)
+        source = 'probe'
+        cache.setdefault('schema', CACHE_SCHEMA)
+        cache.setdefault('entries', {})[key] = {'measurements': measured, 'mbit': lim.mbit}
+        save_cache(cache, cache_file)
+
+    ordered = order(cands, preset, t, measured)
+    fps, mbit = lim.fps, lim.mbit
+    first = ordered[0] if ordered else None
+    r = measured.get(_pkey(first)) if first is not None else None
+    if first is not None and first.encoder == 'libx264':
+        fps = min(fps, SOFTWARE_FPS)
+    elif r and preset == 'fps' and not o.fps and (r.get('au_fps') or 0) < KEEP_FPS and r.get('ok'):
+        fps = SOFTWARE_FPS                       # "100, 50 when short"
+    if r and r.get('largest_idr'):
+        probed = (entry or {}).get('mbit') or lim.mbit
+        mbit = fit_start_bitrate(mbit, lambda rate: r['largest_idr'] * rate / probed)
+
+    msgs = list(lim.notes)
+    selected = {'encoder': first.encoder, 'monitor': (t['monitor'] or {}).get('index')} if first else None
+    msgs += explain(analysis, _probe_results(measured, cands), selected)
+    if first is not None:
+        how = {'static': 'fixed order; `--tune-full` measures this PC', 'probe': 'measured now',
+               'cache': 'measured earlier on this PC'}[source]
+        msgs.append('Automatic tuning: %s preset, %d fps %g Mbit/s, first try %s (%s).'
+                    % (preset, fps, round(mbit, 1), first.encoder, how))
+    return Plan(preset=preset, pipelines=ordered, fps=int(fps), mbit=round(mbit, 2), vbv_frames=lim.vbv_frames,
+                keyframe_s=lim.keyframe_s, messages=msgs,
+                encoder_preset=dict(ENCODER_PRESET.get(preset, {})), source=source, measurements=measured,
+                cache_key=key)
