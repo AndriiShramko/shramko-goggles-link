@@ -125,6 +125,59 @@ def test_latprobe_run_ends_after_the_seconds_and_fills_the_run_dir(monkeypatch, 
     assert res['B']['n'] > 50 and -5 < res['B']['p50'] < 100, res['B']
 
 
+def test_monitor_option_is_the_captured_ddagrab_output(monkeypatch, tmp_path):
+    """--monitor 2 -> the ffmpeg command of the session grabs ddagrab output_idx=2 (review a3-r1 finding 3)."""
+    pics = [picture(10 * k, k % 100 == 0) for k in range(300)]
+    head = flv_header()
+    src = tmp_path / 'out.flv'
+    src.write_bytes(head + b''.join(pics))
+    script = tmp_path / 'fake_ffmpeg.py'
+    script.write_text(FAKE_FFMPEG)
+    real = e.encoder_command
+    cmds = []
+
+    def wrapped(*a, **k):
+        cmds.append(real(*a, **k))
+        return [sys.executable, str(script), str(src), str(len(head)), str(len(pics[0]))]
+    monkeypatch.setitem(sys.modules, 'autotune', None)                # no plan: --monitor alone decides
+    monkeypatch.setattr(e, 'find_ffmpeg', lambda *a: 'ffmpeg')
+    monkeypatch.setattr(e, 'working_pipelines', lambda *a, **k: iter([('ddagrab', 'h264_qsv')]))
+    monkeypatch.setattr(e, 'encoder_command', wrapped)
+    monkeypatch.setattr(e, 'FRESH_PERIODS', 1000)
+    rx = Goggles()
+    args = e.parse_args(['--port', str(rx.port), '--opentrack-port', '0', '--quiet', '--idle-minutes', '0',
+                         '--blind-seconds', '1000000', '--monitor', '2',
+                         '--latprobe', '1', '--latprobe-dir', str(tmp_path / 'run')])
+    args.on_stats = lambda s: None
+    e.run(args, log=lambda s: None)
+    grabs = [a for c in cmds for a in c if 'ddagrab=' in a]
+    assert grabs and all('output_idx=2:' in g for g in grabs), grabs
+
+
+def test_monitor_name_and_plan_monitor_resolve_or_say_so():
+    mons = lambda: {'monitors': [{'name': 'DISPLAY1', 'index': 0}, {'name': 'DISPLAY3', 'index': 1}]}  # noqa: E731
+    logs = []
+    a = SimpleNamespace(monitor='display3', display=0)
+    assert e.resolve_monitor(a, logs.append, analyse=mons) == 1 and logs == []
+    a = SimpleNamespace(monitor='HDMI-9', display=0)
+    assert e.resolve_monitor(a, logs.append, analyse=mons) == 0
+    assert len(logs) == 1 and 'HDMI-9' in logs[0] and 'display 0' in logs[0], logs
+
+    def broken():
+        raise RuntimeError('no autotune')
+    logs.clear()
+    assert e.resolve_monitor(SimpleNamespace(monitor='X', display=1), logs.append, analyse=broken) == 1
+    assert len(logs) == 1 and 'not found' in logs[0], logs
+    # no --monitor: the plan pipeline that runs gives the screen
+    plan = SimpleNamespace(pipelines=[SimpleNamespace(capture='ddagrab', encoder='h264_nvenc', monitor=2),
+                                      SimpleNamespace(capture='ddagrab', encoder='h264_qsv', monitor=1)])
+    a = SimpleNamespace(monitor=None, display=0, plan=plan)
+    assert e.plan_display(a, 'ddagrab', 'h264_qsv') == 1 and e.plan_display(a, 'gdigrab', 'libx264') == 0
+    a.monitor = '3'
+    a.display = e.resolve_monitor(a)
+    assert e.plan_display(a, 'ddagrab', 'h264_qsv') == 3
+
+
 def analyze_run_dir(run_dir):
     sys.path.insert(0, str(ROOT / 'tools' / 'latprobe'))
     import analyze

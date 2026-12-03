@@ -1200,6 +1200,58 @@ def ask_step_down(plan, stats, log):
         return None
 
 
+def _field(x, *names):
+    for n in names:
+        v = x.get(n) if isinstance(x, dict) else getattr(x, n, None)
+        if v is not None:
+            return v
+    return None
+
+
+def resolve_monitor(args, log=print, analyse=None):
+    """`--monitor N|NAME` (contract 9) -> the display index to capture (ddagrab output_idx, 0-based).
+
+    A number is the index itself. A name is looked up in autotune's monitor list (`name`, index in
+    `index`/`monitor`/`output_idx`, else the list position). Without `--monitor`, or when the name
+    cannot be resolved, `args.display` stays; the unresolved case says so in one line."""
+    m = getattr(args, 'monitor', None)
+    display = getattr(args, 'display', 0)
+    if m is None:
+        return display
+    text = str(m).strip()
+    if text.isdigit():
+        return int(text)
+    monitors = None
+    try:
+        if analyse is None:
+            import autotune
+            analyse = autotune.analyse
+        analysis = analyse()
+        monitors = _field(analysis, 'monitors')
+    except Exception:  # autotune missing or failing: the line below says which screen is streamed
+        monitors = None
+    for pos, mon in enumerate(monitors or ()):
+        name = _field(mon, 'name', 'device', 'id')
+        if name is not None and str(name).strip().lower() == text.lower():
+            idx = _field(mon, 'index', 'monitor', 'output_idx')
+            return int(idx) if isinstance(idx, int) else pos
+    log('Monitor %r not found%s; streaming display %d instead.'
+        % (text, '' if monitors else ' (no monitor list from autotune)', display))
+    return display
+
+
+def plan_display(args, capture, encoder):
+    """Display for one session: `--monitor` wins; else `Pipeline.monitor` of the plan pipeline that runs."""
+    if getattr(args, 'monitor', None) is None:
+        for p in getattr(getattr(args, 'plan', None), 'pipelines', None) or ():
+            if (getattr(p, 'capture', None), getattr(p, 'encoder', None)) == (capture, encoder):
+                mon = getattr(p, 'monitor', None)
+                if isinstance(mon, int) and not isinstance(mon, bool):
+                    return mon
+                break
+    return args.display
+
+
 def plan_order(pairs, plan):
     """Yield the working (capture, encoder) pairs in the plan's order, probing lazily.
 
@@ -1246,9 +1298,10 @@ def session(args, ffmpeg, capture, encoder, fps):
     # FLV capture stamps count ms from this Unix second; 100000 s back keeps them far from a 0-based
     # tag time (no stamp) and inside the 32-bit FLV millisecond field
     epoch = int(time.time()) - 100000
+    display = plan_display(args, capture, encoder)
 
     def command(fps):
-        return encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
+        return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
                                frames=args.frames, encoder=encoder, capture=capture,
                                zoom=getattr(args, 'zoom', 1.0),
                                x264_threads=getattr(args, 'x264_threads', 1),
@@ -1568,6 +1621,7 @@ def _run(args, log=print):
     log('Choosing how to grab and encode the screen on this PC...')
     failed = {}                # first error per grabber that failed its probe (for the fallback note)
     args.gpu_paths = set()     # GPU encoders whose zero-copy path opened (t2-a stage 3)
+    args.display = resolve_monitor(args, log)       # contract 9: --monitor picks the captured screen
     pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log,
                                   failed=failed, gpu_paths=args.gpu_paths)
     args.plan = load_plan(args, log)    # contract 8 (t2-a stage 7): candidate order and encoder numbers
