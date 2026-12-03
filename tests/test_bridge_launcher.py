@@ -171,12 +171,14 @@ def selfcheck_rig(monkeypatch, tmp_path):
     monkeypatch.setattr(sl.subprocess, 'run', run)
     monkeypatch.setattr(sl, 'absent_text', lambda chosen: 'ABSENT')
     monkeypatch.setattr(bridge, 'selfcheck_lines', lambda d: ['INFO  BRIDGE LINE'])
+    monkeypatch.setattr(sl, 'play360_gl_ready', lambda timeout=None: 'GL OK')   # 1.4.0: one INFO line, no child process here
     return dist
 
 
 OLD_LINES = ['PASS  ffmpeg: ff.exe (encoders: libx264)',
              'PASS  adb: adb.exe (Android Debug Bridge version 1.0.41)',
              'PASS  receiver files for the goggles: {dist}',
+             'INFO  OpenGL for the 360 player: GL OK',
              'INFO  DJI device e3t (USB\\VID_2CA3&PID_0020\\SIM) port Port_#0003.Hub_#0002: interfaces '
              'MI_04=ff/43/01 -> not Goggles 3',
              'ABSENT',
@@ -195,7 +197,7 @@ def test_selfcheck_without_the_flag_prints_the_old_lines(selfcheck_rig, capsys):
 def test_selfcheck_with_the_flag_adds_the_bridge_lines(selfcheck_rig, capsys):
     assert sl.selfcheck(bridge=True) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[4] == 'INFO  BRIDGE LINE' and len(out) == len(OLD_LINES) + 1
+    assert out[5] == 'INFO  BRIDGE LINE' and len(out) == len(OLD_LINES) + 1
 
 
 def test_main_passes_the_flag_to_selfcheck(main_rig, monkeypatch):
