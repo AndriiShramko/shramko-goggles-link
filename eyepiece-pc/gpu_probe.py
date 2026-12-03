@@ -111,6 +111,23 @@ def _mode(device_name):
     return u.from_buffer(buf, 172).value, u.from_buffer(buf, 176).value, (hz if hz > 1 else None)
 
 
+class _DisplayDevice(ctypes.Structure):
+    _fields_ = [('cb', ctypes.c_uint32), ('DeviceName', ctypes.c_wchar * 32),
+                ('DeviceString', ctypes.c_wchar * 128), ('StateFlags', ctypes.c_uint32),
+                ('DeviceID', ctypes.c_wchar * 128), ('DeviceKey', ctypes.c_wchar * 128)]
+
+
+def _label(device_name):
+    """The monitor's own name ("DELL P2422H", often "Generic PnP Monitor") from EnumDisplayDevicesW.
+
+    Only DeviceString is kept: DeviceID and DeviceKey hold instance ids and never leave this function."""
+    dd = _DisplayDevice()
+    dd.cb = ctypes.sizeof(dd)
+    if ctypes.windll.user32.EnumDisplayDevicesW(device_name, 0, ctypes.byref(dd), 0):
+        return dd.DeviceString.strip() or None
+    return None
+
+
 def _is_primary(hmonitor):
     mi = _MonitorInfoEx()
     mi.cbSize = ctypes.sizeof(mi)
@@ -163,7 +180,7 @@ class RealDxgi:
                 rect = [r.left, r.top, r.right, r.bottom]
                 if mode and mode[0] and mode[1]:
                     rect[2], rect[3] = r.left + mode[0], r.top + mode[1]
-                outputs.append({'name': od.DeviceName, 'rect': rect,
+                outputs.append({'name': od.DeviceName, 'rect': rect, 'label': _label(od.DeviceName),
                                 'refresh_hz': mode[2] if mode else None,
                                 'primary': _is_primary(od.Monitor) if od.Monitor else None})
             finally:
@@ -182,7 +199,7 @@ def _shape_dxgi(raw):
             l, t, r, b = o['rect']
             outs.append({'index': j, 'name': o['name'], 'left': l, 'top': t, 'width': r - l,
                          'height': b - t, 'refresh_hz': o.get('refresh_hz'),
-                         'primary': bool(o.get('primary'))})
+                         'primary': bool(o.get('primary')), 'label': o.get('label')})
         adapters.append({'index': i, 'name': a['name'], 'vendor_id': a['vendor_id'],
                          'vendor': _vendor(a['vendor_id']), 'luid': '%08x:%08x' % (high & 0xFFFFFFFF, low),
                          'dedicated_mb': a.get('dedicated_bytes', 0) // (1024 * 1024),

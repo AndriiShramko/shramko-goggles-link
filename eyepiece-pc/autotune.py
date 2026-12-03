@@ -99,3 +99,125 @@ def fit_start_bitrate(mbit, largest_idr_bytes_at, max_steps=20):
             break
         mbit = mbit * 0.9
     return mbit
+
+
+# ---------------------------------------------------------------- monitor choice (stage 2, issue #4)
+#
+# Rule, checked on the test laptop with the bundled ffmpeg 9.1 essentials (2026-12-03, one frame each,
+# `-frames:v 1`): ddagrab enumerates the outputs of the adapter of its D3D11 device only, and `output_idx`
+# is the DXGI output index on that adapter. Without a device the adapter is DXGI adapter 0 (the adapter
+# of the desktop primary). Another adapter is chosen with `-init_hw_device d3d11va=dda:<adapter index>
+# -filter_hw_device dda` in a `-filter_complex` graph (the d3d11va index is the DXGI EnumAdapters
+# order); with `-f lavfi -i ddagrab=...` the filter device is ignored and adapter 0 is used. ffmpeg 9.1
+# has no `adapter=` option on ddagrab. So the DXGI pair (adapter a, output o) -> ddagrab output_idx=o,
+# plus the device arguments when a != 0.
+
+class MonitorNotFound(ValueError):
+    """`--monitor` names no monitor; the message lists the monitors (the caller exits with code 2)."""
+
+
+def _aspect_hint(width, height):
+    """One line for monitors wider than 16:9: how the picture lands in the 1920x1080 goggles."""
+    if not width or not height or width * 9 <= height * 16 * 1.05:
+        return None
+    shown = int(round(WIDTH * height / width / 2.0)) * 2
+    ratio = '21:9' if width * 9 < height * 21 * 1.1 else '%d:9' % round(9.0 * width / height)
+    return '%s shows as %dx%d in the goggles; `--zoom` crops the sides' % (ratio, WIDTH, shown)
+
+
+def ddagrab_target(monitor):
+    """{'adapter': DXGI adapter index, 'output_idx': ddagrab output_idx, 'device_args': [ffmpeg args]}."""
+    a = int(monitor.get('adapter_index') or 0)
+    o = int(monitor.get('output_index') or 0)
+    dev = [] if a == 0 else ['-init_hw_device', 'd3d11va=dda:%d' % a, '-filter_hw_device', 'dda']
+    return {'adapter': a, 'output_idx': o, 'device_args': dev}
+
+
+def _enrich(analysis):
+    labels = {}
+    for a in analysis.get('adapters') or ():
+        for o in a.get('outputs') or ():
+            labels[(a.get('index'), o.get('index'))] = o.get('label')
+    for m in analysis.get('monitors') or ():
+        m.setdefault('label', labels.get((m.get('adapter_index'), m.get('output_index'))))
+        t = ddagrab_target(m)
+        m['ddagrab_adapter'], m['ddagrab_output_idx'] = t['adapter'], t['output_idx']
+        m['hint'] = _aspect_hint(m.get('width'), m.get('height'))
+    return analysis
+
+
+def analyse(**fake_layers):
+    """`gpu_probe.analyze()` plus, per monitor, its label, the ddagrab pair and the aspect hint.
+
+    ``fake_layers`` (platform, dxgi, nvml, runner) go to `gpu_probe.analyze` for tests."""
+    import gpu_probe
+    return _enrich(gpu_probe.analyze(**fake_layers))
+
+
+def default_monitor(monitors):
+    """The primary monitor (Windows does not promise it is output 0); the first one when none says so."""
+    for m in monitors:
+        if m.get('primary'):
+            return m
+    return monitors[0] if monitors else None
+
+
+def monitor_lines(analysis):
+    """`--list-monitors` text: index, size, refresh, adapter, primary; the numbers of the JSON."""
+    lines = []
+    for m in analysis.get('monitors') or ():
+        hz = ('%d Hz' % m['refresh_hz']) if m.get('refresh_hz') else '? Hz'
+        name = m.get('name') or ''
+        if m.get('label'):
+            name += ' (%s)' % m['label']
+        lines.append('%d  %dx%d  %s  %s  %s%s' % (m['index'], m.get('width') or 0, m.get('height') or 0, hz,
+                                                 m.get('adapter') or '?', name,
+                                                 '  primary' if m.get('primary') else ''))
+        if m.get('hint'):
+            lines.append('   %s' % m['hint'])
+    if not lines:
+        lines.append('No monitors found%s' % ((': ' + '; '.join(analysis.get('reasons') or ()))
+                                              if analysis.get('reasons') else ''))
+    return lines
+
+
+def _short(name):
+    n = str(name or '').strip().lower()
+    return n[4:] if n.startswith('\\\\.\\') else n
+
+
+def resolve_monitor(analysis, text=None):
+    """`--monitor N|NAME` -> the monitor dict (with `ddagrab_target`); None -> the primary monitor.
+
+    N is the index of `--list-monitors`. NAME matches the device name (`\\\\.\\DISPLAY2` or `DISPLAY2`)
+    or the monitor's own name, case-insensitive. Unknown -> `MonitorNotFound` listing the monitors."""
+    monitors = list(analysis.get('monitors') or ())
+    if text is None or str(text).strip() == '':
+        m = default_monitor(monitors)
+        if m is None:
+            raise MonitorNotFound('No monitors found.')
+        return m
+    t = str(text).strip()
+    if t.isdigit() and int(t) < len(monitors):
+        return monitors[int(t)]
+    if not t.isdigit():
+        for m in monitors:
+            if _short(t) in (_short(m.get('name')), _short(m.get('label'))):
+                return m
+    raise MonitorNotFound('Monitor %r not found. Monitors:\n%s' % (t, '\n'.join(monitor_lines(analysis))))
+
+
+def start_on_monitor(text, start, analysis=None, out=print):
+    """Resolve `--monitor` first; unknown -> the list, exit code 2, `start` never called.
+
+    Otherwise `start(monitor, target)` runs and its result is returned (one hint line before it)."""
+    if analysis is None:
+        analysis = analyse()
+    try:
+        m = resolve_monitor(analysis, text)
+    except MonitorNotFound as e:
+        out(str(e))
+        return 2
+    if m.get('hint'):
+        out(m['hint'])
+    return start(m, ddagrab_target(m))
