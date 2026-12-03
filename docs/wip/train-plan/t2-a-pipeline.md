@@ -361,10 +361,50 @@ Tests `tests/test_step_down.py` 3 passed: fake autotune + fake ffmpeg + fake rec
 tests (au_framing, latency_stats, capture_backend, sender_stall, capture_fallback, resume_after_pause,
 stream_guard, idle_dim, encoder_command, flvdemux): 67 passed. ruff clean.
 
+## Stage 8 result (2026-12-03, test laptop, G9 fake, 20 s per run, idle and under `scripts/gpuload.py`)
+
+G9 = `tools/latprobe/latprobe.py` `main()` (CLI path, `--target fake --seconds 20`) driven by a scratch wrapper
+(not committed) that binds `encoder_command(gpu_path=True)` / `owner_scale='intel'` (latprobe is t2-c's file and
+builds the Annex-B command; FLV framing is not measured here, so 5d stays open). Load: `gpuload.py 40 --ffmpeg
+<FFmpeg 9.1 full build>` started 6 s before the run (Vulkan libplacebo on the RTX; the PATH ffmpeg has no libplacebo).
+Recorded next to every number: PC CPU load (`Win32_Processor.LoadPercentage`) before/after, python/ffmpeg/node
+process count before, RTX temperature before -> after (max over the run, 1 s samples), RTX utilisation mean.
+CPU cores = CPU time of the capture ffmpeg processes (psutil, sampled each second) / 20 s; it can miss the first second
+and ffmpeg's own children, so the QSV rows are a lower bound (stage 3's pipeline_probe measured 0.18-0.27 cores
+there). The wrapper ran a retry rule for foreign load above 25 % on idle runs: it never triggered (all CPU load
+readings 2-16 %, 3-6 processes; under load the extra processes are gpuload's ffmpeg), so every row is a single run
+and none is marked foreign. Each pipeline was also measured in stages 2-4 at least twice: same ranges.
+
+| Pipeline (ddagrab, one graph) | state | A p50 / p95 / p99 ms | send fps | repeats / skips | cores | CPU load before/after | procs | RTX temp before -> after (max) C | RTX util |
+|---|---|---|---|---|---|---|---|---|---|
+| CPU path, h264_nvenc 100 fps 40 Mbit/s | idle | 40.3 / **53.3** / 59.4 | 93.8 | 211 / 32 | 2.61 | 5 / 10 % | 3 | 74 -> 77 (77) | 14 % |
+| CPU path, h264_nvenc | gpuload | 40.0 / **52.3** / 59.7 | 78.4 | 112 / 124 | 2.13 | 5 / 7 % | 3 | 77 -> 84 (84) | 86 % |
+| Intel zero-copy, vpp_qsv -> h264_qsv low_power | idle | 43.4 / **56.3** / 60.9 | 76.4 | 153 / 198 | 0.05 (lower bound) | 8 / 4 % | 3 | 76 -> 76 (76) | 0 % |
+| Intel zero-copy | gpuload | 45.0 / **58.7** / 67.8 | 78.0 | 212 / 198 | 0.12 (lower bound) | 15 / 15 % | 4 | 84 -> 86 (86) | 100 % |
+| Owner scale vpp_qsv -> hwdownload nv12 -> h264_nvenc | idle | 48.0 / **61.9** / 67.4 | 94.5 | 197 / 53 | 1.44 | 8 / 8 % | 3 | 76 -> 78 (79) | 14 % |
+| Owner scale + NVENC | gpuload | 49.5 / **62.7** / 72.0 | 85.9 | 148 / 99 | 1.40 | 7 / 15 % | 5 | 85 -> 88 (88) | 100 % |
+| x264 50 fps 20 Mbit/s (libx264, CPU) | idle | 46.8 / **64.7** / 71.5 | 50.0 | 19 / 1 | 2.30 | 8 / 2 % | 3 | 77 -> 78 (78) | 0 % |
+| x264 50 fps | gpuload | 50.3 / **67.8** / 73.8 | 49.9 | 19 / 2 | 2.48 | 16 / 13 % | 6 | 87 -> 89 (89) | 100 % |
+
+Reading: every pipeline is ABOVE 40 ms p95 (52-68 ms); none reaches the target, and no text may say 40 ms. The p50
+of the best rows (40 ms) is at the recon's capture-only floor (ddagrab -> crop, 32-35 / 44-48 ms p50/p95), so the
+remaining time is the ddagrab/DWM frame delivery of this laptop, not a queue in the product (encode 4.5-6 ms p50 in
+stage 1's breakdown; the source-filter graph prints no capture->filter stage: "no stage data"). The GPU load moves
+p95 by +0 to +3 ms (NVENC copy path even -1 ms, noise) and cuts send fps for the copy-path NVENC and owner-scale
+runs; the Intel zero-copy path stays at 78 fps under load, uses the RTX not at all (NVENC 0 %), and is the only row whose
+CPU use stays below 0.15 cores. The send fps of the Intel row (76-78) is the desktop's new-frame rate (skips 198),
+not an encoder limit. Intel zero-copy is the lowest CPU and RTX-free option; CPU-copy NVENC has the lowest p95
+(53 ms) at 2.1-2.6 cores.
+Default pipeline of each preset: `autotune.plan` / `analyse` are not on this base (t2-b not merged), so no preset
+has a plan-chosen default yet; the default walk on this laptop streams the first row (NVENC, copy path). The three
+presets differ only in Mbit/s (30 / 30 / 50) and VBV frames; rows above use 40 Mbit/s (as stages 2-4) and were not
+repeated per preset. Not verified: per-preset rows with the plan's pipeline, the NVIDIA/AMD-owner paths, FLV framing
+under G9, CPU cores of the QSV rows by pipeline_probe in this stage.
+
 ## Status
 - [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [x] 3 zero-copy owner path (Intel G9 fake A p95 56.3 ms, 0.18-0.27 cores; NVIDIA/AMD built, not measured; test_encoder_command 12 passed, NEG OK; GPU letterbox open, needs FFmpeg 8 pad/scale_d3d11)  - [x] 4 owner scale + other encoder (Intel owner vpp_qsv -> hwdownload nv12 -> h264_nvenc: G9 fake A p95 58.8-59.8 ms, 3 runs; test_encoder_command 14 passed, NEG OK)
 - Requests: t2-c `latprobe.product_pipeline` should pass `gpu_path` (or take a contract-6 `Pipeline`) so G9 measures the GPU path without a wrapper; lead: bundling FFmpeg 8 would enable the NVIDIA/AMD owner paths and a GPU letterbox.
-- [x] 5a FLV framing (one AU per tag, wall-clock capture stamp for NVENC/x264, age floor 32-AU median cap 50 ms; test_au_framing 9 passed, NEG OK; G2 7 PASS with FLV)  - [x] 5b IDR cap (AU > 1 MiB never sent, chain dropped to next fitting IDR, -10 % step-down, idr_over_cap; test (e) NEG OK)  - [x] 5c contract 10 wiring (ping every PING_S = 1 s from the send thread, PONG + EP_FRAME into latency.FrameJoin in reader_loop, four keys in stats and session result, 3 s line; test_latency_stats 2 passed, lat_c 12 +-0.2, NEG OK on train-2)  - [ ] 5d G9 fake p50 with FLV framing vs stage 4 (needs a wrapper passing framing='flv' to latprobe)  - [x] 6 capture backend interface (capture_base.Pipeline/CaptureBackend/ProbeContext, capture_win.WindowsBackend candidates+command, working_pipelines and BetterCapture walk it; mac/Linux keep _legacy_pipelines; test_capture_backend 6 passed, NEG OK on train-2; session still builds argv with encoder_command directly)  - [x] 7a plan + in-session step-down (load_plan/plan_order/apply_plan in _run; plan.step_down(stats) asked every PLAN_CHECK_S = 1 s and on an IDR over the cap, restarts ffmpeg in the same connection with EP_STREAM again; test_step_down 3 passed, NEG OK on train-2)  - [x] 7b contract 9 + 14 options (--preset/--monitor/--list-monitors/--tune-full/--tuning-json -> autotune.Options and tuning_report, exit 2 'autotune not available'; --latprobe/--latprobe-dir -> RunDirWriter sends/pongs/frames csv + meta.json, stop through the normal on_stop; test_sender_options 6 passed, NEG OK on train-2)  - [ ] 8 G9 table
+- [x] 5a FLV framing (one AU per tag, wall-clock capture stamp for NVENC/x264, age floor 32-AU median cap 50 ms; test_au_framing 9 passed, NEG OK; G2 7 PASS with FLV)  - [x] 5b IDR cap (AU > 1 MiB never sent, chain dropped to next fitting IDR, -10 % step-down, idr_over_cap; test (e) NEG OK)  - [x] 5c contract 10 wiring (ping every PING_S = 1 s from the send thread, PONG + EP_FRAME into latency.FrameJoin in reader_loop, four keys in stats and session result, 3 s line; test_latency_stats 2 passed, lat_c 12 +-0.2, NEG OK on train-2)  - [ ] 5d G9 fake p50 with FLV framing vs stage 4 (needs a wrapper passing framing='flv' to latprobe)  - [x] 6 capture backend interface (capture_base.Pipeline/CaptureBackend/ProbeContext, capture_win.WindowsBackend candidates+command, working_pipelines and BetterCapture walk it; mac/Linux keep _legacy_pipelines; test_capture_backend 6 passed, NEG OK on train-2; session still builds argv with encoder_command directly)  - [x] 7a plan + in-session step-down (load_plan/plan_order/apply_plan in _run; plan.step_down(stats) asked every PLAN_CHECK_S = 1 s and on an IDR over the cap, restarts ffmpeg in the same connection with EP_STREAM again; test_step_down 3 passed, NEG OK on train-2)  - [x] 7b contract 9 + 14 options (--preset/--monitor/--list-monitors/--tune-full/--tuning-json -> autotune.Options and tuning_report, exit 2 'autotune not available'; --latprobe/--latprobe-dir -> RunDirWriter sends/pongs/frames csv + meta.json, stop through the normal on_stop; test_sender_options 6 passed, NEG OK on train-2)  - [x] 8 G9 table (4 pipelines x idle/gpuload, 20 s, A p95 52-68 ms, none under 40 ms; per-preset plan defaults wait for t2-b autotune.plan)
 
 ## Cost notes
 - stage 1: most turns went to reading the recon sample for real stage names; the plan should name ffmpeg's printed labels.
@@ -379,3 +419,4 @@ stream_guard, idle_dim, encoder_command, flvdemux): 67 passed. ruff clean.
 - stage 6: about 8 turns; train-2 had no Pipeline skeleton (contract says the lead commits it), so the dataclass was designed here; committing the skeleton would have removed that guess.
 - stage 7a: about 10 turns; most went to reading session/_run slices; contract 8 has no fake Plan in the repo, so the test builds its own; a t2-b stub module with plan/analyse on train-2 would let tests share one fake.
 - stage 7b: about 12 turns; most went to reading session/reader_loop slices to place the recorder hooks; the contract text does not name the run-dir file format, it was taken from tools/latprobe/analyze.py's docstring (a line in contract 14 would have saved a read).
+- stage 8: about 14 turns; most went to finding the full ffmpeg build for gpuload (only the WinGet Gyan 9.1 build has libplacebo) and a 9 min wait for 8 runs; a path to that build in 00-common or gpuload's default search would have saved 4 turns.
