@@ -118,6 +118,10 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
   (start again with `--capture=ddagrab`); no fallback. `tests/test_bridge_capture_hint.py` 5 (fixture: the real
   attempt-2 encoder log, cut); NEG OK on `6ed9542`; `tests/test_bridge_*.py` 180 passed, 5 skipped; help tests
   59 passed; ruff clean. Not verified live (goggles on USB, no runs).
+- [x] Review of the capture hint (03.12): reviewer and device-safety adversary in one pass, SHIP at b691f65, no blocker
+  or major; minor, left as is: the marker `OpenEncodeSessionEx failed` alone also matches NVENC failures that
+  `--capture=ddagrab` does not fix (a second start then ends with the plain text); the log path taken from the
+  error text is not checked against the program's log folder (read-only, capped at 64 KB). Not verified live.
 - [ ] Review: reviewer and device-safety adversary SHIP
 - [ ] Author's live run of `intake/pr-73` read (lead)
 - [ ] S8 merge commit (lead)
