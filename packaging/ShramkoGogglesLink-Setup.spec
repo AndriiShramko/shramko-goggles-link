@@ -34,11 +34,23 @@ with open(VERSION_FILE, 'w', encoding='utf-8') as _f:
 
 hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_pc', 'ep_protocol', 'annexb',
                  'winpnp', 'winreg', 'deadman', 'update_notice']
+# Imported inside functions (T1/T2): without them the built file says "autotune not available" and the
+# one-copy guard, notices and device profiles depend on PyInstaller's guess. tests/test_spec_hiddenimports.py
+# checks that every in-repo module the launcher can reach is listed here.
+hiddenimports += ['device_profiles', 'instance_guard', 'notices',                    # orchestrator
+                  'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win',  # eyepiece-pc (t2-a, t2-b)
+                  'latency', 'health', 'flvdemux',
+                  'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
+                  'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
+# t5-a's 360 player: listed only when the package is in this tree, so a build without it does not miss it.
+if os.path.isfile(os.path.join(ROOT, 'eyepiece-pc', 'vr360', 'player.py')):
+    hiddenimports += ['vr360', 'vr360.player']
 hiddenimports += collect_submodules('usb')
 
 a = Analysis(
     [os.path.join(ROOT, 'shramko_goggles_link.py')],
-    pathex=[os.path.join(ROOT, 'orchestrator'), os.path.join(ROOT, 'eyepiece-pc')],
+    pathex=[os.path.join(ROOT, 'orchestrator'), os.path.join(ROOT, 'eyepiece-pc'),
+            os.path.join(ROOT, 'tools', 'latprobe')],
     binaries=[
         (FFMPEG, '.'),
         (os.path.join(ADB_DIR, 'adb.exe'), '.'),
