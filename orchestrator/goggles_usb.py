@@ -204,6 +204,42 @@ def _product_of(dev):
         return None
 
 
+STRING_SCAN = 16     # string descriptor indices searched for the bus name on a libusb0 node
+
+
+def _string_of(dev, index):
+    """String descriptor `index` of a PyUSB device (a standard GET_DESCRIPTOR, no DUML), or None."""
+    import usb.util
+    try:
+        return usb.util.get_string(dev, index)
+    except Exception:  # noqa: BLE001 - missing or unreadable string: the caller decides
+        return None
+
+
+def _node_bus_name(dev, bus_name):
+    """Does the physical device behind libusb0 node `dev` report `bus_name` as a string? True / False /
+    None (no string readable at all).
+
+    DJI's libusb0_device driver gives each bulk interface its own node and rewrites the device
+    descriptor's iProduct of that node to the interface's iInterface ('BULK Interface', indices
+    11..15 on Goggles 3, usb-diag 03.12.2026). String requests still reach the device, whose
+    string table carries its real product string = the PnP bus name ('Goggles3-<serial>' at index
+    2). So the node is matched when the device itself reports the chosen bus name in full, never by
+    serial (Goggles 3 and Integra share it) and never as "the only node"."""
+    want = (bus_name or '').strip().lower()
+    readable = False
+    order = [dev.iProduct] if dev.iProduct else []
+    order += [i for i in range(1, STRING_SCAN) if i != dev.iProduct]
+    for index in order:
+        got = _string_of(dev, index)
+        if got is None:
+            continue
+        readable = True
+        if want and got.strip().lower() == want:
+            return True
+    return False if readable else None
+
+
 def _desc_tag(intf):
     """Interface tag (as winpnp.iface_tag) from a USB interface descriptor."""
     triple = (intf.bInterfaceClass, intf.bInterfaceSubClass, intf.bInterfaceProtocol)
@@ -222,11 +258,12 @@ def _libusb0_links(dll, wanted, bus_name='', strict=False):
     """Links for every (ep_out, ep_in) pair in `wanted` found through `dll`. Also the summary.
 
     libusb0 names its nodes \\\\.\\libusb0-NNNN, not by PnP instance id, so a node is mapped to the
-    chosen device by its USB product string, which is the PnP bus name of the device pick_device
-    chose. Never by USB serial: the Goggles 3 and the Integra report the same serial string, and
-    Windows gives the serial-based instance id to whichever enumerates first (train-1-fix D9). With
-    `strict` (more than one DJI device on USB) a node whose product string is missing or different
-    is left alone; with one DJI device an unreadable product string is accepted."""
+    chosen device by a string the device reports that equals the PnP bus name of the device
+    pick_device chose (_node_bus_name: the product string, which DJI's driver hides behind the
+    interface name). Never by USB serial: the Goggles 3 and the Integra report the same serial
+    string, and Windows gives the serial-based instance id to whichever enumerates first
+    (train-1-fix D9). With `strict` (more than one DJI device on USB) a node that does not report
+    the bus name is left alone; with one DJI device a node with no readable string is accepted."""
     import usb.core
     be = _libusb0_backend(dll)
     devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID, backend=be) or [])
@@ -234,9 +271,8 @@ def _libusb0_links(dll, wanted, bus_name='', strict=False):
     # On Windows each bulk interface is its own libusb device node with a single interface.
     for dev in devices:
         if bus_name or strict:
-            got = (_product_of(dev) or '').strip().lower()
-            same = bool(got and bus_name and got == bus_name.strip().lower())
-            if not same and (strict or got):
+            hit = _node_bus_name(dev, bus_name) if bus_name else False
+            if not hit and (strict or hit is False):
                 continue
         try:
             cfg = dev.get_active_configuration()
