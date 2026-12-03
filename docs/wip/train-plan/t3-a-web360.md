@@ -104,3 +104,13 @@ Goggles; 60/120 Hz monitors; Edge; logged-in/premium DeoVR quality; YouTube IFra
    live demo on goggles and is sent by the mail session on the laptop.
 7. Files of this lane are new (`eyepiece-pc/web360/**`, tests); the pose pump touches `eyepiece-pc/eyepiece_pc.py`,
    owned by t3-b in this train: this lane writes a request to t3-b or lands its sender change after t3-b's merge.
+
+## Status
+- [x] Stage 1 browser + CDP: `eyepiece-pc/web360/{__init__,browser,cdp_ws}.py`, `tests/test_web360_cdp.py` (16 tests, 1000 evaluates 0.049 s)
+- [ ] Stage 2 site adapters
+- [ ] Stage 3 pose pump + session
+- [ ] Stage 4 sender/launcher flag + UI
+- [ ] Stage 5 self-test + latency notice
+
+## Cost notes
+- Stage 1: 5 steps; the codec/fake-server test was the longest to write; a ready test helper for a fake ws server would be cheaper. Test run is ~29 s (PowerShell process scans in close()).
