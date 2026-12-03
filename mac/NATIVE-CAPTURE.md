@@ -10,8 +10,8 @@ It remains opt-in; existing automatic capture selection is unchanged.
 Each complete SGLF record goes directly through `NativeDemuxer` to the existing
 encoder reader queue, without waiting for the next Annex-B delimiter. The upstream
 FreshQueue, PileUpGuard, filler stripping, keyframe callback, health/idle handling
-and capture-stall cleanup remain in place. The FFmpeg path preserves 1.3.1's
-`x264_threads`, Linux region and pan arguments. Window selection and native zoom are separate follow-up
+and capture-stall cleanup remain in place. The FFmpeg path preserves current
+upstream's `x264_threads`, Linux region and pan arguments. Window selection and native zoom are separate follow-up
 work; this path currently requires zoom 1.
 
 Before a connection, the native probe captures six records and uses FFmpeg
@@ -68,7 +68,7 @@ scan-out or smoothness. Prior 60 fps results do not validate this branch's
 
 ## Freeze investigation: limits and evidence
 
-Current main (`ae539e7`, including the Linux port) is merged while preserving the
+Current main (`38d8ede`, including 1.4.0) is merged while preserving the
 original SCK commit. The helper itself is unchanged. Two external testers report
 different outcomes on `cbd700e` / Goggles 3 firmware 01.00.1600:
 
@@ -103,12 +103,17 @@ The sender defaults to 40 Mbit/s; its six-frame validation probe separately uses
   without an encode; it uses frame-index/fps PTS by default. Neither that repeat
   policy nor `ExpectedFrameRate` guarantees fixed output cadence. Any connection to
   the differing low-motion results still needs measurement.
-- `NativeDemuxer` rejects records larger than **8 MiB**. This is a parsing limit,
-  not encoder rate control. EP allows **4 MiB of payload including 12 bytes of video
-  metadata**, so the largest legal Annex-B AU is **4,194,292 bytes**. The sender now
-  rejects larger payloads before a socket write and stops through the normal cleanup
-  path. It never truncates or partially sends an oversized AU. There is no evidence
-  yet that either reported freeze involved a frame this large.
+- The **1.4.0 sender policy** is shared by SCK and FFmpeg: after filler removal,
+  an encoded AU over **1 MiB** (`IDR_CAP_BYTES`) is dropped. Dependent pictures are
+  skipped until an IDR that fits. `idr_over_cap`, `idr_over_cap_bytes`, `cap_dropped`
+  and `step_down` retain their upstream meanings, including the existing bitrate
+  step-down/restart behavior. Exactly 1 MiB is allowed. No AU is truncated.
+- `NativeDemuxer`'s **8 MiB** parsing limit and EP's **4 MiB payload** limit
+  (including 12-byte video metadata) are separate framing limits, not encoder
+  rate control. The shared 1 MiB policy acts before sending encoded pictures.
+  The earlier PR-specific 4 MiB `StreamError` check is removed: `send_video()`
+  only logs and writes the selected picture; it adds no rejection policy.
+  There is no evidence yet that the reported freeze involved an over-cap AU.
 
 ### Per-frame sender log
 
@@ -130,13 +135,16 @@ Each `video_tx` line records `state`, host `mono_us`, sender `pts_us`, `kind`, `
 `au_bytes`, `payload_bytes` and `wire_bytes`. AU bytes are the exact picture selected for sending; capture AUs have passed filler
 removal, while health/idle AUs are prebuilt. Payload adds 12 bytes; wire size adds
 another 8-byte EP header.
-The shared send path logs capture, health and idle pictures. Queue-discarded frames
-are not logged because they are not selected for sending.
+The shared send path logs capture, health and idle pictures. Frames discarded by
+the cap or queue are not logged as send attempts; use the upstream cap statistics
+and step-down messages to identify them.
 
 `state=attempt` is flushed by the CLI before `sendall`, so a blocked or failed write
-still has a size line. It does **not** prove delivery, decoding or display. The PTS
-is the sender's timestamp, not the helper's capture time; `mono_us` is the host's
-send-attempt clock. `state=rejected` means an oversized frame was not written.
+still has a size line. It does **not** prove delivery, decoding or display. SCK PTS
+still comes from sender read time, not the helper's capture time. Other upstream
+paths retain their existing PTS source (including FLV capture or 360 render time).
+`mono_us` is the host's send-attempt clock. There is no `state=rejected` line or
+separate log-layer cap.
 Use the existing sent/shown/dropped/decode summaries and goggles messages alongside
 these lines. No screen image or video bytes are included in the frame log.
 

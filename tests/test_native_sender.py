@@ -121,6 +121,46 @@ class NativeProbe(unittest.TestCase):
 
 
 class NativeReader(unittest.TestCase):
+    def test_native_and_annexb_share_one_mib_cap_and_recover_at_fitting_idr(self):
+        for native in (False, True):
+            for first in (KEY, PFRAME):
+                with self.subTest(native=native, first_is_key=first == KEY):
+                    big = first + b'x' * (sender.IDR_CAP_BYTES + 1 - len(first))
+                    big_idr = KEY + b'x' * (sender.IDR_CAP_BYTES + 1 - len(KEY))
+                    fitting = KEY + b'x' * (sender.IDR_CAP_BYTES - len(KEY))
+                    frames = [big, PFRAME, PFRAME, big_idr, PFRAME, fitting, PFRAME]
+                    data = (b''.join(record(au, sender.is_idr(au)) for au in frames) if native
+                            else b''.join(frames))
+                    fq, clock, on_key = mock.Mock(), mock.Mock(), mock.Mock()
+                    stats = {'filler_bytes': 0}
+                    sender.encoder_reader(io.BytesIO(data), fq, sender.PileUpGuard(), stats,
+                                          clock, on_key=on_key, native=native)
+                    queued = [call.args[0][0] for call in fq.put.call_args_list]
+                    self.assertEqual(queued, [fitting, PFRAME])
+                    self.assertEqual(stats['idr_over_cap'], 2)
+                    self.assertEqual(stats['idr_over_cap_bytes'], sender.IDR_CAP_BYTES + 1)
+                    self.assertEqual(stats['cap_dropped'], 3)
+                    self.assertTrue(stats['step_down'])
+                    self.assertNotIn('reader_err', stats)
+                    self.assertNotIn('capture_clock', stats)  # native timestamps remain untrusted
+                    self.assertEqual(clock.skip.call_count, 5)
+                    self.assertEqual(clock.next.call_count, 2)
+                    on_key.assert_called_once_with(fitting)
+                    fq.close.assert_called_once()
+
+    def test_cap_is_applied_after_filler_removal_in_both_record_formats(self):
+        fitting = KEY + b'x' * (sender.IDR_CAP_BYTES - len(KEY))
+        filler = START + b'\x0c\xff\x80'
+        for native in (False, True):
+            with self.subTest(native=native):
+                data = record(fitting + filler, True) if native else fitting + filler
+                fq, stats = mock.Mock(), {'filler_bytes': 0}
+                sender.encoder_reader(io.BytesIO(data), fq, sender.PileUpGuard(), stats,
+                                      sender.PtsClock(), native=native)
+                self.assertEqual(fq.put.call_args.args[0][0], fitting)
+                self.assertEqual(stats['filler_bytes'], len(filler))
+                self.assertEqual(stats.get('idr_over_cap', 0), 0)
+
     def read(self, data, fq=None, on_key=None, clock=lambda: 1):
         fq = fq or sender.FreshQueue(100, 1, clock=clock)
         stats = {'filler_bytes': 0}
@@ -181,16 +221,64 @@ class NativeReader(unittest.TestCase):
 
 
 class NativeSession(unittest.TestCase):
+    def test_native_cap_requests_restart_and_next_helper_uses_reduced_fractional_bitrate(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sender, 'IS_MAC', True), \
+             mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+            helper = Path(tmp) / 'helper'
+            helper.touch()
+            helper.chmod(0o700)
+            args = sender.parse_args(['--capture', 'sck', '--opentrack-port', '0', '--log-frames'])
+            args.mbit = 8.06
+            args.on_stats = mock.Mock()
+            big = KEY + b'x' * (sender.IDR_CAP_BYTES + 1 - len(KEY))
+            procs = [mock.Mock(stdout=io.BytesIO(record(big, True) + record(PFRAME) + record(KEY, True))),
+                     mock.Mock(stdout=io.BytesIO(record(KEY, True)))]
+            sock = mock.Mock()
+            tail = mock.Mock()
+            tail.text.return_value = ''
+
+            def thread(target, args=(), kwargs=None, **_options):
+                worker = mock.Mock()
+                if target is sender.encoder_reader:
+                    worker.start.side_effect = lambda: target(*args, **(kwargs or {}))
+                return worker
+
+            with mock.patch.dict(sender.os.environ, {'SHRAMKO_SCK': str(helper)}), \
+                 mock.patch.object(sender.socket, 'create_connection', return_value=sock), \
+                 mock.patch.object(sender.threading, 'Thread', side_effect=thread), \
+                 mock.patch.object(sender.subprocess, 'Popen', side_effect=procs) as spawn, \
+                 mock.patch.object(sender, 'StderrTail', return_value=tail):
+                result = sender.session(args, 'ffmpeg', 'sck', 'h264_videotoolbox', 100)
+                self.assertEqual((result['reason'], result['err'], result['idr_over_cap']),
+                                 ('restart', 'idr over cap', 1))
+                self.assertEqual(args.mbit, 7.25)
+                self.assertFalse(any(call.args[0][2] == sender.ep.EP_VIDEO for call in sock.sendall.call_args_list))
+                self.assertFalse(any(call.args[0].startswith('video_tx ') for call in args.on_stats.call_args_list))
+                result = sender.session(args, 'ffmpeg', 'sck', 'h264_videotoolbox', 100)
+            self.assertEqual(result['sent'], 1)
+            commands = [call.args[0] for call in spawn.call_args_list]
+            self.assertEqual([cmd[cmd.index('--bitrate') + 1] for cmd in commands], ['8060000', '7250000'])
+            attempts = [call.args[0] for call in args.on_stats.call_args_list if call.args[0].startswith('video_tx ')]
+            self.assertEqual(len(attempts), 1)
+            headers = [call.args[0] for call in args.on_stats.call_args_list if call.args[0].startswith('video_tx_session ')]
+            self.assertIn('mbit=7.25', headers[-1])
+            for proc in procs:
+                proc.kill.assert_called_once()
+                proc.wait.assert_called_once_with(timeout=3)
+
     def test_selected_50_and_100_fps_reach_native_session_without_remapping(self):
         for fps in (50, 100):
             with self.subTest(fps=fps), mock.patch.object(sender, 'IS_MAC', True), \
                  mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
                 args = sender.parse_args(['--capture', 'sck', '--fps', str(fps)])
                 with mock.patch.object(sender, 'native_command', return_value=['helper']) as command, \
-                     mock.patch.object(sender.socket, 'create_connection', side_effect=OSError('offline')):
+                     mock.patch.object(sender.socket, 'create_connection', return_value=mock.Mock()), \
+                     mock.patch.object(sender, 'OpentrackForwarder'), \
+                     mock.patch.object(sender.threading, 'Thread'), \
+                     mock.patch.object(sender.subprocess, 'Popen', side_effect=OSError('offline')):
                     with self.assertRaises(sender.GogglesLost):
                         sender._stream_one(args, 'ffmpeg', 'sck', 'h264_videotoolbox',
-                                           {}, [], lambda _: None)
+                                           dict(sent=0, shown=0, sessions=0), [], lambda _: None)
                 self.assertEqual(command.call_args.args[0], fps)
 
     def test_native_session_uses_existing_stall_guard_and_bounded_cleanup(self):
@@ -224,11 +312,14 @@ class NativeSession(unittest.TestCase):
     def test_ffmpeg_session_keeps_upstream_x264_threads(self):
         with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
             args = sender.parse_args(['--source', 'test', '--encoder', 'libx264', '--x264-threads', '4'])
-        # Stop at the socket boundary: command construction must carry the CPU setting first.
+        # Stop at process creation after the command has been built (no actual encoder/socket).
         with mock.patch.object(sender, 'encoder_command', wraps=sender.encoder_command) as command, \
-             mock.patch.object(sender.socket, 'create_connection', side_effect=OSError('offline')):
-            with self.assertRaises(sender.GogglesLost):
-                sender.session(args, 'ffmpeg', 'test', 'libx264', 50)
+             mock.patch.object(sender.socket, 'create_connection', return_value=mock.Mock()), \
+             mock.patch.object(sender, 'OpentrackForwarder'), \
+             mock.patch.object(sender.threading, 'Thread'), \
+             mock.patch.object(sender.subprocess, 'Popen', side_effect=OSError('offline')):
+            result = sender.session(args, 'ffmpeg', 'test', 'libx264', 50)
+            self.assertEqual(result['reason'], 'lost')
         self.assertEqual(command.call_args.kwargs['x264_threads'], 4)
 
 
@@ -262,21 +353,14 @@ class FrameDiagnostics(unittest.TestCase):
                                               kind='capture', key='1', au_bytes=str(len(KEY)),
                                               payload_bytes=str(payload_size), wire_bytes=str(len(wire))))
 
-    def test_payload_limit_includes_twelve_byte_video_metadata(self):
-        for excess in (0, 1):
-            with self.subTest(excess=excess):
-                au = b'x' * (sender.ep.EP_MAX_PAYLOAD - 12 + excess)
-                sock, log = mock.Mock(), mock.Mock()
-                if excess:
-                    with self.assertRaisesRegex(sender.StreamError, 'frame was not sent'):
-                        sender.send_video(sock, au, 9, False, log)
-                    sock.sendall.assert_not_called()
-                    self.assertIn('state=rejected', log.call_args.args[0])
-                else:
-                    sender.send_video(sock, au, 9, False, log)
-                    self.assertEqual(len(sock.sendall.call_args.args[0]), sender.ep.EP_MAX_PAYLOAD + 8)
-                    self.assertIn('state=attempt', log.call_args.args[0])
-                self.assertIn('payload_bytes=%d' % (sender.ep.EP_MAX_PAYLOAD + excess), log.call_args.args[0])
+    def test_logging_does_not_add_a_separate_ep_payload_size_policy(self):
+        # A mock socket only: the upstream reader owns the 1 MiB policy before this helper.
+        au = b'x' * sender.ep.EP_MAX_PAYLOAD
+        sock, log = mock.Mock(), mock.Mock()
+        sender.send_video(sock, au, 9, False, log)
+        self.assertEqual(len(sock.sendall.call_args.args[0]), len(au) + 20)
+        self.assertIn('state=attempt', log.call_args.args[0])
+        self.assertIn('payload_bytes=%d' % (len(au) + 12), log.call_args.args[0])
 
     def test_logging_is_default_off_and_enabled_cli_callback_flushes(self):
         with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
@@ -293,12 +377,12 @@ class FrameDiagnostics(unittest.TestCase):
 
 
 class FrameDiagnosticSession(unittest.TestCase):
-    def run_fake(self, kind='capture', enabled=True, oversized=False):
+    def run_fake(self, kind='capture', enabled=True):
         with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
             args = sender.parse_args(['--source', 'test', '--opentrack-port', '0'])
         args.log_frames = enabled
         args.on_stats = mock.Mock()
-        au = b'x' * (sender.ep.EP_MAX_PAYLOAD - 11) if oversized else KEY
+        au = KEY
         if kind == 'health':
             args.health_monitor = mock.Mock(paused=True, health='hot')
             args.pause_frame = au
@@ -321,11 +405,7 @@ class FrameDiagnosticSession(unittest.TestCase):
              mock.patch.object(sender, 'FreshQueue', factory), \
              mock.patch.object(sender, 'StderrTail', return_value=tail), \
              mock.patch.object(sender.time, 'monotonic', return_value=2):
-            if oversized:
-                with self.assertRaises(sender.StreamError):
-                    sender.session(args, 'ffmpeg', 'test', 'libx264', 50)
-            else:
-                sender.session(args, 'ffmpeg', 'test', 'libx264', 50)
+            sender.session(args, 'ffmpeg', 'test', 'libx264', 50)
         proc.kill.assert_called_once()
         proc.wait.assert_called_once_with(timeout=3)
         tail.join.assert_called_once_with(1.0)
@@ -349,15 +429,6 @@ class FrameDiagnosticSession(unittest.TestCase):
                 else:
                     log.assert_not_called()
 
-    def test_oversized_capture_and_pause_frames_cleanup_without_video_write(self):
-        for kind in ('capture', 'health', 'idle'):
-            with self.subTest(kind=kind):
-                log, messages = self.run_fake(kind, oversized=True)
-                self.assertEqual(messages, [])
-                frames = [call.args[0] for call in log.call_args_list if call.args[0].startswith('video_tx ')]
-                self.assertEqual(len(frames), 1)
-                self.assertIn('state=rejected', frames[0])
-
     def test_linux_pan_region_and_x264_thread_arguments_survive_merge(self):
         with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
             args = sender.parse_args([])
@@ -365,10 +436,13 @@ class FrameDiagnosticSession(unittest.TestCase):
         probe_socket = mock.MagicMock()
         probe_socket.__enter__.return_value.getsockname.return_value = ('127.0.0.1', 4321)
         with mock.patch.object(sender.socket, 'socket', return_value=probe_socket), \
-             mock.patch.object(sender.socket, 'create_connection', side_effect=OSError('offline')), \
+             mock.patch.object(sender.socket, 'create_connection', return_value=mock.Mock()), \
+             mock.patch.object(sender, 'OpentrackForwarder'), \
+             mock.patch.object(sender.threading, 'Thread'), \
+             mock.patch.object(sender.subprocess, 'Popen', side_effect=OSError('offline')), \
              mock.patch.object(sender, 'encoder_command', wraps=sender.encoder_command) as command:
-            with self.assertRaises(sender.GogglesLost):
-                sender.session(args, 'ffmpeg', 'x11grab', 'libx264', 50)
+            result = sender.session(args, 'ffmpeg', 'x11grab', 'libx264', 50)
+            self.assertEqual(result['reason'], 'lost')
         self.assertEqual(command.call_args.kwargs['region'], '1920x1080+0+600')
         self.assertEqual(command.call_args.kwargs['pan_port'], 4321)
         self.assertEqual(command.call_args.kwargs['x264_threads'], 4)
