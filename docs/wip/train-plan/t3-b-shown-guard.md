@@ -96,7 +96,7 @@ In `act()`: when the receiver is still there after the 2 s wait, log `/proc/<pid
 power-cycle text) is in `deploy_goggles3.py`, owned by t3-c: request R-b2 to t3-c. Writes: only the existing state
 file in `/data/local/tmp`; reads under `/proc`. Not started before 3a `SHIP` and the lead's decision.
 
-### Test of done
+## Test of done
 
 | Stage | Test file | Cases (each fails on 79be78b unless said) |
 |---|---|---|
@@ -109,7 +109,7 @@ C:/dev/ggl-wt/t3-b --ref 79be78b --files eyepiece-pc/eyepiece_pc.py orchestrator
 pytest -q tests/test_shown_guard.py tests/test_deadman_progress.py`. G4 own tests: `test_shown_guard`,
 `test_deadman_progress`, `test_sender_stall`, `test_au_framing`, `test_step_policy`, `test_deadman`.
 
-### File ownership
+## File ownership
 
 | File | Owner |
 |---|---|

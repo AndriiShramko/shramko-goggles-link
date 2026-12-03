@@ -110,7 +110,7 @@ state file; `tail -n 200` of the watchdog log; `pidof eyepiece_bridge dji_glasse
 stopped and the bridge ended or the watchdog state is `done`/`stopped`); at an error exit only if adb already answers;
 no service mode is turned on for a report; a mark during a stream sends nothing.
 
-### Test of done
+## Test of done
 
 | Stage | Test file (new unless said) | Fails on 79be78b because |
 |---|---|---|
@@ -123,7 +123,7 @@ NEG: `neg_control.py --repo C:/dev/ggl-wt/t3-d --ref 79be78b --files shramko_gog
 tests/test_feedback_offer.py` (new modules: absent on the old ref, the import fails = fail). Site: the same tool with
 `--repo C:/dev/ggl-wt/t3-d-site --ref fe53365 --files api/server.py`.
 
-### File ownership
+## File ownership
 
 | File | Owner |
 |---|---|

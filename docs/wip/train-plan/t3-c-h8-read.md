@@ -118,7 +118,7 @@ the summary: safe, but it still says "run this program again".
 
 `scan_report` also sends `H8_READS` (same caps), so the set can be read on our unit and on any unit without a failed setup.
 
-### Test of done (`tests/test_h8_tmp_refused.py`, new; fake Adb as in `tests/test_deploy_guard.py`)
+## Test of done (`tests/test_h8_tmp_refused.py`, new; fake Adb as in `tests/test_deploy_guard.py`)
 
 | Test | Checks | Control |
 |---|---|---|
@@ -135,7 +135,7 @@ NEG: `neg_control.py --repo C:/dev/ggl-wt/t3-c --ref 79be78b --files orchestrato
 -m pytest -q tests/test_h8_tmp_refused.py`. G4 own tests: `test_h8_tmp_refused`, `test_deploy_guard`,
 `test_stock_restore`, `test_uninstall_unfinished_stop`, `test_model_gate_text`, `test_deploy_stale_bridge`.
 
-### File ownership
+## File ownership
 
 | File | Owner |
 |---|---|
