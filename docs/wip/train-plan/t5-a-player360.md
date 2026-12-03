@@ -251,9 +251,12 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   right-of-centre pixel right in all 329; built-in NEG (constant pose) yaw err 90.0, 279 bad; PC budget pose ->
   encoder input p95 11.9 ms (<= 15); see "Stage 4 result")
 - [ ] 5. wiring after t2-a/t2-b merge, NEG, lead lines requested (spec, build env, licences, FAQ)
-- [ ] G4 (own tests), G5, G6; review `SHIP`; lead G8 V1-V8
+- [x] G4 (own tests): 731 passed, 1 skipped in 604 s; G5 PASS (ruff: All checks passed); G6 PASS (scan_injection 0 hard, 0 notice); run on HEAD `ed43775` (stages 1-4), `gates.py --only G4,G5,G6 --base train-2`, log `C:/dev/ggl-wt/review-t2/gates-t5-a-G456.log`
+- [ ] review `SHIP`; lead G8 V1-V8
 
 ## Cost notes
+
+- Gates G4-G6 (2026-12-03, ~8 replies): the 10-minute G4 run went to the background and waiting on it cost turns; a per-gate timing note in ENV.md (G4 ~10 min) or a `--background` flag in gates.py would have let the run start with a known wait.
 
 - Planning (2026-12-02, ~12 replies): most turns went to reading the T2 plans to find free files and the hook
   point in `session`; a T2 ownership table with "free after merge" marks would have saved two reads.
