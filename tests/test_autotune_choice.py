@@ -99,6 +99,42 @@ def test_hybrid_laptop_by_measurement(tmp_path):
     assert q.pipelines[0].encoder == 'h264_nvenc' and q.fps == 100 and q.encoder_preset == {'h264_nvenc': 'p4'}
 
 
+def test_static_quality_on_hybrid_says_it_is_unmeasured(tmp_path):
+    """Review bb r1 #4: the stage 7 table shows NVENC on a hybrid under 100 fps; a static Quality plan says so."""
+    q = _plan(_analysis('laptop'), tmp_path, preset='quality')
+    assert q.source == 'static' and q.pipelines[0].encoder == 'h264_nvenc'
+    assert any('not measured on this PC' in m and 'under 100 fps' in m for m in q.messages), q.messages
+    d = _plan(_analysis('desktop'), tmp_path, preset='quality')    # NVENC owns the screen: nothing to warn
+    assert not any('not measured on this PC' in m for m in d.messages)
+
+
+def test_tune_full_once_per_process_with_progress_between_candidates(tmp_path):
+    """Review bb r1 M1: a beat between two measurements; a second plan in the same process (redeploy
+    round) never measures again; a normal start without an ffmpeg argument finds the tune-full result."""
+    a = _analysis('laptop')
+    events = []
+
+    def measure(pipeline, seconds=5, target='fake'):
+        events.append('m')
+        return {'A': {'p95': 20.0}, 'au_fps': 100}
+    fake = tmp_path / 'ffmpeg.exe'
+    fake.write_bytes(b'x' * 10)
+    orig = autotune._find_ffmpeg
+    autotune._find_ffmpeg = lambda: str(fake)
+    try:
+        opts = autotune.Options(preset='latency', tune_full=True)
+        f = tmp_path / 'settings.json'
+        autotune.plan(a, opts, measure=measure, cache_file=f, progress=lambda line: events.append('b'))
+        seq = ''.join(events)
+        assert seq.count('m') >= 2 and 'mm' not in seq, seq
+        autotune.plan(a, opts, measure=measure, cache_file=f)
+        assert ''.join(events).count('m') == seq.count('m')
+        later = autotune.plan(a, autotune.Options(preset='latency'), cache_file=f)
+        assert later.source == 'cache'
+    finally:
+        autotune._find_ffmpeg = orig
+
+
 def test_quality_when_nvenc_does_not_keep_100(tmp_path):
     table = dict(LAPTOP_PROBE, h264_nvenc={'ok': True, 'au_fps': 70.0}, h264_qsv={'ok': True, 'au_fps': 98.0})
     q = _plan(_analysis('laptop'), tmp_path, preset='quality', probe=fake_probe(table))

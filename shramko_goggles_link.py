@@ -190,6 +190,28 @@ def stream_options(argv):
     return out
 
 
+def tune_before_goggles(options):
+    """`--tune-full` on a stream start: measure here, before service mode, adb or the receiver, and give the
+    sender the options without it, so its plan reads the measured result from the cache. Measuring while
+    the receiver runs would starve the keep-alive (deadman PROGRESS_S) and repeat on every redeploy round."""
+    if '--tune-full' not in options:
+        return options
+    import eyepiece_pc
+    say('Measuring this PC before connecting to the goggles (--tune-full): a marker strip blinks in the '
+        'top-left corner for a few seconds per encoder.')
+    args = eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'] + options)
+    try:
+        import autotune
+        o = autotune.Options(preset=args.preset, monitor=args.monitor, fps=args.fps or None, encoder=args.encoder,
+                             capture=args.capture, **eyepiece_pc.tune_kwargs(autotune, args))
+        p = autotune.plan(autotune.analyse(), o, progress=say)
+        for line in p.messages:
+            log_only(line)
+    except Exception as e:  # noqa: BLE001 - the measurement never stops the picture
+        say('The measurement did not finish (%s: %s); the fixed order is used.' % (type(e).__name__, str(e)[:160]))
+    return [a for a in options if a != '--tune-full']
+
+
 def check_argv(argv):
     """Return the first argument this launcher does not know, or None."""
     k = 0
@@ -939,7 +961,9 @@ def main():
         say(__version__)
         return
     options = stream_options(argv)       # a missing value stops here, before anything is started
-    if any(f in argv for f in REPORT_FLAGS):   # contract 9: no guard, no USB, no adb, no goggles, no elevation
+    if any(f in argv for f in REPORT_FLAGS):   # contract 9: no USB, no adb, no goggles, no elevation
+        if '--tune-full' in argv:        # it starts measuring ffmpeg runs: one copy per PC first
+            take_instance_guard(argv)
         import eyepiece_pc
         args = eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'] + options)
         raise SystemExit(eyepiece_pc.tuning_report(args, out=say) or 0)
@@ -948,6 +972,8 @@ def main():
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
         raise SystemExit(selfcheck())
+    if '--scan-report' not in argv and '--uninstall' not in argv:
+        options = tune_before_goggles(options)   # review bb r1 M1: measure before any goggles contact
 
     import deploy_goggles3 as deploy
     import eyepiece_pc

@@ -226,7 +226,9 @@ def start_on_monitor(text, start, analysis=None, out=print):
 
 # ---- messages for the user (issue #3) ---------------------------------------------------------------
 
-NVENC_MIN_DRIVER = 'NVENC API 13.0, driver 570 or newer'
+# No version number here: the NVENC API level of the bundled ffmpeg is not recorded, so the text names none
+# (review bb r1 #2). Put a number back only with a check of the shipped ffmpeg's nv-codec-headers.
+NVENC_MIN_DRIVER = 'a recent NVIDIA driver'
 HW_ENCODERS = ('h264_nvenc', 'h264_amf', 'h264_qsv')
 _VENDOR_ENCODER = {'nvidia': 'h264_nvenc', 'amd': 'h264_amf', 'intel': 'h264_qsv'}
 
@@ -275,10 +277,13 @@ def explain(analysis, probe_results, selected=None):
     # (a) the integrated GPU owns the screen, the discrete one has no monitor
     if owner and owner.get('vendor') == 'intel' and discrete:
         d = discrete[0]
-        if state['h264_qsv'][0] in ('ok', None):
-            tail = 'Using Intel Quick Sync: the %s stays free for the game.' % d['name']
-        else:
+        first_enc = (selected or {}).get('encoder')
+        if state['h264_qsv'][0] == 'failed':
             tail = 'Intel Quick Sync did not open, so the next encoder is used instead.'
+        elif first_enc in (None, 'h264_qsv'):
+            tail = 'Using Intel Quick Sync: the %s stays free for the game.' % d['name']
+        else:                        # the plan encodes elsewhere first: name no encoder it does not use
+            tail = 'The Simulator fps preset keeps the %s free for the game.' % d['name']
         msgs.append('This laptop draws the screen on %s. The %s has no monitor attached, so encoding there '
                     'costs two extra copies. %s' % (owner['name'], d['name'], tail))
 
@@ -405,6 +410,8 @@ class Plan:
 #   reading, one step back. Any change (down or up) waits 30 s after the previous one.
 # - `idr_over_cap` (a new count since the last call; t2-a's send guard) steps the bitrate by 10 % at once,
 #   fps kept and not limited by the 30 s rule (a goggles cap, not a comfort setting), never undone.
+#   Floor: these steps stop at STEP_IDR_FLOOR (x0.5) of the level's bitrate; the step that reaches it says
+#   so in its reason, later counts change nothing (lowest possible: base x0.75 x0.5).
 STEP_LOW_FRAC = 0.95
 STEP_LOW_WINDOWS = 2
 STEP_WINDOW_S = 3.0
@@ -415,6 +422,7 @@ STEP_MIN_GAP_S = 30.0
 STEP_LOW_FPS = 50
 STEP_MBIT_FACTOR = 0.75
 STEP_IDR_FACTOR = 0.9
+STEP_IDR_FLOOR = 0.5
 
 
 def _default_temps():
@@ -505,9 +513,14 @@ class StepPolicy:
         over = int(stats.get('idr_over_cap') or 0)
         if over > self.idr_seen:
             self.idr_seen = over
-            self.idr_factor *= STEP_IDR_FACTOR
+            if self.idr_factor <= STEP_IDR_FLOOR:
+                return None          # at the floor: said once when it was reached, no further step
+            self.idr_factor = max(self.idr_factor * STEP_IDR_FACTOR, STEP_IDR_FLOOR)
             self._changed()
             nf, nm = self.numbers()
+            if self.idr_factor <= STEP_IDR_FLOOR:
+                return nf, nm, ('step-down: picture over the 1 MiB cap, bitrate -> %.1f Mbit/s: the floor '
+                                '(x%.1f), no further bitrate step for big pictures' % (nm, STEP_IDR_FLOOR))
             return nf, nm, 'step-down: picture over the 1 MiB cap, bitrate -10 %% -> %.1f Mbit/s' % nm
         self._observe(stats, fps)
         if self.level >= len(self.steps()) - 1 or not self._gap_ok():
@@ -728,10 +741,21 @@ def latprobe_measure(ffmpeg, fps, mbit, keyframe_s):
     return measure
 
 
-def tune_full(cands, measure, measured=None, seconds=TUNE_FULL_S):
-    """Latency p95 per candidate (marker strip in the top-left corner: never at a normal start)."""
+_TUNED = {}     # (settings file, cache key) -> entry measured by `--tune-full` in this process (never twice)
+
+
+def tune_full(cands, measure, measured=None, seconds=TUNE_FULL_S, progress=None):
+    """Latency p95 per candidate (marker strip in the top-left corner: never at a normal start).
+
+    `progress(line)` is called between two candidates. The launcher runs this before any goggles contact
+    (review bb r1 M1); a caller with a receiver up must not call it (no hard end per candidate here)."""
     out = {k: dict(v) for k, v in (measured or {}).items()}
-    for p in cands:
+    for n, p in enumerate(cands, 1):
+        if progress is not None and n > 1:
+            try:
+                progress('Measuring the latency: candidate %d of %d (%s)...' % (n, len(cands), p.encoder))
+            except Exception:
+                pass
         r = out.setdefault(_pkey(p), {})
         if r.get('ok') is False:
             continue                 # did not open in the quick probe
@@ -762,7 +786,7 @@ def _probe_results(measured, cands):
 
 
 def plan(analysis, options=None, probe=None, measure=None, cache=None, cache_file=None, ffmpeg=None,
-         clock=None):
+         clock=None, progress=None):
     """Contract 8: the ordered pipelines and the encoder numbers for this PC and preset.
 
     A cache hit (same adapters, drivers, monitor, ffmpeg) skips every probe. Otherwise `probe` (if given)
@@ -779,10 +803,14 @@ def plan(analysis, options=None, probe=None, measure=None, cache=None, cache_fil
     lim = limits(o, hybrid=t['hybrid'])
     preset = lim.preset
     cands = candidates(analysis, o)
-    if ffmpeg is None and (o.tune_full or probe is not None or cache is None):
+    if ffmpeg is None:                   # always: a normal start must find the key `--tune-full` wrote
         ffmpeg = _find_ffmpeg()
     key = cache_key(analysis, o.monitor, ffmpeg_identity(ffmpeg))
-    entry =(cache.get('entries') or {}).get(key) if not o.tune_full else None
+    # `--tune-full` measures once per process: a redeploy round reads what this process measured
+    if not o.tune_full:
+        entry = (cache.get('entries') or {}).get(key)
+    else:
+        entry = _TUNED.get((str(cache_file or cache_path()), key))
     measured, source = {}, 'static'
     if entry and entry.get('measurements'):
         measured, source = entry['measurements'], 'cache'
@@ -791,10 +819,12 @@ def plan(analysis, options=None, probe=None, measure=None, cache=None, cache_fil
             measured = quick_probe(cands, probe, clock=clock)
         if o.tune_full:
             measured = tune_full(cands, measure or latprobe_measure(ffmpeg, lim.fps, lim.mbit, lim.keyframe_s),
-                                 measured)
+                                 measured, progress=progress)
         source = 'probe'
         cache.setdefault('schema', CACHE_SCHEMA)
         cache.setdefault('entries', {})[key] = {'measurements': measured, 'mbit': lim.mbit}
+        if o.tune_full:
+            _TUNED[(str(cache_file or cache_path()), key)] = cache['entries'][key]
         save_cache(cache, cache_file)
 
     ordered = order(cands, preset, t, measured)
@@ -812,6 +842,11 @@ def plan(analysis, options=None, probe=None, measure=None, cache=None, cache_fil
     msgs = file_notes + list(lim.notes)
     selected = {'encoder': first.encoder, 'monitor': (t['monitor'] or {}).get('index')} if first else None
     msgs += explain(analysis, _probe_results(measured, cands), selected)
+    if (first is not None and preset == 'quality' and source == 'static' and t['hybrid']
+            and first.encoder != ENCODER_OF.get((t['owner'] or {}).get('vendor'))):
+        # stage 7 table: NVENC on a hybrid laptop ran 71-72 fps idle, 70-87 under load (review bb r1 #4)
+        msgs.append('Quality encodes on a GPU without a monitor here; this is not measured on this PC and may '
+                    'run under 100 fps (the program then steps down to 50 fps). `--tune-full` measures it.')
     if first is not None:
         how = {'static': 'fixed order; `--tune-full` measures this PC', 'probe': 'measured now',
                'cache': 'measured earlier on this PC'}[source]

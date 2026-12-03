@@ -136,6 +136,24 @@ def test_idr_over_cap_steps_bitrate_not_fps_at_once():
     assert plan.policy.level == 0
 
 
+def test_idr_over_cap_stops_at_a_floor_and_says_so_once():
+    """Review bb r1 #3: a stream of oversized pictures never walks the bitrate toward zero."""
+    changes, plan = run(60, lambda t, f: f, idr_at=tuple(range(2, 60)))
+    floor = 50 * autotune.STEP_IDR_FLOOR
+    assert min(c[2] for c in changes) >= floor - 1e-6
+    assert changes[-1][2] == floor and plan.mbit == floor
+    assert len(changes) <= 8                       # 0.9^7 < 0.5: at most 7 steps, then nothing
+    clock = Clock()
+    p = make_plan(clock, lambda: {})
+    reasons, stats = [], {}
+    for n in range(1, 30):
+        stats['idr_over_cap'] = n
+        r = p.policy.down(stats, p.fps, p.mbit)
+        if r:
+            reasons.append(r[2])
+    assert sum('floor' in r for r in reasons) == 1 and 'floor' in reasons[-1]
+
+
 def test_shared_state_and_plain_dict():
     clock = Clock()
     plan = make_plan(clock, lambda: {'x': 90})

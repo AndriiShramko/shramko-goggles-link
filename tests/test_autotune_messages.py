@@ -49,6 +49,30 @@ def test_issue3_laptop_exact_messages():
     assert len(msgs) == 3
 
 
+def test_hybrid_message_names_only_the_encoder_the_plan_uses():
+    """Review bb r1 #1: (a) must not say "Using Intel Quick Sync" when the plan's first encoder is NVENC."""
+    a = _analysis('laptop')
+    for preset, manual in (('quality', None), ('fps', 'h264_nvenc')):
+        p = autotune.plan(a, autotune.Options(preset=preset, encoder=manual), cache={'entries': {}}, ffmpeg='')
+        first = p.pipelines[0].encoder
+        assert first == 'h264_nvenc'
+        for m in p.messages:
+            assert 'Using Intel Quick Sync' not in m, m
+            for enc, word in (('h264_qsv', 'Quick Sync'),):
+                if 'Using ' + word in m:
+                    assert first == enc
+        assert any('Simulator fps preset keeps the NVIDIA GeForce RTX 3070 Laptop GPU free' in m for m in p.messages)
+    qsv = autotune.plan(a, autotune.Options(preset='fps'), cache={'entries': {}}, ffmpeg='')
+    assert qsv.pipelines[0].encoder == 'h264_qsv' and LAPTOP in qsv.messages
+
+
+def test_nvenc_failure_text_names_no_unverified_version():
+    """Review bb r1 #2: no driver or API number the bundled ffmpeg was not checked against."""
+    msgs = autotune.explain(_analysis('laptop'), {'h264_nvenc': _issue3(), 'h264_qsv': OK})
+    nv = [m for m in msgs if m.startswith('NVENC did not open')]
+    assert nv and not re.search(r'\b(5\d\d|1[0-9]\.\d)\b', nv[0].split('failed', 1)[-1]), nv[0]
+
+
 def test_game_gpu_is_the_only_encoder():
     probes = {'h264_nvenc': OK, 'h264_amf': SKIP, 'h264_qsv': (False, 'Error: no device')}
     msgs = autotune.explain(_analysis('desktop'), probes)

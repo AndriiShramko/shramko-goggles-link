@@ -107,6 +107,40 @@ def rig(monkeypatch, tmp_path):
     return rig_ns
 
 
+def _fake_tuning(rig):
+    """autotune.plan recorded as the step 'tune' (no DXGI, no ffmpeg); returns the Options it got."""
+    import autotune
+    seen = []
+
+    def fake_plan(analysis, options, **k):
+        rig.calls.append('tune')
+        seen.append(options)
+        return types.SimpleNamespace(messages=['measured'])
+    rig.monkeypatch.setattr(autotune, 'analyse', lambda **k: {})
+    rig.monkeypatch.setattr(autotune, 'plan', fake_plan)
+    return seen
+
+
+def test_tune_full_measures_before_any_goggles_contact_and_once(rig):
+    """Review bb r1 M1: the measurement runs before service mode, adb and deadman, under the instance
+    guard, and the sender (each redeploy round) gets no --tune-full."""
+    tuned = _fake_tuning(rig)
+    assert rig.main('--tune-full', '--preset', 'latency') is None
+    c = rig.calls
+    assert c.index('instance_guard') < c.index('tune') < min(c.index(s) for s in ('Adb', 'deadman.install',
+                                                                                    'reach_service_mode'))
+    assert c.count('tune') == 1 and len(tuned) == 1
+    assert '--tune-full' not in rig.argvs[-1] and rig.runs[-1].tune_full is False
+
+
+def test_tuning_json_with_tune_full_takes_the_instance_guard(rig):
+    """Review bb r1 #5: a report that starts measuring ffmpeg runs only after the one-copy guard."""
+    rig.monkeypatch.setattr(eyepiece_pc, 'tuning_report', lambda args, out=print: rig.calls.append('report') or 0)
+    assert rig.main('--tuning-json', '--tune-full') == 0
+    assert rig.calls.index('instance_guard') < rig.calls.index('report')
+    assert [x for x in rig.calls if x in DEVICE_STEPS] == ['instance_guard']
+
+
 @pytest.mark.parametrize('spaced', [True, False])
 def test_five_tuning_and_two_probe_options_reach_the_sender(rig, spaced):
     run_dir = str(rig.tmp / 'run 1')
@@ -117,20 +151,24 @@ def test_five_tuning_and_two_probe_options_reach_the_sender(rig, spaced):
         argv += [name, value] if spaced else [f'{name}={value}']
     argv += ['--tune-full', '--fps=50']
     assert sl.check_argv(argv) is None
+    tuned = _fake_tuning(rig)
     assert rig.main(*argv) is None                     # a normal session that ended
     sender_argv = rig.argvs[-1]
     for name, value in values:
         assert f'{name}={value}' in sender_argv
-    assert '--tune-full' in sender_argv and '--fps=50' in sender_argv
+    assert '--tune-full' not in sender_argv and '--fps=50' in sender_argv   # measured before, cache read
     args = rig.runs[-1]
     assert (args.preset, args.monitor, args.tune_full, args.latprobe, args.latprobe_dir, args.framing, args.fps) == \
-        ('quality', 'DELL U2419H', True, 12.0, run_dir, 'flv', 50)
-    assert rig.calls.index('reach_service_mode') < rig.calls.index('deploy') < rig.calls.index('eyepiece_pc.run')
+        ('quality', 'DELL U2419H', False, 12.0, run_dir, 'flv', 50)
+    o = tuned[0]
+    assert (o.preset, o.monitor, o.fps, o.tune_full) == ('quality', 'DELL U2419H', 50, True)
+    assert rig.calls.index('tune') < rig.calls.index('reach_service_mode') < rig.calls.index('deploy') \
+        < rig.calls.index('eyepiece_pc.run')
     assert callable(args.on_stop) and callable(args.health_probe)
 
 
 @pytest.mark.parametrize('argv', [['--list-monitors'], ['--tuning-json', '--preset', 'fps', '--monitor', '1'],
-                                  ['--tuning-json', '--tune-full', '--preset=latency']])
+                                  ['--tuning-json', '--preset=latency']])
 def test_list_monitors_and_tuning_json_need_no_goggles_guard_or_admin(rig, argv):
     seen = []
     rig.monkeypatch.setattr(eyepiece_pc, 'tuning_report', lambda args, out=print: seen.append(args) or out('{}') or 0)
