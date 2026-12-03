@@ -20,6 +20,7 @@ Usage:
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
 import argparse
+import json
 import os
 import re
 import shutil
@@ -1099,6 +1100,8 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                 pong = ep.parse_pong(payload)
                 with lock:
                     join.pong(pong['t_pc_us'], pong['t_dev_us'], t_recv)
+                if stats.get('recorder') is not None:
+                    stats['recorder'].pong(pong['t_pc_us'], pong['t_dev_us'], t_recv)
                 continue
             if mtype == ep.EP_POSE:
                 pose = ep.parse_pose(payload)
@@ -1114,6 +1117,8 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
                 if join is not None:
                     with lock:
                         join.frame(fr)
+                if stats.get('recorder') is not None:
+                    stats['recorder'].frame(fr)
             elif mtype == ep.EP_INFO:
                 stats['info'] = ep.parse_info(payload)
             elif mtype == ep.EP_LOG:
@@ -1137,6 +1142,15 @@ def stats_tail(stats, w):
     return tail
 
 
+def tune_kwargs(autotune, args):
+    """Extra `autotune.Options` fields from the contract 9 flags (only ones this Options has)."""
+    fields = getattr(autotune.Options, '__dataclass_fields__', None)
+    out = {}
+    if getattr(args, 'tune_full', False) and (fields is None or 'tune_full' in fields):
+        out['tune_full'] = True
+    return out
+
+
 def load_plan(args, log=print):
     """Contract 8: ask `autotune.plan(autotune.analyse(), options)` when autotune provides it.
 
@@ -1151,7 +1165,7 @@ def load_plan(args, log=print):
     try:
         options = autotune.Options(preset=getattr(args, 'preset', None), monitor=getattr(args, 'monitor', None),
                                    fps=getattr(args, 'fps', None) or None, encoder=getattr(args, 'encoder', None),
-                                   capture=getattr(args, 'capture', None))
+                                   capture=getattr(args, 'capture', None), **tune_kwargs(autotune, args))
         plan = autotune.plan(autotune.analyse(), options)
     except Exception as e:  # autotune must never stop the picture
         log('Automatic tuning failed (%s: %s); using the default order.' % (type(e).__name__, str(e)[:160]))
@@ -1273,7 +1287,8 @@ def session(args, ffmpeg, capture, encoder, fps):
     sock.settimeout(None)
     stats = dict(window=FrameWindow(), paused=False, sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
                  goggles_log=[], lost=False, idr_over_cap=0,
-                 latency=latency.FrameJoin(), lat_lock=threading.Lock())
+                 latency=latency.FrameJoin(), lat_lock=threading.Lock(),
+                 recorder=getattr(args, 'recorder', None))
     stats.update(dict.fromkeys(LAT_KEYS))
     last_ping = 0.0
     stop = threading.Event()
@@ -1296,6 +1311,8 @@ def session(args, ffmpeg, capture, encoder, fps):
         last_plan_check = time.monotonic()
         t0 = time.monotonic()
         last = t0
+        if getattr(args, 'latprobe', 0) and getattr(args, 'latprobe_deadline', None) is None:
+            args.latprobe_deadline = t0 + args.latprobe       # contract 14: the clock starts with the picture
         confirmed = False
         monitor = getattr(args, 'health_monitor', None)
         pause_au = getattr(args, 'pause_frame', None)
@@ -1322,6 +1339,10 @@ def session(args, ffmpeg, capture, encoder, fps):
                     last_pause_send = time.monotonic()
             else:
                 stats['paused'], stats['pause_reason'] = False, None
+            deadline = getattr(args, 'latprobe_deadline', None)
+            if deadline is not None and time.monotonic() >= deadline:
+                result['reason'] = 'probe done'
+                break
             if item is FreshQueue.END:
                 if stats.get('reader_err'):
                     result['err'] = stats['reader_err']
@@ -1384,7 +1405,10 @@ def session(args, ffmpeg, capture, encoder, fps):
                 # pts is the capture time only when a capture clock stamped it (FLV); Annex-B pts is
                 # the read time, so it gives send->push, never a too-short capture->push
                 with stats['lat_lock']:
-                    stats['latency'].sent(pts, perf_us(), pts if stats.get('capture_clock') else None)
+                    t_send = perf_us()
+                    stats['latency'].sent(pts, t_send, pts if stats.get('capture_clock') else None)
+                if stats['recorder'] is not None:
+                    stats['recorder'].sent(pts, t_send, len(au), key)
                 stats['sent'] += 1
                 stats['keys'] += key
                 stats['bytes'] += len(au)
@@ -1447,14 +1471,63 @@ def session(args, ffmpeg, capture, encoder, fps):
     return result
 
 
+class RunDirWriter:
+    """Contract 14: the sent AUs with send times, the PONGs and the EP_FRAMEs, as csv in a run dir.
+
+    Files (read by tools/latprobe/analyze.py): sends.csv (i, pts, t_read, bytes, key), pongs.csv
+    (t_pc, t_dev, t_pc_recv), frames.csv (EP_FRAME fields), meta.json. Times are perf_counter us."""
+    FRAME_COLS = ('pts', 't_recv', 't_shown', 'decode_us', 'convert_us', 'queue_depth', 'dropped')
+
+    def __init__(self, path, meta=None):
+        self.path = Path(path)
+        self.path.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.Lock()
+        self.n = 0
+        self.files = {}
+        for name, head in (('sends', 'i,pts,t_read,bytes,key'), ('pongs', 't_pc,t_dev,t_pc_recv'),
+                           ('frames', ','.join(self.FRAME_COLS))):
+            fh = open(self.path / (name + '.csv'), 'w', newline='', encoding='utf-8')
+            fh.write(head + '\n')
+            self.files[name] = fh
+        (self.path / 'meta.json').write_text(json.dumps(meta or {}), encoding='utf-8')
+
+    def _row(self, name, *vals):
+        with self.lock:
+            fh = self.files.get(name)
+            if fh is not None:
+                fh.write(','.join(str(int(v)) for v in vals) + '\n')
+
+    def sent(self, pts, t_send_us, size, key):
+        with self.lock:
+            i, self.n = self.n, self.n + 1
+        self._row('sends', i, pts, t_send_us, size, key)
+
+    def pong(self, t_pc, t_dev, t_pc_recv):
+        self._row('pongs', t_pc, t_dev, t_pc_recv)
+
+    def frame(self, fr):
+        self._row('frames', *[fr[c] for c in self.FRAME_COLS])
+
+    def close(self):
+        with self.lock:
+            files, self.files = self.files, {}
+        for fh in files.values():
+            fh.close()
+
+
 def run(args, log=print):
     """Keep the picture in the goggles: pick a working pipeline, restart it when capture stops.
 
     ``args.on_stop`` (callable or None) is called once before this returns or raises.
     """
+    if getattr(args, 'latprobe_dir', None) and getattr(args, 'recorder', None) is None:
+        args.recorder = RunDirWriter(args.latprobe_dir, dict(latprobe=getattr(args, 'latprobe', 0),
+                                                              fps=args.fps, mbit=args.mbit, source=args.source))
     try:
         return _run(args, log)
     finally:
+        if getattr(args, 'recorder', None) is not None:
+            args.recorder.close()
         monitor = getattr(args, 'health_monitor', None)
         if monitor is not None:
             monitor.close()
@@ -1565,7 +1638,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             total['sent'] += r['sent']
             total['shown'] += r['shown']
             total['sessions'] += 1
-            if args.frames:
+            if args.frames or r['reason'] == 'probe done':
                 total['done'] = True
                 return False
             if r['reason'] == 'lost':
@@ -1647,9 +1720,24 @@ def parse_args(argv=None):
     p.add_argument('--framing', choices=('flv', 'annexb'), default='flv',
                    help='how ffmpeg hands over the pictures: flv (default; each picture leaves as soon as it is '
                         'complete, with its capture time) or annexb (raw H.264 of 1.3, kept for one release)')
+    p.add_argument('--preset', choices=('latency', 'fps', 'quality'), default=None,
+                   help='tuning preset for the automatic plan (needs autotune)')
+    p.add_argument('--monitor', default=None, metavar='N|NAME', help='monitor number or name for the plan')
+    p.add_argument('--list-monitors', action='store_true', dest='list_monitors',
+                   help='print the monitors and the GPU that owns each, then exit')
+    p.add_argument('--tune-full', action='store_true', dest='tune_full',
+                   help='let the plan take the long measuring path')
+    p.add_argument('--tuning-json', action='store_true', dest='tuning_json',
+                   help='print {analysis, options, plan, messages} as JSON, then exit')
+    p.add_argument('--latprobe', type=float, default=0, metavar='SECONDS',
+                   help='probe mode: stream normally, record into --latprobe-dir, stop after SECONDS')
+    p.add_argument('--latprobe-dir', default=None, dest='latprobe_dir', metavar='DIR',
+                   help='probe mode: run directory for the sent pictures, PONGs and EP_FRAMEs')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)
+    if bool(args.latprobe) != bool(args.latprobe_dir) or args.latprobe < 0:
+        p.error('--latprobe SECONDS and --latprobe-dir DIR go together')
     if not IS_LINUX:
         for flag, used in (('--pan', args.pan), ('--region', args.region),
                            ('--encoder h264_vaapi', args.encoder == 'h264_vaapi'),
@@ -1668,9 +1756,47 @@ def parse_args(argv=None):
     return args
 
 
+def tuning_report(args, out=print):
+    """--list-monitors / --tuning-json: answer from `autotune` and return an exit code, or None."""
+    if not (args.list_monitors or args.tuning_json):
+        return None
+    try:
+        import autotune
+        analyse = autotune.analyse
+        plan_fn = autotune.plan
+    except (ImportError, AttributeError):
+        out('autotune not available')
+        return 2
+
+    def plain(x):
+        if hasattr(x, '__dataclass_fields__'):
+            import dataclasses
+            return plain(dataclasses.asdict(x))
+        if isinstance(x, dict):
+            return {str(k): plain(v) for k, v in x.items()}
+        if isinstance(x, (list, tuple, set)):
+            return [plain(v) for v in x]
+        if isinstance(x, (int, float, str, bool, type(None))):
+            return x
+        return plain(vars(x)) if hasattr(x, '__dict__') else str(x)
+    analysis = analyse()
+    if args.list_monitors:
+        out(json.dumps(plain(getattr(analysis, 'monitors', analysis)), indent=1))
+        return 0
+    options = autotune.Options(preset=args.preset, monitor=args.monitor, fps=args.fps or None,
+                               encoder=args.encoder, capture=args.capture, **tune_kwargs(autotune, args))
+    plan = plan_fn(analysis, options)
+    out(json.dumps(dict(analysis=plain(analysis), options=plain(options), plan=plain(plan),
+                        messages=list(getattr(plan, 'messages', None) or ())), indent=1))
+    return 0
+
+
 def main(argv=None):
     utf8_line_output()
     args = parse_args(argv)
+    code = tuning_report(args)
+    if code is not None:
+        sys.exit(code)
     total = run(args)
     print('done: sent %d frames, goggles displayed %d' % (total['sent'], total['shown']))
 
