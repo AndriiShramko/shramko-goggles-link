@@ -100,5 +100,85 @@ class RewrittenPath(unittest.TestCase):
             run(validate.validate_trace, stream(40, frame_bits=8, aud=False), 40)
 
 
+class AdjacentIdr(unittest.TestCase):
+    """Two IDR pictures in a row fail on both trace paths unless allow_adjacent_idr (PR #82)."""
+    def test_default_path_refuses_two_idrs(self):
+        with self.assertRaisesRegex(SystemExit, r'pictures 0 and 1'):
+            run(validate.validate_trace_default, stream(4, frame_bits=8, aud=False, gop=1), 4)
+
+    def test_rewritten_path_refuses_two_idrs(self):
+        with self.assertRaisesRegex(SystemExit, r'pictures 0 and 1'):
+            run(validate.validate_trace, stream(4, gop=1), 4)
+
+    def test_flag_allows_two_idrs(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            validate.validate_trace_default(stream(4, frame_bits=8, aud=False, gop=1), 4, True)
+            validate.validate_trace(stream(4, gop=1), 4, True)
+
+
+START = b'\0\0\0\1'
+AUD = START + b'\x09\xf0'
+KEY_AU = AUD + START + b'\x67\x42' + START + b'\x68\xce' + START + b'\x65\x88'
+P_AU = AUD + START + b'\x41\x9a'
+
+
+def sglf(au, flags, t_us=0, magic=b'SGLF'):
+    return validate.SGLF.pack(magic, len(au), flags, t_us) + au
+
+
+def check(data, allow=False):
+    with contextlib.redirect_stdout(io.StringIO()):
+        records = validate.read_sglf(data)
+        validate.check_sglf(records, allow)
+        validate.report_sglf_times(records)
+    return records
+
+
+class SglfRecords(unittest.TestCase):
+    """--sglf: the record layout of macos-native/sgl-capture, checked before FFmpeg (PR #82)."""
+    def test_layout_matches_the_sender(self):
+        import struct
+        self.assertEqual(validate.SGLF.format, '<4sIBQ')
+        self.assertEqual(validate.SGLF.size, struct.calcsize('<4sIBQ'))
+
+    def test_good_records_pass(self):
+        data = sglf(KEY_AU, 1, 1000) + sglf(P_AU, 0, 11000) + sglf(P_AU, 0, 21000)
+        records = check(data)
+        self.assertEqual([r[1] for r in records], [1, 0, 0])
+        self.assertEqual(records[1][3], P_AU)
+
+    def test_broken_records_fail_with_offset(self):
+        good = sglf(KEY_AU, 1)
+        cases = {
+            'bad magic': good + sglf(P_AU, 0, magic=b'SGLX'),
+            'truncated header': good + sglf(P_AU, 0)[:10],
+            'truncated access unit': good + sglf(P_AU, 0)[:-1],
+            'unknown flag bits': good + sglf(P_AU, 2),
+            'keyframe flag is not set': good + sglf(KEY_AU, 0),
+            'no IDR slice': good + sglf(P_AU, 1),
+            'two keyframes in a row': good + sglf(KEY_AU, 1),
+        }
+        for message, data in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(SystemExit, f'record 1 at byte {len(good)}.*{message}'):
+                check(data)
+
+    def test_access_unit_layout_fails(self):
+        for au in (P_AU[len(AUD):],                    # no AUD first
+                   AUD + P_AU,                         # two AUDs
+                   AUD,                                # no slice
+                   AUD + START + b'\x65\x88'):         # keyframe without SPS and PPS
+            with self.subTest(au=au), self.assertRaises(SystemExit):
+                check(sglf(au, 1 if b'\x65' in au else 0))
+
+    def test_length_limits(self):
+        with self.assertRaisesRegex(SystemExit, 'length 0'):
+            check(validate.SGLF.pack(b'SGLF', 0, 0, 0))
+        with self.assertRaisesRegex(SystemExit, 'outside'):
+            check(validate.SGLF.pack(b'SGLF', validate.SGLF_MAX + 1, 0, 0))
+
+    def test_adjacent_keyframes_allowed_with_flag(self):
+        self.assertEqual(len(check(sglf(KEY_AU, 1) + sglf(KEY_AU, 1), allow=True)), 2)
+
+
 if __name__ == '__main__':
     unittest.main()

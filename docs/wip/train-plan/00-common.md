@@ -10,7 +10,7 @@ cites a line number, it is a line in `f27650e`.
 | Train | Theme | Lanes | Release |
 |---|---|---|---|
 | T1 | Goggles safety, stability, risk texts, cheap stream fixes | `t1-a-goggles-guard`, `t1-b-stream`, `t1-c-texts` | 1.3.0 |
-| T2 | Automatic tuning and latency | `t2-a-pipeline`, `t2-b-autotune`, `t2-c-latprobe` | 1.4.0 |
+| T2 | Stream stability first (#9, #30), automatic tuning and latency; the 360 player `t5-a` rides in this train by the owner's decision of 2026-12-02 | `t2-s-stability`, `t2-a-pipeline`, `t2-b-autotune`, `t2-c-latprobe`, `t5-a-player360` | 1.4.0 |
 | T3 | Desktop interface, feedback, About, FAQ | `t3-a-shell`, `t3-b-feedback`, `t3-c-about-faq` | 1.5.0 |
 | T4 | Integra, Goggles 2, other models, community ports | `t4-a-bridge`, `t4-b-registry-ui`, `t4-c-intake` | 1.6.0 |
 | T5 | 360 video with head tracking, YouTube 360, DeoVR | `t5-a-player`, `t5-b-web360`, `t5-c-partner` | 1.7.0 |
@@ -137,11 +137,17 @@ works against the contract below; it never edits the other lane's file.
 | `tools/latprobe/**` (new) | t2-c |
 | `scripts/gates.py` (G9 line) | t2-c |
 | `tests/test_latprobe_analyze.py`, `test_clockfit.py`, `test_latency_join.py`, `test_run_goggles_wait.py`, `test_camera_analyze.py` (new), `tests/fixtures/latprobe/**` | t2-c |
-| `docs/wip/train-plan/t2-*.md` | its lane |
+| `orchestrator/deploy_goggles3.py` (`model_gate`, `vendor_gate`, one helper for the device-name text; nothing else), `tests/test_model_gate_text.py` (new), `docs/wip/t2-s-report.md` (new) | t2-s |
+| `eyepiece-pc/vr360/**`, `scripts/vr360_bench.py`, `scripts/vr360_run.py`, `tests/test_vr360_*.py`, `tests/test_play360_args.py`, `tests/fixtures/vr360/**` (all new) | t5-a (full table in `t5-a-player360.md`, "File ownership"; its stage 5 touches `eyepiece_pc.py`, `capture_base.py` and `shramko_goggles_link.py` only after t2-a and t2-b are merged) |
+| `docs/wip/train-plan/t2-*.md`, `t5-a-player360.md` | its lane |
 | `__version__`, `goggles-release.json`, release notes, `CONTRIBUTORS.md`, `docs/FAQ.md` latency text, `docs/agent-map.md`, `tests/conftest.py` | lead only |
 
 Not touched in T2: `orchestrator/**` (device safety stays as merged in 1.3.0), `goggles-mods/**` (no
 receiver rebuild), `.github/**`, `mac/**`, `macos-native/**`, `scripts/scan_injection.py`.
+
+Exception of 2026-12-02: `orchestrator/deploy_goggles3.py` is opened for lane t2-s, for the two gate
+functions named in the table only. `goggles-mods/**` is read by t2-s stage 1 and t5-a stage 0; a receiver
+change needs its own plan, the device-safety adversary and a lead decision.
 
 ## File ownership for train M
 
@@ -210,8 +216,29 @@ into a lane's file while that lane is open.
     never opens its own adb forward, never starts the receiver and never connects to `127.0.0.1:42420`
     itself; it starts this mode, draws the marker strip and analyses the run dir.
 
+15. **Frame source** (t5-a defines and implements it in its stage 5, after t2-a is merged; full text in
+    `t5-a-player360.md`, "Entry points"). `vr360.player.Player360(path, fps, fov, predict_ms, pose_fn,
+    log)` with `input_args() -> [str]` (a rawvideo NV12 input on `pipe:0`), `start(stdin)`,
+    `capture_time(n) -> perf_counter us` (contract 7: pts is the moment the view was rendered, strictly
+    increasing), `stop()`, `status_line()`. `pose_fn() -> (pose | None, monotonic time)` reads
+    `stats['pose']` and `stats['pose_t']` set by `reader_loop`: no socket, no opentrack; the opentrack
+    forward keeps working beside it. Sender options `--play360 FILE`, `--fov360 DEG` (default 60),
+    `--predict360-ms MS` (default `auto`: the session's `lat_total_p95_ms` from contract 10, else 50; 0
+    is off). With `--play360` the `Pipeline.capture` is `pipe360`: `CaptureBackend.command` uses
+    `Player360.input_args()` instead of a grabber and `session` opens ffmpeg with `stdin=PIPE`. Encoder,
+    fps, bitrate, VBV and keyframes come from the same plan as the desktop (contract 8); capture-only
+    fields (`monitor`, `scale`, `adapter_luid`) are ignored for `pipe360`. Numbering note: the RI section
+    below has its own contracts 15 and 16 (official record, verify this copy); in T2 and t5-a files
+    "contract 15" is this one, the RI ones are written "RI-15", "RI-16".
+
 ## Release order (T2, 1.4.0)
 
+0. (2026-12-02, after 1.3.1.) `train-2` is cut from `main` `9413d76` and pushed to `origin` before any
+   live check: CI runs the tests on Windows and Ubuntu on every push. Lane `t2-s-stability` goes first:
+   its stage 1 report (cause, or what is excluded) comes before t2-a stage 2, because a sender fix for
+   #9 lands in t2-a's file. t5-a stage 0 (display queue of the receiver) comes before t5-a stage 2 is
+   merged; its code part is in the t2-s stage 1 report, its live part in the t2-s stage 3 run. Merge
+   order with the new lanes: t2-s, early (a), early (b), t2-a, t2-b, t5-a, t2-c.
 1. After 1.3.0 is released and merged into `main`: lead cuts `train-2` from `main`, commits contract 6
    skeleton and the T2 rows of this file, and the PR #13 Mac intake if it is ready (it never waits for
    it).
@@ -288,6 +315,11 @@ who verify; unsigned; 1.2.0 and 1.3.0 without attestation.
 ## Device-safety rules (every lane, every train)
 
 1. Never write to `/system`. On goggles write only under `/vendor/natartos/` and `/data/local/tmp/`.
+   One exception, accepted by the lead on 2026-12-02 for lane p132-a (release 1.3.2): the goggles' watchdog
+   writes its own pid into `/acct/cgroup.procs` to leave adbd's service group (a process attribute kept by
+   the kernel in the cpuacct pseudo-filesystem: nothing is stored, it ends at power-off). Only that file,
+   only its own pid, only when `/proc/mounts` shows `/acct` as a `cgroup` mount with `cpuacct`, never a
+   file creation. It is not a precedent for any other write.
 2. Service mode (`cmd_id 0x64`) only for a device whose identity is `zv902` (Goggles 3). The model is
    decided before any DUML packet: from Windows PnP data (bus name, instance id, interface layout) or
    USB descriptors on macOS/Linux. The Goggles 3 handshake (`duml.enable_plan`: `00/01`, `00/51`,

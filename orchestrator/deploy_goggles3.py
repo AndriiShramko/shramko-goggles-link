@@ -48,7 +48,9 @@ SELINUX_PERMISSIVE = 0x01000000
 # selinux_wrote: this session owes the restore to enforcing (it wrote permissive, or found the goggles
 # already permissive at a checked address). unrestorable: permissive at start, address not checkable.
 SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'receiver_started': False,
-           'unrestorable': False, 'buttons': False}   # buttons: this session's bridge runs with -b
+           'unrestorable': False, 'buttons': False,   # buttons: this session's bridge runs with -b
+           'wd_cgroup': None,   # 'outside'/'inside'/'unknown': the watchdog's cpuacct group, last read (D7)
+           'wd_cgroup_warned': False}   # an 'inside' was seen and warned in this process: no wait, no warning again
 EP_PORT = 42420
 MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
@@ -503,14 +505,34 @@ def payload_kb():
     return sum(-(-(DIST / n).stat().st_size // 1024) for n in PAYLOAD)
 
 
+_PRODUCT_NAME = re.compile(r'[A-Za-z0-9_.-]{1,64}')
+NO_ANSWER = ('the goggles did not answer over ADB (check the USB cable and that they are switched on; '
+             'they may still be starting); nothing was changed')
+NO_ANSWER_CHANGED = ('the goggles did not answer over ADB (check the USB cable and that they are switched on); '
+                     'this run had already changed their settings for the receiver, so switch the goggles off '
+                     'and on before flying')
+
+
+def _goggles3_product(adb):
+    """Read-only `getprop ro.product.device`, checked for both gates. A product name is one token; anything
+    else (empty, several lines, adb's own error text when the goggles are gone) is no answer, never a model
+    name. Only e3t_zv902 passes; every other outcome raises VendorRefused. "Nothing was changed" is said
+    only when this session has not changed the goggles (no SELinux write, no receiver started): on the stop
+    path after a change the no-answer text asks for an off-and-on instead (review r1, finding 2)."""
+    product = adb.shell('getprop ro.product.device').strip()
+    if not _PRODUCT_NAME.fullmatch(product):
+        changed = SESSION.get('receiver_started') or SESSION.get('selinux_wrote')
+        raise VendorRefused(NO_ANSWER_CHANGED if changed else NO_ANSWER)
+    if product != GOGGLES3_PRODUCT:
+        raise VendorRefused(f'these goggles report ro.product.device={product}, '
+                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
+    return product
+
+
 def model_gate(adb):
     """Device-safety rule 2 on the adb path: the first device command of deploy, uninstall and the stop
     hook. Read-only `getprop ro.product.device`; anything but e3t_zv902 raises VendorRefused."""
-    product = adb.shell('getprop ro.product.device').strip()
-    if product != GOGGLES3_PRODUCT:
-        raise VendorRefused(f'these goggles report ro.product.device={product or "(empty)"}, '
-                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
-    return product
+    return _goggles3_product(adb)
 
 
 def vendor_gate(adb, need_kb, log=print):
@@ -524,10 +546,7 @@ def vendor_gate(adb, need_kb, log=print):
     dev, opts = m
     if _is_dm(dev):
         raise VendorRefused(f'/vendor is a verified (dm) device {dev}; nothing was changed')
-    product = adb.shell('getprop ro.product.device').strip()
-    if product != GOGGLES3_PRODUCT:
-        raise VendorRefused(f'these goggles report ro.product.device={product or "(empty)"}, '
-                            f'only {GOGGLES3_PRODUCT} (Goggles 3) is supported; nothing was changed')
+    product = _goggles3_product(adb)
     free = _vendor_free_kb(adb.shell(f'df -k {VENDOR}'))
     if need_kb > 0:
         if free is None:
@@ -634,13 +653,46 @@ def push_verified(adb, name, remote, want, log=print):
     return True
 
 
+STALE_WAIT_S = 3.0
+STALE_STEP_S = 0.5
+STALE_LEFT = ('An earlier receiver in the goggles did not end, so this run stopped before /vendor was opened '
+              'for writing and copied nothing. The lines above show how the goggles were set back. Switch '
+              'the goggles off and on, wait until they show their own screen, then start this program again.')
+
+
+def _stale_receiver_gone(adb, total_s=STALE_WAIT_S, step_s=STALE_STEP_S):
+    """Stage 2b (t2-s): after the pkill -9 of an earlier receiver, read again (read-only: pidof of the bridge
+    and ui_state) for at most total_s until no eyepiece_bridge, no inject loop and no dji_glasses with our
+    files mapped is seen. Gone only from a complete read: the pidof answer has its own 'pid=' line with no
+    pid AND the UI_STATE answer has its own 'svc=' line and no loop/ours. An answer without its marker line
+    (adb error text, empty, exception) is doubt and never ends the wait early (review r1). Sends nothing that
+    changes the goggles. Sleep and clock come from the module's `time`."""
+    end = time.monotonic() + total_s
+    while True:
+        try:
+            pids = _bridge_pids(adb.shell(BRIDGE_PID_CMD, timeout=10))
+            ui = adb.shell(UI_STATE)
+            lines = ui.splitlines() if isinstance(ui, str) else []
+            kv = [ln.strip().partition('=') for ln in lines]
+            complete = any(k == 'svc' and s for k, s, _ in kv)
+            running = any(k in ('loop', 'ours') and v.strip() for k, _, v in kv)
+            if pids == '' and complete and not running:
+                return True
+        except Exception:  # noqa: BLE001 - no answer is doubt, never a pass
+            pass
+        if time.monotonic() >= end:
+            return False
+        time.sleep(step_s)
+
+
 def deploy(adb, log=print, warn=None, buttons=False):
     """Install and start the receiver. buttons=True (launcher --goggles-buttons, experimental in 1.3.1) starts
     the bridge with -b: it grabs the goggles buttons and ends on Back; the default starts it as 1.3.0 did,
     without -b, buttons left to the goggles. Order of device commands: read-only model and /vendor checks
     (rules 2 and 5), end the old watchdog and start this session's one (adversary review: the goggles
     are guarded before anything changes), then the one SELinux write (the restore file for the watchdog
-    is written at once), then remount,rw. Any failure or Ctrl+C after the SELinux write undoes it
+    is written at once), then the read-only check that the watchdog left adbd's group (p132-a D7), then
+    remount,rw. Any failure or Ctrl+C after the SELinux write undoes it
     through stop_receiver (the watchdog does the stop, the PC checks it; stage 7)."""
     sums = verify_dist()
     model_gate(adb)
@@ -653,11 +705,17 @@ def deploy(adb, log=print, warn=None, buttons=False):
         if not ok:
             raise SystemExit('this goggles firmware is not supported yet (its protection could not be '
                              'switched to permissive)')
+        # D7: nothing changes the goggles between the SELinux write and this read-only check that the
+        # watchdog left adbd's group (up to 10 s); every round, it started a new watchdog
+        watchdog_cgroup(adb, log=log, warn=warn)
         st = ui_state(adb)
         if st['loop'] or st['ours']:     # an earlier run's receiver: its mapped files would keep /vendor rw
             log('      an earlier receiver still runs; stopping it first')
             adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
             restore_stock_ui(adb, log=log, warn=warn)
+            if not _stale_receiver_gone(adb):    # never remount,rw beside it: the unwind below sets back
+                raise SystemExit(STALE_LEFT)
+            log('      the earlier receiver has ended')
         log('[2/6] remount /vendor rw + dirs...')
         adb.shell('mount -o remount,rw /vendor')
         try:
@@ -693,9 +751,12 @@ def deploy(adb, log=print, warn=None, buttons=False):
             raise SystemExit('dji_glasses did not come up with the loader')
         log('[6/6] start bridge + forward...')
         SESSION['buttons'] = bool(buttons)
+        # SHRAMKO_RX_METRICS=1 (exactly) adds -M: the receiver logs "dispout[M]:" push-to-latch and refresh
+        # interval every 3 s (measurement switch for live checks, t2-s stage 2c); any other value: no change
+        metrics = ' -M' if os.environ.get('SHRAMKO_RX_METRICS') == '1' else ''
         adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
-                  'setsid sh -c "exec %s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
-                  % (BRIDGE_REMOTE, ' -b' if buttons else ''))
+                  'setsid sh -c "exec %s%s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
+                  % (BRIDGE_REMOTE, ' -b' if buttons else '', metrics))
         # -b only with --goggles-buttons: the bridge holds the goggles buttons and ends on Back (lane p131-b2)
         time.sleep(3)
         listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')
@@ -986,6 +1047,73 @@ def start_watchdog(adb, log=print, warn=None):
     return False
 
 
+# Read-only (p132-a D4): the watchdog's own cgroup lines, by the pid from its pid file. No write, no `>`.
+WD_CGROUP_CMD = (f'p=$(cat {TMP}/natartos_watchdog.pid 2>/dev/null); case "$p" in ""|*[!0-9]*) echo cg_nopid;; '
+                 '*) cat /proc/$p/cgroup 2>/dev/null || echo cg_noread;; esac')
+WD_CGROUP_WAIT_S = 10       # the whole wait, first read at once included (D7; 5 s until D8)
+# D8 (live 2026-12-02, fw 01.00.1400): the watchdog's CPU kept the stale enforcing value for about 5 s while
+# the PC waited idle, so it left the group only on its attempt 7, at the very end of the old 5 s wait. The
+# same read-only memory touch selinux_permissive uses between its polls gets that stale cache line evicted.
+WD_CGROUP_NUDGE = 'busybox dd if=/dev/zero of=/dev/null bs=4M count=8 2>/dev/null'
+WD_CGROUP_STEP_S = 0.5      # between reads
+WD_CGROUP_WARN = ('the watchdog on the goggles may not outlive the USB service; if the goggles leave service '
+                  'mode by themselves, power them off and on to get their own view back')
+
+
+def _cpuacct_path(out):
+    """The path of the cpuacct line of /proc/<pid>/cgroup text (`N:ctrl,ctrl:path`), or None."""
+    for ln in (out or '').splitlines():
+        parts = ln.strip().split(':', 2)
+        if len(parts) == 3 and 'cpuacct' in parts[1].split(','):
+            return parts[2]
+    return None
+
+
+def watchdog_cgroup(adb, log=print, warn=None, wait_s=WD_CGROUP_WAIT_S, step_s=WD_CGROUP_STEP_S):
+    """Deploy, every round, right after the SELinux write and before anything else changes the goggles
+    (p132-a D7): did this round's watchdog leave adbd's cpuacct group (/uid_*), so it outlives the goggles
+    leaving service mode? First read at once, then every step_s, at most wait_s in all; 'outside' or
+    'unknown' end it at once. After an 'inside' earlier in this launcher process (whatever later rounds
+    read): one read, no wait, no second warning. Also called by --uninstall at the same place. Read-only;
+    never refuses and never raises (Ctrl+C passes through to the caller's unwind).
+    Sets and returns SESSION['wd_cgroup']: 'outside', 'inside' or 'unknown'."""
+    warned = bool(SESSION.get('wd_cgroup_warned'))
+    rounds = 0 if warned else int(round(wait_s / step_s))
+    result, why = 'unknown', 'no answer'
+    deadline = time.monotonic() + wait_s      # round 3: the bound is wall time, the step count only caps it
+    try:
+        for i in range(rounds + 1):
+            out = adb.shell(WD_CGROUP_CMD, timeout=10)
+            path = _cpuacct_path(out)
+            if path is None:
+                result = 'unknown'
+                why = 'no pid file' if 'cg_nopid' in out else (out.strip().splitlines() or ['no answer'])[-1][:80]
+                break
+            if not path.startswith('/uid_'):
+                result = 'outside'
+                break
+            result = 'inside'
+            if i >= rounds or time.monotonic() >= deadline:
+                break
+            if 'adb timed out' in (adb.shell(WD_CGROUP_NUDGE, timeout=10) or ''):   # D8: read-only nudge
+                result, why = 'unknown', 'the goggles did not answer in time'    # round 3: no long wait
+                break
+            time.sleep(step_s)
+    except Exception as e:     # never a refusal: the stream goes on
+        result, why = 'unknown', str(e)[:80]
+    SESSION['wd_cgroup'] = result
+    if result == 'outside':
+        log('      the watchdog on the goggles runs outside the USB service (it outlives a dropped connection)')
+    elif result == 'inside' and not warned:
+        SESSION['wd_cgroup_warned'] = True
+        log('      ' + WD_CGROUP_WARN)
+        if warn is not None and warn is not log:
+            warn(WD_CGROUP_WARN)
+    elif result == 'unknown':
+        log("      could not read the watchdog's group on the goggles (%s); the stream goes on" % why)
+    return result
+
+
 def take_guard(adb, want_sha, log=print, warn=None):
     """Deploy and --uninstall, before their SELinux step: an earlier run's watchdog that still watches
     finishes its own stop first (it owes that run's restore; round-2 review: killing it first left nobody
@@ -1195,6 +1323,7 @@ def uninstall(adb, log=print):
     try:
         if not permissive_guarded(adb, log=log):
             raise VendorRefused('the goggles protection could not be switched to permissive; nothing was removed')
+        watchdog_cgroup(adb, log=log)      # D7: nothing more changes until the watchdog is seen outside (or 10 s)
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         report_bridge_left(adb, log=log)
         restore_stock_ui(adb, log=log)
