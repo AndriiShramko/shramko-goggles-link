@@ -129,6 +129,7 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
 
 ## Status
 - [x] SHIP: reviewed head 3ae90e03ac46929e8c2267e45ab59f8c936d01cc; review files review-t2/ca-r1-review.md; live notes: none
+- [x] SHIP: reviewed head 0ce996003856310db54978043b6af1bc65e609bb; review files review-t2/cb-r2-review.md; live notes: none
 - [x] 2w latprobe follows the merged capture path
 - [x] 1 latprobe fake + G9  - [x] 2 latency library (early merge with 1; library only, wiring is t2-a's)  - [x] 3 goggles target (launcher probe mode; built against a fake launcher, live run is the lead's)  - [ ] 4 camera stand
 - Stage 2 (library): `eyepiece-pc/latency.py` = `ClockFit`, `fit_clock`, `ClockProbes`, `FrameJoin`, `pct`;
@@ -166,6 +167,7 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
   WHAT THE LAUNCHER MUST ACCEPT (t2-b stage 8 + t2-a sender, request): (1) `shramko_goggles_link.py --latprobe N --latprobe-dir DIR` passed to the sender, normal session (gate, consent, health pause, on_stop), ends by itself N s after the picture starts; (2) `DIR/meta.json` gains `pid` (the process that holds the connection to 127.0.0.1:42420) and `session_id` = the env var `GGL_LATPROBE_SESSION` (inherited by the sender; absent -> null, the probe then refuses); keep `fps`; (3) `frames.csv` flushed at least after the first row (RunDirWriter writes through a buffered handle now; without a flush the probe sees no EP_FRAME and refuses after 180 s); (4) optional `DIR/sent.h264`: the AUs as sent, Annex B, so segment A can be decoded; without it A is n=0 and only B, C, push intervals and decode times are reported. Not verified: no live run (lead's), A geometry for a non-default monitor/scale, psutil `net_connections` pids without admin on the lead's PC.
 
 ## Cost notes
+- SHIP record: the status file's SHIP line for the reviewed head had to be found by hand (the prompt's `## Status` location needed one grep); 4 tool turns total, a fixed status-line template in the prompt would have saved the look-up.
 - Stage 1: the module name clash `_paths` cost one run; a grep for flat-module names in eyepiece-pc before naming a helper would have saved it.
 - Stage 1: on the base (train-2) the real fake run (8 s, ddagrab+nvenc) gives A p50/p95 274/340 ms, send 77 fps, so G9 `--max-p95 40` FAILS on the base: expected, the T2 capture work (t2-a) is what has to bring it down. Library `latprobe.measure(pipeline, seconds, target)` in `tools/latprobe/latprobe.py`; `ClockFit` is `tools/latprobe/clockfit.py` (stage 2 moves/imports it into `eyepiece-pc/latency.py`). Own helper is `_lp_paths.py` (a `_paths` name clashes with the product's `eyepiece-pc/_paths.py`). Tests: test_clockfit (naive fit caught, checked by mutation), test_latprobe_analyze (fixture run-small).
 - Stage 2 lib: 9 turns; reading the lane file, contract 10 and ownership in one batched command was the saver; nothing would have been much cheaper.
