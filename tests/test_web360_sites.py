@@ -328,14 +328,17 @@ def _live_rows(c, a, g, hfov, settle, steps=(1, 5, 10, -5)):
 def test_live_youtube_and_deovr():
     tmp = tempfile.mkdtemp(prefix='live-', dir=_root())
     out = {'when': time.strftime('%Y-%m-%d %H:%M:%S')}
-    b = wb.Browser.launch(os.path.join(tmp, 'profile'), headless=True, window_size=(1280, 720))
+    def launch(name, headless):
+        br = wb.Browser.launch(os.path.join(tmp, name), headless=headless, window_size=(1280, 760))
+        cc = br.connect_page()
+        cc.send('Page.enable')
+        cc.send('Runtime.enable')
+        cc.send('Emulation.setDeviceMetricsOverride', {'width': 1280, 'height': 720, 'deviceScaleFactor': 1,
+                                                       'mobile': False})
+        return br, cc
+    # YouTube in a window: headless, a paused 8K spherical video draws a black canvas (2026-12-04)
+    b, c = launch('profile-yt', False)
     try:
-        c = b.connect_page()
-        c.send('Page.enable')
-        c.send('Runtime.enable')
-        c.send('Emulation.setDeviceMetricsOverride', {'width': 1280, 'height': 720, 'deviceScaleFactor': 1,
-                                                      'mobile': False})
-        # YouTube
         c.send('Page.navigate', {'url': LIVE_YT})
         info, end = {}, time.monotonic() + 150
         while time.monotonic() < end:
@@ -347,11 +350,33 @@ def test_live_youtube_and_deovr():
                 break
         out['youtube_detect'] = info
         a, _, _ = sites.open_adapter(c)
-        out['youtube_quality'] = a.quality_top()
-        c.evaluate("document.getElementById('movie_player').pauseVideo()")       # harness only: still picture
-        time.sleep(1.5)
+        end = time.monotonic() + 45
+        while time.monotonic() < end:                     # the player's quality call needs a few seconds of play
+            out['youtube_quality'] = a.quality_top()
+            vw = c.evaluate("(document.querySelector('#movie_player video')||{}).videoWidth||0")
+            if vw >= 3840:
+                break
+            time.sleep(2)
+        out['youtube_video_width'] = vw
+        for _ in range(20):                               # harness only: a still picture for the measurement
+            if c.evaluate("(()=>{const mp=document.getElementById('movie_player');mp.pauseVideo();"
+                          "return mp.getPlayerState()})()") == 2:
+                break
+            time.sleep(0.3)
+        c.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': 5, 'y': 5})
+        time.sleep(4)                                     # controls and the pause icon fade out
         rect = proof.canvas_rect(c)
         out['youtube'] = _live_rows(c, a, proof.Grabber(c, rect), a.hfov(), 0.2)
+        prof = proof.Grabber(c, rect).grab('x')['x']
+        out['youtube_diag'] = c.evaluate(
+            "(()=>{const mp=document.getElementById('movie_player');const e=document.elementFromPoint(innerWidth/2,"
+            "innerHeight/2);return {err:__ggl.err,n:__ggl.n,sp:mp.getSphericalProperties(),state:mp.getPlayerState(),"
+            "centre:e&&(e.tagName+'.'+e.className).slice(0,120),canvases:[...document.querySelectorAll('canvas')]"
+            ".map(v=>[v.width,v.height,Math.round(v.getBoundingClientRect().width)])}})()")
+        out['youtube_diag']['profile_range'] = [min(prof), max(prof)]
+        c.close()
+        b.close()
+        b, c = launch('profile-deovr', True)                  # DeoVR works headless
         # DeoVR direct, then fallback
         c.send('Page.navigate', {'url': LIVE_DEOVR})
         time.sleep(10)

@@ -266,7 +266,7 @@ class DeoVRGyro(Adapter):
         """Announce a gyroscope and switch Settings > Gyroscope on. Returns the switch state seen."""
         self.announce()
         bar = deovr_bar(self.cdp, rect)
-        btn = _bar_button(bar, 'Settings', -3)
+        btn = _bar_button(bar, 'Settings')
         if not btn:
             return None
         click(self.cdp, btn['x'], btn['y'])
@@ -311,11 +311,21 @@ def deovr_bar(cdp, rect):
                         % (rect['y'] + rect['h'] * 0.85, rect['y'] + rect['h'] + 5)) or []
 
 
-def _bar_button(bar, label, index):
+def _bar_button(bar, label, index=None):
+    """A bar button by its label, else by its place: the quality button shows '<n>p' (DeoVR buttons carry no
+    labels; 2026-12-04 a paused player showed 6 buttons ['', '', '', '2160p', '', '']), settings is the next one,
+    fullscreen the last."""
     for b in bar:
         if (b.get('l') or '').strip().lower() == label.lower():
             return b
-    return bar[index] if len(bar) >= 7 else None
+    q = next((i for i, b in enumerate(bar) if re.fullmatch(r'\d{3,4}p', (b.get('l') or '').strip())), None)
+    if label == 'Quality':
+        return bar[q] if q is not None else None
+    if label == 'Settings':
+        return bar[q + 1] if q is not None and q + 1 < len(bar) else None
+    if label == 'Fullscreen':
+        return bar[-1] if bar else None
+    return bar[index] if index is not None and len(bar) > abs(index) else None
 
 
 def deovr_zoom_min(cdp, rect):
@@ -328,7 +338,7 @@ def deovr_zoom_min(cdp, rect):
 def deovr_quality_top(cdp, rect):
     """Open the quality menu and pick the highest '<n>p' entry. Returns the label picked, or None."""
     bar = deovr_bar(cdp, rect)
-    btn = _bar_button(bar, 'Quality', 3)
+    btn = _bar_button(bar, 'Quality')
     if not btn:
         return None
     click(cdp, btn['x'], btn['y'])
@@ -346,7 +356,7 @@ def deovr_quality_top(cdp, rect):
 
 def deovr_fullscreen(cdp, rect):
     bar = deovr_bar(cdp, rect)
-    btn = _bar_button(bar, 'Fullscreen', -1)
+    btn = _bar_button(bar, 'Fullscreen')
     if btn:
         click(cdp, btn['x'], btn['y'])
     return bool(btn)
