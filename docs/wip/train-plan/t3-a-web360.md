@@ -105,6 +105,50 @@ Goggles; 60/120 Hz monitors; Edge; logged-in/premium DeoVR quality; YouTube IFra
 7. Files of this lane are new (`eyepiece-pc/web360/**`, tests); the pose pump touches `eyepiece-pc/eyepiece_pc.py`,
    owned by t3-b in this train: this lane writes a request to t3-b or lands its sender change after t3-b's merge.
 
+## Owner words of 2026-12-04 00:30 (verbatim) and lead decisions of chat 19
+
+> Вижу, ты запускаешь 360 видео на Ютубе. Там начинается проигрываться реклама какая-то в начале, обычная плоская.
+> И все зависает, и ты дальше ни хера не делаешь. Почему ты это не видишь? Почему ты это не исправляешь сам? Почему
+> каждый раз тебе нужно что-то подсказывать? Ты уверен, что в очках у нас всего 44 градуса? Как-то очень странно.
+> По-моему, там гораздо шире угол зрения. Перепроверь. На Deo VR есть какие-то приложения. Также есть кнопка
+> «Посмотреть». Может, через какие-то приложения это сделать. Но это позже. Это, может быть, когда-то будем
+> реализовывать позже. Если сейчас прототип работает непосредственно на сайте, то и отлично. Этого нам пока достаточно
+> будет. Я не видел, чтобы ты проверил раскрытие на весь экран 360 видео на Deo VR и как это отображается в очках.
+> Когда все перепроверишь, то откроешь мне Deo VR и подключишь очки. Я хочу посмотреть, как это выглядит в очках.
+
+English: "I see you start a 360 video on YouTube. Some advertisement starts playing at the beginning, an ordinary flat
+one. And everything hangs, and you do nothing further. Why don't you see it? Why don't you fix it yourself? ... Are
+you sure the goggles have only 44 degrees? Very strange. I think the angle of view is much wider. Re-check. DeoVR has
+some apps, and a 'Watch' button; maybe do it through apps. But that is later ... If the prototype works right on the
+site now, fine, that is enough for now. I did not see you check the 360 video going full screen on DeoVR and how it
+looks in the goggles. When you have re-checked everything, open DeoVR for me and connect the goggles. I want to see
+how it looks in the goggles."
+
+8. Advertisement. A flat advertisement before or inside a YouTube video is a normal state, not an error. The session
+   prints `web360: advertisement, waiting` and keeps polling `detect`; it never clicks, skips, mutes or seeks the
+   advertisement (decision 4 holds); when it ends the session goes on by itself (quality, full screen, head
+   tracking). No step of the product and no check waits without a deadline: every wait has a time limit and a plain
+   line, every check closes its browser in `finally`. Test on the local fixture: a page that reports an advertisement
+   for some seconds and then the 360 player.
+9. Field of view. 44 degrees is DJI's published number for one screen of Goggles 3; DJI does not say along which
+   side. The lead measures it with the camera at the eyepiece. The code does not hard-code it: one named constant
+   `GOGGLES_HFOV_DEG` (44.0 until measured), `--web360-fov=<deg>` (horizontal degrees of the scene across the full
+   picture), keys in the browser window to widen and narrow in steps and one key for 1:1, all shown in the status
+   line. DEFAULT VIEW: 70 degrees, not 1:1. Reason: the goggles draw 1920 px over about 40 degrees (48 px per degree),
+   an 8K 360 video has 21 px per degree; at 1:1 it is magnified 2.2 times and looks soft, which the owner calls
+   garbage; at 70 degrees it is close to pixel for pixel, and no crop is needed on DeoVR (its minimum is 50.9). This
+   replaces decision 2 of chat 18 as the default. The centre crop in the sender is needed only for the 1:1 key on
+   DeoVR and comes after the owner's demo. The owner compares the views on the goggles.
+10. Full screen is part of "ready". On both sites the 360 picture fills the streamed monitor: no page around it, no
+    control bar and no mouse pointer after a few seconds without input. A check proves it by a screenshot of the
+    monitor, not only by `document.fullscreenElement`; DeoVR first.
+11. DeoVR apps and its "Watch" button: not in this train (owner: later, maybe).
+12. Files. Stage 4 adds its blocks to `eyepiece-pc/eyepiece_pc.py` and `shramko_goggles_link.py` now, marked
+    `# web360:` and minimal; t3-b and t3-d keep ownership of the rest, the lead resolves the merges into `train-3`.
+13. Order to the demo: stage 3, stage 4, the lead's live run on goggles (YouTube with an advertisement at start,
+    DeoVR full screen, a snapshot of the monitor and the camera at the eyepiece), then the owner looks himself.
+    Stage 5 comes after the demo.
+
 ## Status
 - [x] Stage 1 browser + CDP: `eyepiece-pc/web360/{__init__,browser,cdp_ws}.py`, `tests/test_web360_cdp.py` (16 tests, 1000 evaluates 0.049 s)
 - [x] Stage 2 site adapters: `eyepiece-pc/web360/sites.py` (YouTube, DeoVR direct hook by code shape + image
