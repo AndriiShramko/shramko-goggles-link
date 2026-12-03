@@ -24,37 +24,43 @@ class FakeInterface(list):
         self.bInterfaceClass, self.bInterfaceSubClass, self.bInterfaceProtocol = triple
 
 
-def _run(monkeypatch, product, layout):
-    """Run the script on one fake device; return the packets it wrote."""
-    sent = []
+class USBError(OSError):
+    pass
+
+
+class USBTimeoutError(USBError):
+    pass
+
+
+class FakeDevice:
+    """A DJI device on bus 1 at the given port. Records what is written to it; never answers."""
+    bus, iProduct = 1, 2
+
+    def __init__(self, product, layout, port=1):
+        self.product, self.layout = product, layout
+        self.address, self.port_numbers = port + 1, (port,)
+        self.sent = []
+
+    def get_active_configuration(self):
+        return [FakeInterface(*i) for i in self.layout]
+
+    def is_kernel_driver_active(self, number):
+        return False
+
+    def write(self, endpoint, data, timeout=0):
+        self.sent.append(bytes(data))
+        return len(data)
+
+    def read(self, endpoint, length, timeout=0):
+        raise USBTimeoutError('timed out')
+
+
+def _run(monkeypatch, *devices):
+    """Run the script with these fake devices on USB, in this order; return every packet written."""
     usb, core, util = (types.ModuleType(n) for n in ('usb', 'usb.core', 'usb.util'))
-
-    class USBError(OSError):
-        pass
-
-    class USBTimeoutError(USBError):
-        pass
-
-    class Device:
-        bus, address, port_numbers, iProduct = 1, 2, (1,), 2
-
-        def get_active_configuration(self):
-            return [FakeInterface(*i) for i in layout]
-
-        def is_kernel_driver_active(self, number):
-            return False
-
-        def write(self, endpoint, data, timeout=0):
-            sent.append(bytes(data))
-            return len(data)
-
-        def read(self, endpoint, length, timeout=0):
-            raise USBTimeoutError('timed out')
-
-    device = Device()
     core.USBError, core.USBTimeoutError = USBError, USBTimeoutError
-    core.find = lambda find_all=False, **ids: [device] if find_all else device
-    util.get_string = lambda dev, index: product
+    core.find = lambda find_all=False, **ids: list(devices) if find_all else devices[0]
+    util.get_string = lambda dev, index: dev.product
     util.claim_interface = util.release_interface = lambda dev, interface: None
     usb.core, usb.util = core, util
     for name, module in (('usb', usb), ('usb.core', core), ('usb.util', util)):
@@ -65,20 +71,33 @@ def _run(monkeypatch, product, layout):
     # open() takes the Windows path on Windows; the script is for the libusb-1.0 one
     monkeypatch.setattr(goggles_usb.Goggles, 'open', classmethod(lambda cls: cls._open_libusb1(wanted)))
     runpy.run_path(str(SCRIPT))
-    return sent
+    return [pkt for dev in devices for pkt in dev.sent]
+
+
+HANDSHAKE = [bytes(p) for p in duml.enable_plan()['handshake'][:3]]
 
 
 @pytest.mark.parametrize('product', ['Goggles_N3-FAKE', 'DJI Goggles_N3', ''])
 def test_nothing_is_sent_to_an_n3(monkeypatch, capsys, product):
-    assert _run(monkeypatch, product, N3_LAYOUT) == []
+    assert _run(monkeypatch, FakeDevice(product, N3_LAYOUT)) == []
     assert 'no handshake sent' in capsys.readouterr().out
 
 
 def test_an_unknown_device_gets_only_the_identity_request(monkeypatch, capsys):
-    assert _run(monkeypatch, '', BULK_ONLY) == [duml.identity_pkt()]
+    assert _run(monkeypatch, FakeDevice('', BULK_ONLY)) == [duml.identity_pkt()]
     assert 'no handshake sent' in capsys.readouterr().out
 
 
 def test_a_goggles_3_still_gets_the_handshake(monkeypatch):
-    sent = _run(monkeypatch, 'Goggles3-FAKE', BULK_ONLY)
-    assert sent == [bytes(p) for p in duml.enable_plan()['handshake'][:3]]
+    assert _run(monkeypatch, FakeDevice('Goggles3-FAKE', BULK_ONLY)) == HANDSHAKE
+
+
+def test_the_output_names_the_device_that_gets_the_handshake(monkeypatch, capsys):
+    n3 = FakeDevice('Goggles_N3-FAKE', N3_LAYOUT, port=1)       # found first
+    g3 = FakeDevice('Goggles3-FAKE', BULK_ONLY, port=2)
+    _run(monkeypatch, n3, g3)
+    out = capsys.readouterr().out
+    assert (n3.sent, g3.sent) == ([], HANDSHAKE)
+    assert "DJI device 'Goggles_N3-FAKE' at 1-1" in out
+    assert "DJI device 'Goggles3-FAKE' at 1-2" in out
+    assert "picked by Goggles.open(): 'Goggles3-FAKE' at 1-2" in out

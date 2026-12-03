@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Read-only USB debug for the Mac port: shows each interface/endpoint and tries the DUML
-handshake on every Goggles 3 link, printing errors instead of hiding them. Other models get no handshake.
+"""Read-only USB debug for the Mac port: shows the interfaces/endpoints of each DJI device and the one
+Goggles.open() picked, and tries the DUML handshake on every Goggles 3 link, printing errors instead of hiding them. Other models get no handshake.
 Changes nothing on the goggles."""
 import sys, time, traceback
 from pathlib import Path
@@ -9,24 +9,34 @@ sys.path.insert(0, str(ROOT / 'orchestrator'))
 import usb.core, usb.util
 import goggles_usb, duml
 
-dev = usb.core.find(idVendor=duml.VID, idProduct=duml.PID)
-if not dev:
+
+def name_and_place(dev):
+    """USB product name and bus-port (the form Goggles.open() matches a port against)."""
+    return '%r at %s-%s' % (goggles_usb._product_of(dev) or '(no name)', dev.bus,
+                            '.'.join(str(p) for p in (dev.port_numbers or ())))
+
+
+devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID) or [])
+if not devices:
     sys.exit('goggles not on USB')
-cfg = dev.get_active_configuration()
-for intf in cfg:
-    eps = ', '.join('%s 0x%02x %s' % ('IN ' if e.bEndpointAddress & 0x80 else 'OUT',
-                                     e.bEndpointAddress,
-                                     ['ctrl', 'iso', 'bulk', 'intr'][e.bmAttributes & 3]) for e in intf)
-    try:
-        active = dev.is_kernel_driver_active(intf.bInterfaceNumber)
-    except Exception as ex:
-        active = 'n/a (%s)' % ex.__class__.__name__
-    print('iface %d alt %d class %02x/%02x/%02x  kernel_driver=%s  eps: %s' % (
-        intf.bInterfaceNumber, intf.bAlternateSetting, intf.bInterfaceClass,
-        intf.bInterfaceSubClass, intf.bInterfaceProtocol, active, eps))
+for dev in devices:
+    print('\nDJI device', name_and_place(dev))
+    for intf in dev.get_active_configuration():
+        eps = ', '.join('%s 0x%02x %s' % ('IN ' if e.bEndpointAddress & 0x80 else 'OUT',
+                                         e.bEndpointAddress,
+                                         ['ctrl', 'iso', 'bulk', 'intr'][e.bmAttributes & 3]) for e in intf)
+        try:
+            active = dev.is_kernel_driver_active(intf.bInterfaceNumber)
+        except Exception as ex:
+            active = 'n/a (%s)' % ex.__class__.__name__
+        print('iface %d alt %d class %02x/%02x/%02x  kernel_driver=%s  eps: %s' % (
+            intf.bInterfaceNumber, intf.bAlternateSetting, intf.bInterfaceClass,
+            intf.bInterfaceSubClass, intf.bInterfaceProtocol, active, eps))
 
 g = goggles_usb.Goggles.open()
-print('\nlinks the code will try:', [(l.iface, hex(l.ep_out), hex(l.ep_in)) for l in g.links] if hasattr(g, 'links') else '?')
+print('\npicked by Goggles.open():', name_and_place(g.links[0].dev) if g.links else
+      'a device with no DUML link - nothing will be sent')
+print('links the code will try:', [(l.iface, hex(l.ep_out), hex(l.ep_in)) for l in g.links] if hasattr(g, 'links') else '?')
 plan = duml.enable_plan()
 print('expect bytes:', plan['expect'])
 for link in g._each_open_link():
