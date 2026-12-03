@@ -252,9 +252,17 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   encoder input p95 11.9 ms (<= 15); see "Stage 4 result")
 - [ ] 5. wiring after t2-a/t2-b merge, NEG, lead lines requested (spec, build env, licences, FAQ)
 - [x] G4 (own tests): 731 passed, 1 skipped in 604 s; G5 PASS (ruff: All checks passed); G6 PASS (scan_injection 0 hard, 0 notice); run on HEAD `ed43775` (stages 1-4), `gates.py --only G4,G5,G6 --base train-2`, log `C:/dev/ggl-wt/review-t2/gates-t5-a-G456.log`
+- [x] review p1 round 1 (HOLD, 5 findings), all fixed, `tests/test_vr360_review1.py` (7 tests, NEG OK against 643bff1; lane tests 57 passed, ruff clean):
+  1 audio sink failure at start or seek -> `AudioPlayer` falls back to `PerfClock` at the same position, one log line; `Player360.start` stops everything and re-raises on any failure after the render thread began.
+  2 frame gate is now a schedule of `1/fps` (one catch-up of half a period): at most fps+1 frames in any second.
+  3 tiled equirect with non-zero or unreadable bounds is refused.
+  4 `SHIM_MCCOMPAT` is removed right after the first GL context attempt (children never inherit it).
+  5 probe: timeout and OSError become `Refused`.
 - [ ] review `SHIP`; lead G8 V1-V8
 
 ## Cost notes
+
+- Review p1 r1 fix (2026-12-03, ~12 replies): most turns went to wiring fake-view player tests; a shared fake-view fixture in tests would have saved two.
 
 - Gates G4-G6 (2026-12-03, ~8 replies): the 10-minute G4 run went to the background and waiting on it cost turns; a per-gate timing note in ENV.md (G4 ~10 min) or a `--background` flag in gates.py would have let the run start with a known wait.
 

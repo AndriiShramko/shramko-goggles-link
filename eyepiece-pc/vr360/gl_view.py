@@ -110,11 +110,19 @@ def prefer_discrete_gpu():
     """Ask NVIDIA Optimus to give this process's OpenGL contexts to the discrete GPU.
 
     `SHIM_MCCOMPAT=0x800000001` is read when the NVIDIA OpenGL driver is loaded, that is at the first GL context
-    of the process; setting it later has no effect. Process-local: no registry, no driver setting changes.
-    No-op elsewhere (no Optimus, AMD, Intel only). Measured stage 2: Intel UHD -> RTX 3070 Laptop in-process.
+    of the process; setting it later has no effect. No registry, no driver setting changes. Returns True when it
+    set the variable; the caller removes it (drop_discrete_hint) right after the first context exists, so that
+    child processes (ffmpeg, ddagrab) never inherit it. No-op elsewhere (no Optimus, AMD, Intel only). Measured stage 2: Intel UHD -> RTX 3070 Laptop in-process.
     """
-    if os.name == 'nt':
-        os.environ.setdefault('SHIM_MCCOMPAT', '0x800000001')
+    if os.name == 'nt' and 'SHIM_MCCOMPAT' not in os.environ:
+        os.environ['SHIM_MCCOMPAT'] = '0x800000001'
+        return True
+    return False
+
+
+def drop_discrete_hint(ours):
+    if ours:
+        os.environ.pop('SHIM_MCCOMPAT', None)
 
 
 def nv12_size(w, h):
@@ -128,18 +136,20 @@ class GLView:
     def __init__(self, width=OUT_W, height=OUT_H, ctx=None, gpu=GPU_DEFAULT):
         if width % 4 or height % 2:
             raise ValueError('output width must be a multiple of 4 and height even (NV12 packed in RGBA8)')
-        if gpu == GPU_DISCRETE:
-            prefer_discrete_gpu()
+        ours = prefer_discrete_gpu() if gpu == GPU_DISCRETE else False
         try:
-            import moderngl
-        except ImportError as e:
-            raise GLUnavailable('360 player needs the moderngl library (%s)' % e) from None
-        self._mgl = moderngl
-        try:
-            self.ctx = ctx or moderngl.create_standalone_context(require=330)
-        except Exception as e:  # noqa: BLE001 - any driver error means: no GL 3.3 here
-            raise GLUnavailable('360 player needs OpenGL 3.3, not available here (%s)'
-                                % str(e).splitlines()[0][:160]) from None
+            try:
+                import moderngl
+            except ImportError as e:
+                raise GLUnavailable('360 player needs the moderngl library (%s)' % e) from None
+            self._mgl = moderngl
+            try:
+                self.ctx = ctx or moderngl.create_standalone_context(require=330)
+            except Exception as e:  # noqa: BLE001 - any driver error means: no GL 3.3 here
+                raise GLUnavailable('360 player needs OpenGL 3.3, not available here (%s)'
+                                    % str(e).splitlines()[0][:160]) from None
+        finally:
+            drop_discrete_hint(ours)
         self.width, self.height = width, height
         self.renderer = self.ctx.info.get('GL_RENDERER', '?')
         self.prog = self.ctx.program(vertex_shader=_VERT, fragment_shader=_FRAG)

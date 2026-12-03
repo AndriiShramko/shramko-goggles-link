@@ -166,20 +166,24 @@ class Player360:
             err = self.error
             self.stop()
             raise err
-        if self.audio and self.info.has_audio and os.name == 'nt':
-            self._clock = AudioPlayer.for_file(self.ffmpeg, self.path, self.log)
-        else:
-            self._clock = PerfClock()
-        self._decoder = dec.VideoDecoder(self.info, self.ffmpeg, self.cap_w, clock=self._clock.now,
-                                         hwaccel=self.hwaccel, log=self.log)
-        self._clock.start(0.0)
-        self._decoder.start(0.0)
-        self.log('360: ' + WARNING_LINE)
-        if SHOW_DEV_NOTICE:
-            self.log('360: ' + DEV_NOTICE)
-        if keys:
-            self._key_thread = threading.Thread(target=self._key_loop, daemon=True, name='vr360-keys')
-            self._key_thread.start()
+        try:
+            if self.audio and self.info.has_audio and os.name == 'nt':
+                self._clock = AudioPlayer.for_file(self.ffmpeg, self.path, self.log)
+            else:
+                self._clock = PerfClock()
+            self._decoder = dec.VideoDecoder(self.info, self.ffmpeg, self.cap_w, clock=self._clock.now,
+                                             hwaccel=self.hwaccel, log=self.log)
+            self._clock.start(0.0)
+            self._decoder.start(0.0)
+            self.log('360: ' + WARNING_LINE)
+            if SHOW_DEV_NOTICE:
+                self.log('360: ' + DEV_NOTICE)
+            if keys:
+                self._key_thread = threading.Thread(target=self._key_loop, daemon=True, name='vr360-keys')
+                self._key_thread.start()
+        except BaseException:
+            self.stop()
+            raise
 
     def capture_time(self, n):
         """perf_counter microseconds at which frame n was rendered (strictly increasing); None if too old."""
@@ -345,7 +349,8 @@ class Player360:
             view.release()
 
     def _loop(self, view, buf):
-        min_dt = 0.6 / self.fps
+        period = 1.0 / self.fps
+        next_ok = 0.0          # earliest time of the next frame: at most fps frames per second (plus one)
         max_dt = max(1.0 / self.fps, RENDER_TIMEOUT_S)
         last_frame = 0.0
         last_pt = None
@@ -361,7 +366,7 @@ class Player360:
             now = time.perf_counter()
             new = pose is not None and pose_t is not None and pose_t != last_pt
             since = now - last_frame
-            if not ((new and since >= min_dt) or since >= max_dt):
+            if not ((new and now >= next_ok) or since >= max_dt):
                 time.sleep(0.0005)
                 continue
             mono = time.monotonic()
@@ -369,6 +374,7 @@ class Player360:
                 last_pt = pose_t
                 self._take_pose(pose, pose_t, mono)
             last_frame = now
+            next_ok = max(next_ok + period, now - 0.5 * period)
             dcd = self._decoder
             if dcd is not None:
                 fr = dcd.acquire(last_n)

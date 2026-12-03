@@ -230,13 +230,33 @@ class AudioPlayer:
         self._pos = pos_s
         self._tail = None
         self._written = 0
-        self._sink = self.sink_factory()
-        if self.paused:
-            self._sink.pause()
-        self._source = self.source_factory(pos_s)
+        try:
+            self._sink = self.sink_factory()
+            if self.paused:
+                self._sink.pause()
+            self._source = self.source_factory(pos_s)
+        except Exception as e:  # noqa: BLE001 - no sound device (AudioUnavailable) or no audio source
+            self.log('360: no sound (%s); the picture plays on a system clock' % str(e).splitlines()[0][:160])
+            self._fallback(pos_s)
+            return
         self._thread = threading.Thread(target=self._run, args=(self._sink, self._source), daemon=True,
                                         name='vr360-audio')
         self._thread.start()
+
+    def _fallback(self, pos_s):
+        sink, self._sink = self._sink, None
+        src, self._source = self._source, None
+        for obj in (src, sink):
+            if obj is not None:
+                try:
+                    obj.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        tail = PerfClock()
+        if self.paused:
+            tail.pause()
+        tail.start(pos_s)
+        self._tail = tail
 
     def _run(self, sink, source):
         while not self._stop.is_set():
@@ -278,7 +298,7 @@ class AudioPlayer:
 
     def stop(self):
         self._stop.set()
-        if self._sink is not None:
+        if self._sink is not None or self._tail is not None:
             self._pos = self.now()
         src, self._source = self._source, None
         if src is not None:

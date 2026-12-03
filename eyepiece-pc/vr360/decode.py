@@ -41,6 +41,7 @@ _RE_VIDEO = re.compile(r'Stream #\d+:\d+.*?: Video: (\w+).*?,\s*(\d{2,5})x(\d{2,
 _RE_FPS = re.compile(r'([\d.]+)\s*(?:fps|tbr)\b')
 _RE_AUDIO = re.compile(r'Stream #\d+:\d+.*?: Audio: ')
 _RE_SPHERICAL = re.compile(r'spherical:\s*([a-z][a-z ]*[a-z]|\S+)', re.I)
+_RE_BOUNDS = re.compile(r'\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]')
 _RE_STEREO = re.compile(r'stereo3d:\s*([a-z0-9][a-z0-9 ]*[a-z0-9]|\S+)', re.I)
 
 
@@ -117,7 +118,11 @@ def parse_probe(path, text):
         proj = sm.group(1).strip().lower()
         if proj == 'half equirectangular':
             mode = MODE_180
-        elif proj not in ('equirectangular', 'tiled equirectangular'):
+        elif proj == 'tiled equirectangular':
+            bm = _RE_BOUNDS.search(text[sm.end():sm.end() + 200])
+            if bm is None or any(int(g) for g in bm.groups()):
+                raise Refused(refusal_line(path, 'projection %r with cropped bounds' % proj))
+        elif proj != 'equirectangular':
             raise Refused(refusal_line(path, 'projection %r' % proj))
         src = 'side data'
     st = _RE_STEREO.search(text)
@@ -148,8 +153,13 @@ def probe(path, ffmpeg, timeout=20):
         raise Refused(refusal_line(path, reason))
     if not os.path.isfile(path):
         raise Refused(refusal_line(path, 'file not found'))
-    p = subprocess.run([ffmpeg, '-hide_banner', '-nostdin', '-i', path], capture_output=True, timeout=timeout,
-                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    try:
+        p = subprocess.run([ffmpeg, '-hide_banner', '-nostdin', '-i', path], capture_output=True, timeout=timeout,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except subprocess.TimeoutExpired:
+        raise Refused(refusal_line(path, 'probing the file timed out after %d s' % timeout)) from None
+    except OSError as e:
+        raise Refused(refusal_line(path, 'cannot run ffmpeg (%s)' % str(e)[:120])) from None
     return parse_probe(path, p.stderr.decode('utf-8', 'replace'))
 
 
