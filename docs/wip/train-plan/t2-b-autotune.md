@@ -158,6 +158,7 @@ defaults fails it.
 
 ## Status
 - [x] SHIP: reviewed head d1b8334420b648017c47ee4ba61e4bfa85b35f82; review files C:/dev/ggl-wt/review-t2/ba-r1-review.md; live notes: none
+- [x] SHIP: reviewed head c1c82d529dbe06226279bb2240406ccf90779b89; review files C:/dev/ggl-wt/review-t2/bb-r2-review.md, C:/dev/ggl-wt/review-t2/bb-r2-adversary.md; live notes: bb: G8 had no item for --tune-full on a real start; item 6 added to the lane file (G8 item 6: `--tune-full --preset latency` as a normal launcher start, marker strip and "candidate 2 of N" before service mode/deploy lines, "measured earlier on this PC" in the plan line, no redeploy round measures again)
 - [x] review bb r1 (head 091b69b; bb-r1-review.md, bb-r1-adversary.md), all fixed, code only:
   - #1 message (a) now follows the plan's first encoder (`explain` with `selected`): "Using Intel Quick Sync" only when QSV is first (or no plan given); otherwise "The Simulator fps preset keeps the <dGPU> free", no encoder named. Test `test_hybrid_message_names_only_the_encoder_the_plan_uses` (quality, manual nvenc, fps), NEG OK.
   - #2 `NVENC_MIN_DRIVER` = 'a recent NVIDIA driver' (no number; the bundled ffmpeg's NVENC API level is not recorded). Test `test_nvenc_failure_text_names_no_unverified_version`, NEG OK.
@@ -241,3 +242,4 @@ and GPU >= 87 C as written, they match this data (NVENC rows 86.5 / 69.8 fps and
 - gate fix G4/G5: most turns went to finding the failing test (the gate log has only the summary line, so a 7.5-minute full suite rerun); a gate log that keeps the FAILED lines and the ruff file:line would have made it 3 turns.
 - gates G4-G6 after the gate fix (2026-12-03, head 17fefd6): 4 turns, all PASS (G4 833 passed 1 skipped in 416 s, G5 clean, G6 0 hard 0 notice); the 7-minute G4 dominated, and the cost is unchanged by a per-file --only run because the gate prompt wants the whole suite.
 - review bb r1 fix: ~15 turns; most went to finding where `--tune-full` could run before goggles contact (launcher main + load_plan + plan cache key); a finding that named the owning lane of each file in its path (eyepiece_pc.py = t2-a) would have saved the detour of fixing the adversary test inside load_plan.
+- ship bb r2 (2026-12-03, head c1c82d5): 4 turns (prompt, head/status check, verdict grep, edit); the verdict is the first line of the review file and the adversary's counts are one grep, so the ship prompt could name that grep directly.
