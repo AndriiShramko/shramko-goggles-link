@@ -36,12 +36,23 @@ def cell_centres(scale):
     return [int((j + 0.5) * CELL * scale) for j in range(NCELL)]
 
 
-def run_marker(stop, presents):
-    """Draw the strip until stop is set; presents gets (k, t_before_flush, t_present). Main thread (Tk)."""
+def set_dpi_aware():
+    """Physical pixels for every size query and for the marker window. Idempotent. A library caller
+    that measured before this ran saw the DPI-scaled screen (1707x960 for 2560x1440 at 150 %), so
+    the crop geometry of the FIRST measure() of a process was wrong (bogus 18 s); later calls were
+    right because run_marker had made the process aware by then."""
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:  # noqa: BLE001
-        ctypes.windll.user32.SetProcessDPIAware()
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def run_marker(stop, presents):
+    """Draw the strip until stop is set; presents gets (k, t_before_flush, t_present). Main thread (Tk)."""
+    set_dpi_aware()
     import tkinter as tk
     root = tk.Tk()
     root.overrideredirect(True)

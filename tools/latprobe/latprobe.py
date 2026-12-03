@@ -11,7 +11,8 @@ machine while measuring. pts = QPC microseconds. EP_PING once per 50 ms for the 
   python -X utf8 tools/latprobe/latprobe.py --analyze <run dir>
 
 Needs a desktop session and a GPU (ddagrab). Library: measure(pipeline, seconds, target) returns the result
-dict (res['A']['p95'] ...). The goggles target is stage 3 (launcher probe mode) and is not here.
+dict (res['A']['p95'] ...). The pipeline is a capture_base.Pipeline or the arguments gpu_path/owner_scale/framing (CLI: --gpu-path,
+--owner-scale, --framing). The goggles target is stage 3 (launcher probe mode) and is not here.
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
@@ -32,7 +33,7 @@ import ep_protocol as ep
 from analyze import analyze_run, summary_line
 from annexb import AccessUnitSplitter, is_idr
 from fake_receiver import FakeBridge, qpc_us
-from marker import CELL, NCELL, cell_centres, run_marker
+from marker import CELL, NCELL, cell_centres, run_marker, set_dpi_aware
 
 NO_WINDOW = 0x08000000 if sys.platform == 'win32' else 0
 RUNS = _lp_paths.HERE / 'runs'
@@ -44,12 +45,24 @@ def screen_size():
 
 
 def product_pipeline(ffmpeg, fps=100, mbit=40.0, keyframe_seconds=1.0, encoder='h264_nvenc',
-                     capture='ddagrab', display=0):
-    """The product's command (on the base: eyepiece_pc.encoder_command; t2-a replaces it by
-    capture_base.Pipeline, the call stays the only place that knows the flags)."""
+                     capture='ddagrab', display=0, gpu_path=False, owner_scale='', framing='annexb',
+                     stamp_epoch=0, pipeline=None):
+    """The command the product builds for this pipeline: eyepiece_pc.encoder_command called with the
+    same arguments, never own flags. `pipeline` is a contract-6 capture_base.Pipeline (its capture,
+    encoder, monitor, scale and framing replace the matching arguments); else the arguments
+    gpu_path, owner_scale, framing (and the stamp_epoch the session uses for flv) are handed on."""
     import eyepiece_pc
+    if pipeline is not None:
+        capture, encoder, display = pipeline.capture, pipeline.encoder, pipeline.monitor
+        gpu_path, owner_scale, framing = pipeline.gpu_path, pipeline.owner_scale, pipeline.framing
     return eyepiece_pc.encoder_command(ffmpeg, 'desktop', fps, mbit, display, keyframe_seconds,
-                                       encoder=encoder, capture=capture)
+                                       encoder=encoder, capture=capture, gpu_path=gpu_path,
+                                       owner_scale=owner_scale, framing=framing, stamp_epoch=stamp_epoch)
+
+
+def session_epoch():
+    """The Unix second the flv capture stamp counts from, chosen as the session does."""
+    return int(time.time()) - 100000
 
 
 def decode_command(ffmpeg, geom):
@@ -90,17 +103,27 @@ def _dump(out, name, header, rows):
 
 
 def measure(pipeline, seconds, target='fake', fps=100, ffmpeg=None, out_dir=None, width=None, height=None,
-            port=None, keep_h264=False, log=print):
+            port=None, keep_h264=False, log=print, framing='annexb', stamp_epoch=0, encoder='h264_nvenc'):
     """Run one probe and return the result dict of analyze (res['A']['p95'], res['run_dir'], ...).
 
-    pipeline: argv list or a callable returning it. target: 'fake' (own loopback receiver) or a
+    pipeline: argv list, a callable returning it, or a capture_base.Pipeline (built with
+    product_pipeline; its framing is used). For an argv list built with framing='flv' pass the same
+    framing, stamp_epoch and encoder here: the stream is then read with the product's flvdemux and
+    the wire pts is the capture time, as in the session. target: 'fake' (own loopback receiver) or a
     FakeBridge-like object with .port. Marker window on the main thread: call from the main thread."""
     import eyepiece_pc
     if target not in ('fake',) and not hasattr(target, 'port'):
         raise ValueError('target must be "fake" or an object with .port (goggles: stage 3, launcher probe mode)')
     ff = ffmpeg or eyepiece_pc.find_ffmpeg(None)
     W, H = width or eyepiece_pc.WIDTH, height or eyepiece_pc.HEIGHT
-    cmd = pipeline() if callable(pipeline) else list(pipeline)
+    if hasattr(pipeline, 'framing') and hasattr(pipeline, 'scale'):
+        framing, encoder = pipeline.framing, pipeline.encoder
+        if framing == 'flv' and not stamp_epoch:
+            stamp_epoch = session_epoch()
+        cmd = product_pipeline(ff, fps=fps, stamp_epoch=stamp_epoch, pipeline=pipeline)
+    else:
+        cmd = pipeline() if callable(pipeline) else list(pipeline)
+    set_dpi_aware()     # before the first size query: an unaware process sees the scaled screen (bogus 18 s)
     out = Path(out_dir) if out_dir else RUNS / ('run-' + time.strftime('%Y%m%d-%H%M%S') + '-fake')
     out.mkdir(parents=True, exist_ok=True)
     sw, sh = screen_size()
@@ -108,7 +131,7 @@ def measure(pipeline, seconds, target='fake', fps=100, ffmpeg=None, out_dir=None
     px, py = int((W - sw * s) / 2), int((H - sh * s) / 2)
     geom = dict(screen=[sw, sh], scale=s, pad=[px, py],
                 crop=[int(NCELL * CELL * s) // 2 * 2, int(CELL * s) // 2 * 2])
-    (out / 'meta.json').write_text(json.dumps(dict(args=dict(target=str(target), seconds=seconds, fps=fps),
+    (out / 'meta.json').write_text(json.dumps(dict(args=dict(target=str(target), seconds=seconds, fps=fps, framing=framing),
                                                    geom=geom, enc_cmd=cmd, python=sys.version),
                                               indent=1, default=str))
     fake = FakeBridge() if target == 'fake' else target
@@ -120,6 +143,7 @@ def measure(pipeline, seconds, target='fake', fps=100, ffmpeg=None, out_dir=None
     sock.sendall(ep.stream_msg(W, H, fps))
 
     presents, sends, frames, pongs = [], [], [], []
+    send_of = {}      # wire pts -> send time (the key analyze joins on)
     stop = threading.Event()
 
     def reader():
@@ -141,6 +165,7 @@ def measure(pipeline, seconds, target='fake', fps=100, ffmpeg=None, out_dir=None
                     pongs.append((t_pc, t_dev, t_arr))
                 elif t == ep.EP_FRAME:
                     f = ep.parse_frame(p)
+                    f['pts'] = send_of.pop(f['pts'], f['pts'])
                     frames.append((f['pts'], f['t_recv'], f['t_shown'], f['decode_us'], f['convert_us'],
                                    f['queue_depth'], f['dropped'], t_arr))
                 elif t == ep.EP_LOG:
@@ -155,7 +180,14 @@ def measure(pipeline, seconds, target='fake', fps=100, ffmpeg=None, out_dir=None
     def sender():
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=open(out / 'enc-stderr.txt', 'wb'),
                                 bufsize=0, creationflags=NO_WINDOW)
-        sp = AccessUnitSplitter()
+        flv = framing == 'flv'
+        if flv:
+            from eyepiece_pc import CaptureClock, STAMPED_ENCODERS
+            from flvdemux import FlvDemuxer
+            demux = FlvDemuxer()
+            clock = CaptureClock(epoch=stamp_epoch if encoder in STAMPED_ENCODERS else None)
+        else:
+            sp = AccessUnitSplitter()
         t_end = time.monotonic() + seconds
         last_ping = 0
         i = 0
@@ -164,12 +196,20 @@ def measure(pipeline, seconds, target='fake', fps=100, ffmpeg=None, out_dir=None
                 chunk = proc.stdout.read(1 << 16)
                 if not chunk:
                     break
-                t_read = qpc_us()
-                for au in sp.feed(chunk):
-                    key = is_idr(au)
+                if flv:
+                    aus = [(au, key, ts) for au, key, ts in demux.feed_timed(chunk)]
+                else:
+                    aus = [(au, is_idr(au), None) for au in sp.feed(chunk)]
+                for au, key, ts in aus:
                     pts = qpc_us()
-                    sock.sendall(ep.video_msg(au, pts, key))
-                    sends.append((i, pts, t_read, len(au), int(key)))
+                    wire = pts
+                    if ts is not None:
+                        cap, _age = clock.capture(ts)
+                        if clock.trusted:
+                            wire = int(cap * 1e6)
+                    send_of[wire] = pts
+                    sock.sendall(ep.video_msg(au, wire, key))
+                    sends.append((i, pts, wire, len(au), int(key)))
                     dfile.write(bytes(au))
                     i += 1
                     if pts - last_ping > 50_000:
@@ -215,29 +255,34 @@ def main(argv=None):
                    help='fake = own loopback receiver (the goggles target runs as a launcher mode, stage 3)')
     p.add_argument('--seconds', type=float, default=20)
     p.add_argument('--fps', type=int, default=100)
-    p.add_argument('--mbit', type=float, default=40)
-    p.add_argument('--keyframe-seconds', type=float, default=1)
+    p.add_argument('--mbit', type=float, default=40.0)
+    p.add_argument('--keyframe-seconds', type=float, default=1.0)
     p.add_argument('--encoder', default='h264_nvenc')
     p.add_argument('--capture', default='ddagrab')
     p.add_argument('--display', type=int, default=0)
+    p.add_argument('--gpu-path', action='store_true', help='scale and encode on the GPU that owns the screen')
+    p.add_argument('--owner-scale', default='', choices=['', 'intel', 'nvidia', 'amd'],
+                   help='the screen owner scales, 1080p nv12 is downloaded')
+    p.add_argument('--framing', default='annexb', choices=['annexb', 'flv'])
     p.add_argument('--ffmpeg', default=None)
     p.add_argument('--analyze', default=None, metavar='RUN_DIR', help='recompute the summary of a run dir')
     p.add_argument('--keep-h264', action='store_true')
     p.add_argument('--max-p95', type=float, default=None, metavar='MS',
                    help='exit 1 when segment A p95 is above this (gate form)')
     a = p.parse_args(argv)
-    try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)   # physical pixels before any size query
-    except Exception:  # noqa: BLE001
-        pass
+    set_dpi_aware()
     if a.analyze:
         res, text = analyze_run(a.analyze)
         print(text)
     else:
         import eyepiece_pc
         ff = eyepiece_pc.find_ffmpeg(a.ffmpeg)
-        pipe = product_pipeline(ff, a.fps, a.mbit, a.keyframe_seconds, a.encoder, a.capture, a.display)
-        res = measure(pipe, a.seconds, a.target, fps=a.fps, ffmpeg=ff, keep_h264=a.keep_h264)
+        epoch = session_epoch() if a.framing == 'flv' else 0
+        pipe = product_pipeline(ff, a.fps, a.mbit, a.keyframe_seconds, a.encoder, a.capture, a.display,
+                                gpu_path=a.gpu_path, owner_scale=a.owner_scale, framing=a.framing,
+                                stamp_epoch=epoch)
+        res = measure(pipe, a.seconds, a.target, fps=a.fps, ffmpeg=ff, keep_h264=a.keep_h264,
+                      framing=a.framing, stamp_epoch=epoch, encoder=a.encoder)
     line = summary_line(res)
     print('latprobe: ' + line)
     if a.max_p95 is not None:
