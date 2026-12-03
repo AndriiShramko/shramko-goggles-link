@@ -11,6 +11,7 @@
 
 All angle conventions live in this file (`SITE_SIGN`, `HEAD_TO_SITE`, `PoseMap`).
 """
+import math
 import re
 import time
 
@@ -24,9 +25,19 @@ SITE_SIGN = {'yaw': +1, 'pitch': +1}
 # To follow the head the view turns right (site yaw -), up (site pitch +). NOT confirmed on goggles: stage 3 maps
 # the reader's pose to this convention once on real goggles and changes only this tuple.
 HEAD_TO_SITE = (-1.0, +1.0, +1.0)
-YOUTUBE_FOV = 44.0          # YouTube `fov` = horizontal field of view of the canvas (fitted 44.0 at 44)
+# DJI's published field of view of one Goggles 3 screen (DJI does not say along which side): the 1:1 view until the
+# lead measures it at the eyepiece; change only here. The default view of the session is wider (session.py).
+GOGGLES_HFOV_DEG = 44.0
+YOUTUBE_FOV = GOGGLES_HFOV_DEG  # YouTube `fov` = horizontal field of view of the canvas (fitted 44.0 at 44)
+YOUTUBE_FOV_RANGE = (30.0, 120.0)   # the player's own clamp (seen 2026-12-03); not re-measured per release
 DEOVR_MIN_VFOV = 30.0       # DeoVR narrowest vertical field of view (mouse wheel 0.05 deg per unit)
+DEOVR_MAX_VFOV = 100.0      # widest view the session asks for (the local page's clamp; deovr.com not measured)
+DEOVR_WHEEL_DEG = 0.05      # vertical degrees per wheel deltaY unit
 DEOVR_ZOOM_WHEEL = -1200    # wheel deltaY that reaches it from any start
+
+
+def vfov_from_hfov(hfov_deg, width, height):
+    return math.degrees(2 * math.atan(math.tan(math.radians(hfov_deg) / 2) * height / width))
 
 
 def wrap180(a):
@@ -54,6 +65,7 @@ SHIM = r"""(()=>{if(!window.__ggl)window.__ggl={n:0,apply:null,err:null,
  s(y,p,r){this.n++;try{this.apply&&this.apply(y,p,r)}catch(e){this.err=String(e)}}};return true})()"""
 
 DETECT = r"""(()=>{const mp=document.getElementById('movie_player');
+ if(mp&&mp.classList.contains('ad-showing'))return {site:'youtube',ad:true};
  if(mp&&typeof mp.getSphericalProperties==='function'&&mp.querySelector('canvas')){
   let s=null;try{s=mp.getSphericalProperties()}catch(e){}
   if(s&&typeof s.yaw==='number')return {site:'youtube',ad:mp.classList.contains('ad-showing')};}
@@ -90,12 +102,20 @@ class Adapter:
         self.cdp.evaluate(SHIM)
         self.cdp.evaluate(self.JS)
 
-    def set(self, yaw, pitch, roll=0.0):
-        """Send one pose in site angles (fire and forget, about 1 ms)."""
-        self.cdp.send_nowait('Runtime.evaluate', {
-            'expression': 'window.__ggl&&__ggl.s(%.4f,%.4f,%.4f)' % (yaw, pitch, roll)})
+    def set(self, yaw, pitch, roll=0.0, extra=''):
+        """Send one pose in site angles (fire and forget, about 1 ms). `extra`: JS run right after it."""
+        expr = 'window.__ggl&&__ggl.s(%.4f,%.4f,%.4f)' % (yaw, pitch, roll)
+        self.cdp.send_nowait('Runtime.evaluate', {'expression': expr + (';' + extra if extra else '')})
 
     def hfov(self, rect):
+        raise NotImplementedError
+
+    def view_range(self, rect):
+        """(narrowest, widest) horizontal view in degrees the site can show on this canvas."""
+        raise NotImplementedError
+
+    def set_view(self, hfov_deg, rect):
+        """Show `hfov_deg` degrees of the scene across the canvas (caller clamps to `view_range`)."""
         raise NotImplementedError
 
     def close(self):
@@ -111,11 +131,19 @@ class YouTube(Adapter):
         super().__init__(cdp)
         self.fov = fov
         self.JS = ("(()=>{const g=window.__ggl;g.fov=%r;g.apply=function(y,p,r){"
-                   "const mp=document.getElementById('movie_player');"
+                   "const mp=document.getElementById('movie_player');if(mp.classList.contains('ad-showing'))return;"
                    "mp.setSphericalProperties({yaw:((y%%360)+360)%%360,pitch:p,roll:r,fov:this.fov})};return 1})()"
                    % float(fov))
 
     def hfov(self, rect=None):
+        return self.fov
+
+    def view_range(self, rect=None):
+        return YOUTUBE_FOV_RANGE
+
+    def set_view(self, hfov_deg, rect=None):
+        self.fov = float(hfov_deg)
+        self.cdp.evaluate('window.__ggl&&(__ggl.fov=%r),1' % self.fov, timeout=5.0)
         return self.fov
 
     def read(self):
@@ -165,7 +193,30 @@ def _line_col(source, offset):
     return line, offset - (source.rfind('\n', 0, offset) + 1)
 
 
-class DeoVRDirect(Adapter):
+class _DeoVRView:
+    """DeoVR view by the mouse wheel over the player: narrowest first, then wider by `DEOVR_WHEEL_DEG` a unit."""
+    vfov = None
+
+    def hfov(self, rect):
+        return proof.hfov_from_vfov(self.vfov or DEOVR_MIN_VFOV, rect['w'], rect['h'])
+
+    def view_range(self, rect):
+        return (proof.hfov_from_vfov(DEOVR_MIN_VFOV, rect['w'], rect['h']),
+                proof.hfov_from_vfov(DEOVR_MAX_VFOV, rect['w'], rect['h']))
+
+    def set_view(self, hfov_deg, rect):
+        v = max(DEOVR_MIN_VFOV, min(DEOVR_MAX_VFOV, vfov_from_hfov(hfov_deg, rect['w'], rect['h'])))
+        deovr_zoom_min(self.cdp, rect)
+        units = round((v - DEOVR_MIN_VFOV) / DEOVR_WHEEL_DEG)
+        if units:
+            self.cdp.send('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': rect['x'] + rect['w'] / 2,
+                                                       'y': rect['y'] + rect['h'] / 2, 'deltaX': 0, 'deltaY': units})
+            time.sleep(0.3)
+        self.vfov = DEOVR_MIN_VFOV + units * DEOVR_WHEEL_DEG
+        return self.hfov(rect)
+
+
+class DeoVRDirect(_DeoVRView, Adapter):
     name = 'deovr-direct'
     # alpha = yaw, beta = 90 + pitch, gamma = roll: the desktop branch of the player's camera function
     JS = ("(()=>{const g=window.__ggl;g.apply=function(y,p,r){window.__gglTp=[((y%360)+360)%360,90+p,r,0]};"
@@ -175,9 +226,6 @@ class DeoVRDirect(Adapter):
         super().__init__(cdp)
         self.breakpoint = None
         self.script_url = None
-
-    def hfov(self, rect):
-        return proof.hfov_from_vfov(DEOVR_MIN_VFOV, rect['w'], rect['h'])
 
     def locate(self, settle=0.4):
         """Enable the debugger, find the hook by shape and set the never-pausing conditional breakpoint.
@@ -232,7 +280,7 @@ class DeoVRDirect(Adapter):
 
 # ---- DeoVR fallback: the page's gyroscope path ----
 
-class DeoVRGyro(Adapter):
+class DeoVRGyro(_DeoVRView, Adapter):
     name = 'deovr-gyro'
     eased = True
     roll = False
@@ -251,9 +299,6 @@ class DeoVRGyro(Adapter):
   return [((a%360)+360)%360,b,gm]};
  g.apply=function(y,p,r){const e=this.toEuler(y,p,r);window.dispatchEvent(new DeviceOrientationEvent(
   'deviceorientation',{alpha:e[0],beta:e[1],gamma:e[2],absolute:true}))};return 1})()"""
-
-    def hfov(self, rect):
-        return proof.hfov_from_vfov(DEOVR_MIN_VFOV, rect['w'], rect['h'])
 
     def announce(self, n=5):
         """The Gyroscope setting appears only after the page has seen a valid deviceorientation event."""

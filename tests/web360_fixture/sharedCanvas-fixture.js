@@ -36,13 +36,32 @@ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 const uq=gl.getUniformLocation(pr,'q'),ur=gl.getUniformLocation(pr,'res'),ut=gl.getUniformLocation(pr,'th');
 
+// ---- control bar and pointer: shown on mouse move, hidden 3 s after the last move unless the pointer is on the bar
+// (as both sites do in full screen); the hidden state hides the pointer over the page ----
+const fsReq=el=>{const F=window.__fixtureFs=window.__fixtureFs||{n:0,err:null};F.n++;   // headless refuses it
+  el.requestFullscreen().catch(e=>{F.err=String(e)})};
+const autohide=bar=>{let t=0;const hide=()=>{bar.classList.remove('show');document.documentElement.classList.add('idle')};
+  addEventListener('mousemove',e=>{bar.classList.add('show');document.documentElement.classList.remove('idle');
+    clearTimeout(t);if(!bar.contains(e.target))t=setTimeout(hide,3000)})};
+
 // ---- YouTube-like player API ----
 const yt={yaw:0,pitch:0,roll:0,fov:100};let ytQ=[0,0,0,1];
 if(mode==='yt'){const mp=document.getElementById('stage');mp.id='movie_player';
-  mp.setSphericalProperties=o=>{for(const k of ['yaw','pitch','roll','fov'])if(typeof o[k]==='number')yt[k]=o[k];
+  mp.setSphericalProperties=o=>{if(mp.classList.contains('ad-showing'))window.__fixtureAdPoses=(window.__fixtureAdPoses||0)+1;
+    for(const k of ['yaw','pitch','roll','fov'])if(typeof o[k]==='number')yt[k]=o[k];
     yt.yaw=((yt.yaw%360)+360)%360;yt.pitch=Math.max(-90,Math.min(90,yt.pitch));yt.fov=Math.max(30,Math.min(120,yt.fov));
     ytQ=ypr(yt.yaw,yt.pitch,yt.roll)};
-  mp.getSphericalProperties=()=>Object.assign({},yt);}
+  mp.getSphericalProperties=()=>Object.assign({},yt);
+  // ?ad=N: a flat advertisement for N seconds (class 'ad-showing' as on youtube.com); any pose or input that
+  // reaches the page meanwhile is counted
+  const ad=+(new URLSearchParams(location.search).get('ad')||0);
+  if(ad>0){mp.classList.add('ad-showing');setTimeout(()=>mp.classList.remove('ad-showing'),ad*1000)}
+  for(const t of ['mousedown','mouseup','click','pointerdown','keydown','wheel'])addEventListener(t,()=>{
+    if(mp.classList.contains('ad-showing'))window.__fixtureAdInput=(window.__fixtureAdInput||0)+1},true);
+  const bar=document.getElementById('bar');bar.className='ytp-chrome-bottom';mp.appendChild(bar);
+  const fb=document.createElement('button');fb.className='ytp-fullscreen-button';fb.textContent='Full screen';
+  fb.onclick=()=>fsReq(mp);bar.appendChild(fb);autohide(bar);
+  window.__fixtureDrawn=[];}
 
 // ---- DeoVR-like player: same statement shape as deovr.com, other names ----
 let Ga=!1,vfov=70,Hd=0;const Tq=[0,90,0,0],Eq=[0,90,0,0],GT=[0,90,0];
@@ -61,10 +80,10 @@ if(mode==='deovr'){
   btn('Pause');btn('Next');btn('Mute');
   const qb=btn('Quality',()=>{qm.classList.toggle('show')});
   btn('Settings',()=>{panel.classList.toggle('show')});btn('Reset',()=>{Tq[0]=0,Tq[1]=90});
-  btn('Fullscreen',()=>{document.documentElement.requestFullscreen().catch(()=>{})});
+  btn('Fullscreen',()=>fsReq(document.documentElement));
   for(const l of ['3840p','2160p','1080p']){const d=document.createElement('div');d.className='q';d.textContent=l;
     d.onclick=()=>{qb.textContent=l;window.__fixtureQuality=l;qm.classList.remove('show')};qm.appendChild(d)}
-  addEventListener('mousemove',()=>{bar.classList.add('show');clearTimeout(hideT);hideT=setTimeout(()=>bar.classList.remove('show'),3000)});
+  autohide(bar);
   addEventListener('keydown',e=>{if(e.key==='Escape'){panel.classList.remove('show');qm.classList.remove('show')}});
   addEventListener('wheel',e=>{vfov=Math.max(30,Math.min(100,vfov+0.05*e.deltaY))});
   gyrow.addEventListener('click',e=>{if(e.target!==gyro)gyro.checked=!gyro.checked;Ga=gyro.checked});
@@ -76,7 +95,9 @@ const frame=()=>{
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
   let q,th;
   if(mode==='deovr'){if(Ga){Eq[0]+=0.4*(((GT[0]-Eq[0])%360+540)%360-180);Eq[1]+=0.4*(GT[1]-Eq[1])}Pq();q=Jx.object.quaternion;th=Math.tan(vfov*D/2)*w/h}
-  else{q=ytQ;th=Math.tan(yt.fov*D/2)}
+  else{q=ytQ;th=Math.tan(yt.fov*D/2);const L=window.__fixtureDrawn;     // test log: when each yaw was drawn
+    if(L&&(!L.length||L[L.length-1][1]!==yt.yaw)){L.push([performance.timeOrigin+performance.now(),yt.yaw]);
+      if(L.length>6000)L.splice(0,3000)}}
   gl.viewport(0,0,w,h);gl.uniform4f(uq,q[0],q[1],q[2],q[3]);gl.uniform2f(ur,w,h);gl.uniform1f(ut,th);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);requestAnimationFrame(frame)};
 requestAnimationFrame(frame);

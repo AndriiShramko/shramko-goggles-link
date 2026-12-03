@@ -1,0 +1,483 @@
+"""web360 session: our own browser on the streamed monitor, the goggles' head pose turns the site's 360 player.
+
+One `Web360Session` per mode. It only READS the pose the sender already has (`stats['pose']`); nothing is sent to
+the goggles. One thread does everything that talks to the page (CDP is not shared with the caller):
+
+  search  every 0.5 s `sites.detect`; an advertisement is waited out (one line, nothing touched); a 360 player ->
+  engage  adapter + self-check (sites.open_adapter), top quality, the player's own full screen, the view angle,
+          the synthetic pointer parked in the middle (the bar and the pointer hide by themselves), yaw recentred ->
+  track   pose pump: the newest pose only, at most `POSE_HZ_MAX` a second; every 0.5 s detect again (advertisement,
+          other page, player gone -> search); a status line every `STATUS_EVERY_S`.
+
+Navigation and reload (Page.frameNavigated, navigatedWithinDocument with a new URL) go back to search. The window
+closed (the page connection dies and no page is left) ends the session. Keys in the browser window (ours, captured
+before the site sees them, ignored while typing in a text field): Z narrower, X wider, G 1:1 with the goggles,
+R recentre yaw. Every wait has a deadline.
+
+Pose to drawn frame: the page records when the frame after the one that used a pose starts (requestAnimationFrame);
+the time from our send (page clock, offset measured each poll) to it is the `draw` number of the status line.
+"""
+import collections
+import math
+import os
+import re
+import threading
+import time
+
+from . import browser as wb
+from . import cdp_ws, proof, sites
+
+GOGGLES_HFOV_DEG = sites.GOGGLES_HFOV_DEG   # 1:1 key: a head degree is a picture degree
+DEFAULT_VIEW_DEG = 70.0     # lead decision 9: close to pixel for pixel for an 8K video on the goggles
+VIEW_STEP_DEG = 5.0
+VIEW_LIMITS = (20.0, 120.0)
+POSE_HZ_MAX = 100.0
+POLL_S = 0.5
+STATUS_EVERY_S = 5.0
+CALM_HZ = 59.0
+QUALITY_RETRY_S = 30.0
+START_URLS = {'deovr': 'https://deovr.com/', 'youtube': 'https://www.youtube.com/'}
+# Not used by either site (checked: tests/test_web360_session.py live scan of the sites' scripts, plan Status):
+KEYS = {'KeyZ': 'narrow', 'KeyX': 'wide', 'KeyG': 'one', 'KeyR': 'recentre'}
+AD_LINE = 'web360: advertisement, waiting'
+KEYS_LINE = 'keys in the browser: Z narrower, X wider, G 1:1, R centre'
+
+PAGE_JS = r"""(()=>{if(window.__gglLat)return 1;
+const L={pend:null,used:null,d:[],fi:[],last:0};L.mark=t=>{L.pend=t};
+const f=ts=>{const now=performance.timeOrigin+performance.now();
+ if(L.used!==null){L.d.push(now-L.used);L.used=null;if(L.d.length>4000)L.d.splice(0,2000)}
+ if(L.pend!==null){L.used=L.pend;L.pend=null}
+ if(L.last){L.fi.push(ts-L.last);if(L.fi.length>240)L.fi.shift()}L.last=ts;requestAnimationFrame(f)};
+requestAnimationFrame(f);
+L.take=()=>{const d=L.d;L.d=[];const s=L.fi.slice().sort((a,b)=>a-b);
+ return {d,fi:s.length?s[s.length>>1]:0,now:performance.timeOrigin+performance.now(),href:location.href}};
+window.__gglLat=L;const K=%s;
+addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey)return;const t=e.composedPath()[0]||e.target;
+ if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')))return;const k=K[e.code];if(!k)return;
+ e.preventDefault();e.stopImmediatePropagation();try{window.__gglKey(k)}catch(_){}},true);return 1})()"""
+
+def start_url(target):
+    """'deovr' | 'youtube' | URL -> the URL the browser opens."""
+    t = (target or 'deovr').strip()
+    if t.lower() in START_URLS:
+        return START_URLS[t.lower()]
+    if re.match(r'^(https?://|about:|file:)', t, re.I):
+        return t
+    if re.fullmatch(r'[\w.-]+\.[a-z]{2,}(/\S*)?', t, re.I):
+        return 'https://' + t
+    raise ValueError('web360: the start must be deovr, youtube or a web address, not %r' % target)
+
+
+def read_pose(source):
+    """(yaw, pitch, roll, identity) from a callable or a mapping with 'pose' (the sender's stats); None if none yet.
+    A pose is a dict with yaw/pitch/roll in degrees (ep_protocol.parse_pose) or a (yaw, pitch, roll) sequence."""
+    p = source() if callable(source) else source.get('pose')
+    if p is None:
+        return None
+    if isinstance(p, dict):
+        return float(p['yaw']), float(p['pitch']), float(p.get('roll') or 0.0), p
+    return float(p[0]), float(p[1]), float(p[2]) if len(p) > 2 else 0.0, p
+
+
+def p95(values):
+    v = sorted(values)
+    return v[min(len(v) - 1, int(math.ceil(0.95 * len(v))) - 1)] if v else None
+
+
+def monitor_notice(frame_ms):
+    """The calm line when the browser draws below 60 Hz (the monitor's rate), else None."""
+    if not frame_ms or frame_ms <= 0:
+        return None
+    hz = 1000.0 / frame_ms
+    if hz >= CALM_HZ:
+        return None
+    return ('web360: this monitor shows %d frames a second; head turns look smoother at 60 Hz or more '
+            '(Windows display settings, refresh rate).' % round(hz))
+
+
+def quality_label(width, height=0):
+    """Width of the 360 video -> '8K' | '6K' | '5K' | '4K' | '<h>p'."""
+    for w, name in ((7680, '8K'), (5760, '6K'), (5120, '5K'), (3840, '4K')):
+        if width >= w * 0.95:
+            return name
+    return '%dp' % height if height else ''
+
+
+def monitor_args(monitor):
+    """Window placement for a monitor given as {'left','top','width','height'} or (x, y, w, h)."""
+    if not monitor:
+        return []
+    if isinstance(monitor, dict):
+        x, y, w, h = (int(monitor[k]) for k in ('left', 'top', 'width', 'height'))
+    else:
+        x, y, w, h = (int(v) for v in monitor)
+    return ['--window-position=%d,%d' % (x, y), '--window-size=%d,%d' % (w, h)]
+
+
+class Web360Session:
+    """See the module text and the plan's "Stage 4 contract". `start()` returns at once; `stop()` never raises."""
+
+    def __init__(self, target, pose, monitor=None, view_deg=DEFAULT_VIEW_DEG, say=print, *, headless=False,
+                 profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S):
+        self.url = start_url(target)
+        self.pose_source = pose
+        self.monitor = monitor
+        self.view = max(VIEW_LIMITS[0], min(VIEW_LIMITS[1], float(view_deg)))
+        self._say = say
+        self.headless, self.exe, self.direct = headless, exe, direct
+        self.profile_dir = profile_dir or os.path.join(
+            os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'ShramkoGogglesLink', 'web360-profile')
+        self.window_size = window_size
+        self.status_every = status_every
+        self.browser = self.cdp = self.adapter = None
+        self.state = 'off'
+        self.site = self.quality = ''
+        self.view_shown = None
+        self.pose_map = sites.PoseMap()
+        self.draw_ms = collections.deque(maxlen=3000)
+        self.sent = collections.deque(maxlen=6000)      # (page ms, site yaw, site pitch) for the tests
+        self.frame_ms = 0.0
+        self.lines = []
+        self._stop = threading.Event()
+        self._thread = None
+        self._alive = False
+        self._keys = collections.deque()
+        self._nav = None
+        self._offset_ms = 0.0
+        self._last_pose = None
+        self._head = (0.0, 0.0, 0.0)
+        self._engaged_at = 0.0
+        self._engaged_url = None
+        self._close_lock = threading.Lock()
+
+    # ---- public ----
+
+    @property
+    def alive(self):
+        return self._alive
+
+    def say(self, line):
+        self.lines.append(line)
+        try:
+            self._say(line)
+        except Exception:
+            pass
+
+    def start(self):
+        """Open the browser and run. False (with one line) when neither Chrome nor Edge is installed."""
+        if self._thread:
+            return self._alive
+        self.exe = self.exe or wb.find_browser()
+        if not self.exe:
+            self.say('web360: Google Chrome or Microsoft Edge is needed for 360 sites; install Chrome and start again.')
+            return False
+        self._alive = True
+        self._thread = threading.Thread(target=self._run, name='web360', daemon=True)
+        self._thread.start()
+        return True
+
+    def stop(self, timeout=15.0):
+        """Close the browser and end the thread. Safe to call twice, before start and after the window closed."""
+        self._stop.set()
+        try:
+            if self._thread and self._thread is not threading.current_thread():
+                self._thread.join(timeout)
+        except Exception:
+            pass
+        self._shutdown()
+
+    # ---- thread ----
+
+    def _launch(self):
+        extra = [] if self.headless else ['--start-fullscreen'] + monitor_args(self.monitor)
+        self.browser = wb.Browser.launch(self.profile_dir, url='about:blank', headless=self.headless, exe=self.exe,
+                                         window_size=self.window_size, extra_args=extra)
+        self._connect()
+        self.cdp.send('Page.navigate', {'url': self.url}, timeout=10.0)
+
+    def _connect(self):
+        c = self.browser.connect_page()
+        self.cdp = c
+        c.listeners.append(self._on_event)
+        c.send('Page.enable', timeout=5.0)
+        c.send('Runtime.enable', timeout=5.0)
+        c.send('Runtime.addBinding', {'name': '__gglKey'}, timeout=5.0)
+        js = PAGE_JS % ('{%s}' % ','.join('%s:%r' % kv for kv in KEYS.items()))
+        c.send('Page.addScriptToEvaluateOnNewDocument', {'source': js}, timeout=5.0)
+        try:
+            c.evaluate(js, timeout=5.0)
+        except cdp_ws.CDPError:
+            pass
+
+    def _on_event(self, m):
+        meth = m.get('method')
+        if meth == 'Runtime.bindingCalled' and m['params'].get('name') == '__gglKey':
+            self._keys.append(m['params'].get('payload'))
+        elif meth == 'Page.frameNavigated' and not m['params']['frame'].get('parentId'):
+            self._nav = ('new', m['params']['frame'].get('url', ''))      # new document (also a reload)
+        elif meth == 'Page.navigatedWithinDocument':
+            self._nav = ('same', m['params'].get('url', ''))
+
+    def _run(self):
+        try:
+            self._launch()
+            self.state = 'search'
+            self._loop()
+        except Exception as e:
+            if not self._stop.is_set():
+                self.say('web360: stopped (%s)' % str(e)[:200])
+        finally:
+            self._alive = False
+            self._shutdown()
+
+    def _loop(self):
+        period = 1.0 / POSE_HZ_MAX
+        next_poll = next_status = 0.0
+        last_send = 0.0
+        self._engaged_url = None
+        ad_said = False
+        while not self._stop.is_set():
+            now = time.monotonic()
+            if self.cdp.dead and not self._reconnect():
+                self.say('web360: browser window closed; 360 mode off.')
+                return
+            self._drain()
+            while self._keys:
+                self._key(self._keys.popleft())
+            if self._nav is not None:
+                (kind, url), self._nav = self._nav, None
+                if self.state == 'track' and kind == 'same' and _same_page(url, self._engaged_url):
+                    pass        # a hash change by the player itself
+                elif self.state == 'track':
+                    self._disengage()
+                    next_poll = 0.0
+            if self.state == 'track':
+                p = read_pose(self.pose_source)
+                if p is not None and p[3] is not self._last_pose and now - last_send >= period - 0.0005:
+                    self._send(p)
+                    last_send = now
+            if now >= next_poll:
+                next_poll = now + POLL_S
+                try:
+                    # a half-loaded page can look like another site's player: detect only a loaded page
+                    info = self.cdp.evaluate("document.readyState==='complete'?%s:{site:null}" % sites.DETECT,
+                                             timeout=3.0) or {'site': None}
+                except cdp_ws.CDPError:
+                    info = {'site': None, 'error': True}
+                if info.get('ad'):
+                    if self.state == 'track':
+                        self._disengage()
+                    if not ad_said:
+                        self.say(AD_LINE)
+                        ad_said = True
+                elif self.state == 'search' and info.get('site'):
+                    ad_said = False
+                    self._engage()
+                    next_status = time.monotonic() + self.status_every
+                elif self.state == 'track' and info.get('site') != self.site and not info.get('error'):
+                    self._disengage()
+                if self.state == 'track':
+                    self._pull()
+            if self.state == 'track' and now >= next_status:
+                next_status = now + self.status_every
+                self.say(self.status_line())
+                if self.site == 'youtube' and now - self._engaged_at < QUALITY_RETRY_S:
+                    self._youtube_quality()
+            time.sleep(0.002 if self.state == 'track' else 0.02)
+
+    def _reconnect(self):
+        """The page connection died: a page of our browser still open -> attach to it; else the window is closed."""
+        if self.browser.proc.poll() is not None:
+            return False
+        end = time.monotonic() + 3.0
+        while time.monotonic() < end and not self._stop.is_set():
+            try:
+                self._connect()
+                self._disengage()
+                return True
+            except Exception:
+                time.sleep(0.3)
+        return False
+
+    def _drain(self):
+        q = self.cdp.events
+        try:
+            while True:
+                q.get_nowait()
+        except Exception:
+            pass
+
+    # ---- engage / disengage ----
+
+    def _engage(self):
+        try:
+            a, notice, info = sites.open_adapter(self.cdp, direct=self.direct)
+        except cdp_ws.CDPError as e:
+            self.say('web360: the player is not ready (%s); trying again' % str(e)[:120])
+            return
+        if a is None:
+            return
+        self.adapter, self.site = a, info['site']
+        if notice:
+            self.say('web360: ' + notice)
+        try:
+            if self.site == 'deovr':
+                self.quality = sites.deovr_quality_top(self.cdp, proof.canvas_rect(self.cdp)) or ''
+            else:
+                self._youtube_quality()
+            fs = self._fullscreen()
+            self._apply_view(quiet=True)
+            self._park_pointer()
+        except cdp_ws.CDPError as e:
+            self.say('web360: setting up the player failed (%s); trying again' % str(e)[:120])
+            self._disengage()
+            return
+        p = read_pose(self.pose_source)
+        if p:
+            self.pose_map.recentre(p[0])
+        self._engaged_url = self.cdp.evaluate('location.href', timeout=3.0)
+        self._engaged_at = time.monotonic()
+        self._last_pose = None
+        self.draw_ms.clear()
+        self.state = 'track'
+        self.say('web360: %s 360 player found; head tracking on (%s, view %d deg%s). %s'
+                 % (self.site, self.quality or 'quality ?', round(self.view_shown),
+                    '' if fs else "; full screen did not open: use the player's full-screen button", KEYS_LINE))
+
+    def _disengage(self):
+        if self.adapter:
+            try:
+                self.adapter.close()
+            except Exception:
+                pass
+        self.adapter = None
+        self.state = 'search'
+        self.site = ''
+
+    def _youtube_quality(self):
+        try:
+            self.adapter.quality_top()
+            v = self.cdp.evaluate("(()=>{const v=document.querySelector('#movie_player video');"
+                                  "return v?[v.videoWidth,v.videoHeight]:[0,0]})()", timeout=3.0) or [0, 0]
+            self.quality = quality_label(*v) or self.quality
+        except cdp_ws.CDPError:
+            pass
+
+    def _fullscreen(self):
+        """The player's own full screen (YouTube button, DeoVR bar). True when the page reports full screen."""
+        if self.cdp.evaluate('!!document.fullscreenElement', timeout=3.0):
+            return True
+        for _ in range(2):
+            rect = proof.canvas_rect(self.cdp)
+            self.cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2,
+                                                       'y': rect['y'] + rect['h'] / 2}, timeout=3.0)
+            time.sleep(0.3)
+            if self.site == 'youtube':
+                self.adapter.fullscreen()
+            else:
+                sites.deovr_fullscreen(self.cdp, rect)
+            end = time.monotonic() + 2.0
+            while time.monotonic() < end:
+                if self.cdp.evaluate('!!document.fullscreenElement', timeout=3.0):
+                    time.sleep(0.4)          # the canvas takes the new size on the next frames
+                    return True
+                time.sleep(0.1)
+        return False
+
+    def _park_pointer(self):
+        """Our synthetic pointer goes to the middle of the picture and stays: the site hides its bar and pointer."""
+        rect = proof.canvas_rect(self.cdp)
+        self.cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2 + 1,
+                                                   'y': rect['y'] + rect['h'] / 2}, timeout=3.0)
+
+    def _apply_view(self, quiet=False):
+        rect = proof.canvas_rect(self.cdp)
+        lo, hi = self.adapter.view_range(rect)
+        want = self.view
+        got = self.adapter.set_view(max(lo, min(hi, want)), rect)
+        if want < lo - 0.05 or want > hi + 0.05:
+            self.say('web360: %s cannot show %s %.0f degrees; showing %.1f.'
+                     % (self.site, 'less than' if want < lo else 'more than', want, got))
+            self.view = got
+        elif not quiet:
+            self.say('web360: view %.0f degrees%s' % (got, ' (1:1)' if abs(got - GOGGLES_HFOV_DEG) < 0.05 else ''))
+        self.view_shown = got
+        self._last_pose = None       # the next pose is sent even if the head is still
+
+    # ---- pump ----
+
+    def _send(self, p):
+        yaw, pitch, roll, ident = p
+        self._last_pose = ident
+        self._head = (yaw, pitch, roll)
+        sy, sp, sr = self.pose_map.site(yaw, pitch, roll)
+        t = time.time() * 1000.0 + self._offset_ms
+        self.adapter.set(sy, sp, sr, extra='window.__gglLat&&__gglLat.mark(%.3f)' % t)
+        self.sent.append((t, sy, sp))
+
+    def _pull(self):
+        """Drawn-frame times and the frame interval from the page; re-measures the page clock offset."""
+        try:
+            t0 = time.time() * 1000.0
+            r = self.cdp.evaluate('window.__gglLat?__gglLat.take():null', timeout=3.0)
+            t1 = time.time() * 1000.0
+        except cdp_ws.CDPError:
+            return
+        if not r:
+            return
+        if t1 - t0 < 8.0:
+            self._offset_ms = r['now'] - (t0 + t1) / 2.0
+        self.draw_ms.extend(r['d'])
+        if r['fi'] and not self.frame_ms:
+            n = monitor_notice(r['fi'])
+            if n:
+                self.say(n)
+        self.frame_ms = r['fi'] or self.frame_ms
+
+    def _key(self, k):
+        if k == 'recentre':
+            self.pose_map.recentre(self._head[0])
+            self._last_pose = None
+            self.say('web360: centre reset')
+            return
+        if k == 'narrow':
+            self.view -= VIEW_STEP_DEG
+        elif k == 'wide':
+            self.view += VIEW_STEP_DEG
+        elif k == 'one':
+            self.view = GOGGLES_HFOV_DEG
+        else:
+            return
+        self.view = max(VIEW_LIMITS[0], min(VIEW_LIMITS[1], self.view))
+        if self.state == 'track':
+            try:
+                self._apply_view()
+            except cdp_ws.CDPError:
+                pass
+        else:
+            self.say('web360: view %.0f degrees (used when a 360 player opens)' % self.view)
+
+    def status_line(self):
+        y, p, _ = self._head
+        rel = sites.wrap180(y - self.pose_map.yaw0)
+        recent = list(self.sent)
+        now = time.time() * 1000.0 + self._offset_ms
+        hz = sum(1 for s in recent if now - s[0] <= 2000.0) / 2.0
+        d = p95(list(self.draw_ms)[-600:])
+        return ('web360: %s %s | view %.0f | yaw %d pitch %d | pose %d Hz | draw p95 %s'
+                % (self.site, self.quality or '?', self.view_shown or self.view, round(rel), round(p), round(hz),
+                   '%.0f ms' % d if d is not None else '-'))
+
+    def _shutdown(self):
+        with self._close_lock:
+            for obj in (self.cdp, self.browser):
+                if obj is not None:
+                    try:
+                        obj.close()
+                    except Exception:
+                        pass
+
+
+def _same_page(a, b):
+    """Same page for the session: equal URL up to the hash (own clicks may change only the hash)."""
+    return bool(a and b) and a.split('#')[0] == b.split('#')[0]
