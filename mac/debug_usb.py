@@ -10,9 +10,17 @@ import usb.core, usb.util
 import goggles_usb, duml
 
 
+def product_of(dev):
+    """USB product string, read the way Goggles._open_libusb1() reads it; '' when unreadable."""
+    try:
+        return usb.util.get_string(dev, dev.iProduct) if dev.iProduct else ''
+    except Exception:
+        return ''
+
+
 def name_and_place(dev):
     """USB product name and bus-port (the form Goggles.open() matches a port against)."""
-    return '%r at %s-%s' % (goggles_usb._product_of(dev) or '(no name)', dev.bus,
+    return '%r at %s-%s' % (product_of(dev) or '(no name)', dev.bus,
                             '.'.join(str(p) for p in (dev.port_numbers or ())))
 
 
