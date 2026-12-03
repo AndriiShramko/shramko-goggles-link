@@ -315,6 +315,11 @@ who verify; unsigned; 1.2.0 and 1.3.0 without attestation.
 ## Device-safety rules (every lane, every train)
 
 1. Never write to `/system`. On goggles write only under `/vendor/natartos/` and `/data/local/tmp/`.
+   One exception, accepted by the lead on 2026-12-02 for lane p132-a (release 1.3.2): the goggles' watchdog
+   writes its own pid into `/acct/cgroup.procs` to leave adbd's service group (a process attribute kept by
+   the kernel in the cpuacct pseudo-filesystem: nothing is stored, it ends at power-off). Only that file,
+   only its own pid, only when `/proc/mounts` shows `/acct` as a `cgroup` mount with `cpuacct`, never a
+   file creation. It is not a precedent for any other write.
 2. Service mode (`cmd_id 0x64`) only for a device whose identity is `zv902` (Goggles 3). The model is
    decided before any DUML packet: from Windows PnP data (bus name, instance id, interface layout) or
    USB descriptors on macOS/Linux. The Goggles 3 handshake (`duml.enable_plan`: `00/01`, `00/51`,
