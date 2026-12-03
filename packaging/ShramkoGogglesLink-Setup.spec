@@ -42,10 +42,13 @@ hiddenimports += ['device_profiles', 'instance_guard', 'notices',               
                   'latency', 'health', 'flvdemux',
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
-# t5-a's 360 player: listed only when the package is in this tree, so a build without it does not miss it.
-if os.path.isfile(os.path.join(ROOT, 'eyepiece-pc', 'vr360', 'player.py')):
-    hiddenimports += ['vr360', 'vr360.player']
+# t5-a's 360 player (contract 15): the sender imports vr360.backend; the player and its parts load with --play360
+hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr360.gl_view', 'vr360.view_math',
+                  'vr360.audio_win', 'vr360.pose_predict']
 hiddenimports += collect_submodules('usb')
+# moderngl picks its GL context backend (glcontext.wgl) by name at run time: collect both packages whole.
+# Build environment: pip install moderngl (brings glcontext); licences in packaging/licenses/ (MIT).
+hiddenimports += collect_submodules('moderngl') + collect_submodules('glcontext')
 
 a = Analysis(
     [os.path.join(ROOT, 'shramko_goggles_link.py')],

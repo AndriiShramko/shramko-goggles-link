@@ -163,12 +163,15 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
 BUTTONS_FLAG = '--goggles-buttons'
 TUNING_FLAGS = ('--list-monitors', '--tune-full', '--tuning-json')
 REPORT_FLAGS = ('--list-monitors', '--tuning-json')     # answer and exit: no goggles, no guard, no admin, no adb
-STREAM_VALUE_FLAGS = ('--preset', '--monitor', '--latprobe', '--latprobe-dir', '--framing')  # also "--name value"
+PLAY360_FLAGS = ('--play360', '--fov360', '--predict360-ms')   # contract 15 (t5-a stage 5): the 360 player
+STREAM_VALUE_FLAGS = ('--preset', '--monitor', '--latprobe', '--latprobe-dir', '--framing',
+                      *PLAY360_FLAGS)   # also "--name value"
 VALUE_FLAGS = {'--goggles', *STREAM_VALUE_FLAGS}
 STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes',
                    '--x264-threads',      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
                    '--preset', '--monitor', '--framing',   # T2 contract 9 (t2-b stage 8); --framing: t2-a
-                   '--latprobe', '--latprobe-dir')   # contract 14 probe mode
+                   '--latprobe', '--latprobe-dir',   # contract 14 probe mode
+                   *PLAY360_FLAGS)
 # t2-w r2 M1: the names are matched exactly (`--mon=X` or `--latprobe-d=X` would be argparse abbreviations in the
 # sender, a value the launcher never checked), and each is taken once: argparse keeps the LAST of a repeated key.
 
@@ -177,6 +180,82 @@ def stream_name(a):
     """`--name` of a `--name=value` the sender gets, else None (exact names only, no abbreviations)."""
     name, eq, _ = a.partition('=')
     return name if eq and name in STREAM_PREFIXES else None
+
+
+VIDEO_EXTENSIONS = ('.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi')
+
+
+def dropped_video(argv):
+    """argv with a bare video path (a file dropped on the program) as `--play360=<path>` (contract 15).
+
+    A bare argument maps when it has a video extension or is an existing file; values of `--name value`
+    options stay as they are. Anything else is left for `check_argv` to refuse."""
+    out, k = [], 0
+    while k < len(argv):
+        a = argv[k]
+        if a in VALUE_FLAGS and k + 1 < len(argv):
+            out += [a, argv[k + 1]]
+            k += 2
+            continue
+        if a and not a.startswith('-') and (os.path.splitext(a)[1].lower() in VIDEO_EXTENSIONS
+                                            or os.path.isfile(a)):
+            a = '--play360=' + a
+        out.append(a)
+        k += 1
+    return out
+
+
+PLAY360_GL_TIMEOUT_S = 10.0   # one OpenGL context: well under a second on a working driver
+
+
+def play360_gl_ready(timeout=None):
+    """Review t5a-s5 m4: moderngl and one OpenGL 3.3 context on the player's adapter, tried in a thread with a
+    time limit. Raises gl_view.GLUnavailable (no moderngl, no GL 3.3, no answer in time)."""
+    import threading
+    from vr360 import gl_view
+    timeout = PLAY360_GL_TIMEOUT_S if timeout is None else timeout
+    box = {}
+
+    def attempt():
+        try:
+            box['renderer'] = gl_view.check_gl()
+        except BaseException as e:  # noqa: BLE001 - handed to the caller below
+            box['err'] = e
+    t = threading.Thread(target=attempt, name='gl-check', daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        raise gl_view.GLUnavailable('360 player needs OpenGL 3.3: the graphics driver did not create a context '
+                                    'within %g s' % timeout)
+    if 'err' in box:
+        if isinstance(box['err'], gl_view.GLUnavailable):
+            raise box['err']
+        raise gl_view.GLUnavailable('360 player needs OpenGL 3.3, not available here (%s)'
+                                    % (str(box['err']).splitlines() or [repr(box['err'])])[0][:160])
+    return box.get('renderer')
+
+
+def play360_option(args, find_ffmpeg=None, probe=None):
+    """`--play360 FILE` is checked here, before the instance guard, adb, USB or the goggles: a missing file,
+    a file that is not a 360 video, or a PC where the player cannot render (no moderngl, no OpenGL 3.3 context
+    within PLAY360_GL_TIMEOUT_S) stops with one line. `args` = `sender_args(...)` (None: no picture session).
+    Returns the probe of the file, or None."""
+    path = getattr(args, 'play360', None)
+    if not path:
+        return None
+    if not os.path.isfile(path):
+        say(f'--play360 {path!r} is not a file: nothing was started')
+        raise SystemExit(2)
+    import eyepiece_pc
+    from vr360 import decode, gl_view
+    try:
+        ffmpeg = (find_ffmpeg or eyepiece_pc.find_ffmpeg)(getattr(args, 'ffmpeg', None))
+        info = (probe or decode.probe)(path, ffmpeg)
+        play360_gl_ready()
+        return info
+    except (decode.Refused, gl_view.GLUnavailable) as e:
+        say(f'{e}: nothing was started')
+        raise SystemExit(2) from None
 
 
 def stream_options(argv):
@@ -400,6 +479,10 @@ def usage():
             '                            the top-left corner of the screen)\n'
             '  --latprobe <s> --latprobe-dir <dir>   latency probe: a normal run that records what it\n'
             '                            sends into <dir> and stops after <s> seconds (tools/latprobe)\n'
+            '  --play360 <file>          play a 360 video (equirectangular) instead of the screen; the\n'
+            '                            view follows the head. Dropping a video on the program does the same\n'
+            '  --fov360 <deg>            360 player: field of view, 30 to 110 (default 60)\n'
+            '  --predict360-ms <ms>      360 player: head prediction; auto (default), 0 = off, up to 200\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -1083,7 +1166,7 @@ def take_instance_guard(argv):
 
 
 def main():
-    argv = sys.argv[1:]
+    argv = dropped_video(sys.argv[1:])   # contract 15: a video dropped on the program plays in 360
     if argv[:1] == ['--bind-winusb']:
         raise SystemExit(bind_winusb_elevated(argv[1:]))
     unknown = check_argv(argv)
@@ -1110,6 +1193,7 @@ def main():
     probe = latprobe_options(argv, options)   # contract 14: a wrong probe value stops here too
     checked = sender_args(argv, options)   # t2-w r2 M1: the sender's own parse, before the goggles
     monitor_option(argv, options, checked)   # t2-w r1 M1: an unknown --monitor stops here, before the goggles
+    play360_info = play360_option(checked)   # contract 15: no file / not a 360 video stops here, before the goggles
     if any(f in argv for f in REPORT_FLAGS):   # contract 9: no USB, no adb, no goggles, no elevation
         if '--tune-full' in argv:        # it starts measuring ffmpeg runs: one copy per PC first
             take_instance_guard(argv)
@@ -1163,6 +1247,7 @@ def main():
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
     stream_args += options
     args = eyepiece_pc.parse_args(stream_args)
+    args.play360_info = play360_info     # contract 15: the sender does not probe the file again
     state = {'n': 0}
     if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
         log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
@@ -1254,6 +1339,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
         except eyepiece_pc.StreamError as e:
+            if getattr(args, 'play360', None):     # review t5a-s5 m4: the 360 player's own failure text
+                raise Fatal('%s\n  The 360 player stopped on this PC. Try another video file, or update the graphics driver and run this program again.'
+                            % e)
             raise Fatal('%s\n  This PC could not encode the screen. Update the graphics driver and run this '
                         'program again.' % e)
 
