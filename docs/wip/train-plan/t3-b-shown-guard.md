@@ -37,7 +37,21 @@ goggles back by itself instead of streaming into a frozen screen; the tests that
 ## Status
 
 - [ ] Plan written (2026-12-03, planner chat 18)
-- [ ] 1. sender guard: stopped picture after READY (code, tests, NEG)
+- [x] 1. sender guard: stopped picture after READY (code, tests, NEG), 2026-12-04, commit "t3-b stage 1: sender
+  guard" on `t3-b-shown-guard`. Code: `eyepiece_pc.py` `PictureStopped`, `PICTURE_STOPPED_TEXT`, `SHOWN_STALL_S`,
+  `SHOWN_BACK_S`, `PICTURE_STOPPED`, `PICTURE_NOT_BACK`; guard in `session` (timer starts at the first frame sent
+  after `shown` last grew; reset while paused: health, idle, `player.paused` of the 360 player; off before
+  `confirmed`; the retry session gets `args.shown_back_s`); one retry per run in `_stream_one` (`total['picture_stops']`,
+  `total['picture_back']`). Stats line format of C1 unchanged. Tests: `tests/test_shown_guard.py` 6 passed (a with
+  the shipped 5 s/10 s numbers, a2 second stop, b gap+burst at SHOWN_STALL_S=2, c health pause then resume, c2 360
+  player pause, d before confirmation = blind); with `test_sender_stall`, `test_au_framing`, `test_step_policy`,
+  `test_deadman`, `test_play360_args`: 101 passed; other tests that drive `session`/`_stream_one`
+  (`test_latency_stats`, `test_play360_fix1/2/3`, `test_resume_after_pause`, `test_sender_wiring`,
+  `test_x264_stream`): 45 passed. NEG vs `origin/train-3` (= 79be78b for this file):
+  `NEG OK: the test failed on the old code (exit 1); files restored.` (a, a2 fail; b, c, c2, d pass there by design).
+  Mutation controls: b fails with the timer counted from the last `shown` growth; c, c2 fail without the pause reset;
+  c2, d fail without the confirmation check. `ruff check` on both files: all passed. Not run: G1-G9, live (not
+  confirmed on goggles).
 - [ ] 2. keep-alive marks progress only when `shown` grew (deadman helper, tests, NEG; launcher wiring = request R-b1 to t3-d)
 - [ ] 3a. device-safety adversary read of stage 3 (watchdog change, EP_OP_QUIT) before any code
 - [ ] 3. watchdog: receiver that survives `kill -9` is named and reported (only after 3a SHIP and the lead's decision)
@@ -120,9 +134,15 @@ pytest -q tests/test_shown_guard.py tests/test_deadman_progress.py`. G4 own test
 | `shramko_goggles_link.py` | t3-d: request R-b1 |
 | `orchestrator/deploy_goggles3.py` | t3-c: request R-b2 |
 
-Requests: R-b1 (to t3-d stage d0): in `stream_rounds` catch `eyepiece_pc.PictureStopped` before `StreamError`,
-`Fatal` with its text and no "could not encode" line, no reconnect; `on_stats` calls `deadman.stats_progress(line)`
-for stats lines. R-b2 (to t3-c, after stage 3): `stop_by_watchdog` treats state `stuck` like a bridge left
+Requests: R-b1 (to t3-d stage d0): in `stream_rounds` catch `eyepiece_pc.PictureStopped` (subclass of
+`eyepiece_pc.StreamError`) before `StreamError`, `Fatal` with its text and no "could not encode" line, no reconnect.
+Its text is `str(e)` == `eyepiece_pc.PICTURE_STOPPED_TEXT`: "The goggles stopped showing the picture while this PC
+kept sending it. The program stops the stream so the goggles return to their own screen; if they do not, switch them
+off and on." Numbers: `eyepiece_pc.SHOWN_STALL_S` (5.0 s), `eyepiece_pc.SHOWN_BACK_S` (10.0 s). The sender's own
+lines before it: the stats line `picture stopped: the goggles showed no new frame for 5 s while the PC kept sending`
+(through `on_stats`; starts with `eyepiece_pc.PICTURE_STOPPED` + `:`) and the log line `The goggles stopped showing
+the picture. Connecting once more to send them a fresh picture.` `on_stats` calls `deadman.stats_progress(line)`
+for stats lines (stage 2). R-b2 (to t3-c, after stage 3): `stop_by_watchdog` treats state `stuck` like a bridge left
 (`BRIDGE_LEFT` text, power-cycle).
 
 ## Live scenario (lead, under `C:/dev/.goggles-lock`, Goggles 3 alone on USB)
@@ -145,3 +165,7 @@ lane); the lead's live tool STOP rules (`run_live.py`, outside the repo); the #7
 text (lead and texts).
 
 ## Cost notes
+
+- Stage 1 (2026-12-04, about 25 replies): most turns went to reading `session`/`_stream_one` and the fake receiver
+  harness, and to mutation controls (edit, run, revert per mutant). Cheaper: a receiver that acks EP_FRAME already in
+  `tests/`, and a mutation helper like `neg_control.py` that applies a one-line patch, runs, restores.
