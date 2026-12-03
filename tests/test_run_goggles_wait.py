@@ -292,5 +292,91 @@ def test_port_clients_reads_table_only(monkeypatch):
     assert run_goggles.port_clients() == {11}
 
 
+class _ReleaseSpy(FakeProbe):
+    """Records the child's exit code at the moment the lock is released (None = still running)."""
+
+    def __init__(self, tmp_path, draw_exc=None, bad_meta=False, verify_exc=None, **kw):
+        super().__init__(tmp_path, **kw)
+        self.draw_exc, self.bad_meta, self.verify_exc = draw_exc, bad_meta, verify_exc
+        self.code_at_release = 'not released'
+
+    def spawn(self, cmd, env):
+        self.kid = super().spawn(cmd, env)
+        if self.bad_meta:        # a launcher build that writes meta.json as a list
+            (self.run_dir / 'meta.json').write_text(json.dumps([1, 2]), encoding='utf-8')
+        return self.kid
+
+    def draw(self, stop, presents):
+        if self.draw_exc is not None:
+            raise self.draw_exc   # Ctrl+C out of root.update(), or TclError: no desktop
+        return super().draw(stop, presents)
+
+    def family(self, pid):
+        if self.verify_exc is not None:
+            raise self.verify_exc
+        return super().family(pid)
+
+    def release_lock(self):
+        if self.lock_mine is not None:
+            self.code_at_release = self.kid.poll() if getattr(self, 'kid', None) else 'no child'
+        return super().release_lock()
+
+
+@pytest.mark.parametrize('exc', [KeyboardInterrupt(), RuntimeError('TclError: no display name')])
+def test_lock_held_until_child_exits_when_marker_raises(tmp_path, exc):
+    p = _ReleaseSpy(tmp_path, draw_exc=exc)
+    with pytest.raises(type(exc)):
+        p.run()
+    assert p.code_at_release is not None, 'lock released while the launcher child still runs'
+    assert not p.lock.exists()
+
+
+def test_lock_held_until_child_exits_on_watcher_error(tmp_path):
+    p = _ReleaseSpy(tmp_path, verify_exc=AttributeError('boom'))
+    with pytest.raises(AttributeError):
+        p.run()
+    assert p.code_at_release is not None, 'lock released while the launcher child still runs'
+
+
+def test_non_dict_meta_is_refused_and_child_awaited(tmp_path):
+    p = _ReleaseSpy(tmp_path, bad_meta=True)
+    rc, res = p.run()
+    assert (rc, res) == (1, None)
+    assert any('not an object' in x for x in p.lines)
+    assert p.code_at_release is not None
+
+
+def test_ctrl_c_while_waiting_for_child_keeps_waiting(tmp_path):
+    p = _ReleaseSpy(tmp_path, draw_exc=KeyboardInterrupt())
+
+    class Stubborn(FakeChild):
+        hits = 0
+
+        def wait(self):
+            if Stubborn.hits == 0:
+                Stubborn.hits += 1
+                raise KeyboardInterrupt()   # a second Ctrl+C while the stop hook runs
+            return super().wait()
+
+    p.spawn = lambda cmd, env: setattr(p, 'kid', Stubborn(p, env, 'ok')) or p.kid
+    with pytest.raises(KeyboardInterrupt):
+        p.run()
+    assert Stubborn.hits == 1 and p.code_at_release is not None
+
+
+def test_spawn_gives_the_launcher_its_own_console(monkeypatch, tmp_path):
+    import subprocess
+    seen = {}
+
+    def fake_popen(cmd, **kw):
+        seen.update(kw)
+        return 'child'
+    monkeypatch.setattr(subprocess, 'Popen', fake_popen)
+    run_goggles.GogglesProbe(5, run_dir=tmp_path).spawn(['x'], {})
+    assert seen.get('creationflags', 0) == getattr(subprocess, 'CREATE_NEW_CONSOLE', 0)
+    if sys.platform == 'win32':
+        assert seen['creationflags'] != 0
+
+
 def test_threads_do_not_leak():
     assert threading.active_count() < 20

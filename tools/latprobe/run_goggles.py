@@ -133,7 +133,10 @@ class GogglesProbe:
 
     def spawn(self, cmd, env):
         import subprocess
-        return subprocess.Popen(cmd, env=env)     # own console: the lead answers consent prompts there
+        # Own console window: the lead answers consent prompts there, and a Ctrl+C meant for the launcher
+        # does not also end the probe (which must keep the lock until the launcher has exited).
+        flags = getattr(subprocess, 'CREATE_NEW_CONSOLE', 0)
+        return subprocess.Popen(cmd, env=env, creationflags=flags)
 
     def draw(self, stop, presents):
         from marker import run_marker
@@ -217,6 +220,8 @@ class GogglesProbe:
             meta = json.loads((self.run_dir / 'meta.json').read_text(encoding='utf-8'))
         except (OSError, ValueError) as e:
             raise Refused('run dir has no readable meta.json (%s)' % e) from None
+        if not isinstance(meta, dict):
+            raise Refused('run dir meta.json is not an object (%s)' % type(meta).__name__)
         if meta.get('session_id') != self.session:
             raise Refused('run dir session id %r is not ours (%s)' % (meta.get('session_id'), self.session))
         if meta.get('pid') not in fam:
@@ -255,10 +260,36 @@ class GogglesProbe:
         while not self.take_lock():          # lost a race: somebody took it between the check and us
             if not self.wait_free():
                 return 1, None
+        self.child = None
         try:
             return self._locked()
         finally:
-            self.release_lock()
+            # The lock is held for as long as the launcher child lives: its stop hook (adb stop, /vendor
+            # back to ro) must never run without it. On every exit path (exception, Ctrl+C, refusal,
+            # watcher error) wait for the child, never kill it, and only then release.
+            try:
+                self.wait_child()
+            finally:
+                self.release_lock()
+
+    def wait_child(self):
+        """Block until the launcher child has exited. Never kills; a Ctrl+C here does not end the wait."""
+        child = getattr(self, 'child', None)
+        if child is None:
+            return
+        told = False
+        while True:
+            try:
+                if child.poll() is not None:
+                    return
+                if not told:
+                    told = True
+                    self.log('run_goggles: waiting for the launcher (pid %s) to end; the lock stays held '
+                             'until it has. It is never killed: stop it with Ctrl+C in the launcher\'s own '
+                             'console window so its stop hook runs.' % child.pid)
+                child.wait()
+            except KeyboardInterrupt:
+                told = False      # say it again, keep waiting: the stop hook may still be running
 
     def _locked(self):
         self.run_dir.mkdir(parents=True, exist_ok=True)
@@ -266,7 +297,7 @@ class GogglesProbe:
         env[SESSION_ENV] = self.session
         cmd = self.launcher_cmd()
         self.log('run_goggles: starting the launcher probe mode: ' + ' '.join(cmd))
-        child = self.spawn(cmd, env)
+        child = self.child = self.spawn(cmd, env)
         stop, state, presents = threading.Event(), {}, []
         w = threading.Thread(target=self.watch, args=(child, stop, state), daemon=True)
         w.start()
@@ -276,7 +307,8 @@ class GogglesProbe:
             raise state['error']
         if 'refused' in state:
             self.log('run_goggles: REFUSED: %s. Nothing measured. Waiting for the launcher to end by itself '
-                     '(it is never killed; stop it with Ctrl+C in its window so its stop hook runs).'
+                     '(it is never killed; stop it with Ctrl+C in the launcher\'s own console window, not this one, '
+                     'so its stop hook runs).'
                      % state['refused'])
             child.wait()
             return 1, None
