@@ -64,6 +64,14 @@ goggles back by itself instead of streaming into a frozen screen; the tests that
   helper: errors). Mutation control "today's behaviour" (`ShownProgress.__call__` always True): 29 failed, 8 passed
   (the 8 = growing counter, 6 malformed, helper does not touch the keep-alive). `ruff check` on both files: all
   passed. Not run: G1-G9, live (not confirmed on goggles); the launcher still marks every stats line until R-b1.
+- [x] review r1 HOLD -> fixes (2026-12-04, commit: see `git log --grep "t3-b r1"`; findings
+  `C:/dev/ggl-wt/review-19/t3b-review-r1.md`). Major 1 + major 2 + minor fixed in `eyepiece_pc.py` (rules: section
+  "Stage 1, after review r1"). Tests: `tests/test_shown_guard_adversary.py` (F1, F1b, F2, F2b, e) + `test_shown_guard`:
+  11 passed; `test_deadman_progress`, `test_deadman`, `test_sender_stall`, `test_au_framing`, `test_step_policy`,
+  `test_play360_args`, `test_latency_stats`, `test_play360_fix1/2/3`, `test_resume_after_pause`, `test_sender_wiring`,
+  `test_x264_stream`: 177 passed. NEG vs `0f0ce41` (file `eyepiece-pc/eyepiece_pc.py`, test the adversary file):
+  `NEG OK: the test failed on the old code (exit 1); files restored.` (5 failed there). `ruff check`: all passed.
+  Not run: G1-G9, live (not confirmed on goggles); launcher part of R-b1 still open (t3-d).
 - [ ] 3a. device-safety adversary read of stage 3 (watchdog change, EP_OP_QUIT) before any code
 - [ ] 3. watchdog: receiver that survives `kill -9` is named and reported (only after 3a SHIP and the lead's decision)
 - [ ] review + device-safety adversary of stages 1, 2 (and 3 if done): `SHIP`/`HOLD`
@@ -106,6 +114,30 @@ them off and on). No reconnect loop: one retry per run. The guard never fires wh
 pause, or before `confirmed` (the `blind` rule covers that). Until request R-b1 is wired by t3-d, `PictureStopped`
 reaches the launcher's `StreamError` branch: the run ends through `stop_once` (the checked stop of today) with the
 right first line and the old "could not encode" second line; safe, wording fixed by R-b1.
+
+### Stage 1, after review r1 (2026-12-04)
+
+- Major 1 rule: after a picture stop (`total['picture_back']`), the retry session ending with `shown == 0` for ANY
+  reason (`lost`, `blind`, `encoder stalled` or any other restart, `ended`, `picture not back`) raises
+  `PictureStopped`, checked before the `lost` branch; an exception out of that session (`GogglesLost` of a failed
+  `create_connection`, a `StreamError` of the encoder, anything else) is re-raised as `PictureStopped` (`from e`).
+  So `_stream_one` never raises `GogglesLost` after a picture stop and the launcher never redeploys for it.
+- Major 2 rule: the `SHOWN_BACK_S` window counts from the picture stop (`total['picture_stop_at']`, passed as
+  `args.shown_back_from`), not from the retry session's start; pauses (health, idle, 360 pause) still extend it.
+  With major 1 there is at most ONE new connection per run after a picture stop: an encoder stall inside the retry
+  ends the run instead of opening a fresh window. A retry that shows a frame clears the state (`picture_back False`);
+  a second picture stop in the run then ends it (`picture_stops > 1`).
+- Keep-alive during the retry (decided r1): restart lines (`encoder stalled: ...`, `picture stopped: ...`) have no
+  `shown N dropped` counter, so `deadman.stats_progress` keeps answering True for them (unchanged: the launcher's own
+  `log` lines of a restart mark progress anyway, and False on the restart of a healthy stream risks the flight). The
+  bound comes from the sender: after a picture stop the run ends within `SHOWN_BACK_S` (or the retry's first
+  restart), so the lines that feed the keep-alive after the stop are finite. Test F2: at most 3 such lines, run ends
+  under 8 s with the test numbers. Known limit (not this lane): restart loops with no picture stop involved (an
+  encoder that stalls every 5 s before any frame) still feed the keep-alive through their restart lines, as before.
+- Minor rule: a gap in sending longer than `SHOWN_GAP_S = 2.0` s restarts the `SHOWN_STALL_S` window at the first
+  frame after the gap, so frames sent after an encoder gap always get at least `SHOWN_STALL_S` for their ack, and the
+  window's first frame is always `SHOWN_STALL_S` old when it fires (the ack allowance). The guard is evaluated only
+  when a frame is sent. Test e (drop of frames 51-60, 3 s gap, `SHOWN_STALL_S` 2.5): fails on `0f0ce41`.
 
 ### Stage 2: keep-alive only on progress (item 2)
 
@@ -171,6 +203,21 @@ pytest -q tests/test_shown_guard.py tests/test_deadman_progress.py`. G4 own test
 
 Requests: R-b1 (to t3-d stage d0): in `stream_rounds` catch `eyepiece_pc.PictureStopped` (subclass of
 `eyepiece_pc.StreamError`) before `StreamError`, `Fatal` with its text and no "could not encode" line, no reconnect.
+Exact lines (r1), in `shramko_goggles_link.py` `stream_rounds`, between the `except eyepiece_pc.GogglesLost` branch
+and `except eyepiece_pc.StreamError as e:` (today about line 1366):
+```python
+        except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames
+            raise Fatal(str(e))                   # no "could not encode", no reconnect, no redeploy; stop_once runs
+```
+The sender guarantees (test `tests/test_shown_guard_adversary.py` F1, F1b, F2): after a picture stop `run` raises
+only `PictureStopped`, never `GogglesLost`, so the launcher's "the picture comes back by itself" redeploy branch is
+not reached. Rule for t3-d: no build that contains stage 1 is released before this part is merged (review r1). Test
+the t3-d worker must make pass (own file, e.g. `tests/test_launcher_picture_stopped.py`): call `stream_rounds` with
+fakes (adb that finds the goggles, a deploy that counts calls, a fake `eyepiece_pc` module carrying the real
+`PictureStopped`, `StreamError`, `GogglesLost` classes, whose `run` counts calls and raises
+`PictureStopped(eyepiece_pc.PICTURE_STOPPED_TEXT)`): assert `Fatal` is raised, `str` of it equals
+`PICTURE_STOPPED_TEXT` (no "could not encode", no "360 player stopped", also with `args.play360` set), deploy called
+once and `run` called once. NEG: the launcher of train-3 (it raises the "could not encode" text).
 Its text is `str(e)` == `eyepiece_pc.PICTURE_STOPPED_TEXT`: "The goggles stopped showing the picture while this PC
 kept sending it. The program stops the stream so the goggles return to their own screen; if they do not, switch them
 off and on." Numbers: `eyepiece_pc.SHOWN_STALL_S` (5.0 s), `eyepiece_pc.SHOWN_BACK_S` (10.0 s). The sender's own
@@ -217,6 +264,12 @@ and reading `state-after.txt`. The goggles are at the laptop.
 3. Scenario 5 (`run_live.py sim`, Liftoff started by the Steam command): if the picture stops, the `picture stopped`
    line within 5 s, `PictureStopped` within 15 s, watchdog log ends `done`, the goggles show the DJI screen without the
    power button (camera on the eyepiece). If they need the power button, stop the series and write it in the G8 report.
+4. Goggles taken off the head for 30 s during a normal stream (proximity sensor, screen sleeps), then back on: in
+   the stats lines `shown` keeps growing (or not: write which), zero `picture stopped` lines, the stream goes on. If
+   `shown` stays flat and the guard fires, stop the series: that state must count as held (review r1, not
+   verifiable without the receiver source).
+5. The goggles' own menu opened for at least 20 s during a stream (also a DJI notification if one comes): same
+   checks as step 4, zero `picture stopped` lines, the stream goes on after the menu closes.
 Not provable here: other GPUs (GTX 1060, RTX 4070 Laptop dGPU-only), other firmware.
 
 ## Not in this lane
@@ -234,3 +287,6 @@ text (lead and texts).
 - Stage 2 (2026-12-04, about 17 replies): most turns went to finding every line kind that reaches `on_stats` (code
   grep plus run-log grep) and the pause/360 rules. Cheaper: a list of `on_stats` line kinds with a real sample of
   each in `docs/agent-map.md`; mutation by monkeypatch inside `pytest.main` cost one command, no file swap.
+- Review r1 fixes (2026-12-04, about 14 replies): most turns went to reading `_stream_one`, the session loop and the
+  launcher branches to place the checks; the adversary harness was reusable as is. Cheaper: the reviewer's finding
+  naming the exact branch order (it did) plus a one-line map of session exit reasons in `docs/agent-map.md`.
