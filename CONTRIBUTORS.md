@@ -10,7 +10,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 - [@deanpayne-rgb](https://github.com/deanpayne-rgb) — the macOS version (PR #8): AVFoundation + VideoToolbox sender, the errno 60 USB timeout fix that made the handshake work, `mac/debug_usb.py`, the PyObjC menu-bar app and `Goggles.app`, `--zoom`, clean stop and fast reconnect, `mac/README.md`. Tested live in Goggles 3 on firmware 01.00.1600.
 - [@JF-Belanger](https://github.com/JF-Belanger) — the native macOS capture helper `macos-native/sgl-capture.swift` (ScreenCaptureKit + VideoToolbox) with timestamped SGLF records, `NativeDemuxer` in `eyepiece-pc/flvdemux.py`, `build.sh` and `bench.sh` (part of PR #12). Ran it 2 h live in Goggles 3 on firmware 01.00.1300.
-- [@jonkers71](https://github.com/jonkers71) — the independent FFmpeg `trace_headers`/`framehash` stream validator `macos-native/validate.py` (part of PR #11), its `--sglf` record check for `sgl-capture` and the refusal of two IDRs in a row (PR #82), and the regression test that a stream retry after the goggles watchdog has acted starts a fresh guarded deploy, watchdog first (`tests/test_watchdog_retry.py`, PR #83).
+- [@jonkers71](https://github.com/jonkers71) — the independent FFmpeg `trace_headers`/`framehash` stream validator `macos-native/validate.py` (part of PR #11), its `--sglf` record check for `sgl-capture` and the refusal of two IDRs in a row (PR #82), and the regression test that a stream retry after the goggles watchdog has acted starts a fresh guarded deploy, watchdog first (`tests/test_watchdog_retry.py`, PR #83), and the clean close of the fake receiver in the sender-stall test, found on macOS (`tests/test_sender_stall.py`, PR #86).
 - [@Mazen-alshryfy](https://github.com/Mazen-alshryfy) — unit tests for the eyepiece wire protocol `tests/test_ep_protocol.py` (PR #44): message builders, `Reader.feed` across every split point and random chunks, resync and the payload limit, the pose/frame/info parsers.
 - [@guy111a](https://github.com/guy111a) — the Linux (X11) port (PR #52): `x11grab` capture, the VAAPI encoder with constant quality, head-tracked pan (`--pan`), the launcher `linux/goggles_link_linux.py`, the udev rule and `linux/setup.sh`. Ran it live in his own Goggles 3 on firmware 01.00.1600 (Debian 13, AMD graphics). Experimental: on the project side it was read and tested without goggles, not run on Linux.
 - [@Zethrus](https://github.com/Zethrus) — the DJI Goggles N3 research pack `docs/research/n3/` (PR #20): stock-firmware analysis, authorization and secure-debug notes, root risks and why not to run them, with an import manifest. N3 is still not supported; this is the map for whoever takes it next.
@@ -29,6 +29,11 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 ## In the 1.3.2 release
 
 - [@VoltagoSG](https://github.com/VoltagoSG) — the logs of repeated connection drops in #9: they showed that the watchdog on the goggles ended together with the goggles' USB service, which 1.3.2 fixes.
+
+## In the 1.4.0 release
+
+- [@jonkers71](https://github.com/jonkers71) — the fix of the stall test's fake receiver, which now closes cleanly (`fccf029`).
+- [@igoromelchuk997](https://github.com/igoromelchuk997) — the report in #76: three simulators, the display modes, and what the goggles and the PC showed. The cause is not found yet.
 
 ## In progress (not merged yet)
 
