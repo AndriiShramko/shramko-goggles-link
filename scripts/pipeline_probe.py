@@ -62,10 +62,12 @@ def summarize(stages):
 def expected_stages(cmd):
     """Groups of stage names; each group needs at least one member present. By command shape:
     an input (-i: lavfi, gdigrab, ...) is a demuxer -> demux-decode, decode-filter; no input (source filter in
-    one -filter_complex graph) -> filter, then filter-encode or encode."""
+    one -filter_complex graph) -> filter-encode or encode only: measured (t2-a stage 2), ffmpeg starts the
+    latency clock of a source-filter frame at the graph output, so it never prints `filter` there and the
+    capture->filter time of that shape is not in -debug_ts at all (latprobe A covers it)."""
     if '-i' in cmd:
         return [('demux-decode',), ('decode-filter',)]
-    return [('filter',), ('filter-encode', 'encode')]
+    return [('filter-encode', 'encode')]
 
 
 def missing_stages(stages, cmd):
@@ -169,6 +171,8 @@ def report(cmd, seconds, res):
              'CPU: %s cores, %s per frame' % (cores, per_frame), 'GPU temp: %s' % temp]
     for name in ('total',) + STAGES:
         lines.append('%-14s %s' % (name, summ[name]))
+    if '-i' not in cmd:
+        lines.append('capture->filter: not measured by ffmpeg for a source filter graph (use latprobe A)')
     if missing:
         lines.append('MISSING expected stages: ' + ', '.join(missing))
     code = 1 if (missing or not au) else 0

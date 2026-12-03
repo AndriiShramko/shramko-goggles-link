@@ -188,10 +188,39 @@ still run against the new code.
   `scripts/pipeline_probe.py` and `latprobe --target fake` once and posts the summary lines (requested
   in the T2 release candidate notes; until then those paths ship as "built, not measured").
 
+## Stage 2 result (2026-12-03, test laptop, h264_nvenc 100 fps 40 Mbit/s, display 0 = 2560x1440)
+
+Decision: ddagrab is the source filter of ONE `-filter_complex` graph
+(`ddagrab=...,hwdownload,format=bgra,scale,pad,format=nv12[v]` + `-map [v]`), no `-f lavfi -i`, no `-vf`,
+default filter threads. The encoder pulls each frame, so ddagrab skips desktop frames instead of queueing
+them (latprobe "skips" 200-298 per 20 s, "repeats" 5-34). Pinned by `tests/test_encoder_command.py` (4 tests,
+NEG OK on `train-2`). The A p95 is still above 40 ms: the rest is hwdownload + CPU scale of the full screen
+(stage 3 removes it).
+
+CPU load before each run (`Win32_Processor.LoadPercentage`, count of python/ffmpeg/node processes):
+all runs had foreign load (other agents, 22-46 %, 3-8 processes); each number was measured at least twice.
+
+| Command | G9 fake A p50 / p95 / p99 ms | send fps | load before | pipeline_probe (10 s) |
+|---|---|---|---|---|
+| 1.2.0 baseline (recon 2026-12-01) | 308 / 361 / 433 | | | demux-decode 83-98, decode-filter 97-102 |
+| `train-2` command (`-f lavfi -i ddagrab -vf ...`) | 360.8 / 409.4 / 486.6; 377.4 / 417.4 / 430.9 | 54.6 | 26 %, 35 % | AU 82.6/s; demux-decode p50 23.7 p95 108.3, decode-filter p50 25.7 p95 106.1, filter 9.7/17.1, encode 4.7/10.0; 2.49 cores (load 10 %) |
+| + `-filter_threads 1` | not run (probe already worse) | | 15 % | AU 56.6/s; demux-decode 146.1/171.6, decode-filter 151.4/181.0 |
+| + `dup_frames=0` + `-filter_threads 1` | not run | | 8 % | AU 33.6/s; decode-filter 211.3/296.6 |
+| one graph + `-filter_complex_threads 1` | 78.4 / 104.9 / 112.6; 75.0 / 91.1 / 102.7 | ~32 | 19 %, 18 % | AU 57.3/s; encode 4.5/9.8; 0.77 cores |
+| **one graph, default threads (chosen)** | 51.4 / 66.3 / 72.8; 50.3 / 65.2 / 73.1; 58.3 / 72.1 / 79.0; 58.6 / 71.6 / 78.8; G9 CLI `latprobe.py --target fake --seconds 20` 49.1 / **60.0** / 66.4 | 46.6-58.0 | 22, 32, 32, 35, 27 % | AU 62.1-69.4/s; encode p50 5.8 p95 7.3; capture->filter: no stage data (ffmpeg does not time a source-filter frame before the graph output; not "no queue": latprobe A is the proof); 2.21-2.54 cores |
+
+Notes: `dup_frames=0` halves the frame rate on a still desktop and does not touch the queue. pipeline_probe's
+expected stages for a source-filter graph changed from (filter, filter-encode/encode) to (filter-encode/encode):
+the real ffmpeg output never prints `filter` there; the report now says capture->filter is not measured.
+Harness artefact (scratch driver calling `latprobe.measure` directly, not the G9 CLI): the FIRST measure in a
+process gave A p95 ~18.6 s with 550-713 unmatched markers for every command; later measures and the CLI are
+normal. Those runs are discarded. t2-c may want to check `measure()` when called as a library first time.
+
 ## Status
-- [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [ ] 2 no pre-filter queue  - [ ] 3 zero-copy owner path  - [ ] 4 owner scale + other encoder
+- [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [ ] 3 zero-copy owner path  - [ ] 4 owner scale + other encoder
 - [ ] 5 AU when complete (FLV)  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
 
 ## Cost notes
 - stage 1: most turns went to reading the recon sample for real stage names; the plan should name ffmpeg's printed labels.
+- stage 2: most turns went to a bogus first-run latprobe number (18 s) that looked like a real pile-up; running the G9 CLI once before any library-driven batch would have exposed it at once.
 - gates G4-G6 run: most time was G4 (408 s full suite); a lane gate run could cache or scope G4 to the lane's test files to cut wall time.

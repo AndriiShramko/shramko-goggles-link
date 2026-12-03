@@ -35,7 +35,7 @@ def test_no_latency_lines_is_no_stage_data():
     assert all(v == pp.NO_DATA for v in summ.values())
     assert 'p95' not in ' '.join(summ.values())
     assert pp.missing_stages(st, LAVFI) == ['demux-decode', 'decode-filter']
-    assert pp.missing_stages(st, GRAPH) == ['filter', 'filter-encode/encode']
+    assert pp.missing_stages(st, GRAPH) == ['filter-encode/encode']
 
 
 def test_exit_code_nonzero_when_expected_stages_absent():
@@ -47,10 +47,12 @@ def test_exit_code_nonzero_when_expected_stages_absent():
     assert code == 0 and 'p50' in short and 'GPU 55..55 C' in short
 
 
-def test_graph_shape_expects_filter_stages():
-    st = {'filter': [1.0, 2.0], 'filter-encode': [3.0]}
-    assert pp.missing_stages(st, GRAPH) == []
+def test_graph_shape_expects_encode_stage():
+    # a source-filter graph prints only `encode` (measured in t2-a stage 2); the lavfi stages are not expected
+    assert pp.missing_stages({'encode': [4.5, 9.8]}, GRAPH) == []
     assert pp.missing_stages({'filter': [1.0]}, GRAPH) == ['filter-encode/encode']
+    res = {'stderr': '', 'au': 10, 'bytes': 100, 'cpu_s': 1.0, 'temps': []}
+    assert 'capture->filter: not measured' in pp.report(GRAPH, 1, res)[1]
 
 
 def test_run_command_with_fake_ffmpeg(tmp_path):

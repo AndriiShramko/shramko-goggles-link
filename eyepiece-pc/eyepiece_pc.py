@@ -196,8 +196,15 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     elif capture == 'gdigrab':
         cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', fit]
     else:
-        cmd += ['-f', 'lavfi', '-i', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1' % (display, fps),
-                '-vf', 'hwdownload,format=bgra,' + fit]
+        # ddagrab as the source filter of ONE -filter_complex graph, never `-f lavfi -i ddagrab`: the
+        # lavfi input is a demuxer, and its demux->decode->filter queues filled up whenever hwdownload +
+        # CPU scale was slower than the grabber (t2-a stage 2, latprobe fake: 1.3.2 command A p95
+        # 409-417 ms). In one graph the encoder pulls each frame, so the grabber can never run ahead
+        # of the filter: it skips desktop frames instead of queueing them (A p95 60-72 ms). Default
+        # filter threads: `-filter_complex_threads 1` made the CPU scale single-threaded (57 instead
+        # of 69 frames/s, A p95 91-105 ms).
+        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,hwdownload,format=bgra,%s[v]'
+                % (display, fps, fit), '-map', '[v]']
     # vfr, not cfr: when capture falls behind (GPU load) cfr inserted duplicates for the
     # missed time and the encoder drained that backlog later (35 s lag in the recon). The grabber
     # already runs at the target rate, so each captured picture is sent once (no -r: ffmpeg
