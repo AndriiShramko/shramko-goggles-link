@@ -202,3 +202,6 @@ Stage 1b; options O1-O4; replies to #71, #79, #85, #87 (fixes R1-R5 of the adver
 - 2026-12-04 S1-d..f worker: ~12 turns; most went to reading context (4 plan files) and the launcher's exit
   branches for R-c1; the tone test scans a fixed file list without `deploy_goggles3.py`, found only by reading it.
   Cheaper: the plan naming the launcher line numbers of the `Fatal` branches and that the tone test must be reused.
+- 2026-12-03 reviewer/adversary (chat 18): ~17 turns, SHIP with M1/M2; most went to one mutation retry because
+  asserts inside a fake `shell` are swallowed by the report's `except Exception` (record violations instead).
+  Cheaper: a reusable mutation script beside `neg_control.py`.
