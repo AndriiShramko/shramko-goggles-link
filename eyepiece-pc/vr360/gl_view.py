@@ -157,6 +157,22 @@ def check_gl(gpu=GPU_DISCRETE):
         ctx.release()
 
 
+def check_gl_child(conn, check=None):
+    """Entry of the child process of the launcher's early check (review t5a-s5 m8): moderngl and glcontext keep
+    the GIL while a driver hangs, so the limit is kept by the parent ending this process. Sends one answer:
+    ('ok', GL_RENDERER), ('gl', GLUnavailable line) or ('err', first line of any other error). `check` is the
+    function to run (default check_gl; tests pass their own module-level function)."""
+    try:
+        try:
+            conn.send(('ok', (check or check_gl)()))
+        except GLUnavailable as e:
+            conn.send(('gl', str(e)))
+        except BaseException as e:  # noqa: BLE001 - every failure is one answer to the parent
+            conn.send(('err', (str(e).splitlines() or [repr(e)])[0][:160]))
+    finally:
+        conn.close()
+
+
 def nv12_size(w, h):
     return w * h * 3 // 2
 

@@ -1445,6 +1445,7 @@ def player360_keys():
 
 PLAYER360_STOPPED = '360 player stopped'   # session err when the player died; _stream_one counts them
 PLAYER360_MAX_DEATHS = 3                   # review t5a-s5 m6: player deaths in a row before the run ends
+PLAYER360_GOOD_RUN_S = 30.0                # review t5a-s6 m2: a stop after this long with pictures starts the count again
 
 
 def new_player360(args, fps, stats, ffmpeg=None):
@@ -2013,12 +2014,22 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                 return False
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'))
-            if r['reason'] == 'ended' and (r.get('err') or '').startswith(PLAYER360_STOPPED):
+            died = r['reason'] == 'ended' and (r.get('err') or '').startswith(PLAYER360_STOPPED)
+            # review t5a-s5 m9: in a 360 run an encoder stall (the player hung or the encoder hung: only "no
+            # picture from the encoder" is measured) counts like a death
+            hung = bool(getattr(args, 'play360', None)) and r['reason'] == 'restart' and r.get('err') == 'encoder stalled'
+            if died or hung:
+                # review t5a-s6 m2: a session that showed pictures for a while starts the count again; only stops
+                # close together end the run
+                if r.get('seconds', 0) >= PLAYER360_GOOD_RUN_S and r.get('shown', 0) > 0:
+                    total['player_deaths'] = 0
                 total['player_deaths'] = total.get('player_deaths', 0) + 1
                 if total['player_deaths'] >= PLAYER360_MAX_DEATHS:
                     # review t5a-s5 m6: no endless restarts; the run ends the normal way (on_stop, as Ctrl+C)
-                    log('The 360 player stopped %d times in a row (%s). Ending the session.'
-                        % (total['player_deaths'], r['err'].splitlines()[0][:160]))
+                    # review t5a-s6 m1: name what was measured, not a cause that was not checked
+                    why = ('no picture from the encoder for %.0f s' % STALL_S) if hung else r['err'].splitlines()[0][:160]
+                    log('The 360 session stopped %d times in a row (last: %s). Ending the session.'
+                        % (total['player_deaths'], why))
                     total['done'] = True
                     return False
             else:

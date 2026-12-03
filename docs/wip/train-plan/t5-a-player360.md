@@ -308,8 +308,54 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   n1 `dropped_video` runs before the `--bind-winusb` check; n3 FAQ lists mp4, mkv, mov, webm while .m4v and .avi
   are also mapped; n4 `--selfcheck video.mp4` ignores the video. m1/m2 wiring in the send loop is covered by unit
   tests of `RenderPts`/`encoder_reader`, not by a session test.
+- [x] Stage 6 (2026-12-03, round-2 open items m8, m9, m10, m5 build side), `tests/test_play360_fix2.py` 7 tests,
+  helper `tests/vr360_gl_children.py`:
+  m8: `play360_gl_ready` runs `gl_view.check_gl_child` in a spawn child process (`PLAY360_GL_CHECK` = the function
+  it runs, default `check_gl`); the parent waits `PLAY360_GL_TIMEOUT_S` on a pipe and terminates the child when the
+  limit passes; same refusal text; a child that dies without an answer is refused too ("ended without an answer").
+  Still before the instance guard, adb, USB, goggles. The launcher's `__main__` now calls
+  `multiprocessing.freeze_support()` first (frozen build: the check child is the same exe and must never reach
+  `run()`); a test checks that order. fix1 tests moved from in-process patches to child functions.
+  m9: `_stream_one` counts an 'encoder stalled' restart of a 360 run (`args.play360`) as a player death; three in a
+  row end the session ("no picture from the player for 5 s"); a screen session stall is still a plain restart.
+  m10: FAQ: a damaged file "can leave the last picture in the goggles or restart the player; after three such stops
+  in a row the session ends. Q, Esc or Ctrl+C stops it at any time."
+  m5 build: `pip install moderngl` into the build Python (Store 3.11, PyInstaller 6.12.0): moderngl 5.13.0,
+  glcontext 3.2.0; `collect_submodules` there gives `moderngl, moderngl.mgl` and `glcontext, glcontext.empty,
+  glcontext.wgl`. The spec raises SystemExit when any of moderngl, moderngl.mgl, glcontext, glcontext.wgl is not in
+  hiddenimports; tested by running the spec's lines with a fake `collect_submodules`. Full build not run (G7).
+  Checks: fix2 + fix1 + spec_hiddenimports + start_notice + play360_args + vr360_gl: 62 passed in 10.25 s; ruff
+  clean on touched .py files; NEG OK vs c5f6929 (`--files shramko_goggles_link.py eyepiece-pc/eyepiece_pc.py
+  eyepiece-pc/vr360/gl_view.py`, the m8 GIL-hang test and the m9 stall test: 2 failed on old code, the old thread
+  check held the program about 10 s against a 1 s limit; the old loop restarted past 6 sessions).
+  Not verified: the child process in the frozen onefile exe (freeze_support path) and a real hanging driver;
+  the lead's G7 build and an exe run with `--play360` under a live task would show it.
+  Outside the ownership table, for the lead to note: the two `__main__` lines in `shramko_goggles_link.py`.
+- [x] Stage 6 fix (2026-12-03, review `review-t2/t5a-s6-r1.md` SHIP, minors m1 m2 m3), `tests/test_play360_fix3.py`
+  8 tests (adversary m2 and q5 tests ported):
+  m3: `selfcheck()` on Windows runs `play360_gl_ready()` once (the same spawn child as `--play360`), after the
+  receiver-files line and before the PnP/USB lines, and prints ONE line; PASS/FAIL unchanged; no USB, adb or goggles
+  in that step. Exact text for G7 (grep `INFO  OpenGL for the 360 player: `):
+  success: `INFO  OpenGL for the 360 player: <GL_RENDERER>` (the renderer string itself not measured here);
+  refusal: `INFO  OpenGL for the 360 player: 360 player needs OpenGL 3.3: <reason>` (e.g. `... the graphics driver
+  did not create a context within 10 s`); whitespace inside the text is folded to one line.
+  m2: `PLAYER360_GOOD_RUN_S = 30.0` in `eyepiece_pc.py`: a death or 360 stall of a session that ran >= 30 s with
+  pictures starts the count again (counts as 1); three stops close together still end the run.
+  m1: the end line is now `The 360 session stopped 3 times in a row (last: no picture from the encoder for 5 s).
+  Ending the session.` (deaths keep the player's own error text after `last:`).
+  Checks: fix3 + fix2 + fix1 + spec_hiddenimports + play360_args + adversary r1: 72 passed in 11.10 s; ruff clean;
+  NEG OK vs 214523e (`--files shramko_goggles_link.py eyepiece-pc/eyepiece_pc.py`, fix3: 7 failed, 1 passed on
+  old code; the passing one is the guard "stops close together still end the run").
+  Not verified: the line from the built exe (G7) and the renderer string of a real driver through `--selfcheck`.
 
 ## Cost notes
+
+- Stage 6 fix (2026-12-03, ~10 replies): most turns went to reading the brief chain (fix brief, prompt, stage brief,
+  findings, adversary tests); a fix brief that inlined the three rules and the test paths would have saved two.
+
+- Stage 6 (2026-12-03, ~16 replies): most turns went to making the NEG fail for the real reason (a GIL-holding
+  hang: catastrophic regex) and moving the fix1 tests off in-process patches; a note in the review that the check
+  tests patch the parent would have saved two.
 
 - Stage 5 r1 fixes (2026-12-03, ~20 replies): most turns went to finding the hook points (launcher refusal,
   `_stream_one`, reader drop path, send-loop trust); the review's file:line anchors made it cheap. Splitting the

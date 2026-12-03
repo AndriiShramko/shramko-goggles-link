@@ -26,6 +26,7 @@ from vr360 import gl_view
 from vr360.backend import RenderPts
 
 sys.path.insert(0, os.path.dirname(__file__))
+import vr360_gl_children as children  # noqa: E402 - the functions the check process runs (m8)
 from test_vr360_review1 import BASE  # noqa: E402 - a probe text of a 10 s file, '%s' = the projection
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -56,26 +57,24 @@ def _refused_before_goggles(rig, code, words):  # noqa: F811
 
 def test_no_moderngl_is_refused_before_the_goggles(rig):  # noqa: F811
     clip = _good_clip(rig)
-    rig.monkeypatch.setitem(sys.modules, 'moderngl', None)     # import moderngl -> ImportError (a build without it)
+    rig.monkeypatch.setattr(sl, 'PLAY360_GL_CHECK', children.no_moderngl)   # m8: the check runs in a child
     _refused_before_goggles(rig, rig.main(str(clip)), ['moderngl'])
 
 
 def test_no_opengl_33_is_refused_before_the_goggles(rig):  # noqa: F811
     clip = _good_clip(rig)
-    fake = SimpleNamespace(create_standalone_context=lambda require: (_ for _ in ()).throw(
-        RuntimeError('requested OpenGL 3.3, got 1.1')))
-    rig.monkeypatch.setitem(sys.modules, 'moderngl', fake)
+    rig.monkeypatch.setattr(sl, 'PLAY360_GL_CHECK', children.gl_11)
     _refused_before_goggles(rig, rig.main(str(clip)), ['OpenGL 3.3', 'got 1.1'])
 
 
 def test_a_driver_that_does_not_answer_is_refused_within_the_limit(rig):  # noqa: F811
     clip = _good_clip(rig)
-    rig.monkeypatch.setattr(gl_view, 'check_gl', lambda gpu=None: time.sleep(5))
-    rig.monkeypatch.setattr(sl, 'PLAY360_GL_TIMEOUT_S', 0.3)
+    rig.monkeypatch.setattr(sl, 'PLAY360_GL_CHECK', children.hog_gil)
+    rig.monkeypatch.setattr(sl, 'PLAY360_GL_TIMEOUT_S', 1.0)
     t0 = time.monotonic()
     code = rig.main(str(clip))
-    assert time.monotonic() - t0 < 3.0
-    _refused_before_goggles(rig, code, ['did not create a context within 0.3 s'])
+    assert time.monotonic() - t0 < 5.0
+    _refused_before_goggles(rig, code, ['did not create a context within 1 s'])
 
 
 def test_the_gl_check_releases_its_context_and_keeps_the_discrete_hint_local(monkeypatch):
@@ -101,7 +100,7 @@ def test_the_gl_check_releases_its_context_and_keeps_the_discrete_hint_local(mon
 
 def test_the_screen_session_never_runs_the_gl_check(rig):  # noqa: F811
     calls = []
-    rig.monkeypatch.setattr(gl_view, 'check_gl', lambda gpu=None: calls.append(1))
+    rig.monkeypatch.setattr(sl, 'play360_gl_ready', lambda timeout=None: calls.append(1))
     rig.main('--once')
     assert calls == []
     assert rig.runs, rig.out
@@ -110,7 +109,7 @@ def test_the_screen_session_never_runs_the_gl_check(rig):  # noqa: F811
 def test_a_good_pc_reaches_the_sender_and_a_player_failure_has_its_own_text(rig):  # noqa: F811
     clip = _good_clip(rig)
     calls = []
-    rig.monkeypatch.setattr(gl_view, 'check_gl', lambda gpu=None: calls.append(1) or 'fake GL')
+    rig.monkeypatch.setattr(sl, 'play360_gl_ready', lambda timeout=None: calls.append(1) or 'fake GL')
 
     def fail(args):
         raise ep_pc.StreamError('360 player stopped: boom')
