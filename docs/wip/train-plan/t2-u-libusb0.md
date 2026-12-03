@@ -106,6 +106,11 @@ Proof for invariant 3 (second device arriving between PnP and enumeration): its 
 - [x] Tests: lane 18 + `test_device_profiles.py` + adversary r1 3 + adversary r2 2 = 39 passed; ruff clean;
   NEG OK vs `4b2f621` (5 tests fail on old code: 3 R2-1 libusb-1.0, 2 cap; the WinUSB test passes on old
   code too, as it should: that path did not change).
+- [x] Live read-only proof 3 (`usb-diag/proof3_open_identity.{py,txt}`, code f19266f, under the lock, identity
+  only, no `enable()`): `open` 0.062 s, `libusb0_device.dll (dji layout)`, one link iface 4 0x04/0x85,
+  `bus_proven=True`, mark `zv902`; identity reply `zv902`.
+- Not verified: the libusb-1.0 path on real Linux / macOS (fakes only; its packets equal those of `ab57ae8`
+  by test); the cap fix with a real slow second DJI device; the WinUSB test runs on Windows only (skipif).
 
 ### Follow-up request to the launcher's owner (review F3, not in this lane)
 
@@ -136,3 +141,6 @@ libusb0; not observed, code reading only); (c) the control interface still witho
 - 03.12.2026 fix r1: 14 replies. Most turns: reading the brief chain (fix brief -> t2-fix -> lane brief ->
   findings -> adversary tests) before the code. Cheaper: a fix brief that quotes the rules inline; the
   `locked.sh` helper from stage 1 made the live proof one command.
+- 03.12.2026 fix r2: 15 replies. Most turns: reading the brief chain and the code slices; one test re-run
+  because 0.3 s steps on a fake clock rounded under the 3 s cap (use binary-exact steps like 0.25 s).
+  Cheaper: fake-clock tests with exact steps from the start.
