@@ -52,7 +52,18 @@ goggles back by itself instead of streaming into a frozen screen; the tests that
   Mutation controls: b fails with the timer counted from the last `shown` growth; c, c2 fail without the pause reset;
   c2, d fail without the confirmation check. `ruff check` on both files: all passed. Not run: G1-G9, live (not
   confirmed on goggles).
-- [ ] 2. keep-alive marks progress only when `shown` grew (deadman helper, tests, NEG; launcher wiring = request R-b1 to t3-d)
+- [x] 2. keep-alive marks progress only when `shown` grew (deadman helper, tests, NEG; launcher wiring = request R-b1
+  to t3-d), 2026-12-04, commit `COMMIT2` ("t3-b stage 2: keep-alive only on progress"). Code: `orchestrator/deadman.py`
+  `stats_progress`, `ShownProgress`, `reset_stats_progress`, `stats_marking`; `run_stream` (Mac, Linux, CLI entry
+  points, file of this lane) now wraps `on_stats` with `stats_marking` instead of `marking`. Rules: section "Stage 2"
+  below. Tests: `tests/test_deadman_progress.py` 37 passed (real line of live76/sim1; flat, growing, first line 0,
+  reconnect, backwards, pauses health/idle/True, 360 pause/end, 16 non-counter line kinds of the code and the run logs,
+  6 malformed inputs, keep-alive lapse after 48 s of flat lines with a fake clock, `run_stream`); with
+  `tests/test_deploy_callers_keepalive.py`: 41 passed; `tests/test_deadman.py` + `tests/test_shown_guard.py`: 52
+  passed. NEG vs `7bbe4eb`: `NEG OK: the test failed on the old code (exit 1); files restored.` (old code has no
+  helper: errors). Mutation control "today's behaviour" (`ShownProgress.__call__` always True): 29 failed, 8 passed
+  (the 8 = growing counter, 6 malformed, helper does not touch the keep-alive). `ruff check` on both files: all
+  passed. Not run: G1-G9, live (not confirmed on goggles); the launcher still marks every stats line until R-b1.
 - [ ] 3a. device-safety adversary read of stage 3 (watchdog change, EP_OP_QUIT) before any code
 - [ ] 3. watchdog: receiver that survives `kill -9` is named and reported (only after 3a SHIP and the lead's decision)
 - [ ] review + device-safety adversary of stages 1, 2 (and 3 if done): `SHIP`/`HOLD`
@@ -103,6 +114,30 @@ call; lines without `shown` (deploy steps, probes) keep today's behaviour. The l
 instead of `_progress()` is request R-b1 (file owned by t3-d). Effect: a PC bug that keeps printing lines with a flat
 `shown` lets the keep-alive lapse, and the watchdog's existing `ALIVE_LOST` rule (45 s) gives the goggles back.
 
+Today (read 2026-12-04): `KeepAlive.tick` touches the watchdog's alive file every 5 s while `last` (set by
+`progress()` from the main thread) is under 45 s old. The launcher's `on_stats` calls `console_status` and every 10th
+line `log_only`, both call `_progress()`, so every 3 s stats line is progress whatever `shown` does: the keep-alive
+never lapses while the stream loop prints (the defect). Change: a stats line with the counter is progress only when
+`shown` grew; every other line stays progress.
+
+Rules of `stats_progress(line)` (decided in stage 2):
+- The counter is `shown N dropped M` (C1 format); `shown 37.3 fps` of the tail and `start notice shown: ...` are not.
+- No counter in the line: True (today). Kinds tested: the 6 restart reasons of `session`, `picture stopped:`, deploy
+  steps `[k/6] ...`, `Streaming with ...`, `start notice shown`, `[goggles] ...`, `picture confirmed`, empty line.
+- Counter and paused (`paused` field not `False`: `True`, `health`, `idle`) or the 360 head `... paused` / `... end`:
+  True (frames need not grow there; idle lasts minutes). The value becomes the base.
+- Otherwise True only when N > base. Base = last N seen; on the first line, and when N is below the last N (a new
+  session counts from 0: restart, `picture stopped`, reconnect), base = 0. So a restart alone is never progress; the
+  new session is progress once it shows a frame; a counter that falls and stays flat lapses like any flat counter.
+- A first line with `shown 0` is not progress. Safe: before confirmation the sender ends the session itself (`blind`
+  after 10 s, encoder stall after 5 s, both print non-counter lines = progress), and deploy lines just before it
+  restarted the 45 s window.
+- Malformed input (not a string, any exception): True, never raises. Why True is the safe answer: False during a
+  healthy stream lets the keep-alive lapse after 45 s and the watchdog ends the user's flight (the worse direction,
+  it hits people with working goggles); True only keeps today's behaviour for that line, and the sender's own guard
+  (stage 1, `PictureStopped`) still ends a stopped picture. A change of the stats format is caught by the tests (they
+  use a real line), not by this fallback.
+
 ### Stage 3: watchdog and a receiver that survives `kill -9` (item 3; gated)
 
 In `act()`: when the receiver is still there after the 2 s wait, log `/proc/<pid>/stat` state field and
@@ -141,8 +176,35 @@ kept sending it. The program stops the stream so the goggles return to their own
 off and on." Numbers: `eyepiece_pc.SHOWN_STALL_S` (5.0 s), `eyepiece_pc.SHOWN_BACK_S` (10.0 s). The sender's own
 lines before it: the stats line `picture stopped: the goggles showed no new frame for 5 s while the PC kept sending`
 (through `on_stats`; starts with `eyepiece_pc.PICTURE_STOPPED` + `:`) and the log line `The goggles stopped showing
-the picture. Connecting once more to send them a fresh picture.` `on_stats` calls `deadman.stats_progress(line)`
-for stats lines (stage 2). R-b2 (to t3-c, after stage 3): `stop_by_watchdog` treats state `stuck` like a bridge left
+the picture. Connecting once more to send them a fresh picture.`
+R-b1 part 2 (stage 2, keep-alive), in `shramko_goggles_link.py` (the function that defines `on_stats`, today about
+line 1282; `deadman` is already imported there at about 1256):
+1. `log_only(text)` and `console_status(line)` get a keyword `mark=True`; their first line becomes
+   `if mark: _progress()`. All other callers stay as they are (they keep marking progress).
+2. `on_stats` becomes exactly:
+   ```python
+   def on_stats(line):
+       state['n'] += 1
+       if deadman.stats_progress(line):      # t3-b: a stats line with a flat `shown` is not progress (#76)
+           _progress()
+       console_status(line, mark=False)
+       if state['n'] % 10 == 1:
+           log_only(line, mark=False)
+   ```
+   It replaces the two implicit `_progress()` calls of `console_status(line)` and `log_only(line)` for stats lines
+   only. `stats_progress` never raises and answers True for every line without `shown N dropped M`, so restart
+   reasons and `picture stopped:` keep marking progress. Call `deadman.reset_stats_progress()` once next to
+   `deadman.install(...)` (a new run starts without a base; not required for safety, a lower counter already resets).
+3. Leave `args.on_progress = _progress` as it is (quiet steps).
+Tests that must pass after the wiring: `tests/test_deadman_progress.py` (37), `tests/test_deadman.py`
+(`test_launcher_log_lines_are_progress` asserts `log_only`, `console_status`, `say` with the default still mark
+progress), `tests/test_deploy_callers_keepalive.py`. New test for t3-d (in its own file, e.g.
+`tests/test_launcher_stats_progress.py`): build the launcher's `on_stats` the way its run function does (or extract
+it), install a `deadman.KeepAlive` in `deadman._INSTALLED`, then assert (a) `ka.last` is set by a stats line with
+`shown 100 dropped 0 ... | paused False` after `deadman.reset_stats_progress()`; (b) set `ka.last = None`, the same
+line again leaves `ka.last is None`; (c) a line `shown 101 dropped 0 ...` sets it; (d) `encoder stalled: ...`
+sets it; (e) the line still reaches the console and every 10th the log file. NEG of that test: the launcher of
+train-3 (it fails (b)). R-b2 (to t3-c, after stage 3): `stop_by_watchdog` treats state `stuck` like a bridge left
 (`BRIDGE_LEFT` text, power-cycle).
 
 ## Live scenario (lead, under `C:/dev/.goggles-lock`, Goggles 3 alone on USB)
@@ -169,3 +231,6 @@ text (lead and texts).
 - Stage 1 (2026-12-04, about 25 replies): most turns went to reading `session`/`_stream_one` and the fake receiver
   harness, and to mutation controls (edit, run, revert per mutant). Cheaper: a receiver that acks EP_FRAME already in
   `tests/`, and a mutation helper like `neg_control.py` that applies a one-line patch, runs, restores.
+- Stage 2 (2026-12-04, about 17 replies): most turns went to finding every line kind that reaches `on_stats` (code
+  grep plus run-log grep) and the pause/360 rules. Cheaper: a list of `on_stats` line kinds with a real sample of
+  each in `docs/agent-map.md`; mutation by monkeypatch inside `pytest.main` cost one command, no file swap.
