@@ -27,7 +27,7 @@ def fake_autotune(seen):
         return SimpleNamespace(**k)
     mod.Options = options
     mod.analyse = lambda: {'monitors': [{'name': 'DISPLAY1'}]}
-    mod.plan = lambda analysis, opts: SimpleNamespace(pipelines=[], fps=None, mbit=None, keyframe_s=None,
+    mod.plan = lambda analysis, opts, **kw: SimpleNamespace(pipelines=[], fps=None, mbit=None, keyframe_s=None,
                                                       messages=['m1'])
     return mod
 
@@ -155,13 +155,15 @@ def test_monitor_option_is_the_captured_ddagrab_output(monkeypatch, tmp_path):
 
 
 def test_monitor_name_and_plan_monitor_resolve_or_say_so():
-    mons = lambda: {'monitors': [{'name': 'DISPLAY1', 'index': 0}, {'name': 'DISPLAY3', 'index': 1}]}  # noqa: E731
+    mons = lambda: {'monitors': [{'name': '\\\\.\\DISPLAY1', 'index': 0, 'output_index': 0},  # noqa: E731
+                                 {'name': '\\\\.\\DISPLAY3', 'index': 1, 'output_index': 1}]}
     logs = []
     a = SimpleNamespace(monitor='display3', display=0)
     assert e.resolve_monitor(a, logs.append, analyse=mons) == 1 and logs == []
     a = SimpleNamespace(monitor='HDMI-9', display=0)
-    assert e.resolve_monitor(a, logs.append, analyse=mons) == 0
-    assert len(logs) == 1 and 'HDMI-9' in logs[0] and 'display 0' in logs[0], logs
+    with pytest.raises(SystemExit) as ex:            # lane t2-w request 1: unknown name = list + exit 2
+        e.resolve_monitor(a, logs.append, analyse=mons)
+    assert ex.value.code == 2 and 'HDMI-9' in logs[0] and 'DISPLAY3' in logs[0], logs
 
     def broken():
         raise RuntimeError('no autotune')
@@ -173,9 +175,9 @@ def test_monitor_name_and_plan_monitor_resolve_or_say_so():
                                       SimpleNamespace(capture='ddagrab', encoder='h264_qsv', monitor=1)])
     a = SimpleNamespace(monitor=None, display=0, plan=plan)
     assert e.plan_display(a, 'ddagrab', 'h264_qsv') == 1 and e.plan_display(a, 'gdigrab', 'libx264') == 0
-    a.monitor = '3'
-    a.display = e.resolve_monitor(a)
-    assert e.plan_display(a, 'ddagrab', 'h264_qsv') == 3
+    a.monitor = '0'
+    a.display = e.resolve_monitor(a, analyse=mons)
+    assert e.plan_display(a, 'ddagrab', 'h264_qsv') == 0
 
 
 def analyze_run_dir(run_dir):
