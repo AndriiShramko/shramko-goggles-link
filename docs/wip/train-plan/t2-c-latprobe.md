@@ -128,6 +128,43 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
   segment) is not comparable and is not mixed into our table.
 
 ## Status
-- [ ] 1 latprobe fake + G9  - [ ] 2 latency library (early merge with 1)  - [ ] 3 goggles target (launcher probe mode)  - [ ] 4 camera stand
+- [x] SHIP: reviewed head 3ae90e03ac46929e8c2267e45ab59f8c936d01cc; review files review-t2/ca-r1-review.md; live notes: none
+- [x] 1 latprobe fake + G9  - [x] 2 latency library (early merge with 1; library only, wiring is t2-a's)  - [ ] 3 goggles target (launcher probe mode)  - [ ] 4 camera stand
+- Stage 2 (library): `eyepiece-pc/latency.py` = `ClockFit`, `fit_clock`, `ClockProbes`, `FrameJoin`, `pct`;
+  `ep_protocol.parse_pong` (+ `_PONG`), `ping_msg` already existed; `tools/latprobe/clockfit.py` now
+  re-exports the product's fit (one implementation). Decision: fit trusted from 20 probes (best 5, error
+  <= RTT_min/2); before that the line is `measuring clock (k/20)`. API for t2-a's wiring: `join =
+  FrameJoin()`; per PONG `join.pong(t_pc, t_dev, t_pc_recv)`; per sent AU `join.sent(pts, t_send_us,
+  t_capture_us)` (same PC clock as the ping value); per EP_FRAME `join.frame(parse_frame(p))`; every 3 s
+  `join.stats()` (the four contract-10 keys, None when unknown) and `join.line()`. Suggestion for t2-a:
+  ping at 10 Hz for the first 2 s, then 1 Hz, so the line leaves "measuring clock" after ~2 s.
+  NEG (ep_protocol.py at train-2) OK.
+- Gate fix G9 (log `review-t2/gates-t2-c-latprobe-G9.log`, A p95 308 ms > 40): REJECTED as a lane
+  finding. The probe measures the product's own command (`eyepiece_pc.encoder_command`, t2-a's file,
+  "call, never edit"); re-run alone on 2026-12-02 (no other ffmpeg running): A p50/p95/p99
+  244.0/283.9/371.6 ms, send 83.7 fps, min TOTAL 199 ms, B/C ~3.5 ms. The 40 ms limit is the T2 target
+  that t2-a's capture work must reach (G9 fake is a release check, step 4 of the T2 order, after t2-a);
+  passing it here would need editing t2-a's file or lowering the limit. Note for t2-a: the recon
+  prototype's 1.2.0 "product" variant gave A p50 46 / p95 185 ms alone, so the ~200 ms floor of the
+  1.3 command (hwdownload + CPU bicubic scale + `-fps_mode vfr`) is worth bisecting. Ruff on the lane's
+  files: all checks passed.
+- Gate fix G9 again (log `review-t2/gates-t2-c-latprobe-G5-G6-G9.log`, A p95 349.1 ms > 40): REJECTED,
+  same cause as above. Checked 2026-12-02: train-2 (137b18e) still has no `capture_base.Pipeline`, t2-a
+  is at its stage 1 (probe script, 20301dc), so the measured command is still t2-a's unchanged
+  `encoder_command`. G9 can only pass after t2-a's capture work merges (T2 order step 4). G5, G6 PASS.
+  Side fix: G9 line in `scripts/gates.py` now runs `--seconds 20` as 00-common's gate table says (was 10).
 
 ## Cost notes
+- Stage 1: the module name clash `_paths` cost one run; a grep for flat-module names in eyepiece-pc before naming a helper would have saved it.
+- Stage 1: on the base (train-2) the real fake run (8 s, ddagrab+nvenc) gives A p50/p95 274/340 ms, send 77 fps, so G9 `--max-p95 40` FAILS on the base: expected, the T2 capture work (t2-a) is what has to bring it down. Library `latprobe.measure(pipeline, seconds, target)` in `tools/latprobe/latprobe.py`; `ClockFit` is `tools/latprobe/clockfit.py` (stage 2 moves/imports it into `eyepiece-pc/latency.py`). Own helper is `_lp_paths.py` (a `_paths` name clashes with the product's `eyepiece-pc/_paths.py`). Tests: test_clockfit (naive fit caught, checked by mutation), test_latprobe_analyze (fixture run-small).
+- Stage 2 lib: 9 turns; reading the lane file, contract 10 and ownership in one batched command was the saver; nothing would have been much cheaper.
+- Gate run G4,G5,G6,G9 (2026-12-02, 5 turns): G4 alone takes 8 min, so a per-gate log loop in one command was the saver; cheaper would be a `--only` run that also prints per-gate rc, or G4 cached on an unchanged tree.
+- Gate run G4,G5,G6,G9 again (2026-12-02, 6 turns): G4 412 s and G9 326.6 ms p95 (limit 40, known t2-a item); one background run with a per-run log and a wait loop was the saver; a `--only` run that writes one log per gate would have saved the split.
+- Gate fix G9 (8 turns): finding out whether 308 ms was contention or the product took most turns (recon logs + a re-run); a gate log that names the owner of the measured command, and a G9 limit that is only enforced after t2-a merges, would have made it one turn.
+- Stage 1 resume check (1 turn): work already committed (f6f22e0); re-ran the 3 stage tests, 12 passed; nothing redone. A resume check before a full read of the lane file would have been cheaper.
+- Stage 2-lib resume check (3 turns): already committed (0c68541); test_clockfit + test_latency_join 8 passed; nothing redone. The workflow could skip dispatch when the stage box is already ticked.
+- Gate run G4,G5,G6,G9 (2026-12-02, third time): tree unchanged since 93d062c (diff = status file only), so G4 (8 min) was carried, not re-run; G5, G6 PASS and G9 re-run 349.1 ms p95 (limit 40, known t2-a item). Cheaper: a gate runner that skips gates whose input hash is unchanged since the last PASS.
+- Gate fix G9 second time (4 turns): only checking whether t2-a's Pipeline had landed; the workflow should not dispatch a G9 fix to t2-c while a known t2-a dependency is open (gate it on capture_base existing on train-2).
+- Gate run G4,G5,G6,G9 after 3470d66 (2026-12-02, 6 turns): G4 294.8 s, G5/G6 PASS, G9 FAIL p95 201.2 ms (limit 40, known t2-a item); the most turns went to the resume read of the status file and a background wait loop (Monitor tool not available here); a gate runner that prints the status-file gate state up front and an in-process wait would have cut it.
+- SHIP record (2026-12-02, 3 turns): the review file had to be found by path and read in full; a SHIP line in the status file that names the review file and the reviewed head made the record one batched command.
+- Gate run G4,G5,G6 (2026-12-02, 4 turns): G4 331.6 s, G5/G6 PASS, G9 not in this run; the resume read and one foreground run with the log tail took most turns; a gate runner that carries G4 when the tree is unchanged since the last PASS would have saved the 5.5 min.
