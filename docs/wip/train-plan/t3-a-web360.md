@@ -1,0 +1,106 @@
+# T3 web360 (DRAFT): head pose turns the 360 view inside deovr.com and youtube.com in a browser the program starts
+
+Draft from the recon `C:/dev/ggl-wt/review-18/web360-recon.md` (2026-12-03) and its prototype
+`U:/Temp/goggles-video/web360/` (CDP client, drivers, proofs). Code names below are from the lead clone
+`C:/dev/shramko-goggles-link` at `bfd4314`; re-find by name on the train base. Read `00-common.md` first.
+
+## The owner's requirement, verbatim (translated) and how each stage serves it
+2026-12-01: "On DeoVR I want the user to be able to open DeoVR, open a video and watch it like in ordinary VR
+goggles, using our gyroscopes... Can it also work with YouTube 360 video, turning the head?"
+2026-12-03: "We had a clear decision to play video from the DeoVR site and from YouTube, not to look for files...
+On DeoVR there is 10K video. We stream to the goggles, and when you turn your head the goggles turn the video in
+these browsers. 2K resolution is garbage."
+Latency: goal 30 ms, limit 60 ms, above 60 ms ships with a calm notice.
+
+| Stage | Serves |
+|---|---|
+| 1 browser + CDP | "in these browsers": the site's own player at the site's own quality, no files |
+| 2 site adapters | "turn your head, the video turns" on DeoVR and YouTube, 1:1 angles, no drift |
+| 3 pose pump + session | "using our gyroscopes": the goggles' 100 Hz pose drives the page with no extra program |
+| 4 sender/launcher flag + UI | "open DeoVR, open a video and watch": one menu item, the rest automatic |
+| 5 self-test + latency notice | "not garbage": top quality chosen, delay measured, notice above 60 ms |
+
+## Goal and what the user sees
+- Program menu / flag `--web360[=deovr|youtube|<url>]`: our own Chrome (else Edge) opens full screen on the
+  streamed monitor with its own profile; the user browses the site, picks a video, presses play.
+- A 360 player is detected -> head tracking turns on by itself, top quality is selected (DeoVR 3840p, YouTube
+  highres), the player goes full screen, field of view set so a head degree is a picture degree (YouTube fov 44;
+  DeoVR minimum is vertical 30 -> player area 1.508:1 with side bars, or 50.9 deg at 16:9: decision below).
+- R recentres yaw; Esc leaves full screen; closing the window ends the mode. One calm line if the monitor runs
+  below 60 Hz or the DeoVR direct hook failed its self-check ("head turns are slower until we update").
+- 3D VR180 on DeoVR shows one eye, mono (as the site does on desktop).
+
+## Entry points (bfd4314)
+
+| What | Where |
+|---|---|
+| Head pose in the sender | `eyepiece-pc/eyepiece_pc.py` `reader_loop` (1123): `stats['pose'] = pose` (1147), degrees, 100 Hz; `OpentrackForwarder` (1110) keeps working |
+| One streaming session | `session` (1468), `run` (1854), `_stream_one` (1991); monitor choice `--monitor` (2118) |
+| Sender options | `eyepiece_pc.parse_args` (2072) |
+| Launcher flags and pass-through | `shramko_goggles_link.py` `PLAY360_FLAGS` (166), `STREAM_PREFIXES` (170), `play360_option` (255), `main` (1193) |
+| Frozen build | `packaging/ShramkoGogglesLink-Setup.spec` `hiddenimports` (35-40): new modules must be listed |
+| Existing 360 file player (unchanged) | `eyepiece-pc/vr360/` (`player.py` `Player360`, `pick_file`) |
+| Prototype to port | `U:/Temp/goggles-video/web360/cdp.py`, `driver.py`, `deovr_adapter*.js`, `deovr_setup.py`, `yt_ready.py`, proofs |
+
+## Technical decision
+- Browser: own process, own profile `%LOCALAPPDATA%/ShramkoGogglesLink/web360-profile`, `--remote-debugging-port`
+  random on 127.0.0.1, `--disable-backgrounding-occluded-windows`, `--autoplay-policy=no-user-gesture-required`.
+  Never `--disable-gpu-vsync`/`--disable-frame-rate-limit` (YouTube stops drawing).
+- CDP websocket: the frozen build has no websocket library; stage 1 writes a minimal stdlib RFC 6455 client
+  (masking, text frames, ping) or adds one small pure-Python dependency after a licence check (AGPL-compatible).
+- YouTube: `movie_player.setSphericalProperties({yaw, pitch, roll, fov})` (proven: error <= 0.074 deg, drift 0,
+  pose -> drawn frame p50 8 / p95 10 ms paused, p95 32 ms playing at 30 Hz).
+- DeoVR: direct path = CDP conditional breakpoint that runs the player's own camera function on our pose each
+  frame (proven: error <= 0.064 deg, roll, drift 0, 2 frames). Fallback = the page's gyroscope path with synthetic
+  `deviceorientation` (eased: t90 ~5 frames). The hook is located by code shape, not by line, and self-checked.
+- No ad skipping, no login, no downloads in the product.
+
+## Stages
+
+| # | Kind | Files (new unless marked) | Ready test without goggles |
+|---|---|---|---|
+| 1 | by spec | `eyepiece-pc/web360/__init__.py`, `browser.py` (find Chrome/Edge, launch, profile, port, close), `cdp_ws.py` (stdlib websocket + CDP send/events); `tests/test_web360_cdp.py` | headless Chrome on `about:blank`: launch, `Runtime.evaluate` 1+1, 1000 fire-and-forget evaluates < 2 s, close leaves no process; unit tests of the frame codec |
+| 2 | think | `web360/sites.py` (adapters YouTube, DeoVR direct, DeoVR gyro; detection of a 360 player; quality, zoom, fullscreen, gyroscope switch; sign and recentre conventions in one place); `web360/proof.py` (image-shift self-check) | on a local test page with a WebGL equirect sphere (no network): 1-10 deg steps measured by phase correlation within 0.1 deg, NEG (driver off) 0 px, drift after 120 s < 0.05 deg; live-site run as a manual gate (network) |
+| 3 | think | `web360/session.py` (pose pump thread from `stats['pose']`, rate cap 100 Hz, R recentre, status line `web360: youtube 8K | yaw 12 pitch -3 | pose 98 Hz | draw p95 x ms`, monitor-Hz notice); `tests/test_web360_session.py` | fake pose source + local test page: pose -> drawn frame p95 <= 2 frames + 2 ms; recentre; stop on window close |
+| 4 | by spec | `eyepiece-pc/eyepiece_pc.py` (marked: `--web360` in `parse_args`, session start/stop around streaming), `shramko_goggles_link.py` (marked: flag pass-through, menu text), spec `hiddenimports` (marked) | launcher `--web360=about:blank` dry run with fake goggles socket; `tests/test_spec_hiddenimports.py` green |
+| 5 | think | `scripts/web360_selftest.py` (headless live-site check: YouTube and DeoVR, accuracy, NEG, delay, quality chosen; writes JSON); notice texts | manual gate before release: both sites pass; failure of the DeoVR hook shows the fallback notice |
+
+Each stage: own tests, lint, the device-safety review is light (nothing touches the goggles; only the PC browser).
+
+## Live scenario on real goggles (lead, later)
+1. Laptop with goggles, monitor at its native refresh (note Hz). `ShramkoGogglesLink.exe --web360=deovr`.
+2. Open https://deovr.com/00ypyv, press play. Expect: head tracking on, 3840p, full screen; turn head 90 deg left,
+   right, up, down, tilt: picture follows 1:1, horizon tilts with the head (direct path), no drift after 2 min.
+3. Same on a YouTube 8K 360 video (`--web360=youtube`), incl. an ad at start (left alone).
+4. Record goggles view + PC console; measure head -> photon with the existing latency probe if available.
+5. Break the DeoVR hook on purpose (`--web360-hook=off`): fallback notice, eased movement, nothing crashes.
+
+## Decisions for the lead (defaults in force)
+- DeoVR field of view at 16:9: default = player area 1.508:1 with side bars (1:1 angles); option 50.9 deg full width.
+- Fallback when the DeoVR hook breaks: default = eased gyroscope path + notice (not a refusal).
+- Send the "Message to DeoVR" from the recon: default yes, after the demo video.
+
+## Not verified
+Goggles; 60/120 Hz monitors; Edge; logged-in/premium DeoVR quality; YouTube IFrame-embed alternative; long sessions.
+
+## Lead decisions (2026-12-04, lead chat 18)
+
+1. DeoVR hook fragility: accepted as planned. A self-check at every start; on failure the eased gyroscope path with
+   one calm line. A daily CI job (no goggles, headless browser) runs the self-check against the live site and opens
+   an issue when it fails, so that we learn of a DeoVR deploy before the users do.
+2. DeoVR field of view: head angle must equal picture angle AND the picture must fill the goggles. Default: the
+   sender crops the centre of the captured window (44 of the 50.9 degrees across, 85.3 % of width and height) and
+   scales it to 1920x1080. Side bars are the fallback only. Compare both on real goggles in the live scenario
+   before the texts are written.
+3. Monitor refresh: the browser draws at the refresh rate of the monitor it is on, so the mode asks for 60 Hz or
+   more and says so calmly when the monitor is slower. Measure head-to-picture time on real goggles at 60 Hz and at
+   the highest rate the stand has; the owner's limit is 60 ms (goal 30 ms), above it the function ships only with
+   the calm notice the owner approved on 2026-12-02.
+4. YouTube: advertisements, sign-in and the page itself are never touched; only the player's own
+   `setSphericalProperties` call and its fullscreen button.
+5. The local file player `--play360` of 1.4.0 stays as it is and is not developed in this train.
+6. The link to DeoVR in the program with the click count (requirement R24) goes into this lane's last stage; the
+   letter to DeoVR (an official way to set the view without easing, a narrower minimum view) is drafted after the
+   live demo on goggles and is sent by the mail session on the laptop.
+7. Files of this lane are new (`eyepiece-pc/web360/**`, tests); the pose pump touches `eyepiece-pc/eyepiece_pc.py`,
+   owned by t3-b in this train: this lane writes a request to t3-b or lands its sender change after t3-b's merge.
