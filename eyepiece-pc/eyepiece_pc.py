@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
 from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
+from flvdemux import FlvDemuxer  # noqa: E402
 from _paths import bundled_exe  # noqa: E402
 from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
@@ -198,10 +199,18 @@ def screen_is_16_9(w, h):
     return w > 0 and h > 0 and abs(w * 9 - h * 16) <= h * 16 * 0.01
 
 
+STAMPED_ENCODERS = ('h264_nvenc', 'libx264')     # FLV framing stamps the capture time (t2-a stage 5)
+
+
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
-                    region=None, pan_port=0, gpu_path=False, owner_scale=''):
+                    region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
+
+    framing='flv' (t2-a stage 5): write FLV instead (one tag = one access unit, read by
+    flvdemux.FlvDemuxer), with `-copyts` and each picture stamped with the wall clock right after the
+    grabber (`setpts=RTCTIME`, minus `stamp_epoch` whole seconds of Unix time), so the tag timestamp
+    is the capture time (flvdemux.CaptureClock with the same epoch).
 
     gpu_path=True (ddagrab only): scale and encode on the GPU that owns the screen (see GPU_SCALE).
     owner_scale='intel'|'nvidia'|'amd' (ddagrab only): the screen's owner scales, only 1080p nv12 is
@@ -218,16 +227,24 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                % (pan_port, WIDTH, HEIGHT))
     upload = ',hwupload' if encoder == 'h264_vaapi' else ''
     fit += upload
-    cmd = [ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error']
+    flv = framing == 'flv'
+    # wall-clock stamp as the first filter after the grabber (ms in the FLV tag); 7.1's ddagrab
+    # rebases its own QPC frame time to 0 even with -copyts (measured 2026-12-03). Minus an epoch:
+    # Only for the encoders it was measured with: h264_qsv fails to open after setpts ("Current frame rate
+    # is unsupported": setpts clears the link's frame rate); AMF, VAAPI and VideoToolbox are not tried.
+    # Without the stamp the FLV tag time starts at 0 and CaptureClock falls back to its spawn anchor.
+    stamp = ('setpts=(RTCTIME-%d000000)/(TB*1000000),' % stamp_epoch
+             if flv and encoder in STAMPED_ENCODERS else '')
+    cmd =[ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error'] + (['-copyts'] if flv else [])
     extra = []
     if source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
-                '-vf', 'format=nv12' + upload]
+                '-vf', stamp + 'format=nv12' + upload]
     elif capture == 'avfoundation':
         # macOS screen grab. Needs Screen Recording permission for Terminal (System Settings >
         # Privacy & Security > Screen Recording). `display` picks the screen: 0 = main display.
         cmd += ['-f', 'avfoundation', '-capture_cursor', '1', '-framerate', str(fps),
-                '-pixel_format', 'nv12', '-i', 'Capture screen %d:none' % display, '-vf', fit]
+                '-pixel_format', 'nv12', '-i', 'Capture screen %d:none' % display, '-vf', stamp + fit]
     elif capture == 'x11grab':
         # Linux X11 screen grab. `region` 'WxH+X+Y' grabs just that part of the X screen (1:1, no
         # shrinking on a wide desktop). Wayland sessions need XWayland or a different grabber.
@@ -239,16 +256,16 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                 raise SystemExit('--region must look like 1920x1080+0+600')
             grab = ['-video_size', '%sx%s' % m.group(1, 2)]
             src += '+%s,%s' % m.group(3, 4)
-        cmd += ['-f', 'x11grab', '-draw_mouse', '1', '-framerate', str(fps)] + grab + ['-i', src, '-vf', fit]
+        cmd += ['-f', 'x11grab', '-draw_mouse', '1', '-framerate', str(fps)] + grab + ['-i', src, '-vf', stamp + fit]
     elif capture == 'gdigrab':
-        cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', fit]
+        cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', stamp + fit]
     elif gpu_path and encoder in GPU_SCALE and (zoom <= 1.0 or encoder == 'h264_qsv'):
         # t2-a stage 3, zero-copy on the adapter that owns the screen: the grabbed D3D11 texture is
         # scaled to 1080p nv12 and encoded on the same GPU, nothing is downloaded. Only offered when
         # probe_gpu_path() opened it (owner of the screen = encoder's vendor) and the screen is 16:9
         # (the GPU filters of this ffmpeg have no pad, and a CPU pad would bring the download back).
-        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s[v]'
-                % (display, fps, gpu_scale_chain(encoder, zoom)), '-map', '[v]']
+        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s%s[v]'
+                % (display, fps, stamp, gpu_scale_chain(encoder, zoom)), '-map', '[v]']
         if encoder == 'h264_qsv':
             # VDEnc (fixed-function encoder): G9 fake A p50/p95 43/56 ms against 54-57/67-157 ms without
             # it (test laptop). Only here: an old iGPU without VDEnc fails this probe and keeps the copy path.
@@ -256,8 +273,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     elif owner_scale in OWNER_SCALE and zoom <= 1.0:
         # t2-a stage 4: scale on the owner's GPU BEFORE hwdownload (the only copy is 1080p nv12). Same single
         # source-filter graph as the copy path. 16:9 screens only (no pad on the GPU): probe_owner_scale.
-        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s[v]'
-                % (display, fps, OWNER_SCALE[owner_scale] % (WIDTH, HEIGHT)), '-map', '[v]']
+        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s%s[v]'
+                % (display, fps, stamp, OWNER_SCALE[owner_scale] % (WIDTH, HEIGHT)), '-map', '[v]']
     else:
         # ddagrab as the source filter of ONE -filter_complex graph, never `-f lavfi -i ddagrab`: the
         # lavfi input is a demuxer, and its demux->decode->filter queues filled up whenever hwdownload +
@@ -266,8 +283,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         # of the filter: it skips desktop frames instead of queueing them (A p95 60-72 ms). Default
         # filter threads: `-filter_complex_threads 1` made the CPU scale single-threaded (57 instead
         # of 69 frames/s, A p95 91-105 ms).
-        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,hwdownload,format=bgra,%s[v]'
-                % (display, fps, fit), '-map', '[v]']
+        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%shwdownload,format=bgra,%s[v]'
+                % (display, fps, stamp, fit), '-map', '[v]']
     # vfr, not cfr: when capture falls behind (GPU load) cfr inserted duplicates for the
     # missed time and the encoder drained that backlog later (35 s lag in the recon). The grabber
     # already runs at the target rate, so each captured picture is sent once (no -r: ffmpeg
@@ -282,6 +299,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         cmd += ['-frames:v', str(frames)]
     if out == 'null':
         return cmd + ['-f', 'null', '-']
+    if flv:
+        return cmd + ['-f', 'flv', '-flvflags', 'no_duration_filesize', out]
     return cmd + ['-f', 'h264', out]
 
 
@@ -595,6 +614,80 @@ class StderrTail:
             return '\n'.join(self.lines)
 
 
+CLOCK_WINDOW_MS = 5000      # a first tag older than this (or in the future) is not on that clock
+CALIB_AUS = 32              # pictures whose median grab -> read time becomes the pipeline floor
+FLOOR_CAP_S = 0.050         # the floor never exceeds this: older pictures always count as late
+
+
+class CaptureClock:
+    """Capture time of each FLV tag on the perf_counter clock, and its age.
+
+    Modes, chosen once at the first tag and logged once by the caller (`mode`):
+    - 'wall': the command stamps each picture with `setpts=RTCTIME` right after the grabber
+      (wall clock, ms); converted with the wall - perf_counter offset sampled at every tag.
+    - 'qpc': the tag timestamp already is perf_counter (DXGI frame time kept by -copyts). FFmpeg 7.1's
+      ddagrab rebases to 0, so this only applies if a build keeps the QPC time.
+    - 'spawn': neither matched: perf_counter right before ffmpeg was spawned + (ts - first ts). It can
+      only over-state the age (startup counted), never under-state it. `trusted` is False: that age
+      includes the startup for the whole run, so the sender does not drop pictures by it.
+    """
+
+    def __init__(self, spawn_perf=None, perf=time.perf_counter, wall=time.time, epoch=None):
+        """epoch: the Unix second the command's wall-clock stamp counts from; None = not stamped."""
+        self.perf, self.wall, self.epoch = perf, wall, epoch
+        self.spawn = perf() if spawn_perf is None else spawn_perf
+        self.mode = None
+        self.first_ts = None
+        self.calib = []
+        self.floor = FLOOR_CAP_S
+
+    @staticmethod
+    def _age_ms(now_ms, ts):
+        """now - ts on a 32-bit millisecond clock (FLV wraps every 49.7 days); negative = future."""
+        d = (int(now_ms) - ts) & 0xFFFFFFFF
+        return d - (1 << 32) if d >= 1 << 31 else d
+
+    @property
+    def trusted(self):
+        return self.mode in ('wall', 'qpc')
+
+    def capture(self, ts):
+        """Tag timestamp (ms) -> (capture time in perf_counter seconds, age in seconds, >= 0)."""
+        now = self.perf()
+        wall_ms = (self.wall() - (self.epoch or 0)) * 1000.0
+        if self.mode is None:
+            self.first_ts = ts
+            if self.epoch is not None and 0 <= self._age_ms(wall_ms, ts) <= CLOCK_WINDOW_MS:
+                self.mode = 'wall'
+            elif 0 <= self._age_ms(now * 1000.0, ts) <= CLOCK_WINDOW_MS:
+                self.mode = 'qpc'
+            else:
+                self.mode = 'spawn'
+        if self.mode == 'wall':
+            age = self._age_ms(wall_ms, ts) / 1000.0
+        elif self.mode == 'qpc':
+            age = self._age_ms(now * 1000.0, ts) / 1000.0
+        else:
+            age = now - (self.spawn + ((ts - self.first_ts) & 0xFFFFFFFF) / 1000.0)
+        age = max(age, 0.0)
+        if self.trusted and len(self.calib) < CALIB_AUS:
+            self.calib.append(age)
+            if len(self.calib) == CALIB_AUS:
+                self.floor = min(FLOOR_CAP_S, sorted(self.calib)[CALIB_AUS // 2])
+        return now - age, age
+
+    def queue_age(self, age):
+        """Age the drop-old queue judges: capture age minus the pipeline's own grab -> read time.
+
+        Measured on the test laptop (2026-12-03, 400 frames each, 100 fps): grab -> read 11 ms p50,
+        19 ms p95, 27 ms max (NVENC and x264); the queue allows 2 periods (20 ms), so the raw age
+        dropped 52-65 % of all pictures. The floor is the median of the first CALIB_AUS ages, capped
+        at FLOOR_CAP_S (FLOOR_CAP_S itself until then), and then fixed: a later slow drain inside
+        ffmpeg raises the age above it and the queue drops those pictures (the train-1 gap); a
+        first picture that waited 300 ms still counts 250 ms old (never a first-AU anchor)."""
+        return max(age - self.floor, 0.0)
+
+
 class FreshQueue:
     """Access units from the encoder reader thread to the sender; stale ones are dropped.
 
@@ -769,13 +862,21 @@ class KeyframeThumbs:
             self.cond.notify()
 
 
-def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on_key=None):
+def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on_key=None, capture_clock=None,
+                   log=None):
     """Thread: split the encoder output into AUs, strip filler, stamp pts, queue them.
-    ``on_key(au)`` gets every keyframe (the idle dim's picture check)."""
-    splitter = AccessUnitSplitter()
+    ``on_key(au)`` gets every keyframe (the idle dim's picture check).
+
+    The framing is read from the stream: FLV (starts with b'FLV', t2-a stage 5) gives one AU per tag
+    the moment its last byte is read, with its capture time (``capture_clock``, a
+    flvdemux.CaptureClock): that time is the pts and sets the AU's age in ``fq``, so a picture that
+    sat in ffmpeg is old even when the queue is empty. Anything else is raw Annex-B (``--framing
+    annexb``): split at the next AUD, pts and age from the read time, as before."""
+    state = {'demux': None, 'head': b''}
 
     def queue(units):
-        for au in units:
+        for item in units:
+            au, ts = (item[0], item[2]) if isinstance(item, tuple) else (item, None)
             now = clock()
             key = is_idr(au)
             au, cut = strip_filler(au)
@@ -784,15 +885,44 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
             stats['filler_bytes'] += cut
             if guard.count(now):
                 fq.pileup = True
-            fq.put((au, pts_clock.next()), key, now)
+            if ts is None:
+                fq.put((au, pts_clock.next()), key, now)
+                continue
+            first = capture_clock.mode is None
+            t_cap, age = capture_clock.capture(ts)
+            if first:
+                stats['capture_clock'] = capture_clock.mode
+                if log is not None:
+                    log('Frame age: capture clock %s%s.' % (capture_clock.mode, '' if capture_clock.trusted else
+                        ' (startup included, so the age only shows in pts; stale frames are judged by read time)'))
+            stats['au_age_ms'] = round(age * 1000.0, 1)
+            # the queue's own clock may differ from perf_counter: carry the age over, not the time
+            fq.put((au, pts_clock.at(t_cap * 1e6)), key,
+                   now - capture_clock.queue_age(age) if capture_clock.trusted else now)
 
+    def split(chunk):
+        if state['demux'] is None:
+            state['head'] += chunk
+            if len(state['head']) < 3:
+                return []
+            chunk, state['head'] = state['head'], b''
+            if chunk[:3] == b'FLV':
+                state['demux'] = FlvDemuxer()
+            else:
+                state['demux'] = AccessUnitSplitter()
+        d = state['demux']
+        return d.feed_timed(chunk) if isinstance(d, FlvDemuxer) else d.feed(chunk)
+
+    if capture_clock is None:
+        capture_clock = CaptureClock()
     try:
         while True:
             chunk = stdout.read(1 << 16)
             if not chunk:
                 break
-            queue(splitter.feed(chunk))
-        queue(splitter.flush())
+            queue(split(chunk))
+        if isinstance(state['demux'], AccessUnitSplitter):
+            queue(state['demux'].flush())
     except (OSError, ValueError) as e:
         stats['reader_err'] = str(e)
     finally:
@@ -932,12 +1062,16 @@ def session(args, ffmpeg, capture, encoder, fps):
             probe_sock.bind(('127.0.0.1', 0))
             pan_port = probe_sock.getsockname()[1]
         args.headtrack = True
+    # FLV capture stamps count ms from this Unix second; 100000 s back keeps them far from a 0-based
+    # tag time (no stamp) and inside the 32-bit FLV millisecond field
+    epoch = int(time.time()) - 100000
     cmd = encoder_command(ffmpeg, args.source, fps, args.mbit, args.display, args.keyframe_seconds,
                           frames=args.frames, encoder=encoder, capture=capture,
                           zoom=getattr(args, 'zoom', 1.0),
                           x264_threads=getattr(args, 'x264_threads', 1),
                           region=getattr(args, 'region', None), pan_port=pan_port,
-                          gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()))
+                          gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()),
+                          framing=getattr(args, 'framing', None) or 'flv', stamp_epoch=epoch)
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -958,6 +1092,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         t = threading.Thread(target=reader_loop, args=(sock, stats, opentrack, stop, args.on_goggles_log),
                              daemon=True)
         t.start()
+        capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                                 creationflags=NO_WINDOW)
         if pan_port:
@@ -970,7 +1105,10 @@ def session(args, ffmpeg, capture, encoder, fps):
         fq = FreshQueue(fps, args.keyframe_seconds)
         feeder = threading.Thread(target=encoder_reader,
                                   args=(proc.stdout, fq, PileUpGuard(), stats, PtsClock()),
-                                  kwargs={'on_key': getattr(args, 'on_keyframe', None)}, daemon=True)
+                                  kwargs={'on_key': getattr(args, 'on_keyframe', None),
+                                          'capture_clock': capture_clock,
+                                          'log': None if getattr(args, 'quiet', False) else print},
+                                  daemon=True)
         feeder.start()
         t0 = time.monotonic()
         last = t0
@@ -1272,6 +1410,9 @@ def parse_args(argv=None):
                    help='force one screen grabber')
     p.add_argument('--blind-seconds', type=float, default=10.0,
                    help='give up on an encoder when the goggles show nothing for this long')
+    p.add_argument('--framing', choices=('flv', 'annexb'), default='flv',
+                   help='how ffmpeg hands over the pictures: flv (default; each picture leaves as soon as it is '
+                        'complete, with its capture time) or annexb (raw H.264 of 1.3, kept for one release)')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)

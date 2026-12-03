@@ -275,10 +275,48 @@ h264_nvenc`), CPU load before 4, 7, 7 %:
 Faster than the copy path (51-58 / 65-72) and sends 93 fps; same p95 as the Intel zero-copy path (56 ms):
 the ddagrab floor, 40 ms p95 NOT reached. CPU cores not measured in this stage (pipeline_probe not run).
 
+## Stage 5a result (2026-12-03, framing only; contract 10 wiring, IDR cap, test (e) and test_latency_stats are 5b)
+
+Decision: FLV (in repo, no new dependency), not PyAV. `encoder_command(..., framing='flv', stamp_epoch=E)`
+writes `-copyts ... -f flv -flvflags no_duration_filesize`; `session` uses `args.framing` (default `flv`;
+`--framing annexb` in `parse_args` gives the 1.3 command). `encoder_reader` sniffs the stream (`FLV` -> 
+`FlvDemuxer.feed_timed`, one AU per tag with its ms time; else `AccessUnitSplitter`), so the train-1 fake
+ffmpegs that write Annex-B still run. `PtsClock.at(us)` keeps 1 ms stamps unique. `CaptureClock` (in
+`eyepiece_pc.py`: `test_flvdemux` pins flvdemux's names) maps the tag time to perf_counter.
+
+Capture clock, measured (scratch `flvts.py`, x264, 60 frames): FFmpeg 7.1 ddagrab with `-copyts` still starts
+its pts at 0 (first tag ts 0, then 10/20 ms steps): the QPC frame time is NOT kept, so the plan's QPC mode does
+not apply to this build (the 2 ms marker check was therefore not run). Instead the command stamps every picture
+right after the grabber with `setpts=(RTCTIME-E000000)/(TB*1000000)` (wall clock, E = Unix second - 100000);
+measured read - stamp 6-30 ms, never negative. Modes, logged once (`stats['capture_clock']`): `wall`
+(stamped), `qpc` (kept for a build that keeps DXGI time), `spawn` (plan's fallback: perf_counter before
+spawn + ts offset, over-states only).
+Findings that changed the plan's text:
+- h264_qsv does not open after `setpts` ("Current frame rate is unsupported"; also EINVAL with Unix-time
+  pts): `STAMPED_ENCODERS = (h264_nvenc, libx264)` only; QSV/AMF/VAAPI/VideoToolbox get FLV without the stamp
+  -> `spawn` mode. `vpp_qsv framerate=100` makes QSV open, but it is VPP frame-rate conversion (pts on a 10 ms
+  grid), not measured, not used.
+- Raw capture age vs FreshQueue's 2-period limit: product command, 400 frames, 100 fps: grab -> read
+  p50 11 / p95 19 / max 22-27 ms (NVENC copy path and x264); judged raw, FreshQueue dropped 260/400 (NVENC) and
+  207/400 (x264). So the queue judges `age - floor`: floor = median of the first 32 ages, capped at 50 ms
+  (50 ms until then), then fixed. After that: 400/400 sent, 0 dropped (NVENC and x264). A slow drain later
+  still raises the age above the floor (train-1 gap closed for stamped encoders); a first picture 300 ms late
+  counts 250 ms. `spawn` mode: the age (startup included) goes into pts and stats only; the queue judges read
+  time as in 1.3 (otherwise every picture would be "late" for the whole run). QSV GPU path, spawn mode:
+  400/400 sent, age p50 279 ms (startup counted, as designed).
+Tests `tests/test_au_framing.py` 9 passed: (a) 1/7/whole chunks, (b) split IDR, (c) 3 periods old dropped with
+an empty queue (base FreshQueue), (d) first AU 300 ms late -> age 300 +-2, pts = capture time, dropped;
+spawn fallback, pts unique, framing option and commands. NEG OK on `train-2` (9 failed on the old code).
+Neighbour tests (flvdemux, annexb, encoder_command, sender_stall, capture_fallback, resume_after_pause,
+stream_guard, idle_dim, x264_*, linux_branch, pipeline_probe): 88 passed. G2 (libx264, test source, FLV
+by default): 7 PASS, 0 FAIL. ruff on the changed files: clean.
+Not done here: G9 fake p50 against stage 4 (latprobe, t2-c's file, builds its own annexb command; the lead or
+5b measures with a wrapper passing `framing='flv'`); the launcher does not pass `--framing` (default flv applies).
+
 ## Status
 - [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [x] 3 zero-copy owner path (Intel G9 fake A p95 56.3 ms, 0.18-0.27 cores; NVIDIA/AMD built, not measured; test_encoder_command 12 passed, NEG OK; GPU letterbox open, needs FFmpeg 8 pad/scale_d3d11)  - [x] 4 owner scale + other encoder (Intel owner vpp_qsv -> hwdownload nv12 -> h264_nvenc: G9 fake A p95 58.8-59.8 ms, 3 runs; test_encoder_command 14 passed, NEG OK)
 - Requests: t2-c `latprobe.product_pipeline` should pass `gpu_path` (or take a contract-6 `Pipeline`) so G9 measures the GPU path without a wrapper; lead: bundling FFmpeg 8 would enable the NVIDIA/AMD owner paths and a GPU letterbox.
-- [ ] 5 AU when complete (FLV)  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
+- [x] 5a FLV framing (one AU per tag, wall-clock capture stamp for NVENC/x264, age floor 32-AU median cap 50 ms; test_au_framing 9 passed, NEG OK; G2 7 PASS with FLV)  - [ ] 5b contract 10 wiring, IDR cap, test (e), test_latency_stats, G9 p50 vs stage 4  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
 
 ## Cost notes
 - stage 1: most turns went to reading the recon sample for real stage names; the plan should name ffmpeg's printed labels.
@@ -286,4 +324,5 @@ the ddagrab floor, 40 ms p95 NOT reached. CPU cores not measured in this stage (
 - stage 3: most turns went to finding the QSV latency knobs by G9 runs (35 s each) and to a heredoc edit that ate a backslash; a G9 option to append encoder args (or latprobe taking a Pipeline) would have cut the scratch wrapper.
 - stage 4: few turns; the stage-3 scratch wrapper was reusable (a heredoc ate `\n` again: use Write/Edit for code).
 - gates G4-G6 run: most time was G4 (408 s full suite); a lane gate run could cache or scope G4 to the lane's test files to cut wall time.
+- stage 5a: most turns went to discovering in turn that 7.1 ddagrab drops QPC under -copyts, that h264_qsv refuses a setpts link, and that the raw age kills FreshQueue; a 10-line scratch run of the product command through encoder_reader before writing the design would have found all three at once.
 - gates G4-G6 rerun (gate runner, 2026-12-03): G4 376.6 s (729 passed, 1 skipped), G5 PASS, G6 PASS; the full suite is still the whole wall time, one call of 6 min, no retries.
