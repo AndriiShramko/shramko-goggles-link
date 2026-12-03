@@ -103,3 +103,7 @@ already running, before step 6.
 5. t3-e item 1: `selfcheck: FAIL` with rc 1 for a refused model (default) vs a third word.
 
 ## Cost notes
+
+- Planning (2026-12-03, about 30 replies): most turns went to verifying entry points per lane (launcher, deploy,
+  sender, site) and discovering that source paths were laptop-only or PR-only. Cheaper: source plans citing
+  `origin/main` lines and the PC each evidence path lives on; one-owner-per-file decided in the brief.
