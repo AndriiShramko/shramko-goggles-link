@@ -1,0 +1,390 @@
+"""Site adapters of web360: the head pose turns the view inside the site's own 360 player.
+
+- YouTube: the player's own `movie_player.setSphericalProperties({yaw, pitch, roll, fov})`. Nothing else on the
+  page is touched by the product except the player's own quality call and its fullscreen button: no ads, no
+  sign-in, no consent dialogs, no play/pause.
+- DeoVR direct: a CDP conditional breakpoint right after the player's camera easing runs the player's own camera
+  function on our pose every frame (no easing, roll included). The statement is located by the SHAPE of the code,
+  not by minified names or lines (`find_deovr_hook`), and is proven by an image-shift self-check before use.
+- DeoVR fallback: the page's own gyroscope path (synthetic `deviceorientation`, Settings > Gyroscope on). The
+  player eases it (about 2x slower) and ignores roll; used only when the direct hook is not found or fails.
+
+All angle conventions live in this file (`SITE_SIGN`, `HEAD_TO_SITE`, `PoseMap`).
+"""
+import re
+import time
+
+from . import proof
+
+# ---- conventions: the ONE place ----
+# Both sites, measured 2026-12-03 (recon, 24 of 24 steps): + yaw moves the picture right (the view turns left),
+# + pitch moves the picture down (the view turns up). The local test page follows the same convention.
+SITE_SIGN = {'yaw': +1, 'pitch': +1}
+# Head pose as handed in (degrees): + yaw = head turns right, + pitch = head up, + roll = head tilts right.
+# To follow the head the view turns right (site yaw -), up (site pitch +). NOT confirmed on goggles: stage 3 maps
+# the reader's pose to this convention once on real goggles and changes only this tuple.
+HEAD_TO_SITE = (-1.0, +1.0, +1.0)
+YOUTUBE_FOV = 44.0          # YouTube `fov` = horizontal field of view of the canvas (fitted 44.0 at 44)
+DEOVR_MIN_VFOV = 30.0       # DeoVR narrowest vertical field of view (mouse wheel 0.05 deg per unit)
+DEOVR_ZOOM_WHEEL = -1200    # wheel deltaY that reaches it from any start
+
+
+def wrap180(a):
+    return (a + 180.0) % 360.0 - 180.0
+
+
+class PoseMap:
+    """Head pose -> site angles, with yaw recentre (R key, and at start)."""
+
+    def __init__(self, signs=HEAD_TO_SITE):
+        self.signs = signs
+        self.yaw0 = 0.0
+
+    def recentre(self, head_yaw):
+        self.yaw0 = head_yaw
+
+    def site(self, yaw, pitch, roll):
+        sy, sp, sr = self.signs
+        return sy * wrap180(yaw - self.yaw0), sp * max(-90.0, min(90.0, pitch)), sr * roll
+
+
+# ---- page side ----
+
+SHIM = r"""(()=>{if(!window.__ggl)window.__ggl={n:0,apply:null,err:null,
+ s(y,p,r){this.n++;try{this.apply&&this.apply(y,p,r)}catch(e){this.err=String(e)}}};return true})()"""
+
+DETECT = r"""(()=>{const mp=document.getElementById('movie_player');
+ if(mp&&typeof mp.getSphericalProperties==='function'&&mp.querySelector('canvas')){
+  let s=null;try{s=mp.getSphericalProperties()}catch(e){}
+  if(s&&typeof s.yaw==='number')return {site:'youtube',ad:mp.classList.contains('ad-showing')};}
+ const big=[...document.querySelectorAll('canvas')].sort((a,b)=>b.width*b.height-a.width*a.height)[0];
+ const deo=/(^|\.)deovr\.com$/.test(location.hostname)||[...document.scripts].some(s=>/sharedCanvas/.test(s.src))
+  ||performance.getEntriesByType('resource').some(e=>/sharedCanvas/.test(e.name));
+ if(deo&&big&&big.width*big.height>0)return {site:'deovr'};
+ return {site:null};})()"""
+
+
+def detect(cdp):
+    """{'site': 'youtube' | 'deovr' | None, ...}: is a 360 player of a known site on the page?"""
+    return cdp.evaluate(DETECT) or {'site': None}
+
+
+def click(cdp, x, y):
+    """A trusted mouse click through CDP input (the player's buttons need a real gesture)."""
+    cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': x, 'y': y})
+    for t in ('mousePressed', 'mouseReleased'):
+        cdp.send('Input.dispatchMouseEvent', {'type': t, 'x': x, 'y': y, 'button': 'left', 'clickCount': 1})
+        time.sleep(0.05)
+
+
+class Adapter:
+    name = ''
+    eased = False       # True: the site smooths our pose (slower, needs settle time)
+    roll = True
+    JS = ''
+
+    def __init__(self, cdp):
+        self.cdp = cdp
+
+    def install(self):
+        self.cdp.evaluate(SHIM)
+        self.cdp.evaluate(self.JS)
+
+    def set(self, yaw, pitch, roll=0.0):
+        """Send one pose in site angles (fire and forget, about 1 ms)."""
+        self.cdp.send_nowait('Runtime.evaluate', {
+            'expression': 'window.__ggl&&__ggl.s(%.4f,%.4f,%.4f)' % (yaw, pitch, roll)})
+
+    def hfov(self, rect):
+        raise NotImplementedError
+
+    def close(self):
+        pass
+
+
+# ---- YouTube ----
+
+class YouTube(Adapter):
+    name = 'youtube'
+
+    def __init__(self, cdp, fov=YOUTUBE_FOV):
+        super().__init__(cdp)
+        self.fov = fov
+        self.JS = ("(()=>{const g=window.__ggl;g.fov=%r;g.apply=function(y,p,r){"
+                   "const mp=document.getElementById('movie_player');"
+                   "mp.setSphericalProperties({yaw:((y%%360)+360)%%360,pitch:p,roll:r,fov:this.fov})};return 1})()"
+                   % float(fov))
+
+    def hfov(self, rect=None):
+        return self.fov
+
+    def read(self):
+        return self.cdp.evaluate("document.getElementById('movie_player').getSphericalProperties()")
+
+    def quality_top(self):
+        """The player's own quality call: highest available. Returns the quality it reports."""
+        return self.cdp.evaluate("(()=>{const mp=document.getElementById('movie_player');"
+                                 "mp.setPlaybackQualityRange&&mp.setPlaybackQualityRange('highres');"
+                                 "return mp.getPlaybackQuality&&mp.getPlaybackQuality()})()")
+
+    def fullscreen(self):
+        """Click the player's own fullscreen button. False when it is not on the page."""
+        r = self.cdp.evaluate("(()=>{const b=document.querySelector('#movie_player .ytp-fullscreen-button');"
+                              "if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
+        if not r:
+            return False
+        click(self.cdp, r['x'], r['y'])
+        return True
+
+
+# ---- DeoVR direct (CDP conditional breakpoint located by code shape) ----
+
+# kp ? (Mf(kp,Ep), Ot(wf,Cf), Ot(J.object.quaternion,wf)) : (Mf(kp,Tp), Lf()), (()=>{let e=-J.object.matrixWorld[8]
+# The gyroscope branch already holds the no-easing copy; we reuse its names for our pose.
+_ID = r'[\w$]+'
+DEOVR_SHAPE = re.compile(
+    r'(?P<flag>{i})\?\((?P<cam>{i})\((?P=flag),{i}\),(?P<cp>{i})\((?P<eased>{i}),(?P<target>{i})\),'
+    r'(?P=cp)\((?P<obj>{i}(?:\.{i})*)\.object\.quaternion,(?P=eased)\)\):'
+    r'\((?P=cam)\((?P=flag),{i}\),{i}\(\)\),'
+    r'(?=\(\(\)=>\{{let {i}=-(?P=obj)\.object\.matrixWorld\[8\])'.format(i=_ID))
+COND_DIRECT = ('(window.__gglTp&&({cam}(!1,window.__gglTp),{cp}({eased},{target}),'
+               '{cp}({obj}.object.quaternion,{eased})),false)')
+
+
+def find_deovr_hook(source):
+    """(offset, condition) of the statement after the player's camera easing, or None (no or several matches)."""
+    found = list(DEOVR_SHAPE.finditer(source))
+    if len(found) != 1:
+        return None
+    m = found[0]
+    return m.end(), COND_DIRECT.format(**m.groupdict())
+
+
+def _line_col(source, offset):
+    line = source.count('\n', 0, offset)
+    return line, offset - (source.rfind('\n', 0, offset) + 1)
+
+
+class DeoVRDirect(Adapter):
+    name = 'deovr-direct'
+    # alpha = yaw, beta = 90 + pitch, gamma = roll: the desktop branch of the player's camera function
+    JS = ("(()=>{const g=window.__ggl;g.apply=function(y,p,r){window.__gglTp=[((y%360)+360)%360,90+p,r,0]};"
+          "return 1})()")
+
+    def __init__(self, cdp):
+        super().__init__(cdp)
+        self.breakpoint = None
+        self.script_url = None
+
+    def hfov(self, rect):
+        return proof.hfov_from_vfov(DEOVR_MIN_VFOV, rect['w'], rect['h'])
+
+    def locate(self, settle=0.4):
+        """Enable the debugger, find the hook by shape and set the never-pausing conditional breakpoint.
+        Returns True when the breakpoint resolved exactly where it was asked."""
+        scripts = []
+
+        def on_event(m):
+            if m.get('method') == 'Debugger.scriptParsed':
+                scripts.append(m['params'])
+        self.cdp.listeners.append(on_event)
+        try:
+            self.cdp.send('Debugger.enable')
+            time.sleep(settle)
+        finally:
+            self.cdp.listeners.remove(on_event)
+        cands = [s for s in scripts if s.get('url') and not s['url'].startswith('chrome')]
+        cands.sort(key=lambda s: 'sharedCanvas' not in s['url'])
+        for s in cands:
+            try:
+                src = self.cdp.send('Debugger.getScriptSource', {'scriptId': s['scriptId']})['scriptSource']
+            except Exception:
+                continue
+            hook = find_deovr_hook(src)
+            if not hook:
+                continue
+            line, col = _line_col(src, hook[0])
+            r = self.cdp.send('Debugger.setBreakpoint', {
+                'location': {'scriptId': s['scriptId'], 'lineNumber': line, 'columnNumber': col},
+                'condition': hook[1]})
+            loc = r.get('actualLocation', {})
+            self.breakpoint, self.script_url = r.get('breakpointId'), s['url']
+            self.location = {'asked': [line, col], 'actual': [loc.get('lineNumber'), loc.get('columnNumber')]}
+            # V8 may move the location to the next breakable position inside the same arrow call; the image
+            # self-check is the real proof that the hook runs
+            if loc.get('lineNumber') == line and 0 <= (loc.get('columnNumber') or -1) - col <= 40:
+                return True
+            self.close()
+            return False
+        self.cdp.send('Debugger.disable')
+        return False
+
+    def close(self):
+        try:
+            if self.breakpoint:
+                self.cdp.send('Debugger.removeBreakpoint', {'breakpointId': self.breakpoint})
+            self.cdp.send('Debugger.disable')
+            self.cdp.evaluate('window.__gglTp=null,1')
+        except Exception:
+            pass
+        self.breakpoint = None
+
+
+# ---- DeoVR fallback: the page's gyroscope path ----
+
+class DeoVRGyro(Adapter):
+    name = 'deovr-gyro'
+    eased = True
+    roll = False
+    # Phone upright facing the horizon = beta 90. Roll needs a full decomposition:
+    # R = Rz(yaw) Rx(pitch) Ry(roll) Rx(90) -> W3C Z-X'-Y'' (alpha, beta, gamma).
+    JS = r"""(()=>{const g=window.__ggl,D=Math.PI/180;
+ const mul=(A,B)=>A.map(r=>[0,1,2].map(j=>r[0]*B[0][j]+r[1]*B[1][j]+r[2]*B[2][j]));
+ const Rx=t=>{const c=Math.cos(t),s=Math.sin(t);return [[1,0,0],[0,c,-s],[0,s,c]]};
+ const Ry=t=>{const c=Math.cos(t),s=Math.sin(t);return [[c,0,s],[0,1,0],[-s,0,c]]};
+ const Rz=t=>{const c=Math.cos(t),s=Math.sin(t);return [[c,-s,0],[s,c,0],[0,0,1]]};
+ g.toEuler=function(y,p,r){const R=mul(mul(mul(Rz(y*D),Rx(p*D)),Ry(r*D)),Rx(90*D));
+  const b0=Math.asin(Math.max(-1,Math.min(1,R[2][1])))/D,want=90+p;
+  let b=Math.abs(b0-want)<=Math.abs(180-b0-want)?b0:180-b0;const cb=Math.cos(b*D);
+  if(Math.abs(cb)<1e-6)return [((y%360)+360)%360,b,0];
+  const a=Math.atan2(-R[0][1]/cb,R[1][1]/cb)/D,gm=Math.atan2(-R[2][0]/cb,R[2][2]/cb)/D;if(b>180)b-=360;
+  return [((a%360)+360)%360,b,gm]};
+ g.apply=function(y,p,r){const e=this.toEuler(y,p,r);window.dispatchEvent(new DeviceOrientationEvent(
+  'deviceorientation',{alpha:e[0],beta:e[1],gamma:e[2],absolute:true}))};return 1})()"""
+
+    def hfov(self, rect):
+        return proof.hfov_from_vfov(DEOVR_MIN_VFOV, rect['w'], rect['h'])
+
+    def announce(self, n=5):
+        """The Gyroscope setting appears only after the page has seen a valid deviceorientation event."""
+        for _ in range(n):
+            self.cdp.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation',"
+                              "{alpha:0,beta:90,gamma:0,absolute:true})),1")
+            time.sleep(0.05)
+
+    def enable(self, rect):
+        """Announce a gyroscope and switch Settings > Gyroscope on. Returns the switch state seen."""
+        self.announce()
+        bar = deovr_bar(self.cdp, rect)
+        btn = _bar_button(bar, 'Settings', -3)
+        if not btn:
+            return None
+        click(self.cdp, btn['x'], btn['y'])
+        time.sleep(0.6)
+        g = self.cdp.evaluate(_ALL + r"""(()=>{const t=all(document).find(e=>e.children.length===0&&
+          /^Gyroscope$/.test((e.textContent||'').trim()));if(!t)return null;let row=t;
+          while(row.parentElement&&row.getBoundingClientRect().width<200)row=row.parentElement;
+          const sw=row.querySelector('input');const r=row.getBoundingClientRect();
+          return {x:r.right-24,y:r.y+r.height/2,checked:sw?sw.checked:null}})()""")
+        if g and g.get('checked') is not True:
+            click(self.cdp, g['x'], g['y'])
+            time.sleep(0.4)
+        _escape(self.cdp, rect)
+        return g
+
+
+# ---- DeoVR page controls (zoom, quality, fullscreen) ----
+
+_ALL = ("var all=(root,acc=[])=>{for(const e of root.querySelectorAll('*')){acc.push(e);"
+        "if(e.shadowRoot)all(e.shadowRoot,acc)}return acc};")
+
+
+def _escape(cdp, rect):
+    cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2,
+                                          'y': rect['y'] + rect['h'] / 2 - 100})
+    for t in ('keyDown', 'keyUp'):
+        cdp.send('Input.dispatchKeyEvent', {'type': t, 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
+
+
+def deovr_bar(cdp, rect):
+    """Buttons of the player's control bar, left to right [{x, y, l}], after a mouse move shows the bar.
+    Seen on deovr.com 2026-12-03: [pause, next, mute, quality, settings, reset, fullscreen]."""
+    cx, cy = rect['x'] + rect['w'] / 2, rect['y'] + rect['h'] / 2
+    for dx in (0, 7, 14):
+        cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': cx + dx, 'y': cy - 50})
+        time.sleep(0.1)
+    time.sleep(0.5)
+    return cdp.evaluate(_ALL + "(()=>{const y0=%f,y1=%f;return all(document).filter(e=>e.tagName==='BUTTON')"
+                        ".map(e=>[e.getBoundingClientRect(),e.getAttribute('aria-label')||e.innerText.trim()])"
+                        ".filter(([r])=>r.y>y0&&r.y<y1&&r.width>0).sort((a,b)=>a[0].x-b[0].x)"
+                        ".map(([r,l])=>({x:r.x+r.width/2,y:r.y+r.height/2,l}))})()"
+                        % (rect['y'] + rect['h'] * 0.85, rect['y'] + rect['h'] + 5)) or []
+
+
+def _bar_button(bar, label, index):
+    for b in bar:
+        if (b.get('l') or '').strip().lower() == label.lower():
+            return b
+    return bar[index] if len(bar) >= 7 else None
+
+
+def deovr_zoom_min(cdp, rect):
+    """Narrowest field of view (vertical 30 deg) by the mouse wheel over the player."""
+    cdp.send('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': rect['x'] + rect['w'] / 2,
+                                          'y': rect['y'] + rect['h'] / 2, 'deltaX': 0, 'deltaY': DEOVR_ZOOM_WHEEL})
+    time.sleep(0.4)
+
+
+def deovr_quality_top(cdp, rect):
+    """Open the quality menu and pick the highest '<n>p' entry. Returns the label picked, or None."""
+    bar = deovr_bar(cdp, rect)
+    btn = _bar_button(bar, 'Quality', 3)
+    if not btn:
+        return None
+    click(cdp, btn['x'], btn['y'])
+    time.sleep(0.6)
+    best = cdp.evaluate(_ALL + r"""(()=>{let best=null;for(const e of all(document)){
+      if(e.children.length)continue;const m=/^(\d{3,4})p/.exec((e.textContent||'').trim());if(!m)continue;
+      const r=e.getBoundingClientRect();if(!r.width)continue;const v=+m[1];
+      if(!best||v>best.v)best={v,l:e.textContent.trim(),x:r.x+r.width/2,y:r.y+r.height/2}}return best})()""")
+    if best:
+        click(cdp, best['x'], best['y'])
+        time.sleep(0.4)
+    _escape(cdp, rect)
+    return best and best['l']
+
+
+def deovr_fullscreen(cdp, rect):
+    bar = deovr_bar(cdp, rect)
+    btn = _bar_button(bar, 'Fullscreen', -1)
+    if btn:
+        click(cdp, btn['x'], btn['y'])
+    return bool(btn)
+
+
+# ---- choice ----
+
+DEOVR_FALLBACK_NOTICE = 'DeoVR changed its player; head turns are slower until we update.'
+
+
+def open_adapter(cdp, direct=True):
+    """Adapter for the 360 player on the page, installed and self-checked. Returns (adapter, notice, info);
+    (None, None, info) when no known 360 player is there yet. DeoVR: zoom to the narrowest view first."""
+    info = detect(cdp)
+    site = info.get('site')
+    if site == 'youtube':
+        a = YouTube(cdp)
+        a.install()
+        return a, None, info
+    if site != 'deovr':
+        return None, None, info
+    rect = proof.canvas_rect(cdp)
+    deovr_zoom_min(cdp, rect)
+    if direct:
+        a = DeoVRDirect(cdp)
+        a.install()
+        if a.locate():
+            chk = proof.self_check(cdp, a.set, proof.Grabber(cdp, rect), a.hfov(rect))
+            info['self_check'] = chk
+            if chk['ok']:
+                return a, None, info
+        a.close()
+    g = DeoVRGyro(cdp)
+    g.install()
+    info['gyro_switch'] = g.enable(rect)
+    return g, DEOVR_FALLBACK_NOTICE, info
+
+
+def settle_time(adapter):
+    """How long a still pose needs to be drawn exactly (eased path: about 10 frames)."""
+    return 0.6 if adapter.eased else 0.15
