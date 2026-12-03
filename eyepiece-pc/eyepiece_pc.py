@@ -245,6 +245,9 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
              if flv and encoder in STAMPED_ENCODERS else '')
     cmd =[ffmpeg, '-hide_banner', '-nostdin', '-loglevel', 'error'] + (['-copyts'] if flv else [])
     extra = []
+    # D3D11 device of the monitor's adapter (DdaOutput from resolve_monitor): it must come before the
+    # ddagrab graph; with `-f lavfi -i ddagrab` ffmpeg ignores -filter_hw_device (request 2)
+    dda_device = list(getattr(display, 'device_args', None) or ())
     if source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
                 '-vf', stamp + 'format=nv12' + upload]
@@ -272,8 +275,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         # scaled to 1080p nv12 and encoded on the same GPU, nothing is downloaded. Only offered when
         # probe_gpu_path() opened it (owner of the screen = encoder's vendor) and the screen is 16:9
         # (the GPU filters of this ffmpeg have no pad, and a CPU pad would bring the download back).
-        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s%s[v]'
-                % (display, fps, stamp, gpu_scale_chain(encoder, zoom)), '-map', '[v]']
+        cmd += dda_device + ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s%s[v]'
+                             % (display, fps, stamp, gpu_scale_chain(encoder, zoom)), '-map', '[v]']
         if encoder == 'h264_qsv':
             # VDEnc (fixed-function encoder): G9 fake A p50/p95 43/56 ms against 54-57/67-157 ms without
             # it (test laptop). Only here: an old iGPU without VDEnc fails this probe and keeps the copy path.
@@ -281,8 +284,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     elif owner_scale in OWNER_SCALE and zoom <= 1.0:
         # t2-a stage 4: scale on the owner's GPU BEFORE hwdownload (the only copy is 1080p nv12). Same single
         # source-filter graph as the copy path. 16:9 screens only (no pad on the GPU): probe_owner_scale.
-        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s%s[v]'
-                % (display, fps, stamp, OWNER_SCALE[owner_scale] % (WIDTH, HEIGHT)), '-map', '[v]']
+        cmd += dda_device + ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s%s[v]'
+                             % (display, fps, stamp, OWNER_SCALE[owner_scale] % (WIDTH, HEIGHT)), '-map', '[v]']
     else:
         # ddagrab as the source filter of ONE -filter_complex graph, never `-f lavfi -i ddagrab`: the
         # lavfi input is a demuxer, and its demux->decode->filter queues filled up whenever hwdownload +
@@ -291,8 +294,9 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         # of the filter: it skips desktop frames instead of queueing them (A p95 60-72 ms). Default
         # filter threads: `-filter_complex_threads 1` made the CPU scale single-threaded (57 instead
         # of 69 frames/s, A p95 91-105 ms).
-        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%shwdownload,format=bgra,%s[v]'
-                % (display, fps, stamp, fit), '-map', '[v]']
+        cmd += dda_device + ['-filter_complex',
+                             'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%shwdownload,format=bgra,%s[v]'
+                             % (display, fps, stamp, fit), '-map', '[v]']
     # vfr, not cfr: when capture falls behind (GPU load) cfr inserted duplicates for the
     # missed time and the encoder drained that backlog later (35 s lag in the recon). The grabber
     # already runs at the target rate, so each captured picture is sent once (no -r: ffmpeg
@@ -1157,11 +1161,13 @@ def tune_kwargs(autotune, args):
     return out
 
 
-def load_plan(args, log=print):
-    """Contract 8: ask `autotune.plan(autotune.analyse(), options)` when autotune provides it.
+def load_plan(args, log=print, ffmpeg=None, analysis=None):
+    """Contract 8: ask `autotune.plan(analysis, options, ffmpeg=...)` when autotune provides it.
 
-    Returns the plan or None (autotune missing, without `plan`, or raising: one log line, the default
-    order of `working_pipelines` and the sender's own numbers stay)."""
+    `ffmpeg` is the path the sender resolved (the tuning cache key names that file, request 4);
+    `fps` goes as None when `--fps` was not given, so the preset's "50 when short" rule and the fps
+    saved in settings.json apply. Returns the plan or None (autotune missing, without `plan`, or
+    raising: one log line, the default order of `working_pipelines` and the sender's own numbers stay)."""
     try:
         import autotune
     except ImportError:
@@ -1172,7 +1178,10 @@ def load_plan(args, log=print):
         options = autotune.Options(preset=getattr(args, 'preset', None), monitor=getattr(args, 'monitor', None),
                                    fps=getattr(args, 'fps', None) or None, encoder=getattr(args, 'encoder', None),
                                    capture=getattr(args, 'capture', None), **tune_kwargs(autotune, args))
-        plan = autotune.plan(autotune.analyse(), options)
+        if analysis is None:
+            analysis = autotune.analyse()
+        kw = {'ffmpeg': ffmpeg} if ffmpeg else {}
+        plan = autotune.plan(analysis, options, **kw)
     except Exception as e:  # autotune must never stop the picture
         log('Automatic tuning failed (%s: %s); using the default order.' % (type(e).__name__, str(e)[:160]))
         return None
@@ -1181,13 +1190,19 @@ def load_plan(args, log=print):
     return plan
 
 
-def apply_plan(args, plan, fps):
-    """Take the plan's encoder numbers into `args`; returns the frame rate to stream at."""
+def apply_plan(args, plan, fps, user_fps=0):
+    """Take the plan's encoder numbers into `args`; returns the frame rate to stream at.
+
+    `user_fps` is the user's `--fps` at the start (0 = not given): a given one wins over the start plan's
+    (request 4). A step-down passes none: its lower fps applies even under `--fps`. `fps` is the
+    fallback when the plan has no fps."""
     args.plan = plan
     if getattr(plan, 'mbit', None):
         args.mbit = plan.mbit
     if getattr(plan, 'keyframe_s', None):
         args.keyframe_seconds = plan.keyframe_s
+    if user_fps:
+        return int(user_fps)
     return int(getattr(plan, 'fps', None) or fps)
 
 
@@ -1211,25 +1226,81 @@ def _field(x, *names):
     return None
 
 
-def resolve_monitor(args, log=print, analyse=None):
-    """`--monitor N|NAME` (contract 9) -> the display index to capture (ddagrab output_idx, 0-based).
+class DdaOutput(int):
+    """A ddagrab output_idx that also carries the ffmpeg args of its D3D11 device (lane t2-w, request 2).
 
-    A number is the index itself. A name is looked up in autotune's monitor list (`name`, index in
-    `index`/`monitor`/`output_idx`, else the list position). Without `--monitor`, or when the name
-    cannot be resolved, `args.display` stays; the unresolved case says so in one line."""
+    `int` on purpose: the display number travels through `working_pipelines`, the probes, `BetterCapture`
+    and `capture_win` unchanged, and `encoder_command` puts `device_args` before the ddagrab graph.
+    A monitor on DXGI adapter 1 has output_idx 0 *of that adapter*; without the device ffmpeg grabs
+    output 0 of adapter 0 instead."""
+
+    def __new__(cls, output_idx, device_args=()):
+        obj = super().__new__(cls, int(output_idx))
+        obj.device_args = list(device_args or ())
+        return obj
+
+
+def _autotune_monitor(text, analysis, autotune, log):
+    """`autotune.resolve_monitor` -> DdaOutput; None when autotune has no monitor list (other OS, no DXGI).
+
+    An unknown NAME/N prints autotune's message with the monitor list and exits with code 2 before any
+    probe or connection (request 1)."""
+    if not (analysis or {}).get('monitors'):
+        return None
+    try:
+        m = autotune.resolve_monitor(analysis, text)
+    except autotune.MonitorNotFound as e:
+        log(str(e))
+        raise SystemExit(2) from None
+    if text is not None and m.get('hint'):
+        log(m['hint'])
+    t = autotune.ddagrab_target(m)
+    return DdaOutput(t['output_idx'], t['device_args'])
+
+
+def resolve_monitor(args, log=print, analyse=None, analysis=None):
+    """`--monitor N|NAME` (contract 9) -> the display to capture (ddagrab output_idx, 0-based, as DdaOutput
+    when autotune resolved it).
+
+    With autotune and a monitor list (Windows): `autotune.resolve_monitor` decides (index of
+    `--list-monitors`, device name `\\\\.\\DISPLAY2` or `DISPLAY2`, label, monitor name); without
+    `--monitor` the primary monitor, not output 0; an unknown name exits 2 with the list. The ddagrab
+    index is `ddagrab_target(m)['output_idx']` (per adapter), not the monitor's flat index.
+    Without autotune or its list: a number is the index itself; a name is matched in `analyse()`'s
+    list if there is one, else `args.display` stays and one line says so."""
     m = getattr(args, 'monitor', None)
     display = getattr(args, 'display', 0)
-    if m is None:
+    text = None if m is None or str(m).strip() == '' else str(m).strip()
+    try:
+        import autotune
+        if not hasattr(autotune, 'resolve_monitor'):
+            autotune = None
+    except ImportError:
+        autotune = None
+    failed = False
+    if autotune is not None and getattr(args, 'source', 'desktop') != 'test':
+        if analysis is None:
+            try:
+                analysis = (analyse or autotune.analyse)()
+            except Exception:  # autotune must never stop the picture: the old lookup below says what it streams
+                analysis, failed = None, True
+        if isinstance(analysis, dict):
+            got = _autotune_monitor(text, analysis, autotune, log)
+            if got is not None:
+                return got
+    if text is None:
         return display
-    text = str(m).strip()
     if text.isdigit():
         return int(text)
     monitors = None
     try:
-        if analyse is None:
-            import autotune
-            analyse = autotune.analyse
-        analysis = analyse()
+        if failed:
+            raise RuntimeError('monitor list failed above')
+        if analysis is None:
+            if analyse is None:
+                import autotune
+                analyse = autotune.analyse
+            analysis = analyse()
         monitors = _field(analysis, 'monitors')
     except Exception:  # autotune missing or failing: the line below says which screen is streamed
         monitors = None
@@ -1244,7 +1315,12 @@ def resolve_monitor(args, log=print, analyse=None):
 
 
 def plan_display(args, capture, encoder):
-    """Display for one session: `--monitor` wins; else `Pipeline.monitor` of the plan pipeline that runs."""
+    """Display for one session: `--monitor` wins; else `Pipeline.monitor` of the plan pipeline that runs.
+
+    A display resolved by autotune (DdaOutput, with its adapter's device) is the plan's monitor already;
+    it is kept so the device args reach the command."""
+    if isinstance(getattr(args, 'display', None), DdaOutput):
+        return args.display
     if getattr(args, 'monitor', None) is None:
         for p in getattr(getattr(args, 'plan', None), 'pipelines', None) or ():
             if (getattr(p, 'capture', None), getattr(p, 'encoder', None)) == (capture, encoder):
@@ -1619,17 +1695,34 @@ def run(args, log=print):
                 log('Stop hook failed: %s' % e)
 
 
+def _analysis(log=print):
+    """`autotune.analyse()` once per run, or None (autotune missing or failing: the old lookups stay)."""
+    try:
+        import autotune
+        analyse = autotune.analyse
+    except (ImportError, AttributeError):
+        return None
+    try:
+        return analyse()
+    except Exception as e:  # autotune must never stop the picture
+        log('Monitor list not available (%s: %s).' % (type(e).__name__, str(e)[:160]))
+        return None
+
+
 def _run(args, log=print):
     ffmpeg = find_ffmpeg(args.ffmpeg)
     log('Choosing how to grab and encode the screen on this PC...')
     failed = {}                # first error per grabber that failed its probe (for the fallback note)
     args.gpu_paths = set()     # GPU encoders whose zero-copy path opened (t2-a stage 3)
-    args.display = resolve_monitor(args, log)       # contract 9: --monitor picks the captured screen
+    analysis = _analysis(log)                       # one DXGI walk for the monitor and the plan
+    # contract 9 / request 1: --monitor (or the primary monitor) picks the captured screen; unknown -> exit 2
+    args.display = resolve_monitor(args, log, analysis=analysis)
     pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log,
                                   failed=failed, gpu_paths=args.gpu_paths)
-    args.plan = load_plan(args, log)    # contract 8 (t2-a stage 7): candidate order and encoder numbers
+    # contract 8 (t2-a stage 7): candidate order and encoder numbers
+    args.plan = load_plan(args, log, ffmpeg=ffmpeg, analysis=analysis)
     if args.plan is not None:
-        args.fps = apply_plan(args, args.plan, args.fps)
+        args.fps = apply_plan(args, args.plan, args.fps, user_fps=args.fps)
         pipelines = plan_order(pipelines, args.plan)
     total = dict(sent=0, shown=0, sessions=0)
     tried = []
@@ -1716,6 +1809,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
         while True:
             r = session(args, ffmpeg, capture, encoder, fps)
             fps = r.get('fps', fps)          # a step-down inside the session lowered it
+            total['fps'] = fps               # what the goggles' last EP_STREAM said (self-test G2 checks it)
             total['sent'] += r['sent']
             total['shown'] += r['shown']
             total['sessions'] += 1
@@ -1837,6 +1931,34 @@ def parse_args(argv=None):
     return args
 
 
+def _ffmpeg_or_none(explicit):
+    """The sender's ffmpeg path for the tuning cache key, or None (autotune then looks for one itself)."""
+    try:
+        return find_ffmpeg(explicit)
+    except (SystemExit, Exception):
+        return None
+
+
+def list_monitor_notes(autotune, analysis, args):
+    """`autotune.explain` lines for `--list-monitors` (request 3), with nothing probed.
+
+    `selected` = the first static candidate's encoder and the monitor `--monitor` (or the primary) names,
+    so the "frames copied between adapters" case shows before a start; probe results are empty here
+    (`explain` accepts `(ok, err)` or `{ok, error, skipped}` entries; no probe runs for a list)."""
+    if not hasattr(autotune, 'explain'):
+        return []
+    try:
+        selected = None
+        cands = autotune.candidates(analysis, autotune.Options(monitor=args.monitor, encoder=args.encoder,
+                                                               capture=args.capture))
+        mon = autotune.resolve_monitor(analysis, args.monitor) if analysis.get('monitors') else None
+        if cands:
+            selected = {'encoder': cands[0].encoder, 'monitor': (mon or {}).get('index')}
+        return list(autotune.explain(analysis, {}, selected))
+    except Exception:  # the list itself was printed; notes are extra
+        return []
+
+
 def tuning_report(args, out=print):
     """--list-monitors / --tuning-json: answer from `autotune` and return an exit code, or None."""
     if not (args.list_monitors or args.tuning_json):
@@ -1844,7 +1966,7 @@ def tuning_report(args, out=print):
     try:
         import autotune
         analyse = autotune.analyse
-        plan_fn = autotune.plan
+        plan_fn = None if args.list_monitors else autotune.plan      # --list-monitors needs no plan
     except (ImportError, AttributeError):
         out('autotune not available')
         return 2
@@ -1862,11 +1984,17 @@ def tuning_report(args, out=print):
         return plain(vars(x)) if hasattr(x, '__dict__') else str(x)
     analysis = analyse()
     if args.list_monitors:
-        out(json.dumps(plain(getattr(analysis, 'monitors', analysis)), indent=1))
+        if not hasattr(autotune, 'monitor_lines'):            # an older autotune: its raw list
+            out(json.dumps(plain(getattr(analysis, 'monitors', analysis)), indent=1))
+            return 0
+        for line in autotune.monitor_lines(analysis):
+            out(line)
+        for line in list_monitor_notes(autotune, analysis, args):
+            out(line)
         return 0
     options = autotune.Options(preset=args.preset, monitor=args.monitor, fps=args.fps or None,
                                encoder=args.encoder, capture=args.capture, **tune_kwargs(autotune, args))
-    plan = plan_fn(analysis, options)
+    plan = plan_fn(analysis, options, ffmpeg=_ffmpeg_or_none(args.ffmpeg))
     out(json.dumps(dict(analysis=plain(analysis), options=plain(options), plan=plain(plan),
                         messages=list(getattr(plan, 'messages', None) or ())), indent=1))
     return 0

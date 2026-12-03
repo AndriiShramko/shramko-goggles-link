@@ -97,7 +97,7 @@ def fake_autotune(plan):
     mod = types.ModuleType('autotune')
     mod.Options = lambda **k: SimpleNamespace(**k)
     mod.analyse = lambda: 'analysis'
-    mod.plan = lambda analysis, options: plan
+    mod.plan = lambda analysis, options, **kw: plan
     return mod
 
 

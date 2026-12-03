@@ -13,7 +13,9 @@ The sender runs only as `eyepiece-pc/selftest.py --source test` (fake receiver).
 ## Status
 
 - [x] W0 plan (this file)
-- [ ] W1 requests 1-4 and G2
+- [x] W1 requests 1-4 and G2 (tests `tests/test_sender_wiring.py`, NEG OK against `4f1cadc`: 13 of 14 fail
+      on the old code, the 14th is a guard that adapter 0 gets no device args). G2 command rc 0, 8 PASS,
+      0 FAIL (sender chose 50); `--fps 100` variant rc 0, 9 PASS. Full `pytest -q tests`: see W1 log line below.
 - [ ] W2 requests 5-7
 - [ ] W3 requests 8-9 and `vr360.player` in hiddenimports
 
@@ -38,7 +40,26 @@ The sender runs only as `eyepiece-pc/selftest.py --source test` (fake receiver).
 
 ## Notes for the next stage
 
-(filled at the end of each stage)
+W1 (done):
+- `resolve_monitor` returns `DdaOutput` (an `int` subclass carrying `device_args`) when autotune resolved
+  the monitor; `encoder_command` reads `display.device_args` and puts them right before `-filter_complex`
+  in all three ddagrab branches. The int travels through probes, `BetterCapture` and `capture_win`
+  unchanged; `plan_display` keeps a DdaOutput. With `--source test` autotune is not asked for a monitor.
+- Unknown `--monitor` = autotune's message with the list, then `SystemExit(2)` from inside `run` (its
+  `finally` still calls `on_stop`). No monitor list (other OS, DXGI failed): the old lookup stays.
+- `_run` calls `autotune.analyse()` once (`_analysis`) for both the monitor and `load_plan(..., ffmpeg=,
+  analysis=)`; `load_plan` passes `ffmpeg=` only when it has one (old fakes without `**kw` were updated
+  in `test_sender_options.py` and `test_step_down.py`).
+- `apply_plan(args, plan, fps, user_fps=0)`: the start passes `user_fps=args.fps` (an explicit `--fps`
+  wins over the plan); the in-session step-down passes none, so a step-down still lowers fps.
+- `_stream_one` writes `total['fps']` (fps of the last EP_STREAM); `selftest.checks()` compares the
+  received header with it, and with `--fps` also with `normalize_fps(--fps)`. `selftest --fps` default is 0.
+- `--list-monitors` prints `autotune.monitor_lines` then `autotune.explain(analysis, {}, selected)` with
+  `selected` from `autotune.candidates` (no probe); `--tuning-json` passes `ffmpeg=` too.
+- Not verified (no hardware here): that `-init_hw_device d3d11va=dda:1 -filter_hw_device dda` before the
+  zero-copy and owner-scale graphs opens on a real two-adapter PC (only the command text is tested).
+- For W2: the session loop's `ask_step_down` is at the `apply_plan(args, new_plan, fps)` call; step-up
+  goes next to it (request 6). `encoder_command` has no preset/vbv inputs yet (request 5).
 
 ## Cost notes
 
