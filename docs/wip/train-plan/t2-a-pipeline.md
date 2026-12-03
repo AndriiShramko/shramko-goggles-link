@@ -257,8 +257,26 @@ with "Failed to created derived device context: -40" (ENOSYS: no D3D11->CUDA der
 needs FFmpeg 8. Letterbox (21:9) on the GPU: not done: no pad filter for QSV/D3D11 in 7.1 and an
 `overlay_qsv` on a black surface gave 0 frames; a non-16:9 screen keeps the stage-2 copy path (CPU pad).
 
+## Stage 4 result (2026-12-03, test laptop, Intel owns the screen, encode on the RTX)
+
+Built: `encoder_command(..., owner_scale='intel'|'nvidia'|'amd')` with `OWNER_SCALE`: scale on the owner
+(`hwmap=derive_device=qsv,format=qsv,vpp_qsv=w=1920:h=1080:format=nv12:async_depth=1`, or `scale_d3d11` for
+NVIDIA/AMD owners, not measured, needs FFmpeg 8), then `hwdownload,format=nv12` (1080p nv12, ~3 MB) and any
+encoder; same single source-filter graph, 16:9 screens, zoom keeps the copy path. `probe_owner_scale` is the
+probe. NOT wired into `working_pipelines`/`session`: which candidate is tried and when ("owner has no encoder"
+or t2-b's "not on the game's GPU") is the plan of stage 6/7; the entry is the `owner_scale` argument.
+G9 fake (scratch wrapper binding owner_scale='intel', `latprobe.py --target fake --seconds 20 --encoder
+h264_nvenc`), CPU load before 4, 7, 7 %:
+
+| Command | A p50 / p95 / p99 ms | send fps | repeats / skips | RTX temp after |
+|---|---|---|---|---|
+| vpp_qsv -> hwdownload nv12 -> h264_nvenc | 47.3 / 59.8 / 64.0; 47.3 / 58.8 / 63.9; 47.8 / 59.7 / 65.3 | 93.1-93.6 | 192-215 / 72-79 | 77, 80, 81 C |
+
+Faster than the copy path (51-58 / 65-72) and sends 93 fps; same p95 as the Intel zero-copy path (56 ms):
+the ddagrab floor, 40 ms p95 NOT reached. CPU cores not measured in this stage (pipeline_probe not run).
+
 ## Status
-- [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [x] 3 zero-copy owner path (Intel G9 fake A p95 56.3 ms, 0.18-0.27 cores; NVIDIA/AMD built, not measured; test_encoder_command 12 passed, NEG OK; GPU letterbox open, needs FFmpeg 8 pad/scale_d3d11)  - [ ] 4 owner scale + other encoder
+- [x] 1 pipeline probe (scripts/pipeline_probe.py, tests/test_pipeline_probe.py 5 passed, NEG OK; ffmpeg stage names in this build: demux-decode, decode-filter, filter, filter-encode)  - [x] 2 no pre-filter queue (one source-filter graph; G9 fake A p95 60.0 ms vs 361 baseline; test_encoder_command 4 passed, NEG OK)  - [x] 3 zero-copy owner path (Intel G9 fake A p95 56.3 ms, 0.18-0.27 cores; NVIDIA/AMD built, not measured; test_encoder_command 12 passed, NEG OK; GPU letterbox open, needs FFmpeg 8 pad/scale_d3d11)  - [x] 4 owner scale + other encoder (Intel owner vpp_qsv -> hwdownload nv12 -> h264_nvenc: G9 fake A p95 58.8-59.8 ms, 3 runs; test_encoder_command 14 passed, NEG OK)
 - Requests: t2-c `latprobe.product_pipeline` should pass `gpu_path` (or take a contract-6 `Pipeline`) so G9 measures the GPU path without a wrapper; lead: bundling FFmpeg 8 would enable the NVIDIA/AMD owner paths and a GPU letterbox.
 - [ ] 5 AU when complete (FLV)  - [ ] 6 capture backend interface  - [ ] 7 plan from t2-b, step-down  - [ ] 8 G9 table
 
@@ -266,4 +284,5 @@ needs FFmpeg 8. Letterbox (21:9) on the GPU: not done: no pad filter for QSV/D3D
 - stage 1: most turns went to reading the recon sample for real stage names; the plan should name ffmpeg's printed labels.
 - stage 2: most turns went to a bogus first-run latprobe number (18 s) that looked like a real pile-up; running the G9 CLI once before any library-driven batch would have exposed it at once.
 - stage 3: most turns went to finding the QSV latency knobs by G9 runs (35 s each) and to a heredoc edit that ate a backslash; a G9 option to append encoder args (or latprobe taking a Pipeline) would have cut the scratch wrapper.
+- stage 4: few turns; the stage-3 scratch wrapper was reusable (a heredoc ate `\n` again: use Write/Edit for code).
 - gates G4-G6 run: most time was G4 (408 s full suite); a lane gate run could cache or scope G4 to the lane's test files to cut wall time.

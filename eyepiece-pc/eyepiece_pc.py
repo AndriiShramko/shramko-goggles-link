@@ -173,6 +173,15 @@ GPU_SCALE = {
 }
 
 
+# t2-a stage 4: the screen owner has no usable encoder (or the encoder is on the game's GPU): scale on the
+# owner, download only the 1080p nv12 picture (3 MB instead of 15-20 MB) and encode on the other adapter.
+OWNER_SCALE = {
+    'intel': 'hwmap=derive_device=qsv,format=qsv,vpp_qsv=w=%d:h=%d:format=nv12:async_depth=1,hwdownload,format=nv12',
+    'nvidia': 'scale_d3d11=w=%d:h=%d:format=nv12,hwdownload,format=nv12',
+    'amd': 'scale_d3d11=w=%d:h=%d:format=nv12,hwdownload,format=nv12',
+}
+
+
 def gpu_scale_chain(encoder, zoom=1.0):
     """The GPU filter chain for `encoder`; zoom > 1 crops the centre on the GPU (vpp_qsv crop, else crop
     expressions are not available on the GPU filters, so zoom stays on the copy path)."""
@@ -191,10 +200,12 @@ def screen_is_16_9(w, h):
 
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
-                    region=None, pan_port=0, gpu_path=False):
+                    region=None, pan_port=0, gpu_path=False, owner_scale=''):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
-    gpu_path=True (ddagrab only): scale and encode on the GPU that owns the screen (see GPU_SCALE)."""
+    gpu_path=True (ddagrab only): scale and encode on the GPU that owns the screen (see GPU_SCALE).
+    owner_scale='intel'|'nvidia'|'amd' (ddagrab only): the screen's owner scales, only 1080p nv12 is
+    downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE)."""
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
@@ -242,6 +253,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
             # VDEnc (fixed-function encoder): G9 fake A p50/p95 43/56 ms against 54-57/67-157 ms without
             # it (test laptop). Only here: an old iGPU without VDEnc fails this probe and keeps the copy path.
             extra = ['-low_power', '1']
+    elif owner_scale in OWNER_SCALE and zoom <= 1.0:
+        # t2-a stage 4: scale on the owner's GPU BEFORE hwdownload (the only copy is 1080p nv12). Same single
+        # source-filter graph as the copy path. 16:9 screens only (no pad on the GPU): probe_owner_scale.
+        cmd += ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%s[v]'
+                % (display, fps, OWNER_SCALE[owner_scale] % (WIDTH, HEIGHT)), '-map', '[v]']
     else:
         # ddagrab as the source filter of ONE -filter_complex graph, never `-f lavfi -i ddagrab`: the
         # lavfi input is a demuxer, and its demux->decode->filter queues filled up whenever hwdownload +
@@ -308,6 +324,27 @@ def probe_gpu_path(ffmpeg, encoder, fps, display):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
     if r.returncode != 0:
         return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines()
+                                                      if 'error' in ln.lower() or 'fail' in ln.lower())))
+    return True, ''
+
+
+def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
+    """Encode a few frames with the owner-scale path. Returns (ok, why not); 16:9 screens only."""
+    cmd = encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder, capture='ddagrab',
+                          out='null', owner_scale=owner)
+    cmd[cmd.index('-loglevel') + 1] = 'verbose'
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        return False, 'no frames within 25 s'
+    except OSError as e:
+        return False, str(e)
+    err = (r.stderr or b'').decode('utf-8', 'replace')
+    size = _DXGI_SIZE.search(err)
+    if size and not screen_is_16_9(int(size.group(1)), int(size.group(2))):
+        return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
+    if r.returncode != 0:
+        return False, ' | '.join(error_lines(chr(10).join(ln for ln in err.splitlines()
                                                       if 'error' in ln.lower() or 'fail' in ln.lower())))
     return True, ''
 

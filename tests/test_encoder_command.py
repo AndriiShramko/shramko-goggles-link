@@ -169,3 +169,30 @@ def test_probe_gpu_path_refuses_a_wide_screen(monkeypatch):
 def test_fallback_grabber_unchanged():
     cmd = _cmd(capture='gdigrab')
     assert cmd[cmd.index('-f') + 1] == 'gdigrab' and '-vf' in cmd and '-filter_complex' not in cmd
+
+
+def _owner(owner, **kw):
+    return _cmd(owner_scale=owner, **kw)
+
+
+def test_owner_scale_downloads_only_1080p_nv12():
+    """t2-a stage 4: scale on the screen's owner, hwdownload the 1080p nv12 picture, encode elsewhere."""
+    cmd = _owner('intel')
+    _assert_one_graph_no_demuxer(cmd)
+    g = _graph(cmd)
+    assert g.endswith(',hwmap=derive_device=qsv,format=qsv,vpp_qsv=w=1920:h=1080:format=nv12:async_depth=1,'
+                      'hwdownload,format=nv12[v]'), g
+    assert g.index('vpp_qsv') < g.index('hwdownload') and g.count('hwdownload') == 1, g
+    assert 'bgra' not in g and 'scale=' not in g and 'pad=' not in g, 'full-screen download or CPU scale: %r' % g
+    assert cmd[cmd.index('-c:v') + 1] == 'h264_nvenc' and '-low_power' not in cmd
+    assert cmd[cmd.index('-fps_mode') + 1] == 'vfr'
+
+
+def test_owner_scale_nvidia_amd_owner_and_fallbacks():
+    for owner in ('nvidia', 'amd'):
+        g = _graph(_owner(owner, encoder='libx264'))
+        assert g.endswith(',scale_d3d11=w=1920:h=1080:format=nv12,hwdownload,format=nv12[v]'), g
+        assert 'bgra' not in g
+    assert 'hwdownload,format=bgra,crop' in _graph(_owner('intel', zoom=2.0)), 'zoom keeps the copy path'
+    assert '-filter_complex' not in _owner('intel', capture='gdigrab')
+    assert 'bgra' in _graph(_owner('bogus')), 'unknown owner = copy path'
