@@ -163,10 +163,48 @@ defaults fails it.
      Decisions: start budget = a normal start runs no measuring ffmpeg (analyse + cache read, ~0.1 s; the sender's lazy open probe is the only ffmpeg start); measuring only with `--tune-full` or a caller-given `probe`: 1.5 s per candidate inside 6 s total (3 x 3 s would be 9 s). Cache key = vendor id + name + driver version of each hardware adapter + monitor (name, size, refresh) + ffmpeg identity (file name, size, mtime): NOT the LUIDs, because Windows assigns LUIDs per boot. Cache file `tuning-cache.json` in the settings dir behind `load_cache`/`save_cache` (stage 8 moves it into settings.json). Rules: latency = lowest cached `--tune-full` p95, else static; fps = not on the game's GPU first, then AU rate, 50 fps when the first measured < 95 AU/s; quality = keeps >= 95 AU/s first, then NVENC (p4); failed opens and x264 last; x264 first -> 50 fps; largest IDR -> `fit_start_bitrate`.
      Not verified: the real `latprobe_measure` path (builds `WindowsBackend().command` and calls `latprobe.measure(cmd, seconds=5, target='fake')`; not run: it draws the marker strip; G8 lead item); latprobe's AU-rate key in its result (read as `au_fps`/`send_fps`/`fps` if present). No real quick-probe function exists yet (only the injectable `probe`).
      Requests to t2-a (eyepiece_pc.py): (1) pass `ffmpeg=args.ffmpeg` (the resolved path) to `autotune.plan` so the cache key uses the sender's ffmpeg; (2) `--fps` default: pass `fps=None` when the user did not set it, else the fps preset's "50 when short" never applies; (3) apply `plan.encoder_preset[encoder]` (`p4`, `p1 ull`, `low_delay_brc`) and `vbv_frames` in `encoder_command`.
-- [x] 5 presets and limits + gpuload.py (early merge; `autotune.py` Options/limits/PRESETS/default_preset/fit_start_bitrate, test_presets; request to t2-a: `--preset latency|fps|quality` in parse_args builds `autotune.Options` and calls `limits(opts, hybrid)`)  - [ ] 6 step-down  - [ ] 7 dual-GPU table  - [ ] 8 settings + JSON
+- [x] 5 presets and limits + gpuload.py (early merge; `autotune.py` Options/limits/PRESETS/default_preset/fit_start_bitrate, test_presets; request to t2-a: `--preset latency|fps|quality` in parse_args builds `autotune.Options` and calls `limits(opts, hybrid)`)  - [ ] 6 step-down  - [x] 7 dual-GPU table (see "## Stage 7 dual-GPU table"; Simulator fps default for hybrids CONFIRMED: Intel QSV zero-copy)  - [ ] 8 settings + JSON
 
 - [x] g gpuload cleanup: child stopped on end/Ctrl+C/exception/SIGTERM, watchdog at budget+5 s (terminate, kill), Windows kill-on-close job object for a dead parent; tests/test_gpuload_cleanup.py 5 passed, NEG OK (hung loop and dead parent fail on old code)
 - 7-script done: `scripts/gpuload.py` committed (12 s run: 91-97 % GPU, 84-86 C, 780 MHz; needs the full ffmpeg build with libplacebo, the essentials build on PATH fails). Stage 5 (presets) and the stage 7 table are still open.
+
+## Stage 7 dual-GPU table (R33)
+
+Run 2026-12-03 on the test laptop (i7-11800H, Intel UHD owns the 2560x1440 165 Hz screen, RTX 3070 Laptop
+without outputs), bundled ffmpeg `C:/dev/_tools/ffmpeg-1.2.0`, 90 s per row, output `-f null`, the sender's own
+`encoder_command` argv (100 fps, 30 Mbit/s, IDR 1 s), static desktop. Runner: `scripts/dualgpu_bench.py`
+(commit 9d2503f), raw rows are not kept in git (numbers below are
+copied from the run's printed rows). Load = `scripts/gpuload.py` (libplacebo 8K EWA on the RTX, full ffmpeg
+9.1 build) started 10 s before the measured run. Before every row: wait until the RTX < 75 C (all 6 rows
+started at 74 C after 0-167 s), PC CPU load 2 s (all rows 5.6-8.1 %, below the 25 % foreign mark), tasklist
+ffmpeg count before/after (idle rows 0/0; load rows 1/0 or 1/1: the 1 is gpuload's own child, gone after
+the row; no ffmpeg of ours stayed). No row reached 90 C (the stop line); none was stopped.
+
+| Pipeline | Load | send fps | CPU cores (ffmpeg) | PC CPU % during | RTX load % avg | RTX encoder % avg | RTX C start -> max | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Intel QSV zero-copy (`vpp_qsv`, GPU path) | idle | 99.6 | 0.17 | 8.8 | 0 | 0 | 74 -> 74 | |
+| NVENC, CPU copy path | idle | 71.2 | 1.55 | 18.8 | 19 | 25 | 74 -> 81 | |
+| owner-scale (Intel) + NVENC | idle | 72.0 | 1.38 | 16.8 | 19 | 25 | 74 -> 79 | |
+| Intel QSV zero-copy | gpuload | 99.6 | 0.18 | 11.0 | 92 | 0 | 74 -> 85 | RTX clock min 780 MHz |
+| NVENC, CPU copy path | gpuload | 69.8 | 1.56 | 19.6 | 92 | 17 | 74 -> 89 | RTX clock min 210 MHz |
+| owner-scale (Intel) + NVENC | gpuload | 86.5 | 1.27 | 22.0 | 93 | 22 | 74 -> 89 | RTX clock min 210 MHz |
+
+Reading: QSV zero-copy holds 99.6 fps with 0.17-0.18 cores whether the RTX is idle or at 92 % load: the
+game's GPU does not matter to it. Both NVENC paths fall under 100 fps even idle (71-72), because the
+frame crosses iGPU -> RAM; under load owner-scale NVENC reaches 86.5, the CPU copy path 69.8. The RTX
+heats to 85 C (QSV, load alone) and 89 C (NVENC under load) within 90 s; the 87 C trigger of stage 6 would
+fire on both NVENC rows, never on QSV load alone before ~90 s. "RTX load avg" in idle NVENC rows (19 %) is
+the encoder plus the desktop apps (Chrome, DJI Studio) on the RTX; the min clock 210 MHz is the idle
+sampling floor, not a throttle. Weak points: one run per row (no repeat: the first attempt ran two bench
+processes at once by my mistake and was discarded whole; this table is the clean second run); screen
+static, so the encoder sees easy content; the game's own CPU use is absent; nvidia-smi load reading is
+whole-GPU, not per process.
+
+Decisions from it: (1) the Simulator fps default for hybrids stays Intel QSV zero-copy (confirmed: 99.6 fps,
+0.18 cores, independent of RTX load; the 50 fps "when short" rule is not needed for it); (2) Quality
+(NVENC p4) on a hybrid will not hold 100 fps under game load (86.5 owner-scale, 69.8 CPU path): stage 6's
+step-down is the safety net and is expected to fire there; (3) stage 6 thresholds: keep 95 fps for 2 x 3 s
+and GPU >= 87 C as written, they match this data (NVENC rows 86.5 / 69.8 fps and 89 C).
 
 ## Cost notes
 - gpuload: first run failed because PATH ffmpeg lacks libplacebo; docstring now says so (one extra turn).
@@ -178,3 +216,4 @@ defaults fails it.
 - stage 2: the ddagrab adapter rule took 2 ffmpeg runs because `-f lavfi -i` silently ignores `-filter_hw_device`; testing with `-filter_complex` first (the sender's form) would have saved one.
 - stage 4: most turns went to reading the sender's plan hooks, Pipeline, capture_win and latprobe shapes (5 reads); one test fix (a monkeypatched analyse that recursed into itself). A task line naming the exact Plan fields the sender reads (done here by the 7a section) plus the latprobe result keys would have saved two reads.
 - stage 3: one pass; the analysis shape was read by running analyse() on the laptop fixture first, which fixed the message inputs in one turn.
+- stage 7: the table run was cheap in turns but lost an hour: a `nohup ... &` inside a non-background Bash call ran alongside the real background run (two benches, contaminated rows, discarded); one run through run_in_background only, and a guard against a second bench, would have saved it. The RTX idles at 80 C, so the 75 C wait hit its 600 s cap in the first run.
