@@ -50,7 +50,7 @@ decides between the candidates C1-C6 of h8-plan without asking the person to typ
 - [x] S1-d `TMP_REFUSED_TEXT`, `UNINSTALL_TMP_REFUSED_TEXT` (each with a `{summary}` slot) after `TmpRefused`. T5a
   (2 texts + planted-cause control) reuses the tone lists of `test_start_notice.py` (that file scans only the
   launcher, notices and docs, so the constants are scanned by T5a); NEG OK on 79be78b (2 failed);
-  `test_start_notice.py` 20 passed. Request R-c1 to t3-d written below ("Requests out").
+  `test_start_notice.py` 12 passed. Request R-c1 to t3-d written below ("Requests out").
 - [x] S1-e `Adb.push` error: local file name only; the folder is also removed from adb's own stderr (`\`, `/`
   spellings). T6 (2 path spellings): NEG OK on 79be78b (2 failed). `Permission denied` still reaches `take_guard`.
 - [x] S1-f `scan_report` calls `tmp_refusal_report(adb, log, firmware=rep['firmware'])` after its SELinux line
