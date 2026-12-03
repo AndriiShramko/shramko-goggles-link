@@ -206,8 +206,9 @@ def test_bridge_options_only_with_the_flag():
 def test_parse_options_checks_values():
     o = bridge.parse_options(['--experimental-bridge', '--fps=60', '--bridge-bitrate-mbps=16', '--bridge-seconds=60',
                               '--encoder=h264_nvenc', '--capture=gfxcapture', '--once'])
-    assert o == dict(fps=60, bitrate_mbps=16, seconds=60, capture='gfxcapture', encoder='nvenc', once=True)
-    assert bridge.parse_options([]) == dict(fps=None, bitrate_mbps=None, seconds=0, capture=None, encoder=None, once=False)
+    assert o == dict(fps=60, bitrate_mbps=16, seconds=60, capture='gfxcapture', encoder='nvenc', once=True, probe=False)
+    assert bridge.parse_options([]) == dict(fps=None, bitrate_mbps=None, seconds=0, capture=None, encoder=None, once=False,
+                                            probe=False)
     for bad in ('--fps=50', '--bridge-bitrate-mbps=64', '--bridge-seconds=-1', '--encoder=libx264', '--capture=gdigrab'):
         with pytest.raises(bridge.BridgeError):
             bridge.parse_options([bad])

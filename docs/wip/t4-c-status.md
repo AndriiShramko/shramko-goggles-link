@@ -19,7 +19,23 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
   Not verified here: simulator-mode flags byte `0x40` (ack 2, as heartbeat and identity) and "byte 2 of the video
   header = 1 on the last packet" (taken from `scripts/simulate_goggles2.py`); the needs_upstream test
   `test_upstream_packets_match_the_templates` checks both against goggles-bridge at the pin, CI only (D18).
-- [ ] S2 identity probe in the factory, simulator both ways, NEG
+- [x] S2 identity probe in the factory, simulator both ways, NEG: `IdentityRefused`, `incoming_packets`,
+  `match_identity(reply, seq)` (D11), `probe_identity(inner, seq)` (one identity write through the stage-1
+  transport, reads up to 1.5 s in 500 ms reads), `control_opener`, `transport_factory(..., open_inner=)` (counter
+  in the closure, cap 3 across reconnects, another model stops at once, inner closed on every failed probe,
+  stage 2 only after an exact match; once refused every later call refuses without opening), `run_probe` and
+  `--bridge-probe` (`PROBE_FLAG`, `BRIDGE_FLAGS`, `parse_options()['probe']`), `run_bridge`: `transport` is now
+  a dll -> fake inner link routed through guard and probe, refusal sets `stop_event` and is raised even if the
+  engine swallows it, guard events reach the Reporter as a row (the PR passed `reporter` where
+  `on_event(event, **fields)` is called: a TypeError on `frame_guard`). Simulator: own DUML decode/replies
+  (no goggles-bridge import in `FakeLink`), `cold_identity` / `--no-cold-identity`, scene `no_cold_identity`,
+  `wrong_identity` now expects one identity packet only. `tests/test_bridge_probe.py` 31 passed; NEG OK on
+  `ccbed7c` (31 failed); `tests/test_bridge_*.py` 95 passed, 5 skipped; ruff clean on the 4 touched files.
+  Old test changed: `test_parse_options_checks_values` (dict has `probe`).
+  Not verified here: that the real engine does not retry `IdentityRefused` and retries the upstream
+  `UsbTransportError` raised from `transport_factory` (no upstream on this PC, D18); the factory refuses every
+  later open and `run_bridge` sets `stop_event`, so a retry sends nothing more either way. Simulator scenes
+  with the real engine not run (never run as a program).
 - [ ] S3 one DJI device, checked at every open, NEG
 - [ ] S5 loader, manifest, frozen message, NEG
 - [ ] S4 launcher side (Assistant, update check, selfcheck, console close, ffmpeg), NEG
@@ -43,8 +59,19 @@ Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchest
   `dropped`; the guard now stops the stream at the first oversize frame (event fields `wire_bytes`,
   `frame_bytes`, `limit`, `dropped=1`). Reword the window line; `OVERSIZE_STOP` and `OVERSIZE_WINDOW_S` are gone.
 
+- S2 to S4 (launcher): `shramko_goggles_link.check_argv` must accept `bridge.BRIDGE_FLAGS` (`--bridge-probe`)
+  only with `--experimental-bridge` (FLAGS / BRIDGE_PREFIXES 157-167); until then the launcher refuses it as
+  an unknown argument. `bridge_path` returns after `run_bridge` with the probe dict as summary (no change needed).
+- S2 to S3: `transport_factory` now takes `open_inner=` (default `control_opener(up, bus_name, port, strict)`,
+  which keeps the selector); the per-open device check goes into `control_opener` or before `open_inner` in
+  `factory`, before the probe write, so a refused device counts no attempt.
+- S2 to S6: window texts of the probe: `refused_text`, `no_reply_text`, the two `Identity probe:` lines of
+  `run_probe`; the failed-probe retry message reaches `Reporter.on_waiting` as kind 'other' ("The USB link
+  ended (no valid identity reply ...)"): reword if wanted.
+
 ## Cost notes
 
 - S0 (lead): one merge without conflicts and one pytest run.
 - S1: most turns went to finding the exact flags byte and the video last-flag without upstream on the PC (adversary
   table row 1a, n3 evidence hex, the simulator); a plan row listing the full template bytes would have saved ~4 turns.
+- S2: few turns; the most went to the NEG first showing a collection error (module constant in a test default arg); writing tests with literals from the start, as the S1 note says, would have saved one round.

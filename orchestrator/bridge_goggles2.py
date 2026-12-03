@@ -82,6 +82,14 @@ BITRATE_CHOICES = (8, 10, 12, 16, 20, 24, 30, 32, 40)
 ENCODERS = {'nvenc': 'nvenc', 'h264_nvenc': 'nvenc', 'amf': 'amf', 'h264_amf': 'amf'}
 CAPTURES = ('gfxcapture', 'ddagrab')
 VALUE_OPTIONS = ('--fps', '--encoder', '--capture', '--bridge-bitrate-mbps', '--bridge-seconds')
+PROBE_FLAG = '--bridge-probe'                     # diagnostic (D16): one identity request, print the reply, exit
+BRIDGE_FLAGS = (PROBE_FLAG,)                      # bare flags of this path, accepted only with FLAG
+# Identity probe (D12): one identity write per attempt, replies read for up to 1.5 s in 500 ms reads; at most
+# 3 attempts without a valid reply per run, counted across reconnects and never reset.
+PROBE_ATTEMPTS, PROBE_WINDOW_S, PROBE_READ_MS, PROBE_MAX_READS = 3, 1.5, 500, 30
+PROBE_SEQ = 0x2700                                # sequence of attempt k is PROBE_SEQ + k
+RESPONSE_BIT = 0x80
+IDENTITY_TEXT = re.compile(rb'E3T (ZV90[01])(?= |\x00|\Z)')     # D11: byte-exact, case-sensitive, at the start
 HINT_AFTER_S, REMIND_EVERY_S = 12.0, 25.0
 
 EXPERIMENTAL_NOTICE = ('Experimental: DJI Goggles 2 / Goggles Integra path (--experimental-bridge). The goggles keep '
@@ -106,6 +114,11 @@ class ForbiddenPacket(BridgeError):
 
 class FrameTooLarge(BridgeError):
     """Frames over MAX_FRAME_BYTES kept coming (hard safety rule 2)."""
+
+
+class IdentityRefused(BridgeError):
+    """The device named another model, or gave no valid identity reply PROBE_ATTEMPTS times: the run stops,
+    nothing more is sent, and the factory refuses every later open (not retried)."""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -267,6 +280,81 @@ class GuardedTransport:
 
 
 # ---------------------------------------------------------------------------------------------
+# The identity probe: stage 1 of every open (D3, D11, D12)
+# ---------------------------------------------------------------------------------------------
+
+Identity = collections.namedtuple('Identity', 'code text')      # code 'ZV900' / 'ZV901', or None: another model
+
+
+def incoming_packets(data):
+    """Every CRC-valid DUML V1 packet found in bytes read from the device, as Packet; anything else is skipped."""
+    data = bytes(data)
+    k, out = 0, []
+    while k <= len(data) - V1_HEADER:
+        if data[k] != 0x55:
+            k += 1
+            continue
+        word = struct.unpack_from('<H', data, k + 1)[0]
+        size, version = word & 0x3FF, word >> 10
+        pkt = data[k:k + size]
+        if (version != 1 or size < V1_HEADER or len(pkt) < size or duml.crc8(pkt[:3]) != pkt[3]
+                or duml.crc16(pkt[:-2]) != struct.unpack_from('<H', pkt, size - 2)[0]):
+            k += 1
+            continue
+        out.append(Packet(pkt[4], pkt[5], struct.unpack_from('<H', pkt, 6)[0], pkt[8], (pkt[9], pkt[10]),
+                          pkt[11:-2]))
+        k += size
+    return out
+
+
+def reply_text(body):
+    """The identity text of a reply body (after the status byte) for the window: up to the first NUL, printable."""
+    raw = bytes(body).split(b'\x00', 1)[0][:80]
+    return ''.join(chr(c) if 32 <= c < 127 else '?' for c in raw)
+
+
+def match_identity(reply, seq):
+    """Identity of the goggles' reply to our identity request `seq` found in `reply` (bytes read), or None.
+
+    A reply counts only as a CRC-valid V1 packet with the response bit, command 00/ff, sender 28/1, receiver
+    10/1, sequence `seq` and status 00. Its code is 'ZV900' or 'ZV901' only when the text starts byte-exact
+    and case-sensitive with 'E3T ZV900' / 'E3T ZV901' followed by a space, NUL or the end (D11); any other
+    text gives code None (another model: the caller stops)."""
+    for p in incoming_packets(reply):
+        if (p.cmd != IDENTITY or not p.flags & RESPONSE_BIT or p.sender != GOGGLES_1 or p.receiver != HOST_ADDR
+                or p.seq != seq & 0xFFFF or not p.payload or p.payload[0] != 0):
+            continue
+        body = p.payload[1:]
+        m = IDENTITY_TEXT.match(body)
+        return Identity(m.group(1).decode('ascii') if m else None, reply_text(body))
+    return None
+
+
+def probe_identity(inner, seq, *, clock=time.monotonic):
+    """Stage 1 of one open: write the identity template with sequence `seq` once through `inner` (the stage-1
+    GuardedTransport), then read for up to PROBE_WINDOW_S in PROBE_READ_MS reads. Returns the Identity of the
+    reply (see match_identity) or None when no valid reply came. Writes exactly one packet; never opens stage 2."""
+    inner.write(build_packet('identity', seq))
+    buf, deadline = b'', clock() + PROBE_WINDOW_S
+    for _ in range(PROBE_MAX_READS):
+        buf = (buf + bytes(inner.read(PROBE_READ_MS) or b''))[-8192:]
+        found = match_identity(buf, seq)
+        if found is not None or clock() >= deadline:
+            return found
+    return None
+
+
+def refused_text(identity):
+    return ('The device answered the identity request as "%s", not as DJI Goggles 2 (E3T ZV900) or Goggles '
+            'Integra (E3T ZV901).\n  This path does not stream to it. Nothing else was sent to it.' % identity.text)
+
+
+def no_reply_text(attempts):
+    return ('The goggles did not answer the identity request (%d tries). Nothing else was sent to them.\n'
+            '  Switch them off and on, plug the cable in again and start again.' % attempts)
+
+
+# ---------------------------------------------------------------------------------------------
 # goggles-bridge, the dependency
 # ---------------------------------------------------------------------------------------------
 
@@ -315,7 +403,8 @@ def find_ffmpeg():
 
 def parse_options(argv):
     """Stream options from the launcher's argv (--name=value), checked here so a typo never starts a run."""
-    opts = dict(fps=None, bitrate_mbps=None, seconds=0, capture=None, encoder=None, once='--once' in argv)
+    opts = dict(fps=None, bitrate_mbps=None, seconds=0, capture=None, encoder=None, once='--once' in argv,
+                probe=PROBE_FLAG in argv)
     for a in argv:
         if '=' not in a or not a.startswith(VALUE_OPTIONS):
             continue
@@ -608,26 +697,97 @@ def _location_of(dev):
     return str(location or '')
 
 
-def transport_factory(up, bus_name, port, strict, on_event, write_size=16384):
-    """BridgeEngine transport_factory: the chosen device only, behind GuardedTransport."""
-    def factory(dll):
+def control_opener(up, bus_name, port, strict, write_size=16384):
+    """dll -> upstream ControlUsb of the chosen device only (nothing is written by opening)."""
+    def open_inner(dll):
         real = up.usb.select_control_device
         up.usb.select_control_device = device_selector(up, bus_name, port, strict, _product_of, _location_of)
         try:
-            inner = up.usb.ControlUsb(dll, write_size=write_size)
+            return up.usb.ControlUsb(dll, write_size=write_size)
         finally:
             up.usb.select_control_device = real
-        return GuardedTransport(inner, on_event)
+    return open_inner
+
+
+def transport_factory(up, bus_name, port, strict, on_event, write_size=16384, *, open_inner=None,
+                      clock=time.monotonic):
+    """BridgeEngine transport_factory: the chosen device only, behind GuardedTransport, after the identity probe.
+
+    Every call opens the device (`open_inner(dll)`, default the upstream ControlUsb of the chosen device), wraps it
+    in a stage-1 GuardedTransport and probes the identity. Only an exact ZV900 / ZV901 reply opens stage 2 and
+    returns the transport to the engine. A reply naming another model raises IdentityRefused at once; no valid
+    reply raises the upstream UsbTransportError (the engine retries after its delay) until PROBE_ATTEMPTS
+    failed probes, then IdentityRefused. The inner transport is closed on every failed probe. Failed probes are
+    counted in this closure across reconnects and never reset; an open that fails before the write does not
+    count; once refused, every later call raises IdentityRefused without opening anything.
+    factory.state: failed (int), refused (message or None), identity (the last accepted Identity)."""
+    open_inner = open_inner or control_opener(up, bus_name, port, strict, write_size)
+    retry = getattr(getattr(up, 'usb', None), 'UsbTransportError', BridgeError)
+    state = dict(failed=0, refused=None, identity=None)
+
+    def refuse(message):
+        state['refused'] = message
+        raise IdentityRefused(message)
+
+    def factory(dll):
+        if state['refused']:
+            raise IdentityRefused(state['refused'])
+        guarded = GuardedTransport(open_inner(dll), on_event)
+        try:
+            found = probe_identity(guarded, PROBE_SEQ + state['failed'], clock=clock)
+        except BaseException as e:
+            guarded.close()
+            if not isinstance(e, Exception):
+                raise                     # Ctrl+C: closed, not counted
+            state['failed'] += 1          # the write may have gone out: counted
+            if state['failed'] >= PROBE_ATTEMPTS:
+                refuse(no_reply_text(state['failed']))
+            raise
+        if found is not None and found.code in MODELS:
+            state['identity'] = found
+            guarded.open_stage2()
+            return guarded
+        guarded.close()
+        if found is not None:
+            refuse(refused_text(found))
+        state['failed'] += 1
+        if state['failed'] >= PROBE_ATTEMPTS:
+            refuse(no_reply_text(state['failed']))
+        raise retry('no valid identity reply within %.1f s (try %d of %d)'
+                    % (PROBE_WINDOW_S, state['failed'], PROBE_ATTEMPTS))
+    factory.state = state
     return factory
+
+
+def run_probe(open_inner, dll, say, *, clock=time.monotonic):
+    """--bridge-probe (D16): open, one identity request, print the reply and the verdict, close. Never builds the
+    engine; nothing but the identity template is sent. Returns dict(identity, verdict)."""
+    guarded = GuardedTransport(open_inner(dll))
+    try:
+        found = probe_identity(guarded, PROBE_SEQ, clock=clock)
+    finally:
+        guarded.close()
+    if found is None:
+        verdict = 'no valid reply within %.1f s' % PROBE_WINDOW_S
+    elif found.code in MODELS:
+        verdict = '%s: this path would stream to it' % MODELS[found.code]
+    else:
+        verdict = 'another model: this path would refuse it'
+    say('Identity probe: reply %s' % ('"%s"' % found.text if found else 'none'))
+    say('Identity probe: %s. Nothing else was sent.' % verdict)
+    return dict(identity=found.text if found else None, verdict=verdict)
 
 
 def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=None, strict=False,
                remember_device=None, transport=None, process_factory=None, dll=None, up=None):
     """Stream to one PnP-chosen device on the bridge path until Ctrl+C, --bridge-seconds or a fatal error.
 
-    `dev` is a winpnp.dji_devices() entry already dispatched to 'bridge'. With `transport` (a factory
-    dll -> transport) and `process_factory` the run is simulated and the PC prerequisites are not checked.
-    Returns the Reporter summary. Raises BridgeError (the window text) when the run cannot start or had to stop."""
+    `dev` is a winpnp.dji_devices() entry already dispatched to 'bridge'. With `transport` (dll -> a fake inner
+    device link) and `process_factory` the run is simulated and the PC prerequisites are not checked; the fake
+    link still goes through GuardedTransport and the identity probe. With PROBE_FLAG only the probe runs
+    (run_probe) and the engine is never built. Returns the Reporter summary (the probe result with PROBE_FLAG).
+    Raises BridgeError (the window text) when the run cannot start or had to stop; IdentityRefused when the
+    device did not name itself as Goggles 2 / Integra."""
     opts = parse_options(argv)
     up = up or load_upstream()
     simulated = transport is not None
@@ -636,6 +796,10 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         if problem:
             raise BridgeError(problem)
         dll = dll or up.usb.find_dll()
+    open_inner = transport or control_opener(up, dev.get('bus_name') or '', dev.get('port') or '', strict)
+    if opts['probe']:
+        return run_probe(open_inner, dll or 'simulated.dll', say)
+    if not simulated:
         ffmpeg = ffmpeg or find_ffmpeg()
         if not ffmpeg:
             raise BridgeError('FFmpeg not found. Run "winget install Gyan.FFmpeg" (NVENC or AMF build), or set SHRAMKO_FFMPEG')
@@ -649,9 +813,17 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     while log_path.exists():
         k += 1
         log_path = log_dir / (time.strftime('bridge-%Y%m%d-%H%M%S') + '-%d.jsonl' % k)
-    factory = transport or transport_factory(up, dev.get('bus_name') or '', dev.get('port') or '', strict, reporter)
+    factory = transport_factory(up, dev.get('bus_name') or '', dev.get('port') or '', strict,
+                                lambda event, **fields: reporter(dict(event=event, **fields)), open_inner=open_inner)
+
+    def engine_factory(dll):
+        try:
+            return factory(dll)
+        except IdentityRefused:
+            stop.set()                    # also if the engine caught it: its loop ends, nothing more is opened
+            raise
     kw = dict(on_event=reporter, stop_event=stop, duration=opts['seconds'], reconnect=not opts['once'],
-              transport_factory=factory)
+              transport_factory=engine_factory)
     if process_factory is not None:
         kw['process_factory'] = process_factory
     say('%s: %s at %d fps, %d Mbps, %s + %s. %s'
@@ -673,6 +845,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     except KeyboardInterrupt:
         stop.set()
         say('\nStopped. The goggles go back to their Virtual Flight screen by themselves.')
+    except IdentityRefused:
+        raise
     except FrameTooLarge as e:
         raise BridgeError(str(e)) from None
     except up.session.SessionError as e:
@@ -683,4 +857,6 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         raise BridgeError(str(e)) from None
     finally:
         stop.set()
+    if factory.state['refused']:          # the engine swallowed the refusal: the run still ends with it
+        raise IdentityRefused(factory.state['refused'])
     return reporter.summary

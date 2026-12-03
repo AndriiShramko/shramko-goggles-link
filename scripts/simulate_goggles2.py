@@ -7,6 +7,8 @@ is printed as the person would see it.
 
     python scripts/simulate_goggles2.py            # all scenes
     python scripts/simulate_goggles2.py vf_closed  # one or more scenes by name
+    python scripts/simulate_goggles2.py --no-cold-identity stream   # goggles that answer identity only after
+                                                                    # a heartbeat: the probe stops the run
 
 Scenes:
     without_flag     Goggles 2 on USB, launcher started without --experimental-bridge: refused as 1.3.1,
@@ -16,8 +18,10 @@ Scenes:
     vf_closed        Goggles 2 answer heartbeat and identity but not simulator mode (Virtual Flight not
                      open): the hint is shown, the program keeps waiting, no video is sent
     stream           Goggles 2 in Virtual Flight: handshake, picture, stats, clean stop at --bridge-seconds
-    wrong_identity   a device with the Goggles 2 USB layout answers 'E3T ZV902': refused after the
-                     identity, no simulator mode, no video
+    wrong_identity   a device with the Goggles 2 USB layout answers 'E3T ZV902' to the identity probe:
+                     refused at once, one packet sent (identity), no heartbeat, no simulator mode, no video
+    no_cold_identity goggles that answer identity only after a heartbeat: the probe gets no reply, three
+                     identity requests in total, then the run stops
     oversize         the encoder hands out 60 KB frames: none is sent, the encoder restarts, the stream
                      stops after the third
     cable_pulled     the USB link dies during the picture and comes back: loss reported, picture back
@@ -32,7 +36,6 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import replace
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -41,7 +44,10 @@ sys.path.insert(0, str(REPO / 'orchestrator'))
 
 import bridge_goggles2 as bridge  # noqa: E402
 import device_profiles  # noqa: E402
+import duml  # noqa: E402
 import shramko_goggles_link as app  # noqa: E402
+
+COLD_IDENTITY = True                  # --no-cold-identity sets False: the goggles answer identity only after a heartbeat
 
 AUD = b'\0\0\0\1\x09\xf0'
 IDR = b'\0\0\0\1\x65'
@@ -61,11 +67,17 @@ def pnp_device(code, verdict, bus_name='e3t'):
 class FakeGoggles:
     """The goggles on the DUML level: answers heartbeat and identity, simulator mode when Virtual Flight is
     open, takes video; counts every packet by (cmd_set, cmd_id). `die_after` video frames: the USB link dies
-    once (UsbTransportError), the next open works."""
+    once (UsbTransportError), the next open works.
 
-    def __init__(self, up, identity='E3T ZV900 AC SIM', virtual_flight=True, die_after=None):
+    `cold_identity` True (default): the identity request is answered on a new open with nothing sent before
+    it, so the launcher's identity probe passes. False (--no-cold-identity): identity is answered only after a
+    heartbeat on the same open, so the probe gets no reply and the run stops after PROBE_ATTEMPTS tries.
+    Packets are read and answered with the repo's own DUML code (bridge, duml), not goggles-bridge's."""
+
+    def __init__(self, up, identity='E3T ZV900 AC SIM', virtual_flight=True, die_after=None, cold_identity=None):
         self.up = up
         self.identity, self.virtual_flight, self.die_after = identity, virtual_flight, die_after
+        self.cold_identity = COLD_IDENTITY if cold_identity is None else cold_identity
         self.got = {}
         self.video_frames = 0
         self.opens = 0
@@ -87,36 +99,41 @@ class FakeLink:
     def __init__(self, goggles):
         self.g = goggles
         self.incoming = queue.Queue()
-        self.decoder = self.g.up.engine.V1Stream()
         self.sim_on = False
+        self.heartbeat_seen = False
+        self.closed = False
+        self.writes = []
 
     def write(self, data):
-        from goggles_bridge.control import DEVICE_INFO, HEARTBEAT, SIM_MODE
-        for req in self.decoder.feed(data):
-            cmd = req.command
+        self.writes.append(bytes(data))
+        for req in bridge.incoming_packets(data):
+            cmd = req.cmd
             with self.g.lock:
                 self.g.got[cmd] = self.g.got.get(cmd, 0) + 1
-            if cmd == (0x0B, 0x53):
+            if cmd == bridge.VIDEO:
                 if not self.sim_on:
                     raise AssertionError('video before the simulator-mode reply')
-                if req.payload[2] == 1:                 # last fragment of a frame
+                if req.payload[bridge.VIDEO_LAST] == 1:  # last fragment of a frame
                     self.g.video_frames += 1
                     if self.g.die_after and not self.g.died and self.g.video_frames >= self.g.die_after:
                         self.g.died = True
                         raise self.g.up.usb.UsbTransportError('simulated: cable pulled')
                 continue
             payload = b'\0'
-            if cmd == DEVICE_INFO:
+            if cmd == bridge.HEARTBEAT:
+                self.heartbeat_seen = True
+            if cmd == bridge.IDENTITY:
+                if not (self.g.cold_identity or self.heartbeat_seen):
+                    continue                            # --no-cold-identity: silent until a heartbeat
                 payload += self.g.identity.encode()
-            if cmd == SIM_MODE:
+            if cmd == bridge.SIM_MODE:
                 if not self.g.virtual_flight:
                     continue                            # outside Virtual Flight: no reply at all
                 self.sim_on = True
-            if cmd not in (HEARTBEAT, DEVICE_INFO, SIM_MODE):
+            if cmd not in (bridge.HEARTBEAT, bridge.IDENTITY, bridge.SIM_MODE):
                 continue
-            self.incoming.put(replace(req, sender_type=req.receiver_type, sender_id=req.receiver_id,
-                                      receiver_type=req.sender_type, receiver_id=req.sender_id, is_response=1, ack=2,
-                                      payload=payload).serialize())
+            body = bytes([req.receiver, req.sender, req.seq & 0xFF, req.seq >> 8, 0xC0, cmd[0], cmd[1]]) + payload
+            self.incoming.put(duml.frame(body))         # response bit, ack 2, receiver and sender swapped
 
     def read(self, timeout_ms=100):
         try:
@@ -125,7 +142,7 @@ class FakeLink:
             return b''
 
     def close(self):
-        pass
+        self.closed = True
 
     def __enter__(self):
         return self
@@ -208,7 +225,7 @@ def run_engine(name, goggles, argv, frame_bytes=2_000, seconds=4):
     try:
         summary = bridge.run_bridge(pnp_device(None, 'not_zv902'), argv, say, lambda t: None,
                                     ffmpeg='ffmpeg.exe', log_dir=log_dir, up=up,
-                                    transport=lambda dll: bridge.GuardedTransport(goggles.open()),
+                                    transport=lambda dll: goggles.open(),      # guard and identity probe inside
                                     process_factory=make_encoder_factory(frame_bytes, encoders))
     except bridge.BridgeError as e:
         error = str(e)
@@ -285,10 +302,21 @@ def scene_wrong_identity(up):
     banner('wrong_identity')
     g = FakeGoggles(up, identity='E3T ZV902 AC SIM')
     lines, summary, error, encoders = run_engine('wrong_identity', g, ['--experimental-bridge'], seconds=5)
-    ok = (error is not None and 'Unsupported goggles' in error and set(g.got) == {(0x00, 0x00), (0x00, 0xFF)}
+    ok = (error is not None and 'E3T ZV902' in error and g.got == {bridge.IDENTITY: 1} and g.opens == 1
           and not encoders)
-    print('[simulation] wrong_identity: refused %s, packets %s, no simulator mode, no encoder -> %s'
+    print('[simulation] wrong_identity: refused %s, packets %s, no heartbeat, no simulator mode, no encoder -> %s'
           % (error is not None, g.report(), 'PASS' if ok else 'FAIL'), flush=True)
+    return ok
+
+
+def scene_no_cold_identity(up):
+    banner('no_cold_identity')
+    g = FakeGoggles(up, cold_identity=False)
+    lines, summary, error, encoders = run_engine('no_cold_identity', g, ['--experimental-bridge'], seconds=15)
+    ok = (error is not None and g.got == {bridge.IDENTITY: bridge.PROBE_ATTEMPTS} and g.opens == bridge.PROBE_ATTEMPTS
+          and not encoders)
+    print('[simulation] no_cold_identity: stopped %s, packets %s, opens %d -> %s'
+          % (error is not None, g.report(), g.opens, 'PASS' if ok else 'FAIL'), flush=True)
     return ok
 
 
@@ -317,9 +345,19 @@ def scene_cable_pulled(up):
     return ok
 
 
-def main():
-    names = sys.argv[1:] or ['without_flag', 'goggles3_flag', 'n3_flag', 'vf_closed', 'stream', 'wrong_identity',
-                             'oversize', 'cable_pulled']
+def options(argv):
+    """Scene names from argv; --no-cold-identity makes every scene's goggles silent to a cold identity request."""
+    global COLD_IDENTITY
+    argv = list(argv)
+    if '--no-cold-identity' in argv:
+        argv.remove('--no-cold-identity')
+        COLD_IDENTITY = False
+    return argv or ['without_flag', 'goggles3_flag', 'n3_flag', 'vf_closed', 'stream', 'wrong_identity',
+                    'oversize', 'cable_pulled', 'no_cold_identity']
+
+
+def main(argv=None):
+    names = options(sys.argv[1:] if argv is None else argv)
     up = None
     failed = []
     for name in names:
