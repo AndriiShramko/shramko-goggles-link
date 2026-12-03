@@ -65,6 +65,35 @@ Proof for invariant 3 (second device arriving between PnP and enumeration): its 
   (`_drain` + `_classify`) with the PnP mark cleared. Launcher unchanged (its NoDriver path is not involved now).
 - [x] 1d FAQ fact paragraph (below)
 
+### Fix round 1 (review `review-t2/t2u-r1-review.md`, HOLD) — done, commit 89d78d6 + this one
+
+- [x] F1 (major): `Libusb0Link.bus_proven` (False by default); `_libusb0_links` sets it only when
+  `_node_bus_name` is True; `_mark` gives `zv902` only to a proven link (WinUSB / libusb-1.0 links have no
+  such attribute and keep the mark); `_classify` does not trust a `zv902` mark on an unproven link, so
+  `detect()`/`enable()` send it `00/ff` first and refuse a non-`zv902` answer. Tests (ported adversary F1 x2,
+  enable variant, Q3 evidence) in `tests/test_libusb0_device.py`.
+- [x] F2 (minor): scan bounded: `STRING_MS` 200 ms per request (node `default_timeout`, restored after),
+  first timeout ends the node (result None = unknown), `NODE_SCAN_S` 1 s per node, `SCAN_S` 3 s per
+  `_libusb0_links` call (worst case about 3 s per `open` instead of ~80 s per device); order iProduct, 2, then
+  the rest, so the Goggles 3 match on the 2nd request. A cut-short scan gives None: one DJI device ->
+  accepted unproven (identity first), two -> skipped.
+- [x] Cleanups: `_product_of` removed (no caller); `_open_windows` docstring names the real rule.
+- [x] Tests: lane 13 + adversary r1 3 + `test_device_profiles.py` = 32 passed; ruff clean; NEG OK vs
+  `ab57ae8` (6 F1/F2 tests fail on old code).
+- [x] Live read-only proof 2 (`usb-diag/proof2_open_identity.{py,txt}`, code 89d78d6, under the lock, identity
+  only): `open` 0.062 s, driver `libusb0_device.dll (dji layout)`, one link iface 4 0x04/0x85,
+  `bus_proven=True`, mark `zv902`; identity reply `zv902`.
+- Not verified: F1/F2 with a real second DJI device or a device whose strings time out (fakes only); the
+  exact error text libusb0_device.dll gives on a string timeout (matched by USBTimeoutError, errno 60/110 or
+  "timeout" in the message; any other error just skips that index and the time caps still hold).
+
+### Follow-up request to the launcher's owner (review F3, not in this lane)
+
+`shramko_goggles_link.py` 1013-1042: when the control interface MI_04 already has a working `libusb0`
+driver (service `libusb0*`, no problem code) and the refusal is the strict bus-name ambiguity (two DJI
+devices on USB, the chosen device's strings not readable), the launcher must NOT offer the WinUSB setup;
+it tells the user to unplug or switch off the other DJI device and try again. Lane t5-a owns nearby code.
+
 ## FAQ fact (Goggles 3 + Integra on one PC)
 
 After this fix the Goggles 3 on DJI's `libusb0_device` driver are matched by the product string the device
@@ -84,3 +113,6 @@ libusb0; not observed, code reading only); (c) the control interface still witho
 - 03.12.2026 stage 1: 14 replies. Most turns: two lock runs for diagnosis (first failed on `python -I`, which
   hides the user-site pyusb). Cheaper: a ready `usb-diag` locked-run helper and a note that diag scripts need
   pyusb from the user site (no `-I`).
+- 03.12.2026 fix r1: 14 replies. Most turns: reading the brief chain (fix brief -> t2-fix -> lane brief ->
+  findings -> adversary tests) before the code. Cheaper: a fix brief that quotes the rules inline; the
+  `locked.sh` helper from stage 1 made the live proof one command.
