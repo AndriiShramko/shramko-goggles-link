@@ -64,7 +64,7 @@ goggles back by itself instead of streaming into a frozen screen; the tests that
   helper: errors). Mutation control "today's behaviour" (`ShownProgress.__call__` always True): 29 failed, 8 passed
   (the 8 = growing counter, 6 malformed, helper does not touch the keep-alive). `ruff check` on both files: all
   passed. Not run: G1-G9, live (not confirmed on goggles); the launcher still marks every stats line until R-b1.
-- [x] review r1 HOLD -> fixes (2026-12-04, commit: see `git log --grep "t3-b r1"`; findings
+- [x] review r1 HOLD -> fixes (2026-12-04, commit `20430fc` (all three fixes in one commit); findings
   `C:/dev/ggl-wt/review-19/t3b-review-r1.md`). Major 1 + major 2 + minor fixed in `eyepiece_pc.py` (rules: section
   "Stage 1, after review r1"). Tests: `tests/test_shown_guard_adversary.py` (F1, F1b, F2, F2b, e) + `test_shown_guard`:
   11 passed; `test_deadman_progress`, `test_deadman`, `test_sender_stall`, `test_au_framing`, `test_step_policy`,
