@@ -188,3 +188,76 @@ stay "not confirmed on the goggles".**
   01.00.1400; Integra, Goggles 2, N3; AMD and Intel-only PCs; the built exe in a live run (the program ran from
   the source tree with the ffmpeg the installer ships); which driver carried the USB link in this run if no line
   above names it.
+
+## Addendum 2026-12-03 evening: the built installer 1.4.0 (lead chat 17)
+
+**Installer.** `ShramkoGogglesLink-Setup-1.4.0.exe`, 57,929,098 bytes, SHA-256
+`68586c3e4a3534b526e5180b15f9fe00369543e5cdb953dafcba66a2df7b9f38`, built from `b012740`
+(`C:/dev/ggl-wt/review-t2/g7-17c/summary.txt`: gates 7 run, 0 failed, G4 1099 passed and 1 skipped; `--selfcheck`
+PASS, 3 PASS lines). CI run 47186138675 green on windows-2022 and ubuntu-24.04 (per the lead). Every run below has
+`exe_sha256=68586c3e...` and `head=b012740` in its `result.txt`. One Goggles 3, firmware 01.00.1400, 20:46-21:21.
+Evidence `U:/Temp/goggles-video/train-2/live/<check>/`; laptop screen log
+`U:/Temp/goggles-video/train-2/live360/screen-evidence.txt`.
+
+### Runs, in the order run
+
+| Check | Tool verdict (first line) | What it proved | Evidence |
+|---|---|---|---|
+| `short` (60 s picture) | `GO` | shown 56 -> 6036, rx 91.0-100.2 fps, send 99.1 fps avg at the end, `ddagrab + h264_qsv at 100 fps`, late-dropped 0, display drops 0, clean stop, rc 0, `SELinux ... reads enforcing; nothing written` | `live/short/` |
+| `play360-refuse` (broken file) | `STOP the launcher did not end by itself (Ctrl+C needed)` | A tool stop, not a program fault. The refusal worked: one line `360: cannot play broken360.mp4: no video stream (...)... nothing was started`, `goggles_contact_lines=0`, rc 2. The program then waits for Enter in its own window; the tool expected it to end alone | `live/play360-refuse/` |
+| `play360-keys` (Space, Right x2, R) | `STOP late-dropped 99 (plan: 0)` | No error text. The pause worked (`pause_lines=1`; shown 113 -> 1506). Two quick presses of Right moved the time 12.8 s where the tool expected 20 s (V4 fail). The 99 late-dropped frames are on the first status line only; the second shows 0. Yaw was 0 before and after R, so the reset key proves nothing. One autotune step-down, no error text | `live/play360-keys/` |
+| `play360` (200 s 3840x1920 test clip, Esc after 150 s) | `STOP V1 fail: pose median 50 Hz ... (pass >= 90 Hz)` | The only failed item is the pose rate: 50 Hz measured against a plan value of 90. Passed: Esc stop (V7), yaw drift 0 deg over 142.9 s (V2), clock +141 s in 142.9 s wall (V5). `GL_RENDERER Intel(R) UHD Graphics`, decode `hwaccel cuda`, `pipe360 + h264_nvenc`, send 54.1 fps avg at the end, rx 46.7-68.2 fps, shown 112 -> 7693, late-dropped 0, display drops 0, render p95 max 12.9 ms. Two autotune step-downs, no error text | `live/play360/` |
+| `sim-bg-keep` (Liftoff: Micro Drones behind another window) | `STOP late-dropped 14 (plan: 0)` | 14 late-dropped frames under full GPU load (`sim2-*`: 100 %, 82-85 C). The picture never stopped: shown grew in every phase (163 -> 1662, 1962 -> 13623, 16922 -> 19622; longest stand 3.1 s), rx 94.3-100.2 fps, display drops 0, goggles back (`GOGGLES BACK: yes`) | `live/sim-bg-keep/` |
+| `sim` (Liftoff: Micro Drones in front, in a window) | `GO` | Shown grew in every phase (259 -> 1759, 1759 -> 7966, 9342 -> 10843; longest stand 3.1 s). rx fell to 40.5 fps while the game ran (`sim3-*`: game in front, GPU 84-89 %) and stayed 50.0-50.2 after it; autotune stepped down once. late-dropped 0, display drops 0, clean stop, rc 0, goggles back | `live/sim/` |
+
+The simulator in both `sim` runs: Liftoff: Micro Drones started through Steam (`steam.exe -applaunch 1432320`)
+20 s after READY, about 2 minutes, in a window, on its menu screens (its own log shows the main menu loaded, per
+the lead). The `activate` lines of `screen-evidence.txt` show the game brought to the front during `sim`.
+
+### The first build of tonight and its defect
+
+The first installer (SHA-256 `89bef084...`, from `081b930`), runs in
+`U:/Temp/goggles-video/train-2/live-17-attempts/exe1/`: `short` was `GO` (shown 154 -> 5726); the 360 player
+printed a Python traceback when it was closed with Esc (`exe1/play360`: `STOP a traceback`) and when autotune
+restarted the encoder (`exe1/play360-keys`: `Exception in thread vr360-decode:` after the step-down line). Fixed in
+commit `83205ec` (independent review `C:/dev/ggl-wt/review-t2/p360fix-review.md`: SHIP), then rebuilt into the
+installer above. The rebuilt installer printed no traceback in `play360` or `play360-keys`.
+
+### Invalid simulator runs
+
+Three earlier simulator runs are INVALID: they say nothing about simulators. The game was started as its exe file,
+not through Steam; the screen showed "Steam not initialized" and no simulator ran. Folders
+`live-17-attempts/sim-no-steam/`: `sim-borderless` (20:59, tool `STOP` on a watchdog line), `sim-exclusive`
+(21:04, tool `GO`), `sim-direct-exe` (21:10, tool `GO`). The lead reported the first of them as passed before
+looking at the screen; the owner caught it. The tool's `GO` there only means the picture kept going while an
+exe that did not run a game was started.
+
+### What the camera saw
+
+During `play360` (`live/play360/result.txt`): `camera play-a: verdict lit, disc mean 237.5, background 82.0`;
+`camera play-b: verdict lit, disc mean 236.7, background 82.3`; `camera after: verdict lit, disc mean 192.4,
+background 82.5`; mean abs difference in the disc between the two playback frames 1.27. The frame is overexposed;
+the content is not readable. The camera shows "lit" only, not the 360 picture and not head following.
+
+### Changes of the test tool tonight
+
+- Display queue rule: it now looks at the deepest sample (pushed - returned) with limit 3. The old rule looked at
+  the last sample with limit 2; the accepted 300 s run and these runs sit at 2-3 (`tools/live_lib.py:506-511`).
+  First `short` of tonight stopped on the old rule: `live-17-attempts/short-1/` (`display queue 3 deep`).
+- A stop when the shown counter stands while frames are sent (`picture stalled: shown did not grow ...`,
+  `tools/live_lib.py:192-206`).
+- `--exe PATH` runs the built installer instead of the source tree; `--app-name` names the real game exe when
+  `--app` is only its starter (Steam) (`tools/run_live.py:92-96,400-402`).
+
+### Not run
+
+- Head turn in the 360 player (V3 needs a person); a real 5.7K or 8K 360 file (only the 3840x1920 test clip ran).
+- Exclusive fullscreen; flight inside a level (only menu screens); Liftoff, Uncrashed, FPV Logic (only Liftoff:
+  Micro Drones ran); a display-mode change during the stream.
+- A first install on goggles without the receiver files; a second DJI device on USB.
+- Other GPUs (only Intel UHD + RTX 3070 laptop), other firmware than 01.00.1400.
+- A flat (not 360) video with `--play360`: the code does not detect it (a GoPro clip probes as `360 none
+  (default)`, `tools/README-lead.md` "Know before the first live command"), so it was not run.
+
+Cost note (texts worker, chat 17): most turns went to finding which run held the autotune step-downs and where
+the tool rule changes live; a per-run line count of `step-down`/`Traceback` in `result.txt` would have saved them.

@@ -1,11 +1,10 @@
 # Status
 
-<!-- LEAD: status line -->
-Updated: 2026-12-03, version 1.4.0 (on a branch, not released yet; live checks of 2026-12-03, installer not checked); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated: 2026-12-03, version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
-**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (1.4.0 live checks of 2026-12-03: 99.0 sent on average in the 60 s latency probe run, 53.2 in a 300 s run where the program stepped down to 50), with head tracking forwarded to opentrack. The installer of 1.4.0, `ShramkoGogglesLink-Setup-1.4.0.exe`, was not used in those checks; they ran from the source tree. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (installer of 1.4.0, `ShramkoGogglesLink-Setup-1.4.0.exe`, live on 2026-12-03: 99.1 sent on average at the end of a 60 s run; with a simulator in front the goggles received 40 to 50 per second), with head tracking forwarded to opentrack. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
 
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
@@ -18,9 +17,8 @@ Full list: [release notes](releases/1.4.0.md). What was run on real Goggles 3 (f
 
 - Automatic choice of capture and encoder, with `--monitor` and `--fps`: works on one PC in a 60 s and two 300 s picture runs (the first 300 s run ended when the owner pulled the cable by hand, the second one ran to the end). A bad `--monitor` is refused before the goggles are touched (checked).
 - Latency probe `--latprobe`: works, one 60 s measurement run on one PC. No number is quoted here.
-- 360 player `--play360`: written and tested without goggles.
-<!-- LEAD: play360 live -->
-  Not yet confirmed on the goggles.
+- 360 player `--play360` (experimental): ran once on the goggles from the installer with a 3840x1920 test clip. The picture ran, the time kept pace with the clock, Esc stopped it, pause worked, a broken file was refused with one line. Limits: head pose 50 per second (90 planned), rendering on the Intel adapter of our laptop, two presses of Right moved 12.8 s instead of 20 s. Head turn and a real 5.7K/8K file were not run. A flat (not 360) video is not detected.
+- The built installer ran live: a 60 s picture, the 360 player and two runs with Liftoff: Micro Drones (through Steam, in a window, on its menus); the picture did not stop in any of them.
 - Goggles 3 reached through DJI's own USB driver `libusb0_device` when it is already installed (DJI Assistant 2 installs it), with no USB setup request and no Windows administrator prompt. It worked in the second 300 s run, which started from power-cycled goggles and went the whole way from the normal mode.
 - The picture in the eyepiece was confirmed by a camera during the second 300 s run.
 - `--list-monitors` prints the monitor names that `--monitor` accepts; it does not contact the goggles.
@@ -126,14 +124,11 @@ The messages for states that cannot be produced on a desk are checked with made-
 - AMD (`h264_amf`) and Intel (`h264_qsv`) encoders were not run in the 1.3.0 checks.
 - Windows versions other than the one used on the test laptop.
 - Latency is not measured.
-- 1.4.0, checked live only on firmware 01.00.1400 and on one Goggles 3. Not run on the goggles for 1.4.0: `--play360`, valid `--monitor` and `--fps` values (only the refusal of a bad `--monitor`), `--preset`, `--tune-full`, a second DJI device on USB, AMD and Intel-only PCs, other firmware.
-- The built installer was not used for the live run: the program ran from the source tree.
+- 1.4.0, checked live only on firmware 01.00.1400 and on one Goggles 3. Not run on the goggles for 1.4.0: head turn in the 360 player, a real 5.7K/8K file, valid `--monitor` and `--fps` values (only the refusal of a bad `--monitor`), `--preset`, `--tune-full`, exclusive fullscreen, flight inside a simulator level, Liftoff, Uncrashed, FPV Logic, a display-mode change, a second DJI device on USB, AMD and Intel-only PCs, other GPUs, other firmware.
 - A first install on goggles that have no receiver files was not run for 1.4.0. In the second 300 s run the three receiver files were already on the goggles ("unchanged"). The install code is the one of 1.3.2.
 - The start from power-off with the new USB path was run once (second 300 s run); a pulled cable with the new stop text was not.
-<!-- LEAD: H8 -->
-- On some Goggles 3 the receiver setup fails (issues #71, #79, #85, #87). 1.4.0 does not change that. Not solved in 1.4.0.
-<!-- LEAD: simulators -->
-- Known problem, issue #76: one user reports that the Goggles 3 stopped responding when Liftoff, Uncrashed or FPV Logic was started while the stream ran (he recalls version 1.3.0). Switching the goggles off and on brought them back; unplugging the cable and closing the simulator did not. The program on the PC showed no error. The cause is not established and 1.4.0 does not address it.
+- On some Goggles 3 the receiver setup fails (issues #71, #79, #85, #87): the first copy of a file to the goggles is refused with `Permission denied`. Reported firmware: 01.00.1600 (#71, #85, #87) and 01.00.1300 (#79); another user reports a full setup on 01.00.1600. The cause is not known. Not solved in 1.4.0.
+- Known problem, issue #76: one user reports that the Goggles 3 stopped responding when Liftoff, Uncrashed or FPV Logic was started while the stream ran (he recalls version 1.3.0). Switching the goggles off and on brought them back; unplugging the cable and closing the simulator did not. The program on the PC showed no error. The cause is not established and 1.4.0 does not address it. Our own run with Liftoff: Micro Drones through Steam, in a window, on a laptop with an RTX 3070: the picture did not stop and the frame rate fell to 40-50 per second under load; the reported freeze was not reproduced.
 
 
 ## What changes on the PC and on the goggles
