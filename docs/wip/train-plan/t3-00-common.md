@@ -107,3 +107,24 @@ already running, before step 6.
 - Planning (2026-12-03, about 30 replies): most turns went to verifying entry points per lane (launcher, deploy,
   sender, site) and discovering that source paths were laptop-only or PR-only. Cheaper: source plans citing
   `origin/main` lines and the PC each evidence path lives on; one-owner-per-file decided in the brief.
+
+## Lead decisions (2026-12-04, lead chat 18; the owner told the lead to decide, 2026-12-04)
+
+1. The launcher `shramko_goggles_link.py` belongs to t3-d for the whole train; t3-b, t3-c, t3-e and t3-a write requests.
+2. The next version is 1.5.0: it carries a new user-visible function (360 video from the DeoVR site and YouTube).
+3. The watchdog change (t3-b stage 3, a pushed goggles script) is NOT in this train. It goes to the next one, after an
+   adversary read and a live reproduction of #76.
+4. Feedback consent: a group is pre-ticked only when everything in it is technical and masked (program version,
+   Windows version, graphics adapter, the program log with the user name and serial numbers removed). Anything that
+   can identify a person (e-mail, free text, unmasked paths or serials) is unticked by default. The screen shows
+   exactly what will be sent before the send key.
+5. `--selfcheck` with a refused model ends with the line `selfcheck: UNSUPPORTED MODEL` and exit code 1, after a line
+   that names the device and says the program works with DJI Goggles 3 only. It never prints `selfcheck: PASS` then.
+6. t3-d takes the site's `api/server.py` before train M's lane m-b.
+7. Goggles 3 and the GoPro stand are connected to the main PC since 2026-12-04 (not to the laptop, as the planner
+   was told). Live checks run on the main PC under the lock. The main PC has one video card (RTX 4090, the display on
+   NVIDIA): this is the stand condition of the #76 reporter, so the first live step of t3-b is an attempt to reproduce
+   #76 here with a real simulator, before any code of the guard is trusted.
+8. PR #100 is merged (through #106): `tests/test_mac_debug_usb_adv.py` is on `main`; t3-e item 3 is no longer waiting.
+9. Python: lanes and gates run on 3.13.3 (`C:/dev/ggl-wt/venv313`). The two `test_resume_after_pause` failures seen
+   on Python 3.11 and 3.12 are a test clock artefact, fixed by PR #107.
