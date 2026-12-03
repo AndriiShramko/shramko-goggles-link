@@ -30,6 +30,11 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 - [@VoltagoSG](https://github.com/VoltagoSG) — the logs of repeated connection drops in #9: they showed that the watchdog on the goggles ended together with the goggles' USB service, which 1.3.2 fixes.
 
+## In the 1.4.0 release
+
+- [@jonkers71](https://github.com/jonkers71) — the fix of the stall test's fake receiver, which now closes cleanly (`fccf029`).
+- [@igoromelchuk997](https://github.com/igoromelchuk997) — the report in #76: three simulators, the display modes, and what the goggles and the PC showed. The cause is not found yet.
+
 ## In progress (not merged yet)
 
 - **macOS:** [@kot-ezhva](https://github.com/kot-ezhva) (PR #13: VideoToolbox helper, the base of the macOS native design, lands after 1.3.0), [@jonkers71](https://github.com/jonkers71) (PR #11: native session lifecycle, SwiftUI app), [@JF-Belanger](https://github.com/JF-Belanger) (PR #12: remaining parts, notarization), [@IIIEBA](https://github.com/IIIEBA), [@Zeyphers](https://github.com/Zeyphers) (fixed-in-space screen, head prediction)
