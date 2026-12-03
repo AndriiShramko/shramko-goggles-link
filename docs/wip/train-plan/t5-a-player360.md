@@ -337,6 +337,24 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   "error"); a debug script printing per-frame pose vs decoded centre found it in one run: write that first.
 - Stage 1 (2026-12-02): most turns went to tuning the noise dead band; 0.2 uniform noise needs full-history start and zeroing sub-band initial rates.
 
+## Stage 5 review (2026-12-03, lead chat 15)
+
+- Round 1 at `230b234`: SHIP, 7 minor and 4 nit (`C:/dev/ggl-wt/review-t2/t5a-s5-r1.md`). The lead had m1-m6 fixed
+  before the merge (`886bc4d`, FAQ wording `78e9b3e`).
+- Round 2 on the fix diff at `886bc4d`: SHIP, no blocker or major (`C:/dev/ggl-wt/review-t2/t5a-s5-r2.md`).
+- Open after round 2, to fix before a release (none of them touches the goggles):
+  - m8: the 10 s limit of the early OpenGL check cannot fire (moderngl and glcontext hold the GIL); on a hanging
+    driver the program would hang before the instance guard. Fix: run the check in a child process.
+  - m9: a render thread that hangs gives endless "encoder stalled" restarts and is not counted toward the three
+    player deaths.
+  - m10: the FAQ says a damaged file "stops the session the usual way"; in fact the picture freezes on the last
+    frame, or the player restarts up to three times first.
+  - m5 (build side): a build-time check that moderngl and glcontext are collected is the lead's G7 item;
+    `pip install moderngl` in the build environment.
+  - 7 of the 11 tests in `tests/test_play360_fix1.py` fail on the old code only because the new names do not
+    exist there (reviewer's note).
+- Not verified: live run on the goggles, a PC without OpenGL 3.3, a PyInstaller build with or without moderngl.
+
 ## Owner requirement: head-turn latency (2026-12-02, after this plan was written)
 
 The owner set the acceptance numbers for this lane. Head turn to changed picture in the eyepiece (motion-to-photon):
