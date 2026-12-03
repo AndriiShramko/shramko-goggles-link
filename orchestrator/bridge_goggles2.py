@@ -801,6 +801,27 @@ class Reporter:
         self.summary['errors'].append(str(row.get('message')))
 
 
+CAPTURE_ENDED = 'Capture ended. See '            # upstream engine: RuntimeError(f'Capture ended. See {encoder_path}')
+# ffmpeg h264_nvenc could not open its session (NV_ENC_ERR_NO_ENCODE_DEVICE); seen live 03.12 with gfxcapture on a
+# hybrid Intel + NVIDIA laptop, where ddagrab worked
+NVENC_REFUSED = ('openencodesessionex failed', 'no encode device')
+HYBRID_GPU_TEXT = ('The graphics card encoder did not accept the frames of this capture method (%s). This can '
+                   'happen on laptops with two graphics cards.\n  Start the program again with --capture=ddagrab.')
+
+
+def capture_ended_hint(message, capture, read_bytes=65536):
+    """The extra window line for upstream's 'Capture ended. See <encoder log>': HYBRID_GPU_TEXT when the start of
+    that log shows an NVENC session refusal and the capture was not ddagrab; '' otherwise (also when unreadable)."""
+    if capture == 'ddagrab' or not message.startswith(CAPTURE_ENDED):
+        return ''
+    try:
+        with open(message[len(CAPTURE_ENDED):].strip(), 'rb') as f:
+            head = f.read(read_bytes).decode('utf-8', 'replace').lower()
+    except (OSError, ValueError):
+        return ''
+    return HYBRID_GPU_TEXT % capture if any(m in head for m in NVENC_REFUSED) else ''
+
+
 DJI_USB_ID = (0x2CA3, 0x0020)                     # the VID:PID upstream's backend enumerates
 CONTROL_INTERFACE = (4, 0xFF, 0x43, 0x01)         # MI_04: number, class, subclass, protocol
 
@@ -1103,7 +1124,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     except RuntimeError as e:
         if 'exceed the size limit' in str(e):
             raise BridgeError('%s (--bridge-bitrate-mbps=16).' % e) from None
-        raise BridgeError(str(e)) from None
+        hint = capture_ended_hint(str(e), getattr(settings, 'capture', None))
+        raise BridgeError('%s\n  %s' % (e, hint) if hint else str(e)) from None
     finally:
         stop.set()
         ended.set()

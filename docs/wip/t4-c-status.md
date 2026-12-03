@@ -112,6 +112,12 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
   - Runs: `tests/test_bridge_*.py` + `test_launcher_131`, `test_buttons_flag`, `test_device_profiles`, `test_goggles_name`, `test_idle_dim`, `test_fps_choices`: 248 passed, 5 skipped; ruff on touched files clean; G6 PASS, LINKS PASS.
 - [x] Follow-up after review round 2 (SHIP at e7b74c4): `check_argv` refuses `--bridge-probe` with `--restore-usb` / `--selfcheck` (main says why); `probe_not_bridge_text` per case (Goggles 3 / unknown / other named model); probe error text names the write; `tests/test_bridge_review_r2.py` 6 passed, NEG OK on `e7b74c4`; CI step in `.github/workflows/ci.yml` fetches goggles-bridge at the pin into `$RUNNER_TEMP`, fails on a different `rev-parse HEAD`, sets `SHRAMKO_GOGGLES_BRIDGE`. Not verified (no upstream on this PC): that the five needs_upstream tests pass in CI; the job installs pyusb 1.2.1 only, no libusb backend and no other upstream dependency, so an import error of goggles_bridge there would show up on the first CI run and the step list would need that package.
 - [x] Live check on one Goggles Integra (answered `E3T ZV901 ...`), 03.12: steps 1-5 clean at 4447b61 with `--capture=ddagrab`, long run 1,246.9 s with a cable pull and automatic return, oversize 0. NOT verified: Integra back on Virtual Flight after Ctrl+C, `gfxcapture` + NVENC on hybrid graphics ("no encode device"), PyUSB 1.3.1, latency, other units/firmware/PCs/GPUs, Goggles 2. See "Live check on a Goggles Integra" in `docs/wip/goggles2-live.md`.
+- [x] Capture hint after the live check (03.12): `capture_ended_hint` in `bridge_goggles2.py`; when upstream's
+  `Capture ended. See <encoder log>` comes and the first 64 KB of that log contain `OpenEncodeSessionEx failed` or
+  `no encode device` (case-insensitive) and the capture is not `ddagrab`, `run_bridge` adds `HYBRID_GPU_TEXT`
+  (start again with `--capture=ddagrab`); no fallback. `tests/test_bridge_capture_hint.py` 5 (fixture: the real
+  attempt-2 encoder log, cut); NEG OK on `6ed9542`; `tests/test_bridge_*.py` 180 passed, 5 skipped; help tests
+  59 passed; ruff clean. Not verified live (goggles on USB, no runs).
 - [ ] Review: reviewer and device-safety adversary SHIP
 - [ ] Author's live run of `intake/pr-73` read (lead)
 - [ ] S8 merge commit (lead)
@@ -173,3 +179,4 @@ Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchest
 - S6 cost notes: Python via bash heredoc ate backslashes (one wasted turn); use Edit or Write for any text with a backslash.
 - Fix r1: few turns; the most went to running the reviewers' out-of-tree tests (pytest rootdir at C:/ hit a PermissionError, needs `--rootdir`); findings with file:line and ready fakes made the rest direct.
 - Follow-up r2: few turns; the most went to the heredoc eating a backslash in a Python patch again (use Edit); a grep of the review file for all three items first would have saved one read.
+- Capture hint: few turns; the most went to finding where 'Problem: Capture ended' is built (launcher, then the upstream RuntimeError in the pinned clone); a brief naming the raising line (upstream engine.py read_encoder) would have saved one round.
