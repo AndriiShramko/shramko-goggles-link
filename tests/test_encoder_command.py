@@ -136,6 +136,8 @@ def test_working_pipelines_takes_the_gpu_path_first(monkeypatch):
     monkeypatch.setattr(ep_pc, 'probe', probe)
     monkeypatch.setattr(ep_pc, '_adapter_names', lambda: [])
     monkeypatch.setattr(ep_pc, 'ENCODERS', ['h264_nvenc', 'h264_qsv'])
+    # the Windows grabbers on any runner (CI fix 17: on Linux CAPTURES is ['x11grab'], which has no GPU path)
+    monkeypatch.setattr(ep_pc, 'CAPTURES', ['ddagrab', 'gdigrab'])
     gpu = set()
     got = list(ep_pc.working_pipelines('ffmpeg', 'desktop', 0, log=lambda m: None, gpu_paths=gpu))
     assert got == [('ddagrab', 'h264_nvenc'), ('ddagrab', 'h264_qsv')]
