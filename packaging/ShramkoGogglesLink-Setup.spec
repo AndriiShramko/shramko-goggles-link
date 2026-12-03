@@ -49,6 +49,11 @@ hiddenimports += collect_submodules('usb')
 # moderngl picks its GL context backend (glcontext.wgl) by name at run time: collect both packages whole.
 # Build environment: pip install moderngl (brings glcontext); licences in packaging/licenses/ (MIT).
 hiddenimports += collect_submodules('moderngl') + collect_submodules('glcontext')
+# Build check (review t5a-s5 m5): without these the exe would refuse every 360 video; stop the build instead.
+_gl_missing = [n for n in ('moderngl', 'moderngl.mgl', 'glcontext', 'glcontext.wgl') if n not in hiddenimports]
+if _gl_missing:
+    raise SystemExit('build stopped: %s not collected; run "pip install moderngl" in the build Python'
+                     % ', '.join(_gl_missing))
 
 a = Analysis(
     [os.path.join(ROOT, 'shramko_goggles_link.py')],

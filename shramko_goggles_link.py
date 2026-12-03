@@ -205,34 +205,51 @@ def dropped_video(argv):
     return out
 
 
-PLAY360_GL_TIMEOUT_S = 10.0   # one OpenGL context: well under a second on a working driver
+PLAY360_GL_TIMEOUT_S = 10.0   # a new process + one OpenGL context: about a second on a working driver
+PLAY360_GL_CHECK = None       # the function the check process runs (None = gl_view.check_gl; tests set their own)
 
 
 def play360_gl_ready(timeout=None):
-    """Review t5a-s5 m4: moderngl and one OpenGL 3.3 context on the player's adapter, tried in a thread with a
-    time limit. Raises gl_view.GLUnavailable (no moderngl, no GL 3.3, no answer in time)."""
-    import threading
+    """Review t5a-s5 m4/m8: moderngl and one OpenGL 3.3 context on the player's adapter, tried in a child process
+    (moderngl and glcontext keep the GIL while a driver hangs, so a thread's limit could not fire); the child is
+    ended when the limit passes. Raises gl_view.GLUnavailable (no moderngl, no GL 3.3, no answer in time).
+    The frozen build needs multiprocessing.freeze_support() first in __main__ (below)."""
+    import multiprocessing
     from vr360 import gl_view
     timeout = PLAY360_GL_TIMEOUT_S if timeout is None else timeout
-    box = {}
-
-    def attempt():
+    mp = multiprocessing.get_context('spawn')
+    recv, send = mp.Pipe(duplex=False)
+    p = mp.Process(target=gl_view.check_gl_child, args=(send, PLAY360_GL_CHECK), name='gl-check', daemon=True)
+    try:
+        p.start()
+    except Exception as e:  # noqa: BLE001 - no check process = no 360 player
+        recv.close()
+        raise gl_view.GLUnavailable('360 player needs OpenGL 3.3: the OpenGL check could not start (%s)'
+                                    % (str(e).splitlines() or [repr(e)])[0][:160]) from None
+    finally:
+        send.close()
+    try:
+        if not recv.poll(timeout):
+            p.terminate()
+            p.join(2.0)
+            raise gl_view.GLUnavailable('360 player needs OpenGL 3.3: the graphics driver did not create a '
+                                        'context within %g s' % timeout)
         try:
-            box['renderer'] = gl_view.check_gl()
-        except BaseException as e:  # noqa: BLE001 - handed to the caller below
-            box['err'] = e
-    t = threading.Thread(target=attempt, name='gl-check', daemon=True)
-    t.start()
-    t.join(timeout)
-    if t.is_alive():
-        raise gl_view.GLUnavailable('360 player needs OpenGL 3.3: the graphics driver did not create a context '
-                                    'within %g s' % timeout)
-    if 'err' in box:
-        if isinstance(box['err'], gl_view.GLUnavailable):
-            raise box['err']
-        raise gl_view.GLUnavailable('360 player needs OpenGL 3.3, not available here (%s)'
-                                    % (str(box['err']).splitlines() or [repr(box['err'])])[0][:160])
-    return box.get('renderer')
+            kind, text = recv.recv()
+        except (EOFError, OSError):
+            p.join(2.0)
+            raise gl_view.GLUnavailable('360 player needs OpenGL 3.3: the OpenGL check ended without an answer '
+                                        '(exit code %s)' % p.exitcode) from None
+    finally:
+        recv.close()
+    p.join(2.0)
+    if p.is_alive():
+        p.terminate()
+    if kind == 'ok':
+        return text
+    if kind == 'gl':
+        raise gl_view.GLUnavailable(text)
+    raise gl_view.GLUnavailable('360 player needs OpenGL 3.3, not available here (%s)' % text)
 
 
 def play360_option(args, find_ffmpeg=None, probe=None):
@@ -1423,4 +1440,8 @@ def run():
 
 
 if __name__ == '__main__':
+    # first: in the frozen build the OpenGL check process (play360_gl_ready) starts this same exe; there
+    # freeze_support() runs the check and exits, so the child never reaches run() (no launcher, no goggles)
+    import multiprocessing
+    multiprocessing.freeze_support()
     sys.exit(run())

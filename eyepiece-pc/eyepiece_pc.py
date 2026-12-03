@@ -2013,12 +2013,17 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                 return False
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'))
-            if r['reason'] == 'ended' and (r.get('err') or '').startswith(PLAYER360_STOPPED):
+            died = r['reason'] == 'ended' and (r.get('err') or '').startswith(PLAYER360_STOPPED)
+            # review t5a-s5 m9: in a 360 run the encoder's only input is the player, so a stall is a player
+            # that stopped giving pictures (a hung render thread); it counts like a death
+            hung = bool(getattr(args, 'play360', None)) and r['reason'] == 'restart' and r.get('err') == 'encoder stalled'
+            if died or hung:
                 total['player_deaths'] = total.get('player_deaths', 0) + 1
                 if total['player_deaths'] >= PLAYER360_MAX_DEATHS:
                     # review t5a-s5 m6: no endless restarts; the run ends the normal way (on_stop, as Ctrl+C)
+                    why = ('no picture from the player for %.0f s' % STALL_S) if hung else r['err'].splitlines()[0][:160]
                     log('The 360 player stopped %d times in a row (%s). Ending the session.'
-                        % (total['player_deaths'], r['err'].splitlines()[0][:160]))
+                        % (total['player_deaths'], why))
                     total['done'] = True
                     return False
             else:
