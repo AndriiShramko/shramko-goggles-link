@@ -19,6 +19,7 @@ Run it and it does the rest, whatever the PC looks like:
 
 AGPL-3.0-or-later.
 """
+import math
 import os
 import platform
 import subprocess
@@ -188,6 +189,42 @@ def stream_options(argv):
             out.append(a)
         k += 1
     return out
+
+
+LATPROBE_SESSION_ENV = 'GGL_LATPROBE_SESSION'   # set by tools/latprobe/run_goggles.py; the sender writes it to meta.json
+LATPROBE_NOT_WITH = ('--selfcheck', '--restore-usb', '--scan-report', '--uninstall', *REPORT_FLAGS)
+
+
+def latprobe_options(argv, options):
+    """`(seconds, run dir)` for `--latprobe N --latprobe-dir DIR`, None without them (contract 14).
+
+    Every wrong value stops here with one line, before the instance guard, adb, USB or the goggles: the probe
+    mode is a normal picture session and opens no other path."""
+    vals = {}
+    for o in options:
+        name, _, value = o.partition('=')
+        if name in ('--latprobe', '--latprobe-dir'):
+            if name in vals:
+                raise SystemExit(f'{name} is given twice: nothing was started')
+            vals[name] = value
+    if not vals:
+        return None
+    if len(vals) == 1:
+        raise SystemExit('--latprobe <seconds> and --latprobe-dir <folder> go together: nothing was started')
+    raw = vals['--latprobe']
+    try:
+        seconds = float(raw)
+    except ValueError:
+        raise SystemExit(f'--latprobe needs a number of seconds, not {raw!r}: nothing was started') from None
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise SystemExit(f'--latprobe needs more than 0 seconds, not {raw!r}: nothing was started')
+    run_dir = vals['--latprobe-dir']
+    if not run_dir or not os.path.isdir(run_dir):
+        raise SystemExit(f'--latprobe-dir {run_dir!r} is not an existing folder: nothing was started')
+    clash = [f for f in LATPROBE_NOT_WITH if f in argv]
+    if clash:
+        raise SystemExit(f'--latprobe is a picture session and does not go with {clash[0]}: nothing was started')
+    return seconds, run_dir
 
 
 def tune_before_goggles(options):
@@ -961,6 +998,7 @@ def main():
         say(__version__)
         return
     options = stream_options(argv)       # a missing value stops here, before anything is started
+    probe = latprobe_options(argv, options)   # contract 14: a wrong probe value stops here too
     if any(f in argv for f in REPORT_FLAGS):   # contract 9: no USB, no adb, no goggles, no elevation
         if '--tune-full' in argv:        # it starts measuring ffmpeg runs: one copy per PC first
             take_instance_guard(argv)
@@ -1015,6 +1053,10 @@ def main():
     stream_args += options
     args = eyepiece_pc.parse_args(stream_args)
     state = {'n': 0}
+    if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
+        log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
+                 % (probe[0], probe[1], os.environ.get(LATPROBE_SESSION_ENV) or '(none: %s not set)'
+                    % LATPROBE_SESSION_ENV))
 
     def on_stats(line):
         state['n'] += 1
@@ -1028,6 +1070,12 @@ def main():
         say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
+        if probe and not state.get('probe_clock'):
+            # contract 14: N s of picture from here; the sender's loop then ends with 'probe done' and returns
+            # normally, so its on_stop and this main()'s finally do the same checked stop as Ctrl+C
+            state['probe_clock'] = True
+            args.latprobe_deadline = time.monotonic() + probe[0]
+            log_only('latency probe: the picture is up, stopping in %g s' % probe[0])
 
     args.on_stats = on_stats
     args.on_picture = on_picture
@@ -1090,7 +1138,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
                 return                                   # main()'s finally: stop_once() does the checked stop
             say()
             say('The connection to the goggles ended (%s).' % e)
-            if '--once' in argv:
+            if '--once' in argv or getattr(args, 'latprobe', 0):   # a probe never measures a second connection
                 return
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)

@@ -144,6 +144,7 @@ def test_tuning_json_with_tune_full_takes_the_instance_guard(rig):
 @pytest.mark.parametrize('spaced', [True, False])
 def test_five_tuning_and_two_probe_options_reach_the_sender(rig, spaced):
     run_dir = str(rig.tmp / 'run 1')
+    (rig.tmp / 'run 1').mkdir()          # W3: the launcher refuses a run folder that does not exist
     values = [('--preset', 'quality'), ('--monitor', 'DELL U2419H'), ('--latprobe', '12'),
               ('--latprobe-dir', run_dir), ('--framing', 'flv')]
     argv = []
