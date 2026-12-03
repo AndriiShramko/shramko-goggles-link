@@ -331,8 +331,8 @@ def explain(analysis, probe_results, selected=None):
 # Cache key (decision): adapter vendor id + name + driver version (non-software adapters), the monitor
 # (name, size, refresh) and the ffmpeg identity (file name, size, mtime: no process start). LUIDs are NOT
 # in the key although the plan named them: Windows assigns adapter LUIDs per boot, so a LUID key would
-# lose the `--tune-full` result at every restart. The cache lives behind `load_cache`/`save_cache` until
-# stage 8 moves it into settings.json.
+# lose the `--tune-full` result at every restart. The cache lives behind `load_cache`/`save_cache` as the
+# `tuning_cache` section of settings.json (stage 8, `settings.py`; the stage 4 `tuning-cache.json` is read once).
 
 QUICK_PROBE_S = 1.5
 QUICK_BUDGET_S = 6.0
@@ -663,47 +663,34 @@ def cache_key(analysis, monitor=None, ffmpeg_id=''):
 
 
 def cache_path():
-    """Where the tuning cache lives until stage 8 merges it into settings.json."""
-    import os
-    import sys
-    from pathlib import Path
-    if sys.platform == 'win32':
-        base = Path(os.environ.get('APPDATA') or Path.home()) / 'ShramkoGogglesLink'
-    elif sys.platform == 'darwin':
-        base = Path.home() / 'Library' / 'Application Support' / 'ShramkoGogglesLink'
-    else:
-        base = Path.home() / '.config' / 'shramko-goggles-link'
-    return base / 'tuning-cache.json'
+    """The settings file: the cache is its `tuning_cache` section (stage 8, settings.json schema 1)."""
+    import settings
+    return settings.settings_path()
 
 
 def load_cache(path=None):
-    """{'schema': 1, 'entries': {key: {...}}}; a missing, corrupt or other-schema file -> empty cache."""
-    import json
-    empty = {'schema': CACHE_SCHEMA, 'entries': {}}
-    try:
-        with open(path or cache_path(), encoding='utf-8') as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return empty
-    if not isinstance(data, dict) or data.get('schema') != CACHE_SCHEMA or not isinstance(data.get('entries'), dict):
-        return empty
-    return data
+    """{'schema': 1, 'entries': {key: {...}}} from settings.json; missing or corrupt -> empty cache."""
+    import settings
+    return {'schema': CACHE_SCHEMA, 'entries': settings.load(path or cache_path())['tuning_cache']}
 
 
 def save_cache(cache, path=None):
-    """Atomic write (temp file + replace). Returns False instead of raising."""
-    import json
-    import os
-    from pathlib import Path
-    p = Path(path or cache_path())
-    try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + '.tmp')
-        tmp.write_text(json.dumps(cache, indent=1, sort_keys=True), encoding='utf-8')
-        os.replace(tmp, p)
-        return True
-    except OSError:
-        return False
+    """Atomic write of the cache into settings.json; the window's options in the file stay. False, never raises."""
+    import settings
+    entries = dict((cache or {}).get('entries') or {})
+
+    def put(data):
+        data['tuning_cache'] = entries
+    return settings.update(put, path or cache_path())
+
+
+def options_from_settings(options, path=None, log=None):
+    """`options` with the settings.json options filled in where the command line left None (CLI wins)."""
+    import dataclasses
+    import settings
+    data = settings.load(path or cache_path(), log)
+    merged = settings.merge_options(data['options'], dataclasses.asdict(options))
+    return dataclasses.replace(options, **merged), data
 
 
 def quick_probe(cands, probe, seconds=QUICK_PROBE_S, budget=QUICK_BUDGET_S, clock=None):
@@ -783,6 +770,10 @@ def plan(analysis, options=None, probe=None, measure=None, cache=None, cache_fil
     `measure` (default: `latprobe.measure`, target fake); measured results are written to the cache.
     Without measurements the preset's static order is used."""
     o = options or Options()
+    file_notes = []
+    if cache is None:                    # one read of settings.json: the window's options (CLI wins) + the cache
+        o, data = options_from_settings(o, cache_file, log=file_notes.append)
+        cache = {'schema': CACHE_SCHEMA, 'entries': data['tuning_cache']}
     analysis = analysis or {}
     t = topology(analysis, o.monitor)
     lim = limits(o, hybrid=t['hybrid'])
@@ -791,9 +782,7 @@ def plan(analysis, options=None, probe=None, measure=None, cache=None, cache_fil
     if ffmpeg is None and (o.tune_full or probe is not None or cache is None):
         ffmpeg = _find_ffmpeg()
     key = cache_key(analysis, o.monitor, ffmpeg_identity(ffmpeg))
-    if cache is None:
-        cache = load_cache(cache_file)
-    entry = (cache.get('entries') or {}).get(key) if not o.tune_full else None
+    entry =(cache.get('entries') or {}).get(key) if not o.tune_full else None
     measured, source = {}, 'static'
     if entry and entry.get('measurements'):
         measured, source = entry['measurements'], 'cache'
@@ -820,7 +809,7 @@ def plan(analysis, options=None, probe=None, measure=None, cache=None, cache_fil
         probed = (entry or {}).get('mbit') or lim.mbit
         mbit = fit_start_bitrate(mbit, lambda rate: r['largest_idr'] * rate / probed)
 
-    msgs = list(lim.notes)
+    msgs = file_notes + list(lim.notes)
     selected = {'encoder': first.encoder, 'monitor': (t['monitor'] or {}).get('index')} if first else None
     msgs += explain(analysis, _probe_results(measured, cands), selected)
     if first is not None:

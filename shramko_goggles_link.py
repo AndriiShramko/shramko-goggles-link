@@ -157,11 +157,37 @@ def say(text=''):
 FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report', '--uninstall', '--once',
          '--help', '-h',
          '--no-update-check',             # 1.3.1 contract 6: read by update_notice.at_start (lane d)
-         '--goggles-buttons'}             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
+         '--goggles-buttons',             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
+         '--list-monitors', '--tune-full', '--tuning-json'}   # T2 contract 9: passed on to the sender as they are
 BUTTONS_FLAG = '--goggles-buttons'
-VALUE_FLAGS = {'--goggles'}
+TUNING_FLAGS = ('--list-monitors', '--tune-full', '--tuning-json')
+REPORT_FLAGS = ('--list-monitors', '--tuning-json')     # answer and exit: no goggles, no guard, no admin, no adb
+STREAM_VALUE_FLAGS = ('--preset', '--monitor', '--latprobe', '--latprobe-dir', '--framing')  # also "--name value"
+VALUE_FLAGS = {'--goggles', *STREAM_VALUE_FLAGS}
 STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes',
-                   '--x264-threads')      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
+                   '--x264-threads',      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
+                   '--preset', '--monitor', '--framing',   # T2 contract 9 (t2-b stage 8); --framing: t2-a
+                   '--latprobe')          # --latprobe=<s>, --latprobe-dir=<dir>: contract 14 probe mode
+
+
+def stream_options(argv):
+    """The launcher arguments the sender gets, each as one `--name=value` (or a bare tuning flag)."""
+    out, k = [], 0
+    while k < len(argv):
+        a = argv[k]
+        if a in STREAM_VALUE_FLAGS:
+            if k + 1 >= len(argv) or argv[k + 1].startswith('--'):
+                raise SystemExit(f'{a} needs a value: nothing was started')
+            out.append(f'{a}={argv[k + 1]}')
+            k += 2
+            continue
+        if a in VALUE_FLAGS:
+            k += 2
+            continue
+        if a in TUNING_FLAGS or (a.startswith(STREAM_PREFIXES) and '=' in a):
+            out.append(a)
+        k += 1
+    return out
 
 
 def check_argv(argv):
@@ -196,6 +222,16 @@ def usage():
             '                            takes their buttons, Back on the goggles stops the picture\n'
             '  --idle-minutes=<m>       dim the picture after it has not changed for m minutes\n'
             '                            (default 10, 0 = never; protects the goggles\' screens)\n'
+            '  --preset latency|fps|quality   automatic tuning goal (default: fps on laptops with two\n'
+            '                            graphics chips, latency elsewhere)\n'
+            '  --monitor <n|name>        which monitor to show (default: the main one)\n'
+            '  --list-monitors           list the monitors and their graphics chip, then exit\n'
+            '                            (no goggles needed, changes nothing)\n'
+            '  --tuning-json             print the automatic tuning as JSON, then exit (no goggles needed)\n'
+            '  --tune-full               measure every encoder path once (slow; draws a marker strip in\n'
+            '                            the top-left corner of the screen)\n'
+            '  --latprobe <s> --latprobe-dir <dir>   latency probe: a normal run that records what it\n'
+            '                            sends into <dir> and stops after <s> seconds (tools/latprobe)\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -902,6 +938,11 @@ def main():
     if '--version' in argv:
         say(__version__)
         return
+    options = stream_options(argv)       # a missing value stops here, before anything is started
+    if any(f in argv for f in REPORT_FLAGS):   # contract 9: no guard, no USB, no adb, no goggles, no elevation
+        import eyepiece_pc
+        args = eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'] + options)
+        raise SystemExit(eyepiece_pc.tuning_report(args, out=say) or 0)
     take_instance_guard(argv)            # one copy per PC: decided here, before any USB, adb or goggles contact
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
@@ -945,7 +986,7 @@ def main():
         say(notices.BUTTONS_EXPERIMENTAL.replace('{issues}', ISSUES).rstrip())
         log_only('goggles buttons: on (--goggles-buttons, bridge -b)')
     stream_args = ['--source', 'desktop', '--keyframe-seconds', '1', '--headtrack', '--quiet']
-    stream_args += [a for a in argv if a.startswith(STREAM_PREFIXES)]
+    stream_args += options
     args = eyepiece_pc.parse_args(stream_args)
     state = {'n': 0}
 
