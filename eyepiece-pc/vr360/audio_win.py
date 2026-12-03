@@ -226,7 +226,8 @@ class AudioPlayer:
 
     def start(self, pos_s=0.0):
         self.stop()
-        self._stop.clear()
+        # A fresh event per run: a reader of the previous run that outlived stop()'s join still sees "stopping".
+        self._stop = threading.Event()
         self._pos = pos_s
         self._tail = None
         self._written = 0
@@ -239,7 +240,7 @@ class AudioPlayer:
             self.log('360: no sound (%s); the picture plays on a system clock' % str(e).splitlines()[0][:160])
             self._fallback(pos_s)
             return
-        self._thread = threading.Thread(target=self._run, args=(self._sink, self._source), daemon=True,
+        self._thread = threading.Thread(target=self._run, args=(self._sink, self._source, self._stop), daemon=True,
                                         name='vr360-audio')
         self._thread.start()
 
@@ -258,16 +259,24 @@ class AudioPlayer:
         tail.start(pos_s)
         self._tail = tail
 
-    def _run(self, sink, source):
-        while not self._stop.is_set():
-            data = source.read(sink.chunk_bytes)
+    def _run(self, sink, source, stop=None):
+        stop = stop if stop is not None else self._stop
+        while not stop.is_set():
+            try:
+                data = source.read(sink.chunk_bytes)
+            except (ValueError, OSError):
+                # stop() closes the source pipe under this reader: the normal end of a run, not an error.
+                # The same error while nobody asked to stop goes up as before.
+                if stop.is_set():
+                    return
+                raise
             if not data:
                 break
-            sink.write(data, self._stop)
+            sink.write(data, stop)
             self._written += len(data)
-        if self._stop.is_set():
+        if stop.is_set():
             return
-        while not self._stop.is_set() and sink.played_bytes() < self._written:
+        while not stop.is_set() and sink.played_bytes() < self._written:
             time.sleep(0.005)
         tail = PerfClock()
         if self.paused:

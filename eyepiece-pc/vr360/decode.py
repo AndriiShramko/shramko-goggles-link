@@ -337,7 +337,8 @@ class VideoDecoder:
     # ---- paced reader thread with a triple buffer ----
     def start(self, pos_s=0.0):
         self.stop()
-        self._stop.clear()
+        # A fresh event per run: a reader of the previous run that outlived stop()'s join still sees "stopping".
+        self._stop = threading.Event()
         if self._bufs is None:
             self._bufs = [bytearray(self.frame_bytes) for _ in range(3)]
         with self._lock:
@@ -345,28 +346,37 @@ class VideoDecoder:
             self._taken_n = -1
         self.eof = False
         self._proc = self._open(pos_s)
-        self._thread = threading.Thread(target=self._run, args=(self._proc, pos_s), daemon=True,
+        self._thread = threading.Thread(target=self._run, args=(self._proc, pos_s, self._stop), daemon=True,
                                         name='vr360-decode')
         self._thread.start()
         self.log('decode: %s -> %dx%d nv12, hwaccel %s, from %.1f s'
                  % (self.info.describe(), self.out_w, self.out_h, self.hwaccel or 'off', pos_s))
 
-    def _run(self, proc, pos_s):
+    def _run(self, proc, pos_s, stop=None):
+        stop = stop if stop is not None else self._stop
         fps = self.info.fps
         n = 0
-        while not self._stop.is_set():
+        while not stop.is_set():
             with self._lock:
                 busy = {self._ready[0] if self._ready else None, self._in_use}
             w = next(i for i in range(3) if i not in busy)
-            if _read_full(proc.stdout, memoryview(self._bufs[w])) != self.frame_bytes:
-                self.eof = not self._stop.is_set()
+            try:
+                got = _read_full(proc.stdout, memoryview(self._bufs[w]))
+            except (ValueError, OSError):
+                # stop() kills ffmpeg and closes this pipe under the reader: that is the normal end of a run.
+                # The same error while nobody asked to stop is a real failure and goes up as before.
+                if stop.is_set():
+                    return
+                raise
+            if got != self.frame_bytes:
+                self.eof = not stop.is_set()
                 return
             t = pos_s + n / fps
             n += 1
             self.decoded += 1
             self._rate_t.append(time.perf_counter())
             if self.clock is not None:
-                while not self._stop.is_set():
+                while not stop.is_set():
                     ahead = t - self.clock()
                     if ahead <= 0.001:
                         break
