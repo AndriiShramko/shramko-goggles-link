@@ -37,7 +37,7 @@ The sender runs only as `eyepiece-pc/selftest.py --source test` (fake receiver).
       Touched tests (fix1, sender_wiring w1/w2, sender_options, step_down, launcher_latprobe,
       launcher_passes_tuning, encoder_command, latprobe_pipeline_args, sender_stall): 116 passed.
       G2 libx264: rc 0, 8 PASS, 0 FAIL (`t2-w-fix1-g2.log`). `ruff check .` all passed. Full suite started
-      in the background at `1cabe55`, log `C:/dev/ggl-wt/review-t2/t2-w-fix1-pytest.log` (not awaited).
+      in the background at `1cabe55`, log `C:/dev/ggl-wt/review-t2/t2-w-fix1-pytest.log`: 953 passed, 1 skipped, 417.92 s, rc 0.
 
 ## Fix round 1 decisions
 
