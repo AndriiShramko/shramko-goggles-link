@@ -156,8 +156,10 @@ def test_good_video_reaches_the_sender_with_its_probe(rig):  # noqa: F811
     info = d.parse_probe(str(clip), BASE % 'equirectangular')
     rig.monkeypatch.setattr(d, 'probe', lambda path, ffmpeg: info)
     rig.monkeypatch.setattr(ep_pc, 'find_ffmpeg', lambda explicit=None: 'ffmpeg')
-    from vr360 import gl_view
-    rig.monkeypatch.setattr(gl_view, 'check_gl', lambda gpu=None: 'fake GL')   # review t5a-s5 m4
+    # review t5a-s5 m4/m8: the OpenGL check runs in a spawned child process, so a patch of gl_view.check_gl in
+    # this process never reaches it (CI fix 17: red on runners without moderngl); the child runs fake_gl
+    import vr360_gl_children as children
+    rig.monkeypatch.setattr(sl, 'PLAY360_GL_CHECK', children.fake_gl)
     rig.main(str(clip), '--once')
     assert rig.runs, rig.out
     args = rig.runs[0]

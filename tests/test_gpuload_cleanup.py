@@ -112,6 +112,10 @@ def test_hung_loop_hits_hard_limit(fake, monkeypatch):
         t.join(10)
 
 
+# CI fix 17: the dead-parent guard of scripts/gpuload.py is a Windows kill-on-close job object
+# (_kill_on_close_job returns None on any other OS), so on Linux the orphan survives by design of the tool,
+# which is a Windows NVIDIA measuring aid. A Linux guard (PR_SET_PDEATHSIG) would be a change of gpuload.py.
+@pytest.mark.skipif(sys.platform != 'win32', reason='gpuload.py guards a dead parent with a Windows job object only')
 def test_parent_dies(tmp_path):
     f = tmp_path / 'pid.txt'
     code = ("import sys;sys.path.insert(0,%r);import gpuload;"

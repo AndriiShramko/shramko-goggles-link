@@ -20,7 +20,10 @@ Brief: `C:/dev/ggl-wt/review-t2/brief17-ci-fix.md`. Worktree `C:/dev/ggl-wt/t2-c
   whole tree is ended and the last started test (`pytest -v`) is named. `tests/test_gates_report.py` (4 tests,
   NEG OK against `train-2`). `ci.yml`: apt step 8 min limit with `--no-install-recommends` and retries, gates
   step 25 min, job 35 min.
-- [ ] 3. Repair the three tests.
+- [x] 3. Repaired: encoder test pins `CAPTURES` to the Windows grabbers; play360 test hands
+  `vr360_gl_children.fake_gl` to `sl.PLAY360_GL_CHECK` (the child path stays real; NEG OK: the old test fails in
+  a clean venv with only pytest+pyusb, as on the runner); `test_parent_dies` skipped off Windows with the reason
+  (the guard under test is a Windows job object; a Linux guard is a change of `scripts/gpuload.py`, not mine).
 - [ ] 4. Touched tests and ruff; clean-venv run (CI packages only) of the whole suite.
 
 ## Cost notes
