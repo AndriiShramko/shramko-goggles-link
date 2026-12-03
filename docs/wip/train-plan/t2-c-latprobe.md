@@ -129,6 +129,7 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
 
 ## Status
 - [x] SHIP: reviewed head 3ae90e03ac46929e8c2267e45ab59f8c936d01cc; review files review-t2/ca-r1-review.md; live notes: none
+- [x] 2w latprobe follows the merged capture path
 - [x] 1 latprobe fake + G9  - [x] 2 latency library (early merge with 1; library only, wiring is t2-a's)  - [ ] 3 goggles target (launcher probe mode)  - [ ] 4 camera stand
 - Stage 2 (library): `eyepiece-pc/latency.py` = `ClockFit`, `fit_clock`, `ClockProbes`, `FrameJoin`, `pct`;
   `ep_protocol.parse_pong` (+ `_PONG`), `ping_msg` already existed; `tools/latprobe/clockfit.py` now
@@ -154,6 +155,12 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
   `encoder_command`. G9 can only pass after t2-a's capture work merges (T2 order step 4). G5, G6 PASS.
   Side fix: G9 line in `scripts/gates.py` now runs `--seconds 20` as 00-common's gate table says (was 10).
 
+- Stage 2w: `latprobe.product_pipeline(..., gpu_path, owner_scale, framing, stamp_epoch, pipeline=)` hands the arguments (or a contract-6 `capture_base.Pipeline`) unchanged to `eyepiece_pc.encoder_command`; `measure(..., framing, stamp_epoch, encoder)` accepts a Pipeline, an argv or a callable; CLI `--gpu-path --owner-scale --framing` (flv: epoch = now - 100000 as the session). FLV is read with `flvdemux.FlvDemuxer.feed_timed` + `eyepiece_pc.CaptureClock`; wire pts = capture time when the clock is trusted, EP_FRAME pts translated back to the send time before analyze. `analyze` reads a sender run dir (`--latprobe-dir`, RunDirWriter columns): presents/decoded optional, A is n=0 there, B/C/T from frames+pongs. First-call bug FOUND AND FIXED: the library never set DPI awareness before `screen_size()` (only the CLI did, and `run_marker` after the geometry was computed); proof: an unaware process reads 1707x960, an aware one 2560x1440 on this laptop, so the crop of the first `measure()` was cut from the wrong place and counters matched wrong presents (bogus ~18 s); later calls were right because `run_marker` had made the process aware. Fix: `marker.set_dpi_aware()` called in `measure()` and the CLI. Not re-run as a two-call library session; the cause is measured, the effect not re-measured.
+  Tests: `tests/test_latprobe_pipeline_args.py` 17 tests (command per key set == encoder_command, CLI keys, Pipeline objects, flv sender run dir analysed); with test_latprobe_analyze/test_clockfit/test_latency_join 29 passed, ruff clean; NEG OK (old latprobe/analyze/marker from train-2: 16 failed).
+  G9 fake 20 s, default pipeline (NVENC copy path), 2026-12-03 (CPU mean/max over the run via psutil, GPU temp start/mid/end):
+  annexb: A p50/p95/p99 39.8/52.7/62.1 ms, send 81.6 fps, repeats 160, skips 63, B p95 0.9, C 3.0, TOTAL p95 56.2; CPU 37/46 %, GPU 75/76/77 C, util 4/27/0 %.
+  flv: A p50/p95/p99 38.4/52.3/67.1 ms, send 57.7 fps, repeats 38, skips 192, B p95 9.2, TOTAL p95 58.4; CPU 54/93 %, GPU 78/79/79 C, util 4/18/0 %. FLV here shows the same A p95 as annexb (t2-a 5d measured 132 vs 50), but 57.7 vs 81.6 fps and 192 skips: its cost shows as lost frames and CPU in this run; default stays annexb.
+
 ## Cost notes
 - Stage 1: the module name clash `_paths` cost one run; a grep for flat-module names in eyepiece-pc before naming a helper would have saved it.
 - Stage 1: on the base (train-2) the real fake run (8 s, ddagrab+nvenc) gives A p50/p95 274/340 ms, send 77 fps, so G9 `--max-p95 40` FAILS on the base: expected, the T2 capture work (t2-a) is what has to bring it down. Library `latprobe.measure(pipeline, seconds, target)` in `tools/latprobe/latprobe.py`; `ClockFit` is `tools/latprobe/clockfit.py` (stage 2 moves/imports it into `eyepiece-pc/latency.py`). Own helper is `_lp_paths.py` (a `_paths` name clashes with the product's `eyepiece-pc/_paths.py`). Tests: test_clockfit (naive fit caught, checked by mutation), test_latprobe_analyze (fixture run-small).
@@ -168,3 +175,4 @@ the behaviour assertion named in its stage (naive clock fit, reversed counter or
 - Gate run G4,G5,G6,G9 after 3470d66 (2026-12-02, 6 turns): G4 294.8 s, G5/G6 PASS, G9 FAIL p95 201.2 ms (limit 40, known t2-a item); the most turns went to the resume read of the status file and a background wait loop (Monitor tool not available here); a gate runner that prints the status-file gate state up front and an in-process wait would have cut it.
 - SHIP record (2026-12-02, 3 turns): the review file had to be found by path and read in full; a SHIP line in the status file that names the review file and the reviewed head made the record one batched command.
 - Gate run G4,G5,G6 (2026-12-02, 4 turns): G4 331.6 s, G5/G6 PASS, G9 not in this run; the resume read and one foreground run with the log tail took most turns; a gate runner that carries G4 when the tree is unchanged since the last PASS would have saved the 5.5 min.
+- Stage 2w (about 14 turns): the DPI cause came from the 'first call only' hint plus one read of latprobe.py; t2-a's long status lines were the biggest read; a contract-14 column list would have saved one.
