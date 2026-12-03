@@ -297,7 +297,9 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   Checks: touched tests 67 passed (fix1, play360_args, vr360_review1, vr360_gl, vr360_player, launcher_passes_tuning,
   spec_hiddenimports); NEG OK vs 230b234 (11 failed on old code); m2 alone NEG OK with only `eyepiece_pc.py` old
   (pts 1002000/1003000 instead of 1004000/1005000); G2 selftest libx264 300 frames rc 0; ruff clean.
-  Full suite: background run, log `C:/dev/ggl-wt/review-t2/t5a-fix1-pytest.log` (result not recorded here).
+  Full suite on 886bc4d: 1 failed, 1055 passed, 1 skipped in 447.38s (log `C:/dev/ggl-wt/review-t2/t5a-fix1-pytest.log`);
+  the failure was `test_start_notice::test_no_banned_phrases[docs/FAQ.md]` ("200 ms" is a banned phrase), FAQ
+  reworded to "from 0 (off) to 200"; test_start_notice + fix1 then 23 passed. Full suite not re-run after that.
   Known limitations (not fixed, lead's decision): the early GL check does not compile the shaders or allocate
   textures, so a driver that makes a context but fails later still fails after the goggles start (now with the
   360 text); a hung driver leaves the daemon check thread behind (the program exits on the refusal);
