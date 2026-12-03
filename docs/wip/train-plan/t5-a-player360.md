@@ -250,7 +250,29 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
   with `_encoder_args`: 357 frames written = 357 in the file, 329 checked, yaw err max 2.21 deg, pitch 2.41 deg,
   right-of-centre pixel right in all 329; built-in NEG (constant pose) yaw err 90.0, 279 bad; PC budget pose ->
   encoder input p95 11.9 ms (<= 15); see "Stage 4 result")
-- [ ] 5. wiring after t2-a/t2-b merge, NEG, lead lines requested (spec, build env, licences, FAQ)
+- [x] 5. wiring after t2-a/t2-b merge, NEG, lead lines (2026-12-03): `train-2` (a8a5e23) merged as 39ffdf5, no
+  conflicts. Wiring 7bd7465: sender `parse_args` `--play360 FILE`, `--fov360 DEG` (30-110, default 60),
+  `--predict360-ms MS|auto` (0-200, default auto = `lat_total_p95_ms` else 50); backend `vr360/backend.py`
+  (`Pipe360Backend`, `RenderPts`); `encoder_command(..., capture='pipe360', pipe_input=...)` = rawvideo `pipe:0`, no
+  grabber/fit/stamp, same `-fps_mode` tail as the desktop; `_run` probes encoders on testsrc via the backend, forces
+  Annex-B and headtrack; `session` Popen `stdin=PIPE`, player start/stop around each encoder, position kept across
+  restarts (`Player360.start(pos_s=)`), pts = `capture_time(n)`, latency trusted (`RENDER_CLOCK`), Q/Esc ends the run
+  ('player quit'), player status first in the 3 s line. Launcher: three keys in `STREAM_PREFIXES` /
+  `STREAM_VALUE_FLAGS` / usage; `dropped_video()` maps a bare video path; `play360_option()` refuses no file /
+  not a 360 video after `sender_args`/`monitor_option`, before `take_instance_guard` (so before adb, USB, goggles);
+  the probe is handed to the sender (`args.play360_info`). Tests `tests/test_play360_args.py` 23 passed (incl. one
+  session: fake player, real ffmpeg libx264, fake receiver, pts == render times); NEG OK (`neg_control.py --ref HEAD
+  --files eyepiece-pc/eyepiece_pc.py shramko_goggles_link.py`: 15 failed, 8 passed on old code). Touched tests
+  (launcher, t2w fixes, sender, spec, vr360, framing, latency, resume, monitor, play360): 222 passed + spec fix;
+  G2 selftest libx264 300 frames rc 0; ruff clean on touched files.
+  Lead lines done here on the lead's instruction: spec (vr360.* listed always, `collect_submodules('moderngl')` and
+  `('glcontext')`), `tests/test_spec_hiddenimports.py` conditional-vr360 test replaced (the sender now imports
+  vr360.backend in every build), `THIRD_PARTY.md` (+ packaging copy) ModernGL and glcontext MIT rows,
+  `packaging/licenses/moderngl-LICENSE.txt`, `glcontext-LICENSE.txt`, `docs/FAQ.md` "Can I watch a 360 video".
+  Left to the lead: build environment `pip install moderngl` (5.13.0 + glcontext 3.2.0 on the lane PC), a
+  `docs/agent-map.md` row (`vr360/backend.py`: pipe360 backend, `RenderPts`; `eyepiece_pc.new_player360`,
+  `predict360_ms`; launcher `dropped_video`, `play360_option`), README 360 line if wanted.
+  Full suite: started in background, log `C:/dev/ggl-wt/review-t2/t5a-s5-pytest.log` (result not read by stage 5).
 - [x] G4 (own tests): 731 passed, 1 skipped in 604 s; G5 PASS (ruff: All checks passed); G6 PASS (scan_injection 0 hard, 0 notice); run on HEAD `ed43775` (stages 1-4), `gates.py --only G4,G5,G6 --base train-2`, log `C:/dev/ggl-wt/review-t2/gates-t5-a-G456.log`
 - [x] review p1 round 1 (HOLD, 5 findings), all fixed, `tests/test_vr360_review1.py` (7 tests, NEG OK against 643bff1; lane tests 57 passed, ruff clean):
   1 audio sink failure at start or seek -> `AudioPlayer` falls back to `PerfClock` at the same position, one log line; `Player360.start` stops everything and re-raises on any failure after the render thread began.
@@ -262,6 +284,10 @@ the API (unverified); browser fullscreen without hiding YouTube's UI.
 - [x] SHIP: reviewed head a138df3ea1331f7799606e0469e645ae9f306fc9; review files C:/dev/ggl-wt/review-t2/p1-r2-review.md; live notes: none
 
 ## Cost notes
+
+- Stage 5 wiring (2026-12-03, ~40 replies): most turns went to reading `session`/`_run`/launcher `main` in slices to
+  find the hook points, and one heredoc edit that ate a backslash; a contract-15 hook list with line anchors in the
+  plan (or agent-map rows for `session` internals) would have saved about eight reads.
 
 - SHIP record (2026-12-03, ~4 replies): most turns went to reading the t2-ship prompt and the status file; the status file's Status section could carry the reviewed head and review file path in a fixed template so the record is one edit.
 

@@ -40,5 +40,8 @@ It may affect the DJI warranty, DJI Care Refresh or your DJI account. Your statu
 ### Can the goggles get hot?
 Long sessions warm them up. The Goggles 3 firmware we tested reports neither temperature nor battery level, so the program cannot pause for heat or a low battery and does not promise to; it says so once when the picture starts. Give the goggles airflow, take breaks and stop if they feel hot.
 
+### Can I watch a 360 video in the goggles?
+Yes, as an experiment on DJI Goggles 3. Drop an equirectangular 360 or 180 video file (mp4, mkv, mov, webm) on the program, or start it with `--play360 <file>`. The PC renders the part of the video in front of you and the view follows your head; the picture is the same stream as the screen, so the goggles need nothing new. Other files are refused before anything is started. In the program's window: Space pauses, Left and Right seek a little, Up and Down seek more, R makes the current direction the front, + and - change the field of view (`--fov360`, default 60), Q or Esc stops. There is a delay between a head turn and the picture: turn slowly at first and stop if you feel sick.
+
 ### Anything else to know?
 The battery drains while the picture runs; a picture that never changes can wear the panels (the program dims it after 10 minutes); the goggles' menu and anti-fog may be unavailable while streaming; root ADB is open on the USB link until power-off, so connect the goggles only to a PC you trust. Do not use it to fly a real aircraft.

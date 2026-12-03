@@ -83,10 +83,10 @@ def test_pathex_covers_the_module_folders():
         assert "os.path.join(ROOT, %s)" % ', '.join(parts) in text
 
 
-def test_vr360_player_only_when_the_package_is_there(tmp_path):
-    assert 'vr360.player' not in _spec_hiddenimports(tmp_path)       # a tree without t5-a: nothing missing
-    pkg = tmp_path / 'eyepiece-pc' / 'vr360'
-    pkg.mkdir(parents=True)
-    (pkg / '__init__.py').write_text('', encoding='utf-8')
-    (pkg / 'player.py').write_text('', encoding='utf-8')
-    assert {'vr360', 'vr360.player'} <= set(_spec_hiddenimports(tmp_path))
+def test_vr360_player_is_always_listed(tmp_path):
+    # t5-a stage 5 (contract 15): the sender imports vr360.backend, so the 360 player is part of every build
+    listed = set(_spec_hiddenimports(tmp_path))
+    assert {'vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr360.gl_view'} <= listed
+    for f in sorted((ROOT / 'eyepiece-pc' / 'vr360').glob('*.py')):
+        if f.stem not in ('__init__', 'clipgen', 'trace'):    # clipgen, trace: test and dev tools only
+            assert 'vr360.' + f.stem in listed, f.stem
