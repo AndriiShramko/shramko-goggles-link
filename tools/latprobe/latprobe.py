@@ -12,7 +12,8 @@ machine while measuring. pts = QPC microseconds. EP_PING once per 50 ms for the 
 
 Needs a desktop session and a GPU (ddagrab). Library: measure(pipeline, seconds, target) returns the result
 dict (res['A']['p95'] ...). The pipeline is a capture_base.Pipeline or the arguments gpu_path/owner_scale/framing (CLI: --gpu-path,
---owner-scale, --framing). The goggles target is stage 3 (launcher probe mode) and is not here.
+--owner-scale, --framing). `--target goggles --seconds 60` hands over to run_goggles.py (lock, launcher
+probe mode `shramko_goggles_link.py --latprobe N --latprobe-dir DIR`, contract 14); no own forward or socket.
 
 Part of Shramko Goggles Link (AGPL-3.0-or-later).
 """
@@ -251,8 +252,9 @@ def measure(pipeline, seconds, target='fake', fps=100, ffmpeg=None, out_dir=None
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    p.add_argument('--target', choices=['fake'], default='fake',
-                   help='fake = own loopback receiver (the goggles target runs as a launcher mode, stage 3)')
+    p.add_argument('--target', choices=['fake', 'goggles'], default='fake',
+                   help='fake = own loopback receiver; goggles = run_goggles.py: waits for free goggles, '
+                        'takes the lock, drives the launcher probe mode (contract 14), never connects itself')
     p.add_argument('--seconds', type=float, default=20)
     p.add_argument('--fps', type=int, default=100)
     p.add_argument('--mbit', type=float, default=40.0)
@@ -271,6 +273,13 @@ def main(argv=None):
                    help='exit 1 when segment A p95 is above this (gate form)')
     a = p.parse_args(argv)
     set_dpi_aware()
+    if a.target == 'goggles' and not a.analyze:
+        import run_goggles
+        rc, res = run_goggles.GogglesProbe(a.seconds).run()
+        if rc or res is None:
+            return 1
+        print('latprobe: ' + summary_line(res))
+        return 0
     if a.analyze:
         res, text = analyze_run(a.analyze)
         print(text)
