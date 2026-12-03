@@ -42,6 +42,11 @@ from flvdemux import FlvDemuxer  # noqa: E402
 import latency  # noqa: E402
 from capture_base import ProbeContext  # noqa: E402
 from capture_win import WindowsBackend  # noqa: E402
+from vr360.backend import PIPE360, RENDER_CLOCK, Pipe360Backend, RenderPts  # noqa: E402  (contract 15)
+
+FOV360_MIN, FOV360_MAX = 30.0, 110.0   # as vr360.player FOV_MIN/FOV_MAX (that module loads only with --play360)
+PREDICT360_MAX_MS = 200
+PREDICT360_DEFAULT_MS = 50.0           # --predict360-ms auto before the session has a measured latency
 from _paths import bundled_exe  # noqa: E402
 from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
@@ -223,7 +228,7 @@ DEFAULT_FRAMING = 'annexb'
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
-                    encoder_preset='', vbv_frames=0):
+                    encoder_preset='', vbv_frames=0, pipe_input=()):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
     encoder_preset / vbv_frames: the plan's numbers for this encoder (see `_encoder_args`).
@@ -261,9 +266,14 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     # D3D11 device of the monitor's adapter (DdaOutput from resolve_monitor): it must come before the
     # ddagrab graph; with `-f lavfi -i ddagrab` ffmpeg ignores -filter_hw_device (request 2)
     dda_device = list(getattr(display, 'device_args', None) or ())
-    if source == 'test':
+    if capture == PIPE360 and pipe_input:
+        # contract 15: the 360 player writes NV12 1920x1080 frames on stdin; no grabber, no fit, no stamp
+        cmd += list(pipe_input)
+    elif source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
                 '-vf', stamp + 'format=nv12' + upload]
+    elif capture == PIPE360:
+        raise ValueError('pipe360 needs the input arguments of the 360 player')
     elif capture == 'avfoundation':
         # macOS screen grab. Needs Screen Recording permission for Terminal (System Settings >
         # Privacy & Security > Screen Recording). `display` picks the screen: 0 = main display.
@@ -1412,6 +1422,39 @@ def plan_order(pairs, plan):
             yield p
 
 
+def predict360_ms(args, stats):
+    """Contract 15: `--predict360-ms` as a number, or for 'auto' the session's measured `lat_total_p95_ms`
+    (contract 10) when present, else 50 ms."""
+    value = getattr(args, 'predict360_ms', 'auto')
+    if value != 'auto':
+        return float(value)
+    measured = stats.get('lat_total_p95_ms')
+    return float(measured) if measured else PREDICT360_DEFAULT_MS
+
+
+def player360_keys():
+    """The player's keys (pause, seek, recentre, quit) only from a real Windows console."""
+    stdin = sys.stdin
+    return os.name == 'nt' and stdin is not None and stdin.isatty()
+
+
+def new_player360(args, fps, stats, ffmpeg=None):
+    """Contract 15: the 360 player for one encoder. The head pose comes from `stats` (set by reader_loop);
+    `args.player360_factory` (tests) replaces `vr360.player.Player360`. The file's probe is kept in
+    `args.play360_info`, so a restart does not probe again."""
+    factory = getattr(args, 'player360_factory', None)
+    if factory is None:
+        from vr360.player import Player360 as factory
+
+    def pose_fn():
+        return stats.get('pose'), stats.get('pose_t')
+    player = factory(args.play360, fps=fps, fov=args.fov360, predict_ms=predict360_ms(args, stats),
+                     pose_fn=pose_fn, log=print, ffmpeg=ffmpeg,
+                     info=getattr(args, 'play360_info', None))
+    args.play360_info = player.info
+    return player
+
+
 def session(args, ffmpeg, capture, encoder, fps):
     """One connection to the goggles with one grabber + encoder.
 
@@ -1429,7 +1472,10 @@ def session(args, ffmpeg, capture, encoder, fps):
     epoch = int(time.time()) - 100000
     display = plan_display(args, capture, encoder)
 
-    def command(fps):
+    play360 = capture == PIPE360
+    holder = {'player': None}            # contract 15: the 360 player of the running encoder
+
+    def command(fps, pipe_input=()):
         # the current plan (a step changes it) gives this encoder's preset and the VBV size (request 5)
         preset, vbv_frames = plan_encoder_numbers(getattr(args, 'plan', None), encoder)
         return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
@@ -1439,27 +1485,50 @@ def session(args, ffmpeg, capture, encoder, fps):
                                x264_threads=getattr(args, 'x264_threads', 1),
                                region=getattr(args, 'region', None), pan_port=pan_port,
                                gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()),
-                               framing=getattr(args, 'framing', None) or DEFAULT_FRAMING, stamp_epoch=epoch)
+                               framing='annexb' if play360 else getattr(args, 'framing', None) or DEFAULT_FRAMING,
+                               stamp_epoch=epoch, pipe_input=pipe_input)
 
     def start_pipeline(fps):
         """Spawn ffmpeg and its stderr drain, queue and reader; returns (proc, err_tail, fq)."""
-        cmd = command(fps)
+        try:
+            player = new_player360(args, fps, stats, ffmpeg) if play360 else None
+        except Exception as e:     # decode.Refused (not a 360 video) or a broken file: one line
+            raise StreamError(str(e).splitlines()[0] if str(e) else repr(e)) from e
+        cmd = command(fps, player.input_args() if player is not None else ())
         capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                             creationflags=NO_WINDOW)
+                             stdin=subprocess.PIPE if player is not None else None, creationflags=NO_WINDOW)
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
         tail = StderrTail(p.stderr)
         tail.start()
+        pts = PtsClock()
+        if player is not None:
+            try:
+                player.start(p.stdin, keys=player360_keys(), pos_s=getattr(args, 'play360_pos', 0.0))
+            except Exception as e:
+                p.kill()
+                tail.join(1.0)
+                raise StreamError(str(e).splitlines()[0] if str(e) else repr(e)) from e
+            holder['player'] = player
+            pts = RenderPts(player, pts)              # pts = the moment the view was rendered (contract 7)
+            stats['capture_clock'] = RENDER_CLOCK
         q = FreshQueue(fps, args.keyframe_seconds)
         threading.Thread(target=encoder_reader,
-                         args=(p.stdout, q, PileUpGuard(), stats, PtsClock()),
+                         args=(p.stdout, q, PileUpGuard(), stats, pts),
                          kwargs={'on_key': getattr(args, 'on_keyframe', None),
                                  'capture_clock': capture_clock,
                                  'log': None if getattr(args, 'quiet', False) else print},
                          daemon=True).start()
         return p, tail, q
 
+    def stop_player():
+        player, holder['player'] = holder['player'], None
+        if player is not None:
+            args.play360_pos = player.media_time()   # the next encoder goes on from here
+            player.stop()
+
     def stop_pipeline(p, tail):
+        stop_player()
         p.kill()
         try:
             p.wait(timeout=3)
@@ -1531,6 +1600,14 @@ def session(args, ffmpeg, capture, encoder, fps):
             if deadline is not None and time.monotonic() >= deadline:
                 result['reason'] = 'probe done'
                 break
+            player = holder['player']
+            if player is not None:
+                if player.quit_requested.is_set():
+                    result['reason'] = 'player quit'
+                    break
+                if player.error is not None or not player.alive:
+                    result['err'] = '360 player stopped: %s' % (player.error or 'no reason given')
+                    break
             if item is FreshQueue.END:
                 if stats.get('reader_err'):
                     result['err'] = stats['reader_err']
@@ -1601,7 +1678,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 # unmeasured capture->push (line, lat_total_p95_ms, plan.step_down)
                 with stats['lat_lock']:
                     t_send = perf_us()
-                    trusted = stats.get('capture_clock') in CaptureClock.TRUSTED_MODES
+                    trusted = stats.get('capture_clock') in CaptureClock.TRUSTED_MODES + (RENDER_CLOCK,)
                     stats['latency'].sent(pts, t_send, pts if trusted else None)
                 if stats['recorder'] is not None:
                     stats['recorder'].sent(pts, t_send, len(au), key, au=au)
@@ -1631,6 +1708,10 @@ def session(args, ffmpeg, capture, encoder, fps):
                     lat_line = stats['latency'].line(lat)
                 stats.update(lat)
                 line += ' | ' + lat_line + stats_tail(stats, w)
+                player = holder['player']
+                if player is not None:
+                    player.predict_ms = predict360_ms(args, stats)
+                    line = player.status_line() + ' | ' + line
                 args.on_stats(line)
                 stats['bytes'] = 0
                 last = now
@@ -1639,6 +1720,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         result['err'] = str(e)
     finally:
         result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
+        stop_player()
         if proc is not None:
             proc.kill()
             try:
@@ -1801,8 +1883,14 @@ def _run(args, log=print):
     analysis = _analysis(log)                       # one DXGI walk for the monitor and the plan
     # contract 9 / request 1: --monitor (or the primary monitor) picks the captured screen; unknown -> exit 2
     args.display = resolve_monitor(args, log, analysis=analysis)
-    pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log,
-                                  failed=failed, gpu_paths=args.gpu_paths)
+    if getattr(args, 'play360', None):
+        # contract 15: the 360 player feeds the encoder; encoders are probed on ffmpeg's test picture
+        args.headtrack, args.framing = True, 'annexb'
+        pipelines = working_pipelines(ffmpeg, 'test', args.display, args.encoder, None, log=log,
+                                      failed=None, gpu_paths=None, backend=Pipe360Backend())
+    else:
+        pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log,
+                                      failed=failed, gpu_paths=args.gpu_paths)
     # contract 8 (t2-a stage 7): candidate order and encoder numbers
     args.plan = load_plan(args, log, ffmpeg=ffmpeg, analysis=analysis)
     if args.plan is not None:
@@ -1907,7 +1995,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             total['sent'] += r['sent']
             total['shown'] += r['shown']
             total['sessions'] += 1
-            if args.frames or r['reason'] == 'probe done':
+            if args.frames or r['reason'] in ('probe done', 'player quit'):
                 total['done'] = True
                 return False
             if r['reason'] == 'lost':
@@ -2004,9 +2092,27 @@ def parse_args(argv=None):
                    help='probe mode: stream normally, record into --latprobe-dir, stop after SECONDS')
     p.add_argument('--latprobe-dir', default=None, dest='latprobe_dir', metavar='DIR',
                    help='probe mode: run directory for the sent pictures, PONGs and EP_FRAMEs')
+    # contract 15 (t5-a stage 5): the 360 player is the frame source instead of the screen
+    p.add_argument('--play360', default=None, metavar='FILE',
+                   help='play this 360 video in the goggles; the view follows the head')
+    p.add_argument('--fov360', type=float, default=60.0, metavar='DEG',
+                   help='360 player: field of view in degrees (default 60)')
+    p.add_argument('--predict360-ms', default='auto', dest='predict360_ms', metavar='MS',
+                   help='360 player: head prediction in ms; auto (default) = measured latency, 0 = off')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)
+    if args.play360 is not None and not args.play360.strip():
+        p.error('--play360 needs a video file')
+    if not FOV360_MIN <= args.fov360 <= FOV360_MAX:
+        p.error('--fov360 must be between %g and %g degrees' % (FOV360_MIN, FOV360_MAX))
+    if args.predict360_ms != 'auto':
+        try:
+            args.predict360_ms = float(args.predict360_ms)
+        except ValueError:
+            args.predict360_ms = -1.0
+        if not 0 <= args.predict360_ms <= PREDICT360_MAX_MS:
+            p.error('--predict360-ms must be auto or 0 to %d' % PREDICT360_MAX_MS)
     # t2-w r1 m4: a given --display (without --monitor) keeps its old meaning; absent = the primary monitor
     args.display_given = args.display is not None
     if args.display is None:

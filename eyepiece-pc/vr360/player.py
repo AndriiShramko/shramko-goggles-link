@@ -147,9 +147,12 @@ class Player360:
         return ['-f', 'rawvideo', '-pix_fmt', 'nv12', '-video_size', '%dx%d' % (OUT_W, OUT_H),
                 '-framerate', str(self.fps), '-i', 'pipe:0']
 
-    def start(self, stdin, keys=False):
-        """Start rendering into stdin (the encoder's). Raises gl_view.GLUnavailable (one line) when there is no
-        OpenGL 3.3; nothing is left running then."""
+    def start(self, stdin, keys=False, pos_s=0.0):
+        """Start rendering into stdin (the encoder's) from `pos_s` seconds of the video (the sender passes the
+        position of the previous encoder after a restart). Raises gl_view.GLUnavailable (one line) when there is
+        no OpenGL 3.3; nothing is left running then."""
+        dur = self.info.duration or 0.0
+        pos_s = max(0.0, min(float(pos_s or 0.0), max(0.0, dur - 1.0)) if dur else float(pos_s or 0.0))
         self._stdin = stdin
         self._stop.clear()
         self._ready.clear()
@@ -173,8 +176,8 @@ class Player360:
                 self._clock = PerfClock()
             self._decoder = dec.VideoDecoder(self.info, self.ffmpeg, self.cap_w, clock=self._clock.now,
                                              hwaccel=self.hwaccel, log=self.log)
-            self._clock.start(0.0)
-            self._decoder.start(0.0)
+            self._clock.start(pos_s)
+            self._decoder.start(pos_s)
             self.log('360: ' + WARNING_LINE)
             if SHOW_DEV_NOTICE:
                 self.log('360: ' + DEV_NOTICE)
