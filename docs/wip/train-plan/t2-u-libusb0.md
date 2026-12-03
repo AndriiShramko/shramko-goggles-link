@@ -58,7 +58,29 @@ Proof for invariant 3 (second device arriving between PnP and enumeration): its 
 - [x] 1a Diagnosis (cause with observed values)
 - [x] 1b Fix + tests (`tests/test_libusb0_device.py`, 6 tests; with `test_device_profiles.py` 22 passed) +
   NEG OK vs `dd3dda9` (3 of 6 fail on old code), ruff clean
-- [ ] 1c Live read-only proof
-- [ ] 1d FAQ fact paragraph
+- [x] 1c Live read-only proof: `usb-diag/proof_open_identity.{py,txt}` with fe76d69: driver
+  `libusb0_device.dll (dji layout)`, 5 nodes, one link `iface 4` 0x04/0x85, identity reply model code `zv902`.
+  `detect()` itself was NOT called: on a link PnP already marks `zv902` it skips the identity request and sends
+  the 28-packet version handshake, beyond the brief's limit; the script ran detect's identity step
+  (`_drain` + `_classify`) with the PnP mark cleared. Launcher unchanged (its NoDriver path is not involved now).
+- [x] 1d FAQ fact paragraph (below)
+
+## FAQ fact (Goggles 3 + Integra on one PC)
+
+After this fix the Goggles 3 on DJI's `libusb0_device` driver are matched by the product string the device
+reports (`Goggles3-<serial>`), not by serial or instance id, so a new device node that Windows creates because
+both devices share a serial is reached without the USB setup as long as Windows puts `libusb0_device` on it
+(it did on 03.12.2026: the new node `5&1F10FE4B&0&1` got it with no action). With both devices on USB the match
+is strict and the Integra's nodes (`e3t-<serial>`) are skipped (fake-backend tests; NOT verified live, the
+Integra was not on USB). The setup request still comes in these cases: (a) a PC without DJI's driver, where our
+WinUSB setup is bound per node instance id, so a new node that Windows creates for the Goggles 3 (shared serial
+with the Integra) has no driver and the launcher asks again (code reading of `shramko_goggles_link.py`
+1013-1042, not tested live); (b) two DJI devices on USB and the Goggles 3 nodes return no readable string
+(strict refuses -> `NoDriver` -> the launcher offers the WinUSB setup on the MI_04 node although it is on
+libusb0; not observed, code reading only); (c) the control interface still without a driver (problem code).
 
 ## Cost notes
+
+- 03.12.2026 stage 1: 14 replies. Most turns: two lock runs for diagnosis (first failed on `python -I`, which
+  hides the user-site pyusb). Cheaper: a ready `usb-diag` locked-run helper and a note that diag scripts need
+  pyusb from the user site (no `-I`).
