@@ -1,4 +1,6 @@
-{"schema": 1, "serial": 3, "latest": "1.3.2", "date": "2026-12-03", "safety": false,
- "fixed": ["The watchdog on the goggles no longer runs inside the group stopped with the goggles USB service",
-           "Before, goggles that left service mode by themselves could stay black until a power cycle"],
+{"schema": 1, "serial": 4, "latest": "1.4.0", "date": "2026-12-03", "safety": false,
+ "fixed": ["The program picks the capture method and the encoder by itself",
+           "The picture starts through DJI's own USB driver when it is already installed",
+           "A latency probe: the key --latprobe runs a measurement session",
+           "An experimental 360 player: the key --play360"],
  "rollout_percent": 100}
