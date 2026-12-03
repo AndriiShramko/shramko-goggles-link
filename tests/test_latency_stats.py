@@ -3,7 +3,8 @@
 A fake goggles receiver answers every EP_PING with a PONG on a clock that is the PC clock plus a known
 offset, and reports every EP_VIDEO as an EP_FRAME shown 12 ms after it was received. The session must
 send the pings, feed both into latency.FrameJoin in reader_loop, give lat_c_p95_ms = 12 +-0.2, the
-other three keys, and print the 3 s line "capture->push p95 N ms (+ up to ~30 ms panel, not measured)".
+other three keys, and print the 3 s line. h264_qsv runs the capture clock in 'spawn' mode (untrusted), so
+the line is "send->push p95 N ms (+ up to ~30 ms panel, not measured)" and lat_total_p95_ms stays None.
 """
 import socket
 import struct
@@ -132,10 +133,13 @@ def test_session_fills_latency_stats_and_prints_the_3s_line(monkeypatch, tmp_pat
     assert abs(r['lat_c_p95_ms'] - 12.0) <= 0.2, r['lat_c_p95_ms']
     assert r['clock_rtt_min_ms'] is not None and 0 <= r['clock_rtt_min_ms'] < 50, r
     assert r['lat_b_p95_ms'] is not None and -5 < r['lat_b_p95_ms'] < 100, r      # offset removed by the fit
-    assert r['lat_total_p95_ms'] is not None and r['lat_total_p95_ms'] >= r['lat_c_p95_ms'], r
+    # h264_qsv has no wall-clock stamp: the capture clock runs in 'spawn' mode, whose pts counts the
+    # ffmpeg startup. No capture->push figure may come from it (review a3-r1 finding 2): send->push only.
+    assert r['lat_total_p95_ms'] is None, r
     stat_lines = [ln for ln in lines if 'fps avg' in ln]
     assert stat_lines, lines
-    assert any('capture->push p95 ' in ln and 'ms (+ up to ~30 ms panel, not measured)' in ln
+    assert not any('capture->push p95' in ln for ln in stat_lines), stat_lines
+    assert any('send->push p95 ' in ln and 'ms (+ up to ~30 ms panel, not measured)' in ln
                for ln in stat_lines), stat_lines
 
 

@@ -712,9 +712,11 @@ class CaptureClock:
         d = (int(now_ms) - ts) & 0xFFFFFFFF
         return d - (1 << 32) if d >= 1 << 31 else d
 
+    TRUSTED_MODES = ('wall', 'qpc')
+
     @property
     def trusted(self):
-        return self.mode in ('wall', 'qpc')
+        return self.mode in self.TRUSTED_MODES
 
     def capture(self, ts):
         """Tag timestamp (ms) -> (capture time in perf_counter seconds, age in seconds, >= 0)."""
@@ -1402,11 +1404,13 @@ def session(args, ffmpeg, capture, encoder, fps):
             if item is not None:
                 (au, pts), key = item
                 sock.sendall(ep.video_msg(au, pts, key))
-                # pts is the capture time only when a capture clock stamped it (FLV); Annex-B pts is
-                # the read time, so it gives send->push, never a too-short capture->push
+                # pts is a capture time only with a trusted capture clock (wall/qpc). Annex-B pts is the
+                # read time and a 'spawn' pts counts the ffmpeg startup: both give send->push, never an
+                # unmeasured capture->push (line, lat_total_p95_ms, plan.step_down)
                 with stats['lat_lock']:
                     t_send = perf_us()
-                    stats['latency'].sent(pts, t_send, pts if stats.get('capture_clock') else None)
+                    trusted = stats.get('capture_clock') in CaptureClock.TRUSTED_MODES
+                    stats['latency'].sent(pts, t_send, pts if trusted else None)
                 if stats['recorder'] is not None:
                     stats['recorder'].sent(pts, t_send, len(au), key)
                 stats['sent'] += 1
