@@ -684,11 +684,10 @@ def bridge_path(argv):
     except BaseException as e:  # noqa: BLE001 - the bridge has its own search (winget links)
         log_only('ffmpeg of the Goggles 3 path not found (%s); the bridge path searches by itself' % e)
     log_only(environment_report())
-    n_dji = len(winpnp.dji_devices())
     log_dir = LOG['path'].parent if LOG['path'] else None
-    try:
+    try:                                 # the one-device rule (D5) is checked by the bridge before every open
         summary = bridge.run_bridge(dev, argv, say, log_only, status=console_status, ffmpeg=ffmpeg,
-                                    log_dir=log_dir, strict=n_dji > 1, remember_device=remember_device)
+                                    log_dir=log_dir, pnp=winpnp.dji_devices, remember_device=remember_device)
     except bridge.BridgeError as e:
         raise Fatal(str(e)) from None
     log_only('bridge path summary: %s' % summary)

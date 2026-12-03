@@ -362,47 +362,40 @@ def test_reporter_hints_virtual_flight_and_remembers_the_model():
     assert r.summary['largest_frame'] == 50_054 and r.summary['frames'] == 123 and r.summary['lost'] == 1
 
 
-# ---- device selection: by the chosen PnP device, never "the first DJI device" --------------------
+# ---- device selection: one DJI device, checked at every open (lane t4-c S3, tests/test_bridge_one_device.py) ----
 
 class Node:
-    def __init__(self, product, location, mi):
-        self.product, self.location, self.mi = product, location, mi
+    """A node of upstream's backend list: 2ca3:0020, one configuration with one interface."""
+
+    def __init__(self, mi, cls=(0xFF, 0x43, 0x01)):
+        self.idVendor, self.idProduct, self.mi = 0x2CA3, 0x0020, mi
+        intf = type('Intf', (), dict(bInterfaceNumber=mi, bInterfaceClass=cls[0], bInterfaceSubClass=cls[1],
+                                     bInterfaceProtocol=cls[2]))
+        self.configs = [[intf]]
+
+    def __iter__(self):
+        return iter(self.configs)
 
 
-def selector(bus_name, port, strict):
+def selector():
     import types
     up = types.SimpleNamespace(usb=types.SimpleNamespace(select_control_device=lambda devs: [d.mi for d in devs]))
-    return bridge.device_selector(up, bus_name, port, strict, lambda d: d.product, lambda d: d.location)
+    return bridge.device_selector(up)
 
 
-G2 = [Node('BULK Interface', '0007.0000.0003.003.000.000.000.000.000', mi) for mi in (3, 4, 5, 6, 7)]
-G2_OTHER_PORT = [Node('BULK Interface', '0007.0000.0001.001.000.000.000.000.000', mi) for mi in (3, 4, 5, 6, 7)]
-G3 = [Node('Goggles3-SIM', '0007.0000.0002.002.000.000.000.000.000', mi) for mi in (3, 4, 5, 6, 7)]
+G2 = [Node(mi) for mi in (3, 4, 5, 6, 7)]
 
 
 def test_one_dji_device_passes_every_node_to_goggles_bridge():
-    # the Goggles 2 on this PC: PnP bus name 'e3t', every DJI driver node reports 'BULK Interface'
-    assert selector('e3t', 'Port_#0003.Hub_#0002', strict=False)(G2) == [3, 4, 5, 6, 7]
-    assert selector('', '', strict=False)(G2) == [3, 4, 5, 6, 7]
+    # one Goggles 2: one MI_04 control node among the DJI driver's nodes; the whole list goes to upstream
+    assert selector()(G2) == [3, 4, 5, 6, 7]
 
 
-def test_two_dji_devices_select_by_name_or_port_and_refuse_doubt():
-    pick = selector('e3t', 'Port_#0003.Hub_#0002', strict=True)
-    assert pick(G2 + G3) == [3, 4, 5, 6, 7] and pick(G3 + G2) == [3, 4, 5, 6, 7]       # by port
-    assert pick(G2 + G2_OTHER_PORT) == [3, 4, 5, 6, 7]                               # other port left alone
-    pick_g3 = selector('Goggles3-SIM', 'Port_#0002.Hub_#0002', strict=True)
-    assert pick_g3(G2 + G3) == [3, 4, 5, 6, 7]                                      # by name (and port)
-    assert selector('e3t', 'Port_#0009.Hub_#0002', strict=True)(G2 + G3) == []      # nothing fits: waiting
-    with pytest.raises(bridge.BridgeError):                                         # two devices on "port 3"
-        selector('e3t', 'Port_#0003.Hub_#0002', strict=True)(
-            G2 + [Node('BULK Interface', '0007.0000.0003.001.000.000.000.000.000', 4)])
-
-
-def test_location_and_port_parsing():
-    assert bridge.port_number('Port_#0003.Hub_#0002') == 3
-    assert bridge.port_number('') is None and bridge.port_number(None) is None
-    assert bridge.location_fields('0007.0000.0003.003.000') == [7, 0, 3, 3, 0]
-    assert bridge.location_fields('') == []
+def test_two_control_nodes_refuse_without_guessing():
+    with pytest.raises(bridge.DeviceRefused) as e:
+        selector()(G2 + [Node(4)])
+    assert 'unplug the other dji device' in str(e.value).lower()
+    assert selector()(G2 + [Node(4, cls=(0xFF, 0x42, 0x01))]) == [3, 4, 5, 6, 7, 4]      # not a control class
 
 
 # ---- with goggles-bridge fetched ---------------------------------------------------------------

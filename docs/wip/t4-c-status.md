@@ -36,7 +36,26 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
   `UsbTransportError` raised from `transport_factory` (no upstream on this PC, D18); the factory refuses every
   later open and `run_bridge` sets `stop_event`, so a retry sends nothing more either way. Simulator scenes
   with the real engine not run (never run as a program).
-- [ ] S3 one DJI device, checked at every open, NEG
+- [x] S3 one DJI device, checked at every open, NEG: `Refused(BridgeError)` base of `IdentityRefused` and the new
+  `DeviceRefused`; `check_one_device(pnp, bus_name, port)` (PnP list: none = no attempt, upstream retry type;
+  more than one, or one whose bus name or port differs from the launcher's pick, case and spaces ignored:
+  DeviceRefused); `transport_factory(up, bus_name, port, on_event, write_size, *, pnp, open_inner, clock)` runs it
+  first at every call, before `open_inner`, so a refusal opens and writes nothing and counts no attempt; refusal is
+  for good (`state['refused_as']`). `device_selector(up)` counts 2ca3:0020 nodes with interface 4 ff/43/01 from
+  cached descriptors (`is_control_node`; unreadable counts), more than one: DeviceRefused before upstream's
+  selector runs; `control_opener(up, write_size)`. Removed: `port_number`, `location_fields`, strict branch,
+  `_product_of` (the only `get_string`), `_location_of`, `strict` of `run_bridge` (now `pnp=`, default
+  `winpnp.dji_devices`, simulated: `[dev]`); `--bridge-probe` checks the rule too. Launcher `bridge_path`: no
+  `n_dji`, passes `pnp=winpnp.dji_devices`. `tests/test_bridge_one_device.py` 17 passed; NEG OK on `ccbed7c`
+  (17 failed) and on `e9b560f` (16 failed; `test_simulated_run_defaults_to_the_device_alone` passes there: guard
+  without NEG); `tests/test_bridge_*.py` 111 passed, 5 skipped; ruff clean on the 5 touched files.
+  Old tests changed: selector tests of `tests/test_bridge_goggles2.py` (by name/port/location, strict, parsing)
+  replaced by 2 control-node tests; `tests/test_bridge_probe.py` factory calls take `pnp=` (no `strict`).
+  Not verified here (no upstream, no USB on this PC): that each node of upstream's libusb0 backend list shows
+  only its own interface (so one Goggles 2 gives one control node; upstream's own "exactly one MI_04" rule,
+  which worked live, implies it); that upstream `ControlUsb` lets an exception from `select_control_device`
+  through (the PR's selector relied on the same); the real `winpnp.dji_devices` port and bus name staying equal
+  across a replug in the same port.
 - [ ] S5 loader, manifest, frozen message, NEG
 - [ ] S4 launcher side (Assistant, update check, selfcheck, console close, ffmpeg), NEG
 - [ ] S6 user texts, docs, licence note
@@ -69,9 +88,16 @@ Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchest
   `run_probe`; the failed-probe retry message reaches `Reporter.on_waiting` as kind 'other' ("The USB link
   ended (no valid identity reply ...)"): reword if wanted.
 
+- S3 to S6: window texts `two_devices_text` and the "Another DJI device is on USB now" line of
+  `check_one_device`; `docs/agent-map.md` row may name "one DJI device, checked at every open (pnp + backend)".
+- S3 to S4: `bridge_path` selector lines done (`pnp=winpnp.dji_devices`, `n_dji` gone); the rest is S4's.
+
 ## Cost notes
 
 - S0 (lead): one merge without conflicts and one pytest run.
 - S1: most turns went to finding the exact flags byte and the video last-flag without upstream on the PC (adversary
   table row 1a, n3 evidence hex, the simulator); a plan row listing the full template bytes would have saved ~4 turns.
 - S2: few turns; the most went to the NEG first showing a collection error (module constant in a test default arg); writing tests with literals from the start, as the S1 note says, would have saved one round.
+- S3: few turns; the most went to deciding how to count the backend list without upstream on the PC (per-node
+  vs per-device entries); a plan line saying what one Goggles 2 looks like in upstream's backend list would have
+  settled it at once.

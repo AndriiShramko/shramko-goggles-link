@@ -116,9 +116,17 @@ class FrameTooLarge(BridgeError):
     """Frames over MAX_FRAME_BYTES kept coming (hard safety rule 2)."""
 
 
-class IdentityRefused(BridgeError):
-    """The device named another model, or gave no valid identity reply PROBE_ATTEMPTS times: the run stops,
-    nothing more is sent, and the factory refuses every later open (not retried)."""
+class Refused(BridgeError):
+    """The run stops, nothing more is sent, and the factory refuses every later open (not retried)."""
+
+
+class IdentityRefused(Refused):
+    """The device named another model, or gave no valid identity reply PROBE_ATTEMPTS times."""
+
+
+class DeviceRefused(Refused):
+    """More than one DJI device on USB, or the one device is not the launcher's pick (D5): refused before any
+    write, checked at every open."""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -635,73 +643,44 @@ class Reporter:
         self.summary['errors'].append(str(row.get('message')))
 
 
-def port_number(port):
-    """The port number in a PnP location such as 'Port_#0003.Hub_#0002', or None."""
-    m = re.search(r'port_#(\d+)', port or '', re.IGNORECASE)
-    return int(m.group(1)) if m else None
+DJI_USB_ID = (0x2CA3, 0x0020)                     # the VID:PID upstream's backend enumerates
+CONTROL_INTERFACE = (4, 0xFF, 0x43, 0x01)         # MI_04: number, class, subclass, protocol
 
 
-def location_fields(location):
-    """The numeric fields of the DJI driver's per-node location string ('0007.0000.0003.003.000...')."""
-    return [int(f) for f in (location or '').split('.') if f.isdigit()]
+def is_control_node(node):
+    """True when one node of upstream's backend list is a 2ca3:0020 control interface MI_04 (ff/43/01).
+
+    Reads the descriptors PyUSB already holds; no string descriptor, no transfer. A 2ca3:0020 node whose
+    descriptors cannot be read counts as a control node (doubt refuses, D5)."""
+    if (getattr(node, 'idVendor', None), getattr(node, 'idProduct', None)) != DJI_USB_ID:
+        return False
+    try:
+        return any((i.bInterfaceNumber, i.bInterfaceClass, i.bInterfaceSubClass, i.bInterfaceProtocol)
+                   == CONTROL_INTERFACE for cfg in node for i in cfg)
+    except Exception:  # noqa: BLE001 - unreadable descriptor: counted
+        return True
 
 
-def device_selector(up, bus_name, port, strict, product_of, location_of):
-    """select_control_device that first keeps only the chosen device's nodes.
-
-    With one DJI device on USB (`strict` False) every node passes: winpnp.pick_device already chose that
-    device from PnP data, and goggles-bridge picks its MI_04 by descriptor. With several DJI devices
-    (`strict`) a node is kept when its USB product string is the chosen PnP bus name (Goggles 3 report
-    'Goggles3-<serial>' on every node), or when the DJI driver's location string of the node names the
-    chosen PnP port (Goggles 2 / Integra nodes all report 'BULK Interface' as product, and one location per
-    device). Kept nodes from more than one location are never guessed at: BridgeError asks to unplug the
-    other device. Nothing here opens an endpoint; strings and descriptors are read only."""
+def device_selector(up):
+    """select_control_device that refuses (DeviceRefused) when upstream's backend list holds more than one
+    2ca3:0020 MI_04 node; with one, the list goes to upstream's own selector unchanged. Nothing is opened."""
     base = up.usb.select_control_device
-    want_name = (bus_name or '').strip().lower()
-    want_port = port_number(port)
 
     def select(devices):
         devices = list(devices)
-        if not strict:
-            return base(devices)
-        kept, locations = [], set()
-        for dev in devices:
-            got = (product_of(dev) or '').strip().lower()
-            location = location_of(dev) or ''
-            by_name = bool(got and want_name and got == want_name)
-            by_port = want_port is not None and want_port in location_fields(location)[1:]
-            if by_name or by_port:
-                kept.append(dev)
-                locations.add(location)
-        if len(locations) > 1:
-            raise BridgeError('Several DJI devices on USB look alike to the DJI driver (%s). Unplug the other '
-                              'DJI device (or switch it off) and run again.' % ', '.join(sorted(locations)))
-        return base(kept)
+        n = sum(1 for d in devices if is_control_node(d))
+        if n > 1:
+            raise DeviceRefused(two_devices_text('%d control interfaces of DJI devices on the DJI driver' % n))
+        return base(devices)
     return select
 
 
-def _product_of(dev):
-    import usb.util
-    try:
-        return usb.util.get_string(dev, dev.iProduct) if dev.iProduct else None
-    except Exception:  # noqa: BLE001 - unreadable name: the selector decides
-        return None
-
-
-def _location_of(dev):
-    """The DJI driver's location field of a PyUSB device over goggles-bridge's backend, or ''."""
-    raw = getattr(getattr(dev, '_ctx', None), 'dev', None)
-    location = getattr(raw, 'location', None)
-    if isinstance(location, (bytes, bytearray)):
-        return bytes(location).split(b'\0', 1)[0].decode('ascii', errors='replace')
-    return str(location or '')
-
-
-def control_opener(up, bus_name, port, strict, write_size=16384):
-    """dll -> upstream ControlUsb of the chosen device only (nothing is written by opening)."""
+def control_opener(up, write_size=16384):
+    """dll -> upstream ControlUsb, refused when the backend shows more than one DJI control interface
+    (nothing is written by opening)."""
     def open_inner(dll):
         real = up.usb.select_control_device
-        up.usb.select_control_device = device_selector(up, bus_name, port, strict, _product_of, _location_of)
+        up.usb.select_control_device = device_selector(up)
         try:
             return up.usb.ControlUsb(dll, write_size=write_size)
         finally:
@@ -709,30 +688,67 @@ def control_opener(up, bus_name, port, strict, write_size=16384):
     return open_inner
 
 
-def transport_factory(up, bus_name, port, strict, on_event, write_size=16384, *, open_inner=None,
+def two_devices_text(what):
+    return ('More than one DJI device is on USB (%s). Unplug the other DJI device (or switch it off) and run '
+            'again.\n  Nothing was sent to them.' % what)
+
+
+def check_one_device(pnp, bus_name, port):
+    """The one-device rule (D5) from PnP data: `pnp()` lists the DJI devices (winpnp.dji_devices). None when
+    exactly one is there and it is the launcher's pick (same bus name and port); False when none is there
+    (gone, no attempt); DeviceRefused when there are more, or the one is another device. Sends nothing."""
+    devices = list(pnp() or [])
+    if not devices:
+        return False
+    if len(devices) > 1:
+        raise DeviceRefused(two_devices_text(', '.join(str(d.get('bus_name') or d.get('instance_id') or '?')
+                                                       for d in devices)))
+    got = devices[0]
+
+    def norm(text):
+        return (text or '').strip().lower()
+    if (norm(got.get('bus_name')), norm(got.get('port'))) != (norm(bus_name), norm(port)):
+        raise DeviceRefused('Another DJI device is on USB now ("%s" at %s, not "%s" at %s). Run again with the '
+                            'goggles only.\n  Nothing was sent to it.'
+                            % (got.get('bus_name') or '', got.get('port') or '', bus_name or '', port or ''))
+    return None
+
+
+def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, open_inner=None,
                       clock=time.monotonic):
     """BridgeEngine transport_factory: the chosen device only, behind GuardedTransport, after the identity probe.
 
-    Every call opens the device (`open_inner(dll)`, default the upstream ControlUsb of the chosen device), wraps it
-    in a stage-1 GuardedTransport and probes the identity. Only an exact ZV900 / ZV901 reply opens stage 2 and
-    returns the transport to the engine. A reply naming another model raises IdentityRefused at once; no valid
-    reply raises the upstream UsbTransportError (the engine retries after its delay) until PROBE_ATTEMPTS
-    failed probes, then IdentityRefused. The inner transport is closed on every failed probe. Failed probes are
-    counted in this closure across reconnects and never reset; an open that fails before the write does not
-    count; once refused, every later call raises IdentityRefused without opening anything.
-    factory.state: failed (int), refused (message or None), identity (the last accepted Identity)."""
-    open_inner = open_inner or control_opener(up, bus_name, port, strict, write_size)
+    Every call first checks the one-device rule from PnP data (`pnp`, winpnp.dji_devices): more than one DJI
+    device, or one that is not the launcher's pick (`bus_name`, `port`), raises DeviceRefused before anything
+    is opened; none raises the upstream UsbTransportError (no attempt counted). Then it opens the device
+    (`open_inner(dll)`, default control_opener: upstream ControlUsb, refused with more than one DJI control
+    interface in the backend list), wraps it in a stage-1 GuardedTransport and probes the identity. Only an
+    exact ZV900 / ZV901 reply opens stage 2 and returns the transport to the engine. A reply naming another
+    model raises IdentityRefused at once; no valid reply raises the upstream UsbTransportError (the engine
+    retries after its delay) until PROBE_ATTEMPTS failed probes, then IdentityRefused. The inner transport is
+    closed on every failed probe. Failed probes are counted in this closure across reconnects and never
+    reset; an open that fails before the write does not count; once refused, every later call raises the same
+    Refused type without opening anything.
+    factory.state: failed (int), refused (message or None), refused_as (the Refused type), identity (the last
+    accepted Identity)."""
+    open_inner = open_inner or control_opener(up, write_size)
     retry = getattr(getattr(up, 'usb', None), 'UsbTransportError', BridgeError)
-    state = dict(failed=0, refused=None, identity=None)
+    state = dict(failed=0, refused=None, refused_as=IdentityRefused, identity=None)
 
-    def refuse(message):
-        state['refused'] = message
-        raise IdentityRefused(message)
+    def refuse(message, kind=IdentityRefused):
+        state['refused'], state['refused_as'] = message, kind
+        raise kind(message)
 
     def factory(dll):
         if state['refused']:
-            raise IdentityRefused(state['refused'])
-        guarded = GuardedTransport(open_inner(dll), on_event)
+            raise state['refused_as'](state['refused'])
+        try:
+            if check_one_device(pnp, bus_name, port) is False:
+                raise retry('no DJI device on USB')       # gone: no attempt, the engine waits and retries
+            inner = open_inner(dll)
+        except DeviceRefused as e:
+            refuse(str(e), DeviceRefused)
+        guarded = GuardedTransport(inner, on_event)
         try:
             found = probe_identity(guarded, PROBE_SEQ + state['failed'], clock=clock)
         except BaseException as e:
@@ -778,7 +794,7 @@ def run_probe(open_inner, dll, say, *, clock=time.monotonic):
     return dict(identity=found.text if found else None, verdict=verdict)
 
 
-def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=None, strict=False,
+def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=None, pnp=None,
                remember_device=None, transport=None, process_factory=None, dll=None, up=None):
     """Stream to one PnP-chosen device on the bridge path until Ctrl+C, --bridge-seconds or a fatal error.
 
@@ -786,18 +802,30 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     device link) and `process_factory` the run is simulated and the PC prerequisites are not checked; the fake
     link still goes through GuardedTransport and the identity probe. With PROBE_FLAG only the probe runs
     (run_probe) and the engine is never built. Returns the Reporter summary (the probe result with PROBE_FLAG).
+    `pnp` lists the DJI devices from PnP data (default winpnp.dji_devices; simulated: `dev` alone); the
+    one-device rule is checked with it before every open (D5).
     Raises BridgeError (the window text) when the run cannot start or had to stop; IdentityRefused when the
-    device did not name itself as Goggles 2 / Integra."""
+    device did not name itself as Goggles 2 / Integra; DeviceRefused when more than one DJI device is on USB or
+    the one there is not `dev`."""
     opts = parse_options(argv)
     up = up or load_upstream()
     simulated = transport is not None
+    if pnp is None:
+        if simulated:
+            pnp = lambda: [dev]  # noqa: E731 - the simulated device alone
+        else:
+            import winpnp
+            pnp = winpnp.dji_devices
     if not simulated:
         problem = driver_problem(dev, dll)
         if problem:
             raise BridgeError(problem)
         dll = dll or up.usb.find_dll()
-    open_inner = transport or control_opener(up, dev.get('bus_name') or '', dev.get('port') or '', strict)
+    bus_name, port = dev.get('bus_name') or '', dev.get('port') or ''
+    open_inner = transport or control_opener(up)
     if opts['probe']:
+        if check_one_device(pnp, bus_name, port) is False:
+            raise BridgeError('No DJI device on USB any more. Nothing was sent.')
         return run_probe(open_inner, dll or 'simulated.dll', say)
     if not simulated:
         ffmpeg = ffmpeg or find_ffmpeg()
@@ -813,13 +841,13 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     while log_path.exists():
         k += 1
         log_path = log_dir / (time.strftime('bridge-%Y%m%d-%H%M%S') + '-%d.jsonl' % k)
-    factory = transport_factory(up, dev.get('bus_name') or '', dev.get('port') or '', strict,
-                                lambda event, **fields: reporter(dict(event=event, **fields)), open_inner=open_inner)
+    factory = transport_factory(up, bus_name, port, lambda event, **fields: reporter(dict(event=event, **fields)),
+                                pnp=pnp, open_inner=open_inner)
 
     def engine_factory(dll):
         try:
             return factory(dll)
-        except IdentityRefused:
+        except Refused:
             stop.set()                    # also if the engine caught it: its loop ends, nothing more is opened
             raise
     kw = dict(on_event=reporter, stop_event=stop, duration=opts['seconds'], reconnect=not opts['once'],
@@ -845,7 +873,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     except KeyboardInterrupt:
         stop.set()
         say('\nStopped. The goggles go back to their Virtual Flight screen by themselves.')
-    except IdentityRefused:
+    except Refused:
         raise
     except FrameTooLarge as e:
         raise BridgeError(str(e)) from None
@@ -858,5 +886,5 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     finally:
         stop.set()
     if factory.state['refused']:          # the engine swallowed the refusal: the run still ends with it
-        raise IdentityRefused(factory.state['refused'])
+        raise factory.state['refused_as'](factory.state['refused'])
     return reporter.summary
