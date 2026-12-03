@@ -159,10 +159,10 @@ def test_open_failing_before_the_write_does_not_count():
     up, opened = fake_up([])
     calls = []
 
-    def busy(dll, write_size=16384):
+    def gone(dll, write_size=16384):       # a busy claim stops at once instead (D17, tests/test_bridge_launcher.py)
         calls.append(dll)
-        raise FakeUsbError('busy')
-    up.usb.ControlUsb = busy
+        raise FakeUsbError('no DJI control interface found')
+    up.usb.ControlUsb = gone
     factory = make_factory(up)
     for _ in range(5):
         with pytest.raises(FakeUsbError):

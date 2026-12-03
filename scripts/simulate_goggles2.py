@@ -32,6 +32,7 @@ and the script exits 1 when a scene fails.
 Part of Shramko Goggles Link (AGPL-3.0-or-later). goggles-bridge is GPL-3.0 (THIRD_PARTY.md).
 """
 import queue
+import struct
 import sys
 import tempfile
 import threading
@@ -151,15 +152,35 @@ class FakeLink:
         self.close()
 
 
+def avi_chunk(fourcc, data):
+    """One RIFF chunk: fourcc, little-endian size, data, a pad byte to an even length."""
+    return fourcc + struct.pack('<I', len(data)) + data + (b'\0' if len(data) % 2 else b'')
+
+
+def avi_list(kind, body):
+    return b'LIST' + struct.pack('<I', 4 + len(body)) + kind + body
+
+
+def avi_header(width=1920, height=1080, fps=60):
+    """The start of a nonseekable single-stream H.264 AVI as FFmpeg writes it to a pipe (RIFF and movi sizes
+    unknown, 0). Our own fixture: the upstream tests folder is no longer put on sys.path (t4-c S4).
+    Not checked against goggles-bridge's AVI reader on this PC (never run here)."""
+    avih = struct.pack('<14I', 1_000_000 // fps, 0, 0, 0x10, 0, 0, 1, 0, width, height, 0, 0, 0, 0)
+    strh = (b'vids' + b'H264' + struct.pack('<IHHIIIIIIII', 0, 0, 0, 0, 1, fps, 0, 0, 0, 0xFFFFFFFF, 0)
+            + struct.pack('<4h', 0, 0, width, height))
+    strf = struct.pack('<IiiHH4sIiiII', 40, width, height, 1, 24, b'H264', width * height * 3, 0, 0, 0, 0)
+    hdrl = avi_list(b'hdrl', avi_chunk(b'avih', avih) + avi_list(b'strl', avi_chunk(b'strh', strh)
+                                                                    + avi_chunk(b'strf', strf)))
+    return b'RIFF' + struct.pack('<I', 0) + b'AVI ' + hdrl + b'LIST' + struct.pack('<I', 0) + b'movi'
+
+
 class FakeEncoderOutput:
     """FFmpeg's stdout: a nonseekable single-stream AVI with one picture every 1/fps seconds."""
 
     def __init__(self, stopped, frame_bytes, fps=60):
-        sys.path.insert(0, str(bridge.upstream_root() / 'tests'))
-        import avi_fixture
         self.stopped, self.fps, self.frame_bytes = stopped, fps, frame_bytes
-        self.header = avi_fixture.header()
-        self.chunk = avi_fixture.chunk
+        self.header = avi_header(fps=fps)
+        self.chunk = avi_chunk
         self.n = 0
 
     def picture(self):

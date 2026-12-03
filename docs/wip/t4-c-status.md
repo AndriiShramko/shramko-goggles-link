@@ -72,7 +72,34 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
   (the file is new). Not verified here: the real goggles-bridge loading through the finder (needs_upstream, CI
   only, D18; `mac_capture.helper_path` and other `__file__` uses get the real path as `__file__`); PyUSB is in the
   user site of this PC, the tests use a fake PyUSB only.
-- [ ] S4 launcher side (Assistant, update check, selfcheck, console close, ffmpeg), NEG
+- [x] S4 launcher side (Assistant, update check, selfcheck, console close, ffmpeg), NEG: launcher
+  `check_argv` accepts `BRIDGE_ONLY_FLAGS` (`--bridge-probe`, = `bridge.BRIDGE_FLAGS`) only with the flag;
+  `bridge_frozen_stop()` (Fatal with `FROZEN_TEXT`) runs first in `bridge_path` and in `main` before the start
+  notice and the update check; `bridge_path` never calls `close_dji_assistant` (one line if
+  `dji_assistant_processes()` lists one, no sleep); `main`: update check once per start (m1),
+  `selfcheck(bridge=BRIDGE_FLAG in argv)`, the bridge lines only with the flag (m2). Bridge module: `BusyClaim(Refused)`,
+  `BUSY_TEXT` (D17), `is_busy_claim` (errno EBUSY, libusb -6, "busy"/"in use", through `__cause__`/`__context__`),
+  `control_opener` maps a busy `ControlUsb` to BusyClaim, the factory refuses every `Refused` from the open for good
+  with no attempt counted; `install_console_close` (SetConsoleCtrlHandler: close, log-off, shutdown, Ctrl+Break;
+  Ctrl+C left to KeyboardInterrupt) and `run_bridge(console_close=)`: the handler sets `stop` and waits up to
+  `CLOSE_WAIT_S` 3 s for the engine (no-op when simulated); `find_ffmpeg` walks the absolute PATH folders and
+  winget's links, no `shutil.which` (import removed). Simulator: upstream `tests` no longer on `sys.path`; own
+  `avi_header`/`avi_chunk` replace upstream's `avi_fixture`. `tests/test_bridge_launcher.py` 17 passed; NEG OK on
+  `ccbed7c` (16 failed) and on `63ac2a2` (15 failed); guards without NEG (pass on `63ac2a2`):
+  `test_update_check_runs_once_on_the_bridge_path`, `test_other_open_errors_stay_retryable`.
+  `tests/test_bridge_*.py` 145 passed, 5 skipped; with the launcher tests (`test_launcher_131`, `test_buttons_flag`,
+  `test_device_profiles`, `test_goggles_name`, `test_notices`, `test_ep_protocol`, `test_flvdemux`,
+  `test_idle_dim`) 253 passed, 5 skipped; ruff clean on the 5 touched files. Old test changed:
+  `test_bridge_probe.py::test_open_failing_before_the_write_does_not_count` (its fake raised 'busy', which now
+  stops at once by D17; it raises a non-busy open error now). Selfcheck "same lines as the parent main": the test
+  compares with the lines written out from `d6a67c0`'s `selfcheck` under the same fakes (the function differs
+  from `d6a67c0` only by the bridge block, `git diff d6a67c0 ccbed7c`), Windows only (skipped elsewhere).
+  Not verified here: what upstream `ControlUsb` raises on a busy claim through the real libusb0 driver (errno 16
+  from PyUSB's libusb0 backend is assumed; text match as a second line); that upstream's engine ends and stops
+  its ffmpeg within 3 s of `stop_event` (no upstream on this PC); the real console handler (never installed in a
+  test: the tests pass a fake installer); the simulator's own AVI header against upstream's AVI reader
+  (simulator never run here); that `bridge_goggles2` is importable in the frozen bundle (if not, the flag in a
+  frozen build ends with an ImportError instead of FROZEN_TEXT; spec untouched by D14).
 - [ ] S6 user texts, docs, licence note
 - [ ] Review: reviewer and device-safety adversary SHIP
 - [ ] Author's live run of `intake/pr-73` read (lead)
@@ -115,6 +142,12 @@ Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchest
   file); `load_upstream` now needs PyUSB importable (D13), CI's needs_upstream job must have it.
   `C:/dev/ggl-wt/untrusted/goggles-bridge-pin/` (the pinned clone, data only) can be deleted or kept for review.
 
+- S4 to S6: texts `BUSY_TEXT` and the "DJI Assistant 2 is open; it may hold the goggles..." line of `bridge_path`;
+  `usage` does not list `--bridge-probe` yet (S6 owns `usage`).
+- S4 to the lead: the simulator still runs the real goggles-bridge engine (by design), but no longer needs the
+  upstream `tests` folder; the frozen-bundle import of `bridge_goggles2` should be checked with `--selfcheck`
+  of the built file once.
+
 ## Cost notes
 
 - S0 (lead): one merge without conflicts and one pytest run.
@@ -125,3 +158,4 @@ Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchest
   vs per-device entries); a plan line saying what one Goggles 2 looks like in upstream's backend list would have
   settled it at once.
 - S5: few turns; the most went to the PyUSB question (not in requirements, but present in the user site, so a 'missing' test first passed); a plan line on where PyUSB comes from in source runs and CRLF in a Windows checkout would have saved two rounds.
+- S4: few turns; the most went to reading the launcher and bridge slices and to writing fakes for main/selfcheck; a plan line with the upstream busy-claim exception type (errno, class) would have removed the only guess.

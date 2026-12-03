@@ -27,13 +27,13 @@ No head tracking on this path: Virtual Flight sends no pose to the PC.
 Part of Shramko Goggles Link, AGPL-3.0-or-later.
 """
 import collections
+import errno
 import hashlib
 import importlib.abc
 import importlib.machinery
 import importlib.util
 import os
 import re
-import shutil
 import struct
 import sys
 import threading
@@ -136,6 +136,30 @@ class IdentityRefused(Refused):
 class DeviceRefused(Refused):
     """More than one DJI device on USB, or the one device is not the launcher's pick (D5): refused before any
     write, checked at every open."""
+
+
+class BusyClaim(Refused):
+    """Another program (most likely DJI Assistant 2) holds interface 4: the run stops with BUSY_TEXT (D17), no
+    waiting loop, no attempt counted, nothing written."""
+
+
+BUSY_TEXT = ("Another program holds the goggles' USB link, most likely DJI Assistant 2. Close DJI Assistant 2, "
+             'then start again.\n  Nothing was sent to the goggles.')
+LIBUSB_ERROR_BUSY = -6                            # libusb1 code; libusb0 through PyUSB gives errno EBUSY (16)
+
+
+def is_busy_claim(exc):
+    """True when `exc` (or an exception it was raised from) is a busy claim of the USB interface: errno EBUSY,
+    the libusb busy code, or a message saying busy / in use. Not verified against the real libusb0 driver."""
+    seen = 0
+    while exc is not None and seen < 8:
+        if getattr(exc, 'errno', None) == errno.EBUSY or getattr(exc, 'backend_error_code', None) == LIBUSB_ERROR_BUSY:
+            return True
+        text = str(exc).lower()
+        if 'busy' in text or 'in use' in text:
+            return True
+        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    return False
 
 
 # ---------------------------------------------------------------------------------------------
@@ -520,14 +544,24 @@ def upstream_commit(root=None):
 
 
 def find_ffmpeg():
-    """FFmpeg for this path: SHRAMKO_FFMPEG, GOGGLES_FFMPEG, PATH, or winget's links folder; else None."""
+    """FFmpeg for this path: SHRAMKO_FFMPEG, GOGGLES_FFMPEG, the absolute folders of PATH in order, or winget's
+    links folder; else None. No shutil.which: on Windows it looks in the current folder first (m5), and a
+    relative PATH entry ('.', '') is skipped for the same reason."""
     for env in ('SHRAMKO_FFMPEG', 'GOGGLES_FFMPEG'):
         p = os.environ.get(env, '')
         if p and Path(p).is_file():
             return str(Path(p))
-    links = Path(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'WinGet', 'Links')
-    found = shutil.which('ffmpeg') or shutil.which('ffmpeg', path=str(links))
-    return str(Path(found)) if found else None
+    folders = os.environ.get('PATH', '').split(os.pathsep)
+    folders.append(str(Path(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'WinGet', 'Links')))
+    name = 'ffmpeg.exe' if os.name == 'nt' else 'ffmpeg'
+    for folder in folders:
+        folder = folder.strip().strip('"')
+        if not folder or not os.path.isabs(folder):
+            continue
+        p = Path(folder) / name
+        if p.is_file():
+            return str(p)
+    return None
 
 
 def parse_options(argv):
@@ -800,12 +834,18 @@ def device_selector(up):
 
 def control_opener(up, write_size=16384):
     """dll -> upstream ControlUsb, refused when the backend shows more than one DJI control interface
-    (nothing is written by opening)."""
+    (nothing is written by opening); a busy claim of interface 4 raises BusyClaim (D17)."""
     def open_inner(dll):
         real = up.usb.select_control_device
         up.usb.select_control_device = device_selector(up)
         try:
             return up.usb.ControlUsb(dll, write_size=write_size)
+        except Refused:
+            raise
+        except Exception as e:
+            if is_busy_claim(e):
+                raise BusyClaim(BUSY_TEXT) from e
+            raise
         finally:
             up.usb.select_control_device = real
     return open_inner
@@ -869,8 +909,8 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
             if check_one_device(pnp, bus_name, port) is False:
                 raise retry('no DJI device on USB')       # gone: no attempt, the engine waits and retries
             inner = open_inner(dll)
-        except DeviceRefused as e:
-            refuse(str(e), DeviceRefused)
+        except Refused as e:              # DeviceRefused, BusyClaim: before any write, no attempt counted
+            refuse(str(e), type(e))
         guarded = GuardedTransport(inner, on_event)
         try:
             found = probe_identity(guarded, PROBE_SEQ + state['failed'], clock=clock)
@@ -917,8 +957,45 @@ def run_probe(open_inner, dll, say, *, clock=time.monotonic):
     return dict(identity=found.text if found else None, verdict=verdict)
 
 
+CLOSE_EVENTS = {1: 'Ctrl+Break', 2: 'the window was closed', 5: 'Windows log-off', 6: 'Windows shutdown'}
+CLOSE_WAIT_S = 3.0                                # Windows ends the process about 5 s after a close event
+_KEEP = []                                        # installed ctypes callbacks stay referenced
+
+
+def install_console_close(on_close, log_only=lambda text: None):
+    """Windows: call on_close(event name) on window close, log-off, shutdown or Ctrl+Break (Ctrl+C is left to
+    KeyboardInterrupt). Returns remove(). Elsewhere, or when it cannot be installed, a no-op remove."""
+    if os.name != 'nt':
+        return lambda: None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+
+        def handler(event):
+            if event not in CLOSE_EVENTS:
+                return False
+            on_close(CLOSE_EVENTS[event])
+            return True
+        cb = proto(handler)
+        if not ctypes.windll.kernel32.SetConsoleCtrlHandler(cb, True):
+            return lambda: None
+        _KEEP.append(cb)
+    except Exception as e:  # noqa: BLE001
+        log_only('bridge path: console close handler not installed (%s)' % e)
+        return lambda: None
+
+    def remove():
+        try:
+            ctypes.windll.kernel32.SetConsoleCtrlHandler(cb, False)
+        finally:
+            if cb in _KEEP:
+                _KEEP.remove(cb)
+    return remove
+
+
 def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=None, pnp=None,
-               remember_device=None, transport=None, process_factory=None, dll=None, up=None):
+               remember_device=None, transport=None, process_factory=None, dll=None, up=None, console_close=None):
     """Stream to one PnP-chosen device on the bridge path until Ctrl+C, --bridge-seconds or a fatal error.
 
     `dev` is a winpnp.dji_devices() entry already dispatched to 'bridge'. With `transport` (dll -> a fake inner
@@ -991,6 +1068,15 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             reporter.remind()
             stop.wait(1.0)
     threading.Thread(target=reminders, daemon=True).start()
+    ended = threading.Event()
+
+    def on_close(event):                  # m4: the engine stops (and ends its ffmpeg) before Windows ends us
+        log_only('bridge path: %s: stopping the engine' % event)
+        stop.set()
+        ended.wait(CLOSE_WAIT_S)
+    if console_close is None:
+        console_close = (lambda on_close: (lambda: None)) if simulated else install_console_close
+    remove_close = console_close(on_close)
     try:
         engine.run()
     except KeyboardInterrupt:
@@ -1008,6 +1094,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         raise BridgeError(str(e)) from None
     finally:
         stop.set()
+        ended.set()
+        remove_close()
     if factory.state['refused']:          # the engine swallowed the refusal: the run still ends with it
         raise factory.state['refused_as'](factory.state['refused'])
     return reporter.summary

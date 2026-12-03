@@ -165,18 +165,21 @@ VALUE_FLAGS = {'--goggles'}
 STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes',
                    '--x264-threads')      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
 BRIDGE_PREFIXES = ('--bridge-bitrate-mbps', '--bridge-seconds')   # bridge path only, accepted only with BRIDGE_FLAG
+BRIDGE_ONLY_FLAGS = {'--bridge-probe'}  # = bridge_goggles2.BRIDGE_FLAGS; accepted only with BRIDGE_FLAG
 
 
 def check_argv(argv):
     """Return the first argument this launcher does not know, or None."""
-    prefixes = STREAM_PREFIXES + (BRIDGE_PREFIXES if BRIDGE_FLAG in argv else ())
+    bridge = BRIDGE_FLAG in argv
+    prefixes = STREAM_PREFIXES + (BRIDGE_PREFIXES if bridge else ())
+    flags = FLAGS | (BRIDGE_ONLY_FLAGS if bridge else set())
     k = 0
     while k < len(argv):
         a = argv[k]
         if a in VALUE_FLAGS:
             k += 2
             continue
-        if a not in FLAGS and not (a.startswith(prefixes) and '=' in a):
+        if a not in flags and not (a.startswith(prefixes) and '=' in a):
             return a
         k += 1
     return None
@@ -291,8 +294,9 @@ def show_start_notice():
 
 # ---------------------------------------------------------------------------------------------
 
-def selfcheck():
-    """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1."""
+def selfcheck(bridge=False):
+    """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1. The Goggles 2 / Integra lines
+    only with bridge=True (--experimental-bridge): without the flag the lines are those of 1.3.2 (m2)."""
     ok = True
     import eyepiece_pc
     import deploy_goggles3 as deploy
@@ -336,6 +340,8 @@ def selfcheck():
             model = device_profiles.lookup(d['code']).name if d['code'] else verdicts.get(d['verdict'], d['verdict'])
             print(f"INFO  DJI device {d['bus_name'] or '(no name)'} ({d['instance_id']}) "
                   f"port {d['port'] or '?'}: interfaces {layout} -> {model}")
+            if not bridge:
+                continue
             try:
                 import bridge_goggles2
                 for line in bridge_goggles2.selfcheck_lines(d):      # PnP data and files only
@@ -646,13 +652,23 @@ def adb_wait_text(adb, winpnp):
     return '\n'.join(lines)
 
 
+def bridge_frozen_stop():
+    """--experimental-bridge in a frozen build (D7): Fatal with bridge_goggles2.FROZEN_TEXT, nothing else done."""
+    import bridge_goggles2 as bridge
+    if bridge._paths.frozen():
+        log_only('bridge path: not available in this build')
+        raise Fatal(bridge.FROZEN_TEXT)
+
+
 def bridge_path(argv):
     """--experimental-bridge (t4-a): choose the path from PnP data before any packet, then run the bridge.
 
     True when this call handled the device: the Goggles 2 / Integra stream ran (orchestrator/bridge_goggles2.py),
     or the device was refused with Fatal. False when the device on USB is a Goggles 3 (or one PnP cannot
     classify): the caller continues with the 1.3.1 path, which stays as it is. Without the flag this is never
-    called. The bridge path never binds a driver and sends only heartbeat, identity, simulator mode, video."""
+    called. The bridge path never binds a driver and sends only heartbeat, identity, simulator mode, video.
+    It never closes or ends DJI Assistant 2 (D6): a running one gets one line; a busy claim stops the run (D17)."""
+    bridge_frozen_stop()                 # frozen build: the "not available" text at once, before anything else
     import bridge_goggles2 as bridge
     import device_profiles
     import winpnp
@@ -671,12 +687,15 @@ def bridge_path(argv):
         if dev['code']:
             remember_device(device_profiles.lookup(dev['code']).name)       # contract 6, hook 2
         raise Fatal(not_goggles3_text(dev['bus_name'], dev['code']))
-    procs = winpnp.dji_assistant_processes()
-    if procs:                            # it holds the goggles' USB interface (as the Goggles 3 path does)
-        say('DJI Assistant 2 is open and keeps the goggles to itself. Closing it...')
-        closed, left = winpnp.close_dji_assistant()
-        log_only('closed %d DJI Assistant process(es), %d left' % (closed, left))
-        time.sleep(2.0)
+    try:
+        procs = winpnp.dji_assistant_processes()       # read only: never closed or ended on this path (D6)
+    except Exception as e:  # noqa: BLE001
+        procs = []
+        log_only('DJI Assistant 2 check failed: %r' % e)
+    if procs:
+        say('DJI Assistant 2 is open; it may hold the goggles. If the run stops with "Close DJI Assistant 2", '
+            'close it and start again.')
+        log_only('DJI Assistant 2 running: %d process(es), left open' % len(procs))
     ffmpeg = None
     try:
         import eyepiece_pc
@@ -967,12 +986,13 @@ def main():
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
-        raise SystemExit(selfcheck())
+        raise SystemExit(selfcheck(bridge=BRIDGE_FLAG in argv))
 
     notice_shown = False
     if BRIDGE_FLAG in argv and os.name == 'nt' and '--scan-report' not in argv and '--uninstall' not in argv:
+        bridge_frozen_stop()             # frozen build: the "not available" text at once, no notice, no wait
         show_start_notice()              # printed before any packet or write to goggles; asks nothing
-        notice_shown = True
+        notice_shown = True              # also: the update check below already ran (m1: once per start)
         update_check_at_start(argv)      # contract 6, hook 1: a stream start
         if bridge_path(argv):            # Goggles 2 / Integra: streamed on the bridge path (or refused)
             return
@@ -983,7 +1003,7 @@ def main():
 
     if not notice_shown:
         show_start_notice()              # printed before any packet or write to goggles; asks nothing
-    if '--scan-report' not in argv and '--uninstall' not in argv:
+    if not notice_shown and '--scan-report' not in argv and '--uninstall' not in argv:
         update_check_at_start(argv)      # contract 6, hook 1: plain stream start only
     if os.name == 'nt':
         try:
