@@ -811,3 +811,152 @@ def queue_flush_async(**kw) -> threading.Thread:
     t = threading.Thread(target=queue_flush, kwargs=kw, name='feedback-queue', daemon=True)
     t.start()
     return t
+
+
+# ---------------------------------------------------------------------------------------------
+# d2: end-state reads from the goggles for group 3 (ADV-19 B3, M1-M5). Read-only, after the stop only.
+# ---------------------------------------------------------------------------------------------
+
+WD_STATE_PATH = '/data/local/tmp/natartos_watchdog.state'    # == deploy_goggles3.WD_STATE (tested)
+WD_LOG_PATH = '/data/local/tmp/natartos_watchdog.log'        # == deploy_goggles3.WD_LOG (tested)
+READ_TIMEOUT_S = 10          # each read
+READ_BUDGET_S = 30           # one monotonic deadline for get-state and the whole set
+GET_STATE_TIMEOUT_S = 3
+WD_LINE_MAX = 1000
+AVC_KEEP = 50
+# The fixed set, in this order; nothing else is ever sent by end_state. No redirection, no pipe, no write.
+READ_COMMANDS = (
+    'cat ' + WD_STATE_PATH,
+    'getprop ro.product.device',
+    'getprop init.svc.dji_glasses',
+    'tail -n 200 ' + WD_LOG_PATH,
+    'pidof eyepiece_bridge dji_glasses',
+    'cat /proc/uptime',
+    'getenforce',
+    'id',
+    'cat /proc/self/attr/current',
+    'ls -ld /data/local /data/local/tmp',
+    'mount',
+    'df /vendor /data',
+    'dmesg',
+)
+WATCHDOG_ONLY = (READ_COMMANDS[0], READ_COMMANDS[3])       # while the watchdog is `watching`/`acting`
+WD_STATES = ('watching', 'acting', 'done', 'blocked')
+_KEY = {READ_COMMANDS[1]: 'device', READ_COMMANDS[2]: 'svcDjiGlasses', READ_COMMANDS[4]: 'pids',
+        READ_COMMANDS[5]: 'uptime', READ_COMMANDS[6]: 'selinux', READ_COMMANDS[7]: 'id', READ_COMMANDS[8]: 'context'}
+_OUR_PATHS = ('/data/local/tmp', '/vendor/natartos')
+_AVC_VAL = re.compile(r'\b(name|path)=("[^"]*"|\S+)')
+_AVC_DEV = re.compile(r'\bdev=("[^"]*"|\S+)')
+
+
+def adb_server_running(port=None, timeout: float = 0.5) -> bool:
+    """True when an adb server already listens; a plain TCP connect, so no adb client (which would start one)."""
+    try:
+        port = int(port or os.environ.get('ANDROID_ADB_SERVER_PORT') or 5037)
+    except ValueError:
+        return False
+    try:
+        with socket.create_connection(('127.0.0.1', port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _avc_line(line: str) -> str:
+    def val(m):
+        v = m.group(2).strip('"')
+        ours = v.startswith(_OUR_PATHS) or (m.group(1) == 'name' and v.startswith(('natartos', 'eyepiece')))
+        return m.group(0) if ours else '%s=<path>' % m.group(1)
+    return _AVC_DEV.sub('dev=<dev>', _AVC_VAL.sub(val, line))[:LINE_MAX]
+
+
+def _vendor_mount(out: str) -> list:
+    keep = []
+    for ln in out.splitlines():
+        t = ln.split()
+        point = t[t.index('on') + 1] if 'on' in t[:-1] else (t[1] if len(t) > 1 else '')
+        if point == '/vendor':
+            keep.append(ln.strip()[:LINE_MAX])
+    return keep
+
+
+def _first(out: str, pattern: str = r'[A-Za-z0-9_.,:\- ()=/\[\]]{1,200}') -> str:
+    ln = (out.strip().splitlines() or [''])[0].strip()
+    return ln if re.fullmatch(pattern, ln) else ('<other>' if ln else '')
+
+
+def end_state_filter(raw: dict) -> tuple:
+    """(goggles dict, watchdog lines) from the raw outputs, in memory, before any log, preview or file (ADV-19 M5)."""
+    g = {}
+    if READ_COMMANDS[0] in raw:
+        s = raw[READ_COMMANDS[0]].strip()
+        g['wdState'] = s if s in WD_STATES else ('absent' if (not s or 'No such file' in s) else '<other>')
+    for cmd, key in _KEY.items():
+        if cmd in raw:
+            g[key] = _first(raw[cmd], r'[A-Za-z0-9_.\-]{1,64}' if key in ('device', 'svcDjiGlasses') else
+                            r'[A-Za-z0-9_.,:\- ()=/\[\]]{1,200}')
+    for cmd, key in ((READ_COMMANDS[9], 'ls'), (READ_COMMANDS[11], 'df')):
+        if cmd in raw:
+            g[key] = [ln.strip()[:200] for ln in raw[cmd].splitlines() if ln.strip()][:10]
+    if READ_COMMANDS[10] in raw:
+        g['mount'] = _vendor_mount(raw[READ_COMMANDS[10]])
+    if READ_COMMANDS[12] in raw:
+        g['avc'] = [_avc_line(ln.strip()) for ln in raw[READ_COMMANDS[12]].splitlines() if 'avc:' in ln][-AVC_KEEP:]
+    wd = [ln[:WD_LINE_MAX] for ln in raw.get(READ_COMMANDS[3], '').splitlines()][-200:]
+    return g, wd
+
+
+def end_state(adb, *, phase: str | None = None, server_running=adb_server_running, clock=time.monotonic,
+              on_begin=None) -> dict:
+    """The goggles' end state for group 3. Only when PHASE is `ended` (the launcher sets it after main() returned,
+    so after the checked stop), only when an adb server already runs and this session's transport answers
+    `get-state` = device within 3 s; never starts a server, never service mode, never DUML. Sends only
+    READ_COMMANDS, each with timeout min(10, time left of one 30 s deadline); the first timeout or adb error ends
+    the set. `watching`/`acting` watchdog: only its state and its log tail. Never raises (KeyboardInterrupt aside).
+    Returns {'status', 'sent': [(cmd, timeout)], 'goggles': {...}, 'watchdog': [lines]}."""
+    res = {'status': '', 'sent': [], 'goggles': {}, 'watchdog': []}
+    phase = PHASE if phase is None else phase
+    if phase != 'ended':
+        res['status'] = 'skipped: phase %s' % phase
+        return res
+    if adb is None or not getattr(adb, 'transport', None) or not hasattr(adb, '_run'):
+        res['status'] = 'skipped: no goggles transport in this run'
+        return res
+    try:
+        if not server_running():
+            res['status'] = 'skipped: no adb server runs'
+            return res
+        deadline = clock() + READ_BUDGET_S
+        r = adb._run(['get-state'], timeout=GET_STATE_TIMEOUT_S)
+        if r.returncode != 0 or (r.stdout or '').strip() != 'device':
+            res['status'] = 'skipped: the goggles do not answer'
+            return res
+        if on_begin is not None:
+            on_begin()
+        raw, status = {}, 'read'
+        for cmd in READ_COMMANDS:
+            st = raw.get(READ_COMMANDS[0], '').strip()
+            if cmd not in WATCHDOG_ONLY and READ_COMMANDS[0] in raw and st not in ('done', 'blocked', '') \
+                    and 'No such file' not in st:
+                status = 'read: watchdog %s, its state and log only' % (st if st in WD_STATES else 'unknown')
+                continue
+            left = deadline - clock()
+            if left <= 0:
+                status = 'stopped: 30 s budget'
+                break
+            t = min(READ_TIMEOUT_S, left)
+            t0 = clock()
+            res['sent'].append((cmd, t))
+            out = adb.shell(cmd, timeout=t)
+            if 'adb timed out after' in out or clock() - t0 >= t:
+                status = 'stopped: timeout at %s' % cmd.split()[0]
+                break
+            if out.startswith(('error:', 'adb: ')):
+                status = 'stopped: adb error'
+                break
+            raw[cmd] = out
+        res['goggles'], res['watchdog'] = end_state_filter(raw)
+        res['status'] = status
+    except Exception as e:  # noqa: BLE001
+        res['status'] = 'stopped: %s' % type(e).__name__
+    return res

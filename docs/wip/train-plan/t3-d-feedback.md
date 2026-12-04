@@ -130,7 +130,31 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
     not finish" (`stop_trouble()`, `trouble_reasons`); console text unchanged. `tests/test_feedback_stop_unfinished.py`
     3, NEG OK against af24110 (2 of 3 fail there; the third is the clean control). Live scenario item 7 added.
     Not confirmed on goggles.
-- [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
+- [x] d2. end-state reads from the goggles (after d1a `SHIP`), lead 20. `feedback.end_state(adb)` sends only
+  `READ_COMMANDS` (the ADV-19 M1 tuple verbatim, 13 commands, no `2>&1`, no pipe); refuses unless
+  `PHASE == 'ended'`; needs this session's transport (`adb.transport`), an adb server already listening (plain TCP
+  connect to `ANDROID_ADB_SERVER_PORT`/5037, so no adb client call that could start one) and `get-state` = device
+  (3 s); one 30 s monotonic deadline from before `get-state`, each read `min(10, left)`, the first timeout or
+  `error:` answer ends the set; watchdog `watching`/`acting`/unreadable -> its state and log tail only; filters in
+  memory (`end_state_filter`): `mount` keeps the `/vendor` line, `dmesg` the last 50 `avc:` lines with
+  `name=`/`path=` outside our folders -> `<path>`, `dev=` -> `<dev>`, two `getprop` values must match a short id
+  pattern, watchdog lines <= 1000 chars. Launcher: `FB['adb']` set in `main()`; `goggles_end_state()` in
+  `_run_end` on the main thread after `main()` returned, after run.state is final and BEFORE `_stop_bundled_adb`,
+  only when an offer follows (`offer` and (error exit or trouble)) and never for `SECOND_COPY_RC` (another copy owns
+  the goggles); a clean exit reads nothing and waits for nothing. Console: one line `READS_LINE` only when the reads
+  begin; run log: only the status word and the count. `report_build` puts the reads into G3 `goggles` (+`endState`)
+  and `watchdog`, never for the previous run's report. Decision (worker): reads only when an offer follows, because
+  their only use is the report and a clean exit must stay instant (R20-S1). Tests
+  `tests/test_end_state_commands_read_only.py` 20 (read-only checker with mutation control `touch x`, getprop keys,
+  phases setup/stream = zero calls, mark and R during the run = zero calls, error exit / no server / no transport
+  / offline = no shell call, budget with a fake 9.5 s adb (fake clock) and a scaled real-clock run, hang = one read,
+  refusal ends the set, filters, run() order main -> reads -> kill-server, clean exit and second copy read nothing,
+  hang/refuse/Ctrl+C/no server leave the stop's lines and run.state identical to a run without reads). NEG OK
+  against 7d89c53 (both files: collection fails; launcher only: the order test fails, the two "reads nothing"
+  controls pass by design). Lane test files (18) 204 passed; launcher tests 96 passed; ruff clean. Not confirmed
+  on goggles: real `get-state` with the server of a stopped run, real outputs of `mount`/`dmesg`/`pidof` under
+  enforcing (agent-map: `getenforce` and `pidof` may read "Permission denied" after the restore; the filters keep
+  that as `<other>`/text), real duration of the 13 reads.
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
 - [ ] review + adversary of d0-d2 (one), review of d3-d4 (one): `SHIP`/`HOLD`
@@ -274,6 +298,10 @@ focused again. 6. S with `SHRAMKO_REPORT_TEST=1` against the deployed site: 415/
 (R20-N1), once d3 exists. 7. (review 20 r2, R2-m2 b) During the checked stop (after the first Ctrl+C, before
 BLIND_OK/verdict) a second Ctrl+C: what the console says, and the next start says "The last run had trouble"
 (the stop did not finish; "nothing" was the answer at 6bff368); the goggles still end on the watchdog's own timer.
+d2 adds: 8. In the adb trace of a run with trouble (or an error exit after the receiver ran): the 13 reads appear
+only after the stop verdict line, in `READ_COMMANDS` order, before `kill-server`, all within 30 s; the run log has
+only `report: goggles end state ...`; the preview's G3 has `device` zv902, `wdState` done, the `/vendor` mount line,
+no SD path or volume id. A clean exit shows no reads at all.
 
 ## Site and agent side (ADV-19, M8-M10, m4; binding for d3, d4)
 
@@ -310,6 +338,9 @@ signature (server side, after d3 data exist); replies to people quoting report i
 - d1 fix r20 (lead 20): most turns went to locating where the stop verdict text reaches the launcher (deploy
   `report_bridge_left` -> `warn`) and to a KeyboardInterrupt NEG that aborts the pytest session; cheaper: the review
   naming the warn hook, and NEG for Ctrl+C tests run one test id per command. Lane tests 168 passed (15 files).
+- d2 + review 20 r2 smalls (lead 20, about 25 replies): most turns went to reading `run()`/`_run_end`, the stop
+  hooks and the r20 test rig to place the reads and the R2-m2 flags; cheaper: the agent-map naming `FB`, `_run_end`
+  and the r20 `env` fixture as the launcher-end test rig.
 
 ## Wire contract (d1.1)
 
