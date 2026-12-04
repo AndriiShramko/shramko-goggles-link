@@ -437,7 +437,8 @@ def _san_dict(d, ctx):
 
 def collect(log_path, trigger: str, *, release: str, run_state: RunState | None = None, argv=(),
             exit_class: str = '', problem: str | None = None, timeline=None, facts=None, goggles=None,
-            watchdog=None, refusal=None, foreground=None, build: str = '', ctx: Ctx | None = None) -> Bundle:
+            watchdog=None, refusal=None, foreground=None, build: str = '', ctx: Ctx | None = None,
+            prev=None) -> Bundle:
     """Everything a report can carry, sanitised, split into the consent groups. Never raises on a bad log or facts.
     `timeline` rows and `foreground` samples come from d1.2; `goggles`/`watchdog`/`refusal` from d2 (log lines only
     before that); `facts` = extra PC facts (power, RAM) the launcher read. Foreground samples go ONLY to group 4."""
@@ -446,10 +447,11 @@ def collect(log_path, trigger: str, *, release: str, run_state: RunState | None 
     ctx = ctx or make_ctx()
     lines = read_log_lines(log_path) if log_path else []
     prev_lines = []
-    if run_state is not None:
-        kind, prev = run_state.read()
-        if prev and log_path and Path(prev) != Path(log_path) and kind == 'trouble':
-            prev_lines = read_log_lines(prev)
+    # R20-R4: `prev` = (kind, log) of the run before this one, read before this run wrote `running` (the
+    # launcher's FB['prev']); run_state.read() during or after this run names this run's own log
+    kind, prev = prev if prev else (run_state.read() if run_state is not None else ('', ''))
+    if prev and log_path and Path(prev) != Path(log_path) and kind == 'trouble':
+        prev_lines = read_log_lines(prev)
     raw_problem = problem if problem is not None else last_problem(lines)
     s_problem = sanitise(raw_problem, ctx)[:LINE_MAX]
     sig = signature(trigger, s_problem)
@@ -547,7 +549,8 @@ class Report:
         return path
 
     def console_lines(self) -> list:
-        out = ['Report of this run (nothing is sent yet)']
+        prev = self.bundle.groups[1]['run'].get('exit') == 'previous run'     # R20-R5
+        out = ['Report of %s run (nothing is sent yet)' % ('the previous' if prev else 'this')]
         for g, title in GROUPS.items():
             extra = self.bundle.summary.get(g) or ''
             if g == 4:

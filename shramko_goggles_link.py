@@ -1582,7 +1582,7 @@ def report_build(trigger, log_path, exit_class=''):
         facts = {'displayModes': s['modes'], 'gpuTempMaxC': s['gpu_temp_max_c'], 'gpuLoadMaxPct': s['gpu_load_max_pct']}
         fg = [{'t': '' if x.get('t_s') is None else '%.0f' % x['t_s'], 'exe': x.get('exe') or '',
                'fullscreen': x.get('fullscreen')} for x in samples]
-    bundle = feedback.collect(log_path, trigger, release=__version__, run_state=FB['state'], argv=sys.argv[1:],
+    bundle = feedback.collect(log_path, trigger, release=__version__, run_state=FB['state'], prev=FB['prev'], argv=sys.argv[1:],
                               exit_class=exit_class, timeline=rows, facts=facts, foreground=fg, goggles=None)
     return feedback.Report(bundle)
 
@@ -1743,16 +1743,17 @@ def _offer_key():
 
 
 def report_offer(trigger, line, exit_class):
-    """(a), (b): after main() returned, so after stop_once and its verdict lines (ADV-19 B3). Waits for a key."""
+    """(a), (b): after main() returned, so after stop_once and its verdict lines (ADV-19 B3). Waits for a key.
+    True when the person closed it (a key, Ctrl+C, S), False when the offer itself failed."""
     say(line)
     rep = None
     while True:
         try:
             c = _offer_key().lower()
         except (EOFError, KeyboardInterrupt):
-            return
+            return True
         if c in ('\r', '\n', '\x03', '\x1b'):
-            return
+            return True
         try:
             if c == 'r':
                 rep = rep or report_build(trigger, LOG['path'], exit_class)
@@ -1767,12 +1768,12 @@ def report_offer(trigger, line, exit_class):
                 report_show(rep)
             elif rep is not None and c == 's' and rep.last_path:
                 report_send(rep)
-                return
+                return True
         except (EOFError, KeyboardInterrupt):
-            return
+            return True
         except Exception as e:  # noqa: BLE001
             log_only('report: %s' % type(e).__name__, mark=False)
-            return
+            return False            # R20-R2: not closed by the person; the caller still waits for a key
 
 
 def run():
@@ -1795,17 +1796,33 @@ def run():
         import traceback
         log_only(traceback.format_exc())
         say('\nUnexpected problem: %s' % e)
+    # R20-S1: main() returned, so the goggles are stopped. A second Ctrl+C from here never escapes run(), and
+    # run.state is final (from the stop's own verdict) before any log parsing; no step waits longer than before.
+    for step in (keys_stop,                # d1.3: the key thread ends before any offer or input()
+                 lambda: set_phase('ended'),
+                 lambda: feedback_end(code, ['receiver'] if FB.get('receiver_left') else [])):
+        try:
+            step()
+        except KeyboardInterrupt:
+            pass
     try:
-        keys_stop()                       # d1.3: the key thread ends before any offer or input()
+        _run_end(code)
     except KeyboardInterrupt:
         pass
-    set_phase('ended')
+    return code
+
+
+def _run_end(code):
+    """run() after main() and the final run.state: the bundled adb, (b) reasons, the offers. The caller absorbs a
+    second Ctrl+C here (R20-S1)."""
     # d2: goggles end-state reads go here (main thread, after main() returned, before _stop_bundled_adb)
     _stop_bundled_adb()
     trouble = trouble_reasons(LOG['path']) if LOG['path'] and FB['state'] is not None else []
-    feedback_end(code, trouble)
+    if trouble and not code:
+        feedback_end(code, trouble)
     offer = (LOG['path'] and FB['state'] is not None and sys.argv[1:2] != ['--bind-winusb']
              and _stdin_is_console())
+    closed = False
     if code == SECOND_COPY_RC and sys.argv[1:2] != ['--bind-winusb']:
         # contract 5: nothing went wrong here; no report hint, nothing to press; an own window closes by itself
         if _owns_console():
@@ -1817,17 +1834,16 @@ def run():
         if LOG['path']:
             say('\nA report of this run was saved here:\n  %s' % LOG['path'])
             if offer:
-                report_offer('error', OFFER_ERROR, 'error')     # (a): Enter closes; replaces the line below
+                closed = report_offer('error', OFFER_ERROR, 'error')   # (a): Enter closes; replaces the line below
             else:
                 say('If it keeps happening, send that file to us: %s' % ISSUES)
-        if _owns_console() and not offer:
+        if _owns_console() and not closed:      # R20-R2: never closes without a key, whatever the offer did
             try:
                 input('\nPress Enter to close this window...')
             except (EOFError, KeyboardInterrupt):
                 pass
     elif trouble and offer:
         report_offer('trouble', OFFER_TROUBLE % ', '.join(trouble), 'stopped')    # (b)
-    return code
 
 
 if __name__ == '__main__':

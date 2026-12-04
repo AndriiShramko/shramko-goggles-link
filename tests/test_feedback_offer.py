@@ -228,7 +228,10 @@ def test_trouble_reasons_from_real_line_shapes(env):
              'The receiver on the goggles did not end: switch the goggles off and on']
     env.log.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     r = sl.trouble_reasons(env.log)
-    assert r == ['4 restarts', 'the connection was lost', 'a step-down failed', 'the receiver did not end']
+    # R20-D1: the receiver line in the log is not a reason; only this run's own stop verdict is
+    assert r == ['4 restarts', 'the connection was lost', 'a step-down failed']
+    sl.FB['receiver_left'] = True
+    assert sl.trouble_reasons(env.log)[-1] == 'the receiver did not end'
 
 
 def test_unclean_previous_run_offered_once(env, monkeypatch):

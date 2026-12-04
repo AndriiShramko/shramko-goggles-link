@@ -110,6 +110,17 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
       program notice, help text or path prints those words; left as is. `tests/test_feedback_r20.py` 8 +
       adversary test, NEG OK against a36e8dc (7 of 9 fail; the 2 passing are a positive control and a title case
       that was already a line start).
+    - [x] R20-S1 (+ R20-R2): after `main()` returned, `keys_stop`, `set_phase`, and `feedback_end` (from the
+      stop's own verdict, before any parsing) each absorb a KeyboardInterrupt; the rest is `_run_end`, called under
+      `except KeyboardInterrupt`; no new wait on the clean exit. `report_offer` returns False when the offer itself
+      failed, and an own window then still waits for Enter. Tests `test_feedback_r20.py` +6 (Ctrl+C at adb, offer
+      line, parse; clean exit waits for nothing; failed build waits; Enter closes once) + 2 adversary tests, NEG OK
+      against f5c291e (KeyboardInterrupt escapes there).
+    - [x] Minors: R20-R3 fixed with N1; R20-R4 `collect(prev=FB['prev'])` (the state read before `running`), the
+      `run_state.read()` fallback stays for callers without it; R20-R5 heading "Report of the previous run" when
+      the exit class is `previous run`; d1a m6 closed by R20-D1 (no goggles statement without a stop verdict).
+      Tests in `test_feedback_r20.py` (R4, R5), NEG OK. None left open. `test_feedback_offer.py`
+      `test_trouble_reasons_from_real_line_shapes` changed: the receiver line in a log is no longer a reason.
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
@@ -243,6 +254,15 @@ d1.3 adds: stop the stream once with a typed Ctrl+C keystroke into the launcher 
 record, VK C + LEFT_CTRL, char 0x03), not only `GenerateConsoleCtrlEvent` (that event passes even a parked
 `getwch`); set `SHRAMKO_REPORT_TEST=1` for the S step; close the window during a stream once, then start again: the
 "did not end cleanly" line appears once.
+Review 20 round 1 adds (only real goggles show it): 1. a typed Ctrl+C keystroke during the stream ends it and the
+BLIND_OK/verdict appears; then a second Ctrl+C at once (R20-S1 window): no traceback, the next start says nothing or
+"had trouble" only when the stop said so. 2. Close the window mid-stream, start again, stop cleanly: the end offer
+must NOT claim "the receiver did not end" (R20-D1; it did on 9542c29). 3. Sampler cost: `nvmlInit_v2`/`nvmlShutdown`
+every 3 s while NVENC encodes: fps and lat p95 in the stats lines with and without the sampler. 4. A game with
+anti-cheat in front: `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` on its pid every 3 s; the game must not
+complain (not testable here). 5. R during setup opens Notepad over the console: the stop (Ctrl+C) needs the console
+focused again. 6. S with `SHRAMKO_REPORT_TEST=1` against the deployed site: 415/4xx are final, 408/429/5xx queued
+(R20-N1), once d3 exists.
 
 ## Site and agent side (ADV-19, M8-M10, m4; binding for d3, d4)
 
