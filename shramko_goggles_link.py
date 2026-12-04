@@ -576,6 +576,16 @@ def remember_device(name):
         log_only('update check: remember_device failed: %r' % e)
 
 
+def park_if_deadman_stopping():
+    """Review 21 m1: once dead-man fired (deadman.STOPPING, set only when a --web360 step is registered) the
+    launcher's thread waits in dead-man's own park_if_stopping for the exit and sends the goggles nothing.
+    Without --web360 STOPPING is never set: returns at once. Same lookup as deploy's gate (a missing module or
+    helper = no gate, as 1.4.0)."""
+    park = getattr(sys.modules.get('deadman'), 'park_if_stopping', None)
+    if park is not None:
+        park()
+
+
 def ended_on_goggles(deploy, adb):
     """Contract 2: True only when lane b's read-only check says the bridge ended by a Back press.
     Missing function, error or doubt = False (the 1.3.0 behaviour: wait and redeploy)."""
@@ -1009,6 +1019,9 @@ def reach_service_mode(adb, first=True):
     adb_since = None
     adb_bound = False
     while True:
+        # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
+        # switch; the thread waits for dead-man's exit. Without --web360 STOPPING is never set: a no-op.
+        park_if_deadman_stopping()
         try:
             if adb.find_goggles():      # only a serial whose getprop says e3t_zv902 (rule 2)
                 if wait is not None:
@@ -1160,6 +1173,7 @@ def reach_service_mode(adb, first=True):
         model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
         say('%s, firmware %s - turning on service mode (temporary, until the goggles are switched off)...'
             % (model, info.get('firmware')))
+        park_if_deadman_stopping()     # review 21 m1: the switch itself, after detect() on the same round
         try:
             ok = g.enable(log=lambda s: log_only('    ' + s))
         except goggles_usb.UsbBusy:
@@ -1406,6 +1420,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
     rounds = 0
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     while True:
+        park_if_deadman_stopping()       # review 21 m1: no new round after dead-man fired (only --web360 sets it)
         rounds += 1
         set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
         reach_service_mode(adb, first=(rounds == 1))
@@ -1425,6 +1440,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
         except deploy.TmpRefused as e:               # t3-c H8: never retried (no second read set); stop_once runs
             raise Fatal(tmp_refused_text(deploy, e, rounds)) from e
         except (RuntimeError, SystemExit) as e:
+            park_if_deadman_stopping()   # review 21 m1: no adb query after dead-man fired
             if not adb.find_goggles() and rounds < 5:
                 say('The goggles went away during setup. Starting over...')
                 time.sleep(2)
@@ -1442,6 +1458,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
             return
         except eyepiece_pc.GogglesLost as e:
+            park_if_deadman_stopping()   # review 21 m1: no back-stop adb check after dead-man fired
             if buttons and ended_on_goggles(deploy, adb):   # contract 2: Back on the goggles = a normal stop
                 import notices
                 say()
