@@ -6,7 +6,6 @@ goggles do; no banned phrases; the licence note says what the lead worded; no RE
 the branch. Pure text checks, no goggles, no USB.
 """
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -99,17 +98,9 @@ def test_licence_note_claims_no_compatibility():
     assert 'is compatible' not in note
 
 
-def test_branch_touches_no_readme_or_site_file():
-    for base in ('origin/main', 'main'):
-        r = subprocess.run(['git', 'diff', '--name-only', base + '...HEAD'], cwd=ROOT, capture_output=True,
-                           text=True)
-        if r.returncode == 0:
-            break
-    else:
-        return                                  # no base ref in this checkout: the lead's G-gates check it
-    bad = [n for n in r.stdout.split() if n.lower().startswith(('readme', 'site/', 'docs/site', 'web/'))
-           or n.lower().endswith('/readme.md')]
-    assert bad == []
+# The lane guard test_branch_touches_no_readme_or_site_file (the bridge LANE must not edit README or site files) was
+# removed by the lead at the merge into train 3: there the release-texts lane edits README by design, and the test
+# compared the whole branch with main (lead 22, 2026-12-04; CI run 47330627144).
 
 
 def test_ctrl_c_stop_text_says_nothing_about_what_the_goggles_do():
