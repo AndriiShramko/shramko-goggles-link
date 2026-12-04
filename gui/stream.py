@@ -308,7 +308,8 @@ class Session(js.Session):
         clean = joined and not code
         out = STOPPED_TEXT if clean else (text or STOP_LATE_TEXT)
         self._emit('session_end', {'kind': kind, 'reason': str(reason), 'clean': clean, 'text': out})
-        self._emit('status', {'state': 'idle' if clean else 'error', 'kind': None, 'text': out})
+        # 'ended' (not 'idle'): the result stays on Home until the next Start (home.IDLE_STATES; G8 A, lead 26)
+        self._emit('status', {'state': 'ended' if clean else 'error', 'kind': None, 'text': out})
         return js.ok(clean=clean, text=out)
 
     def _worker(self, kind, options, events):

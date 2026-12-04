@@ -9,7 +9,18 @@ No push, no merge, no tags; tests only (no launcher, no window, no goggles).
   ready 39.0 s (`ended` never emitted). The self-ended path (`_ended`) already emitted `ended`.
 - [x] Failing test `tests/test_gui_ended_result.py` (fake core + DeviceWatch every 10 ms): on BASE `['idle', 'ready']`
   after the stop.
-- [ ] Fix: clean Stop emits `ended` (STOPPED_TEXT); update `tests/test_gui_u4_steps.py` (asserted the old `idle`).
-- [ ] pytest tests/test_gui_*.py, ruff, NEG against BASE.
+- [x] Fix: clean Stop emits `ended` (STOPPED_TEXT); `tests/test_gui_u4_steps.py` asserted the old `idle` (updated).
+  home.html already shows the `ended` card with "Start again" (U2/U3); no UI change.
+- [x] `pytest tests/test_gui_*.py -q`: 396 passed. ruff on touched files: clean. NEG vs 34af1f2 (gui/stream.py):
+  `NEG OK` (2 failed, 1 passed: the `error` case already worked on BASE).
+- 39 s verdict: the 39 s is time since the Start mark, not time in `stopping`. `stopping` lasted 5.3 s (33.7 ->
+  39.0): request 0.1 s, receiver 1.8 s, "Returning the goggles to their own state" 3.4 s = the launcher's own stop
+  (log order: dead-man request sent, bridge stopped, dji_glasses again, watchdog + SELinux reads enforcing). The
+  window waited for the real stop. The run log lines carry no timestamps; the times come from the progress JSON.
+- Not fixed (seen while reading, out of scope): after a stop whose join timed out (`STOP_LATE_TEXT`), `_ended` runs
+  with `stopping` set and never clears `Session._thread`, so the window stays busy even after the thread ends.
+- Not verified: the live window (G8 A re-run on real goggles) — tests only by task rule.
 
 ## Cost notes
+- Cheap lane (~14 replies): the task file named the evidence and the entry points; the one wasted turn was a test
+  sink written as `.push()` instead of a callable (reading `host.Bus.emit` first would have saved it).
