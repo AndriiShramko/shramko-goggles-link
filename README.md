@@ -26,7 +26,7 @@ The program uses the goggles' own service mode and puts a small receiver on them
 
 [![Shramko Goggles Link demo: the Windows desktop inside DJI Goggles 3 over USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Status (v1.5.1):** works live on **DJI Goggles 3** (checked with the 1.4.0 installer on one unit, firmware 01.00.1400; the 1.5.1 fix for the receiver install on goggles with `/data/local/tmp` closed to root is pending live check; the 1.5.0 installer was run live on the goggles, see [docs/STATUS.md](docs/STATUS.md)) — the PC monitor shows inside the goggles over USB, 1080p, 50 or 100 fps (99 sent per second in a 60 s run; 40-50 received with a simulator in front), with head tracking. The **DJI Goggles Integra / Goggles 2** path is only an **experiment** since 1.5.0, behind `--experimental-bridge`, not confirmed on the code as released (see [below](#experimental-goggles-2-and-integra-new-in-150)). Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.5.1.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
+> **Status (v1.6.0, pending live check):** works live on **DJI Goggles 3** (checked with the 1.4.0 installer on one unit, firmware 01.00.1400; 1.6.0 adds the program window (pending live check) and includes the 1.5.1 fix for the receiver install on goggles with `/data/local/tmp` closed to root is pending live check; the 1.5.0 installer was run live on the goggles, see [docs/STATUS.md](docs/STATUS.md)) — the PC monitor shows inside the goggles over USB, 1080p, 50 or 100 fps (99 sent per second in a 60 s run; 40-50 received with a simulator in front), with head tracking. The **DJI Goggles Integra / Goggles 2** path is only an **experiment** since 1.5.0, behind `--experimental-bridge`, not confirmed on the code as released (see [below](#experimental-goggles-2-and-integra-new-in-150)). Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.6.0.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
 
 > **🍎 macOS (unofficial port):** there is now a macOS version — mirror your Mac screen into DJI Goggles 3 using Apple's hardware encoder, at ~100 fps / 1080p with head tracking. Setup and usage are in **[mac/README.md](mac/README.md)**. Tested on Apple Silicon (M1 Pro), macOS 15+, Goggles 3 firmware 01.00.1600.
 
@@ -116,6 +116,8 @@ After an error, after a run with trouble, when you press R, and at the next star
 ## Quick start
 
 The easiest way is the **one-click installer** from the [download page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/) — no build tools needed. It is not published as a GitHub release; it lives on the site.
+
+**How to start:** download the installer, install, double-click the program. A window opens and guides you: plug the goggles in, press Start. If you want the console, run it with `--cli` or with any option.
 
 To build and run from source instead:
 

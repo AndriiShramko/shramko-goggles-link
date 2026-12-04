@@ -1,6 +1,6 @@
 # Status
 
-Updated with version 1.5.1 (candidate, not released). Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated with version 1.6.0 (candidate, not released). Version 1.5.1 is a candidate too, its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
@@ -10,6 +10,10 @@ Updated with version 1.5.1 (candidate, not released). Version 1.5.0 released 202
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
 **DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. Since 1.5.0 there is an experimental path for Goggles 2 and Integra behind `--experimental-bridge` (see "What 1.5.0 changes"); without that flag they are refused as before. N3: nothing is opened on it.
+
+## What 1.6.0 changes
+
+Full list: [release notes](releases/1.6.0.md). A double-click opens a program window with Home (only what can be used now, progress with the current step, three numbers while the picture runs), a Goggles screen, a 360 video screen and "Report a problem"; command-line use is unchanged with any option or `--cli`; includes the 1.5.1 fix below. **Pending live check:** the window and the installer are not yet confirmed on the goggles or on other PCs.
 
 ## What 1.5.1 changes
 
