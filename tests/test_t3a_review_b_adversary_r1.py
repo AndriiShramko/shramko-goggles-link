@@ -118,6 +118,7 @@ def test_after_the_no_resize_probe_a_mode_change_never_runs_an_unprobed_scale_ch
 
 # ---- Device safety: stop paths -------------------------------------------------------------------------------
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows console control handler (SetConsoleCtrlHandler)')
 def test_console_close_display_handler_does_not_hold_the_goggles_stop_request(monkeypatch, state):
     """Path: the launcher installs deadman's console handler first (shramko_goggles_link.py:1271); the switch
     registers DisplayHold's handler later (display.py _belts). Windows calls console handlers last-registered

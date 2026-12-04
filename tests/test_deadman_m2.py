@@ -36,6 +36,8 @@ def rig(monkeypatch):
         monkeypatch.setattr(deadman.os, 'name', name)
         k = Kernel32(ok)
         monkeypatch.setattr(ctypes, 'windll', SimpleNamespace(kernel32=k), raising=False)
+        if not hasattr(ctypes, 'WINFUNCTYPE'):      # t3-ci: Windows simulated elsewhere; the callback is the function
+            monkeypatch.setattr(ctypes, 'WINFUNCTYPE', lambda *types: (lambda f: f), raising=False)
         said, out = [], {}
 
         def exit_(code):

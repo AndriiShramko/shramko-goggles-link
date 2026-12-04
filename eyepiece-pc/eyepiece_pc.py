@@ -56,6 +56,9 @@ from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_p
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
 IS_LINUX = sys.platform.startswith('linux')
+# t3-ci: the 360 site mode (--web360) is built and checked on Windows only (display modes, console handlers, finding
+# our browser's processes); elsewhere it is refused with one line before anything starts. Tests of its logic set it.
+WEB360_OS = sys.platform == 'win32'
 ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_vaapi', 'h264_videotoolbox', 'libx264']
 ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation', 'x11grab']
 # macOS: Apple's hardware encoder (VideoToolbox) first, then the processor. Screen via AVFoundation.
@@ -2305,7 +2308,9 @@ def _web360_close_all():
 
 
 def web360_check(args, error):
-    """web360: refusals of `parse_args` (`error` = parser.error): the start, --play360, the view, Chrome/Edge."""
+    """web360: refusals of `parse_args` (`error` = parser.error): the OS, the start, --play360, the view, Chrome/Edge."""
+    if not WEB360_OS:
+        error('--web360 (the 360 site mode) runs on Windows only for now: nothing was started')
     if args.play360:
         error('--web360 and --play360 cannot run together: choose one')
     if not args.web360.strip():

@@ -25,6 +25,8 @@ def test_n1_quoted_argument_with_a_longer_path_is_not_ours():
 
 def test_n1_control_exact_quoted_forms_still_match():
     m = wb.cmdline_has_profile
+    # t3-ci: the matcher compares with os.path.abspath(profile); a Windows path is not absolute elsewhere
+    P = globals()['P'] if os.name == 'nt' else '/home/x/.local/share/ShramkoGogglesLink/web360-profile'
     assert m('"chrome.exe" "--user-data-dir=%s" --no-first-run' % P, P)
     assert m('"chrome.exe" --user-data-dir="%s" --type=renderer' % P, P)
 

@@ -50,6 +50,11 @@ def _ladder(mod, encoder, display, fake, monkeypatch):
 
 # ---- item 1 (N1): no scale_d3d11 chain outside --web360; inside it only the no-resize chain ----------------------
 
+DDAGRAB_ONLY = pytest.mark.skipif(sys.platform != 'win32', reason='the ddagrab / scale_d3d11 ladder exists on Windows only')
+CONSOLE_ONLY = pytest.mark.skipif(sys.platform != 'win32', reason='Windows console control handler (SetConsoleCtrlHandler)')
+
+
+@DDAGRAB_ONLY
 @pytest.mark.parametrize('encoder', ['h264_nvenc', 'h264_amf'])
 def test_outside_web360_no_scale_d3d11_command_is_ever_run(monkeypatch, encoder):
     monkeypatch.setattr(ep_pc, '_WEB360_RUN', [False])
@@ -59,6 +64,7 @@ def test_outside_web360_no_scale_d3d11_command_is_ever_run(monkeypatch, encoder)
     assert not [c for c in fake.cmds if 'scale_d3d11' in c], 'a run without --web360 probed scale_d3d11'
 
 
+@DDAGRAB_ONLY
 @pytest.mark.parametrize('encoder', ['h264_nvenc', 'h264_amf'])
 def test_inside_web360_the_scale_chain_is_off_on_a_screen_that_is_not_1080p(monkeypatch, encoder):
     monkeypatch.setattr(ep_pc, '_WEB360_RUN', [True])
@@ -69,6 +75,7 @@ def test_inside_web360_the_scale_chain_is_off_on_a_screen_that_is_not_1080p(monk
     assert not [c for c in fake.cmds if 'scale_d3d11' in c]
 
 
+@DDAGRAB_ONLY
 def test_inside_web360_nvenc_on_a_1080p_screen_takes_the_no_resize_chain_only(monkeypatch):
     monkeypatch.setattr(ep_pc, '_WEB360_RUN', [True])
     monkeypatch.setattr(ep_pc, 'display_mode', lambda display: (1920, 1080, 60))
@@ -111,7 +118,10 @@ def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypat
                         for cap, enc in got]
         walks[name] = got, gpu_paths, fake.cmds, session_cmds
     old, now = walks['1.4.0'], walks['now']
-    assert old[0] and old[3] and (pc == 'Intel' or any('scale_d3d11=w=' in c for c in old[2]))   # the walk ran
+    # the walk ran (t3-ci: the 1.4.0 scale_d3d11 probe is a Windows ladder step; elsewhere the comparison below
+    # still runs on that system's own ladder: x11grab / avfoundation)
+    assert old[0] and old[3] and (pc == 'Intel' or sys.platform != 'win32'
+                                  or any('scale_d3d11=w=' in c for c in old[2]))
     assert now[0] == old[0] and now[1] == old[1]                   # same pipelines, same GPU paths
     assert now[3] == old[3]                                        # same session commands, byte for byte
     # the probes: 1.4.0 also ran the nvenc/amf scale_d3d11 probe, which always failed on the option name `w=`;
@@ -328,6 +338,7 @@ def test_a_restore_longer_than_the_budget_is_finished_by_the_next_start(monkeypa
         u.block.set()
 
 
+@CONSOLE_ONLY
 def test_without_a_deadman_the_close_handler_restores_before_it_returns(monkeypatch, display_state):
     u = BlockingUser32(OWNER, THIS_PC)
     monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)

@@ -187,6 +187,9 @@ def test_handshake_with_wrong_accept_is_refused():
 
 _EXE = wb.find_browser()
 needs_browser = pytest.mark.skipif(_EXE is None, reason='no Chrome or Edge found')
+# t3-ci: --web360 runs on Windows only (eyepiece_pc.WEB360_OS); finding our browser's process tree by its profile
+# argument is checked there (Linux CI found no pid of a headless Chrome it had started)
+windows_tree = pytest.mark.skipif(os.name != 'nt', reason='our browser process tree by profile: Windows only')
 _TEST_ROOT = 'U:/Temp/goggles-video/web360-tests'
 
 
@@ -199,6 +202,7 @@ def profile():
     shutil.rmtree(d, ignore_errors=True)
 
 
+@windows_tree
 @needs_browser
 def test_browser_launch_evaluate_burst_and_clean_close(profile):
     b = wb.Browser.launch(profile, headless=True)
@@ -228,6 +232,7 @@ def test_browser_launch_evaluate_burst_and_clean_close(profile):
     b.close()  # second close is harmless
 
 
+@windows_tree
 @needs_browser
 def test_close_when_browser_ignores_us_still_leaves_nothing(profile):
     b = wb.Browser.launch(profile, headless=True)

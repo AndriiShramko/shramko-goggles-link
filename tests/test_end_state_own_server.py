@@ -71,6 +71,11 @@ class FakeAdbServer:
             c.sendall(b'FAIL' + b'%04x' % len(msg) + msg)
 
     def close(self):
+        # t3-ci: on Linux close() alone does not wake the accept() of the serving thread, the port keeps answering
+        try:
+            self.ls.shutdown(socket.SHUT_RDWR)
+        except OSError:     # Windows: not connected (a listening socket); close() is enough there
+            pass
         self.ls.close()
 
 
