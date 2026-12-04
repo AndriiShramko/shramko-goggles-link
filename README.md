@@ -26,7 +26,7 @@ The program uses the goggles' own service mode and puts a small receiver on them
 
 [![Shramko Goggles Link demo: the Windows desktop inside DJI Goggles 3 over USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Status (v1.4.0):** works live on **DJI Goggles 3** (checked with the 1.4.0 installer on one unit, firmware 01.00.1400) — the PC monitor shows inside the goggles over USB, 1080p, 50 or 100 fps (99 sent per second in a 60 s run; 40-50 received with a simulator in front), with head tracking. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested yet — planned / in progress**, never claim it works. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.4.0.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
+> **Status (v1.5.0):** works live on **DJI Goggles 3** (checked with the 1.4.0 installer on one unit, firmware 01.00.1400; the 1.5.0 installer is not yet confirmed on the goggles, see [docs/STATUS.md](docs/STATUS.md)) — the PC monitor shows inside the goggles over USB, 1080p, 50 or 100 fps (99 sent per second in a 60 s run; 40-50 received with a simulator in front), with head tracking. The **DJI Goggles Integra / Goggles 2** path is designed but **not built or tested yet — planned / in progress**, never claim it works. Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.5.0.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
 
 > **🍎 macOS (unofficial port):** there is now a macOS version — mirror your Mac screen into DJI Goggles 3 using Apple's hardware encoder, at ~100 fps / 1080p with head tracking. Setup and usage are in **[mac/README.md](mac/README.md)**. Tested on Apple Silicon (M1 Pro), macOS 15+, Goggles 3 firmware 01.00.1600.
 
@@ -68,6 +68,27 @@ DJI goggles have no HDMI input, so you normally cannot show a computer monitor i
 - **DJI Goggles Integra / Goggles 2 (planned):** designed around the goggles' built-in *DJI Virtual Flight* mode (no modification), not yet built or tested.
 - **Head tracking:** the goggles' orientation (100 Hz) is forwarded to opentrack (UDP 4242) so you can look around in a simulator.
 - **Companion to our FPV simulator** — fly [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) in your goggles.
+
+## 360 video from a website (new in 1.5.0)
+
+`--web360` opens a 360 video site in a browser that the program starts itself, on the monitor that is streamed into the goggles. Turning your head turns the view of the site's own player.
+
+- **Start:** `--web360` (DeoVR), `--web360=youtube`, or `--web360=<address>`. It needs Chrome or Edge on the PC; the program uses its own browser profile, not yours. Without a browser the start is refused and nothing is started.
+- **You press play.** Advertisements and cookie questions are the site's: the program waits through an advertisement and says when head tracking is on again. DeoVR turns with the head only in full screen (press B in the browser).
+- **Options:** `--web360-fov <deg>` (field of view, 20 to 120, default 70), `--web360-hook=off` (DeoVR: use the site's own gyroscope setting instead), `--web360-display=keep` (never change the monitor mode), `--web360-predict-ms=0` (send the raw head pose, no prediction). They work only together with `--web360`.
+- **The monitor mode changes for the session.** With the default setting the program switches the streamed monitor to 1920x1080 at the highest refresh rate of at least 60 Hz that it offers, but only when the monitor runs below 60 Hz or is larger than 2560x1440, and puts the mode back at the end. `--web360-display=keep` never changes it.
+- **Keys in the browser window:** Z narrower, X wider, G 1:1, R centre, B full screen, P raw pose or ahead. Closing the window ends the mode; the goggles go on showing the screen.
+- **Delay.** <!-- LEAD: web360 latency -->The stream from the PC screen to the goggles is measured on our PC and the numbers are in [docs/STATUS.md](docs/STATUS.md) and the [release notes](docs/releases/1.5.0.md). The delay from a head turn to the picture was not measured with a camera and is higher. Head prediction is on by default. If you easily get motion sick, better not to try this mode yet.
+- **What is confirmed:** <!-- LEAD: web360 live -->the mode ran on DeoVR and YouTube on one Goggles 3 on earlier code; the merged code has not yet been run on the goggles. Turning a head was not tried in those runs. <!-- LEAD: G8 -->Everything that only 1.5.0 adds is not yet confirmed on the goggles.
+
+## Report a problem from the program (new in 1.5.0)
+
+After an error, after a run with trouble, when you press R, and at the next start after a run that did not end cleanly, the program offers to show what a report would contain. Nothing is sent until you press S on a preview you have seen: the preview is a text file, and S sends exactly that file. Keys 1 to 5 tick or untick a group: the run log and picture timeline (1), the PC: Windows, graphics, monitors, USB (2), the goggles: model, firmware, state at the end (3), the program that was in front when the picture stopped (4), a note or an e-mail that you write (5). Groups 1 to 3 are ticked in advance because they are technical and masked; 4 and 5 are never ticked in advance. User name, computer name, home folder, web addresses, e-mail addresses, Wi-Fi names and serial numbers are masked before the preview is written. <!-- LEAD: feedback live -->This has not yet been sent from the installed program to the live site.
+
+## New checks while it runs (1.5.0)
+
+- If the goggles stop showing the picture while the PC keeps sending it, the program stops the stream, says so, and tries once to bring the picture back. Not yet confirmed on the goggles.
+- If the goggles refuse the first file the program copies to them (the `Permission denied` of issues #71, #79, #85, #87 and #122), the program stops there, installs nothing, reads a fixed set of read-only facts into the log and names the report file to send us. It does not fix the refusal. Not yet confirmed on the goggles.
 
 ## Requirements
 
