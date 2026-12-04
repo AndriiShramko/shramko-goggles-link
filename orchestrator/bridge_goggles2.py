@@ -16,8 +16,9 @@ Consumer Drones Series) is required and WinUSB is not bound for these models.
 
 Frame guard: a frame of about 65 KB or more can leave the goggles' screen black until they are power-cycled.
 goggles-bridge caps the encoder buffer at MAX_FRAME_BYTES (56 000 bytes) and skips larger frames on Windows;
-GuardedTransport measures every frame across writes and stops the stream at the first larger one on every
-OS as well. These limits are never raised.
+GuardedTransport measures every frame across writes on every OS: a larger frame of which nothing went out is
+dropped whole and sending goes on from the next keyframe in the same session; three such drops within 10 s,
+or a frame that grows past the limit after part of it was written, stop the stream. These limits are never raised.
 
 goggles-bridge is a dependency: scripts/fetch_upstreams.ps1 puts it in _upstream/goggles-bridge at the commit
 in THIRD_PARTY.md. It is not copied into this tree and its files keep their licence. The installer carries the
