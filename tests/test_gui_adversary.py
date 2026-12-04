@@ -165,6 +165,32 @@ class FakeServer:
         pass
 
 
+def test_dead_man_request_comes_before_the_launchers_own_stop_at_a_park_point():
+    """The flaky lane A test (`test_launcher_core_stops_like_ctrl_c[exception]`) diagnosed: begin_stop makes the
+    window's next park point raise Ctrl+C at once, so at a park point main()'s finally (stop_once) can run before
+    or during the dead-man request, which runs on its own thread. An adb answer of 0.3 s makes that order fixed."""
+    import time
+
+    from test_gui_clean_stop import fake_launcher, make
+    record = []
+    core = stream.LauncherCore(guard='held', launcher=fake_launcher(record))
+    _, session, program, _, bus = make(core, join_s=10)
+    assert session.run_session('picture', ['--preset', 'fps'])['ok'] is True
+    deadline = time.monotonic() + 5
+    while (core.deploy is None or 'stats' not in bus.last) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    real = core.deploy.request_stop
+
+    def slow(adb, timeout):
+        time.sleep(0.3)                  # one adb command: 0.1-2.5 s on a real link
+        real(adb, timeout)
+
+    core.deploy.request_stop = slow
+    program.desktop.home.stop()
+    assert record.count('request_stop') == 1 and record.count('stop_once') == 1, record
+    assert record.index('request_stop') < record.index('stop_once'), record
+
+
 @pytest.mark.parametrize('how', ['closed', 'exception', 'signal', 'loop_returned'])
 def test_window_process_stops_the_session_before_the_adb_server_goes(how, monkeypatch):
     core = FakeCore()

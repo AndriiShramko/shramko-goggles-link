@@ -421,6 +421,7 @@ class WindowHooks:
 
     def park(self):
         if self.core.stopping.is_set() and self.core.phase in ('setup', 'stream'):
+            self.core.requested.wait(REQUEST_BUDGET_S + 0.5)   # the dead-man request first, then the launcher's stop
             raise KeyboardInterrupt      # the window's stop began: no new round, no adb query (as Ctrl+C)
         self.sl.park_if_deadman_stopping()
 
@@ -444,10 +445,13 @@ class LauncherCore:
         self.args = self.adb = self.deploy = None
         self.phase = 'idle'           # idle | setup | stream | stop
         self.stopping = threading.Event()
+        self.requested = threading.Event()   # the window's dead-man request ended (or none was due): park may stop
+        self.requested.set()
         self.finished = False         # main() returned: its own finally (stop_once, web360_stop) has run
         self._plock = threading.Lock()   # phase changes and the Ctrl+C injection never interleave
 
     def begin_stop(self):
+        self.requested.clear()        # Session._stop sends the dead-man request right after this
         self.stopping.set()
 
     def launcher(self):
@@ -545,6 +549,7 @@ class LauncherCore:
         hooks = WindowHooks(self, sl, events)
         self.args = self.adb = self.deploy = None
         self.stopping.clear()
+        self.requested.set()
         self.finished = False
         self.phase = 'setup'
         code, text = 0, ''
@@ -601,6 +606,12 @@ class LauncherCore:
         return deadman.session_active(self.deploy.SESSION)
 
     def request_stop(self):
+        try:
+            return self._request_stop()
+        finally:
+            self.requested.set()
+
+    def _request_stop(self):
         if self.adb is None or not self.active():
             return None
         result = {}

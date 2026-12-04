@@ -171,6 +171,7 @@ def test_window_hooks_park_after_stop_raises_ctrl_c_else_the_console_park(monkey
     core.phase = 'stream'
     hooks.park()
     core.begin_stop()
+    core.request_stop()                  # Session._stop's next step (no adb here: nothing sent)
     with pytest.raises(KeyboardInterrupt):
         hooks.park()
     assert calls == ['park']

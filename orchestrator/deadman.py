@@ -353,6 +353,8 @@ def install(adb, active, log=print, request_stop=None, keep_alive=None, owner=No
     dm = Deadman(lambda timeout: request_stop(adb, timeout=timeout), active, log=log)
     dm.keepalive = KeepAlive(lambda: keep_alive(adb), active, owner=owner)
     dm.keepalive.progress()
+    for old in _INSTALLED:   # train GUI adversary M2: a window session's install() ends the previous session's
+        old.stopped.set()    # keep-alive thread (it no longer gets progress; this only ends the thread early)
     _INSTALLED[:] = [dm.keepalive.start()]
     if os.name == 'nt':
         try:

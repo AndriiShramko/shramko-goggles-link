@@ -36,7 +36,7 @@ class ReportApi(js.ReportApi):
         self._wrap_session_events()
 
     # -- plumbing -------------------------------------------------------------------------------------------
-    def sl(self):
+    def _sl_mod(self):   # private: pywebview exposes public methods to the page (adversary M3)
         if self._sl is None:
             self._sl = _launcher()
         return self._sl
@@ -45,7 +45,7 @@ class ReportApi(js.ReportApi):
         return [str(o) for o in (getattr(self._session, 'last_options', None) or [])]
 
     def _build_with(self, trigger):
-        sl = self.sl()
+        sl = self._sl_mod()
         prev = sl.FB.get('prev')
         if trigger == 'unclean' and prev:
             return sl.report_build(prev[0], prev[1], 'previous run', argv=self._options())
@@ -108,7 +108,7 @@ class ReportApi(js.ReportApi):
             if rep is None or not rep.last_path:
                 return js.fail('no_report', 'Open the report first.')
             try:
-                res = self.sl().report_send(rep)
+                res = self._sl_mod().report_send(rep)
             except Exception as e:  # noqa: BLE001
                 return js.fail('send_failed', 'The report could not be sent (%s).' % type(e).__name__)
             status = res.status
@@ -141,7 +141,7 @@ class ReportApi(js.ReportApi):
     def _on_event(self, name, payload):
         if name not in ('status', 'session_end'):
             return
-        sl = self.sl()
+        sl = self._sl_mod()
         if not self._unclean_offered and sl.FB.get('prev'):
             self._unclean_offered = True
             kind = sl.FB['prev'][0]
