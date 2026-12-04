@@ -168,8 +168,10 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--help', '-h',
          '--no-update-check',             # 1.3.1 contract 6: read by update_notice.at_start (lane d)
          '--goggles-buttons',             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
+         '--experimental-bridge',         # t4-a: Goggles 2 / Integra path (orchestrator/bridge_goggles2.py), off by default
          '--list-monitors', '--tune-full', '--tuning-json'}   # T2 contract 9: passed on to the sender as they are
 BUTTONS_FLAG = '--goggles-buttons'
+BRIDGE_FLAG = '--experimental-bridge'    # = device_profiles.BRIDGE_FLAG
 TUNING_FLAGS = ('--list-monitors', '--tune-full', '--tuning-json')
 REPORT_FLAGS = ('--list-monitors', '--tuning-json')     # answer and exit: no goggles, no guard, no admin, no adb
 PLAY360_FLAGS = ('--play360', '--fov360', '--predict360-ms')   # contract 15 (t5-a stage 5): the 360 player
@@ -188,6 +190,10 @@ FLAGS.add(WEB360_FLAGS[0])
 STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
 VALUE_FLAGS |= set(WEB360_FLAGS[1:])
 STREAM_PREFIXES += WEB360_FLAGS
+BRIDGE_PREFIXES = ('--bridge-bitrate-mbps', '--bridge-seconds')   # bridge path only, accepted only with BRIDGE_FLAG
+BRIDGE_ONLY_FLAGS = {'--bridge-probe'}  # = bridge_goggles2.BRIDGE_FLAGS; accepted only with BRIDGE_FLAG
+# int pr73 (lead 22): the 360 player and the 360 site are Goggles 3 path features; with BRIDGE_FLAG they are refused
+NOT_WITH_BRIDGE = PLAY360_FLAGS + WEB360_FLAGS
 # t2-w r2 M1: the names are matched exactly (`--mon=X` or `--latprobe-d=X` would be argparse abbreviations in the
 # sender, a value the launcher never checked), and each is taken once: argparse keeps the LAST of a repeated key.
 
@@ -196,6 +202,12 @@ def stream_name(a):
     """`--name` of a `--name=value` the sender gets, else None (exact names only, no abbreviations)."""
     name, eq, _ = a.partition('=')
     return name if eq and name in STREAM_PREFIXES else None
+
+
+def bridge_name(a):
+    """`--name` of a `--name=value` the bridge path takes (exact names only), else None."""
+    name, eq, _ = a.partition('=')
+    return name if eq and name in BRIDGE_PREFIXES else None
 
 
 VIDEO_EXTENSIONS = ('.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi')
@@ -479,15 +491,19 @@ def tune_before_goggles(options):
 
 def check_argv(argv):
     """Return the first argument this launcher does not know, or None."""
+    bridge = BRIDGE_FLAG in argv
+    flags = FLAGS | (BRIDGE_ONLY_FLAGS if bridge else set())
     k = 0
     while k < len(argv):
         a = argv[k]
         if a in VALUE_FLAGS:
             k += 2
             continue
-        if a not in FLAGS and not stream_name(a):
+        if a not in flags and not stream_name(a) and not (bridge and bridge_name(a)):
             return a
         k += 1
+    if bridge and PROBE_FLAG_ARG in argv and ('--restore-usb' in argv or '--selfcheck' in argv):
+        return PROBE_FLAG_ARG        # t4-c r2: the probe is never silently ignored next to another command
     return None
 
 
@@ -509,6 +525,11 @@ def usage():
             '                            takes their buttons, Back on the goggles stops the picture\n'
             '  --idle-minutes=<m>       dim the picture after it has not changed for m minutes\n'
             '                            (default 10, 0 = never; protects the goggles\' screens)\n'
+            '  --experimental-bridge     experimental: DJI Goggles 2 in their More > DJI Virtual Flight\n'
+            '                            screen (goggles-bridge path, no head tracking); with it:\n'
+            '                            --fps=60|100, --bridge-bitrate-mbps=<n>, --bridge-seconds=<s>\n'
+            '  --bridge-probe            with --experimental-bridge: send one identity request, print the\n'
+            '                            reply and stop; no picture is sent\n'
             '  --preset latency|fps|quality   automatic tuning goal (default: fps on laptops with two\n'
             '                            graphics chips, latency elsewhere)\n'
             '  --monitor <n|name>        which monitor to show (default: the main one)\n'
@@ -628,8 +649,9 @@ def show_start_notice():
 
 # ---------------------------------------------------------------------------------------------
 
-def selfcheck():
-    """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1."""
+def selfcheck(bridge=False):
+    """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1. The Goggles 2 / Integra lines
+    only with bridge=True (--experimental-bridge): without the flag the lines are those of 1.5.0 without PR #73."""
     ok, unsupported = True, False
     import eyepiece_pc
     import deploy_goggles3 as deploy
@@ -677,15 +699,38 @@ def selfcheck():
         import winpnp
         verdicts = {'unknown': 'model unknown (identity request only)', 'not_zv902': 'not Goggles 3'}
         refused = []                             # t3-e item 1 (#7): ids of DJI devices of another model
+        bridged = []                             # int pr73: ids of Goggles 2 / Integra, only with the flag
         for d in winpnp.dji_devices():           # PnP data only: nothing is opened or sent here
             layout = ' '.join(f'MI_{mi:02X}={tag}' for mi, tag in sorted(d['layout'].items())) or '-'
             model = device_profiles.lookup(d['code']).name if d['code'] else verdicts.get(d['verdict'], d['verdict'])
             print(f"INFO  DJI device {d['bus_name'] or '(no name)'} ({d['instance_id']}) "
                   f"port {d['port'] or '?'}: interfaces {layout} -> {model}")
-            if d['verdict'] == 'not_zv902':
+            # int pr73: with the flag a Goggles 2 / Integra (dispatch 'bridge') is neither refused nor opened here;
+            # the bridge lines below speak for it. Without the flag `bridged` stays False: the t3-e lines.
+            on_bridge = bridge and device_profiles.dispatch(d['code'], d['verdict'], experimental=True) == 'bridge'
+            if on_bridge:
+                bridged += [n['id'] for n in d.get('nodes') or ()]
+            elif d['verdict'] == 'not_zv902':
                 refused += [n['id'] for n in d['nodes']]
                 name = model if d['code'] else 'DJI device %s' % (d['bus_name'] or '(no name)')
                 print(f'FOUND  {name} on USB: this version works with DJI Goggles 3 only; nothing was sent to it')
+            if not bridge:
+                continue
+            try:
+                import bridge_goggles2
+                for line in bridge_goggles2.selfcheck_lines(d):      # PnP data and files only
+                    print(line)
+            except Exception as e:  # noqa: BLE001
+                print('INFO  Goggles 2 / Integra path: %s' % e)
+        if bridge:                               # frozen: one line, bundled goggles-bridge vs its manifest
+            try:
+                import bridge_goggles2
+                line = bridge_goggles2.bundle_line()
+            except Exception as e:  # noqa: BLE001
+                line = 'FAIL  Goggles 2 / Integra path: %s' % e
+            if line:
+                print(line)
+                ok = ok and not line.startswith('FAIL')
         try:
             nodes = winpnp.list_goggles()
         except device_profiles.TwoGoggles as e:
@@ -696,6 +741,8 @@ def selfcheck():
             print(absent_text(os.environ.get('SHRAMKO_GOGGLES')))
         elif any(n['id'] in refused for n in nodes):   # the device the program would take is refused: no PASS
             unsupported = True
+        elif any(n['id'] in bridged for n in nodes):   # int pr73: Goggles 2 / Integra, flag on: never opened here
+            pass
         else:
             print('PASS  goggles on USB, mode: %s' % m)
             print(winpnp.describe(nodes))
@@ -995,6 +1042,92 @@ def adb_wait_text(adb, winpnp):
     return '\n'.join(lines)
 
 
+PROBE_FLAG_ARG = '--bridge-probe'
+BRIDGE_UNAVAILABLE_TEXT = ('--experimental-bridge is not available in this build. Nothing was sent to the goggles.')
+
+
+def probe_not_bridge_text(dev):
+    """--bridge-probe with a device the dispatch does not send to the bridge path (t4-c r1 B1, r2 wording)."""
+    import device_profiles
+    code, verdict = dev.get('code'), dev.get('verdict')
+    shown = '%s, %s' % (dev.get('bus_name') or 'no name', verdict or 'no verdict')
+    if verdict == 'zv902':
+        what = 'a DJI Goggles 3'
+    elif code:
+        what = 'another model (%s), not a Goggles 2' % device_profiles.lookup(code).name
+    else:
+        what = 'a device that could not be told apart by its USB data'
+    return ('--bridge-probe is for DJI Goggles 2 / Goggles Integra only. The device on USB (%s) is %s.\n'
+            '  Nothing was sent to it, no driver was set up and no program was closed.' % (shown, what))
+
+
+def bridge_import_stop():
+    """--experimental-bridge: a bridge_goggles2 that is missing or cannot be imported (t4-c r1 m2) gives
+    BRIDGE_UNAVAILABLE_TEXT, nothing else done. The frozen build runs the path as a source run does (owner's
+    decision 2026-12-04, replaces D7): goggles-bridge comes from the bundle, checked against its manifest."""
+    try:
+        import bridge_goggles2  # noqa: F401
+    except Exception as e:  # noqa: BLE001 - missing from the bundle or broken: refuse, nothing sent
+        log_only('bridge path: bridge_goggles2 cannot be imported: %r' % e)
+        raise Fatal(BRIDGE_UNAVAILABLE_TEXT) from None
+
+
+def bridge_path(argv):
+    """--experimental-bridge (t4-a): choose the path from PnP data before any packet, then run the bridge.
+
+    True when this call handled the device: the Goggles 2 / Integra stream ran (orchestrator/bridge_goggles2.py),
+    or the device was refused with Fatal. False when the device on USB is a Goggles 3 (or one PnP cannot
+    classify): the caller continues with the 1.3.1 path, which stays as it is. Without the flag this is never
+    called. The bridge path never binds a driver and sends only heartbeat, identity, simulator mode, video.
+    It never closes or ends DJI Assistant 2 (D6): a running one gets one line; a busy claim stops the run (D17)."""
+    bridge_import_stop()                 # module missing or broken: the "not available" text at once
+    import bridge_goggles2 as bridge
+    import device_profiles
+    import winpnp
+    say(bridge.EXPERIMENTAL_NOTICE)
+    log_only('bridge path: on (%s)' % BRIDGE_FLAG)
+    try:
+        dev = bridge.wait_for_device(winpnp, say, log_only)
+    except bridge.BridgeError as e:
+        raise Fatal(str(e)) from None
+    path = device_profiles.dispatch(dev['code'], dev['verdict'], experimental=True)
+    log_only('bridge path: device %s (%s) code %s verdict %s -> %s'
+             % (dev['bus_name'], dev['instance_id'], dev['code'], dev['verdict'], path))
+    if bridge.PROBE_FLAG in argv and path != 'bridge':    # t4-c r1 B1: the probe never reaches another path
+        log_only('bridge path: %s refused, device not on the bridge path' % bridge.PROBE_FLAG)
+        raise Fatal(probe_not_bridge_text(dev))
+    if path == 'receiver':
+        return False
+    if path != 'bridge':
+        if dev['code']:
+            remember_device(device_profiles.lookup(dev['code']).name)       # contract 6, hook 2
+        raise Fatal(not_goggles3_text(dev['bus_name'], dev['code']))
+    try:
+        procs = winpnp.dji_assistant_processes()       # read only: never closed or ended on this path (D6)
+    except Exception as e:  # noqa: BLE001
+        procs = []
+        log_only('DJI Assistant 2 check failed: %r' % e)
+    if procs:
+        say('DJI Assistant 2 is open. This program does not close it. If the run stops with "Close DJI Assistant 2", '
+            'close it yourself and start again.')
+        log_only('DJI Assistant 2 running: %d process(es), left open' % len(procs))
+    ffmpeg = None
+    try:
+        import eyepiece_pc
+        ffmpeg = eyepiece_pc.find_ffmpeg()
+    except BaseException as e:  # noqa: BLE001 - the bridge has its own search (winget links)
+        log_only('ffmpeg of the Goggles 3 path not found (%s); the bridge path searches by itself' % e)
+    log_only(environment_report())
+    log_dir = LOG['path'].parent if LOG['path'] else None
+    try:                                 # the one-device rule (D5) is checked by the bridge before every open
+        summary = bridge.run_bridge(dev, argv, say, log_only, status=console_status, ffmpeg=ffmpeg,
+                                    log_dir=log_dir, pnp=winpnp.dji_devices, remember_device=remember_device)
+    except bridge.BridgeError as e:
+        raise Fatal(str(e)) from None
+    log_only('bridge path summary: %s' % summary)
+    return True
+
+
 def _bind_allowed(nodes):
     """Service-mode driver setup only on a device PnP calls Goggles 3 or cannot classify."""
     import winpnp
@@ -1266,6 +1399,9 @@ def main():
     unknown = check_argv(argv)
     if unknown is not None:
         say(usage())
+        if unknown == PROBE_FLAG_ARG and BRIDGE_FLAG in argv:
+            raise SystemExit('--bridge-probe cannot be combined with --restore-usb or --selfcheck: '
+                             'nothing was started')
         raise SystemExit(f'unknown option {unknown!r}: nothing was started')
     if '--help' in argv or '-h' in argv:
         say(usage())
@@ -1283,11 +1419,26 @@ def main():
     if '--version' in argv:
         say(__version__)
         return
+    mixed = [a for a in argv if BRIDGE_FLAG in argv and a.partition('=')[0] in NOT_WITH_BRIDGE]
+    if mixed:                            # int pr73: the 360 player / 360 site are not on the Goggles 2 path
+        raise SystemExit(f'{mixed[0].partition("=")[0]} cannot be combined with {BRIDGE_FLAG}: nothing was started')
     options = stream_options(argv)       # a missing value stops here, before anything is started
     probe = latprobe_options(argv, options)   # contract 14: a wrong probe value stops here too
-    checked = sender_args(argv, options)   # t2-w r2 M1: the sender's own parse, before the goggles
-    monitor_option(argv, options, checked)   # t2-w r1 M1: an unknown --monitor stops here, before the goggles
-    play360_info = play360_option(checked)   # contract 15: no file / not a 360 video stops here, before the goggles
+
+
+    def sender_checks():
+        """The sender's own parse of the stream options, before any goggles contact (t2-w r2 M1, r1 M1,
+        contract 15). Not on the bridge path: there the picture is not the sender's, and its values
+        (--capture=gfxcapture, --encoder=nvenc, --fps=100) are checked by bridge_goggles2.check_settings;
+        once a Goggles 3 turned up and the 1.3.1 path continues, this runs before that path's goggles contact."""
+        parsed = sender_args(argv, options)
+        monitor_option(argv, options, parsed)   # an unknown --monitor stops here, before the goggles
+        return parsed, play360_option(parsed)   # no file / not a 360 video stops here, before the goggles
+
+    bridge_run = BRIDGE_FLAG in argv and os.name == 'nt' and '--scan-report' not in argv and '--uninstall' not in argv
+    checked = play360_info = None
+    if not bridge_run:
+        checked, play360_info = sender_checks()
     display_check_at_start(argv)         # web360 L5: a mode left by a killed 360 session comes back (any mode)
     if any(f in argv for f in REPORT_FLAGS):   # contract 9: no USB, no adb, no goggles, no elevation
         if '--tune-full' in argv:        # it starts measuring ffmpeg runs: one copy per PC first
@@ -1299,16 +1450,33 @@ def main():
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
-        raise SystemExit(selfcheck())
+        raise SystemExit(selfcheck(bridge=True) if BRIDGE_FLAG in argv else selfcheck())   # no flag: c7a3d50 call
     if '--scan-report' not in argv and '--uninstall' not in argv:
         options = tune_before_goggles(options)   # review bb r1 M1: measure before any goggles contact
+
+    notice_shown = False
+    if bridge_run:
+        bridge_import_stop()             # module missing or broken: the "not available" text, no notice, no wait
+        show_start_notice()              # printed before any packet or write to goggles; asks nothing
+        feedback_start()                 # int pr73: once, right after the one notice (as on the 1.3.1 path)
+        notice_shown = True             # also: the update check below already ran (m1: once per start)
+        update_check_at_start(argv)      # contract 6, hook 1: a stream start
+        if bridge_path(argv):            # Goggles 2 / Integra: streamed on the bridge path (or refused)
+            return
+        # a Goggles 3 is on USB: the 1.3.1 path below, unchanged (plan: "Goggles 3 on USB: the 1.3.1 path")
+        checked, play360_info = sender_checks()   # the sender's parse, as without the flag
+    if '--bridge-probe' in argv:         # t4-c r1 B1: the probe flag never reaches the 1.3.1 path (any reason)
+        log_only('bridge probe: not on the bridge path, nothing done')
+        raise Fatal('--bridge-probe runs only on the DJI Goggles 2 / Goggles Integra path (Windows, without '
+                    '--scan-report or --uninstall).\n  Nothing was sent to the goggles.')
 
     import deploy_goggles3 as deploy
     import eyepiece_pc
 
-    show_start_notice()                  # printed before any packet or write to goggles; asks nothing
-    feedback_start()                     # d1.3: run.state, (d) line, queue flush, key thread; never blocks
-    if '--scan-report' not in argv and '--uninstall' not in argv:
+    if not notice_shown:
+        show_start_notice()              # printed before any packet or write to goggles; asks nothing
+        feedback_start()                 # d1.3: run.state, (d) line, queue flush, key thread; never blocks
+    if not notice_shown and '--scan-report' not in argv and '--uninstall' not in argv:
         update_check_at_start(argv)      # contract 6, hook 1: plain stream start only
     if os.name == 'nt':
         try:
