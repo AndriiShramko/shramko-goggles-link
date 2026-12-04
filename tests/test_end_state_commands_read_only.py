@@ -23,7 +23,7 @@ GETPROP_KEYS = ('ro.product.device', 'init.svc.dji_glasses')
 SECRETS = ('A1B2C3D4E5F6', 'a4:c1:38:5e:9f:10', 'MyHomeWifi', 'DJI_20261201_0007', '6F2A-19C3')
 RAW = {
     feedback.READ_COMMANDS[0]: 'done\n',
-    'getprop ro.product.device': 'zv902\n',
+    'getprop ro.product.device': 'e3t_zv902\n',
     'getprop init.svc.dji_glasses': 'running\n',
     feedback.READ_COMMANDS[3]: 'wd: watching\nwd: stop request -> acting\nwd: done ' + 'x' * 3000 + '\n',
     'pidof eyepiece_bridge dji_glasses': '1234\n',
@@ -132,6 +132,11 @@ EXPECTED = (    # ADV-19 M1, verbatim from the lane plan; any change to the tupl
     'df /vendor /data', 'dmesg')
 
 
+IDENT = 'getprop ro.product.device'
+# the order on the wire: the identity read first and again before every other read (device-safety rule 2)
+SENT = [IDENT, EXPECTED[0]] + [c for cmd in EXPECTED[2:] for c in (IDENT, cmd)]
+
+
 def _tuple_ok(t):
     return tuple(t) == EXPECTED and not _violations(t)
 
@@ -144,7 +149,7 @@ def test_end_state_commands_read_only():
     adb = FakeAdb()
     es = feedback.end_state(adb, phase='ended', server_running=_up)
     sent = [c[1] for c in _shells(adb)]
-    assert sent == list(feedback.READ_COMMANDS)                  # the full set for a `done` watchdog, in order
+    assert sent == SENT and set(sent) == set(feedback.READ_COMMANDS)   # the full set for a `done` watchdog, in order
     assert all(c[2] <= 10 for c in _shells(adb))
     assert [c[1] for c in adb.calls if c[0] == 'run'] == [('get-state',)]
     assert adb.calls[0] == ('run', ('get-state',), 3)
@@ -189,12 +194,12 @@ def test_end_state_skips_while_watchdog_acting():
     for st in ('acting', 'watching', 'cat: x: Permission denied'):
         adb = FakeAdb(outputs=dict(RAW, **{feedback.READ_COMMANDS[0]: st + '\n'}))
         es = feedback.end_state(adb, phase='ended', server_running=_up)
-        assert [c[1] for c in _shells(adb)] == list(feedback.WATCHDOG_ONLY), st
-        assert set(es['goggles']) == {'wdState'} and es['watchdog'], st
+        assert [c[1] for c in _shells(adb)] == [IDENT, feedback.WATCHDOG_ONLY[0], IDENT, feedback.WATCHDOG_ONLY[1]], st
+        assert set(es['goggles']) == {'device', 'wdState'} and es['watchdog'], st
     adb = FakeAdb(outputs=dict(RAW, **{feedback.READ_COMMANDS[0]: 'cat: %s: No such file or directory\n'
                                        % deploy.WD_STATE}))
     feedback.end_state(adb, phase='ended', server_running=_up)
-    assert [c[1] for c in _shells(adb)] == list(feedback.READ_COMMANDS)        # absent: the full set
+    assert [c[1] for c in _shells(adb)] == SENT        # absent: the full set
 
 
 def test_end_state_error_exit_starts_no_adb_server():
@@ -249,10 +254,30 @@ def test_end_state_budget_real_time(monkeypatch):
     assert len(_shells(adb)) < len(feedback.READ_COMMANDS)
 
 
+def test_end_state_other_model_gets_only_the_identity_read():
+    """Device-safety rule 2 (review 20 D1): another model on this run's transport id gets one getprop, no more."""
+    for answer in ('e3t_wm170', 'zv902', '', 'e3t_zv902 x'):
+        adb = FakeAdb(outputs=dict(RAW, **{IDENT: answer + '\n'}))
+        es = feedback.end_state(adb, phase='ended', server_running=_up)
+        assert [c[1] for c in _shells(adb)] == [IDENT], answer
+        assert es['status'] == feedback.NOT_OURS and es['goggles'] == {} and es['watchdog'] == [], answer
+    assert feedback.GOGGLES3_PRODUCT == deploy.GOGGLES3_PRODUCT
+
+
+def test_end_state_device_change_between_reads_stops_the_set():
+    """A device that changes between two reads (another adb server, transport ids reused) ends the set there and
+    drops what was read."""
+    answers = iter(['e3t_zv902\n'] * 3 + ['e3t_wm170\n'] + ['e3t_zv902\n'] * 20)
+    adb = FakeAdb(outputs=dict(RAW, **{IDENT: lambda: next(answers)}))
+    es = feedback.end_state(adb, phase='ended', server_running=_up)
+    assert [c[1] for c in _shells(adb)] == SENT[:7]
+    assert es['status'] == feedback.NOT_OURS and es['goggles'] == {} and es['watchdog'] == []
+
+
 def test_end_state_refusal_ends_the_set():
     adb = FakeAdb(outputs=dict(RAW, **{'getprop ro.product.device': 'error: device offline\n'}))
     es = feedback.end_state(adb, phase='ended', server_running=_up)
-    assert len(_shells(adb)) == 2 and es['status'] == 'stopped: adb error'
+    assert len(_shells(adb)) == 1 and es['status'] == 'stopped: adb error'
 
 
 # ---------------------------------------------------------------- filters
@@ -267,7 +292,7 @@ def test_end_state_goggles_reads_filtered_before_log():
     assert len(g['avc']) == 3 and all('avc:' in a for a in g['avc'])
     assert 'path=<path>' in g['avc'][0] and 'dev=<dev>' in g['avc'][0]
     assert 'name="fb_shared"' not in g['avc'][1] and 'path="/data/local/tmp/natartos.log"' in g['avc'][2]
-    assert g['device'] == 'zv902' and g['svcDjiGlasses'] == 'running' and g['wdState'] == 'done'
+    assert g['device'] == 'e3t_zv902' and g['svcDjiGlasses'] == 'running' and g['wdState'] == 'done'
     assert all(len(ln) <= 1000 for ln in es['watchdog'])
     many = 'dmesg'
     raw = {many: ''.join('[%d] avc: denied { read } for path="/x/%d"\n' % (i, i) for i in range(80))}
@@ -327,14 +352,14 @@ def test_end_state_launcher_reads_after_main_before_kill_server(env, monkeypatch
     ev = rec['events']
     assert ev.index('main returned') < ev.index('adb') < ev.index('kill-server')
     assert ev[-1] == 'kill-server' and 'adb' not in ev[:ev.index('main returned')]
-    assert [c[1] for c in _shells(adb)] == list(feedback.READ_COMMANDS)
+    assert [c[1] for c in _shells(adb)] == SENT
     # only the status word reaches the run log, never a read's text
     joined = '\n'.join(map(str, rec['log']))
     for s in SECRETS + ('zv902', 'Enforcing', '/dev/block/dm-1'):
         assert s not in joined, s
     rep = sl.report_build('error', log, 'error')
     g3 = rep.bundle.groups[3]
-    assert g3['goggles']['device'] == 'zv902' and g3['goggles']['endState'] == 'read' and g3['watchdog']
+    assert g3['goggles']['device'] == 'e3t_zv902' and g3['goggles']['endState'] == 'read' and g3['watchdog']
 
 
 def test_end_state_launcher_reads_with_the_real_probe_blocked(env, monkeypatch):

@@ -160,6 +160,11 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
     `ANDROID_ADB_SERVER_PORT` at a free port (autouse fixture) and unset `ADB_SERVER_SOCKET`; new launcher tests
     with the real probe blocked and with `no_server`; adversary a2 copied to `tests/test_end_state_adversary_r20.py`.
     NEG OK against 026a436.
+  - [x] 2. D1 (device-safety rule 2): `getprop ro.product.device` is the first read and is repeated before every
+    other read; any answer but `GOGGLES3_PRODUCT` (`e3t_zv902`, equal to deploy's, tested) ends the set with
+    `skipped: not the goggles of this run` and drops what was read (no `goggles`, no watchdog lines). Tests: other
+    model / partial / empty answer = one getprop only; a device change after 3 identity reads stops there;
+    adversary a1. NEG OK against 026a436 (3 tests). A full set is now 25 shell reads (12 x identity + 13).
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
 - [ ] review + adversary of d0-d2 (one), review of d3-d4 (one): `SHIP`/`HOLD`

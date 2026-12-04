@@ -41,3 +41,15 @@ def test_r20_d2_a2_launcher_tests_do_not_depend_on_a_live_adb_server(monkeypatch
     adb = _Adb()
     es = feedback.end_state(adb, phase='ended')
     assert es['status'] == 'read', es['status']
+
+
+def test_r20_d2_a1_reads_stop_at_a_device_that_is_not_goggles3(monkeypatch):
+    """Device-safety rule 2: a device not identified as Goggles 3 gets at most an identification request.
+    Path: the transport id is the only identity; adb restarts transport ids at 1 when its server restarts (another
+    adb tool, or adb version fight), and an Integra / Goggles 2 enumerated first takes this run's id. get-state says
+    `device`; end_state then sends all 13 commands although `getprop ro.product.device` (its own 2nd read) says
+    another model. On 026a436: 13 shell commands are sent."""
+    adb = _Adb(device='e3t_wm170')
+    feedback.end_state(adb, phase='ended', server_running=lambda: True)
+    sent = [c[1] for c in adb.calls if c[0] == 'shell']
+    assert set(sent) <= {'getprop ro.product.device'}, sent

@@ -823,6 +823,8 @@ READ_TIMEOUT_S = 10          # each read
 READ_BUDGET_S = 30           # one monotonic deadline for get-state and the whole set
 GET_STATE_TIMEOUT_S = 3
 WD_LINE_MAX = 1000
+GOGGLES3_PRODUCT = 'e3t_zv902'   # == deploy_goggles3.GOGGLES3_PRODUCT (tested)
+NOT_OURS = 'skipped: not the goggles of this run'
 AVC_KEEP = 50
 # The fixed set, in this order; nothing else is ever sent by end_state. No redirection, no pipe, no write.
 READ_COMMANDS = (
@@ -913,6 +915,8 @@ def end_state(adb, *, phase: str | None = None, server_running=None, clock=time.
     `get-state` = device within 3 s; never starts a server, never service mode, never DUML. Sends only
     READ_COMMANDS, each with timeout min(10, time left of one 30 s deadline); the first timeout or adb error ends
     the set. `watching`/`acting` watchdog: only its state and its log tail. Never raises (KeyboardInterrupt aside).
+    Device-safety rule 2: `getprop ro.product.device` is the first read and is repeated before every other read;
+    any answer but GOGGLES3_PRODUCT ends the set with NOT_OURS and drops what was read.
     Returns {'status', 'sent': [(cmd, timeout)], 'goggles': {...}, 'watchdog': [lines]}."""
     res = {'status': '', 'sent': [], 'goggles': {}, 'watchdog': []}
     phase = PHASE if phase is None else phase
@@ -934,26 +938,51 @@ def end_state(adb, *, phase: str | None = None, server_running=None, clock=time.
             return res
         if on_begin is not None:
             on_begin()
-        raw, status = {}, 'read'
-        for cmd in READ_COMMANDS:
-            st = raw.get(READ_COMMANDS[0], '').strip()
-            if cmd not in WATCHDOG_ONLY and READ_COMMANDS[0] in raw and st not in ('done', 'blocked', '') \
-                    and 'No such file' not in st:
-                status = 'read: watchdog %s, its state and log only' % (st if st in WD_STATES else 'unknown')
-                continue
+        raw, status, ident = {}, 'read', READ_COMMANDS[1]
+
+        def send(cmd):
+            """(output, '') or (None, the status that ends the set)."""
             left = deadline - clock()
             if left <= 0:
-                status = 'stopped: 30 s budget'
-                break
+                return None, 'stopped: 30 s budget'
             t = min(READ_TIMEOUT_S, left)
             t0 = clock()
             res['sent'].append((cmd, t))
             out = adb.shell(cmd, timeout=t)
             if 'adb timed out after' in out or clock() - t0 >= t:
-                status = 'stopped: timeout at %s' % cmd.split()[0]
-                break
+                return None, 'stopped: timeout at %s' % cmd.split()[0]
             if out.startswith(('error:', 'adb: ')):
-                status = 'stopped: adb error'
+                return None, 'stopped: adb error'
+            return out, ''
+
+        def not_ours():
+            """Device-safety rule 2: the identity read before every other read; '' when the device answering on
+            this transport is the Goggles 3 of this run, else the status that ends the set."""
+            out, stop = send(ident)
+            if stop:
+                return stop
+            if out.strip() != GOGGLES3_PRODUCT:
+                raw.clear()                     # nothing read from a device that did not identify reaches the report
+                return NOT_OURS
+            raw.setdefault(ident, out)
+            return ''
+
+        status = not_ours() or status
+        for cmd in READ_COMMANDS if status == 'read' else ():
+            if cmd == ident:
+                continue
+            st = raw.get(READ_COMMANDS[0], '').strip()
+            if cmd not in WATCHDOG_ONLY and READ_COMMANDS[0] in raw and st not in ('done', 'blocked', '')                     and 'No such file' not in st:
+                status = 'read: watchdog %s, its state and log only' % (st if st in WD_STATES else 'unknown')
+                continue
+            if cmd != READ_COMMANDS[0]:         # the first read follows the identity read directly
+                stop = not_ours()
+                if stop:
+                    status = stop
+                    break
+            out, stop = send(cmd)
+            if stop:
+                status = stop
                 break
             raw[cmd] = out
         res['goggles'], res['watchdog'] = end_state_filter(raw)
