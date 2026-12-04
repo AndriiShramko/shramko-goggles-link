@@ -18,6 +18,8 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
 FFMPEG = os.environ.get('SHRAMKO_FFMPEG') or os.path.join(
     ROOT, 'installer-out', 'dist', 'ShramkoGogglesLink', '_internal', 'ffmpeg.exe')
 ADB_DIR = os.environ.get('SHRAMKO_ADB_DIR') or r'C:\dev\_tools\platform-tools'
+# windows-native/build.ps1 output, bundled when it was built: --capture native finds it at sys._MEIPASS
+NATIVE_HELPER = os.path.join(ROOT, 'windows-native', 'sgl-capture-win.exe')
 
 with open(os.path.join(ROOT, 'shramko_goggles_link.py'), encoding='utf-8') as _f:
     VERSION = re.search(r"^__version__ = '(\d+)\.(\d+)\.(\d+)'", _f.read(), re.M).groups()
@@ -39,7 +41,7 @@ hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_p
 # checks that every in-repo module the launcher can reach is listed here.
 hiddenimports += ['device_profiles', 'instance_guard', 'notices',                    # orchestrator
                   'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win',  # eyepiece-pc (t2-a, t2-b)
-                  'latency', 'health', 'flvdemux',
+                  'latency', 'health', 'flvdemux', 'native_sender',
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
 # t5-a's 360 player (contract 15): the sender imports vr360.backend; the player and its parts load with --play360
@@ -64,7 +66,7 @@ a = Analysis(
         (os.path.join(ADB_DIR, 'adb.exe'), '.'),
         (os.path.join(ADB_DIR, 'AdbWinApi.dll'), '.'),
         (os.path.join(ADB_DIR, 'AdbWinUsbApi.dll'), '.'),
-    ],
+    ] + ([(NATIVE_HELPER, '.')] if os.path.isfile(NATIVE_HELPER) else []),
     datas=[(os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')],
     hiddenimports=hiddenimports,

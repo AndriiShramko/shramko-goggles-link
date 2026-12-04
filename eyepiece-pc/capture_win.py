@@ -12,6 +12,9 @@ class WindowsBackend(CaptureBackend):
 
     def candidates(self, analysis):
         a = analysis
+        if a.want_capture == 'native':
+            yield from self._native(a)
+            return
         encoders = [a.want_encoder] if a.want_encoder else a.encoders
         captures = [a.want_capture] if a.want_capture else a.captures
         if a.source == 'test':
@@ -42,6 +45,23 @@ class WindowsBackend(CaptureBackend):
                     yield Pipeline(capture, SCALE_CPU, encoder, monitor=a.display)
             if found and not a.want_capture:
                 return          # the first grabber that works is enough; the second is only a fallback
+
+    @staticmethod
+    def _native(a):
+        """`--capture native`: windows-native/sgl-capture-win (Desktop Duplication + NVENC or a Media
+        Foundation hardware encoder, no copy to the CPU). Only when asked for: the ffmpeg pipelines stay
+        the default until the helper has been tried on more PCs."""
+        import native_sender as native
+        if a.source == 'test':
+            a.log('  native capture grabs the screen only (no --source test)')
+            return
+        helper = native.helper_path()
+        ok, err = native.probe_native(helper, a.display)
+        a.log('  try native helper (%s): %s' % (helper or native.HELPER_NAME, 'ok' if ok else 'no (%s)' % err[:160]))
+        if not ok and a.failed is not None:
+            a.failed.setdefault('native', err or 'failed')
+        if ok:
+            yield Pipeline('native', SCALE_GPU, native.NATIVE_ENCODER, monitor=a.display, framing='sglf')
 
     def command(self, pipeline, options):
         import eyepiece_pc
