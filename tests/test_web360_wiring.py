@@ -134,6 +134,7 @@ def test_one_session_started_at_the_picture_and_stopped_on_each_end(monkeypatch,
     kw = dict(s.kw)
     ev, meta = kw.pop('pose_event'), kw.pop('pose_meta')     # L2: the pump wakes on each pose of reader_loop
     lat, run_dir = kw.pop('lat_meta'), kw.pop('run_dir')     # L1: the stream's FrameJoin, the latprobe run dir
+    assert kw.pop('predict_ms') is None                         # L3: None = predict.PREDICT_DEFAULT
     assert lat()[0] is seen[-1].get('latency') and run_dir is None
     assert (s.target, s.monitor, s.view_deg, kw) == ('youtube', args.web360_monitor, 80.0, {'direct': False})
     assert hasattr(ev, 'wait') and seen[-1].get('pose_event') is ev and meta()[0] == seen[-1].get('pose_seq')
@@ -148,7 +149,7 @@ def test_hook_on_passes_direct():
     ep_pc.web360_prepare(args)
     args.on_picture('ddagrab', 'x', 100, {'shown': 40, 'pose': None})
     kw = {k: v for k, v in FakeSession.instances[0].kw.items()
-          if not k.startswith('pose_') and k not in ('lat_meta', 'run_dir')}
+          if not k.startswith('pose_') and k not in ('lat_meta', 'run_dir', 'predict_ms')}
     assert kw == {'direct': True} and FakeSession.instances[0].target == 'deovr'
     ep_pc.web360_stop(args)
 

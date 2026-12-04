@@ -2099,7 +2099,8 @@ class Web360Link:
             s = cls(a.web360, self.pose, monitor=getattr(a, 'web360_monitor', None),
                     view_deg=getattr(a, 'web360_fov', WEB360_VIEW_DEFAULT), say=self.log,
                     direct=getattr(a, 'web360_hook', 'on') != 'off', pose_event=self.pose_event,
-                    pose_meta=self.pose_meta, lat_meta=self.lat_meta, run_dir=getattr(a, 'latprobe_dir', None))
+                    pose_meta=self.pose_meta, lat_meta=self.lat_meta, run_dir=getattr(a, 'latprobe_dir', None),
+                    predict_ms=getattr(a, 'web360_predict_ms', None))
         except Exception as e:  # noqa: BLE001 - the screen stream must go on
             self.ended = True
             self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)
@@ -2202,6 +2203,12 @@ def display_startup(log=print):
             restore_stale(backend, DISPLAY_STATE_PATH, say=log)
     except Exception as e:  # noqa: BLE001 - the picture must start anyway
         log('Display mode check skipped (%s).' % e)
+
+
+def _web360_predict_ms(value):
+    """argparse type of --web360-predict-ms (stage L3): 'auto' or 0..80."""
+    from web360.predict import parse_ms
+    return parse_ms(value)
 
 
 def web360_display_switch(args, log=print):
@@ -2543,6 +2550,9 @@ def parse_args(argv=None):
                    help='360 site: auto (default) = the streamed monitor runs 1920x1080 at 60 Hz or more during '
                         'the session when it is slower than 60 Hz or larger than 2560x1440, and your mode comes '
                         'back at the end; keep = never change the monitor mode')
+    p.add_argument('--web360-predict-ms', type=_web360_predict_ms, default=None, dest='web360_predict_ms',
+                   metavar='auto|MS', help='360 site: send the head pose this far ahead of the delay, auto (default) '
+                   '= the measured delay, 0 = the raw pose, at most 80; P in the browser switches it off and on')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)

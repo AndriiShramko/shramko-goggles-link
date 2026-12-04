@@ -31,7 +31,7 @@ import threading
 import time
 
 from . import browser as wb
-from . import cdp_ws, posestep, proof, sites
+from . import cdp_ws, posestep, predict, proof, sites
 
 # Latency stage L1: the hops of the status line, in chain order (ms p95; draw also p50). `?` = not measured in this run.
 LAT_HOPS = ('pose->pc', 'pump', 'page', 'draw', 'cap->send', 'send->push')
@@ -52,7 +52,7 @@ CALM_HZ = 59.0
 QUALITY_RETRY_S = 30.0
 START_URLS = {'deovr': 'https://deovr.com/', 'youtube': 'https://www.youtube.com/'}
 # Not used by either site (checked: tests/test_web360_session.py live scan of the sites' scripts, plan Status):
-KEYS = {'KeyZ': 'narrow', 'KeyX': 'wide', 'KeyG': 'one', 'KeyR': 'recentre', 'KeyB': 'fullscreen'}
+KEYS = {'KeyZ': 'narrow', 'KeyX': 'wide', 'KeyG': 'one', 'KeyR': 'recentre', 'KeyB': 'fullscreen', 'KeyP': 'predict'}
 AD_LINE = 'web360: advertisement, waiting'
 AD_AGAIN_LINE = 'web360: head tracking on again after the advertisement'
 CONSENT_LINE = 'web360: the site asks about cookies; answer it in the browser window, then the 360 video goes on'
@@ -62,7 +62,14 @@ FS_LEFT_LINE = 'web360: full screen closed; it stays off for this video (B in th
 # 2026-12-04: "a cut strip" at the top of a scrolled page). Head tracking on DeoVR therefore starts in full screen.
 DEOVR_FS_LINE = "web360: DeoVR turns with the head in full screen: press B or the player's full-screen button"
 FS_RETRY_S = 10.0
-KEYS_LINE = 'keys in the browser: Z narrower, X wider, G 1:1, R centre, B full screen'
+# Plan section 6 "Honest text" and the owner's words of 02.12 15:05: calm, no number, no warning heading. Said once
+# per session at the first `head tracking on`. Off only when the lead sets HONEST_NOTICE = False after a
+# camera-measured p95 of 60 ms or less (the session's own chain misses #7 and #12, so it never decides this).
+HONEST_NOTICE = True
+HONEST_LINE = ('web360: the picture follows your head with a noticeable delay for now. If you easily get motion sick, '
+               'better not to try it yet. This part is still in development and may get much better after the next '
+               'tests or with your help: https://github.com/AndriiShramko/shramko-goggles-link/issues')
+KEYS_LINE = 'keys in the browser: Z narrower, X wider, G 1:1, R centre, B full screen, P raw pose / ahead'
 IDLE_S = 3.0        # without mouse input: the pointer is hidden over the full-screen player
 
 # The session's page script (before the site's own): drawn-frame log, our keys, every media element that plays
@@ -155,7 +162,7 @@ class Web360Session:
 
     def __init__(self, target, pose, monitor=None, view_deg=DEFAULT_VIEW_DEG, say=print, *, headless=False,
                  profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S,
-                 pose_event=None, pose_meta=None, lat_meta=None, run_dir=None):
+                 pose_event=None, pose_meta=None, lat_meta=None, run_dir=None, predict_ms=None):
         self.url = start_url(target)
         self.pose_source = pose
         # `lat_meta()` -> (latency.FrameJoin, its lock) of the stream, or None; a mapping source carries 'latency'
@@ -209,6 +216,9 @@ class Web360Session:
         self._fs_said = None            # DeoVR: page where DEOVR_FS_LINE was said
         self._close_lock = threading.Lock()
         self.step = posestep.from_env(say=self.say)    # TEST ONLY, environment variable only (posestep.py)
+        # stage L3: the pose ahead by the delay; None = predict.PREDICT_DEFAULT (the one place of the default)
+        self.predict = predict.Predict(predict.PREDICT_DEFAULT if predict_ms is None else predict_ms, say=self.say)
+        self._honest_said = False
 
     # ---- public ----
 
@@ -368,6 +378,7 @@ class Web360Session:
                 next_status = now + self.status_every
                 self.say(self.status_line())
                 self.say(self.lat_line())
+                self._predict_update()
                 if self.site == 'youtube' and now - self._engaged_at < QUALITY_RETRY_S:
                     self._youtube_quality()
             self._stop.wait(0.01 if self.state == 'track' else 0.02)
@@ -422,6 +433,7 @@ class Web360Session:
             a = self.adapter
             if self.state != 'track' or a is None:
                 last_seq = None
+                self.predict.reset()        # no prediction from the poses before a pause (lost page, advert)
                 continue
             try:
                 n, oldest = a.cdp.inflight() if hasattr(a.cdp, 'inflight') else (0, 0.0)
@@ -446,7 +458,7 @@ class Web360Session:
             if self.step is not None:   # TEST ONLY: the square wave goes instead of the head, on the pose's beat
                 p, edge = self.step.pose()
             try:
-                self._send(p, a)
+                self._send(p, a, pt)
             except Exception:
                 continue            # adapter closed under us (disengage, reconnect): the control thread decides
             last_send = time.perf_counter()
@@ -570,6 +582,18 @@ class Web360Session:
               else "; full screen did not open: press B or the player's full-screen button")
         self.say('web360: %s 360 player found; head tracking on (%s, view %d deg%s). %s'
                  % (self.site, self.quality or 'quality ?', round(self.view_shown), fs, KEYS_LINE))
+        if HONEST_NOTICE and not self._honest_said:
+            self._honest_said = True
+            self.say(HONEST_LINE)
+        self._predict_update()
+
+    def _predict_update(self):
+        """Stage L3: the horizon from the measured chain (one line at the first call and on a change > 5 ms)."""
+        try:
+            chain, missing = self.lat_chain()
+        except Exception:
+            chain, missing = 0.0, list(LAT_HOPS)
+        self.predict.update(chain, missing, self.frame_ms)
 
     def _disengage(self):
         a, self.adapter = self.adapter, None
@@ -651,10 +675,13 @@ class Web360Session:
 
     # ---- pump ----
 
-    def _send(self, p, adapter=None):
+    def _send(self, p, adapter=None, pt=None):
         yaw, pitch, roll, ident = p
         self._last_pose = ident
         self._head = (yaw, pitch, roll)
+        if self.step is None and isinstance(ident, dict):     # the test-only step wave goes raw
+            age = (time.perf_counter() - pt) * 1000.0 if pt is not None else None
+            yaw, pitch, roll = self.predict.pose(yaw, pitch, roll, ident.get('t_dev_us'), age)
         sy, sp, sr = self.pose_map.site(yaw, pitch, roll)
         t = time.time() * 1000.0 + self._offset_ms     # page clock (epoch ms) for the page's draw log
         (adapter or self.adapter).set(sy, sp, sr, extra='window.__gglLat&&__gglLat.mark(%.3f)' % t)
@@ -684,6 +711,10 @@ class Web360Session:
         self.frame_ms = r['fi'] or self.frame_ms
 
     def _key(self, k):
+        if k == 'predict':
+            self.predict.toggle()
+            self._last_pose = None
+            return
         if k == 'recentre':
             self.pose_map.recentre(self._head[0])
             self._last_pose = None
