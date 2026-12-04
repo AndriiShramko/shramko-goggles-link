@@ -40,6 +40,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 - [@lawiz22](https://github.com/lawiz22) — the README in French, `docs/i18n/README.fr.md` (PR #101).
 - [@Axelman8](https://github.com/Axelman8) — the README in Dutch, `docs/i18n/README.nl.md` (PR #102).
+- [@aaas72](https://github.com/aaas72) — the README in Turkish, `docs/i18n/README.tr.md` (PR #120).
 
 ## In progress (not merged yet)
 
