@@ -1272,6 +1272,10 @@ def _pc_restore(adb, addr, log=print, warn=None):
         log(f'      SELinux state at {_hex(addr)} reads enforcing again (written by this PC, read back)')
         return False
     SESSION['blocked'] = True
+    try:    # remembered on the goggles until they restart (rule B), as the permissive write's mismatch is
+        adb.shell(f'echo blocked > {WD_STATE}')
+    except Exception:  # noqa: BLE001 - the in-memory flag still blocks this session
+        pass
     log(f'SELinux report (read-back mismatch): address={_hex(addr)}, read_back={_hex(back, 2)}; no second write')
     _recovery(log, warn, 'SELinux: the write that sets it back did not read back; nothing more is written.')
     return False
@@ -1400,16 +1404,18 @@ def take_guard(adb, want_sha, log=print, warn=None):
     # and change the answer) and before the first write of this session
     refused, mode = tmp_probe(adb)
     SESSION['closed_tmp'], SESSION['tmp_mode'], SESSION['wd_pending'] = refused, mode, False
-    if refused:
-        log('      /data/local/tmp is closed to this PC while SELinux is enforcing: SELinux is switched first, '
-            'then the watchdog is started')
-        return 'selinux_first'
+    # adversary r3 A1/A2: rule B for both orders (a permissive start takes the closed order now, and
+    # permissive_first would adopt a 'blocked' permissive state without a write and log "restarted since")
     if adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip() == 'blocked':
         if _selinux_is_permissive(adb):
             SESSION['blocked'] = True
             raise SelinuxWriteMismatch('an earlier SELinux write on these goggles did not read back and they '
                                        'have not been restarted since; nothing was written')
         log('      an earlier SELinux write did not read back, but the goggles were restarted since')
+    if refused:
+        log('      /data/local/tmp is closed to this PC while SELinux is enforcing (or SELinux is permissive '
+            'already, so a write there proves nothing): SELinux is switched first, then the watchdog is started')
+        return 'selinux_first'
     try:
         push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
     except RuntimeError as e:
@@ -1445,7 +1451,7 @@ TMP_LS = f'ls -ld {TMP} 2>&1'
 # our own probe file is created, renamed (the push goes to .tmp, then mv) and removed; nothing else is written.
 TMP_PROBE = (f'{TMP_LS}; f={TMP}/.ggl_probe_$$; if touch $f 2>/dev/null && mv -f $f $f.m 2>/dev/null && '
              'rm -f $f.m 2>/dev/null; then echo tmp_write=ok; else rm -f $f $f.m 2>/dev/null; '
-             'echo tmp_write=refused; fi')
+             'echo tmp_write=refused; fi; getenforce 2>/dev/null; cat /sys/fs/selinux/enforce 2>/dev/null')
 # closed order, once permissive: the folder's mode, and a probe file a refused rm left behind goes (ours only)
 TMP_MODE_READ = f'rm -f {TMP}/.ggl_probe_* 2>/dev/null; {TMP_LS}'
 TMP_PROBE_DENIED = re.compile(r"/data/local/tmp'?: Permission denied")
@@ -1490,7 +1496,11 @@ def tmp_probe(adb):
         return False, None
     out = out if isinstance(out, str) else ''
     mode = _mode_of(out)
-    return ('tmp_write=refused' in out or (mode is None and bool(TMP_PROBE_DENIED.search(out)))), mode
+    # adversary r3 A2: permissive already (an earlier run died before its watchdog watched): the write passes
+    # for that reason alone and the stop ends under enforcing, so the closed order
+    permissive = any(ln.strip() in ('Permissive', '0') for ln in out.splitlines())
+    return (permissive or 'tmp_write=refused' in out
+            or (mode is None and bool(TMP_PROBE_DENIED.search(out)))), mode
 
 
 def _tmp_mode(adb):

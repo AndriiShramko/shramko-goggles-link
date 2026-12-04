@@ -109,7 +109,8 @@ def test_open_case_pin_next_take_guard_kills_an_uninstall_watchdog_in_its_gap_an
     lines = []
     dg.deploy(adb, log=lines.append)
     assert adb.killed and not adb._enforcing()                  # the race: killed in the gap, still permissive
-    assert adb.calls.count(PROBE) >= 1 and not dg.SESSION['closed_tmp'] and dg.SESSION['selinux_wrote']
+    # adversary r3 A2 (fix-1): the probe reads SELinux permissive here, so the closed order adopts it (D3)
+    assert adb.calls.count(PROBE) >= 1 and dg.SESSION['closed_tmp'] and dg.SESSION['selinux_wrote']
     dg.stop_receiver(adb, log=lines.append)
     text = '\n'.join(lines)
     assert adb._enforcing() and adb.devmem_writes() == [] and adb.wd_writes == 1

@@ -41,7 +41,6 @@ def restores(adb):
 
 # -- A1: rule B after the PC's own restore did not read back --------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason='adversary r3 A1, fixed by review-25/fix-tmp-order-r3-fix-1.patch')
 def test_a1_pc_restore_mismatch_blocks_the_next_run_of_the_same_power_cycle():
     """_pc_restore's read-back mismatch must outlive the process as the permissive write's does (`echo blocked`,
     rule B): else the next run in the same power cycle finds permissive, adopts it (D3) and its watchdog writes the
@@ -77,7 +76,6 @@ class CachedRealOpenKind(Cached):
             self.watchdog = 'acting'
 
 
-@pytest.mark.xfail(strict=True, reason='adversary r3 A2, fixed by review-25/fix-tmp-order-r3-fix-1.patch')
 @pytest.mark.parametrize('kind', ['deploy', 'uninstall'])
 def test_a2_a_probe_write_under_permissive_is_no_proof_of_an_open_folder(kind):
     """An earlier run died in the closed order's pre-guard window (cable, PC off): permissive, no watchdog. The
