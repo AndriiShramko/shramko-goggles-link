@@ -112,11 +112,118 @@ def test_F2b_picture_not_back_counts_from_the_stop(monkeypatch):
 
 def test_e_drop_just_before_an_encoder_gap_is_not_a_stopped_picture(monkeypatch):
     # reviewer r1, minor: frames 51-60 not acked (dropped), then 3 s of encoder silence, then frames that are acked.
-    # The window started at frame 51; without the gap restart the guard fired at the first frame after the gap,
-    # before its ack could arrive (SHOWN_STALL_S 2.5 < gap 3 s).
+    # The window started at frame 51; the guard fired at the first frame after the gap, before its ack could arrive
+    # (SHOWN_STALL_S 2.5 < gap 3 s). r2: no gap restart any more (SHOWN_GAP_S removed, it hid G1); the evidence
+    # must be an unshown frame sent between SHOWN_ACK_S and SHOWN_STALL_S ago, and frames 51-60 are older.
     monkeypatch.setattr(ep_pc, 'SHOWN_STALL_S', 2.5)
     rx = g.AckReceiver([lambda k: k <= 50 or k > 60], life_s=6.5)
     args, lines = g.make_args(monkeypatch, rx, mode='gap')
     r = ep_pc.session(args, 'ffmpeg', 'ddagrab', 'h264_nvenc', 100)
     assert r['sent'] >= 150 and r['shown'] >= 100, (r['sent'], r['shown'])
     assert g.stopped_lines(lines) == [] and r['reason'] == 'lost', (r['reason'], r['err'], lines[-3:])
+
+
+# ---- review r2 (C:/dev/ggl-wt/review-19/test_t3b_adversary_r2.py), copied as is: G1, G2, G3 ----
+
+# bursts: 50 frames at 100/s, then 2.1 s without a frame (> SHOWN_GAP_S 2.0, < STALL_S 5.0), for ever
+ENC_BURSTY = r'''
+import sys, time
+AU = b'\x00\x00\x00\x01\x09\x10' + b'\x00\x00\x00\x01\x65' + b'\x88' * 200
+out = sys.stdout.buffer
+n = 0
+while True:
+    out.write(AU)
+    out.flush()
+    n += 1
+    time.sleep(2.1 if n % 50 == 0 else 0.01)
+'''
+
+# invocation 1: steady 100/s; every later invocation: 5 frames, then silent (encoder stall, the #76 setting)
+ENC_COUNTED = r'''
+import os, sys, time
+AU = b'\x00\x00\x00\x01\x09\x10' + b'\x00\x00\x00\x01\x65' + b'\x88' * 200
+out = sys.stdout.buffer
+path = sys.argv[1]
+n = int(open(path).read()) if os.path.exists(path) else 0
+open(path, 'w').write(str(n + 1))
+k = 0
+while True:
+    if n >= 1 and k >= 5:
+        time.sleep(60)
+    out.write(AU)
+    out.flush()
+    k += 1
+    time.sleep(0.01)
+'''
+
+
+class OneFrameThenClose(g.AckReceiver):
+    """Connection 1: acks 50 frames, then none (#76). Connection 2 (the retry): decodes the first IDR of the new
+    stream (one EP_FRAME), then the hung receiver closes the connection."""
+
+    def _serve(self, conn, rule):
+        if self.conns >= 2:
+            rule = g.ack_first(1)
+            rd, k = g.ep.Reader(), 0
+            conn.settimeout(0.2)
+            while self._live():
+                try:
+                    data = conn.recv(1 << 16)
+                except OSError:
+                    continue
+                for mtype, _f, payload in rd.feed(data):
+                    if mtype == g.ep.EP_VIDEO:
+                        k += 1
+                        if rule(k):
+                            pts = g.ep._VIDEO.unpack_from(payload, 0)[0]
+                            conn.sendall(g.ep.header(g.ep.EP_FRAME, g.ep._FRAME.size)
+                                         + g.ep._FRAME.pack(pts, 1, 1001, 900, 0, 0, 0))
+                        elif k >= 3:
+                            return          # close: the far side is gone
+            return
+        super()._serve(conn, rule)
+
+
+def test_G1_gaps_over_SHOWN_GAP_S_postpone_the_alarm_for_ever(monkeypatch):
+    # r2 major B: after the confirmed picture the goggles show nothing more; the PC sends bursts with 2.1 s gaps
+    # (GPU-starved encoder, the #76 setting). Every gap restarted the 5 s window: no 'picture stopped' line.
+    rx = g.AckReceiver([g.ack_first(50)], life_s=14)
+    args, lines = g.make_args(monkeypatch, rx)
+    monkeypatch.setattr(ep_pc, 'encoder_command', lambda *a, **k: [sys.executable, '-c', ENC_BURSTY])
+    r = ep_pc.session(args, 'ffmpeg', 'ddagrab', 'h264_nvenc', 100)
+    rx.close()
+    # adapted from the reviewer's `sent >= 200`: that held only while the guard never fired; now it ends the
+    # session at the third burst (about 101 frames sent)
+    assert r['shown'] == 50 and r['sent'] > 50 + 40, (r['shown'], r['sent'])
+    assert g.stopped_lines(lines), ('sent %d frames over %.1f s after the last shown one, guard never fired (%s)'
+                                    % (r['sent'] - 50, r['seconds'], r['reason']))
+
+
+def test_G2_one_shown_frame_in_the_retry_reopens_the_restart_loop(monkeypatch, tmp_path):
+    # r2 major A: the retry shows ONE frame, then the encoder stalls -> was a generic restart, connection after
+    # connection. Rule: at most one new connection after a picture stop unless the retry reached the confirmed picture.
+    monkeypatch.setattr(ep_pc, 'SHOWN_STALL_S', 1.0)
+    monkeypatch.setattr(ep_pc, 'SHOWN_BACK_S', 3.0)
+    monkeypatch.setattr(ep_pc, 'STALL_S', 1.0)
+    rx = g.AckReceiver([g.ack_first(50), g.ack_first(1)], life_s=30)
+    args, lines = g.make_args(monkeypatch, rx)
+    cnt = str(tmp_path / 'n.txt')
+    monkeypatch.setattr(ep_pc, 'encoder_command', lambda *a, **k: [sys.executable, '-c', ENC_COUNTED, cnt])
+    box, log, total, took = g.stream_one(args, rx, 10)
+    assert g.stopped_lines(lines), lines[-4:]
+    assert rx.conns <= 2, ('%d new connections in 10 s after one picture stop; end: %r' % (rx.conns, box.get('e')),
+                           log[-3:])
+
+
+def test_G3_retry_shows_one_frame_then_lost_is_a_redeploy(monkeypatch):
+    # r2 major A, second door: picture stop -> retry shows one frame -> the receiver closes -> was GogglesLost ->
+    # the launcher redeploys (reach_service_mode + deploy) and starts a new run with a fresh `total`.
+    monkeypatch.setattr(ep_pc, 'SHOWN_STALL_S', 1.0)
+    rx = OneFrameThenClose([g.ack_first(50), g.never], life_s=20)
+    args, lines = g.make_args(monkeypatch, rx)
+    box, log, total, took = g.stream_one(args, rx, 10)
+    assert g.stopped_lines(lines), lines[-4:]
+    e = box.get('e')
+    assert not isinstance(e, ep_pc.GogglesLost), ('after a picture stop the run ended with %r: the launcher '
+                                                  'redeploys' % (e,), total)
+    assert isinstance(e, ep_pc.PictureStopped), e

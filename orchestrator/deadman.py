@@ -125,6 +125,8 @@ def marking(log):
 _SHOWN_RE = re.compile(r'(?:^|\|)\s*shown (\d+) dropped -?\d+')
 _PAUSED_RE = re.compile(r'\|\s*paused (\S+)')
 _PLAYER_HELD_RE = re.compile(r'^360: [^|]* (?:paused|end)\s*(?:\||$)')
+PICTURE_STOPPED_LINE = 'picture stopped:'      # t3-b r2: = eyepiece_pc.PICTURE_STOPPED + ':' (test checks it)
+PICTURE_BACK_LINE = 'picture back:'            # t3-b r2: = eyepiece_pc.PICTURE_BACK + ':'
 
 
 class ShownProgress:
@@ -133,12 +135,19 @@ class ShownProgress:
 
     def __init__(self):
         self.base = None            # last `shown` seen; None = no stats line with a counter yet
+        self.retry = False          # t3-b r2: between `picture stopped:` and `picture back:` (the sender's RETRY)
 
     def __call__(self, line):
         try:
+            if line.startswith(PICTURE_STOPPED_LINE):
+                self.retry = True                   # RETRY: from here only real `shown` growth is progress
+                return False
+            if line.startswith(PICTURE_BACK_LINE):
+                self.retry = False                  # the retry reached the confirmed picture
+                return True
             m = _SHOWN_RE.search(line)
             if m is None:
-                return True                         # no counter: deploy step, probe, restart reason (today)
+                return not self.retry               # no counter: deploy step, probe, restart reason (today)
             n = int(m.group(1))
             p = _PAUSED_RE.search(line)
             held = (p is not None and p.group(1) != 'False') or _PLAYER_HELD_RE.search(line) is not None
@@ -147,13 +156,14 @@ class ShownProgress:
                 base = 0                            # first line, or a new session restarted the count at 0
             self.base = n
             if held:
-                return True                         # health/idle pause, the 360 player's pause or end (today)
+                return not self.retry               # health/idle pause, the 360 player's pause or end (today)
             return n > base
         except Exception:  # noqa: BLE001 - the safe answer is today's behaviour, see stats_progress
-            return True
+            return not self.retry
 
     def reset(self):
         self.base = None
+        self.retry = False
 
 
 _SHOWN = ShownProgress()
@@ -162,8 +172,11 @@ _SHOWN = ShownProgress()
 def stats_progress(line):
     """True when a sender stats line is progress for the keep-alive of the goggles' watchdog.
 
-    - no `shown N dropped` counter in the line (deploy steps, encoder probes, restart reasons, the
-      `picture stopped:` line): True, as every line was before;
+    - t3-b r2: the sender's RETRY, from a `picture stopped:` line (False) to a `picture back:` line (True): only
+      real `shown` growth is progress; every other line, paused or malformed ones too, is False. RETRY ends the
+      run within SHOWN_BACK_S, so the keep-alive cannot lapse on a stream that recovers;
+    - no `shown N dropped` counter in the line (deploy steps, encoder probes, restart reasons): True, as every
+      line was before;
     - counter present and the stream is paused (`paused` field not `False`) or the 360 player is paused or at
       its end: True (frames do not have to grow there); the value becomes the new base;
     - counter present otherwise: True only when N is above the base. The base is the last N seen; on the first
@@ -178,6 +191,11 @@ def stats_progress(line):
 
 def reset_stats_progress():
     _SHOWN.reset()
+
+
+def in_picture_retry():
+    """t3-b r2: True while the sender is in RETRY (see stats_progress); R-b1 part 3 uses it for other lines."""
+    return _SHOWN.retry
 
 
 def stats_marking(log):

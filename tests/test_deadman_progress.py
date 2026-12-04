@@ -98,7 +98,6 @@ NO_COUNTER = [
     'ddagrab + h264_nvenc works again (probe ok), restarting the pipeline with it',
     'encoder stalled: no picture from ffmpeg for 5 s while not paused, restarting the pipeline',
     'no keyframe after dropping late frames, restarting the pipeline',
-    'picture stopped: the goggles showed no new frame for 5 s while the PC kept sending',
     '[1/6] SELinux permissive...',
     '[3/6] push loader + mods + bridge + inject (verified)...',
     'Streaming with NVIDIA (ddagrab), 40 frames per second.',
@@ -116,6 +115,28 @@ def test_lines_without_the_counter_keep_todays_behaviour(text):
     assert deadman.stats_progress(line(700)) is True
     assert deadman.stats_progress(text) is True
     assert deadman.stats_progress(line(700)) is False            # the counter's base did not move
+
+
+def test_retry_only_shown_growth_is_progress():
+    """t3-b r2: between `picture stopped:` and `picture back:` (the sender's RETRY) only real growth feeds the
+    keep-alive. Before r2 the `picture stopped:` line was in NO_COUNTER (True); r2 moved it here."""
+    import eyepiece_pc
+    assert deadman.PICTURE_STOPPED_LINE == eyepiece_pc.PICTURE_STOPPED + ':'
+    assert deadman.PICTURE_BACK_LINE == eyepiece_pc.PICTURE_BACK + ':'
+    assert deadman.stats_progress(line(700)) is True
+    assert deadman.stats_progress('picture stopped: the goggles showed no new frame for 5 s while the PC kept '
+                                  'sending') is False
+    assert deadman.in_picture_retry() is True
+    for text in NO_COUNTER + [line(0), line(0, 'health'), '360: clip.mp4 12.0 s paused | ' + line(0), None, 42]:
+        assert deadman.stats_progress(text) is False, text
+    assert deadman.stats_progress(line(3)) is True               # the retry session shows frames
+    assert deadman.stats_progress(line(3)) is False
+    assert deadman.stats_progress('picture back: the goggles show the picture again') is True
+    assert deadman.in_picture_retry() is False
+    assert deadman.stats_progress('encoder stalled: no picture from ffmpeg for 5 s') is True     # today's rule again
+    deadman.stats_progress('picture stopped: x')
+    deadman.reset_stats_progress()
+    assert deadman.in_picture_retry() is False and deadman.stats_progress('') is True
 
 
 @pytest.mark.parametrize('bad', [None, 42, b'shown 5 dropped 0', object(), ['shown 1 dropped 0'],
