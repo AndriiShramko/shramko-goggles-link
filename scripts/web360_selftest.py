@@ -340,7 +340,9 @@ def main(argv=None):
     ap.add_argument('--site', choices=sorted(SITES), action='append')
     ap.add_argument('--reach-s', type=float, default=REACH_S)
     a = ap.parse_args(argv)
-    code, _ = run([(k, SITES[k]) for k in (a.site or ('youtube', 'deovr'))], a.out, reach_s=a.reach_s)
+    # the address the 360 session itself would open (DeoVR: with the owner's utm marks, lead 22)
+    code, _ = run([(k, session.start_url(SITES[k])) for k in (a.site or ('youtube', 'deovr'))], a.out,
+                  reach_s=a.reach_s)
     print('json: %s' % a.out)
     return code
 

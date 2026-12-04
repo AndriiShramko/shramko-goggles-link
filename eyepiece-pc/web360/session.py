@@ -30,6 +30,7 @@ import re
 import sys
 import threading
 import time
+import urllib.parse
 
 from . import browser as wb
 from . import cdp_ws, posestep, predict, proof, sites
@@ -60,6 +61,16 @@ AD_AGAIN_LINE = 'web360: head tracking on again after the advertisement'
 CONSENT_LINE = 'web360: the site asks about cookies; answer it in the browser window, then the 360 video goes on'
 PLAY_LINE = 'web360: press play'
 FS_LEFT_LINE = 'web360: full screen closed; it stays off for this video (B in the browser: full screen again)'
+# Fix D9 (live 21c: YouTube showed "Something went wrong" at ~141 s and the session said nothing). Said once per
+# episode; the program never clicks or reloads anything on the site. A reload by the user re-attaches by itself
+# (frameNavigated -> search -> the player found again -> "head tracking on").
+PLAYER_ERROR_LINE = ("web360: the site's video player stopped with an error; the goggles keep showing the page. "
+                     "Press F5 in the browser window to reload it: head tracking comes back by itself when the "
+                     "video plays.")
+STALL_S = 6.0           # the page has not answered the adapter for this long while the browser runs
+PLAYER_STALL_LINE = ("web360: the site's page has not answered for %d s although the browser is open; the goggles "
+                     "keep showing it. Press F5 in the browser window to reload it; if it stays stuck, close the "
+                     "program and start it again." % STALL_S)
 # DeoVR: its view is set by the mouse wheel, which scrolls the page unless the player is full screen (live
 # 2026-12-04: "a cut strip" at the top of a scrolled page). Head tracking on DeoVR therefore starts in full screen.
 DEOVR_FS_LINE = "web360: DeoVR turns with the head in full screen: press B or the player's full-screen button"
@@ -105,12 +116,41 @@ def start_url(target):
     """'deovr' | 'youtube' | URL -> the URL the browser opens."""
     t = (target or 'deovr').strip()
     if t.lower() in START_URLS:
-        return START_URLS[t.lower()]
-    if re.match(r'^(https?://|about:|file:)', t, re.I):
-        return t
-    if re.fullmatch(r'[\w.-]+\.[a-z]{2,}(/\S*)?', t, re.I):
-        return 'https://' + t
-    raise ValueError('web360: the start must be deovr, youtube or a web address, not %r' % target)
+        url = START_URLS[t.lower()]
+    elif re.match(r'^(https?://|about:|file:)', t, re.I):
+        url = t
+    elif re.fullmatch(r'[\w.-]+\.[a-z]{2,}(/\S*)?', t, re.I):
+        url = 'https://' + t
+    else:
+        raise ValueError('web360: the start must be deovr, youtube or a web address, not %r' % target)
+    return deovr_utm(url)       # the one place the 360 session's start address gets the owner's marks
+
+
+# Owner's requirement (lead 22): a DeoVR address the 360 session opens says where the visit came from.
+DEOVR_UTM = 'utm_source=shramko_goggles_link&utm_medium=app&utm_campaign=web360'
+
+
+def deovr_utm(url):
+    """`url` with `DEOVR_UTM` added when its host is deovr.com or a subdomain of it and it carries no `utm_*`
+    parameter; every other address (other hosts, look-alikes, already marked) is returned byte for byte.
+    Path, existing query and fragment are kept as they are."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname or ''
+    except ValueError:
+        return url
+    if parts.scheme.lower() not in ('http', 'https') or '\\' in url:
+        return url
+    if host != 'deovr.com' and not host.endswith('.deovr.com'):
+        return url
+    if any(p.split('=', 1)[0].lower().startswith('utm_') for p in parts.query.split('&')):
+        return url
+    base, hash_, frag = url.partition('#')
+    if '?' not in base:
+        base += '?'
+    elif not base.endswith(('?', '&')):
+        base += '&'
+    return base + DEOVR_UTM + hash_ + frag
 
 
 def read_pose(source):
@@ -273,6 +313,9 @@ class Web360Session:
         if self.browser.left_ended:
             self.say('web360: ended %d browser process(es) of ours left by an earlier run that was killed'
                      % self.browser.left_ended)
+        if self.browser.profile_note:
+            self.say('web360: could not mark the last browser exit clean (%s); Chrome may offer to restore pages, '
+                     'close that box with its X.' % self.browser.profile_note)
         self._connect()
         self.cdp.send('Page.navigate', {'url': self.url}, timeout=10.0)
         self._focus_page()
@@ -362,6 +405,8 @@ class Web360Session:
         next_poll = next_status = 0.0
         self._engaged_url = None
         said = set()
+        answer_at = time.perf_counter()     # D9: the page's last answer to the adapter's poll
+        err_said = stall_said = False
         while not self._stop.is_set():
             now = time.perf_counter()
             if self.cdp.dead and not self._reconnect():
@@ -372,6 +417,8 @@ class Web360Session:
                 self._key(self._keys.popleft())
             if self._nav is not None:
                 (kind, url), self._nav = self._nav, None
+                if kind == 'new':
+                    err_said = False            # a reload or a new page: a new error is said again
                 if self.state == 'track' and kind == 'same' and _same_page(url, self._engaged_url):
                     pass        # a hash change by the player itself
                 elif self.state == 'track':
@@ -383,8 +430,16 @@ class Web360Session:
                     # a half-loaded page can look like another site's player: detect only a loaded page
                     info = self.cdp.evaluate("document.readyState==='complete'?%s:{site:null}" % sites.DETECT,
                                              timeout=3.0) or {'site': None}
+                    answer_at, stall_said = time.perf_counter(), False
                 except cdp_ws.CDPError:
                     info = {'site': None, 'error': True}
+                    if (not stall_said and time.perf_counter() - answer_at >= STALL_S
+                            and self.browser.proc.poll() is None and not self.cdp.dead):
+                        stall_said = True
+                        self.say(PLAYER_STALL_LINE)
+                if info.get('player_error') and not err_said:
+                    err_said = True
+                    self.say(PLAYER_ERROR_LINE)
                 wait = AD_LINE if info.get('ad') else CONSENT_LINE if info.get('consent') else None
                 if wait is None and self.state == 'search' and info.get('site') == 'deovr' \
                         and not info.get('playing'):
