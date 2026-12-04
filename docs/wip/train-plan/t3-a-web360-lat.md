@@ -460,6 +460,24 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     with `--web360-display keep` or no switch), but there dead-man has no steps, so it exits right after the
     request exactly as 1.4.0 (no window after the request in which a reconnect could run): D6 cannot occur
     there. The step list is the exact condition of D6 and needs no new wiring. Stop request and join untouched.
+  - [x] 2 tests `tests/test_web360_fixd6b_only_in_360.py` (11) + `test_web360_fixd6_nothing_after_stop.py` (4):
+    15 passed. (a) without `--web360`, 1.4.0's `deadman.py` from `git show v1.4.0` beside today's: a stream thread
+    writing through `goggles_send` and ticking `KeepAlive` keeps sending bytes and keep-alives during a 0.4 s stop
+    request like 1.4.0's `sock.sendall` (counts within 6), same lines, same exit code, exit < 0.2 s after the
+    request, `STOPPING` never set; a deploy after the event reaches `verify_dist` at once (not held). NEG on
+    `be3ec73` (deadman.py), one test per run: stream test fails "now: the stream thread was parked", deploy test
+    fails by `Parked: 130` (the gate held it). Guard: a step registered during the request runs after `STOPPING`.
+    (b) the 4 fixd6 tests: the keep-alive/deploy unit now registers a step (a --web360 session); the no-web360
+    child guard now allows `rx bytes` after the request (1.4.0 behaviour; it asserted the opposite before).
+    (c) Deploy gate: the first statement of `deploy_goggles3.deploy()` (lines 876-878), before `verify_dist`
+    (PC only), `model_gate`/`vendor_gate` (read-only), `take_guard` (watchdog), `permissive_guarded` (SELinux),
+    `mount -o remount,rw /vendor`, push and `vendor_readonly`; nowhere else in the module (AST test). So it can
+    only stop a deploy before its first device command, never inside it: dead-man firing at take_guard,
+    permissive, remount,rw, mkdir, push or inject leaves the deploy's step sequence identical to a run without
+    the event (6 cases); a deploy reaching the gate after the event runs no step. Gate not moved. These 8 pass on
+    `be3ec73` too (the gate's place did not change); NEG by a mutant commit `d6e5546` (gate moved to right after
+    remount,rw; dangling, not on the branch): 5 of 8 fail (AST, reaching-gate, firing at take_guard / permissive
+    / remount,rw: "the deploy was cut"), the 3 firing after the moved gate pass, as expected.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

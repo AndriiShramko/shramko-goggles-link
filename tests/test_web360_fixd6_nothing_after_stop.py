@@ -210,7 +210,8 @@ def test_no_keep_alive_and_no_deploy_step_after_dead_man_fired(monkeypatch):
     ka.progress()
     assert ka.tick() and touched == [1]
     dm = deadman.Deadman(send=lambda t: None, active=lambda: True, log=lambda s: None, exit=lambda c: None)
-    dm.request('test')                             # the conftest clears the process-wide flag after the test
+    dm.add_before_exit(lambda: None)               # D6b: a --web360 session (display hold / browser step)
+    dm.request('test')                           # the conftest clears the process-wide flag after the test
     assert not ka.tick() and touched == [1], 'a keep-alive went to the goggles after the stop request'
 
     import deploy_goggles3
@@ -232,11 +233,12 @@ def test_no_keep_alive_and_no_deploy_step_after_dead_man_fired(monkeypatch):
 @pytest.mark.skipif(os.name != 'nt', reason='the fake console handler path is the Windows one')
 def test_without_web360_the_exit_comes_right_after_the_stop_request(tmp_path):
     """Guard: a run without --web360 keeps the 1.4.0 path: no display or browser step, the exit right after the
-    request, nothing after it."""
+    request; stream bytes may go on until the exit as in 1.4.0 (lead 21, D6b), nothing else after the request."""
     rc, rows, err = _run_child(tmp_path, deadman.CTRL_CLOSE, 'plain')
     texts = [x for _, x in rows]
     assert rc == 130, (rc, texts[-12:], err)
     t_stop = _at(rows, 'stop request')
-    after = [x for t, x in rows if t > t_stop and 'asked the goggles to return' not in x]
+    after = [x for t, x in rows if t > t_stop and 'asked the goggles to return' not in x
+             and not x.startswith('rx bytes')]
     assert len(after) == 1 and re.fullmatch(r'exit after 0\.[0-5] s', after[0]), after
     assert not any(x.startswith('mode ') for x in texts), texts
