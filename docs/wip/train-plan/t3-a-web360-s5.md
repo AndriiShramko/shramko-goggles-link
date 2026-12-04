@@ -48,7 +48,9 @@ headless frame 16.7 ms. Earlier runs of the same day while tuning: DeoVR driver 
 yet paused), headless frame 33.3 ms (draw p95 44 ms): the draw number depends on the headless frame rate, it is
 not the user's delay on the goggles.
 Local-page tests: `tests/test_web360_selftest.py` 8 passed (one rerun alone after the hfov fix), workflow test
-4 passed 1 skipped, `tests/test_web360_notice.py` 2 passed.
+4 passed 1 skipped, `tests/test_web360_notice.py` 2 passed. Final run of the three files together at `bd41b4d`:
+14 passed, 1 skipped (PyYAML) in 283 s (`U:/Temp/goggles-video/main-pc/s5-21-final.log`). The lane's other web360
+test files were not run: no product file changed in this stage.
 
 ## Not verified
 - DeoVR full screen in the headless browser: `fullscreen` false on deovr.com (true on the local page); the product
