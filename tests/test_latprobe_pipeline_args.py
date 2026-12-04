@@ -104,3 +104,47 @@ def test_flv_sender_run_dir_is_analysed(tmp_path):
     assert abs(res['C']['p95'] - 3.0) <= 0.1
     assert abs(res['B']['p95'] - 0.4) <= 0.2
     assert 'send fps' in text
+
+
+def _sglf(au, key=False, t_us=0, nonref=False):
+    import struct
+    return struct.pack('<4sIBQ', b'SGLF', len(au), (1 if key else 0) | (2 if nonref else 0), t_us) + au
+
+
+AUD = b'\x00\x00\x00\x01\x09\xf0'
+IDR = AUD + b'\x00\x00\x00\x01\x67\x42\x00\x28' + b'\x00\x00\x00\x01\x68\xce' + b'\x00\x00\x00\x01\x65\x88\x84'
+P1 = AUD + b'\x00\x00\x00\x01\x41\x9a\x01'
+P2 = AUD + b'\x00\x00\x00\x01\x01\x9a\x02'
+
+
+@pytest.mark.parametrize('size', [1, 2, 3, 7, 1 << 16])
+def test_au_reader_reads_native_records_in_any_chunks(size):
+    """`--capture native`: the helper's SGLF records (and an SGLV view record) give one AU each, at once."""
+    import struct
+    view = struct.pack('<4sIBQ', b'SGLV', 16, 0, 30) + struct.pack('<4f', 1.0, -2.0, 44.0, 44.0)
+    data = _sglf(IDR, key=True, t_us=10) + _sglf(P1, t_us=20) + view + _sglf(P2, t_us=30, nonref=True)
+    r = latprobe.AuReader()
+    got = []
+    for i in range(0, len(data), size):
+        got += r.feed(data[i:i + size])
+    assert got == [(IDR, True, None), (P1, False, None), (P2, False, None)]
+
+
+def test_au_reader_keeps_annexb_as_before():
+    """Raw Annex-B (ffmpeg) is split at the next AUD exactly as AccessUnitSplitter does."""
+    from annexb import AccessUnitSplitter
+    data = IDR + P1 + P2
+    want = [(au, latprobe.is_idr(au), None) for au in AccessUnitSplitter().feed(data)]
+    r = latprobe.AuReader()
+    got = r.feed(data[:2]) + r.feed(data[2:])
+    assert got == want and got and got[0][1] is True
+
+
+def test_capture_native_gives_the_products_helper_command(monkeypatch):
+    """`--capture native` measures the command the sender would run (eyepiece_pc.encoder_command)."""
+    import native_sender
+    monkeypatch.setattr(native_sender, 'helper_path', lambda *a, **k: 'C:/x/sgl-capture-win.exe')
+    got = latprobe.product_pipeline('ff', capture='native')
+    assert got == eyepiece_pc.encoder_command('ff', 'desktop', 100, 40.0, 0, 1.0, encoder='h264_nvenc',
+                                              capture='native')
+    assert got[0] == 'C:/x/sgl-capture-win.exe' and '--control' not in got
