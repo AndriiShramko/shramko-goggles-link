@@ -74,12 +74,14 @@ def test_console_close_the_goggles_stop_request_goes_before_the_display_restore(
     u = FakeUser32((3840, 2160, 30), THIS_PC, log)
     monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
     k = WindowsConsole()
-    k.handlers.append(lambda ev: log.append('goggles stop request') or 0)   # deadman, installed at the start
+    import deadman      # review B r2 N2: the real deadman; its exit stand-in records instead of ending pytest
+    dm = deadman.Deadman(send=lambda t: log.append('goggles stop request'), active=lambda: True,
+                         log=lambda s: None, exit=lambda code: log.append('exit'))
+    k.handlers.append(dm.on_ctrl)                                           # installed by the launcher at its start
     a = _args(k)
     assert ep_pc.web360_display_switch(a, lambda line: None)
     k.fire(d.CTRL_CLOSE_EVENT)
-    a.web360_display_hold.console_thread.join(5)
-    assert log == ['goggles stop request', 'display reset'], log
+    assert log == ['goggles stop request', 'display reset', 'exit'], log
     assert u.cur == (3840, 2160, 30)
 
 

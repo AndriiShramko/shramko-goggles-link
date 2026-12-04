@@ -7,6 +7,8 @@ change, no adb, no goggles. Not confirmed on goggles.
 import os
 import subprocess
 import sys
+import threading
+import time
 import types
 from types import SimpleNamespace
 
@@ -151,3 +153,175 @@ def test_without_web360_no_ffmpeg_help_check_and_no_hand_over_line(monkeypatch):
         returncode=0, stdout=b'-stats_enc_post_fmt', stderr=b'ffmpeg version 7.0-other'))
     sized, line = ep_pc.sized_cut_possible(SimpleNamespace(web360='deovr'), 'ffmpeg', 'h264_nvenc', 'annexb')
     assert not sized and line.startswith('Picture hand-over') and '7.0-other' in line
+
+
+# ---- item 3 (N2): console close = stop request, then the display restore, then the exit --------------------------
+# Budget: Windows ends a console program about 5 s after a close event. deadman's request takes at most
+# EXIT_BUDGET_S - 0.3 = 2.7 s; the restore runs after it until EXIT_DEADLINE_S = 4.5 s from the event, then
+# os._exit. Without a deadman (the sender alone) the handler restores itself within CONSOLE_RESTORE_BUDGET_S = 4 s.
+
+from web360 import display as d  # noqa: E402
+
+THIS_PC = [(1280, 720, 60), (1920, 1080, 60), (3840, 2160, 30)]
+OWNER = (3840, 2160, 30)
+
+REAL_EXIT = r'''
+import os, sys
+from types import SimpleNamespace
+root, state, out = sys.argv[1:4]
+sys.path[:0] = [os.path.join(root, 'eyepiece-pc'), os.path.join(root, 'orchestrator')]
+import eyepiece_pc as ep_pc
+import deadman
+from web360 import display as d
+f = open(out, 'a', buffering=1)
+
+
+class User32:
+    def __init__(self):
+        self.cur = self.registry = (3840, 2160, 30)
+        self.modes = [(1280, 720, 60), (1920, 1080, 60), (3840, 2160, 30)]
+
+    def EnumDisplaySettingsW(self, name, i, ref):
+        m = self.cur if i == d.ENUM_CURRENT else (self.modes[i] if 0 <= i < len(self.modes) else None)
+        if m is None:
+            return 0
+        dm = ref._obj
+        dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency = m
+        dm.dmBitsPerPel = 32
+        return 1
+
+    def ChangeDisplaySettingsExW(self, name, ref, hwnd, flags, lparam):
+        o = ref._obj if ref is not None else None
+        self.cur = self.registry if o is None else (o.dmPelsWidth, o.dmPelsHeight, o.dmDisplayFrequency)
+        f.write('mode %dx%d@%d\n' % self.cur)
+        return 0
+
+
+class Console:
+    handlers = []
+
+    def SetConsoleCtrlHandler(self, handler, add):
+        self.handlers.append(handler)
+        return 1
+
+
+ep_pc.DISPLAY_STATE_PATH = state
+ep_pc.DISPLAY_USER32 = User32()
+k = Console()
+dm = deadman.Deadman(send=lambda t: f.write('stop request\n'), active=lambda: True, log=lambda s: None)
+k.handlers.append(dm.on_ctrl)                      # the launcher's handler, installed first; real os._exit
+a = SimpleNamespace(web360='deovr', web360_display='auto', display=ep_pc.DdaOutput(0, name='\\\\.\\DISPLAY1'),
+                    display_kernel32=k)
+assert ep_pc.web360_display_switch(a, lambda line: None)
+for h in reversed(k.handlers):                     # Windows: the last registered handler first
+    if h(d.CTRL_CLOSE_EVENT):
+        break
+f.write('handlers returned: deadman did not exit\n')
+'''
+
+
+def test_console_close_with_the_real_deadman_exit_the_mode_is_back_after_the_stop_request(tmp_path):
+    """A child process with deadman's real os._exit: daemon threads die with it, as on a title-bar close."""
+    script, out, state = tmp_path / 'close.py', tmp_path / 'out.txt', tmp_path / 'web360-display.json'
+    script.write_text(REAL_EXIT, encoding='utf-8')
+    r = subprocess.run([sys.executable, '-X', 'utf8', str(script), ROOT, str(state), str(out)],
+                       capture_output=True, timeout=60)
+    lines = out.read_text(encoding='utf-8').splitlines()
+    assert r.returncode == 130, (r.returncode, r.stderr[-400:])
+    assert lines[0] == 'mode 1920x1080@60' and lines[1] == 'stop request', lines     # the request goes first
+    assert lines[-1] == 'mode 3840x2160@30', 'the process ended with the monitor at %s' % lines[-1]
+    assert not state.exists()
+
+
+class BlockingUser32:
+    def __init__(self, cur, modes):
+        self.cur, self.registry, self.modes = cur, cur, list(modes)
+        self.block = None
+
+    def EnumDisplaySettingsW(self, name, i, ref):
+        m = self.cur if i == d.ENUM_CURRENT else (self.modes[i] if 0 <= i < len(self.modes) else None)
+        if m is None:
+            return 0
+        dm = ref._obj
+        dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency = m
+        dm.dmBitsPerPel = 32
+        return 1
+
+    def ChangeDisplaySettingsExW(self, name, ref, hwnd, flags, lparam):
+        if ref is None:
+            if self.block is not None:
+                self.block.wait(10)            # a monitor resync that takes longer than the budget
+            self.cur = self.registry
+            return 0
+        o = ref._obj
+        self.cur = (o.dmPelsWidth, o.dmPelsHeight, o.dmDisplayFrequency)
+        return 0
+
+
+class Console:
+    def __init__(self):
+        self.handlers = []
+
+    def SetConsoleCtrlHandler(self, handler, add):
+        self.handlers.append(handler)
+        return 1
+
+    def fire(self, event):
+        for h in reversed(self.handlers):
+            if h(event):
+                return
+
+
+class Exited(Exception):
+    pass
+
+
+@pytest.fixture
+def display_state(tmp_path, monkeypatch):
+    path = tmp_path / 'web360-display.json'
+    monkeypatch.setattr(ep_pc, 'DISPLAY_STATE_PATH', str(path))
+    monkeypatch.setattr(ep_pc, '_DISPLAY_STARTUP', [])
+    return path
+
+
+def test_a_restore_longer_than_the_budget_is_finished_by_the_next_start(monkeypatch, display_state):
+    import deadman
+    u = BlockingUser32(OWNER, THIS_PC)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    k, said = Console(), []
+
+    def exit_(code):
+        raise Exited()
+    dm = deadman.Deadman(send=lambda t: None, active=lambda: True, log=said.append, exit=exit_)
+    dm.deadline_s = 0.3                     # the stuck restore outlives deadman's deadline
+    k.handlers.append(dm.on_ctrl)
+    a = SimpleNamespace(web360='deovr', web360_display='auto', display=MON, display_kernel32=k)
+    assert ep_pc.web360_display_switch(a, lambda line: None)
+    u.block = threading.Event()
+    t0 = time.monotonic()
+    with pytest.raises(Exited):
+        k.fire(d.CTRL_CLOSE_EVENT)
+    try:
+        assert time.monotonic() - t0 < 2.0                       # the exit is not held by the stuck restore
+        assert u.cur[:2] == (1920, 1080) and display_state.exists()
+        assert any('did not finish in time' in s for s in said), said
+        # the next start of the program (any start, --web360 or not): the state file brings the mode back
+        u2 = BlockingUser32((1920, 1080, 60), THIS_PC)
+        u2.registry = OWNER
+        monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u2)
+        lines = []
+        ep_pc.display_startup(lines.append)
+        assert u2.cur == OWNER and not display_state.exists()
+        assert lines and 'did not end normally' in lines[0], lines
+    finally:
+        u.block.set()
+
+
+def test_without_a_deadman_the_close_handler_restores_before_it_returns(monkeypatch, display_state):
+    u = BlockingUser32(OWNER, THIS_PC)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    k = Console()
+    a = SimpleNamespace(web360='deovr', web360_display='auto', display=MON, display_kernel32=k)
+    assert ep_pc.web360_display_switch(a, lambda line: None)
+    assert k.handlers[0](d.CTRL_CLOSE_EVENT) == 0          # then Windows ends the process
+    assert u.cur == OWNER and not display_state.exists()

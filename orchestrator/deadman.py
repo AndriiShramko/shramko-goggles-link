@@ -20,24 +20,57 @@ import time
 CTRL_C, CTRL_BREAK, CTRL_CLOSE, CTRL_LOGOFF, CTRL_SHUTDOWN = 0, 1, 2, 5, 6
 EVENT_NAMES = {CTRL_BREAK: 'Ctrl+Break', CTRL_CLOSE: 'the window was closed', CTRL_LOGOFF: 'Windows log-off',
                CTRL_SHUTDOWN: 'Windows shutdown'}
-EXIT_BUDGET_S = 3.0          # from the event to os._exit; Windows allows about 5 s
+EXIT_BUDGET_S = 3.0          # from the event to the end of the stop request; Windows allows about 5 s
+# Steps before the exit (add_before_exit; today the web360 display restore, review B r2 N2) run AFTER the stop
+# request, each on its own thread, until EXIT_DEADLINE_S from the event; then os._exit whatever they did. The
+# request takes at most EXIT_BUDGET_S - 0.3 = 2.7 s, so the steps get at least 1.8 s; 0.5 s stays below Windows'
+# ~5 s. Without such steps the exit comes right after the request, as before.
+EXIT_DEADLINE_S = 4.5
 REQUEST_TIMEOUT_S = 2.5      # the one adb command gets at most this long
 EXIT_CODE = 130
 ALIVE_EVERY_S = 5.0          # keep-alive period; the watchdog's shortest timer (no client) is 20 s
 PROGRESS_S = 45.0            # no main-loop progress for this long: the keep-alive stops (longest quiet step ~30 s)
 
 _KEEP = []                   # the ctypes callback must stay referenced while installed
+_CURRENT = []                # the Deadman of this process (the last one made; install() makes the only one)
+
+
+def current():
+    """The process's Deadman, or None (web360.display hands its console-close restore to it)."""
+    return _CURRENT[0] if _CURRENT else None
 
 
 class Deadman:
-    """request(why): send the stop request if a receiver of this session runs, then exit.
-    active() -> bool says whether the goggles have our receiver (deploy_goggles3.SESSION)."""
+    """request(why): send the stop request if a receiver of this session runs, run the steps before the exit
+    (bounded), then exit. active() -> bool says whether the goggles have our receiver (deploy_goggles3.SESSION)."""
 
     def __init__(self, send, active, log=print, exit=os._exit, budget_s=EXIT_BUDGET_S,
-                 request_timeout_s=REQUEST_TIMEOUT_S):
+                 request_timeout_s=REQUEST_TIMEOUT_S, deadline_s=EXIT_DEADLINE_S):
         self.send, self.active, self.log, self.exit = send, active, log, exit
-        self.budget_s, self.request_timeout_s = budget_s, request_timeout_s
+        self.budget_s, self.request_timeout_s, self.deadline_s = budget_s, request_timeout_s, deadline_s
         self.fired = threading.Event()
+        self.before_exit = []
+        _CURRENT[:] = [self]
+
+    def add_before_exit(self, step):
+        """step() runs after the stop request and before the exit, until deadline_s from the event."""
+        self.before_exit.append(step)
+
+    def _steps(self, t0):
+        for step in list(self.before_exit):
+            left = self.deadline_s - (time.monotonic() - t0)
+            th = threading.Thread(target=self._call, args=(step,), daemon=True)
+            th.start()
+            th.join(max(0.0, left))
+            if th.is_alive():
+                self._say('a step before the exit did not finish in time; the next start finishes it')
+                return
+
+    def _call(self, step):
+        try:
+            step()
+        except Exception as e:  # noqa: BLE001 - never block the exit
+            self._say('a step before the exit failed (%s)' % (str(e)[:160],))
 
     def _send(self, result):
         try:
@@ -67,6 +100,7 @@ class Deadman:
                 self._say(f'{why}: nothing of ours runs on the goggles')
         except Exception:  # noqa: BLE001 - never block the exit
             pass
+        self._steps(t0)               # review B r2 N2: after the request, never before it
         self._say('exit after %.1f s' % (time.monotonic() - t0))
         self.exit(EXIT_CODE)
 

@@ -16,6 +16,15 @@ for _sub in ('orchestrator', 'eyepiece-pc'):
 
 
 @pytest.fixture(autouse=True)
+def _no_deadman_left_from_another_test():
+    """deadman.current() is the last Deadman made in the process; a test sees only the one it makes itself."""
+    dm = sys.modules.get('deadman')
+    if dm is not None and hasattr(dm, '_CURRENT'):
+        dm._CURRENT[:] = []
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _one_copy_guard_freed_after_each_test():
     """The launcher keeps its one-copy guard (orchestrator/instance_guard.py) for the life of the process; the
     kernel frees it when the process ends. Tests start the launcher many times inside one pytest process. On

@@ -262,7 +262,14 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     always-failing `scale_d3d11=w=` probe; QSV restarts compared with 1.4.0's `_stream_one`. NEG on `89e6d2e`: 4 of
     5 fail (NVIDIA, AMD ladders, QSV restarts by assertion; hand-over by the missing function); Intel ladder passes
     (unchanged there).
-  - [ ] item 3 N2: deadman before-exit hook for the display restore
+  - [x] item 3 N2: `deadman.Deadman.add_before_exit` + `deadman.current()`: steps run after the stop request, each
+    on its own thread, until `EXIT_DEADLINE_S` 4.5 s from the event (request at most 2.7 s, so >= 1.8 s for the
+    restore; Windows ~5 s), then the exit; without steps the exit is as before. `display.py`: a close event hands
+    `restore` to the process's deadman; without one it restores inside the handler (<= 4 s). Tests: a child process
+    with deadman's real `os._exit` (order: set, stop request, owner mode back; exit 130), a stuck restore past the
+    deadline -> state file kept, `display_startup` at the next start puts the mode back; no deadman -> restored
+    before the handler returns; adversary r2 N2. NEG on `89e6d2e` (deadman.py + display.py): 4 of 4 fail.
+    `tests/conftest.py` clears `deadman._CURRENT` per test; 2 old console tests now use the real Deadman.
   - [ ] item 4 N3: test of the three-quick-fails fallback
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4

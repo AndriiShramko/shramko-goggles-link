@@ -38,7 +38,20 @@ TARGET = (1920, 1080)         # the stream's size
 MIN_HZ = 60
 LARGEST_KEPT = (2560, 1440)   # a larger desktop is switched even at 60 Hz or more
 STATE_NAME = 'web360-display.json'
-CONSOLE_RESTORE_DELAY_S = 0.1   # console close: the restore thread lets deadman's stop request start first
+# Console close without a deadman in the process (the sender alone): nothing else is sent, so the restore runs
+# inside this handler, bounded (Windows ends a console program about 5 s after a close event). With deadman (the
+# launcher, the Mac and deploy entry points) the restore is deadman's before-exit step instead: after the goggles'
+# stop request, inside deadman's EXIT_DEADLINE_S (review B r2 N2).
+CONSOLE_RESTORE_BUDGET_S = 4.0
+
+
+def _deadman():
+    """The process's deadman.Deadman when the launcher made one (it installs the console handler), else None."""
+    current = getattr(sys.modules.get('deadman'), 'current', None)
+    try:
+        return current() if current else None
+    except Exception:  # noqa: BLE001
+        return None
 
 Mode = namedtuple('Mode', 'width height hz bpp')
 
@@ -251,7 +264,7 @@ class DisplayHold:
         self._lock = threading.Lock()
         self._handler = None
         self.console_thread = None
-        self.console_delay_s = CONSOLE_RESTORE_DELAY_S
+        self.console_budget_s = CONSOLE_RESTORE_BUDGET_S
 
     def apply(self, policy='auto'):
         """Switch when the choice says so; True = switched and verified. Never raises."""
@@ -316,21 +329,28 @@ class DisplayHold:
             proto = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_ulong)
 
             def on_console(event):
-                # review B r1 S1: Windows calls the last-registered handler first, so this one runs BEFORE the
-                # launcher's deadman (the goggles' stop request). The restore (a monitor resync can take
-                # seconds) runs on its own thread after a short start for the stop request; this returns at once
+                # Windows calls the last-registered handler first, so this one runs BEFORE the launcher's deadman.
+                # Review B r1 S1: the goggles' stop request is never delayed by the display. Review B r2 N2:
+                # deadman ends the process right after the request, which killed a restore thread; so the restore
+                # is handed to deadman as its step before the exit (after the request, bounded by its deadline).
+                # What does not finish there is put back by the state file at the next start.
                 if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
-                    self.console_thread = threading.Thread(target=self._console_restore, daemon=True)
-                    self.console_thread.start()
-                return 0        # the next handler (deadman, Python's Ctrl+C, Windows' end) goes on at once
+                    dm = _deadman()
+                    if dm is not None:
+                        dm.add_before_exit(self.restore)
+                    else:
+                        self._console_restore()
+                return 0        # the next handler (deadman, Python's Ctrl+C, Windows' end) goes on
             self._handler = proto(on_console)
             k.SetConsoleCtrlHandler(self._handler, True)
         except Exception:  # noqa: BLE001 - atexit and the state file stay
             self._handler = None
 
     def _console_restore(self):
-        time.sleep(self.console_delay_s)      # the goggles' stop request leaves first
-        self.restore()
+        """No deadman: restore inside the handler, at most console_budget_s (then Windows ends the process)."""
+        self.console_thread = threading.Thread(target=self.restore, daemon=True)
+        self.console_thread.start()
+        self.console_thread.join(self.console_budget_s)
 
     def restore(self, quiet=False, force=False):
         """Put the owner's mode back, once. A mode somebody else set meanwhile is left alone."""
