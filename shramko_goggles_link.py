@@ -1333,8 +1333,10 @@ def main():
         sender calling on_stop. Does nothing when nothing of ours runs and SELinux was not written."""
         if (deploy.SESSION.get('receiver_started') or deploy.SESSION.get('selinux_wrote')
                 or deploy.SESSION.get('unrestorable')):
+            FB['stop_open'] = True       # R2-m2 (b): a Ctrl+C inside the checked stop leaves it True
             deploy.stop_receiver(adb, log=log_only,                    # RECOVERY reaches the console
                                  warn=lambda text: stop_warn(deploy, text))
+            FB['stop_open'] = False
 
     args.on_stop = stop_once                                             # contract 3
     args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
@@ -1469,7 +1471,8 @@ OFFER_KEYS = 'Keys: 1-5 tick or untick a group, N add a note or an e-mail, S sen
 KEYS_EARLY = 'Keys: 1-4 tick or untick a group, S send, R show it again. The program goes on meanwhile.'
 REPORT_URL = ''          # '' = feedback.ENDPOINT; tests set a local address
 FB = {'phase': 'setup', 'state': None, 'prev': None, 'keys': None, 'sampler': None, 'samples': [], 'report': None,
-      'play360': False, 'receiver_left': False}
+      'play360': False, 'receiver_left': False, 'stop_unfinished': False, 'stop_open': False, 'adb': None,
+      'end_state': None}
 
 
 def set_phase(phase):
@@ -1689,7 +1692,27 @@ def stop_warn(deploy, text):
     stop verdict (the exact BRIDGE_LEFT / BUTTONS_HELD text the stop passes here), never from a text match."""
     if text in (deploy.BRIDGE_LEFT, deploy.BUTTONS_HELD):
         FB['receiver_left'] = True
+    elif _is_recovery(text):              # R2-m2 (a): a RECOVERY line from the stop: the stop did not finish
+        FB['stop_unfinished'] = True
     say(text)
+
+
+def _is_recovery(text):
+    """True for a line built by deploy's `_recovery` (text + the RECOVERY steps)."""
+    try:
+        import notices
+        tail = notices.RECOVERY or 'Power the goggles off and on.'
+    except Exception:  # noqa: BLE001
+        tail = 'Power the goggles off and on.'
+    return isinstance(text, str) and text.rstrip().endswith(tail.rstrip())
+
+
+def stop_trouble():
+    """run.state reasons from this run's own stop (R20-D1, R2-m2), before any log parsing."""
+    out = ['receiver'] if FB.get('receiver_left') else []
+    if FB.get('stop_unfinished') or FB.get('stop_open'):
+        out.append('stop')
+    return out
 
 
 def trouble_reasons(log_path):
@@ -1718,6 +1741,8 @@ def trouble_reasons(log_path):
         out.append('a step-down failed')
     if FB.get('receiver_left'):
         out.append('the receiver did not end')
+    if FB.get('stop_unfinished') or FB.get('stop_open'):
+        out.append('the stop did not finish')      # R2-m2: neutral, never "the receiver did not end"
     return out
 
 
@@ -1800,7 +1825,7 @@ def run():
     # run.state is final (from the stop's own verdict) before any log parsing; no step waits longer than before.
     for step in (keys_stop,                # d1.3: the key thread ends before any offer or input()
                  lambda: set_phase('ended'),
-                 lambda: feedback_end(code, ['receiver'] if FB.get('receiver_left') else [])):
+                 lambda: feedback_end(code, stop_trouble())):
         try:
             step()
         except KeyboardInterrupt:

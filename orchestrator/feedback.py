@@ -794,7 +794,8 @@ def queue_flush(*, release: str, url: str = ENDPOINT, base: Path | None = None, 
             r = send_bytes(data, release=release, url=url, test=p.stem.endswith('-test'), base=base,
                            deadline_s=left, queue=False, log=log, now=now, path=str(p))
             results.append(r)
-            if r.status in ('sent', 'refused'):
+            # R20-R3 (review 20 r2): a 2xx without an id is not re-sent either (it would POST at every start)
+            if r.status in ('sent', 'refused') or 200 <= r.http < 300:
                 p.unlink()
                 if r.status == 'sent' and on_sent:
                     on_sent(r.report_id)

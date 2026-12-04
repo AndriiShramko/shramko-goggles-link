@@ -122,6 +122,14 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
       the exit class is `previous run`; d1a m6 closed by R20-D1 (no goggles statement without a stop verdict).
       Tests in `test_feedback_r20.py` (R4, R5), NEG OK. None left open. `test_feedback_offer.py`
       `test_trouble_reasons_from_real_line_shapes` changed: the receiver line in a log is no longer a reason.
+  - [x] d1 small items of review 20 round 2 (`C:/dev/ggl-wt/review-20/t3d-d1-review-r2.md`), done in lead 20's d2
+    stage: R20-R3 on the flush path (`queue_flush` unlinks on any 2xx; adversary test copied to
+    `tests/test_feedback_adversary_r2.py`, NEG OK against af24110); R2-m2 (a) a RECOVERY line through `stop_warn`
+    sets `FB['stop_unfinished']`, (b) `stop_once` sets `FB['stop_open']` before `stop_receiver` and clears it after
+    it returned, so a Ctrl+C inside the checked stop leaves it; both -> run.state `trouble`, reason "the stop did
+    not finish" (`stop_trouble()`, `trouble_reasons`); console text unchanged. `tests/test_feedback_stop_unfinished.py`
+    3, NEG OK against af24110 (2 of 3 fail there; the third is the clean control). Live scenario item 7 added.
+    Not confirmed on goggles.
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
@@ -263,7 +271,9 @@ every 3 s while NVENC encodes: fps and lat p95 in the stats lines with and witho
 anti-cheat in front: `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` on its pid every 3 s; the game must not
 complain (not testable here). 5. R during setup opens Notepad over the console: the stop (Ctrl+C) needs the console
 focused again. 6. S with `SHRAMKO_REPORT_TEST=1` against the deployed site: 415/4xx are final, 408/429/5xx queued
-(R20-N1), once d3 exists.
+(R20-N1), once d3 exists. 7. (review 20 r2, R2-m2 b) During the checked stop (after the first Ctrl+C, before
+BLIND_OK/verdict) a second Ctrl+C: what the console says, and the next start says "The last run had trouble"
+(the stop did not finish; "nothing" was the answer at 6bff368); the goggles still end on the watchdog's own timer.
 
 ## Site and agent side (ADV-19, M8-M10, m4; binding for d3, d4)
 
