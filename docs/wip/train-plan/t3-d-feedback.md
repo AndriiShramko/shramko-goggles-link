@@ -96,7 +96,8 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
     (`WriteConsoleInputW`, VK C + LEFT_CTRL), with and without a key first: KeyboardInterrupt in 0.21-0.34 s (4 of
     4); control: a thread parked in `getwch` swallows the keystroke as '\x03' (B1 reproduced), while the
     `GenerateConsoleCtrlEvent` form passes even then, so the live tool's stop cannot show B1. Not confirmed on goggles.
-  - [ ] d1 fix of review 20 round 1 (`C:/dev/ggl-wt/review-20/t3d-d1-review-r1.md`), adversary tests copied to
+  - [x] d1 fix of review 20 round 1 (commits a36e8dc, f5c291e, 9f7e92b; lane tests 168 passed, ruff clean; not
+    confirmed on goggles; round 2 review pending) (`C:/dev/ggl-wt/review-20/t3d-d1-review-r1.md`), adversary tests copied to
     `tests/test_feedback_adversary_r20.py`:
     - [x] R20-N1 (+ R20-R3): `feedback.final_answer`: every 4xx except 408, 425, 429 is final (`refused`, dropped
       from the queue, one log line); a 2xx without an id is `error` (kept as the file, never re-sent).
@@ -296,6 +297,9 @@ signature (server side, after d3 data exist); replies to people quoting report i
 - d1.3 (chat 19, about 40 replies): most turns went to the Ctrl+C proof (the first form, `GenerateConsoleCtrlEvent`,
   passed even for the forbidden design; the keystroke form was needed) and to the 110 s launcher test set; a note in
   ADV-19 B1 that the console event bypasses the input mode would have saved three runs.
+- d1 fix r20 (lead 20): most turns went to locating where the stop verdict text reaches the launcher (deploy
+  `report_bridge_left` -> `warn`) and to a KeyboardInterrupt NEG that aborts the pytest session; cheaper: the review
+  naming the warn hook, and NEG for Ctrl+C tests run one test id per command. Lane tests 168 passed (15 files).
 
 ## Wire contract (d1.1)
 
