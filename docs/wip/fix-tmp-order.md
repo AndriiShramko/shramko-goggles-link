@@ -167,3 +167,7 @@ about 1-2 s. Nothing else happens there: no remount, /vendor stays ro, no inject
   wait turns because the tool moved it to the background) and to working out that a new `restoring` word would
   break the byte-for-byte golden via WD_STOP's text. Cheaper: start the long related run in the background right
   after the first commit and write Status meanwhile; note in the brief which command texts the golden pins.
+- 2026-12-04 adversary round 2 (review-24/fix-tmp-order-adversary-r2.md, SHIP, tests f8f5bea, 44 passed): about 24
+  replies; most went to tracing every WD_STOP sender again (take_guard, unwind, stale) and to tying the take_guard
+  model to the real script so the NEG means something. Cheaper: the fake's watchdog model should take its state
+  sequence from the shell harness once, so each round does not hand-build a new SlowAct unit.
