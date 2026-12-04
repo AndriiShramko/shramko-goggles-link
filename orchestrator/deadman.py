@@ -35,7 +35,8 @@ PROGRESS_S = 45.0            # no main-loop progress for this long: the keep-ali
 _KEEP = []                   # the ctypes callback must stay referenced while installed
 _CURRENT = []                # the Deadman of install(), set once its console handler is in place (B r3 M2)
 # Fix D6 (live run 21b): process-wide "dead-man fired". Set as the FIRST action of request(), before the stop
-# request; from then on nothing in the process may talk to the goggles again (no capture restart, no new
+# request, ONLY when a step before the exit is registered (lead 21, D6b: only a --web360 session has such steps;
+# without them the 1.4.0 path runs unchanged and this is never set); from then on nothing in the process may talk to the goggles again (no capture restart, no new
 # connection, no head-tracking request, no keep-alive, no deploy step, no stream byte). eyepiece_pc reads it
 # through sys.modules (the sender alone has no deadman, then it is never set).
 STOPPING = threading.Event()
@@ -121,7 +122,11 @@ class Deadman:
             result['err'] = str(e)[:200]
 
     def request(self, why):
-        STOPPING.set()                # fix D6: every thread sees "stopping" before the request and the steps
+        # fix D6, lead 21 (D6b): the signal only where dead-man has steps before the exit, i.e. only in a --web360
+        # session (display hold, browser). Without steps this is the 1.4.0 path: stream bytes and keep-alives go
+        # on during the request, the exit comes right after it, nothing waits on STOPPING.
+        if self.before_exit:
+            STOPPING.set()            # fix D6: every thread sees "stopping" before the request and the steps
         if self.fired.is_set():       # a second event while the first one is being handled
             return
         self.fired.set()
@@ -142,6 +147,8 @@ class Deadman:
                 self._say(f'{why}: nothing of ours runs on the goggles')
         except Exception:  # noqa: BLE001 - never block the exit
             pass
+        if self.before_exit:          # D6b: a step registered during the request (a 360 session starting in that
+            STOPPING.set()            # window) still runs only after every thread sees "stopping"
         self._steps(t0)               # review B r2 N2: after the request, never before it
         self._say('exit after %.1f s' % (time.monotonic() - t0))
         self.exit(EXIT_CODE)

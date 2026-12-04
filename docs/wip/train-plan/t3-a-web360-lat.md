@@ -68,6 +68,10 @@ reworked after `review-20/lat-plan-adversary.md` (REWORK, 7 major, 9 minor). Not
   goggles' bridge, no head-tracking request, no keep-alive, no deploy step, no stream bytes. The main thread and
   every worker see "stopping" (`deadman.STOPPING`, set as `request()`'s first action) before dead-man's display
   step changes the monitor mode.
+- (lead 21, D6b) `deadman.STOPPING` and every gate that reads it take effect ONLY in a `--web360` session. A run
+  WITHOUT `--web360` is the released 1.4.0 dead-man path byte for byte in what the goggles receive and when: stream
+  bytes and keep-alives go on during the stop request, a deploy step in progress is not held, the exit comes right
+  after the request and its 2.7 s join. D6 exists only where dead-man has before-exit steps (web360 only).
 
 ## 1. Budget: IMU sample to light in the eyepiece (each hop once)
 
@@ -446,6 +450,16 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   - [x] lane run (27 files: deadman x3, keepalive, deploy_guard, launcher x9, web360 adv/display/fix21/fixd6/
     launcher_args/session/wiring, sender_stall, shown_guard; `GGL_WT` set): 339 passed, 1 skipped in 254.7 s
     (`U:/Temp/goggles-video/main-pc/fixd6-lane.log`); ruff clean on the changed files.
+- [ ] Fix D6b (lead 21: STOPPING only in a `--web360` session; brief in the lead's message), start head `be3ec73`
+  - [x] 1 condition: `Deadman.request` sets `STOPPING` only when a before-exit step is registered at that moment
+    (`if self.before_exit`), and once more right before `_steps` if a step was registered during the request's
+    join. Chosen over a "360 session" mark: steps are registered only by `web360/display.py:412`
+    (`DisplayHold._hand_to_deadman`, after a mode switch) and `web360/session.py:293` (browser, at the first
+    picture). A `--web360` moment with a goggles connection and no step yet exists (the stream session connects at
+    `eyepiece_pc.py` `session()` `create_connection` before `Web360Link` opens the browser at the first picture,
+    with `--web360-display keep` or no switch), but there dead-man has no steps, so it exits right after the
+    request exactly as 1.4.0 (no window after the request in which a reconnect could run): D6 cannot occur
+    there. The step list is the exact condition of D6 and needs no new wiring. Stop request and join untouched.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
