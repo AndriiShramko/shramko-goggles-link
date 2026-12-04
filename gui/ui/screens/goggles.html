@@ -1,138 +1,241 @@
 <style>
-  #scr-goggles h1{font-size:24px;margin:0 0 4px}
-  #scr-goggles .sub{color:var(--muted);margin:0 0 20px}
+  #scr-goggles h1{font-size:24px;margin:0 0 16px}
   #scr-goggles .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:var(--gap)}
-  #scr-goggles h3{margin:0 0 12px;font-size:14px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted)}
+  #scr-goggles h3{margin:0 0 12px;font-size:14px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:8px}
+  #scr-goggles .line{display:flex;align-items:center;gap:10px;font-size:16px}
+  #scr-goggles .line b{font-weight:600}
   #scr-goggles table{width:100%;border-collapse:collapse;font-size:14px}
   #scr-goggles th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
   #scr-goggles td{padding:9px 8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
   #scr-goggles tbody tr{cursor:pointer}
   #scr-goggles tbody tr:hover{background:var(--panel2)}
   #scr-goggles tbody tr.sel{background:var(--panel2);box-shadow:inset 3px 0 0 var(--accent)}
-  #scr-goggles .tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;background:var(--chip)}
+  #scr-goggles .tag{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:2px 10px;font-size:12px;background:var(--chip)}
+  #scr-goggles .tag .i{width:14px;height:14px;flex-basis:14px}
   #scr-goggles .tag.ok{color:var(--good)} #scr-goggles .tag.exp{color:var(--warn)} #scr-goggles .tag.no{color:var(--bad)}
+  #scr-goggles .good{color:var(--good)} #scr-goggles .warn{color:var(--warn)} #scr-goggles .bad{color:var(--bad)}
   #scr-goggles .warnbox{border:1px solid #5a4a20;background:#231e12;color:#f5dc9a;border-radius:10px;padding:12px 14px;
     margin-bottom:12px;white-space:pre-wrap;font-size:13px}
   #scr-goggles .checkbox{display:flex;gap:10px;align-items:flex-start;margin:10px 0;cursor:pointer}
   #scr-goggles .checkbox input{margin-top:4px}
-  #scr-goggles .note{color:var(--muted);font-size:13px;white-space:pre-wrap}
-  #scr-goggles .btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--txt);
-    border-radius:10px;padding:10px 16px;cursor:pointer;font:inherit}
+  #scr-goggles .note{display:flex;gap:8px;align-items:flex-start;color:var(--muted);font-size:13px;white-space:pre-wrap}
+  #scr-goggles .btn{display:inline-flex;align-items:center;gap:8px;appearance:none;border:1px solid var(--line);
+    background:var(--panel2);color:var(--txt);border-radius:10px;padding:10px 16px;cursor:pointer;font:inherit}
   #scr-goggles .btn:hover{border-color:var(--accent)}
   #scr-goggles .btn.primary{background:var(--accent2);border-color:var(--accent2);color:#fff}
   #scr-goggles .btn.danger{border-color:#5a2730;background:#241419;color:#ffb4b4}
   #scr-goggles .btn.ghost{background:none}
   #scr-goggles .btn[disabled]{opacity:.5;cursor:not-allowed}
-  #scr-goggles .msg{font-size:13px;margin-top:10px;min-height:1.4em;white-space:pre-wrap;color:var(--muted)}
+  #scr-goggles .msg{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:10px;white-space:pre-wrap;color:var(--muted)}
   #scr-goggles .msg.bad{color:var(--bad)}
   #scr-goggles .bar{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}
+  #scr-goggles .prog{margin-top:12px}
 </style>
+<!-- Goggles (lane B). U3: a block shows by the window state (body[data-state] + data-when, shell CSS) and, for the
+     boxes below the table, by the row in use (the chosen row, or the only one): Goggles 2 / Integra row = the
+     experimental box with its Start, N3 row = the N3 box, Goggles 3 row = a pointer to Home. U4: every action goes
+     through ggl.act and its progress stays until the session's status takes over (data-progress="status"). -->
 <h1>Goggles</h1>
-<p class="sub">DJI devices on USB, by their name on the bus. Two DJI devices can share one USB id, so the name decides.
-Click a row to use that device for the next start; click it again to let the program choose.</p>
-<div class="card">
-  <table>
-    <thead><tr><th>Model</th><th>Name on USB</th><th>State</th><th>Support</th><th>Path</th></tr></thead>
+
+<div class="card" id="gg-end" data-when="ended error" hidden>
+  <div class="line"><svg class="i lg good" id="gg-endicon" aria-hidden="true"><use href="icons.svg#check"/></svg><b id="gg-endtext">Stopped.</b></div>
+  <div class="bar" id="gg-endnext" hidden>
+    <button class="btn" type="button" id="gg-endreport" data-nav="report"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>See the report</span></button>
+  </div>
+</div>
+
+<div class="card" data-when="starting waiting picture stopping">
+  <div data-progress="status" data-when="starting waiting stopping"></div>
+  <div class="line" data-when="picture"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="gg-pictext">The goggles are showing your screen.</b></div>
+  <div class="bar">
+    <button class="btn" type="button" id="gg-cancel" data-when="starting waiting"><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg><span>Cancel</span></button>
+    <button class="btn danger" type="button" id="gg-stop" data-when="picture"><svg class="i" aria-hidden="true"><use href="icons.svg#stop"/></svg><span>Stop</span></button>
+  </div>
+  <div class="msg bad" id="gg-runmsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#error"/></svg><span></span></div>
+</div>
+
+<div class="card" data-when="checking nogoggles ready ended error">
+  <table id="gg-table" hidden>
+    <thead><tr><th>Model</th><th>Name on USB</th><th>State</th><th>Support</th></tr></thead>
     <tbody id="gg-rows"></tbody>
   </table>
-  <div class="bar"><button class="btn ghost" type="button" id="gg-refresh">Refresh</button><span class="note" id="gg-sel"></span></div>
-  <div class="msg" id="gg-listmsg"></div>
-</div>
-<div class="card">
-  <h3>Goggles 2 / Integra &mdash; experimental</h3>
-  <div class="warnbox" id="gg-notice">Experimental: DJI Goggles 2 / Goggles Integra path. The goggles keep their firmware; this program sends them only the Virtual Flight handshake and the picture. No head tracking on this path.</div>
-  <label class="checkbox"><input type="checkbox" id="gg-risk"><span>I understand this is experimental and I accept the risk on my own device.</span></label>
-  <div class="note" id="gg-vf">On the goggles, open More &gt; DJI Virtual Flight and leave that screen showing.</div>
+  <div class="msg" id="gg-listmsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#usb"/></svg><span></span></div>
   <div class="bar">
-    <button class="btn primary" type="button" id="gg-bridge" disabled>Start Goggles 2 / Integra</button>
-    <button class="btn danger" type="button" id="gg-stop" hidden>Stop</button>
+    <button class="btn ghost" type="button" id="gg-refresh"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span>Refresh</span></button>
+    <span class="note" id="gg-sel" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#goggles"/></svg><span id="gg-seltext"></span></span>
   </div>
-  <div class="note" style="margin-top:8px">The Goggles 3 service-mode handshake is never sent to another model. One session at a time.</div>
-  <div class="msg" id="gg-msg"></div>
 </div>
-<div class="card">
-  <h3>N3 readiness report &mdash; read only</h3>
-  <div class="note" id="gg-n3text">Experimental N3 readiness report: this program opens nothing on a DJI Goggles N3 and works only when the owner has already opened adb on the goggles himself.</div>
+
+<div class="card" id="gg-g3box" data-when="nogoggles ready ended error" hidden>
+  <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="gg-g3text">Start the picture on Home.</b></div>
+  <div class="bar"><button class="btn" type="button" id="gg-home" data-nav="home"><svg class="i" aria-hidden="true"><use href="icons.svg#home"/></svg><span>Home</span></button></div>
+</div>
+
+<div class="card" id="gg-nobox" data-when="nogoggles ready ended error" hidden>
+  <div class="line"><svg class="i lg bad" aria-hidden="true"><use href="icons.svg#error"/></svg><b id="gg-notext">This model is not supported.</b></div>
+</div>
+
+<div class="card" id="gg-bridgebox" data-when="nogoggles ready ended error" hidden>
+  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#warn"/></svg><span>Goggles 2 / Integra &middot; experimental</span></h3>
+  <div class="warnbox" id="gg-notice">Experimental path for DJI Goggles 2 / Goggles Integra.</div>
+  <label class="checkbox"><input type="checkbox" id="gg-risk"><span>I understand this is experimental and I accept the risk on my own device.</span></label>
+  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="gg-vf">On the goggles, open More &gt; DJI Virtual Flight and leave that screen showing.</span></div>
+  <div class="bar">
+    <button class="btn primary" type="button" id="gg-bridge" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start Goggles 2 / Integra</span></button>
+  </div>
+  <div class="prog" id="gg-bprog" hidden></div>
+  <div class="msg" id="gg-msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
+</div>
+
+<div class="card" id="gg-n3box" data-when="nogoggles ready ended error" hidden>
+  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>N3 readiness report &middot; read only</span></h3>
+  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="gg-n3text">Experimental N3 readiness report: it works only when the owner has already opened adb on the goggles himself.</span></div>
   <label class="checkbox"><input type="checkbox" id="gg-n3ack"><span>I opened adb on my N3 myself. Read the report.</span></label>
-  <button class="btn ghost" type="button" id="gg-n3" disabled>N3 readiness report</button>
-  <div class="msg" id="gg-n3msg"></div>
+  <div class="bar">
+    <button class="btn" type="button" id="gg-n3" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>Read the N3 report</span></button>
+  </div>
+  <div class="prog" id="gg-n3prog" hidden></div>
+  <div class="msg" id="gg-n3msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
 </div>
 <script>
 (function(){
   'use strict';
   const $ = id => document.getElementById(id);
   const sec = $('scr-goggles') || document.querySelector('[data-screen="goggles"]');
-  const RUNNING = ['starting', 'waiting', 'picture'];
-  let state = 'idle', kind = null, api = null, selected = null;
-  const SUPPORT = {receiver: ['supported', 'ok'], bridge: ['experimental', 'exp'], refused: ['not supported', 'no']};
-  function say(el, text, bad){ const m = $(el); m.textContent = text || ''; m.classList.toggle('bad', !!bad); }
-  function cell(tr, text, cls){
+  const IDLE = ['checking', 'nogoggles', 'ready', 'ended', 'error'];   // no session: the table and the boxes
+  const MINE = ['bridge', 'n3_report'];
+  const N3 = 'zv300';
+  const WAIT_S = 20;          // the start's own progress gives way to the status progress, at the latest after this
+  const SVG = 'http://www.w3.org/2000/svg';
+  // every icon this script draws (tests check the names against icons.svg)
+  const IC = {ok: 'check', exp: 'warn', no: 'error', info: 'info', usb: 'usb', svc: 'settings', bad: 'warn'};
+  const SUPPORT = {receiver: ['supported', 'ok', IC.ok], bridge: ['experimental', 'exp', IC.exp],
+    refused: ['not supported', 'no', IC.no], unknown: ['model read at start', '', IC.info]};
+  let api = null, cur = null, busy = false, moves = 0, wake = null;
+
+  function icon(name){
+    const s = document.createElementNS(SVG, 'svg'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
+    const u = document.createElementNS(SVG, 'use'); u.setAttribute('href', 'icons.svg#' + name); s.appendChild(u);
+    return s;
+  }
+  function setIcon(svg, name){ svg.firstElementChild.setAttribute('href', 'icons.svg#' + name); }
+  // one sentence with its icon; empty text hides the line
+  function say(id, text, bad, ic){
+    const m = $(id); m.hidden = !text; m.classList.toggle('bad', !!bad);
+    setIcon(m.firstElementChild, ic || (bad ? IC.no : IC.info));
+    m.lastElementChild.textContent = text || '';
+  }
+  function cell(tr, text, tag){
     const td = document.createElement('td');
-    if (cls) { const s = document.createElement('span'); s.className = 'tag ' + cls; s.textContent = text; td.appendChild(s); }
+    if (tag) { const s = document.createElement('span'); s.className = 'tag ' + tag[1]; s.append(icon(tag[2]), document.createTextNode(text)); td.appendChild(s); }
     else td.textContent = text;
     tr.appendChild(td);
   }
+  function stateTag(st){
+    st = st || '';
+    return [st, /^driver/.test(st) ? 'exp' : '', /^driver/.test(st) ? IC.bad : st === 'service mode' ? IC.svc : IC.usb];
+  }
   function render(r){
-    if (!r || !r.ok) { say('gg-listmsg', r && r.error && r.error.text, true); return; }
+    if (!r || !r.ok) { say('gg-listmsg', (r && r.error && r.error.text) || 'The USB list could not be read.', true); return; }
     if (r.bridge_notice) $('gg-notice').textContent = r.bridge_notice;
     if (r.virtual_flight) $('gg-vf').textContent = r.virtual_flight;
     if (r.n3_consent) $('gg-n3text').textContent = r.n3_consent;
-    selected = r.selected || null;
+    const devs = r.devices || [];
+    // the row in use: the chosen one, or the only one on USB (the program takes it)
+    cur = devs.find(d => d.selected) || (devs.length === 1 ? devs[0] : null);
     const body = $('gg-rows'); body.replaceChildren();
-    r.devices.forEach(d => {
+    devs.forEach(d => {
       const tr = document.createElement('tr');
-      if (d.selected) tr.className = 'sel';
-      const sup = d.supported ? SUPPORT.receiver : (SUPPORT[d.path] || SUPPORT.refused);
-      cell(tr, d.model); cell(tr, d.bus_name || '(no name)'); cell(tr, d.state);
-      cell(tr, d.path === 'receiver' && !d.supported ? 'model read at start' : sup[0], sup[1]); cell(tr, d.path);
-      if (d.bus_name) tr.addEventListener('click', () => choose(d.selected ? '' : d.bus_name));
+      if (d === cur) tr.className = 'sel';
+      const sup = d.supported ? SUPPORT.receiver : d.path === 'receiver' ? SUPPORT.unknown : (SUPPORT[d.path] || SUPPORT.refused);
+      cell(tr, d.model); cell(tr, d.bus_name || '(no name)'); cell(tr, d.state, stateTag(d.state)); cell(tr, sup[0], sup);
+      if (d.bus_name) tr.addEventListener('click', () => choose(tr, d.selected ? '' : d.bus_name));
       body.appendChild(tr);
     });
-    say('gg-listmsg', r.devices.length ? '' : 'No DJI device on USB. Connect the goggles with a data cable and press Refresh.');
-    $('gg-sel').textContent = selected ? 'Next start uses: ' + selected : 'Next start: the program chooses the goggles.';
+    $('gg-table').hidden = !devs.length;
+    say('gg-listmsg', devs.length ? '' : 'No DJI device on USB. Connect the goggles with a data cable and turn them on.', false, IC.usb);
+    $('gg-seltext').textContent = r.selected ? 'Next start uses ' + r.selected + '.' : devs.length > 1 ? 'Click a row to choose the goggles.' : '';
+    $('gg-sel').hidden = !$('gg-seltext').textContent;
+    boxes();
   }
-  function refresh(){ if (api) api.goggles.devices().then(render).catch(e => say('gg-listmsg', String(e), true)); }
-  function choose(name){ api.goggles.select(name).then(r => { if (r && !r.ok) say('gg-listmsg', r.error.text, true); refresh(); }); }
-  function showState(p){
-    state = (p && p.state) || 'idle'; kind = p && p.kind;
-    const running = RUNNING.indexOf(state) >= 0;
-    $('gg-stop').hidden = !(running && kind === 'bridge') && state !== 'stopping';
-    $('gg-stop').disabled = state === 'stopping';
-    $('gg-bridge').disabled = !$('gg-risk').checked || running || state === 'stopping';
-    $('gg-n3').disabled = !$('gg-n3ack').checked || running || state === 'stopping';
-    if (running && (kind === 'bridge' || kind === 'n3_report')) say(kind === 'bridge' ? 'gg-msg' : 'gg-n3msg', p.text);
+  // U3: the boxes follow the row in use
+  function boxes(){
+    $('gg-bridgebox').hidden = !(cur && cur.path === 'bridge');
+    $('gg-n3box').hidden = !(cur && cur.code === N3);
+    $('gg-g3box').hidden = !(cur && cur.path === 'receiver');
+    $('gg-nobox').hidden = !(cur && cur.path === 'refused' && cur.code !== N3);
+    if (cur && cur.path === 'receiver') $('gg-g3text').textContent = cur.supported ? 'Start the picture on Home.' : 'Start on Home: the model is read then.';
+    if (cur && cur.path === 'refused') $('gg-notext').textContent = cur.kind === 'other' ? 'Not goggles: this program does not use it.' : 'This model is not supported.';
+    buttons();
   }
-  ggl.on('status', showState);
+  function buttons(){
+    const idle = IDLE.indexOf(ggl.state) >= 0 && ggl.state !== 'checking' && !busy;
+    $('gg-bridge').disabled = !$('gg-risk').checked || !idle;
+    $('gg-n3').disabled = !$('gg-n3ack').checked || !idle;
+  }
+  function refresh(){ return api ? Promise.resolve(api.goggles.devices()).then(render, e => say('gg-listmsg', String(e), true)) : Promise.resolve(); }
+  function choose(tr, name){
+    // the click answers at once: the row is marked before Python answers, the table follows from devices()
+    $('gg-rows').querySelectorAll('tr').forEach(x => x.classList.toggle('sel', !!name && x === tr));
+    api.goggles.select(name).then(r => { if (r && !r.ok) say('gg-listmsg', r.error.text, true); return refresh(); });
+  }
+  // U4: the click answers at once (ggl.act); the box's own progress stays until the status moves (then the
+  // session card's data-progress="status" shows the launcher's steps), at most WAIT_S seconds.
+  function moved(r){
+    return new Promise(res => {
+      const t = setTimeout(done, WAIT_S * 1000);
+      function done(){ clearTimeout(t); wake = null; res(r); }
+      wake = done;
+    });
+  }
+  function begin(btn, prog, text, call, msg){
+    say(msg, ''); busy = true;
+    const m0 = moves;
+    return ggl.act(btn, () => Promise.resolve(call()).then(r => (r && r.ok && moves === m0) ? moved(r) : r),
+                   {progress: $(prog), text: text, keep: true})
+      .then(r => { if (r && !r.ok) say(msg, (r.error && r.error.text) || 'Nothing was started.', true); },
+            e => say(msg, 'Nothing was started: ' + (e && e.message || e), true))
+      .finally(() => { busy = false; buttons(); });
+  }
+  function stop(btn){
+    say('gg-runmsg', '');
+    ggl.act(btn, () => api.home.stop())
+      .then(r => { if (r && r.ok === false) say('gg-runmsg', (r.error && r.error.text) || 'Could not stop.', true); }, () => {});
+  }
+
+  ggl.on('state', ev => {
+    const s = ev.state, p = ev.status || {};
+    if (IDLE.indexOf(s) < 0) { moves++; if (wake) wake(); }
+    if (s === 'starting') { $('gg-end').hidden = true; say('gg-msg', ''); say('gg-n3msg', ''); say('gg-runmsg', ''); }
+    if (s === 'picture') $('gg-pictext').textContent = p.text || 'The goggles are showing your screen.';
+    if (s === 'error' && !$('gg-end').hidden) $('gg-endnext').hidden = false;
+    buttons();
+  }, true);
+  // ended / error: one sentence from the session's own end text, the next action under it
   ggl.on('session_end', p => {
-    if (!p) return;
-    if (p.kind === 'bridge') say('gg-msg', p.text, !p.clean);
-    if (p.kind === 'n3_report') say('gg-n3msg', p.text, !p.clean);
+    if (!p || MINE.indexOf(p.kind) < 0) { $('gg-end').hidden = true; return; }
+    const bad = p.clean === false || ggl.state === 'error';
+    $('gg-endtext').textContent = p.text || (bad ? 'The session ended with a problem.' : 'Stopped.');
+    setIcon($('gg-endicon'), bad ? IC.no : IC.ok);
+    $('gg-endicon').classList.toggle('good', !bad); $('gg-endicon').classList.toggle('bad', bad);
+    $('gg-endnext').hidden = !bad;
+    $('gg-end').hidden = false;
   });
-  $('gg-risk').addEventListener('change', () => showState({state: state, kind: kind}));
-  $('gg-n3ack').addEventListener('change', () => showState({state: state, kind: kind}));
+  ggl.on('screen', id => { if (id === 'goggles') refresh(); });
+  $('gg-risk').addEventListener('change', buttons);
+  $('gg-n3ack').addEventListener('change', buttons);
   ggl.ready.then(a => {
     api = a;
     refresh();
-    api.home.status().then(r => { if (r && r.ok) showState(r); });
-    $('gg-refresh').addEventListener('click', refresh);
-    $('gg-bridge').addEventListener('click', () => {
-      $('gg-bridge').disabled = true; say('gg-msg', 'Starting...');
-      api.goggles.start_bridge($('gg-risk').checked === true)
-        .then(r => { if (r && !r.ok) { say('gg-msg', r.error.text, true); showState({state: 'idle'}); } })
-        .catch(e => say('gg-msg', String(e), true));
-    });
-    $('gg-stop').addEventListener('click', () => {
-      $('gg-stop').disabled = true;
-      api.home.stop().then(r => { if (r) say('gg-msg', r.text || (r.error && r.error.text), r.ok === false || r.clean === false); });
-    });
-    $('gg-n3').addEventListener('click', () => {
-      $('gg-n3').disabled = true; say('gg-n3msg', 'Starting...');
-      api.goggles.n3_report($('gg-n3ack').checked === true)
-        .then(r => { if (r && !r.ok) { say('gg-n3msg', r.error.text, true); showState({state: 'idle'}); } })
-        .catch(e => say('gg-n3msg', String(e), true));
-    });
-    // the table follows plugging and unplugging while this screen is open (PnP list only, nothing is opened)
-    setInterval(() => { if (sec && sec.classList.contains('on')) refresh(); }, 4000);
+    $('gg-refresh').addEventListener('click', e => ggl.act(e.currentTarget, refresh));
+    $('gg-bridge').addEventListener('click', e => begin(e.currentTarget, 'gg-bprog', 'Starting Goggles 2 / Integra',
+      () => api.goggles.start_bridge($('gg-risk').checked === true), 'gg-msg'));
+    $('gg-n3').addEventListener('click', e => begin(e.currentTarget, 'gg-n3prog', 'Reading the N3',
+      () => api.goggles.n3_report($('gg-n3ack').checked === true), 'gg-n3msg'));
+    $('gg-cancel').addEventListener('click', e => stop(e.currentTarget));
+    $('gg-stop').addEventListener('click', e => stop(e.currentTarget));
+    // the table follows plugging and unplugging while this screen is open and no session runs (PnP list only)
+    setInterval(() => { if (sec && sec.classList.contains('on') && IDLE.indexOf(ggl.state) >= 0) refresh(); }, 4000);
   });
 })();
 </script>

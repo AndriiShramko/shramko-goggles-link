@@ -137,6 +137,33 @@ Log = newest `%LOCALAPPDATA%\ShramkoGogglesLink\logs\run-*.log`. After each: lan
   carry `--goggles e3t-5VPDKCA00399NQ` and the Goggles 3 gets no `Service mode` line. Camera: the PC screen in the
   Integra. Stop -> the stream ends, log has no `Traceback`; camera: Virtual Flight screen without our picture.
 
+### Stage 2 (UI): owner's rules U2-U4 on the Goggles and 360 screens (lead 25, task review-25/gui-bc-stage2-ui.md)
+- [x] `git merge gui-a-ui` (lane A 3b kit: icons.svg, `data-when`, `ggl.act` / `ggl.progress`): clean, merge 91b08a7.
+- [x] `goggles.html`: one block per window state + the row in use (the chosen row, or the only one on USB).
+  checking: the table + Refresh. nogoggles / ready / ended / error: the table (Model, Name on USB, State, Support with
+  icons; the internal "Path" column dropped) + Refresh + "Next start uses ..." and under it only the box of the row in
+  use: Goggles 2 / Integra = notice + risk tick + Virtual Flight hint + "Start Goggles 2 / Integra"; N3 (zv300) = N3
+  consent + tick + "Read the N3 report"; Goggles 3 = "Start the picture on Home." + Home; drone / other model = one
+  sentence. starting / waiting: the shell's status progress + Cancel; picture: one line + Stop (no numbers);
+  stopping: progress only. ended / error after a bridge / N3 session: the end text as one sentence, "See the report"
+  only when unclean or error. Starts go through `ggl.act` with the box's own progress, held (`keep`) until the status
+  leaves the idle states (at most 20 s), then the session card's `data-progress="status"` takes over.
+- [x] `video360.html`: checking = "Looking for the goggles..."; nogoggles = one line what to plug; ready / ended /
+  error = Watch DeoVR 360, YouTube 360, address + Watch, Field of view (radios inside a closed Details), own file +
+  Play; starting / waiting = status progress + Cancel; picture = one line + (360 session only) the yaw/pitch dial,
+  yaw, pitch, field of view tile (when this screen started it), pose age under Details, Stop; stopping = progress.
+  Field of view stays a choice before Start: there is no API to change it in a running session (Python not lane B's).
+  Same progress and end rules as the Goggles screen.
+- [x] Tests `tests/test_gui_ui_rules_b.py` (16, static; helpers imported from lane A's `test_gui_ui_rules.py`, kept
+  as a separate file so B and C do not both edit lane A's lists): icons + labels, script icon names from one `IC` list
+  in the sprite, known states only, buttons per state, the row boxes hidden until their row, numbers / yaw / pitch
+  only in `picture`, end = one sentence + report, every start / stop through `ggl.act` with progress held until the
+  status moves, one status progress (starting waiting stopping), no external URL, no HTML strings. NEG on 91b08a7
+  (`--files` both screens): **NEG OK** (14 failed, 2 passed). `tests/ -k test_gui_`: **167 passed**; ruff clean;
+  both scripts pass `node --check`.
+- Not verified: nothing rendered (no window by rule, no headless browser in venv313); the timing of `ggl.act` vs the
+  first `starting` status is read, not seen.
+
 Not changed on purpose: `refuse_service_mode` (an Integra that answers the identity request after PnP said
 'unknown'): `dispatch` keeps such a device on the receiver path even with the flag, so pointing it at
 `--experimental-bridge` would mislead.
