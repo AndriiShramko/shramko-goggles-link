@@ -190,10 +190,15 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
 #    ("Failed to created derived device context: -40", ENOSYS, test laptop 2026-12-03). Built, not
 #    measured (no NVIDIA- or AMD-owned screen here); on an ffmpeg without scale_d3d11 the probe fails
 #    ("Filter not found") and the copy path is used.
+#    Stage L0 (main PC, RTX 4090, driver 616.92, bundled ffmpeg 9.1 essentials, 2026-12-04): the filter's
+#    options are `width`/`height` (`w=` was refused: "Option not found"). With the right names it still
+#    fails on this NVIDIA card ("Could not create the texture (80070057)", from ddagrab and from hwupload,
+#    also in ffmpeg 9.0.1), and 9.1 cannot derive CUDA (-40) or D3D12 from D3D11: NVIDIA keeps the copy
+#    path through the same one-line probe fallback. AMD with scale_d3d11 is not measured.
 GPU_SCALE = {
     'h264_qsv': 'hwmap=derive_device=qsv,format=qsv,vpp_qsv=%sw=%d:h=%d:format=nv12:async_depth=1',
-    'h264_nvenc': 'scale_d3d11=%sw=%d:h=%d:format=nv12',
-    'h264_amf': 'scale_d3d11=%sw=%d:h=%d:format=nv12',
+    'h264_nvenc': 'scale_d3d11=%swidth=%d:height=%d:format=nv12',
+    'h264_amf': 'scale_d3d11=%swidth=%d:height=%d:format=nv12',
 }
 
 
@@ -201,9 +206,22 @@ GPU_SCALE = {
 # owner, download only the 1080p nv12 picture (3 MB instead of 15-20 MB) and encode on the other adapter.
 OWNER_SCALE = {
     'intel': 'hwmap=derive_device=qsv,format=qsv,vpp_qsv=w=%d:h=%d:format=nv12:async_depth=1,hwdownload,format=nv12',
-    'nvidia': 'scale_d3d11=w=%d:h=%d:format=nv12,hwdownload,format=nv12',
-    'amd': 'scale_d3d11=w=%d:h=%d:format=nv12,hwdownload,format=nv12',
+    'nvidia': 'scale_d3d11=width=%d:height=%d:format=nv12,hwdownload,format=nv12',
+    'amd': 'scale_d3d11=width=%d:height=%d:format=nv12,hwdownload,format=nv12',
 }
+
+
+# Stage L0b (main PC, RTX 4090, bundled ffmpeg 9.1, 2026-12-04): when the captured screen already has the
+# stream's size (1920x1080, e.g. after L5 switched the display for a web360 session) no scale is needed:
+# ddagrab's D3D11 bgra texture goes straight into the encoder ("Using input frames context (format d3d11)
+# with h264_nvenc", no hwdownload; NVENC converts to 4:2:0 itself, colours checked against a download).
+# Measured on a 1920x1080 region of the 4K 30 Hz desktop (l0b/matrix2.txt): 30.0 / 59.8 / 70.2 pictures/s at
+# 30 / 60 / 100, but capture->packet p50/p95 3.5/58 ms, 9.6/50, 35/52 against the copy chain's 7.8/10.6,
+# 8.1/14.4, 7.6/11.9: a heavier tail; a whole 1080p desktop at 60 Hz is not measured (the lead's latprobe).
+# NVIDIA only: AMF taking a D3D11 bgra texture is not measured, AMD and Intel keep their chains.
+GPU_NATIVE = ('h264_nvenc',)
+NATIVE_GPU_CHAIN = True     # internal switch: False = the no-resize chain is never probed (scale/copy as before)
+_NATIVE_OK = {}             # (encoder, display) -> True when the no-resize probe opened on that display
 
 
 def gpu_scale_chain(encoder, zoom=1.0):
@@ -215,6 +233,82 @@ def gpu_scale_chain(encoder, zoom=1.0):
             raise ValueError('zoom is only available on the Intel GPU path')
         crop = 'cw=iw/%g:ch=ih/%g:' % (zoom, zoom)
     return GPU_SCALE[encoder] % (crop, WIDTH, HEIGHT)
+
+
+def display_mode(display):
+    """(width, height, refresh Hz) of the monitor `display` now, or None when not known.
+
+    Only a DdaOutput that carries its GDI device name (`\\\\.\\DISPLAY1`, from autotune's monitor list) is
+    read, with EnumDisplaySettingsW(ENUM_CURRENT_SETTINGS): a plain output index is not mapped to a
+    monitor here (output 0 of an adapter is not always the primary). Read-only; Windows only."""
+    name = getattr(display, 'name', None)
+    if not name or sys.platform != 'win32':
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes as w
+
+        class DEVMODEW(ctypes.Structure):
+            _fields_ = ([('dmDeviceName', w.WCHAR * 32)] + [(n, w.WORD) for n in
+                        ('dmSpecVersion', 'dmDriverVersion', 'dmSize', 'dmDriverExtra')] +
+                        [('dmFields', w.DWORD), ('dmPositionX', w.LONG), ('dmPositionY', w.LONG),
+                         ('dmDisplayOrientation', w.DWORD), ('dmDisplayFixedOutput', w.DWORD)] +
+                        [(n, ctypes.c_short) for n in ('dmColor', 'dmDuplex', 'dmYResolution', 'dmTTOption',
+                                                       'dmCollate')] +
+                        [('dmFormName', w.WCHAR * 32), ('dmLogPixels', w.WORD)] +
+                        [(n, w.DWORD) for n in ('dmBitsPerPel', 'dmPelsWidth', 'dmPelsHeight', 'dmDisplayFlags',
+                                                'dmDisplayFrequency', 'dmICMMethod', 'dmICMIntent', 'dmMediaType',
+                                                'dmDitherType', 'dmReserved1', 'dmReserved2', 'dmPanningWidth',
+                                                'dmPanningHeight')])
+        dm = DEVMODEW()
+        dm.dmSize = ctypes.sizeof(DEVMODEW)
+        if not ctypes.windll.user32.EnumDisplaySettingsW(str(name), -1, ctypes.byref(dm)):
+            return None
+        hz = int(dm.dmDisplayFrequency)
+        return int(dm.dmPelsWidth), int(dm.dmPelsHeight), (hz if hz > 1 else 0)   # 0/1 = "hardware default"
+    except Exception:  # the mode is a hint: never stop the picture over it
+        return None
+
+
+def _native_key(encoder, display):
+    return encoder, getattr(display, 'name', '') or '', int(display) if isinstance(display, int) else -1
+
+
+def native_fits(encoder, display, probed=False):
+    """True when the no-resize chain is used for `encoder` on `display`: the switch is on, the encoder takes
+    ddagrab's texture as it is, the monitor's current size is the stream's size and (probed=True) the
+    no-resize probe opened on this display."""
+    if not NATIVE_GPU_CHAIN or encoder not in GPU_NATIVE:
+        return False
+    if probed and not _NATIVE_OK.get(_native_key(encoder, display)):
+        return False
+    mode = display_mode(display)
+    return bool(mode) and mode[:2] == (WIDTH, HEIGHT)
+
+
+# Stage L6: capture at the desktop's refresh rate instead of a fixed 100 when the desktop runs slower (ddagrab
+# asked for 100 at a 30 Hz desktop repeats pictures on its own timer and delivered ~65/s at 4K; asked for 30 or
+# 60 it delivers exactly 30.0 / 60.0, stage L0). Internal switch, default off until the lead flips it at the
+# merge with L2b (the plan: "capture stays 100 until L2b is in").
+CAPTURE_AT_REFRESH = False
+
+
+def capture_rate(args, capture, display, fps, log=print):
+    """The rate to capture, encode and announce: `fps`, or the desktop's refresh rate when CAPTURE_AT_REFRESH
+    is on, the grabber is ddagrab and the monitor runs slower than `fps`. The plan's fps is lowered with it
+    (dataclasses.replace keeps its step policy), so the autotune judges the rate that really runs; a plan
+    step above the refresh comes back down here."""
+    if not CAPTURE_AT_REFRESH or capture != 'ddagrab' or getattr(args, 'source', 'desktop') == 'test':
+        return fps
+    mode = display_mode(display)
+    hz = mode[2] if mode else 0
+    if not hz or hz >= fps:
+        return fps
+    plan = getattr(args, 'plan', None)
+    if plan is not None and dataclasses.is_dataclass(plan) and int(getattr(plan, 'fps', 0) or 0) > hz:
+        args.plan = dataclasses.replace(plan, fps=hz)
+    log('capture at the desktop\'s %d Hz instead of %d fps (no repeated pictures)' % (hz, fps))
+    return hz
 
 
 def screen_is_16_9(w, h):
@@ -231,7 +325,7 @@ DEFAULT_FRAMING = 'annexb'
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
-                    encoder_preset='', vbv_frames=0, pipe_input=()):
+                    encoder_preset='', vbv_frames=0, pipe_input=(), native=False):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
     encoder_preset / vbv_frames: the plan's numbers for this encoder (see `_encoder_args`).
@@ -296,6 +390,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         cmd += ['-f', 'x11grab', '-draw_mouse', '1', '-framerate', str(fps)] + grab + ['-i', src, '-vf', stamp + fit]
     elif capture == 'gdigrab':
         cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', stamp + fit]
+    elif gpu_path and native and encoder in GPU_NATIVE and zoom <= 1.0:
+        # stage L0b: the screen already has the stream's size (see GPU_NATIVE): no filter after the grabber
+        # but the stamp; the D3D11 texture goes to the encoder as it is (no hwdownload, no scale)
+        cmd += dda_device + ['-filter_complex', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%snull[v]'
+                             % (display, fps, stamp), '-map', '[v]']
     elif gpu_path and encoder in GPU_SCALE and (zoom <= 1.0 or encoder == 'h264_qsv'):
         # t2-a stage 3, zero-copy on the adapter that owns the screen: the grabbed D3D11 texture is
         # scaled to 1080p nv12 and encoded on the same GPU, nothing is downloaded. Only offered when
@@ -366,9 +465,31 @@ def probe_gpu_path(ffmpeg, encoder, fps, display):
     """Encode a few frames on the zero-copy path. Returns (ok, why not).
 
     Opens only when the encoder's GPU owns the screen (ddagrab's D3D11 device is the owner's; mapping it
-    to another vendor's encoder fails within a second) and the screen is 16:9 (no GPU pad)."""
-    cmd = encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder, capture='ddagrab',
-                          out='null', gpu_path=True)
+    to another vendor's encoder fails within a second) and the screen is 16:9 (no GPU pad).
+
+    Stage L0b: when the screen already has the stream's size (`native_fits`), the no-resize chain is probed
+    first; it must open AND ddagrab must report the stream's size. If it does not, the scale chain is
+    probed as before and the answer carries why (one log line in the ladder: "ok (...)" or "no (...)")."""
+    key = _native_key(encoder, display)
+    _NATIVE_OK.pop(key, None)
+    note = ''
+    if native_fits(encoder, display):
+        ok, why = _probe_gpu_cmd(encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder,
+                                                 capture='ddagrab', out='null', gpu_path=True, native=True),
+                                 need_size=(WIDTH, HEIGHT))
+        if ok:
+            _NATIVE_OK[key] = True
+            return True, 'no resize: the %dx%d screen goes to the encoder as it is' % (WIDTH, HEIGHT)
+        note = 'no-resize chain failed (%s)' % (why[:120] or 'failed')
+    ok, why = _probe_gpu_cmd(encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder,
+                                             capture='ddagrab', out='null', gpu_path=True))
+    if note:
+        return (True, note + '; scaling on the GPU instead') if ok else (False, '%s | %s' % (note, why))
+    return ok, why
+
+
+def _probe_gpu_cmd(cmd, need_size=None):
+    """Run a GPU-path probe command at verbose level. Returns (ok, why not)."""
     cmd[cmd.index('-loglevel') + 1] = 'verbose'          # for ddagrab's "Opened dxgi output N with dimensions"
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
@@ -383,6 +504,9 @@ def probe_gpu_path(ffmpeg, encoder, fps, display):
     if r.returncode != 0:
         return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines()
                                                       if 'error' in ln.lower() or 'fail' in ln.lower())))
+    if need_size and not (size and (int(size.group(1)), int(size.group(2))) == tuple(need_size)):
+        return False, 'ddagrab opened %s, not %dx%d' % ('x'.join(size.groups()) if size else 'an unknown size',
+                                                        need_size[0], need_size[1])
     return True, ''
 
 
@@ -526,7 +650,8 @@ def _legacy_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
                 gpu_paths.discard(encoder)
                 ok, err = probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
                 log('  try %-8s + %-10s on the screen\'s GPU (no copy): %s'
-                    % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
+                    % (capture, encoder, ('ok (%s)' % err[:160] if err else 'ok') if ok
+                       else 'no (%s)' % (err[:160] or 'failed')))
                 if ok:
                     gpu_paths.add(encoder)
                     found = True
@@ -1305,9 +1430,11 @@ class DdaOutput(int):
     A monitor on DXGI adapter 1 has output_idx 0 *of that adapter*; without the device ffmpeg grabs
     output 0 of adapter 0 instead."""
 
-    def __new__(cls, output_idx, device_args=()):
+    def __new__(cls, output_idx, device_args=(), name=''):
         obj = super().__new__(cls, int(output_idx))
         obj.device_args = list(device_args or ())
+        obj.name = name or ''          # GDI device name (\\.\DISPLAY1) for display_mode(); '' = unknown
+
         return obj
 
 
@@ -1326,7 +1453,7 @@ def _autotune_monitor(text, analysis, autotune, log):
     if text is not None and m.get('hint'):
         log(m['hint'])
     t = autotune.ddagrab_target(m)
-    return DdaOutput(t['output_idx'], t['device_args'])
+    return DdaOutput(t['output_idx'], t['device_args'], name=m.get('name') or '')
 
 
 def resolve_monitor(args, log=print, analyse=None, analysis=None):
@@ -1503,6 +1630,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                x264_threads=getattr(args, 'x264_threads', 1),
                                region=getattr(args, 'region', None), pan_port=pan_port,
                                gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()),
+                               native=capture == 'ddagrab' and native_fits(encoder, display, probed=True),
                                framing='annexb' if play360 else getattr(args, 'framing', None) or DEFAULT_FRAMING,
                                stamp_epoch=epoch, pipe_input=pipe_input)
 
@@ -1571,6 +1699,8 @@ def session(args, ffmpeg, capture, encoder, fps):
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
     proc = None
     pan = None
+    # stage L6: one rate for the grabber, the encoder's GOP/VBV, FreshQueue's age limit, EP_STREAM and the plan
+    fps = capture_rate(args, capture, display, fps, args.on_stats)
     try:
         sock.sendall(ep.stream_msg(WIDTH, HEIGHT, fps))
         if args.headtrack:
@@ -1659,7 +1789,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 # t2-a stage 7: the plan's step-down restarts only ffmpeg; the connection stays and the
                 # goggles get EP_STREAM again with the new rate before the first picture of the new encoder
                 old_fps, old_mbit = fps, args.mbit
-                fps = apply_plan(args, new_plan, fps)
+                fps = capture_rate(args, capture, display, apply_plan(args, new_plan, fps), args.on_stats)
                 args.on_stats('%s: %d fps %s Mbit/s -> %d fps %s Mbit/s, restarting the encoder in the same '
                               'connection' % (cap_note if over_cap else step_word, old_fps, old_mbit,
                                               fps, args.mbit))
