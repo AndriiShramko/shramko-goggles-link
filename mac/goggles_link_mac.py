@@ -93,7 +93,9 @@ def main():
 
     adb = deploy.Adb(deploy.find_adb(args.adb))
     if args.stop_receiver:
-        deploy.stop_receiver(adb, log=say, warn=say)
+        result = deploy.stop_receiver(adb, log=say, warn=say)
+        if result != 'finished':
+            raise SystemExit('receiver cleanup is incomplete (%s)' % result)
         return
 
     # The goggles' watchdog acts when the keep-alive stops (defect D, gate 5); a receiver left by an earlier

@@ -89,10 +89,14 @@ def test_stop_receiver_command_runs_only_checked_stop(monkeypatch, name):
 
 @pytest.mark.parametrize('name', ['mac/goggles_link_mac.py', 'linux/goggles_link_linux.py'])
 @pytest.mark.parametrize('result', ['finished', 'ended', 'left'])
-def test_stop_receiver_command_preserves_cleanup_result_semantics(monkeypatch, name, result):
+def test_stop_receiver_command_reports_cleanup_result_to_process(monkeypatch, name, result):
     module, _calls = _rig(monkeypatch, name, ['--stop-receiver'])
     monkeypatch.setattr(module.deploy, 'stop_receiver', lambda *args, **kwargs: result)
-    module.main()
+    if result == 'finished':
+        module.main()
+    else:
+        with pytest.raises(SystemExit, match=f'incomplete \\({result}\\)'):
+            module.main()
 
 
 def test_mac_gui_hard_stop_invokes_checked_launcher_cleanup():
