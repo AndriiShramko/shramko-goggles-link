@@ -485,6 +485,29 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     by no-op checks (`goggles_send` -> `park_if_stopping` returns at once, `KeepAlive.tick` reads an unset Event,
     the deploy gate returns at once): same bytes, same keep-alives, same exit timing. This supersedes the item-1
     line of fix D6 above ("stream writes and keep-alives stop at the event"). Not confirmed on goggles.
+- [x] Fix D6c (review 21 m1, `C:/dev/ggl-wt/review-21/t3a-review-d6.md`; lead allowed this lane the launcher):
+  `0306263`. The launcher's reconnect round parks once dead-man fired: `park_if_deadman_stopping()`
+  (shramko_goggles_link.py:579, dead-man's own `park_if_stopping` by the same `sys.modules` lookup as deploy's
+  gate; no second park loop) at
+  shramko_goggles_link.py:1024 `reach_service_mode` loop top (before `adb.find_goggles`, the USB open, detect),
+  :1176 before `g.enable` (the service-mode switch, after `detect()` of the same round),
+  :1423 `stream_rounds` loop top (no new round after the 3 s wait or a "went away during setup" retry; covers
+  reach_service_mode, deploy, stream start of the next round),
+  :1443 deploy failed -> before `adb.find_goggles` ("did the goggles go away"),
+  :1461 `GogglesLost` -> before `ended_on_goggles` (adb back-stop check with `--goggles-buttons`).
+  Deploy (own gate) and the sender (`goggles_send`) were gated already. Not gated: `main()`'s `finally`
+  `stop_once` (a stop, review o2) and the health probe thread (read-only, review o1).
+  Tests: `tests/test_web360_fixd6c_launcher_gates.py` (6) + review adversary copied as
+  `tests/test_web360_fixd6c_review_adversary.py` (1): 7 passed. NEG on `c412ce5` (neg_control, launcher only):
+  the 5 gate tests fail, each on the call it names (`reach_service_mode` after STOPPING, second `find_goggles`,
+  `enable`, `find_goggles` after a failed deploy, `ended_on_goggles`); the adversary fails (`find_goggles` after
+  STOPPING); the no-`--web360` test passes on both (an equivalence test: a real `Deadman` without steps fires in
+  the 3 s wait, STOPPING stays unset, the round goes reach -> deploy -> run twice, as before).
+  Launcher, dead-man, fixd6 and their stream_rounds callers (19 files, `GGL_WT` set): 220 passed in 27.1 s
+  (`U:/Temp/goggles-video/main-pc/fixd6c-suite.log`); ruff clean. First version called `deadman.park_if_stopping`
+  directly and broke 14 tests whose fake `deadman` module lacks it; the lookup fixed it (missing = no gate).
+  Without `--web360`: STOPPING is never set, each gate is one dict lookup + one `Event.is_set`; same calls to the
+  goggles, same order and timing. Not confirmed on goggles; m1 on hardware needs a replug inside the 4.5 s window.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -588,3 +611,4 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
   run-log line that shows the framing.
 - Fix D6 (chat 21): ~30 replies; most went to locating every path that talks to the goggles (session connect, six socket writes, _stream_one restart, keep-alive, deploy) and to one NEG rerun (a multi-line log broke the test's parser). Cheaper: the brief naming `session()`/`_stream_one` as the only goggles writers; a shared child-process fixture with fake goggles socket and fake user32.
 - Fix D6b (chat 21): ~22 replies; most went to the lane run wait (3.5 min) and to the deploy-gate proof needing a mutant commit (`git commit-tree`) because the gate already sat at the head on `be3ec73`. Cheaper: neg_control accepting a patch file as the old side; the brief naming which tests are guards vs fixes.
+- Fix D6c (chat 21): ~14 replies; most went to the first gate version breaking 14 launcher tests whose fake `deadman` module lacks `park_if_stopping` (one extra edit + rerun). Cheaper: the brief saying the launcher tests fake `deadman` in `sys.modules`, so the gate must use the deploy-style `getattr` lookup.
