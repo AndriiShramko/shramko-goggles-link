@@ -124,9 +124,10 @@ def quick_edit_off(kernel32):
         return False
 
 
-def log_only(text):
+def log_only(text, mark=True):
     """Details for the log file that would only be noise in the window."""
-    _progress()
+    if mark:
+        _progress()
     if LOG['fh']:
         try:
             LOG['fh'].write(text.rstrip('\n') + '\n')
@@ -135,9 +136,10 @@ def log_only(text):
             pass
 
 
-def console_status(line):
+def console_status(line, mark=True):
     """A status line that overwrites itself in the window (and is not written to the log)."""
-    _progress()
+    if mark:
+        _progress()
     out = LOG['console'] or sys.stdout
     try:
         out.write('\r' + line[:118].ljust(118))
@@ -146,8 +148,9 @@ def console_status(line):
         pass
 
 
-def say(text=''):
-    _progress()
+def say(text='', mark=True):
+    if mark:
+        _progress()
     print(text, flush=True)
 
 
@@ -590,7 +593,7 @@ def show_start_notice():
 
 def selfcheck():
     """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1."""
-    ok = True
+    ok, unsupported = True, False
     import eyepiece_pc
     import deploy_goggles3 as deploy
     import goggles_usb
@@ -636,11 +639,16 @@ def selfcheck():
         import device_profiles
         import winpnp
         verdicts = {'unknown': 'model unknown (identity request only)', 'not_zv902': 'not Goggles 3'}
+        refused = []                             # t3-e item 1 (#7): ids of DJI devices of another model
         for d in winpnp.dji_devices():           # PnP data only: nothing is opened or sent here
             layout = ' '.join(f'MI_{mi:02X}={tag}' for mi, tag in sorted(d['layout'].items())) or '-'
             model = device_profiles.lookup(d['code']).name if d['code'] else verdicts.get(d['verdict'], d['verdict'])
             print(f"INFO  DJI device {d['bus_name'] or '(no name)'} ({d['instance_id']}) "
                   f"port {d['port'] or '?'}: interfaces {layout} -> {model}")
+            if d['verdict'] == 'not_zv902':
+                refused += [n['id'] for n in d['nodes']]
+                name = model if d['code'] else 'DJI device %s' % (d['bus_name'] or '(no name)')
+                print(f'FOUND  {name} on USB: this version works with DJI Goggles 3 only; nothing was sent to it')
         try:
             nodes = winpnp.list_goggles()
         except device_profiles.TwoGoggles as e:
@@ -649,6 +657,8 @@ def selfcheck():
         m = winpnp.mode(nodes)
         if m == 'absent':
             print(absent_text(os.environ.get('SHRAMKO_GOGGLES')))
+        elif any(n['id'] in refused for n in nodes):   # the device the program would take is refused: no PASS
+            unsupported = True
         else:
             print('PASS  goggles on USB, mode: %s' % m)
             print(winpnp.describe(nodes))
@@ -660,6 +670,9 @@ def selfcheck():
             except BaseException as e:  # noqa: BLE001
                 print('INFO  USB link: %s' % e)
         print('INFO  DJI USB libraries on this PC: %s' % (', '.join(goggles_usb.libusb0_dlls()) or 'none (not needed)'))
+    if unsupported:                              # lead decision 5 (t3-00-common): never PASS then
+        print('selfcheck: UNSUPPORTED MODEL')
+        return 1
     print('selfcheck: %s' % ('PASS' if ok else 'FAIL'))
     return 0 if ok else 1
 
@@ -1251,7 +1264,7 @@ def main():
     if '--scan-report' in argv:          # read-only SELinux report for volunteers: never writes
         reach_service_mode(adb)
         deploy.scan_report(adb, log=say)
-        say('Nothing was changed on the goggles. Send the line above and the report file named below.')
+        say('Nothing was changed on the goggles. Send the lines above and the report file named below.')
         return
     import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
     deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
@@ -1264,8 +1277,10 @@ def main():
             import notices
             raise Fatal(f'Uninstall stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
+        except deploy.TmpRefused as e:               # t3-c H8: the first upload refused; this run installed nothing
+            raise Fatal(deploy.UNINSTALL_TMP_REFUSED_TEXT.format(summary=e.summary)) from e
         return
-    if BUTTONS_FLAG in argv:             # lane b2: one calm line, stream start only
+    if BUTTONS_FLAG in argv:            # lane b2: one calm line, stream start only
         import notices
         say(notices.BUTTONS_EXPERIMENTAL.replace('{issues}', ISSUES).rstrip())
         log_only('goggles buttons: on (--goggles-buttons, bridge -b)')
@@ -1281,9 +1296,11 @@ def main():
 
     def on_stats(line):
         state['n'] += 1
-        console_status(line)
+        if deadman.stats_progress(line):      # t3-b: a stats line with a flat `shown` is not progress (#76)
+            _progress()
+        console_status(line, mark=False)
         if state['n'] % 10 == 1:
-            log_only(line)
+            log_only(line, mark=False)
 
     def on_picture(capture, encoder, fps, stats):
         say()
@@ -1300,7 +1317,7 @@ def main():
 
     args.on_stats = on_stats
     args.on_picture = on_picture
-    args.on_goggles_log = lambda line: log_only('[goggles] ' + line)
+    args.on_goggles_log = lambda line: log_only('[goggles] ' + line, mark=not deadman.in_picture_retry())
     args.on_progress = _progress                                         # quiet steps keep the keep-alive going
     def stop_once():
         """Contract 3 stop hook; also the launcher's own finally, so quitting never depends on the
@@ -1337,6 +1354,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             import notices
             raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
+        except deploy.TmpRefused as e:               # t3-c H8: never retried (no second read set); stop_once runs
+            raise Fatal(deploy.TMP_REFUSED_TEXT.format(summary=e.summary)) from e
         except (RuntimeError, SystemExit) as e:
             if not adb.find_goggles() and rounds < 5:
                 say('The goggles went away during setup. Starting over...')
@@ -1348,8 +1367,10 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
         if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
             say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')
+        import deadman
+        deadman.reset_stats_progress()   # t3-b r3 R1: a run that ended in RETRY does not leave RETRY to this one
         try:
-            eyepiece_pc.run(args, log=say)
+            eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
             return
         except eyepiece_pc.GogglesLost as e:
             if buttons and ended_on_goggles(deploy, adb):   # contract 2: Back on the goggles = a normal stop
@@ -1363,6 +1384,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
                 return
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
+        except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames
+            raise Fatal(str(e))                   # no "could not encode", no reconnect, no redeploy; stop_once runs
         except eyepiece_pc.StreamError as e:
             if getattr(args, 'play360', None):     # review t5a-s5 m4: the 360 player's own failure text
                 raise Fatal('%s\n  The 360 player stopped on this PC. Try another video file, or update the graphics driver and run this program again.'
