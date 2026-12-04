@@ -67,6 +67,61 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
   clean on changed files.
 - [x] d1a. device-safety adversary read of `feedback.READ_COMMANDS` and when they run (`C:/dev/ggl-wt/review-19/t3d-d1a-adversary.md`: SHIP after the ADV-19 edits in this file)
 - [ ] d1. program side: sanitiser, bundle, timeline, sampler, consent preview, triggers (a), (c), (d), (b) without goggles reads
+  (cut in three by the lead of chat 19):
+  - [x] d1.1 core `orchestrator/feedback.py` (sanitise, bundle and groups, signature, preview file, RunState, send and
+    offline queue) and `tests/test_feedback_sanitiser.py` 33, `test_feedback_bundle.py` 10, `test_feedback_send.py`
+    15: 58 passed; ruff clean. Privacy NEG by mutation (16 of 16 fail when the rule is broken: rules 1-7, M7 below
+    home, argv, URL, salt, defaults with G4, foreground into G1, note without G5, preview rewritten in place, sent
+    bytes != preview bytes); `neg_control.py` against bc0724f NEG OK. Corpus: #85 and #87 attachments downloaded to
+    `C:/dev/ggl-wt/untrusted-logs/` (read with `python -I`), names replaced by `Pylvon`/`vorna`, plus this PC's
+    live76b b1 log, in `tests/data/feedback/*.txt` (`.log` is gitignored). Wire contract below. For d1.3: the
+    module imports no launcher, no `msvcrt`, starts no thread on import (tested in a subprocess).
+  - [x] d1.2 `eyepiece-pc/timeline.py`, `orchestrator/foreground.py` (sampler) and their tests: merged from
+    `t3-d-feedback-d12` (status `t3-d-feedback-d12.md`: timeline 11, sampler 19, NEG OK both)
+  - [x] d1.3 launcher wiring (commits 1b1c91a m1, 6773dc0 run log, fb701fc offers/keys/state/sampler/spec, and the
+    commit that ticks this line: real-console Ctrl+C proof). m1 of the d0 review: `tmp_refused_text`, round > 1 drops
+    "installed nothing"/"not touched" (`test_launcher_tmp_refused_rounds.py`, reviewer's test, NEG OK). Run log: every
+    `on_stats` line that is not a plain stats line (`plain_stats_line`) is logged, stats still 1 in 10, keep-alive sees
+    every line (`test_launcher_run_log.py` 2, NEG OK). `run.state` (`feedback_start` after `show_start_notice`,
+    `feedback_end` in `run()`), (d) once per log, (a)/(b) `report_offer` in `run()` after `main()` returned, after
+    `keys_stop()` and `_stop_bundled_adb()`, phase flag `set_phase` -> `feedback.PHASE` (`setup`/`stream`/`ended`),
+    goggles=None; key thread `KeyReader` (kbhit poll 0.1 s, '\x03' -> `interrupt_main`, none without a console
+    stdin, paused during a `--play360` stream: the player reads those keys); sampler from `on_picture` to after
+    `stop_once`; report summaries go to the window only (`_console`), never the run log. Tests
+    `test_feedback_offer.py` 23 (NEG OK against 6773dc0), `test_ctrl_c_console.py` 5 (real console, see below),
+    spec `feedback`, `foreground`, `timeline` (`test_spec_hiddenimports.py` 3, NEG OK). Report keys at exit: R, 1-5,
+    N (note/e-mail via `input()`), S, Enter; before a stream R, 1-4, S. Env `SHRAMKO_REPORT_TEST=1` sends
+    `X-Drony-Test: 1` (for the live scenario). Ctrl+C proof (lead decision 4): child in `CREATE_NEW_CONSOLE`
+    (hidden) runs the real `KeyReader`; Ctrl+C as `GenerateConsoleCtrlEvent` and as the typed keystroke
+    (`WriteConsoleInputW`, VK C + LEFT_CTRL), with and without a key first: KeyboardInterrupt in 0.21-0.34 s (4 of
+    4); control: a thread parked in `getwch` swallows the keystroke as '\x03' (B1 reproduced), while the
+    `GenerateConsoleCtrlEvent` form passes even then, so the live tool's stop cannot show B1. Not confirmed on goggles.
+  - [x] d1 fix of review 20 round 1 (commits a36e8dc, f5c291e, 9f7e92b; lane tests 168 passed, ruff clean; not
+    confirmed on goggles; round 2 review pending) (`C:/dev/ggl-wt/review-20/t3d-d1-review-r1.md`), adversary tests copied to
+    `tests/test_feedback_adversary_r20.py`:
+    - [x] R20-N1 (+ R20-R3): `feedback.final_answer`: every 4xx except 408, 425, 429 is final (`refused`, dropped
+      from the queue, one log line); a 2xx without an id is `error` (kept as the file, never re-sent).
+      `test_feedback_send.py` +17 (`*_r20`), NEG OK against 9542c29 (9 of 17 fail there).
+    - [x] R20-D1: "the receiver did not end" only from this run's stop verdict: `stop_warn(deploy, text)` sets
+      `FB['receiver_left']` on the exact `BRIDGE_LEFT`/`BUTTONS_HELD` text; `trouble_reasons` no longer matches
+      'did not end'; step-down by the sender line start `autotune step-down failed`; bundle `_EVENT` matches
+      `receiver (on|in) the goggles did not end`, not the unclean notice. Other patterns checked: `The connection
+      to the goggles ended` and `Receiver is running` are line starts printed only by `stream_rounds`; timeline
+      kinds are line starts except `restart` (substrings of sender lines `restarting the pipeline/encoder`): no
+      program notice, help text or path prints those words; left as is. `tests/test_feedback_r20.py` 8 +
+      adversary test, NEG OK against a36e8dc (7 of 9 fail; the 2 passing are a positive control and a title case
+      that was already a line start).
+    - [x] R20-S1 (+ R20-R2): after `main()` returned, `keys_stop`, `set_phase`, and `feedback_end` (from the
+      stop's own verdict, before any parsing) each absorb a KeyboardInterrupt; the rest is `_run_end`, called under
+      `except KeyboardInterrupt`; no new wait on the clean exit. `report_offer` returns False when the offer itself
+      failed, and an own window then still waits for Enter. Tests `test_feedback_r20.py` +6 (Ctrl+C at adb, offer
+      line, parse; clean exit waits for nothing; failed build waits; Enter closes once) + 2 adversary tests, NEG OK
+      against f5c291e (KeyboardInterrupt escapes there).
+    - [x] Minors: R20-R3 fixed with N1; R20-R4 `collect(prev=FB['prev'])` (the state read before `running`), the
+      `run_state.read()` fallback stays for callers without it; R20-R5 heading "Report of the previous run" when
+      the exit class is `previous run`; d1a m6 closed by R20-D1 (no goggles statement without a stop verdict).
+      Tests in `test_feedback_r20.py` (R4, R5), NEG OK. None left open. `test_feedback_offer.py`
+      `test_trouble_reasons_from_real_line_shapes` changed: the receiver line in a log is no longer a reason.
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
@@ -102,7 +157,8 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
 
 - Triggers: (a) error exit: `Something went wrong. Press R to see what a report would contain, or Enter to close.`
   replaces line 1441; (b) at the end of a run with trouble lines (restarts over 3 in 10 min, lost connection with a
-  reconnect, step-down failure, `picture stopped` of t3-b when present, watchdog `did not end`); (c) R during a stream
+  reconnect, step-down failure, `picture stopped` of t3-b when present, watchdog `did not end`;
+  d1.3: "restarts over 3 in 10 min" uses the timeline's approximate `t_s`, as log lines have no clock); (c) R during a stream
   only marks `user mark HH:MM:SS` (no goggles command, stream untouched); before a stream R opens the preview;
   (d) `run.state` (`running`/`clean`/`trouble <log>`) and one line at the next start, once per log. Keys by a thread
   with `msvcrt.getwch`; none when stdin is not a console; nothing ever blocks the start or the stream.
@@ -195,6 +251,19 @@ the stream (only the "Noted" line, stats unchanged, no adb command in the adb tr
 R, toggle 4, S with `X-Drony-Test: 1` to the real site: report id printed, `pull.py show` shows it, watchdog tail and
 end state present, no `Users\` in the stored file. One submission. Then an error exit with the cable out at the setup
 step: trigger (a) appears and no goggles read is tried. The site part needs the site deployed by the lead first (`/site`).
+d1.3 adds: stop the stream once with a typed Ctrl+C keystroke into the launcher console (KEYS_HELPER-style
+record, VK C + LEFT_CTRL, char 0x03), not only `GenerateConsoleCtrlEvent` (that event passes even a parked
+`getwch`); set `SHRAMKO_REPORT_TEST=1` for the S step; close the window during a stream once, then start again: the
+"did not end cleanly" line appears once.
+Review 20 round 1 adds (only real goggles show it): 1. a typed Ctrl+C keystroke during the stream ends it and the
+BLIND_OK/verdict appears; then a second Ctrl+C at once (R20-S1 window): no traceback, the next start says nothing or
+"had trouble" only when the stop said so. 2. Close the window mid-stream, start again, stop cleanly: the end offer
+must NOT claim "the receiver did not end" (R20-D1; it did on 9542c29). 3. Sampler cost: `nvmlInit_v2`/`nvmlShutdown`
+every 3 s while NVENC encodes: fps and lat p95 in the stats lines with and without the sampler. 4. A game with
+anti-cheat in front: `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` on its pid every 3 s; the game must not
+complain (not testable here). 5. R during setup opens Notepad over the console: the stop (Ctrl+C) needs the console
+focused again. 6. S with `SHRAMKO_REPORT_TEST=1` against the deployed site: 415/4xx are final, 408/429/5xx queued
+(R20-N1), once d3 exists.
 
 ## Site and agent side (ADV-19, M8-M10, m4; binding for d3, d4)
 
@@ -221,6 +290,39 @@ signature (server side, after d3 data exist); replies to people quoting report i
 - d0 (chat 19, about 30 replies): most turns went to finding the three fake `deadman` / `log_only` rigs that broke
   on the new calls (`test_launcher_131`, `test_launcher_passes_tuning`); a list of launcher test rigs in
   `docs/agent-map.md` would have saved three test runs.
+- d1.1 (chat 19, about 22 replies): most turns went to regex edge cases of the path rules (spaces in folder names,
+  a serial inside a GUID) and a gitignored `.log` corpus; a ready list of path shapes from real logs and test data
+  stored as `.txt` from the start would have saved four replies. Closed ports cost 2 s each on Windows: queue
+  tests fill the queue directly.
+- d1.3 (chat 19, about 40 replies): most turns went to the Ctrl+C proof (the first form, `GenerateConsoleCtrlEvent`,
+  passed even for the forbidden design; the keystroke form was needed) and to the 110 s launcher test set; a note in
+  ADV-19 B1 that the console event bypasses the input mode would have saved three runs.
+- d1 fix r20 (lead 20): most turns went to locating where the stop verdict text reaches the launcher (deploy
+  `report_bridge_left` -> `warn`) and to a KeyboardInterrupt NEG that aborts the pytest session; cheaper: the review
+  naming the warn hook, and NEG for Ctrl+C tests run one test id per command. Lane tests 168 passed (15 files).
+
+## Wire contract (d1.1)
+
+Decided by the d1.1 worker where fb17 leaves a field open; the site handler (d3) follows it, `orchestrator/feedback.py`
+is the reference.
+- `POST https://drony-bydgoszcz.flyreelstudio.eu/api/app-report` (`feedback.ENDPOINT`). Body: UTF-8 JSON, `indent=1`,
+  `ensure_ascii=False`, sent with `Content-Encoding: gzip`; the inflated bytes are the preview file bytes (the
+  SHA-256 the client logs is over them). Headers: `Content-Type: application/json; charset=utf-8`,
+  `User-Agent: ShramkoGogglesLink/<version>`, `Accept: application/json`, `X-Drony-Test: 1` only for tests. No cookie.
+- Top level: `about` (constant text for the reader, the server ignores it), `page` = `goggles-app`, `schema` = 1,
+  `trigger` (error|trouble|user|unclean), `signature` (16 hex), `release`, `message` (never empty, <= 200 chars:
+  the note when there is one, else generated), `problem` (NEW: the sanitised last `Problem:` line, <= 1000, may be
+  empty), `groups` (sorted ints of 1-5), `note` (<= 2000) and `contact` (<= 200): empty unless group 5,
+  `diagnostics` (only the keys of ticked groups).
+- `diagnostics` keys: G1 `run` (NEW key: `{version, build, argv: [masked], exit}`), `runLog`, `prevLog`, `timeline`
+  (rows: dicts or lists of scalars), `events` (lines); G2 `pc` (`{lines: [...], <facts>}`), `usb` (lines); G3
+  `goggles` (`{model, firmware, ...d2}`), `watchdog` (<= 200 lines), `refusal` (<= 100 lines); G4 `foreground`
+  (`[{t, exe, fullscreen}]`, <= 100, exe matches `[A-Za-z0-9._ -]{1,64}\.exe` or is `<other>`).
+- Signature recompute: `sha256("gl1|" + trigger + "|" + norm(problem)).hexdigest()[:16]`, `norm`: lower case,
+  `h:[0-9a-f]{8}` -> `h:`, `<user>`/`<host>` -> `<x>`, every digit run -> `0`, whitespace collapsed and stripped.
+- Answer: 2xx JSON `{"id": "<[A-Za-z0-9-]{4,40}>", "deleteKey": "..."}`; a 2xx without a valid `id` counts as not
+  delivered (queued: captive portals). 429 queued; 400 and 413 never retried; 5xx and network trouble queued. A queued
+  item keeps its exact bytes and its test header.
 
 ## Lead decisions (2026-12-04, lead chat 19) on the adversary read `C:/dev/ggl-wt/review-19/t3d-d1a-adversary.md`
 
