@@ -105,6 +105,34 @@ class GogglesLost(RuntimeError):
     """The connection to the goggles ended (unplugged, switched off)."""
 
 
+# Fix D6 (live run 21b): after a dead-man event the process sends the goggles the stop request and NOTHING after
+# it. deadman.STOPPING is set as deadman's first action; the sender then parks the calling thread before any new
+# connection, capture (re)start, head-tracking request or stream byte, and deadman's os._exit ends the process.
+DEADMAN_PARK_S = 30.0       # deadman exits within EXIT_DEADLINE_S (4.5 s); past this the park ends the process itself
+
+
+def deadman_stopping():
+    """True once deadman (the launcher's, the Mac or deploy entry point's) has fired. The sender alone: False."""
+    ev = getattr(sys.modules.get('deadman'), 'STOPPING', None)
+    return ev is not None and ev.is_set()
+
+
+def park_if_stopping():
+    """Never returns once deadman has fired: the thread waits for deadman's exit and talks to nothing."""
+    if not deadman_stopping():
+        return
+    end = time.monotonic() + DEADMAN_PARK_S
+    while time.monotonic() < end:
+        time.sleep(0.2)
+    os._exit(130)           # deadman.EXIT_CODE; only if deadman's own exit never came
+
+
+def goggles_send(sock, data):
+    """Every byte the sender writes to the goggles' bridge goes through here (fix D6: none after dead-man)."""
+    park_if_stopping()
+    sock.sendall(data)
+
+
 class PictureStopped(StreamError):
     """t3-b (#76): the goggles stopped showing frames after the first confirmed picture, and one retry did not
     bring them back. The run ends through the launcher's normal stop so the goggles return to their own screen."""
@@ -1814,6 +1842,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     Returns a dict: reason ('lost' = goggles gone, 'ended' = ffmpeg stopped, 'blind' = the
     goggles never displayed a frame), shown, sent, seconds, err.
     """
+    park_if_stopping()                   # fix D6: no new connection, capture or head-tracking request after dead-man
     pan_port = 0
     if getattr(args, 'pan', False) and capture == 'x11grab' and args.source != 'test':
         with socket.socket() as probe_sock:
@@ -1903,6 +1932,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             pass
         tail.join(1.0)
 
+    park_if_stopping()
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
     except OSError as e:
@@ -1927,9 +1957,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         from web360.display import ModeWatch
         mode_watch = ModeWatch(lambda: display_mode(display))
     try:
-        sock.sendall(ep.stream_msg(WIDTH, HEIGHT, fps))
+        goggles_send(sock,ep.stream_msg(WIDTH, HEIGHT, fps))
         if args.headtrack:
-            sock.sendall(ep.ctrl_msg(ep.EP_OP_HEADTRACK, 1))
+            goggles_send(sock,ep.ctrl_msg(ep.EP_OP_HEADTRACK, 1))
         opentrack = OpentrackForwarder(args.opentrack_port)
         t = threading.Thread(target=reader_loop, args=(sock, stats, opentrack, stop, args.on_goggles_log),
                              daemon=True)
@@ -1957,6 +1987,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         idle_au = getattr(args, 'idle_frame', None)
         while not stop.is_set():
             item = fq.get(0.5)
+            park_if_stopping()           # fix D6: no restart reason, no line, no byte after dead-man
             if monitor is not None:
                 stats['health'] = monitor.health
             if idle is not None:
@@ -1970,7 +2001,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 item = None if item is not FreshQueue.END else item
                 au = pause_au if heat else (idle_au or pause_au)
                 if au and time.monotonic() - last_pause_send >= 1.0:
-                    sock.sendall(ep.video_msg(au, pause_clock.next(), True))
+                    goggles_send(sock,ep.video_msg(au, pause_clock.next(), True))
                     last_pause_send = time.monotonic()
             else:
                 stats['paused'], stats['pause_reason'] = False, None
@@ -2024,7 +2055,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                               fps, args.mbit))
                 stop_pipeline(proc, err_tail)
                 proc = None
-                sock.sendall(ep.stream_msg(WIDTH, HEIGHT, fps))
+                goggles_send(sock,ep.stream_msg(WIDTH, HEIGHT, fps))
                 proc, err_tail, fq = start_pipeline(fps)
                 counter = 'step_ups' if step_word == 'autotune step-up' else 'step_downs'
                 stats[counter] = stats.get(counter, 0) + 1
@@ -2051,11 +2082,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                 break
             if time.monotonic() - last_ping >= PING_S:
                 # pinged from this thread only: two writers on one socket would interleave messages
-                sock.sendall(ep.ping_msg(perf_us()))
+                goggles_send(sock,ep.ping_msg(perf_us()))
                 last_ping = time.monotonic()
             if item is not None:
                 (au, pts), key = item
-                sock.sendall(ep.video_msg(au, pts, key))
+                goggles_send(sock,ep.video_msg(au, pts, key))
                 # pts is a capture time only with a trusted capture clock (wall/qpc). Annex-B pts is the
                 # read time and a 'spawn' pts counts the ffmpeg startup: both give send->push, never an
                 # unmeasured capture->push (line, lat_total_p95_ms, plan.step_down)
@@ -2679,11 +2710,13 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             try:
                 r = session(args, ffmpeg, capture, encoder, fps)
             except Exception as e:  # noqa: BLE001 - t3-b: in RETRY any failure ends the run the same way
+                park_if_stopping()       # fix D6: no GogglesLost to the launcher's reconnect after dead-man
                 if state == PICTURE_RETRY and args.picture_back:
                     total['picture_state'] = PICTURE_RECOVERED      # t3-b r3: the picture was back; its own cause
                 elif state == PICTURE_RETRY:
                     raise _picture_not_back(log, '%s: %s' % (type(e).__name__, (str(e).splitlines() or [''])[0][:200])) from e
                 raise
+            park_if_stopping()           # fix D6: no restart line, no reconnect, no redeploy after dead-man
             fps = r.get('fps', fps)          # a step-down inside the session lowered it
             total['fps'] = fps               # what the goggles' last EP_STREAM said (self-test G2 checks it)
             _record_fps(args, fps)

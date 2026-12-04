@@ -34,6 +34,30 @@ PROGRESS_S = 45.0            # no main-loop progress for this long: the keep-ali
 
 _KEEP = []                   # the ctypes callback must stay referenced while installed
 _CURRENT = []                # the Deadman of install(), set once its console handler is in place (B r3 M2)
+# Fix D6 (live run 21b): process-wide "dead-man fired". Set as the FIRST action of request(), before the stop
+# request; from then on nothing in the process may talk to the goggles again (no capture restart, no new
+# connection, no head-tracking request, no keep-alive, no deploy step, no stream byte). eyepiece_pc reads it
+# through sys.modules (the sender alone has no deadman, then it is never set).
+STOPPING = threading.Event()
+
+
+def stopping():
+    """True once a dead-man event (window close, Ctrl+Break, SIGTERM, log-off, shutdown) has fired."""
+    return STOPPING.is_set()
+
+
+PARK_S = 30.0                # request() exits within EXIT_DEADLINE_S; past this the park ends the process itself
+
+
+def park_if_stopping():
+    """Never returns once dead-man has fired: the calling thread (a deploy step) waits for request()'s exit and
+    talks to nothing (fix D6)."""
+    if not STOPPING.is_set():
+        return
+    end = time.monotonic() + PARK_S
+    while time.monotonic() < end:
+        time.sleep(0.2)
+    os._exit(EXIT_CODE)
 
 
 def current():
@@ -97,6 +121,7 @@ class Deadman:
             result['err'] = str(e)[:200]
 
     def request(self, why):
+        STOPPING.set()                # fix D6: every thread sees "stopping" before the request and the steps
         if self.fired.is_set():       # a second event while the first one is being handled
             return
         self.fired.set()
@@ -287,6 +312,8 @@ class KeepAlive:
 
     def tick(self):
         try:
+            if STOPPING.is_set():     # fix D6: no keep-alive after the stop request
+                return False
             if self.active() and self.last is not None and time.monotonic() - self.last <= self.progress_s:
                 self.touch()
                 return True

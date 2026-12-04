@@ -63,6 +63,11 @@ reworked after `review-20/lat-plan-adversary.md` (REWORK, 7 major, 9 minor). Not
    start stays. (d) N2: console close = goggles' stop request first, then the display restore to completion or to a
    bounded time-out inside the handler's budget, then the exit; what does not finish is restored by the state file
    at the next start.
+- (lead 21, fix D6, device safety) From the moment dead-man fires (window close, Ctrl+Break, SIGTERM, log-off) the
+  process sends the goggles the stop request and NOTHING after it: no capture restart, no new connection to the
+  goggles' bridge, no head-tracking request, no keep-alive, no deploy step, no stream bytes. The main thread and
+  every worker see "stopping" (`deadman.STOPPING`, set as `request()`'s first action) before dead-man's display
+  step changes the monitor mode.
 
 ## 1. Budget: IMU sample to light in the eyepiece (each hop once)
 
@@ -412,6 +417,27 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     (ROOT = own worktree): its 5 tests are all n1 (3 bad start times, pid 2^40, bogus `before`), none shows another
     defect; added: 6 damaged notes one line over 3 starts with no display call, a valid note still restores. 12
     passed; NEG on `7e6d6f1` (display.py): 11 of 12 fail, the valid-note guard passes. With display + int21: 61 passed.
+- [ ] Fix D6 of live run 21b (brief `review-21/brief21-fix-d6.md`), start head `12c83d6`
+  - [x] 1 nothing after the stop request: `deadman.STOPPING` (process-wide Event) set as the first line of
+    `Deadman.request`, before the request. Gates: `KeepAlive.tick` (no keep-alive); `deadman.park_if_stopping` at
+    the start of `deploy_goggles3.deploy`; in `eyepiece_pc`: `park_if_stopping()` (the thread waits for deadman's
+    os._exit, 30 s cap then os._exit(130) itself) at the start of `session()`, before `create_connection`, after
+    every `fq.get` of the stream loop (before the ModeWatch/restart checks), after `session()` returns or raises in
+    `_stream_one` (no "Restarting" line, no GogglesLost to the launcher's reconnect/redeploy); every write to the
+    goggles' socket goes through `goggles_send` (EP_STREAM, head-tracking ctrl, pause frame, ping, video). The
+    stop request and its 2.7 s join are unchanged. Not gated (they do not talk to the goggles): web360 session
+    `_reconnect` and pose pump (browser CDP), PanController (local zmq). Launcher `GogglesLost` loop (t3-d's file)
+    not touched: unreachable after the gates. Lines that also run without `--web360`: all gates (they are the
+    sender's and deadman's common path); there the only change is that stream writes and keep-alives stop at the
+    event instead of continuing during the request (<= 2.7 s) - the exit still comes right after the request
+    (guard test). `tests/conftest.py` clears `STOPPING` around every test. Tests
+    `tests/test_web360_fixd6_nothing_after_stop.py` 4 passed (child with real os._exit, `_stream_one` -> `session`,
+    fake ffmpeg, fake goggles socket with times, fake user32 1080p60 -> restore 4K30 seen by ModeWatch, browser
+    stand-in step 3 s): close and Ctrl+Break: 1 connection, no byte after the stop request, 1 ffmpeg start, no
+    restart line, order stop request, mode back, browser, exit <= 4.5 s; keep-alive + deploy unit; guard without
+    --web360. NEG on `12c83d6` (eyepiece_pc, deadman, deploy_goggles3): close and Ctrl+Break fail with "new
+    connection to the goggles after dead-man fired: ['rx conn 2']", keep-alive fails "a keep-alive went to the
+    goggles after the stop request", the guard passes. ruff clean.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
