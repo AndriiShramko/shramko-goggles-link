@@ -181,6 +181,8 @@ def test_p3_key_queue_is_bounded():
 
 def test_p2_only_our_exact_profile_argument_matches():
     p = r'C:\Users\x\AppData\Local\ShramkoGogglesLink\web360-profile'
+    if os.name != 'nt':     # t3-ci: the matcher compares with os.path.abspath(p); a Windows path is not absolute here
+        p = '/home/x/.local/share/ShramkoGogglesLink/web360-profile'
     m = wb.cmdline_has_profile
     assert m('"chrome.exe" --user-data-dir=%s --no-first-run' % p, p)
     assert m('"chrome.exe" "--user-data-dir=%s" x' % p, p)

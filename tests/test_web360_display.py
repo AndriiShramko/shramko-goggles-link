@@ -216,6 +216,7 @@ def test_switch_that_lands_elsewhere_is_put_back_at_once(monkeypatch, state):
     assert len(u.calls) == n
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='Windows console control handler (SetConsoleCtrlHandler)')
 def test_restore_exactly_once_from_every_belt(monkeypatch, state):
     u = FakeUser32(**{D1: ((3840, 2160, 30), THIS_PC)})
     monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)

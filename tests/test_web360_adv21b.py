@@ -178,6 +178,7 @@ def test_after_the_sessions_own_end_a_later_deadman_exit_calls_nothing(setup):
     assert at_exit['mode'] == (1920, 1080, 60)
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows console control handler (SetConsoleCtrlHandler)')
 def test_a_reconnect_keeps_one_step(setup):
     u, k, a, at_exit = setup
     assert not ep_pc.web360_display_switch(a, lambda line: None)      # the launcher's next round: held already

@@ -40,12 +40,16 @@ def _display_note_in_tmp(tmp_path):
     if ep is None or not hasattr(ep, 'DISPLAY_STATE_PATH'):
         yield
         return
-    old = ep.DISPLAY_STATE_PATH, list(ep._DISPLAY_STARTUP)
+    old = ep.DISPLAY_STATE_PATH, list(ep._DISPLAY_STARTUP), getattr(ep, 'WEB360_OS', None)
     ep.DISPLAY_STATE_PATH = str(tmp_path / 'web360-display-none.json')
     ep._DISPLAY_STARTUP[:] = []
+    if old[2] is not None:
+        ep.WEB360_OS = True     # t3-ci: the logic of --web360 is tested on every OS; its refusal elsewhere has its own test
     yield
     ep.DISPLAY_STATE_PATH = old[0]
     ep._DISPLAY_STARTUP[:] = old[1]
+    if old[2] is not None:
+        ep.WEB360_OS = old[2]
 
 
 @pytest.fixture(autouse=True)

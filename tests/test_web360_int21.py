@@ -172,7 +172,8 @@ def test_pid_reused_by_another_process_is_a_dead_switcher(tmp_path, child):
     path, u, lines = str(tmp_path / 'n.json'), _fake(), []
     real = _started(child.pid)
     assert real, 'the start time of a live child must be readable'
-    _note(path, child.pid, real - 10_000_000)
+    # t3-ci: another start time in the past on every OS (Linux counts clock ticks since boot: a CI runner's are small)
+    _note(path, child.pid, real - min(10_000_000, real // 2) if real > 1 else real + 1)
     assert d.restore_stale(d.Win32Display(u), path, say=lines.append) is True
     assert len(lines) == 1 and not os.path.exists(path)
 

@@ -86,6 +86,7 @@ def test_console_close_the_goggles_stop_request_goes_before_the_display_restore(
     assert u.cur == (3840, 2160, 30)
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows console control handler (SetConsoleCtrlHandler)')
 def test_restore_is_armed_before_the_mode_is_set(monkeypatch, state):
     seen = {}
     u = FakeUser32((3840, 2160, 30), THIS_PC)
