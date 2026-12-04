@@ -7,7 +7,8 @@ Nothing here ran the launcher, a window, adb or USB (device rule 2). No push, no
 - [x] 1. merge `gui-a` (fe8057e): clean, no conflicts
 - [x] 2. merge `gui-a-ui` (4158966): conflict only in `lane-a.md` (stage 3/3a block vs 3b block, cost notes): both
   kept, 3/3a first; `home.html` auto-merged to gui-a-ui's version (`git diff gui-a-ui -- home.html` empty)
-- [ ] 3. merge `gui-b` (6617573)
+- [x] 3. merge `gui-b` (6617573): clean (spec and launcher auto-merged; lane B's launcher hunk = B0 text in
+  `not_goggles3_text` only, apart from lane A's hook)
 - [ ] 4. merge `gui-c` (b0fbc05)
 - [ ] 5. lane C switch to the explicit options call (gui/report.py), swap and lane C's `last_options` code removed
 - [ ] 6. checks: tests/test_gui_*, test_deadman*, spec/bundle, bridge gate, ruff on changed files

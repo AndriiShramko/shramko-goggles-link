@@ -55,6 +55,9 @@ hiddenimports += ['gui', 'gui.jsapi']
 # --- lane A: gui modules ---
 hiddenimports += ['gui.host', 'gui.stream', 'gui.home']
 # --- end lane A ---
+# --- lane B: gui modules ---
+hiddenimports += ['gui.goggles']
+# --- end lane B ---
 hiddenimports += collect_submodules('usb')
 # train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
 # Without it the build goes on and --gui says the window is not in this build.
