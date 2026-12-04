@@ -100,7 +100,12 @@ Issues: #131 #136 #85 #76 #128 #71 #79 #87 #122. Fake adb and the shell harness 
 - [x] runs: 4 lane files + r3 = 66 passed; ruff on changed files: all checks passed.
 - [x] NEG (neg_control.py, ref bfb310f, file deploy_goggles3.py; r3 file + PC-restore test + probe cases): `NEG OK`,
       15 failed, 17 passed (the passing: open sequence, living-watchdog waits, the old probe cases).
-- [ ] related run `-k "deploy or watchdog or uninstall or tmp"`
+- [x] related run `pytest tests -k "deploy or watchdog or uninstall or tmp"` at 73e279d: 401 passed, 4 failed (8.5 min).
+      The 4 pinned behaviour round 3 changes on purpose, updated: test_deadman `watchdog_not_starting_warns_on_console`
+      (1.5.0 warned and streamed permissive with no watchdog; now SystemExit + PC restore), test_h8_tmp_refused
+      `t3_refused_run_sends_nothing_to_undo[deploy|uninstall]` (write filter skips TMP_PROBE, its own file only),
+      test_watchdog_cgroup_pc `no_pid_file_is_unknown` (a started watchdog whose pid file is gone, via `wd_cgroup`,
+      since a never-started one stops deploy first). Those 3 files after the update: 96 passed; ruff clean.
 - [x] release notes: one bullet in `docs/releases/1.5.1.md` "What changed" (a second run without a power cycle,
       e.g. after --uninstall; a watchdog that does not start stops the run with SELinux set back); "pending live
       check" kept
