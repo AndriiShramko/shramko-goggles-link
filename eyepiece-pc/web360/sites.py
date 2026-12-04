@@ -482,6 +482,8 @@ def open_adapter(cdp, direct=True):
             t = {'found': a.locate(), 'location': getattr(a, 'location', None)}
             att['attempts'].append(t)
             if t['found']:
+                t['hook_wait_ms'] = wait_hook_runs(cdp)      # the player draws again (live: 0 runs right after
+                t['canvas'] = wait_canvas_stable(cdp)        # full screen) and holds its new size
                 rect = proof.canvas_rect(cdp)
                 t['player'] = player_state(cdp)
                 h0 = hook_hits(cdp)
@@ -512,6 +514,18 @@ CANVAS_INFO = ("(()=>{const v=[...document.querySelectorAll('canvas')].sort((a,b
 
 
 DIRECT_RETRY_S = 1.0
+
+
+def wait_hook_runs(cdp, timeout=4.0, step=0.1):
+    """Wait until the armed hook has run (the player updates its camera = draws). Milliseconds waited, None: not
+    within `timeout` (the self-check then reports 0 runs)."""
+    t0 = time.monotonic()
+    h0 = hook_hits(cdp) or 0
+    while time.monotonic() - t0 < timeout:
+        time.sleep(step)
+        if (hook_hits(cdp) or 0) > h0:
+            return round((time.monotonic() - t0) * 1000)
+    return None
 
 
 def wait_canvas_stable(cdp, timeout=3.0, step=0.15):

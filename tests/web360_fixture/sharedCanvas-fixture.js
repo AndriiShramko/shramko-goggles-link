@@ -102,7 +102,15 @@ if(mode==='deovr'){
   addEventListener('deviceorientation',e=>{gyrow.style.display='flex';if(Ga){GT[0]=e.alpha;GT[1]=e.beta}});
 }
 
+// ?stall=MS: after entering full screen the player draws nothing for MS ms (live DeoVR 2026-12-04: the hook ran
+// 0 times and two grabs were identical), then takes the new size and rebuilds its camera object
+const stall=+new URLSearchParams(location.search).get('stall')||0;
+if(stall)document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)window.__fixtureStallUntil=performance.now()+stall});
 const frame=()=>{
+  const S=window.__fixtureStallUntil;
+  if(S&&performance.now()<S){requestAnimationFrame(frame);return}
+  if(S){window.__fixtureStallUntil=0;window.__fixtureRebuilt=(window.__fixtureRebuilt||0)+1;
+    Jx.object={quaternion:new Float32Array(Jx.object.quaternion),matrixWorld:new Float32Array(16)}}
   const w=Math.round(innerWidth*devicePixelRatio),h=Math.round(innerHeight*devicePixelRatio);
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
   let q,th;

@@ -402,6 +402,34 @@ def test_deovr_waits_for_full_screen_and_never_wheels_before(stand):
             s.stop()
 
 
+def test_deovr_direct_hook_armed_after_full_screen_settles(stand):
+    """Live DeoVR 2026-12-04 in full screen: the self-check ran while the player drew nothing (hook ran 0 times, two
+    identical grabs) and the gyroscope path was taken. Fixture ?stall=2000: after entering full screen nothing is
+    drawn for 2 s, then the canvas takes its new size and the camera object is rebuilt. The direct hook must still be
+    taken (the check waits for the hook to run, on a stable canvas), and the line must give the numbers."""
+    tmp, url = stand
+    lines = []
+    with FakeHead() as head:
+        s = session.Web360Session(url + '?mode=deovr&stall=2000', head.stats, say=lines.append, headless=True,
+                                  profile_dir=os.path.join(tmp, 'p-stall'), window_size=(1280, 720))
+        c = None
+        try:
+            assert s.start()
+            assert _wait(lambda: s.state == 'track' and s.site == 'deovr', 40), lines
+            c = cdp_ws.connect_page(s.browser.port)
+            d = (s.engage_info or {}).get('direct') or {}
+            print('\nstall: rebuilt', c.evaluate('window.__fixtureRebuilt||0'), 'direct', d.get('check'),
+                  'wait', [a.get('hook_wait_ms') for a in d.get('attempts', [])])
+            assert c.evaluate('window.__fixtureRebuilt||0') >= 1 and s.fs
+            assert isinstance(s.adapter, sites.DeoVRDirect), lines
+            assert abs(d['check']['err_deg']) < 0.1 and d['hits'][1] > d['hits'][0], d
+            assert any('direct hook passed' in x and 'error' in x for x in lines), lines
+        finally:
+            if c:
+                c.close()
+            s.stop()
+
+
 # ---- live sites (opt-in, visible window) ----
 
 LIVE_YT = 'https://www.youtube.com/watch?v=tR8ZtyhSDYw'     # 8K 360 (highres 7680 wide seen 2026-12-04)
