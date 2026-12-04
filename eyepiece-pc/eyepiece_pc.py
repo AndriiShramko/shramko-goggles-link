@@ -37,7 +37,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
-from annexb import AccessUnitSplitter, PtsClock, is_idr, strip_filler  # noqa: E402
+from annexb import SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, strip_filler  # noqa: E402
 from flvdemux import FlvDemuxer  # noqa: E402
 import latency  # noqa: E402
 from capture_base import ProbeContext  # noqa: E402
@@ -325,7 +325,7 @@ DEFAULT_FRAMING = 'annexb'
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
-                    encoder_preset='', vbv_frames=0, pipe_input=(), native=False):
+                    encoder_preset='', vbv_frames=0, pipe_input=(), native=False, size_lines=False):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
     encoder_preset / vbv_frames: the plan's numbers for this encoder (see `_encoder_args`).
@@ -439,7 +439,51 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         return cmd + ['-f', 'null', '-']
     if flv:
         return cmd + ['-f', 'flv', '-flvflags', 'no_duration_filesize', out]
+    if size_lines and encoder in SIZED_ENCODERS:
+        # lane L2b: one stderr line per encoded packet with its size, so the reader hands a picture on
+        # when its last byte is in instead of at the next AUD (annexb.AccessUnitSplitter sized=True)
+        cmd += ['-stats_enc_post', 'pipe:2', '-stats_enc_post_fmt', SIZE_FORMAT]
     return cmd + ['-f', 'h264', out]
+
+
+# Lane L2b: encoders whose packet sizes were checked against the bytes on the pipe on the main PC
+# (2026-12-04, scripts in the lane file): one packet = one access unit, written unchanged by -f h264.
+# QSV, AMF, VAAPI, VideoToolbox: not checked, they keep the next-AUD cut.
+SIZED_ENCODERS = ('h264_nvenc', 'libx264')
+# ffmpeg builds (the version of their banner) whose printed packet sizes were compared with the bytes on
+# the pipe, NVENC and libx264, 30/60/100 fps, a restart, >= 3000 pictures each (lane file of L2b):
+# the bundled gyan.dev 9.1 essentials (what users get) and the main PC's Shutter Encoder build.
+# Any other build keeps the next-AUD cut (review r1, R1).
+SIZED_FFMPEG_BUILDS = ('9.1-essentials_build-www.gyan.dev', 'N-113238-g1c061bf0d4')
+_SIZE_SUPPORT = {}
+_SIZE_WHY = {}
+_VERSION = re.compile(rb'ffmpeg version (\S+)')
+
+
+def size_lines_supported(ffmpeg):
+    """True if this ffmpeg knows -stats_enc_post (FFmpeg 6.1+) and is a build whose sizes were checked;
+    asked once per binary. The reason for False is in ``size_lines_why``."""
+    if ffmpeg not in _SIZE_SUPPORT:
+        try:
+            r = subprocess.run([ffmpeg, '-h', 'full'], capture_output=True, timeout=15,
+                               creationflags=NO_WINDOW)
+            m = _VERSION.search(r.stderr or b'') or _VERSION.search(r.stdout or b'')
+            build = m.group(1).decode('ascii', 'replace') if m else '?'
+            if b'-stats_enc_post_fmt' not in (r.stdout or b''):
+                _SIZE_WHY[ffmpeg] = 'this ffmpeg has no -stats_enc_post'
+            elif build not in SIZED_FFMPEG_BUILDS:
+                _SIZE_WHY[ffmpeg] = 'packet sizes not checked for ffmpeg %s' % build
+            else:
+                _SIZE_WHY[ffmpeg] = ''
+        except (OSError, subprocess.TimeoutExpired):
+            _SIZE_WHY[ffmpeg] = 'this ffmpeg did not answer -h full'
+        _SIZE_SUPPORT[ffmpeg] = not _SIZE_WHY[ffmpeg]
+    return _SIZE_SUPPORT[ffmpeg]
+
+
+def size_lines_why(ffmpeg):
+    """Why ``size_lines_supported`` said False ('' if it said True or was seeded)."""
+    return _SIZE_WHY.get(ffmpeg, '')
 
 
 def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
@@ -791,8 +835,9 @@ def perf_us():
 class StderrTail:
     """Thread that keeps reading ffmpeg's stderr so the pipe never fills; keeps the last lines."""
 
-    def __init__(self, stream, keep=40):
+    def __init__(self, stream, keep=40, sizes=None):
         self.stream = stream
+        self.sizes = sizes          # annexb.SizeLines: packet-size lines go there, not into the tail
         self.lines = []
         self.keep = keep
         self.count = 0
@@ -822,6 +867,8 @@ class StderrTail:
             self._add(buf)
 
     def _add(self, raw):
+        if self.sizes is not None and self.sizes.line(raw):
+            return
         ln = raw.decode('utf-8', 'replace').strip()
         if not ln:
             return
@@ -1090,8 +1137,11 @@ class KeyframeThumbs:
 
 
 def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on_key=None, capture_clock=None,
-                   log=None):
+                   log=None, sizes=None):
     """Thread: split the encoder output into AUs, strip filler, stamp pts, queue them.
+    ``sizes`` (annexb.SizeLines, lane L2b): ffmpeg's per-packet size lines; with them a raw Annex-B
+    picture is queued as soon as its last byte is read (AccessUnitSplitter sized=True), from this
+    thread or from the stderr thread that brings the size, under one lock so the order stays.
     ``on_key(au)`` gets every keyframe (the idle dim's picture check).
 
     The framing is read from the stream: FLV (starts with b'FLV', t2-a stage 5) gives one AU per tag
@@ -1099,10 +1149,17 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
     flvdemux.CaptureClock): that time is the pts and sets the AU's age in ``fq``, so a picture that
     sat in ffmpeg is old even when the queue is empty. Anything else is raw Annex-B (``--framing
     annexb``): split at the next AUD, pts and age from the read time, as before."""
-    state = {'demux': None, 'head': b'', 'over_cap': False}
+    state = {'demux': None, 'head': b'', 'over_cap': False, 'closed': False, 'trips': 0}
     skip = getattr(pts_clock, 'skip', None)    # RenderPts: a dropped AU still used its frame (t5a-s5 m2)
 
     def queue(units):
+        if sized is not None and sized.trips != state['trips']:
+            # lane L2b, after any doubt: a check of the sized cut tripped, so a picture already handed
+            # on may have been wrong; nothing more leaves (queued or coming) until a keyframe
+            state['trips'] = sized.trips
+            fq.need_idr, fq.idr_wait_since = True, clock()
+            if log is not None:
+                log('Picture hand-over: waiting for the next keyframe after that.')
         for item in units:
             au, ts = (item[0], item[2]) if isinstance(item, tuple) else (item, None)
             now = clock()
@@ -1154,23 +1211,46 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
             if chunk[:3] == b'FLV':
                 state['demux'] = FlvDemuxer()
             else:
-                state['demux'] = AccessUnitSplitter()
+                state['demux'] = sized if sized is not None else AccessUnitSplitter()
         d = state['demux']
         return d.feed_timed(chunk) if isinstance(d, FlvDemuxer) else d.feed(chunk)
 
     if capture_clock is None:
         capture_clock = CaptureClock()
+    lock = threading.Lock()
+    sized = None
+    if sizes is not None:
+        sized = AccessUnitSplitter(sized=True, note=log)
+        stats['au_sized'] = sized
+
+        def announced(n, size):
+            with lock:
+                if state['closed']:
+                    return
+                try:
+                    queue(sized.announce(n, size))
+                except ValueError as e:         # a picture over the limit: same end as on the reader side
+                    stats['reader_err'] = str(e)
+                    state['closed'] = True
+                    fq.close()
+        sizes.attach(announced)
     try:
         while True:
             chunk = stdout.read(1 << 16)
             if not chunk:
                 break
-            queue(split(chunk))
-        if isinstance(state['demux'], AccessUnitSplitter):
-            queue(state['demux'].flush())
+            with lock:
+                if state['closed']:
+                    break
+                queue(split(chunk))
+        with lock:
+            if isinstance(state['demux'], AccessUnitSplitter) and not state['closed']:
+                queue(state['demux'].flush())
     except (OSError, ValueError) as e:
         stats['reader_err'] = str(e)
     finally:
+        with lock:
+            state['closed'] = True
         fq.close()
 
 
@@ -1619,6 +1699,13 @@ def session(args, ffmpeg, capture, encoder, fps):
 
     play360 = capture == PIPE360
     holder = {'player': None}            # contract 15: the 360 player of the running encoder
+    framing = 'annexb' if play360 else getattr(args, 'framing', None) or DEFAULT_FRAMING
+    # lane L2b: hand each raw picture on when its last byte is in (packet sizes from ffmpeg); else the next-AUD cut
+    sized = framing == 'annexb' and encoder in SIZED_ENCODERS and size_lines_supported(ffmpeg)
+    if framing == 'annexb' and not sized and not getattr(args, 'quiet', False):
+        print('Picture hand-over: at the next picture (%s).' % (
+            (size_lines_why(ffmpeg) or 'packet sizes not checked') if encoder in SIZED_ENCODERS else
+            'packet sizes not checked for %s' % encoder))
 
     def command(fps, pipe_input=()):
         # the current plan (a step changes it) gives this encoder's preset and the VBV size (request 5)
@@ -1631,8 +1718,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                region=getattr(args, 'region', None), pan_port=pan_port,
                                gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()),
                                native=capture == 'ddagrab' and native_fits(encoder, display, probed=True),
-                               framing='annexb' if play360 else getattr(args, 'framing', None) or DEFAULT_FRAMING,
-                               stamp_epoch=epoch, pipe_input=pipe_input)
+                               framing=framing, stamp_epoch=epoch, pipe_input=pipe_input, size_lines=sized)
 
     def start_pipeline(fps):
         """Spawn ffmpeg and its stderr drain, queue and reader; returns (proc, err_tail, fq)."""
@@ -1645,7 +1731,8 @@ def session(args, ffmpeg, capture, encoder, fps):
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                              stdin=subprocess.PIPE if player is not None else None, creationflags=NO_WINDOW)
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
-        tail = StderrTail(p.stderr)
+        sizes = SizeLines() if sized else None
+        tail = StderrTail(p.stderr, sizes=sizes)
         tail.start()
         pts = PtsClock()
         if player is not None:
@@ -1663,7 +1750,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         threading.Thread(target=encoder_reader,
                          args=(p.stdout, q, PileUpGuard(), stats, pts),
                          kwargs={'on_key': getattr(args, 'on_keyframe', None),
-                                 'capture_clock': capture_clock,
+                                 'capture_clock': capture_clock, 'sizes': sizes,
                                  'log': None if getattr(args, 'quiet', False) else print},
                          daemon=True).start()
         return p, tail, q
