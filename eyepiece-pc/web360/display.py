@@ -22,6 +22,7 @@ a mode inside pytest (`PYTEST_CURRENT_TEST`): no test ever switches the owner's 
 """
 import json
 import os
+import stat
 import sys
 import threading
 import time
@@ -240,10 +241,22 @@ def _write_state(path, data):
 
 
 def _drop_state(path):
-    try:
-        os.remove(path)
-    except OSError:
-        pass
+    """True when the note is gone. Review fix21b m1: a read-only note is made writable once and removed, so a
+    damaged note is reported once and not at every start; one that still cannot go is not reported again."""
+    for attempt in range(2):
+        try:
+            os.remove(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if attempt:
+                return False
+            try:
+                os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+            except OSError:
+                return False
+    return False
 
 
 def _put_back(backend, name, before):
@@ -292,8 +305,8 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         if st.get('started') is not None and not _int_in(st['started'], 0, 2 ** 64 - 1):
             raise ValueError('started')
     except Exception as e:  # noqa: BLE001 - a broken file is dropped, nothing is changed
-        _drop_state(path)
-        say(DAMAGED_LINE % (e.__class__.__name__,))
+        if _drop_state(path):
+            say(DAMAGED_LINE % (e.__class__.__name__,))
         return False
     if old_pid and old_pid != (pid or os.getpid()) and switcher_alive(st, alive, started):
         return False            # that session still runs and restores by itself
@@ -302,7 +315,8 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         if cur is None or cur[:3] != ours[:3]:
             return False        # somebody else set a mode meanwhile: left alone
         if tuple(before[:3]) not in {tuple(m[:3]) for m in backend.modes(name)}:
-            say(DAMAGED_LINE % ('a mode the monitor does not offer',))
+            if _drop_state(path):           # m1: said once, also for a read-only note
+                say(DAMAGED_LINE % ('a mode the monitor does not offer',))
             return False        # never a mode the monitor does not list; the note goes (finally)
         now = _put_back(backend, name, before)
         say('The monitor %s was left at %s by an earlier 360 session that did not end normally; it is back at %s '

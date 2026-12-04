@@ -438,6 +438,12 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     --web360. NEG on `12c83d6` (eyepiece_pc, deadman, deploy_goggles3): close and Ctrl+Break fail with "new
     connection to the goggles after dead-man fired: ['rx conn 2']", keep-alive fails "a keep-alive went to the
     goggles after the stop request", the guard passes. ruff clean.
+  - [x] 2 m1 (review fix21b): `display._drop_state` makes a read-only note writable once and removes it, returns
+    whether the note is gone; `DAMAGED_LINE` (both places in `restore_stale`) is said only when the note went, so
+    once. Review test copied as `tests/test_web360_fixd6_note_readonly.py` (ROOT = own path): with the note
+    adversary 13 passed; NEG on `12c83d6` (display.py): fails "3 lines in 3 starts". (Also in this commit: a space
+    after the comma in the six `goggles_send(sock, ...)` calls of item 1.)
+  - [ ] lane run (dead-man, display, session, wiring, launcher files) + ruff
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

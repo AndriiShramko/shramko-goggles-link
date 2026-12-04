@@ -1957,9 +1957,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         from web360.display import ModeWatch
         mode_watch = ModeWatch(lambda: display_mode(display))
     try:
-        goggles_send(sock,ep.stream_msg(WIDTH, HEIGHT, fps))
+        goggles_send(sock, ep.stream_msg(WIDTH, HEIGHT, fps))
         if args.headtrack:
-            goggles_send(sock,ep.ctrl_msg(ep.EP_OP_HEADTRACK, 1))
+            goggles_send(sock, ep.ctrl_msg(ep.EP_OP_HEADTRACK, 1))
         opentrack = OpentrackForwarder(args.opentrack_port)
         t = threading.Thread(target=reader_loop, args=(sock, stats, opentrack, stop, args.on_goggles_log),
                              daemon=True)
@@ -2001,7 +2001,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 item = None if item is not FreshQueue.END else item
                 au = pause_au if heat else (idle_au or pause_au)
                 if au and time.monotonic() - last_pause_send >= 1.0:
-                    goggles_send(sock,ep.video_msg(au, pause_clock.next(), True))
+                    goggles_send(sock, ep.video_msg(au, pause_clock.next(), True))
                     last_pause_send = time.monotonic()
             else:
                 stats['paused'], stats['pause_reason'] = False, None
@@ -2055,7 +2055,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                               fps, args.mbit))
                 stop_pipeline(proc, err_tail)
                 proc = None
-                goggles_send(sock,ep.stream_msg(WIDTH, HEIGHT, fps))
+                goggles_send(sock, ep.stream_msg(WIDTH, HEIGHT, fps))
                 proc, err_tail, fq = start_pipeline(fps)
                 counter = 'step_ups' if step_word == 'autotune step-up' else 'step_downs'
                 stats[counter] = stats.get(counter, 0) + 1
@@ -2082,11 +2082,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                 break
             if time.monotonic() - last_ping >= PING_S:
                 # pinged from this thread only: two writers on one socket would interleave messages
-                goggles_send(sock,ep.ping_msg(perf_us()))
+                goggles_send(sock, ep.ping_msg(perf_us()))
                 last_ping = time.monotonic()
             if item is not None:
                 (au, pts), key = item
-                goggles_send(sock,ep.video_msg(au, pts, key))
+                goggles_send(sock, ep.video_msg(au, pts, key))
                 # pts is a capture time only with a trusted capture clock (wall/qpc). Annex-B pts is the
                 # read time and a 'spawn' pts counts the ffmpeg startup: both give send->push, never an
                 # unmeasured capture->push (line, lat_total_p95_ms, plan.step_down)
