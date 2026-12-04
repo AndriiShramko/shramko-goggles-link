@@ -225,3 +225,60 @@ def test_scale_d3d11_uses_the_filter_option_names():
         if 'scale_d3d11 AVOptions' in out:     # an ffmpeg without the filter: the probe falls back anyway
             for name in known:
                 assert '\n   %s ' % name in out, (name, out)
+
+
+def test_qsv_low_power_on_the_copy_paths_only_where_the_probe_opened_it(monkeypatch):
+    """-low_power 1 (VDEnc) on the QSV copy paths too, but only after probe() encoded with it."""
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {})
+    assert '-low_power' not in _cmd(encoder='h264_qsv')                    # nothing probed: as before
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {'ffmpeg': True})
+    for kw in (dict(), dict(capture='gdigrab')):
+        cmd = _cmd(encoder='h264_qsv', **kw)
+        assert cmd.count('-low_power') == 1 and cmd[cmd.index('-low_power') + 1] == '1', kw
+    assert _gpu('h264_qsv').count('-low_power') == 1                      # zero-copy: once, as before
+    assert '-low_power' not in _cmd(encoder='h264_nvenc')
+    assert '-low_power' not in ep_pc.encoder_command('ffmpeg', 'test', 100, 40, 1, 1, encoder='h264_qsv',
+                                                     capture='test')
+    assert '-low_power' not in _cmd(encoder='h264_qsv', qsv_low_power=False)
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {'other-ffmpeg': True})
+    assert '-low_power' not in _cmd(encoder='h264_qsv')                    # the answer is per ffmpeg
+
+
+def test_gpu_probe_keeps_the_line_that_says_why(monkeypatch):
+    """A failed scale_d3d11 says why only in "Could not create the texture (80070057)": neither "error" nor
+    "fail" is in it, and the probe used to drop it (RTX 5060 Ti, driver 621.47, FFmpeg 8.1.1)."""
+    import subprocess
+    err = (b'[Parsed_ddagrab_0 @ 0] Opened dxgi output 0 with dimensions 3840x2160\n'
+           b'[Parsed_scale_d3d11_1 @ 0] Could not create the texture (80070057)\n'
+           b'[vf#0:0 @ 0] Task finished with error code: -22 (Invalid argument)\n')
+    monkeypatch.setattr(ep_pc.subprocess, 'run', lambda cmd, **k: subprocess.CompletedProcess(cmd, 1, b'', err))
+    ok, why = ep_pc._probe_gpu_cmd(['ffmpeg', '-loglevel', 'error'])
+    assert not ok and 'Could not create the texture (80070057)' in why, why
+    assert 'Opened dxgi output' not in why
+
+
+def test_qsv_probe_tries_low_power_first(monkeypatch):
+    import subprocess
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {})
+    runs = []
+
+    def run(cmd, outcome):
+        runs.append('-low_power' in cmd)
+        if outcome == 'timeout':
+            raise subprocess.TimeoutExpired(cmd, 25)
+        return subprocess.CompletedProcess(cmd, 0 if outcome == 'ok' else 1, b'', b'' if outcome == 'ok' else
+                                           b'[h264_qsv @ 0] Error: low power mode unsupported')
+
+    for first, second, want_ok, want_lp, want_runs in (
+            ('ok', None, True, True, [True]),
+            ('fail', 'ok', True, False, [True, False]),
+            ('timeout', None, False, False, [True])):         # no frames at all: no second 25 s probe
+        runs.clear()
+        outcomes = iter([first, second])
+        monkeypatch.setattr(ep_pc.subprocess, 'run', lambda cmd, **k: run(cmd, next(outcomes)))
+        ok, _err = ep_pc.probe('ffmpeg', 'desktop', 'ddagrab', 'h264_qsv', 100, 0)
+        assert (ok, ep_pc.QSV_LOW_POWER['ffmpeg'], runs) == (want_ok, want_lp, want_runs)
+    runs.clear()
+    monkeypatch.setattr(ep_pc.subprocess, 'run', lambda cmd, **k: run(cmd, 'ok'))
+    ep_pc.probe('ffmpeg', 'desktop', 'ddagrab', 'h264_nvenc', 100, 0)
+    assert runs == [False]                                     # other encoders: one probe, unchanged

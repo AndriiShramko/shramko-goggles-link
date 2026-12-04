@@ -460,8 +460,12 @@ DEFAULT_FRAMING = 'annexb'
 def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
-                    encoder_preset='', vbv_frames=0, pipe_input=(), native=False, size_lines=False):
+                    encoder_preset='', vbv_frames=0, pipe_input=(), native=False, size_lines=False,
+                    qsv_low_power=None):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
+
+    qsv_low_power (h264_qsv off the zero-copy path): add `-low_power 1` (VDEnc). None = what probe()
+    found for this ffmpeg (QSV_LOW_POWER); the zero-copy path always has it.
 
     encoder_preset / vbv_frames: the plan's numbers for this encoder (see `_encoder_args`).
 
@@ -564,6 +568,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     # microsecond timestamps collide in the encoder's 1/fps time base, and passthrough then
     # printed ~2.3 KB/s of "non monotonically increasing dts" errors (train-1 D1); vfr drops the
     # colliding picture instead, without a message.
+    if encoder == 'h264_qsv' and not extra and source != 'test':
+        if qsv_low_power is None:
+            qsv_low_power = QSV_LOW_POWER.get(ffmpeg, False)
+        if qsv_low_power:
+            extra = ['-low_power', '1']     # VDEnc on the copy paths too, only where probe() opened it
     cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads,
                                                        preset=encoder_preset, vbv_frames=vbv_frames)
     cmd += extra
@@ -621,16 +630,36 @@ def size_lines_why(ffmpeg):
     return _SIZE_WHY.get(ffmpeg, '')
 
 
+# h264_qsv with -low_power 1 (VDEnc) off the zero-copy path, per ffmpeg path: True when probe()
+# encoded with it, False when it failed (an iGPU without VDEnc), absent before the first QSV probe.
+QSV_LOW_POWER = {}
+
+
 def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
-    """Encode a few real frames with this grabber + encoder. Returns (ok, last error lines)."""
+    """Encode a few real frames with this grabber + encoder. Returns (ok, last error lines).
+
+    h264_qsv is tried with -low_power 1 first (QSV_LOW_POWER keeps the answer for encoder_command)."""
     if gpu_path:
         return probe_gpu_path(ffmpeg, encoder, fps, display)
+    if encoder == 'h264_qsv' and source != 'test':
+        ok, err = _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
+                                             capture=capture, out='null', qsv_low_power=True))
+        QSV_LOW_POWER[ffmpeg] = ok
+        if ok or err == PROBE_TIMEOUT_MSG:
+            return ok, err          # no frames at all is not about VDEnc: no second 25 s wait
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
-                          out='null')
+                          out='null', qsv_low_power=False)
+    return _probe_run(cmd)
+
+
+PROBE_TIMEOUT_MSG = 'no frames within 25 s'
+
+
+def _probe_run(cmd):
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
-        return False, 'no frames within 25 s'
+        return False, PROBE_TIMEOUT_MSG
     except OSError as e:
         return False, str(e)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
@@ -684,12 +713,18 @@ def _probe_gpu_cmd(cmd, need_size=None):
     if size and not screen_is_16_9(int(size.group(1)), int(size.group(2))):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
     if r.returncode != 0:
-        return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines()
-                                                      if 'error' in ln.lower() or 'fail' in ln.lower())))
+        return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
     if need_size and not (size and (int(size.group(1)), int(size.group(2))) == tuple(need_size)):
         return False, 'ddagrab opened %s, not %dx%d' % ('x'.join(size.groups()) if size else 'an unknown size',
                                                         need_size[0], need_size[1])
     return True, ''
+
+
+def _is_error_line(line):
+    """A verbose ffmpeg log line that explains a failure ("Could not create the texture (80070057)" has
+    neither "error" nor "fail" in it, and it is the line that says why scale_d3d11 failed)."""
+    low = line.lower()
+    return 'error' in low or 'fail' in low or 'could not' in low or 'not found' in low
 
 
 def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
@@ -708,8 +743,7 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
     if size and not screen_is_16_9(int(size.group(1)), int(size.group(2))):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
     if r.returncode != 0:
-        return False, ' | '.join(error_lines(chr(10).join(ln for ln in err.splitlines()
-                                                      if 'error' in ln.lower() or 'fail' in ln.lower())))
+        return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
     return True, ''
 
 
@@ -719,7 +753,7 @@ probe.gpu_path_capable = True     # a stand-in probe (tests) without this mark i
 def error_lines(text):
     """First 3 lines that name an error, plus the last line (the generic summary)."""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    hits = [ln for ln in lines if any(w in ln.lower() for w in ('error', 'failed', 'cannot'))][:3]
+    hits = [ln for ln in lines if any(w in ln.lower() for w in ('error', 'failed', 'cannot', 'could not'))][:3]
     if lines and lines[-1] not in hits:
         hits.append(lines[-1])
     return hits
@@ -1184,7 +1218,12 @@ class FreshQueue:
         return self.need_idr and since is not None and now - since > self.idr_wait_max
 
     def get(self, timeout=0.5):
-        """Block until an AU can be sent; None on timeout, END when the encoder has stopped."""
+        """Block until an AU can be sent; None on timeout, END when the encoder has stopped.
+
+        The timeout counts from the call, not from the last picture put: pictures that keep coming but
+        cannot go out (waiting for an IDR, paused) must not keep the caller's loop from its other work
+        (pause picture, ping, restart checks, the IDR request when a pause ends)."""
+        deadline = time.monotonic() + timeout
         with self.cond:
             while True:
                 got = self.pick(self.clock())
@@ -1192,7 +1231,8 @@ class FreshQueue:
                     return got
                 if self.closed:
                     return self.END
-                if not self.cond.wait(timeout):
+                left = deadline - time.monotonic()
+                if left <= 0 or not self.cond.wait(left):
                     return None
 
 
