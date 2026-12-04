@@ -1334,6 +1334,20 @@ def main():
         stop_once()
 
 
+TMP_REFUSED_LATER = ('  An earlier round of this run installed the receiver and changed SELinux; this round '
+                     'added nothing.')
+
+
+def tmp_refused_text(deploy, e, rounds):
+    """d0 review m1: "this run installed nothing" only when this process installed nothing (round 1)."""
+    text = deploy.TMP_REFUSED_TEXT.format(summary=e.summary)
+    if rounds <= 1:
+        return text
+    lines = [ln for ln in text.split('\n') if 'installed nothing' not in ln and 'were not touched' not in ln]
+    lines.insert(1, TMP_REFUSED_LATER)
+    return '\n'.join(lines)
+
+
 def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
     """Deploy and stream until the user quits; redeploys after the goggles come back."""
     rounds = 0
@@ -1355,7 +1369,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
         except deploy.TmpRefused as e:               # t3-c H8: never retried (no second read set); stop_once runs
-            raise Fatal(deploy.TMP_REFUSED_TEXT.format(summary=e.summary)) from e
+            raise Fatal(tmp_refused_text(deploy, e, rounds)) from e
         except (RuntimeError, SystemExit) as e:
             if not adb.find_goggles() and rounds < 5:
                 say('The goggles went away during setup. Starting over...')
