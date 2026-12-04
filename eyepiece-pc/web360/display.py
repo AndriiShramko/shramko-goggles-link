@@ -38,6 +38,7 @@ TARGET = (1920, 1080)         # the stream's size
 MIN_HZ = 60
 LARGEST_KEPT = (2560, 1440)   # a larger desktop is switched even at 60 Hz or more
 STATE_NAME = 'web360-display.json'
+CONSOLE_RESTORE_DELAY_S = 0.1   # console close: the restore thread lets deadman's stop request start first
 
 Mode = namedtuple('Mode', 'width height hz bpp')
 
@@ -51,15 +52,22 @@ def state_path():
     return os.path.join(base, 'ShramkoGogglesLink', STATE_NAME)
 
 
+def hz60(hz):
+    """Lead 20 decision 4c: Windows reports 59.94 Hz as 59 (some panels 61): 59..61 count as 60."""
+    return 60 if 59 <= hz <= 61 else hz
+
+
 def needs_switch(cur):
-    return cur is not None and (cur.hz < MIN_HZ or cur.width > LARGEST_KEPT[0] or cur.height > LARGEST_KEPT[1])
+    return cur is not None and (hz60(cur.hz) < MIN_HZ or cur.width > LARGEST_KEPT[0] or cur.height > LARGEST_KEPT[1])
 
 
 def choose(cur, modes):
-    """The mode to switch to, or None (no switch needed, or none offered). Decisions 1-2 of lead chat 20."""
+    """The mode to switch to, or None (no switch needed, or none offered). Decisions 1-2 of lead chat 20.
+    `modes` are the ones the monitor itself reports (EnumDisplaySettingsW without EDS_RAWMODE: Windows filters
+    the driver's raw list by the monitor's own list), never raw driver modes (decision 4c)."""
     if not needs_switch(cur):
         return None
-    ok = [m for m in modes if m.hz >= MIN_HZ and m.width >= TARGET[0] and m.height >= TARGET[1]
+    ok = [m for m in modes if hz60(m.hz) >= MIN_HZ and m.width >= TARGET[0] and m.height >= TARGET[1]
           and (not cur.bpp or not m.bpp or m.bpp == cur.bpp)]
     exact = [m for m in ok if (m.width, m.height) == TARGET]
     if exact:
@@ -242,6 +250,8 @@ class DisplayHold:
         self.restores = 0
         self._lock = threading.Lock()
         self._handler = None
+        self.console_thread = None
+        self.console_delay_s = CONSOLE_RESTORE_DELAY_S
 
     def apply(self, policy='auto'):
         """Switch when the choice says so; True = switched and verified. Never raises."""
@@ -260,31 +270,36 @@ class DisplayHold:
             return False
         self.before, self.target = cur, pick
         self.say('web360: the monitor %s goes from %s to %s for the 360 session (a smoother, quicker picture); '
-                 'your mode comes back when the session ends. To keep your mode: --web360-display keep.'
-                 % (self.name, text(cur), text(pick)))
+                 'your mode comes back when the session ends; to get it back at once, close the program. To keep '
+                 'your mode: --web360-display keep.' % (self.name, text(cur), text(pick)))
         try:
             _write_state(self.path, dict(monitor=self.name, before=list(cur), set=list(pick), time=self.clock(),
                                          pid=os.getpid()))
         except OSError as e:
             self.say('web360: no switch: the note that brings your mode back could not be written (%s).' % e)
             return False
+        # review B r1 P1: armed BEFORE the switch, so Ctrl+C or an exception at any point of it still restores
+        self.active = True
+        self._belts()
         try:
             code = self.backend.set(self.name, pick)
         except Exception as e:  # noqa: BLE001
             code = str(e)
         if code != DISP_CHANGE_SUCCESSFUL:
+            with self._lock:
+                self.active = False      # nothing changed: nothing to put back (the belts find it inactive)
             _drop_state(self.path)
             self.say('web360: Windows did not switch the monitor (%s); the mode stays at %s.' % (code, text(cur)))
             return False
-        now = self.backend.current(self.name)
+        try:
+            now = self.backend.current(self.name)
+        except Exception:  # noqa: BLE001 - "never raises": an unreadable mode is put back like a wrong one
+            now = None
         if now is None or now[:3] != pick[:3]:
             self.say('web360: the monitor did not take %s (it shows %s); your mode is put back.'
                      % (text(pick), text(now) if now else 'nothing'))
-            self.active = True
             self.restore(quiet=True, force=True)
             return False
-        self.active = True
-        self._belts()
         return True
 
     def _belts(self):
@@ -301,13 +316,21 @@ class DisplayHold:
             proto = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_ulong)
 
             def on_console(event):
+                # review B r1 S1: Windows calls the last-registered handler first, so this one runs BEFORE the
+                # launcher's deadman (the goggles' stop request). The restore (a monitor resync can take
+                # seconds) runs on its own thread after a short start for the stop request; this returns at once
                 if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
-                    self.restore()
-                return 0        # the next handler (Python's Ctrl+C, Windows' end) goes on as before
+                    self.console_thread = threading.Thread(target=self._console_restore, daemon=True)
+                    self.console_thread.start()
+                return 0        # the next handler (deadman, Python's Ctrl+C, Windows' end) goes on at once
             self._handler = proto(on_console)
             k.SetConsoleCtrlHandler(self._handler, True)
         except Exception:  # noqa: BLE001 - atexit and the state file stay
             self._handler = None
+
+    def _console_restore(self):
+        time.sleep(self.console_delay_s)      # the goggles' stop request leaves first
+        self.restore()
 
     def restore(self, quiet=False, force=False):
         """Put the owner's mode back, once. A mode somebody else set meanwhile is left alone."""

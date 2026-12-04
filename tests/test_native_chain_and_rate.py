@@ -9,12 +9,20 @@ import dataclasses
 import os
 import sys
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'eyepiece-pc'))
 import eyepiece_pc as ep_pc  # noqa: E402
 from capture_win import WindowsBackend  # noqa: E402
 
 MON = ep_pc.DdaOutput(0, name='\\\\.\\DISPLAY1')
+
+
+@pytest.fixture(autouse=True)
+def _web360_run(monkeypatch):
+    """Lead 20: both stages apply only inside a --web360 run (the other way: test_t3a_review_b_r1.py)."""
+    monkeypatch.setattr(ep_pc, '_WEB360_RUN', [True])
 
 
 def _graph(cmd):
@@ -156,6 +164,7 @@ class Plan:
 
 class Args:
     source = 'desktop'
+    web360 = 'deovr'
 
     def __init__(self, plan=None):
         self.plan = plan
@@ -176,8 +185,8 @@ def test_rate_switch_on_follows_the_display_mode(monkeypatch):
         args = Args(Plan(100))
         assert ep_pc.capture_rate(args, 'ddagrab', MON, 100, log=lines.append) == want, mode
         assert args.plan.fps == want, 'the plan (and its step policy) must judge the rate that runs'
-    assert lines == ["capture at the desktop's 60 Hz instead of 100 fps (no repeated pictures)",
-                     "capture at the desktop's 30 Hz instead of 100 fps (no repeated pictures)"]
+    assert lines == ["capture at the desktop's 60 Hz instead of 100 fps (fewer repeated pictures)",
+                     "capture at the desktop's 30 Hz instead of 100 fps (fewer repeated pictures)"]
 
 
 def test_rate_only_for_ddagrab_and_never_raised(monkeypatch):

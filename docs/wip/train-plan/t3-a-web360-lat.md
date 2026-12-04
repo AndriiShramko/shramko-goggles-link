@@ -38,6 +38,20 @@ reworked after `review-20/lat-plan-adversary.md` (REWORK, 7 major, 9 minor). Not
    smallest offered size >= 1920x1080 with >= 60 Hz; else no switch, one line. `auto` switches only when the refresh
    is below 60 Hz OR the size is larger than 2560x1440; `keep` never; only `--web360`, only the streamed monitor.
    One calm line before the switch (mode, comes back at the end, how to forbid) and one at the restore.
+7. (review B r1, replaced after live run 2) `NATIVE_GPU_CHAIN` True but used ONLY in a `--web360` run
+   (`native_chain_on()`: live R3 1080p60 A p50/p95 17.22/45.76 vs copy 26.91/55.46); everyone else the 1.4.0 chain.
+   A restart at another size runs only a chain probed for it, else the copy path; 3 quick GPU fails -> copy path.
+8. `CAPTURE_AT_REFRESH` True, only in `--web360`, only at `PROVEN_RATES = (30, 50, 60, 100)`; 59..61 Hz = 60; a
+   lowered rate is re-read from the requested one at the next start. Log line says "fewer repeated pictures" (live
+   R2 still counted 1259 repeats / 787 skips at 60: the probe's marker count is the truth, ddagrab repeats late
+   presents).
+9. Display switch: 59..61 Hz = 60; modes only as the monitor reports them (no EDS_RAWMODE); the switch line says
+   "to get it back at once, close the program".
+10. Sized hand-over (L2b) only in `--web360` with capture at the desktop's proven rate (`sized_cut_applies`); all
+   others the 1.4.0 cut. Live R1 (sized, capture 100 on 60 Hz): late-dropped 42 = ONE late judgement then the rest
+   of a 1 s GOP waits for the keyframe (sends.csv: 863 ms hole 8.27 -> 9.135 s ending at k=1, the only one besides
+   the 50 fps restart; baseline B has none). Why that one picture was judged late is NOT explained (suspects: the
+   15.6 ms `time.monotonic` of Python 3.11 in the 2-period age test, pictures released from the stderr thread).
 
 ## 1. Budget: IMU sample to light in the eyepiece (each hop once)
 
@@ -221,6 +235,11 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   | 40 | raw / pred | 0.08 / 0.07 | 6.31 / 0.78 | 0.039 / 0.039 | 0.07 / 0.31 (p95 0.11) |
   | 60 | raw / pred | 0.08 / 0.08 | 9.44 / 1.45 | 0.039 / 0.039 | 0.07 / 1.86 (p95 0.91) |
   | 80 | raw / pred | 0.08 / 0.08 | 12.57 / 2.33 | 0.039 / 0.039 | 0.07 / 5.93 (p95 3.46) |
+- [x] review B r1 fixed (decisions 7-10): console restore on its own thread after deadman's request (Windows
+  order tested), hold armed before the set, keyframe wait under the lock, GPU fallback to the copy path. Tests
+  `tests/test_t3a_review_b_r1.py` 11 + adversary copy `tests/test_t3a_review_b_adversary_r1.py` 4: NEG on `4aa553b`
+  15 of 15 fail (7 by missing new functions); 14 files 180 passed (`U:/Temp/goggles-video/main-pc/t3a-fixb/tests.log`);
+  ruff clean. Not confirmed on goggles.
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 
@@ -249,6 +268,14 @@ mode and the old pid is gone. Check: draw p95 at 1080p60; restore after stop, Ct
 capture restarts once: `the monitor mode changed` at most once), sleep and wake; window positions and the second
 monitor layout, HDR on/off before and after; the restore line's "windows stayed smaller" note true or not.
 
+## For the live run (review B r1)
+- Console close (title-bar X): `request_stop` goes out, then the monitor comes back (S1).
+- Mode change during a 1080p NVENC web360 session (set 4K): the copy path runs, one line (R1).
+- `taskkill /F` mid-session: does Windows drop the CDS_FULLSCREEN mode? Ctrl+C during the switch (P1).
+- HDR, second monitor, window positions; a 59 Hz TV if at hand (P2).
+- A run outside `--web360` at 100 fps: late-dropped 0 like baseline B (old cut, 1.4.0 chain, 1.4.0 rate).
+- Why R1 judged one picture late: a run with the sized cut, capture 100, Python 3.13 (QPC clock).
+
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
 - `t_dev_us` = IMU sample time; `CDS_FULLSCREEN` revert on kill; ddagrab on a mode switch; GoPro 240 fps; zmq
@@ -269,3 +296,4 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
   run `test_web360_wiring.py` first whenever the session's constructor gains a keyword.
 - L3 (chat 20): ~32 replies; most on tuning the stop-aware lead against two rules that pull apart (ramp lead vs
   stop overshoot under IMU noise). Cheaper: write the judge and a parameter grid script first, tests after.
+- Review B r1 fix (chat 20): ~40 replies; most on the mid-task live report (R1 late drops traced in sends.csv) and re-fitting old rate tests. Cheaper: live report with a per-second drop column.

@@ -226,6 +226,7 @@ def test_restore_exactly_once_from_every_belt(monkeypatch, state):
     assert len(k.handlers) == 1
     assert k.handlers[0](0) == 0 and u.mon[D1]['cur'] == (1920, 1080, 60)   # Ctrl+C: Python's KeyboardInterrupt
     assert k.handlers[0](d.CTRL_CLOSE_EVENT) == 0                           # console closed: restored here
+    hold.console_thread.join(5)                                             # on its own thread (review B r1 S1)
     hold.restore()                                                          # atexit
     ep_pc.web360_stop(a)                                                    # the finally
     assert [c for c in u.calls if c[1] == 'registry'] == [(D1, 'registry', 0)]
