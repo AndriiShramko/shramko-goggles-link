@@ -47,9 +47,18 @@ Not measured: latency, a reopen of Virtual Flight, a 5 s cable pull. No GoPro at
 ### Open questions for the lead
 
 1. Frame limit on macOS: live tests 1 and 2 show VideoToolbox keyframes of 105 to 333 KB; test 1 displayed them on Goggles 2 fw 01.11 without a freeze. Is the ~65 KB freeze a Windows-driver write effect or the goggles' decoder? Until known, the guard is off by default on macOS only.
-3. A second `0b/1a` in the same power cycle after a dropped session got `d6`. Does goggles-bridge's reconnect after a cable pull hit the same answer, or does the cable pull reset the goggles' side?
+3. A second `0b/1a` right after a dropped session (cable still in) got `d6`; after a cable pull it was accepted (live test 3). So recover from frame problems inside the session, never by a reconnect.
 2. Device-safety rule 2 (identity `00/ff` only before identification): goggles-bridge sends heartbeats first and asks identity after a heartbeat reply. This path keeps upstream's order (N1 in the T4-C plan is still open). A Goggles 3 that is alone on USB gets heartbeats and one identity request, then the run ends.
 
-## Live test 2 (to do)
+## Live test 3: after the change (2026-12-04)
 
-Owner scenario on macOS (default, guard off): power on, `--selfcheck`, open More > DJI Virtual Flight, 60 s picture, reopen Virtual Flight once, pull the cable for 5 s and plug it back, note the largest frame and any freeze. Integra: same, if one is at hand.
+Same Mac and goggles, default options (guard off on macOS), ScreenCaptureKit + VideoToolbox, 100 fps target, 20 Mbps.
+
+| Step | Result |
+|---|---|
+| Picture | READY, **52.3 fps sent**, queue p95 0.2 ms, send p95 4.9 ms, largest frame **260 KB** |
+| Stutter or freeze | none seen by the owner |
+| Close and reopen Virtual Flight | picture comes back |
+| Cable out, then back in | the window asks to open Virtual Flight; after that the picture comes back at once (no `d6`) |
+
+Not measured: latency (no GoPro at the eyepiece). Integra: not at hand.
