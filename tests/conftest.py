@@ -16,6 +16,39 @@ for _sub in ('orchestrator', 'eyepiece-pc'):
 
 
 @pytest.fixture(autouse=True)
+def _no_deadman_left_from_another_test():
+    """deadman.current() is the last Deadman made in the process; a test sees only the one it makes itself."""
+    dm = sys.modules.get('deadman')
+    if dm is not None and hasattr(dm, '_CURRENT'):
+        dm._CURRENT[:] = []
+    if dm is not None and hasattr(dm, 'STOPPING'):
+        dm.STOPPING.clear()          # fix D6: a test that fired a Deadman (fake exit) must not park the next one
+    yield
+    dm = sys.modules.get('deadman')
+    if dm is not None and hasattr(dm, 'STOPPING'):
+        dm.STOPPING.clear()
+
+
+@pytest.fixture(autouse=True)
+def _display_note_in_tmp(tmp_path):
+    """web360 L5 (chat 21): the launcher calls eyepiece_pc.display_startup at its start; in tests it reads a note
+    under tmp_path (never the owner's %LOCALAPPDATA% note) and runs again in every test."""
+    try:
+        import eyepiece_pc as ep
+    except Exception:  # noqa: BLE001 - a test without the sender's imports
+        ep = None
+    if ep is None or not hasattr(ep, 'DISPLAY_STATE_PATH'):
+        yield
+        return
+    old = ep.DISPLAY_STATE_PATH, list(ep._DISPLAY_STARTUP)
+    ep.DISPLAY_STATE_PATH = str(tmp_path / 'web360-display-none.json')
+    ep._DISPLAY_STARTUP[:] = []
+    yield
+    ep.DISPLAY_STATE_PATH = old[0]
+    ep._DISPLAY_STARTUP[:] = old[1]
+
+
+@pytest.fixture(autouse=True)
 def _one_copy_guard_freed_after_each_test():
     """The launcher keeps its one-copy guard (orchestrator/instance_guard.py) for the life of the process; the
     kernel frees it when the process ends. Tests start the launcher many times inside one pytest process. On

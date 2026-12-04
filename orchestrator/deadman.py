@@ -21,24 +21,98 @@ import time
 CTRL_C, CTRL_BREAK, CTRL_CLOSE, CTRL_LOGOFF, CTRL_SHUTDOWN = 0, 1, 2, 5, 6
 EVENT_NAMES = {CTRL_BREAK: 'Ctrl+Break', CTRL_CLOSE: 'the window was closed', CTRL_LOGOFF: 'Windows log-off',
                CTRL_SHUTDOWN: 'Windows shutdown'}
-EXIT_BUDGET_S = 3.0          # from the event to os._exit; Windows allows about 5 s
+EXIT_BUDGET_S = 3.0          # from the event to the end of the stop request; Windows allows about 5 s
+# Steps before the exit (add_before_exit; today the web360 display restore, review B r2 N2) run AFTER the stop
+# request, each on its own thread, until EXIT_DEADLINE_S from the event; then os._exit whatever they did. The
+# request takes at most EXIT_BUDGET_S - 0.3 = 2.7 s, so the steps get at least 1.8 s; 0.5 s stays below Windows'
+# ~5 s. Without such steps the exit comes right after the request, as before.
+EXIT_DEADLINE_S = 4.5
 REQUEST_TIMEOUT_S = 2.5      # the one adb command gets at most this long
 EXIT_CODE = 130
 ALIVE_EVERY_S = 5.0          # keep-alive period; the watchdog's shortest timer (no client) is 20 s
 PROGRESS_S = 45.0            # no main-loop progress for this long: the keep-alive stops (longest quiet step ~30 s)
 
 _KEEP = []                   # the ctypes callback must stay referenced while installed
+_CURRENT = []                # the Deadman of install(), set once its console handler is in place (B r3 M2)
+# Fix D6 (live run 21b): process-wide "dead-man fired". Set as the FIRST action of request(), before the stop
+# request, ONLY when a step before the exit is registered (lead 21, D6b: only a --web360 session has such steps;
+# without them the 1.4.0 path runs unchanged and this is never set); from then on nothing in the process may talk to the goggles again (no capture restart, no new
+# connection, no head-tracking request, no keep-alive, no deploy step, no stream byte). eyepiece_pc reads it
+# through sys.modules (the sender alone has no deadman, then it is never set).
+STOPPING = threading.Event()
+
+
+def stopping():
+    """True once a dead-man event (window close, Ctrl+Break, SIGTERM, log-off, shutdown) has fired."""
+    return STOPPING.is_set()
+
+
+PARK_S = 30.0                # request() exits within EXIT_DEADLINE_S; past this the park ends the process itself
+
+
+def park_if_stopping():
+    """Never returns once dead-man has fired: the calling thread (a deploy step) waits for request()'s exit and
+    talks to nothing (fix D6)."""
+    if not STOPPING.is_set():
+        return
+    end = time.monotonic() + PARK_S
+    while time.monotonic() < end:
+        time.sleep(0.2)
+    os._exit(EXIT_CODE)
+
+
+def current():
+    """The process's Deadman, or None (web360.display hands its restore to it). None until install() has its
+    console handler in place (on Windows; elsewhere at install()), so a restore never goes to a handler that never
+    runs: without it the display's own console handler restores."""
+    return _CURRENT[0] if _CURRENT else None
 
 
 class Deadman:
-    """request(why): send the stop request if a receiver of this session runs, then exit.
-    active() -> bool says whether the goggles have our receiver (deploy_goggles3.SESSION)."""
+    """request(why): send the stop request if a receiver of this session runs, run the steps before the exit
+    (bounded), then exit. active() -> bool says whether the goggles have our receiver (deploy_goggles3.SESSION)."""
 
     def __init__(self, send, active, log=print, exit=os._exit, budget_s=EXIT_BUDGET_S,
-                 request_timeout_s=REQUEST_TIMEOUT_S):
+                 request_timeout_s=REQUEST_TIMEOUT_S, deadline_s=EXIT_DEADLINE_S):
         self.send, self.active, self.log, self.exit = send, active, log, exit
-        self.budget_s, self.request_timeout_s = budget_s, request_timeout_s
+        self.budget_s, self.request_timeout_s, self.deadline_s = budget_s, request_timeout_s, deadline_s
         self.fired = threading.Event()
+        self.before_exit = []
+        self._last = []               # steps that run after every other step (web360: the browser, fix 21 D2)
+
+    def add_before_exit(self, step, last=False):
+        """step() runs after the stop request and before the exit, until deadline_s from the event. last=True:
+        after every step added without it (web360: the browser ends after the display restore)."""
+        if last:
+            self._last.append(step)
+            self.before_exit.append(step)
+            return
+        at = next((i for i, s in enumerate(self.before_exit) if s in self._last), len(self.before_exit))
+        self.before_exit.insert(at, step)
+
+    def remove_before_exit(self, step):
+        """The step is no longer needed (web360: the session put the monitor mode back itself)."""
+        for steps in (self.before_exit, self._last):
+            try:
+                steps.remove(step)
+            except ValueError:
+                pass
+
+    def _steps(self, t0):
+        for step in list(self.before_exit):
+            left = self.deadline_s - (time.monotonic() - t0)
+            th = threading.Thread(target=self._call, args=(step,), daemon=True)
+            th.start()
+            th.join(max(0.0, left))
+            if th.is_alive():
+                self._say('a step before the exit did not finish in time; the next start finishes it')
+                return
+
+    def _call(self, step):
+        try:
+            step()
+        except Exception as e:  # noqa: BLE001 - never block the exit
+            self._say('a step before the exit failed (%s)' % (str(e)[:160],))
 
     def _send(self, result):
         try:
@@ -48,6 +122,11 @@ class Deadman:
             result['err'] = str(e)[:200]
 
     def request(self, why):
+        # fix D6, lead 21 (D6b): the signal only where dead-man has steps before the exit, i.e. only in a --web360
+        # session (display hold, browser). Without steps this is the 1.4.0 path: stream bytes and keep-alives go
+        # on during the request, the exit comes right after it, nothing waits on STOPPING.
+        if self.before_exit:
+            STOPPING.set()            # fix D6: every thread sees "stopping" before the request and the steps
         if self.fired.is_set():       # a second event while the first one is being handled
             return
         self.fired.set()
@@ -68,6 +147,9 @@ class Deadman:
                 self._say(f'{why}: nothing of ours runs on the goggles')
         except Exception:  # noqa: BLE001 - never block the exit
             pass
+        if self.before_exit:          # D6b: a step registered during the request (a 360 session starting in that
+            STOPPING.set()            # window) still runs only after every thread sees "stopping"
+        self._steps(t0)               # review B r2 N2: after the request, never before it
         self._say('exit after %.1f s' % (time.monotonic() - t0))
         self.exit(EXIT_CODE)
 
@@ -237,6 +319,8 @@ class KeepAlive:
 
     def tick(self):
         try:
+            if STOPPING.is_set():     # fix D6: no keep-alive after the stop request
+                return False
             if self.active() and self.last is not None and time.monotonic() - self.last <= self.progress_s:
                 self.touch()
                 return True
@@ -273,8 +357,11 @@ def install(adb, active, log=print, request_stop=None, keep_alive=None):
             cb = proto(lambda t: bool(dm.on_ctrl(t)))
             if ctypes.windll.kernel32.SetConsoleCtrlHandler(cb, True):
                 _KEEP.append(cb)
+                _CURRENT[:] = [dm]   # review B r3 M2: current() only once the console handler is in place
         except Exception as e:  # noqa: BLE001
             log(f'console close handler not installed ({e}); the watchdog on the goggles still covers it')
+    else:
+        _CURRENT[:] = [dm]
     for name in ('SIGBREAK', 'SIGTERM', 'SIGHUP'):
         sig = getattr(signal, name, None)
         if sig is None:

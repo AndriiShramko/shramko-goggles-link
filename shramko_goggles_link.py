@@ -181,6 +181,13 @@ STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minute
                    '--preset', '--monitor', '--framing',   # T2 contract 9 (t2-b stage 8); --framing: t2-a
                    '--latprobe', '--latprobe-dir',   # contract 14 probe mode
                    *PLAY360_FLAGS)
+# web360: lane t3-a stage 4, a 360 video site in our own browser; bare `--web360` = deovr (stream_options)
+WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook',
+                '--web360-display', '--web360-predict-ms')   # stages L5 and L3 (chat 21)
+FLAGS.add(WEB360_FLAGS[0])
+STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
+VALUE_FLAGS |= set(WEB360_FLAGS[1:])
+STREAM_PREFIXES += WEB360_FLAGS
 # t2-w r2 M1: the names are matched exactly (`--mon=X` or `--latprobe-d=X` would be argparse abbreviations in the
 # sender, a value the launcher never checked), and each is taken once: argparse keeps the LAST of a repeated key.
 
@@ -292,6 +299,9 @@ def stream_options(argv):
     out, seen, k = [], set(), 0
     while k < len(argv):
         a = argv[k]
+        # web360: the bare flag is the DeoVR start; as a --name=value it is counted once like the others
+        if a == WEB360_FLAGS[0]:
+            a = WEB360_FLAGS[0] + '=deovr'
         if a in STREAM_VALUE_FLAGS:
             if k + 1 >= len(argv) or argv[k + 1].startswith('--'):
                 raise SystemExit(f'{a} needs a value: nothing was started')
@@ -311,6 +321,10 @@ def stream_options(argv):
         elif a in TUNING_FLAGS:
             out.append(a)
         k += 1
+    # web360 (chat 21): the 360 site's options reach the sender only together with --web360
+    alone = [n for n in (o.partition('=')[0] for o in out) if n in WEB360_FLAGS[1:]]
+    if alone and WEB360_FLAGS[0] not in seen:
+        raise SystemExit(f'{alone[0]} works only together with --web360: nothing was started')
     return out
 
 
@@ -509,6 +523,13 @@ def usage():
             '                            view follows the head. Dropping a video on the program does the same\n'
             '  --fov360 <deg>            360 player: field of view, 30 to 110 (default 60)\n'
             '  --predict360-ms <ms>      360 player: head prediction; auto (default), 0 = off, up to 200\n'
+            # web360: lane t3-a stage 4
+            '  --web360[=deovr|youtube|<address>]   open a 360 video site in Chrome or Edge on the\n'
+            '                            streamed monitor; turning your head turns the view (default: deovr)\n'
+            '  --web360-fov <deg>        360 site: field of view, 20 to 120 (default 70)\n'
+            '  --web360-hook=off         DeoVR: use the site\'s own gyroscope setting instead\n'
+            '  --web360-display=keep     360 site: never change the monitor mode\n'
+            '  --web360-predict-ms=0     360 site: send the raw head pose (no prediction)\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -553,6 +574,16 @@ def remember_device(name):
         un.remember_device(name)
     except Exception as e:  # noqa: BLE001
         log_only('update check: remember_device failed: %r' % e)
+
+
+def park_if_deadman_stopping():
+    """Review 21 m1: once dead-man fired (deadman.STOPPING, set only when a --web360 step is registered) the
+    launcher's thread waits in dead-man's own park_if_stopping for the exit and sends the goggles nothing.
+    Without --web360 STOPPING is never set: returns at once. Same lookup as deploy's gate (a missing module or
+    helper = no gate, as 1.4.0)."""
+    park = getattr(sys.modules.get('deadman'), 'park_if_stopping', None)
+    if park is not None:
+        park()
 
 
 def ended_on_goggles(deploy, adb):
@@ -988,6 +1019,9 @@ def reach_service_mode(adb, first=True):
     adb_since = None
     adb_bound = False
     while True:
+        # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
+        # switch; the thread waits for dead-man's exit. Without --web360 STOPPING is never set: a no-op.
+        park_if_deadman_stopping()
         try:
             if adb.find_goggles():      # only a serial whose getprop says e3t_zv902 (rule 2)
                 if wait is not None:
@@ -1139,6 +1173,7 @@ def reach_service_mode(adb, first=True):
         model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
         say('%s, firmware %s - turning on service mode (temporary, until the goggles are switched off)...'
             % (model, info.get('firmware')))
+        park_if_deadman_stopping()     # review 21 m1: the switch itself, after detect() on the same round
         try:
             ok = g.enable(log=lambda s: log_only('    ' + s))
         except goggles_usb.UsbBusy:
@@ -1209,6 +1244,21 @@ def take_instance_guard(argv):
     raise SystemExit(SECOND_COPY_RC)
 
 
+DISPLAY_FREE = ('--selfcheck', '--version', '--help', '-h', '--about')   # work on PCs without a display
+
+
+def display_check_at_start(argv):
+    """web360 L5 (chat 21): `eyepiece_pc.display_startup` for every mode but DISPLAY_FREE. It restores only a mode
+    whose switching process is gone (pid + start time in the note); a failure here is one line, never a stop."""
+    if any(f in argv for f in DISPLAY_FREE):
+        return
+    try:
+        import eyepiece_pc
+        eyepiece_pc.display_startup(say)
+    except Exception as e:  # noqa: BLE001 - the program goes on in any case
+        say('Display mode check skipped (%s).' % e)
+
+
 def main():
     argv = dropped_video(sys.argv[1:])   # contract 15: a video dropped on the program plays in 360
     if argv[:1] == ['--bind-winusb']:
@@ -1238,6 +1288,7 @@ def main():
     checked = sender_args(argv, options)   # t2-w r2 M1: the sender's own parse, before the goggles
     monitor_option(argv, options, checked)   # t2-w r1 M1: an unknown --monitor stops here, before the goggles
     play360_info = play360_option(checked)   # contract 15: no file / not a 360 video stops here, before the goggles
+    display_check_at_start(argv)         # web360 L5: a mode left by a killed 360 session comes back (any mode)
     if any(f in argv for f in REPORT_FLAGS):   # contract 9: no USB, no adb, no goggles, no elevation
         if '--tune-full' in argv:        # it starts measuring ffmpeg runs: one copy per PC first
             take_instance_guard(argv)
@@ -1346,6 +1397,8 @@ def main():
     finally:
         stop_once()
         sampler_stop()                   # d1.3: after the stop, never before it
+        # web360: the browser never outlives the program (a fatal error, --once or Back after a lost connection)
+        eyepiece_pc.web360_stop(args)
 
 
 TMP_REFUSED_LATER = ('  An earlier round of this run installed the receiver and changed SELinux; this round '
@@ -1367,6 +1420,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
     rounds = 0
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     while True:
+        park_if_deadman_stopping()       # review 21 m1: no new round after dead-man fired (only --web360 sets it)
         rounds += 1
         set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
         reach_service_mode(adb, first=(rounds == 1))
@@ -1386,6 +1440,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
         except deploy.TmpRefused as e:               # t3-c H8: never retried (no second read set); stop_once runs
             raise Fatal(tmp_refused_text(deploy, e, rounds)) from e
         except (RuntimeError, SystemExit) as e:
+            park_if_deadman_stopping()   # review 21 m1: no adb query after dead-man fired
             if not adb.find_goggles() and rounds < 5:
                 say('The goggles went away during setup. Starting over...')
                 time.sleep(2)
@@ -1403,6 +1458,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
             return
         except eyepiece_pc.GogglesLost as e:
+            park_if_deadman_stopping()   # review 21 m1: no back-stop adb check after dead-man fired
             if buttons and ended_on_goggles(deploy, adb):   # contract 2: Back on the goggles = a normal stop
                 import notices
                 say()

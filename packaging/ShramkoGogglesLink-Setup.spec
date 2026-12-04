@@ -46,6 +46,9 @@ hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a probl
 # t5-a's 360 player (contract 15): the sender imports vr360.backend; the player and its parts load with --play360
 hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr360.gl_view', 'vr360.view_math',
                   'vr360.audio_win', 'vr360.pose_predict']
+# web360: lane t3-a stage 4; the sender imports web360.session and web360.browser with --web360
+hiddenimports += ['web360', 'web360.session', 'web360.sites', 'web360.proof', 'web360.browser', 'web360.cdp_ws',
+                  'web360.display', 'web360.posestep', 'web360.predict']
 hiddenimports += collect_submodules('usb')
 # moderngl picks its GL context backend (glcontext.wgl) by name at run time: collect both packages whole.
 # Build environment: pip install moderngl (brings glcontext); licences in packaging/licenses/ (MIT).
