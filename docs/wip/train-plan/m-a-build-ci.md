@@ -149,4 +149,55 @@ release candidate commit, with the job summary and manifest attached to the m-c 
 ## Status
 - [ ] 1 workflow + CODEOWNERS  - [ ] 2 one entry point  - [ ] 2b macOS USB identity  - [ ] 3 package  - [ ] 4 self-check  - [ ] 5 RC artifact  - [ ] 6 user text
 
+### Lead 22, 2026-12-04: owner's decision (beta package today) replaces "no publication without a tester's report"
+
+Re-check of "What exists" against `origin/main` = `82e70b0` (1.4.0 + merged PRs up to #126):
+- `mac/`: same files as on 2026-12-01 (`goggles_link_mac.py` 150 lines, `menubar_app.py`, `setup.sh`,
+  `Goggles.app`, `selftest_mac.sh`, `debug_usb.py`, README, HANDOFF). Since then only `debug_usb.py`
+  changed (9efdd99, 5235413, e370c31: no handshake to non-Goggles 3, names every DJI device).
+- `macos-native/`: as listed, plus `vtbench.swift`, `bench-vt.py`, `BENCHMARK.md` (4e3686f). The plan's line
+  "the PR #13 integration adds `sck`" did NOT land: `eyepiece_pc.CAPTURES` on darwin is `['avfoundation']`
+  only, nothing calls `sgl-capture`. So the package needs no Swift build; capture is ffmpeg avfoundation.
+- `packaging/`: Windows spec only, no `packaging/macos/`. `.github/workflows/`: `ci.yml` only (actions by tag,
+  not SHA). No CODEOWNERS.
+- Open PR #118 (K5ST3N, `stop_receiver` lifecycle on macOS/Linux hard exits) touches `orchestrator/` stop
+  path and the mac entry's exit; this lane does not edit `orchestrator/` or `mac/`, so no textual overlap.
+  When #118 lands the package picks it up at the next build.
+
+Stage A (answers by reading code on `82e70b0`):
+1. What people run today: `bash mac/setup.sh` (Homebrew libusb, ffmpeg, android-platform-tools; `.venv`
+   with pyusb; `.venv-gui` with pyobjc), then either `mac/Goggles.app` (shell script -> `.venv-gui` python
+   -> `mac/menubar_app.py`, which spawns `.venv/bin/python mac/goggles_link_mac.py --source <s> --no-restore
+   [--zoom z]`) or the CLI `.venv/bin/python mac/goggles_link_mac.py [--detect | --source test --zoom 1.5]`
+   (mac/README.md 29-60). The real work is always `mac/goggles_link_mac.py main()`.
+2. Model refusal: still NOT through the launcher (no consent, no start notice, no stop hook), but the
+   Goggles-3-only guards are in the shared layers it calls, before anything that changes the device:
+   `goggles_usb.Goggles.enable()` sends the enable plan only on a link classified `zv902` (others get the
+   identity request only) and re-checks the handshake id with `device_profiles...service_mode_allowed`;
+   `deploy_goggles3.Adb.find_goggles()` binds only a serial whose `getprop ro.product.device` is `e3t_zv902`
+   (so `already_deployed`/`online()` never adopt another model); `deploy_goggles3.deploy()` calls
+   `model_gate(adb)` as its first device command (VendorRefused for anything but `e3t_zv902`, before
+   SELinux or `/vendor`). Verdict: the owner's hard condition holds on main; stage 2 skipped (see B).
+   Weak spots, no device-changing write: `menubar_app.py` Stop runs `adb shell touch
+   /data/local/tmp/fb_stop` without a serial (not in the beta package, which is CLI only); `goggles_link_mac`
+   lacks first-run consent and the launcher's stop hook (open, stage 2 later).
+3. Clean-Mac contents: Python runtime + pyusb (PyInstaller, pinned `pyinstaller==6.22.3`, `pyusb==1.2.1`);
+   libusb dylib (Homebrew bottle on the runner, version and SHA-256 printed, NOT pinned: open); ffmpeg 9.1
+   static GPL build by martin-riedl.de (libx264, videotoolbox, avfoundation) and adb from Google
+   platform-tools r37.0.1 darwin, both downloaded with URL + SHA-256 in `packaging/macos/deps.lock`
+   (SHA-256 equal to the publisher's `.sha256` files, checked 2026-12-04); receiver files from
+   `goggles-mods/dist` (repo-built, checked against SHA256SUMS.txt by `verify_dist()` in `--selfcheck`).
+   `sgl-capture` not needed (not wired).
+
+B. Skipped: the guard is there (A2). The beta entry `packaging/macos/entry.py` delegates to
+   `mac/goggles_link_mac.main()` unchanged (the code people confirmed) and only adds `--version`/`--selfcheck`.
+C. See checklist line "C" below.
+
+- [ ] C beta: `macos.yml`, `packaging/macos/` (entry, spec, deps.lock, fetch), tests; pushed sha: (none yet)
+
+Open for later stages (not built now): CODEOWNERS, `scan_injection` rule on `packaging/macos/**` and
+workflows, tester gate / "checked on goggles by <login>" mark, consent + stop hook through the launcher
+(stage 2), USB identity by bus/port (2b), libusb pin, `.app` bundle + Screen Recording text, RC rules (5),
+README "Install the package" (6).
+
 ## Cost notes
