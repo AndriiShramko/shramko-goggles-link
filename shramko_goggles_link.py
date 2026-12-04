@@ -187,6 +187,8 @@ STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minute
 WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook',
                 '--web360-display', '--web360-predict-ms')   # stages L5 and L3 (chat 21)
 FLAGS.add(WEB360_FLAGS[0])
+N3_REPORT_FLAG = '--experimental-n3-report'     # lane n3-a: read-only N3 readiness report over an open adb
+FLAGS.add(N3_REPORT_FLAG)
 STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
 VALUE_FLAGS |= set(WEB360_FLAGS[1:])
 STREAM_PREFIXES += WEB360_FLAGS
@@ -514,6 +516,8 @@ def usage():
             '                            --selfcheck prints, e.g. Goggles3-753XN9N702FSPF\n'
             '  --selfcheck               list the DJI devices on USB, change nothing\n'
             '  --scan-report             read-only SELinux report for a bug report\n'
+            '  --experimental-n3-report  DJI Goggles N3 (not supported): a read-only report over an adb\n'
+            '                            connection that is already open; writes nothing to the goggles\n'
             '  --uninstall               remove the receiver files from the goggles\n'
             '  --restore-usb             undo the USB driver change on this PC\n'
             '  --once                    do not wait for the goggles again after the picture ends\n'
@@ -1447,6 +1451,8 @@ def main():
         args = eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'] + options)
         raise SystemExit(eyepiece_pc.tuning_report(args, out=say) or 0)
     take_instance_guard(argv)            # one copy per PC: decided here, before any USB, adb or goggles contact
+    if N3_REPORT_FLAG in argv:           # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
+        raise SystemExit(n3_report_mode())
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
@@ -2050,6 +2056,25 @@ def report_offer(trigger, line, exit_class):
         except Exception as e:  # noqa: BLE001
             log_only('report: %s' % type(e).__name__, mark=False)
             return False            # R20-R2: not closed by the person; the caller still waits for a key
+
+
+N3_OFFER = ('The N3 report is saved on this PC. Press R to see what a report to us would contain (nothing is sent '
+            'unless you press S), or Enter to close.')
+
+
+def n3_report_mode():
+    """--experimental-n3-report (lane n3-a): identity from the USB list, consent, then only the read-only whitelist
+    of orchestrator/n3_report.py over an adb connection that already exists. Then the t3-d offer, off unless R/S."""
+    import n3_report
+
+    def make_adb():
+        import deploy_goggles3 as deploy
+        return deploy.Adb(deploy.find_adb())
+
+    rc, path = n3_report.run(n3_report.usb_devices(), make_adb, input, say, __version__)
+    if path and LOG['path'] and _stdin_is_console():
+        report_offer('user', N3_OFFER, 'n3 report')
+    return rc
 
 
 def run():
