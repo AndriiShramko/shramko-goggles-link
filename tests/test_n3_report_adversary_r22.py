@@ -150,6 +150,19 @@ def test_a_device_that_stops_answering_costs_one_timeout(tmp_path):
     assert 'Not run (the goggles stopped answering (a read timed out))' in text
 
 
+def _first_sentence(text):
+    return ' '.join(text.split()).split('. ')[0]
+
+
+# m7: the consent says first that the program opens nothing on an N3, needs adb opened by the owner, and that the
+# N3 is not supported.
+def test_the_consent_first_sentence_says_opens_nothing_owner_opened_adb_not_supported():
+    first = _first_sentence(nr.CONSENT)
+    assert 'opens nothing on a DJI Goggles N3' in first
+    assert 'owner has already opened adb' in first and 'himself' in first
+    assert 'is not supported' in first
+
+
 def test_a_failed_model_read_stops_with_the_reason(tmp_path):
     answers = dict(G3_LIKE, **{'getprop ro.product.device': 'adb timed out after 20 s'})
     r = _run(answers=answers, tmp_path=tmp_path)

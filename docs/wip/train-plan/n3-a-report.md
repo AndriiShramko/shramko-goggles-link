@@ -38,6 +38,8 @@ that already exists. Not confirmed on goggles: nothing here was run against a re
   - [x] m1: one deadline for all reads (`DEADLINE_S` 90, each read gets at most what is left), nothing more is
         sent after a read that timed out, a progress line at most every 10 s; the report is still written and
         names the checks that did not run ("Not run (...): keys").
+  - [x] m7: the first sentence of CONSENT says the program opens nothing on an N3, works only when the owner has
+        already opened adb himself, and that the N3 is not supported.
 
 Not verified: any run on real goggles (rule: no adb against a device on this PC); the paths of busybox, the DJI
 libraries and the version property on an N3 or our Goggles 3 beyond what the code relies on (such checks answer

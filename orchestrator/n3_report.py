@@ -31,7 +31,8 @@ N3 = 'zv300'
 TITLE = 'Shramko Goggles Link %s: N3 readiness report, read-only, nothing was written to the goggles'
 
 CONSENT = (
-    'Experimental: N3 readiness report. DJI Goggles N3 is not supported by this program.\n'
+    'Experimental N3 readiness report: this program opens nothing on a DJI Goggles N3 and works only when the\n'
+    '  owner has already opened adb on the goggles himself; DJI Goggles N3 is not supported by this program.\n'
     '  It only reads, over the adb connection that is already open: system properties (getprop), the SELinux\n'
     '  state, the mount table, free space, a few fixed folders and files, the process list, the kernel and\n'
     '  CPU type, and whether files of this program are on the goggles. Every command comes from a fixed\n'
