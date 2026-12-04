@@ -49,5 +49,24 @@ lead in `## Status` (lead 24 decision 3).
 After each: SELinux Enforcing, `/vendor` ro, none of our processes.
 
 ## Status
+Worktree `C:/dev/ggl-wt/gui-b`, branch `gui-b` from `origin/train-gui` d9f7d62.
+
+- [x] B0 code: already on `train-gui` from t4-c b3 (39708ec) + r22 M1 (4838dd7): spec block `# --- goggles-bridge
+  (begin) ---` (bundle_datas = loader's manifest check, imports read with ast), `load_upstream` / `manifest_path`
+  from the bundle when frozen, `bridge_goggles2` in hiddenimports, frozen refusal (FROZEN_TEXT / D7) gone,
+  `find_ffmpeg` takes the bundled ffmpeg.exe first, `--selfcheck` bundle line; licences in `packaging/licenses/`
+  (`goggles-bridge-LICENSE.GPLv3.txt`, `goggles-bridge-SOURCE.txt`). No spec change was needed from lane B.
+- [x] B0 no-flag Integra text: `not_goggles3_text()` for zv900/zv901 (by USB name) names the model and the
+  experimental path (window button, console `--experimental-bridge`), still nothing sent; N3 and a device without
+  a model in its name keep the 1.4.0 text. Launcher edit by the lead's B0 instruction. Tests
+  `tests/test_gui_bridge_gate.py` (B0 part), NEG OK on origin/train-gui.
+- [ ] B0 build into `U:/Temp/goggles-video/gui-b/build/` + `--selfcheck` of the built exe (bridge line PASS).
+- [ ] B0 done-test (lead): live run of the built exe with `--experimental-bridge` on the Integra.
+- [ ] B1 device table, [ ] B2 Watch DeoVR 360, [ ] B3 Goggles 2 / Integra button, [ ] B4 N3 report — only after
+  the lead resumes this lane.
+
+Not changed on purpose: `refuse_service_mode` (an Integra that answers the identity request after PnP said
+'unknown'): `dispatch` keeps such a device on the receiver path even with the flag, so pointing it at
+`--experimental-bridge` would mislead.
 
 ## Cost notes

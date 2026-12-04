@@ -1019,6 +1019,16 @@ def not_goggles3_text(bus_name, code):
     import device_profiles
     prof = device_profiles.lookup(code)
     name = prof.name if code else 'The DJI device %s' % (bus_name or '2CA3:0020')
+    if code in device_profiles.bridge_codes():
+        # train GUI B0: a Goggles 2 / Integra known by its USB name hears of the experimental path; still nothing
+        # is sent. A device without a model in its name (code None) keeps the plain text: it may be an N3.
+        return (f'{name} found on USB: identified as a {name} by its USB name. The normal path of this program is\n'
+                '  for DJI Goggles 3 only, so it leaves the goggles as they are: nothing was sent to them and their\n'
+                '  USB driver was not changed.\n'
+                '  For Goggles 2 and Goggles Integra there is an experimental path (no service mode, at your own\n'
+                '  risk): in the program window the "Start Goggles 2 / Integra" button on the Goggles screen; in the\n'
+                f'  console, run again with {device_profiles.BRIDGE_FLAG}.\n'
+                '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
     return (f'{name} found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.\n'
             f'  {device_profiles.SUPPORTED_TEXT} Nothing was sent to it and its USB driver was not changed.\n'
             '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
