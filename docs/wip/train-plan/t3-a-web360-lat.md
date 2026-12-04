@@ -364,6 +364,12 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     refused handler current); the 5 passing are 1.4.0 guards. Lane tests that build a bare Deadman for the display
     (`test_t3a_B_adversary_r2`, `_fix_b2` x2, `_review_b_adversary_r1`, `_review_b_r1`) now make it current as
     install() does. Dead-man + display + adversary files 159 passed (run with `GGL_WT=C:/dev/ggl-wt/t3-a`).
+  - [x] 4 prediction ramp: `Predict.pose` brings the lead in linearly over `RAMP_US` = 100 ms of goggles time from
+    the first pose sent ahead after any raw one (session start, hole > 100 ms, time back, also stale or P off/on);
+    `HeadAhead.lead` unchanged. 100 deg/s, 100 Hz, 60 ms: largest sent step 1.60 deg (was 7.00) at start and after
+    a 150 ms hole. Tests `tests/test_web360_predict_ramp.py` 5 passed (+ predict files 24 passed); NEG on
+    `00cd134` (predict.py): 3 of 5 fail (start, gap, time back: 7.00 deg); the 2 passing are guards (lead after the
+    ramp = 6.0 deg as today; `0`, P off raw; roll raw).
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
