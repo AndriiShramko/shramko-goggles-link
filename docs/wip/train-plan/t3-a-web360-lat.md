@@ -345,6 +345,13 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     (`test_web360_cdp.py::test_close_when_browser_ignores_us_still_leaves_nothing`, a fake browser pid left at the
     check) passed alone 2 of 2 (time-sensitive under load). ruff on the changed files clean. Not run: the whole
     suite, gates, any launcher start (RULE 2); not confirmed on goggles; no real display mode change.
+- [ ] Minors of reviews B r3 / A r2 (chat 21, brief `review-21/brief21-t3a-minors.md`), start head `ddacba7`
+  - [x] 1 N5: `DisplayHold` hands `_exit_step` to deadman once the switch is verified (every deadman exit of a
+    `--web360` session: close, log-off, shutdown, Ctrl+Break, SIGBREAK, SIGTERM restores after the stop request);
+    `restore()` takes it back (`Deadman.remove_before_exit`), so a later exit calls nothing; on_console hands only
+    while active. Tests `tests/test_web360_adv21b.py` + `tests/test_web360_adv20b.py` (reviewers' files, ROOT =
+    worktree) 7 passed; NEG on `ddacba7` (display.py, deadman.py): 5 of 7 fail (Ctrl+Break x2, SIGTERM, reconnect
+    one-step); the 2 passing are guards (close order, hook gone after the own end).
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

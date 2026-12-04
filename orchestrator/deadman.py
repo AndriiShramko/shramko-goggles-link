@@ -57,6 +57,13 @@ class Deadman:
         """step() runs after the stop request and before the exit, until deadline_s from the event."""
         self.before_exit.append(step)
 
+    def remove_before_exit(self, step):
+        """The step is no longer needed (web360: the session put the monitor mode back itself)."""
+        try:
+            self.before_exit.remove(step)
+        except ValueError:
+            pass
+
     def _steps(self, t0):
         for step in list(self.before_exit):
             left = self.deadline_s - (time.monotonic() - t0)

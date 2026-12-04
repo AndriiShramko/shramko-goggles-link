@@ -301,6 +301,7 @@ class DisplayHold:
         self.restores = 0
         self._lock = threading.Lock()
         self._handler = None
+        self._dm = None              # the deadman that holds self._exit_step (review B r3 N5)
         self.console_thread = None
         self.console_budget_s = CONSOLE_RESTORE_BUDGET_S
 
@@ -339,6 +340,7 @@ class DisplayHold:
         if code != DISP_CHANGE_SUCCESSFUL:
             with self._lock:
                 self.active = False      # nothing changed: nothing to put back (the belts find it inactive)
+            self._release_deadman()
             _drop_state(self.path)
             self.say('web360: Windows did not switch the monitor (%s); the mode stays at %s.' % (code, text(cur)))
             return False
@@ -351,7 +353,32 @@ class DisplayHold:
                      % (text(pick), text(now) if now else 'nothing'))
             self.restore(quiet=True, force=True)
             return False
+        # review B r3 N5: every deadman exit (close, log-off, shutdown, Ctrl+Break, SIGBREAK, SIGTERM) puts the mode
+        # back as its step after the goggles' stop request; the session's own end takes the step back
+        self._hand_to_deadman()
         return True
+
+    def _hand_to_deadman(self):
+        """deadman (if the process has one) runs the restore after its stop request. True = a deadman has it."""
+        dm = _deadman()
+        if dm is None:
+            return False
+        with self._lock:
+            if self._dm is dm:
+                return True
+            self._dm = dm
+        dm.add_before_exit(self._exit_step)
+        return True
+
+    def _release_deadman(self):
+        with self._lock:
+            dm, self._dm = self._dm, None
+        if dm is not None:
+            dm.remove_before_exit(self._exit_step)
+
+    def _exit_step(self):
+        """deadman's step before the exit (after the stop request, bounded by its deadline)."""
+        self.restore()
 
     def _belts(self):
         import atexit
@@ -372,11 +399,8 @@ class DisplayHold:
                 # deadman ends the process right after the request, which killed a restore thread; so the restore
                 # is handed to deadman as its step before the exit (after the request, bounded by its deadline).
                 # What does not finish there is put back by the state file at the next start.
-                if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
-                    dm = _deadman()
-                    if dm is not None:
-                        dm.add_before_exit(self.restore)
-                    else:
+                if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT) and self.active:
+                    if not self._hand_to_deadman():
                         self._console_restore()
                 return 0        # the next handler (deadman, Python's Ctrl+C, Windows' end) goes on
             self._handler = proto(on_console)
@@ -414,6 +438,7 @@ class DisplayHold:
         finally:
             if self.restores == 1:
                 _drop_state_if_done(self)
+            self._release_deadman()     # a later deadman exit of this process has nothing to put back
 
 
 def _drop_state_if_done(hold):
