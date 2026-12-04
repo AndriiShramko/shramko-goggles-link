@@ -31,12 +31,15 @@ N3 = 'zv300'
 TITLE = 'Shramko Goggles Link %s: N3 readiness report, read-only, nothing was written to the goggles'
 
 CONSENT = (
-    'Experimental: N3 readiness report. DJI Goggles N3 is not supported by this program.\n'
+    'Experimental N3 readiness report: this program opens nothing on a DJI Goggles N3 and works only when the\n'
+    '  owner has already opened adb on the goggles himself; DJI Goggles N3 is not supported by this program.\n'
     '  It only reads, over the adb connection that is already open: system properties (getprop), the SELinux\n'
     '  state, the mount table, free space, a few fixed folders and files, the process list, the kernel and\n'
     '  CPU type, and whether files of this program are on the goggles. Every command comes from a fixed\n'
     '  read-only list. Nothing is written to the goggles, nothing is installed, nothing is switched on or off.\n'
     '  The report is saved on this PC and shown here; nothing is sent unless you choose to send it at the end.')
+NEEDS_VERSION = ('This report needs Shramko Goggles Link version 1.5.0 or later (1.4.0 does not know %s and '
+                 'starts nothing).' % FLAG)
 ASK = 'Type Y and press Enter to read, or press Enter alone to stop: '
 STOPPED = 'Stopped. Nothing was read from the goggles.'
 NO_ADB = ('No adb device is listed, so nothing was read and nothing was sent. This program does not open adb on '
@@ -52,6 +55,12 @@ ADB_MANY = ('adb lists more than one device, so this program cannot tell which o
 ADB_OTHER = ('The adb device reports itself as %s, not as a DJI Goggles N3; nothing more was read.')
 ADB_NOT_N3 = ('The adb device reports ro.product.device %s, which does not name a DJI Goggles N3 (zv300): it may be '
               'another device, such as a phone. Nothing more was read.')
+MODEL_FAILED = ('The first read, ro.product.device, gave no answer of the device (%s), so this program cannot tell '
+                'that it is a DJI Goggles N3. Nothing more was read.')
+DEADLINE_S, PROGRESS_S = 90, 10       # r22 m1: whole report at most ~90 s of reads; a progress line at most every 10 s
+PROGRESS = 'Reading: %d of %d commands done, %.0f s.'
+NOT_RUN_DEADLINE = 'not run: the %d s limit of the report was reached'
+NOT_RUN_SILENT = 'not run: the goggles stopped answering (a read timed out)'
 SERVER_OTHER = ('An adb server of another program is running on this PC (%s). This program leaves it alone, so '
                 'nothing was read and nothing was sent.')
 
@@ -88,6 +97,8 @@ def command_problems(cmd):
         problems.append('verb %r is not read-only' % verb)
     elif not re.fullmatch(ARGS[verb], rest if verb != 'sha256sum' else ' ' + rest):
         problems.append('arguments %r not allowed for %s' % (rest, verb))
+    if cmd not in {c.cmd for c in CHECKS}:      # r22 m3: the patterns are wider than the table (cat /proc/kmsg)
+        problems.append('not a command of the CHECKS table')
     return problems
 
 
@@ -113,6 +124,21 @@ def _missing(ln):
 
 def _denied(out):
     return bool(re.search(r'Permission denied', out or '', re.I))
+
+
+_FAILED = re.compile(r'(?mi)^\s*(adb timed out after \d+ s|read failed: \w+|error: .+|adb: .+)$')
+EMPTY_OK = frozenset({'cat /proc/iomem'})      # empty while enforcing on our Goggles 3 (2026-11-29): a real answer
+
+
+def failed_read(cmd, out):
+    """r22 m2: why a read gave no answer of the device (adb timeout, an adb error, an empty answer where one is
+    expected), else None. Such a check is "unknown" with this reason, never "differs"."""
+    m = _FAILED.search(out or '')
+    if m:
+        return 'read failed: ' + m.group(1).strip()[:120]
+    if not (out or '').strip() and cmd not in EMPTY_OK:
+        return 'read failed: empty answer'
+    return None
 
 
 def j_product(out, c):
@@ -471,29 +497,52 @@ def default_ctx():
 
 
 # -------------------------------------------------------------------------------------------------- reads
-def read_all(adb, ctx, timeout=20):
+def read_all(adb, ctx, timeout=20, *, deadline=DEADLINE_S, clock=time.monotonic, say=None, every=PROGRESS_S):
     """[(check, verdict, raw)], or (None, refusal) when the first read names another known model. Read-only:
-    each distinct command is sent once, and only after command_problems() found nothing."""
+    each distinct command is sent once, and only after command_problems() found nothing.
+    r22 m1: one deadline for all reads (each read gets at most what is left of it), and after a read that timed out
+    nothing more is sent; the checks not read are "unknown" with NOT_RUN. A progress line at most every `every` s."""
     outs, rows = {}, []
+    start = last = clock()
+    stop = None
+    distinct = len({c.cmd for c in CHECKS})
     for chk in CHECKS:
+        if chk.cmd not in outs and stop is None:
+            left = deadline - (clock() - start)
+            if left < 1:
+                stop = NOT_RUN_DEADLINE % deadline
+            elif say and clock() - last >= every:
+                last = clock()
+                say(PROGRESS % (len(outs), distinct, last - start))
+        if stop is not None and chk.cmd not in outs:
+            rows.append((chk, UNKNOWN, stop))
+            continue
         if chk.cmd not in outs:
             if command_problems(chk.cmd):
                 outs[chk.cmd] = None
             else:
                 try:
-                    outs[chk.cmd] = adb.shell(chk.cmd, timeout=timeout)
+                    outs[chk.cmd] = adb.shell(chk.cmd, timeout=max(1, min(timeout, int(left))))
                 except Exception as e:  # noqa: BLE001 - one failed read is one "unknown"
                     outs[chk.cmd] = 'read failed: %s' % type(e).__name__
+                if re.search(r'adb timed out after', outs[chk.cmd] or ''):
+                    stop = NOT_RUN_SILENT
         out = outs[chk.cmd]
         if out is None:
             rows.append((chk, UNKNOWN, 'not sent: not in the read-only whitelist'))
             continue
-        try:
-            verdict, raw = chk.judge(out, ctx)
-        except Exception as e:  # noqa: BLE001
-            verdict, raw = UNKNOWN, 'could not be judged: %s' % type(e).__name__
+        failed = failed_read(chk.cmd, out)
+        if failed:
+            verdict, raw = UNKNOWN, failed
+        else:
+            try:
+                verdict, raw = chk.judge(out, ctx)
+            except Exception as e:  # noqa: BLE001
+                verdict, raw = UNKNOWN, 'could not be judged: %s' % type(e).__name__
         rows.append((chk, verdict, raw))
         if chk.key == 'model':       # r22 F1: the model is checked before the rest; only a zv300 goes on
+            if failed:
+                return None, MODEL_FAILED % clean(failed)
             code = device_profiles.code_of(raw)
             if code != N3:
                 if code:
@@ -558,6 +607,8 @@ def server_problem(adb):
     """None when our adb client may run `adb devices`: no server runs (adb starts its own, as for the Goggles 3), or
     the running one has our client's version. Otherwise the refusal: an adb client of another version kills and
     restarts the server it finds, and that server belongs to another program."""
+    if os.environ.get('ADB_SERVER_SOCKET'):     # r22 m5: a server elsewhere than 127.0.0.1, which the probe cannot see
+        return SERVER_OTHER % 'ADB_SERVER_SOCKET is set'
     running = adb_server_version()
     if running is None:
         return None
@@ -588,10 +639,16 @@ def render(version, serial, rows, when):
     counts = {v: sum(1 for _, x, _ in rows if x == v) for v in (SAME, DIFFERS, UNKNOWN)}
     out = [TITLE % version,
            'Experimental: DJI Goggles N3 is not supported. Not confirmed on goggles. Made %s.' % when,
+           NEEDS_VERSION,
            'adb device: %s' % serial,
            'For each thing a step of the Goggles 3 install relies on: verdict, then the line that was read.',
            'Nothing beyond what was read is concluded here. Totals: %d same as Goggles 3, %d differs, %d unknown.'
-           % (counts[SAME], counts[DIFFERS], counts[UNKNOWN]), '']
+           % (counts[SAME], counts[DIFFERS], counts[UNKNOWN])]
+    not_run = [chk.key for chk, _, raw in rows if raw.startswith('not run:')]
+    if not_run:
+        out.append('Not run (%s): %s.' % (next(raw for _, _, raw in rows if raw.startswith('not run:'))[9:],
+                                          ', '.join(not_run)))
+    out.append('')
     for i, (chk, verdict, raw) in enumerate(rows, 1):
         out += ['%2d. %-14s %s' % (i, chk.key, verdict.upper() if verdict == DIFFERS else verdict),
                 '    step: %s' % chk.step,
@@ -604,7 +661,8 @@ def logs_dir(env=None):
     return Path(env.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs'
 
 
-def run(usb, make_adb, ask, say, version, *, ctx=None, fctx=None, folder=None, now=None, server_check=server_problem):
+def run(usb, make_adb, ask, say, version, *, ctx=None, fctx=None, folder=None, now=None, server_check=server_problem,
+        clock=time.monotonic, deadline=DEADLINE_S):
     """The whole mode. Returns (rc, saved report path or None). Nothing reaches adb before refuse_before_adb and the
     consent; nothing but whitelisted reads reaches the goggles at all."""
     why = refuse_before_adb(usb)
@@ -632,7 +690,7 @@ def run(usb, make_adb, ask, say, version, *, ctx=None, fctx=None, folder=None, n
         say(picked)
         return 1, None
     adb.serial, adb.transport = picked
-    rows, why = read_all(adb, ctx if ctx is not None else default_ctx())
+    rows, why = read_all(adb, ctx if ctx is not None else default_ctx(), deadline=deadline, clock=clock, say=say)
     if why:
         say(why)
         return 1, None
