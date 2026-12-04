@@ -139,7 +139,7 @@ def test_missing_bridge_module_gives_the_not_available_text(monkeypatch):
     monkeypatch.setattr(sl, 'log_only', lambda text: None)
     monkeypatch.setitem(sys.modules, 'bridge_goggles2', None)       # import raises ImportError
     with pytest.raises(sl.Fatal) as e:
-        sl.bridge_frozen_stop()
+        sl.bridge_import_stop()
     assert 'not available in this build' in str(e.value) and 'Nothing was sent' in str(e.value)
 
 

@@ -20,7 +20,9 @@ GuardedTransport measures every frame across writes and stops the stream at the 
 OS as well. These limits are never raised.
 
 goggles-bridge is a dependency: scripts/fetch_upstreams.ps1 puts it in _upstream/goggles-bridge at the commit
-in THIRD_PARTY.md. It is not copied into this tree and its files keep their licence.
+in THIRD_PARTY.md. It is not copied into this tree and its files keep their licence. The installer carries the
+files the manifest lists, unmodified, under BUNDLE_DIR (packaging/ShramkoGogglesLink-Setup.spec calls
+bundle_datas, which refuses the build on any difference); the frozen program checks them again before import.
 
 No head tracking on this path: Virtual Flight sends no pose to the PC.
 
@@ -52,10 +54,11 @@ UPSTREAM_ENV = 'SHRAMKO_GOGGLES_BRIDGE'           # another checkout of goggles-
 UPSTREAM_DIR = REPO / '_upstream' / 'goggles-bridge'
 UPSTREAM_PACKAGE = 'goggles_bridge'
 PINNED_COMMIT = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'      # THIRD_PARTY.md: goggles-bridge 0.3.2
-MANIFEST = HERE / 'goggles_bridge.sha256'         # SHA-256 of every file of goggles_bridge/ at PINNED_COMMIT (D13)
+MANIFEST_NAME = 'goggles_bridge.sha256'
+MANIFEST = HERE / MANIFEST_NAME                   # SHA-256 of every file of goggles_bridge/ at PINNED_COMMIT (D13)
+BUNDLE_DIR = 'goggles-bridge'                     # in the frozen bundle: <bundle>/goggles-bridge/goggles_bridge/...
 FETCH_HINT = 'powershell -ExecutionPolicy Bypass -File scripts\\fetch_upstreams.ps1'      # source runs only
-FROZEN_TEXT = ('The DJI Goggles 2 / Goggles Integra path (%s) is not available in this build. Nothing was sent '
-               'to the goggles.' % device_profiles.BRIDGE_FLAG)
+BUNDLE_HINT = 'Download the installer again from the project page.'                      # frozen build
 DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
 DRIVER_SERVICE = 'libusb0_device'                 # DJI driver 5.0.0.7 on the control interface MI_04
 
@@ -447,16 +450,27 @@ def no_reply_text(attempts):
 
 def upstream_root():
     """The goggles-bridge checkout: UPSTREAM_ENV in a source run, else UPSTREAM_DIR. A frozen build ignores the
-    environment (D8)."""
+    environment (D8) and uses the copy in its bundle (BUNDLE_DIR)."""
     if _paths.frozen():
-        return UPSTREAM_DIR
+        return Path(_paths.resource_path(BUNDLE_DIR))
     return Path(os.environ.get(UPSTREAM_ENV) or UPSTREAM_DIR)
 
 
-def read_manifest(path=MANIFEST):
+def manifest_path():
+    """The manifest the loader checks against: MANIFEST in a source run, the copy in the bundle when frozen."""
+    if _paths.frozen():
+        return Path(_paths.resource_path(BUNDLE_DIR + '/' + MANIFEST_NAME))
+    return MANIFEST
+
+
+def _hint():
+    return BUNDLE_HINT if _paths.frozen() else 'Fetch it again: ' + FETCH_HINT
+
+
+def read_manifest(path=None):
     """{'goggles_bridge/<file>': sha256 hex} from a sha256sum-style manifest ('#' lines are comments)."""
     out = {}
-    for line in Path(path).read_text(encoding='ascii').splitlines():
+    for line in Path(path or manifest_path()).read_text(encoding='ascii').splitlines():
         line = line.strip()
         if line and not line.startswith('#'):
             digest, name = line.split(None, 1)
@@ -464,7 +478,7 @@ def read_manifest(path=MANIFEST):
     return out
 
 
-def verified_sources(root, manifest=MANIFEST):
+def verified_sources(root, manifest=None):
     """Bytes of every file under root/goggles_bridge, checked against the manifest before anything is imported.
 
     CRLF is read as LF (a Windows checkout); `__pycache__` folders are skipped (the loader never reads bytecode).
@@ -483,8 +497,53 @@ def verified_sources(root, manifest=MANIFEST):
         what = ['%s: %s' % (k, ', '.join(v[:3]) + (' ...' if len(v) > 3 else ''))
                 for k, v in (('changed', changed), ('missing', missing), ('extra', extra)) if v]
         raise BridgeError('goggles-bridge at %s is not the pinned commit %s (%s). Nothing was imported or sent.\n'
-                          '  Fetch it again: %s' % (root, PINNED_COMMIT[:7], '; '.join(what), FETCH_HINT))
+                          '  %s' % (root, PINNED_COMMIT[:7], '; '.join(what), _hint()))
     return found
+
+
+def upstream_imports(sources):
+    """Absolute module names the checked goggles-bridge files import (read with ast, nothing run). PyInstaller
+    does not look inside data files, so the build lists them as hidden imports. `from m import n` gives m and
+    m.n (n may be a submodule); relative imports and goggles_bridge itself are left out."""
+    import ast
+    names = set()
+    for name, data in sources.items():
+        if not name.endswith('.py'):
+            continue
+        for node in ast.walk(ast.parse(data, name)):
+            if isinstance(node, ast.Import):
+                names.update(a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names.add(node.module)
+                names.update(node.module + '.' + a.name for a in node.names if a.name != '*')
+    return sorted(n for n in names if n.split('.')[0] != UPSTREAM_PACKAGE)
+
+
+def bundle_datas(root=None, manifest=None):
+    """For the installer build (packaging/ShramkoGogglesLink-Setup.spec): the PyInstaller `datas` entries of
+    goggles-bridge and the modules it imports. Every file is checked with verified_sources first (the same check
+    the frozen loader does), so a changed, missing or extra file stops the build with BridgeError. Only the files
+    the manifest lists go in, plus the manifest itself, all under BUNDLE_DIR. Reads files only."""
+    root = Path(root or upstream_root())
+    manifest = Path(manifest or manifest_path())
+    if not (root / UPSTREAM_PACKAGE / 'engine.py').is_file():
+        raise BridgeError('goggles-bridge is not fetched (%s).\n  Run: %s' % (root, FETCH_HINT))
+    sources = verified_sources(root, manifest)
+    datas = [(str(root / name), str(Path(BUNDLE_DIR, name).parent)) for name in sorted(read_manifest(manifest))]
+    datas.append((str(manifest), BUNDLE_DIR))
+    return datas, upstream_imports(sources)
+
+
+def bundle_line():
+    """--selfcheck of the frozen program: one line, whether the bundled goggles-bridge matches its manifest.
+    None in a source run (the per-device line there names the fetched checkout). Reads files only."""
+    if not _paths.frozen():
+        return None
+    try:
+        n = len(verified_sources(upstream_root(), manifest_path()))
+    except (BridgeError, OSError, ValueError) as e:
+        return 'FAIL  goggles-bridge in this build does not match its manifest: %s' % str(e).splitlines()[0]
+    return 'PASS  goggles-bridge in this build: %d files match the manifest of %s' % (n, PINNED_COMMIT[:7])
 
 
 class _VerifiedLoader(importlib.abc.Loader):
@@ -548,16 +607,17 @@ def load_pyusb(root):
     return usb
 
 
-def load_upstream(root=None, *, manifest=MANIFEST):
-    """Import goggles-bridge from its fetched checkout, every file checked against the manifest first (D13).
-
-    A frozen build refuses at once (D7): FROZEN_TEXT, nothing read or imported. No folder is put on sys.path:
-    the package is served by a meta path finder from the checked bytes. BridgeError when it is not there,
-    differs from the pin, PyUSB is missing or shadowed, or its frame limit differs."""
-    if _paths.frozen():
-        raise BridgeError(FROZEN_TEXT)
+def load_upstream(root=None, *, manifest=None):
+    """Import goggles-bridge from its fetched checkout (frozen: from the bundle), every file checked against the
+    manifest first (D13). No folder is put on sys.path: the package is served by a meta path finder from the
+    checked bytes. BridgeError when it is not there, differs from the pin, PyUSB is missing or shadowed, or its
+    frame limit differs; nothing is imported or sent then."""
     root = Path(root or upstream_root())
+    manifest = manifest or manifest_path()
     if not (root / UPSTREAM_PACKAGE / 'engine.py').is_file():
+        if _paths.frozen():
+            raise BridgeError('goggles-bridge is missing from this build (%s). Nothing was imported or sent.\n'
+                              '  %s' % (root, BUNDLE_HINT))
         raise BridgeError('goggles-bridge is not fetched (%s).\n  Run: %s' % (root, FETCH_HINT))
     sources = verified_sources(root, manifest)
     load_pyusb(root)
@@ -569,8 +629,8 @@ def load_upstream(root=None, *, manifest=MANIFEST):
     import goggles_bridge.session as session
     import goggles_bridge.usb_transport as usb
     if engine.MAX_FRAME_BYTES != MAX_FRAME_BYTES:
-        raise BridgeError('goggles-bridge at %s limits frames at %d bytes; this program expects %d. '
-                          'Fetch the pinned commit: %s' % (root, engine.MAX_FRAME_BYTES, MAX_FRAME_BYTES, FETCH_HINT))
+        raise BridgeError('goggles-bridge at %s limits frames at %d bytes; this program expects %d. %s'
+                          % (root, engine.MAX_FRAME_BYTES, MAX_FRAME_BYTES, _hint()))
     return types.SimpleNamespace(engine=engine, session=session, usb=usb, root=root)
 
 
@@ -590,9 +650,13 @@ def upstream_commit(root=None):
 
 
 def find_ffmpeg():
-    """FFmpeg for this path: SHRAMKO_FFMPEG, GOGGLES_FFMPEG, the absolute folders of PATH in order, or winget's
+    """FFmpeg for this path. Frozen: the ffmpeg.exe in the bundle (it has h264_nvenc and ddagrab). Else, and when
+    the bundle has none: SHRAMKO_FFMPEG, GOGGLES_FFMPEG, the absolute folders of PATH in order, or winget's
     links folder; else None. No shutil.which: on Windows it looks in the current folder first (m5), and a
     relative PATH entry ('.', '') is skipped for the same reason."""
+    bundled = _paths.bundled_exe('ffmpeg.exe')
+    if bundled and Path(bundled).is_file():
+        return str(Path(bundled))
     for env in ('SHRAMKO_FFMPEG', 'GOGGLES_FFMPEG'):
         p = os.environ.get(env, '')
         if p and Path(p).is_file():
@@ -707,8 +771,10 @@ def selfcheck_lines(dev):
         return []
     name = device_profiles.lookup(code).name if code else 'DJI Goggles 2 / Integra by USB layout (identity decides)'
     lines = ['INFO  Goggles 2 / Integra path (experimental, %s): %s' % (FLAG, name)]
-    if _paths.frozen():
-        return lines + ['INFO  ' + FROZEN_TEXT]
+    if _paths.frozen():                    # the launcher prints bundle_line() once for the bundled copy
+        problem = driver_problem(dev)
+        return lines + ['INFO  ' + problem.splitlines()[0] if problem
+                        else 'PASS  DJI driver 5.0.0.7 on MI_04 and libusb0_device.dll present']
     commit = upstream_commit()
     lines.append('%s  goggles-bridge: %s' % (('PASS', 'at ' + (commit or 'unknown commit') + ' in ' + str(upstream_root()))
                                           if (upstream_root() / 'goggles_bridge' / 'engine.py').is_file()
@@ -1117,6 +1183,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             raise BridgeError('No DJI device on USB any more. Nothing was sent.')
         return run_probe(open_inner, dll or 'simulated.dll', say)
     if not simulated:
+        if _paths.frozen():                # the bundled ffmpeg.exe first (h264_nvenc + ddagrab), not the caller's
+            ffmpeg = find_ffmpeg() or ffmpeg
         ffmpeg = ffmpeg or find_ffmpeg()
         if not ffmpeg:
             raise BridgeError('FFmpeg not found. Run "winget install Gyan.FFmpeg" (NVENC or AMF build), or set SHRAMKO_FFMPEG')

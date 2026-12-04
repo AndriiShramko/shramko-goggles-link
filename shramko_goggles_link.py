@@ -669,6 +669,15 @@ def selfcheck(bridge=False):
                     print(line)
             except Exception as e:  # noqa: BLE001
                 print('INFO  Goggles 2 / Integra path: %s' % e)
+        if bridge:                               # frozen: one line, bundled goggles-bridge vs its manifest
+            try:
+                import bridge_goggles2
+                line = bridge_goggles2.bundle_line()
+            except Exception as e:  # noqa: BLE001
+                line = 'FAIL  Goggles 2 / Integra path: %s' % e
+            if line:
+                print(line)
+                ok = ok and not line.startswith('FAIL')
         try:
             nodes = winpnp.list_goggles()
         except device_profiles.TwoGoggles as e:
@@ -992,17 +1001,15 @@ def probe_not_bridge_text(dev):
             '  Nothing was sent to it, no driver was set up and no program was closed.' % (shown, what))
 
 
-def bridge_frozen_stop():
-    """--experimental-bridge in a frozen build (D7): Fatal with bridge_goggles2.FROZEN_TEXT, nothing else done.
-    A bridge_goggles2 that is missing or cannot be imported (t4-c r1 m2) gives BRIDGE_UNAVAILABLE_TEXT."""
+def bridge_import_stop():
+    """--experimental-bridge: a bridge_goggles2 that is missing or cannot be imported (t4-c r1 m2) gives
+    BRIDGE_UNAVAILABLE_TEXT, nothing else done. The frozen build runs the path as a source run does (owner's
+    decision 2026-12-04, replaces D7): goggles-bridge comes from the bundle, checked against its manifest."""
     try:
-        import bridge_goggles2 as bridge
+        import bridge_goggles2  # noqa: F401
     except Exception as e:  # noqa: BLE001 - missing from the bundle or broken: refuse, nothing sent
         log_only('bridge path: bridge_goggles2 cannot be imported: %r' % e)
         raise Fatal(BRIDGE_UNAVAILABLE_TEXT) from None
-    if bridge._paths.frozen():
-        log_only('bridge path: not available in this build')
-        raise Fatal(bridge.FROZEN_TEXT)
 
 
 def bridge_path(argv):
@@ -1013,7 +1020,7 @@ def bridge_path(argv):
     classify): the caller continues with the 1.3.1 path, which stays as it is. Without the flag this is never
     called. The bridge path never binds a driver and sends only heartbeat, identity, simulator mode, video.
     It never closes or ends DJI Assistant 2 (D6): a running one gets one line; a busy claim stops the run (D17)."""
-    bridge_frozen_stop()                 # frozen build: the "not available" text at once, before anything else
+    bridge_import_stop()                 # module missing or broken: the "not available" text at once
     import bridge_goggles2 as bridge
     import device_profiles
     import winpnp
@@ -1365,7 +1372,7 @@ def main():
 
     notice_shown = False
     if bridge_run:
-        bridge_frozen_stop()             # frozen build: the "not available" text at once, no notice, no wait
+        bridge_import_stop()             # module missing or broken: the "not available" text, no notice, no wait
         show_start_notice()              # printed before any packet or write to goggles; asks nothing
         notice_shown = True              # also: the update check below already ran (m1: once per start)
         update_check_at_start(argv)      # contract 6, hook 1: a stream start

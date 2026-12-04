@@ -160,6 +160,34 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
   `tests/test_bridge_*.py`: 200 passed, 5 skipped; ruff clean. Not verified live: ddagrab as the default on
   Goggles 2 (itamarbeer ran gfxcapture), AMD/Intel, the still-screen text on goggles.
 
+### B3 installer (lead 22, brief `review-22/brief22-b3-installer-bridge.md`), from `3a8d9e3`
+
+Owner's decision 2026-12-04: the path ships in 1.5.0 usable from the installer; it replaces D7 (the frozen build
+refused the flag) and the S5/S4 frozen text above (`FROZEN_TEXT`, `bridge_frozen_stop` are gone).
+
+- [x] 1 bundle: `bridge_goggles2.bundle_datas(root, manifest)` = `verified_sources` (the loader's check) + the
+  manifest's files and the manifest, under `goggles-bridge/`; the spec block `# --- goggles-bridge (begin) ---`
+  takes `SHRAMKO_GOGGLES_BRIDGE` or `_upstream/goggles-bridge` and stops the build (`build stopped: ...`) on
+  a changed, missing or extra file or a missing fetch. `upstream_imports` (ast of the checked bytes) -> hidden
+  imports, those the build Python cannot find left out (macOS frameworks, `webview`). Licence: the existing
+  `goggles-bridge-LICENSE.GPLv3.txt` and `goggles-bridge-SOURCE.txt` (now: installer carries the files unmodified,
+  stays GPL-3.0, reviewed S6 sentence kept verbatim); row text in `THIRD_PARTY.md` (both copies) and `NOTICE.txt`.
+- [x] 2 frozen loader: `upstream_root()` = `_MEIPASS/goggles-bridge`, `manifest_path()` = the bundled manifest,
+  same `verified_sources` before PyUSB and before import; texts say `BUNDLE_HINT`, never powershell. Source: same.
+- [x] 3 spec: `bridge_goggles2` in `hiddenimports` (the spec test failed on `3a8d9e3` for exactly this).
+- [x] 4 `bridge_import_stop` keeps only the "module cannot be imported" refusal; notice and consent unchanged.
+  `find_ffmpeg` frozen: `_paths.bundled_exe('ffmpeg.exe')` first; `run_bridge` frozen prefers it over the caller's.
+- [x] 5 no flag, no import: `test_a_run_without_the_flag_imports_no_bridge_code[False|True]` (guard: passes on
+  `3a8d9e3` too, the old code already met it). Launcher lines changed, none reachable without the flag:
+  `selfcheck` block `if bridge:` (bundle line; `bridge` = flag in argv); `bridge_frozen_stop` -> `bridge_import_stop`
+  (called only from `bridge_path` and from `main` under `if bridge_run:`, both need the flag).
+- [x] 6 `bundle_line()`: frozen `PASS  goggles-bridge in this build: N files match the manifest of f153064` or one
+  `FAIL` line (selfcheck returns 1); printed once by the launcher's `--selfcheck --experimental-bridge`.
+  Tests: `tests/test_bridge_bundle.py` (new), frozen tests rewritten in `test_bridge_loader.py` and
+  `test_bridge_launcher.py`. Bridge + spec tests 218 passed, 5 skipped; NEG on `3a8d9e3` (3 source files swapped):
+  20 failed, 32 passed; ruff clean. Not verified: a real PyInstaller build and the built file (lead's), the real
+  goggles-bridge files through the frozen finder (D18), live on goggles.
+
 Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchestrator/bridge_goggles2.py`).
 
 ## Requests to other stages or to the lead
@@ -212,6 +240,7 @@ Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchest
 - S3: few turns; the most went to deciding how to count the backend list without upstream on the PC (per-node
   vs per-device entries); a plan line saying what one Goggles 2 looks like in upstream's backend list would have
   settled it at once.
+- B3: ~25 turns; the most went to reading the launcher/test fixtures to rewrite the D7 frozen tests and to the reviewed licence sentence test; a brief line naming the tests that pin D7 texts and the S6 licence sentence would have saved two rounds.
 - S5: few turns; the most went to the PyUSB question (not in requirements, but present in the user site, so a 'missing' test first passed); a plan line on where PyUSB comes from in source runs and CRLF in a Windows checkout would have saved two rounds.
 - S4: few turns; the most went to reading the launcher and bridge slices and to writing fakes for main/selfcheck; a plan line with the upstream busy-claim exception type (errno, class) would have removed the only guess.
 - S6 cost notes: Python via bash heredoc ate backslashes (one wasted turn); use Edit or Write for any text with a backslash.

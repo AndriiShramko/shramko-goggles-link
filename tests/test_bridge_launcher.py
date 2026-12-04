@@ -5,7 +5,7 @@ goggles; nothing is started as a program). No USB device, no goggles-bridge code
 
 - DJI Assistant 2 is never closed or ended on the bridge path; a running one gets one line (adversary test 8, D6);
 - a busy claim of interface 4 stops with "Close DJI Assistant 2, then start again", counts no attempt (D17);
-- a frozen build says FROZEN_TEXT at once: no notice, no wait for a device, no update check (D7);
+- a frozen build runs the path as a source run does (owner 2026-12-04, replaces D7): notice, wait, run;
 - the update check runs once per start with the flag (m1);
 - --selfcheck without the flag prints the 1.3.2 lines only (m2);
 - closing the console window sets the engine's stop_event (m4);
@@ -97,12 +97,12 @@ def test_bridge_path_does_not_close_assistant_up_front(path_rig):
     assert len(lines) == 1 and 'does not close it' in lines[0] and 'Closing' not in lines[0]
 
 
-def test_frozen_build_says_not_available_before_anything(path_rig, monkeypatch):
+def test_frozen_build_runs_the_path_with_the_same_notice(path_rig, monkeypatch):
     monkeypatch.setattr(bridge._paths, 'frozen', lambda: True)
-    with pytest.raises(sl.Fatal) as e:
-        sl.bridge_path([FLAG])
-    assert str(e.value) == bridge.FROZEN_TEXT and 'not available in this build' in str(e.value)
-    assert path_rig['said'] == [] and path_rig['waited'] == 0 and path_rig['run'] == []
+    assert sl.bridge_path([FLAG]) is True
+    assert path_rig['said'][0] == bridge.EXPERIMENTAL_NOTICE and path_rig['waited'] == 1
+    assert len(path_rig['run']) == 1 and path_rig['kills'] == []
+    assert not hasattr(bridge, 'FROZEN_TEXT') and not hasattr(sl, 'bridge_frozen_stop')
 
 
 # ---- main: update check once, frozen before the notice ----------------------------------------------------
@@ -140,14 +140,12 @@ def test_update_check_runs_once_on_the_bridge_path(main_rig, monkeypatch):
     assert (main_rig['notice'], main_rig['updates']) == (1, 1)
 
 
-def test_frozen_main_with_the_flag_has_no_notice_and_no_update_check(main_rig, monkeypatch):
+def test_frozen_main_with_the_flag_reaches_the_bridge_path_after_the_notice(main_rig, monkeypatch):
     monkeypatch.setattr(bridge._paths, 'frozen', lambda: True)
-    monkeypatch.setattr(sl, 'bridge_path', lambda argv: pytest.fail('bridge_path reached'))
+    monkeypatch.setattr(sl, 'bridge_path', lambda argv: True)
     monkeypatch.setattr(sys, 'argv', ['sgl', FLAG])
-    with pytest.raises(sl.Fatal) as e:
-        sl.main()
-    assert str(e.value) == bridge.FROZEN_TEXT
-    assert (main_rig['notice'], main_rig['updates']) == (0, 0)
+    assert sl.main() is None
+    assert (main_rig['notice'], main_rig['updates']) == (1, 1)
 
 
 # ---- --selfcheck: the 1.3.2 lines without the flag --------------------------------------------------------
@@ -198,6 +196,18 @@ def test_selfcheck_with_the_flag_adds_the_bridge_lines(selfcheck_rig, capsys):
     assert sl.selfcheck(bridge=True) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[5] == 'INFO  BRIDGE LINE' and len(out) == len(OLD_LINES) + 1
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='the DJI device lines of --selfcheck are Windows only')
+@pytest.mark.parametrize('verdict', ['PASS', 'FAIL'])
+def test_frozen_selfcheck_with_the_flag_says_the_bundle_line_once(selfcheck_rig, capsys, monkeypatch, verdict):
+    line = '%s  goggles-bridge in this build: test' % verdict
+    monkeypatch.setattr(bridge, 'bundle_line', lambda: line)
+    assert sl.selfcheck() == 0                                       # without the flag: no bundle line
+    assert line not in capsys.readouterr().out
+    assert sl.selfcheck(bridge=True) == (0 if verdict == 'PASS' else 1)
+    out = capsys.readouterr().out.splitlines()
+    assert out.count(line) == 1 and out[6] == line and len(out) == len(OLD_LINES) + 2
 
 
 def test_main_passes_the_flag_to_selfcheck(main_rig, monkeypatch):

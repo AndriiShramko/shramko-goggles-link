@@ -4,7 +4,8 @@ Fakes only: every test builds its own tmp `goggles_bridge` package (whose `__ini
 sys.modules when it runs) and its own manifest of it, plus a fake PyUSB in a separate tmp folder. The real
 goggles-bridge checkout is never read or imported here; the shipped manifest is only parsed as text.
 
-- frozen (`_paths.frozen()` True): FROZEN_TEXT, nothing imported, the environment override ignored;
+- frozen (`_paths.frozen()` True): the bundled copy (sys._MEIPASS/goggles-bridge) checked against the bundled
+  manifest, a changed one refused before import and before PyUSB, the environment override ignored (b3, lead 22);
 - one changed byte, one extra .py (also in a subfolder), one missing file: refused before any import;
 - CRLF line ends are read as LF; __pycache__ is skipped and never run;
 - adversary test 11: a `usb/` in the upstream folder does not shadow PyUSB, sys.path is unchanged;
@@ -178,43 +179,64 @@ def test_default_manifest_is_the_pinned_commit():
 
 # ---- frozen build (D7, D8) ------------------------------------------------------------------------
 
-def test_frozen_refuses_and_imports_nothing(env, monkeypatch):
+def bundle(env, monkeypatch, tmp_path):
+    """A frozen program whose bundle (sys._MEIPASS) holds goggles-bridge and its manifest as the spec puts them."""
+    meipass = tmp_path / 'meipass'
+    write_tree(meipass / bridge.BUNDLE_DIR, PACKAGE)
+    (meipass / bridge.BUNDLE_DIR / bridge.MANIFEST_NAME).write_bytes(env['manifest'].read_bytes())
+    monkeypatch.setattr(sys, '_MEIPASS', str(meipass), raising=False)
     frozen(monkeypatch)
-    monkeypatch.setenv(bridge.UPSTREAM_ENV, str(env['root']))
+    return meipass / bridge.BUNDLE_DIR
+
+
+def test_frozen_loads_the_bundled_copy_against_the_bundled_manifest(env, monkeypatch, tmp_path):
+    root = bundle(env, monkeypatch, tmp_path)
+    monkeypatch.setenv(bridge.UPSTREAM_ENV, str(env['root']))       # ignored when frozen (D8)
+    assert bridge.upstream_root() == root and bridge.manifest_path() == root / bridge.MANIFEST_NAME
+    up = bridge.load_upstream()
+    assert up.root == root and up.engine.MAX_FRAME_BYTES == 56000 and MARK in sys.modules
+    assert str(root) in up.engine.__file__
+
+
+def test_frozen_changed_bundle_refuses_before_import_and_usb(env, monkeypatch, tmp_path):
+    root = bundle(env, monkeypatch, tmp_path)
+    (root / 'goggles_bridge' / 'session.py').write_text('class ControlSession:\n    pass  # changed\n')
     with pytest.raises(bridge.BridgeError) as e:
-        bridge.load_upstream(manifest=env['manifest'])
-    assert 'not available in this build' in str(e.value)
-    assert MARK not in sys.modules and 'usb' not in sys.modules
-    with pytest.raises(bridge.BridgeError, match='not available in this build'):
-        bridge.load_upstream(env['root'], manifest=env['manifest'])
+        bridge.load_upstream()
+    assert 'changed: goggles_bridge/session.py' in str(e.value) and bridge.BUNDLE_HINT in str(e.value)
     assert MARK not in sys.modules and 'usb' not in sys.modules
 
 
-def test_frozen_run_bridge_stops_before_anything(env, monkeypatch):
-    frozen(monkeypatch)
+def test_frozen_run_bridge_with_a_changed_bundle_touches_no_usb(env, monkeypatch, tmp_path):
+    root = bundle(env, monkeypatch, tmp_path)
+    (root / 'goggles_bridge' / 'extra.py').write_text('x = 1\n')
     calls = []
-    with pytest.raises(bridge.BridgeError, match='not available in this build'):
+    with pytest.raises(bridge.BridgeError, match='extra: goggles_bridge/extra.py'):
         bridge.run_bridge({'bus_name': 'x', 'port': 'y'}, [], calls.append, calls.append,
                           pnp=lambda: calls.append('pnp') or [], transport=lambda dll: calls.append('open'))
-    assert calls == [] and MARK not in sys.modules
+    assert calls == [] and MARK not in sys.modules and 'usb' not in sys.modules
 
 
-def test_environment_override_ignored_when_frozen(env, monkeypatch):
+def test_environment_override_ignored_when_frozen(env, monkeypatch, tmp_path):
     monkeypatch.setenv(bridge.UPSTREAM_ENV, str(env['root']))
     assert bridge.upstream_root() == env['root']
-    frozen(monkeypatch)
-    assert bridge.upstream_root() == bridge.UPSTREAM_DIR
+    root = bundle(env, monkeypatch, tmp_path)
+    assert bridge.upstream_root() == root
     assert bridge.upstream_commit() == ''
 
 
-def test_frozen_user_text_has_no_powershell(env, monkeypatch):
-    frozen(monkeypatch)
-    monkeypatch.setenv(bridge.UPSTREAM_ENV, str(env['root'] / 'missing'))
-    texts = [bridge.FROZEN_TEXT, bridge.EXPERIMENTAL_NOTICE]
+def test_frozen_user_text_has_no_powershell(env, monkeypatch, tmp_path):
+    root = bundle(env, monkeypatch, tmp_path)
+    texts = [bridge.EXPERIMENTAL_NOTICE, bridge.BUNDLE_HINT]
+    (root / 'goggles_bridge' / 'session.py').write_text('changed\n')
+    texts.append(bridge.bundle_line())
     with pytest.raises(bridge.BridgeError) as e:
         bridge.load_upstream()
     texts.append(str(e.value))
-    lines = bridge.selfcheck_lines({'code': None, 'verdict': 'bridge layout', 'nodes': []})
-    assert lines and 'not available in this build' in lines[-1]
-    texts += lines
+    for name in PACKAGE:
+        (root / name).unlink()
+    with pytest.raises(bridge.BridgeError) as e:
+        bridge.load_upstream()
+    texts.append(str(e.value))
+    texts += bridge.selfcheck_lines({'code': None, 'verdict': 'bridge layout', 'nodes': []})
     assert not [t for t in texts if 'powershell' in t.lower() or 'fetch_upstreams' in t]

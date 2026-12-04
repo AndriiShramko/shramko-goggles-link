@@ -78,7 +78,7 @@ def test_two_devices_text_asks_to_unplug_the_other_one():
 
 
 def test_no_text_promises_what_the_goggles_show_or_has_a_banned_phrase():
-    texts = [bridge.READY_TEXT, bridge.BUSY_TEXT, bridge.EXPERIMENTAL_NOTICE, bridge.FROZEN_TEXT,
+    texts = [bridge.READY_TEXT, bridge.BUSY_TEXT, bridge.EXPERIMENTAL_NOTICE, bridge.BUNDLE_HINT,
              bridge.refused_text(type('I', (), {'text': 'x'})), bridge.no_reply_text(3), bridge.two_devices_text('x')]
     for t in texts:
         low = t.lower()
