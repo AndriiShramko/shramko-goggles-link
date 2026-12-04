@@ -155,7 +155,7 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
   on goggles: real `get-state` with the server of a stopped run, real outputs of `mount`/`dmesg`/`pidof` under
   enforcing (agent-map: `getenforce` and `pidof` may read "Permission denied" after the restore; the filters keep
   that as `<other>`/text), real duration of the 13 reads.
-- [ ] d2 fix of review 20 r1 (`C:/dev/ggl-wt/review-20/t3d-d2-review-r1.md`), lead 20:
+- [x] d2 fix of review 20 r1 (`C:/dev/ggl-wt/review-20/t3d-d2-review-r1.md`), lead 20:
   - [x] 1. R1: `end_state(server_running=None)` looks `adb_server_running` up at call time; the d2 tests point
     `ANDROID_ADB_SERVER_PORT` at a free port (autouse fixture) and unset `ADB_SERVER_SOCKET`; new launcher tests
     with the real probe blocked and with `no_server`; adversary a2 copied to `tests/test_end_state_adversary_r20.py`.
@@ -177,6 +177,7 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
     process check. NEG OK against 026a436 (10 of 11 fail). Not verified: the real adb server's answers to
     `host-transport-id:` and `shell:` (protocol from adb's SERVICES.TXT, not run here); the server version is not
     compared with the client's (the client is never run; the bundled process holding the port is the identity).
+  - [x] 4. The review's six live checks added to "Live scenario" as items 9-14.
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
 - [ ] review + adversary of d0-d2 (one), review of d3-d4 (one): `SHIP`/`HOLD`
@@ -323,7 +324,17 @@ BLIND_OK/verdict) a second Ctrl+C: what the console says, and the next start say
 d2 adds: 8. In the adb trace of a run with trouble (or an error exit after the receiver ran): the 13 reads appear
 only after the stop verdict line, in `READ_COMMANDS` order, before `kill-server`, all within 30 s; the run log has
 only `report: goggles end state ...`; the preview's G3 has `device` zv902, `wdState` done, the `/vendor` mount line,
-no SD path or volume id. A clean exit shows no reads at all.
+no SD path or volume id. A clean exit shows no reads at all. (Fix r1: the reads go over the adb host protocol, not
+an adb client, and the identity read `getprop ro.product.device` precedes every read: 25 shell requests; see the
+server side, e.g. a server trace, not a client trace. A run from source reads nothing by design: the live check
+needs the built exe.)
+Review 20 d2 r1 adds (`C:/dev/ggl-wt/review-20/t3d-d2-review-r1.md`, "For the live run"): 9. adb trace (server
+side): `host-transport-id:<t>:get-state` + only READ_COMMANDS (with the identity reads), all after the stop's last
+line and before the exit; `tasklist` shows no adb.exe after the window closes. 10. Time from the stop's verdict
+line to the offer (expected <= 33 s); READS_LINE shown once. 11. Preview (R) of group 3: device `e3t_zv902`,
+wdState `done`; no unit serial, SD volume id, MAC or SSID anywhere. 12. Which reads enforcing refuses after a
+clean stop (`dmesg`, `/proc/self/attr/current`): the status word. 13. Ctrl+C during the reads: the offer still
+comes, run.state unchanged. 14. Real `dmesg` size and read time on the goggles.
 
 ## Site and agent side (ADV-19, M8-M10, m4; binding for d3, d4)
 
@@ -363,6 +374,9 @@ signature (server side, after d3 data exist); replies to people quoting report i
 - d2 + review 20 r2 smalls (lead 20, about 25 replies): most turns went to reading `run()`/`_run_end`, the stop
   hooks and the r20 test rig to place the reads and the R2-m2 flags; cheaper: the agent-map naming `FB`, `_run_end`
   and the r20 `env` fixture as the launcher-end test rig.
+- d2 fix r1 (lead 20, about 30 replies): most turns went to test churn from the identity read changing every
+  expected send list and to two python-heredoc edits that turned `\n` into real newlines; cheaper: a single
+  `SENT` constant in the d2 test file from the start, and Edit instead of heredoc scripts for test text.
 
 ## Wire contract (d1.1)
 
