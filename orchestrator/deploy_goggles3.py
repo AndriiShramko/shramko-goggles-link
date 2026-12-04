@@ -1034,6 +1034,24 @@ WD_STOP = ('W=; for p in $(pidof sh); do [ "$p" != "$$" ] && case "$(cat /proc/$
            f'rm -f {TMP}/natartos_watchdog.pid {WD_STOPF} {WD_RESTORE} {WD_ALIVEF}; echo watchdog_stopped')
 # WD_STOP leaves the state file (round 5, rule B): a 'blocked' must outlive the session; take_guard reads it
 # first and start_watchdog clears it.
+# Read-only (round 3, F-acting): the watchdog processes by WD_STOP's own match, then an end marker, so an answer
+# without the marker (adb error, cut output) is doubt, never "none runs".
+WD_PROC = ('for p in $(pidof sh); do [ "$p" != "$$" ] && case "$(cat /proc/$p/cmdline 2>/dev/null)" '
+           f'in *sh{TMP}/natartos_watchdo[g].s[h]|*sh?{TMP}/natartos_watchdo[g].s[h]) echo wd=$p;; esac; done; '
+           'echo wd_check=done')
+
+
+def _watchdog_runs(adb):
+    """True when a watchdog process runs, False only when WD_PROC answered in full and shows none, None on
+    doubt. Read-only, never raises."""
+    try:
+        out = adb.shell(WD_PROC, timeout=10)
+    except Exception:  # noqa: BLE001 - doubt
+        return None
+    lines = [ln.strip() for ln in out.splitlines()] if isinstance(out, str) else []
+    if 'wd_check=done' not in lines:
+        return None
+    return any(ln.startswith('wd=') for ln in lines)
 INJECT_PID = TMP + '/natartos_inject.pid'
 # Read-only: the init service state, our inject loops (the [t] keeps this command from matching its own
 # shell) and every dji_glasses as 'ours' (our files mapped) or 'stock'.
@@ -1192,7 +1210,9 @@ def restore_enforcing(adb, log=print, warn=None):
     restorer): every session that owes the restore started a watchdog first (take_guard), and only the
     watchdog writes enforcing. If the word at the recorded address still reads permissive (the watchdog
     is gone, ended before acting, did not finish in time, or its write did not read back) the session is
-    blocked and the RECOVERY text goes to `log` and `warn` (the console); nothing is written. Returns False."""
+    blocked and the RECOVERY text goes to `log` and `warn` (the console); nothing is written. One exception
+    (round 3, item 2): when no watchdog of this session ever watched (wd_pending) the PC writes it back itself
+    by rule 4 (_pc_restore). Returns False."""
     addr = SESSION['selinux_addr']
     if not SESSION['selinux_wrote'] or addr is None:
         if SESSION.get('unrestorable'):
@@ -1226,14 +1246,38 @@ def restore_enforcing(adb, log=print, warn=None):
             return False
         _recovery(log, warn, 'SELinux stays permissive: its state did not read as expected, so it was not touched.')
         return False
+    if SESSION.get('wd_pending'):
+        # round 3 (item 2; replaces m5's RECOVERY): no watchdog of this session ever watched
+        return _pc_restore(adb, addr, log=log, warn=warn)
     SESSION['blocked'] = True
     log(f'SELinux report (nothing written): address={_hex(addr)} still reads permissive after the stop')
-    if SESSION.get('wd_pending'):
-        # m5 (round 2): the pre-guard window of closed-folder goggles; no watchdog ran in this session
-        _recovery(log, warn, 'SELinux: no watchdog was started in this session, so nothing sets it back before '
-                  'the goggles are switched off; the PC writes nothing.')
-        return False
     _recovery(log, warn, 'SELinux: the watchdog on the goggles did not set it back; the PC writes nothing.')
+    return False
+
+
+def _pc_restore(adb, addr, log=print, warn=None):
+    """Round 3 (item 2, live C12): the session switched SELinux and no watchdog of it ever reported 'watching'
+    (SESSION['wd_pending']: the closed order's pre-guard window ended by a failed push or start, an error or
+    Ctrl+C). The stop sent WD_STOP before this (_closed_stop), so no watchdog runs and nobody else can set it
+    back: the PC makes the one write itself, by device rule 4 exactly as its permissive write: the address of
+    this session (table or one match), the 4 bytes read permissive right before (restore_enforcing's read),
+    one single-byte write, a read-back; a mismatch never writes again (blocked, RECOVERY). Rule A (one
+    restorer) holds: the PC writes only where no watchdog of this session exists. Returns False."""
+    log(f'      SELinux state at {_hex(addr)}: no watchdog ran in this session, so this PC sets it back '
+        '(one byte write)')
+    adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x01')
+    back = _devmem_read(adb, addr + 1, 8)
+    if back == 1:
+        SESSION['selinux_wrote'] = SESSION['wd_pending'] = False
+        log(f'      SELinux state at {_hex(addr)} reads enforcing again (written by this PC, read back)')
+        return False
+    SESSION['blocked'] = True
+    try:    # remembered on the goggles until they restart (rule B), as the permissive write's mismatch is
+        adb.shell(f'echo blocked > {WD_STATE}')
+    except Exception:  # noqa: BLE001 - the in-memory flag still blocks this session
+        pass
+    log(f'SELinux report (read-back mismatch): address={_hex(addr)}, read_back={_hex(back, 2)}; no second write')
+    _recovery(log, warn, 'SELinux: the write that sets it back did not read back; nothing more is written.')
     return False
 
 
@@ -1255,11 +1299,11 @@ def write_restore(adb):
         adb.shell(f'rm -f {WD_RESTORE}')
 
 
-def start_watchdog(adb, log=print, warn=None, env=''):
+def start_watchdog(adb, log=print, warn=None, env='', quiet=False):
     """Start the dead-man watchdog of this session (deploy, before its SELinux step; on closed-folder goggles
     right after it) with the restore file as write_restore leaves it; `env` = _wd_env's words (empty on
-    goggles like ours). True when the watchdog reports 'watching'; else a console warning (the stream still
-    runs)."""
+    goggles like ours). True when the watchdog reports 'watching'; else a console warning, or with quiet=True
+    (take_guard and permissive_first, round 3: their caller acts on False and never streams unguarded) none."""
     write_restore(adb)
     adb.shell(f'rm -f {WD_STOPF} {WD_STATE} {WD_ALIVEF}; {env}setsid sh {WD_REMOTE} </dev/null >/dev/null 2>&1 &')
     for _ in range(5):
@@ -1268,6 +1312,8 @@ def start_watchdog(adb, log=print, warn=None, env=''):
             log('      watchdog on the goggles is watching (they return to their own state by themselves '
                 'if this PC goes away)')
             return True
+    if quiet:
+        return False
     line = ('WARNING: the safety watchdog on the goggles did not start. If this window is closed or the '
             'cable is pulled, the goggles keep the receiver until they are powered off.')
     log('      ' + line)
@@ -1358,16 +1404,18 @@ def take_guard(adb, want_sha, log=print, warn=None):
     # and change the answer) and before the first write of this session
     refused, mode = tmp_probe(adb)
     SESSION['closed_tmp'], SESSION['tmp_mode'], SESSION['wd_pending'] = refused, mode, False
-    if refused:
-        log('      /data/local/tmp is closed to this PC while SELinux is enforcing: SELinux is switched first, '
-            'then the watchdog is started')
-        return 'selinux_first'
+    # adversary r3 A1/A2: rule B for both orders (a permissive start takes the closed order now, and
+    # permissive_first would adopt a 'blocked' permissive state without a write and log "restarted since")
     if adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip() == 'blocked':
         if _selinux_is_permissive(adb):
             SESSION['blocked'] = True
             raise SelinuxWriteMismatch('an earlier SELinux write on these goggles did not read back and they '
                                        'have not been restarted since; nothing was written')
         log('      an earlier SELinux write did not read back, but the goggles were restarted since')
+    if refused:
+        log('      /data/local/tmp is closed to this PC while SELinux is enforcing (or SELinux is permissive '
+            'already, so a write there proves nothing): SELinux is switched first, then the watchdog is started')
+        return 'selinux_first'
     try:
         push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
     except RuntimeError as e:
@@ -1376,8 +1424,17 @@ def take_guard(adb, want_sha, log=print, warn=None):
         if not H8_REMOTE_REFUSAL.search(str(e)):
             raise
         raise TmpRefused(tmp_refusal_report(adb, log=log)) from e
-    start_watchdog(adb, log=log, warn=warn, env=_wd_env())   # first-client grace covers deploy; PC keeps it alive
-    return 'guarded'
+    if start_watchdog(adb, log=log, warn=warn, env=_wd_env(), quiet=True):  # first-client grace covers deploy
+        return 'guarded'
+    # Round 3 (item 2, live C12): no SELinux write in this order without a watchdog that watches. The folder may
+    # refuse what the probe did not try (a passing probe is not proof), so a late watchdog is ended and the
+    # closed order follows: SELinux first, the watchdog pushed and started while permissive; if it does not
+    # start there either, permissive_first stops and the PC sets SELinux back (restore_enforcing).
+    stop_watchdog(adb)
+    SESSION['closed_tmp'] = True
+    log('      the watchdog on the goggles could not be started while SELinux is enforcing: SELinux is switched '
+        'first, then the watchdog is started again')
+    return 'selinux_first'
 
 
 # -- fix-tmp-order (#131 #136 #85 #76 #128 #71 #79 #87 #122) -------------------------------------------------
@@ -1387,13 +1444,24 @@ def take_guard(adb, want_sha, log=print, warn=None):
 # always), then this session's watchdog (rule 6 push, started at once), then the rest as always. Any other
 # answer, no answer or doubt = the order of 1.5.0, unchanged. The same answer gives the folder's mode, so the
 # `chmod 777` of deploy is set back at the stop (the watchdog gets the mode in WD_TMPMODE; no file).
-TMP_PROBE = f'ls -ld {TMP} 2>&1'
+TMP_LS = f'ls -ld {TMP} 2>&1'
+# Round 3 (live C11/C12, 04.12, fw 01.00.1400): after a permissive period of the same power cycle `ls -ld` passes
+# under enforcing while writes into the folder stay refused, so a stat-only probe sent the next session down the
+# 1.5.0 order and its watchdog could not be placed. The decision now rests on what the session needs, a write:
+# our own probe file is created, renamed (the push goes to .tmp, then mv) and removed; nothing else is written.
+TMP_PROBE = (f'{TMP_LS}; f={TMP}/.ggl_probe_$$; if touch $f 2>/dev/null && mv -f $f $f.m 2>/dev/null && '
+             'rm -f $f.m 2>/dev/null; then echo tmp_write=ok; else rm -f $f $f.m 2>/dev/null; '
+             'echo tmp_write=refused; fi; getenforce 2>/dev/null; cat /sys/fs/selinux/enforce 2>/dev/null')
+# closed order, once permissive: the folder's mode, and a probe file a refused rm left behind goes (ours only)
+TMP_MODE_READ = f'rm -f {TMP}/.ggl_probe_* 2>/dev/null; {TMP_LS}'
 TMP_PROBE_DENIED = re.compile(r"/data/local/tmp'?: Permission denied")
 _TMP_MODE_LINE = re.compile(r'd([r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-])\S*\s.*\s/data/local/tmp/?')
 NOT_SUPPORTED = ('this goggles firmware is not supported yet (its protection could not be switched to '
                  'permissive)')
 TMP_REFUSED_PERMISSIVE = ('the goggles refused the watchdog file in /data/local/tmp even with SELinux '
                           'permissive; nothing else was copied')
+WD_NOT_STARTED = ('the safety watchdog on the goggles did not start, so this run stopped before anything was '
+                  'installed; the lines above say whether SELinux reads enforcing again')
 
 
 def _octal_mode(perm):
@@ -1409,21 +1477,38 @@ def _octal_mode(perm):
     return f'{special}{bits:03o}' if special else f'{bits:03o}'
 
 
+def _mode_of(out):
+    """The octal mode from the first `ls -ld /data/local/tmp` listing line in out (lines stripped), else None."""
+    if not isinstance(out, str):
+        return None
+    return next((_octal_mode(m.group(1)) for m in (_TMP_MODE_LINE.fullmatch(ln.strip()) for ln in out.splitlines())
+                 if m), None)
+
+
 def tmp_probe(adb):
-    """Read-only (rule 10): (refused, mode) from one `ls -ld /data/local/tmp`. refused only when ls answers
-    Permission denied for the folder and gives no listing; mode = its octal mode from a listing, else None.
-    An exception, no answer or an unknown answer is doubt: (False, None), the 1.5.0 order. Never raises."""
+    """(refused, mode) from one TMP_PROBE: `ls -ld` and the write of our own probe file. refused when the write
+    is refused (round 3: a stat can pass where writes do not) or ls answers Permission denied with no listing;
+    mode = the octal mode from a listing, else None. An exception or no answer is doubt: (False, None), the
+    1.5.0 order, whose watchdog start then decides (take_guard). Never raises."""
     try:
         out = adb.shell(TMP_PROBE, timeout=10)
     except Exception:  # noqa: BLE001 - doubt keeps the 1.5.0 order
         return False, None
     out = out if isinstance(out, str) else ''
-    mode = None
-    for ln in out.splitlines():
-        m = _TMP_MODE_LINE.fullmatch(ln.strip())
-        if m:
-            mode = _octal_mode(m.group(1))
-    return (mode is None and bool(TMP_PROBE_DENIED.search(out))), mode
+    mode = _mode_of(out)
+    # adversary r3 A2: permissive already (an earlier run died before its watchdog watched): the write passes
+    # for that reason alone and the stop ends under enforcing, so the closed order
+    permissive = any(ln.strip() in ('Permissive', '0') for ln in out.splitlines())
+    return (permissive or 'tmp_write=refused' in out
+            or (mode is None and bool(TMP_PROBE_DENIED.search(out)))), mode
+
+
+def _tmp_mode(adb):
+    """Closed order, permissive: the folder's mode (TMP_MODE_READ), else None. Never raises."""
+    try:
+        return _mode_of(adb.shell(TMP_MODE_READ, timeout=10))
+    except Exception:  # noqa: BLE001 - an unknown mode is never changed
+        return None
 
 
 def _wd_env(kind='deploy'):
@@ -1453,7 +1538,7 @@ def permissive_first(adb, want_sha, log=print, warn=None, kind='deploy'):
     if adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip() == 'blocked':
         # rule B: this session found the goggles enforcing (the probe, the 4-byte read before the write)
         log('      an earlier SELinux write did not read back, but the goggles were restarted since')
-    SESSION['tmp_mode'] = tmp_probe(adb)[1]      # readable now: the mode deploy's chmod sets back at the stop
+    SESSION['tmp_mode'] = _tmp_mode(adb)        # readable now: the mode deploy's chmod sets back at the stop
     try:
         push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
     except RuntimeError as e:
@@ -1461,7 +1546,11 @@ def permissive_first(adb, want_sha, log=print, warn=None, kind='deploy'):
             raise
         tmp_refusal_report(adb, log=log)
         raise SystemExit(TMP_REFUSED_PERMISSIVE) from e
-    start_watchdog(adb, log=log, warn=warn, env=_wd_env(kind))
+    if not start_watchdog(adb, log=log, warn=warn, env=_wd_env(kind), quiet=True):
+        # round 3 (item 2, live C12): permissive and no watchdog watches, so nobody would set SELinux back: stop
+        # here, before /vendor; the unwind (stop_receiver) ends any late watchdog by WD_STOP and then the PC
+        # sets SELinux back itself (restore_enforcing, wd_pending still True)
+        raise SystemExit(WD_NOT_STARTED)
     SESSION['wd_pending'] = False
     return True
 
@@ -1473,12 +1562,11 @@ def tmp_mode_back(adb, log=print):
     if not mode:
         return
     try:
-        out = adb.shell(f'chmod {mode} {TMP} 2>/dev/null; {TMP_PROBE}', timeout=10)
+        out = adb.shell(f'chmod {mode} {TMP} 2>/dev/null; {TMP_LS}', timeout=10)
     except Exception as e:  # noqa: BLE001 - a report only
         out = str(e)
     # m7 (round 2): lines stripped as in tmp_probe (a trailing blank or \r gave a false "could not be confirmed")
-    now = next((_octal_mode(m.group(1)) for m in (_TMP_MODE_LINE.fullmatch(ln.strip()) for ln in out.splitlines())
-                if m), None)
+    now = _mode_of(out)
     if now == mode:
         SESSION['tmp_mode_owed'] = None
         log(f'      {TMP} has its own mode {mode} again')
@@ -1656,6 +1744,12 @@ def stop_by_watchdog(adb, log=print, wait_s=WD_FINISH_S):
     def wd_state():
         return adb.shell(f'cat {WD_STATE} 2>/dev/null', timeout=10).strip()
     first = wd_state()
+    if first == 'acting' and _watchdog_runs(adb) is False:
+        # round 3 (F-acting, live C11): a closed-folder watchdog keeps 'acting' in its state file through its
+        # SELinux write (F1) and then exits, and some units let the root shell read that file under enforcing;
+        # with no watchdog process left there is nothing to wait for (a living one is still waited for)
+        log("      the watchdog state on the goggles reads 'acting' but no watchdog runs any more; nothing to wait for")
+        return False
     if first == 'done':
         # start_watchdog clears the state file each session, so 'done' is this session's watchdog: it saw the
         # receiver end (Back on the goggles, a crash) and already did the whole stop by itself

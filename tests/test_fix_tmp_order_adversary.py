@@ -104,7 +104,10 @@ def test_f2_close_in_the_pre_guard_window_does_not_claim_the_goggles_return_by_t
     monkeypatch.setattr(dg, 'push_verified', push)
     with pytest.raises(SystemExit):
         dg.deploy(adb, log=lambda s: None)
-    assert adb.wd_starts == 0 and not adb._enforcing()        # the window: permissive, no watchdog
+    assert adb.wd_starts == 0                                 # the window: no watchdog
+    # round 3 (item 2): a process that still reaches deploy's unwind has the PC set SELinux back (no watchdog of
+    # this session ran); the close handler's text below is for a process that ends before it
+    assert adb._enforcing() and len(adb.devmem_writes()) == 2
     text = '\n'.join(said)
     assert 'return to their own state' not in text, text
 

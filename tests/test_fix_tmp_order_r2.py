@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deadman
 import deploy_goggles3 as dg
 import notices
-from test_fix_tmp_order import ADDR, PROBE, Unit, fresh
+from test_fix_tmp_order import ADDR, LS, PROBE, Unit, fresh
 
 STATE_READ = f'cat {dg.WD_STATE} 2>/dev/null'
 
@@ -129,33 +129,34 @@ def test_f3_closed_uninstall_reads_its_tmp_files_while_permissive_and_says_what_
     assert "Not checked: the watchdog's own files" in text and 'UNINSTALL-DONE-TEXT' in lines
 
 
-# -- m4 (pin, no change): a closed unit probed while permissive ------------------------------------------------
+# -- m4: a closed unit probed while permissive (adversary r3 A2: the closed order now) ---------------------------
 
 def test_m4_pin_closed_unit_found_permissive_ends_enforcing_without_recovery():
-    """A pre-guard death without a power cycle: the probe passes (permissive), so the 1.5.0 order runs and adopts
-    permissive (D3). At the stop the watchdog sets enforcing, then cannot write 'done'. Safe: enforcing, no
-    RECOVERY, the PC wrote nothing to SELinux. Alarming text stays (did not finish, BLIND_UNKNOWN): see Status."""
+    """A pre-guard death without a power cycle: the probe's write passes (permissive), but the probe also reads
+    SELinux permissive, so the closed order runs and adopts permissive (D3); the closed-kind watchdog does the stop.
+    Enforcing, no RECOVERY, no 'did not finish', the PC wrote nothing to SELinux."""
     adb = Unit(closed=True)
     adb.mem[ADDR + 1] = 0x00
     lines = []
     dg.deploy(adb, log=lines.append)
-    assert adb.calls.count(PROBE) >= 1 and not dg.SESSION.get('closed_tmp')
+    assert adb.calls.count(PROBE) >= 1 and dg.SESSION.get('closed_tmp')
     dg.stop_receiver(adb, log=lines.append)
     text = '\n'.join(lines)
     assert adb._enforcing() and adb.devmem_writes() == [] and adb.wd_writes == 1
-    assert 'RECOVERY' not in text and 'reads enforcing' in text
+    assert 'RECOVERY' not in text and 'reads enforcing' in text and 'did not finish the stop' not in text
 
 
 # -- m5: the RECOVERY text of the pre-guard window -------------------------------------------------------------
 
 def test_m5_failure_before_the_watchdog_starts_does_not_blame_a_watchdog():
+    """Round 3 (item 2): the PC now sets SELinux back itself here; the text still names no watchdog."""
     adb = Unit(closed=True)
     adb.corrupt.add('natartos_watchdog.sh')
     lines, warns = [], []
     with pytest.raises(dg.PushMismatch):
         dg.deploy(adb, log=lines.append, warn=warns.append)
     text = '\n'.join(lines + warns)
-    assert 'no watchdog was started in this session' in text
+    assert 'no watchdog ran in this session, so this PC sets it back' in text
     assert 'the watchdog on the goggles did not set it back' not in text
 
 
@@ -189,7 +190,7 @@ def test_m6_pc_gone_blind_mid_wait_gives_the_blind_verdict_not_a_false_recovery(
 class CrlfUnit(Unit):
     def shell(self, cmd, check=False, timeout=60):
         out = super().shell(cmd, check=check, timeout=timeout)
-        if cmd.startswith('chmod ') and cmd.endswith(PROBE) and isinstance(out, str):
+        if cmd.startswith('chmod ') and cmd.endswith(LS) and isinstance(out, str):
             return out.replace('\n', ' \r\n')
         return out
 

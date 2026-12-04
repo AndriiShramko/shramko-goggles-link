@@ -70,6 +70,46 @@ Issues: #131 #136 #85 #76 #128 #71 #79 #87 #122. Fake adb and the shell harness 
       junit tests=13 failures=13 errors=0, each for its own reason (kill before the write, 'ended' instead of
       'left', no UNGUARDED, old close text, ls after the stop, old m5 text, false RECOVERY, CRLF, 'done').
 
+### Round 3 (live findings, review-25/fix-tmp-order-r3.md; live report r151 part 2, C11 F-acting, C12 F-statable)
+- [x] 1 Probe = a write. `TMP_PROBE` = `ls -ld` + create/rename/remove of our own `/data/local/tmp/.ggl_probe_$$`
+      (`touch`, `mv -f` to `.m`, `rm -f`; echo `tmp_write=ok|refused`). Closed = write refused OR ls denied with no
+      listing; doubt (no answer) = 1.5.0 order, whose watchdog start then decides (2). The mv is in the probe
+      because C12's push of `.tmp` landed while the mv did not (`natartos_watchdog.sh.tmp` left). Mode reads use
+      `TMP_LS`; the closed order's mode read under permissive also removes a probe file a refused rm left
+      (`TMP_MODE_READ`). Golden JSON untouched: the test filters the probe by `dg.TMP_PROBE`.
+- [x] 2 Chosen: both halves, each where it applies. Open order: `start_watchdog(quiet=True)` False in take_guard =
+      no SELinux write in that order; WD_STOP ends a late one, then the closed order (SELinux first, watchdog
+      while permissive). Closed order: a watchdog not seen `watching` after the write = `SystemExit(WD_NOT_STARTED)`
+      before /vendor; the unwind sends WD_STOP, then `restore_enforcing` with `wd_pending` calls `_pc_restore`:
+      rule 4 as the permissive write (session address from table/one match, 4-byte read = permissive, one byte
+      0x01, read-back; mismatch = blocked, RECOVERY, no second write). Why: the closed order cannot have a watchdog
+      before the write, so "never switch" alone cannot cover it; rule 4 allows exactly this write, nothing touches
+      /system, and rule A (one restorer) holds because the PC writes only when no watchdog of the session exists.
+      Replaces m5's RECOVERY in the pre-guard window (push mismatch, refused push, Ctrl+C, start not seen).
+- [x] 3 F-acting: `stop_by_watchdog` on a first read `acting` asks `WD_PROC` (read-only, WD_STOP's match + end
+      marker `wd_check=done`); only a full answer with no watchdog skips the request and the 30-s wait. A living
+      one, a cut answer or an adb error waits as before. Adversary r2 F1 tests green (their first read is `watching`).
+- [x] 4 tests `tests/test_fix_tmp_order_r3.py` (18): sequences closed session-session, session-uninstall-session
+      (C12), uninstall-uninstall, open session-session (after every stop enforcing, /vendor ro, no RECOVERY, no
+      "did not finish"); fallback on start not seen under enforcing; never starts (closed/open x deploy/uninstall)
+      = SystemExit + PC restore; restore read-back mismatch = one write + RECOVERY; F-acting dead/living/doubt.
+      Fake `Cached`: stat and reads pass after a permissive period, a push lands, other writes refused.
+      Changed lane tests (behaviour changed on purpose): pre-guard push mismatch now PC restore (was RECOVERY), m5
+      text, adversary r1 F2 state after the unwind (enforcing now), A3 write filter skips the refused probe, 4 new
+      probe cases, m7 CRLF on `TMP_LS`.
+- [x] runs: 4 lane files + r3 = 66 passed; ruff on changed files: all checks passed.
+- [x] NEG (neg_control.py, ref bfb310f, file deploy_goggles3.py; r3 file + PC-restore test + probe cases): `NEG OK`,
+      15 failed, 17 passed (the passing: open sequence, living-watchdog waits, the old probe cases).
+- [x] related run `pytest tests -k "deploy or watchdog or uninstall or tmp"` at 73e279d: 401 passed, 4 failed (8.5 min).
+      The 4 pinned behaviour round 3 changes on purpose, updated: test_deadman `watchdog_not_starting_warns_on_console`
+      (1.5.0 warned and streamed permissive with no watchdog; now SystemExit + PC restore), test_h8_tmp_refused
+      `t3_refused_run_sends_nothing_to_undo[deploy|uninstall]` (write filter skips TMP_PROBE, its own file only),
+      test_watchdog_cgroup_pc `no_pid_file_is_unknown` (a started watchdog whose pid file is gone, via `wd_cgroup`,
+      since a never-started one stops deploy first). Those 3 files after the update: 96 passed; ruff clean.
+- [x] release notes: one bullet in `docs/releases/1.5.1.md` "What changed" (a second run without a power cycle,
+      e.g. after --uninstall; a watchdog that does not start stops the run with SELinux set back); "pending live
+      check" kept
+
 ## Gates (2026-12-04, machine shared with other lanes: a live `--experimental-bridge` launcher and 2 full suites)
 - G1 PASS, G2 PASS, G5 PASS (ruff: all checks passed), G6 PASS (0 hard, 0 notice), LINKS PASS.
 - G3 FAIL rc=3 = SECOND_COPY_RC: "already running in another window" (the other lane's live launcher holds the
@@ -147,6 +187,17 @@ about 1-2 s. Nothing else happens there: no remount, /vendor stays ro, no inject
 5. Docs not rewritten (SECURITY.md, docs/warnings.md, FAQ, ARCHITECTURE: "watchdog before the SELinux step");
    for the lead with the release notes.
 
+## Round 3 residual and not verified
+- Why a stat passes after a permissive period: my reading is the kernel's access cache keeping grants made while
+  permissive (the devmem write does not flush it as setenforce would); not proved. The probe tries create, rename
+  and remove as the shell; the push runs in adbd, `u:r:su:s0` too on C12, so the same checks, not proved on device.
+  A permission the probe does not try is covered by (2), not by the probe.
+- A probe whose create lands and whose rm is refused leaves `.ggl_probe_<pid>(.m)` (empty) until the next
+  closed-order run (`TMP_MODE_READ`); the open order and its --uninstall do not look for it.
+- The deadman close text of the pre-guard window (r2 F2, "stays permissive until switched off") is unchanged; it is
+  right for a process that ends before the unwind; one that reaches the unwind now sets SELinux back by the PC.
+- `_pc_restore` on a device: the PC's 0x01 write and 8-bit read-back under the closed order are not run live.
+
 ## Not verified
 - Everything is fake-adb / shell-harness only. No refusing unit exists here; the G1 label guess is unproven.
 - That `busybox devmem` reads work for `u:r:su:s0` under enforcing on refusing units (the PC's decisive check).
@@ -171,3 +222,12 @@ about 1-2 s. Nothing else happens there: no remount, /vendor stays ro, no inject
   replies; most went to tracing every WD_STOP sender again (take_guard, unwind, stale) and to tying the take_guard
   model to the real script so the NEG means something. Cheaper: the fake's watchdog model should take its state
   sequence from the shell harness once, so each round does not hand-build a new SlowAct unit.
+- 2026-12-04 round-3 worker: about 30 replies; most went to reading the stop path again (take_guard, permissive_first,
+  _closed_stop, restore_enforcing, the fake's watchdog model) and to working out from the C12 folder listing that
+  the push landed and the mv did not. Cheaper: the live report names the commands that passed/failed per step, and
+  the lane keeps one state table (who writes what, under which mode) as the r1 adversary asked.
+- 2026-12-04 adversary round 3 (review-25/fix-tmp-order-adversary-r3.md, HOLD until fix-1, tests 6a1e002): about 40
+  replies; most went to a 6-minute related run with the patch in place (blocked the revert) and to two old pins (m4,
+  r2 open case) that fixed the behaviour the brief now forbids. Cheaper: pins of accepted residuals carry a marker
+  (`# pin: residual <id>`) so a round that changes the residual finds them by grep, and the fake's watchdog act
+  models `vendor_readonly` (the sweeps had to add it).

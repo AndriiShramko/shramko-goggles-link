@@ -182,7 +182,9 @@ def refused(kind, adb, monkeypatch):
 def test_t3_refused_run_sends_nothing_to_undo(kind, monkeypatch):
     adb = RefusingAdb()
     refused(kind, adb, monkeypatch)
-    others = [c for c in adb.calls if c != dg.WD_STOP and c != D13_READS[1]]    # D13: a dd read of /dev/mem
+    # D13: a dd read of /dev/mem. fix-tmp-order round 3: TMP_PROBE creates, renames and removes only its own
+    # probe file (.ggl_probe_<pid>); on a refusing unit that write is refused, nothing lands
+    others = [c for c in adb.calls if c not in (dg.WD_STOP, D13_READS[1], dg.TMP_PROBE)]
     assert adb.calls.count(dg.WD_STOP) == 1
     assert [c for c in others if FORBIDDEN.search(c)] == []
     assert [c for c in others if re.search(r'\brm\b|\bkill\b|pkill', c)] == []
