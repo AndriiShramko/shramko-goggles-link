@@ -1,0 +1,156 @@
+# Status
+
+Updated: 2026-12-03, version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+
+## In short
+
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (installer of 1.4.0, `ShramkoGogglesLink-Setup-1.4.0.exe`, live on 2026-12-03: 99.1 sent on average at the end of a 60 s run; with a simulator in front the goggles received 40 to 50 per second), with head tracking forwarded to opentrack. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
+
+- Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
+- 35 s demo: https://youtu.be/kaMC9F0RkKg
+
+**DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. The Integra / Goggles 2 path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
+
+## What 1.4.0 changes
+
+Full list: [release notes](releases/1.4.0.md). What was run on real Goggles 3 (firmware 01.00.1400, one unit): [train-2-g8.md](wip/train-2-g8.md). Everything not named there is "not confirmed on the goggles".
+
+- Automatic choice of capture and encoder, with `--monitor` and `--fps`: works on one PC in a 60 s and two 300 s picture runs (the first 300 s run ended when the owner pulled the cable by hand, the second one ran to the end). A bad `--monitor` is refused before the goggles are touched (checked).
+- Latency probe `--latprobe`: works, one 60 s measurement run on one PC. No number is quoted here.
+- 360 player `--play360` (experimental): ran once on the goggles from the installer with a 3840x1920 test clip. The picture ran, the time kept pace with the clock, Esc stopped it, pause worked, a broken file was refused with one line. Limits: head pose 50 per second (90 planned), rendering on the Intel adapter of our laptop, two presses of Right moved 12.8 s instead of 20 s. Head turn and a real 5.7K/8K file were not run. A flat (not 360) video is not detected.
+- The built installer ran live: a 60 s picture, the 360 player and two runs with Liftoff: Micro Drones (through Steam, in a window, on its menus); the picture did not stop in any of them.
+- Goggles 3 reached through DJI's own USB driver `libusb0_device` when it is already installed (DJI Assistant 2 installs it), with no USB setup request and no Windows administrator prompt. It worked in the second 300 s run, which started from power-cycled goggles and went the whole way from the normal mode.
+- The picture in the eyepiece was confirmed by a camera during the second 300 s run.
+- `--list-monitors` prints the monitor names that `--monitor` accepts; it does not contact the goggles.
+- Not changed: the code that installs the receiver files on the goggles (`git diff` of `orchestrator/deploy_goggles3.py` and `goggles-mods` against 1.3.2 is empty). The 1.3.2 watchdog change stays.
+
+## What 1.3.2 changes
+
+One change, in the watchdog (full list: [release notes](releases/1.3.2.md)): the goggles' watchdog writes its own pid into `/acct/cgroup.procs` so that it can leave the process group of the USB debugging service (details: [warnings](warnings.md), [SECURITY.md](../SECURITY.md)). The watchdog tries at its start and then at most once a second, at most 120 more times (121 writes at most, only while its group has not changed), and logs which attempt worked or why not; right after the SELinux switch, before anything else changes on the goggles, the program reads the watchdog's group (up to 10 s, every connection round) and logs it. Checked live on 2026-12-02 and 2026-12-03 on one Goggles 3 (firmware 01.00.1400), four runs: the watchdog was outside the group every time (on its attempt 7 in three runs, on its first in one; the attempts made before the SELinux switch did not see the file), the receiver and `adbd` stayed in the group, the program saw the watchdog outside 6 to 7 seconds after the SELinux switch, and every normal quit left the goggles in their own state. Not verified: the moment itself (the goggles leaving service mode; that init then stops that group is inferred from the goggles' own start-up script and from Android 9), a start from goggles just switched on (the goggles refused the restart command of the check; `orchestrator/goggles_usb.py` and `orchestrator/duml.py` are unchanged since 1.3.0), and the firmware 01.00.1600 layout. On at least one Goggles 3 with 01.00.1600 the program stops at the upload of the watchdog before it changes anything (issue #71, open). The repeated connection drops reported in issue #9 are not explained by this change.
+
+## What 1.3.1 changes
+
+Small release on top of 1.3.0; the 1.3.0 guards and the way into service mode are unchanged. Full list: [release notes](releases/1.3.1.md).
+
+- What users get: only one copy runs at a time (a second start says so and touches nothing; `--uninstall` waits for the running copy); the processor encoder (x264) sends one slice per frame in the High profile (issue #48), with `--x264-threads`; a once-a-day notice when a newer version exists (`--no-update-check` switches it off); the goggles buttons can be held during the picture with the experimental key `--goggles-buttons`, off by default.
+- Checked live on 2026-12-02 from the PC on one Goggles 3 (firmware 01.00.1400): second copy, `--selfcheck` and `--uninstall` beside a running copy, a 2 min x264 stream, the update check with and without a network, button presses and Back sent from the PC with the grab on. On the released file itself (run 3): the default start without the key (receiver started without `-b`, 60 s of picture, normal Ctrl+C), a second copy, and the start with `--goggles-buttons` (the notice comes before the receiver is installed, 5D presses open no menu, a short Back ends the program with code 0). Report: `docs/wip/p131-g8.md`.
+- Seen without the key (presses sent from the PC): 5D down and up opened no DJI menu over the picture; Back held 2 s stopped the picture, and the program set the receiver up again and brought the picture back about 35 s later.
+- Seen once, as an observation: a copy started as administrator showed the picture, and a normal copy started beside it said "already running" and ended with code 3 without a single adb or USB step. The Windows administrator prompt was not part of the check: the test did not handle it, and who accepted it is not recorded.
+- Not verified: finger presses and the power button, with or without `--goggles-buttons` (every press was sent from the PC); a short Back without the key; a start from goggles just switched on (not repeated for 1.3.1; `orchestrator/goggles_usb.py` and `orchestrator/duml.py` are unchanged since 1.3.0); the update line with a feed newer than the program; other firmware, AMD and Intel encoders, Integra, N3, macOS, Linux.
+
+## What 1.3.0 changes
+
+1.3.0 is a safety release. Full list: [release notes](releases/1.3.0.md); risks in one place: [How it works and safety](warnings.md).
+
+- Other models are refused before any command. 1.2.0 sent the Goggles 3 command to other models (reported on N3).
+- With several DJI devices on one PC the Goggles 3 is chosen by its name on the USB bus; the driver is installed only on its interface.
+- The SELinux write is guarded: the address comes from a table of known builds or from a search that must give exactly one match; the value is read before and after, and if anything disagrees nothing is written.
+- The receiver files are checked against `SHA256SUMS`, pushed under a temporary name, checked again on the goggles and only then moved in place.
+- A small watchdog runs on the goggles for the whole session and puts them back to the stock state (stock `dji_glasses`, `/vendor` read-only, SELinux enforcing) when the PC goes away: window closed, program killed, or the PC's side of the link dead.
+- Quitting restores the stock state, or prints how to recover if it cannot.
+- Stream: late frames are dropped instead of queued, ffmpeg's error output is read continuously (in 1.2.0 a full pipe could freeze the stream), a stall watchdog restarts the pipeline, filler NAL units are removed, the PC display is kept awake while streaming, and the goggles screen is dimmed when the picture does not change for the set time (`--idle-minutes`).
+- `--goggles` takes the name `--selfcheck` prints; `--uninstall` removes the receiver from the goggles.
+- No question is asked at start: a short notice is shown and the program goes on. Using it means accepting the terms.
+- The program does not promise a pause on heat or low battery on this firmware.
+
+## Why 1.2.0 exists
+
+1.1.0 passed every PC state we could think of and still showed its owner one line, `Waiting for the goggles...`, and nothing else - on two computers. The program was right: Windows did not see the goggles at all. It was useless anyway, because it did not say so and did not say why.
+
+The cause was read out of the goggles' own logs (kernel log and boot log of each start, `/blackbox/system/kmsg.log*`, `lk_log_*`), not guessed:
+
+| Time that night | What the goggles did | What the PC saw |
+|---|---|---|
+| 02:41 | switched on with no cable in (`vbus: 0`); 13 s later their USB-C port went into host role - the mode for a phone | nothing |
+| 02:45, 02:52 | cable plugged into a PC; the port stayed in host role | nothing |
+| 02:53 - 03:03 | nobody wore them: deep sleep for exactly 10 minutes | nothing |
+| 03:03 | woke up by timer, switched themselves off and, having USB power, restarted into charging mode | all USB interfaces, but no answer to any command |
+| 03:05 | switched on by the power button with the cable in: port in device role | goggles; 1.1.0 went on to the picture by itself |
+
+Checked afterwards on purpose: with the port forced into host role while the cable to the PC was connected, the goggles did not return to device role by themselves in 75 seconds.
+
+What 1.2.0 does about it:
+
+- After 12 seconds without goggles it says what the PC sees right now (no DJI device at all; a DJI device that is not goggles, by name; a USB device Windows could not identify, which means cable or port; whether these goggles worked on this PC before) and what to do, in the order of likelihood. Then one line every minute. Everything goes to the log too.
+- A USB device that appears while it waits and is not the goggles is named at once.
+- Goggles that are on USB but silent (switched off, charging) no longer end the program after a while: it explains and keeps waiting.
+- It no longer mistakes a DJI drone on another port for the goggles: DJI gives the same USB id (2CA3:0020) to several products, so the device is picked by the name it reports (`Goggles3-...`).
+- Right after plugging in it waits for Windows to finish attaching the interfaces before it decides that a driver is missing.
+- The version is in the file name, in the file properties, in the window title and in the first line. The file has its own icon.
+
+1.1.0 (same day) fixed three other-PC failures of 1.0, each reproduced first: an open DJI Assistant 2 that keeps the goggles to itself; DJI's renamed USB driver (`libusb0_device.dll` since August 2023); no NVIDIA card. It also removed the need for any DJI software (Windows' own WinUSB driver is bound on the first run, one Windows confirmation).
+
+## Tested 2026-12-02, version 1.3.0
+
+The built installer `ShramkoGogglesLink-Setup-1.3.0.exe` (SHA-256 `e386525f59aab46b44da2a7d1c34716b15326b625976d18c1d302c677ae7926f`), sixth live check, report `docs/wip/train-1-g8-run6.md`. PC: Windows laptop with an RTX 3070; goggles: DJI Goggles 3, firmware 01.00.1400; an Integra was on the same USB in the earlier detection check. All nine items passed, and nothing of ours was left running on the goggles after any stop.
+
+| What | Result |
+|---|---|
+| Stream of 640 s with no input | 89 fps sent on average, no late frames dropped |
+| Program window closed | goggles back to stock in about 4 s |
+| Program killed | back in 25 s |
+| Program, its adb server and ffmpeg killed, cable left in | back by themselves in about 55 s |
+| Program suspended | back by themselves in about 51 s; picture again 26 s after resume |
+| New start after a killed one | took over from the old watchdog |
+| `--uninstall`, then deploy again | receiver removed; the next deploy and stream worked |
+| `--selfcheck`, `--goggles` by the printed name | passed |
+| First start | asked nothing |
+
+Earlier live checks (2026-12-01 and 2026-12-02) on previous builds are in the release notes. @wolfik958 tested 1.2.0 on Windows with a Goggles 3 on firmware 01.00.1300 (AMD GPU) and reported that it works.
+
+## Tested 2026-11-29, version 1.2.0 (earlier)
+
+The file that is published: `ShramkoGogglesLink-Setup-1.2.0.exe`. Every row ended with the goggles' own report of frames on their display (the `READY` line is printed only then). PC: Windows 10 22H2, RTX 4090; goggles: DJI Goggles 3, firmware 01.00.1400.
+
+| What | Result |
+|---|---|
+| Goggles in stock mode (freshly restarted), new DJI driver 5.0.0.7 (`libusb0_device`) | READY in 23 s, 942 frames shown in the next 10 s |
+| Goggles taken off USB for 40 s while streaming (their port switched off from inside the goggles) | "connection ended", the explanation after 12 s, picture back by itself 56 s after the port went off |
+| Goggles restarted while streaming (as switched off and on with the window open) | picture back by itself in 34 s |
+| Program started first, goggles invisible for 60 s (port in host role, as when they are switched on before the cable) | explanation after 12 s, picture as soon as the goggles appeared |
+| Encoder forced to the processor (`--encoder=libx264`) | READY, 60 fps, 0 frames dropped by the goggles |
+| Picture itself: `scripts/roundtrip_frame.py` sends test frames and reads the decoded picture back from the goggles | NVIDIA (1 slice) and x264 (17 slices) both come back complete and correct |
+
+Tested on 1.1.0 the same day and **not repeated on 1.2.0** (they need administrator rights on the test PC to swap drivers): old DJI driver 4.8.13 (`libusb0_dji`); no DJI driver at all, WinUSB bound by the program; WinUSB already on the interface; DJI Assistant 2 open; `--restore-usb`; a temp folder with non-English letters; the SELinux address search. In 1.2.0 these branches are the same code, with one addition: before deciding that a driver is missing the program now waits about 6 seconds for Windows to finish attaching the goggles (that wait is checked in the simulation, not on hardware).
+
+The messages for states that cannot be produced on a desk are checked with made-up USB pictures: `python scripts/simulate_waiting.py` (nothing on USB, a device Windows cannot identify, a drone instead of goggles, goggles charging and silent, goggles appearing late, no driver, interfaces not attached yet).
+
+## Not verified, said plainly
+
+- 1.3.0 was checked live only on firmware 01.00.1400. Other firmware is not verified with 1.3.0 (01.00.1300 was reported working with 1.2.0 by a user).
+- A sleeping PC was not tried on real goggles. A pulled cable was tried once during the 1.4.0 checks (the owner pulled it by hand): the program printed "The connection to the goggles ended" and stopped cleanly with exit code 0 when the test tool pressed Ctrl+C; what the goggles showed afterwards was not read.
+- Refusal of other models (Integra, Goggles 2, N3) was not run on real goggles of those models; the Integra was only listed and left alone on the same USB.
+- Starting from stock mode after a power cycle: not run in the 1.3.0 checks; run once in the 1.4.0 checks (second 300 s run, the owner had power-cycled the goggles).
+- AMD (`h264_amf`) and Intel (`h264_qsv`) encoders were not run in the 1.3.0 checks.
+- Windows versions other than the one used on the test laptop.
+- Latency is not measured.
+- 1.4.0, checked live only on firmware 01.00.1400 and on one Goggles 3. Not run on the goggles for 1.4.0: head turn in the 360 player, a real 5.7K/8K file, valid `--monitor` and `--fps` values (only the refusal of a bad `--monitor`), `--preset`, `--tune-full`, exclusive fullscreen, flight inside a simulator level, Liftoff, Uncrashed, FPV Logic, a display-mode change, a second DJI device on USB, AMD and Intel-only PCs, other GPUs, other firmware.
+- A first install on goggles that have no receiver files was not run for 1.4.0. In the second 300 s run the three receiver files were already on the goggles ("unchanged"). The install code is the one of 1.3.2.
+- The start from power-off with the new USB path was run once (second 300 s run); a pulled cable with the new stop text was not.
+- On some Goggles 3 the receiver setup fails (issues #71, #79, #85, #87): the first copy of a file to the goggles is refused with `Permission denied`. Reported firmware: 01.00.1600 (#71, #85, #87) and 01.00.1300 (#79); another user reports a full setup on 01.00.1600. The cause is not known. Not solved in 1.4.0.
+- Known problem, issue #76: one user reports that the Goggles 3 stopped responding when Liftoff, Uncrashed or FPV Logic was started while the stream ran (he recalls version 1.3.0). Switching the goggles off and on brought them back; unplugging the cable and closing the simulator did not. The program on the PC showed no error. The cause is not established and 1.4.0 does not address it. Our own run with Liftoff: Micro Drones through Steam, in a window, on a laptop with an RTX 3070: the picture did not stop and the frame rate fell to 40-50 per second under load; the reported freeze was not reproduced.
+
+
+## What changes on the PC and on the goggles
+
+PC: nothing is installed. Goggles 3 now also work through the DJI driver `libusb0_device` when it is already installed (for example by DJI Assistant 2), without a USB setup step. On a PC where the goggles' control interface has no driver, Windows' in-box WinUSB driver is assigned to that one interface. `ShramkoGogglesLink-Setup-1.4.0.exe --restore-usb` gives the interface back to its previous driver; installing DJI Assistant 2 later also takes the interface back.
+
+Goggles: service mode (ADB, root) lasts until the goggles are switched off; SELinux is set back to enforcing when the program stops and at `--uninstall`, or the recovery steps are printed. The receiver files are copied to `/vendor/natartos/` (the `/system` partition is never written); they stay there after a reboot but are only started by this program.
+
+## Buttons (1.3.1)
+
+Experimental, off by default. Without a key the receiver starts as in 1.3.0 (no `-b`: the goggles' buttons act on the goggles' own menu behind the picture as in 1.3.0, and there is no need to press them during the picture). Seen live without the key, presses sent from the PC: 5D down and up opened no DJI menu over the picture; Back held 2 s stopped the picture (the receiver stops by itself on a long Back), and the program set the receiver up again and brought the picture back about 35 s later. With the launcher key `--goggles-buttons` it starts with `-b`: during the picture it holds the goggles' buttons, Back ends the picture and the program on the PC ends with exit code 0; the goggles' own screen comes back in about 15 seconds (13 s and 15 s measured). Checked on real goggles from the PC with simulated presses (`sendevent`): the 5D is swallowed, Back short and held 2 s end the program normally, closing the window frees the buttons. Not tried: a finger on the buttons, and the power button during the picture (live steps H6/H7); that is why the key is off by default. Volunteers are asked to try it and report in the GitHub issues.
+
+## Not yet
+
+1. Integra / Goggles 2 path (goggles-bridge).
+2. Latency measured end to end (not measured; do not quote a number).
+3. macOS, Linux.
+4. Code signing of the installer (Windows SmartScreen shows "unknown publisher": More info, Run anyway).
+
+## Build
+
+- Goggles side: `bash goggles-mods/build.sh` (unmodified natartos PR #5 sources, pinned in `scripts/fetch_upstreams.ps1`).
+- Installer: `powershell -ExecutionPolicy Bypass -File scripts\build_onefile.ps1` (PyInstaller, spec in `packaging/`). The version is written once, as `__version__` in `shramko_goggles_link.py`; the build puts it into the file name and the file properties.
+- Icon: `python packaging/icon/make_icon.py` draws `packaging/icon/shramko-goggles-link.ico` (16 to 256 px) and the 1024 px PNG.
+- From source: `python shramko_goggles_link.py`.

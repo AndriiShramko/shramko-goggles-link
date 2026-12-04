@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw instead.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac model
+      placeholder: macOS 15.2, MacBook Pro M3
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Goggles firmware
+      placeholder: 01.00.1600
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown at the bottom of the window.
+  - type: textarea
+    id: log
+    attributes:
+      label: Session log
+      description: >
+        From ~/Library/Logs/Goggles Link/session.log, or "Protokoll kopieren" in the app.
+        Check it for anything you do not want to share.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checked
+      options:
+        - label: DJI Assistant 2 is quit and no browser tab is using the goggles
+        - label: The cable goes straight into the Mac, without a hub

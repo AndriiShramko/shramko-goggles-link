@@ -1,0 +1,196 @@
+"""What the PC does when it is closed without Ctrl+C (lane t1-d).
+
+Closing the console window, logging off and shutting Windows down give a console program about 5 s
+before Windows ends it; the clean stop (deploy_goggles3.stop_receiver) takes 5-11 s. So this handler
+does not try the clean stop: it sends the goggles one short command (deploy_goggles3.request_stop: the
+watchdog on the goggles does the stop at once) and ends the process within EXIT_BUDGET_S. When even
+that command does not get through (cable pulled, PC asleep, killed by force), the watchdog acts by
+itself after its no-client timeout.
+
+Handled: Windows CTRL_CLOSE / CTRL_LOGOFF / CTRL_SHUTDOWN / CTRL_BREAK (SetConsoleCtrlHandler through
+ctypes), SIGBREAK, SIGTERM, and SIGHUP on macOS and Linux. Ctrl+C is left to the normal path
+(KeyboardInterrupt -> the clean stop in the launcher's finally). Note from the Windows docs: a console
+program that has loaded user32.dll does not get LOGOFF and SHUTDOWN; then the watchdog's timeout covers it.
+"""
+import os
+import signal
+import threading
+import time
+
+CTRL_C, CTRL_BREAK, CTRL_CLOSE, CTRL_LOGOFF, CTRL_SHUTDOWN = 0, 1, 2, 5, 6
+EVENT_NAMES = {CTRL_BREAK: 'Ctrl+Break', CTRL_CLOSE: 'the window was closed', CTRL_LOGOFF: 'Windows log-off',
+               CTRL_SHUTDOWN: 'Windows shutdown'}
+EXIT_BUDGET_S = 3.0          # from the event to os._exit; Windows allows about 5 s
+REQUEST_TIMEOUT_S = 2.5      # the one adb command gets at most this long
+EXIT_CODE = 130
+ALIVE_EVERY_S = 5.0          # keep-alive period; the watchdog's shortest timer (no client) is 20 s
+PROGRESS_S = 45.0            # no main-loop progress for this long: the keep-alive stops (longest quiet step ~30 s)
+
+_KEEP = []                   # the ctypes callback must stay referenced while installed
+
+
+class Deadman:
+    """request(why): send the stop request if a receiver of this session runs, then exit.
+    active() -> bool says whether the goggles have our receiver (deploy_goggles3.SESSION)."""
+
+    def __init__(self, send, active, log=print, exit=os._exit, budget_s=EXIT_BUDGET_S,
+                 request_timeout_s=REQUEST_TIMEOUT_S):
+        self.send, self.active, self.log, self.exit = send, active, log, exit
+        self.budget_s, self.request_timeout_s = budget_s, request_timeout_s
+        self.fired = threading.Event()
+
+    def _send(self, result):
+        try:
+            self.send(self.request_timeout_s)
+            result['ok'] = True
+        except Exception as e:  # noqa: BLE001 - the watchdog's timeout is the fallback
+            result['err'] = str(e)[:200]
+
+    def request(self, why):
+        if self.fired.is_set():       # a second event while the first one is being handled
+            return
+        self.fired.set()
+        t0 = time.monotonic()
+        try:
+            if self.active():
+                result = {}
+                th = threading.Thread(target=self._send, args=(result,), daemon=True)
+                th.start()
+                th.join(max(0.1, self.budget_s - 0.3))
+                if result.get('ok'):
+                    self._say(f'{why}: asked the goggles to return to their own state now')
+                else:
+                    self._say(f'{why}: the goggles did not take the stop request '
+                              f'({result.get("err", "no answer in time")}); they return to their own '
+                              'state by themselves within about 20 s')
+            else:
+                self._say(f'{why}: nothing of ours runs on the goggles')
+        except Exception:  # noqa: BLE001 - never block the exit
+            pass
+        self._say('exit after %.1f s' % (time.monotonic() - t0))
+        self.exit(EXIT_CODE)
+
+    def _say(self, text):
+        try:
+            self.log(text)
+        except Exception:  # noqa: BLE001
+            pass
+
+    # -- Windows console events -----------------------------------------------------------------
+    def on_ctrl(self, ctrl_type):
+        """HandlerRoutine body. False for Ctrl+C (the normal KeyboardInterrupt path); for the other
+        events the request, then exit (does not return when exit is os._exit)."""
+        if ctrl_type == CTRL_C:
+            return False
+        self.request(EVENT_NAMES.get(ctrl_type, f'console event {ctrl_type}'))
+        return True
+
+    def on_signal(self, signum, _frame=None):
+        try:
+            name = signal.Signals(signum).name
+        except ValueError:
+            name = str(signum)
+        self.request(f'signal {name}')
+
+
+def session_active(session):
+    """True from this session's SELinux write (or adoption) until its stop has finished: then a close
+    must send the stop request (deploy_goggles3.SESSION)."""
+    return bool(session.get('receiver_started') or session.get('selinux_wrote'))
+
+
+_INSTALLED = []              # the KeepAlive of install(); progress() marks it
+
+
+def progress():
+    """The main thread made progress (the launcher calls this from its log and status lines: deploy steps,
+    encoder probes, the stream loop's stats every 3 s). Calls from other threads do not count."""
+    if threading.current_thread() is threading.main_thread():
+        for ka in _INSTALLED:
+            ka.progress()
+
+
+def marking(log):
+    """log, wrapped so that each line also marks progress (deploy steps of the Mac and CLI entry points)."""
+    def out(*a, **k):
+        progress()
+        return log(*a, **k)
+    return out
+
+
+def run_stream(eyepiece_pc, argv):
+    """eyepiece_pc.main(argv) for the entry points other than the Windows launcher (mac/goggles_link_mac.py,
+    deploy_goggles3.main): the stream loop's stats lines and quiet steps mark progress, so the keep-alive
+    of install() keeps going while the stream runs (gate-5 review: without it the watchdog acts ~90 s in)."""
+    eyepiece_pc.utf8_line_output()
+    args = eyepiece_pc.parse_args(argv)
+    args.on_stats = marking(args.on_stats)
+    args.on_progress = progress
+    total = eyepiece_pc.run(args)
+    print('done: sent %d frames, goggles displayed %d' % (total['sent'], total['shown']))
+    return total
+
+
+class KeepAlive:
+    """While active() and the main loop made progress within progress_s, touch() every every_s
+    (deploy_goggles3.keep_alive: the watchdog's keep-alive file). The watchdog's no-client and stall timers
+    then count only while this process cannot reach the goggles (killed, PC asleep, cable pulled) or its main
+    loop is stuck (round-2 review 4), not while it probes encoders or pauses. Errors are ignored."""
+
+    def __init__(self, touch, active, every_s=ALIVE_EVERY_S, progress_s=PROGRESS_S):
+        self.touch, self.active, self.every_s, self.progress_s = touch, active, every_s, progress_s
+        self.stopped = threading.Event()
+        self.last = None            # monotonic time of the last progress(); None = none yet
+
+    def progress(self):
+        self.last = time.monotonic()
+
+    def tick(self):
+        try:
+            if self.active() and self.last is not None and time.monotonic() - self.last <= self.progress_s:
+                self.touch()
+                return True
+        except Exception:  # noqa: BLE001 - the watchdog's own timers are the fallback
+            pass
+        return False
+
+    def run(self):
+        while not self.stopped.wait(self.every_s):
+            self.tick()
+
+    def start(self):
+        threading.Thread(target=self.run, name='watchdog-keepalive', daemon=True).start()
+        return self
+
+
+def install(adb, active, log=print, request_stop=None, keep_alive=None):
+    """Install the handlers for this process and start the keep-alive thread. request_stop(adb, timeout)
+    and keep_alive(adb) default to deploy_goggles3's. Returns the Deadman (tests call its methods
+    directly); its .keepalive is the KeepAlive."""
+    if request_stop is None or keep_alive is None:
+        import deploy_goggles3
+        request_stop = request_stop or deploy_goggles3.request_stop
+        keep_alive = keep_alive or deploy_goggles3.keep_alive
+    dm = Deadman(lambda timeout: request_stop(adb, timeout=timeout), active, log=log)
+    dm.keepalive = KeepAlive(lambda: keep_alive(adb), active)
+    dm.keepalive.progress()
+    _INSTALLED[:] = [dm.keepalive.start()]
+    if os.name == 'nt':
+        try:
+            import ctypes
+            from ctypes import wintypes
+            proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+            cb = proto(lambda t: bool(dm.on_ctrl(t)))
+            if ctypes.windll.kernel32.SetConsoleCtrlHandler(cb, True):
+                _KEEP.append(cb)
+        except Exception as e:  # noqa: BLE001
+            log(f'console close handler not installed ({e}); the watchdog on the goggles still covers it')
+    for name in ('SIGBREAK', 'SIGTERM', 'SIGHUP'):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            signal.signal(sig, dm.on_signal)
+        except (ValueError, OSError):      # not the main thread, or not allowed here
+            pass
+    return dm

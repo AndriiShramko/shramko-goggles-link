@@ -1,0 +1,37 @@
+# Agent map: where to look for what
+
+Entry points by area. Line numbers drift; search the function name. Rules and checks: [AGENTS.md](../AGENTS.md). Device-safety rules: [docs/wip/train-plan/00-common.md](wip/train-plan/00-common.md). Do not run anything against real goggles unless your task says so.
+
+| Area | Where | Function or note |
+|---|---|---|
+| Launcher, one entry for the user | `shramko_goggles_link.py` | `main()`, `run()`; service-mode step `reach_service_mode()`; waiting for goggles `AbsentWait`; `--restore-usb` = `restore_usb()` |
+| Windows USB driver (WinUSB bind, PnP list) | `orchestrator/winpnp.py` | `list_goggles()`, `usb_nodes()`, `bind_winusb()`, `other_dji()`, `close_dji_assistant()` |
+| USB access, model detect, ADB enable | `orchestrator/goggles_usb.py` | `detect()` reads the model only; `enable()` turns ADB on |
+| DUML protocol | `orchestrator/duml.py` | `enable_plan()`; self-test `python orchestrator/duml.py` |
+| Deploy to Goggles 3 | `orchestrator/deploy_goggles3.py` | `deploy(adb)` (push, inject, start bridge); `selinux_permissive()`; class `Adb`; `find_adb()` |
+| User-facing notices (start notice, recovery text) | `orchestrator/notices.py` | constants `START` (printed by `show_start_notice()` on every start, asks nothing, logs its SHA-256), `ABOUT`, `UNINSTALL_DONE`, `RECOVERY`; tests `tests/test_notices.py`, `tests/test_start_notice.py` (incl. banned-phrase scan of the tone brief) |
+| Resource paths in the frozen build | `orchestrator/_paths.py` | `resource_path()`, `bundled_exe()` |
+| Encoder command (ffmpeg line) | `eyepiece-pc/eyepiece_pc.py` | `encoder_command()`, `_encoder_args()`, `probe()`, `working_pipelines()` |
+| Streaming session and head pose | `eyepiece-pc/eyepiece_pc.py` | `session()`, `run()`, `reader_loop()`, `OpentrackForwarder` |
+| Eyepiece wire protocol | `eyepiece-pc/ep_protocol.py` | frame layout, flags |
+| H.264 Annex-B splitting | `eyepiece-pc/annexb.py` | access units at AUD, IDR detection |
+| Sender self-test, no goggles | `eyepiece-pc/selftest.py` | `--source test --frames 300` |
+| Waiting and reconnect simulation | `scripts/simulate_waiting.py` | no goggles needed |
+| Receiver on the goggles (C, Android NDK) | `goggles-mods/` | `build.sh`; checksums in `goggles-mods/dist/SHA256SUMS.txt` |
+| Upstream sources | `scripts/fetch_upstreams.ps1`, `THIRD_PARTY.md` | pinned commits |
+| Installer build | `scripts/build_onefile.ps1`, `packaging/` | PyInstaller spec, version info |
+| macOS port | `mac/` | `HANDOFF-mac-port.md`, `goggles_link_mac.py`, `selftest_mac.sh` |
+| Tests | `tests/` | `python -m pytest -q tests` |
+| Risks, recovery, what stays on the goggles | `SECURITY.md`, `docs/warnings.md`, `docs/FAQ.md` | rewrite these from the change table when behaviour changes |
+| Architecture and encoder requirements | `docs/ARCHITECTURE.md` | 1080p exact, 1 reference frame, no B-frames |
+| Current state | `docs/STATUS.md` | what works, next step |
+| 360 player | `eyepiece-pc/vr360/backend.py`, `eyepiece-pc/eyepiece_pc.py` | pipe360 backend, `RenderPts`; `new_player360()`, `predict360_ms()`; launcher `dropped_video`, `play360_option()`, `play360_gl_ready()` (OpenGL check in a child process; `multiprocessing.freeze_support()` first in `__main__`, so the frozen child never reaches `run()`); `selfcheck()` prints `OpenGL for the 360 player: ...`; plan `docs/wip/train-plan/t5-a-player360.md` |
+| Sender wiring, refusals before the goggles | `shramko_goggles_link.py` | `sender_args()` (the sender's own argparse: `--fps=33`, `--encoder=x` stop here), `monitor_option()` (unknown `--monitor` stops with the monitor list), `latprobe_options()` (`--latprobe N --latprobe-dir DIR`, wrong value stops), `play360_option()` (missing file, not a 360 video, no OpenGL 3.3 stops); all run before the instance guard, adb, USB; limits in `docs/wip/t2-w-wiring.md` |
+| USB on Windows through DJI's own driver (`libusb0_device`) | `orchestrator/goggles_usb.py` | `_node_bus_name()`, `_libusb0_links()`, `Libusb0Link.bus_proven`, `Goggles._mark()`, `Goggles._classify()`; tests `tests/test_libusb0_device.py`; rule: only a link whose node reported the PnP bus name carries the zv902 mark |
+| Live check without a person (train 2) | tool `U:/Temp/goggles-video/train-2/tools/` (`README-lead.md`), evidence `U:/Temp/goggles-video/train-2/live/<check>/` | checks `refuse-monitor`, `short`, `latprobe`, `long`; report `docs/wip/train-2-g8.md` |
+
+Live runs: after the watchdog or the PC sets SELinux back to enforcing, the root adb shell (`u:r:su:s0`) reads `getenforce` as "Permission denied" and `pidof`/`ps` no longer see `dji_glasses` or `/proc/uptime` for a while; that means enforcing, not a fault. Confirm stock by `init.svc.dji_glasses=running` and the watchdog log. Buttons (experimental, off by default): the bridge runs with `-b` only with the launcher key `--goggles-buttons` (`BUTTONS_FLAG`; `stream_rounds` calls `deploy(..., buttons=True)`, `SESSION['buttons']`, notice `notices.BUTTONS_EXPERIMENTAL`); then Back = normal stop (`ended_on_goggles`, asked only with the key; watchdog rule "the receiver ended on the goggles", which also covers a crash without the key). Tests `tests/test_buttons_flag.py`.
+
+Watchdog leaves adbd's cpuacct group (lane p132-a): `natartos_watchdog.sh` writes `$$` only to `${WD_CGROOT}/acct/cgroup.procs` (checks D2, `WD_CG_TICKS`, log lines `cgroup: ...`); the PC reads it in every `deploy` round right after `permissive_guarded`, before the stale-receiver block and `[2/6]` (D7, D8: 0.5 s polls within `WD_CGROUP_WAIT_S` 10 s with the read-only `WD_CGROUP_NUDGE` between them, no wait after an earlier `'inside'`), in `deploy_goggles3.watchdog_cgroup` (`SESSION['wd_cgroup']` = outside/inside/unknown); tests `tests/test_watchdog_cgroup.py`, `tests/test_watchdog_cgroup_pc.py`.
+
+Measurement switch for live checks (train 2, lane t2-s stage 2c): `SHRAMKO_RX_METRICS=1` in the environment of the program on the PC starts the receiver with `-M`; the receiver then writes a `dispout[M]:` line (push to latch p50/p95/max, refresh interval) into `/data/local/tmp/eyepiece.log` every 3 s. Unset or any other value: the receiver start command is unchanged. Not a user option; numbers from it are for the plan, not for publication.
