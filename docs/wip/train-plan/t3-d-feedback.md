@@ -122,7 +122,62 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
       the exit class is `previous run`; d1a m6 closed by R20-D1 (no goggles statement without a stop verdict).
       Tests in `test_feedback_r20.py` (R4, R5), NEG OK. None left open. `test_feedback_offer.py`
       `test_trouble_reasons_from_real_line_shapes` changed: the receiver line in a log is no longer a reason.
-- [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
+  - [x] d1 small items of review 20 round 2 (`C:/dev/ggl-wt/review-20/t3d-d1-review-r2.md`), done in lead 20's d2
+    stage: R20-R3 on the flush path (`queue_flush` unlinks on any 2xx; adversary test copied to
+    `tests/test_feedback_adversary_r2.py`, NEG OK against af24110); R2-m2 (a) a RECOVERY line through `stop_warn`
+    sets `FB['stop_unfinished']`, (b) `stop_once` sets `FB['stop_open']` before `stop_receiver` and clears it after
+    it returned, so a Ctrl+C inside the checked stop leaves it; both -> run.state `trouble`, reason "the stop did
+    not finish" (`stop_trouble()`, `trouble_reasons`); console text unchanged. `tests/test_feedback_stop_unfinished.py`
+    3, NEG OK against af24110 (2 of 3 fail there; the third is the clean control). Live scenario item 7 added.
+    Not confirmed on goggles.
+- [x] d2. end-state reads from the goggles (after d1a `SHIP`), lead 20. `feedback.end_state(adb)` sends only
+  `READ_COMMANDS` (the ADV-19 M1 tuple verbatim, 13 commands, no `2>&1`, no pipe); refuses unless
+  `PHASE == 'ended'`; needs this session's transport (`adb.transport`), an adb server already listening (plain TCP
+  connect to `ANDROID_ADB_SERVER_PORT`/5037, so no adb client call that could start one) and `get-state` = device
+  (3 s); one 30 s monotonic deadline from before `get-state`, each read `min(10, left)`, the first timeout or
+  `error:` answer ends the set; watchdog `watching`/`acting`/unreadable -> its state and log tail only; filters in
+  memory (`end_state_filter`): `mount` keeps the `/vendor` line, `dmesg` the last 50 `avc:` lines with
+  `name=`/`path=` outside our folders -> `<path>`, `dev=` -> `<dev>`, two `getprop` values must match a short id
+  pattern, watchdog lines <= 1000 chars. Launcher: `FB['adb']` set in `main()`; `goggles_end_state()` in
+  `_run_end` on the main thread after `main()` returned, after run.state is final and BEFORE `_stop_bundled_adb`,
+  only when an offer follows (`offer` and (error exit or trouble)) and never for `SECOND_COPY_RC` (another copy owns
+  the goggles); a clean exit reads nothing and waits for nothing. Console: one line `READS_LINE` only when the reads
+  begin; run log: only the status word and the count. `report_build` puts the reads into G3 `goggles` (+`endState`)
+  and `watchdog`, never for the previous run's report. Decision (worker): reads only when an offer follows, because
+  their only use is the report and a clean exit must stay instant (R20-S1). Tests
+  `tests/test_end_state_commands_read_only.py` 20 (read-only checker with mutation control `touch x`, getprop keys,
+  phases setup/stream = zero calls, mark and R during the run = zero calls, error exit / no server / no transport
+  / offline = no shell call, budget with a fake 9.5 s adb (fake clock) and a scaled real-clock run, hang = one read,
+  refusal ends the set, filters, run() order main -> reads -> kill-server, clean exit and second copy read nothing,
+  hang/refuse/Ctrl+C/no server leave the stop's lines and run.state identical to a run without reads). NEG OK
+  against 7d89c53 (both files: collection fails; launcher only: the order test fails, the two "reads nothing"
+  controls pass by design). Lane test files (18) 204 passed; launcher tests 96 passed; ruff clean. Not confirmed
+  on goggles: real `get-state` with the server of a stopped run, real outputs of `mount`/`dmesg`/`pidof` under
+  enforcing (agent-map: `getenforce` and `pidof` may read "Permission denied" after the restore; the filters keep
+  that as `<other>`/text), real duration of the 13 reads.
+- [x] d2 fix of review 20 r1 (`C:/dev/ggl-wt/review-20/t3d-d2-review-r1.md`), lead 20:
+  - [x] 1. R1: `end_state(server_running=None)` looks `adb_server_running` up at call time; the d2 tests point
+    `ANDROID_ADB_SERVER_PORT` at a free port (autouse fixture) and unset `ADB_SERVER_SOCKET`; new launcher tests
+    with the real probe blocked and with `no_server`; adversary a2 copied to `tests/test_end_state_adversary_r20.py`.
+    NEG OK against 026a436.
+  - [x] 2. D1 (device-safety rule 2): `getprop ro.product.device` is the first read and is repeated before every
+    other read; any answer but `GOGGLES3_PRODUCT` (`e3t_zv902`, equal to deploy's, tested) ends the set with
+    `skipped: not the goggles of this run` and drops what was read (no `goggles`, no watchdog lines). Tests: other
+    model / partial / empty answer = one getprop only; a device change after 3 identity reads stops there;
+    adversary a1. NEG OK against 026a436 (3 tests). A full set is now 25 shell reads (12 x identity + 13).
+  - [x] 3. D2: `adb_server_running(adb)` is True only for the server this run's bundled adb started: no
+    `ADB_SERVER_SOCKET`, a frozen build whose client `adb.adb` lies in `sys._MEIPASS`, an adb.exe from that folder
+    running (`winpnp`, as `_stop_bundled_adb` sees it), and `host:version` answered on the port (adb host protocol,
+    no client). Then `get-state` and every read go over the adb host protocol (`feedback.WireAdb`:
+    `host-transport-id:<t>:get-state`, `host:transport-id:<t>` + `shell:<cmd>`), so no adb client process runs and
+    nothing can start a server, also when the server dies between the check and a read. A run from source or with
+    the user's adb reads nothing (`skipped: no adb server runs`). Tests `tests/test_end_state_own_server.py` 11 (fake
+    adb server thread on a free port, `subprocess.run`/`Popen` fail the test): reads over the wire = SENT; six
+    not-ours cases read nothing; server dies after the check / during the reads; wire timeout and FAIL; bundled
+    process check. NEG OK against 026a436 (10 of 11 fail). Not verified: the real adb server's answers to
+    `host-transport-id:` and `shell:` (protocol from adb's SERVICES.TXT, not run here); the server version is not
+    compared with the client's (the client is never run; the bundled process holding the port is the identity).
+  - [x] 4. The review's six live checks added to "Live scenario" as items 9-14.
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
 - [ ] review + adversary of d0-d2 (one), review of d3-d4 (one): `SHIP`/`HOLD`
@@ -263,7 +318,23 @@ every 3 s while NVENC encodes: fps and lat p95 in the stats lines with and witho
 anti-cheat in front: `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` on its pid every 3 s; the game must not
 complain (not testable here). 5. R during setup opens Notepad over the console: the stop (Ctrl+C) needs the console
 focused again. 6. S with `SHRAMKO_REPORT_TEST=1` against the deployed site: 415/4xx are final, 408/429/5xx queued
-(R20-N1), once d3 exists.
+(R20-N1), once d3 exists. 7. (review 20 r2, R2-m2 b) During the checked stop (after the first Ctrl+C, before
+BLIND_OK/verdict) a second Ctrl+C: what the console says, and the next start says "The last run had trouble"
+(the stop did not finish; "nothing" was the answer at 6bff368); the goggles still end on the watchdog's own timer.
+d2 adds: 8. In the adb trace of a run with trouble (or an error exit after the receiver ran): the 13 reads appear
+only after the stop verdict line, in `READ_COMMANDS` order, before `kill-server`, all within 30 s; the run log has
+only `report: goggles end state ...`; the preview's G3 has `device` zv902, `wdState` done, the `/vendor` mount line,
+no SD path or volume id. A clean exit shows no reads at all. (Fix r1: the reads go over the adb host protocol, not
+an adb client, and the identity read `getprop ro.product.device` precedes every read: 25 shell requests; see the
+server side, e.g. a server trace, not a client trace. A run from source reads nothing by design: the live check
+needs the built exe.)
+Review 20 d2 r1 adds (`C:/dev/ggl-wt/review-20/t3d-d2-review-r1.md`, "For the live run"): 9. adb trace (server
+side): `host-transport-id:<t>:get-state` + only READ_COMMANDS (with the identity reads), all after the stop's last
+line and before the exit; `tasklist` shows no adb.exe after the window closes. 10. Time from the stop's verdict
+line to the offer (expected <= 33 s); READS_LINE shown once. 11. Preview (R) of group 3: device `e3t_zv902`,
+wdState `done`; no unit serial, SD volume id, MAC or SSID anywhere. 12. Which reads enforcing refuses after a
+clean stop (`dmesg`, `/proc/self/attr/current`): the status word. 13. Ctrl+C during the reads: the offer still
+comes, run.state unchanged. 14. Real `dmesg` size and read time on the goggles.
 
 ## Site and agent side (ADV-19, M8-M10, m4; binding for d3, d4)
 
@@ -300,6 +371,12 @@ signature (server side, after d3 data exist); replies to people quoting report i
 - d1 fix r20 (lead 20): most turns went to locating where the stop verdict text reaches the launcher (deploy
   `report_bridge_left` -> `warn`) and to a KeyboardInterrupt NEG that aborts the pytest session; cheaper: the review
   naming the warn hook, and NEG for Ctrl+C tests run one test id per command. Lane tests 168 passed (15 files).
+- d2 + review 20 r2 smalls (lead 20, about 25 replies): most turns went to reading `run()`/`_run_end`, the stop
+  hooks and the r20 test rig to place the reads and the R2-m2 flags; cheaper: the agent-map naming `FB`, `_run_end`
+  and the r20 `env` fixture as the launcher-end test rig.
+- d2 fix r1 (lead 20, about 30 replies): most turns went to test churn from the identity read changing every
+  expected send list and to two python-heredoc edits that turned `\n` into real newlines; cheaper: a single
+  `SENT` constant in the d2 test file from the start, and Edit instead of heredoc scripts for test text.
 
 ## Wire contract (d1.1)
 

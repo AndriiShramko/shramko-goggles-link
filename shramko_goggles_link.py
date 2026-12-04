@@ -1268,7 +1268,8 @@ def main():
             pass
     log_only(environment_report())
     adb = deploy.Adb(deploy.find_adb())
-    if '--scan-report' in argv:          # read-only SELinux report for volunteers: never writes
+    FB['adb'] = adb                      # d2: read only by goggles_end_state() in run(), after main() returned
+    if '--scan-report' in argv:         # read-only SELinux report for volunteers: never writes
         reach_service_mode(adb)
         deploy.scan_report(adb, log=say)
         say('Nothing was changed on the goggles. Send the lines above and the report file named below.')
@@ -1333,8 +1334,10 @@ def main():
         sender calling on_stop. Does nothing when nothing of ours runs and SELinux was not written."""
         if (deploy.SESSION.get('receiver_started') or deploy.SESSION.get('selinux_wrote')
                 or deploy.SESSION.get('unrestorable')):
+            FB['stop_open'] = True       # R2-m2 (b): a Ctrl+C inside the checked stop leaves it True
             deploy.stop_receiver(adb, log=log_only,                    # RECOVERY reaches the console
                                  warn=lambda text: stop_warn(deploy, text))
+            FB['stop_open'] = False
 
     args.on_stop = stop_once                                             # contract 3
     args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
@@ -1469,7 +1472,8 @@ OFFER_KEYS = 'Keys: 1-5 tick or untick a group, N add a note or an e-mail, S sen
 KEYS_EARLY = 'Keys: 1-4 tick or untick a group, S send, R show it again. The program goes on meanwhile.'
 REPORT_URL = ''          # '' = feedback.ENDPOINT; tests set a local address
 FB = {'phase': 'setup', 'state': None, 'prev': None, 'keys': None, 'sampler': None, 'samples': [], 'report': None,
-      'play360': False, 'receiver_left': False}
+      'play360': False, 'receiver_left': False, 'stop_unfinished': False, 'stop_open': False, 'adb': None,
+      'end_state': None}
 
 
 def set_phase(phase):
@@ -1582,8 +1586,11 @@ def report_build(trigger, log_path, exit_class=''):
         facts = {'displayModes': s['modes'], 'gpuTempMaxC': s['gpu_temp_max_c'], 'gpuLoadMaxPct': s['gpu_load_max_pct']}
         fg = [{'t': '' if x.get('t_s') is None else '%.0f' % x['t_s'], 'exe': x.get('exe') or '',
                'fullscreen': x.get('fullscreen')} for x in samples]
+    es = FB.get('end_state') if exit_class != 'previous run' else None     # d2: this run's reads only
+    goggles = dict(es['goggles'], endState=es['status']) if es else None
     bundle = feedback.collect(log_path, trigger, release=__version__, run_state=FB['state'], prev=FB['prev'], argv=sys.argv[1:],
-                              exit_class=exit_class, timeline=rows, facts=facts, foreground=fg, goggles=None)
+                              exit_class=exit_class, timeline=rows, facts=facts, foreground=fg, goggles=goggles,
+                              watchdog=es['watchdog'] if es else None)
     return feedback.Report(bundle)
 
 
@@ -1689,7 +1696,27 @@ def stop_warn(deploy, text):
     stop verdict (the exact BRIDGE_LEFT / BUTTONS_HELD text the stop passes here), never from a text match."""
     if text in (deploy.BRIDGE_LEFT, deploy.BUTTONS_HELD):
         FB['receiver_left'] = True
+    elif _is_recovery(text):              # R2-m2 (a): a RECOVERY line from the stop: the stop did not finish
+        FB['stop_unfinished'] = True
     say(text)
+
+
+def _is_recovery(text):
+    """True for a line built by deploy's `_recovery` (text + the RECOVERY steps)."""
+    try:
+        import notices
+        tail = notices.RECOVERY or 'Power the goggles off and on.'
+    except Exception:  # noqa: BLE001
+        tail = 'Power the goggles off and on.'
+    return isinstance(text, str) and text.rstrip().endswith(tail.rstrip())
+
+
+def stop_trouble():
+    """run.state reasons from this run's own stop (R20-D1, R2-m2), before any log parsing."""
+    out = ['receiver'] if FB.get('receiver_left') else []
+    if FB.get('stop_unfinished') or FB.get('stop_open'):
+        out.append('stop')
+    return out
 
 
 def trouble_reasons(log_path):
@@ -1718,6 +1745,8 @@ def trouble_reasons(log_path):
         out.append('a step-down failed')
     if FB.get('receiver_left'):
         out.append('the receiver did not end')
+    if FB.get('stop_unfinished') or FB.get('stop_open'):
+        out.append('the stop did not finish')      # R2-m2: neutral, never "the receiver did not end"
     return out
 
 
@@ -1740,6 +1769,29 @@ def _offer_key():
             return ''
         return ch
     return (input() or '\r')[:1]
+
+
+READS_LINE = "Reading the goggles' end state for the report (read-only, at most 30 s)..."
+
+
+def goggles_end_state():
+    """d2: the read-only end-state reads, only when an offer follows (an error exit or a run with trouble).
+    run.state and the stop's lines are final before this; a refusal, a hang or a Ctrl+C here changes neither,
+    it only leaves group 3 without the reads. Only the status word reaches the run log, never a read's text."""
+    adb = FB.get('adb')
+    if adb is None:
+        return
+    import feedback
+    try:
+        es = feedback.end_state(adb, on_begin=lambda: _console(READS_LINE))
+    except KeyboardInterrupt:
+        log_only('report: goggles reads stopped by Ctrl+C', mark=False)
+        return
+    except Exception as e:  # noqa: BLE001
+        log_only('report: goggles reads failed: %s' % type(e).__name__, mark=False)
+        return
+    FB['end_state'] = es
+    log_only('report: goggles end state %s (%d reads)' % (es['status'], len(es['sent'])), mark=False)
 
 
 def report_offer(trigger, line, exit_class):
@@ -1800,7 +1852,7 @@ def run():
     # run.state is final (from the stop's own verdict) before any log parsing; no step waits longer than before.
     for step in (keys_stop,                # d1.3: the key thread ends before any offer or input()
                  lambda: set_phase('ended'),
-                 lambda: feedback_end(code, ['receiver'] if FB.get('receiver_left') else [])):
+                 lambda: feedback_end(code, stop_trouble())):
         try:
             step()
         except KeyboardInterrupt:
@@ -1815,13 +1867,14 @@ def run():
 def _run_end(code):
     """run() after main() and the final run.state: the bundled adb, (b) reasons, the offers. The caller absorbs a
     second Ctrl+C here (R20-S1)."""
-    # d2: goggles end-state reads go here (main thread, after main() returned, before _stop_bundled_adb)
-    _stop_bundled_adb()
     trouble = trouble_reasons(LOG['path']) if LOG['path'] and FB['state'] is not None else []
     if trouble and not code:
         feedback_end(code, trouble)
     offer = (LOG['path'] and FB['state'] is not None and sys.argv[1:2] != ['--bind-winusb']
              and _stdin_is_console())
+    if offer and (code or trouble) and code != SECOND_COPY_RC:
+        goggles_end_state()          # d2: main thread, after main() returned, BEFORE _stop_bundled_adb (ADV-19 B3)
+    _stop_bundled_adb()
     closed = False
     if code == SECOND_COPY_RC and sys.argv[1:2] != ['--bind-winusb']:
         # contract 5: nothing went wrong here; no report hint, nothing to press; an own window closes by itself
