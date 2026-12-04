@@ -68,8 +68,14 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
 - [x] d1a. device-safety adversary read of `feedback.READ_COMMANDS` and when they run (`C:/dev/ggl-wt/review-19/t3d-d1a-adversary.md`: SHIP after the ADV-19 edits in this file)
 - [ ] d1. program side: sanitiser, bundle, timeline, sampler, consent preview, triggers (a), (c), (d), (b) without goggles reads
   (cut in three by the lead of chat 19):
-  - [ ] d1.1 core `orchestrator/feedback.py` (sanitise, bundle and groups, signature, preview file, RunState, send and
-    offline queue) and `tests/test_feedback_*.py`. In progress: part 1 (sanitiser + corpus) committed.
+  - [x] d1.1 core `orchestrator/feedback.py` (sanitise, bundle and groups, signature, preview file, RunState, send and
+    offline queue) and `tests/test_feedback_sanitiser.py` 33, `test_feedback_bundle.py` 10, `test_feedback_send.py`
+    15: 58 passed; ruff clean. Privacy NEG by mutation (16 of 16 fail when the rule is broken: rules 1-7, M7 below
+    home, argv, URL, salt, defaults with G4, foreground into G1, note without G5, preview rewritten in place, sent
+    bytes != preview bytes); `neg_control.py` against bc0724f NEG OK. Corpus: #85 and #87 attachments downloaded to
+    `C:/dev/ggl-wt/untrusted-logs/` (read with `python -I`), names replaced by `Pylvon`/`vorna`, plus this PC's
+    live76b b1 log, in `tests/data/feedback/*.txt` (`.log` is gitignored). Wire contract below. For d1.3: the
+    module imports no launcher, no `msvcrt`, starts no thread on import (tested in a subprocess).
   - [ ] d1.2 `eyepiece-pc/timeline.py`, `orchestrator/foreground.py` (sampler) and their tests
   - [ ] d1.3 launcher wiring: exit offer (a), (b), key thread (c, ADV-19 B1), (d) line, `run.state`, queue flush at start
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
@@ -226,6 +232,33 @@ signature (server side, after d3 data exist); replies to people quoting report i
 - d0 (chat 19, about 30 replies): most turns went to finding the three fake `deadman` / `log_only` rigs that broke
   on the new calls (`test_launcher_131`, `test_launcher_passes_tuning`); a list of launcher test rigs in
   `docs/agent-map.md` would have saved three test runs.
+- d1.1 (chat 19, about 22 replies): most turns went to regex edge cases of the path rules (spaces in folder names,
+  a serial inside a GUID) and a gitignored `.log` corpus; a ready list of path shapes from real logs and test data
+  stored as `.txt` from the start would have saved four replies. Closed ports cost 2 s each on Windows: queue
+  tests fill the queue directly.
+
+## Wire contract (d1.1)
+
+Decided by the d1.1 worker where fb17 leaves a field open; the site handler (d3) follows it, `orchestrator/feedback.py`
+is the reference.
+- `POST https://drony-bydgoszcz.flyreelstudio.eu/api/app-report` (`feedback.ENDPOINT`). Body: UTF-8 JSON, `indent=1`,
+  `ensure_ascii=False`, sent with `Content-Encoding: gzip`; the inflated bytes are the preview file bytes (the
+  SHA-256 the client logs is over them). Headers: `Content-Type: application/json; charset=utf-8`,
+  `User-Agent: ShramkoGogglesLink/<version>`, `Accept: application/json`, `X-Drony-Test: 1` only for tests. No cookie.
+- Top level: `about` (constant text for the reader, the server ignores it), `page` = `goggles-app`, `schema` = 1,
+  `trigger` (error|trouble|user|unclean), `signature` (16 hex), `release`, `message` (never empty, <= 200 chars:
+  the note when there is one, else generated), `problem` (NEW: the sanitised last `Problem:` line, <= 1000, may be
+  empty), `groups` (sorted ints of 1-5), `note` (<= 2000) and `contact` (<= 200): empty unless group 5,
+  `diagnostics` (only the keys of ticked groups).
+- `diagnostics` keys: G1 `run` (NEW key: `{version, build, argv: [masked], exit}`), `runLog`, `prevLog`, `timeline`
+  (rows: dicts or lists of scalars), `events` (lines); G2 `pc` (`{lines: [...], <facts>}`), `usb` (lines); G3
+  `goggles` (`{model, firmware, ...d2}`), `watchdog` (<= 200 lines), `refusal` (<= 100 lines); G4 `foreground`
+  (`[{t, exe, fullscreen}]`, <= 100, exe matches `[A-Za-z0-9._ -]{1,64}\.exe` or is `<other>`).
+- Signature recompute: `sha256("gl1|" + trigger + "|" + norm(problem)).hexdigest()[:16]`, `norm`: lower case,
+  `h:[0-9a-f]{8}` -> `h:`, `<user>`/`<host>` -> `<x>`, every digit run -> `0`, whitespace collapsed and stripped.
+- Answer: 2xx JSON `{"id": "<[A-Za-z0-9-]{4,40}>", "deleteKey": "..."}`; a 2xx without a valid `id` counts as not
+  delivered (queued: captive portals). 429 queued; 400 and 413 never retried; 5xx and network trouble queued. A queued
+  item keeps its exact bytes and its test header.
 
 ## Lead decisions (2026-12-04, lead chat 19) on the adversary read `C:/dev/ggl-wt/review-19/t3d-d1a-adversary.md`
 

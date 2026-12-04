@@ -762,7 +762,7 @@ def queue_flush(*, release: str, url: str = ENDPOINT, base: Path | None = None, 
     results = []
     try:
         items = sorted(queue_dir(base).glob('q-*.json'))
-    except OSError:
+    except Exception:
         return results
     for i, p in enumerate(items):
         try:
