@@ -63,8 +63,22 @@ Worktree `C:/dev/ggl-wt/gui-b`, branch `gui-b` from `origin/train-gui` d9f7d62.
   "identified as a DJI Goggles 2 / Goggles Integra by its USB layout". N3 and other named models keep the 1.4.0
   text. Launcher edit by the lead's B0 instruction. Tests `tests/test_gui_bridge_gate.py` (B0 part, 5 tests), NEG
   OK on origin/train-gui; launcher/bridge/n3 tests 362 passed.
-- [ ] B0 build into `U:/Temp/goggles-video/gui-b/build/` + `--selfcheck` of the built exe (bridge line PASS).
+- [x] B0 build from 5d28b53: `U:/Temp/goggles-video/gui-b/build/dist/ShramkoGogglesLink-Setup-1.5.0.exe`,
+  59488285 bytes, SHA-256 `b98fb6971d9193b9290fe688d7cc25e2cd87d36a03e3a8632ce3d616fa3703f0`. Build Python
+  `venv313-build` (PyInstaller 6.22.3, no pywebview: `--gui` left out, console path only), env
+  `SHRAMKO_FFMPEG=C:/dev/shramko-goggles-link/installer-out/dist/ShramkoGogglesLink/_internal/ffmpeg.exe` (Gyan 9.1
+  essentials, sha256 ed8f66cb…, `h264_nvenc` + `ddagrab` checked on that file), `SHRAMKO_GOGGLES_BRIDGE=
+  C:/dev/ggl-wt/integra-live/_upstream/goggles-bridge` (HEAD f153064 = PINNED_COMMIT, clean), adb from
+  `C:/dev/_tools/platform-tools`; `python -m PyInstaller --noconfirm --clean --distpath <build>/dist --workpath
+  <build>/work packaging/ShramkoGogglesLink-Setup.spec`, 36 s, log `build/build.log`.
+- [x] `--selfcheck --experimental-bridge` of the built exe (Integra `e3t-5VPDKCA00399NQ` plugged, not opened):
+  `PASS  goggles-bridge in this build: 21 files match the manifest of f153064`, bundled ffmpeg PASS
+  (h264_nvenc), `PASS  DJI driver 5.0.0.7 on MI_04`, `selfcheck: PASS`, rc 0 (`build/selfcheck-bridge.txt`).
+  Plain `--selfcheck`: `UNSUPPORTED MODEL`, rc 1, as pinned (`build/selfcheck-plain.txt`).
 - [ ] B0 done-test (lead): live run of the built exe with `--experimental-bridge` on the Integra.
+- Open for the lead (not changed, tests pin it): the plain `--selfcheck` FOUND line for a Goggles 2 / Integra still
+  says "this version works with DJI Goggles 3 only" (`test_int_pr73_order.FOUND_G2`, `test_bridge_launcher:183`
+  pin the no-flag selfcheck as 1.3.1); pointing it at the path too needs the lead's call.
 - [ ] B1 device table, [ ] B2 Watch DeoVR 360, [ ] B3 Goggles 2 / Integra button, [ ] B4 N3 report — only after
   the lead resumes this lane.
 
@@ -73,3 +87,6 @@ Not changed on purpose: `refuse_service_mode` (an Integra that answers the ident
 `--experimental-bridge` would mislead.
 
 ## Cost notes
+- B0 (lane B worker 1): most turns went to finding that B0's code was already on train-gui (39708ec) and that the
+  real Integra's bus name has no model (`e3t-<serial>`), which forced a second text pass and rebuild. Cheaper: the
+  lane plan should say "B0 code landed in t4-c b3; left = build + selfcheck + text" and quote the real bus name.
