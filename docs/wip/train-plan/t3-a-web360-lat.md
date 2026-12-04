@@ -174,10 +174,17 @@ No number, no warning heading. Off only by a constant the lead sets after a came
 ## Status
 - [x] Plan written (code read at `db77e2d`); reworked after the adversary (chat 20), lead decisions recorded
 - [ ] L1 measurement: stamps, FS_LEFT, latprobe fake NVENC 30/60/100, pose log, pose step + LED, GoPro analysis
-- [ ] L2 pump on every new pose (event, no gate < 200 Hz, perf_counter, evaluates off the pump), YouTube line
+- [x] L2 pump on every new pose (event, no gate < 200 Hz, perf_counter, evaluates off the pump), YouTube line:
+  `49d29c6`, `7301534`; fake 100 Hz: 100.0/s, age p95 <= 0.15 ms (3.13, 3.11; coarse and fine), NEG `db77e2d`
+  64.0 / 88.4-88.7 per s, age p95 9.6-10.0. Not confirmed on goggles; live: status `pose 98-100 Hz`
 - [ ] L2b splitter without the next-AUD wait (fake-receiver tests); L5 display mode 60 Hz, capture before/restart on switch, restore incl. kill and foreign mode; L6 capture 100 until L2b, FreshQueue clock
 - [ ] L3 prediction (soft band, offline on the pose log); L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
+
+## Requests
+- To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
+  15.625 ms on 3.11): move its pose clock and age to `stats['pose_pt']` (perf_counter) and wait on
+  `stats['pose_event']` / `stats['pose_seq']` (set by `reader_loop` since L2) instead of polling `pose_t`.
 
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
@@ -188,3 +195,5 @@ No number, no warning heading. Off only by a constant the lead sets after a came
 - Planning: ~24 replies, most on code slices; cheaper: agent-map row "web360 pose path"; write short first.
 - Rework (chat 20): ~8 replies; the adversary's exact change lines made it cheap; most went to merging them into one
   file under 190 lines. Cheaper: adversary findings keyed to stage names, not plan line numbers.
+- L2 (chat 20): ~30 replies; most on waiting for the 3.5-min browser suite and on neg_control printing only the
+  last failure (one run per clock). Cheaper: assertion messages carrying the number from the start.
