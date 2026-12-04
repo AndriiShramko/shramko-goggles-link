@@ -1,0 +1,13 @@
+{
+  "comment": "train GUI lead contract: screen id -> fragment file (in gui/ui/screens/) -> owning lane. A screen is one self-contained file (its own <style> and <script type=module>). Adding a screen is a lead change.",
+  "screens": [
+    {"id": "home",     "label": "Home",              "file": "screens/home.html",        "lane": "A"},
+    {"id": "picture",  "label": "Picture",           "file": "screens/picture.html",     "lane": "A"},
+    {"id": "goggles",  "label": "Goggles",           "file": "screens/goggles.html",     "lane": "B"},
+    {"id": "video360", "label": "360 video",         "file": "screens/video360.html",    "lane": "B"},
+    {"id": "diag",     "label": "Diagnostics",       "file": "screens/diagnostics.html", "lane": "A"},
+    {"id": "report",   "label": "Report a problem",  "file": "screens/report.html",      "lane": "C"},
+    {"id": "faq",      "label": "FAQ",               "file": "screens/faq.html",         "lane": "A"},
+    {"id": "about",    "label": "About",             "file": "screens/about.html",       "lane": "A"}
+  ]
+}

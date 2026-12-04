@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+<title>Shramko Goggles Link</title>
+<!--
+  train GUI lead contract file (frozen). The app shell only: theme tokens, navigation, one empty <section> per
+  screen of manifest.json, the screen loader and the event bus. Screens live in screens/<file>.html (one file per
+  screen, owned by one lane, see manifest.json). No screen markup here. Design: review-24/ui-mockup.html.
+
+  Contract for a screen fragment: plain HTML + its own <style> (selectors prefixed with #scr-<id>) + <script>.
+  Its script talks to Python only through window.pywebview.api.<namespace>.<method>() (gui/jsapi.py) and listens
+  with ggl.on(event, fn) to the events in gui/jsapi.EVENTS. Navigation: ggl.go('<screen id>').
+-->
+<style>
+  :root{
+    --bg:#0e1116; --panel:#171b22; --panel2:#1e242d; --line:#2a313c;
+    --txt:#e6eaf0; --muted:#9aa4b2; --accent:#4f9cff; --accent2:#2f7be0;
+    --good:#43c590; --warn:#f2c14e; --bad:#ff6b6b; --chip:#232a34;
+    --radius:14px; --gap:16px;
+  }
+  @media (prefers-color-scheme: light){
+    :root.follow-system{--bg:#f5f7fa;--panel:#fff;--panel2:#eef1f5;--line:#d9dee6;--txt:#141a22;--muted:#5b6573;--chip:#e7ebf1}
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--txt);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+  .app{display:flex;min-height:100vh}
+  nav.side{width:216px;flex:0 0 216px;background:var(--panel);border-right:1px solid var(--line);
+    padding:18px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+  .brand .dot{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--accent),#7b5cff)}
+  .brand b{font-size:15px}
+  .brand small{display:block;color:var(--muted);font-size:11px;font-weight:400}
+  .navbtn{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;color:var(--muted);
+    cursor:pointer;border:0;background:none;width:100%;text-align:left;font-size:14px}
+  .navbtn:hover{background:var(--panel2);color:var(--txt)}
+  .navbtn.on{background:var(--accent2);color:#fff}
+  .spacer{flex:1}
+  #statuspill{margin:8px;padding:10px 12px;border-radius:10px;background:var(--panel2);font-size:12px;color:var(--muted)}
+  main{flex:1;min-width:0;padding:26px 30px 60px;max-width:960px}
+  section.screen{display:none}
+  section.screen.on{display:block}
+  .missing{color:var(--muted);padding:40px 0}
+  .mobtop{display:none}
+  @media(max-width:720px){
+    nav.side{display:none}
+    .mobtop{display:flex;position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);
+      padding:10px 14px;gap:8px;overflow-x:auto}
+    .mobtop .navbtn{width:auto;white-space:nowrap}
+    main{padding:16px}
+    .app{flex-direction:column}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side" id="side">
+    <div class="brand"><span class="dot"></span><span><b>Goggles Link</b><small>by Shramko</small></span></div>
+    <button class="navbtn" data-nav="home">Home</button>
+    <button class="navbtn" data-nav="picture">Picture</button>
+    <button class="navbtn" data-nav="goggles">Goggles</button>
+    <button class="navbtn" data-nav="video360">360 video</button>
+    <button class="navbtn" data-nav="diag">Diagnostics</button>
+    <button class="navbtn" data-nav="report">Report a problem</button>
+    <button class="navbtn" data-nav="faq">FAQ</button>
+    <button class="navbtn" data-nav="about">About</button>
+    <div class="spacer"></div>
+    <div id="statuspill">Status: starting</div>
+  </nav>
+  <div style="flex:1;min-width:0">
+    <div class="mobtop" id="mobtop"></div>
+    <main>
+      <section class="screen" id="scr-home" data-screen="home"></section>
+      <section class="screen" id="scr-picture" data-screen="picture"></section>
+      <section class="screen" id="scr-goggles" data-screen="goggles"></section>
+      <section class="screen" id="scr-video360" data-screen="video360"></section>
+      <section class="screen" id="scr-diag" data-screen="diag"></section>
+      <section class="screen" id="scr-report" data-screen="report"></section>
+      <section class="screen" id="scr-faq" data-screen="faq"></section>
+      <section class="screen" id="scr-about" data-screen="about"></section>
+    </main>
+  </div>
+</div>
+<script>
+(function(){
+  'use strict';
+  const handlers = {};
+  const ggl = window.ggl = {
+    // Python -> JS: the host calls ggl.emit(name, payload) for the events of gui/jsapi.EVENTS.
+    emit(name, payload){ (handlers[name] || []).forEach(fn => { try { fn(payload); } catch (e) { console.error(e); } }); },
+    on(name, fn){ (handlers[name] = handlers[name] || []).push(fn); },
+    go(id){
+      document.querySelectorAll('section.screen').forEach(s => s.classList.toggle('on', s.dataset.screen === id));
+      document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === id));
+      window.scrollTo(0, 0);
+    },
+    // Resolves when pywebview injected window.pywebview.api (or at once in the token-browser fallback, where the
+    // host injects the same object before this script runs).
+    ready: new Promise(res => {
+      if (window.pywebview && window.pywebview.api) return res(window.pywebview.api);
+      window.addEventListener('pywebviewready', () => res(window.pywebview.api), {once: true});
+    }),
+  };
+  const mob = document.getElementById('mobtop');
+  document.querySelectorAll('#side [data-nav]').forEach(b => {
+    const m = b.cloneNode(true); mob.appendChild(m);
+  });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-nav]'); if (b) ggl.go(b.dataset.nav);
+  });
+  ggl.on('status', p => { document.getElementById('statuspill').textContent = 'Status: ' + (p && p.text || p && p.state || ''); });
+
+  // Screen loader: each fragment from manifest.json goes into its section; its <script> elements are re-created so
+  // they run. A missing fragment leaves a calm line (a lane has not landed yet).
+  async function loadScreens(){
+    let manifest;
+    try { manifest = await (await fetch('manifest.json')).json(); } catch (e) { manifest = {screens: []}; }
+    for (const s of manifest.screens) {
+      const sec = document.getElementById('scr-' + s.id);
+      if (!sec) continue;
+      try {
+        const r = await fetch(s.file);
+        if (!r.ok) throw new Error(String(r.status));
+        sec.innerHTML = await r.text();
+        sec.querySelectorAll('script').forEach(old => {
+          const n = document.createElement('script');
+          for (const a of old.attributes) n.setAttribute(a.name, a.value);
+          n.textContent = old.textContent; old.replaceWith(n);
+        });
+      } catch (e) {
+        const p = document.createElement('p'); p.className = 'missing';
+        p.textContent = s.label + ': not in this build yet.'; sec.replaceChildren(p);
+      }
+    }
+  }
+  loadScreens().then(() => ggl.go('home'));
+})();
+</script>
+</body>
+</html>

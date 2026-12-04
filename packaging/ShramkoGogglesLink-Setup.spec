@@ -49,7 +49,17 @@ hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr3
 # web360: lane t3-a stage 4; the sender imports web360.session and web360.browser with --web360
 hiddenimports += ['web360', 'web360.session', 'web360.sites', 'web360.proof', 'web360.browser', 'web360.cdp_ws',
                   'web360.display', 'web360.posestep', 'web360.predict']
+# train GUI contract: the window package (gui/ at the repo root; --gui imports it lazily). Lane A adds its modules
+# here through a request to the lead (gui.host, gui.stream, gui.home, gui.settings; lane B gui.goggles; C gui.report).
+hiddenimports += ['gui', 'gui.jsapi']
 hiddenimports += collect_submodules('usb')
+# train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
+# Without it the build goes on and --gui says the window is not in this build.
+try:
+    import webview as _webview  # noqa: F401
+    hiddenimports += collect_submodules('webview')
+except ImportError:
+    print('NOTE: pywebview is not installed in the build Python: the window (--gui) is left out of this build')
 # moderngl picks its GL context backend (glcontext.wgl) by name at run time: collect both packages whole.
 # Build environment: pip install moderngl (brings glcontext); licences in packaging/licenses/ (MIT).
 hiddenimports += collect_submodules('moderngl') + collect_submodules('glcontext')
@@ -97,7 +107,8 @@ a = Analysis(
         (os.path.join(ADB_DIR, 'AdbWinUsbApi.dll'), '.'),
     ],
     datas=[(os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
-           (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')] + BRIDGE_DATAS,
+           (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses'),
+           (os.path.join(ROOT, 'gui', 'ui'), 'gui/ui')] + BRIDGE_DATAS,   # train GUI: shell.html, manifest, screens
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

@@ -169,7 +169,9 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--no-update-check',             # 1.3.1 contract 6: read by update_notice.at_start (lane d)
          '--goggles-buttons',             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
          '--experimental-bridge',         # t4-a: Goggles 2 / Integra path (orchestrator/bridge_goggles2.py), off by default
-         '--list-monitors', '--tune-full', '--tuning-json'}   # T2 contract 9: passed on to the sender as they are
+         '--list-monitors', '--tune-full', '--tuning-json',   # T2 contract 9: passed on to the sender as they are
+         '--gui', '--cli'}                # train GUI contract: --gui opens the window (opt-in), --cli = the console (default)
+GUI_FLAG, CLI_FLAG = '--gui', '--cli'
 BUTTONS_FLAG = '--goggles-buttons'
 BRIDGE_FLAG = '--experimental-bridge'    # = device_profiles.BRIDGE_FLAG
 TUNING_FLAGS = ('--list-monitors', '--tune-full', '--tuning-json')
@@ -556,6 +558,8 @@ def usage():
             '  --web360-hook=off         DeoVR: use the site\'s own gyroscope setting instead\n'
             '  --web360-display=keep     360 site: never change the monitor mode\n'
             '  --web360-predict-ms=0     360 site: send the raw head pose (no prediction)\n'
+            '  --gui                     open the program window instead of the console (in development)\n'
+            '  --cli                     the console version (the default)\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -1411,6 +1415,11 @@ def main():
     if '--help' in argv or '-h' in argv:
         say(usage())
         return
+    if GUI_FLAG in argv:                 # train GUI contract: the window is opt-in; no flag or --cli = the console as before
+        if CLI_FLAG in argv:
+            raise SystemExit('--gui and --cli cannot be combined: nothing was started')
+        import gui
+        raise SystemExit(gui.launch([a for a in argv if a != GUI_FLAG]))   # before the log, guard, USB, adb
     import notices
     if '--about' in argv:
         say(notice(notices.ABOUT) or f'Shramko Goggles Link {__version__}, AGPL-3.0-or-later. Source: {ISSUES[:-7]}')
