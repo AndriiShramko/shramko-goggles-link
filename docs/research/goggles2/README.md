@@ -8,7 +8,7 @@ Experimental. Not in the installer, not in the launcher (`shramko_goggles_link.p
 
 - The goggles take a PC picture in their own menu **More > DJI Virtual Flight** over the vendor USB interface MI_04 (`2ca3:0020`). Stock firmware, no root, no service mode, nothing written to the goggles.
 - Protocol, session and encoder settings: [goggles-bridge](https://github.com/Ammaar-Alam/goggles-bridge) (GPL-3.0) at the pinned commit `b307f4d`, used as a dependency. Handshake heartbeat `00/00`, identity `00/ff`, simulator mode `0b/1a`, video `0b/53`.
-- Added here: one `2ca3:0020` device at a time (Goggles 3 shares that id), identity must be `E3T ZV900` / `E3T ZV901` before the simulator command (goggles-bridge's session refuses anything else), a 56 000-byte frame guard on every OS (goggles-bridge applies it to Windows captures only), check of the pinned goggles-bridge commit, plain messages and a log file.
+- Added here: one `2ca3:0020` device at a time (Goggles 3 shares that id), identity must be `E3T ZV900` / `E3T ZV901` before the simulator command (goggles-bridge's session refuses anything else), an optional 56 000-byte frame guard that drops a frame and resumes at the next keyframe without leaving the session (default on except macOS, see live test 2), check of the pinned goggles-bridge commit, plain messages and a log file.
 
 ## Run it (from source)
 
@@ -37,16 +37,19 @@ python orchestrator/bridge_goggles2.py       # then on the goggles: More > DJI V
 
 Not measured: latency, a reopen of Virtual Flight, a 5 s cable pull. No GoPro at the eyepiece.
 
-### What changed since that run (needs live test 2)
+## Live test 2: same Mac and goggles, this branch (2026-12-04)
 
-- USB now goes through goggles-bridge's own `ControlUsb` (libusb-1.0 on macOS), not the fork's `goggles_usb`.
-- The 56 000-byte frame guard is **on by default**. With the 333 KB frames above, the guard would refuse frames and stop after three in 10 s with a bitrate hint. `--no-frame-guard` reproduces live test 1.
+- libusb from the `libusb-package` wheel (no Homebrew). One `2ca3:0020` device seen. Identity `E3T ZV900 AC Dec 24 2024|12:34:04`. Virtual Flight closed at first: the message to open it came, then simulator mode was acknowledged.
+- ScreenCaptureKit + VideoToolbox, 100 fps, 20 Mbps. **First keyframes 105 KB and 126 KB** (two runs).
+- With the 56 000-byte guard as first written (refuse the frame, drop the session, reconnect), the reconnect sent `0b/1a` again and the goggles answered **`0b/1a` rejected, `d6`**; the run ended. A session must not be rebuilt to recover from one frame.
+- Changed after this run: an oversize frame is dropped inside the session and the stream resumes at the next keyframe that fits (no reconnect). The guard is **off by default on macOS** (`--frame-guard` turns it on), on by default elsewhere. With VideoToolbox keyframes of 105 to 333 KB, a 56 KB guard on a Mac only stops the picture; live test 1 showed such frames without a freeze on firmware 01.11.
 
 ### Open questions for the lead
 
-1. Frame limit on macOS: live test 1 showed 333 KB frames on Goggles 2 fw 01.11 without a freeze. Keep 56 000 bytes on every OS, or a Mac-specific limit after more live runs?
+1. Frame limit on macOS: live tests 1 and 2 show VideoToolbox keyframes of 105 to 333 KB; test 1 displayed them on Goggles 2 fw 01.11 without a freeze. Is the ~65 KB freeze a Windows-driver write effect or the goggles' decoder? Until known, the guard is off by default on macOS only.
+3. A second `0b/1a` in the same power cycle after a dropped session got `d6`. Does goggles-bridge's reconnect after a cable pull hit the same answer, or does the cable pull reset the goggles' side?
 2. Device-safety rule 2 (identity `00/ff` only before identification): goggles-bridge sends heartbeats first and asks identity after a heartbeat reply. This path keeps upstream's order (N1 in the T4-C plan is still open). A Goggles 3 that is alone on USB gets heartbeats and one identity request, then the run ends.
 
 ## Live test 2 (to do)
 
-Owner scenario, both with and without `--no-frame-guard`: power on, `--selfcheck`, open More > DJI Virtual Flight, 60 s picture, reopen Virtual Flight once, pull the cable for 5 s and plug it back, note the largest frame and any freeze. Integra: same, if one is at hand.
+Owner scenario on macOS (default, guard off): power on, `--selfcheck`, open More > DJI Virtual Flight, 60 s picture, reopen Virtual Flight once, pull the cable for 5 s and plug it back, note the largest frame and any freeze. Integra: same, if one is at hand.

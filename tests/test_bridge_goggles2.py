@@ -76,12 +76,18 @@ def test_guard_counts_video_bytes_and_ignores_control():
 
 
 @needs_bridge
-def test_guard_refuses_big_frame_and_stops_after_three(monkeypatch):
+def test_guard_drops_big_frame_resyncs_on_keyframe_and_stops_after_three():
     control, _e, _s, usb_transport = bridge.load()
     from goggles_bridge.pc_video import PcVideoPacketizer
     seq = iter(range(1, 100_000))
-    big = b''.join(PcVideoPacketizer().packetize(b'\x00' * 60_000, lambda: next(seq)))
-    small = b''.join(PcVideoPacketizer().packetize(b'\x00' * 1000, lambda: next(seq)))
+
+    def wire(frame):
+        return b''.join(PcVideoPacketizer().packetize(frame, lambda: next(seq)))
+    idr = b'\0\0\0\1\x65'
+    p_frame = b'\0\0\0\1\x41'
+    big = wire(idr + b'\x88' * 60_000)
+    small_p = wire(p_frame + b'\x88' * 1000)
+    small_idr = wire(idr + b'\x88' * 1000)
 
     class Inner:
         written = []
@@ -92,17 +98,27 @@ def test_guard_refuses_big_frame_and_stops_after_three(monkeypatch):
     inner = Inner()
     bridge.GuardedTransport.history = []
     t = bridge.GuardedTransport(inner, control, usb_transport, clock=lambda: 100.0)
-    t.write(small)
-    for _ in range(2):
-        with pytest.raises(usb_transport.UsbTransportError):
-            t.write(big)
+    t.write(small_p)
+    t.write(big)                    # dropped, session kept (no exception)
+    t.write(small_p)                # dropped: references the missing frame
+    t.write(small_idr)              # sent: a keyframe that fits
+    t.write(small_p)
+    hb = control.heartbeat(1).serialize()
+    t.write(hb)                     # control packets always pass
+    assert inner.written == [small_p, small_idr, small_p, hb]
+    t.write(big)
     with pytest.raises(RuntimeError) as e:
         t.write(big)
     assert not isinstance(e.value, usb_transport.UsbTransportError)
-    assert inner.written == [small]
     off = bridge.GuardedTransport(inner, control, usb_transport, limit=None)
     off.write(big)
-    assert inner.written == [small, big]
+    assert inner.written[-1] == big
+
+
+def test_frame_guard_default_by_platform(monkeypatch):
+    assert bridge.parse_args([]).frame_guard is (not bridge.MAC)
+    assert bridge.parse_args(['--frame-guard']).frame_guard is True
+    assert bridge.parse_args(['--no-frame-guard']).frame_guard is False
 
 
 @needs_bridge

@@ -182,8 +182,8 @@ def main():
     g = FakeGoggles()
     text, err = simulate(g, [BIG_IDR], mac_settings(), 20)
     ok &= check('oversize frames never sent on macOS settings', g.video_packets == 0)
-    ok &= check('stopped with a bitrate hint after repeated oversize frames',
-                err is not None and 'lower --bitrate' in str(err) and 'not sent' in text)
+    ok &= check('stopped with a bitrate hint after repeated oversize frames, no simulator re-entry',
+                err is not None and 'lower' in str(err) and 'not sent' in text and g.sim_requests == 1)
     print('simulate_goggles2: %s' % ('PASS' if ok else 'FAIL'))
     return 0 if ok else 1
 

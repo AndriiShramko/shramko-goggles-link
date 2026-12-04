@@ -154,21 +154,27 @@ def check_one_device(devices):
                       '  Unplug the other DJI device and start again. Nothing was sent.' % len(devices))
 
 
-def video_frame_bytes(data, control):
-    """H.264 bytes in one write when it carries only video packets (0b/53), else None."""
+def video_frame(data, control):
+    """The H.264 access unit in one write when it carries only video packets (0b/53), else None."""
     packets = control.V1Stream().feed(data)
     if not packets or any(p.command != VIDEO_CMD for p in packets):
         return None
-    return sum(max(0, len(p.payload) - VIDEO_HEADER_SIZE) for p in packets)
+    return b''.join(p.payload[VIDEO_HEADER_SIZE:] for p in packets)
+
+
+def video_frame_bytes(data, control):
+    """H.264 bytes in one write when it carries only video packets (0b/53), else None."""
+    frame = video_frame(data, control)
+    return None if frame is None else len(frame)
 
 
 class GuardedTransport:
     """goggles-bridge transport with a frame-size guard on every OS.
 
-    goggles-bridge writes each encoded frame as one write. A frame over MAX_FRAME_BYTES is not
-    sent: the write raises a UsbTransportError, the engine drops the session and reconnects, and
-    the new encoder starts with a keyframe (no resync on a half-sent stream). OVERSIZE_LIMIT such
-    frames within OVERSIZE_WINDOW_S stop the run with a plain message.
+    goggles-bridge writes each encoded frame as one write. A frame over the limit is not sent, and
+    the frames after it are dropped until a keyframe that fits (later frames reference the dropped
+    one). The session is kept: live, a reconnect made Goggles 2 reject simulator mode (0b/1a: d6).
+    OVERSIZE_LIMIT such frames within OVERSIZE_WINDOW_S stop the run with a plain message.
     """
     history = []                    # times of refused frames, shared across reconnects
 
@@ -176,6 +182,7 @@ class GuardedTransport:
                  limit=MAX_FRAME_BYTES):
         self.inner = inner
         self.limit = limit
+        self.resync = False
         self.control = control
         self.errors = usb_transport
         self.clock = clock
@@ -185,17 +192,23 @@ class GuardedTransport:
         return self.inner.read(*a, **k)
 
     def write(self, data):
-        size = video_frame_bytes(data, self.control) if self.limit else None
-        if size is not None and size > self.limit:
-            now = self.clock()
-            GuardedTransport.history = [t for t in GuardedTransport.history if now - t < OVERSIZE_WINDOW_S]
-            GuardedTransport.history.append(now)
-            self.on_oversize(size)
-            if len(GuardedTransport.history) >= OVERSIZE_LIMIT:
-                raise RuntimeError('Encoded frames repeatedly exceed %d bytes (the goggles freeze above about '
-                                   '65 KB). Start again with a lower --bitrate.' % MAX_FRAME_BYTES)
-            raise self.errors.UsbTransportError('frame of %d bytes not sent (limit %d); restarting the '
-                                                'picture from a keyframe' % (size, MAX_FRAME_BYTES))
+        frame = video_frame(data, self.control) if self.limit else None
+        if frame is not None:
+            if len(frame) > self.limit:
+                now = self.clock()
+                GuardedTransport.history = [t for t in GuardedTransport.history if now - t < OVERSIZE_WINDOW_S]
+                GuardedTransport.history.append(now)
+                self.on_oversize(len(frame))
+                if len(GuardedTransport.history) >= OVERSIZE_LIMIT:
+                    raise RuntimeError('Encoded frames repeatedly exceed %d bytes. Start again with a lower '
+                                       '--bitrate, or with --no-frame-guard.' % self.limit)
+                self.resync = True
+                return None
+            if self.resync:
+                from goggles_bridge.annexb import is_idr
+                if not is_idr(frame):
+                    return None
+                self.resync = False
         return self.inner.write(data)
 
     def close(self):
@@ -357,7 +370,7 @@ def run(settings, log_dir, say, status, log_only, seconds=0, transport_factory=N
             log_only('bridge %s: %s' % (ev, {k: v for k, v in row.items() if k != 'event'}))
 
     def oversize(n):
-        say('A frame of %d KB was not sent (limit %d KB); the picture restarts from a keyframe.'
+        say('A frame of %d KB was not sent (limit %d KB); the picture goes on from the next keyframe.'
             % (n // 1000, MAX_FRAME_BYTES // 1000))
 
     def make_transport(dll):
@@ -412,9 +425,12 @@ def parse_args(argv):
     ap.add_argument('--encoder', default=None, help='nvenc | amf (Windows)')
     ap.add_argument('--ffmpeg', default=None, help='path to ffmpeg')
     ap.add_argument('--seconds', type=int, default=0, help='stop after this many seconds (0 = until Ctrl+C)')
-    ap.add_argument('--no-frame-guard', action='store_true',
-                    help='send frames over 56 000 bytes too (as in the first live Mac test, see '
-                         'docs/research/goggles2/); goggles-bridge reports freezes above about 65 KB')
+    guard = ap.add_mutually_exclusive_group()
+    guard.add_argument('--frame-guard', dest='frame_guard', action='store_true', default=not MAC,
+                       help='do not send frames over 56 000 bytes (default on Windows / Linux; on macOS '
+                            'VideoToolbox keyframes are 105-333 KB and Goggles 2 fw 01.11 showed them)')
+    guard.add_argument('--no-frame-guard', dest='frame_guard', action='store_false',
+                       help='send every frame (default on macOS)')
     ap.add_argument('--selfcheck', action='store_true',
                     help='show what is on USB and which encoder works; sends nothing to the goggles')
     return ap.parse_args(argv)
@@ -448,9 +464,10 @@ def main(argv=None):
         if args.selfcheck:
             say('Encoder check OK (%s). Selfcheck sends nothing to the goggles.' % settings.capture)
             return 0
-        if args.no_frame_guard:
-            say('Frame guard off (--no-frame-guard): if the goggles freeze or go black, switch them off and on.')
-        run(settings, log_dir, say, status, log_only, seconds=args.seconds, frame_guard=not args.no_frame_guard)
+        if not args.frame_guard:
+            say('Frame guard off: frames over 56 KB are sent. If the goggles freeze or go black, switch them '
+                'off and on.')
+        run(settings, log_dir, say, status, log_only, seconds=args.seconds, frame_guard=args.frame_guard)
         return 0
     except (BridgeMissing, NoPipeline, Refused) as e:
         say(str(e))
