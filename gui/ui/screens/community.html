@@ -16,6 +16,10 @@
   #scr-community .rows li{display:flex;gap:12px;align-items:center}
   #scr-community .rows .body{flex:1;min-width:0}
   #scr-community .rows .what{color:var(--muted);font-size:13px;margin-top:2px}
+  #scr-community .rows li.week{align-items:flex-start}
+  #scr-community .rows .item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+  #scr-community .rows .item .what{margin-top:0;flex:1;min-width:0}
+  #scr-community .rows .item .date{flex:0 0 auto}
   #scr-community .date{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;flex:0 0 78px}
   #scr-community .av{width:34px;height:34px;flex:0 0 34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
     color:#fff;font-weight:700;font-size:13px}
@@ -48,9 +52,9 @@
 <div class="msg" id="c-msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#error"/></svg><span></span></div>
 
 <div class="card">
-  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span>On the honor board now</span></h3>
+  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span>Honor board of the week</span></h3>
   <ol class="rows" id="c-board"></ol>
-  <div class="note" id="c-board-empty" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Nothing here yet: be the first.</span></div>
+  <div class="note" id="c-board-empty" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Nobody yet this week: be the first.</span></div>
 </div>
 
 <div class="card">
@@ -122,13 +126,19 @@
     links = Object.assign({}, r.links || {}, a.url ? {author: a.url} : {});
     document.querySelectorAll('#scr-community [data-link]').forEach(b => { b.disabled = !links[b.dataset.link]; });
 
+    // the honor board of the week: one row per person, what they did this week (newest first), no ranks
     const board = $('c-board'); board.replaceChildren();
-    (r.board || []).forEach(e => {
-      const li = el('li'); li.appendChild(el('span', 'date', e.date));
-      const body = el('div', 'body'); body.appendChild(el('b', null, e.name)); body.appendChild(document.createTextNode(' '));
-      body.appendChild(badge(e.kind)); body.appendChild(el('div', 'what', e.what)); li.appendChild(body);
-      if (e.link) li.appendChild(linkBtn(e.link, 'Open'));
-      board.appendChild(li);
+    (r.board || []).forEach(p => {
+      const li = el('li', 'week'); li.appendChild(el('span', 'date', p.date));
+      const body = el('div', 'body'); body.appendChild(el('b', null, p.name));
+      (p.items || []).forEach(e => {
+        const row = el('div', 'item'); row.appendChild(badge(e.kind));
+        row.appendChild(el('span', 'what', e.what));
+        if (e.date !== p.date) row.appendChild(el('span', 'date', e.date));
+        if (e.link) row.appendChild(linkBtn(e.link, 'Open: ' + e.what, true));
+        body.appendChild(row);
+      });
+      li.appendChild(body); board.appendChild(li);
     });
     $('c-board-empty').hidden = !!board.childElementCount;
 

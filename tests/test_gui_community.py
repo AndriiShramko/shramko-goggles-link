@@ -231,13 +231,14 @@ def test_join_screen_only_report():
 
 # ---- what the screen gets: board, everyone, steps -----------------------------------------------------------------
 
-def test_the_board_is_newest_first_up_to_8_and_everyone_is_alphabetical_with_steps():
+def test_the_board_is_this_weeks_people_and_everyone_is_alphabetical_with_steps():
     people = [person('zed', 'zed', '2026-11-01'), person('Bob', 'Bob', '2026-12-03', n=3),
               person('alice', 'alice', '2026-12-03', n=10), person('carol', 'Carol', '2026-12-04', n=2)]
     people += [person('p%d' % i, 'P%d' % i, '2026-10-%02d' % (i + 1)) for i in range(9)]
-    author, board, everyone, join = cm.view(cm.validate(data(people)))
-    assert [e['date'] for e in board] == sorted((e['date'] for e in board), reverse=True) and len(board) == 8
-    assert [e['login'] for e in board[:4]] == ['carol', 'alice', 'Bob', 'zed']        # same day: alphabetical
+    author, board, everyone, join = cm.view(cm.validate(data(people)))          # generated 2026-12-04
+    assert [b['login'] for b in board] == ['carol', 'alice', 'Bob']   # same day alphabetical; zed, p*: other weeks
+    assert board[0] == {'name': 'Carol', 'login': 'carol', 'url': 'https://github.com/carol', 'date': '2026-12-04',
+                        'items': [{'date': '2026-12-04', 'kind': 'code', 'what': 'did carol', 'link': ''}]}
     names = [p['name'] for p in everyone]
     assert names == sorted(names, key=str.casefold) and names[:4] == ['alice', 'Bob', 'Carol', 'P0']
     steps = {p['login']: p['step'] for p in everyone}
@@ -247,6 +248,46 @@ def test_the_board_is_newest_first_up_to_8_and_everyone_is_alphabetical_with_ste
     assert all('place' not in p and 'rank' not in p for p in everyone)
     assert everyone[0]['badges'] == [{'kind': 'code', 'n': 10}] and everyone[0]['initials'] == 'AL'
     assert cm.initials('Vyacheslav Venglovsky') == 'VV' and cm.initials('deanpayne-rgb') == 'DR'
+
+
+def entries(*days, kind='code'):
+    return [{'date': d, 'kind': kind, 'what': 'item ' + d, 'link': ''} for d in days]
+
+
+def test_the_week_is_seven_days_ending_at_generated_inclusive():
+    p = person('alice')
+    p['latest'] = entries('2026-12-05', '2026-12-04', '2026-11-28', '2026-11-27')
+    q = person('bob')
+    q['latest'] = entries('2026-11-27')
+    _, board, everyone, _ = cm.view(cm.validate(data([p, q])))
+    assert cm.week_of(cm.validate(data([p]))) == ('2026-11-28', '2026-12-04')
+    assert [b['login'] for b in board] == ['alice'] and len(everyone) == 2       # bob only outside the week
+    assert [e['date'] for e in board[0]['items']] == ['2026-12-04', '2026-11-28']   # a future date is not this week
+
+
+def test_one_row_per_person_with_up_to_three_newest_items_and_at_most_board_size_people():
+    p = person('alice')
+    p['latest'] = entries('2026-12-01', '2026-12-04', '2026-11-30', '2026-12-02', '2026-12-03')
+    others = [person('u%02d' % i, date='2026-12-0%d' % (1 + i % 3)) for i in range(12)]
+    _, board, _, _ = cm.view(cm.validate(data([p] + others)))
+    assert len(board) == cm.BOARD_SIZE == 8 and len({b['login'] for b in board}) == 8
+    assert board[0]['login'] == 'alice' and board[0]['date'] == '2026-12-04'
+    assert [e['date'] for e in board[0]['items']] == ['2026-12-04', '2026-12-03', '2026-12-02'] == \
+        [e['date'] for e in board[0]['items'][:cm.BOARD_ITEMS]]
+    dates = [b['date'] for b in board]
+    assert dates == sorted(dates, reverse=True)
+    for d in set(dates):                                                         # the same day: alphabetical
+        same = [b['name'].casefold() for b in board if b['date'] == d]
+        assert same == sorted(same)
+    assert all(set(b) == {'name', 'login', 'url', 'date', 'items'} for b in board)   # no rank, no place
+
+
+def test_without_a_generated_date_the_week_ends_at_the_newest_contribution():
+    p, q = person('alice', date='2026-09-10'), person('bob', date='2026-09-02')
+    d = cm.validate(data([p, q], generated='not a date'))
+    assert d['generated'] == '' and cm.week_of(d) == ('2026-09-04', '2026-09-10')
+    assert [b['login'] for b in cm.view(d)[1]] == ['alice']
+    assert cm.week_of(cm.validate(data([]))) == ('2026-11-28', '2026-12-04') and cm.view(None)[1] == []
 
 
 def test_open_takes_only_links_of_the_shown_data_or_the_fixed_ones(tmp_path):
@@ -333,7 +374,8 @@ def test_build_feed_is_deterministic_on_the_real_contributors_and_the_snapshot_i
 def test_the_screen_order_texts_and_photo():
     root = parse(PAGE)
     heads = [' '.join(n.text().split()) for n in root.iter() if n.tag in ('h3',)]
-    assert heads == ['On the honor board now', 'Everyone who helped', 'Join us — no programming needed']
+    assert heads == ['Honor board of the week', 'Everyone who helped', 'Join us — no programming needed']
+    assert 'Nobody yet this week: be the first.' in root.text()
     cards = [n for n in root.children if 'card' in n.cls()]
     assert 'author' in cards[0].cls()
     img = next(n for n in cards[0].iter() if n.tag == 'img')

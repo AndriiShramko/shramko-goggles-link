@@ -18,7 +18,9 @@ Task: `C:/dev/ggl-wt/review-26/gui-andrey.md` (lead 26, 04.12). Worktree `C:/dev
   raw query kept, old utm_* replaced, fragment last). Simulator `sim_fly/sim_more/sim_sound` (campaign gsfpv);
   Community tags at `open()` (content `board`, `person`, `author`, `join_<action>`, fixed link ids); the screen
   still shows plain links. FAQ/help/report screens have no link to our sites (checked by grep). Update banner: item 4.
-- [ ] 3. Honor board = this week.
+- [x] 3. Honor board = this week: `community.week_of()`, `view()` board rows `{name, login, url, date, items<=3}`,
+  `BOARD_SIZE` 8 people, `BOARD_ITEMS` 3, `WEEK_DAYS` 7; heading `Honor board of the week`, empty text; lane-d.md
+  schema note (weekly rebuild). No "daily" wording was in the code.
 - [ ] 4. Update notice in the window.
 - [ ] 5. Who counts as a contributor (no `recommendation`).
 - [ ] 6. ruff, gui + update tests, NEG against BASE.

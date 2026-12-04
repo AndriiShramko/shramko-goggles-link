@@ -237,8 +237,9 @@ class CommunityApi:
         """The community data. GET COMMUNITY_FEED_URLS in order (3 s timeout each, 256 KB cap, https only), schema-
         validated, cached in the app's data folder; on any failure the cache, else the bundled snapshot. The fetch
         runs in a worker thread with a capped wait, so a dead network never holds the call long. ok(source=
-        'published'|'cache'|'snapshot'|'none', generated=str, author={...}, board=[{date, kind, what, link, name,
-        login}] (newest first, <= 8), everyone=[{login, name, url, initials, badges: [{kind, n}], total, step}]
+        'published'|'cache'|'snapshot'|'none', generated=str, author={...}, board=[{name, login, url, date,
+        items: [{date, kind, what, link}] (<= 3, newest first)}] (the honor board of the week: people with a
+        contribution in the 7 days ending at `generated`, newest first, the same day alphabetical, <= 8), everyone=[{login, name, url, initials, badges: [{kind, n}], total, step}]
         (alphabetical, case-insensitive; step 'Supporter'|'Contributor'|'Core'|'' by the own total, never a place),
         join=[{action, how, link, screen}], links={...})."""
         raise NotImplementedError
