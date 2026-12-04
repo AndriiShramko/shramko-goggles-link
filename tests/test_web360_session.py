@@ -282,6 +282,11 @@ def test_youtube_page_ad_wait_fullscreen_latency_keys_recentre(stand):
             after = c.evaluate('[window.__fixtureAdPoses||0,window.__fixtureAdInput||0]')
             assert after[0] > before[0] and after[1] > before[1], (before, after)
             print('mid-roll ad: %s reached the page; positive control (test call + click) %s' % (before, after))
+            # the advertisement ends: tracking again on the same video, said as "on again", not a 2nd "head tracking on"
+            c.evaluate("document.getElementById('movie_player').classList.remove('ad-showing'),1")
+            assert _wait(lambda: s.state == 'track', 10), lines
+            assert lines.count(session.AD_AGAIN_LINE) == 1, lines
+            assert sum(1 for x in lines if 'head tracking on (' in x) == 1, lines
         finally:
             if c:
                 c.close()

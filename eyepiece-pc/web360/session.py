@@ -332,6 +332,8 @@ class Web360Session:
                     wait = PLAY_LINE            # DeoVR's player takes the view and the hook only while playing
                 if wait:
                     if self.state == 'track' and wait != PLAY_LINE:
+                        if wait == AD_LINE:
+                            self._ad_url = self._engaged_url    # back on this page: "on again", not a 2nd line
                         self._disengage()
                     if wait not in said:
                         self.say(wait)
@@ -506,6 +508,10 @@ class Web360Session:
         self._last_pose = None
         self.draw_ms.clear()
         self.state = 'track'
+        again, self._ad_url = _same_page(url, self._ad_url), None
+        if again:
+            self.say(AD_AGAIN_LINE)
+            return
         fs = ('' if self.fs else '; full screen off (B)' if declined
               else "; full screen did not open: press B or the player's full-screen button")
         self.say('web360: %s 360 player found; head tracking on (%s, view %d deg%s). %s'
