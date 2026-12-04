@@ -33,6 +33,11 @@ except ImportError:     # flat import path (tools/latprobe adds eyepiece-pc/)
 # than the raw pose, set this to '0' (the launcher's and the sender's default follow it).
 PREDICT_DEFAULT = 'auto'
 CAP_MS = 80.0               # the horizon never exceeds this (plan, section L3)
+# Lead decision, chat 20 (2026-12-04): `auto` stops at 60 ms until a person has judged the prediction on a real head
+# recording. The offline judge (tools/latprobe/pose_judge.py, synthetic 120 s) gives a stop overshoot of 1.86 deg
+# max / 0.91 deg p95 at 60 ms, but 5.93 / 3.46 deg at 80 ms: past the stage's own 2 deg rule. A number typed by the
+# user may still go up to CAP_MS.
+AUTO_CAP_MS = 60.0
 
 # Hops the session's chain (Web360Session.lat_chain) cannot see; values from the budget table of the plan
 # `docs/wip/train-plan/t3-a-web360-lat.md`, section 1. The low end of each range: a horizon too short only leaves
@@ -75,21 +80,21 @@ def parse_ms(value):
 def auto_horizon(chain_ms, missing, frame_ms=0.0):
     """(horizon ms, {part: ms}) from the session's measured chain and the constants above. `missing`: hops of the
     chain still `?` -> the conservative default, or the partial sum + constants when that is larger (still a lower
-    bound of the true delay). Capped at CAP_MS."""
+    bound of the true delay). Capped at AUTO_CAP_MS."""
     compose = COMPOSE_PERIODS * frame_ms if frame_ms and frame_ms > 0 else COMPOSE_DEFAULT_MS
     parts = {'chain': float(chain_ms or 0.0), '#1': POSE_TRANSPORT_MS, '#7': round(compose, 1), '#12': PANEL_MS}
     total = sum(parts.values())
     if missing:
         parts['missing'] = ','.join(missing)
         total = max(CONSERVATIVE_MS, total)
-    return round(min(CAP_MS, total), 1), parts
+    return round(min(AUTO_CAP_MS, total), 1), parts
 
 
 def horizon_line(h, parts, missing=False):
     s = ' + '.join('%s %.1f' % (k, v) for k, v in parts.items() if k != 'missing')
     tail = ('; not measured yet: %s, so at least %g' % (parts['missing'], CONSERVATIVE_MS)) if missing else ''
     return 'web360 predict: head pose %.0f ms ahead (%s, cap %g%s); P in the browser: raw pose' % (
-        h, s, CAP_MS, tail)
+        h, s, AUTO_CAP_MS, tail)
 
 
 def _smoothstep(x):

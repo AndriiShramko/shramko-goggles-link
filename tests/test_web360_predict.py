@@ -143,7 +143,8 @@ def test_roll_is_left_raw():
 def test_auto_horizon_parts_cap_and_conservative_default():
     h, parts = wp.auto_horizon(30.0, [], 16.7)
     assert h == pytest.approx(30.0 + wp.POSE_TRANSPORT_MS + 16.7 + wp.PANEL_MS) and parts['chain'] == 30.0
-    assert wp.auto_horizon(95.1, [], 16.7)[0] == wp.CAP_MS
+    assert wp.auto_horizon(95.1, [], 16.7)[0] == wp.AUTO_CAP_MS == 60.0     # lead decision, chat 20
+    assert wp.AUTO_CAP_MS <= wp.CAP_MS
     assert wp.auto_horizon(0.0, ['cap->send'], 0.0)[0] == wp.CONSERVATIVE_MS
     assert wp.parse_ms('auto') == 'auto' and wp.parse_ms('0') == 0.0
     for bad in ('81', '-1', 'fast', 'nan'):
