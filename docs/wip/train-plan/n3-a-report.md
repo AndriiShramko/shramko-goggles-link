@@ -40,6 +40,9 @@ that already exists. Not confirmed on goggles: nothing here was run against a re
         names the checks that did not run ("Not run (...): keys").
   - [x] m7: the first sentence of CONSENT says the program opens nothing on an N3, works only when the owner has
         already opened adb himself, and that the N3 is not supported.
+  - [x] m8: the report (third line, `NEEDS_VERSION`) and the usage text name version 1.5.0 or later. The
+        two-line instruction in `C:/dev/ggl-wt/review-22/n3-a-report.md` is outside the repo: the lead adds
+        "1.5.0 or later" there when it is given out.
 
 Not verified: any run on real goggles (rule: no adb against a device on this PC); the paths of busybox, the DJI
 libraries and the version property on an N3 or our Goggles 3 beyond what the code relies on (such checks answer

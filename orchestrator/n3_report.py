@@ -38,6 +38,8 @@ CONSENT = (
     '  CPU type, and whether files of this program are on the goggles. Every command comes from a fixed\n'
     '  read-only list. Nothing is written to the goggles, nothing is installed, nothing is switched on or off.\n'
     '  The report is saved on this PC and shown here; nothing is sent unless you choose to send it at the end.')
+NEEDS_VERSION = ('This report needs Shramko Goggles Link version 1.5.0 or later (1.4.0 does not know %s and '
+                 'starts nothing).' % FLAG)
 ASK = 'Type Y and press Enter to read, or press Enter alone to stop: '
 STOPPED = 'Stopped. Nothing was read from the goggles.'
 NO_ADB = ('No adb device is listed, so nothing was read and nothing was sent. This program does not open adb on '
@@ -633,6 +635,7 @@ def render(version, serial, rows, when):
     counts = {v: sum(1 for _, x, _ in rows if x == v) for v in (SAME, DIFFERS, UNKNOWN)}
     out = [TITLE % version,
            'Experimental: DJI Goggles N3 is not supported. Not confirmed on goggles. Made %s.' % when,
+           NEEDS_VERSION,
            'adb device: %s' % serial,
            'For each thing a step of the Goggles 3 install relies on: verdict, then the line that was read.',
            'Nothing beyond what was read is concluded here. Totals: %d same as Goggles 3, %d differs, %d unknown.'

@@ -163,6 +163,16 @@ def test_the_consent_first_sentence_says_opens_nothing_owner_opened_adb_not_supp
     assert 'is not supported' in first
 
 
+# m8: the instruction for owners, in the report and in the usage text, names version 1.5.0 or later.
+def test_report_and_usage_name_version_1_5_0_or_later(tmp_path):
+    import shramko_goggles_link as sl
+    r = _run(tmp_path=tmp_path)
+    assert '1.5.0 or later' in r.path.read_text(encoding='utf-8').splitlines()[2]
+    usage = sl.usage()
+    block = usage[usage.index('--experimental-n3-report'):].split('\n  --')[0]
+    assert '1.5.0 or later' in block
+
+
 def test_a_failed_model_read_stops_with_the_reason(tmp_path):
     answers = dict(G3_LIKE, **{'getprop ro.product.device': 'adb timed out after 20 s'})
     r = _run(answers=answers, tmp_path=tmp_path)
