@@ -5,8 +5,12 @@ from pathlib import Path
 
 import pytest
 
+import deploy_goggles3 as deploy
+from fake_adb import FakeAdb
+
 
 REPO = Path(__file__).resolve().parents[1]
+REAL_STOP_RECEIVER = deploy.stop_receiver
 
 
 def _load(name):
@@ -100,21 +104,39 @@ def test_stop_receiver_command_reports_cleanup_result_to_process(monkeypatch, na
 
 
 @pytest.mark.parametrize('name', ['mac/goggles_link_mac.py', 'linux/goggles_link_linux.py'])
-@pytest.mark.parametrize('result', ['ended', 'left'])
-def test_stop_receiver_command_reports_adopted_cleanup_from_fresh_session(monkeypatch, name, result):
-    """The menu's helper starts in a fresh process, so it has no prior SESSION ownership."""
-    module, _calls = _rig(monkeypatch, name, ['--stop-receiver'])
+def test_stop_receiver_command_cleans_an_adopted_receiver_with_fresh_session(monkeypatch, name):
+    """Exercise the real stop path from the helper's fresh process state."""
+    module = _load(name)
     session = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False,
-               'receiver_started': False, 'unrestorable': False}
+               'receiver_started': False, 'unrestorable': False, 'buttons': False}
+    adb = FakeAdb(
+        props={'ro.product.device': 'e3t_zv902'},
+        ui={'svc': 'stopped', 'loop': ['700'], 'ours': ['701'], 'stock': [], 'bridge': ['702']},
+    )
+    adb.watchdog = 'watching'
+    adb.handlers.insert(0, (r'^busybox pkill -9 eyepiece_bridge',
+                            lambda _match: adb.ui.update(bridge=[]) or ''))
+    outcomes = []
+
     monkeypatch.setattr(module.deploy, 'SESSION', session)
+    monkeypatch.setattr(module.deploy, 'Adb', lambda _executable: adb)
+    monkeypatch.setattr(module.deploy, 'find_adb', lambda _explicit=None: 'adb')
 
-    def adopted_stop(_adb, **_kwargs):
-        assert session['receiver_started'] is False
-        return result
+    def run_real_stop(actual_adb, **kwargs):
+        outcomes.append(REAL_STOP_RECEIVER(actual_adb, **kwargs))
+        return outcomes[-1]
 
-    monkeypatch.setattr(module.deploy, 'stop_receiver', adopted_stop)
-    with pytest.raises(SystemExit, match=f'incomplete \\({result}\\)'):
-        module.main()
+    monkeypatch.setattr(module.deploy, 'stop_receiver', run_real_stop)
+    monkeypatch.setattr(sys, 'argv', [str(REPO / name), '--stop-receiver'])
+
+    module.main()
+
+    assert outcomes == ['finished']
+    assert session['receiver_started'] is False
+    assert adb.watchdog == 'done'
+    assert adb.ui == {'svc': 'running', 'loop': [], 'ours': [], 'stock': ['902'],
+                      'bridge': []}
+    assert adb.wd_stop_requests == 1
 
 
 def test_mac_gui_hard_stop_invokes_checked_launcher_cleanup():
