@@ -45,6 +45,10 @@ AD_LINE = 'web360: advertisement, waiting'
 CONSENT_LINE = 'web360: the site asks about cookies; answer it in the browser window, then the 360 video goes on'
 PLAY_LINE = 'web360: press play'
 FS_LEFT_LINE = 'web360: full screen closed; it stays off for this video (B in the browser: full screen again)'
+# DeoVR: its view is set by the mouse wheel, which scrolls the page unless the player is full screen (live
+# 2026-12-04: "a cut strip" at the top of a scrolled page). Head tracking on DeoVR therefore starts in full screen.
+DEOVR_FS_LINE = "web360: DeoVR turns with the head in full screen: press B or the player's full-screen button"
+FS_RETRY_S = 10.0
 KEYS_LINE = 'keys in the browser: Z narrower, X wider, G 1:1, R centre, B full screen'
 IDLE_S = 3.0        # without mouse input: the pointer is hidden over the full-screen player
 
@@ -169,6 +173,8 @@ class Web360Session:
         self.fs = False                 # the player is full screen (checked: page state and canvas == screen)
         self.fs_check = None            # the last full-screen check (sites.FS_STATE), for tests and the log
         self._fs_declined = None        # page where the user left full screen: not reopened there
+        self._fs_retry_at = 0.0         # DeoVR: next automatic full-screen attempt after a failed one
+        self._fs_said = None            # DeoVR: page where DEOVR_FS_LINE was said
         self._close_lock = threading.Lock()
 
     # ---- public ----
@@ -215,6 +221,17 @@ class Web360Session:
                                          window_size=self.window_size, extra_args=extra)
         self._connect()
         self.cdp.send('Page.navigate', {'url': self.url}, timeout=10.0)
+        self._focus_page()
+
+    def _focus_page(self):
+        """Keyboard focus to the page. A window started with a URL by CDP keeps the focus in its own frame (the
+        location bar): `document.hasFocus()` is false although the window is the Windows foreground window, and
+        Chrome then refuses element full screen ('TypeError: not granted', probe 2026-12-04 01:20, visible) and our
+        keys never reach the page. `Page.bringToFront` gives the page the focus (the next request: 'ok')."""
+        try:
+            self.cdp.send('Page.bringToFront', timeout=3.0)
+        except cdp_ws.CDPError:
+            pass
 
     def _connect(self):
         c = self.browser.connect_page()
@@ -345,11 +362,20 @@ class Web360Session:
             if not declined:
                 self._fs_declined = None
             self.fs = False
-            if site == 'deovr' and not declined:
+            if site == 'deovr':
                 # full screen first: a stable layout (the canvas is the screen, the page cannot scroll) for the view
-                # wheel and the direct hook's self-check (live 2026-12-04: the bar and the canvas moved while loading)
-                self.site = site
-                self.fs = self._fullscreen()
+                # wheel and the direct hook's self-check (live 2026-12-04: the bar and the canvas moved while loading;
+                # without full screen the wheel scrolled the page). No wheel before full screen is confirmed.
+                if not declined and time.monotonic() >= self._fs_retry_at:
+                    self.site = site
+                    self.fs = self._fullscreen()
+                    self.site = ''
+                    self._fs_retry_at = time.monotonic() + FS_RETRY_S
+                if not self.fs:
+                    if not _same_page(url, self._fs_said):
+                        self._fs_said = url
+                        self.say(DEOVR_FS_LINE)
+                    return
             a, notice, info = sites.open_adapter(self.cdp, direct=self.direct)
         except cdp_ws.CDPError as e:
             self.say('web360: the player is not ready (%s); trying again' % str(e)[:120])
@@ -414,12 +440,7 @@ class Web360Session:
         self.fs_check = self.cdp.evaluate(sites.FS_STATE, timeout=3.0)
         if self.fs_check and self.fs_check['ok']:
             return True
-        try:
-            # live 2026-12-04: the only full screen that opened came after the window had got the focus by a click;
-            # not verified that this call is enough (Windows may refuse a background process the foreground)
-            self.cdp.send('Page.bringToFront', timeout=3.0)
-        except cdp_ws.CDPError:
-            pass
+        self._focus_page()          # the user may have clicked into the location bar since
         for gesture in (True, False):
             rect = proof.canvas_rect(self.cdp)
             self.cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2,
@@ -453,6 +474,12 @@ class Web360Session:
 
     def _apply_view(self, quiet=False):
         rect = proof.canvas_rect(self.cdp)
+        if self.site == 'deovr' and not self.fs:
+            # the wheel would scroll the page: the view is set again when full screen opens (B)
+            if not quiet:
+                self.say(DEOVR_FS_LINE)
+            self.view_shown = self.view_shown or self.adapter.hfov(rect)
+            return
         lo, hi = self.adapter.view_range(rect)
         want = self.view
         got = self.adapter.set_view(max(lo, min(hi, want)), rect)
@@ -502,10 +529,15 @@ class Web360Session:
             self.say('web360: centre reset')
             return
         if k == 'fullscreen':
+            self._fs_declined = None
+            if self.state != 'track':
+                self._fs_retry_at = 0.0         # DeoVR waiting for full screen: the next poll tries at once
+                return
             if self.state == 'track':
-                self._fs_declined = None
                 try:
                     self.fs = self._fullscreen()
+                    if self.fs and self.site == 'deovr':
+                        self._apply_view(quiet=True)    # the canvas has the screen's size now; the wheel is safe
                     self._park_pointer()
                 except cdp_ws.CDPError:
                     self.fs = False

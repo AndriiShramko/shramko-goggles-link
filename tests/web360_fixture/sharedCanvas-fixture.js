@@ -39,6 +39,7 @@ const uq=gl.getUniformLocation(pr,'q'),ur=gl.getUniformLocation(pr,'res'),ut=gl.
 // ---- control bar and pointer: shown on mouse move, hidden 3 s after the last move unless the pointer is on the bar
 // (as both sites do in full screen); the hidden state hides the pointer over the page ----
 const fsReq=el=>{const F=window.__fixtureFs=window.__fixtureFs||{n:0,err:null};F.n++;   // headless refuses it
+  if(new URLSearchParams(location.search).get('nofs')){F.err='fixture: refused';return}   // ?nofs=1: never granted
   el.requestFullscreen().catch(e=>{F.err=String(e)})};
 const autohide=bar=>{let t=0;const hide=()=>{bar.classList.remove('show');document.documentElement.classList.add('idle')};
   addEventListener('mousemove',e=>{bar.classList.add('show');document.documentElement.classList.remove('idle');
@@ -96,7 +97,7 @@ if(mode==='deovr'){
     d.onclick=()=>{qb.textContent=l;window.__fixtureQuality=l;qm.classList.remove('show')};qm.appendChild(d)}
   autohide(bar);
   addEventListener('keydown',e=>{if(e.key==='Escape'){panel.classList.remove('show');qm.classList.remove('show')}});
-  addEventListener('wheel',e=>{vfov=Math.max(30,Math.min(100,vfov+0.05*e.deltaY))});
+  addEventListener('wheel',e=>{window.__fixtureWheels=(window.__fixtureWheels||0)+1;vfov=Math.max(30,Math.min(100,vfov+0.05*e.deltaY))});
   gyrow.addEventListener('click',e=>{if(e.target!==gyro)gyro.checked=!gyro.checked;Ga=gyro.checked});
   addEventListener('deviceorientation',e=>{gyrow.style.display='flex';if(Ga){GT[0]=e.alpha;GT[1]=e.beta}});
 }

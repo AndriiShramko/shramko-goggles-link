@@ -371,6 +371,37 @@ def test_navigation_deovr_view_reload_and_window_close(stand):
             assert not s.alive and not s.browser.pids()
 
 
+@needs_browser
+def test_deovr_waits_for_full_screen_and_never_wheels_before(stand):
+    """DeoVR whose full screen is refused (?nofs=1): one DEOVR_FS_LINE, no tracking, NOT ONE wheel event on the page
+    (the wheel scrolls a page that is not full screen); the page has the keyboard focus (Page.bringToFront at start,
+    without it Chrome answers 'not granted'); the same player where full screen opens: tracking, the view wheel."""
+    tmp, url = stand
+    lines = []
+    with FakeHead() as head:
+        s = session.Web360Session(url + '?mode=deovr&nofs=1', head.stats, say=lines.append, headless=True,
+                                  profile_dir=os.path.join(tmp, 'p-nofs'), window_size=(1280, 720))
+        c = None
+        try:
+            assert s.start()
+            assert _wait(lambda: session.DEOVR_FS_LINE in lines, 20), lines
+            c = cdp_ws.connect_page(s.browser.port)
+            assert c.evaluate('document.hasFocus()') is True
+            time.sleep(session.FS_RETRY_S + 2.0)              # one automatic retry, said once
+            f = c.evaluate('window.__fixtureFs') or {}
+            print('\nnofs requests', f, 'wheels', c.evaluate('window.__fixtureWheels||0'))
+            assert f.get("n", 0) >= 3 and lines.count(session.DEOVR_FS_LINE) == 1, (f, lines)  # 2 a try + the retry
+            assert s.state == 'search' and not any('head tracking on' in x for x in lines), lines
+            assert not c.evaluate('window.__fixtureWheels||0')
+            c.send('Page.navigate', {'url': url + '?mode=deovr'})
+            assert _wait(lambda: s.state == 'track' and s.site == 'deovr', 30), lines
+            assert s.fs and c.evaluate('window.__fixtureWheels||0') >= 1
+        finally:
+            if c:
+                c.close()
+            s.stop()
+
+
 # ---- live sites (opt-in, visible window) ----
 
 LIVE_YT = 'https://www.youtube.com/watch?v=tR8ZtyhSDYw'     # 8K 360 (highres 7680 wide seen 2026-12-04)
