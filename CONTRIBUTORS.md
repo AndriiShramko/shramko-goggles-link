@@ -10,11 +10,12 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 - [@deanpayne-rgb](https://github.com/deanpayne-rgb) — the macOS version (PR #8): AVFoundation + VideoToolbox sender, the errno 60 USB timeout fix that made the handshake work, `mac/debug_usb.py`, the PyObjC menu-bar app and `Goggles.app`, `--zoom`, clean stop and fast reconnect, `mac/README.md`. Tested live in Goggles 3 on firmware 01.00.1600.
 - [@JF-Belanger](https://github.com/JF-Belanger) — the native macOS capture helper `macos-native/sgl-capture.swift` (ScreenCaptureKit + VideoToolbox) with timestamped SGLF records, `NativeDemuxer` in `eyepiece-pc/flvdemux.py`, `build.sh` and `bench.sh` (part of PR #12). Ran it 2 h live in Goggles 3 on firmware 01.00.1300.
-- [@jonkers71](https://github.com/jonkers71) — the independent FFmpeg `trace_headers`/`framehash` stream validator `macos-native/validate.py` (part of PR #11), its `--sglf` record check for `sgl-capture` and the refusal of two IDRs in a row (PR #82), and the regression test that a stream retry after the goggles watchdog has acted starts a fresh guarded deploy, watchdog first (`tests/test_watchdog_retry.py`, PR #83), and the clean close of the fake receiver in the sender-stall test, found on macOS (`tests/test_sender_stall.py`, PR #86).
+- [@jonkers71](https://github.com/jonkers71) — the independent FFmpeg `trace_headers`/`framehash` stream validator `macos-native/validate.py` (part of PR #11), its `--sglf` record check for `sgl-capture` and the refusal of two IDRs in a row (PR #82), and the regression test that a stream retry after the goggles watchdog has acted starts a fresh guarded deploy, watchdog first (`tests/test_watchdog_retry.py`, PR #83), and the clean close of the fake receiver in the sender-stall test, found on macOS (`tests/test_sender_stall.py`, PR #86), and three validator regression tests: malformed access units at a later record, the `--sglf` record count, informational timestamps (PR #117), and the matched normal / low-latency VideoToolbox benchmark `macos-native/bench-vt.py` with its worker `vtbench.swift` (PR #119).
 - [@Mazen-alshryfy](https://github.com/Mazen-alshryfy) — unit tests for the eyepiece wire protocol `tests/test_ep_protocol.py` (PR #44): message builders, `Reader.feed` across every split point and random chunks, resync and the payload limit, the pose/frame/info parsers.
 - [@guy111a](https://github.com/guy111a) — the Linux (X11) port (PR #52): `x11grab` capture, the VAAPI encoder with constant quality, head-tracked pan (`--pan`), the launcher `linux/goggles_link_linux.py`, the udev rule and `linux/setup.sh`. Ran it live in his own Goggles 3 on firmware 01.00.1600 (Debian 13, AMD graphics). Experimental: on the project side it was read and tested without goggles, not run on Linux.
 - [@Zethrus](https://github.com/Zethrus) — the DJI Goggles N3 research pack `docs/research/n3/` (PR #20): stock-firmware analysis, authorization and secure-debug notes, root risks and why not to run them, with an import manifest. N3 is still not supported; this is the map for whoever takes it next.
 - [@LAP87](https://github.com/LAP87) — the DJI Goggles N3 firmware version matrix `docs/research/n3/N3_VERSION_MATRIX.md` (PR #70): sizes and hashes of `dji_sys` and `dji_upgrade` across system firmware 01.00.0112 to 01.00.1000, taken offline from the signed OTA modules. A community measurement, not reproduced on the project side.
+- [@venglov](https://github.com/venglov) — the model check in `mac/debug_usb.py` (PR #100): no handshake to a device that is not a DJI Goggles 3, every DJI device and the one `Goggles.open()` picked named in the output, with tests on a fake PyUSB; and the first reports from a real DJI Goggles N3 (firmware 01.00.04.00) on macOS and Windows in #7.
 
 ## In the 1.3.0 safety release
 
@@ -34,6 +35,12 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 - [@jonkers71](https://github.com/jonkers71) — the fix of the stall test's fake receiver, which now closes cleanly (`fccf029`).
 - [@igoromelchuk997](https://github.com/igoromelchuk997) — the report in #76: three simulators, the display modes, and what the goggles and the PC showed. The cause is not found yet.
+
+## Translations
+
+- [@lawiz22](https://github.com/lawiz22) — the README in French, `docs/i18n/README.fr.md` (PR #101).
+- [@Axelman8](https://github.com/Axelman8) — the README in Dutch, `docs/i18n/README.nl.md` (PR #102).
+- [@aaas72](https://github.com/aaas72) — the README in Turkish, `docs/i18n/README.tr.md` (PR #120), and a proofread of `docs/FAQ.md` (PR #123).
 
 ## In progress (not merged yet)
 
