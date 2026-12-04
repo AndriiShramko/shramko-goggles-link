@@ -95,9 +95,10 @@ def _name_code(bus_name):
 def classify_usb(bus_name, tags):
     """(code, verdict) of one DJI USB device before any packet is sent to it.
 
-    tags: {interface number: tag}. verdict is 'zv902' (Goggles 3 by name and layout),
-    'not_zv902' (layout or name of another model: nothing is sent to it) or 'unknown'
-    (it may get the identity request 00/ff only)."""
+    tags: {interface number: tag}. verdict is 'zv902' (Goggles 3 by the name alone: the layout is
+    not checked, because our own Goggles 3 shows the bridge layout in stock mode on Windows; lead
+    decision 2026-12-04, t3-e-small.md), 'not_zv902' (layout or name of another model: nothing is
+    sent to it) or 'unknown' (it may get the identity request 00/ff only)."""
     code = _name_code(bus_name)
     bridge_layout = tags.get(0) == 'rndis' or tags.get(2) == 'storage'
     if code == 'zv902':
