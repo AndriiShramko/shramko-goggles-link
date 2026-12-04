@@ -906,7 +906,7 @@ def end_state_filter(raw: dict) -> tuple:
     return g, wd
 
 
-def end_state(adb, *, phase: str | None = None, server_running=adb_server_running, clock=time.monotonic,
+def end_state(adb, *, phase: str | None = None, server_running=None, clock=time.monotonic,
               on_begin=None) -> dict:
     """The goggles' end state for group 3. Only when PHASE is `ended` (the launcher sets it after main() returned,
     so after the checked stop), only when an adb server already runs and this session's transport answers
@@ -923,7 +923,8 @@ def end_state(adb, *, phase: str | None = None, server_running=adb_server_runnin
         res['status'] = 'skipped: no goggles transport in this run'
         return res
     try:
-        if not server_running():
+        probe = adb_server_running if server_running is None else server_running   # looked up at call time
+        if not probe():
             res['status'] = 'skipped: no adb server runs'
             return res
         deadline = clock() + READ_BUDGET_S

@@ -155,6 +155,11 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
   on goggles: real `get-state` with the server of a stopped run, real outputs of `mount`/`dmesg`/`pidof` under
   enforcing (agent-map: `getenforce` and `pidof` may read "Permission denied" after the restore; the filters keep
   that as `<other>`/text), real duration of the 13 reads.
+- [ ] d2 fix of review 20 r1 (`C:/dev/ggl-wt/review-20/t3d-d2-review-r1.md`), lead 20:
+  - [x] 1. R1: `end_state(server_running=None)` looks `adb_server_running` up at call time; the d2 tests point
+    `ANDROID_ADB_SERVER_PORT` at a free port (autouse fixture) and unset `ADB_SERVER_SOCKET`; new launcher tests
+    with the real probe blocked and with `no_server`; adversary a2 copied to `tests/test_end_state_adversary_r20.py`.
+    NEG OK against 026a436.
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
 - [ ] review + adversary of d0-d2 (one), review of d3-d4 (one): `SHIP`/`HOLD`

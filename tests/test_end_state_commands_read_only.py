@@ -87,8 +87,25 @@ class Clock:
         return self.t
 
 
-def _up():
+def _up(*a, **k):
     return True
+
+
+def _free_port():
+    import socket
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+@pytest.fixture(autouse=True)
+def no_real_adb_server(monkeypatch):
+    """Review 20 R1: no d2 test may depend on an adb server of this PC. The port points at a free port and
+    ADB_SERVER_SOCKET is unset, so a real probe finds nothing whether or not a server listens on 5037."""
+    monkeypatch.setenv('ANDROID_ADB_SERVER_PORT', str(_free_port()))
+    monkeypatch.delenv('ADB_SERVER_SOCKET', raising=False)
 
 
 def _shells(adb):
@@ -320,6 +337,29 @@ def test_end_state_launcher_reads_after_main_before_kill_server(env, monkeypatch
     assert g3['goggles']['device'] == 'zv902' and g3['goggles']['endState'] == 'read' and g3['watchdog']
 
 
+def test_end_state_launcher_reads_with_the_real_probe_blocked(env, monkeypatch):
+    """Review 20 R1: the fixture's probe replaces the real one at call time; the real TCP probe never runs."""
+    import socket
+    monkeypatch.setattr(socket, 'create_connection', lambda *a, **k: pytest.fail('real adb server probed'))
+    log, rec = env
+    adb = FakeAdb(events=rec['events'])
+    monkeypatch.setattr(sl, 'report_show', lambda *a, **k: None)
+    monkeypatch.setattr(sl, 'main', _main_with(adb, rec))
+    assert sl.run() == 1
+    assert sl.FB['end_state']['status'] == 'read' and _shells(adb)
+
+
+def test_end_state_launcher_no_server_reads_nothing(env, monkeypatch):
+    """Review 20 R1: the `no_server` patch takes effect: not one adb call."""
+    log, rec = env
+    adb = FakeAdb(events=rec['events'])
+    monkeypatch.setattr(feedback, 'adb_server_running', lambda *a, **k: False)
+    monkeypatch.setattr(sl, 'report_show', lambda *a, **k: None)
+    monkeypatch.setattr(sl, 'main', _main_with(adb, rec))
+    assert sl.run() == 1
+    assert adb.calls == [] and sl.FB['end_state']['status'] == 'skipped: no adb server runs'
+
+
 def test_end_state_launcher_clean_exit_reads_nothing(env, monkeypatch):
     log, rec = env
     adb = FakeAdb(events=rec['events'])
@@ -367,7 +407,7 @@ def test_end_state_never_changes_the_stop_or_what_is_said(env, monkeypatch, kind
         adb = FakeAdb(outputs=dict(RAW, **{'getenforce': lambda: (_ for _ in ()).throw(KeyboardInterrupt)}))
     else:
         adb = FakeAdb()
-        monkeypatch.setattr(feedback, 'adb_server_running', lambda: False)
+        monkeypatch.setattr(feedback, 'adb_server_running', lambda *a, **k: False)
     monkeypatch.setattr(sl, 'main', _main_with(adb, rec, warn=deploy.BRIDGE_LEFT))
     assert sl.run() == 1
     assert rec['say'] == rec_ref['say']
