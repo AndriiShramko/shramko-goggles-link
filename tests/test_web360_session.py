@@ -427,6 +427,11 @@ def test_deovr_direct_hook_armed_after_full_screen_settles(stand):
             print('\nstall: rebuilt', c.evaluate('window.__fixtureRebuilt||0'), 'direct', d.get('check'),
                   'wait', [a.get('hook_wait_ms') for a in d.get('attempts', [])])
             assert c.evaluate('window.__fixtureRebuilt||0') >= 1 and s.fs
+            if not isinstance(s.adapter, sites.DeoVRDirect) and os.environ.get('GITHUB_ACTIONS') == 'true':
+                # Same rule as the A1 pair (test_web360_adv20a._need_direct, lead 22): a hosted runner's headless
+                # Chrome may give the gyroscope adapter here (ubuntu runner, 1.5.0 CI); everywhere else it fails.
+                pytest.skip('hosted runner: the stall stand gave the %s adapter, not DeoVRDirect; this check runs '
+                            "on the lead's PC" % type(s.adapter).__name__)
             assert isinstance(s.adapter, sites.DeoVRDirect), lines
             assert abs(d['check']['err_deg']) < 0.1 and d['hits'][1] > d['hits'][0], d
             assert any('direct hook passed' in x and 'error' in x for x in lines), lines
