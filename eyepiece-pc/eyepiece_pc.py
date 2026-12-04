@@ -219,9 +219,45 @@ OWNER_SCALE = {
 # 30 / 60 / 100, but capture->packet p50/p95 3.5/58 ms, 9.6/50, 35/52 against the copy chain's 7.8/10.6,
 # 8.1/14.4, 7.6/11.9: a heavier tail; a whole 1080p desktop at 60 Hz is not measured (the lead's latprobe).
 # NVIDIA only: AMF taking a D3D11 bgra texture is not measured, AMD and Intel keep their chains.
+# Lead 20 after live run 2 (review B r1 R2): on the WHOLE 1920x1080 60 Hz desktop the no-resize chain was better
+# (A p50/p95 17.22/45.76 ms against 26.91/55.46, one run each), so it is used, but ONLY inside a --web360 session
+# (`native_chain_on`); every other user keeps exactly the 1.4.0 chain.
 GPU_NATIVE = ('h264_nvenc',)
 NATIVE_GPU_CHAIN = True     # internal switch: False = the no-resize chain is never probed (scale/copy as before)
+_WEB360_RUN = [False]       # set by run(): this program streams a --web360 session
 _NATIVE_OK = {}             # (encoder, display) -> True when the no-resize probe opened on that display
+
+
+# Lead 20 (review B r2 N1): the scale_d3d11 chain of NVIDIA and AMD (above, with the option names L0 found) never
+# gave a picture anywhere: 1.4.0 always failed its probe on the old option name, so every NVIDIA and AMD user
+# streamed by the copy path; on this RTX 4090 it fails with the right names; AMD was never measured. OFF: it is
+# never probed or built, in no run. What would turn it on: a live run, inside a --web360 session, on a card where
+# the probe opens, with the picture in the goggles checked by eye (NVIDIA and AMD separately). Even then it
+# applies only inside --web360 (`gpu_probe_encoders`); a run without --web360 keeps 1.4.0's ladder.
+D3D11_SCALE_CHAIN = False
+D3D11_SCALE_ENCODERS = ('h264_nvenc', 'h264_amf')
+
+
+def native_chain_on():
+    """The one predicate for the no-resize chain: the switch is on AND this run is a --web360 session."""
+    return bool(NATIVE_GPU_CHAIN and _WEB360_RUN[0])
+
+
+def d3d11_scale_on():
+    """The scale_d3d11 chain may be probed: its switch is on AND this run is a --web360 session."""
+    return bool(D3D11_SCALE_CHAIN and _WEB360_RUN[0])
+
+
+def gpu_probe_encoders():
+    """Encoders whose zero-copy path the ladder probes. Without --web360 exactly what 1.4.0 could open: Intel's
+    vpp_qsv only (1.4.0 also ran the nvenc/amf probe, which always failed on the option name). Inside --web360:
+    NVENC for the no-resize chain (the live run's chain), AMF only with the scale switch on."""
+    encs = ['h264_qsv']
+    if native_chain_on() or d3d11_scale_on():
+        encs.append('h264_nvenc')
+    if d3d11_scale_on():
+        encs.append('h264_amf')
+    return tuple(encs)
 
 
 def gpu_scale_chain(encoder, zoom=1.0):
@@ -278,7 +314,7 @@ def native_fits(encoder, display, probed=False):
     """True when the no-resize chain is used for `encoder` on `display`: the switch is on, the encoder takes
     ddagrab's texture as it is, the monitor's current size is the stream's size and (probed=True) the
     no-resize probe opened on this display."""
-    if not NATIVE_GPU_CHAIN or encoder not in GPU_NATIVE:
+    if not native_chain_on() or encoder not in GPU_NATIVE:
         return False
     if probed and not _NATIVE_OK.get(_native_key(encoder, display)):
         return False
@@ -286,29 +322,87 @@ def native_fits(encoder, display, probed=False):
     return bool(mode) and mode[:2] == (WIDTH, HEIGHT)
 
 
+def session_gpu_chain(encoder, display, gpu_paths):
+    """(gpu_path, native) for a capture (re)start inside a session (review B r1 R1): only a chain that was probed
+    for the screen's size now. The no-resize probe ends the ladder early, so the scale chain of that encoder was
+    never probed: when the size changed since, the session goes on with the copy path of the same encoder (the
+    path 1.4.0 used there), never with the unprobed scale chain."""
+    if encoder not in (gpu_paths or ()):
+        return False, False
+    if native_fits(encoder, display, probed=True):
+        return True, True
+    if _NATIVE_OK.get(_native_key(encoder, display)):
+        return False, False          # only the no-resize chain was probed and the size is no longer 1920x1080
+    return True, False
+
+
 # Stage L6: capture at the desktop's refresh rate instead of a fixed 100 when the desktop runs slower (ddagrab
 # asked for 100 at a 30 Hz desktop repeats pictures on its own timer and delivered ~65/s at 4K; asked for 30 or
 # 60 it delivers exactly 30.0 / 60.0, stage L0). Internal switch, default off until the lead flips it at the
 # merge with L2b (the plan: "capture stays 100 until L2b is in").
-CAPTURE_AT_REFRESH = False
+# Lead 20 (decision 4b + live run 2): on, but ONLY inside a --web360 session and ONLY at a refresh rate proven on
+# real goggles (R4 30 Hz 4K, R2/R3/R5 60 Hz: late-dropped 0); any other rate and every other user: the 1.4.0 rates.
+CAPTURE_AT_REFRESH = True
+PROVEN_RATES = (30, 50, 60, 100)
+
+
+def refresh_hz(hz):
+    """Windows reports 59.94 Hz as 59 (and some panels 61): 59..61 count as 60."""
+    return 60 if 59 <= (hz or 0) <= 61 else int(hz or 0)
 
 
 def capture_rate(args, capture, display, fps, log=print):
     """The rate to capture, encode and announce: `fps`, or the desktop's refresh rate when CAPTURE_AT_REFRESH
-    is on, the grabber is ddagrab and the monitor runs slower than `fps`. The plan's fps is lowered with it
-    (dataclasses.replace keeps its step policy), so the autotune judges the rate that really runs; a plan
-    step above the refresh comes back down here."""
-    if not CAPTURE_AT_REFRESH or capture != 'ddagrab' or getattr(args, 'source', 'desktop') == 'test':
+    is on, the run is a --web360 session, the grabber is ddagrab, the refresh is in PROVEN_RATES and lower
+    than `fps`. The plan's fps is lowered with it (dataclasses.replace keeps its step policy), so the autotune
+    judges the rate that really runs. A rate lowered here is re-read from the requested one at the next start
+    (review B r1 R4): a desktop that got faster gets its rate back."""
+    asked = getattr(args, 'refresh_lowered', None)        # (requested, given) of the last lowering
+    if asked and fps == asked[1]:
+        fps = asked[0]
+        plan = getattr(args, 'plan', None)
+        if plan is not None and dataclasses.is_dataclass(plan) and int(getattr(plan, 'fps', 0) or 0) == asked[1]:
+            args.plan = dataclasses.replace(plan, fps=asked[0])
+    args.refresh_lowered = None
+    if (not CAPTURE_AT_REFRESH or not getattr(args, 'web360', None) or capture != 'ddagrab'
+            or getattr(args, 'source', 'desktop') == 'test'):
         return fps
     mode = display_mode(display)
-    hz = mode[2] if mode else 0
-    if not hz or hz >= fps:
+    hz = refresh_hz(mode[2] if mode else 0)
+    if hz not in PROVEN_RATES or hz >= fps:
         return fps
     plan = getattr(args, 'plan', None)
     if plan is not None and dataclasses.is_dataclass(plan) and int(getattr(plan, 'fps', 0) or 0) > hz:
         args.plan = dataclasses.replace(plan, fps=hz)
-    log('capture at the desktop\'s %d Hz instead of %d fps (no repeated pictures)' % (hz, fps))
+    args.refresh_lowered = (fps, hz)
+    # live run 2: the latency probe still counted repeated and skipped captures at the desktop's rate (R2: 1259 /
+    # 787 in 60 s; ddagrab repeats the last picture when the desktop presents late): fewer, not none
+    log('capture at the desktop\'s %d Hz instead of %d fps (fewer repeated pictures)' % (hz, fps))
     return hz
+
+
+def sized_cut_applies(args, capture, display, fps):
+    """Lead 20 item 6: the sized hand-over (lane L2b) only where the live runs showed zero late drops: a --web360
+    session capturing at the desktop's proven rate. Run R1 (capture at 100 on a 60 Hz desktop, sized cut) had
+    late-dropped 42 against 0 with the old cut; everybody else keeps the 1.4.0 cut."""
+    if not getattr(args, 'web360', None) or capture != 'ddagrab':
+        return False
+    mode = display_mode(display)
+    hz = refresh_hz(mode[2] if mode else 0)
+    return hz in PROVEN_RATES and hz == fps
+
+
+def sized_cut_possible(args, ffmpeg, encoder, framing):
+    """(sized possible, line to print or '') for a session. Review B r2: without --web360 neither the one-time
+    `ffmpeg -h full` check nor the "Picture hand-over" line (1.4.0 had neither; the cut there is the AUD cut)."""
+    if not getattr(args, 'web360', None) or framing != 'annexb':
+        return False, ''
+    sized = encoder in SIZED_ENCODERS and size_lines_supported(ffmpeg)
+    if sized:
+        return True, ''
+    return False, 'Picture hand-over: at the next picture (%s).' % (
+        (size_lines_why(ffmpeg) or 'packet sizes not checked') if encoder in SIZED_ENCODERS else
+        'packet sizes not checked for %s' % encoder)
 
 
 def screen_is_16_9(w, h):
@@ -525,6 +619,9 @@ def probe_gpu_path(ffmpeg, encoder, fps, display):
             _NATIVE_OK[key] = True
             return True, 'no resize: the %dx%d screen goes to the encoder as it is' % (WIDTH, HEIGHT)
         note = 'no-resize chain failed (%s)' % (why[:120] or 'failed')
+    if encoder in D3D11_SCALE_ENCODERS and not d3d11_scale_on():
+        # review B r2 N1: the scale_d3d11 chain is off (see D3D11_SCALE_CHAIN): the copy path of this encoder
+        return False, note or 'the screen is not %dx%d and the GPU scale chain is off' % (WIDTH, HEIGHT)
     ok, why = _probe_gpu_cmd(encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder,
                                              capture='ddagrab', out='null', gpu_path=True))
     if note:
@@ -640,7 +737,7 @@ def _context(source, display, probe_fn, encoders, want_encoder, want_capture, lo
              check_adapters=True):
     ctx = ProbeContext(source, display, probe_fn, CAPTURES, encoders, want_encoder, want_capture, log, failed,
                        encoder_possible=lambda e: encoder_possible(e, _adapter_names()),
-                       gpu_capable=getattr(probe, 'gpu_path_capable', False), gpu_encoders=tuple(GPU_SCALE),
+                       gpu_capable=getattr(probe, 'gpu_path_capable', False), gpu_encoders=gpu_probe_encoders(),
                        software_fps=SOFTWARE_FPS, check_adapters=check_adapters, try_gpu=gpu_paths is not None)
     ctx.vendors = ENCODER_VENDOR
     return ctx
@@ -689,7 +786,7 @@ def _legacy_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
             if source != 'test' and not want_encoder and not encoder_possible(encoder, names):
                 log('  skip %-10s: no %s graphics adapter' % (encoder, ENCODER_VENDOR[encoder]))
                 continue
-            if (gpu_paths is not None and capture == 'ddagrab' and source != 'test' and encoder in GPU_SCALE
+            if (gpu_paths is not None and capture == 'ddagrab' and source != 'test' and encoder in gpu_probe_encoders()
                     and getattr(probe, 'gpu_path_capable', False)):
                 gpu_paths.discard(encoder)
                 ok, err = probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
@@ -1025,8 +1122,16 @@ class FreshQueue:
             return item, key
         return None
 
+    def wait_for_key(self, now):
+        """Any thread: drop everything up to the next keyframe. One step under the lock, time first (review B r1
+        R3: the reader thread's two-store assignment let the session read need_idr=True with no time)."""
+        with self.cond:
+            self.idr_wait_since = now
+            self.need_idr = True
+
     def need_restart(self, now):
-        return self.need_idr and now - self.idr_wait_since > self.idr_wait_max
+        since = self.idr_wait_since
+        return self.need_idr and since is not None and now - since > self.idr_wait_max
 
     def get(self, timeout=0.5):
         """Block until an AU can be sent; None on timeout, END when the encoder has stopped."""
@@ -1157,7 +1262,11 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
             # lane L2b, after any doubt: a check of the sized cut tripped, so a picture already handed
             # on may have been wrong; nothing more leaves (queued or coming) until a keyframe
             state['trips'] = sized.trips
-            fq.need_idr, fq.idr_wait_since = True, clock()
+            if hasattr(fq, 'wait_for_key'):
+                fq.wait_for_key(clock())
+            else:                       # a stand-in queue: time first, then the flag
+                fq.idr_wait_since = clock()
+                fq.need_idr = True
             if log is not None:
                 log('Picture hand-over: waiting for the next keyframe after that.')
         for item in units:
@@ -1701,23 +1810,26 @@ def session(args, ffmpeg, capture, encoder, fps):
     holder = {'player': None}            # contract 15: the 360 player of the running encoder
     framing = 'annexb' if play360 else getattr(args, 'framing', None) or DEFAULT_FRAMING
     # lane L2b: hand each raw picture on when its last byte is in (packet sizes from ffmpeg); else the next-AUD cut
-    sized = framing == 'annexb' and encoder in SIZED_ENCODERS and size_lines_supported(ffmpeg)
-    if framing == 'annexb' and not sized and not getattr(args, 'quiet', False):
-        print('Picture hand-over: at the next picture (%s).' % (
-            (size_lines_why(ffmpeg) or 'packet sizes not checked') if encoder in SIZED_ENCODERS else
-            'packet sizes not checked for %s' % encoder))
+    sized, hand_over = sized_cut_possible(args, ffmpeg, encoder, framing)
+    sized_ok = sized       # lead 20 item 6: per start, only where sized_cut_applies (see start_pipeline)
+    if hand_over and not getattr(args, 'quiet', False):
+        print(hand_over)
 
     def command(fps, pipe_input=()):
         # the current plan (a step changes it) gives this encoder's preset and the VBV size (request 5)
         preset, vbv_frames = plan_encoder_numbers(getattr(args, 'plan', None), encoder)
+        gpu_path, native = session_gpu_chain(encoder, display, getattr(args, 'gpu_paths', None)) \
+            if capture == 'ddagrab' else (False, False)
+        if capture == 'ddagrab' and not gpu_path and encoder in (getattr(args, 'gpu_paths', None) or ()):
+            args.on_stats('the screen is no longer %dx%d: %s goes on by the copy path (the chain probed for this '
+                          'size)' % (WIDTH, HEIGHT, encoder))
         return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
                                encoder_preset=preset, vbv_frames=vbv_frames,
                                frames=args.frames, encoder=encoder, capture=capture,
                                zoom=getattr(args, 'zoom', 1.0),
                                x264_threads=getattr(args, 'x264_threads', 1),
                                region=getattr(args, 'region', None), pan_port=pan_port,
-                               gpu_path=capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ()),
-                               native=capture == 'ddagrab' and native_fits(encoder, display, probed=True),
+                               gpu_path=gpu_path, native=native,
                                framing=framing, stamp_epoch=epoch, pipe_input=pipe_input, size_lines=sized)
 
     def start_pipeline(fps):
@@ -1726,6 +1838,8 @@ def session(args, ffmpeg, capture, encoder, fps):
             player = new_player360(args, fps, stats, ffmpeg) if play360 else None
         except Exception as e:     # decode.Refused (not a 360 video) or a broken file: one line
             raise StreamError(str(e).splitlines()[0] if str(e) else repr(e)) from e
+        nonlocal sized
+        sized = sized_ok and sized_cut_applies(args, capture, display, fps)
         cmd = command(fps, player.input_args() if player is not None else ())
         capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
@@ -1829,7 +1943,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             if heat or idled:
                 # no video while paused; the dark frame goes out once a second
                 stats['paused'], stats['pause_reason'] = True, ('health' if heat else 'idle')
-                fq.need_idr, fq.idr_wait_since = True, time.monotonic()
+                fq.wait_for_key(time.monotonic())
                 item = None if item is not FreshQueue.END else item
                 au = pause_au if heat else (idle_au or pause_au)
                 if au and time.monotonic() - last_pause_send >= 1.0:
@@ -2330,6 +2444,7 @@ def run(args, log=print):
     if getattr(args, 'latprobe_dir', None) and getattr(args, 'recorder', None) is None:
         args.recorder = RunDirWriter(args.latprobe_dir, dict(latprobe=getattr(args, 'latprobe', 0),
                                                               fps=args.fps, mbit=args.mbit, source=args.source))
+    _WEB360_RUN[0] = bool(getattr(args, 'web360', None))    # native_chain_on(): only a --web360 session
     display_startup(log)    # stage L5: a mode left by a killed 360 session comes back first
     # web360: the browser opens at the first picture in the goggles (Web360Link), once per program
     web360_prepare(args, log)
@@ -2545,7 +2660,14 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             else:
                 quick_fails += 1
                 log('Capture ended after %d frames (%s).' % (r['sent'], r['err'][-300:] or 'no message'))
-                if quick_fails >= 3:
+                if quick_fails >= 3 and on_gpu and getattr(args, 'web360', None):
+                    # review B r1 R1: a GPU chain that fails in the session falls back to the copy path of the
+                    # same encoder (what 1.4.0 ran there) before the next encoder is tried. Review B r2: only in a
+                    # --web360 session; without it Intel QSV keeps 1.4.0's order (3 quick fails -> next encoder)
+                    args.gpu_paths.discard(encoder)
+                    on_gpu, quick_fails = False, 0
+                    log('%s on the screen\'s GPU stopped 3 times; going on with the copy path.' % encoder)
+                elif quick_fails >= 3:
                     break
             time.sleep(1.0)
     return False

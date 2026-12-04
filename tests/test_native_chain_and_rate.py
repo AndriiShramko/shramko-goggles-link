@@ -9,12 +9,20 @@ import dataclasses
 import os
 import sys
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'eyepiece-pc'))
 import eyepiece_pc as ep_pc  # noqa: E402
 from capture_win import WindowsBackend  # noqa: E402
 
 MON = ep_pc.DdaOutput(0, name='\\\\.\\DISPLAY1')
+
+
+@pytest.fixture(autouse=True)
+def _web360_run(monkeypatch):
+    """Lead 20: both stages apply only inside a --web360 run (the other way: test_t3a_review_b_r1.py)."""
+    monkeypatch.setattr(ep_pc, '_WEB360_RUN', [True])
 
 
 def _graph(cmd):
@@ -105,6 +113,7 @@ def test_equal_size_probes_no_resize_first_and_stops_there(monkeypatch):
 
 
 def test_no_resize_failing_falls_back_to_the_scale_chain_with_a_note(monkeypatch):
+    monkeypatch.setattr(ep_pc, 'D3D11_SCALE_CHAIN', True)   # the switch's code path (off in the product, N1)
     _mode(monkeypatch, (1920, 1080, 60))
     seen = _fake_probe(monkeypatch, native_ok=False)
     ok, note = ep_pc.probe_gpu_path('ff', 'h264_nvenc', 100, MON)
@@ -114,6 +123,7 @@ def test_no_resize_failing_falls_back_to_the_scale_chain_with_a_note(monkeypatch
 
 
 def test_both_failing_names_both_and_the_copy_path_follows(monkeypatch):
+    monkeypatch.setattr(ep_pc, 'D3D11_SCALE_CHAIN', True)   # the switch's code path (off in the product, N1)
     _mode(monkeypatch, (1920, 1080, 60))
     _fake_probe(monkeypatch, native_ok=False, scale_ok=False)
     ok, why = ep_pc.probe_gpu_path('ff', 'h264_nvenc', 100, MON)
@@ -121,6 +131,7 @@ def test_both_failing_names_both_and_the_copy_path_follows(monkeypatch):
 
 
 def test_different_size_never_probes_no_resize(monkeypatch):
+    monkeypatch.setattr(ep_pc, 'D3D11_SCALE_CHAIN', True)   # the switch's code path (off in the product, N1)
     _mode(monkeypatch, (3840, 2160, 30))
     seen = _fake_probe(monkeypatch, native_ok=True)
     ok, note = ep_pc.probe_gpu_path('ff', 'h264_nvenc', 100, MON)
@@ -156,6 +167,7 @@ class Plan:
 
 class Args:
     source = 'desktop'
+    web360 = 'deovr'
 
     def __init__(self, plan=None):
         self.plan = plan
@@ -176,8 +188,8 @@ def test_rate_switch_on_follows_the_display_mode(monkeypatch):
         args = Args(Plan(100))
         assert ep_pc.capture_rate(args, 'ddagrab', MON, 100, log=lines.append) == want, mode
         assert args.plan.fps == want, 'the plan (and its step policy) must judge the rate that runs'
-    assert lines == ["capture at the desktop's 60 Hz instead of 100 fps (no repeated pictures)",
-                     "capture at the desktop's 30 Hz instead of 100 fps (no repeated pictures)"]
+    assert lines == ["capture at the desktop's 60 Hz instead of 100 fps (fewer repeated pictures)",
+                     "capture at the desktop's 30 Hz instead of 100 fps (fewer repeated pictures)"]
 
 
 def test_rate_only_for_ddagrab_and_never_raised(monkeypatch):

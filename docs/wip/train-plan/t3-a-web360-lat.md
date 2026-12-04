@@ -38,6 +38,31 @@ reworked after `review-20/lat-plan-adversary.md` (REWORK, 7 major, 9 minor). Not
    smallest offered size >= 1920x1080 with >= 60 Hz; else no switch, one line. `auto` switches only when the refresh
    is below 60 Hz OR the size is larger than 2560x1440; `keep` never; only `--web360`, only the streamed monitor.
    One calm line before the switch (mode, comes back at the end, how to forbid) and one at the restore.
+7. (review B r1, replaced after live run 2) `NATIVE_GPU_CHAIN` True but used ONLY in a `--web360` run
+   (`native_chain_on()`: live R3 1080p60 A p50/p95 17.22/45.76 vs copy 26.91/55.46); everyone else the 1.4.0 chain.
+   A restart at another size runs only a chain probed for it, else the copy path; 3 quick GPU fails -> copy path.
+8. `CAPTURE_AT_REFRESH` True, only in `--web360`, only at `PROVEN_RATES = (30, 50, 60, 100)`; 59..61 Hz = 60; a
+   lowered rate is re-read from the requested one at the next start. Log line says "fewer repeated pictures" (live
+   R2 still counted 1259 repeats / 787 skips at 60: the probe's marker count is the truth, ddagrab repeats late
+   presents).
+9. Display switch: 59..61 Hz = 60; modes only as the monitor reports them (no EDS_RAWMODE); the switch line says
+   "to get it back at once, close the program".
+10. Sized hand-over (L2b) only in `--web360` with capture at the desktop's proven rate (`sized_cut_applies`); all
+   others the 1.4.0 cut. Live R1 (sized, capture 100 on 60 Hz): late-dropped 42 = ONE late judgement then the rest
+   of a 1 s GOP waits for the keyframe (sends.csv: 863 ms hole 8.27 -> 9.135 s ending at k=1, the only one besides
+   the 50 fps restart; baseline B has none). Why that one picture was judged late is NOT explained (suspects: the
+   15.6 ms `time.monotonic` of Python 3.11 in the 2-period age test, pictures released from the stderr thread).
+11. (review B r2, lead rule) A run WITHOUT `--web360` is the released 1.4.0 in everything a user can see or the
+   goggles can receive; whatever this lane added to the capture and encoder ladder applies only inside a `--web360`
+   session (compare `git show v1.4.0:eyepiece-pc/eyepiece_pc.py`). (a) N1: outside `--web360` the scale_d3d11 chain
+   for NVENC/AMF is never probed (1.4.0's probe always failed on the option name; nobody saw a picture from it; it
+   FAILS on the RTX 4090). Inside `--web360` the only NVIDIA GPU chain is the no-resize chain; the scale chain with
+   the corrected names stays behind `D3D11_SCALE_CHAIN = False` (turned on only after a live web360 run on a card
+   where it opens, picture checked by eye). (b) The QSV three-quick-fails fallback to the copy path, the one-time
+   `ffmpeg -h full` check and the "Picture hand-over" line: only inside `--web360`. (c) `display_startup` at every
+   start stays. (d) N2: console close = goggles' stop request first, then the display restore to completion or to a
+   bounded time-out inside the handler's budget, then the exit; what does not finish is restored by the state file
+   at the next start.
 
 ## 1. Budget: IMU sample to light in the eyepiece (each hop once)
 
@@ -255,6 +280,36 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   debugger ... resumed` would show it); (6) browser start: late drops in the first 10 s and the time to `head
   tracking on`; (7) after a `taskkill /F` of the launcher, the next start says `ended N browser process(es) of ours`
   and reaches 360 mode.
+- [x] review B r1 fixed (decisions 7-10): console restore on its own thread after deadman's request (Windows
+  order tested), hold armed before the set, keyframe wait under the lock, GPU fallback to the copy path. Tests
+  `tests/test_t3a_review_b_r1.py` 11 + adversary copy `tests/test_t3a_review_b_adversary_r1.py` 4: NEG on `4aa553b`
+  15 of 15 fail (7 by missing new functions); 14 files 180 passed (`U:/Temp/goggles-video/main-pc/t3a-fixb/tests.log`);
+  ruff clean. Not confirmed on goggles.
+- [x] review B r2 fixed (decision 11), brief `review-20/brief20-t3a-fix-B2.md`:
+  - [x] item 1 N1: `D3D11_SCALE_CHAIN` False, `gpu_probe_encoders()` (outside `--web360`: QSV only), probe
+    returns the copy path for nvenc/amf when the scale switch is off. Tests `tests/test_t3a_fix_b2.py` (5) +
+    adversary copy `tests/test_t3a_B_adversary_r2.py`; 5 old tests re-fitted to the rule (scale-chain tests now set
+    the switch). NEG on `89e6d2e`: 5 of 6 fail by assertion (the 6th, no-resize on 1080p, is a guard).
+  - [x] item 2: QSV fallback, `-h full` + hand-over line (`sized_cut_possible`) only in `--web360`. Test walks the
+    ladder on NVIDIA, Intel and AMD PCs against the 1.4.0 module imported from git (`git show v1.4.0:...`, not
+    pinned literals): same pipelines, GPU paths, session commands byte for byte, same probe commands minus 1.4.0's
+    always-failing `scale_d3d11=w=` probe; QSV restarts compared with 1.4.0's `_stream_one`. NEG on `89e6d2e`: 4 of
+    5 fail (NVIDIA, AMD ladders, QSV restarts by assertion; hand-over by the missing function); Intel ladder passes
+    (unchanged there).
+  - [x] item 3 N2: `deadman.Deadman.add_before_exit` + `deadman.current()`: steps run after the stop request, each
+    on its own thread, until `EXIT_DEADLINE_S` 4.5 s from the event (request at most 2.7 s, so >= 1.8 s for the
+    restore; Windows ~5 s), then the exit; without steps the exit is as before. `display.py`: a close event hands
+    `restore` to the process's deadman; without one it restores inside the handler (<= 4 s). Tests: a child process
+    with deadman's real `os._exit` (order: set, stop request, owner mode back; exit 130), a stuck restore past the
+    deadline -> state file kept, `display_startup` at the next start puts the mode back; no deadman -> restored
+    before the handler returns; adversary r2 N2. NEG on `89e6d2e` (deadman.py + display.py): 4 of 4 fail.
+    `tests/conftest.py` clears `deadman._CURRENT` per test; 2 old console tests now use the real Deadman.
+  - [x] item 4 N3: `test_inside_web360_three_quick_gpu_fails_go_on_by_the_copy_path_then_the_next_encoder`
+    (NVENC, QSV; stand-in session: 3 GPU sessions, 3 copy sessions, one line, encoder dropped from gpu_paths).
+    NEG on `4aa553b` (before the fallback): 2 of 2 fail. Intel change outside `--web360`: none any more (item 2).
+  - Differences from 1.4.0 left outside `--web360`: `display_startup` (reads the state file; restores only a mode a
+    killed web360 session left); internal only: `reader_loop` keeps `pose_pt/pose_seq`, the AUD splitter has a lock;
+    the nvenc/amf GPU probe that always failed is no longer run (one log line fewer, ~1 s less at start).
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 
@@ -283,6 +338,21 @@ mode and the old pid is gone. Check: draw p95 at 1080p60; restore after stop, Ct
 capture restarts once: `the monitor mode changed` at most once), sleep and wake; window positions and the second
 monitor layout, HDR on/off before and after; the restore line's "windows stayed smaller" note true or not.
 
+## For the live run (review B r1)
+- Console close (title-bar X): `request_stop` goes out, then the monitor comes back (S1).
+- Mode change during a 1080p NVENC web360 session (set 4K): the copy path runs, one line (R1).
+- `taskkill /F` mid-session: does Windows drop the CDS_FULLSCREEN mode? Ctrl+C during the switch (P1).
+- HDR, second monitor, window positions; a 59 Hz TV if at hand (P2).
+- A run outside `--web360` at 100 fps: late-dropped 0 like baseline B (old cut, 1.4.0 chain, 1.4.0 rate).
+- Why R1 judged one picture late: a run with the sized cut, capture 100, Python 3.13 (QPC clock).
+- (review B r2) Console close (title-bar X) of a `--web360` session with the goggles streaming AND without a
+  receiver: the log shows the stop request first, then "the monitor ... is back", then "exit after N s" (N < 4.5);
+  the monitor is in the owner's mode when the window is gone. `taskkill /F`: the next start prints "left at ... by
+  an earlier 360 session" and the mode comes back (N2).
+- (review B r2) A run without `--web360` on the RTX 4090: no "on the screen's GPU" line for h264_nvenc, NVENC by the
+  copy path, no "Picture hand-over" line, same start as 1.4.0 (N1, item 2). An AMD/NVIDIA card where scale_d3d11
+  opens is NOT needed any more (the chain is off everywhere).
+
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
 - `t_dev_us` = IMU sample time; `CDS_FULLSCREEN` revert on kill; ddagrab on a mode switch; GoPro 240 fps; zmq
@@ -304,3 +374,7 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - L3 (chat 20): ~32 replies; most on tuning the stop-aware lead against two rules that pull apart (ramp lead vs
   stop overshoot under IMU noise). Cheaper: write the judge and a parameter grid script first, tests after.
 - Review A r1 fix (chat 20): ~33 replies; most went to the 4.8-min lane suite wait and to neg_control printing only the tail (one extra run to see the m1 reason). Cheaper: assertion messages with the reason in the first line; a ready fake-browser fixture in the lane.
+- Review B r1 fix (chat 20): ~40 replies; most on the mid-task live report (R1 late drops traced in sends.csv) and re-fitting old rate tests. Cheaper: live report with a per-second drop column.
+- Review B r2 fix (chat 20): ~40 replies; most on the first lane run polluted by the r1 adversary file (its
+  `GGL_WT` default points at `C:/dev/ggl-wt/t3-a`; set `GGL_WT` to the worktree) and re-fitting 7 old tests to the
+  new rule. Cheaper: adversary files take ROOT from their own path; the brief names the env var.
