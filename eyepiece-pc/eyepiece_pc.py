@@ -45,6 +45,9 @@ from capture_win import WindowsBackend  # noqa: E402
 from vr360.backend import PIPE360, RENDER_CLOCK, Pipe360Backend, RenderPts  # noqa: E402  (contract 15)
 
 FOV360_MIN, FOV360_MAX = 30.0, 110.0   # as vr360.player FOV_MIN/FOV_MAX (that module loads only with --play360)
+# web360: lane t3-a stage 4; as web360.session VIEW_LIMITS and DEFAULT_VIEW_DEG (that package loads only with --web360)
+WEB360_VIEW_MIN, WEB360_VIEW_MAX, WEB360_VIEW_DEFAULT = 20.0, 120.0, 70.0
+WEB360_FACTORY = None   # web360: None = web360.session.Web360Session; tests put a fake class here
 PREDICT360_MAX_MS = 200
 PREDICT360_DEFAULT_MS = 50.0           # --predict360-ms auto before the session has a measured latency
 from _paths import bundled_exe  # noqa: E402
@@ -1851,6 +1854,168 @@ class RunDirWriter:
             fh.close()
 
 
+# web360: lane t3-a stage 4. With --web360 the head pose the sender already receives turns the 360 view of
+# deovr.com or youtube.com in our own browser on the streamed monitor (web360.session.Web360Session). Nothing new
+# goes to the goggles: they get the ordinary screen stream. Plan: docs/wip/train-plan/t3-a-web360.md.
+_WEB360_OPEN = []   # web360: sessions not stopped yet; closed at interpreter exit as the last belt
+
+
+def _web360_close_all():
+    """web360: atexit belt, so the browser never outlives the program (stop() is safe twice)."""
+    while _WEB360_OPEN:
+        s = _WEB360_OPEN.pop()
+        try:
+            s.stop()
+        except Exception:  # noqa: BLE001 - exit path: nothing to tell
+            pass
+
+
+def web360_check(args, error):
+    """web360: refusals of `parse_args` (`error` = parser.error): the start, --play360, the view, Chrome/Edge."""
+    if args.play360:
+        error('--web360 and --play360 cannot run together: choose one')
+    if not args.web360.strip():
+        error('--web360 needs deovr, youtube or a web address')
+    from web360.session import start_url
+    try:
+        start_url(args.web360)
+    except ValueError:
+        error('--web360 must be deovr, youtube or a web address, not %r' % args.web360)
+    if not WEB360_VIEW_MIN <= args.web360_fov <= WEB360_VIEW_MAX:
+        error('--web360-fov must be between %g and %g degrees' % (WEB360_VIEW_MIN, WEB360_VIEW_MAX))
+    from web360.browser import find_browser
+    if not find_browser():
+        error('--web360 needs Google Chrome or Microsoft Edge on this PC; install Chrome and start again')
+    args.headtrack = True      # the head pose comes with the ordinary stream
+
+
+def web360_monitor_rect(args, analysis):
+    """web360: {'left','top','width','height'} of the streamed monitor from autotune's list; None = the primary
+    monitor (no list: other OS, DXGI failed). Coordinates as DXGI gives them (DPI scaling: not verified)."""
+    if not isinstance(analysis, dict) or not analysis.get('monitors'):
+        return None
+    m = None
+    text = getattr(args, 'monitor', None)
+    if (text is None or str(text).strip() == '') and getattr(args, 'display_given', False):
+        m = {'adapter_index': 0, 'output_index': int(args.display)}    # the old --display N: adapter 0's output
+    else:
+        try:
+            import autotune
+            m = autotune.resolve_monitor(analysis, text)
+        except Exception:  # noqa: BLE001 - the window then opens on the primary monitor
+            return None
+    for a in analysis.get('adapters') or ():
+        if (a.get('index') or 0) != (m.get('adapter_index') or 0):
+            continue
+        for o in a.get('outputs') or ():
+            if (o.get('index') or 0) == (m.get('output_index') or 0) and o.get('width') and o.get('height'):
+                return {k: int(o.get(k) or 0) for k in ('left', 'top', 'width', 'height')}
+    return None
+
+
+class Web360Link:
+    """web360: one browser per program. Started at the first confirmed picture, fed the newest session's stats
+    (a restart or a reconnect makes a new stats dict), kept over a reconnect, stopped once."""
+
+    def __init__(self, args, log=print):
+        self.args, self.log = args, log
+        self.stats = None
+        self.session = None
+        self.starts = 0
+        self.closer = None
+        self.ended = False      # stopped, refused or the window closed: no second browser in this program
+
+    def pose(self):
+        s = self.stats
+        return s.get('pose') if s else None
+
+    def picture(self, stats):
+        self.stats = stats
+        if self.session is not None or self.ended:
+            return
+        a = self.args
+        cls = WEB360_FACTORY
+        if cls is None:
+            from web360.session import Web360Session as cls
+        self.starts += 1
+        try:
+            s = cls(a.web360, self.pose, monitor=getattr(a, 'web360_monitor', None),
+                    view_deg=getattr(a, 'web360_fov', WEB360_VIEW_DEFAULT), say=self.log,
+                    direct=getattr(a, 'web360_hook', 'on') != 'off')
+        except Exception as e:  # noqa: BLE001 - the screen stream must go on
+            self.ended = True
+            self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)
+            return
+        self.session = s
+        if not _WEB360_OPEN:
+            import atexit
+            atexit.register(_web360_close_all)
+        _WEB360_OPEN.append(s)
+        try:
+            ok = s.start()
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            self.log('web360: the browser did not start (%s); the goggles go on showing the screen.' % e)
+        if not ok:
+            self.stop()
+
+    def check(self):
+        """The user closed the browser window: the stream goes on as an ordinary screen stream, one line."""
+        s = self.session
+        if s is not None and not s.alive:
+            self.session, self.ended = None, True
+            # called from the streaming loop: the join of the browser thread must not hold the picture
+            self.closer = threading.Thread(target=self._close, args=(s,), name='web360-close', daemon=True)
+            self.closer.start()
+            self.log('web360: the browser window is closed; the goggles go on showing the screen as usual.')
+
+    def stop(self):
+        self.ended = True
+        s, self.session = self.session, None
+        if s is not None:
+            self._close(s)
+
+    @staticmethod
+    def _close(s):
+        try:
+            s.stop()
+        except Exception:  # noqa: BLE001 - stop() never raises by contract; the exit path must go on
+            pass
+        try:
+            _WEB360_OPEN.remove(s)
+        except ValueError:      # the atexit belt or another close took it already
+            pass
+
+
+def web360_prepare(args, log=print):
+    """web360: once per args, wrap `on_picture` (opens the browser) and `on_stats` (notices a closed window).
+    None without --web360."""
+    if not getattr(args, 'web360', None):
+        return None
+    link = getattr(args, 'web360_link', None)
+    if link is None:
+        link = args.web360_link = Web360Link(args, log)
+        picture = getattr(args, 'on_picture', None) or (lambda *a: None)
+        stats_line = getattr(args, 'on_stats', None) or (lambda line: None)
+
+        def on_picture(capture, encoder, fps, stats):
+            picture(capture, encoder, fps, stats)
+            link.picture(stats)
+
+        def on_stats(line):
+            stats_line(line)
+            link.check()
+        args.on_picture, args.on_stats = on_picture, on_stats
+    return link
+
+
+def web360_stop(args):
+    """web360: close the browser of this run; safe twice and without --web360."""
+    link = getattr(args, 'web360_link', None)
+    if link is not None:
+        link.stop()
+
+
 def run(args, log=print):
     """Keep the picture in the goggles: pick a working pipeline, restart it when capture stops.
 
@@ -1859,8 +2024,15 @@ def run(args, log=print):
     if getattr(args, 'latprobe_dir', None) and getattr(args, 'recorder', None) is None:
         args.recorder = RunDirWriter(args.latprobe_dir, dict(latprobe=getattr(args, 'latprobe', 0),
                                                               fps=args.fps, mbit=args.mbit, source=args.source))
+    # web360: the browser opens at the first picture in the goggles (Web360Link), once per program
+    web360_prepare(args, log)
+    keep_web360 = False
     try:
         return _run(args, log)
+    # web360: the launcher reconnects with the same args after a lost connection: the browser stays for that
+    except GogglesLost:
+        keep_web360 = True
+        raise
     finally:
         if getattr(args, 'recorder', None) is not None:
             args.recorder.close()
@@ -1873,6 +2045,10 @@ def run(args, log=print):
                 on_stop()
             except Exception as e:  # the hook must not hide the original error
                 log('Stop hook failed: %s' % e)
+        # web360: every other end closes the browser (normal end, Ctrl+C, StreamError, SystemExit), after the
+        # goggles' stop hook above
+        if not keep_web360:
+            web360_stop(args)
 
 
 def _analysis(log=print):
@@ -1897,6 +2073,9 @@ def _run(args, log=print):
     analysis = _analysis(log)                       # one DXGI walk for the monitor and the plan
     # contract 9 / request 1: --monitor (or the primary monitor) picks the captured screen; unknown -> exit 2
     args.display = resolve_monitor(args, log, analysis=analysis)
+    # web360: the browser window goes on the streamed monitor
+    if getattr(args, 'web360', None):
+        args.web360_monitor = web360_monitor_rect(args, analysis)
     if getattr(args, 'play360', None):
         # contract 15: the 360 player feeds the encoder; encoders are probed on ffmpeg's test picture
         args.headtrack, args.framing = True, 'annexb'
@@ -2133,11 +2312,23 @@ def parse_args(argv=None):
                    help='360 player: field of view in degrees (default 60)')
     p.add_argument('--predict360-ms', default='auto', dest='predict360_ms', metavar='MS',
                    help='360 player: head prediction in ms, 0 to 200; auto (default) = measured latency, 0 = off')
+    # web360: lane t3-a stage 4; a 360 video site in our own browser, the head pose turns its view
+    p.add_argument('--web360', nargs='?', const='deovr', default=None, metavar='deovr|youtube|URL',
+                   help='open a 360 video site (default deovr) in Chrome or Edge on the streamed monitor; '
+                        'turning the head turns the view of the site\'s player')
+    p.add_argument('--web360-fov', type=float, default=WEB360_VIEW_DEFAULT, dest='web360_fov', metavar='DEG',
+                   help='360 site: field of view in degrees, %g to %g (default %g)'
+                        % (WEB360_VIEW_MIN, WEB360_VIEW_MAX, WEB360_VIEW_DEFAULT))
+    p.add_argument('--web360-hook', choices=('on', 'off'), default='on', dest='web360_hook',
+                   help='DeoVR: off = use the site\'s own gyroscope setting instead of setting the view directly')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)
     if args.play360 is not None and not args.play360.strip():
         p.error('--play360 needs a video file')
+    # web360: a wrong start, --play360 with it, or no Chrome/Edge: one line before any step toward the goggles
+    if args.web360 is not None:
+        web360_check(args, p.error)
     if not FOV360_MIN <= args.fov360 <= FOV360_MAX:
         p.error('--fov360 must be between %g and %g degrees' % (FOV360_MIN, FOV360_MAX))
     if args.predict360_ms != 'auto':
@@ -2246,7 +2437,11 @@ def main(argv=None):
     code = tuning_report(args)
     if code is not None:
         sys.exit(code)
-    total = run(args)
+    # web360: run() keeps the browser over a lost connection for a reconnect; this program does not reconnect
+    try:
+        total = run(args)
+    finally:
+        web360_stop(args)
     print('done: sent %d frames, goggles displayed %d' % (total['sent'], total['shown']))
 
 
