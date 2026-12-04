@@ -143,13 +143,42 @@ plan §13; no Python edited, no launcher, no window, no adb, no USB):
   Decision: the mock-up's three key buttons on Home (§12 item 4) are dropped: U3 (owner, later) says ready = device
   + one Start, and the nav already shows Goggles, 360 video, Report a problem with icons. Preset chips moved from
   Home to Picture (U3: nothing but Start on Home).
-- [ ] Tests `tests/test_gui_ui_rules.py` + NEG on bd261bc; `tests/test_gui_*` green.
+- [x] Tests (venv313, static, no browser, no window): new `tests/test_gui_ui_rules.py` (sprite names + 24 px +
+  currentColor; every `<use>` names a symbol; every nav item / button / summary / tile of lane A has an icon and a
+  label; logo + favicon; CSS rule per state; nav 4 + More = manifest `nav`; every Home block `data-when` with known
+  states; Home's buttons per state exactly; number tiles only in `picture`, 3 key tiles outside Details; no
+  external URL; no HTML string injection; loader; `ggl.act` / `ggl.progress` contract). NEG on bd261bc: `NEG OK`
+  (25 failed, 5 passed of the first 30; the loader test added after it reads the new loader). `tests/test_gui_*.py`: **103 passed** (9.5 s, 31 of them new); ruff clean. JS syntax of
+  every `<script>` checked with `node --check` (v20.10.0).
+- Not verified: nothing was rendered (venv313 has no headless browser; playwright is not installed there), so the
+  look, `<use href="icons.svg#...">` from the external sprite in WebView2 / the default browser, the DOMParser
+  loader and `ggl.act` timing are read, not seen. The logo shows the old mark until the host serves the png.
+- Requests (lead / stage 3a): (1) host serves `packaging/icon/shramko-goggles-link.png` as
+  `<ui>/shramko-goggles-link.png` under the token (source and frozen); the shell and About ask for exactly that
+  name. (2) `status` for the device check: `state` `nogoggles` / `ready` (or `idle` + `devices: []` / `[...]`),
+  `device` = the model text shown on Home; session steps `step`, `step_n`, `steps_total`, `since`; optional
+  `now` (same clock as `since`, so the seconds go on after a reload), `usual_s` and `hint` per step. (3) The gui-a
+  worktree has an uncommitted 3a edit of `gui/ui/screens/home.html` (key buttons, goggles choice, numbers cleared):
+  3b's file supersedes it (it keeps the `goggles.devices().selected` choice and clears numbers) - take 3b's at merge.
+  (4) B and C: add their screen files to `LANE_A`-style lists in `test_gui_ui_rules.py` in their stage 2.
 
 ### For lanes B and C
 - Icons (U2): `<svg class="i" aria-hidden="true"><use href="icons.svg#NAME"/></svg>` next to a short word; an
   icon-only control gets `title` + `aria-label`. `class="i lg"` = 22 px. NAMEs: home, goggles, video360, report, more,
   chevron, play, stop, cancel, check, warn, error, info, usb, monitor, latency, fps, dropped, temp, battery, logs,
   help, external, settings, refresh, pulse, copy, auto. A missing name fails `tests/test_gui_ui_rules.py`.
+- State (U3): `document.body.dataset.state` is one of `checking` (before the first status), `nogoggles`, `ready`,
+  `starting`, `waiting`, `picture`, `stopping`, `ended`, `error` (status `idle` = `ready`, or `nogoggles` when the
+  status says `devices: []`). Put `data-when="ready ended"` (space-separated) on any block: the shell's CSS hides it
+  in every other state, no JS. Read the state as `ggl.state`; `ggl.on('state', fn, true)` gets `{state, status}`
+  (true = replay the last one at once). `ggl.on(name, fn, true)` replays any event; `ggl.last(name)`. Local event
+  `screen` (id) fires when a screen is shown (load data then, not at start). `ggl.prefs.preset` = Picture's choice.
+- Progress (U4): `ggl.act(button, () => api.ns.method(...), {progress: el, text: 'Building the report'})` returns
+  the call's promise; the button is pressed and disabled in the same click, after 0.5 s it shows a spinner and `el`
+  (optional, any empty `<div hidden>`) shows the spinner, `text` and the seconds; all reset when it settles
+  (`keep: true` leaves the button disabled). Lower level: `ggl.progress(el).show({text, step_n, steps_total, since,
+  now, usual_s, hint})` / `.hide()`; after `usual_s` (default 20 s) a calm hint shows. `<div data-progress="status">`
+  inside a `data-when="starting waiting stopping"` block is filled by the shell from the `status` event.
 - Constructor: `class GogglesApi` / `class ReportApi` in `gui/goggles.py` / `gui/report.py`:
   `__init__(self, session, emit)`, called positionally by `gui/host.py: lane_handler`. If the module is missing or
   the constructor raises, the contract class from `gui/jsapi.py` is used (answers `not_ready`).
@@ -195,3 +224,6 @@ Log: the newest `%LOCALAPPDATA%\ShramkoGogglesLink\logs\run-*.log` (one per Star
 - worker 2 (~25 replies): most turns went to locating the live-check facts (log folder, stop log lines, the read-only
   state commands spread over feedback.py, 00-common.md and train-2 tools). Cheaper: one "goggles state after a run"
   entry in docs/agent-map.md naming READ_COMMANDS, the adb path and the expected values.
+- worker 3b-1 (~20 replies): most turns went to reading the plan, mock-up, shell and the parallel 3a diff to guess the
+  coming `status` keys; one test bug (regex caught STATES as pill icons). Cheaper: 3a writes the `status`/device-check
+  payload into "For lanes B and C" before 3b starts, and a headless browser in venv313 would let the look be checked.
