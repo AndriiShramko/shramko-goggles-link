@@ -238,6 +238,14 @@ how it looks in the goggles."
     the B key path. (2) DeoVR wheel scrolls the page when not full screen: zoom only after full screen, or
     `scrollTo(0,0)` after the wheel. (3) Read both PNGs, one phrase each, Esc/B check from the JSON, tick stage 3.
     Stage 4 contract changes so far: keys line now ends `B full screen`; new lines `press play`, cookie question.
+  - Third worker, phase 1 (headless): the failing local test was not a code fault: with `Page.bringToFront` headless
+    Chrome now GRANTS full screen (canvas 800x600 = its screen, 4:3), and at 4:3 DeoVR's minimum is 39.3 deg, so G
+    (44) is allowed; the test now follows the canvas aspect (clamp tested with Z below 39.3). Local session 4 passed
+    + 1 opt-in skipped. Probe `scripts/web360_fs_probe.py` (steps, fullscreenchange/error log, Windows foreground).
+    FACT (headless probe `fsprobe-20261204-011939.json`): `requestFullscreen()` with `userGesture: true` rejects
+    `TypeError: not granted` while `document.hasFocus()` is false (`visibilityState` visible, userActivation active
+    false); right after `Page.bringToFront` `hasFocus()` is true and the same call returns `ok` (fs HTML); the next
+    mouse move, wheel and screenshot do not leave it. Full screen in Chrome follows page FOCUS, not the gesture alone.
 
 ## Stage 4 contract (web360 session)
 - Import: `from web360.session import Web360Session` (module `eyepiece-pc/web360/session.py`; add `web360.session`,
@@ -253,7 +261,16 @@ how it looks in the goggles."
   newest pose itself, at most 100 Hz.
 - No Chrome or Edge: `start()` returns False after one line ("Google Chrome or Microsoft Edge is needed ..."),
   streaming goes on unchanged.
-- [ ] Stage 4 sender/launcher flag + UI
+- `direct=False` (from `--web360-hook=off`) skips the DeoVR direct hook and takes the eased gyroscope path.
+- Lines the session says by itself (the sender only forwards them): `web360: advertisement, waiting` (YouTube ad,
+  nothing touched), the cookie question (YouTube consent dialog or consent.* host: waits, touches nothing),
+  `web360: press play` (DeoVR before its video plays: nothing is set before play), the engage line whose keys part
+  ends `B full screen` (Z narrower, X wider, G 1:1, R recentre, B full screen; V is YouTube's own key), Esc ->
+  `FS_LEFT_LINE` and the status line ends `| B full screen` while the player is not full screen.
+- [x] Stage 4 sender/launcher flag + UI: branch `t3-a-web360-s4` (`536cf56` sender, `873a668` launcher, spec, tests),
+  merged into the lane (`1aa0bb1`); its worker file `docs/wip/train-plan/t3-a-web360-s4.md`. After the merge:
+  `test_web360_wiring`, `test_web360_launcher_args`, `test_spec_hiddenimports`, `test_web360_session` 41 passed,
+  1 opt-in skipped (57 s). Not run with a real browser or goggles (RULE 2).
 - [ ] Stage 5 self-test + latency notice
 
 ## Cost notes
