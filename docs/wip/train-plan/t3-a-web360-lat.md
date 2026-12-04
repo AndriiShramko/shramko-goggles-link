@@ -546,8 +546,11 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   `.ytp-error` is from the site's player as known, not re-read live in this task.
   Lane after D8 + D9: all `tests/test_web360_*.py` with `GGL_WT=C:/dev/ggl-wt/t3-a`: 241 passed, 3 skipped in
   823.8 s (`U:/Temp/goggles-video/main-pc/fixd8d9-lane.log`); ruff clean on the changed files.
-- [ ] Review 22 part 1 (brief `review-22/brief22-a1-review-utm.md`, head `6e6e850`): review + device-safety adversary
-  of `ff7be79..6e6e850`; report `C:/dev/ggl-wt/review-22/t3a-review-d8d9.md`.
+- [x] Review 22 part 1 (brief `review-22/brief22-a1-review-utm.md`, head `6e6e850`): review + device-safety adversary
+  of `ff7be79..6e6e850`; report `C:/dev/ggl-wt/review-22/t3a-review-d8d9.md`: SHIP, no blocker, no major, no
+  adversary hole (nothing new sends to the goggles, keeps the browser, or touches the display); 5 minors listed.
+  Lane at `6e6e850` (run started there; the UTM edit landed during it): 241 passed, 3 skipped in 832.8 s
+  (`U:/Temp/goggles-video/main-pc/a1-web360-base.log`).
 - [x] Review 22 part 2: UTM marks on DeoVR addresses (owner's requirement). `session.deovr_utm(url)` (pure), called
   once, at the end of `session.start_url` (the start page and an address the user passes both go through it):
   host `deovr.com` or `*.deovr.com` (by `urlsplit().hostname`, so `deovr.com@evil.example` and a `\` in the
@@ -555,7 +558,12 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   utm_medium=app&utm_campaign=web360` appended to the query before the fragment; everything else byte for byte.
   `scripts/web360_selftest.py` opens `session.start_url(SITES[k])`, i.e. the marked DeoVR address.
   Tests `tests/test_web360_utm.py`: 7 passed; NEG on `6e6e850` (session.py + selftest): 7 of 7 NEG OK. ruff clean.
-  Selftest (headless, real deovr.com): see the line below.
+  Selftest (headless, real deovr.com, the marked address `https://deovr.com/00ypyv?utm_source=...`), 2026-12-04:
+  run 1 `deovr: fail | adapter deovr-direct | worst error 0.0456 deg | driver off 0.347 deg | quality 3840p | draw
+  p50/p95 39.3/44.1 ms | Chrome/158.0.8127.37 | driver off, the picture moved 0.347 deg`; control on the unmarked
+  address `pass ... driver off 0.0086 deg`; marked again `deovr: pass | adapter deovr-direct | worst error 0.0509
+  deg | driver off 0.0013 deg | quality 3840p | draw p50/p95 39.4/44.1 ms | Chrome/158.0.8127.37`. The player is
+  found on the marked address; the driver-off control of the live site is noisy (minor m5 of the review).
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -630,6 +638,8 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - D9: when YouTube (or DeoVR) shows its player error, the run log has the line "the site's video player stopped
   with an error ..." exactly once; after F5 in the browser window "head tracking on" comes again. A healthy 240 s
   YouTube run has neither the error nor the "has not answered" line.
+- UTM (review 22): the DeoVR start address in the run log carries `utm_source=shramko_goggles_link&utm_medium=app&
+  utm_campaign=web360`; DeoVR's player is found and "head tracking on" comes as before.
 
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
@@ -671,3 +681,6 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - Fix D8 + D9 (chat 21): ~35 replies; most went to the 13.7-min lane run (twice moved to the background) and to a
   Popen spy that also caught the PowerShell process scan. Cheaper: a lane marker that runs only the browser-free
   tests plus the touched files; a shared "spy the browser launch" fixture.
+- Review 22 (D8/D9 review + UTM): ~25 replies; most went to waiting twice for the 14-min lane run and to one
+  flaky live DeoVR driver-off control needing two extra selftest runs to attribute. Cheaper: the lane marker for
+  browser-free tests; a selftest `--repeat` that reports the driver-off spread.
