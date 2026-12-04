@@ -271,9 +271,13 @@ def measure_step(cdp, setter, grabber, hfov_deg, axis, deg, settle=0.15, base=(0
     a = grabber.grab(band)
     y, p, r = base
     hold(cdp, setter, (y + deg, p, r) if axis == 'yaw' else (y, p + deg, r), settle)
-    px = shift_1d(a[band], grabber.grab(band)[band])
+    b = grabber.grab(band)
+    px = shift_1d(a[band], b[band])
     meas = px_to_deg(px, f)
-    return {'axis': axis, 'cmd': deg, 'px': round(px, 3), 'meas_deg': round(meas, 4), 'err_deg': round(meas - deg, 4)}
+    # how much the band changed at all (0 = the very same picture: nothing was drawn differently)
+    diff = sum(abs(u - v) for u, v in zip(a[band], b[band])) / max(1, len(a[band]))
+    return {'axis': axis, 'cmd': deg, 'px': round(px, 3), 'meas_deg': round(meas, 4), 'err_deg': round(meas - deg, 4),
+            'band_diff': round(diff, 3), 'band_px': len(a[band])}
 
 
 def negative_control(cdp, grabber, sec=0.5):

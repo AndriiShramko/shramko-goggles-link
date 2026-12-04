@@ -384,6 +384,13 @@ class Web360Session:
             return
         self.adapter, self.site = a, info['site']
         self.engage_info = info         # detect + DeoVR self-check result, for the log and the tests
+        d = info.get('direct') or {}
+        if d:
+            c = d.get('check') or {}
+            self.say('web360: deovr direct hook %s (found %s, %s deg -> %s, error %s, canvas %s / %s, try %d)%s'
+                     % ('passed' if 'reason' not in d else 'NOT used', d.get('found'), c.get('cmd'), c.get('meas_deg'),
+                        c.get('err_deg'), (d.get('canvas') or {}).get('px'), (d.get('canvas_after') or {}).get('px'),
+                        len(d.get('attempts') or ()), '' if 'reason' not in d else ': %s; gyroscope path' % d['reason']))
         if notice:
             self.say('web360: ' + notice)
         try:

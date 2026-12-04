@@ -560,6 +560,7 @@ def _live_run(name, url, profile, stamp):
             res['tracking_after_s'] = round(time.monotonic() - t0, 1) if s.state == 'track' else None
             res['fs_check'] = s.fs_check
             res['adapter'] = type(s.adapter).__name__ if s.adapter else None
+            res['engage_info'] = getattr(s, 'engage_info', None)               # detect + the direct hook's self-check, every number
             time.sleep(6.0)                                   # no input: bar, page and pointer must be gone
             res['page'] = c.evaluate(sites.FS_STATE)
             res['status'] = s.status_line()

@@ -200,7 +200,7 @@ DEOVR_SHAPE = re.compile(
     r'(?P=cp)\((?P<obj>{i}(?:\.{i})*)\.object\.quaternion,(?P=eased)\)\):'
     r'\((?P=cam)\((?P=flag),{i}\),{i}\(\)\),'
     r'(?=\(\(\)=>\{{let {i}=-(?P=obj)\.object\.matrixWorld\[8\])'.format(i=_ID))
-COND_DIRECT = ('(window.__gglTp&&({cam}(!1,window.__gglTp),{cp}({eased},{target}),'
+COND_DIRECT = ('(window.__gglHits=(window.__gglHits|0)+1,window.__gglTp&&({cam}(!1,window.__gglTp),{cp}({eased},{target}),'
                '{cp}({obj}.object.quaternion,{eased})),false)')
 
 
@@ -466,21 +466,97 @@ def open_adapter(cdp, direct=True):
         return a, None, info
     if site != 'deovr':
         return None, None, info
+    # order: the canvas holds one size (full screen settled), the view set (narrowest: the exact measuring view),
+    # then the hook is armed and self-checked; one re-arm after a short wait before the gyroscope path
+    canvas = wait_canvas_stable(cdp)
     rect = proof.canvas_rect(cdp)
     deovr_zoom_min(cdp, rect)
     if direct:
         a = DeoVRDirect(cdp)
         a.install()
-        if a.locate():
-            chk = proof.self_check(cdp, a.set, proof.Grabber(cdp, rect), a.hfov(rect))
-            info['self_check'] = chk
-            if chk['ok']:
+        att = info['direct'] = {'canvas': canvas, 'attempts': []}
+        for n in range(2):
+            if n:
+                a.close()
+                time.sleep(DIRECT_RETRY_S)
+            t = {'found': a.locate(), 'location': getattr(a, 'location', None)}
+            att['attempts'].append(t)
+            if t['found']:
+                rect = proof.canvas_rect(cdp)
+                t['player'] = player_state(cdp)
+                h0 = hook_hits(cdp)
+                chk = proof.self_check(cdp, a.set, proof.Grabber(cdp, rect), a.hfov(rect))
+                t.update(check=chk, canvas_after=canvas_info(cdp), hfov=round(a.hfov(rect), 3),
+                         hits=[h0, hook_hits(cdp)])
+                info['self_check'] = chk
+                if not chk['ok']:
+                    t['reason'] = 'self-check: %.1f deg asked, %.2f measured, hook ran %s times' % (
+                        chk['cmd'], chk['meas_deg'], (t['hits'][1] or 0) - (t['hits'][0] or 0))
+            else:
+                t['reason'] = 'hook not found in the player script' if not t['location'] else \
+                    'breakpoint moved to %s (asked %s)' % (t['location']['actual'], t['location']['asked'])
+            att.update({k: v for k, v in t.items() if k != 'player'})
+            if t.get('check', {}).get('ok'):
+                att.pop('reason', None)
                 return a, None, info
         a.close()
     g = DeoVRGyro(cdp)
     g.install()
     info['gyro_switch'] = g.enable(rect)
     return g, DEOVR_FALLBACK_NOTICE, info
+
+
+CANVAS_INFO = ("(()=>{const v=[...document.querySelectorAll('canvas')].sort((a,b)=>b.width*b.height-a.width*a.height)[0];"
+               "if(!v)return null;const r=v.getBoundingClientRect();return {css:[Math.round(r.width),Math.round(r.height)],"
+               "px:[v.width,v.height],fs:!!document.fullscreenElement,t:Math.round(performance.now())}})()")
+
+
+DIRECT_RETRY_S = 1.0
+
+
+def wait_canvas_stable(cdp, timeout=3.0, step=0.15):
+    """Wait until two readings in a row give the same canvas size (CSS and drawing buffer): after full screen the
+    player resizes over a few frames. Returns the last reading with 'stable_ms' (None: not stable in time)."""
+    t0 = time.monotonic()
+    last = canvas_info(cdp)
+    while time.monotonic() - t0 < timeout:
+        time.sleep(step)
+        cur = canvas_info(cdp)
+        if cur and last and cur.get('css') == last.get('css') and cur.get('px') == last.get('px'):
+            return dict(cur, stable_ms=round((time.monotonic() - t0) * 1000))
+        last = cur
+    return dict(last or {}, stable_ms=None)
+
+
+PLAYER_STATE = ("(async()=>{const vs=[...new Set([...document.querySelectorAll('video'),...(window.__gglVids||[])])];"
+                "const h0=window.__gglHits|0,t=performance.now();let n=0;await new Promise(r=>{const f=()=>{n++;"
+                "performance.now()-t<500?requestAnimationFrame(f):r()};requestAnimationFrame(f)});"
+                "return {videos:vs.map(v=>[v.paused,Math.round(v.currentTime*100)/100,v.readyState]),raf_500ms:n,"
+                "hits_500ms:(window.__gglHits|0)-h0}})()")
+
+
+def player_state(cdp):
+    """Videos (paused, time, readyState), animation frames and hook runs in 0.5 s: is the player drawing at all."""
+    try:
+        return cdp.evaluate(PLAYER_STATE, await_promise=True, timeout=3.0)
+    except Exception as e:
+        return {'error': str(e)[:80]}
+
+
+def hook_hits(cdp):
+    """How many times the direct hook's breakpoint condition ran (it counts every camera update it sees)."""
+    try:
+        return cdp.evaluate('window.__gglHits|0', timeout=3.0)
+    except Exception:
+        return None
+
+
+def canvas_info(cdp):
+    """The player's canvas: CSS size, drawing-buffer size, full screen, page time (ms) - for the self-check log."""
+    try:
+        return cdp.evaluate(CANVAS_INFO, timeout=3.0)
+    except Exception as e:
+        return {'error': str(e)[:80]}
 
 
 def settle_time(adapter):
