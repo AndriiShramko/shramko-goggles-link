@@ -97,6 +97,8 @@ def command_problems(cmd):
         problems.append('verb %r is not read-only' % verb)
     elif not re.fullmatch(ARGS[verb], rest if verb != 'sha256sum' else ' ' + rest):
         problems.append('arguments %r not allowed for %s' % (rest, verb))
+    if cmd not in {c.cmd for c in CHECKS}:      # r22 m3: the patterns are wider than the table (cat /proc/kmsg)
+        problems.append('not a command of the CHECKS table')
     return problems
 
 
@@ -605,6 +607,8 @@ def server_problem(adb):
     """None when our adb client may run `adb devices`: no server runs (adb starts its own, as for the Goggles 3), or
     the running one has our client's version. Otherwise the refusal: an adb client of another version kills and
     restarts the server it finds, and that server belongs to another program."""
+    if os.environ.get('ADB_SERVER_SOCKET'):     # r22 m5: a server elsewhere than 127.0.0.1, which the probe cannot see
+        return SERVER_OTHER % 'ADB_SERVER_SOCKET is set'
     running = adb_server_version()
     if running is None:
         return None

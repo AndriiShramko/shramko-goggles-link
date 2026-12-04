@@ -173,6 +173,19 @@ def test_report_and_usage_name_version_1_5_0_or_later(tmp_path):
     assert '1.5.0 or later' in block
 
 
+# m3: the validator allows only the commands of the table, not everything its patterns would let through.
+def test_the_validator_allows_only_commands_of_the_table():
+    for cmd in ('cat /proc/kmsg', 'ls -la /data/data', 'df -k /sdcard', 'getprop persist.sys.timezone'):
+        assert nr.command_problems(cmd), cmd
+
+
+# m5: with ADB_SERVER_SOCKET set the server may be elsewhere than 127.0.0.1: left alone, no `adb devices`.
+def test_adb_server_socket_in_the_environment_is_left_alone(monkeypatch):
+    monkeypatch.setenv('ADB_SERVER_SOCKET', 'tcp:192.0.2.1:5037')
+    monkeypatch.setattr(nr, 'adb_server_version', lambda *a, **k: None)
+    assert 'leaves it alone' in (nr.server_problem(object()) or '')
+
+
 def test_a_failed_model_read_stops_with_the_reason(tmp_path):
     answers = dict(G3_LIKE, **{'getprop ro.product.device': 'adb timed out after 20 s'})
     r = _run(answers=answers, tmp_path=tmp_path)

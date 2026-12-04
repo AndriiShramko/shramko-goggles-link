@@ -31,7 +31,7 @@ that already exists. Not confirmed on goggles: nothing here was run against a re
       before the rest, F2 a running adb server of another version is left alone, F3 control characters of device
       output replaced; `tests/test_n3_report_adversary_r22.py` (5, NEG OK each on 4aa3e94).
 
-- [ ] 8. Minors of review 22 (brief `C:/dev/ggl-wt/review-22/brief22-n3-minors.md`), one commit each, tests in
+- [x] 8. Minors of review 22 (brief `C:/dev/ggl-wt/review-22/brief22-n3-minors.md`), one commit each, tests in
       `tests/test_n3_report_adversary_r22.py`, NEG OK on 3e61665:
   - [x] m2: a failed read (adb timeout, adb error line, empty answer) is "unknown" with the reason, never
         "differs"; a failed model read stops the mode (`MODEL_FAILED`).
@@ -43,6 +43,10 @@ that already exists. Not confirmed on goggles: nothing here was run against a re
   - [x] m8: the report (third line, `NEEDS_VERSION`) and the usage text name version 1.5.0 or later. The
         two-line instruction in `C:/dev/ggl-wt/review-22/n3-a-report.md` is outside the repo: the lead adds
         "1.5.0 or later" there when it is given out.
+  - [x] m3: `command_problems` also requires the command to be in CHECKS (no `cat /proc/kmsg`, no free paths).
+  - [x] m5: `ADB_SERVER_SOCKET` set = `SERVER_OTHER` (the 127.0.0.1 probe cannot see such a server).
+  - Left: m4 (accepted by the review, same as the Goggles 3 path); m6 (`find_adb` in deploy_goggles3.py is the
+    Goggles 3 path, not this lane's file; a timeout there needs its own handling and its own review).
 
 Not verified: any run on real goggles (rule: no adb against a device on this PC); the paths of busybox, the DJI
 libraries and the version property on an N3 or our Goggles 3 beyond what the code relies on (such checks answer
@@ -54,3 +58,6 @@ libraries and the version property on an N3 or our Goggles 3 beyond what the cod
   file; a "where the modes branch in main()" line in docs/agent-map.md would have saved two reads.
 - review 22: most turns went to reading the Adb wrapper and the test rig to see how run() is fed; tests run only from
   the repo root (conftest path), which cost one failed run; a note of that in the lane file would have saved it.
+- minors 22 (m1 m2 m3 m5 m7 m8): most turns went to the m2/m1 interaction (stop after a timeout hid a later
+  check in the m2 test) and one test appended by heredoc that broke on `\n`; writing tests with Edit from the start
+  and planning the shared read loop for both minors at once would have saved three turns.
