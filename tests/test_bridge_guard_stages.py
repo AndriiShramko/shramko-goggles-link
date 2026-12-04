@@ -50,18 +50,23 @@ def pkt(cmd, receiver, flags, payload, seq=7, sender=HOST):
     return duml.frame(body)
 
 
-def video(encoded, last=True, seq=9):
+IDR_START = b'\x00\x00\x00\x01\x65'                   # an IDR slice NAL: a frame the decoder can start from
+
+
+def video(encoded, last=True, seq=9, key=False):
     header = bytearray(32)
     header[LAST] = 1 if last else 0
-    return pkt(bridge.VIDEO, G28_1, 0x00, bytes(header) + b'\x00' * encoded, seq)
+    body = (IDR_START + b'\x00' * (encoded - len(IDR_START))) if key else b'\x00' * encoded
+    return pkt(bridge.VIDEO, G28_1, 0x00, bytes(header) + body, seq)
 
 
-def frame_packets(size, last=True):
-    """`size` encoded bytes as 978-byte video packets; the last one carries the last flag if `last`."""
+def frame_packets(size, last=True, key=False):
+    """`size` encoded bytes as 978-byte video packets; the last one carries the last flag if `last`; with `key`
+    the first packet starts with an IDR slice."""
     out, k = b'', 0
     while k < size:
         n = min(bridge.V1_CHUNK, size - k)
-        out += video(n, last=last and k + n == size, seq=k)
+        out += video(n, last=last and k + n == size, seq=k, key=key and k == 0)
         k += n
     return out
 
@@ -213,13 +218,63 @@ def test_frame_of_exactly_the_limit_over_writes_passes():
     assert len(inner.writes) == 4
 
 
-def test_first_oversize_frame_raises_no_silent_drop():
+def test_oversize_frame_dropped_whole_then_resumes_at_a_keyframe():
+    events = []
+    inner = Inner()
+    t = [0.0]
+    g = bridge.GuardedTransport(inner, on_event=lambda e, **f: events.append((e, f)), stage=2, clock=lambda: t[0])
+    g.write(frame_packets(56_001, key=True))              # over the limit, nothing written yet: dropped whole
+    assert inner.writes == [] and g.resync
+    assert events == [('frame_dropped', {'wire_bytes': len(frame_packets(56_001)), 'frame_bytes': 56_001,
+                                         'limit': 56_000, 'dropped': 1})]
+    g.write(frame_packets(5_000))                         # refers to the dropped frame: dropped too, no event
+    assert inner.writes == [] and len(events) == 1
+    g.write(HEARTBEAT)                                    # control packets keep going out
+    g.write(frame_packets(30_000, key=True))              # the next keyframe that fits: sent, resync over
+    g.write(frame_packets(5_000))
+    assert inner.writes[1:] == [frame_packets(30_000, key=True), frame_packets(5_000)] and not g.resync
+
+
+def test_keyframe_split_over_writes_resumes_and_is_sent_whole():
     g, inner = guard(2)
+    g.write(frame_packets(60_000, key=True))              # dropped
+    g.write(frame_packets(20_000, last=False, key=True))  # a keyframe in two writes
+    g.write(frame_packets(20_000))
+    assert len(inner.writes) == 2 and not g.resync
+
+
+def test_three_drops_within_ten_seconds_stop_the_stream():
+    events = []
+    inner = Inner()
+    t = [0.0]
+    g = bridge.GuardedTransport(inner, on_event=lambda e, **f: events.append((e, f)), stage=2, clock=lambda: t[0])
+    for when in (0.0, 4.0):
+        t[0] = when
+        g.write(frame_packets(60_000, key=True))
+    t[0] = 9.0
     with pytest.raises(bridge.FrameTooLarge):
-        g.write(frame_packets(56_001))
+        g.write(frame_packets(60_000, key=True))
+    assert [e for e, _ in events] == ['frame_dropped'] * 3 + ['frame_guard']
+    refused(g, frame_packets(100, key=True), bridge.FrameTooLarge)
     assert inner.writes == []
-    refused(g, frame_packets(100), bridge.FrameTooLarge)
-    assert inner.writes == []
+
+
+def test_drops_far_apart_do_not_stop():
+    t = [0.0]
+    inner = Inner()
+    g = bridge.GuardedTransport(inner, stage=2, clock=lambda: t[0])
+    for when in (0.0, 11.0, 22.0, 33.0):
+        t[0] = when
+        g.write(frame_packets(60_000, key=True))
+        g.write(frame_packets(1_000, key=True))
+    assert len(inner.writes) == 4 and g.stopped is None
+
+
+def test_only_the_oversize_frame_of_a_write_is_left_out():
+    g, inner = guard(2)
+    small, big = frame_packets(1_000, key=True), frame_packets(57_000, key=True)
+    g.write(small + big)                                  # two frames in one write: the fitting one goes out
+    assert inner.writes == [small]
 
 
 def test_frame_without_last_flag_cannot_grow_past_the_limit():

@@ -137,7 +137,7 @@ class ForbiddenPacket(BridgeError):
 
 
 class FrameTooLarge(BridgeError):
-    """Frames over MAX_FRAME_BYTES kept coming (hard safety rule 2)."""
+    """A frame over MAX_FRAME_BYTES could not be dropped whole, or such frames kept coming (hard safety rule 2)."""
 
 
 class Refused(BridgeError):
@@ -270,6 +270,29 @@ def build_packet(name, seq):
     return duml.frame(body)
 
 
+def packet_spans(data):
+    """(start, end) of every DUML V1 packet of a write already checked by check_outgoing, in order."""
+    data = bytes(data)
+    k, spans = 0, []
+    while k < len(data):
+        size = struct.unpack_from('<H', data, k + 1)[0] & 0x3FF
+        spans.append((k, k + size))
+        k += size
+    return spans
+
+
+def starts_keyframe(payload):
+    """True when the first video packet of a frame carries an SPS (7) or IDR slice (5): a picture the
+    decoder can start from. The NAL headers follow Annex-B start codes in the encoded bytes."""
+    body = bytes(payload[VIDEO_HEADER:])
+    k = body.find(b'\0\0\1')
+    while k != -1 and k + 3 < len(body):
+        if body[k + 3] & 0x1F in (5, 7):
+            return True
+        k = body.find(b'\0\0\1', k + 3)
+    return False
+
+
 def check_outgoing(data, stage=1):
     """The packets of one write; ForbiddenPacket unless every packet is a whole template of `stage`
     (STAGE_TEMPLATES) and video is not mixed with control packets in the same write."""
@@ -308,11 +331,17 @@ class GuardedTransport:
 
     write(): every packet must be a whole template of the current stage; a write never mixes video with
     control packets. The frame guard adds the encoded bytes of the video packets across writes until the
-    packet with the last-fragment flag; the first frame over MAX_FRAME_BYTES raises FrameTooLarge before its
-    write goes out, and every later write is refused (no silent drop, no resync in the middle of a frame).
+    packet with the last-fragment flag. A frame over MAX_FRAME_BYTES of which nothing has gone out yet is
+    dropped whole (its packets are not written; the 'frame_dropped' event reports it), and the frames after it
+    are dropped until one that starts with a keyframe (later frames reference the dropped one); the session
+    is kept (live, Goggles 2 rejected simulator mode with d6 after a reconnect). DROP_LIMIT drops within
+    DROP_WINDOW_S, or a frame that grows past the limit after part of it was written (bytes that went out
+    cannot be taken back), raise FrameTooLarge, and every later write is refused.
     On Windows goggles-bridge skips such frames before they get here; on other systems this is the only guard."""
 
-    def __init__(self, inner, on_event=None, limit=MAX_FRAME_BYTES, stage=1):
+    DROP_LIMIT, DROP_WINDOW_S = 3, 10.0
+
+    def __init__(self, inner, on_event=None, limit=MAX_FRAME_BYTES, stage=1, clock=time.monotonic):
         if stage not in STAGE_TEMPLATES:
             raise ValueError('unknown guard stage %r' % (stage,))
         self.inner = inner
@@ -320,6 +349,11 @@ class GuardedTransport:
         self.limit = limit
         self.stage = stage
         self.frame_bytes = 0              # encoded bytes of the video frame in progress
+        self.frame_written = False        # part of the frame in progress already went out in an earlier write
+        self.frame_dropping = False       # the frame in progress is being dropped
+        self.resync = False               # drop frames until one starts with a keyframe
+        self.drops = []                   # clock times of dropped oversize frames
+        self.clock = clock
         self.stopped = None               # the FrameTooLarge message once the guard stopped the stream
         self.sent = {}                    # (cmd_set, cmd_id) -> packets written
 
@@ -333,23 +367,57 @@ class GuardedTransport:
         if self.stopped:
             raise FrameTooLarge(self.stopped)
         pkts = check_outgoing(data, self.stage)
-        frame = self.frame_bytes
-        for p in pkts:
-            if p.cmd != VIDEO:
-                continue
+        if not pkts or pkts[0].cmd != VIDEO:              # control write (never mixed with video)
+            self.inner.write(data)
+            for p in pkts:
+                self.sent[p.cmd] = self.sent.get(p.cmd, 0) + 1
+            return
+        spans = packet_spans(data)
+        keep = []                                         # indexes of the packets that go out
+        frame, written, dropping = self.frame_bytes, self.frame_written, self.frame_dropping
+        start = len(keep)                                 # first kept packet of the frame in progress
+        for i, p in enumerate(pkts):
+            if frame == 0 and not dropping:               # a new frame starts with this packet
+                start = len(keep)
+                written = False
+                if self.resync and not starts_keyframe(p.payload):
+                    dropping = True
             frame += len(p.payload) - VIDEO_HEADER
-            if frame > self.limit:
-                self.stopped = ('A frame larger than the goggles accept (over %d bytes) reached the guard; it was '
-                                'not sent. The stream stopped; lower the bitrate (--bridge-bitrate-mbps=16)'
-                                % self.limit)
-                self.on_event('frame_guard', wire_bytes=len(data), frame_bytes=frame, limit=self.limit, dropped=1)
-                raise FrameTooLarge(self.stopped)
+            if not dropping and frame > self.limit:
+                if written:
+                    self._stop(len(data), frame, 'A frame grew past %d bytes after part of it was written'
+                               % self.limit)
+                del keep[start:]                          # nothing of this frame goes out
+                dropping, self.resync = True, True
+                self._dropped(len(data), frame)
+            if not dropping:
+                keep.append(i)
             if p.payload[VIDEO_LAST] == 1:
-                frame = 0
-        self.inner.write(data)
-        self.frame_bytes = frame
-        for p in pkts:
-            self.sent[p.cmd] = self.sent.get(p.cmd, 0) + 1
+                if not dropping and self.resync:
+                    self.resync = False                  # this frame started with a keyframe and was sent whole
+                frame, written, dropping = 0, False, False
+        if keep:
+            self.inner.write(b''.join(data[spans[i][0]:spans[i][1]] for i in keep))
+            for i in keep:
+                self.sent[pkts[i].cmd] = self.sent.get(pkts[i].cmd, 0) + 1
+        self.frame_bytes, self.frame_dropping = frame, dropping
+        self.frame_written = bool(frame) and not dropping and (written or bool(keep[start:]))
+
+    def _dropped(self, wire_bytes, frame_bytes):
+        now = self.clock()
+        self.drops = [t for t in self.drops if now - t < self.DROP_WINDOW_S] + [now]
+        self.on_event('frame_dropped', wire_bytes=wire_bytes, frame_bytes=frame_bytes, limit=self.limit,
+                      dropped=len(self.drops))
+        if len(self.drops) >= self.DROP_LIMIT:
+            self._stop(wire_bytes, frame_bytes, '%d frames over %d bytes within %d s'
+                       % (len(self.drops), self.limit, self.DROP_WINDOW_S))
+
+    def _stop(self, wire_bytes, frame_bytes, why):
+        self.stopped = ('%s; they were not sent. The stream stopped; lower the bitrate (--bridge-bitrate-mbps=16)'
+                        % why)
+        self.on_event('frame_guard', wire_bytes=wire_bytes, frame_bytes=frame_bytes, limit=self.limit,
+                      dropped=max(1, len(self.drops)))
+        raise FrameTooLarge(self.stopped)
 
     def read(self, timeout_ms=100):
         return self.inner.read(timeout_ms)
@@ -913,6 +981,11 @@ class Reporter:
     def on_oversize_frame(self, row):
         self.say('A frame was larger than the goggles accept (%s bytes, limit %s): not sent, encoder restarted.'
                  % (row.get('bytes'), row.get('limit')))
+
+    def on_frame_dropped(self, row):
+        self.summary['guard_dropped'] = int(row.get('dropped', 0) or 0)
+        self.say('A frame of %s bytes was over the %s-byte limit. It was not sent; sending goes on from the next '
+                 'keyframe.' % (row.get('frame_bytes') or row.get('wire_bytes'), row.get('limit')))
 
     def on_frame_guard(self, row):
         self.summary['guard_dropped'] = int(row.get('dropped', 0) or 0)
