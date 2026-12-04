@@ -537,6 +537,17 @@ def _live_run(name, url, profile, stamp):
             assert s.start()
             assert _wait(lambda: s.browser is not None and s.browser.port, 20)
             c = cdp_ws.connect_page(s.browser.port)
+            # every full-screen enter/exit/error with its time (seconds from t0), next to the session's own lines
+            fs_js = ("(()=>{if(window.__fsLog)return 1;window.__fsLog=[];const r=k=>window.__fsLog.push([k,"
+                     "Math.round(Date.now()/100)/10,document.fullscreenElement?(document.fullscreenElement.id||"
+                     "document.fullscreenElement.tagName):null,document.hasFocus()]);document.addEventListener("
+                     "'fullscreenchange',()=>r('change'),true);document.addEventListener('fullscreenerror',"
+                     "()=>r('error'),true);return 1})()")
+            c.send('Page.addScriptToEvaluateOnNewDocument', {'source': fs_js})
+            c.evaluate(fs_js)
+            t0_epoch = time.time() - (time.monotonic() - t0)
+            res['fs_events'] = lambda: [[k, round(t - t0_epoch, 1), el, focus]
+                                        for k, t, el, focus in (c.evaluate('window.__fsLog||[]') or [])]
             played = False
             while time.monotonic() < t0 + 65 and s.state != 'track':
                 if name == 'deovr' and not played and session.PLAY_LINE in lines:
@@ -562,8 +573,11 @@ def _live_run(name, url, profile, stamp):
                 res['esc'] = {'line': ok, 'reopened_by_itself': c.evaluate('!!document.fullscreenElement')}
                 _key(c, 'KeyB')
                 res['esc']['b_reopens'] = _wait(lambda: 'web360: full screen on' in lines, 8)
+            res['fs_events'] = res['fs_events']()
             res['keys'] = _scan_keys(c)
         finally:
+            if callable(res.get('fs_events')):
+                res['fs_events'] = None
             if c:
                 c.close()
             s.stop()
