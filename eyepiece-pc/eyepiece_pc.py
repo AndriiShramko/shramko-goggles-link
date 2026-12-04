@@ -1734,6 +1734,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 # the picture stop across everything, a pause does not extend it
                 if confirmed:
                     back_s = None
+                    args.picture_back = True     # t3-b r3: the one event that promotes RETRY -> RECOVERED
                     args.on_stats(f'{PICTURE_BACK}: the goggles show the picture again')
                 elif now - back_from >= back_s:
                     result['reason'], result['err'] = 'restart', PICTURE_NOT_BACK
@@ -2068,10 +2069,13 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             state = total.setdefault('picture_state', PICTURE_NORMAL)
             args.shown_back_s = SHOWN_BACK_S if state == PICTURE_RETRY else None
             args.shown_back_from = total.get('picture_stop_at')    # t3-b r1: the bound counts from the picture stop
+            args.picture_back = False          # t3-b r3: set by session together with the `picture back:` line
             try:
                 r = session(args, ffmpeg, capture, encoder, fps)
             except Exception as e:  # noqa: BLE001 - t3-b: in RETRY any failure ends the run the same way
-                if state == PICTURE_RETRY:
+                if state == PICTURE_RETRY and args.picture_back:
+                    total['picture_state'] = PICTURE_RECOVERED      # t3-b r3: the picture was back; its own cause
+                elif state == PICTURE_RETRY:
                     raise _picture_not_back(log, '%s: %s' % (type(e).__name__, (str(e).splitlines() or [''])[0][:200])) from e
                 raise
             fps = r.get('fps', fps)          # a step-down inside the session lowered it
@@ -2088,7 +2092,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             # deadline; any other end of it (lost, blind, any restart, ended) ends the run: never a GogglesLost
             # (the launcher would redeploy) and never a second new connection
             if state == PICTURE_RETRY:
-                if r['shown'] >= PICTURE_CONFIRMED_SHOWN and not err.startswith(PICTURE_NOT_BACK):
+                if args.picture_back:          # t3-b r3: only with the `picture back:` line, never by a count
                     state = total['picture_state'] = PICTURE_RECOVERED
                 else:
                     raise _picture_not_back(log, '%s: %s' % (r['reason'], (err.splitlines() or ['no message'])[0][:200]))

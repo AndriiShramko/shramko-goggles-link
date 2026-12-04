@@ -84,6 +84,14 @@ goggles back by itself instead of streaming into a frozen screen; the tests that
   `test_deploy_callers_keepalive`): 144 passed. NEG vs `7693dc7` (both code files): `NEG OK: the test failed on the
   old code (exit 1); files restored.` (30 failed, 6 passed there). `ruff check`: all passed. Not run: live (not
   confirmed on goggles); R-b1 parts 1-4 (launcher, t3-d).
+- [x] review r3 SHIP; minors R1-R3 closed (2026-12-04, this commit; `C:/dev/ggl-wt/review-19/t3b-review-r3.md`).
+  R1: RETRY -> RECOVERED only on `args.picture_back` set next to the `picture back:` print; `deadman.run_stream`
+  resets per run (already at 0e70c0b, now tested); launcher reset before every `eyepiece_pc.run` added to R-b1 part 2
+  item 2 with its t3-d test. R2: exception after `picture back:` re-raised as itself. R3: R-b1 part 2 text and counts
+  fixed; reviewer's live list copied (Live scenario 6-10). Tests: lane + sender 17 files 226 passed; ruff all passed.
+  NEG vs 0e70c0b (`eyepiece_pc.py`): R1 rows `NEG OK` (2 failed), R2 test `NEG OK` (1 failed). Clean-helper test:
+  `NEG ERROR` vs 0e70c0b (deadman.py unchanged: the reset was already there); mutation `reset_stats_progress` = no-op
+  -> 1 failed. Not run: live (not confirmed on goggles); R-b1 (t3-d).
 - [ ] 3a. device-safety adversary read of stage 3 (watchdog change, EP_OP_QUIT) before any code
 - [ ] 3. watchdog: receiver that survives `kill -9` is named and reported (only after 3a SHIP and the lead's decision)
 - [ ] review + device-safety adversary of stages 1, 2 (and 3 if done): `SHIP`/`HOLD`
@@ -137,6 +145,10 @@ right first line and the old "could not encode" second line; safe, wording fixed
 4. NORMAL + stop: log `Connecting once more...`, `picture_stop_at` = detection time, RETRY, one new connection.
 5. RETRY succeeds only when the retry session reaches the confirmed picture (`shown >= 30`) before
    `stop + SHOWN_BACK_S` (10 s, a pause does not extend it); the session then prints `picture back: ...` -> RECOVERED.
+   (r3, R1) The promotion and the line are one event: `session` sets `args.picture_back = True` next to the print,
+   `_stream_one` promotes only on that flag (reset before each session), never on a `shown` count. 30 acked and the
+   connection closed before the print: no line, no promotion, `PictureStopped`. (r3, R2) An exception from a retry
+   session after its `picture back:` line -> RECOVERED and re-raised as itself (its own cause, no "did not come back").
 6. RETRY, any other end (lost, any restart, blind, ended, `picture not back`, any exception) -> log `The picture did
    not come back after the retry (<reason or exception type>: <first line>)` -> `PictureStopped`. Pass through:
    KeyboardInterrupt, `player quit`, `probe done`, `--frames`.
@@ -272,9 +284,17 @@ line 1282; `deadman` is already imported there at about 1256):
            log_only(line, mark=False)
    ```
    It replaces the two implicit `_progress()` calls of `console_status(line)` and `log_only(line)` for stats lines
-   only. `stats_progress` never raises and answers True for every line without `shown N dropped M`, so restart
-   reasons and `picture stopped:` keep marking progress. Call `deadman.reset_stats_progress()` once next to
-   `deadman.install(...)` (a new run starts without a base; not required for safety, a lower counter already resets).
+   only. `stats_progress` never raises; it answers as `deadman.ShownProgress` at head: `picture stopped:` is False
+   and starts RETRY, `picture back:` is True and ends it, a line with `shown N dropped M` is True only when N grew
+   (paused lines True outside RETRY), and a line without that counter (restart reasons, deploy steps) is True
+   outside RETRY and False in RETRY.
+   (r3, R1) Call `deadman.reset_stats_progress()` in `stream_rounds` right before EVERY `eyepiece_pc.run(...)` call
+   (every round, also the one after a `GogglesLost` redeploy), not once per process: a run that ended in RETRY must
+   not leave RETRY to the next run. `deadman.run_stream` (mac, CLI) already does this per run (test
+   `tests/test_shown_guard_states.py::test_new_run_after_a_run_that_ended_in_retry_starts_clean`). Test for t3-d
+   (own file): fakes as in part 1, the fake `run` of round 1 calls `args.on_stats('picture stopped: x')` and raises
+   `GogglesLost`, round 2's fake `run` records `deadman.in_picture_retry()` at its start: it must be False. NEG: the
+   launcher of train-3 with only `reset_stats_progress()` next to `deadman.install` (it records True).
 3. Leave `args.on_progress = _progress` as it is (quiet steps).
 4. (r2, RETRY) `say(text='')` gets the same keyword `mark=True` (`if mark: _progress()`), and in the function of
    item 2 exactly:
@@ -289,7 +309,7 @@ line 1282; `deadman` is already imported there at about 1256):
    `KeepAlive` in `deadman._INSTALLED`, after `on_stats('picture stopped: x')` set `ka.last = None`; a goggles log
    line and a `log` line of `run` leave `ka.last is None`; `on_stats('picture back: x')` sets it; afterwards a goggles
    log line sets it again. NEG: the launcher of train-3 (the goggles log line sets it).
-Tests that must pass after the wiring: `tests/test_deadman_progress.py` (37), `tests/test_deadman.py`
+Tests that must pass after the wiring: `tests/test_deadman_progress.py`, `tests/test_shown_guard_states.py`, `tests/test_deadman.py`
 (`test_launcher_log_lines_are_progress` asserts `log_only`, `console_status`, `say` with the default still mark
 progress), `tests/test_deploy_callers_keepalive.py`. New test for t3-d (in its own file, e.g.
 `tests/test_launcher_stats_progress.py`): build the launcher's `on_stats` the way its run function does (or extract
@@ -316,6 +336,15 @@ and reading `state-after.txt`. The goggles are at the laptop.
    verifiable without the receiver source).
 5. The goggles' own menu opened for at least 20 s during a stream (also a DJI notification if one comes): same
    checks as step 4, zero `picture stopped` lines, the stream goes on after the menu closes.
+Reviewer r3 "for the live run" list (`C:/dev/ggl-wt/review-19/t3b-review-r3.md`, copied as written):
+6. Goggles taken off the head and put back during a stream (does the receiver keep acking? if not: a picture stop,
+   a retry and the end of the run: a false stop).
+7. The goggles' menu for 20 s (step 5 already): zero `picture stopped` lines.
+8. Simulator load (#76): whether the encoder late-drops while sent frames are 5 s or more apart (deviation 1 hole),
+   and whether a health pause begins inside the 10 s retry (deviation 2).
+9. A hung receiver after a real stop: does the retry reach 30 shown, and does `picture back:` appear in the log
+   (R1).
+10. After R-b1: keep-alive file times during a 60 s health pause after a recovered retry (R1 effect).
 Not provable here: other GPUs (GTX 1060, RTX 4070 Laptop dGPU-only), other firmware.
 
 ## Not in this lane
@@ -340,3 +369,6 @@ text (lead and texts).
   least 1 s ago" with r1 test e and to one test round lost on `SHOWN_ACK_S` >= the tests' 1 s window. Cheaper: a
   spec checked against the existing tests' constants before handing out, and a scripted fake `session` from the
   start (the table rows ran in seconds, the real-session rows in minutes).
+- Review r3 minors (2026-12-04, about 14 replies): most turns went to reading the lane file's R-b1 and state sections and the
+  waiting full test run (2 min). Cheaper: the reviewer's RULE lines already named the fix; a lane file split into plan and
+  requests would cut the read.

@@ -53,10 +53,21 @@ ROWS = [
     ('retry KeyboardInterrupt', [KeyboardInterrupt(), MORE], 'kbi', 2),
     ('retry user quit (360 player quit)', [R('player quit', '', 3), MORE], 'done', 2),
     # RETRY -> RECOVERED (exactly the threshold)
-    ('success at 30 then lost: normal GogglesLost', [R('lost', 'closed', 30), MORE], 'lost', 2),
-    ('success at 30 then stop in the same session', [R('restart', STOPPED, 30), MORE], 'stopped', 2),
-    ('recovered, restart, then a second stop', [R('restart', 'encoder stalled', 500), STOP, MORE], 'stopped', 3),
+    ('success at 30 then lost: normal GogglesLost', [R('lost', 'closed', 30, back=True), MORE], 'lost', 2),
+    ('success at 30 then stop in the same session', [R('restart', STOPPED, 30, back=True), MORE], 'stopped', 2),
+    ('recovered, restart, then a second stop', [R('restart', 'encoder stalled', 500, back=True), STOP, MORE],
+     'stopped', 3),
+    # review r3 R1: 30 acked, then the connection closed before the session printed `picture back:` -> no promotion
+    ('ack 30 then close, no picture back line', [R('lost', 'closed', 30), MORE], 'stopped', 2),
+    ('500 shown, no picture back line', [R('restart', 'encoder stalled', 500), MORE], 'stopped', 2),
 ]
+
+
+class Back:
+    """A session that printed `picture back:` and then raised `e`."""
+
+    def __init__(self, e):
+        self.e = e
 
 
 def run_rows(monkeypatch, first, script):
@@ -67,6 +78,10 @@ def run_rows(monkeypatch, first, script):
         calls.append(1)
         back.append((args.shown_back_s, args.shown_back_from))
         it = items[len(calls) - 1]
+        if isinstance(it, Back):
+            args.picture_back, it = True, it.e
+        elif isinstance(it, dict) and it.get('back'):
+            args.picture_back = True          # what session does next to the `picture back:` line
         if isinstance(it, BaseException):
             raise it
         return dict(it)
@@ -113,6 +128,40 @@ def test_normal_restart_before_the_stop_does_not_use_up_the_retry(monkeypatch):
     out, calls, back, total, log = run_rows(monkeypatch, first, [STOP, R('lost', 'closed'), MORE])
     assert isinstance(out, ep_pc.PictureStopped) and len(calls) == 3, (out, log)
     assert [b[0] for b in back] == [None, None, ep_pc.SHOWN_BACK_S], back
+
+
+def test_exception_after_picture_back_keeps_its_own_cause(monkeypatch):
+    # review r3 R2: the retry session printed `picture back:`, then failed: the failure itself, not a failed retry
+    boom = RuntimeError('autotune step failed')
+    out, calls, back, total, log = run_rows(monkeypatch, STOP, [Back(boom), MORE])
+    assert out is boom and len(calls) == 2, (out, log)
+    assert total['picture_state'] == ep_pc.PICTURE_RECOVERED, total
+    assert not any('did not come back' in ln for ln in log), log
+
+
+def test_new_run_after_a_run_that_ended_in_retry_starts_clean(monkeypatch):
+    # review r3 R1 (b): deadman.run_stream drives one run; the helper never carries RETRY into the next run
+    import types
+    monkeypatch.setattr(deadman, 'progress', lambda: None)
+    seen = []
+
+    def run_ends_in_retry(args):
+        args.on_stats(STOPPED + ': the goggles showed no new frame for 5 s while the PC kept sending')
+        assert deadman.in_picture_retry()
+        raise ep_pc.PictureStopped(ep_pc.PICTURE_STOPPED_TEXT)
+
+    def next_run(args):
+        seen.append(deadman.in_picture_retry())
+        return {'sent': 0, 'shown': 0}
+
+    def fake(run):
+        return types.SimpleNamespace(utf8_line_output=lambda: None, run=run,
+                                     parse_args=lambda argv: types.SimpleNamespace(on_stats=lambda *a, **k: None))
+    with pytest.raises(ep_pc.PictureStopped):
+        deadman.run_stream(fake(run_ends_in_retry), [])
+    assert deadman.in_picture_retry()                   # the run ended in RETRY
+    deadman.run_stream(fake(next_run), [])
+    assert seen == [False], seen
 
 
 # ---- Part B: the real session (timing) ----
