@@ -5,7 +5,8 @@ Nothing here ran the launcher, a window, adb or USB (device rule 2). No push, no
 
 ## Status
 - [x] 1. merge `gui-a` (fe8057e): clean, no conflicts
-- [ ] 2. merge `gui-a-ui` (4158966)
+- [x] 2. merge `gui-a-ui` (4158966): conflict only in `lane-a.md` (stage 3/3a block vs 3b block, cost notes): both
+  kept, 3/3a first; `home.html` auto-merged to gui-a-ui's version (`git diff gui-a-ui -- home.html` empty)
 - [ ] 3. merge `gui-b` (6617573)
 - [ ] 4. merge `gui-c` (b0fbc05)
 - [ ] 5. lane C switch to the explicit options call (gui/report.py), swap and lane C's `last_options` code removed
