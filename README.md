@@ -12,7 +12,7 @@
 
 **Mirror your PC screen into DJI Goggles 3 over the USB cable — fly any FPV simulator in your goggles, with head tracking. Free and open source.** No HDMI input, no capture card: one launcher turns your monitor into a USB display for the goggles and streams it at 1080p, ~100 fps.
 
-Translations of the user part: [Français](docs/i18n/README.fr.md) · [Nederlands](docs/i18n/README.nl.md) · [Türkçe](docs/i18n/README.tr.md).
+Translations of the user part: [Français](docs/i18n/README.fr.md) · [Nederlands](docs/i18n/README.nl.md) · [Türkçe](docs/i18n/README.tr.md) · [Italiano](docs/i18n/README.it.md) · [Español](docs/i18n/README.es.md).
 
 **Works on DJI Goggles 3 today.** Pilots run it on firmware 01.00.1300, 1400 and 1600, and many pilots use it. Free and open source.
 

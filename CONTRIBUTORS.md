@@ -39,6 +39,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 ## In the 1.5.0 release
 
 - [@jonkers71](https://github.com/jonkers71) — tests for SGLF record counts, NAL layout and timestamp diagnostics (`9f0aa80`, PR #117).
+- [@jonkers71](https://github.com/jonkers71) — `mac/README.md`: the note that the VideoToolbox encoder needs FFmpeg 6.1 or newer (`1a8240b`, PR #130).
 - Vyacheslav Venglovsky ([@venglov](https://github.com/venglov)) — `mac/debug_usb.py`: no handshake to goggles that are not Goggles 3, and every DJI device named with the one `Goggles.open()` picked (`9efdd99`, `5235413`, PR #100 through #106).
 - [@itamarbeer](https://github.com/itamarbeer) — code: the Goggles 2 / Integra path behind `--experimental-bridge` (pull request #73; commits `16cccc9`, `79fb84a`, `3e43b1e` and others kept with their authorship), and live runs of it on his Goggles 2, firmware 01.13.00.00.
 - [@Canaill51](https://github.com/Canaill51) — tested on an Integra, firmware 01.09.00.00, on a French Windows (comment on pull request #73): step-by-step results and logs; his run showed that the busy claim of DJI Assistant 2 was not recognised on a non-English Windows.
@@ -49,6 +50,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@lawiz22](https://github.com/lawiz22) — the README in French, `docs/i18n/README.fr.md` (PR #101).
 - [@Axelman8](https://github.com/Axelman8) — the README in Dutch, `docs/i18n/README.nl.md` (PR #102).
 - [@aaas72](https://github.com/aaas72) — the README in Turkish, `docs/i18n/README.tr.md` (PR #120), and a proofread of `docs/FAQ.md` (PR #123).
+- Brayan Rincon ([@bracodev](https://github.com/bracodev)) — the README in Italian, `docs/i18n/README.it.md` (PR #138, merged through #140), and in Spanish, `docs/i18n/README.es.md` (PR #137, merged through #141); his commits kept with his authorship.
 
 ## In progress (not merged yet)
 
