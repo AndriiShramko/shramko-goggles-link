@@ -53,4 +53,49 @@ After each: SELinux Enforcing, `/vendor` ro, none of our processes.
 
 ## Status
 
+Checklist (worker 1, 2026-12-04; stopped for the lead's first live check, as the task says):
+- [x] **A0 measured** (no launcher run, device rule 2). Venv `C:/dev/ggl-wt/venv-a0` (Python 3.13.3, PyInstaller 6.22.3 =
+  the 3.11 release env's version, moderngl 5.13.0, pyusb 1.2.1, Pillow 12.0.0), spec unchanged, goggles-bridge from
+  `train-3/_upstream`. Onefile without pywebview **52,116,783 B**, with `pywebview==6.2.1` **56,056,742 B**: **+3,939,959 B
+  (+3.76 MiB)**. Both builds rc 0 (logs `U:/Temp/goggles-video/gui-a/a0/build-base.log`, `build-gui.log`). Cold start of a
+  probe onefile (not the launcher: pywebview + `gui/ui` + ffmpeg + adb, 51.2 MB, opens `shell.html`, closes on `loaded`),
+  launch to window `loaded`: **4.74 s, 2.74 s, 2.77 s** (Python up after 1.61 / 1.26 / 1.43 s = extraction; `import webview`
+  +0.04 s). NOT measured: the launcher exe itself with `--gui` (rule 2: only the lead, in a live run); G7 gate not run here.
+- [x] **A1 host** `gui/host.py`: pywebview window when pywebview + WebView2 are there (`_is_chromium`), else (or
+  `SHRAMKO_GUI_HOST=browser`) the default browser on `http://127.0.0.1:<random port>/<token>/`. One local server for both;
+  127.0.0.1 only, 403 without / with a wrong token or a foreign Host header; fallback = API shim (POST `/api/<ns>/<m>`, only
+  contract names, no `closing`) + long-poll events + `pagehide` beacon / 60 s no-poll = the window close.
+- [x] **A2 session + S1** `gui/stream.py`: `Session` (one session, `busy`, refusal before the guard = `refused` with the
+  launcher's text) + `LauncherCore` (launcher `main()` in one thread; for the run it swaps `take_instance_guard` (reuse the
+  window's guard, taken in `host.main` before any window), `stream_rounds` (keep args/adb/deploy, chain the console
+  callbacks + pushes) and `park_if_deadman_stopping` (after Stop: no new round, no adb query); all restored after).
+  `clean_stop`: begin_stop -> dead-man `request_stop` (only while ours runs, bounded 2.7 s) -> KeyboardInterrupt into the
+  session thread (= console Ctrl+C; never once main()'s finally may have begun: phase lock + flush) -> join 25 s -> belt
+  `stop_once` (no-op after main() returned) + `web360_stop`. Exits bound: Stop, window `closing` (window stays open with
+  "Stopping...", closes after the stop), exception from the window loop, SIGTERM/SIGBREAK/SIGHUP, atexit.
+- [~] **A3** Home: one Start/Stop, state, live numbers (shown, dropped, latency p95, send fps, decode) from on_stats /
+  on_picture, preset chips. Left: temperature / battery (`health` event: where `read_health` values land in the stats
+  dict is not traced; tiles fill only if `stats['health']` has `temp_c` / `battery_pct`), the four checks, `pose` event.
+- [ ] **A4** monitors / settings / Picture, Diagnostics, FAQ, About screens (`environment()`, `about()`, `open_logs()` done
+  in `home.py`; `monitors`, `get_settings`, `set_settings` answer `not_ready`).
+- Tests (venv313): `test_gui_clean_stop.py` + `test_gui_host.py` + `test_gui_stream.py` + `test_gui_contract.py`:
+  **59 passed** x3 runs (8.8-8.9 s); ruff clean. NEG on origin/train-gui: `NEG OK` (collection fails, the modules absent).
+
+Ready for the first live check (lead): source `python shramko_goggles_link.py --gui` (or a build) -> window -> Start ->
+Stop, and Start -> close window -> stock; Start twice -> `busy`. Fallback host: `SHRAMKO_GUI_HOST=browser`.
+
+Requests to the lead (lead-owned files):
+1. Spec: `hiddenimports += ['gui.host', 'gui.stream', 'gui.home']` (today found only through `gui.launch`'s lazy import).
+2. Launcher: a hook `main(argv=None, hooks=None)` (checks passed, on_stats/on_picture/on_goggles_log, a stop event at
+   the park points) would replace LauncherCore's three swapped module globals.
+3. Lanes B/C handler constructor: the host tries `Cls(session=, emit=)`, then `Cls(session=)`, then `Cls()`.
+4. The build is `console=True`: under `--gui` the console window stays; closing it = deadman's CTRL_CLOSE (request +
+   exit), not S1. A `console=False` GUI build would leave S1 as the only path: lead decides.
+
+Not verified: the real launcher under LauncherCore (only a fake launcher module; the real Ctrl+C injection is
+exercised there); SIGTERM/SIGBREAK delivery while the WinForms loop holds the main thread; the frozen window.
+
 ## Cost notes
+- worker 1 (~40 replies): the A0 build failed twice on missing build inputs (moderngl, goggles-bridge upstream) before it
+  measured; and a test hung on `HTTPServer.shutdown()` of a server never started. Cheaper: a "build env" block in
+  ENV.md (packages + `SHRAMKO_GOGGLES_BRIDGE`), and run new socket tests under `timeout` from the first run.

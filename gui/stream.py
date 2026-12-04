@@ -1,0 +1,419 @@
+"""Lane A: the one live session of the window process and the single exit path S1 (`Session.clean_stop`).
+
+A session is the launcher's own path, `shramko_goggles_link.main()`, run in one worker thread with the options the
+console would get (no flag is re-implemented, no launcher process is spawned). `LauncherCore` is the only place that
+knows the launcher; `Session` drives any object with the same six methods, so tests use a fake core (no USB).
+
+S1, one clean stop for every exit (plan section 1). Stop, the window close, an exception in the window thread,
+SIGTERM and interpreter exit all call `Session.clean_stop(reason)`, which does what the console's Ctrl+C does:
+  0. `core.begin_stop()`: from here the session thread starts no new deploy round and sends no adb query after a
+     lost connection (the launcher's own `park_if_deadman_stopping` points raise KeyboardInterrupt instead).
+  1. `core.request_stop()`: the dead-man stop request (deploy_goggles3.request_stop: the watchdog on the goggles
+     stops at once), only while a receiver of this session runs, bounded like deadman's; sent first, as deadman
+     sends it, so it never lands after the stop finished (a stale stop file for the next session).
+  2. `core.interrupt(thread)`: KeyboardInterrupt into the session thread, as Ctrl+C raises it in the console's main
+     thread; the launcher's own `finally` runs `stop_once()` (stop the receiver, SELinux back to enforcing,
+     /vendor read-only) and `eyepiece_pc.web360_stop(args)`. Never sent once that `finally` has begun.
+  3. join the session thread, bounded (JOIN_S covers stop_receiver's 5-11 s).
+  4. joined: `core.stop_once()` exactly once from here (a no-op after the launcher's own stop; stop_receiver is
+     safe to call again), then `core.web360_stop()` (safe twice). Not joined (a step hangs): nothing is called
+     concurrently with the launcher's own stop; the goggles' watchdog and keep-alive time-out finish it.
+The stop is idempotent: a second caller while it runs waits for the same result; with no session it returns at once.
+A second start while a session runs or stops is refused with `busy` and starts nothing.
+"""
+import sys
+import threading
+import traceback
+
+from gui import jsapi as js
+
+JOIN_S = 25.0                 # stop_receiver takes 5-11 s (orchestrator/deadman.py); the join never waits longer
+START_WAIT_S = 15.0           # run_session waits this long for the launcher's own checks (refused vs started)
+REQUEST_BUDGET_S = 2.7        # = deadman.EXIT_BUDGET_S - 0.3: the dead-man request is given as long as there
+REQUEST_TIMEOUT_S = 2.5       # = deadman.REQUEST_TIMEOUT_S: the one adb command
+
+BUSY_TEXT = 'A session is already running. Stop it first.'
+STOPPING_BUSY_TEXT = 'The previous session is still stopping. Wait a moment and start again.'
+STARTING_TEXT = 'Starting...'
+STOPPING_TEXT = 'Stopping: the goggles go back to their own state...'
+STOPPED_TEXT = 'Stopped. The goggles are back to their own state.'
+NOTHING_RUNS = 'Nothing is running.'
+STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their own state by themselves within '
+                  'about 20 s; switch them off and on if the picture stays.')
+ENDED_TEXT = 'The session ended.'
+
+STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
+
+
+def _jsonable(v):
+    if v is None or isinstance(v, (bool, int, str)):
+        return v
+    if isinstance(v, float):
+        return round(v, 2)
+    if isinstance(v, dict):
+        return {str(k): _jsonable(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_jsonable(x) for x in v]
+    return str(v)
+
+
+def stats_payload(stats, line=''):
+    """The 'stats' event: the sender's stats keys the console prints (gui/jsapi.EVENTS), plus the console line."""
+    out = {k: _jsonable(stats.get(k)) for k in STATS_KEYS}
+    out['line'] = str(line)
+    return out
+
+
+def picture_payload(capture, encoder, fps, stats):
+    return {'capture': str(capture), 'encoder': str(encoder), 'fps': int(fps or 0),
+            'shown': int((stats or {}).get('shown') or 0)}
+
+
+class Events:
+    """What the core reports from inside the session thread; turned into gui/jsapi.EVENTS pushes. Never raises."""
+
+    def __init__(self, session, kind):
+        self._s, self.kind = session, kind
+        self.checked = threading.Event()   # the launcher's own checks passed (it reached the instance guard)
+
+    def _emit(self, name, payload):
+        try:
+            self._s._emit(name, payload)
+        except Exception:  # noqa: BLE001 - the window never breaks the stream
+            pass
+
+    def checks_passed(self):
+        self.checked.set()
+        self._emit('status', {'state': 'waiting', 'kind': self.kind, 'text': 'Waiting for the goggles...'})
+
+    def stats(self, line, stats):
+        if stats:
+            self._emit('stats', stats_payload(stats, line))
+
+    def picture(self, capture, encoder, fps, stats):
+        self._emit('picture', picture_payload(capture, encoder, fps, stats))
+        self._emit('status', {'state': 'picture', 'kind': self.kind,
+                              'text': 'The goggles are showing your screen.'})
+
+    def goggles_log(self, line):
+        self._emit('goggles_log', {'line': str(line)})
+
+
+class Session(js.Session):
+    """The only owner of a live session in this process and of the S1 exit path."""
+
+    def __init__(self, core, emit=None, join_s=JOIN_S, start_wait_s=START_WAIT_S):
+        self._core = core
+        self._emit_fn = emit
+        self._join_s, self._start_wait_s = join_s, start_wait_s
+        self._lock = threading.Lock()
+        self._thread = None
+        self._kind = None
+        self._events = None
+        self._stop_evt = None         # set while (and after, until the next start) a stop of this session runs
+        self._end = None              # (code, text) of the session thread
+        self.stops = 0                # how many times the S1 sequence ran (tests; one per session)
+
+    def _emit(self, name, payload):
+        if self._emit_fn is not None:
+            try:
+                self._emit_fn(name, payload)
+            except Exception:  # noqa: BLE001
+                pass
+
+    # -- the contract ---------------------------------------------------------------------------------------
+    def busy(self):
+        with self._lock:
+            return self._thread is not None
+
+    def run_session(self, kind, options):
+        if kind not in js.SESSION_KINDS:
+            return js.fail('unknown_kind', 'Unknown session kind %r.' % (kind,))
+        opts = [str(o) for o in (options or [])]
+        if any(o in ('--gui', '--cli') for o in opts):
+            return js.fail('refused', '--gui and --cli are not session options: nothing was started')
+        with self._lock:
+            if self._thread is not None:
+                return js.fail('busy', STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT)
+            events = Events(self, kind)
+            th = threading.Thread(target=self._worker, args=(kind, opts, events), name='ggl-session', daemon=True)
+            self._thread, self._kind, self._events, self._stop_evt, self._end = th, kind, events, None, None
+            th.start()
+        self._emit('status', {'state': 'starting', 'kind': kind, 'text': STARTING_TEXT})
+        done = threading.Event()
+        threading.Thread(target=lambda: (th.join(), done.set()), daemon=True).start()
+        waited = 0.0
+        while waited < self._start_wait_s and not events.checked.is_set() and not done.is_set():
+            events.checked.wait(0.05)
+            waited += 0.05
+        if done.is_set() and not events.checked.is_set():
+            code, text = self._end or (1, '')
+            return js.fail('refused', text or 'Nothing was started.')
+        return js.ok(kind=kind)
+
+    def clean_stop(self, reason):
+        with self._lock:
+            th, kind = self._thread, self._kind
+            if th is None:
+                return js.ok(clean=True, text=NOTHING_RUNS)
+            if self._stop_evt is not None:
+                evt, owner = self._stop_evt, False
+            else:
+                evt, owner = threading.Event(), True
+                evt.result = None
+                self._stop_evt = evt
+        if not owner:
+            evt.wait(self._join_s + REQUEST_BUDGET_S + 5)
+            return evt.result or js.ok(clean=False, text=STOP_LATE_TEXT)
+        result = js.ok(clean=False, text=STOP_LATE_TEXT)
+        try:
+            result = self._stop(th, kind, reason)
+        finally:
+            with self._lock:
+                if not th.is_alive() and self._thread is th:
+                    self._thread = None        # ready for the next Start; a hung thread keeps the process busy
+            evt.result = result
+            evt.set()
+        return result
+
+    # -- internals ------------------------------------------------------------------------------------------
+    def _call(self, fn, *a):
+        try:
+            return fn(*a)
+        except Exception as e:  # noqa: BLE001 - a stop step never stops the next one
+            return 'failed: %s' % (str(e)[:200],)
+
+    def _stop(self, th, kind, reason):
+        self.stops += 1
+        self._emit('status', {'state': 'stopping', 'kind': kind, 'text': STOPPING_TEXT})
+        begin = getattr(self._core, 'begin_stop', None)
+        if begin is not None:
+            self._call(begin)                           # 0. no new round, no adb query after a lost connection
+        self._call(self._core.request_stop)             # 1. dead-man stop request (only while ours runs)
+        if th.is_alive():
+            self._call(self._core.interrupt, th)        # 2. = console Ctrl+C
+        th.join(self._join_s)                           # 3. the launcher's own finally: stop_once, web360_stop
+        joined = not th.is_alive()
+        if joined:                                      # 4. never concurrently with the launcher's own stop
+            self._call(self._core.stop_once)
+            self._call(self._core.web360_stop)
+        code, text = self._end or (0, '')
+        clean = joined and not code
+        out = STOPPED_TEXT if clean else (text or STOP_LATE_TEXT)
+        self._emit('session_end', {'kind': kind, 'reason': str(reason), 'clean': clean, 'text': out})
+        self._emit('status', {'state': 'idle' if clean else 'error', 'kind': None, 'text': out})
+        return js.ok(clean=clean, text=out)
+
+    def _worker(self, kind, options, events):
+        code, text = 1, ''
+        try:
+            try:
+                code, text = self._core.run(options, events)
+            except KeyboardInterrupt:
+                code, text = 0, STOPPED_TEXT
+            except Exception as e:  # noqa: BLE001 - a session never takes the window down
+                code, text = 1, 'Unexpected problem: %s' % (e,)
+                try:
+                    sys.stderr.write(traceback.format_exc())
+                except Exception:  # noqa: BLE001
+                    pass
+        except KeyboardInterrupt:      # the stop's Ctrl+C landed in a handler above
+            code, text = 0, STOPPED_TEXT
+        finally:
+            self._ended(kind, code, text)
+
+    def _ended(self, kind, code, text):
+        with self._lock:
+            self._end = (code, text)
+            stopping = self._stop_evt is not None
+            if not stopping and self._thread is threading.current_thread():
+                self._thread = None
+        if not stopping:                 # ended by itself (an error, --once, Back): the launcher already stopped
+            clean = not code
+            out = text or (ENDED_TEXT if clean else 'The session stopped with a problem.')
+            self._emit('session_end', {'kind': kind, 'reason': 'ended', 'clean': clean, 'text': out})
+            self._emit('status', {'state': 'ended' if clean else 'error', 'kind': None, 'text': out})
+
+
+# -- the real core: the launcher in this process ------------------------------------------------------------
+
+def _flush():
+    """A Python call and a loop: CPython raises a pending async exception at these points."""
+    for _ in range(3):
+        pass
+
+
+def _interrupt_thread(th):
+    import ctypes
+    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(th.ident), ctypes.py_object(KeyboardInterrupt))
+
+
+class LauncherCore:
+    """`shramko_goggles_link.main()` in the session thread, with two of its module functions wrapped for the run:
+    `take_instance_guard` (the window process took the one-copy guard at start: the session reuses it; the call
+    also marks "the launcher's own checks passed") and `stream_rounds` (keeps `args`, `adb`, `deploy` for the stop
+    and chains the window's pushes after the console's own on_stats / on_picture / on_goggles_log)."""
+
+    def __init__(self, guard=None, launcher=None, eyepiece=None):
+        self.guard = guard
+        self._sl, self._ep = launcher, eyepiece
+        self.args = self.adb = self.deploy = None
+        self.phase = 'idle'           # idle | setup | stream | stop
+        self.stopping = threading.Event()
+        self.finished = False         # main() returned: its own finally (stop_once, web360_stop) has run
+        self._plock = threading.Lock()   # phase changes and the Ctrl+C injection never interleave
+
+    def begin_stop(self):
+        self.stopping.set()
+
+    def launcher(self):
+        if self._sl is None:
+            import shramko_goggles_link as sl
+            self._sl = sl
+        return self._sl
+
+    def _chain(self, args, events):
+        base_stats, base_pic = args.on_stats, args.on_picture
+        base_log = getattr(args, 'on_goggles_log', None)
+        held = {}
+
+        def on_stats(line):
+            base_stats(line)
+            try:
+                events.stats(line, held.get('stats'))
+            except Exception:  # noqa: BLE001
+                pass
+
+        def on_picture(capture, encoder, fps, stats):
+            base_pic(capture, encoder, fps, stats)
+            held['stats'] = stats
+            try:
+                events.picture(capture, encoder, fps, stats)
+            except Exception:  # noqa: BLE001
+                pass
+
+        def on_goggles_log(line):
+            if base_log is not None:
+                base_log(line)
+            try:
+                events.goggles_log(line)
+            except Exception:  # noqa: BLE001
+                pass
+
+        args.on_stats, args.on_picture, args.on_goggles_log = on_stats, on_picture, on_goggles_log
+
+    def run(self, options, events):
+        sl = self.launcher()
+        real_guard, real_rounds = sl.take_instance_guard, sl.stream_rounds
+        real_park = sl.park_if_deadman_stopping
+
+        def park():
+            if self.stopping.is_set() and self.phase in ('setup', 'stream'):
+                raise KeyboardInterrupt      # the window's stop began: no new round, no adb query (as Ctrl+C)
+            return real_park()
+
+        def guard(argv):
+            events.checks_passed()
+            if self.guard is None:
+                self.guard = real_guard(argv)
+            return self.guard
+
+        def rounds(argv, adb, args, deploy, eyepiece_pc):
+            self.args, self.adb, self.deploy, self._ep = args, adb, deploy, eyepiece_pc
+            self._chain(args, events)
+            with self._plock:
+                self.phase = 'stream'
+            try:
+                return real_rounds(argv, adb, args, deploy, eyepiece_pc)
+            finally:
+                with self._plock:
+                    self.phase = 'stop'  # main()'s finally (stop_once, web360_stop) runs next: never interrupted
+                _flush()                 # a Ctrl+C sent just before lands here, not inside that finally
+
+        saved_argv = sys.argv
+        sl.take_instance_guard, sl.stream_rounds, sl.park_if_deadman_stopping = guard, rounds, park
+        sys.argv = [saved_argv[0] if saved_argv else 'shramko_goggles_link'] + list(options)
+        self.args = self.adb = self.deploy = None
+        self.stopping.clear()
+        self.finished = False
+        self.phase = 'setup'
+        code, text = 0, ''
+        try:
+            sl.main()
+        except KeyboardInterrupt:
+            code, text = 0, STOPPED_TEXT
+        except SystemExit as e:
+            if isinstance(e.code, int) or e.code is None:
+                code = e.code or 0
+            else:
+                code, text = 1, str(e.code)
+        except sl.Fatal as e:
+            code, text = 1, str(e)
+        except Exception as e:  # noqa: BLE001
+            code, text = 1, 'Unexpected problem: %s' % (e,)
+            self._log(traceback.format_exc())
+        finally:
+            self.phase = 'idle'
+            self.finished = True
+            sl.take_instance_guard, sl.stream_rounds, sl.park_if_deadman_stopping = real_guard, real_rounds, real_park
+            sys.argv = saved_argv
+        self._after(code)
+        return code, text
+
+    def _log(self, text):
+        try:
+            self.launcher().log_only(text)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _after(self, code):
+        """What run() does after main() returned, minus the console's offers and Enter prompt (R20-S1)."""
+        sl = self.launcher()
+        for step in (lambda: sl.keys_stop(), lambda: sl.set_phase('ended'),
+                     lambda: sl.feedback_end(code, sl.stop_trouble())):
+            try:
+                step()
+            except BaseException:  # noqa: BLE001 - a late Ctrl+C or a feedback error never escapes
+                pass
+
+    # -- S1 steps -------------------------------------------------------------------------------------------
+    def interrupt(self, th):
+        with self._plock:             # never once main()'s finally may have begun (phase 'stop' / 'idle')
+            if self.phase in ('setup', 'stream') and th.ident is not None:
+                _interrupt_thread(th)
+
+    def active(self):
+        if self.deploy is None:
+            return False
+        import deadman
+        return deadman.session_active(self.deploy.SESSION)
+
+    def request_stop(self):
+        if self.adb is None or not self.active():
+            return None
+        result = {}
+
+        def send():
+            try:
+                self.deploy.request_stop(self.adb, timeout=REQUEST_TIMEOUT_S)
+                result['ok'] = True
+            except Exception as e:  # noqa: BLE001 - the watchdog's time-out is the fallback
+                result['err'] = str(e)[:200]
+
+        th = threading.Thread(target=send, name='ggl-stop-request', daemon=True)
+        th.start()
+        th.join(REQUEST_BUDGET_S)
+        self._log('window stop: dead-man stop request %s' % ('sent' if result.get('ok') else
+                                                             'not taken (%s)' % result.get('err', 'no answer')))
+        return 'sent' if result.get('ok') else 'failed'
+
+    def stop_once(self):
+        """The launcher's stop_once (args.on_stop) when main()'s own finally did not run it; after main() returned
+        it already ran there, so on_stop is called once per session."""
+        stop = getattr(self.args, 'on_stop', None) if self.args is not None else None
+        if stop is not None and not self.finished:
+            stop()
+
+    def web360_stop(self):
+        if self.args is not None and self._ep is not None:
+            self._ep.web360_stop(self.args)

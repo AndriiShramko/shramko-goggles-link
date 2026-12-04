@@ -1,0 +1,466 @@
+"""Lane A: the program window (`--gui`). `gui.launch(argv)` calls `main(argv)`.
+
+Two hosts for the same HTML (gui/ui/shell.html + screens):
+  * the window: pywebview with `js_api=Desktop(...)`; its `closing` event goes through `Desktop.closing()` (S1);
+  * the fallback when pywebview or WebView2 is missing (or SHRAMKO_GUI_HOST=browser): the default browser on
+    http://127.0.0.1:<random port>/<random token>/ . The server binds 127.0.0.1 only; every request outside
+    /<token>/ or with another Host header gets 403. The JS API is the same object (`window.pywebview.api`, a shim
+    of POSTs injected into the shell), events come by long poll; closing the tab sends a beacon, and with no poll
+    for HEARTBEAT_S the page counts as closed: both end in `Desktop.closing()` (S1), as the window close does.
+Both hosts serve the files from one local server; the window loads the same address (pywebview injects its API).
+
+S1 exits bound here: window close (closing -> Desktop.closing -> Session.clean_stop('window')), an exception from
+the window loop (clean_stop('exception')), SIGTERM / SIGBREAK / SIGHUP (clean_stop('signal')) and interpreter exit
+(atexit, clean_stop('exit')). The one-copy guard is taken before any window, exactly like the console.
+"""
+import atexit
+import http.server
+import json
+import os
+import queue
+import secrets
+import signal
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+from gui import jsapi as js
+
+UI_DIR = Path(__file__).resolve().parent / 'ui'
+HOST_ENV = 'SHRAMKO_GUI_HOST'          # 'browser' = the fallback host even when the window is available
+HEARTBEAT_S = 60.0                     # fallback: no event poll for this long = the page is gone
+BYE_GRACE_S = 5.0                      # fallback: a reload polls again within this; a closed tab does not
+POLL_S = 25.0                          # one long poll waits at most this long
+WINDOW_SIZE = (1100, 760)
+TYPES = {'.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript',
+         '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon'}
+
+
+class Bus:
+    """Python -> JS events (gui/jsapi.EVENTS). Keeps the last payload of each event (HomeApi.status/stats) and
+    hands every event to the sinks (the window, the fallback's event log). Never raises."""
+
+    def __init__(self):
+        self.last = {}
+        self.sinks = []
+        self._lock = threading.Lock()
+
+    def emit(self, name, payload):
+        with self._lock:
+            self.last[name] = payload
+            sinks = list(self.sinks)
+        for sink in sinks:
+            try:
+                sink(name, payload)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+class EventLog:
+    """The fallback's event queue: numbered events for the long poll."""
+
+    def __init__(self, keep=500):
+        self.items = []
+        self.seq = 0
+        self.keep = keep
+        self.cond = threading.Condition()
+
+    def __call__(self, name, payload):
+        with self.cond:
+            self.seq += 1
+            self.items.append((self.seq, name, payload))
+            del self.items[:-self.keep]
+            self.cond.notify_all()
+
+    def after(self, n, wait_s):
+        end = time.monotonic() + wait_s
+        with self.cond:
+            while True:
+                out = [e for e in self.items if e[0] > n]
+                left = end - time.monotonic()
+                if out or left <= 0:
+                    return out
+                self.cond.wait(left)
+
+
+class WindowSink:
+    """Events into the pywebview window from one thread of its own: a blocked GUI thread (closing) never blocks
+    the session thread that emits."""
+
+    def __init__(self, window):
+        self.window = window
+        self.q = queue.Queue()
+        threading.Thread(target=self._run, name='ggl-window-events', daemon=True).start()
+
+    def __call__(self, name, payload):
+        self.q.put((name, payload))
+
+    def _run(self):
+        while True:
+            name, payload = self.q.get()
+            try:
+                self.window.evaluate_js('window.ggl && window.ggl.emit(%s, %s)'
+                                        % (json.dumps(name), json.dumps(payload)))
+            except Exception:  # noqa: BLE001 - the window is gone or not loaded yet
+                pass
+
+
+SHIM = """<script>(function(){'use strict';
+const T=%(base)s, NS=%(ns)s;
+function call(ns,m,a){return fetch(T+'api/'+ns+'/'+m,{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({args:a})}).then(r=>r.json()).then(r=>{if(r&&r.__error)throw new Error(r.__error);return r.value;});}
+const api={};for(const ns in NS){if(ns==='desktop'){NS[ns].forEach(m=>api[m]=(...a)=>call(ns,m,a));continue;}
+ api[ns]={};NS[ns].forEach(m=>api[ns][m]=(...a)=>call(ns,m,a));}
+window.pywebview={api:api,fallback:true};let after=0;
+function poll(){fetch(T+'events?after='+after).then(r=>r.json()).then(d=>{(d.events||[]).forEach(e=>{after=e[0];
+ if(window.ggl)window.ggl.emit(e[1],e[2]);});poll();}).catch(()=>setTimeout(poll,2000));}
+window.addEventListener('DOMContentLoaded',poll);
+window.addEventListener('pagehide',()=>{try{navigator.sendBeacon(T+'bye');}catch(e){}});
+})();</script>"""
+
+
+def api_methods():
+    """{namespace: [method]} JS may call in the fallback: exactly the contract's names (no `closing`)."""
+    out = {ns: sorted(js.public_methods(cls)) for ns, cls in js.NAMESPACES.items()}
+    out['desktop'] = ['api_version', 'version']
+    return out
+
+
+class UiServer:
+    """gui/ui over http on 127.0.0.1 only, under a random per-run token. api=None: files only (the window, whose
+    API pywebview injects); api=Desktop: also /api/, /events and /bye (the browser fallback)."""
+
+    def __init__(self, api=None, root=UI_DIR, token=None, on_gone=None, heartbeat_s=HEARTBEAT_S):
+        self.api, self.root = api, Path(root).resolve()
+        self.token = token or secrets.token_urlsafe(24)
+        self.events = EventLog()
+        self.on_gone = on_gone
+        self.heartbeat_s = heartbeat_s
+        self.last_poll = None
+        self.polls = 0
+        self._gone = threading.Event()
+        self._serving = False
+        self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), self._handler())
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+
+    @property
+    def base(self):
+        return '/%s/' % self.token
+
+    @property
+    def url(self):
+        return 'http://127.0.0.1:%d%s' % (self.port, self.base)
+
+    def start(self):
+        self._serving = True
+        threading.Thread(target=self.httpd.serve_forever, name='ggl-ui-server', daemon=True).start()
+        if self.api is not None and self.on_gone is not None:
+            threading.Thread(target=self._watch, name='ggl-ui-heartbeat', daemon=True).start()
+        return self
+
+    def close(self):
+        try:
+            if self._serving:
+                self.httpd.shutdown()        # waits for serve_forever: only when it was started
+            self.httpd.server_close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _watch(self):
+        while not self._gone.wait(1.0):
+            if self.last_poll is not None and time.monotonic() - self.last_poll > self.heartbeat_s:
+                self.gone('no event poll for %.0f s' % self.heartbeat_s)
+
+    def bye(self):
+        seen = self.polls
+
+        def later():
+            time.sleep(BYE_GRACE_S)
+            if self.polls == seen:
+                self.gone('the page was closed')
+        threading.Thread(target=later, daemon=True).start()
+
+    def gone(self, why):
+        if self._gone.is_set():
+            return
+        self._gone.set()
+        if self.on_gone is not None:
+            self.on_gone(why)
+
+    def allowed_hosts(self):
+        return {'127.0.0.1:%d' % self.port, 'localhost:%d' % self.port}
+
+    def file(self, rel):
+        """The file under gui/ui for a path below the token, or None (outside the folder, missing)."""
+        rel = rel or 'shell.html'
+        p = (self.root / rel).resolve()
+        if self.root not in p.parents and p != self.root:
+            return None
+        return p if p.is_file() else None
+
+    def call(self, ns, method, args):
+        names = api_methods()
+        if method not in names.get(ns, ()):
+            return {'__error': 'unknown method %s.%s' % (ns, method)}
+        target = self.api if ns == 'desktop' else getattr(self.api, ns)
+        try:
+            return {'value': getattr(target, method)(*args)}
+        except Exception as e:  # noqa: BLE001 - JS gets a line, never a trace
+            return {'__error': '%s: %s' % (type(e).__name__, e)}
+
+    def _handler(self):
+        srv = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            server_version = 'ShramkoGogglesLink'
+
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, body=b'', ctype='text/plain; charset=utf-8'):
+                self.send_response(code)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(body)
+
+            def _rel(self):
+                """Path below /<token>/, or None (403): wrong token, no token, or a foreign Host header."""
+                if self.headers.get('Host', '') not in srv.allowed_hosts():
+                    return None
+                path = self.path.split('?', 1)[0]
+                if not path.startswith(srv.base):
+                    return None
+                return path[len(srv.base):]
+
+            def do_GET(self):
+                rel = self._rel()
+                if rel is None:
+                    return self._send(403, b'forbidden')
+                if srv.api is not None and rel == 'events':
+                    srv.last_poll, srv.polls = time.monotonic(), srv.polls + 1
+                    q = self.path.partition('?')[2]
+                    after = 0
+                    for part in q.split('&'):
+                        k, _, v = part.partition('=')
+                        if k == 'after' and v.isdigit():
+                            after = int(v)
+                    ev = srv.events.after(after, POLL_S)
+                    srv.last_poll = time.monotonic()
+                    return self._send(200, json.dumps({'events': ev}).encode(), 'application/json')
+                p = srv.file(rel)
+                if p is None:
+                    return self._send(404, b'not found')
+                body = p.read_bytes()
+                if srv.api is not None and p.name == 'shell.html' and p.parent == srv.root:
+                    shim = SHIM % {'base': json.dumps(srv.base), 'ns': json.dumps(api_methods())}
+                    body = body.replace(b'<script>', shim.encode() + b'\n<script>', 1)
+                self._send(200, body, TYPES.get(p.suffix.lower(), 'application/octet-stream'))
+
+            def do_HEAD(self):
+                self.do_GET()
+
+            def do_POST(self):
+                try:
+                    n = int(self.headers.get('Content-Length') or 0)
+                except ValueError:
+                    n = 0
+                if n > (1 << 20):
+                    return self._send(413, b'too large')
+                raw = self.rfile.read(n) if n > 0 else b''   # read first: a 403 never resets the connection
+                rel = self._rel()
+                if rel is None or srv.api is None:
+                    return self._send(403, b'forbidden')
+                if rel == 'bye':
+                    srv.bye()
+                    return self._send(204)
+                parts = rel.split('/')
+                if len(parts) != 3 or parts[0] != 'api':
+                    return self._send(404, b'not found')
+                try:
+                    args = json.loads(raw or b'{}').get('args') or []
+                    if not isinstance(args, list):
+                        raise ValueError('args')
+                except Exception:  # noqa: BLE001
+                    return self._send(400, b'bad request')
+                out = srv.call(parts[1], parts[2], args)
+                self._send(200, json.dumps(out).encode(), 'application/json')
+
+        return H
+
+
+# -- the program ----------------------------------------------------------------------------------------------
+
+def window_available():
+    """pywebview importable and, on Windows, the WebView2 runtime present."""
+    if os.environ.get(HOST_ENV, '').lower() == 'browser':
+        return False
+    try:
+        import webview  # noqa: F401
+    except Exception:  # noqa: BLE001
+        return False
+    if os.name == 'nt':
+        try:
+            from webview.platforms.winforms import _is_chromium
+            return bool(_is_chromium())
+        except Exception:  # noqa: BLE001
+            return False
+    return True
+
+
+def lane_handler(module, name, session, bus, home=None):
+    """Lane B / C handler when its file landed (constructor (session, emit) or none), else the contract class."""
+    try:
+        mod = __import__('gui.' + module, fromlist=[name])
+        cls = getattr(mod, name)
+    except Exception:  # noqa: BLE001
+        return getattr(js, name)()
+    for kw in ({'session': session, 'emit': bus.emit}, {'session': session}, {}):
+        try:
+            return cls(**kw)
+        except TypeError:
+            continue
+    return getattr(js, name)()
+
+
+class Program:
+    """Everything the window process holds; built by main(), used by the S1 exits."""
+
+    def __init__(self, session, desktop, bus):
+        self.session, self.desktop, self.bus = session, desktop, bus
+        self.window = None
+        self.server = None
+        self.done = threading.Event()
+        self.closed = threading.Event()        # Desktop.closing() returned: the window may close now
+        self._closing = threading.Lock()
+
+    # S1: the window close. The first close starts the stop on a thread and keeps the window open (it shows
+    # "Stopping..."), then closes it; Desktop.closing() runs Session.clean_stop('window') once.
+    def on_closing(self):
+        if self.closed.is_set():
+            return True
+        if self._closing.acquire(blocking=False):
+            threading.Thread(target=self._close_after_stop, name='ggl-close', daemon=True).start()
+        return False
+
+    def _close_after_stop(self):
+        try:
+            self.desktop.closing()
+        finally:
+            self.closed.set()
+            self.quit()
+
+    def on_gone(self, why):
+        """Fallback: the page was closed (beacon) or stopped polling: the same as the window close."""
+        self.on_closing()
+
+    def on_signal(self, signum, _frame=None):
+        self.session.clean_stop('signal')
+        self.closed.set()
+        self.quit()
+
+    def on_exception(self):
+        self.session.clean_stop('exception')
+
+    def at_exit(self):
+        self.session.clean_stop('exit')
+
+    def quit(self):
+        self.done.set()
+        w = self.window
+        if w is not None:
+            try:
+                w.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def install_signals(program):
+    for name in ('SIGTERM', 'SIGBREAK', 'SIGHUP'):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            signal.signal(sig, program.on_signal)
+        except (ValueError, OSError):
+            pass
+
+
+def build(argv, guard=None, core=None):
+    """The objects of one window process (no window yet)."""
+    from gui import home as home_mod
+    from gui import stream
+    bus = Bus()
+    core = core if core is not None else stream.LauncherCore(guard=guard)
+    session = stream.Session(core, emit=bus.emit)
+    version = ''
+    try:
+        import shramko_goggles_link as sl
+        version = sl.__version__
+    except Exception:  # noqa: BLE001
+        pass
+    home = home_mod.HomeApi(session, bus, base_options=list(argv), version=version)
+    goggles = lane_handler('goggles', 'GogglesApi', session, bus)
+    report = lane_handler('report', 'ReportApi', session, bus)
+    desktop = js.Desktop(home, goggles, report, session, version=version)
+    return Program(session, desktop, bus)
+
+
+def run_window(program, server):
+    import webview
+    w = webview.create_window('Shramko Goggles Link', server.url, js_api=program.desktop,
+                              width=WINDOW_SIZE[0], height=WINDOW_SIZE[1], background_color='#0e1116')
+    program.window = w
+    program.bus.sinks.append(WindowSink(w))
+    w.events.closing += program.on_closing
+    webview.start(private_mode=True)
+
+
+def run_browser(program, server):
+    program.bus.sinks.append(server.events)
+    print('The program window opens in your browser: %s' % server.url)
+    try:
+        webbrowser.open(server.url)
+    except Exception:  # noqa: BLE001
+        pass
+    while not program.done.wait(0.5):
+        pass
+
+
+def main(argv):
+    import shramko_goggles_link as sl
+    try:
+        guard = sl.take_instance_guard([])        # one copy per PC, before any window (rc 3 = another copy)
+    except SystemExit as e:
+        return e.code if isinstance(e.code, int) else 1
+    program = build(argv, guard=guard)
+    atexit.register(program.at_exit)
+    install_signals(program)
+    use_window = window_available()
+    server = UiServer(api=None if use_window else program.desktop, on_gone=program.on_gone).start()
+    program.server = server
+    code = 0
+    try:
+        (run_window if use_window else run_browser)(program, server)
+    except BaseException:  # noqa: BLE001 - S1: a crash of the window loop stops the session first
+        program.on_exception()
+        code = 1
+        raise
+    finally:
+        program.at_exit()
+        server.close()
+        try:
+            sl._stop_bundled_adb()
+        except Exception:  # noqa: BLE001
+            pass
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
