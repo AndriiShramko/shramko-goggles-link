@@ -172,6 +172,12 @@ STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minute
                    '--preset', '--monitor', '--framing',   # T2 contract 9 (t2-b stage 8); --framing: t2-a
                    '--latprobe', '--latprobe-dir',   # contract 14 probe mode
                    *PLAY360_FLAGS)
+# web360: lane t3-a stage 4, a 360 video site in our own browser; bare `--web360` = deovr (stream_options)
+WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook')
+FLAGS.add(WEB360_FLAGS[0])
+STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
+VALUE_FLAGS |= set(WEB360_FLAGS[1:])
+STREAM_PREFIXES += WEB360_FLAGS
 # t2-w r2 M1: the names are matched exactly (`--mon=X` or `--latprobe-d=X` would be argparse abbreviations in the
 # sender, a value the launcher never checked), and each is taken once: argparse keeps the LAST of a repeated key.
 
@@ -283,6 +289,9 @@ def stream_options(argv):
     out, seen, k = [], set(), 0
     while k < len(argv):
         a = argv[k]
+        # web360: the bare flag is the DeoVR start; as a --name=value it is counted once like the others
+        if a == WEB360_FLAGS[0]:
+            a = WEB360_FLAGS[0] + '=deovr'
         if a in STREAM_VALUE_FLAGS:
             if k + 1 >= len(argv) or argv[k + 1].startswith('--'):
                 raise SystemExit(f'{a} needs a value: nothing was started')
@@ -500,6 +509,11 @@ def usage():
             '                            view follows the head. Dropping a video on the program does the same\n'
             '  --fov360 <deg>            360 player: field of view, 30 to 110 (default 60)\n'
             '  --predict360-ms <ms>      360 player: head prediction; auto (default), 0 = off, up to 200\n'
+            # web360: lane t3-a stage 4
+            '  --web360[=deovr|youtube|<address>]   open a 360 video site in Chrome or Edge on the\n'
+            '                            streamed monitor; turning your head turns the view (default: deovr)\n'
+            '  --web360-fov <deg>        360 site: field of view, 20 to 120 (default 70)\n'
+            '  --web360-hook=off         DeoVR: use the site\'s own gyroscope setting instead\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -1315,6 +1329,8 @@ def main():
         stream_rounds(argv, adb, args, deploy, eyepiece_pc)
     finally:
         stop_once()
+        # web360: the browser never outlives the program (a fatal error, --once or Back after a lost connection)
+        eyepiece_pc.web360_stop(args)
 
 
 def stream_rounds(argv, adb, args, deploy, eyepiece_pc):

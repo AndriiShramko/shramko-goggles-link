@@ -17,12 +17,24 @@ lead decisions and the "Stage 4 contract": `docs/wip/train-plan/t3-a-web360.md`.
   (`web360_monitor_rect`). No line inside the streaming loop (`session`, `_stream_one`) was changed.
   Tests `tests/test_web360_wiring.py`: 21 passed; NEG vs 6415a1f: NEG OK (21 errors on the old sender). Existing
   `test_play360_args`, `test_sender_wiring`, `test_sender_wiring_w2`, `test_sender_options`, `test_start_notice`: 70 passed.
-- [ ] 2. Launcher pass-through and help text
-- [ ] 3. Spec hiddenimports
-- [ ] 4. Launcher tests, spec test
+- [x] 2. Launcher `shramko_goggles_link.py` (marked `# web360:`): `WEB360_FLAGS` added to `FLAGS` (bare flag),
+  `STREAM_VALUE_FLAGS`/`VALUE_FLAGS` (`--web360-fov 80`, `--web360-hook off`) and `STREAM_PREFIXES`; `stream_options`
+  turns the bare `--web360` into `--web360=deovr` (counted once); four help lines in `usage()`; `main()`'s `finally`
+  calls `eyepiece_pc.web360_stop(args)` after `stop_once()` (goggles first). Refusals come from the sender's
+  `parse_args` through `sender_args` (as `--fov360`), before the instance guard, adb, USB or the goggles.
+  Tests `tests/test_web360_launcher_args.py`: 13 passed (with the extended spec test). Existing launcher tests
+  (`test_launcher_passes_tuning`, `test_launcher_131`, `test_launcher_latprobe`, `test_play360_args`,
+  `test_start_notice`, `test_buttons_flag`, `test_t2w_fix1`, `test_t2w_fix2`): 129 passed.
+  NEG vs 6415a1f (launcher + sender + spec swapped): 13 failed, 3 passed (the 3 old spec tests): NEG OK.
+- [x] 3. Spec `packaging/ShramkoGogglesLink-Setup.spec`: one marked line, the six `web360.*` names.
+- [x] 4. `tests/test_spec_hiddenimports.py::test_web360_is_always_listed` (the import walk sees the package only, as
+  for vr360); spec tests 4 passed. `ruff check` on all changed files: clean.
 
 ## Not verified
 - DPI scaling of the monitor rectangle (DXGI units); `--display N` without `--monitor` takes adapter 0's output N.
 - Nothing run with a real browser or goggles (RULE 2): not confirmed on goggles.
 
 ## Cost notes
+- Stage 4: ~25 turns; most went to reading where streaming "runs" (`on_picture`), the per-session `stats` and the
+  launcher's reconnect loop calling `run()` again. Cheaper: the Stage 4 contract naming `on_picture`/`on_stats` as
+  the hook points and that `run()` is called once per reconnect round with the same args.
