@@ -23,6 +23,16 @@ from `origin/train-gui` 6de0d2b (BASE). No push, no merge; the launcher and the 
 - [x] 4 console `not_goggles3_text` bridge branch: new line `VIRTUAL_FLIGHT_LINE` "Before that, on the goggles open
   More > DJI Virtual Flight and keep that screen." right after the experimental-path sentence; N3 text unchanged.
   Test in `tests/test_gui_integra_home.py` (`-k console`), NEG OK.
-- [ ] 5 lane tests, ruff, NEG 1-3.
+- [x] 5 `pytest tests/test_gui_*.py tests/test_update_notice*.py tests/test_spec_hiddenimports.py`: 512 passed;
+  `test_bridge_launcher.py test_n3_report.py test_goggles_name.py`: 70 passed; ruff on touched files: clean. NEG OK
+  for items 1-4. Fix found by the suite (d3de99a): `HomeApi.devices` was public, so pywebview exposed DeviceWatch
+  (run/start/stop) to the page and `test_gui_adversary`'s exposure walk blocked in `DeviceWatch.run`; now `_devices`.
+- Not verified: the live window (no launcher, no goggles in this lane): the lead re-runs G8 B on the rebuilt exe.
+  The built file's hiddenimports (F4) are checked only by parsing the spec, not by a PyInstaller build.
+- Open for the lead: Goggles 3 + Integra together keeps `pick_device`'s choice (the Goggles 3, "DJI Goggles 3
+  connected."), not TWO_TEXT (TWO_TEXT is for two Goggles 3 only); the bridge fps reaches the window only from the
+  log line it writes every 6th stats row (~every 6 s), its console status line is not tapped.
 
 ## Cost notes
+- Most turns: the lane suite hung silently for 7 min (pywebview exposure walk calling a new public attribute); a
+  per-test `-o faulthandler_timeout=60` from the first run would have named the hanging line at once.
