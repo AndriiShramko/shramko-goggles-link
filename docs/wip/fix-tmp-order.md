@@ -226,3 +226,8 @@ about 1-2 s. Nothing else happens there: no remount, /vendor stays ro, no inject
   _closed_stop, restore_enforcing, the fake's watchdog model) and to working out from the C12 folder listing that
   the push landed and the mv did not. Cheaper: the live report names the commands that passed/failed per step, and
   the lane keeps one state table (who writes what, under which mode) as the r1 adversary asked.
+- 2026-12-04 adversary round 3 (review-25/fix-tmp-order-adversary-r3.md, HOLD until fix-1, tests 6a1e002): about 40
+  replies; most went to a 6-minute related run with the patch in place (blocked the revert) and to two old pins (m4,
+  r2 open case) that fixed the behaviour the brief now forbids. Cheaper: pins of accepted residuals carry a marker
+  (`# pin: residual <id>`) so a round that changes the residual finds them by grep, and the fake's watchdog act
+  models `vendor_readonly` (the sweeps had to add it).
