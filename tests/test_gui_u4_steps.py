@@ -89,8 +89,8 @@ def test_real_main_session_emits_every_start_and_stop_step_in_order(real_launche
         time.sleep(0.01)
     assert session.clean_stop('button')['clean'] is True
     st = seen.statuses()
-    assert [p.get('step_id') for p in st] == START + STOP + [None]          # the last one = 'idle' (no step)
-    assert st[-1]['state'] == 'idle' and st[START.index('confirmed')]['state'] == 'picture'
+    assert [p.get('step_id') for p in st] == START + STOP + [None]          # the last one = 'ended' (no step)
+    assert st[-1]['state'] == 'ended' and st[START.index('confirmed')]['state'] == 'picture'
     assert 'Service mode is on. Installing the receiver' in log.kept and 'bridge stopped' in log.kept
     assert sl.LOG['fh'] is None and (sys.stdout, sys.stderr) == streams     # the tap closed with the log
 
@@ -120,7 +120,7 @@ def test_device_check_emits_nogoggles_then_ready_only_on_change_and_only_while_i
     bus.emit('status', {'state': 'ended', 'kind': None, 'text': 'The session ended.'})
     assert w.check() is None and w.reads == reads                # the result sentence stays until the next Start
     bus.emit('status', {'state': 'idle', 'kind': None, 'text': stream.STOPPED_TEXT})
-    assert w.check()['state'] == 'ready'                         # after a Stop: Home learns the device again
+    assert w.check()['state'] == 'ready'                         # after 'idle' (window start): Home learns the device
 
 
 def test_device_watch_thread_polls_and_stops():

@@ -271,10 +271,10 @@ class Session(js.Session):
             result = self._stop(th, kind, reason)
         finally:
             with self._lock:
-                if not th.is_alive() and self._thread is th:
-                    self._thread = None        # ready for the next Start; a hung thread keeps the process busy
-            evt.result = result
-            evt.set()
+                if self._thread is th and (not th.is_alive() or self._end is not None):
+                    self._thread = None        # ready for the next Start; a hung thread keeps it busy until it ends
+                evt.result = result
+                evt.set()                      # under the lock: _ended sees this stop either running or given up
         return result
 
     # -- internals ------------------------------------------------------------------------------------------
@@ -308,7 +308,8 @@ class Session(js.Session):
         clean = joined and not code
         out = STOPPED_TEXT if clean else (text or STOP_LATE_TEXT)
         self._emit('session_end', {'kind': kind, 'reason': str(reason), 'clean': clean, 'text': out})
-        self._emit('status', {'state': 'idle' if clean else 'error', 'kind': None, 'text': out})
+        # 'ended' (not 'idle'): the result stays on Home until the next Start (home.IDLE_STATES; G8 A, lead 26)
+        self._emit('status', {'state': 'ended' if clean else 'error', 'kind': None, 'text': out})
         return js.ok(clean=clean, text=out)
 
     def _worker(self, kind, options, events):
@@ -332,10 +333,11 @@ class Session(js.Session):
     def _ended(self, kind, code, text):
         with self._lock:
             self._end = (code, text)
-            stopping = self._stop_evt is not None
+            # a stop that gave up (STOP_LATE: clean_stop returned while this thread ran on) left the end to us
+            stopping = self._stop_evt is not None and not self._stop_evt.is_set()
             if not stopping and self._thread is threading.current_thread():
                 self._thread = None
-        if not stopping:                 # ended by itself (an error, --once, Back): the launcher already stopped
+        if not stopping:                 # ended by itself (an error, --once, Back) or after a stop that gave up
             clean = not code
             out = text or (ENDED_TEXT if clean else 'The session stopped with a problem.')
             self._emit('session_end', {'kind': kind, 'reason': 'ended', 'clean': clean, 'text': out})
