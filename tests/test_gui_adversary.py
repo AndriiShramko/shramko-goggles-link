@@ -57,6 +57,10 @@ def exposed(monkeypatch):
     import gui.home as home_mod
     monkeypatch.setattr(home_mod.os, 'startfile', lambda p: None, raising=False)  # open_logs: no Explorer
     monkeypatch.setattr(home_mod.subprocess, 'Popen', lambda *a, **k: None)
+    # review 26 R2-1: Home's Start lists the bus fresh (gui/home.py _start_path); it sees the same two devices as the
+    # table, never this PC's real bus (tests/conftest.py fails a real winpnp.usb_nodes read)
+    import winpnp
+    monkeypatch.setattr(winpnp, 'dji_devices', lambda nodes=None: [dict(d) for d in DEVICES])
     program = host.build([], guard='held', core=FakeCore())
     program.desktop.goggles._pnp = lambda: [dict(d) for d in DEVICES]
     return program.desktop, sessions, exposed_functions(program.desktop)
@@ -122,6 +126,7 @@ def test_every_page_call_starts_the_bridge_and_n3_only_through_their_risk_box(ex
     bridge = [s for s in started if sl.BRIDGE_FLAG in s[3]]
     n3 = [s for s in started if sl.N3_REPORT_FLAG in s[3]]
     assert bridge and n3                      # positive control: the boxed buttons do start them
+    assert any(s[0] == 'home.start' for s in started)   # Home's own start path is swept, not refused (R2-1)
     for name, args, kind, opts in bridge:
         assert name == 'goggles.start_bridge' and args[0] is True and kind == 'bridge', (name, args, opts)
     for name, args, kind, opts in n3:

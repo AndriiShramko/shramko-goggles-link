@@ -99,5 +99,6 @@ def test_a1_home_start_never_passes_the_bridge_flag():
     fake = FakeSession(host.Bus())
     api._session = fake
     api._devices = type('W', (), {'seen': {'state': 'ready', 'device': 'DJI Goggles 3'}})()
-    api.start({'goggles': INTEGRA_BUS})
+    api.start({})          # round 2: no table choice, so the start reaches the base options (not the R2 refusal)
+    assert fake.runs, 'Home started nothing: the bridge-flag path was not reached'
     assert not any(device_profiles.BRIDGE_FLAG in o for _, o in fake.runs), fake.runs
