@@ -31,7 +31,8 @@ Keep explanations short and in plain English; Dean is casual and direct.
    - Check output has 1 ref frame and an AUD per frame (`ffprobe -show_frames work/selftest.h264`).
    - Desktop grab needs Screen Recording permission for Terminal.
 2. `./.venv/bin/python mac/goggles_link_mac.py --detect` — read-only, changes nothing.
-   - If pyusb can't find libusb: `export DYLD_LIBRARY_PATH=/opt/homebrew/lib`.
+   - If pyusb can't find libusb: `python3 -m pip install libusb-package` (`goggles_usb.libusb1_backend` loads it when
+     the system has no libusb-1.0, e.g. a Mac without Homebrew), or `export DYLD_LIBRARY_PATH=/opt/homebrew/lib`.
    - If macOS claims the interface, may need `dev.detach_kernel_driver(...)` in `Libusb0Link.open`.
 3. Full run: `./.venv/bin/python mac/goggles_link_mac.py`. If the goggles get frames but show
    nothing ("blind"), the launcher falls back to libx264 at 60fps by itself. That's the known
