@@ -176,6 +176,13 @@ The "revert" worker 3 saw was 3a: it found home.html modified (stage 3b's file s
   through `LauncherCore` installs with `owner` = the `ggl-session` thread that runs it; the console `main()` calls
   `install(adb, active=, log=log_only)` with exactly those keys from the main thread. **NEG on bd261bc
   (deadman.py + launcher): `NEG OK`**, 4 failed / 1 passed (the console-unchanged test, by design).
+- [x] **2. K2.** Shim placement = 918d84d (`inject_shim`, html.parser). New: serving the shell sets
+  `UiServer.loaded`; the 60 s no-poll close now arms from the last poll OR the page load (918d84d armed only after a
+  first poll, plus `FIRST_POLL_S` 120 s from server start for a page never loaded: kept). Test
+  `tests/test_gui_k2_fallback.py` (3): the served page parsed as a browser does, `window.pywebview = {api:...}` in a
+  real script outside every comment, before the shell's own script, on this run's token path; a loaded page that
+  never polls ends with `no event poll` (heartbeat 0.3 s); no page yet = not armed, a polling page stays.
+  **NEG on bd261bc (gui/host.py): `NEG OK`**, 2 failed / 1 passed (the "polling page stays" control).
 
 ### For lanes B and C
 - Constructor: `class GogglesApi` / `class ReportApi` in `gui/goggles.py` / `gui/report.py`:

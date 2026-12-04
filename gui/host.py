@@ -200,6 +200,7 @@ class UiServer:
         self.on_gone = on_gone
         self.heartbeat_s, self.first_poll_s = heartbeat_s, first_poll_s
         self.started = time.monotonic()
+        self.loaded = None            # when the shell page was last served (K2: the no-poll close arms from here)
         self.last_poll = None
         self.polls = 0
         self._gone = threading.Event()
@@ -235,9 +236,10 @@ class UiServer:
     def _watch(self):
         while not self._gone.wait(min(1.0, self.heartbeat_s, self.first_poll_s)):
             now = time.monotonic()
-            if self.last_poll is not None and now - self.last_poll > self.heartbeat_s:
+            ref = self.last_poll if self.last_poll is not None else self.loaded   # K2: armed from the page load
+            if ref is not None and now - ref > self.heartbeat_s:
                 self.gone('no event poll for %.0f s' % self.heartbeat_s)
-            elif self.last_poll is None and now - self.started > self.first_poll_s:
+            elif ref is None and now - self.started > self.first_poll_s:
                 self.gone('the page did not open within %.0f s' % self.first_poll_s)
 
     def bye(self):
@@ -327,6 +329,7 @@ class UiServer:
                 if srv.api is not None and p.name == 'shell.html' and p.parent == srv.root:
                     shim = SHIM % {'base': json.dumps(srv.base), 'ns': json.dumps(api_methods())}
                     body = inject_shim(body, shim)
+                    srv.loaded = time.monotonic()
                 self._send(200, body, TYPES.get(p.suffix.lower(), 'application/octet-stream'))
 
             def do_HEAD(self):
