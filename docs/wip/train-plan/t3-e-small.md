@@ -20,11 +20,13 @@ proven to be Goggles 3 gets the identity request first on every platform (2), an
 
 - [ ] Plan written (2026-12-03, planner chat 18)
 - [ ] 1. `--selfcheck` and a refused model: spec + expectations here; code = R-e1 in t3-d d0
-- [ ] 2a. adversary read of the `classify_usb` change (before code)
-- [ ] 2. `classify_usb`: Goggles 3 only by name AND layout (code, tests, NEG)
-- [ ] 2b. adversary read of the diff of item 2
-- [ ] 3. `mac/debug_usb.py` (only after PR #100 is merged)
-- [ ] 4. `--bridge-seconds` stop line and summary (only if PR #73 is merged before the train; code = R-e4 in t3-d)
+- [x] 2a. adversary read of the `classify_usb` change (before code): HOLD, `review-19/t3e-2a-adversary.md`
+- [x] 2. `classify_usb`: dropped by the lead, see "Lead decisions" 1 (only the docstring corrected)
+- [x] 2b. dropped by the lead with item 2, see "Lead decisions" 1
+- [x] 3. `mac/debug_usb.py`: ADB mode sends nothing, empty `links` prints `none - nothing will be sent`;
+  4 tests in `tests/test_mac_debug_usb_adv.py`, 17 passed with `test_mac_debug_usb.py`; NEG OK x3 against de23b94;
+  not run on a Mac, not confirmed on goggles. Sending places: see "Item 3: what the script sends" below
+- [x] 4. dropped by the lead (PR #73 not merged), see "Lead decisions" 3
 - [ ] 5. leftovers: "what must be found out first" answered or moved to a lane
 - [ ] review of 2 and 3: `SHIP`/`HOLD`
 - [ ] live scenario (lead, under the lock)
@@ -91,6 +93,21 @@ After PR #100 is merged (the lead's intake step), on top of it: skip the handsha
 `hasattr(g, 'links')` by a check of `g.links` being non-empty. Model: opus (the script sends DUML). Test: extend
 `tests/test_mac_debug_usb_adv.py` (arrives with PR #100): a zv902 in ADB mode gets no handshake; NEG against the merged
 PR head. If PR #100 is not merged when the train starts, this item waits (do not edit a file under intake).
+
+#### Item 3: what the script sends (read of `mac/debug_usb.py` after the fix, 2026-12-04)
+
+DUML bytes reach a device in two places only; the rest are standard USB requests or host-side calls:
+1. Listing (`usb.core.find`, `get_active_configuration`, `is_kernel_driver_active`, `product_of` = `get_string`):
+   every DJI device on the bus, always. Standard descriptor reads / host queries, no DUML.
+2. `Goggles.open()` = `_open_libusb1`: the same descriptor reads per device, then classify by name and layout. No write.
+3. `_each_open_link` -> `Link1.open` = `usb.util.claim_interface`: host-side claim, no packet. `_drain`: reads only.
+4. `g._classify(link)`: the identity request `00/ff`, once per link, only when the link has no mark (verdict
+   `unknown`: no model code in the name and no bridge layout). Never to a `not_zv902` link (marked, returns at once).
+   Since this fix: not when `g.adb_mode`.
+5. Handshake loop: the first 3 packets of `duml.enable_plan()['handshake']`, only when `_classify` returned `zv902`
+   (name code `zv902`, or an identity answer `ZV902`). Since this fix: not when `g.adb_mode`.
+No new finding beyond the known one the lead already ruled on (decision 1): a device named `Goggles3...` with the
+bridge layout gets the handshake from the name alone, as in the launcher.
 
 ### 4. `--bridge-seconds` (PR #73 author's notes; conditional on PR #73 merged before the train)
 
