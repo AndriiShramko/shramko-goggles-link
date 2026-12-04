@@ -544,6 +544,8 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   tracking again after the hang, still one line, no error line. NEG on `ff7be79` (session.py + sites.py): 3 failed,
   each at its wait for the line (lines 52, 78, 101). Not confirmed on goggles; real YouTube's overlay class
   `.ytp-error` is from the site's player as known, not re-read live in this task.
+  Lane after D8 + D9: all `tests/test_web360_*.py` with `GGL_WT=C:/dev/ggl-wt/t3-a`: 241 passed, 3 skipped in
+  823.8 s (`U:/Temp/goggles-video/main-pc/fixd8d9-lane.log`); ruff clean on the changed files.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -656,3 +658,6 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - Fix D6 (chat 21): ~30 replies; most went to locating every path that talks to the goggles (session connect, six socket writes, _stream_one restart, keep-alive, deploy) and to one NEG rerun (a multi-line log broke the test's parser). Cheaper: the brief naming `session()`/`_stream_one` as the only goggles writers; a shared child-process fixture with fake goggles socket and fake user32.
 - Fix D6b (chat 21): ~22 replies; most went to the lane run wait (3.5 min) and to the deploy-gate proof needing a mutant commit (`git commit-tree`) because the gate already sat at the head on `be3ec73`. Cheaper: neg_control accepting a patch file as the old side; the brief naming which tests are guards vs fixes.
 - Fix D6c (chat 21): ~14 replies; most went to the first gate version breaking 14 launcher tests whose fake `deadman` module lacks `park_if_stopping` (one extra edit + rerun). Cheaper: the brief saying the launcher tests fake `deadman` in `sys.modules`, so the gate must use the deploy-style `getattr` lookup.
+- Fix D8 + D9 (chat 21): ~35 replies; most went to the 13.7-min lane run (twice moved to the background) and to a
+  Popen spy that also caught the PowerShell process scan. Cheaper: a lane marker that runs only the browser-free
+  tests plus the touched files; a shared "spy the browser launch" fixture.
