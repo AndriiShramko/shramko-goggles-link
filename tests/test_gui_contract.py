@@ -24,6 +24,8 @@ PLANNED = {
                 'n3_report': '(self, risk_ack)'},
     'report': {'build': '(self, trigger)', 'toggle': '(self, group)', 'set_note': '(self, text, contact)',
                'preview': '(self)', 'send': '(self)'},
+    'sim': {'links': '(self)', 'open': '(self, kind)', 'state': '(self)'},          # lane D (lead 25)
+    'community': {'feed': '(self)', 'open': '(self, url)'},                         # lane D (lead 25)
 }
 SESSION = {'run_session': '(self, kind, options)', 'clean_stop': '(self, reason)', 'busy': '(self)'}
 
@@ -86,10 +88,10 @@ def test_manifest_screens_match_the_shell_sections():
     m = json.loads((ROOT / 'gui' / 'ui' / 'manifest.json').read_text(encoding='utf-8'))
     shell = (ROOT / 'gui' / 'ui' / 'shell.html').read_text(encoding='utf-8')
     ids = [s['id'] for s in m['screens']]
-    assert len(ids) == 8 and len(set(ids)) == 8
+    assert len(ids) == 10 and len(set(ids)) == 10            # lane D (lead 25): + sim, community
     for s in m['screens']:
         assert f'id="scr-{s["id"]}"' in shell and f'data-nav="{s["id"]}"' in shell
-        assert s['lane'] in ('A', 'B', 'C') and s['file'].startswith('screens/')
+        assert s['lane'] in ('A', 'B', 'C', 'D') and s['file'].startswith('screens/')
 
 
 def test_spec_lists_the_gui_package_and_its_files():

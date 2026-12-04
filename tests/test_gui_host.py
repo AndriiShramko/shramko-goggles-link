@@ -72,7 +72,7 @@ def test_shell_and_manifest_are_served_under_the_token(srv):
     assert code == 200 and b'id="scr-home"' in body
     assert body.index(b'window.pywebview={api:api') < body.index(b"const ggl = window.ggl")   # shim first
     code, body = req(srv, 'GET', srv.base + 'manifest.json')
-    assert code == 200 and len(json.loads(body)['screens']) == 8
+    assert code == 200 and len(json.loads(body)['screens']) == 10        # lane D (lead 25): + sim, community
     assert req(srv, 'GET', srv.base + '../host.py')[0] in (403, 404)
     assert req(srv, 'GET', srv.base + '..%2fhost.py')[0] == 404
 

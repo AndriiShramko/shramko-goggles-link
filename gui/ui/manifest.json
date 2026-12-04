@@ -7,6 +7,8 @@
     {"id": "video360", "label": "360 video",         "file": "screens/video360.html",    "lane": "B", "nav": "main"},
     {"id": "diag",     "label": "Diagnostics",       "file": "screens/diagnostics.html", "lane": "A", "nav": "more"},
     {"id": "report",   "label": "Report a problem",  "file": "screens/report.html",      "lane": "C", "nav": "main"},
+    {"id": "sim",      "label": "Simulator",         "file": "screens/sim.html",         "lane": "D", "nav": "main"},
+    {"id": "community","label": "Community",         "file": "screens/community.html",   "lane": "D", "nav": "main"},
     {"id": "faq",      "label": "FAQ",               "file": "screens/faq.html",         "lane": "A", "nav": "more"},
     {"id": "about",    "label": "About",             "file": "screens/about.html",       "lane": "A", "nav": "more"}
   ]

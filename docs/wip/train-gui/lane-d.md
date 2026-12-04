@@ -1,0 +1,67 @@
+# Train GUI, lane D: "Simulator" and "Community" tabs
+
+Task: `C:/dev/ggl-wt/review-25/gui-d.md` (lead 25, 04.12). Spec: plan `review-24/gui-train-plan.md` §14, rules §13
+U1-U4. Worktree `C:/dev/ggl-wt/gui-d`, branch `gui-d` from train-gui `e6541c8`. Read-only screens: no goggles, no
+adb, no USB.
+
+## Entry points
+| What | Where |
+|---|---|
+| Simulator API | `gui/sim.py` `SimApi(session, emit)`: `links()`, `open(kind)`, `state()`; whitelist `LINKS` |
+| Community API | `gui/community.py` `CommunityApi(session, emit)`: `feed()`, `open(url)`; `validate()`, `view()`, `fetch_published()`, `http_get()` |
+| Contract | `gui/jsapi.py` classes `SimApi`, `CommunityApi`, `NAMESPACES` `sim` / `community`, `SIM_LINK_KINDS`, `COMMUNITY_FEED_URLS`, `COMMUNITY_KINDS`; `Desktop(..., sim=, community=)` |
+| Wiring | `gui/host.py` `build()` (two `lane_handler` lines), `TYPES['.webp']` |
+| Screens | `gui/ui/screens/sim.html`, `gui/ui/screens/community.html`; manifest + shell nav entries `sim`, `community` |
+| Data | `gui/ui/community/snapshot.json` (bundled), `gui/ui/community/andrii-shramko.webp`; cache `%LOCALAPPDATA%\ShramkoGogglesLink\community.json` |
+| Feed builder | `tools/community/build_feed.py` (CONTRIBUTORS.md + `docs/community/extras.json` -> snapshot) |
+| Tests | `tests/test_gui_sim.py`, `tests/test_gui_community.py` |
+
+## Owned files
+`gui/community.py`, `gui/sim.py`, `gui/ui/screens/sim.html`, `gui/ui/screens/community.html`, `gui/ui/community/`,
+`tools/community/build_feed.py`, `docs/community/extras.json`, `tests/test_gui_community.py`, `tests/test_gui_sim.py`;
+in `gui/jsapi.py` the `sim` and `community` namespaces; in `manifest.json` / `shell.html` the two nav entries; icons
+`sim`, `people`, `star` in `icons.svg`; spec block `# --- lane D: gui modules/datas ---`.
+
+## Stages
+1. Contract + Simulator tab (jsapi namespaces, host wiring, sim.py, sim.html, nav, icons, tests).
+2. Community tab (community.py, schema, build_feed.py, snapshot, community.html, tests).
+3. Spec block, `tests/test_gui_*` + ruff, NEG on e6541c8.
+
+## community.json schema (1)
+```
+{"schema": 1, "generated": "YYYY-MM-DD",
+ "author": {"name", "login", "url", "about"},
+ "review_hosts": ["youtube.com", ...],            # only hosts the program also knows (community.KNOWN_REVIEW_HOSTS)
+ "people": [{"login", "name", "url",
+             "kinds": {"code": n, "goggles_test": n, "translation": n, "bug_report": n, "review": n,
+                       "recommendation": n, "idea": n, "help": n},
+             "latest": [{"date": "YYYY-MM-DD", "kind", "what", "link"}]}],
+ "join": [{"action", "how", "link", "screen"}]}   # screen: optional, only "report" (a button to that tab)
+```
+Validation (`community.validate`): top level must be an object with `schema` 1 and a `people` list, else the whole
+file is refused (next source). Unknown fields dropped; strings without control characters, capped (name 80, what
+160, how 200, action 60, about 160); counts int 0..100000; at most 1000 people, 20 `latest` each, 12 `join`; dates
+must be real `YYYY-MM-DD`; a URL stays only if `https`, no user/port, host `github.com` or a listed review host
+(else it becomes ""). A person needs a login (GitHub rules) or a name. Steps by the person's own total: 1 =
+Supporter, 3 = Contributor, 10 = Core (a label, never a place). Board = every `latest` entry, newest first, up to 8.
+Everyone = alphabetical by shown name, case-insensitive.
+
+Sources in order: published (raw.githubusercontent `update-feed`), jsDelivr mirror; GET only, 3 s each, 256 KB cap,
+https-only redirects; a valid one is cached; else the cache; else the bundled snapshot. The fetch runs in a worker
+thread joined with a cap, at most once per 30 min per process.
+
+## Decisions
+- CONTRIBUTORS.md "In progress (not merged yet)" is not counted: no contribution has landed yet; lane E can add them
+  from GitHub data. "Maintainer" is the author card, not a person on the board.
+- Window links never navigate the window: buttons call `community.open(url)`, which opens only URLs of the data shown
+  (validated) or the fixed GitHub links; `sim.open(kind)` takes a kind, never a URL.
+- Avatars are initials in a coloured circle (no remote image in the window).
+
+## Status
+- [x] Stage 1: contract + Simulator tab. Lead-file touches (pins updated, report to lead): `gui/host.py` build() +
+  `.webp` type, `tests/test_gui_contract.py` PLANNED + 10 screens + lane D, `tests/test_gui_ui_rules.py` nav main 6,
+  `tests/test_gui_host.py` 10 screens. `tests/test_gui_sim.py` + affected gui tests: 108 passed; ruff clean.
+- [ ] Stage 2: Community tab + build_feed + snapshot
+- [ ] Stage 3: spec block, tests_gui + ruff, NEG
+
+## Cost notes
