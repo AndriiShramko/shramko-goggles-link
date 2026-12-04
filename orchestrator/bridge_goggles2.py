@@ -935,15 +935,30 @@ HYBRID_GPU_TEXT = ('The graphics card encoder did not accept the frames of this 
                    'happen on laptops with two graphics cards.\n  Start the program again with --capture=ddagrab.')
 
 
+NO_CAPTURE_TEXT = ('This FFmpeg has no %s capture. Start the program again with --capture=%s, or install a current '
+                   'FFmpeg (winget install Gyan.FFmpeg).')
+NO_ENCODER_TEXT = ('This FFmpeg has no %s encoder for this graphics card. Install a current FFmpeg (winget install '
+                   'Gyan.FFmpeg), or start with --encoder=%s if the PC has that card.')
+
+
 def capture_ended_hint(message, capture, read_bytes=65536):
-    """The extra window line for upstream's 'Capture ended. See <encoder log>': HYBRID_GPU_TEXT when the start of
-    that log shows an NVENC session refusal and the capture was not ddagrab; '' otherwise (also when unreadable)."""
-    if capture == 'ddagrab' or not message.startswith(CAPTURE_ENDED):
+    """The extra window line for upstream's 'Capture ended. See <encoder log>', read from the start of that log:
+    a missing capture filter (review r22 m: ddagrab is the default now, an old FFmpeg has none) or encoder gives
+    NO_CAPTURE_TEXT / NO_ENCODER_TEXT; an NVENC session refusal with a capture other than ddagrab gives
+    HYBRID_GPU_TEXT; '' otherwise (also when unreadable)."""
+    if not message.startswith(CAPTURE_ENDED):
         return ''
     try:
         with open(message[len(CAPTURE_ENDED):].strip(), 'rb') as f:
             head = f.read(read_bytes).decode('utf-8', 'replace').lower()
     except (OSError, ValueError):
+        return ''
+    if capture in CAPTURES and "no such filter: '%s'" % capture in head:
+        return NO_CAPTURE_TEXT % (capture, 'gfxcapture' if capture == 'ddagrab' else 'ddagrab')
+    for codec, name, other in (('h264_nvenc', 'NVIDIA NVENC', 'amf'), ('h264_amf', 'AMD AMF', 'nvenc')):
+        if "unknown encoder '%s'" % codec in head:
+            return NO_ENCODER_TEXT % (name, other)
+    if capture == 'ddagrab':
         return ''
     return HYBRID_GPU_TEXT % capture if any(m in head for m in NVENC_REFUSED) else ''
 
