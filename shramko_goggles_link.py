@@ -148,6 +148,12 @@ def console_status(line, mark=True):
         pass
 
 
+def plain_stats_line(line):
+    """An ordinary periodic stats line (logged one in ten); every other `on_stats` line is an event and is always
+    logged (d1.2: `picture stopped:`, `picture back:`, restarts, capture restart were thinned away)."""
+    return ' fps avg |' in line or (line.startswith('web360: ') and ' | view ' in line)
+
+
 def say(text='', mark=True):
     if mark:
         _progress()
@@ -1299,7 +1305,7 @@ def main():
         if deadman.stats_progress(line):      # t3-b: a stats line with a flat `shown` is not progress (#76)
             _progress()
         console_status(line, mark=False)
-        if state['n'] % 10 == 1:
+        if state['n'] % 10 == 1 or not plain_stats_line(line):   # d1.3: event lines always reach the log
             log_only(line, mark=False)
 
     def on_picture(capture, encoder, fps, stats):

@@ -55,7 +55,7 @@ def test_stats_line_marks_only_when_shown_grew(rig):  # noqa: F811
     assert seen == {'a': True, 'b': True, 'c': True, 'd': True}
     assert 'shown 101 dropped 0' in console and 'encoder stalled: 8' in console          # (e) the window
     assert 'shown 100 dropped 0' in log and 'encoder stalled: 8' in log                  # (e) every 10th: 1, 11
-    assert 'shown 101 dropped 0' not in log and 'encoder stalled: 7' not in log
+    assert 'encoder stalled: 7' in log      # d1.3: a line that is not an ordinary stats line is always logged
 
 
 def test_in_retry_only_shown_growth_marks(rig):  # noqa: F811
