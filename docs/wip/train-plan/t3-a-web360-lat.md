@@ -525,6 +525,25 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   Normal / exited cleanly and the switch is in the command line; 4 bad-Preferences cases with the fake browser; one
   merge-keeps-keys). NEG on `ff7be79` (browser.py + session.py): all fail; the kill test alone fails at the
   `exit_type == 'Normal'` assert (line 96, Preferences still "Crashed"). Not confirmed on goggles.
+- [x] Fix D9 of live 21c (same brief): the session was silent when the site's player failed. Why it was silent:
+  the error page made `DETECT` return `site: null`, the track state disengaged to search without a line.
+  `sites.DETECT` now returns `player_error` ('youtube': a visible `#movie_player .ytp-error` overlay or a failed
+  `<video>` in #movie_player; 'deovr': a failed player video, `HTMLMediaElement.error`; DeoVR's own error overlay
+  is not known, not looked for). `session._control`: `PLAYER_ERROR_LINE` once per episode (again only after a new
+  document, i.e. a reload or another page); `PLAYER_STALL_LINE` once when the poll has had no answer for
+  `STALL_S` = 6 s while the browser process runs and the connection is open (reset by the next answer). Texts:
+  "web360: the site's video player stopped with an error; the goggles keep showing the page. Press F5 in the
+  browser window to reload it: head tracking comes back by itself when the video plays." and "web360: the site's
+  page has not answered for 6 s although the browser is open; the goggles keep showing it. Press F5 in the browser
+  window to reload it; if it stays stuck, close the program and start it again." The re-attach after a reload
+  already existed (frameNavigated -> search -> engage) and is tested. The pose pump, the stream and its head
+  tracking are untouched; the program clicks and reloads nothing.
+  Tests `tests/test_web360_fixd9_player_error.py`: 3 passed (local page, headless, temp profiles): YouTube overlay
+  -> one line over 8 more polls, healthy 3 s before -> none, the test's own `Page.reload` -> tracking again, still
+  one line; DeoVR failed video -> one line; main thread hung 16 s -> one stall line after 9.2 s, browser alive,
+  tracking again after the hang, still one line, no error line. NEG on `ff7be79` (session.py + sites.py): 3 failed,
+  each at its wait for the line (lines 52, 78, 101). Not confirmed on goggles; real YouTube's overlay class
+  `.ytp-error` is from the site's player as known, not re-read live in this task.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -596,6 +615,9 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - D8: first a `--web360` session ended by a title-bar close (dead-man kill), then a second `--web360` session: no
   "Restore pages? Chrome didn't shut down correctly" box in any frame of the second (desktop snapshots and the
   eyepiece), and no "could not mark the last browser exit clean" line in its log.
+- D9: when YouTube (or DeoVR) shows its player error, the run log has the line "the site's video player stopped
+  with an error ..." exactly once; after F5 in the browser window "head tracking on" comes again. A healthy 240 s
+  YouTube run has neither the error nor the "has not answered" line.
 
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.

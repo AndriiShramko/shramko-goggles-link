@@ -60,6 +60,16 @@ AD_AGAIN_LINE = 'web360: head tracking on again after the advertisement'
 CONSENT_LINE = 'web360: the site asks about cookies; answer it in the browser window, then the 360 video goes on'
 PLAY_LINE = 'web360: press play'
 FS_LEFT_LINE = 'web360: full screen closed; it stays off for this video (B in the browser: full screen again)'
+# Fix D9 (live 21c: YouTube showed "Something went wrong" at ~141 s and the session said nothing). Said once per
+# episode; the program never clicks or reloads anything on the site. A reload by the user re-attaches by itself
+# (frameNavigated -> search -> the player found again -> "head tracking on").
+PLAYER_ERROR_LINE = ("web360: the site's video player stopped with an error; the goggles keep showing the page. "
+                     "Press F5 in the browser window to reload it: head tracking comes back by itself when the "
+                     "video plays.")
+STALL_S = 6.0           # the page has not answered the adapter for this long while the browser runs
+PLAYER_STALL_LINE = ("web360: the site's page has not answered for %d s although the browser is open; the goggles "
+                     "keep showing it. Press F5 in the browser window to reload it; if it stays stuck, close the "
+                     "program and start it again." % STALL_S)
 # DeoVR: its view is set by the mouse wheel, which scrolls the page unless the player is full screen (live
 # 2026-12-04: "a cut strip" at the top of a scrolled page). Head tracking on DeoVR therefore starts in full screen.
 DEOVR_FS_LINE = "web360: DeoVR turns with the head in full screen: press B or the player's full-screen button"
@@ -365,6 +375,8 @@ class Web360Session:
         next_poll = next_status = 0.0
         self._engaged_url = None
         said = set()
+        answer_at = time.perf_counter()     # D9: the page's last answer to the adapter's poll
+        err_said = stall_said = False
         while not self._stop.is_set():
             now = time.perf_counter()
             if self.cdp.dead and not self._reconnect():
@@ -375,6 +387,8 @@ class Web360Session:
                 self._key(self._keys.popleft())
             if self._nav is not None:
                 (kind, url), self._nav = self._nav, None
+                if kind == 'new':
+                    err_said = False            # a reload or a new page: a new error is said again
                 if self.state == 'track' and kind == 'same' and _same_page(url, self._engaged_url):
                     pass        # a hash change by the player itself
                 elif self.state == 'track':
@@ -386,8 +400,16 @@ class Web360Session:
                     # a half-loaded page can look like another site's player: detect only a loaded page
                     info = self.cdp.evaluate("document.readyState==='complete'?%s:{site:null}" % sites.DETECT,
                                              timeout=3.0) or {'site': None}
+                    answer_at, stall_said = time.perf_counter(), False
                 except cdp_ws.CDPError:
                     info = {'site': None, 'error': True}
+                    if (not stall_said and time.perf_counter() - answer_at >= STALL_S
+                            and self.browser.proc.poll() is None and not self.cdp.dead):
+                        stall_said = True
+                        self.say(PLAYER_STALL_LINE)
+                if info.get('player_error') and not err_said:
+                    err_said = True
+                    self.say(PLAYER_ERROR_LINE)
                 wait = AD_LINE if info.get('ad') else CONSENT_LINE if info.get('consent') else None
                 if wait is None and self.state == 'search' and info.get('site') == 'deovr' \
                         and not info.get('playing'):
