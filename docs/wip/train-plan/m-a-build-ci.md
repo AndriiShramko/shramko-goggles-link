@@ -193,7 +193,19 @@ B. Skipped: the guard is there (A2). The beta entry `packaging/macos/entry.py` d
    `mac/goggles_link_mac.main()` unchanged (the code people confirmed) and only adds `--version`/`--selfcheck`.
 C. See checklist line "C" below.
 
-- [ ] C beta: `macos.yml`, `packaging/macos/` (entry, spec, deps.lock, fetch), tests; pushed sha: (none yet)
+- [x] C beta: `.github/workflows/macos.yml` (push to `m-a-build-ci` + `workflow_dispatch`; arm64 on `macos-15`,
+  x86_64 on `macos-15-intel` (label from GitHub docs, not seen run yet); actions pinned by SHA; contents: read),
+  `packaging/macos/` (`entry.py`, `pkgmeta.py`, `fetch_deps.py`, `deps.lock`, `ShramkoGogglesLink-mac.spec`),
+  `tests/test_mac_package.py` (31 tests; with the two mac debug_usb files 45 passed on Windows; NEG OK by import
+  failure on origin/main; ruff clean). The job runs the BUILT file unzipped from the zip: `--version`
+  (line must match), `--selfcheck` (must exit 3: ffmpeg encoders libx264 + h264_videotoolbox + avfoundation,
+  `adb version`, receiver SHA256SUMS, libusb loads, DJI device list empty), `codesign --verify`, `lipo` arch,
+  sender self-test with the bundled ffmpeg (libx264 must pass; videotoolbox line only), mac unit tests, size +
+  SHA-256 into the job summary, artifact 30 days. Package = onedir CLI folder `ShramkoGogglesLink/`
+  (`shramko-goggles-link`), not an `.app`; version = core version (1.4.0).
+  `git diff origin/main --stat -- orchestrator eyepiece-pc shramko_goggles_link.py`: empty.
+  When this lands on main, the trigger `branches: [m-a-build-ci]` (pinned by the test) must change.
+  Pushed head sha: see the commit after this one in this file.
 
 Open for later stages (not built now): CODEOWNERS, `scan_injection` rule on `packaging/macos/**` and
 workflows, tester gate / "checked on goggles by <login>" mark, consent + stop hook through the launcher
