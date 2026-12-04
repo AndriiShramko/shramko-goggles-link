@@ -2,6 +2,7 @@
 
 Fake adb and a local fake socket only; nothing here reaches USB, a real adb server or goggles.
 """
+import re
 import socket
 import threading
 
@@ -74,3 +75,30 @@ def test_terminal_escapes_from_the_device_never_reach_the_screen_or_the_file(tmp
     for ch in '\x1b\x07\x9b':
         assert ch not in text
         assert not any(ch in s for s in r.said)
+
+
+# -- minors of review 22, closed by lead 22's brief (brief22-n3-minors) ---------------------------------------------
+
+def _verdicts(text):
+    return {m.group(1): m.group(2) for m in re.finditer(r'^\s*\d+\. (\S+)\s+(.+)$', text, re.M)}
+
+
+# m2: a read that failed (adb timeout, adb error, empty answer) is "unknown" with the reason, never "differs".
+def test_a_failed_read_is_unknown_with_the_reason_never_differs(tmp_path):
+    answers = dict(G3_LIKE, **{'mount': 'error: device offline\n',
+                               'getprop init.svc.dji_glasses': 'adb timed out after 20 s',
+                               'ls -la /system/bin/dji_glasses': ''})
+    r = _run(answers=answers, tmp_path=tmp_path)
+    text = r.path.read_text(encoding='utf-8')
+    v = _verdicts(text)
+    for key in ('vendor_dm', 'vendor_ro', 'acct', 'glasses_svc', 'glasses_bin'):
+        assert v[key] == 'unknown', (key, v[key])
+    assert 'read failed: error: device offline' in text and 'read failed: adb timed out after 20 s' in text
+    assert 'read failed: empty answer' in text
+
+
+def test_a_failed_model_read_stops_with_the_reason(tmp_path):
+    answers = dict(G3_LIKE, **{'getprop ro.product.device': 'adb timed out after 20 s'})
+    r = _run(answers=answers, tmp_path=tmp_path)
+    assert r.adb.calls == ['getprop ro.product.device'] and r.rc == 1 and r.path is None
+    assert any('gave no answer of the device' in s and 'timed out' in s for s in r.said)

@@ -31,6 +31,11 @@ that already exists. Not confirmed on goggles: nothing here was run against a re
       before the rest, F2 a running adb server of another version is left alone, F3 control characters of device
       output replaced; `tests/test_n3_report_adversary_r22.py` (5, NEG OK each on 4aa3e94).
 
+- [ ] 8. Minors of review 22 (brief `C:/dev/ggl-wt/review-22/brief22-n3-minors.md`), one commit each, tests in
+      `tests/test_n3_report_adversary_r22.py`, NEG OK on 3e61665:
+  - [x] m2: a failed read (adb timeout, adb error line, empty answer) is "unknown" with the reason, never
+        "differs"; a failed model read stops the mode (`MODEL_FAILED`).
+
 Not verified: any run on real goggles (rule: no adb against a device on this PC); the paths of busybox, the DJI
 libraries and the version property on an N3 or our Goggles 3 beyond what the code relies on (such checks answer
 "unknown" when the path is not found, never "differs").

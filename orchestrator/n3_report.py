@@ -52,6 +52,8 @@ ADB_MANY = ('adb lists more than one device, so this program cannot tell which o
 ADB_OTHER = ('The adb device reports itself as %s, not as a DJI Goggles N3; nothing more was read.')
 ADB_NOT_N3 = ('The adb device reports ro.product.device %s, which does not name a DJI Goggles N3 (zv300): it may be '
               'another device, such as a phone. Nothing more was read.')
+MODEL_FAILED = ('The first read, ro.product.device, gave no answer of the device (%s), so this program cannot tell '
+                'that it is a DJI Goggles N3. Nothing more was read.')
 SERVER_OTHER = ('An adb server of another program is running on this PC (%s). This program leaves it alone, so '
                 'nothing was read and nothing was sent.')
 
@@ -113,6 +115,21 @@ def _missing(ln):
 
 def _denied(out):
     return bool(re.search(r'Permission denied', out or '', re.I))
+
+
+_FAILED = re.compile(r'(?mi)^\s*(adb timed out after \d+ s|read failed: \w+|error: .+|adb: .+)$')
+EMPTY_OK = frozenset({'cat /proc/iomem'})      # empty while enforcing on our Goggles 3 (2026-11-29): a real answer
+
+
+def failed_read(cmd, out):
+    """r22 m2: why a read gave no answer of the device (adb timeout, an adb error, an empty answer where one is
+    expected), else None. Such a check is "unknown" with this reason, never "differs"."""
+    m = _FAILED.search(out or '')
+    if m:
+        return 'read failed: ' + m.group(1).strip()[:120]
+    if not (out or '').strip() and cmd not in EMPTY_OK:
+        return 'read failed: empty answer'
+    return None
 
 
 def j_product(out, c):
@@ -488,12 +505,18 @@ def read_all(adb, ctx, timeout=20):
         if out is None:
             rows.append((chk, UNKNOWN, 'not sent: not in the read-only whitelist'))
             continue
-        try:
-            verdict, raw = chk.judge(out, ctx)
-        except Exception as e:  # noqa: BLE001
-            verdict, raw = UNKNOWN, 'could not be judged: %s' % type(e).__name__
+        failed = failed_read(chk.cmd, out)
+        if failed:
+            verdict, raw = UNKNOWN, failed
+        else:
+            try:
+                verdict, raw = chk.judge(out, ctx)
+            except Exception as e:  # noqa: BLE001
+                verdict, raw = UNKNOWN, 'could not be judged: %s' % type(e).__name__
         rows.append((chk, verdict, raw))
         if chk.key == 'model':       # r22 F1: the model is checked before the rest; only a zv300 goes on
+            if failed:
+                return None, MODEL_FAILED % clean(failed)
             code = device_profiles.code_of(raw)
             if code != N3:
                 if code:
