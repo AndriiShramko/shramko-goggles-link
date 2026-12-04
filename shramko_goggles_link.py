@@ -1401,10 +1401,64 @@ def display_check_at_start(argv):
         say('Display mode check skipped (%s).' % e)
 
 
-def main():
-    argv = dropped_video(sys.argv[1:])   # contract 15: a video dropped on the program plays in 360
+class Hooks:
+    """Train GUI (lead decision 1, owned by lane A): the program window runs this same path as `main(argv, hooks)`.
+    The console passes no hooks (None) and runs exactly as before. These are the console's own steps; the window's
+    object (gui/stream.py WindowHooks) has the same three methods, each called in main()'s thread:
+      instance_guard(argv)  main()'s own checks passed; returns the one-copy guard (the window already holds it).
+      stream(argv, adb, args, deploy, eyepiece_pc)  the stream; `args` carries the console's callbacks (on_stats,
+                            on_picture, on_goggles_log, on_stop) to chain; runs stream_rounds(..., hooks=self).
+      park()                every park point of stream_rounds: no new round, no adb query once a stop began.
+      ask(prompt)           a question main() would put to the console (today: the N3 report's consent).
+    """
+
+    def ask(self, prompt):
+        return input(prompt)
+
+    def instance_guard(self, argv):
+        return take_instance_guard(argv)
+
+    def stream(self, argv, adb, args, deploy, eyepiece_pc):
+        return stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=self)
+
+    def park(self):
+        park_if_deadman_stopping()
+
+
+def cli_console():
+    """`--cli` (train GUI decision 2): once the build is windowed (console=False) the process has no console, so
+    `--cli` allocates one here, before anything is printed and before deadman.install(): the console's Ctrl+C and
+    its close / log-off / shutdown handler then work exactly as in the console build. A console that is already
+    there (the console build, a terminal) is used as is. Streams the caller redirected stay; missing ones are bound
+    to the new console. Returns 'had', 'allocated', 'failed' or 'not-windows'; never raises."""
+    if os.name != 'nt':
+        return 'not-windows'
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        if kernel32.GetConsoleWindow():
+            return 'had'
+        if not kernel32.AllocConsole():
+            return 'failed'
+        kernel32.SetConsoleCtrlHandler(None, False)   # Ctrl+C reaches this process (not ignored as in a GUI start)
+    except Exception:  # noqa: BLE001 - no console: the run goes on as before
+        return 'failed'
+    for name, dev, mode in (('stdin', 'CONIN$', 'r'), ('stdout', 'CONOUT$', 'w'), ('stderr', 'CONOUT$', 'w')):
+        if getattr(sys, name) is None:
+            try:
+                setattr(sys, name, open(dev, mode, encoding='utf-8', errors='replace', buffering=1))
+            except OSError:
+                pass
+    return 'allocated'
+
+
+def main(argv=None, hooks=None):
+    """The launcher's one path. `argv` None = the command line; `hooks` (see Hooks) only from the program window."""
+    argv = dropped_video(sys.argv[1:] if argv is None else list(argv))   # contract 15: a dropped video plays in 360
     if argv[:1] == ['--bind-winusb']:
         raise SystemExit(bind_winusb_elevated(argv[1:]))
+    if CLI_FLAG in argv:
+        cli_console()                    # train GUI decision 2: a windowed build gets its console back here
     unknown = check_argv(argv)
     if unknown is not None:
         say(usage())
@@ -1456,13 +1510,15 @@ def main():
     display_check_at_start(argv)         # web360 L5: a mode left by a killed 360 session comes back (any mode)
     if any(f in argv for f in REPORT_FLAGS):   # contract 9: no USB, no adb, no goggles, no elevation
         if '--tune-full' in argv:        # it starts measuring ffmpeg runs: one copy per PC first
-            take_instance_guard(argv)
+            take_instance_guard(argv) if hooks is None else hooks.instance_guard(argv)
         import eyepiece_pc
         args = eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'] + options)
         raise SystemExit(eyepiece_pc.tuning_report(args, out=say) or 0)
-    take_instance_guard(argv)            # one copy per PC: decided here, before any USB, adb or goggles contact
-    if N3_REPORT_FLAG in argv:           # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
-        raise SystemExit(n3_report_mode())
+    take_instance_guard(argv) if hooks is None else hooks.instance_guard(argv)   # one copy per PC: before any USB
+    if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
+        if hooks is None:
+            raise SystemExit(n3_report_mode())
+        raise SystemExit(n3_report_mode(ask=hooks.ask, offer=False))   # the window: its consent, no console offer
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
@@ -1510,7 +1566,12 @@ def main():
         say('Nothing was changed on the goggles. Send the lines above and the report file named below.')
         return
     import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
-    deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
+    if hooks is None:
+        deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
+    else:                                # train GUI K1: this thread (the window's session) feeds the keep-alive
+        import threading
+        deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only,
+                        owner=threading.current_thread())
     if '--uninstall' in argv:            # remove our files from the goggles; the rest resets on power-off
         reach_service_mode(adb)
         say('Service mode is on. Removing the receiver files from the goggles...')
@@ -1577,7 +1638,10 @@ def main():
     args.on_stop = stop_once                                             # contract 3
     args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
     try:
-        stream_rounds(argv, adb, args, deploy, eyepiece_pc)
+        if hooks is None:
+            stream_rounds(argv, adb, args, deploy, eyepiece_pc)
+        else:
+            hooks.stream(argv, adb, args, deploy, eyepiece_pc)   # the window: same rounds, its pushes chained
     finally:
         stop_once()
         sampler_stop()                   # d1.3: after the stop, never before it
@@ -1599,12 +1663,14 @@ def tmp_refused_text(deploy, e, rounds):
     return '\n'.join(lines)
 
 
-def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
-    """Deploy and stream until the user quits; redeploys after the goggles come back."""
+def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
+    """Deploy and stream until the user quits; redeploys after the goggles come back. `hooks` (the program
+    window's, see Hooks) takes the park points; None = the console."""
+    park = park_if_deadman_stopping if hooks is None else hooks.park
     rounds = 0
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     while True:
-        park_if_deadman_stopping()       # review 21 m1: no new round after dead-man fired (only --web360 sets it)
+        park()                           # review 21 m1: no new round after dead-man fired (only --web360 sets it)
         rounds += 1
         set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
         reach_service_mode(adb, first=(rounds == 1))
@@ -1624,7 +1690,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
         except deploy.TmpRefused as e:               # t3-c H8: never retried (no second read set); stop_once runs
             raise Fatal(tmp_refused_text(deploy, e, rounds)) from e
         except (RuntimeError, SystemExit) as e:
-            park_if_deadman_stopping()   # review 21 m1: no adb query after dead-man fired
+            park()                       # review 21 m1: no adb query after dead-man fired
             if not adb.find_goggles() and rounds < 5:
                 say('The goggles went away during setup. Starting over...')
                 time.sleep(2)
@@ -1642,7 +1708,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
             return
         except eyepiece_pc.GogglesLost as e:
-            park_if_deadman_stopping()   # review 21 m1: no back-stop adb check after dead-man fired
+            park()                       # review 21 m1: no back-stop adb check after dead-man fired
             if buttons and ended_on_goggles(deploy, adb):   # contract 2: Back on the goggles = a normal stop
                 import notices
                 say()
@@ -1805,8 +1871,10 @@ class KeyReader:
             self.thread.join(timeout)
 
 
-def report_build(trigger, log_path, exit_class=''):
-    """A feedback.Report on a run log; log lines only, no goggles read (d2 adds them in run() after main())."""
+def report_build(trigger, log_path, exit_class='', argv=None):
+    """A feedback.Report on a run log; log lines only, no goggles read (d2 adds them in run() after main()).
+    `argv`: the options the report records; None = this process's command line (the console). The program window
+    passes the session's options (its own command line is `--gui`)."""
     import feedback
     rows = []
     try:
@@ -1828,7 +1896,8 @@ def report_build(trigger, log_path, exit_class=''):
                'fullscreen': x.get('fullscreen')} for x in samples]
     es = FB.get('end_state') if exit_class != 'previous run' else None     # d2: this run's reads only
     goggles = dict(es['goggles'], endState=es['status']) if es else None
-    bundle = feedback.collect(log_path, trigger, release=__version__, run_state=FB['state'], prev=FB['prev'], argv=sys.argv[1:],
+    bundle = feedback.collect(log_path, trigger, release=__version__, run_state=FB['state'], prev=FB['prev'],
+                              argv=sys.argv[1:] if argv is None else [str(a) for a in argv],
                               exit_class=exit_class, timeline=rows, facts=facts, foreground=fg, goggles=goggles,
                               watchdog=es['watchdog'] if es else None)
     return feedback.Report(bundle)
@@ -2072,17 +2141,18 @@ N3_OFFER = ('The N3 report is saved on this PC. Press R to see what a report to 
             'unless you press S), or Enter to close.')
 
 
-def n3_report_mode():
+def n3_report_mode(ask=None, offer=True):
     """--experimental-n3-report (lane n3-a): identity from the USB list, consent, then only the read-only whitelist
-    of orchestrator/n3_report.py over an adb connection that already exists. Then the t3-d offer, off unless R/S."""
+    of orchestrator/n3_report.py over an adb connection that already exists. Then the t3-d offer, off unless R/S.
+    `ask` None = input() (the console); the program window passes its hook and offer=False (no console prompt)."""
     import n3_report
 
     def make_adb():
         import deploy_goggles3 as deploy
         return deploy.Adb(deploy.find_adb())
 
-    rc, path = n3_report.run(n3_report.usb_devices(), make_adb, input, say, __version__)
-    if path and LOG['path'] and _stdin_is_console():
+    rc, path = n3_report.run(n3_report.usb_devices(), make_adb, input if ask is None else ask, say, __version__)
+    if offer and path and LOG['path'] and _stdin_is_console():
         report_offer('user', N3_OFFER, 'n3 report')
     return rc
 

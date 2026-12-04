@@ -186,10 +186,13 @@ _INSTALLED = []              # the KeepAlive of install(); progress() marks it
 
 
 def progress():
-    """The main thread made progress (the launcher calls this from its log and status lines: deploy steps,
-    encoder probes, the stream loop's stats every 3 s). Calls from other threads do not count."""
-    if threading.current_thread() is threading.main_thread():
-        for ka in _INSTALLED:
+    """The program's main loop made progress (the launcher calls this from its log and status lines: deploy steps,
+    encoder probes, the stream loop's stats every 3 s). Only the thread that runs that loop counts: the main thread
+    (the console), or the `owner` install() was given (train GUI K1: the program window runs the launcher's main()
+    in its session thread). Calls from other threads do not count, so a hung or ended loop stops the keep-alive."""
+    me = threading.current_thread()
+    for ka in _INSTALLED:
+        if me is (ka.owner or threading.main_thread()):
             ka.progress()
 
 
@@ -309,8 +312,9 @@ class KeepAlive:
     then count only while this process cannot reach the goggles (killed, PC asleep, cable pulled) or its main
     loop is stuck (round-2 review 4), not while it probes encoders or pauses. Errors are ignored."""
 
-    def __init__(self, touch, active, every_s=ALIVE_EVERY_S, progress_s=PROGRESS_S):
+    def __init__(self, touch, active, every_s=ALIVE_EVERY_S, progress_s=PROGRESS_S, owner=None):
         self.touch, self.active, self.every_s, self.progress_s = touch, active, every_s, progress_s
+        self.owner = owner          # the thread whose progress() counts; None = the main thread (the console)
         self.stopped = threading.Event()
         self.last = None            # monotonic time of the last progress(); None = none yet
 
@@ -337,16 +341,17 @@ class KeepAlive:
         return self
 
 
-def install(adb, active, log=print, request_stop=None, keep_alive=None):
+def install(adb, active, log=print, request_stop=None, keep_alive=None, owner=None):
     """Install the handlers for this process and start the keep-alive thread. request_stop(adb, timeout)
-    and keep_alive(adb) default to deploy_goggles3's. Returns the Deadman (tests call its methods
-    directly); its .keepalive is the KeepAlive."""
+    and keep_alive(adb) default to deploy_goggles3's. `owner`: the thread whose progress() feeds the keep-alive;
+    None = the main thread (every console entry point); the program window passes its session thread (K1).
+    Returns the Deadman (tests call its methods directly); its .keepalive is the KeepAlive."""
     if request_stop is None or keep_alive is None:
         import deploy_goggles3
         request_stop = request_stop or deploy_goggles3.request_stop
         keep_alive = keep_alive or deploy_goggles3.keep_alive
     dm = Deadman(lambda timeout: request_stop(adb, timeout=timeout), active, log=log)
-    dm.keepalive = KeepAlive(lambda: keep_alive(adb), active)
+    dm.keepalive = KeepAlive(lambda: keep_alive(adb), active, owner=owner)
     dm.keepalive.progress()
     _INSTALLED[:] = [dm.keepalive.start()]
     if os.name == 'nt':

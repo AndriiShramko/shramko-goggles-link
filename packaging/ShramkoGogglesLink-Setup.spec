@@ -52,6 +52,9 @@ hiddenimports += ['web360', 'web360.session', 'web360.sites', 'web360.proof', 'w
 # train GUI contract: the window package (gui/ at the repo root; --gui imports it lazily). Lane A adds its modules
 # here through a request to the lead (gui.host, gui.stream, gui.home, gui.settings; lane B gui.goggles; C gui.report).
 hiddenimports += ['gui', 'gui.jsapi']
+# --- lane A: gui modules ---
+hiddenimports += ['gui.host', 'gui.stream', 'gui.home']
+# --- end lane A ---
 hiddenimports += collect_submodules('usb')
 # train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
 # Without it the build goes on and --gui says the window is not in this build.
@@ -117,6 +120,12 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# --- lane A: gui datas ---
+# U1: the app icon for the window (title bar, taskbar) and the page (favicon, logo); gui/host.py icon_file() reads it
+# at this same relative path in the bundle.
+a.datas += [(os.path.join('packaging', 'icon', _n), os.path.join(ROOT, 'packaging', 'icon', _n), 'DATA')
+            for _n in ('shramko-goggles-link.ico', 'shramko-goggles-link.png')]
+# --- end lane A ---
 pyz = PYZ(a.pure)
 
 exe = EXE(

@@ -1,0 +1,15 @@
+# Train GUI — integration of lanes A, B, C into `train-gui` (lead 25 task, 04.12)
+
+Task: `C:/dev/ggl-wt/review-25/train-gui-merge.md`. Worktree `C:/dev/ggl-wt/train-gui`, BASE d9f7d62 (lead contract).
+Nothing here ran the launcher, a window, adb or USB (device rule 2). No push, no tags.
+
+## Status
+- [x] 1. merge `gui-a` (fe8057e): clean, no conflicts
+- [ ] 2. merge `gui-a-ui` (4158966)
+- [ ] 3. merge `gui-b` (6617573)
+- [ ] 4. merge `gui-c` (b0fbc05)
+- [ ] 5. lane C switch to the explicit options call (gui/report.py), swap and lane C's `last_options` code removed
+- [ ] 6. checks: tests/test_gui_*, test_deadman*, spec/bundle, bridge gate, ruff on changed files
+- [ ] 7. this file: heads, conflicts, counts, combined live steps for G8
+
+## Cost notes
