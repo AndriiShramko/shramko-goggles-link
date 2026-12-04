@@ -126,6 +126,15 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
 - [ ] Author's live run of `intake/pr-73` read (lead)
 - [ ] S8 merge commit (lead)
 
+### Rework r2 (lead 22, brief `review-22/brief22-b1-pr73-rework.md`), branch `intake/pr-73-r2` from `7400ed3`
+
+- [x] B1 merge of `origin/main` `82e70b0` into `7400ed3`: no conflicted file (21 files from main: issue templates,
+  i18n READMEs, macos-native bench, `mac/debug_usb.py` + tests, `test_resume_after_pause`, `test_validate_stream`;
+  none of them touches the bridge path or the launcher). Author's commits keep their hashes (merge, no rebase).
+- [ ] R1 busy claim by code
+- [ ] R2 capture restarts on a still desktop
+- [ ] Minors: "Stopped" line after `--bridge-seconds`; summary over all sessions
+
 Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchestrator/bridge_goggles2.py`).
 
 ## Requests to other stages or to the lead
