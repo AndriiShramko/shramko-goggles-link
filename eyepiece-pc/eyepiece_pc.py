@@ -190,10 +190,15 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
 #    ("Failed to created derived device context: -40", ENOSYS, test laptop 2026-12-03). Built, not
 #    measured (no NVIDIA- or AMD-owned screen here); on an ffmpeg without scale_d3d11 the probe fails
 #    ("Filter not found") and the copy path is used.
+#    Stage L0 (main PC, RTX 4090, driver 616.92, bundled ffmpeg 9.1 essentials, 2026-12-04): the filter's
+#    options are `width`/`height` (`w=` was refused: "Option not found"). With the right names it still
+#    fails on this NVIDIA card ("Could not create the texture (80070057)", from ddagrab and from hwupload,
+#    also in ffmpeg 9.0.1), and 9.1 cannot derive CUDA (-40) or D3D12 from D3D11: NVIDIA keeps the copy
+#    path through the same one-line probe fallback. AMD with scale_d3d11 is not measured.
 GPU_SCALE = {
     'h264_qsv': 'hwmap=derive_device=qsv,format=qsv,vpp_qsv=%sw=%d:h=%d:format=nv12:async_depth=1',
-    'h264_nvenc': 'scale_d3d11=%sw=%d:h=%d:format=nv12',
-    'h264_amf': 'scale_d3d11=%sw=%d:h=%d:format=nv12',
+    'h264_nvenc': 'scale_d3d11=%swidth=%d:height=%d:format=nv12',
+    'h264_amf': 'scale_d3d11=%swidth=%d:height=%d:format=nv12',
 }
 
 
@@ -201,8 +206,8 @@ GPU_SCALE = {
 # owner, download only the 1080p nv12 picture (3 MB instead of 15-20 MB) and encode on the other adapter.
 OWNER_SCALE = {
     'intel': 'hwmap=derive_device=qsv,format=qsv,vpp_qsv=w=%d:h=%d:format=nv12:async_depth=1,hwdownload,format=nv12',
-    'nvidia': 'scale_d3d11=w=%d:h=%d:format=nv12,hwdownload,format=nv12',
-    'amd': 'scale_d3d11=w=%d:h=%d:format=nv12,hwdownload,format=nv12',
+    'nvidia': 'scale_d3d11=width=%d:height=%d:format=nv12,hwdownload,format=nv12',
+    'amd': 'scale_d3d11=width=%d:height=%d:format=nv12,hwdownload,format=nv12',
 }
 
 
