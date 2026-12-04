@@ -194,6 +194,43 @@ def pid_alive(pid, kernel32=None):
         k.CloseHandle(h)
 
 
+def process_started(pid, kernel32=None):
+    """Start time of process `pid` as an int (Windows: creation FILETIME; Linux: /proc start ticks), None when it
+    cannot be read. With the pid it names one process: a pid Windows gave to a new process has another start."""
+    try:
+        if sys.platform != 'win32' and kernel32 is None:
+            with open('/proc/%d/stat' % int(pid), encoding='utf-8') as f:
+                return int(f.read().rsplit(')', 1)[1].split()[19])
+        import ctypes
+        k = kernel32 or ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))      # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return None
+        try:
+            t = [ctypes.c_ulonglong(0) for _ in range(4)]
+            if not k.GetProcessTimes(h, *[ctypes.byref(x) for x in t]):
+                return None
+            return int(t[0].value) or None
+        finally:
+            k.CloseHandle(h)
+    except Exception:  # noqa: BLE001 - unknown start: the caller takes the safe side
+        return None
+
+
+def switcher_alive(st, alive=None, started=None):
+    """True while the process that wrote the note (and so switched the mode) still runs: pid alive AND, when the
+    note carries its start time, the same start time (else the pid was reused by another process). A start time
+    that cannot be read now counts as alive (no restore: the safe side)."""
+    pid = int(st.get('pid') or 0)
+    if not pid or not (alive or pid_alive)(pid):
+        return False
+    want = st.get('started')
+    if want is None:
+        return True
+    now = (started or process_started)(pid)
+    return now is None or int(now) == int(want)
+
+
 def _write_state(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + '.tmp'
@@ -219,10 +256,11 @@ def _put_back(backend, name, before):
     return now
 
 
-def restore_stale(backend, path=None, say=print, alive=None, pid=None):
-    """At any start: a state file left by a killed session. True when the mode was put back."""
+def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=None):
+    """At any start: a state file left by a killed session. True when the mode was put back. The note names its
+    writer by pid and process start time: while that process runs (a second copy, `--scan-report`, `--version`
+    started during a 360 session) nothing is restored and nothing is said."""
     path = path or state_path()
-    alive = alive or pid_alive
     if not os.path.exists(path):
         return False
     try:
@@ -233,7 +271,7 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None):
     except Exception:  # noqa: BLE001 - a broken file is dropped, nothing is changed
         _drop_state(path)
         return False
-    if old_pid and old_pid != (pid or os.getpid()) and alive(old_pid):
+    if old_pid and old_pid != (pid or os.getpid()) and switcher_alive(st, alive, started):
         return False            # that session still runs and restores by itself
     try:
         cur = backend.current(name)
@@ -287,7 +325,7 @@ class DisplayHold:
                  'your mode: --web360-display keep.' % (self.name, text(cur), text(pick)))
         try:
             _write_state(self.path, dict(monitor=self.name, before=list(cur), set=list(pick), time=self.clock(),
-                                         pid=os.getpid()))
+                                         pid=os.getpid(), started=process_started(os.getpid())))
         except OSError as e:
             self.say('web360: no switch: the note that brings your mode back could not be written (%s).' % e)
             return False

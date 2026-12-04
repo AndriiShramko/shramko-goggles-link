@@ -182,7 +182,8 @@ STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minute
                    '--latprobe', '--latprobe-dir',   # contract 14 probe mode
                    *PLAY360_FLAGS)
 # web360: lane t3-a stage 4, a 360 video site in our own browser; bare `--web360` = deovr (stream_options)
-WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook')
+WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook',
+                '--web360-display', '--web360-predict-ms')   # stages L5 and L3 (chat 21)
 FLAGS.add(WEB360_FLAGS[0])
 STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
 VALUE_FLAGS |= set(WEB360_FLAGS[1:])
@@ -320,6 +321,10 @@ def stream_options(argv):
         elif a in TUNING_FLAGS:
             out.append(a)
         k += 1
+    # web360 (chat 21): the 360 site's options reach the sender only together with --web360
+    alone = [n for n in (o.partition('=')[0] for o in out) if n in WEB360_FLAGS[1:]]
+    if alone and WEB360_FLAGS[0] not in seen:
+        raise SystemExit(f'{alone[0]} works only together with --web360: nothing was started')
     return out
 
 
@@ -523,6 +528,8 @@ def usage():
             '                            streamed monitor; turning your head turns the view (default: deovr)\n'
             '  --web360-fov <deg>        360 site: field of view, 20 to 120 (default 70)\n'
             '  --web360-hook=off         DeoVR: use the site\'s own gyroscope setting instead\n'
+            '  --web360-display=keep     360 site: never change the monitor mode\n'
+            '  --web360-predict-ms=0     360 site: send the raw head pose (no prediction)\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -1223,6 +1230,21 @@ def take_instance_guard(argv):
     raise SystemExit(SECOND_COPY_RC)
 
 
+DISPLAY_FREE = ('--selfcheck', '--version', '--help', '-h', '--about')   # work on PCs without a display
+
+
+def display_check_at_start(argv):
+    """web360 L5 (chat 21): `eyepiece_pc.display_startup` for every mode but DISPLAY_FREE. It restores only a mode
+    whose switching process is gone (pid + start time in the note); a failure here is one line, never a stop."""
+    if any(f in argv for f in DISPLAY_FREE):
+        return
+    try:
+        import eyepiece_pc
+        eyepiece_pc.display_startup(say)
+    except Exception as e:  # noqa: BLE001 - the program goes on in any case
+        say('Display mode check skipped (%s).' % e)
+
+
 def main():
     argv = dropped_video(sys.argv[1:])   # contract 15: a video dropped on the program plays in 360
     if argv[:1] == ['--bind-winusb']:
@@ -1252,6 +1274,7 @@ def main():
     checked = sender_args(argv, options)   # t2-w r2 M1: the sender's own parse, before the goggles
     monitor_option(argv, options, checked)   # t2-w r1 M1: an unknown --monitor stops here, before the goggles
     play360_info = play360_option(checked)   # contract 15: no file / not a 360 video stops here, before the goggles
+    display_check_at_start(argv)         # web360 L5: a mode left by a killed 360 session comes back (any mode)
     if any(f in argv for f in REPORT_FLAGS):   # contract 9: no USB, no adb, no goggles, no elevation
         if '--tune-full' in argv:        # it starts measuring ffmpeg runs: one copy per PC first
             take_instance_guard(argv)

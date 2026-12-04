@@ -317,17 +317,40 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     closing quote (`"--user-data-dir=<ours> - Copy"` is not ours). `tests/test_t3a_A_adversary_r2.py` 3 passed,
     `test_web360_fix20a.py` 10 passed; NEG on HEAD `71312d1` (browser.py): n1 test fails. n2: no action (the
     launcher's one-copy guard before USB holds; only two direct `eyepiece_pc.py` runs reach it).
+  - [x] item 2, `git merge --no-ff origin/train-3` (`899c21f`): merge `3380d7e`. One conflict hunk:
+    `shramko_goggles_link.py`, the `finally` of `run` after `stop_once()`: ours had the web360 block
+    (`eyepiece_pc.web360_stop(args)`), the train had `sampler_stop()` (d1.3, "after the stop") plus the new
+    `TMP_REFUSED_LATER` / `tmp_refused_text`. Resolved: the train's lines kept byte for byte in their order
+    (`stop_once(); sampler_stop()`), the web360 block appended after them; both new functions kept. Auto-merged
+    without conflict: `eyepiece_pc.py`, `orchestrator/deadman.py`, the spec. Tests: see item 3's run.
+  - [x] item 3, launcher keys and `display_startup` (requests below, done):
+    a. `WEB360_FLAGS` + `--web360-display`, `--web360-predict-ms` (value flags), help lines verbatim from the
+       requests. NEW: every web360 option without `--web360` is refused in `stream_options` ("<name> works only
+       together with --web360: nothing was started"; before chat 21 `--web360-fov`/`-hook` alone went to the sender
+       and were ignored). The help banned-word test now skips the option name `--web360-predict-ms` ("ms").
+    b. WHO switched, from `display.py` before the change: the note held `pid` only (+ `time` = wall clock of the
+       write, not of the process). `restore_stale` skipped the restore while `pid_alive(pid)`; a reused pid only
+       delayed the restore. Added: the note carries `started` (process creation time: Windows GetProcessTimes,
+       Linux /proc start ticks); `switcher_alive` = pid alive AND same start (start unreadable now = alive, the
+       safe side; old notes without `started` = pid only). Launcher: `display_check_at_start(argv)` after all
+       argument refusals, before the report flags, the guard, adb and USB; skipped for `--selfcheck`, `--version`,
+       `--help`, `--about`; any exception = one line "Display mode check skipped (...)", the run goes on.
+       `tests/conftest.py`: every test reads a display note under tmp_path (never the owner's %LOCALAPPDATA%).
+    Tests `tests/test_web360_int21.py` 21 passed. NEG on `3380d7e` (launcher + display.py): 14 of 21 fail; the 7
+    passing are guards (sender refusals of bad values, no display call in version/selfcheck/help/about that the
+    old launcher never made). Live/dead-switcher tests use a real sleeping child (no window) and the test's own
+    start-time read; NEG on display.py alone: only the pid-reuse test fails (live and dead held before too).
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
   15.625 ms on 3.11): move its pose clock and age to `stats['pose_pt']` (perf_counter) and wait on
   `stats['pose_event']` / `stats['pose_seq']` (set by `reader_loop` since L2) instead of polling `pose_t`.
-- To the t3-d lane (launcher owner, L5, chat 20): (1) add `--web360-display` to `WEB360_FLAGS` and the help
+- DONE (chat 21, integration item 3) To the t3-d lane (launcher owner, L5, chat 20): (1) add `--web360-display` to `WEB360_FLAGS` and the help
   (`--web360-display=keep   360 site: never change the monitor mode`); (2) call `eyepiece_pc.display_startup(say)`
   at the launcher's start for every mode (today it runs inside `eyepiece_pc.run`, so only stream starts restore a
   mode left by a killed session; `--scan-report`, `--uninstall`, reports do not).
 
-- To the t3-d lane (launcher owner, L3, chat 20): add `--web360-predict-ms` to `WEB360_FLAGS` (value flag) and
+- DONE (chat 21, integration item 3) To the t3-d lane (launcher owner, L3, chat 20): add `--web360-predict-ms` to `WEB360_FLAGS` (value flag) and
   the help (`--web360-predict-ms=0   360 site: send the raw head pose (no prediction)`).
 
 ## L5 live run (lead; the only place the real mode changes)

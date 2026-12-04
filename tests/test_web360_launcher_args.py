@@ -98,5 +98,6 @@ def test_help_names_the_options():
     text = sl.usage()
     for word in ('--web360[=deovr|youtube|<address>]', '--web360-fov', '--web360-hook=off'):
         assert word in text
-    for banned in ('latency', 'ms', 'instant', 'perfect', 'guarantee'):
-        assert banned not in text[text.index('--web360'):text.index('--about')].lower(), banned
+    part = text[text.index('--web360'):text.index('--about')].replace('--web360-predict-ms', '--web360-predict')
+    for banned in ('latency', 'ms', 'instant', 'perfect', 'guarantee'):   # option names are not claims (chat 21)
+        assert banned not in part.lower(), banned
