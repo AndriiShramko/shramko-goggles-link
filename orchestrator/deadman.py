@@ -132,12 +132,18 @@ class Deadman:
         self.fired.set()
         t0 = time.monotonic()
         try:
-            if self.active():
+            act = self.active()
+            if act:
                 result = {}
                 th = threading.Thread(target=self._send, args=(result,), daemon=True)
                 th.start()
                 th.join(max(0.1, self.budget_s - 0.3))
-                if result.get('ok'):
+                if act == UNGUARDED:
+                    # F2 (fix-tmp-order round 2): closed-folder goggles, between the SELinux write and the
+                    # watchdog's start; the request is still sent (a watchdog that just started acts on it)
+                    self._say(f'{why}: no watchdog was running on the goggles yet as far as this PC knows; '
+                              'SELinux stays permissive until the goggles are switched off: switch them off and on')
+                elif result.get('ok'):
                     self._say(f'{why}: asked the goggles to return to their own state now')
                 else:
                     self._say(f'{why}: the goggles did not take the stop request '
@@ -176,9 +182,16 @@ class Deadman:
         self.request(f'signal {name}')
 
 
+UNGUARDED = 'unguarded'      # truthy: session_active in the pre-guard window (no watchdog of this session yet)
+
+
 def session_active(session):
     """True from this session's SELinux write (or adoption) until its stop has finished: then a close
-    must send the stop request (deploy_goggles3.SESSION)."""
+    must send the stop request (deploy_goggles3.SESSION). UNGUARDED (also true) on closed-folder goggles
+    between the SELinux write and the watchdog's start (SESSION['wd_pending']): nothing returns them to
+    their own state before power-off, and the close handler must say so (fix-tmp-order round 2, F2)."""
+    if session.get('selinux_wrote') and session.get('wd_pending') and not session.get('receiver_started'):
+        return UNGUARDED
     return bool(session.get('receiver_started') or session.get('selinux_wrote'))
 
 
