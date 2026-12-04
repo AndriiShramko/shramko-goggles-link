@@ -124,9 +124,10 @@ def quick_edit_off(kernel32):
         return False
 
 
-def log_only(text):
+def log_only(text, mark=True):
     """Details for the log file that would only be noise in the window."""
-    _progress()
+    if mark:
+        _progress()
     if LOG['fh']:
         try:
             LOG['fh'].write(text.rstrip('\n') + '\n')
@@ -135,9 +136,10 @@ def log_only(text):
             pass
 
 
-def console_status(line):
+def console_status(line, mark=True):
     """A status line that overwrites itself in the window (and is not written to the log)."""
-    _progress()
+    if mark:
+        _progress()
     out = LOG['console'] or sys.stdout
     try:
         out.write('\r' + line[:118].ljust(118))
@@ -146,8 +148,9 @@ def console_status(line):
         pass
 
 
-def say(text=''):
-    _progress()
+def say(text='', mark=True):
+    if mark:
+        _progress()
     print(text, flush=True)
 
 
@@ -1281,9 +1284,11 @@ def main():
 
     def on_stats(line):
         state['n'] += 1
-        console_status(line)
+        if deadman.stats_progress(line):      # t3-b: a stats line with a flat `shown` is not progress (#76)
+            _progress()
+        console_status(line, mark=False)
         if state['n'] % 10 == 1:
-            log_only(line)
+            log_only(line, mark=False)
 
     def on_picture(capture, encoder, fps, stats):
         say()
@@ -1300,7 +1305,7 @@ def main():
 
     args.on_stats = on_stats
     args.on_picture = on_picture
-    args.on_goggles_log = lambda line: log_only('[goggles] ' + line)
+    args.on_goggles_log = lambda line: log_only('[goggles] ' + line, mark=not deadman.in_picture_retry())
     args.on_progress = _progress                                         # quiet steps keep the keep-alive going
     def stop_once():
         """Contract 3 stop hook; also the launcher's own finally, so quitting never depends on the
@@ -1348,8 +1353,10 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
         if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
             say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')
+        import deadman
+        deadman.reset_stats_progress()   # t3-b r3 R1: a run that ended in RETRY does not leave RETRY to this one
         try:
-            eyepiece_pc.run(args, log=say)
+            eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
             return
         except eyepiece_pc.GogglesLost as e:
             if buttons and ended_on_goggles(deploy, adb):   # contract 2: Back on the goggles = a normal stop
@@ -1363,6 +1370,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
                 return
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
+        except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames
+            raise Fatal(str(e))                   # no "could not encode", no reconnect, no redeploy; stop_once runs
         except eyepiece_pc.StreamError as e:
             if getattr(args, 'play360', None):     # review t5a-s5 m4: the 360 player's own failure text
                 raise Fatal('%s\n  The 360 player stopped on this PC. Try another video file, or update the graphics driver and run this program again.'

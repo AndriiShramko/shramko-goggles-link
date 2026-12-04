@@ -52,7 +52,10 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
 ## Status
 
 - [ ] Plan written (2026-12-03, planner chat 18)
-- [ ] d0. launcher wiring of requests R-b1, R-c1, R-e1 (early merge into `train-3`)
+- [ ] d0. launcher wiring of requests R-b1, R-c1, R-e1 (early merge into `train-3`). Merge of `train-3` 9d73848.
+  R-b1 (parts 1, 2 items 1-4) done: tests `test_launcher_picture_stopped.py` 4, `test_launcher_stats_progress.py` 2,
+  NEG OK both against 9d73848; fake `deadman` of the rigs in `test_launcher_131.py`, `test_launcher_passes_tuning.py`
+  got the three new names (and `log_only` the `mark` keyword). R-c1, R-e1 open.
 - [x] d1a. device-safety adversary read of `feedback.READ_COMMANDS` and when they run (`C:/dev/ggl-wt/review-19/t3d-d1a-adversary.md`: SHIP after the ADV-19 edits in this file)
 - [ ] d1. program side: sanitiser, bundle, timeline, sampler, consent preview, triggers (a), (c), (d), (b) without goggles reads
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
