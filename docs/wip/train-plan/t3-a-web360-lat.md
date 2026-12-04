@@ -386,6 +386,10 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     profile left; a hanging step exits at the 1.0 s deadline and `end_left_behind` ends the browser; registered/taken
     back; ordering; guard without --web360). NEG on `7e6d6f1` (deadman.py, browser.py, session.py): 6 of 7 fail, the
     guard passes. Deadman + adv20b/adv21b: 99 passed. Outside --web360: `before_exit` stays empty (no new step).
+  - [ ] 2 D1 `cap->send ?`: see below (after items 3 and 4).
+  - [x] 3 `--web360-predict-ms 0`: `Predict.__init__` says `OFF_LINE` once (the session builds one Predict at its
+    start; reconnects keep the session); P still says it. Tests `tests/test_web360_fix21_predict_off.py` 2 passed
+    (+ predict files 21 passed); NEG on `7e6d6f1` (predict.py): 2 of 2 fail.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

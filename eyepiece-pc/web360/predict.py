@@ -60,6 +60,7 @@ DECEL_GAIN = 1.5            # the measured deceleration lags (window middle) and
 DECEL_MIN = 100.0           # deg/s^2: below it the turn counts as steady (noise of the estimate ~60 at 100 Hz)
 MAX_RATE = 300.0            # deg/s
 STALE_MS = 100.0            # a pose older than this on the PC is sent raw
+OFF_LINE = 'web360 predict: off by --web360-predict-ms 0; the raw pose goes to the site'
 MAX_GAP_US = 100000         # PosePredictor: a longer hole in the goggles' time restarts the history
 RAMP_US = 100000            # after a restart the lead comes in linearly over this much pose time (review A r2)
 
@@ -184,6 +185,8 @@ class Predict:
         self.raw = 0            # poses sent raw (off, first poses, stale)
         self.resets = 0         # history restarted because the goggles time went back
         self._ramp_t0 = None    # goggles time (us) of the first pose sent ahead since the last raw one
+        if not self.on:         # fix 21 item 3: `--web360-predict-ms 0` says so once at the session's start
+            self._say(OFF_LINE)
 
     def update(self, chain_ms, missing, frame_ms=0.0, force=False):
         """New measured chain (control thread, each status tick). Says the horizon at the first call and whenever
@@ -202,7 +205,7 @@ class Predict:
 
     def toggle(self):
         if self.mode != 'auto' and self.mode <= 0:
-            self._say('web360 predict: off by --web360-predict-ms 0; the raw pose goes to the site')
+            self._say(OFF_LINE)
             return False
         self.on = not self.on
         self._say('web360 predict: %s' % ('on, %.0f ms ahead' % self.horizon if self.on
