@@ -21,7 +21,12 @@ def _no_deadman_left_from_another_test():
     dm = sys.modules.get('deadman')
     if dm is not None and hasattr(dm, '_CURRENT'):
         dm._CURRENT[:] = []
+    if dm is not None and hasattr(dm, 'STOPPING'):
+        dm.STOPPING.clear()          # fix D6: a test that fired a Deadman (fake exit) must not park the next one
     yield
+    dm = sys.modules.get('deadman')
+    if dm is not None and hasattr(dm, 'STOPPING'):
+        dm.STOPPING.clear()
 
 
 @pytest.fixture(autouse=True)

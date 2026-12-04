@@ -43,5 +43,6 @@ def test_restart_jump_size_at_100_deg_s():
     steps = [b - a for a, b in zip(out, out[1:])]
     big = max(steps)
     print('restart: raw step 1.0 deg/frame, largest sent step %.2f deg at frame %d' % (big, steps.index(big) + 1))
-    assert steps.index(big) == predict.SPEED_N - 2      # the first predicted pose (index SPEED_N-1)
-    assert big <= 1.0 + 100.0 * 0.060 + 0.01           # never more than one raw step plus the lead
+    # lead 21 minors item 4: the lead ramps in over RAMP_US (was: the whole 6 deg lead at the first predicted pose)
+    assert big < 2.0, big
+    assert big <= 1.0 + 100.0 * 0.060 * 10000 / predict.RAMP_US + 0.01    # one raw step plus one ramp share

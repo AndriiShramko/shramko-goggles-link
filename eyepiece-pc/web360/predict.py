@@ -60,7 +60,9 @@ DECEL_GAIN = 1.5            # the measured deceleration lags (window middle) and
 DECEL_MIN = 100.0           # deg/s^2: below it the turn counts as steady (noise of the estimate ~60 at 100 Hz)
 MAX_RATE = 300.0            # deg/s
 STALE_MS = 100.0            # a pose older than this on the PC is sent raw
+OFF_LINE = 'web360 predict: off by --web360-predict-ms 0; the raw pose goes to the site'
 MAX_GAP_US = 100000         # PosePredictor: a longer hole in the goggles' time restarts the history
+RAMP_US = 100000            # after a restart the lead comes in linearly over this much pose time (review A r2)
 
 
 def parse_ms(value):
@@ -182,6 +184,9 @@ class Predict:
         self.used = 0           # poses sent ahead
         self.raw = 0            # poses sent raw (off, first poses, stale)
         self.resets = 0         # history restarted because the goggles time went back
+        self._ramp_t0 = None    # goggles time (us) of the first pose sent ahead since the last raw one
+        if not self.on:         # fix 21 item 3: `--web360-predict-ms 0` says so once at the session's start
+            self._say(OFF_LINE)
 
     def update(self, chain_ms, missing, frame_ms=0.0, force=False):
         """New measured chain (control thread, each status tick). Says the horizon at the first call and whenever
@@ -200,7 +205,7 @@ class Predict:
 
     def toggle(self):
         if self.mode != 'auto' and self.mode <= 0:
-            self._say('web360 predict: off by --web360-predict-ms 0; the raw pose goes to the site')
+            self._say(OFF_LINE)
             return False
         self.on = not self.on
         self._say('web360 predict: %s' % ('on, %.0f ms ahead' % self.horizon if self.on
@@ -224,7 +229,14 @@ class Predict:
         self.ahead.push(t, yaw, pitch, roll)
         if not self.on or (age_ms is not None and age_ms > STALE_MS) or len(self.ahead._t) < SPEED_N:
             self.raw += 1
+            self._ramp_t0 = None
             return yaw, pitch, roll
         self.used += 1
         ly, lp = self.ahead.lead(self.horizon)
-        return yaw + ly, max(-90.0, min(90.0, pitch + lp)), roll
+        # review A r2 "Predictor restart": after a restart of the history (session start, a hole over MAX_GAP_US, the
+        # goggles' time going back) the first pose ahead jumped by the whole lead (7 deg at 100 deg/s, 60 ms). The
+        # lead now comes in linearly over RAMP_US of pose time from the first pose ahead; after it, as before.
+        if self._ramp_t0 is None:
+            self._ramp_t0 = t
+        k = min(1.0, max(0.0, (t - self._ramp_t0) / RAMP_US))
+        return yaw + k * ly, max(-90.0, min(90.0, pitch + k * lp)), roll

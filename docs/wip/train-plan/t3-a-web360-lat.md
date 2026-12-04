@@ -63,6 +63,15 @@ reworked after `review-20/lat-plan-adversary.md` (REWORK, 7 major, 9 minor). Not
    start stays. (d) N2: console close = goggles' stop request first, then the display restore to completion or to a
    bounded time-out inside the handler's budget, then the exit; what does not finish is restored by the state file
    at the next start.
+- (lead 21, fix D6, device safety) From the moment dead-man fires (window close, Ctrl+Break, SIGTERM, log-off) the
+  process sends the goggles the stop request and NOTHING after it: no capture restart, no new connection to the
+  goggles' bridge, no head-tracking request, no keep-alive, no deploy step, no stream bytes. The main thread and
+  every worker see "stopping" (`deadman.STOPPING`, set as `request()`'s first action) before dead-man's display
+  step changes the monitor mode.
+- (lead 21, D6b) `deadman.STOPPING` and every gate that reads it take effect ONLY in a `--web360` session. A run
+  WITHOUT `--web360` is the released 1.4.0 dead-man path byte for byte in what the goggles receive and when: stream
+  bytes and keep-alives go on during the stop request, a deploy step in progress is not held, the exit comes right
+  after the request and its 2.7 s join. D6 exists only where dead-man has before-exit steps (web360 only).
 
 ## 1. Budget: IMU sample to light in the eyepiece (each hop once)
 
@@ -345,6 +354,219 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     (`test_web360_cdp.py::test_close_when_browser_ignores_us_still_leaves_nothing`, a fake browser pid left at the
     check) passed alone 2 of 2 (time-sensitive under load). ruff on the changed files clean. Not run: the whole
     suite, gates, any launcher start (RULE 2); not confirmed on goggles; no real display mode change.
+- [x] Minors of reviews B r3 / A r2 (chat 21, brief `review-21/brief21-t3a-minors.md`), start head `ddacba7`
+  - [x] 1 N5: `DisplayHold` hands `_exit_step` to deadman once the switch is verified (every deadman exit of a
+    `--web360` session: close, log-off, shutdown, Ctrl+Break, SIGBREAK, SIGTERM restores after the stop request);
+    `restore()` takes it back (`Deadman.remove_before_exit`), so a later exit calls nothing; on_console hands only
+    while active. Tests `tests/test_web360_adv21b.py` + `tests/test_web360_adv20b.py` (reviewers' files, ROOT =
+    worktree) 7 passed; NEG on `ddacba7` (display.py, deadman.py): 5 of 7 fail (Ctrl+Break x2, SIGTERM, reconnect
+    one-step); the 2 passing are guards (close order, hook gone after the own end).
+  - [x] 2 N4: `_exit_step` waits for a running restore (`_done` Event, set in restore's `finally`), bounded by
+    deadman's join (its deadline). Tests (adv21b) `..._waits_for_that_restore` (the reviewer's) and
+    `..._ends_at_deadmans_deadline` (deadline 0.6 s, reset hangs: stop request first, exit 0.5..1.0 s); 83 passed
+    with display + deadman files; NEG on `6de00d8` (display.py): both fail (exit at once with 1080p in the driver).
+  - [x] 3 M2: `_CURRENT` set in `install()` (Windows: only when `SetConsoleCtrlHandler` succeeded; elsewhere at
+    install), no longer in `Deadman.__init__`. The one line of the stage that also runs without `--web360`. Tests
+    `tests/test_deadman_m2.py` 7 passed (fake kernel32/signals: bare Deadman not current, current after the handler,
+    none when the handler is refused, conftest reset fits, without a hold: `stop adb 2.5`, the 1.4.0 messages, exit
+    130 at once; hanging request joined 2.6..3.2 s). NEG on `01b57a1` (deadman.py): 2 of 7 fail (bare Deadman current,
+    refused handler current); the 5 passing are 1.4.0 guards. Lane tests that build a bare Deadman for the display
+    (`test_t3a_B_adversary_r2`, `_fix_b2` x2, `_review_b_adversary_r1`, `_review_b_r1`) now make it current as
+    install() does. Dead-man + display + adversary files 159 passed (run with `GGL_WT=C:/dev/ggl-wt/t3-a`).
+  - [x] 4 prediction ramp: `Predict.pose` brings the lead in linearly over `RAMP_US` = 100 ms of goggles time from
+    the first pose sent ahead after any raw one (session start, hole > 100 ms, time back, also stale or P off/on);
+    `HeadAhead.lead` unchanged. 100 deg/s, 100 Hz, 60 ms: largest sent step 1.60 deg (was 7.00) at start and after
+    a 150 ms hole. Tests `tests/test_web360_predict_ramp.py` 5 passed (+ predict files 24 passed); NEG on
+    `00cd134` (predict.py): 3 of 5 fail (start, gap, time back: 7.00 deg); the 2 passing are guards (lead after the
+    ramp = 6.0 deg as today; `0`, P off raw; roll raw).
+  - [x] lane run after the four items (head `91ad84d`, 43 files: web360, t3a, launcher, deadman, display, vr360
+    predict, feedback, end-state, console; `GGL_WT=C:/dev/ggl-wt/t3-a`; `U:/Temp/goggles-video/main-pc/min21-lane.log`):
+    528 passed, 1 failed, 2 skipped in 326 s. The failure, `test_t3a_A_adversary_r2::test_restart_jump_size_at_100_deg_s`,
+    pinned the old 7 deg jump at the first predicted pose; refitted to the new rule (largest step < 2.0, at most one
+    raw step + one ramp share = 1.61): 22 passed with the predict files. ruff on all changed files clean. Outside
+    `--web360` only item 3's line differs (`_CURRENT` set in install(); `remove_before_exit` is called only by a hold).
+    Not run: the whole suite, gates, any launcher start (RULE 2); real console Ctrl+Break; not confirmed on goggles.
+- [ ] Fixes after live run 21 (brief `review-21/brief21-fix-live.md`), start head `7e6d6f1`
+  - [x] 1 D2 browser left open: `Web360Session._launch` hands `_exit_browser` to deadman (`add_before_exit(...,
+    last=True)`: after every other step, so after the display restore) once the browser is up; `_shutdown` takes it
+    back. The step is `Browser.end_now()`: process tree of our own pid (`taskkill /T /F`, never by name), only while
+    our Popen still runs. Tests `tests/test_web360_fix21_browser_exit.py` 7 passed (child with the real os._exit and
+    the fake browser: close / Ctrl+Break / SIGTERM order `stop request, mode back, browser end`, no process of the
+    profile left; a hanging step exits at the 1.0 s deadline and `end_left_behind` ends the browser; registered/taken
+    back; ordering; guard without --web360). NEG on `7e6d6f1` (deadman.py, browser.py, session.py): 6 of 7 fail, the
+    guard passes. Deadman + adv20b/adv21b: 99 passed. Outside --web360: `before_exit` stays empty (no new step).
+  - [ ] 2 D1 `cap->send ?` NOT DONE (worker stopped at the reply budget; items 1, 3, 4 committed). Found:
+    CAUSE: a `--web360` session streams Annex B (`DEFAULT_FRAMING = 'annexb'`, `eyepiece_pc.py:426`, plus the L2b
+    sized cut), so `encoder_reader` gets `ts None` and queues `pts_clock.next()` (read time); `stats['capture_clock']`
+    is never set (no "Frame age: capture clock" line in A1b's run log), so the stream loop (`eyepiece_pc.py:2064-2068`)
+    calls `latency.sent(pts, t_send, None)` and `FrameJoin.stats()['lat_a_p95_ms']` is None. Only FLV framing
+    with the `setpts=RTCTIME` stamp gives a capture time; L1's tests fed FrameJoin a capture time directly.
+    Prediction line while unknown (A1b log, already says estimated): `web360 predict: head pose 60 ms ahead (chain
+    41.2 + #1 ~5.0 est + #7 ~16.7 est + #12 ~10.0 est, cap 60; not measured yet: cap->send, so at least 50)`.
+    LEFT for the next worker: (a, preferred) `--web360` only: stamp the grabber output (`stamp` in the ddagrab
+    chains, today `flv and encoder in STAMPED_ENCODERS`) also for annexb + sized, carry each packet's pts on the size
+    line (`annexb.SIZE_FORMAT` + a pts field, maybe `-enc_time_base`), hand that capture time to `latency.sent` ONLY
+    (FreshQueue age and drops unchanged); first one ffmpeg check on `lavfi testsrc2` + h264_nvenc (no screen, no
+    window) of the pts unit at `-stats_enc_post`. (b) FLV framing in `--web360`: drops the sized cut and changes the
+    queue's stale judgement (D3 risk): not recommended. Test through `_run`'s wiring (fake ffmpeg emitting size
+    lines with pts) that `stats['latency']` gets a capture time with --web360 and none without. Then the lane run.
+  - [ ] lane run after the four items + ruff (brief's command, `GGL_WT` set, log `fix21b-*.log`): not run yet.
+  - [x] 3 `--web360-predict-ms 0`: `Predict.__init__` says `OFF_LINE` once (the session builds one Predict at its
+    start; reconnects keep the session); P still says it. Tests `tests/test_web360_fix21_predict_off.py` 2 passed
+    (+ predict files 21 passed); NEG on `7e6d6f1` (predict.py): 2 of 2 fail.
+  - [x] 4 n1 (review int): `restore_stale` checks every value inside the try (monitor a non-empty str; pid int
+    0..2^32-1; started int 0..2^64-1 or null; set/before four ints in range, bool refused); a bad note is dropped
+    with `DAMAGED_LINE` (one line; the file is gone, so once); `before` must be one of `backend.modes(name)` or the
+    note is dropped with that line and nothing set. Review file copied as `tests/test_web360_fix21_note_adversary.py`
+    (ROOT = own worktree): its 5 tests are all n1 (3 bad start times, pid 2^40, bogus `before`), none shows another
+    defect; added: 6 damaged notes one line over 3 starts with no display call, a valid note still restores. 12
+    passed; NEG on `7e6d6f1` (display.py): 11 of 12 fail, the valid-note guard passes. With display + int21: 61 passed.
+- [x] Fix D6 of live run 21b (brief `review-21/brief21-fix-d6.md`), start head `12c83d6`
+  - [x] 1 nothing after the stop request: `deadman.STOPPING` (process-wide Event) set as the first line of
+    `Deadman.request`, before the request. Gates: `KeepAlive.tick` (no keep-alive); `deadman.park_if_stopping` at
+    the start of `deploy_goggles3.deploy`; in `eyepiece_pc`: `park_if_stopping()` (the thread waits for deadman's
+    os._exit, 30 s cap then os._exit(130) itself) at the start of `session()`, before `create_connection`, after
+    every `fq.get` of the stream loop (before the ModeWatch/restart checks), after `session()` returns or raises in
+    `_stream_one` (no "Restarting" line, no GogglesLost to the launcher's reconnect/redeploy); every write to the
+    goggles' socket goes through `goggles_send` (EP_STREAM, head-tracking ctrl, pause frame, ping, video). The
+    stop request and its 2.7 s join are unchanged. Not gated (they do not talk to the goggles): web360 session
+    `_reconnect` and pose pump (browser CDP), PanController (local zmq). Launcher `GogglesLost` loop (t3-d's file)
+    not touched: unreachable after the gates. Lines that also run without `--web360`: all gates (they are the
+    sender's and deadman's common path); there the only change is that stream writes and keep-alives stop at the
+    event instead of continuing during the request (<= 2.7 s) - the exit still comes right after the request
+    (guard test). `tests/conftest.py` clears `STOPPING` around every test. Tests
+    `tests/test_web360_fixd6_nothing_after_stop.py` 4 passed (child with real os._exit, `_stream_one` -> `session`,
+    fake ffmpeg, fake goggles socket with times, fake user32 1080p60 -> restore 4K30 seen by ModeWatch, browser
+    stand-in step 3 s): close and Ctrl+Break: 1 connection, no byte after the stop request, 1 ffmpeg start, no
+    restart line, order stop request, mode back, browser, exit <= 4.5 s; keep-alive + deploy unit; guard without
+    --web360. NEG on `12c83d6` (eyepiece_pc, deadman, deploy_goggles3): close and Ctrl+Break fail with "new
+    connection to the goggles after dead-man fired: ['rx conn 2']", keep-alive fails "a keep-alive went to the
+    goggles after the stop request", the guard passes. ruff clean.
+  - [x] 2 m1 (review fix21b): `display._drop_state` makes a read-only note writable once and removes it, returns
+    whether the note is gone; `DAMAGED_LINE` (both places in `restore_stale`) is said only when the note went, so
+    once. Review test copied as `tests/test_web360_fixd6_note_readonly.py` (ROOT = own path): with the note
+    adversary 13 passed; NEG on `12c83d6` (display.py): fails "3 lines in 3 starts". (Also in this commit: a space
+    after the comma in the six `goggles_send(sock, ...)` calls of item 1.)
+  - [x] lane run (27 files: deadman x3, keepalive, deploy_guard, launcher x9, web360 adv/display/fix21/fixd6/
+    launcher_args/session/wiring, sender_stall, shown_guard; `GGL_WT` set): 339 passed, 1 skipped in 254.7 s
+    (`U:/Temp/goggles-video/main-pc/fixd6-lane.log`); ruff clean on the changed files.
+- [x] Fix D6b (lead 21: STOPPING only in a `--web360` session; brief in the lead's message), start head `be3ec73`
+  - [x] 1 condition: `Deadman.request` sets `STOPPING` only when a before-exit step is registered at that moment
+    (`if self.before_exit`), and once more right before `_steps` if a step was registered during the request's
+    join. Chosen over a "360 session" mark: steps are registered only by `web360/display.py:412`
+    (`DisplayHold._hand_to_deadman`, after a mode switch) and `web360/session.py:293` (browser, at the first
+    picture). A `--web360` moment with a goggles connection and no step yet exists (the stream session connects at
+    `eyepiece_pc.py` `session()` `create_connection` before `Web360Link` opens the browser at the first picture,
+    with `--web360-display keep` or no switch), but there dead-man has no steps, so it exits right after the
+    request exactly as 1.4.0 (no window after the request in which a reconnect could run): D6 cannot occur
+    there. The step list is the exact condition of D6 and needs no new wiring. Stop request and join untouched.
+  - [x] 2 tests `tests/test_web360_fixd6b_only_in_360.py` (11) + `test_web360_fixd6_nothing_after_stop.py` (4):
+    15 passed. (a) without `--web360`, 1.4.0's `deadman.py` from `git show v1.4.0` beside today's: a stream thread
+    writing through `goggles_send` and ticking `KeepAlive` keeps sending bytes and keep-alives during a 0.4 s stop
+    request like 1.4.0's `sock.sendall` (counts within 6), same lines, same exit code, exit < 0.2 s after the
+    request, `STOPPING` never set; a deploy after the event reaches `verify_dist` at once (not held). NEG on
+    `be3ec73` (deadman.py), one test per run: stream test fails "now: the stream thread was parked", deploy test
+    fails by `Parked: 130` (the gate held it). Guard: a step registered during the request runs after `STOPPING`.
+    (b) the 4 fixd6 tests: the keep-alive/deploy unit now registers a step (a --web360 session); the no-web360
+    child guard now allows `rx bytes` after the request (1.4.0 behaviour; it asserted the opposite before).
+    (c) Deploy gate: the first statement of `deploy_goggles3.deploy()` (lines 876-878), before `verify_dist`
+    (PC only), `model_gate`/`vendor_gate` (read-only), `take_guard` (watchdog), `permissive_guarded` (SELinux),
+    `mount -o remount,rw /vendor`, push and `vendor_readonly`; nowhere else in the module (AST test). So it can
+    only stop a deploy before its first device command, never inside it: dead-man firing at take_guard,
+    permissive, remount,rw, mkdir, push or inject leaves the deploy's step sequence identical to a run without
+    the event (6 cases); a deploy reaching the gate after the event runs no step. Gate not moved. These 8 pass on
+    `be3ec73` too (the gate's place did not change); NEG by a mutant commit `d6e5546` (gate moved to right after
+    remount,rw; dangling, not on the branch): 5 of 8 fail (AST, reaching-gate, firing at take_guard / permissive
+    / remount,rw: "the deploy was cut"), the 3 firing after the moved gate pass, as expected.
+  - [x] 3 lane run (19 files: deadman x3, keepalive_progress, deploy callers/guard/rx_metrics, web360 display,
+    session, wiring, sender_wiring x2, fix21_browser_exit, adv21b, adv20b, fixd6, fixd6b, fixd6_note_readonly,
+    t3a_fix_b2; `GGL_WT` set): 311 passed, 1 skipped in 206.5 s (`U:/Temp/goggles-video/main-pc/fixd6b-lane.log`);
+    ruff clean on the changed files. Without `--web360` after this stage the dead-man path differs from 1.4.0 only
+    by no-op checks (`goggles_send` -> `park_if_stopping` returns at once, `KeepAlive.tick` reads an unset Event,
+    the deploy gate returns at once): same bytes, same keep-alives, same exit timing. This supersedes the item-1
+    line of fix D6 above ("stream writes and keep-alives stop at the event"). Not confirmed on goggles.
+- [x] Fix D6c (review 21 m1, `C:/dev/ggl-wt/review-21/t3a-review-d6.md`; lead allowed this lane the launcher):
+  `0306263`. The launcher's reconnect round parks once dead-man fired: `park_if_deadman_stopping()`
+  (shramko_goggles_link.py:579, dead-man's own `park_if_stopping` by the same `sys.modules` lookup as deploy's
+  gate; no second park loop) at
+  shramko_goggles_link.py:1024 `reach_service_mode` loop top (before `adb.find_goggles`, the USB open, detect),
+  :1176 before `g.enable` (the service-mode switch, after `detect()` of the same round),
+  :1423 `stream_rounds` loop top (no new round after the 3 s wait or a "went away during setup" retry; covers
+  reach_service_mode, deploy, stream start of the next round),
+  :1443 deploy failed -> before `adb.find_goggles` ("did the goggles go away"),
+  :1461 `GogglesLost` -> before `ended_on_goggles` (adb back-stop check with `--goggles-buttons`).
+  Deploy (own gate) and the sender (`goggles_send`) were gated already. Not gated: `main()`'s `finally`
+  `stop_once` (a stop, review o2) and the health probe thread (read-only, review o1).
+  Tests: `tests/test_web360_fixd6c_launcher_gates.py` (6) + review adversary copied as
+  `tests/test_web360_fixd6c_review_adversary.py` (1): 7 passed. NEG on `c412ce5` (neg_control, launcher only):
+  the 5 gate tests fail, each on the call it names (`reach_service_mode` after STOPPING, second `find_goggles`,
+  `enable`, `find_goggles` after a failed deploy, `ended_on_goggles`); the adversary fails (`find_goggles` after
+  STOPPING); the no-`--web360` test passes on both (an equivalence test: a real `Deadman` without steps fires in
+  the 3 s wait, STOPPING stays unset, the round goes reach -> deploy -> run twice, as before).
+  Launcher, dead-man, fixd6 and their stream_rounds callers (19 files, `GGL_WT` set): 220 passed in 27.1 s
+  (`U:/Temp/goggles-video/main-pc/fixd6c-suite.log`); ruff clean. First version called `deadman.park_if_stopping`
+  directly and broke 14 tests whose fake `deadman` module lacks it; the lookup fixed it (missing = no gate).
+  Without `--web360`: STOPPING is never set, each gate is one dict lookup + one `Event.is_set`; same calls to the
+  goggles, same order and timing. Not confirmed on goggles; m1 on hardware needs a replug inside the 4.5 s window.
+- [x] Fix D8 of live 21c (brief `review-21/brief21-fix-d8d9.md`, start head `ff7be79`): Chrome's "Restore pages?"
+  box after a kill-ended session. Chosen: two layers in `web360/browser.py`, both only on OUR profile folder:
+  `mark_clean_exit()` sets `profile.exit_type` "Normal" + `profile.exited_cleanly` true in
+  `<profile>/Default/Preferences` before the launch (after `end_left_behind`, atomic temp + replace, other keys
+  kept), and `--hide-crash-restore-bubble` on the command line. Why: the box comes from that Preferences key
+  (Chromium code, the same in Chrome and Edge), so marking it works without the switch; the switch covers a write
+  that failed. Not chosen: a CDP `Browser.close` in the dead-man step (it adds a wait to dead-man's 4.5 s deadline
+  and touches the dead-man path; the brief forbids changes there). Missing Preferences = fresh profile, nothing
+  written; cut / not JSON / not an object / locked: file left as it was, the launch goes on, one session line
+  "could not mark the last browser exit clean (<reason>); Chrome may offer to restore pages, close that box with
+  its X." Edge: the kill leaves the same `exit_type` "Crashed" and the start gets the same fix (test below runs on
+  Edge too); whether Edge also honours the switch is not checked (the Preferences mark alone suffices).
+  Tests `tests/test_web360_fixd8_restore_bubble.py`: 7 passed (real headless Chrome 158 and Edge, temp profiles:
+  launch, wait for `exit_type` "Crashed", `end_now()` kill, launch again: at process creation Preferences say
+  Normal / exited cleanly and the switch is in the command line; 4 bad-Preferences cases with the fake browser; one
+  merge-keeps-keys). NEG on `ff7be79` (browser.py + session.py): all fail; the kill test alone fails at the
+  `exit_type == 'Normal'` assert (line 96, Preferences still "Crashed"). Not confirmed on goggles.
+- [x] Fix D9 of live 21c (same brief): the session was silent when the site's player failed. Why it was silent:
+  the error page made `DETECT` return `site: null`, the track state disengaged to search without a line.
+  `sites.DETECT` now returns `player_error` ('youtube': a visible `#movie_player .ytp-error` overlay or a failed
+  `<video>` in #movie_player; 'deovr': a failed player video, `HTMLMediaElement.error`; DeoVR's own error overlay
+  is not known, not looked for). `session._control`: `PLAYER_ERROR_LINE` once per episode (again only after a new
+  document, i.e. a reload or another page); `PLAYER_STALL_LINE` once when the poll has had no answer for
+  `STALL_S` = 6 s while the browser process runs and the connection is open (reset by the next answer). Texts:
+  "web360: the site's video player stopped with an error; the goggles keep showing the page. Press F5 in the
+  browser window to reload it: head tracking comes back by itself when the video plays." and "web360: the site's
+  page has not answered for 6 s although the browser is open; the goggles keep showing it. Press F5 in the browser
+  window to reload it; if it stays stuck, close the program and start it again." The re-attach after a reload
+  already existed (frameNavigated -> search -> engage) and is tested. The pose pump, the stream and its head
+  tracking are untouched; the program clicks and reloads nothing.
+  Tests `tests/test_web360_fixd9_player_error.py`: 3 passed (local page, headless, temp profiles): YouTube overlay
+  -> one line over 8 more polls, healthy 3 s before -> none, the test's own `Page.reload` -> tracking again, still
+  one line; DeoVR failed video -> one line; main thread hung 16 s -> one stall line after 9.2 s, browser alive,
+  tracking again after the hang, still one line, no error line. NEG on `ff7be79` (session.py + sites.py): 3 failed,
+  each at its wait for the line (lines 52, 78, 101). Not confirmed on goggles; real YouTube's overlay class
+  `.ytp-error` is from the site's player as known, not re-read live in this task.
+  Lane after D8 + D9: all `tests/test_web360_*.py` with `GGL_WT=C:/dev/ggl-wt/t3-a`: 241 passed, 3 skipped in
+  823.8 s (`U:/Temp/goggles-video/main-pc/fixd8d9-lane.log`); ruff clean on the changed files.
+- [x] Review 22 part 1 (brief `review-22/brief22-a1-review-utm.md`, head `6e6e850`): review + device-safety adversary
+  of `ff7be79..6e6e850`; report `C:/dev/ggl-wt/review-22/t3a-review-d8d9.md`: SHIP, no blocker, no major, no
+  adversary hole (nothing new sends to the goggles, keeps the browser, or touches the display); 5 minors listed.
+  Lane at `6e6e850` (run started there; the UTM edit landed during it): 241 passed, 3 skipped in 832.8 s
+  (`U:/Temp/goggles-video/main-pc/a1-web360-base.log`).
+- [x] Review 22 part 2: UTM marks on DeoVR addresses (owner's requirement). `session.deovr_utm(url)` (pure), called
+  once, at the end of `session.start_url` (the start page and an address the user passes both go through it):
+  host `deovr.com` or `*.deovr.com` (by `urlsplit().hostname`, so `deovr.com@evil.example` and a `\` in the
+  address are left alone), scheme http/https, no `utm_*` parameter (any case) -> `utm_source=shramko_goggles_link&
+  utm_medium=app&utm_campaign=web360` appended to the query before the fragment; everything else byte for byte.
+  `scripts/web360_selftest.py` opens `session.start_url(SITES[k])`, i.e. the marked DeoVR address.
+  Tests `tests/test_web360_utm.py`: 7 passed; NEG on `6e6e850` (session.py + selftest): 7 of 7 NEG OK. ruff clean.
+  Selftest (headless, real deovr.com, the marked address `https://deovr.com/00ypyv?utm_source=...`), 2026-12-04:
+  run 1 `deovr: fail | adapter deovr-direct | worst error 0.0456 deg | driver off 0.347 deg | quality 3840p | draw
+  p50/p95 39.3/44.1 ms | Chrome/158.0.8127.37 | driver off, the picture moved 0.347 deg`; control on the unmarked
+  address `pass ... driver off 0.0086 deg`; marked again `deovr: pass | adapter deovr-direct | worst error 0.0509
+  deg | driver off 0.0013 deg | quality 3840p | draw p50/p95 39.4/44.1 ms | Chrome/158.0.8127.37`. The player is
+  found on the marked address; the driver-off control of the live site is noisy (minor m5 of the review).
+  Lane at `751906f`: 1 failed, 247 passed, 3 skipped in 826.1 s (`U:/Temp/goggles-video/main-pc/a1-web360-final.log`);
+  the one failure `test_web360_session.py::test_helpers` asserted the unmarked DeoVR start address, updated to the
+  marks; it and `test_web360_utm.py` then 8 passed. ruff clean.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -392,6 +614,35 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - A second start (`--list-monitors`) WHILE a `--web360` session holds 1080p: no display line, the mode stays.
 - `--web360 --web360-display=keep` on the 4K 30 Hz monitor: no mode change; `--web360-predict-ms=0`: the status
   shows the raw pose (no prediction) and P toggles.
+- (minors, chat 21) Ctrl+Break in a 1080p-switched `--web360` session: the log shows the goggles' stop request
+  line first, then "the monitor ... is back at <owner mode>", then "exit after"; the monitor is at the owner's mode
+  when the window is gone, and the next start prints no "left at ... by an earlier 360 session" line.
+- (minors, chat 21) A steady head turn through a reconnect (cable out ~1 s, back) in DeoVR: the view comes back
+  without a visible snap ahead; the lead grows back within about 0.1 s (judged by eye, `web360-pose.csv` if logged).
+
+## For the live run (fix 21)
+- Title-bar close (and Ctrl+Break) of a `--web360` session: the log shows the stop request, then "the monitor ... is
+  back", then "exit after" <= 4.5 s; no browser process of the program's profile is left (Task Manager / CIM count 0).
+- `--web360-predict-ms=0`: the line "off by --web360-predict-ms 0; the raw pose goes to the site" once at the start.
+- `web360 lat:` without `?` for cap->send: NOT expected yet (item 2 not done).
+
+## For the live run (fix D6)
+- Title-bar close (and Ctrl+Break) of a 1080p-switched `--web360` session: after the line "asked the goggles to
+  return to their own state now" the run log has no `Restarting the screen capture`, no `the monitor mode changed
+  ... restarting the screen capture`, no `[goggles] client connected`, no `[goggles] head tracking on requested`;
+  then "the monitor ... is back", "exit after" <= 4.5 s; the goggles' watchdog state is not `done` (the stop came
+  from our request, not from its own clean-up).
+- A plain run without `--web360`, window close: stop line, then "exit after" well under 1 s, as in 1.4.0.
+
+## For the live run (fix D8, D9)
+- D8: first a `--web360` session ended by a title-bar close (dead-man kill), then a second `--web360` session: no
+  "Restore pages? Chrome didn't shut down correctly" box in any frame of the second (desktop snapshots and the
+  eyepiece), and no "could not mark the last browser exit clean" line in its log.
+- D9: when YouTube (or DeoVR) shows its player error, the run log has the line "the site's video player stopped
+  with an error ..." exactly once; after F5 in the browser window "head tracking on" comes again. A healthy 240 s
+  YouTube run has neither the error nor the "has not answered" line.
+- UTM (review 22): the DeoVR start address in the run log carries `utm_source=shramko_goggles_link&utm_medium=app&
+  utm_campaign=web360`; DeoVR's player is found and "head tracking on" comes as before.
 
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
@@ -421,3 +672,18 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - Integration (chat 21): ~35 replies; most on waiting for the 5.5-min touched-test run (one run killed and
   restarted after item 3) and on a NEG that failed by a missing function, redone with the test's own start-time
   read. Cheaper: run the long suite once after the last item; write NEG-able tests that avoid new helpers.
+- Minors (chat 21): ~30 replies; most went to M2 breaking 5 lane tests that relied on a bare Deadman being current,
+  and to a mixed run without `GGL_WT` (adversary files imported another worktree). Cheaper: `GGL_WT` defaulting to
+  the file's own worktree in every adversary file; a shared `current_deadman` fixture in conftest.
+- Fix 21 (items 1, 3, 4; 2 left): ~35 replies; most went to tracing D1 through framing, capture clock and size lines
+  after item 1. Cheaper: give D1 its own stage (it is a pipeline change, not a fix), and the brief quoting the
+  run-log line that shows the framing.
+- Fix D6 (chat 21): ~30 replies; most went to locating every path that talks to the goggles (session connect, six socket writes, _stream_one restart, keep-alive, deploy) and to one NEG rerun (a multi-line log broke the test's parser). Cheaper: the brief naming `session()`/`_stream_one` as the only goggles writers; a shared child-process fixture with fake goggles socket and fake user32.
+- Fix D6b (chat 21): ~22 replies; most went to the lane run wait (3.5 min) and to the deploy-gate proof needing a mutant commit (`git commit-tree`) because the gate already sat at the head on `be3ec73`. Cheaper: neg_control accepting a patch file as the old side; the brief naming which tests are guards vs fixes.
+- Fix D6c (chat 21): ~14 replies; most went to the first gate version breaking 14 launcher tests whose fake `deadman` module lacks `park_if_stopping` (one extra edit + rerun). Cheaper: the brief saying the launcher tests fake `deadman` in `sys.modules`, so the gate must use the deploy-style `getattr` lookup.
+- Fix D8 + D9 (chat 21): ~35 replies; most went to the 13.7-min lane run (twice moved to the background) and to a
+  Popen spy that also caught the PowerShell process scan. Cheaper: a lane marker that runs only the browser-free
+  tests plus the touched files; a shared "spy the browser launch" fixture.
+- Review 22 (D8/D9 review + UTM): ~25 replies; most went to waiting twice for the 14-min lane run and to one
+  flaky live DeoVR driver-off control needing two extra selftest runs to attribute. Cheaper: the lane marker for
+  browser-free tests; a selftest `--repeat` that reports the driver-off spread.

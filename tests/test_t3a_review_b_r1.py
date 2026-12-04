@@ -77,6 +77,7 @@ def test_console_close_the_goggles_stop_request_goes_before_the_display_restore(
     import deadman      # review B r2 N2: the real deadman; its exit stand-in records instead of ending pytest
     dm = deadman.Deadman(send=lambda t: log.append('goggles stop request'), active=lambda: True,
                          log=lambda s: None, exit=lambda code: log.append('exit'))
+    deadman._CURRENT[:] = [dm]          # what install() does once its console handler is in place (B r3 M2)
     k.handlers.append(dm.on_ctrl)                                           # installed by the launcher at its start
     a = _args(k)
     assert ep_pc.web360_display_switch(a, lambda line: None)

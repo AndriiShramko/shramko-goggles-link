@@ -22,6 +22,7 @@ a mode inside pytest (`PYTEST_CURRENT_TEST`): no test ever switches the owner's 
 """
 import json
 import os
+import stat
 import sys
 import threading
 import time
@@ -240,10 +241,22 @@ def _write_state(path, data):
 
 
 def _drop_state(path):
-    try:
-        os.remove(path)
-    except OSError:
-        pass
+    """True when the note is gone. Review fix21b m1: a read-only note is made writable once and removed, so a
+    damaged note is reported once and not at every start; one that still cannot go is not reported again."""
+    for attempt in range(2):
+        try:
+            os.remove(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if attempt:
+                return False
+            try:
+                os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+            except OSError:
+                return False
+    return False
 
 
 def _put_back(backend, name, before):
@@ -256,6 +269,22 @@ def _put_back(backend, name, before):
     return now
 
 
+DAMAGED_LINE = ('The note of an earlier 360 session about the monitor mode was damaged (%s); it is dropped and the '
+                'monitor mode is left as it is.')
+
+
+def _int_in(v, lo, hi):
+    return type(v) is int and lo <= v <= hi        # bool is not a number here
+
+
+def _note_mode(v):
+    """A mode from the state note: four ints in range, else ValueError."""
+    if not isinstance(v, list) or len(v) != 4 or not (_int_in(v[0], 1, 65535) and _int_in(v[1], 1, 65535)
+                                                      and _int_in(v[2], 0, 1000) and _int_in(v[3], 0, 64)):
+        raise ValueError('mode')
+    return Mode(*v)
+
+
 def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=None):
     """At any start: a state file left by a killed session. True when the mode was put back. The note names its
     writer by pid and process start time: while that process runs (a second copy, `--scan-report`, `--version`
@@ -266,10 +295,18 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
     try:
         with open(path, encoding='utf-8') as f:
             st = json.load(f)
-        name, ours, before = st['monitor'], Mode(*st['set']), Mode(*st['before'])
-        old_pid = int(st.get('pid') or 0)
-    except Exception:  # noqa: BLE001 - a broken file is dropped, nothing is changed
-        _drop_state(path)
+        name, ours, before = st['monitor'], _note_mode(st['set']), _note_mode(st['before'])
+        old_pid = st.get('pid') or 0
+        # fix 21 item 4 (review int n1): every value is checked here, before any use
+        if not isinstance(name, str) or not name:
+            raise ValueError('monitor')
+        if not _int_in(old_pid, 0, 0xFFFFFFFF):
+            raise ValueError('pid')
+        if st.get('started') is not None and not _int_in(st['started'], 0, 2 ** 64 - 1):
+            raise ValueError('started')
+    except Exception as e:  # noqa: BLE001 - a broken file is dropped, nothing is changed
+        if _drop_state(path):
+            say(DAMAGED_LINE % (e.__class__.__name__,))
         return False
     if old_pid and old_pid != (pid or os.getpid()) and switcher_alive(st, alive, started):
         return False            # that session still runs and restores by itself
@@ -277,6 +314,10 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         cur = backend.current(name)
         if cur is None or cur[:3] != ours[:3]:
             return False        # somebody else set a mode meanwhile: left alone
+        if tuple(before[:3]) not in {tuple(m[:3]) for m in backend.modes(name)}:
+            if _drop_state(path):           # m1: said once, also for a read-only note
+                say(DAMAGED_LINE % ('a mode the monitor does not offer',))
+            return False        # never a mode the monitor does not list; the note goes (finally)
         now = _put_back(backend, name, before)
         say('The monitor %s was left at %s by an earlier 360 session that did not end normally; it is back at %s '
             'now.' % (name, text(ours), text(now) if now else text(before)))
@@ -301,6 +342,8 @@ class DisplayHold:
         self.restores = 0
         self._lock = threading.Lock()
         self._handler = None
+        self._dm = None              # the deadman that holds self._exit_step (review B r3 N5)
+        self._done = threading.Event()   # set when the one restore has finished (review B r3 N4)
         self.console_thread = None
         self.console_budget_s = CONSOLE_RESTORE_BUDGET_S
 
@@ -339,6 +382,7 @@ class DisplayHold:
         if code != DISP_CHANGE_SUCCESSFUL:
             with self._lock:
                 self.active = False      # nothing changed: nothing to put back (the belts find it inactive)
+            self._release_deadman()
             _drop_state(self.path)
             self.say('web360: Windows did not switch the monitor (%s); the mode stays at %s.' % (code, text(cur)))
             return False
@@ -351,7 +395,36 @@ class DisplayHold:
                      % (text(pick), text(now) if now else 'nothing'))
             self.restore(quiet=True, force=True)
             return False
+        # review B r3 N5: every deadman exit (close, log-off, shutdown, Ctrl+Break, SIGBREAK, SIGTERM) puts the mode
+        # back as its step after the goggles' stop request; the session's own end takes the step back
+        self._hand_to_deadman()
         return True
+
+    def _hand_to_deadman(self):
+        """deadman (if the process has one) runs the restore after its stop request. True = a deadman has it."""
+        dm = _deadman()
+        if dm is None:
+            return False
+        with self._lock:
+            if self._dm is dm:
+                return True
+            self._dm = dm
+        dm.add_before_exit(self._exit_step)
+        return True
+
+    def _release_deadman(self):
+        with self._lock:
+            dm, self._dm = self._dm, None
+        if dm is not None:
+            dm.remove_before_exit(self._exit_step)
+
+    def _exit_step(self):
+        """deadman's step before the exit (after the stop request, bounded by its deadline). Review B r3 N4: when
+        the program's own end is restoring the mode already, wait for that restore; deadman's join bounds the wait
+        by its deadline (the exit is never later than without the wait's end)."""
+        self.restore()
+        if self.restores:
+            self._done.wait(CONSOLE_RESTORE_BUDGET_S + 1.0)
 
     def _belts(self):
         import atexit
@@ -372,11 +445,8 @@ class DisplayHold:
                 # deadman ends the process right after the request, which killed a restore thread; so the restore
                 # is handed to deadman as its step before the exit (after the request, bounded by its deadline).
                 # What does not finish there is put back by the state file at the next start.
-                if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
-                    dm = _deadman()
-                    if dm is not None:
-                        dm.add_before_exit(self.restore)
-                    else:
+                if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT) and self.active:
+                    if not self._hand_to_deadman():
                         self._console_restore()
                 return 0        # the next handler (deadman, Python's Ctrl+C, Windows' end) goes on
             self._handler = proto(on_console)
@@ -414,6 +484,8 @@ class DisplayHold:
         finally:
             if self.restores == 1:
                 _drop_state_if_done(self)
+            self._done.set()
+            self._release_deadman()     # a later deadman exit of this process has nothing to put back
 
 
 def _drop_state_if_done(hold):

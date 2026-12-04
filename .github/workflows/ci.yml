@@ -45,6 +45,19 @@ jobs:
           python-version: '3.13'
       - name: Tools
         run: python -m pip install --disable-pip-version-check pytest==8.3.5 ruff==0.17.6 pyusb==1.2.1
+      # The five needs_upstream tests (tests/test_bridge_goggles2.py, tests/test_bridge_guard_stages.py) compare our
+      # packet templates and limits with the real goggles-bridge. They skip unless SHRAMKO_GOGGLES_BRIDGE points at
+      # a checkout. Fetch it outside the workspace at exactly the pinned commit (PINNED_COMMIT in
+      # orchestrator/bridge_goggles2.py) and fail on any difference. No device on a hosted runner; the loader
+      # checks every file against orchestrator/goggles_bridge.sha256 before it imports anything.
+      - name: goggles-bridge at the pinned commit (for the needs_upstream tests)
+        run: |
+          pin=$(python -c "import re,pathlib; print(re.search(r\"PINNED_COMMIT = '([0-9a-f]{40})'\", pathlib.Path('orchestrator/bridge_goggles2.py').read_text(encoding='utf-8')).group(1))")
+          test "$pin" = "f15306426c0ba063daec9acf4dfdcf4538f5be69"
+          git clone --quiet https://github.com/Ammaar-Alam/goggles-bridge "$RUNNER_TEMP/goggles-bridge"
+          git -C "$RUNNER_TEMP/goggles-bridge" checkout --quiet "$pin"
+          test "$(git -C "$RUNNER_TEMP/goggles-bridge" rev-parse HEAD)" = "$pin"
+          echo "SHRAMKO_GOGGLES_BRIDGE=$RUNNER_TEMP/goggles-bridge" >> "$GITHUB_ENV"
       - name: ffmpeg (distro package)
         if: runner.os == 'Linux'
         timeout-minutes: 8

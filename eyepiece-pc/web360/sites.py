@@ -68,14 +68,17 @@ DETECT = r"""(()=>{const fs=!!document.fullscreenElement,mp=document.getElementB
  const vis=q=>[...document.querySelectorAll(q)].some(e=>!e.hidden&&e.getClientRects().length>0);
  if(/^consent\./.test(location.hostname)||vis('ytd-consent-bump-v2-lightbox'))return {site:'youtube',consent:true,fs};
  if(mp&&mp.classList.contains('ad-showing'))return {site:'youtube',ad:true,fs};
+ if(mp&&(vis('#movie_player .ytp-error')||[...mp.querySelectorAll('video')].some(v=>v.error)))
+  return {site:null,player_error:'youtube',fs};
  if(mp&&typeof mp.getSphericalProperties==='function'&&mp.querySelector('canvas')){
   let s=null;try{s=mp.getSphericalProperties()}catch(e){}
   if(s&&typeof s.yaw==='number')return {site:'youtube',fs};}
  const big=[...document.querySelectorAll('canvas')].sort((a,b)=>b.width*b.height-a.width*a.height)[0];
  const deo=/(^|\.)deovr\.com$/.test(location.hostname)||[...document.scripts].some(s=>/sharedCanvas/.test(s.src))
   ||performance.getEntriesByType('resource').some(e=>/sharedCanvas/.test(e.name));
- if(deo&&big&&big.width*big.height>0){const vs=[...document.querySelectorAll('video'),...(window.__gglVids||[])];
-  return {site:'deovr',fs,playing:vs.some(v=>!v.paused&&!v.ended&&v.readyState>=2)};}
+ if(deo){const vs=[...document.querySelectorAll('video'),...(window.__gglVids||[])];
+  if(vs.some(v=>v.error))return {site:null,player_error:'deovr',fs};
+  if(big&&big.width*big.height>0)return {site:'deovr',fs,playing:vs.some(v=>!v.paused&&!v.ended&&v.readyState>=2)};}
  return {site:null,fs};})()"""
 
 # The page's full-screen state, checked two ways: the page says so AND the biggest canvas is as large as the screen.

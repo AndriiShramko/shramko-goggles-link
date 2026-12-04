@@ -873,6 +873,9 @@ def deploy(adb, log=print, warn=None, buttons=False):
     is written at once), then the read-only check that the watchdog left adbd's group (p132-a D7), then
     remount,rw. Any failure or Ctrl+C after the SELinux write undoes it
     through stop_receiver (the watchdog does the stop, the PC checks it; stage 7)."""
+    park = getattr(sys.modules.get('deadman'), 'park_if_stopping', None)
+    if park is not None:
+        park()                       # fix D6: no deploy step after a dead-man event
     sums = verify_dist()
     model_gate(adb)
     need = payload_kb()
