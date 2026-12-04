@@ -269,8 +269,9 @@ def find_selinux_state(adb):
     return found[0] if len(found) == 1 else None
 
 
-def selinux_candidates(adb, enforcing=1):
+def selinux_candidates(adb, enforcing=1, timeout=None):
     """Every physical address that has the shape of the kernel's selinux_state (list, maybe empty).
+    `timeout` (H8 D13 only): the cap of each of its two reads; None = the Adb defaults (60 s, 120 s).
 
     For firmware not in KNOWN_BUILDS. Read-only: the kernel data area named in
     /proc/iomem is copied out and searched for the one place that looks like
@@ -281,7 +282,8 @@ def selinux_candidates(adb, enforcing=1):
     """
     import re
     import struct
-    m = re.search(r'([0-9a-fA-F]+)-([0-9a-fA-F]+)\s*:\s*Kernel data', adb.shell('cat /proc/iomem'))
+    cap = {} if timeout is None else {'timeout': timeout}
+    m = re.search(r'([0-9a-fA-F]+)-([0-9a-fA-F]+)\s*:\s*Kernel data', adb.shell('cat /proc/iomem', **cap))
     if m:
         start = int(m.group(1), 16) & ~0xFFF
         end = (int(m.group(2), 16) + 0x1000) & ~0xFFF
@@ -293,7 +295,7 @@ def selinux_candidates(adb, enforcing=1):
     if not 0 < end - start <= (64 << 20) or start == 0:
         return []
     data = adb.exec_out('busybox dd if=/dev/mem bs=4096 skip=%d count=%d 2>/dev/null'
-                        % (start // 4096, (end - start) // 4096))
+                        % (start // 4096, (end - start) // 4096), **cap)
     if len(data) < (4 << 20):
         return []
 
@@ -482,7 +484,7 @@ def tmp_refusal_report(adb, log=print, firmware=None, candidates=None):
                 log(f'      firmware: {ans[cmd]}')
                 continue
             if cmd == H8_CANDIDATES:                    # D13: read-only (cat /proc/iomem, dd of /dev/mem)
-                ans[cmd] = len(selinux_candidates(adb))
+                ans[cmd] = len(selinux_candidates(adb, timeout=min(H8_TIMEOUT_S, left)))
                 log(f'      {cmd}: {ans[cmd]}')
                 continue
             out = adb.shell(f'{cmd} 2>&1', timeout=min(H8_TIMEOUT_S, left))

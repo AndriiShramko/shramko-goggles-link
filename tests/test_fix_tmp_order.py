@@ -274,7 +274,7 @@ def test_closed_folder_unknown_firmware_with_one_match_goes_on():
 
 def test_closed_folder_uninstall_removes_the_earlier_files():
     adb = Unit(closed=True, vendor_files=True)
-    lines, warns = [], []
+    lines = []
     dg.uninstall(adb, log=lines.append)
     c = adb.calls
     assert c.index(PROBE) < c.index(written_enforcing(adb)) < c.index('rm -rf /vendor/natartos')
