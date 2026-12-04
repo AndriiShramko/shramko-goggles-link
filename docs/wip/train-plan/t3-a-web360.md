@@ -201,6 +201,18 @@ how it looks in the goggles."
     `document.fullscreenElement` and canvas == screen. (3) YouTube key scan: take base.js from `ytcfg` or
     Debugger.getScriptSource. (4) Re-run `GGL_WEB360_LIVE=1 ... -k live` once (2 visible runs left), Read both PNGs,
     write one phrase each here, tick stage 3.
+  - Second worker: (1)-(3) of the list in code, local 4 passed + 1 opt-in skipped (80 s): DeoVR engages only while
+    a video plays (`DETECT` 'playing' over DOM videos and every element whose `play()` ran, the session's page script
+    wraps `HTMLMediaElement.play`; DeoVR's video is not in the DOM); before that one `web360: press play`
+    (fixture `?play=2`: line once, nothing set, tracking after it; NEG OK on the old code). The cookie question
+    (`ytd-consent-bump-v2-lightbox` visible, seen on a fresh profile 2026-12-04, or consent.* host) waits with one
+    line and touches nothing (fixture `?consent=2`). Full screen: the button's `.click()` through Runtime.evaluate
+    `userGesture: true`, fallback the trusted mouse click; success = `document.fullscreenElement` AND the biggest
+    canvas == screen (`sites.FS_STATE`); headless still refuses both ("not granted", 2 requests). Esc: one line
+    `FS_LEFT_LINE`, not reopened on that page (also not after a mid-roll ad), V reopens, the status line ends
+    `| V full screen` while off; the next video opens full screen again. Pointer: the sites' own autohide, plus the
+    session's page script after 3 s without mouse input in full screen sets `cursor:none` (document and the
+    full-screen element); any mouse move shows it again.
 
 ## Stage 4 contract (web360 session)
 - Import: `from web360.session import Web360Session` (module `eyepiece-pc/web360/session.py`; add `web360.session`,

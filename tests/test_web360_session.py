@@ -197,13 +197,18 @@ def test_youtube_page_ad_wait_fullscreen_latency_keys_recentre(stand):
     tmp, url = stand
     lines = []
     with FakeHead() as head:
-        s = session.Web360Session(url + '?mode=yt&ad=3', head.stats, say=lines.append, headless=True,
+        s = session.Web360Session(url + '?mode=yt&consent=2&ad=4', head.stats, say=lines.append, headless=True,
                                   profile_dir=os.path.join(tmp, 'p-yt'), window_size=(960, 720))
         c = None
         try:
             t0 = time.monotonic()
             assert s.start()
+            # the cookie question first (nothing touched), then the advertisement
+            assert _wait(lambda: session.CONSENT_LINE in lines, 15), lines
+            assert s.state == 'search'
             assert _wait(lambda: session.AD_LINE in lines, 15), lines
+            assert lines.count(session.CONSENT_LINE) == 1 and lines.index(session.CONSENT_LINE) < lines.index(
+                session.AD_LINE), lines
             assert s.state == 'search'
             assert _wait(lambda: s.state == 'track', 20), lines
             t_track = time.monotonic() - t0
@@ -219,6 +224,16 @@ def test_youtube_page_ad_wait_fullscreen_latency_keys_recentre(stand):
             print('screen', st)
             assert st['cursor'] == 'none' and not st['bar'], st
             _fullscreen_asked(c, st, lines, 'movie_player')
+            print('session full-screen check', s.fs, s.fs_check)
+            if s.fs:            # the user leaves full screen: one line, not reopened; V reopens it
+                c.evaluate('document.exitFullscreen(),1')
+                assert _wait(lambda: session.FS_LEFT_LINE in lines, 3), lines
+                time.sleep(1.5)
+                assert not c.evaluate('!!document.fullscreenElement') and lines.count(session.FS_LEFT_LINE) == 1
+                assert s.status_line().endswith('| V full screen')
+                _key(c, 'KeyV')
+                assert _wait(lambda: 'web360: full screen on' in lines, 8), lines
+                assert c.evaluate('!!document.fullscreenElement')
             # pose -> drawn frame, rate cap
             assert c.evaluate("document.getElementById('movie_player').getSphericalProperties().fov") == 70
             s.draw_ms.clear()
@@ -295,8 +310,14 @@ def test_navigation_deovr_view_reload_and_window_close(stand):
             m_yt = proof.measure_step(c, sites.Adapter(c).set, proof.Grabber(c, rect_yt), 70.0, 'yaw', 10.0, 0.2)
             head.frozen = False
             # the user picks another page: re-detection
-            c.send('Page.navigate', {'url': url + '?mode=deovr'})
+            # DeoVR engages only while its video plays: one "press play" line before (playback after 2 s)
+            n_on = sum('head tracking on' in x for x in lines)
+            c.send('Page.navigate', {'url': url + '?mode=deovr&play=2'})
+            assert _wait(lambda: session.PLAY_LINE in lines, 15), lines
+            assert s.state == 'search' and c.evaluate('window.__fixtureQuality||null') is None
             assert _wait(lambda: s.state == 'track' and s.site == 'deovr', 30), lines
+            assert lines.count(session.PLAY_LINE) == 1
+            assert lines.index(session.PLAY_LINE) < [i for i, x in enumerate(lines) if 'head tracking on' in x][n_on]
             assert isinstance(s.adapter, sites.DeoVRDirect)
             assert c.evaluate('window.__fixtureQuality') == '3840p'
             time.sleep(3.6)

@@ -64,21 +64,42 @@ class PoseMap:
 SHIM = r"""(()=>{if(!window.__ggl)window.__ggl={n:0,apply:null,err:null,
  s(y,p,r){this.n++;try{this.apply&&this.apply(y,p,r)}catch(e){this.err=String(e)}}};return true})()"""
 
-DETECT = r"""(()=>{const mp=document.getElementById('movie_player');
- if(mp&&mp.classList.contains('ad-showing'))return {site:'youtube',ad:true};
+DETECT = r"""(()=>{const fs=!!document.fullscreenElement,mp=document.getElementById('movie_player');
+ const vis=q=>[...document.querySelectorAll(q)].some(e=>!e.hidden&&e.getClientRects().length>0);
+ if(/^consent\./.test(location.hostname)||vis('ytd-consent-bump-v2-lightbox'))return {site:'youtube',consent:true,fs};
+ if(mp&&mp.classList.contains('ad-showing'))return {site:'youtube',ad:true,fs};
  if(mp&&typeof mp.getSphericalProperties==='function'&&mp.querySelector('canvas')){
   let s=null;try{s=mp.getSphericalProperties()}catch(e){}
-  if(s&&typeof s.yaw==='number')return {site:'youtube',ad:mp.classList.contains('ad-showing')};}
+  if(s&&typeof s.yaw==='number')return {site:'youtube',fs};}
  const big=[...document.querySelectorAll('canvas')].sort((a,b)=>b.width*b.height-a.width*a.height)[0];
  const deo=/(^|\.)deovr\.com$/.test(location.hostname)||[...document.scripts].some(s=>/sharedCanvas/.test(s.src))
   ||performance.getEntriesByType('resource').some(e=>/sharedCanvas/.test(e.name));
- if(deo&&big&&big.width*big.height>0)return {site:'deovr'};
- return {site:null};})()"""
+ if(deo&&big&&big.width*big.height>0){const vs=[...document.querySelectorAll('video'),...(window.__gglVids||[])];
+  return {site:'deovr',fs,playing:vs.some(v=>!v.paused&&!v.ended&&v.readyState>=2)};}
+ return {site:null,fs};})()"""
+
+# The page's full-screen state, checked two ways: the page says so AND the biggest canvas is as large as the screen.
+FS_STATE = r"""(()=>{const c=[...document.querySelectorAll('canvas')].sort((a,b)=>b.width*b.height-a.width*a.height)[0];
+ const r=c?c.getBoundingClientRect():{width:0,height:0};const f=document.fullscreenElement;
+ return {fs:!!f,el:f?(f.id||f.tagName):null,cw:Math.round(r.width),ch:Math.round(r.height),sw:screen.width,sh:screen.height,
+  ok:!!f&&Math.abs(r.width-screen.width)<=2&&Math.abs(r.height-screen.height)<=2}})()"""
+
+# The deepest element at a point (through shadow roots), its button if it is inside one.
+DEEP_AT = ("((x,y)=>{let e=document.elementFromPoint(x,y);while(e&&e.shadowRoot){const f=e.shadowRoot.elementFromPoint(x,y);"
+           "if(!f||f===e)break;e=f}return e&&(e.closest('button')||e)})(%f,%f)")
 
 
 def detect(cdp):
     """{'site': 'youtube' | 'deovr' | None, ...}: is a 360 player of a known site on the page?"""
     return cdp.evaluate(DETECT) or {'site': None}
+
+
+def gesture_click(cdp, element_js):
+    """The element's own `.click()` as a user gesture (Runtime.evaluate userGesture: full screen needs a gesture).
+    False when the element is not on the page."""
+    r = cdp.send('Runtime.evaluate', {'expression': '(()=>{const e=%s;if(!e)return false;e.click();return true})()'
+                                      % element_js, 'userGesture': True, 'returnByValue': True}, timeout=5.0)
+    return bool(r.get('result', {}).get('value'))
 
 
 def click(cdp, x, y):
@@ -155,10 +176,14 @@ class YouTube(Adapter):
                                  "mp.setPlaybackQualityRange&&mp.setPlaybackQualityRange('highres');"
                                  "return mp.getPlaybackQuality&&mp.getPlaybackQuality()})()")
 
-    def fullscreen(self):
-        """Click the player's own fullscreen button. False when it is not on the page."""
-        r = self.cdp.evaluate("(()=>{const b=document.querySelector('#movie_player .ytp-fullscreen-button');"
-                              "if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
+    def fullscreen(self, gesture=True):
+        """The player's own full-screen button: its `.click()` as a user gesture, or (gesture=False, the fallback)
+        a trusted mouse click on it. False when it is not on the page."""
+        q = "document.querySelector('#movie_player .ytp-fullscreen-button')"
+        if gesture:
+            return gesture_click(self.cdp, q)
+        r = self.cdp.evaluate("(()=>{const b=%s;if(!b)return null;const r=b.getBoundingClientRect();"
+                              "return {x:r.x+r.width/2,y:r.y+r.height/2}})()" % q)
         if not r:
             return False
         click(self.cdp, r['x'], r['y'])
@@ -399,12 +424,17 @@ def deovr_quality_top(cdp, rect):
     return best and best['l']
 
 
-def deovr_fullscreen(cdp, rect):
+def deovr_fullscreen(cdp, rect, gesture=True):
+    """The bar's full-screen button: the element's own `.click()` as a user gesture, or (gesture=False) a trusted
+    mouse click on its place."""
     bar = deovr_bar(cdp, rect)
     btn = _bar_button(bar, 'Fullscreen')
-    if btn:
-        click(cdp, btn['x'], btn['y'])
-    return bool(btn)
+    if not btn:
+        return False
+    if gesture:
+        return gesture_click(cdp, DEEP_AT % (btn['x'], btn['y']))
+    click(cdp, btn['x'], btn['y'])
+    return True
 
 
 # ---- choice ----

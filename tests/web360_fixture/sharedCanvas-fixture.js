@@ -56,6 +56,11 @@ if(mode==='yt'){const mp=document.getElementById('stage');mp.id='movie_player';
   // reaches the page meanwhile is counted
   const ad=+(new URLSearchParams(location.search).get('ad')||0);
   if(ad>0){mp.classList.add('ad-showing');setTimeout(()=>mp.classList.remove('ad-showing'),ad*1000)}
+  // ?consent=N: the cookie question (youtube.com's element name) for N seconds, then hidden as by an answer
+  const cq=+(new URLSearchParams(location.search).get('consent')||0);
+  if(cq>0){const d=document.createElement('ytd-consent-bump-v2-lightbox');d.textContent='Before you continue';
+    d.style.cssText='position:fixed;left:20px;top:20px;background:#fff;padding:20px;z-index:9';document.body.appendChild(d);
+    setTimeout(()=>{d.hidden=true;d.style.display='none'},cq*1000)}
   for(const t of ['mousedown','mouseup','click','pointerdown','keydown','wheel'])addEventListener(t,()=>{
     if(mp.classList.contains('ad-showing'))window.__fixtureAdInput=(window.__fixtureAdInput||0)+1},true);
   const bar=document.getElementById('bar');bar.className='ytp-chrome-bottom';mp.appendChild(bar);
@@ -77,7 +82,13 @@ if(mode==='deovr'){
   const gyro=document.getElementById('gyro'),gyrow=document.getElementById('gyrow');let hideT=0;
   const btn=(l,f)=>{const b=document.createElement('button');b.setAttribute('aria-label',l);b.textContent=l==='Quality'?'2160p':l;
     b.onclick=f;bar.appendChild(b);return b};
-  btn('Pause');btn('Next');btn('Mute');
+  // the video, as on deovr.com not in the DOM; ?play=N: playback starts after N seconds (default 0, -1 never)
+  const sc=document.createElement('canvas');sc.width=sc.height=16;const sx=sc.getContext('2d');
+  setInterval(()=>{sx.fillStyle='#'+(Math.random()*4096|0).toString(16).padStart(3,'0');sx.fillRect(0,0,16,16)},50);
+  const vid=document.createElement('video');vid.muted=true;vid.srcObject=sc.captureStream(20);
+  const play=+(new URLSearchParams(location.search).get('play')||0);
+  if(play>=0)setTimeout(()=>vid.play().catch(e=>{window.__fixturePlayErr=String(e)}),play*1000);
+  btn('Pause',()=>{vid.paused?vid.play():vid.pause()});btn('Next');btn('Mute');
   const qb=btn('Quality',()=>{qm.classList.toggle('show')});
   btn('Settings',()=>{panel.classList.toggle('show')});btn('Reset',()=>{Tq[0]=0,Tq[1]=90});
   btn('Fullscreen',()=>fsReq(document.documentElement));
