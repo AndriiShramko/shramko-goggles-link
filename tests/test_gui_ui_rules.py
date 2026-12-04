@@ -197,7 +197,10 @@ def test_every_home_block_has_data_when_with_known_states_only():
 
 
 def _buttons(root, state):
-    return sorted(n.attrs.get('id') for n in root.iter() if n.tag == 'button' and shown_in(n, state))
+    """Buttons a state shows; the update banner (#home-update, hidden until update.state() says newer, lane
+    gui-andrey) is pinned by tests/test_gui_update.py."""
+    return sorted(n.attrs.get('id') for n in root.iter() if n.tag == 'button' and shown_in(n, state)
+                  and not any(a.attrs.get('id') == 'home-update' for a in n.chain()))
 
 
 def _progress(root, state):

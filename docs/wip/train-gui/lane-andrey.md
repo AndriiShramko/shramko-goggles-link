@@ -21,7 +21,14 @@ Task: `C:/dev/ggl-wt/review-26/gui-andrey.md` (lead 26, 04.12). Worktree `C:/dev
 - [x] 3. Honor board = this week: `community.week_of()`, `view()` board rows `{name, login, url, date, items<=3}`,
   `BOARD_SIZE` 8 people, `BOARD_ITEMS` 3, `WEEK_DAYS` 7; heading `Honor board of the week`, empty text; lane-d.md
   schema note (weekly rebuild). No "daily" wording was in the code.
-- [ ] 4. Update notice in the window.
+- [x] 4. Update notice in the window: namespace `update` (`jsapi.UpdateApi`: `state()`, `open(where)`,
+  `UPDATE_WHERE`), `gui/update.py` (reuses `update_notice.check_once`, `load_state`, `switched_off`, rollout as
+  `decide`); thread name `update-check` (= console, joined by conftest); `host.start_update_check()` in `main()`.
+  Home banner `#home-update` (idle states only, hidden unless newer; refresh / error icon), About line + Download.
+  Lead/lane-A files touched: `tests/test_gui_contract.py` PLANNED + `update`; `tests/test_gui_ui_rules.py`
+  `_buttons` skips the banner; `tests/conftest.py` autouse fixture turns `host.start_update_check` off for window
+  tests (the first run without it started one real `check_once` on %LOCALAPPDATA%: it was not due, so no GET and
+  the state file was not written: mtime 21:56, before the run). `node --check` of home/about/community scripts OK.
 - [ ] 5. Who counts as a contributor (no `recommendation`).
 - [ ] 6. ruff, gui + update tests, NEG against BASE.
 

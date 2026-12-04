@@ -25,8 +25,20 @@
   #scr-home summary::-webkit-details-marker{display:none}
   #scr-home details .stats{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));margin-top:10px}
   #scr-home .msg{display:flex;align-items:flex-start;gap:10px;color:var(--warn);font-size:14px}
+  #scr-home .upd{padding:12px 18px}
+  #scr-home .upd .line{font-size:14px}
+  #scr-home .upd.bad{border-color:var(--bad)}
   @media(max-width:720px){#scr-home .stats{grid-template-columns:repeat(2,1fr)}}
 </style>
+<!-- Update banner (lane gui-andrey): one line only when update.state() says a newer version exists (U2: nothing
+     when up to date); idle states only, never over the picture. -->
+<div class="card upd" id="home-update" data-when="checking nogoggles ready ended error" hidden>
+  <div class="row">
+    <div class="line"><svg class="i lg good" id="home-update-new" aria-hidden="true"><use href="icons.svg#refresh"/></svg><svg class="i lg bad" id="home-update-safety" aria-hidden="true" hidden><use href="icons.svg#error"/></svg><span id="home-update-text"></span></div>
+    <button class="btn" id="home-update-get" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Download</span></button>
+  </div>
+</div>
+
 <!-- Home (lane A). One block per window state (plan section 13 U3): body[data-state] + data-when show only the
      block that is usable now. The progress block is filled by the shell from the 'status' event (U4). -->
 <div class="card" data-when="checking">
@@ -174,6 +186,30 @@
     $('home-retry').addEventListener('click', e => start(e.currentTarget));
     $('home-stop').addEventListener('click', e => stop(e.currentTarget));
     $('home-cancel').addEventListener('click', e => stop(e.currentTarget));
+
+    // Update banner: the check runs in the background at window start (jitter up to 30 s, then at most two GETs
+    // of 5 s), so ask once now and once after it had time; any failure = no banner.
+    function showUpdate(r){
+      const on = !!(r && r.ok && r.newer);
+      if (on) {
+        $('home-update-text').textContent = r.text || '';
+        $('home-update-new').hidden = !!r.safety; $('home-update-safety').hidden = !r.safety;
+        $('home-update').classList.toggle('bad', !!r.safety);
+      }
+      $('home-update').hidden = !on;
+    }
+    function checkUpdate(){
+      try { Promise.resolve(api.update.state()).then(showUpdate, () => showUpdate(null)); }
+      catch (e) { showUpdate(null); }
+    }
+    checkUpdate();
+    setTimeout(checkUpdate, 45000);
+    $('home-update-get').addEventListener('click', e => {
+      say('');
+      ggl.act(e.currentTarget, () => api.update.open('banner'))
+        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not open the download page.'); },
+              () => say('Could not open the download page.'));
+    });
   });
 })();
 </script>

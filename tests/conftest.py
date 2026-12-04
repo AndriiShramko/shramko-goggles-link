@@ -63,6 +63,17 @@ def _program_threads_end_in_their_test(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_window_update_check(monkeypatch):
+    """Lane gui-andrey: gui/host.main() starts the update check of the window (the console's check_once on the
+    owner's %LOCALAPPDATA% state file and the real feed URLs). Window tests that run main() must not: it is off
+    here; tests/test_gui_update.py tests it with a temporary state file and a fake opener."""
+    host = sys.modules.get('gui.host')
+    if host is not None and hasattr(host, 'start_update_check'):
+        monkeypatch.setattr(host, 'start_update_check', lambda program, argv: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _no_deadman_left_from_another_test():
     """deadman.current() is the last Deadman made in the process; a test sees only the one it makes itself."""
     dm = sys.modules.get('deadman')
