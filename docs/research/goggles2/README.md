@@ -14,7 +14,7 @@ Experimental. Not in the installer, not in the launcher (`shramko_goggles_link.p
 
 ```bash
 bash scripts/fetch_goggles_bridge.sh          # Windows: scripts\fetch_upstreams.ps1
-python -m pip install pyusb                  # macOS also needs libusb (brew install libusb, or the libusb-package wheel)
+python -m pip install pyusb libusb-package   # libusb-package: libusb for macOS without Homebrew
 python orchestrator/bridge_goggles2.py --selfcheck
 python orchestrator/bridge_goggles2.py       # then on the goggles: More > DJI Virtual Flight
 ```

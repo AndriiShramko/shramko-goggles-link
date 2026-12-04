@@ -111,12 +111,39 @@ def model_for(identity):
 # USB: one device, frame guard
 # ---------------------------------------------------------------------------------------------
 
-def dji_devices(finder=None):
+def prepare_usb_backend():
+    """Load libusb-1.0 on macOS / Linux: system copy first, else the libusb-package wheel.
+
+    pyusb keeps the first libusb it loads, so goggles-bridge's ControlUsb uses the same one later.
+    Windows keeps goggles-bridge's own verified DJI driver backend (returns None).
+    """
+    if sys.platform == 'win32':
+        return None
+    import usb.backend.libusb1 as libusb1
+    backend = libusb1.get_backend()
+    if backend is None:
+        try:
+            import libusb_package
+        except ImportError:
+            libusb_package = None
+        if libusb_package is not None:
+            backend = libusb1.get_backend(find_library=libusb_package.find_library)
+    if backend is None:
+        raise Refused('libusb is missing. Install it with one of:\n'
+                      '  python -m pip install libusb-package\n'
+                      '  brew install libusb')
+    return backend
+
+
+def dji_devices(finder=None, backend=None):
     """DJI 2ca3:0020 devices on USB (pyusb objects). Reads descriptors only; nothing is sent."""
     if finder is None:
         import usb.core
         finder = usb.core.find
-    return list(finder(find_all=True, idVendor=VENDOR_ID, idProduct=PRODUCT_ID) or [])
+    kw = dict(find_all=True, idVendor=VENDOR_ID, idProduct=PRODUCT_ID)
+    if backend is not None:
+        kw['backend'] = backend
+    return list(finder(**kw) or [])
 
 
 def check_one_device(devices):
@@ -412,7 +439,7 @@ def main(argv=None):
     say('Shramko Goggles Link - DJI Goggles 2 / Integra path (experimental)')
     try:
         load()
-        devices = dji_devices()
+        devices = dji_devices(backend=prepare_usb_backend())
         say('DJI 2ca3:0020 devices on USB: %d' % len(devices))
         check_one_device(devices)
         ffmpeg = find_ffmpeg(args.ffmpeg)
