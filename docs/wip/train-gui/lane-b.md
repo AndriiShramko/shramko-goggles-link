@@ -84,7 +84,58 @@ Worktree `C:/dev/ggl-wt/gui-b`, branch `gui-b` from `origin/train-gui` d9f7d62.
   tests `test_gui_goggles.py` (9), `test_gui_web360_args.py` (B2), `test_gui_bridge_gate.py` (B0 5 + B3/B4):
   **44 passed**; NEG on origin/train-gui (`--files gui/goggles.py`): **NEG OK** (39 failed, 5 passed = the B0 tests,
   launcher not swapped).
-- [ ] Screens `goggles.html`, `video360.html`; spec lane B block.
+- [x] Screens `gui/ui/screens/goggles.html` (table by bus name, click = `select`, risk box + EXPERIMENTAL_NOTICE +
+  Virtual Flight hint from `devices()`, Start Goggles 2 / Integra, Stop = `home.stop`, N3 box with `n3_report.CONSENT`),
+  `video360.html` (Watch DeoVR 360 one click, YouTube 360, pasted address, field of view 70/90/110, local 360 file,
+  yaw/pitch dial polled 10/s from `goggles.pose()` + `pose` event). Spec: marked block `# --- lane B: gui modules ---`
+  = `gui.goggles` (lead decision 5(3)). Tests: screens call only contract methods (+ `home.status/stop`), no
+  `innerHTML`; spec block. GUI + contract + lane A + spec files: **94 passed**; ruff clean. Full gates.py not run.
+- Not verified: the screens were not rendered (no window started: device rule 2); the count GET against the real
+  site; DNS lookup time is not bounded by the 3 s socket timeout (the GET runs after `run_session` returned, so it
+  delays only the click's reply, never the session).
+
+### Requests for the lead
+1. **Lane A, pose event:** `stream.Events.stats` drops `stats['pose']` (`STATS_KEYS`), so nobody emits the contract
+   event `pose`. B's `pose()` reads it meanwhile from the open web360 session (`eyepiece_pc._WEB360_OPEN`, read
+   only, web360 only) and falls back to the bus's last `pose`. Ask: emit `pose` = `{yaw, pitch, roll, age_ms}` from
+   `stats['pose']`/`pose_pt` in `Events.stats`; then a local 360 file shows the pose too.
+2. **Lane A, Home:** the three key buttons of the mockup: "Watch DeoVR 360" -> `ggl.go('video360')` (or directly
+   `api.goggles.watch_web360('deovr', null)`), "Integra / experimental" -> `ggl.go('goggles')`, "Report a problem" ->
+   `ggl.go('report')`. Home's Start should pass `goggles: (await api.goggles.devices()).selected`.
+3. **Launcher, `--goggles` leaks between sessions:** `main()` sets `os.environ['SHRAMKO_GOGGLES']` and never clears
+   it; in one window process a later session without `--goggles` still targets the earlier device (read from code,
+   not run). Lane B passes the current choice every time; Home does not.
+4. **N3 in the window:** `n3_report_mode()` asks `n3_report.ASK` with builtins `input`: in the window process the
+   prompt goes to the console behind the window (console build) or raises `lost sys.stdin` (windowed build), so the
+   N3 button waits on the console. Ask: an `ask` hook (WindowHooks) answering `y`, since the window's box showed the
+   same `CONSENT`. Until then do not run G8 with the N3 button.
+5. **Site:** `record_deovr` must accept `from=goggles-app` (decision 1, site repo).
+6. **Built exe for G8 7:** the B0 build had no pywebview (`venv313-build`), so its `--gui` has no window; the Integra
+   button from the BUILT installer needs a rebuild with lane A's build env.
+7. Not done on purpose: the mockup's "Remove the receiver" card (lane A `home.uninstall`) is not on the Goggles screen.
+
+### Live checks for the lead (lane B; nothing of this was run by lane B)
+Setup as lane A's live script (`docs/wip/train-gui/lane-a.md`), from `C:/dev/ggl-wt/gui-b`:
+`SHRAMKO_FFMPEG=C:\Users\andri\bin\ffmpeg.exe C:/dev/ggl-wt/venv313/Scripts/python.exe -X utf8 shramko_goggles_link.py --gui`.
+Log = newest `%LOCALAPPDATA%\ShramkoGogglesLink\logs\run-*.log`. After each: lane A step 4 state read (Enforcing,
+`/vendor` ro, `pidof eyepiece_bridge` empty).
+- **L1 Goggles 3, Watch DeoVR 360 (G8 5).** One Goggles 3 on USB, Chrome or Edge installed. 360 video screen ->
+  "Watch DeoVR 360" once. Window: Starting -> Waiting -> "The goggles are showing your screen"; the yaw/pitch numbers
+  and the dial move when the goggles turn, `pose age` under ~100 ms. Log: `Service mode is on`, `Receiver is
+  running`, `picture confirmed`, then `web360:` lines up to `head tracking on`; no `Traceback`. Stand camera: DeoVR
+  page in the goggles, the 360 view turns when the goggles turn. Site: one hit `/go/deovr?from=goggles-app&v=1.5.0`
+  (count +1 once the site accepts `goggles-app`). Stop -> log `window stop: dead-man stop request sent`, the browser
+  window is gone, the display mode is back; camera: goggles' own screen.
+- **L2 Goggles 3 + Integra, the table (G8 6).** Both on USB, nothing started. Goggles screen: two rows,
+  `Goggles3-<serial>` DJI Goggles 3 / supported / receiver and `e3t-5VPDKCA00399NQ` DJI Goggles 2 / Goggles Integra /
+  experimental / bridge. Clicking rows changes only "Next start uses"; no new `run-*.log`, no `Service mode` line.
+- **L3 Integra, risk box -> picture (G8 7).** Integra on, More > DJI Virtual Flight open (Goggles 3 may stay on USB).
+  Box unticked: the button is disabled; with `SHRAMKO_GUI_HOST=browser`, `curl -s -X POST -d "{\"args\":[false]}"
+  <printed URL>api/goggles/start_bridge` -> `risk_not_accepted`, no new log. Tick the box, press "Start Goggles 2 /
+  Integra". Log: `bridge path: on (--experimental-bridge)`, `bridge path: device e3t-5VPDKCA00399NQ (...) code None
+  verdict not_zv902 -> bridge`, `READY: the first frame was sent to the goggles`; with both on USB the run's options
+  carry `--goggles e3t-5VPDKCA00399NQ` and the Goggles 3 gets no `Service mode` line. Camera: the PC screen in the
+  Integra. Stop -> the stream ends, log has no `Traceback`; camera: Virtual Flight screen without our picture.
 
 Not changed on purpose: `refuse_service_mode` (an Integra that answers the identity request after PnP said
 'unknown'): `dispatch` keeps such a device on the receiver path even with the flag, so pointing it at
@@ -94,3 +145,6 @@ Not changed on purpose: `refuse_service_mode` (an Integra that answers the ident
 - B0 (lane B worker 1): most turns went to finding that B0's code was already on train-gui (39708ec) and that the
   real Integra's bus name has no model (`e3t-<serial>`), which forced a second text pass and rebuild. Cheaper: the
   lane plan should say "B0 code landed in t4-c b3; left = build + selfcheck + text" and quote the real bus name.
+- B1–B4 (lane B worker 2, ~40 replies): most turns went to finding where the pose lives (lane A drops
+  `stats['pose']`) and the N3 `input` prompt, and one test append through a heredoc that broke `\n`. Cheaper: the
+  lane plan naming "who emits `pose`" and "which launcher prompts exist in the window", and Edit for appends.

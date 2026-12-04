@@ -1,0 +1,138 @@
+<style>
+  #scr-goggles h1{font-size:24px;margin:0 0 4px}
+  #scr-goggles .sub{color:var(--muted);margin:0 0 20px}
+  #scr-goggles .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:var(--gap)}
+  #scr-goggles h3{margin:0 0 12px;font-size:14px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted)}
+  #scr-goggles table{width:100%;border-collapse:collapse;font-size:14px}
+  #scr-goggles th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
+  #scr-goggles td{padding:9px 8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+  #scr-goggles tbody tr{cursor:pointer}
+  #scr-goggles tbody tr:hover{background:var(--panel2)}
+  #scr-goggles tbody tr.sel{background:var(--panel2);box-shadow:inset 3px 0 0 var(--accent)}
+  #scr-goggles .tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;background:var(--chip)}
+  #scr-goggles .tag.ok{color:var(--good)} #scr-goggles .tag.exp{color:var(--warn)} #scr-goggles .tag.no{color:var(--bad)}
+  #scr-goggles .warnbox{border:1px solid #5a4a20;background:#231e12;color:#f5dc9a;border-radius:10px;padding:12px 14px;
+    margin-bottom:12px;white-space:pre-wrap;font-size:13px}
+  #scr-goggles .checkbox{display:flex;gap:10px;align-items:flex-start;margin:10px 0;cursor:pointer}
+  #scr-goggles .checkbox input{margin-top:4px}
+  #scr-goggles .note{color:var(--muted);font-size:13px;white-space:pre-wrap}
+  #scr-goggles .btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--txt);
+    border-radius:10px;padding:10px 16px;cursor:pointer;font:inherit}
+  #scr-goggles .btn:hover{border-color:var(--accent)}
+  #scr-goggles .btn.primary{background:var(--accent2);border-color:var(--accent2);color:#fff}
+  #scr-goggles .btn.danger{border-color:#5a2730;background:#241419;color:#ffb4b4}
+  #scr-goggles .btn.ghost{background:none}
+  #scr-goggles .btn[disabled]{opacity:.5;cursor:not-allowed}
+  #scr-goggles .msg{font-size:13px;margin-top:10px;min-height:1.4em;white-space:pre-wrap;color:var(--muted)}
+  #scr-goggles .msg.bad{color:var(--bad)}
+  #scr-goggles .bar{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}
+</style>
+<h1>Goggles</h1>
+<p class="sub">DJI devices on USB, by their name on the bus. Two DJI devices can share one USB id, so the name decides.
+Click a row to use that device for the next start; click it again to let the program choose.</p>
+<div class="card">
+  <table>
+    <thead><tr><th>Model</th><th>Name on USB</th><th>State</th><th>Support</th><th>Path</th></tr></thead>
+    <tbody id="gg-rows"></tbody>
+  </table>
+  <div class="bar"><button class="btn ghost" type="button" id="gg-refresh">Refresh</button><span class="note" id="gg-sel"></span></div>
+  <div class="msg" id="gg-listmsg"></div>
+</div>
+<div class="card">
+  <h3>Goggles 2 / Integra &mdash; experimental</h3>
+  <div class="warnbox" id="gg-notice">Experimental: DJI Goggles 2 / Goggles Integra path. The goggles keep their firmware; this program sends them only the Virtual Flight handshake and the picture. No head tracking on this path.</div>
+  <label class="checkbox"><input type="checkbox" id="gg-risk"><span>I understand this is experimental and I accept the risk on my own device.</span></label>
+  <div class="note" id="gg-vf">On the goggles, open More &gt; DJI Virtual Flight and leave that screen showing.</div>
+  <div class="bar">
+    <button class="btn primary" type="button" id="gg-bridge" disabled>Start Goggles 2 / Integra</button>
+    <button class="btn danger" type="button" id="gg-stop" hidden>Stop</button>
+  </div>
+  <div class="note" style="margin-top:8px">The Goggles 3 service-mode handshake is never sent to another model. One session at a time.</div>
+  <div class="msg" id="gg-msg"></div>
+</div>
+<div class="card">
+  <h3>N3 readiness report &mdash; read only</h3>
+  <div class="note" id="gg-n3text">Experimental N3 readiness report: this program opens nothing on a DJI Goggles N3 and works only when the owner has already opened adb on the goggles himself.</div>
+  <label class="checkbox"><input type="checkbox" id="gg-n3ack"><span>I opened adb on my N3 myself. Read the report.</span></label>
+  <button class="btn ghost" type="button" id="gg-n3" disabled>N3 readiness report</button>
+  <div class="msg" id="gg-n3msg"></div>
+</div>
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const sec = $('scr-goggles') || document.querySelector('[data-screen="goggles"]');
+  const RUNNING = ['starting', 'waiting', 'picture'];
+  let state = 'idle', kind = null, api = null, selected = null;
+  const SUPPORT = {receiver: ['supported', 'ok'], bridge: ['experimental', 'exp'], refused: ['not supported', 'no']};
+  function say(el, text, bad){ const m = $(el); m.textContent = text || ''; m.classList.toggle('bad', !!bad); }
+  function cell(tr, text, cls){
+    const td = document.createElement('td');
+    if (cls) { const s = document.createElement('span'); s.className = 'tag ' + cls; s.textContent = text; td.appendChild(s); }
+    else td.textContent = text;
+    tr.appendChild(td);
+  }
+  function render(r){
+    if (!r || !r.ok) { say('gg-listmsg', r && r.error && r.error.text, true); return; }
+    if (r.bridge_notice) $('gg-notice').textContent = r.bridge_notice;
+    if (r.virtual_flight) $('gg-vf').textContent = r.virtual_flight;
+    if (r.n3_consent) $('gg-n3text').textContent = r.n3_consent;
+    selected = r.selected || null;
+    const body = $('gg-rows'); body.replaceChildren();
+    r.devices.forEach(d => {
+      const tr = document.createElement('tr');
+      if (d.selected) tr.className = 'sel';
+      const sup = d.supported ? SUPPORT.receiver : (SUPPORT[d.path] || SUPPORT.refused);
+      cell(tr, d.model); cell(tr, d.bus_name || '(no name)'); cell(tr, d.state);
+      cell(tr, d.path === 'receiver' && !d.supported ? 'model read at start' : sup[0], sup[1]); cell(tr, d.path);
+      if (d.bus_name) tr.addEventListener('click', () => choose(d.selected ? '' : d.bus_name));
+      body.appendChild(tr);
+    });
+    say('gg-listmsg', r.devices.length ? '' : 'No DJI device on USB. Connect the goggles with a data cable and press Refresh.');
+    $('gg-sel').textContent = selected ? 'Next start uses: ' + selected : 'Next start: the program chooses the goggles.';
+  }
+  function refresh(){ if (api) api.goggles.devices().then(render).catch(e => say('gg-listmsg', String(e), true)); }
+  function choose(name){ api.goggles.select(name).then(r => { if (r && !r.ok) say('gg-listmsg', r.error.text, true); refresh(); }); }
+  function showState(p){
+    state = (p && p.state) || 'idle'; kind = p && p.kind;
+    const running = RUNNING.indexOf(state) >= 0;
+    $('gg-stop').hidden = !(running && kind === 'bridge') && state !== 'stopping';
+    $('gg-stop').disabled = state === 'stopping';
+    $('gg-bridge').disabled = !$('gg-risk').checked || running || state === 'stopping';
+    $('gg-n3').disabled = !$('gg-n3ack').checked || running || state === 'stopping';
+    if (running && (kind === 'bridge' || kind === 'n3_report')) say(kind === 'bridge' ? 'gg-msg' : 'gg-n3msg', p.text);
+  }
+  ggl.on('status', showState);
+  ggl.on('session_end', p => {
+    if (!p) return;
+    if (p.kind === 'bridge') say('gg-msg', p.text, !p.clean);
+    if (p.kind === 'n3_report') say('gg-n3msg', p.text, !p.clean);
+  });
+  $('gg-risk').addEventListener('change', () => showState({state: state, kind: kind}));
+  $('gg-n3ack').addEventListener('change', () => showState({state: state, kind: kind}));
+  ggl.ready.then(a => {
+    api = a;
+    refresh();
+    api.home.status().then(r => { if (r && r.ok) showState(r); });
+    $('gg-refresh').addEventListener('click', refresh);
+    $('gg-bridge').addEventListener('click', () => {
+      $('gg-bridge').disabled = true; say('gg-msg', 'Starting...');
+      api.goggles.start_bridge($('gg-risk').checked === true)
+        .then(r => { if (r && !r.ok) { say('gg-msg', r.error.text, true); showState({state: 'idle'}); } })
+        .catch(e => say('gg-msg', String(e), true));
+    });
+    $('gg-stop').addEventListener('click', () => {
+      $('gg-stop').disabled = true;
+      api.home.stop().then(r => { if (r) say('gg-msg', r.text || (r.error && r.error.text), r.ok === false || r.clean === false); });
+    });
+    $('gg-n3').addEventListener('click', () => {
+      $('gg-n3').disabled = true; say('gg-n3msg', 'Starting...');
+      api.goggles.n3_report($('gg-n3ack').checked === true)
+        .then(r => { if (r && !r.ok) { say('gg-n3msg', r.error.text, true); showState({state: 'idle'}); } })
+        .catch(e => say('gg-n3msg', String(e), true));
+    });
+    // the table follows plugging and unplugging while this screen is open (PnP list only, nothing is opened)
+    setInterval(() => { if (sec && sec.classList.contains('on')) refresh(); }, 4000);
+  });
+})();
+</script>

@@ -1,0 +1,135 @@
+<style>
+  #scr-video360 h1{font-size:24px;margin:0 0 4px}
+  #scr-video360 .sub{color:var(--muted);margin:0 0 20px}
+  #scr-video360 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:var(--gap)}
+  #scr-video360 h3{margin:0 0 12px;font-size:14px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted)}
+  #scr-video360 .row{display:flex;gap:var(--gap);flex-wrap:wrap}
+  #scr-video360 .row>.card{flex:1;min-width:250px}
+  #scr-video360 .btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--txt);
+    border-radius:10px;padding:10px 16px;cursor:pointer;font:inherit}
+  #scr-video360 .btn:hover{border-color:var(--accent)}
+  #scr-video360 .btn.primary{background:var(--accent2);border-color:var(--accent2);color:#fff}
+  #scr-video360 .btn.big{padding:16px 22px;font-size:16px;border-radius:14px;width:100%;font-weight:600}
+  #scr-video360 .btn.danger{border-color:#5a2730;background:#241419;color:#ffb4b4}
+  #scr-video360 .btn[disabled]{opacity:.5;cursor:not-allowed}
+  #scr-video360 .note{color:var(--muted);font-size:13px}
+  #scr-video360 .chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  #scr-video360 .chip{background:var(--chip);border:1px solid var(--line);color:var(--txt);border-radius:999px;
+    padding:6px 14px;cursor:pointer;font-size:13px}
+  #scr-video360 .chip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
+  #scr-video360 input[type=text]{flex:1;min-width:200px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);
+    border-radius:10px;padding:9px 12px;font:inherit}
+  #scr-video360 .msg{font-size:13px;margin-top:10px;min-height:1.4em;white-space:pre-wrap;color:var(--muted)}
+  #scr-video360 .msg.bad{color:var(--bad)}
+  #scr-video360 .pose{display:flex;gap:22px;align-items:center}
+  #scr-video360 .dial{width:110px;height:110px;border-radius:50%;border:2px solid var(--line);position:relative;flex:0 0 110px;
+    background:radial-gradient(circle,var(--panel2) 60%,transparent 61%)}
+  #scr-video360 .needle{position:absolute;left:50%;top:50%;width:3px;height:48px;background:var(--accent);border-radius:2px;
+    transform-origin:50% 100%;transform:translate(-50%,-100%) rotate(0deg)}
+  #scr-video360 .dot{position:absolute;left:50%;top:50%;width:10px;height:10px;border-radius:50%;background:var(--warn);
+    transform:translate(-50%,-50%)}
+  #scr-video360 .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+</style>
+<h1>360 video</h1>
+<p class="sub">Turn your head and the video turns with you. The head tracking comes from this program: in a plain browser the video stays flat.</p>
+<div class="card">
+  <button class="btn primary big" type="button" id="v-deovr">Watch DeoVR 360</button>
+  <div class="note" style="margin-top:8px">One click: the goggles show the screen, DeoVR opens in our browser on the streamed monitor, and your head turns the 360 view. Stop or closing this window closes that browser too.</div>
+  <div class="chips">
+    <button class="chip" type="button" id="v-yt">YouTube 360</button>
+    <input type="text" id="v-url" placeholder="Paste a 360 address (https://...)">
+    <button class="chip" type="button" id="v-urlgo">Watch this address</button>
+  </div>
+  <div class="chips" id="v-fov"><span class="note">Field of view:</span>
+    <button class="chip on" type="button" data-fov="">70&deg; (default)</button>
+    <button class="chip" type="button" data-fov="90">90&deg;</button>
+    <button class="chip" type="button" data-fov="110">110&deg;</button>
+  </div>
+  <div class="chips"><button class="btn danger" type="button" id="v-stop" hidden>Stop</button></div>
+  <div class="msg" id="v-msg"></div>
+</div>
+<div class="row">
+  <div class="card">
+    <h3>Your own 360 file</h3>
+    <div class="chips" style="margin-top:0"><input type="text" id="v-path" placeholder="Path of an equirectangular .mp4"></div>
+    <div class="chips"><button class="btn" type="button" id="v-play">Play local 360</button></div>
+    <div class="note" style="margin-top:8px">Equirectangular video file, played by the program itself.</div>
+    <div class="msg" id="v-playmsg"></div>
+  </div>
+  <div class="card">
+    <h3>Head tracking (live)</h3>
+    <div class="pose">
+      <div class="dial"><div class="needle" id="v-needle"></div><div class="dot" id="v-dot"></div></div>
+      <div>
+        <div class="note">yaw</div><div class="big" id="v-yaw">&ndash;</div>
+        <div class="note" style="margin-top:8px">pitch</div><div class="big" id="v-pitch">&ndash;</div>
+        <div class="note" style="margin-top:8px" id="v-age"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const sec = $('scr-video360') || document.querySelector('[data-screen="video360"]');
+  const RUNNING = ['starting', 'waiting', 'picture'];
+  const MINE = ['web360', 'play360'];
+  let state = 'idle', kind = null, api = null, fov = null, asking = false;
+  function say(el, text, bad){ const m = $(el); m.textContent = text || ''; m.classList.toggle('bad', !!bad); }
+  function deg(v){ const n = Math.round(Number(v)); return (n >= 0 ? '+' : '') + n + '°'; }
+  function showPose(p){
+    if (!p || p.yaw == null) return;
+    $('v-yaw').textContent = deg(p.yaw); $('v-pitch').textContent = deg(p.pitch);
+    $('v-needle').style.transform = 'translate(-50%,-100%) rotate(' + Number(p.yaw) + 'deg)';
+    const y = Math.max(-45, Math.min(45, -Number(p.pitch))) / 45 * 40;
+    $('v-dot').style.transform = 'translate(-50%,calc(-50% + ' + y + 'px))';
+    $('v-age').textContent = p.age_ms == null ? '' : 'pose age ' + Math.round(p.age_ms) + ' ms';
+  }
+  function clearPose(){ $('v-yaw').textContent = '–'; $('v-pitch').textContent = '–'; $('v-age').textContent = ''; }
+  function showState(p){
+    state = (p && p.state) || 'idle'; kind = p && p.kind;
+    const running = RUNNING.indexOf(state) >= 0;
+    ['v-deovr', 'v-yt', 'v-urlgo', 'v-play'].forEach(id => { $(id).disabled = running || state === 'stopping'; });
+    $('v-stop').hidden = !(running && MINE.indexOf(kind) >= 0) && state !== 'stopping';
+    $('v-stop').disabled = state === 'stopping';
+    if (running && MINE.indexOf(kind) >= 0) say(kind === 'web360' ? 'v-msg' : 'v-playmsg', p.text);
+    if (!running) clearPose();
+  }
+  function started(el){
+    return r => { if (r && !r.ok) { say(el, r.error && r.error.text, true); showState({state: 'idle'}); } };
+  }
+  function watch(target){
+    say('v-msg', 'Starting...');
+    api.goggles.watch_web360(target, fov).then(started('v-msg')).catch(e => say('v-msg', String(e), true));
+  }
+  ggl.on('status', showState);
+  ggl.on('pose', showPose);
+  ggl.on('session_end', p => { if (p && MINE.indexOf(p.kind) >= 0) say(p.kind === 'web360' ? 'v-msg' : 'v-playmsg', p.text, !p.clean); });
+  document.querySelectorAll('#v-fov [data-fov]').forEach(b => b.addEventListener('click', () => {
+    fov = b.dataset.fov ? Number(b.dataset.fov) : null;
+    document.querySelectorAll('#v-fov [data-fov]').forEach(x => x.classList.toggle('on', x === b));
+  }));
+  ggl.ready.then(a => {
+    api = a;
+    api.home.status().then(r => { if (r && r.ok) showState(r); });
+    $('v-deovr').addEventListener('click', () => watch('deovr'));
+    $('v-yt').addEventListener('click', () => watch('youtube'));
+    $('v-urlgo').addEventListener('click', () => watch($('v-url').value));
+    $('v-play').addEventListener('click', () => {
+      say('v-playmsg', 'Starting...');
+      api.goggles.play360($('v-path').value).then(started('v-playmsg')).catch(e => say('v-playmsg', String(e), true));
+    });
+    $('v-stop').addEventListener('click', () => {
+      $('v-stop').disabled = true;
+      api.home.stop().then(r => { if (r) say('v-msg', r.text || (r.error && r.error.text), r.ok === false || r.clean === false); });
+    });
+    // live yaw/pitch: the sender's stats['pose'] of the running 360 session, ten times a second while visible
+    setInterval(() => {
+      if (asking || !sec || !sec.classList.contains('on') || state !== 'picture' || MINE.indexOf(kind) < 0) return;
+      asking = true;
+      api.goggles.pose().then(r => { if (r && r.ok) showPose(r); }).finally(() => { asking = false; });
+    }, 100);
+  });
+})();
+</script>

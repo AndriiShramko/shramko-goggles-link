@@ -181,3 +181,31 @@ def test_devices_carry_the_notices_byte_for_byte():
     assert res['bridge_notice'] == bridge_goggles2.EXPERIMENTAL_NOTICE
     assert res['virtual_flight'] == bridge_goggles2.VIRTUAL_FLIGHT_HINT
     assert res['n3_consent'] == n3_report.CONSENT
+
+
+# -- the spec block and the two screens ---------------------------------------------------------------------
+
+def test_spec_lists_gui_goggles_in_lane_bs_marked_block(tmp_path):
+    from pathlib import Path
+
+    from test_spec_hiddenimports import _spec_hiddenimports
+    assert 'gui.goggles' in set(_spec_hiddenimports(tmp_path))
+    spec = (Path(__file__).resolve().parents[1] / 'packaging' / 'ShramkoGogglesLink-Setup.spec').read_text(encoding='utf-8')
+    block = spec.split('# --- lane B: gui modules ---\n', 1)[1].split('# --- end lane B ---', 1)[0]
+    assert block == "hiddenimports += ['gui.goggles']\n"
+
+
+@pytest.mark.parametrize('screen', ['goggles', 'video360'])
+def test_screens_call_only_contract_methods_and_never_inject_markup(screen):
+    import re
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'screens' / (screen + '.html')).read_text(encoding='utf-8')
+    called = set(re.findall(r'api\.(\w+)\.(\w+)\(', html))
+    allowed = {('goggles', m) for m in js.public_methods(js.GogglesApi)} | {('home', 'status'), ('home', 'stop')}
+    assert called and called <= allowed
+    assert 'innerHTML' not in html                       # bus names and texts from Python go in as textContent only
+    assert '#scr-%s ' % screen in html and 'ggl.on(' in html
+    if screen == 'goggles':
+        assert "start_bridge($('gg-risk').checked === true)" in html and "n3_report($('gg-n3ack').checked === true)" in html
+    else:
+        assert "watch('deovr')" in html and 'api.goggles.pose()' in html
