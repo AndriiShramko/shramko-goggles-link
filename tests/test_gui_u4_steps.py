@@ -138,7 +138,8 @@ def test_goggles_on_usb_reads_only_the_pnp_listing(monkeypatch):
     monkeypatch.setattr(winpnp, 'list_goggles', lambda: [])
     assert home.goggles_on_usb() == ('nogoggles', home.NOGOGGLES_TEXT, None)
     monkeypatch.setattr(winpnp, 'list_goggles', lambda: [{'mi': None, 'bus_name': 'Goggles3-1234'}])
-    assert home.goggles_on_usb() == ('ready', 'Goggles3 connected.', 'Goggles3')
+    model = device_profiles.lookup('zv902').name
+    assert home.goggles_on_usb() == ('ready', home.READY_TEXT % model, model)
 
     def two():
         raise device_profiles.TwoGoggles(['Goggles3-1', 'Goggles3-2'])

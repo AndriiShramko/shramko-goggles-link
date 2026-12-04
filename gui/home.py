@@ -38,7 +38,9 @@ def goggles_on_usb():
         return 'ready', TWO_TEXT, None
     if not nodes:
         return 'nogoggles', NOGOGGLES_TEXT, None
-    name = winpnp.goggles_name(nodes) or 'DJI goggles'
+    bus = winpnp.goggles_name(nodes)
+    code = device_profiles.classify_usb(bus, {})[0] if bus else None
+    name = device_profiles.lookup(code).name if code else (bus or 'DJI goggles')   # the model name ('DJI Goggles 3')
     return 'ready', READY_TEXT % name, name
 
 

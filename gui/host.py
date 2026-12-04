@@ -38,6 +38,13 @@ FIRST_POLL_S = 120.0                   # fallback: no page ever polled (never op
 POLL_S = 25.0                          # one long poll waits at most this long
 DRAIN_S = 1.0                          # window close: events already queued reach the page within this
 WINDOW_SIZE = (1100, 760)
+# U1 (plan section 13): the app icon from packaging/icon, in the source tree or in the bundle (the spec's lane A
+# datas block puts it at the same relative path). Served by the http host at these names (the fallback's favicon,
+# and a logo the shell may use); /favicon.ico at the server root too, since browsers ask there without the token.
+ICON_DIR = ('packaging', 'icon')
+ICON_FILES = {'favicon.ico': ('shramko-goggles-link.ico', 'image/x-icon'),
+              'shramko-goggles-link.png': ('shramko-goggles-link.png', 'image/png')}   # the shell's logo (3b)
+APP_ID = 'Shramko.GogglesLink'         # from source only: the taskbar shows our icon, not python.exe's group
 TYPES = {'.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript',
          '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon'}
 
@@ -181,6 +188,32 @@ def inject_shim(body, shim):
     return (text[:off] + shim + '\n' + text[off:]).encode('utf-8')
 
 
+def icon_file(name='shramko-goggles-link.ico'):
+    """U1: the icon file from the frozen bundle (sys._MEIPASS) or the source tree, or None."""
+    bases = [Path(__file__).resolve().parent.parent]
+    mei = getattr(sys, '_MEIPASS', None)
+    if mei:
+        bases.insert(0, Path(mei))
+    for base in bases:
+        p = base.joinpath(*ICON_DIR, name)
+        if p.is_file():
+            return p
+    return None
+
+
+def set_app_id(frozen=None):
+    """U1, from source: an own AppUserModelID, so the taskbar button shows the window's icon instead of grouping
+    under python.exe. The built exe keeps the default (its pinned / Start-menu shortcut groups with it)."""
+    frozen = getattr(sys, 'frozen', False) if frozen is None else frozen
+    if frozen or os.name != 'nt':
+        return False
+    try:
+        import ctypes
+        return ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID) == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def api_methods():
     """{namespace: [method]} JS may call in the fallback: exactly the contract's names (no `closing`)."""
     out = {ns: sorted(js.public_methods(cls)) for ns, cls in js.NAMESPACES.items()}
@@ -307,10 +340,22 @@ class UiServer:
                     return None
                 return path[len(srv.base):]
 
+            def _icon(self, name):
+                fname, ctype = ICON_FILES[name]
+                p = icon_file(fname)
+                if p is None:
+                    return self._send(404, b'not found')
+                return self._send(200, p.read_bytes(), ctype)
+
             def do_GET(self):
+                if (self.path.split('?', 1)[0] == '/favicon.ico'
+                        and self.headers.get('Host', '') in srv.allowed_hosts()):
+                    return self._icon('favicon.ico')      # U1: the browser's own request, without the token
                 rel = self._rel()
                 if rel is None:
                     return self._send(403, b'forbidden')
+                if rel in ICON_FILES:
+                    return self._icon(rel)
                 if srv.api is not None and rel == 'events':
                     srv.last_poll, srv.polls = time.monotonic(), srv.polls + 1
                     q = self.path.partition('?')[2]
@@ -503,9 +548,13 @@ def run_window(program, server):
     w = webview.create_window('Shramko Goggles Link', server.url, js_api=program.desktop,
                               width=WINDOW_SIZE[0], height=WINDOW_SIZE[1], background_color='#0e1116')
     program.window = w
-    program.bus.sinks.append(WindowSink(w))
+    sink = WindowSink(w)
+    program.bus.sinks.append(sink)
     w.events.closing += program.on_closing
-    webview.start(private_mode=True)
+    w.events.closed += lambda: sink.close(0)      # K3: a window gone any other way gets no more pushes
+    set_app_id()
+    icon = icon_file()
+    webview.start(private_mode=True, icon=str(icon) if icon else None)   # U1: title bar + taskbar (WinForms)
 
 
 def run_browser(program, server):

@@ -10,7 +10,6 @@ S12 pose event, N3 question through the window hook, SHRAMKO_GOGGLES per session
     chosen device, one log per session, report_build(argv=...).
 No stream, no USB, no adb, no goggles.
 """
-import json
 import logging
 import os
 import sys
@@ -334,13 +333,9 @@ def test_s12_3_goggles_env_is_cleared_around_every_session(launcher,monkeypatch)
     assert seen_env == [None] and 'SHRAMKO_GOGGLES' not in os.environ
 
 
-def test_s12_4_home_has_the_three_key_buttons_and_starts_on_the_chosen_device():
-    page = (ROOT / 'gui' / 'ui' / 'screens' / 'home.html').read_text(encoding='utf-8')
-    screens = {s['id'] for s in json.loads((ROOT / 'gui' / 'ui' / 'manifest.json').read_text(encoding='utf-8'))['screens']}
-    for nav in ('video360', 'goggles', 'report'):
-        assert 'class="kb" type="button" data-nav="%s"' % nav in page and nav in screens
-    assert 'api.goggles.devices()' in page and 'r.selected' in page
-    assert 'api.home.start({preset: preset || null, goggles: g})' in page
+def test_s12_4_home_start_takes_the_chosen_device():
+    # home.html is stage 3b's (lead 25): its key buttons and the Goggles-table device are tested there
+    # (tests/test_gui_ui_rules.py on gui-a-ui); lane A keeps the API side.
     from gui import home
     assert home.start_options({'goggles': 'USB#1'}) == ['--goggles', 'USB#1']
 

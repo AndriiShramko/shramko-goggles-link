@@ -62,6 +62,13 @@ STEPS = {                     # step_id: (state, step_n, steps_total, plain word
     'selinux': ('stopping', 3, 3, 'Returning the goggles to their own state'),
 }
 STOP_STEPS = ('request', 'receiver', 'selinux')
+# The calm line stage 3b's progress block shows once a step runs longer than its usual time (its default 20 s; no
+# per-step `usual_s` is sent: none was measured). Owner's U4 words for the start; the stop's from STOP_LATE_TEXT.
+FIRST_START_HINT = 'The first start can take up to ~40 s.'
+STOP_HINT = 'If this takes long, the goggles return to their own state by themselves within about 20 s.'
+STEP_HINT = {'looking': 'Switch the goggles on and connect them to this PC with a USB cable.',
+             'service': FIRST_START_HINT, 'install': FIRST_START_HINT, 'picture': FIRST_START_HINT,
+             'request': STOP_HINT, 'receiver': STOP_HINT, 'selinux': STOP_HINT}
 # The launcher's own milestone lines (say() / log_only(), leading spaces stripped) that begin a step. The other
 # steps come from the hooks: looking = instance guard, service = stream_rounds begins (reach_service_mode),
 # confirmed = on_picture, request / receiver = the window's stop (S1 steps 1 and 2).
@@ -143,8 +150,11 @@ class Events:
             if step_id == self.step_id or (self.step_id in STOP_STEPS and step_id not in STOP_STEPS):
                 return
             self.step_id, self.since = step_id, round(time.monotonic(), 3)
-            self._emit('status', {'state': state, 'kind': self.kind, 'text': STATE_TEXT[state], 'step': words,
-                                  'step_id': step_id, 'step_n': n, 'steps_total': total, 'since': self.since})
+            payload = {'state': state, 'kind': self.kind, 'text': STATE_TEXT[state], 'step': words,
+                       'step_id': step_id, 'step_n': n, 'steps_total': total, 'since': self.since, 'now': self.since}
+            if step_id in STEP_HINT:
+                payload['hint'] = STEP_HINT[step_id]
+            self._emit('status', payload)
 
     def line(self, text):
         """A line of the session's run log (LineTap): a launcher milestone begins its step. Never raises."""

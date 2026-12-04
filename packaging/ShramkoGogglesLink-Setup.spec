@@ -120,6 +120,12 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# --- lane A: gui datas ---
+# U1: the app icon for the window (title bar, taskbar) and the page (favicon, logo); gui/host.py icon_file() reads it
+# at this same relative path in the bundle.
+a.datas += [(os.path.join('packaging', 'icon', _n), os.path.join(ROOT, 'packaging', 'icon', _n), 'DATA')
+            for _n in ('shramko-goggles-link.ico', 'shramko-goggles-link.png')]
+# --- end lane A ---
 pyz = PYZ(a.pure)
 
 exe = EXE(

@@ -23,25 +23,9 @@
     padding:6px 14px;cursor:pointer;font-size:13px}
   #scr-home .chip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
   #scr-home h2{font-size:14px;color:var(--muted);font-weight:600;margin:0 0 12px;text-transform:uppercase;letter-spacing:.04em}
-  #scr-home .keybtns{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--gap);margin-bottom:var(--gap)}
-  #scr-home .kb{display:flex;flex-direction:column;gap:6px;align-items:flex-start;text-align:left;cursor:pointer;
-    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;color:var(--txt);font:inherit}
-  #scr-home .kb:hover{border-color:var(--accent)}
-  #scr-home .kb .ic{font-size:22px}
-  #scr-home .kb .t{font-size:16px;font-weight:700}
-  #scr-home .kb .d{font-size:12px;color:var(--muted)}
-  @media(max-width:720px){#scr-home .keybtns{grid-template-columns:1fr}}
 </style>
 <h1>Shramko Goggles Link</h1>
 <p class="sub">Your PC screen in the DJI Goggles 3.</p>
-<div class="keybtns">
-  <button class="kb" type="button" data-nav="video360"><span class="ic">360&deg;</span>
-    <span class="t">Watch DeoVR 360</span><span class="d">Open a 360 video with head tracking in the goggles</span></button>
-  <button class="kb" type="button" data-nav="goggles"><span class="ic">&#9881;</span>
-    <span class="t">Integra / experimental</span><span class="d">Goggles 2 &amp; Integra bridge &mdash; opt in, at your own risk</span></button>
-  <button class="kb" type="button" data-nav="report"><span class="ic">&#9993;</span>
-    <span class="t">Report a problem</span><span class="d">Send a bug or an idea straight to the developer</span></button>
-</div>
 <div class="card">
   <div class="row">
     <button class="go" id="home-go" type="button">Start</button>
@@ -111,30 +95,22 @@
   ggl.on('status', showState);
   ggl.on('stats', showStats);
   ggl.on('health', showHealth);
-  function clearStats(){ ['hs-shown', 'hs-dropped', 'hs-lat', 'hs-fps', 'hs-dec', 'hs-temp', 'hs-bat'].forEach(i => { $(i).textContent = '–'; }); }
   ggl.on('picture', p => { if (p) $('hs-shown').textContent = fmt(p.shown); });
-  // The state line already shows the end text; the message line only adds a problem (no "Stopped" twice).
-  ggl.on('session_end', p => { clearStats(); say(p && !p.clean ? p.text : '', p && !p.clean); });
-  // Start uses the device chosen in the Goggles table (goggles.devices().selected), as --goggles does.
-  function chosen(api){
-    return api.goggles.devices().then(r => (r && r.ok && r.selected) || null).catch(() => null);
-  }
+  ggl.on('session_end', p => say(p && p.text, p && !p.clean));
   document.querySelectorAll('#home-presets [data-preset]').forEach(b => b.addEventListener('click', () => {
     preset = b.dataset.preset;
     document.querySelectorAll('#home-presets [data-preset]').forEach(x => x.classList.toggle('on', x === b));
   }));
   ggl.ready.then(api => {
-    // the sidebar's status line and Home agree from the first paint (the shell's pill listens to 'status')
-    api.home.status().then(r => { if (r && r.ok) ggl.emit('status', {state: r.state, kind: r.kind, text: r.text}); });
+    api.home.status().then(r => { if (r && r.ok) showState(r); });
     api.home.stats().then(r => { if (r && r.ok) showStats(r.stats); });
     $('home-go').addEventListener('click', () => {
       const go = $('home-go'); go.disabled = true; say('');
       const running = RUNNING.indexOf(state) >= 0;
-      const call = running ? api.home.stop()
-        : chosen(api).then(g => api.home.start({preset: preset || null, goggles: g}));
+      const call = running ? api.home.stop() : api.home.start({preset: preset || null});
       call.then(r => {
         if (r && !r.ok) { say(r.error && r.error.text, true); if (!running) showState({state: 'idle', text: 'Ready.'}); }
-        else if (r && running && !r.clean) say(r.text, true);
+        else if (r && running) say(r.text, !r.clean);
       }).catch(e => say(String(e), true)).finally(() => { if (state !== 'stopping') go.disabled = false; });
     });
   });

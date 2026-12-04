@@ -200,6 +200,37 @@ The "revert" worker 3 saw was 3a: it found home.html modified (stage 3b's file s
   session lock: never after a Start's `starting`). `home.status()` adds the step keys, `device` and `now`.
   Tests `tests/test_gui_u4_steps.py` (7), incl. the REAL `main()` with milestone lines: steps in order
   starting..confirmed, request, receiver, selinux, then idle; log bytes unchanged; streams and `LOG['fh']` restored.
+- [x] **Lead 25 message (after 3b landed: 6f2feac a28a6f4 4158966).** (1) `gui/ui/screens/home.html` back to
+  bd261bc in gui-a (the merge takes 3b's); worker 3's home.html test cut to the API side
+  (`test_s12_4_home_start_takes_the_chosen_device`). (2) The logo `shramko-goggles-link.png` is served next to the
+  shell under the token. (3) Names matched to 3b's shell: `step`, `step_n`, `steps_total`, `since`, plus `now`
+  (= since in the event; `home.status()` gives the current clock) and `hint` per step; `device` = the model name
+  (`device_profiles` from the bus name, e.g. "DJI Goggles 3"); state `nogoggles` / `ready` sent directly. No
+  `usual_s`: no step time was measured, the shell's default 20 s applies.
+- [x] **6. U1 icon.** `host.icon_file()` (bundle `sys._MEIPASS` first, then the source tree, both
+  `packaging/icon/`); `run_window`: `webview.start(icon=...)` (pywebview 6.2.1 WinForms sets `Form.Icon` from it,
+  read in `webview/platforms/winforms.py`), from source also `SetCurrentProcessExplicitAppUserModelID` so the
+  taskbar button is not python.exe's group (not in the built exe: its shortcuts keep grouping with it); the window's
+  `closed` event closes the sink (K3). Http host (window and fallback): `<token>/favicon.ico`, `/favicon.ico` at the
+  root (local Host only), `<token>/shramko-goggles-link.png`. Spec: new marked block `# --- lane A: gui datas ---`
+  right after `Analysis(...)` (`a.datas +=` both files at `packaging/icon/`), nothing else in the spec changed.
+  Tests `tests/test_gui_u1_icon.py` (5), **NEG on bd261bc (gui/host.py): `NEG OK`** (5 failed).
+- Checks run (venv313): all `tests/test_gui_*.py` + deadman (3 files) + keepalive_progress + deploy_callers_keepalive
+  + spec_hiddenimports + bridge_bundle: **220 passed** (28 s); ruff on gui/, tests/test_gui_*, launcher, deadman:
+  clean. Full gates.py not run (lead). No launcher, window, adb or USB was started.
+- Not verified (no live run, rule 2; no window started): the real title-bar / taskbar icon (from source and the
+  built exe); the WebView2 `closed` handler signature on a real window; `winpnp.list_goggles` every 2 s on a real
+  PC (cost and result); the milestone lines on a real run (the tap was tested with the real `main()` and fakes).
+- **Live steps for G8 (lead)**, in addition to "Re-check after stage 3" 5-8 below:
+  K1. Window session of 5 min: Start, picture, no click for 5 min, Stop. Watchdog log
+  (`/data/local/tmp/natartos_watchdog.log`) ends this session with `the PC asked to stop`, NOT `no keep-alive`;
+  the run log has stats lines through the 5 min. Same with a window close instead of Stop.
+  U4. Grab Home while starting: the step words change looking -> service mode -> installing -> starting the picture
+  -> picture, the seconds count, step n of 5; on Stop: asking -> stopping the receiver -> returning (3 steps).
+  U3. Before Start: goggles unplugged = `nogoggles` line within ~2 s; plugged (stock mode) = `ready` with "DJI
+  Goggles 3"; while a session runs the device check reads nothing (no `ggl-devices` effect on the stream).
+  U1. Title bar and taskbar show our icon from source (`python ... --gui`) and from the pywebview build; fallback tab
+  shows the favicon.
 
 ### For lanes B and C
 - Constructor: `class GogglesApi` / `class ReportApi` in `gui/goggles.py` / `gui/report.py`:
@@ -233,8 +264,9 @@ The "revert" worker 3 saw was 3a: it found home.html modified (stage 3b's file s
   | request | stopping | 1/3 | Asking the goggles to stop |
   | receiver | stopping | 2/3 | Stopping the receiver |
   | selinux | stopping | 3/3 | Returning the goggles to their own state |
+  Each step event also has `now` (= `since`) and `hint` (a calm line for a long step); no `usual_s` (none measured).
   End states `idle` / `ended` / `error` carry no step. A lost cable goes back to `looking`. Before any session (and
-  after a Stop) Home gets `{'state': 'nogoggles'|'ready', 'kind': None, 'text': ..., 'device': 'Goggles3'|None}`
+  after a Stop) Home gets `{'state': 'nogoggles'|'ready', 'kind': None, 'text': ..., 'device': 'DJI Goggles 3'|None}`
   from the device check (every 2 s while idle; `ended` / `error` stay until the next Start). Two goggles = `ready`
   with `device` None and the text "choose one on the Goggles screen".
 
