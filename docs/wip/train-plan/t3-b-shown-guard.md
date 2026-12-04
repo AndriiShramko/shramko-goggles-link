@@ -142,7 +142,7 @@ right first line and the old "could not encode" second line; safe, wording fixed
    KeyboardInterrupt, `player quit`, `probe done`, `--frames`.
 7. RECOVERED: guard armed again; a second stop -> `PictureStopped` at once; other ends are handled as before.
 8. Keep-alive (`deadman.ShownProgress`): from a `picture stopped:` line (False) to `picture back:` (True) only
-   `shown` growth is progress; other lines (restart reasons, paused, malformed) are False. Launcher lines: R-b1 part 3.
+   `shown` growth is progress; other lines (restart reasons, paused, malformed) are False. Launcher lines: R-b1 part 2, item 4.
 9. Deviation from the lead's spec, item 2: "an unshown frame sent at least 1 s ago" alone is always the first unshown
    frame itself; the lower bound (not older than `SHOWN_STALL_S`) keeps r1 test e green; allowance `min(1 s, window/2)`.
 10. Tests: `tests/test_shown_guard_states.py` (24 rows `_stream_one` with a scripted session + 3 rows real session).

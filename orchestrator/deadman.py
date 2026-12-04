@@ -194,7 +194,7 @@ def reset_stats_progress():
 
 
 def in_picture_retry():
-    """t3-b r2: True while the sender is in RETRY (see stats_progress); R-b1 part 3 uses it for other lines."""
+    """t3-b r2: True while the sender is in RETRY (see stats_progress); R-b1 part 2 item 4 uses it for other lines."""
     return _SHOWN.retry
 
 
