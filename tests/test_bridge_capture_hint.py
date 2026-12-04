@@ -51,10 +51,11 @@ def run_with_capture_end(tmp_path, encoder_log, capture):
     return str(info.value)
 
 
-def test_real_nvenc_refusal_with_default_capture_says_try_ddagrab(tmp_path):
+def test_real_nvenc_refusal_with_gfxcapture_says_try_ddagrab(tmp_path):
+    # t4-c r2 R2: the bridge default is ddagrab now; gfxcapture comes only from --capture=gfxcapture
     log = tmp_path / 'bridge-20261203-121155.encoder-1.log'
     shutil.copyfile(FIXTURE, log)
-    text = run_with_capture_end(tmp_path, log, None)
+    text = run_with_capture_end(tmp_path, log, 'gfxcapture')
     assert text.startswith('Capture ended. See %s' % log)
     assert 'did not accept the frames of this capture method (gfxcapture)' in text
     assert 'laptops with two graphics cards' in text

@@ -139,8 +139,26 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
   `7400ed3`: 9 failed (fr/de/ru texts direct and as a cause, libusb0 code, winerror 170, control_opener -> BusyClaim),
   5 guards passed (libusb1 code, errno, three "not busy" texts). Not verified: the libusb0 return code of a busy
   claim (its source maps unknown Windows errors to EIO, from memory, not read here); live on a non-English Windows.
-- [ ] R2 capture restarts on a still desktop
-- [ ] Minors: "Stopped" line after `--bridge-seconds`; summary over all sessions
+- [x] R2 capture restarts on a still desktop. Cause (read in goggles-bridge f153064 `engine.py`, clone
+  `U:/Temp/goggles-video/untrusted/goggles-bridge`, data only): with NVENC upstream defaults to `gfxcapture`, whose
+  pacing filter (`select` + `setpts=N/(fps*TB)`) emits nothing on a still screen; after `SILENT_SECONDS = 5` the
+  engine stops and starts ffmpeg and emits `capture_restart`; the next frame emits `streaming`, which our Reporter
+  printed as "The picture is back." (11 times in 60 s in Canaill51's step 4). The lead's guess is confirmed by the
+  upstream comment "FFmpeg 9.0 sends no pictures on a still screen". Fix (bridge path only, `bridge_goggles2.py`):
+  `make_settings` asks for `DEFAULT_CAPTURE = 'ddagrab'` unless `--capture` is given (live evidence: Canaill51
+  3,122 frames / 60 s, no restart; our Integra laptop 1,246.9 s); explicit `--capture=gfxcapture` still restarts
+  (upstream engine, not changed), `on_capture_restart` counts it, says `STILL_SCREEN_TEXT` once and the next
+  `streaming` stays silent. `test_bridge_capture_hint` default-capture test now passes `--capture=gfxcapture`.
+  Launcher and Goggles 3 files untouched (`git diff 7400ed3 -- shramko_goggles_link.py` empty).
+- [x] Minors: `SECONDS_STOP_TEXT` after a run ended by `--bridge-seconds` (not after a window close or a refusal);
+  `on_session_ended` adds frames and bytes of every session. Not fixed (not cheap or not ours): fps below target
+  with ddagrab (encoder side); defaults 100 fps / 32 Mbps above the test cap; start banner "Works with DJI Goggles 3"
+  in bridge mode; libusb0 texts shown as raw bytes in the "USB link ended" line; simulator RIFF size 0;
+  `test_watchdog_cgroup` picked by `-k bridge` on his PC.
+  `tests/test_bridge_still_screen.py` 6 + capture hint 5: 11 passed; NEG on `7400ed3`: 4 failed (default ddagrab,
+  no "picture is back" on restarts, Stopped line, summary sum), 2 guards + 5 hint tests passed.
+  `tests/test_bridge_*.py`: 200 passed, 5 skipped; ruff clean. Not verified live: ddagrab as the default on
+  Goggles 2 (itamarbeer ran gfxcapture), AMD/Intel, the still-screen text on goggles.
 
 Order of stages: S1, S2, S3, S5, S4, S6 (one file, no parallel edits of `orchestrator/bridge_goggles2.py`).
 

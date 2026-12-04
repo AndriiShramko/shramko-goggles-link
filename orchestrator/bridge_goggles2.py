@@ -91,6 +91,16 @@ STOP_TEXT = '\nStopped. Nothing more is sent to the goggles.'      # Ctrl+C: wha
 BITRATE_CHOICES = (8, 10, 12, 16, 20, 24, 30, 32, 40)
 ENCODERS = {'nvenc': 'nvenc', 'h264_nvenc': 'nvenc', 'amf': 'amf', 'h264_amf': 'amf'}
 CAPTURES = ('gfxcapture', 'ddagrab')
+# t4-c r2 R2: the bridge path's default capture. goggles-bridge f153064 defaults NVENC to gfxcapture, whose pacing
+# filter (select + setpts=N/...) sends no picture while the screen is still; its engine then restarts the capture
+# after SILENT_SECONDS = 5 (engine.py, "FFmpeg 9.0 sends no pictures on a still screen"). ddagrab sends at the asked
+# rate on a still screen (live: Integra 01.09 on RTX 4070, 3,122 frames in 60 s, no restart; Integra 03.12 on a
+# hybrid laptop, 1,246.9 s), and it is the capture that works where gfxcapture + NVENC cannot open the encoder.
+DEFAULT_CAPTURE = 'ddagrab'
+STILL_SCREEN_TEXT = ('The screen is still: gfxcapture sends no picture then, so the capture restarts about every '
+                     '5 s; the goggles keep the last picture.\n  For a steady picture start with --capture=ddagrab '
+                     '(the default).')
+SECONDS_STOP_TEXT = '\nStopped after %d s (--bridge-seconds). Nothing more is sent to the goggles.'
 VALUE_OPTIONS = ('--fps', '--encoder', '--capture', '--bridge-bitrate-mbps', '--bridge-seconds')
 PROBE_FLAG = '--bridge-probe'                     # diagnostic (D16): one identity request, print the reply, exit
 BRIDGE_FLAGS = (PROBE_FLAG,)                      # bare flags of this path, accepted only with FLAG
@@ -634,6 +644,7 @@ def parse_options(argv):
 
 def make_settings(up, opts, dll, ffmpeg):
     kw = {k: v for k, v in opts.items() if k in ('fps', 'bitrate_mbps', 'capture', 'encoder') and v is not None}
+    kw.setdefault('capture', DEFAULT_CAPTURE)     # R2: not upstream's gfxcapture (restarts on a still screen)
     try:
         return up.engine.BridgeSettings(Path(dll), Path(ffmpeg), **kw)
     except ValueError as e:
@@ -741,10 +752,11 @@ class Reporter:
         self.remember_device = remember_device or (lambda name: None)
         self.clock = clock
         self.summary = dict(model=None, identity=None, frames=0, bytes=0, largest_frame=0, oversize_frames=0,
-                            guard_dropped=0, sessions=0, lost=0, errors=[])
+                            guard_dropped=0, sessions=0, lost=0, capture_restarts=0, errors=[])
         self.waiting = None               # ('virtual_flight' | 'usb' | 'other', since)
         self.stats_seen = 0
         self.ready_said = False
+        self.capture_restarting = False   # R2: the next 'streaming' follows a capture restart, not a lost picture
 
     def __call__(self, row):
         """on_event of BridgeEngine: `row` is the logged dict (event + fields)."""
@@ -804,8 +816,17 @@ class Reporter:
             self.say(READY_TEXT)
             self.say(READY_STOP)
             self.say('')
+        elif self.capture_restarting:
+            self.capture_restarting = False   # the picture never left the goggles: nothing to say
         else:
             self.say('The picture is back.')
+
+    def on_capture_restart(self, row):
+        """goggles-bridge restarted a capture that sent nothing for 5 s (gfxcapture on a still screen): said once."""
+        self.summary['capture_restarts'] += 1
+        self.capture_restarting = True
+        if self.summary['capture_restarts'] == 1:
+            self.say(STILL_SCREEN_TEXT)
 
     def on_stats(self, row):
         self.stats_seen += 1
@@ -829,8 +850,8 @@ class Reporter:
                  'written to the goggles.' % (row.get('frame_bytes') or row.get('wire_bytes'), row.get('limit')))
 
     def on_session_ended(self, row):
-        self.summary['frames'] = int(row.get('frames', 0) or 0)
-        self.summary['bytes'] = int(row.get('bytes', 0) or 0)
+        self.summary['frames'] += int(row.get('frames', 0) or 0)   # all sessions of the run, not the last one
+        self.summary['bytes'] += int(row.get('bytes', 0) or 0)
 
     def on_error(self, row):
         self.summary['errors'].append(str(row.get('message')))
@@ -1138,8 +1159,11 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     threading.Thread(target=reminders, daemon=True).start()
     ended = threading.Event()
 
+    closed = []
+
     def on_close(event):                  # m4: the engine stops (and ends its ffmpeg) before Windows ends us
         log_only('bridge path: %s: stopping the engine' % event)
+        closed.append(event)
         stop.set()
         ended.wait(CLOSE_WAIT_S)
     if console_close is None:
@@ -1147,6 +1171,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     remove_close = console_close(on_close)
     try:
         engine.run()
+        if opts['seconds'] and not closed and not factory.state['refused']:
+            say(SECONDS_STOP_TEXT % opts['seconds'])   # the run ended by --bridge-seconds: say so, as Ctrl+C does
     except KeyboardInterrupt:
         stop.set()
         say(STOP_TEXT)
