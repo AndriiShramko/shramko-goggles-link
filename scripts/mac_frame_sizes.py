@@ -50,10 +50,16 @@ CANDIDATES = {
 
 
 def ffmpeg_path():
+    """PATH / Homebrew first, else the ffmpeg of the imageio-ffmpeg wheel (no Homebrew needed)."""
     for p in (shutil.which('ffmpeg'), '/usr/local/bin/ffmpeg', '/opt/homebrew/bin/ffmpeg'):
         if p and Path(p).exists():
             return p
-    sys.exit('ffmpeg not found (brew install ffmpeg)')
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001
+        sys.exit('ffmpeg not found. Without Homebrew: ~/.local/bin/uv pip install --python %s imageio-ffmpeg'
+                 % sys.executable)
 
 
 def make_clip(ffmpeg, image, seconds, out):
@@ -64,17 +70,31 @@ def make_clip(ffmpeg, image, seconds, out):
                     '-i', str(image), '-t', str(seconds), '-vf', vf, '-c:v', 'ffv1', str(out)], check=True)
 
 
-def packets(ffmpeg, path):
-    """(size, keyframe) of every packet, read with ffprobe next to ffmpeg."""
-    ffprobe = Path(ffmpeg).with_name('ffprobe')
-    ffprobe = str(ffprobe) if ffprobe.exists() else (shutil.which('ffprobe') or sys.exit('ffprobe not found'))
-    out = subprocess.run([ffprobe, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=size,flags',
-                          '-of', 'csv=p=0', str(path)], check=True, capture_output=True, text=True).stdout
-    rows = []
-    for line in out.splitlines():
-        size, _, flags = line.partition(',')
-        if size.strip().isdigit():
-            rows.append((int(size), 'K' in flags))
+def packets(_ffmpeg, path):
+    """(size, keyframe) of every access unit of an Annex-B H.264 file, without ffprobe.
+
+    A picture starts at a slice NAL (type 1 or 5) whose first_mb_in_slice is 0 (first bit 1); the AUD /
+    SPS / PPS / SEI in front of it count with it. Several slices per picture are allowed."""
+    data = Path(path).read_bytes()
+    starts, i = [], data.find(b'\0\0\1')
+    while i != -1:
+        starts.append(i + 3)
+        i = data.find(b'\0\0\1', i + 3)
+    rows, cur, cur_start, key, pending = [], None, 0, False, None
+    for k, st in enumerate(starts):
+        nal = data[st] & 0x1F
+        begin = st - 4 if st >= 4 and data[st - 4] == 0 else st - 3
+        if nal in (9, 7, 8, 6) and pending is None:
+            pending = begin                                  # header NALs belong to the next picture
+        if nal in (1, 5) and st + 1 < len(data) and data[st + 1] & 0x80:
+            start = pending if pending is not None else begin
+            if cur is not None:
+                rows.append((start - cur_start, key))
+            cur, cur_start, key, pending = True, start, nal == 5, None
+        elif nal in (1, 5):
+            pending = None
+    if cur is not None:
+        rows.append((len(data) - cur_start, key))
     return rows
 
 
