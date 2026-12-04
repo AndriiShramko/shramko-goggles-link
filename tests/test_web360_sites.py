@@ -134,12 +134,12 @@ REAL_DEOVR = ('Pp=()=>{kp?(Mf(kp,Ep),Ot(wf,Cf),Ot(J.object.quaternion,wf)):(Mf(k
 def test_deovr_hook_found_by_shape_real_and_renamed():
     off, cond = sites.find_deovr_hook(REAL_DEOVR)
     assert REAL_DEOVR[off:].startswith('(()=>{let e=-J.object.matrixWorld[8]')
-    # the condition proven in the recon (error <= 0.064 deg, drift 0)
-    assert cond == '(window.__gglTp&&(Mf(!1,window.__gglTp),Ot(wf,Cf),Ot(J.object.quaternion,wf)),false)'
+    # the condition proven in the recon (error <= 0.064 deg, drift 0), plus the run counter of the self-check log
+    assert cond == '(window.__gglHits=(window.__gglHits|0)+1,window.__gglTp&&(Mf(!1,window.__gglTp),Ot(wf,Cf),Ot(J.object.quaternion,wf)),false)'
     with open(os.path.join(_FIX, 'sharedCanvas-fixture.js'), encoding='utf-8') as fh:
         renamed = fh.read()
     off2, cond2 = sites.find_deovr_hook(renamed)
-    assert cond2 == '(window.__gglTp&&(Mb(!1,window.__gglTp),Ob(Wb,Cb),Ob(Jx.object.quaternion,Wb)),false)'
+    assert cond2 == '(window.__gglHits=(window.__gglHits|0)+1,window.__gglTp&&(Mb(!1,window.__gglTp),Ob(Wb,Cb),Ob(Jx.object.quaternion,Wb)),false)'
     assert sites.find_deovr_hook(REAL_DEOVR.replace('Lf()),', 'Lf());')) is None      # shape changed
     assert sites.find_deovr_hook(REAL_DEOVR + ';' + REAL_DEOVR) is None                # ambiguous
 

@@ -281,6 +281,28 @@ how it looks in the goggles."
     full-screen resize; `engage_info['self_check']` is not saved by the harness. Check before the demo: save it, and
     if the check fails on a settling canvas, wait for two equal canvas sizes before `open_adapter`. The harness's
     full-screen event log came back empty (listener not attached to the live page; not needed for the proof).
+  - DeoVR gyro fallback in full screen: CLOSED (fix worker, `0f08c34` log, `1f11071` fix). CAUSE (fact, live
+    01:32 and 01:33, `live-session-20261204-013219/013325.json`): the self-check ran ~0.6-2.7 s after full screen while
+    the player drew nothing: the hook's condition ran 0 times (`hits` [0, 0]) and the two grabbed bands were
+    identical (`band_diff` 0.000), canvas already stable (3840x2160 before and after); found + breakpoint resolved
+    (asked col 31418, actual 31430). Live 01:35 (re-arm build): try 1 ran while the picture still changed (hook ran,
+    `band_diff` 52.9, 7.39 deg for 5) -> try 2 after 1 s passed (4.9995). FIX: open_adapter = canvas stable (two equal
+    readings) -> narrowest view -> arm -> wait until the hook has RUN (<= 4 s) -> canvas stable -> self-check; one re-arm
+    after 1 s before the gyro path; every number in `engage_info['direct']` (canvas CSS/buffer, location, hook runs,
+    player state: videos, rAF and runs in 0.5 s, check) and one session line `web360: deovr direct hook passed|NOT
+    used (found, asked -> measured, error, canvas, try n)[: reason; gyroscope path]`; the live harness saves
+    `engage_info`. Local `test_deovr_direct_hook_armed_after_full_screen_settles` (fixture `?stall=2000`: no drawing
+    2 s after full screen, then new size + rebuilt camera object): direct, 5.009 deg, waited 1117 ms; NEG OK on
+    `70444ce` (DeoVRGyro). Local session + sites: 21 passed, 2 opt-in skipped (pinned hook condition updated).
+    LIVE 01:37 (`live-session-20261204-013717.json`, 4 of 4 visible runs used, 0 pids left): DeoVR DeoVRDirect in full
+    screen, hook ran after 124 ms, self-check try 1 PASSED 5.0 -> 4.7756 (error -0.224, tolerance 0.75; video
+    playing at 2.94 s, so content motion adds error), tracking 13.2 s, pose 88 Hz, draw p95 45 ms, canvas = screen
+    2560x1440, Esc line + B reopens. `session-deovr-20261204-013717.png`: the 360 picture fills the whole monitor, no
+    bar, page or pointer. YouTube NOT proven in this run: a 2-ad sequence of 6:05 ("Sponsored 2 of 2") held
+    `advertisement, waiting` for the whole 65 s window (the session behaved right, touched nothing; the shot shows the
+    watch page with the ad). YouTube code untouched by this fix; its last live pass is 01:28.
+    Open: the self-check is measured on a PLAYING video (error up to 0.22 deg live vs 0.0005 on a quiet scene);
+    a pause-free tighter check would need two grabs at the base pose to subtract content motion.
 
 ## Stage 4 contract (web360 session)
 - Import: `from web360.session import Web360Session` (module `eyepiece-pc/web360/session.py`; add `web360.session`,
@@ -315,4 +337,6 @@ how it looks in the goggles."
 - Stage 3 (third worker): ~30 turns; diagnosis took 2 visible probes once a probe script logged `hasFocus()` and the
   rejection text; most turns went to the merge/test fixes and a dedupe bug in the new retry. Cheaper: log the
   rejection's name and `hasFocus()` in the very first visible run of any full-screen feature.
+- DeoVR fallback fix worker: ~22 replies; the cause needed 2 live runs because the first log had no hook-run counter
+  and no band change. Cheaper: log "hook ran N times" and "picture changed by X" in every image self-check from day one.
 - Stage 3 (first worker): ~38 turns, not finished; most went to headless full screen (refused, 3 probes) and the DeoVR view check (the band measure is biased at 70 deg). Cheaper: know that headless Chrome never grants full screen and that the live DeoVR player needs play before wheel/hook; one 10 s visible probe of the full-screen click before writing the live test.
