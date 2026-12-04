@@ -154,9 +154,9 @@ def test_auto_horizon_parts_cap_and_conservative_default():
     pr = wp.Predict('auto', say=lines.append)
     pr.update(0.0, ['draw'], 0.0)
     pr.update(3.0, ['draw'], 0.0)              # 50 -> 50: no line
-    pr.update(40.0, [], 16.7)                  # 71.7: a line
-    pr.update(42.0, [], 16.7)                  # +2: no line
-    assert len(lines) == 2 and 'not measured yet: draw' in lines[0] and '72 ms ahead' in lines[1]
+    pr.update(25.0, [], 16.7)                  # 56.7 (below the auto cap of 60): a line
+    pr.update(27.0, [], 16.7)                  # +2: no line
+    assert len(lines) == 2 and 'not measured yet: draw' in lines[0] and '57 ms ahead' in lines[1]
 
 
 def _session(**kw):
