@@ -182,6 +182,7 @@ def test_a_run_without_the_flag_imports_no_bridge_code(monkeypatch, is_frozen):
         raise Stop('before adb on the 1.3.1 path')
     monkeypatch.setattr(sl, 'environment_report', stop)
     monkeypatch.setattr(sys, 'argv', ['sgl'])
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no options = the window on Windows
     with pytest.raises(Stop):
         sl.main()
     assert 'bridge_goggles2' not in sys.modules

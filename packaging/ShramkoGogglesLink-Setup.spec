@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Single-file installer ShramkoGogglesLink-Setup-<version>.exe (PyInstaller 6.x, console app).
+# Single-file installer ShramkoGogglesLink-Setup-<version>.exe (PyInstaller 6.x, windowed: console=False; --cli and command-line options get a console).
 # Build from the repo root: powershell -ExecutionPolicy Bypass -File scripts\build_onefile.ps1
 # Part of Shramko Goggles Link (AGPL-3.0-or-later).
 #
@@ -144,7 +144,7 @@ exe = EXE(
     upx=False,                      # UPX-packed files get flagged by antivirus far more often
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=True,
+    console=False,
     icon=os.path.join(ROOT, 'packaging', 'icon', 'shramko-goggles-link.ico'),
     version=VERSION_FILE,
     disable_windowed_traceback=False,

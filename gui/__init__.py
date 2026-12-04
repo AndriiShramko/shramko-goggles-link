@@ -9,6 +9,35 @@ WINDOW_MISSING = ('The program window is not in this build yet. Nothing was star
                   '  Start without --gui for the console version.')
 
 
+_NO_WINDOW_MARK = '_ggl_no_child_console'
+
+
+def no_child_consoles():
+    """The windowed build (console=False) has no console, so every console program the window process starts (adb,
+    ffmpeg, powershell, pnputil) would open its own black window. In the window process only, a new process gets
+    CREATE_NO_WINDOW unless the call chose a console itself (CREATE_NEW_CONSOLE, DETACHED_PROCESS) or passed
+    creationflags positionally. Pipes and exit codes are unchanged. Idempotent; True on Windows, False elsewhere."""
+    import os
+    if os.name != 'nt':
+        return False
+    import subprocess
+    init = subprocess.Popen.__init__
+    if getattr(init, _NO_WINDOW_MARK, False):
+        return True
+    no_window = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)
+    chosen = no_window | getattr(subprocess, 'CREATE_NEW_CONSOLE', 0x10) | getattr(subprocess, 'DETACHED_PROCESS', 0x8)
+
+    def __init__(self, *args, **kwargs):
+        if len(args) < 14:                                   # creationflags is Popen's 14th parameter
+            flags = kwargs.get('creationflags') or 0
+            if not flags & chosen:
+                kwargs['creationflags'] = flags | no_window
+        init(self, *args, **kwargs)
+    setattr(__init__, _NO_WINDOW_MARK, True)
+    subprocess.Popen.__init__ = __init__
+    return True
+
+
 def launch(argv):
     """Run the window with the launcher's remaining arguments (without --gui). Returns the exit code."""
     try:
@@ -16,4 +45,5 @@ def launch(argv):
     except ImportError:
         print(WINDOW_MISSING)
         return 2
+    no_child_consoles()      # lead 25: no black console windows from adb/ffmpeg/powershell in the windowed build
     return host.main(list(argv))

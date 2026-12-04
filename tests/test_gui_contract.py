@@ -152,6 +152,7 @@ def test_gui_with_cli_is_refused_and_starts_nothing(rig, monkeypatch):
 
 @pytest.mark.parametrize('argv', [[], ['--cli']])
 def test_no_option_and_cli_keep_the_console_start(rig, monkeypatch, argv):
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no option = the window on Windows only
     with pytest.raises(_Console):
         _main(monkeypatch, argv)
     assert rig['launch'] == []
