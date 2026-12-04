@@ -147,3 +147,19 @@ Making N3, Integra or Goggles 2 work; any FAQ text before the live answer of ite
 - 2a adversary (2026-12-04): most turns went to tracing callers across four files; the decisive fact (our unit's
   bridge layout, D10) sat in `train-1-fix.md` and a test docstring. Cheaper: the plan citing the layout evidence of
   the unit, and running the existing tests under the proposal (pytest plugin) first.
+
+## Lead decisions (2026-12-04, lead chat 19) on the adversary read `C:/dev/ggl-wt/review-19/t3e-2a-adversary.md`
+
+1. Item 2 (`classify_usb`) is DROPPED from train 3. The adversary showed that the proposal rests on a false premise:
+   the "bridge layout" is how our own Goggles 3 normally shows up on Windows in stock mode, so the change would put
+   the identity request first on the main path of most Windows users, would stop the `TwoGoggles` choice from firing
+   for two Goggles 3, and would leave a Goggles 3 whose firmware ignores the identity request waiting forever. Today's
+   code is safe in the direction that matters: nothing is sent to a `not_zv902` device, an `unknown` device gets the
+   identity request only, an Integra never gets the handshake. `classify_usb` stays as it is; its docstring is
+   corrected to say what the code does (item 3's worker, one line, no behaviour change). Reopen only with a plan that
+   changes `TwoGoggles` too and a live run on WinUSB.
+2. Item 1 (selfcheck on a refused model): the last line is `selfcheck: UNSUPPORTED MODEL` with exit code 1 (decision 5
+   of chat 18 in `t3-00-common.md`), not `FAIL`; the test and the code are written by t3-d in d0 (request R-e1).
+3. Item 4 is dropped (PR #73 is not merged). Item 5 stays a list of things to find out; its FAQ line waits for the
+   live step.
+4. What is left for this lane's code: item 3 (`mac/debug_usb.py`) and the docstring line.
