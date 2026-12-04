@@ -247,22 +247,57 @@ class DeoVRDirect(_DeoVRView, Adapter):
     JS = ("(()=>{const g=window.__ggl;g.apply=function(y,p,r){window.__gglTp=[((y%360)+360)%360,90+p,r,0]};"
           "return 1})()")
 
-    def __init__(self, cdp):
+    def __init__(self, cdp, say=None):
         super().__init__(cdp)
         self.breakpoint = None
         self.script_url = None
+        self.say = say          # one line at the first pause we had to resume (set by the session)
+        self.pauses = 0         # pauses resumed by us (a `debugger;` statement of the page, should skip fail)
+        self._guard_on = False
+
+    def _on_pause(self, m):
+        """Reader thread: the page is never left paused while we hold the debugger. Resumed at once without
+        waiting for the reply (a blocking send here would wait on this very thread)."""
+        if m.get('method') != 'Debugger.paused':
+            return
+        self.pauses += 1
+        try:
+            self.cdp.send_nowait('Debugger.resume')
+        except Exception:
+            pass
+        if self.pauses == 1 and self.say:
+            try:
+                self.say('web360: the page paused in its debugger (reason %s); resumed, the player goes on'
+                         % m.get('params', {}).get('reason', '?'))
+            except Exception:
+                pass
+
+    def _guard(self, on):
+        if on and not self._guard_on:
+            self.cdp.listeners.append(self._on_pause)
+            self._guard_on = True
+        elif not on and self._guard_on:
+            try:
+                self.cdp.listeners.remove(self._on_pause)
+            except ValueError:
+                pass
+            self._guard_on = False
 
     def locate(self, settle=0.4):
         """Enable the debugger, find the hook by shape and set the never-pausing conditional breakpoint.
-        Returns True when the breakpoint resolved exactly where it was asked."""
+        Returns True when the breakpoint resolved exactly where it was asked. While the debugger is on, every
+        pause is skipped (`setSkipAllPauses`: V8 still evaluates our breakpoint's condition, the hook) and a pause
+        that happens anyway is resumed at once (`_on_pause`)."""
         scripts = []
 
         def on_event(m):
             if m.get('method') == 'Debugger.scriptParsed':
                 scripts.append(m['params'])
         self.cdp.listeners.append(on_event)
+        self._guard(True)
         try:
             self.cdp.send('Debugger.enable')
+            self.cdp.send('Debugger.setSkipAllPauses', {'skip': True})
             time.sleep(settle)
         finally:
             self.cdp.listeners.remove(on_event)
@@ -290,6 +325,7 @@ class DeoVRDirect(_DeoVRView, Adapter):
             self.close()
             return False
         self.cdp.send('Debugger.disable')
+        self._guard(False)
         return False
 
     def close(self):
@@ -300,6 +336,7 @@ class DeoVRDirect(_DeoVRView, Adapter):
             self.cdp.evaluate('window.__gglTp=null,1')
         except Exception:
             pass
+        self._guard(False)
         self.breakpoint = None
 
 
@@ -455,9 +492,10 @@ DEOVR_FS_BUTTON = ('(()=>{' + _ALL + "return all(document).find(e=>e.tagName==='
 DEOVR_FALLBACK_NOTICE = 'DeoVR changed its player; head turns are slower until we update.'
 
 
-def open_adapter(cdp, direct=True):
+def open_adapter(cdp, direct=True, say=None):
     """Adapter for the 360 player on the page, installed and self-checked. Returns (adapter, notice, info);
-    (None, None, info) when no known 360 player is there yet. DeoVR: zoom to the narrowest view first."""
+    (None, None, info) when no known 360 player is there yet. DeoVR: zoom to the narrowest view first. `say`:
+    where the direct hook reports a page pause it resumed (one line)."""
     info = detect(cdp)
     site = info.get('site')
     if site == 'youtube':
@@ -472,7 +510,7 @@ def open_adapter(cdp, direct=True):
     rect = proof.canvas_rect(cdp)
     deovr_zoom_min(cdp, rect)
     if direct:
-        a = DeoVRDirect(cdp)
+        a = DeoVRDirect(cdp, say=say)
         a.install()
         att = info['direct'] = {'canvas': canvas, 'attempts': []}
         for n in range(2):

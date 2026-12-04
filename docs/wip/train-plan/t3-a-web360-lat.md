@@ -221,6 +221,11 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   | 40 | raw / pred | 0.08 / 0.07 | 6.31 / 0.78 | 0.039 / 0.039 | 0.07 / 0.31 (p95 0.11) |
   | 60 | raw / pred | 0.08 / 0.08 | 9.44 / 1.45 | 0.039 / 0.039 | 0.07 / 1.86 (p95 0.91) |
   | 80 | raw / pred | 0.08 / 0.08 | 12.57 / 2.33 | 0.039 / 0.039 | 0.07 / 5.93 (p95 3.46) |
+- [ ] Review A r1 fixes (chat 20, `review-20/t3a-review-A-r1.md`); tests `tests/test_web360_adv20a.py` (adversary
+  copy), `tests/test_web360_fix20a.py`
+  - [x] M1: DeoVR direct hook sets `Debugger.setSkipAllPauses` right after `Debugger.enable` (V8 still evaluates our
+    conditional breakpoint) and resumes any `Debugger.paused` at once (`send_nowait` on the reader thread), one line
+    at the first; listener removed at close. A1 + control + belt test pass; NEG on `4aa553b`: A1 fails.
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 

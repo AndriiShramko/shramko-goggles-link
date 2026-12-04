@@ -534,7 +534,7 @@ class Web360Session:
                         self._fs_said = url
                         self.say(DEOVR_FS_LINE)
                     return
-            a, notice, info = sites.open_adapter(self.cdp, direct=self.direct)
+            a, notice, info = sites.open_adapter(self.cdp, direct=self.direct, say=self.say)
         except cdp_ws.CDPError as e:
             self.say('web360: the player is not ready (%s); trying again' % str(e)[:120])
             return
