@@ -34,7 +34,7 @@ in `gui/jsapi.py` the `sim` and `community` namespaces; in `manifest.json` / `sh
  "review_hosts": ["youtube.com", ...],            # only hosts the program also knows (community.KNOWN_REVIEW_HOSTS)
  "people": [{"login", "name", "url",
              "kinds": {"code": n, "goggles_test": n, "translation": n, "bug_report": n, "review": n,
-                       "recommendation": n, "idea": n, "help": n},
+                       "idea": n, "help": n},    # no "recommendation" since lane gui-andrey (04.12); an old feed with it is accepted, the kind ignored
              "latest": [{"date": "YYYY-MM-DD", "kind", "what", "link"}]}],
  "join": [{"action", "how", "link", "screen"}]}   # screen: optional, only "report" (a button to that tab)
 ```
@@ -43,8 +43,14 @@ file is refused (next source). Unknown fields dropped; strings without control c
 160, how 200, action 60, about 160); counts int 0..100000; at most 1000 people, 20 `latest` each, 12 `join`; dates
 must be real `YYYY-MM-DD`; a URL stays only if `https`, no user/port, host `github.com` or a listed review host
 (else it becomes ""). A person needs a login (GitHub rules) or a name. Steps by the person's own total: 1 =
-Supporter, 3 = Contributor, 10 = Core (a label, never a place). Board = every `latest` entry, newest first, up to 8.
-Everyone = alphabetical by shown name, case-insensitive.
+Supporter, 3 = Contributor, 10 = Core (a label, never a place). Everyone = alphabetical by shown name,
+case-insensitive. Board (lane gui-andrey, owner 04.12: "не нужно каких-то ежедневных ... за одну неделю
+отличившихся"): the honor board of the week = people with a `latest` entry dated in the 7 days ending at
+`generated` (inclusive; no valid `generated`: the newest entry date), one row per person with up to 3 of that week's
+entries, newest first; people by their newest date, the same day alphabetical; at most 8 people; no ranks. The feed
+is rebuilt weekly (line E) with `build_feed.py --date <today UTC>`, a release snapshot with `--date <release day>`:
+`generated` is the build day, so a quiet week shows nobody (review M1, lead 26). Without `--date` it is the newest
+entry date; `--check` ignores `generated`.
 
 Sources in order: published (raw.githubusercontent `update-feed`), jsDelivr mirror; GET only, 3 s each, 256 KB cap,
 https-only redirects; a valid one is cached; else the cache; else the bundled snapshot. The fetch runs in a worker

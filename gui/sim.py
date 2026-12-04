@@ -7,14 +7,14 @@ touches the goggles, adb, USB or a session (the screen's Start is Home's `home.s
 import webbrowser
 
 from gui import jsapi as js
+from gui import links as utm
 
 BASE = 'https://gsfpv.flyreelstudio.eu'
-UTM = 'utm_source=shramko_goggles_link&utm_medium=app&utm_campaign=gsfpv'
-LINKS = {
-    'fly': BASE + '/en/fly/?' + UTM,      # one click to fly; the app's UTM so the site counts where people come from
-    'more': BASE + '/en/',
-    'sound': BASE + '/en/sound/',
-}
+CAMPAIGN = 'gsfpv'
+PAGES = {'fly': BASE + '/en/fly/', 'more': BASE + '/en/', 'sound': BASE + '/en/sound/'}
+# Every button carries the app's UTM (gui/links.py): GA4 on the simulator counts which button of this program was
+# pressed (utm_content sim_fly / sim_more / sim_sound) and which version (utm_term).
+LINKS = {kind: utm.tag(url, CAMPAIGN, 'sim_' + kind) for kind, url in PAGES.items()}
 NO_BROWSER_TEXT = 'Could not open the browser. Open {url} in Chrome or Edge.'
 UNKNOWN_TEXT = 'This link is not offered here.'
 

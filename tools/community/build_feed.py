@@ -1,7 +1,7 @@
 """Build community.json for the Community tab (train GUI, lane D) and write the snapshot bundled in the build.
 
 Input: CONTRIBUTORS.md (sections -> kinds; PR / issue numbers and commits -> links; the date of each line from
-`git blame` when the line has none) + optional docs/community/extras.json (public reviews and recommendations:
+`git blame` when the line has none) + optional docs/community/extras.json (public reviews; sending a link is not a contribution:
 {"schema": 1, "items": [{"name", "login", "link", "date", "kind", "what"}]}). Output: schema 1 of
 docs/wip/train-gui/lane-d.md, validated by gui/community.validate, deterministic (same input -> same bytes, sorted).
 
@@ -39,7 +39,7 @@ SECTIONS = ((r'maintainer', None), (r'code on main', 'code'), (r'in the .*releas
 PERSON = re.compile(r'\[@([A-Za-z0-9-]+)\]\(https://github\.com/[A-Za-z0-9-]+/?\)')
 NAMED = re.compile(r'^-\s+(?:\*\*)?([^\[\]()*@]+?)(?:\*\*)?\s+\(\[@([A-Za-z0-9-]+)\]')
 LIVE = re.compile(r'\b(?:tested live|ran it\b[^.;]*\blive|live runs?)\b', re.I)
-EXTRA_WHAT = {'review': 'A review', 'recommendation': 'A recommendation'}
+EXTRA_WHAT = {'review': 'A review'}
 
 JOIN = [
     {'action': 'Test on your goggles', 'screen': 'report', 'link': '',
@@ -50,10 +50,8 @@ JOIN = [
      'how': 'Open an issue and attach the log the program saved.'},
     {'action': 'Write or film a review', 'link': REPO + '/discussions',
      'how': 'Post it anywhere public and share the link in Discussions.'},
-    {'action': 'Tell a friend', 'link': REPO,
-     'how': 'Send the project page to a pilot with DJI Goggles 3.'},
     {'action': 'Help someone', 'link': REPO + '/discussions',
-     'how': 'Answer a question in Discussions.'},
+     'how': 'Answer questions in GitHub Discussions or in Discord chats about the project.'},
 ]
 
 
@@ -164,8 +162,10 @@ def head_date(root=ROOT):
         return '2026-01-01'
 
 
-def build(contrib_text, extras=None, dates=None, fallback='2026-01-01'):
-    """The community.json data (a dict) of the inputs; pure."""
+def build(contrib_text, extras=None, dates=None, fallback='2026-01-01', generated=None):
+    """The community.json data (a dict) of the inputs; pure. `generated` = the day the feed is built (the weekly
+    rebuild passes today, a release passes its date): the window's honor board shows the 7 days ending there, so a
+    quiet week shows 'Nobody yet this week'. None (tests, --check): the newest contribution date."""
     dates = dates or {}
     people = {}
 
@@ -208,14 +208,14 @@ def build(contrib_text, extras=None, dates=None, fallback='2026-01-01'):
         p['latest'] = p['latest'][:cm.MAX_LATEST]
     ordered = sorted(people.values(), key=lambda p: (p['name'].casefold(), p['login'].casefold()))
     all_dates = [e['date'] for p in ordered for e in p['latest']]
-    return {'schema': 1, 'generated': max(all_dates) if all_dates else fallback, 'author': dict(cm.AUTHOR),
+    return {'schema': 1, 'generated': generated or (max(all_dates) if all_dates else fallback), 'author': dict(cm.AUTHOR),
             'review_hosts': sorted(hosts), 'people': ordered, 'join': [dict(j) for j in JOIN]}
 
 
-def build_repo(contrib=CONTRIB, extras_path=EXTRAS, root=ROOT):
+def build_repo(contrib=CONTRIB, extras_path=EXTRAS, root=ROOT, generated=None):
     """The bytes of community.json from the repo's files."""
     extras = json.loads(Path(extras_path).read_text(encoding='utf-8')) if Path(extras_path).is_file() else None
-    data = build(Path(contrib).read_text(encoding='utf-8'), extras, blame_dates(contrib, root), head_date(root))
+    data = build(Path(contrib).read_text(encoding='utf-8'), extras, blame_dates(contrib, root), head_date(root), generated)
     clean = cm.validate(data)
     if clean != data:
         raise SystemExit('build_feed: the built data does not survive community.validate unchanged')
@@ -226,11 +226,19 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--out', default=str(SNAPSHOT))
     ap.add_argument('--check', action='store_true')
+    ap.add_argument('--date', default=None, help='YYYY-MM-DD the feed is built (weekly rebuild: today UTC; '
+                    'release: its date); without it the newest contribution date')
     a = ap.parse_args(argv)
-    body = build_repo()
+    if a.date is not None and cm.clean_date(a.date) != a.date:
+        ap.error('--date must be YYYY-MM-DD')
+    body = build_repo(generated=a.date)
     out = Path(a.out)
     if a.check:
-        same = out.is_file() and out.read_bytes() == body
+        def content(b):          # the build day is not content: a snapshot built with --date still checks
+            d = json.loads(b)
+            d.pop('generated', None)
+            return d
+        same = out.is_file() and content(out.read_bytes()) == content(body)
         print('snapshot up to date' if same else 'snapshot differs from a fresh build')
         return 0 if same else 1
     out.parent.mkdir(parents=True, exist_ok=True)

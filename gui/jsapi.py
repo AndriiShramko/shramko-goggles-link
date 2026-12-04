@@ -9,6 +9,7 @@ namespaces are the lanes' handlers:
     report.*   ReportApi   lane C  gui/report.py   Report a problem over orchestrator/feedback.py
     sim.*      SimApi      lane D  gui/sim.py      Simulator tab: opens a whitelisted ShramkoGSFPV page in the browser
     community.* CommunityApi lane D gui/community.py Community tab: author, honor board, everyone, how to join
+    update.*   UpdateApi   lane gui-andrey gui/update.py  "a newer version exists" banner (orchestrator/update_notice)
 
 A lane subclasses its base class here in its own file and implements every method; it does not add a method JS can
 call without a contract change by the lead (tests/test_gui_contract.py pins the names and signatures).
@@ -55,7 +56,8 @@ REPORT_GROUPS = (1, 2, 3, 4, 5)                # = feedback.GROUPS; default tick
 SETTINGS_FILE = 'settings.json'                # in feedback.base_dir() (%APPDATA%\ShramkoGogglesLink on Windows)
 DEOVR_COUNT_PATH = '/go/deovr?from=goggles-app&v={version}'   # lead 24 decision 1: one GET, not followed
 SIM_LINK_KINDS = ('fly', 'more', 'sound')      # = gui/sim.LINKS keys (lane D); the page passes a kind, never a URL
-COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'recommendation', 'idea', 'help')
+COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'idea', 'help')   # no 'recommendation' (owner 04.12)
+UPDATE_WHERE = ('banner', 'about')             # the Download buttons of the update notice (= utm_content)
 COMMUNITY_FEED_URLS = (                        # lane D: the only network reads of the Community tab, in this order
     'https://raw.githubusercontent.com/AndriiShramko/shramko-goggles-link/update-feed/community.json',
     'https://cdn.jsdelivr.net/gh/AndriiShramko/shramko-goggles-link@update-feed/community.json',
@@ -214,8 +216,9 @@ class SimApi:
     is Home's `home.start`)."""
 
     def links(self):
-        """ok(links={'fly': url, 'more': url, 'sound': url}) — the whitelist (SIM_LINK_KINDS); `fly` carries the app's
-        UTM (utm_source=shramko_goggles_link&utm_medium=app&utm_campaign=gsfpv)."""
+        """ok(links={'fly': url, 'more': url, 'sound': url}) — the whitelist (SIM_LINK_KINDS); each carries the app's
+        UTM (gui/links.py: utm_source=shramko_goggles_link, utm_medium=app, utm_campaign=gsfpv,
+        utm_content=sim_<kind>, utm_term=v<version>)."""
         raise NotImplementedError
 
     def open(self, kind):
@@ -236,15 +239,35 @@ class CommunityApi:
         """The community data. GET COMMUNITY_FEED_URLS in order (3 s timeout each, 256 KB cap, https only), schema-
         validated, cached in the app's data folder; on any failure the cache, else the bundled snapshot. The fetch
         runs in a worker thread with a capped wait, so a dead network never holds the call long. ok(source=
-        'published'|'cache'|'snapshot'|'none', generated=str, author={...}, board=[{date, kind, what, link, name,
-        login}] (newest first, <= 8), everyone=[{login, name, url, initials, badges: [{kind, n}], total, step}]
+        'published'|'cache'|'snapshot'|'none', generated=str, author={...}, board=[{name, login, url, date,
+        items: [{date, kind, what, link}] (<= 3, newest first)}] (the honor board of the week: people with a
+        contribution in the 7 days ending at `generated`, newest first, the same day alphabetical, <= 8), everyone=[{login, name, url, initials, badges: [{kind, n}], total, step}]
         (alphabetical, case-insensitive; step 'Supporter'|'Contributor'|'Core'|'' by the own total, never a place),
         join=[{action, how, link, screen}], links={...})."""
         raise NotImplementedError
 
     def open(self, url):
         """Open `url` in the default browser only if it is a link of the data last returned by feed() or one of the
-        fixed GitHub links; anything else -> fail('unknown', ...). ok(url=...) | fail('no_browser', ...)."""
+        fixed GitHub links; anything else -> fail('unknown', ...). A link to our own sites opens with the app's UTM
+        (gui/links.py, campaign 'community', content = the button). ok(url=<opened>) | fail('no_browser', ...)."""
+        raise NotImplementedError
+
+
+class UpdateApi:
+    """Lane gui-andrey (gui/update.py). The console's update notice in the window: the same module, state file,
+    daily stamp, jitter, ETag, feed URLs and validation (orchestrator/update_notice.py). Nothing goes to the owner's
+    server; no request when the daily stamp is not due; `--no-update-check` = no file read and no request."""
+
+    def state(self):
+        """ok(current=str, latest=str, newer=bool, safety=bool, text=str, page=str, fixed=[str]) from the validated
+        cached feed. `newer` only when latest > current and this PC is in the feed's rollout (as the console).
+        text: 'Version X is available.', the safety line, 'You have the latest version.', or '' (no valid feed
+        cached yet, or the check is switched off)."""
+        raise NotImplementedError
+
+    def open(self, where):
+        """Open the download page (the launcher's PAGE) in the default browser with UTM campaign 'update', content
+        `where` (UPDATE_WHERE). ok(url=...) | fail('unknown', ...) | fail('no_browser', ...)."""
         raise NotImplementedError
 
 
@@ -252,12 +275,13 @@ class Desktop:
     """The `js_api` object. Built by lane A's host with the lanes' handlers and lane A's Session. `sim` and
     `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
 
-    def __init__(self, home, goggles, report, session, version='', sim=None, community=None):
+    def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None):
         self.home = home
         self.goggles = goggles
         self.report = report
         self.sim = sim if sim is not None else SimApi()
         self.community = community if community is not None else CommunityApi()
+        self.update = update if update is not None else UpdateApi()
         self._session = session
         self._version = version
 
@@ -274,7 +298,8 @@ class Desktop:
         return True
 
 
-NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi}
+NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
+              'update': UpdateApi}
 
 
 def public_methods(cls):

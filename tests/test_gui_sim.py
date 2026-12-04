@@ -10,6 +10,7 @@ from test_gui_ui_rules import SCREENS, STATES, has_icon, parse, scripts, shown_i
 import gui.host as host
 import gui.jsapi as js
 import gui.sim as sim
+import shramko_goggles_link as sl
 
 SIM = SCREENS / 'sim.html'
 
@@ -48,12 +49,14 @@ def test_links_are_exactly_the_three_pages_of_the_plan():
     a, _ = api()
     r = a.links()
     assert r['ok'] and set(r['links']) == set(js.SIM_LINK_KINDS) == {'fly', 'more', 'sound'}
-    assert r['links']['more'] == 'https://gsfpv.flyreelstudio.eu/en/'
-    assert r['links']['sound'] == 'https://gsfpv.flyreelstudio.eu/en/sound/'
-    fly = urllib.parse.urlsplit(r['links']['fly'])
-    assert (fly.scheme, fly.netloc, fly.path) == ('https', 'gsfpv.flyreelstudio.eu', '/en/fly/')
-    assert urllib.parse.parse_qs(fly.query) == {'utm_source': ['shramko_goggles_link'], 'utm_medium': ['app'],
-                                               'utm_campaign': ['gsfpv']}
+    paths = {'fly': '/en/fly/', 'more': '/en/', 'sound': '/en/sound/'}
+    for kind, path in paths.items():           # lane gui-andrey: every button tagged, per button and version
+        u = urllib.parse.urlsplit(r['links'][kind])
+        assert (u.scheme, u.netloc, u.path, u.fragment) == ('https', 'gsfpv.flyreelstudio.eu', path, '')
+        assert urllib.parse.parse_qs(u.query) == {
+            'utm_source': ['shramko_goggles_link'], 'utm_medium': ['app'], 'utm_campaign': ['gsfpv'],
+            'utm_content': ['sim_' + kind], 'utm_term': ['v' + sl.__version__]}, kind
+        assert r['links'][kind].count('?') == 1
     r['links']['fly'] = 'https://evil.example/'            # the caller's copy, not the whitelist
     assert sim.LINKS['fly'].startswith('https://gsfpv.flyreelstudio.eu/en/fly/?')
 

@@ -20,6 +20,7 @@ import webbrowser
 from pathlib import Path
 
 from gui import jsapi as js
+from gui import links as utm
 
 TIMEOUT_S = 3.0                       # per source
 MAX_BYTES = 256 * 1024
@@ -42,8 +43,11 @@ KNOWN_REVIEW_HOSTS = ('dev.to', 'facebook.com', 'flyreelstudio.eu', 'habr.com', 
 STEPS = ((10, 'Core'), (3, 'Contributor'), (1, 'Supporter'))     # by the person's own total; never a place
 CAPS = {'name': 80, 'what': 160, 'how': 200, 'action': 60, 'about': 160, 'url': 300}
 MAX_PEOPLE, MAX_LATEST, MAX_JOIN, MAX_HOSTS, MAX_COUNT = 1000, 20, 12, 50, 100000
-BOARD_SIZE = 8
+BOARD_SIZE = 8                        # people on the honor board of the week
+BOARD_ITEMS = 3                       # that week's contributions shown per person, newest first
+WEEK_DAYS = 7                         # the board's week: these days ending at the feed's `generated` date
 JOIN_SCREENS = ('report',)            # a Join item may point to this tab of the window
+CAMPAIGN = 'community'                # utm_campaign of a link to our own sites opened from this tab (gui/links.py)
 UNKNOWN_TEXT = 'This link is not offered here.'
 NO_BROWSER_TEXT = 'Could not open the browser. Open {url} yourself.'
 
@@ -186,20 +190,46 @@ def initials(name):
     return (parts[0][:1] + parts[1][:1] if len(parts) > 1 else parts[0][:2]).upper()
 
 
+def week_of(data):
+    """(first, last) ISO dates of the honor board's week: the WEEK_DAYS days ending at the feed's `generated` date,
+    inclusive (the feed is rebuilt weekly). No valid `generated`: the week ends at the newest contribution date.
+    (None, None) when there is no date at all."""
+    last = clean_date((data or {}).get('generated'))
+    if not last:
+        last = max((e['date'] for p in (data or {}).get('people', []) for e in p['latest']), default='')
+    if not last:
+        return None, None
+    first = datetime.date.fromisoformat(last) - datetime.timedelta(days=WEEK_DAYS - 1)
+    return first.isoformat(), last
+
+
 def view(data):
-    """(author, board, everyone, join) of validated data: board = newest contributions first (up to BOARD_SIZE),
+    """(author, board, everyone, join) of validated data.
+
+    board = the honor board of the week (owner 04.12: not daily, the people who stood out this week): every person
+    with a contribution dated in `week_of(data)`, one row each {name, login, url, date (their newest that week),
+    items: up to BOARD_ITEMS of that week's contributions, newest first}; people by their newest date, newest
+    first, the same day alphabetical; at most BOARD_SIZE people. No ranks, no places.
     everyone = alphabetical by shown name, case-insensitive, with badges per kind and the step label."""
     data = data or {'author': dict(AUTHOR), 'people': [], 'join': []}
+    first, last = week_of(data)
     board, everyone = [], []
     for p in data['people']:
         badges = [{'kind': k, 'n': n} for k, n in p['kinds'].items() if n]
         total = sum(b['n'] for b in badges)
+        if not total:
+            continue        # e.g. only a 'recommendation' in an old feed (owner 04.12: a sent link is not a contribution)
         everyone.append({'login': p['login'], 'name': p['name'], 'url': p['url'], 'initials': initials(p['name']),
                          'badges': badges, 'total': total, 'step': step(total)})
-        board += [dict(e, name=p['name'], login=p['login']) for e in p['latest']]
+        week = [dict(e) for e in p['latest'] if first and first <= e['date'] <= last]
+        if week:
+            week.sort(key=lambda e: (e['kind'], e['what']))
+            week.sort(key=lambda e: e['date'], reverse=True)   # stable: newest first, the same day by kind
+            board.append({'name': p['name'], 'login': p['login'], 'url': p['url'], 'date': week[0]['date'],
+                          'items': week[:BOARD_ITEMS]})
     everyone.sort(key=lambda p: (p['name'].casefold(), p['login'].casefold()))
-    board.sort(key=lambda e: (e['name'].casefold(), e['login'].casefold(), e['kind'], e['what']))
-    board.sort(key=lambda e: e['date'], reverse=True)          # stable: newest first, same day alphabetical
+    board.sort(key=lambda b: (b['name'].casefold(), b['login'].casefold()))
+    board.sort(key=lambda b: b['date'], reverse=True)          # stable: newest first, same day alphabetical
     return data['author'], board[:BOARD_SIZE], everyone, data['join']
 
 
@@ -270,7 +300,7 @@ class CommunityApi(js.CommunityApi):
         self._lock = threading.Lock()
         self._worker = None               # (thread, box) of the running download; a slow one is reused, not doubled
         self._fresh = None                # (data, clock) of the last download
-        self._allowed = set(LINKS.values())
+        self._allowed = {url: name for name, url in LINKS.items()}   # url -> the button (utm_content)
 
     def _download(self, box):
         try:
@@ -311,11 +341,18 @@ class CommunityApi(js.CommunityApi):
 
     def _show(self, data, source):
         author, board, everyone, join = view(data)
-        allowed = set(LINKS.values()) | {author['url']} | {p['url'] for p in everyone} \
-            | {e['link'] for e in board} | {j['link'] for j in join}
+        # Every link the screen may open, with the button it sits on: a link to our own sites opens with UTM
+        # campaign 'community' and that button as utm_content (gui/links.py); other hosts open unchanged.
+        allowed = {url: name for name, url in LINKS.items()}
+        allowed.setdefault(author['url'], 'author')
+        for p in everyone:
+            allowed.setdefault(p['url'], 'person')
         for p in (data or {}).get('people', []):
-            allowed |= {e['link'] for e in p['latest']}
-        allowed.discard('')
+            for e in p['latest']:
+                allowed.setdefault(e['link'], 'board')
+        for j in join:
+            allowed.setdefault(j['link'], 'join_' + j['action'])
+        allowed.pop('', None)
         with self._lock:
             self._allowed = allowed
         return js.ok(source=source, generated=(data or {}).get('generated', ''), author=author, board=board,
@@ -323,9 +360,10 @@ class CommunityApi(js.CommunityApi):
 
     def open(self, url):
         with self._lock:
-            allowed = isinstance(url, str) and url in self._allowed
-        if not allowed:
+            button = self._allowed.get(url) if isinstance(url, str) else None
+        if button is None:
             return js.fail('unknown', UNKNOWN_TEXT)
+        url = utm.tag(url, CAMPAIGN, button)
         try:
             opened = self._open(url)
         except Exception:  # noqa: BLE001

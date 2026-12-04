@@ -29,13 +29,8 @@
    "link": "https://github.com/AndriiShramko/shramko-goggles-link/discussions"
   },
   {
-   "action": "Tell a friend",
-   "how": "Send the project page to a pilot with DJI Goggles 3.",
-   "link": "https://github.com/AndriiShramko/shramko-goggles-link"
-  },
-  {
    "action": "Help someone",
-   "how": "Answer a question in Discussions.",
+   "how": "Answer questions in GitHub Discussions or in Discord chats about the project.",
    "link": "https://github.com/AndriiShramko/shramko-goggles-link/discussions"
   }
  ],
@@ -47,7 +42,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 1
    },
@@ -70,7 +64,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 1
    },
@@ -93,7 +86,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 1
    },
@@ -116,7 +108,6 @@
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -139,7 +130,6 @@
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -162,7 +152,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -185,7 +174,6 @@
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -208,7 +196,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -231,7 +218,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -254,7 +240,6 @@
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -277,7 +262,6 @@
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -300,7 +284,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -323,7 +306,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -364,7 +346,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -387,7 +368,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 1
    },
@@ -410,7 +390,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -433,7 +412,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -456,7 +434,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -479,7 +456,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -502,7 +478,6 @@
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -531,7 +506,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -560,7 +534,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -589,7 +562,6 @@
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -618,7 +590,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },
@@ -647,7 +618,6 @@
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
-    "recommendation": 0,
     "review": 0,
     "translation": 0
    },

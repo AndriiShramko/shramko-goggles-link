@@ -551,10 +551,24 @@ def build(argv, guard=None, core=None):
     report = lane_handler('report', 'ReportApi', session, bus)
     sim = lane_handler('sim', 'SimApi', session, bus)                      # lane D: Simulator tab
     community = lane_handler('community', 'CommunityApi', session, bus)    # lane D: Community tab
-    desktop = js.Desktop(home, goggles, report, session, version=version, sim=sim, community=community)
+    update = lane_handler('update', 'UpdateApi', session, bus)              # lane gui-andrey: update notice
+    desktop = js.Desktop(home, goggles, report, session, version=version, sim=sim, community=community,
+                         update=update)
     program = Program(session, desktop, bus)
     program.devices = home_mod.DeviceWatch(session, bus)   # U3/U4: nogoggles / ready; main() starts it
     return program
+
+
+def start_update_check(program, argv):
+    """Lane gui-andrey: once at window start, the update notice's background check (gui/update.py UpdateApi._begin:
+    respects --no-update-check, never blocks, never raises). Returns the thread or None."""
+    begin = getattr(getattr(program.desktop, 'update', None), '_begin', None)
+    if begin is None:
+        return None
+    try:
+        return begin(list(argv))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def run_window(program, server):
@@ -597,6 +611,7 @@ def main(argv):
     program.server = server
     if program.devices is not None:
         program.devices.start()                   # read-only PnP listing, every 2 s while no session runs
+    start_update_check(program, argv)             # the console's daily update check, in the background (gui/update.py)
     code = 0
     try:
         (run_window if use_window else run_browser)(program, server)
