@@ -14,7 +14,10 @@ Task: `C:/dev/ggl-wt/review-26/gui-andrey.md` (lead 26, 04.12). Worktree `C:/dev
 - [x] 1. Brand: `by Shramko Team` (shell header), About line `by Shramko Team: Andrii Shramko and the community`.
   No other user text said "by Shramko" (packaging: a licence line "used by Shramko Goggles Link", kept).
   `tests/test_gui_brand_links.py`.
-- [ ] 2. UTM on every link to our own sites, per button (`gui/links.py`).
+- [x] 2. UTM on every link to our own sites, per button: `gui/links.py` `tag()` (hosts gsfpv + drony-bydgoszcz only,
+  raw query kept, old utm_* replaced, fragment last). Simulator `sim_fly/sim_more/sim_sound` (campaign gsfpv);
+  Community tags at `open()` (content `board`, `person`, `author`, `join_<action>`, fixed link ids); the screen
+  still shows plain links. FAQ/help/report screens have no link to our sites (checked by grep). Update banner: item 4.
 - [ ] 3. Honor board = this week.
 - [ ] 4. Update notice in the window.
 - [ ] 5. Who counts as a contributor (no `recommendation`).

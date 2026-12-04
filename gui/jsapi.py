@@ -214,8 +214,9 @@ class SimApi:
     is Home's `home.start`)."""
 
     def links(self):
-        """ok(links={'fly': url, 'more': url, 'sound': url}) — the whitelist (SIM_LINK_KINDS); `fly` carries the app's
-        UTM (utm_source=shramko_goggles_link&utm_medium=app&utm_campaign=gsfpv)."""
+        """ok(links={'fly': url, 'more': url, 'sound': url}) — the whitelist (SIM_LINK_KINDS); each carries the app's
+        UTM (gui/links.py: utm_source=shramko_goggles_link, utm_medium=app, utm_campaign=gsfpv,
+        utm_content=sim_<kind>, utm_term=v<version>)."""
         raise NotImplementedError
 
     def open(self, kind):
@@ -244,7 +245,8 @@ class CommunityApi:
 
     def open(self, url):
         """Open `url` in the default browser only if it is a link of the data last returned by feed() or one of the
-        fixed GitHub links; anything else -> fail('unknown', ...). ok(url=...) | fail('no_browser', ...)."""
+        fixed GitHub links; anything else -> fail('unknown', ...). A link to our own sites opens with the app's UTM
+        (gui/links.py, campaign 'community', content = the button). ok(url=<opened>) | fail('no_browser', ...)."""
         raise NotImplementedError
 
 

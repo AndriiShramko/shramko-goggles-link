@@ -20,6 +20,7 @@ import webbrowser
 from pathlib import Path
 
 from gui import jsapi as js
+from gui import links as utm
 
 TIMEOUT_S = 3.0                       # per source
 MAX_BYTES = 256 * 1024
@@ -44,6 +45,7 @@ CAPS = {'name': 80, 'what': 160, 'how': 200, 'action': 60, 'about': 160, 'url': 
 MAX_PEOPLE, MAX_LATEST, MAX_JOIN, MAX_HOSTS, MAX_COUNT = 1000, 20, 12, 50, 100000
 BOARD_SIZE = 8
 JOIN_SCREENS = ('report',)            # a Join item may point to this tab of the window
+CAMPAIGN = 'community'                # utm_campaign of a link to our own sites opened from this tab (gui/links.py)
 UNKNOWN_TEXT = 'This link is not offered here.'
 NO_BROWSER_TEXT = 'Could not open the browser. Open {url} yourself.'
 
@@ -270,7 +272,7 @@ class CommunityApi(js.CommunityApi):
         self._lock = threading.Lock()
         self._worker = None               # (thread, box) of the running download; a slow one is reused, not doubled
         self._fresh = None                # (data, clock) of the last download
-        self._allowed = set(LINKS.values())
+        self._allowed = {url: name for name, url in LINKS.items()}   # url -> the button (utm_content)
 
     def _download(self, box):
         try:
@@ -311,11 +313,18 @@ class CommunityApi(js.CommunityApi):
 
     def _show(self, data, source):
         author, board, everyone, join = view(data)
-        allowed = set(LINKS.values()) | {author['url']} | {p['url'] for p in everyone} \
-            | {e['link'] for e in board} | {j['link'] for j in join}
+        # Every link the screen may open, with the button it sits on: a link to our own sites opens with UTM
+        # campaign 'community' and that button as utm_content (gui/links.py); other hosts open unchanged.
+        allowed = {url: name for name, url in LINKS.items()}
+        allowed.setdefault(author['url'], 'author')
+        for p in everyone:
+            allowed.setdefault(p['url'], 'person')
         for p in (data or {}).get('people', []):
-            allowed |= {e['link'] for e in p['latest']}
-        allowed.discard('')
+            for e in p['latest']:
+                allowed.setdefault(e['link'], 'board')
+        for j in join:
+            allowed.setdefault(j['link'], 'join_' + j['action'])
+        allowed.pop('', None)
         with self._lock:
             self._allowed = allowed
         return js.ok(source=source, generated=(data or {}).get('generated', ''), author=author, board=board,
@@ -323,9 +332,10 @@ class CommunityApi(js.CommunityApi):
 
     def open(self, url):
         with self._lock:
-            allowed = isinstance(url, str) and url in self._allowed
-        if not allowed:
+            button = self._allowed.get(url) if isinstance(url, str) else None
+        if button is None:
             return js.fail('unknown', UNKNOWN_TEXT)
+        url = utm.tag(url, CAMPAIGN, button)
         try:
             opened = self._open(url)
         except Exception:  # noqa: BLE001
