@@ -564,6 +564,9 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   address `pass ... driver off 0.0086 deg`; marked again `deovr: pass | adapter deovr-direct | worst error 0.0509
   deg | driver off 0.0013 deg | quality 3840p | draw p50/p95 39.4/44.1 ms | Chrome/158.0.8127.37`. The player is
   found on the marked address; the driver-off control of the live site is noisy (minor m5 of the review).
+  Lane at `751906f`: 1 failed, 247 passed, 3 skipped in 826.1 s (`U:/Temp/goggles-video/main-pc/a1-web360-final.log`);
+  the one failure `test_web360_session.py::test_helpers` asserted the unmarked DeoVR start address, updated to the
+  marks; it and `test_web360_utm.py` then 8 passed. ruff clean.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

@@ -96,9 +96,9 @@ class FakeHead:
 # ---- pure helpers ----
 
 def test_helpers():
-    assert session.start_url('deovr') == 'https://deovr.com/'
+    assert session.start_url('deovr') == 'https://deovr.com/?' + session.DEOVR_UTM       # owner's marks (lead 22)
     assert session.start_url('YouTube') == 'https://www.youtube.com/'
-    assert session.start_url('deovr.com/00ypyv') == 'https://deovr.com/00ypyv'
+    assert session.start_url('deovr.com/00ypyv') == 'https://deovr.com/00ypyv?' + session.DEOVR_UTM
     assert session.start_url('http://127.0.0.1:5/x') == 'http://127.0.0.1:5/x'
     with pytest.raises(ValueError):
         session.start_url('rm -rf')
