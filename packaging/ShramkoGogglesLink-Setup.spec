@@ -62,6 +62,10 @@ hiddenimports += ['gui.goggles']
 # Simulator and Community tabs; their data (gui/ui/community/snapshot.json, the author's photo) rides with gui/ui.
 hiddenimports += ['gui.sim', 'gui.community']
 # --- end lane D ---
+# gui/host.py lane_handler() imports these with __import__ (PyInstaller cannot see it): without them the built file
+# answers with the contract class (34af1f2: `state NotImplementedError` from gui.update on every launch).
+# tests/test_gui_spec_lane_modules.py: every lane_handler module and every gui/*.py file is listed.
+hiddenimports += ['gui.report', 'gui.update', 'gui.links']
 hiddenimports += collect_submodules('usb')
 # train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
 # Without it the build goes on and --gui says the window is not in this build.
