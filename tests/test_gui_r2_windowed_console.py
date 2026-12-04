@@ -73,6 +73,34 @@ def test_ctrl_break_in_the_console_of_a_windowed_start_reaches_the_dead_man(tmp_
     assert (rc, out.get('deadman')) == (130, 'request'), (hex(rc & 0xFFFFFFFF), out)   # deadman.EXIT_CODE
 
 
+@WINDOWS
+def test_ctrl_c_in_the_console_of_a_windowed_start_is_a_keyboardinterrupt(tmp_path):
+    """r2 fix-1. Before it, measured 04.12: the process ended at once with 0xC000013A (STATUS_CONTROL_C_EXIT), no
+    KeyboardInterrupt, so no checked stop, while READY_STOP says 'close it or press Ctrl+C to stop'."""
+    rc, out = windowed_start(tmp_path, 0)                               # CTRL_C_EVENT
+    assert (rc, out.get('event')) == (0, 'KeyboardInterrupt'), (hex(rc & 0xFFFFFFFF), out)
+    assert 'deadman' not in out             # Ctrl+C stays the checked-stop path, not the dead man's request
+
+
+@WINDOWS
+def test_cli_console_hands_ctrl_c_to_pythons_handler_and_nothing_else(console, monkeypatch):  # noqa: F811
+    import signal
+    k = console()
+    raised = []
+    monkeypatch.setattr(signal, 'raise_signal', raised.append)
+    assert sl.cli_console() == 'allocated'
+    assert k.calls[:3] == ['GetConsoleWindow', 'AllocConsole', ('SetConsoleCtrlHandler', None, False)]
+    added = [c[1] for c in k.calls[3:] if c[0] == 'SetConsoleCtrlHandler' and c[2] is True]
+    assert len(added) == 1
+    on_ctrl = added[0]
+    assert on_ctrl(0) and raised == [signal.SIGINT]                     # Ctrl+C: Python's KeyboardInterrupt
+    for event in (1, 2, 5, 6):                                          # Break, close, log-off, shutdown
+        assert not on_ctrl(event)                                       # -> the dead man's handler, as before
+    assert raised == [signal.SIGINT]
+    monkeypatch.setattr(signal, 'getsignal', lambda s: signal.SIG_IGN)
+    assert on_ctrl(0) and raised == [signal.SIGINT]                     # ignored stays ignored, process lives
+
+
 def test_a_console_that_was_there_gets_no_extra_handler(console):  # noqa: F811
     k = console(window=0x1234, streams=(sys.stdin, sys.stdout, sys.stderr))
     assert sl.cli_console() == 'had' and k.calls == ['GetConsoleWindow']

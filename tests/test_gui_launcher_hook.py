@@ -219,8 +219,8 @@ def console(monkeypatch):
 def test_cli_without_a_console_allocates_one_and_binds_the_streams(console):
     k = console()
     assert sl.cli_console() == 'allocated'
-    assert k.calls == ['GetConsoleWindow', 'AllocConsole', ('SetConsoleCtrlHandler', None, False)]
-    got = [(s.dev, s.mode) for s in (sys.stdin, sys.stdout, sys.stderr)]
+    assert k.calls[:3] == ['GetConsoleWindow', 'AllocConsole', ('SetConsoleCtrlHandler', None, False)]
+    got =[(s.dev, s.mode) for s in (sys.stdin, sys.stdout, sys.stderr)]
     assert got == [('CONIN$', 'r'), ('CONOUT$', 'w'), ('CONOUT$', 'w')]
     assert sys.stdout.kw == {'encoding': 'utf-8', 'errors': 'replace', 'buffering': 1}
 

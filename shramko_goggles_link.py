@@ -1476,7 +1476,43 @@ def _alloc_console():
         kernel32.SetConsoleCtrlHandler(None, False)   # Ctrl+C reaches this process (not ignored as in a GUI start)
     except Exception:  # noqa: BLE001 - no console: the run goes on as before
         return 'failed'
+    _ctrl_c_to_python(kernel32)
     return 'allocated'
+
+
+_CTRL_C_KEEP = []           # the ctypes callback must stay referenced while installed
+
+
+def _ctrl_c_to_python(kernel32):
+    """Adversary r2 (lead 25): measured 04.12 on pythonw.exe (a GUI start like the windowed build) with this
+    AllocConsole: Ctrl+C in the new console never reached Python's SIGINT handler and ended the process at once
+    (0xC000013A): no KeyboardInterrupt, so no checked stop, the goggles left to their watchdog, while the console
+    says 'press Ctrl+C to stop'. The C runtime's console handler that Python's Ctrl+C rides on is gone after
+    AllocConsole. This handler gives Ctrl+C back to Python's SIGINT handler the way the C runtime does
+    (KeyboardInterrupt in the main thread, its sleep woken); an ignored SIGINT stays ignored; every other event
+    (Break, close, log-off, shutdown) goes on to the dead man's handler as before. Never raises."""
+    try:
+        import ctypes
+        import signal
+        from ctypes import wintypes
+
+        def on_ctrl(event):
+            if event != 0:                       # CTRL_C_EVENT only
+                return False
+            handler = signal.getsignal(signal.SIGINT)
+            if handler == signal.SIG_IGN:
+                return True
+            if not callable(handler):            # SIG_DFL: the default (end the process), as in a console start
+                return False
+            signal.raise_signal(signal.SIGINT)
+            return True
+        cb = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)(on_ctrl)
+        if kernel32.SetConsoleCtrlHandler(cb, True):
+            _CTRL_C_KEEP.append(cb)
+            return True
+    except Exception:  # noqa: BLE001 - the console still works; Ctrl+C as without this handler
+        pass
+    return False
 
 
 def window_default():

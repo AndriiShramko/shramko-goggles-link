@@ -46,4 +46,40 @@ def launch(argv):
         print(WINDOW_MISSING)
         return 2
     no_child_consoles()      # lead 25: no black console windows from adb/ffmpeg/powershell in the windowed build
-    return host.main(list(argv))
+    try:
+        code = host.main(list(argv))
+    except Exception as e:   # noqa: BLE001 - the windowed build has no console: say it in a box, then as before
+        message(START_ERROR % (str(e)[:300] or type(e).__name__))
+        raise
+    if code == _second_copy_rc():
+        message(ALREADY_RUNNING)
+    return code
+
+
+ALREADY_RUNNING = ('Shramko Goggles Link is already running on this PC. Look for its window or its icon in the '
+                   'taskbar. Only one copy can drive the goggles at a time.')
+START_ERROR = ('The program window could not start: %s\n\nThe goggles were not touched. The log folder is '
+               '%%LOCALAPPDATA%%\\ShramkoGogglesLink\\logs. The console version still works: start the program '
+               'with --cli.')
+
+
+def _second_copy_rc():
+    import sys
+    return getattr(sys.modules.get('shramko_goggles_link'), 'SECOND_COPY_RC', 3)
+
+
+def message(text, title='Shramko Goggles Link'):
+    """Windowed build (lead 25, adversary r2 minor): when no window opens (a second copy, a start error) the user
+    sees a message box instead of nothing. Not shown when a console is there (it shows the printed text) or off
+    Windows. Returns True when shown."""
+    import os
+    if os.name != 'nt':
+        return False
+    try:
+        import ctypes
+        if ctypes.windll.kernel32.GetConsoleWindow():
+            return False
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x40)   # MB_ICONINFORMATION, modal, the user clicks OK
+        return True
+    except Exception:  # noqa: BLE001
+        return False
