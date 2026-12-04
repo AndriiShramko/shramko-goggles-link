@@ -546,6 +546,16 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   `.ytp-error` is from the site's player as known, not re-read live in this task.
   Lane after D8 + D9: all `tests/test_web360_*.py` with `GGL_WT=C:/dev/ggl-wt/t3-a`: 241 passed, 3 skipped in
   823.8 s (`U:/Temp/goggles-video/main-pc/fixd8d9-lane.log`); ruff clean on the changed files.
+- [ ] Review 22 part 1 (brief `review-22/brief22-a1-review-utm.md`, head `6e6e850`): review + device-safety adversary
+  of `ff7be79..6e6e850`; report `C:/dev/ggl-wt/review-22/t3a-review-d8d9.md`.
+- [x] Review 22 part 2: UTM marks on DeoVR addresses (owner's requirement). `session.deovr_utm(url)` (pure), called
+  once, at the end of `session.start_url` (the start page and an address the user passes both go through it):
+  host `deovr.com` or `*.deovr.com` (by `urlsplit().hostname`, so `deovr.com@evil.example` and a `\` in the
+  address are left alone), scheme http/https, no `utm_*` parameter (any case) -> `utm_source=shramko_goggles_link&
+  utm_medium=app&utm_campaign=web360` appended to the query before the fragment; everything else byte for byte.
+  `scripts/web360_selftest.py` opens `session.start_url(SITES[k])`, i.e. the marked DeoVR address.
+  Tests `tests/test_web360_utm.py`: 7 passed; NEG on `6e6e850` (session.py + selftest): 7 of 7 NEG OK. ruff clean.
+  Selftest (headless, real deovr.com): see the line below.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

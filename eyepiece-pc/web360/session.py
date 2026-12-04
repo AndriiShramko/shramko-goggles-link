@@ -30,6 +30,7 @@ import re
 import sys
 import threading
 import time
+import urllib.parse
 
 from . import browser as wb
 from . import cdp_ws, posestep, predict, proof, sites
@@ -115,12 +116,41 @@ def start_url(target):
     """'deovr' | 'youtube' | URL -> the URL the browser opens."""
     t = (target or 'deovr').strip()
     if t.lower() in START_URLS:
-        return START_URLS[t.lower()]
-    if re.match(r'^(https?://|about:|file:)', t, re.I):
-        return t
-    if re.fullmatch(r'[\w.-]+\.[a-z]{2,}(/\S*)?', t, re.I):
-        return 'https://' + t
-    raise ValueError('web360: the start must be deovr, youtube or a web address, not %r' % target)
+        url = START_URLS[t.lower()]
+    elif re.match(r'^(https?://|about:|file:)', t, re.I):
+        url = t
+    elif re.fullmatch(r'[\w.-]+\.[a-z]{2,}(/\S*)?', t, re.I):
+        url = 'https://' + t
+    else:
+        raise ValueError('web360: the start must be deovr, youtube or a web address, not %r' % target)
+    return deovr_utm(url)       # the one place the 360 session's start address gets the owner's marks
+
+
+# Owner's requirement (lead 22): a DeoVR address the 360 session opens says where the visit came from.
+DEOVR_UTM = 'utm_source=shramko_goggles_link&utm_medium=app&utm_campaign=web360'
+
+
+def deovr_utm(url):
+    """`url` with `DEOVR_UTM` added when its host is deovr.com or a subdomain of it and it carries no `utm_*`
+    parameter; every other address (other hosts, look-alikes, already marked) is returned byte for byte.
+    Path, existing query and fragment are kept as they are."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname or ''
+    except ValueError:
+        return url
+    if parts.scheme.lower() not in ('http', 'https') or '\\' in url:
+        return url
+    if host != 'deovr.com' and not host.endswith('.deovr.com'):
+        return url
+    if any(p.split('=', 1)[0].lower().startswith('utm_') for p in parts.query.split('&')):
+        return url
+    base, hash_, frag = url.partition('#')
+    if '?' not in base:
+        base += '?'
+    elif not base.endswith(('?', '&')):
+        base += '&'
+    return base + DEOVR_UTM + hash_ + frag
 
 
 def read_pose(source):
