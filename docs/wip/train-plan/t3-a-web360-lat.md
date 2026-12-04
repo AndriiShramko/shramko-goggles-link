@@ -352,6 +352,10 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     while active. Tests `tests/test_web360_adv21b.py` + `tests/test_web360_adv20b.py` (reviewers' files, ROOT =
     worktree) 7 passed; NEG on `ddacba7` (display.py, deadman.py): 5 of 7 fail (Ctrl+Break x2, SIGTERM, reconnect
     one-step); the 2 passing are guards (close order, hook gone after the own end).
+  - [x] 2 N4: `_exit_step` waits for a running restore (`_done` Event, set in restore's `finally`), bounded by
+    deadman's join (its deadline). Tests (adv21b) `..._waits_for_that_restore` (the reviewer's) and
+    `..._ends_at_deadmans_deadline` (deadline 0.6 s, reset hangs: stop request first, exit 0.5..1.0 s); 83 passed
+    with display + deadman files; NEG on `6de00d8` (display.py): both fail (exit at once with 1080p in the driver).
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

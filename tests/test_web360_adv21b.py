@@ -104,6 +104,42 @@ def setup(tmp_path, monkeypatch):
     deadman._CURRENT[:] = []
 
 
+def test_close_while_the_main_thread_restores_waits_for_that_restore(setup):
+    """N4: the person closes the window while the program's own end (run -> web360_stop -> hold.restore, after
+    the goggles' stop hook) is putting the mode back. restore() marks itself done BEFORE the driver call, so
+    deadman's before-exit step returns at once and os._exit comes while the main thread's reset is still in the
+    driver: the process ends mid-restore, the state file stays (the next start repeats the reset)."""
+    u, k, a, at_exit = setup
+    u.block = threading.Event()
+    main = threading.Thread(target=a.web360_display_hold.restore, daemon=True)     # the main thread's end
+    main.start()
+    assert u.in_reset.wait(2)
+    threading.Timer(0.5, u.block.set).start()       # the resync finishes 0.5 s later, well inside the 4.5 s
+    t0 = time.monotonic()
+    with pytest.raises(Exited):
+        k.fire(d.CTRL_CLOSE_EVENT)
+    assert at_exit['mode'] == OWNER, (
+        'os._exit came %.2f s after the close with the monitor still at %s (a restore was in the driver)'
+        % (at_exit['t'] - t0, at_exit['mode']))
+
+
+def test_the_wait_for_a_running_restore_ends_at_deadmans_deadline(setup):
+    """A restore stuck in the driver: the stop request first, the exit at deadman's deadline, never later."""
+    u, k, a, at_exit = setup
+    dm = deadman.current()
+    dm.deadline_s = 0.6
+    u.block = threading.Event()                     # never set inside the test: the reset hangs
+    main = threading.Thread(target=a.web360_display_hold.restore, daemon=True)
+    main.start()
+    assert u.in_reset.wait(2)
+    t0 = time.monotonic()
+    with pytest.raises(Exited):
+        k.fire(d.CTRL_CLOSE_EVENT)
+    took = at_exit['t'] - t0
+    assert at_exit['order'][:2] == ['reset', 'stop request'] and at_exit['order'][-1] == 'exit', at_exit['order']
+    assert 0.5 <= took <= 1.0, took
+
+
 def test_ctrl_break_puts_the_monitor_back_before_the_exit(setup):
     """N5: Ctrl+Break (and SIGBREAK/SIGTERM through deadman.on_signal) end the process by deadman's os._exit too,
     but the display handler hands its restore to deadman only for close, log-off and shutdown: the exit comes

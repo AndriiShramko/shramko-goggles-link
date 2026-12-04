@@ -302,6 +302,7 @@ class DisplayHold:
         self._lock = threading.Lock()
         self._handler = None
         self._dm = None              # the deadman that holds self._exit_step (review B r3 N5)
+        self._done = threading.Event()   # set when the one restore has finished (review B r3 N4)
         self.console_thread = None
         self.console_budget_s = CONSOLE_RESTORE_BUDGET_S
 
@@ -377,8 +378,12 @@ class DisplayHold:
             dm.remove_before_exit(self._exit_step)
 
     def _exit_step(self):
-        """deadman's step before the exit (after the stop request, bounded by its deadline)."""
+        """deadman's step before the exit (after the stop request, bounded by its deadline). Review B r3 N4: when
+        the program's own end is restoring the mode already, wait for that restore; deadman's join bounds the wait
+        by its deadline (the exit is never later than without the wait's end)."""
         self.restore()
+        if self.restores:
+            self._done.wait(CONSOLE_RESTORE_BUDGET_S + 1.0)
 
     def _belts(self):
         import atexit
@@ -438,6 +443,7 @@ class DisplayHold:
         finally:
             if self.restores == 1:
                 _drop_state_if_done(self)
+            self._done.set()
             self._release_deadman()     # a later deadman exit of this process has nothing to put back
 
 
