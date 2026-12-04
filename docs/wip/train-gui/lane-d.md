@@ -75,8 +75,8 @@ thread joined with a cap, at most once per 30 min per process.
 - Requests to the lead: (1) lead/lane-A files touched for the wiring: `gui/host.py` build() + `.webp`, pins in
   `tests/test_gui_contract.py`, `test_gui_ui_rules.py` (nav main = 6), `test_gui_host.py` (10 screens). (2) Before the
   1.6.0 build run `tools/community/build_feed.py --check` (exit 1 = rebuild the snapshot after CONTRIBUTORS.md moved).
-  (3) A first-run pytest of this lane deadlocked on the bug fixed in stage 2 and still hangs (background task
-  `bzde79eld`, venv313 python running tests/test_gui_community.py); left alive by the never-kill rule.
+  (3) A first-run pytest of this lane deadlocked on the bug fixed in stage 2 (background task `bzde79eld`); the main
+  session stopped it after the report, nothing of it is left running.
 
 ## Cost notes
 - Lane D (04.12): most turns went to reading the contract surface (jsapi, host, shell, rules tests, lane A notes) and
