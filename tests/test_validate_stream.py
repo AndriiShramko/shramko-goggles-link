@@ -6,10 +6,12 @@ Run: python -X utf8 -m pytest tests/test_validate_stream.py   (or python -X utf8
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'macos-native'))
@@ -231,6 +233,42 @@ class SglfCommandLine(unittest.TestCase):
         downstream.assert_called_once()
         self.assertIn('1 equal and 1 backward steps', output.getvalue())
         self.assertIn('first backward step at record 3', output.getvalue())
+
+
+class SoftwareDecode(unittest.TestCase):
+    def setUp(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / 'input.h264'
+        path.write_bytes(KEY_AU + P_AU)
+        self.path = path
+        self.args = SimpleNamespace(ffmpeg='ffmpeg', frames=2, size='1920x1080',
+                                    rewritten=False, allow_adjacent_idr=False)
+        self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        trace = self.enterContext(patch.object(validate.subprocess, 'Popen')).return_value.__enter__.return_value
+        trace.stderr = stream(2)
+        trace.wait.return_value = 0
+        self.decode = self.enterContext(patch.object(validate.subprocess, 'check_output'))
+
+    def test_decoder_rejection_leaves_ffmpeg_stderr_visible(self):
+        self.decode.side_effect = subprocess.CalledProcessError(7, ['ffmpeg'])
+        with self.assertRaises(SystemExit) as raised:
+            validate.validate_stream(self.args, self.path)
+        self.assertEqual(raised.exception.code,
+                         'software decoder rejected the stream (FFmpeg exit status 7; its messages are above)')
+        self.assertIsNone(self.decode.call_args.kwargs.get('stderr'))
+        self.assertNotIn('"decoded"', self.output.getvalue())
+
+    def test_signal_termination_is_reported_separately(self):
+        self.decode.side_effect = subprocess.CalledProcessError(-9, ['ffmpeg'])
+        with self.assertRaises(SystemExit) as raised:
+            validate.validate_stream(self.args, self.path)
+        self.assertEqual(raised.exception.code, 'FFmpeg was stopped by signal 9 during the software decode')
+        self.assertNotIn('"decoded"', self.output.getvalue())
+
+    def test_success_still_reports_decoded_and_distinct_frames(self):
+        self.decode.return_value = '#dimensions 0: 1920x1080\n0, hash-a\n1, hash-b\n'
+        validate.validate_stream(self.args, self.path)
+        self.assertEqual(self.output.getvalue().splitlines()[-1], '{"decoded": 2, "distinct": 2}')
+        self.assertIsNone(self.decode.call_args.kwargs.get('stderr'))
 
 
 if __name__ == '__main__':
