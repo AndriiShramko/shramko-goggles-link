@@ -91,6 +91,18 @@ def test_home_start_does_not_run_the_goggles3_session_for_a_bridge_device():
     assert api.start({})['ok'] and len(s.runs) == 2
 
 
+def test_a1_home_start_drops_the_bridge_flags_of_the_window_start():
+    import bridge_goggles2
+    assert home.BRIDGE_ONLY[0] == device_profiles.BRIDGE_FLAG
+    assert set(home.BRIDGE_ONLY[1:]) == set(shramko_goggles_link.BRIDGE_ONLY_FLAGS)
+    assert set(home.BRIDGE_ONLY_VALUES) <= set(bridge_goggles2.VALUE_OPTIONS)
+    s = FakeSession()
+    base = ['--experimental-bridge', '--preset', 'fps', '--bridge-probe', '--bridge-seconds', '5',
+            '--experimental-bridge=1', '--bridge-bitrate-mbps=20', '--monitor', '2']
+    api = home.HomeApi(s, host.Bus(), base_options=base)
+    assert api.start({})['ok'] and s.runs == [('picture', ['--preset', 'fps', '--monitor', '2'])]
+
+
 def test_build_gives_home_the_device_watch():
     program = host.build([], core=object())
     assert program.desktop.home._devices() is program.devices

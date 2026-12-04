@@ -131,6 +131,26 @@ def set_option(options, flag, value):
     return out + [flag, str(value)]
 
 
+# A1 (review 26): `--gui --experimental-bridge` hands the flag to the window as a base option; Home's Start never runs
+# the bridge (only the Goggles screen's start_bridge(risk_ack=True) does), so the bridge's own options leave Home's base.
+BRIDGE_ONLY = ('--experimental-bridge', '--bridge-probe')          # = device_profiles.BRIDGE_FLAG, BRIDGE_ONLY_FLAGS
+BRIDGE_ONLY_VALUES = ('--bridge-bitrate-mbps', '--bridge-seconds')  # bridge_goggles2.VALUE_OPTIONS named for it
+
+
+def home_base(options):
+    """The program's start options without the bridge's own flags and values (both `--x v` and `--x=v`)."""
+    out, i, opts = [], 0, [str(a) for a in options or ()]
+    while i < len(opts):
+        a = opts[i]
+        name = a.split('=', 1)[0]
+        if name in BRIDGE_ONLY or name in BRIDGE_ONLY_VALUES:
+            i += 2 if (a == name and name in BRIDGE_ONLY_VALUES) else 1
+            continue
+        out.append(a)
+        i += 1
+    return out
+
+
 def start_options(opts, base_options=()):
     """The launcher options for Home's Start: base options of this program run, then Home's choices."""
     opts = opts or {}
@@ -158,7 +178,7 @@ class HomeApi(js.HomeApi):
 
     def __init__(self, session, bus, base_options=(), version=''):
         self._session, self._bus = session, bus
-        self._base = [str(a) for a in base_options]
+        self._base = home_base(base_options)     # A1: never the bridge's flag (only start_bridge(risk_ack=True))
         self._version = version
         self._devices = None          # the DeviceWatch, or host.build's callable giving program.devices (private:
                                       # pywebview exposes public attributes to the page)

@@ -43,7 +43,9 @@ an Integra is on this PC's USB, and the fresh listing must never read the real b
   `home._devices` is `lambda: program.devices` (a test that sets `p.devices = None` gets no listing).
   Tests changed to the new rule: `test_gui_ended_result.py` (listing goes on while the result shows),
   `test_gui_u4_steps.py` (one read in 'ended'). NEG vs 4437674 (home.py, host.py): 4 of 4 review tests fail.
-- [ ] A1 strip the bridge flag from Home's base options.
+- [x] A1: `home.home_base()` drops `--experimental-bridge`, `--bridge-probe` and `--bridge-bitrate-mbps` /
+  `--bridge-seconds` (both forms) from Home's base options; the bridge only via `start_bridge(risk_ack=True)`.
+  `test_a1_home_start_drops_the_bridge_flags_of_the_window_start`, NEG vs e7c9f79 OK.
 - [ ] R3 bridge picture: no "0 frames shown".
 - [ ] R4 a 'bridge' session on the Goggles 3 path switches to the Goggles 3 steps; R5 "The USB link ended" -> looking.
 
