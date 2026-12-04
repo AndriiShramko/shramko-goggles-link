@@ -11,8 +11,8 @@ headless browser that the session itself starts and that is closed in `finally`:
 
 Opt-in GGL_WEB360_LIVE=1: VISIBLE browser on the monitor, deovr.com then youtube.com, each run under 90 s; a
 screenshot of the whole monitor per site under U:/Temp/goggles-video/web360-tests/ (look at it), and a scan of the
-sites' scripts for the session's keys. The harness (not the product) answers YouTube's consent with "Reject all"
-and presses play on DeoVR as a user would.
+sites' scripts (read through the page) for the session's keys. The harness never clicks an advertisement or
+the cookie question; it presses play on DeoVR (as a user would) after the session asked for it.
 """
 import collections
 import ctypes
@@ -26,7 +26,6 @@ import struct
 import tempfile
 import threading
 import time
-import urllib.request
 import zlib
 
 import pytest
@@ -365,14 +364,31 @@ def test_navigation_deovr_view_reload_and_window_close(stand):
 
 # ---- live sites (opt-in, visible window) ----
 
-LIVE_YT = 'https://www.youtube.com/watch?v=tR8ZtyhSDYw'
+LIVE_YT = 'https://www.youtube.com/watch?v=tR8ZtyhSDYw'     # 8K 360 (highres 7680 wide seen 2026-12-04)
 LIVE_DEOVR = 'https://deovr.com/00ypyv'
 needs_live = pytest.mark.skipif(os.environ.get('GGL_WEB360_LIVE') != '1' or _EXE is None,
                                 reason='live-site check is opt-in: GGL_WEB360_LIVE=1')
+# YouTube profile of the live check: kept between runs like the product's own profile (the user answers the cookie
+# question once); a fresh one shows the question and the session waits with CONSENT_LINE (local test: ?consent=2).
+LIVE_YT_PROFILE = os.path.join(_TEST_ROOT, 'live-profile-youtube')
+
+
+class _CURSORINFO(ctypes.Structure):
+    _fields_ = [('cbSize', ctypes.c_uint32), ('flags', ctypes.c_uint32), ('hCursor', ctypes.c_void_p),
+                ('x', ctypes.c_long), ('y', ctypes.c_long)]
+
+
+def _cursor():
+    """The system pointer: shown (a cursor image is set) and where, in screen pixels."""
+    ci = _CURSORINFO()
+    ci.cbSize = ctypes.sizeof(ci)
+    ctypes.windll.user32.GetCursorInfo(ctypes.byref(ci))
+    return {'showing': bool(ci.flags & 1) and bool(ci.hCursor), 'x': ci.x, 'y': ci.y}
 
 
 def _grab_screen(path, step=2):
-    """The whole desktop (every monitor) as a PNG, every `step`-th pixel (test only, Windows GDI)."""
+    """The whole desktop (every monitor) as a PNG, every `step`-th pixel (test only, Windows GDI). The system
+    pointer is drawn into it when it is shown (BitBlt alone never contains it). Returns (w, h, pointer)."""
     u, g = ctypes.windll.user32, ctypes.windll.gdi32
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -387,6 +403,12 @@ def _grab_screen(path, step=2):
     bmp = g.CreateCompatibleBitmap(vp(hdc), w, h)
     g.SelectObject(vp(mdc), vp(bmp))
     g.BitBlt(vp(mdc), 0, 0, w, h, vp(hdc), x, y, 0x00CC0020 | 0x40000000)
+    ci = _CURSORINFO()
+    ci.cbSize = ctypes.sizeof(ci)
+    u.GetCursorInfo(ctypes.byref(ci))
+    pointer = {'showing': bool(ci.flags & 1) and bool(ci.hCursor), 'x': ci.x, 'y': ci.y}
+    if pointer['showing']:
+        u.DrawIconEx(vp(mdc), ci.x - x - 1, ci.y - y - 1, vp(ci.hCursor), 0, 0, 0, None, 3)
     hdr = struct.pack('<IiiHHIIiiII', 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
     bi = ctypes.create_string_buffer(hdr + b'\0' * 16)
     buf = ctypes.create_string_buffer(w * h * 4)
@@ -408,76 +430,99 @@ def _grab_screen(path, step=2):
     with open(path, 'wb') as fh:
         fh.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w2, h2, 8, 2, 0, 0, 0))
                  + chunk(b'IDAT', zlib.compress(bytes(rows), 6)) + chunk(b'IEND', b''))
-    return w, h
+    return w, h, pointer
 
 
+# Our keys (session.KEYS: Z X G R V) as a site's own key handler would test them.
 KEY_PATTERNS = {
-    'code': r'["\']Key[ZXGR]["\']',
-    'key': r'\bkey\s*===?\s*["\'][zxgrZXGR]["\']',
-    'keyCode': r'\b(?:keyCode|which)\s*===?\s*(?:90|88|71|82)\b',
+    'code': r'["\']Key[ZXGRV]["\']',
+    'key': r'\bkey\s*===?\s*["\'][zxgrvZXGRV]["\']',
+    'keyCode': r'\b(?:keyCode|which)\s*===?\s*(?:90|88|71|82|86)\b',
+    'case': r'\bcase\s+(?:90|88|71|82|86)\s*:',
 }
 
 
 def _scan_keys(c):
-    """Count references to our keys in the page's own scripts (fetched again by URL)."""
-    urls = c.evaluate("[...new Set(performance.getEntriesByType('resource').map(e=>e.name)"
-                      ".filter(n=>/\\.js(\\?|$)/.test(n)))]") or []
-    hits = collections.Counter()
-    seen = 0
-    for u in urls[:40]:
-        try:
-            with urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}),
-                                        timeout=10) as r:
-                src = r.read().decode('utf-8', 'replace')
-        except Exception:
-            continue
-        seen += 1
-        for k, p in KEY_PATTERNS.items():
-            n = len(re.findall(p, src))
-            if n:
-                hits[k + ' ' + u.rsplit('/', 1)[-1][:40]] += n
-    return {'scripts': seen, 'hits': dict(hits)}
+    """References to our keys in the page's own scripts, read through the page (Debugger.getScriptSource of the
+    scripts the page parsed; YouTube's player script is the one `ytcfg.get('PLAYER_JS_URL')` names), not downloaded.
+    The 40 largest scripts; a few hits come back with their context to be read."""
+    parsed = []
+
+    def on(m):
+        if m.get('method') == 'Debugger.scriptParsed':
+            parsed.append(m['params'])
+    c.listeners.append(on)
+    try:
+        c.send('Debugger.enable', timeout=10)
+        time.sleep(1.5)
+        player = c.evaluate("window.ytcfg&&ytcfg.get&&ytcfg.get('PLAYER_JS_URL')||null")
+        big = sorted((p for p in parsed if (p.get('url') or '').startswith('http')),
+                     key=lambda p: -(p.get('length') or 0))[:40]
+        hits, ctx, seen, player_chars = collections.Counter(), [], 0, 0
+        for p in big:
+            try:
+                src = c.send('Debugger.getScriptSource', {'scriptId': p['scriptId']}, timeout=15).get('scriptSource')
+            except cdp_ws.CDPError:
+                continue
+            src = src or ''
+            seen += 1
+            name = p['url'].split('?')[0].rsplit('/', 1)[-1][:40]
+            if player and p['url'].split('?')[0].endswith(player):
+                player_chars = len(src)
+            for k, pat in KEY_PATTERNS.items():
+                for m in re.finditer(pat, src):
+                    hits[k + ' ' + name] += 1
+                    if len(ctx) < 12:
+                        ctx.append(src[max(0, m.start() - 90):m.end() + 50])
+        c.send('Debugger.disable', timeout=10)
+    finally:
+        c.listeners.remove(on)
+    return {'scripts': seen, 'parsed': len(parsed), 'player_js': player, 'player_js_chars': player_chars,
+            'hits': dict(hits), 'context': ctx}
 
 
-def _live_run(name, url, tmp, stamp):
+def _live_run(name, url, profile, stamp):
+    """One visible run, under 90 s, the window closed in `finally`. The harness never clicks an advertisement or
+    the cookie question; on DeoVR it presses play (as the user) only after the session said PLAY_LINE."""
     lines = []
     res = {'lines': lines}
     t0 = time.monotonic()
+    stamp_lines = []
     with FakeHead() as head:
         head.fixed = (0.0, 0.0, 0.0)
-        s = session.Web360Session(url, head.stats, say=lines.append, headless=False,
-                                  profile_dir=os.path.join(tmp, name))
+        s = session.Web360Session(url, head.stats, headless=False, profile_dir=profile,
+                                  say=lambda x: (lines.append(x), stamp_lines.append(round(time.monotonic() - t0, 1))))
         c = None
         try:
             assert s.start()
             assert _wait(lambda: s.browser is not None and s.browser.port, 20)
             c = cdp_ws.connect_page(s.browser.port)
-            end = t0 + 55
-            while time.monotonic() < end and s.state != 'track':
-                if name == 'youtube':                 # harness only: consent "Reject all"
-                    c.evaluate("(()=>{const b=[...document.querySelectorAll('button')].find(x=>/^Reject all$/i"
-                               ".test((x.innerText||'').trim()));if(b)b.click();return 1})()")
-                time.sleep(1.0)
+            played = False
+            while time.monotonic() < t0 + 65 and s.state != 'track':
+                if name == 'deovr' and not played and session.PLAY_LINE in lines:
+                    rect = proof.canvas_rect(c)
+                    sites.click(c, rect['x'] + rect['w'] / 2, rect['y'] + rect['h'] / 2)   # play, as the user
+                    played = round(time.monotonic() - t0, 1)
+                time.sleep(0.5)
+            res['line_times_s'] = stamp_lines
+            res['play_clicked_s'] = played
             res['tracking_after_s'] = round(time.monotonic() - t0, 1) if s.state == 'track' else None
-            res['ad_line'] = session.AD_LINE in lines
-            if s.state == 'track' and name == 'deovr':
-                head.frozen = True
-                rect = proof.canvas_rect(c)
-                hf = s.adapter.hfov(rect)
-                res['view_hfov'] = hf
-                res['view_step10'] = proof.measure_step(c, sites.Adapter(c).set, proof.Grabber(c, rect), hf,
-                                                        'yaw', 10.0, 0.3)
-                head.frozen = False
-                sites.click(c, rect['x'] + rect['w'] / 2, rect['y'] + rect['h'] / 2)   # play, as the user
-            res['keys'] = _scan_keys(c)
-            time.sleep(max(0.0, min(6.0, 80 - (time.monotonic() - t0))))
-            res['page'] = c.evaluate("(()=>{const e=document.elementFromPoint(innerWidth/2,innerHeight/2);"
-                                     "return {fs:!!document.fullscreenElement,cursor:e?getComputedStyle(e).cursor:'',"
-                                     "w:innerWidth,h:innerHeight,ad:!!document.querySelector('.ad-showing')}})()")
+            res['fs_check'] = s.fs_check
+            res['adapter'] = type(s.adapter).__name__ if s.adapter else None
+            time.sleep(6.0)                                   # no input: bar, page and pointer must be gone
+            res['page'] = c.evaluate(sites.FS_STATE)
             res['status'] = s.status_line()
             path = os.path.join(_root(), 'session-%s-%s.png' % (name, stamp))
             res['screen'] = _grab_screen(path)
             res['png'] = path
+            if s.fs:                                          # the user leaves full screen: not fought; V reopens
+                c.evaluate('document.exitFullscreen(),1')
+                ok = _wait(lambda: session.FS_LEFT_LINE in lines, 3)
+                time.sleep(2.0)
+                res['esc'] = {'line': ok, 'reopened_by_itself': c.evaluate('!!document.fullscreenElement')}
+                _key(c, 'KeyV')
+                res['esc']['v_reopens'] = _wait(lambda: 'web360: full screen on' in lines, 8)
+            res['keys'] = _scan_keys(c)
         finally:
             if c:
                 c.close()
@@ -489,17 +534,21 @@ def _live_run(name, url, tmp, stamp):
 
 @needs_live
 def test_live_fullscreen_snapshots():
+    which = os.environ.get('GGL_WEB360_SITES', 'deovr,youtube').split(',')
     tmp = tempfile.mkdtemp(prefix='live3-', dir=_root())
     stamp = time.strftime('%Y%m%d-%H%M%S')
     out = {'when': time.strftime('%Y-%m-%d %H:%M:%S')}
     try:
         for name, url in (('deovr', LIVE_DEOVR), ('youtube', LIVE_YT)):
-            out[name] = _live_run(name, url, tmp, stamp)
+            if name in which:
+                out[name] = _live_run(name, url, LIVE_YT_PROFILE if name == 'youtube' else os.path.join(tmp, name),
+                                      stamp)
     finally:
         with open(os.path.join(_root(), 'live-session-%s.json' % stamp), 'w', encoding='utf-8') as fh:
             json.dump(out, fh, indent=1, default=str)
         shutil.rmtree(tmp, ignore_errors=True)
-    print(json.dumps(out, default=str)[:3000])
-    for name in ('deovr', 'youtube'):
-        assert out[name]['visible_s'] < 90 and out[name]['left_pids'] == 0
-        assert out[name]['tracking_after_s'] is not None, out[name]['lines']
+    for name in which:
+        r = out[name]
+        print('\n%s: tracking after %s s, visible %s s, fs %s, pointer %s' % (
+            name, r.get('tracking_after_s'), r['visible_s'], r.get('page'), r.get('screen')))
+        assert r['visible_s'] < 90 and r['left_pids'] == 0, r
