@@ -115,3 +115,6 @@ about 1-2 s. Nothing else happens there: no remount, /vendor stays ro, no inject
   shared machine (G4 15 min, 6 wait turns) and to the instance-guard failures that looked like regressions.
   Cheaper: run G4 only when no other lane runs a launcher or a suite (check `Get-CimInstance Win32_Process`
   first), and a gates option that takes the one-copy guard under a private name for tests.
+- 2026-12-04 adversary (review-24/fix-tmp-order-adversary.md, HOLD, tests 4ff3cb7): about 20 replies; most went to
+  reading the stop path end to end (watchdog act, WD_STOP, _closed_stop, deadman). Cheaper: a one-page state table
+  "who writes which state file when, under which SELinux mode" next to the design, since F1 hides in that ordering.
