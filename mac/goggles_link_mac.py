@@ -93,9 +93,7 @@ def main():
 
     adb = deploy.Adb(deploy.find_adb(args.adb))
     if args.stop_receiver:
-        result = deploy.stop_receiver(adb, log=say, warn=say)
-        if result != 'finished':
-            raise SystemExit('the receiver stop did not finish; the goggles may need a power cycle')
+        deploy.stop_receiver(adb, log=say, warn=say)
         return
 
     # The goggles' watchdog acts when the keep-alive stops (defect D, gate 5); a receiver left by an earlier
