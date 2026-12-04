@@ -31,7 +31,13 @@ for _p in (str(HERE), str(REPO / 'eyepiece-pc')):
 from _paths import resource_path, bundled_exe  # noqa: E402
 import notices
 
-DIST = Path(resource_path('goggles-mods/dist'))
+DIST_DEFAULT = Path(resource_path('goggles-mods/dist'))
+# Test switch for the experimental low-latency receiver (goggles-mods/build-lowlat.sh, not a user option):
+# SHRAMKO_GOGGLES_DIST names another folder with the same files and its own SHA256SUMS.txt, e.g.
+# goggles-mods/dist-lowlat. Unset or empty: goggles-mods/dist, as before. The files are checked against that
+# folder's SHA256SUMS.txt and pushed the same verified way; the next deploy without it pushes dist/ again.
+DIST_ENV = 'SHRAMKO_GOGGLES_DIST'
+DIST = Path(os.environ.get(DIST_ENV) or DIST_DEFAULT)
 SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'  # dev reference; frozen calls run() in-process
 
 # Physical address of the kernel's selinux_state per firmware build; the enforcing byte is at +1.
@@ -914,6 +920,49 @@ def _stale_receiver_gone(adb, total_s=STALE_WAIT_S, step_s=STALE_STEP_S):
         time.sleep(step_s)
 
 
+# Test switch, with SHRAMKO_GOGGLES_DIST only: receiver options of the low-latency build
+# (goggles-mods/patches/natartos-f51ba1d/README.md), e.g. SHRAMKO_BRIDGE_FLAGS="-W 2000 -R 5". Each option is
+# checked here against this list (number range or None for a bare flag) before anything reaches the goggles;
+# an unknown option, a bad number or a missing dependency stops the run. Unset or empty: no change.
+BRIDGE_FLAGS_ENV = 'SHRAMKO_BRIDGE_FLAGS'
+LOWLAT_FLAGS = {'-W': (0, 9000), '-P': (1, 8), '-X': (1, 256), '-Y': None, '-R': (1, 20)}
+LOWLAT_NEEDS = {'-X': '-W', '-Y': '-X'}
+
+
+def bridge_flags(value, dist=None):
+    """' -W 2000 -R 5' (to append to the receiver start command) from SHRAMKO_BRIDGE_FLAGS; '' when unset.
+    Raises SystemExit for anything not in LOWLAT_FLAGS, a number outside its range, an option twice, an option
+    without the one it needs, or flags with the default dist/ (its receiver does not know them)."""
+    tokens = (value or '').split()
+    if not tokens:
+        return ''
+    if Path(dist or DIST).resolve() == DIST_DEFAULT.resolve():
+        raise SystemExit(f'{BRIDGE_FLAGS_ENV} is for the low-latency receiver: set {DIST_ENV} to its folder '
+                         '(goggles-mods/dist-lowlat from goggles-mods/build-lowlat.sh); nothing was changed')
+    out, seen, i = [], set(), 0
+    while i < len(tokens):
+        flag = tokens[i]
+        if flag not in LOWLAT_FLAGS or flag in seen:
+            raise SystemExit(f'{BRIDGE_FLAGS_ENV}: {flag!r} is not allowed (allowed once each: '
+                             f'{" ".join(LOWLAT_FLAGS)}); nothing was changed')
+        seen.add(flag)
+        limits = LOWLAT_FLAGS[flag]
+        if limits is None:
+            out.append(flag)
+            i += 1
+            continue
+        num = tokens[i + 1] if i + 1 < len(tokens) else ''
+        if not re.fullmatch(r'[0-9]{1,5}', num) or not limits[0] <= int(num) <= limits[1]:
+            raise SystemExit(f'{BRIDGE_FLAGS_ENV}: {flag} needs a whole number {limits[0]}..{limits[1]} '
+                             f'(got {num!r}); nothing was changed')
+        out += [flag, str(int(num))]
+        i += 2
+    for flag, need in LOWLAT_NEEDS.items():
+        if flag in seen and need not in seen:
+            raise SystemExit(f'{BRIDGE_FLAGS_ENV}: {flag} needs {need}; nothing was changed')
+    return ''.join(' ' + t for t in out)
+
+
 def deploy(adb, log=print, warn=None, buttons=False):
     """Install and start the receiver. buttons=True (launcher --goggles-buttons, experimental in 1.3.1) starts
     the bridge with -b: it grabs the goggles buttons and ends on Back; the default starts it as 1.3.0 did,
@@ -926,6 +975,9 @@ def deploy(adb, log=print, warn=None, buttons=False):
     park = getattr(sys.modules.get('deadman'), 'park_if_stopping', None)
     if park is not None:
         park()                       # fix D6: no deploy step after a dead-man event
+    extra = bridge_flags(os.environ.get(BRIDGE_FLAGS_ENV))   # checked before anything reaches the goggles
+    if DIST.resolve() != DIST_DEFAULT.resolve():
+        log(f'      receiver files from {DIST} ({DIST_ENV}, test build){"; options" + extra if extra else ""}')
     sums = verify_dist()
     model_gate(adb)
     need = payload_kb()
@@ -1004,8 +1056,8 @@ def deploy(adb, log=print, warn=None, buttons=False):
         # interval every 3 s (measurement switch for live checks, t2-s stage 2c); any other value: no change
         metrics = ' -M' if os.environ.get('SHRAMKO_RX_METRICS') == '1' else ''
         adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
-                  'setsid sh -c "exec %s%s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
-                  % (BRIDGE_REMOTE, ' -b' if buttons else '', metrics))
+                  'setsid sh -c "exec %s%s%s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
+                  % (BRIDGE_REMOTE, ' -b' if buttons else '', metrics, extra))
         # -b only with --goggles-buttons: the bridge holds the goggles buttons and ends on Back (lane p131-b2)
         time.sleep(3)
         listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')
