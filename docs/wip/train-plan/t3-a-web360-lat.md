@@ -340,6 +340,11 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     passing are guards (sender refusals of bad values, no display call in version/selfcheck/help/about that the
     old launcher never made). Live/dead-switcher tests use a real sleeping child (no window) and the test's own
     start-time read; NEG on display.py alone: only the pid-reuse test fails (live and dead held before too).
+  - [x] item 4: after items 1-3 (head `3c86493`), lane web360/t3a + launcher + feedback/end-state/deadman/console
+    test files (`int21-final.log`): 675 passed, 1 failed, 3 skipped in 330 s; the failure
+    (`test_web360_cdp.py::test_close_when_browser_ignores_us_still_leaves_nothing`, a fake browser pid left at the
+    check) passed alone 2 of 2 (time-sensitive under load). ruff on the changed files clean. Not run: the whole
+    suite, gates, any launcher start (RULE 2); not confirmed on goggles; no real display mode change.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -381,6 +386,13 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
   copy path, no "Picture hand-over" line, same start as 1.4.0 (N1, item 2). An AMD/NVIDIA card where scale_d3d11
   opens is NOT needed any more (the chain is off everywhere).
 
+## For the live run (integration, chat 21)
+- `taskkill /F` of a 1080p-switched `--web360` session, then `--scan-report` (or a plain start): the line "left at
+  ... by an earlier 360 session" once and the owner's mode back, before any goggles step.
+- A second start (`--list-monitors`) WHILE a `--web360` session holds 1080p: no display line, the mode stays.
+- `--web360 --web360-display=keep` on the 4K 30 Hz monitor: no mode change; `--web360-predict-ms=0`: the status
+  shows the raw pose (no prediction) and P toggles.
+
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
 - `t_dev_us` = IMU sample time; `CDS_FULLSCREEN` revert on kill; ddagrab on a mode switch; GoPro 240 fps; zmq
@@ -406,3 +418,6 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - Review B r2 fix (chat 20): ~40 replies; most on the first lane run polluted by the r1 adversary file (its
   `GGL_WT` default points at `C:/dev/ggl-wt/t3-a`; set `GGL_WT` to the worktree) and re-fitting 7 old tests to the
   new rule. Cheaper: adversary files take ROOT from their own path; the brief names the env var.
+- Integration (chat 21): ~35 replies; most on waiting for the 5.5-min touched-test run (one run killed and
+  restarted after item 3) and on a NEG that failed by a missing function, redone with the test's own start-time
+  read. Cheaper: run the long suite once after the last item; write NEG-able tests that avoid new helpers.
