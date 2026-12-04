@@ -256,7 +256,12 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     returns the copy path for nvenc/amf when the scale switch is off. Tests `tests/test_t3a_fix_b2.py` (5) +
     adversary copy `tests/test_t3a_B_adversary_r2.py`; 5 old tests re-fitted to the rule (scale-chain tests now set
     the switch). NEG on `89e6d2e`: 5 of 6 fail by assertion (the 6th, no-resize on 1080p, is a guard).
-  - [ ] item 2: QSV fallback, `-h full`, hand-over line only in `--web360`; ladder compared with 1.4.0
+  - [x] item 2: QSV fallback, `-h full` + hand-over line (`sized_cut_possible`) only in `--web360`. Test walks the
+    ladder on NVIDIA, Intel and AMD PCs against the 1.4.0 module imported from git (`git show v1.4.0:...`, not
+    pinned literals): same pipelines, GPU paths, session commands byte for byte, same probe commands minus 1.4.0's
+    always-failing `scale_d3d11=w=` probe; QSV restarts compared with 1.4.0's `_stream_one`. NEG on `89e6d2e`: 4 of
+    5 fail (NVIDIA, AMD ladders, QSV restarts by assertion; hand-over by the missing function); Intel ladder passes
+    (unchanged there).
   - [ ] item 3 N2: deadman before-exit hook for the display restore
   - [ ] item 4 N3: test of the three-quick-fails fallback
 - [ ] L4 spike (zmq + D3D11 offset), then late shift

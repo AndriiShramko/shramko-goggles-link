@@ -392,6 +392,19 @@ def sized_cut_applies(args, capture, display, fps):
     return hz in PROVEN_RATES and hz == fps
 
 
+def sized_cut_possible(args, ffmpeg, encoder, framing):
+    """(sized possible, line to print or '') for a session. Review B r2: without --web360 neither the one-time
+    `ffmpeg -h full` check nor the "Picture hand-over" line (1.4.0 had neither; the cut there is the AUD cut)."""
+    if not getattr(args, 'web360', None) or framing != 'annexb':
+        return False, ''
+    sized = encoder in SIZED_ENCODERS and size_lines_supported(ffmpeg)
+    if sized:
+        return True, ''
+    return False, 'Picture hand-over: at the next picture (%s).' % (
+        (size_lines_why(ffmpeg) or 'packet sizes not checked') if encoder in SIZED_ENCODERS else
+        'packet sizes not checked for %s' % encoder)
+
+
 def screen_is_16_9(w, h):
     """True when w x h fills 1920x1080 without bars (1% tolerance: 1366x768 counts)."""
     return w > 0 and h > 0 and abs(w * 9 - h * 16) <= h * 16 * 0.01
@@ -1797,12 +1810,10 @@ def session(args, ffmpeg, capture, encoder, fps):
     holder = {'player': None}            # contract 15: the 360 player of the running encoder
     framing = 'annexb' if play360 else getattr(args, 'framing', None) or DEFAULT_FRAMING
     # lane L2b: hand each raw picture on when its last byte is in (packet sizes from ffmpeg); else the next-AUD cut
-    sized = framing == 'annexb' and encoder in SIZED_ENCODERS and size_lines_supported(ffmpeg)
+    sized, hand_over = sized_cut_possible(args, ffmpeg, encoder, framing)
     sized_ok = sized       # lead 20 item 6: per start, only where sized_cut_applies (see start_pipeline)
-    if framing == 'annexb' and not sized and not getattr(args, 'quiet', False):
-        print('Picture hand-over: at the next picture (%s).' % (
-            (size_lines_why(ffmpeg) or 'packet sizes not checked') if encoder in SIZED_ENCODERS else
-            'packet sizes not checked for %s' % encoder))
+    if hand_over and not getattr(args, 'quiet', False):
+        print(hand_over)
 
     def command(fps, pipe_input=()):
         # the current plan (a step changes it) gives this encoder's preset and the VBV size (request 5)
@@ -2649,9 +2660,10 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             else:
                 quick_fails += 1
                 log('Capture ended after %d frames (%s).' % (r['sent'], r['err'][-300:] or 'no message'))
-                if quick_fails >= 3 and on_gpu:
+                if quick_fails >= 3 and on_gpu and getattr(args, 'web360', None):
                     # review B r1 R1: a GPU chain that fails in the session falls back to the copy path of the
-                    # same encoder (what 1.4.0 ran there) before the next encoder is tried
+                    # same encoder (what 1.4.0 ran there) before the next encoder is tried. Review B r2: only in a
+                    # --web360 session; without it Intel QSV keeps 1.4.0's order (3 quick fails -> next encoder)
                     args.gpu_paths.discard(encoder)
                     on_gpu, quick_fails = False, 0
                     log('%s on the screen\'s GPU stopped 3 times; going on with the copy path.' % encoder)
