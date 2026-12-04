@@ -101,8 +101,9 @@ Issues: #131 #136 #85 #76 #128 #71 #79 #87 #122. Fake adb and the shell harness 
 - [x] NEG (neg_control.py, ref bfb310f, file deploy_goggles3.py; r3 file + PC-restore test + probe cases): `NEG OK`,
       15 failed, 17 passed (the passing: open sequence, living-watchdog waits, the old probe cases).
 - [ ] related run `-k "deploy or watchdog or uninstall or tmp"`
-- [ ] release notes line (users see a change: a run after --uninstall works; a watchdog that does not start
-      stops the run with SELinux set back)
+- [x] release notes: one bullet in `docs/releases/1.5.1.md` "What changed" (a second run without a power cycle,
+      e.g. after --uninstall; a watchdog that does not start stops the run with SELinux set back); "pending live
+      check" kept
 
 ## Gates (2026-12-04, machine shared with other lanes: a live `--experimental-bridge` launcher and 2 full suites)
 - G1 PASS, G2 PASS, G5 PASS (ruff: all checks passed), G6 PASS (0 hard, 0 notice), LINKS PASS.
@@ -181,6 +182,17 @@ about 1-2 s. Nothing else happens there: no remount, /vendor stays ro, no inject
 5. Docs not rewritten (SECURITY.md, docs/warnings.md, FAQ, ARCHITECTURE: "watchdog before the SELinux step");
    for the lead with the release notes.
 
+## Round 3 residual and not verified
+- Why a stat passes after a permissive period: my reading is the kernel's access cache keeping grants made while
+  permissive (the devmem write does not flush it as setenforce would); not proved. The probe tries create, rename
+  and remove as the shell; the push runs in adbd, `u:r:su:s0` too on C12, so the same checks, not proved on device.
+  A permission the probe does not try is covered by (2), not by the probe.
+- A probe whose create lands and whose rm is refused leaves `.ggl_probe_<pid>(.m)` (empty) until the next
+  closed-order run (`TMP_MODE_READ`); the open order and its --uninstall do not look for it.
+- The deadman close text of the pre-guard window (r2 F2, "stays permissive until switched off") is unchanged; it is
+  right for a process that ends before the unwind; one that reaches the unwind now sets SELinux back by the PC.
+- `_pc_restore` on a device: the PC's 0x01 write and 8-bit read-back under the closed order are not run live.
+
 ## Not verified
 - Everything is fake-adb / shell-harness only. No refusing unit exists here; the G1 label guess is unproven.
 - That `busybox devmem` reads work for `u:r:su:s0` under enforcing on refusing units (the PC's decisive check).
@@ -205,3 +217,7 @@ about 1-2 s. Nothing else happens there: no remount, /vendor stays ro, no inject
   replies; most went to tracing every WD_STOP sender again (take_guard, unwind, stale) and to tying the take_guard
   model to the real script so the NEG means something. Cheaper: the fake's watchdog model should take its state
   sequence from the shell harness once, so each round does not hand-build a new SlowAct unit.
+- 2026-12-04 round-3 worker: about 30 replies; most went to reading the stop path again (take_guard, permissive_first,
+  _closed_stop, restore_enforcing, the fake's watchdog model) and to working out from the C12 folder listing that
+  the push landed and the mv did not. Cheaper: the live report names the commands that passed/failed per step, and
+  the lane keeps one state table (who writes what, under which mode) as the r1 adversary asked.
