@@ -68,14 +68,22 @@ that layout (bus name `Goggles3-753XN9N702FSPF`), which must still work after th
 - 2a (opus, adversary read, no code): what the Windows path does with `unknown` for a node that was `zv902` before
   (does `winpnp`/the launcher send the identity request and then go on, or refuse?), whether any path sends more than
   `00/ff` to an `unknown` node, whether the order `g3 or unknown or found` (goggles_usb 549-551) changes which device is
-  chosen when two DJI devices are on USB. Findings: `C:/dev/ggl-wt/review-18/t3e-2a-adversary.md`.
+  chosen when two DJI devices are on USB. Findings: `C:/dev/ggl-wt/review-19/t3e-2a-adversary.md` (verdict HOLD).
+- ADV-19 (2a): the bridge layout is our own Goggles 3's normal stock layout on Windows (`docs/wip/train-1-fix.md`
+  D10; fixture `tests/test_libusb0_device.py` `_pnp` "as on our PC"), so the change makes identity-first the main
+  Windows path, and 6 existing tests pin today's bytes. Do not code item 2 before the lead picks (a) drop item 2 with
+  the reason recorded, or (b) code it with: `TwoGoggles` counted on name code `zv902` whatever the verdict (lead
+  change in `winpnp.pick_device` and `goggles_usb._open_libusb1`), return `('zv902', 'unknown')` (code kept), the
+  6 tests changed not deleted, tests T1-T8 of the findings, and a live proof on our unit in the bridge layout over
+  WinUSB before ship.
 - 2 (opus): the change in `classify_usb` only. Tests: extend `tests/test_device_profiles.py` (name G3 + rndis MI_00
   -> `unknown`; name G3 + storage MI_02 -> `unknown`; name G3 + Goggles 3 layout -> `zv902`; Integra name -> `not_zv902`)
   and a goggles_usb fake-backend test in `tests/test_libusb0_device.py` style: the bridge-layout "Goggles3" device
   gets exactly one identity request and the handshake only after a `zv902` identity answer. NEG on 79be78b.
 - 2b (opus): adversary on the diff, the 2a questions answered by tests.
-Live: Goggles 3 alone (our unit has the Goggles 3 layout): one `short` run, unchanged; not provable here: a Goggles 3
-with the bridge layout (we do not have one).
+Live: Goggles 3 alone: one `short` run; `--selfcheck` first records the interface layout. ADV-19: our unit showed
+the bridge layout in stock mode (train-1-fix D10), so with it the run is NOT unchanged: expect one identity request
+answered `zv902`, then the handshake; record the firmware. With the Goggles 3 layout: unchanged.
 
 ### 3. `mac/debug_usb.py` (intake of PR #100, "minor"; conditional on PR #100 merged)
 
@@ -135,3 +143,7 @@ Reference `checks.md`, "Живые сценарии", scenario 1. The goggles ar
 Making N3, Integra or Goggles 2 work; any FAQ text before the live answer of item 5; the autotune fix itself.
 
 ## Cost notes
+
+- 2a adversary (2026-12-04): most turns went to tracing callers across four files; the decisive fact (our unit's
+  bridge layout, D10) sat in `train-1-fix.md` and a test docstring. Cheaper: the plan citing the layout evidence of
+  the unit, and running the existing tests under the proposal (pytest plugin) first.
