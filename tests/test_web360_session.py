@@ -336,9 +336,18 @@ def test_navigation_deovr_view_reload_and_window_close(stand):
             assert abs(m['meas_deg'] - m_yt['meas_deg']) <= 0.1, (m, m_yt)
             head.frozen = False
             # 1:1 below the site's minimum: clamp and one line
+            # (the minimum is vertical 30 deg: 56.9 across a 16:9 canvas, 39.3 across a 4:3 full-screen canvas, which
+            # headless Chrome grants after Page.bringToFront on its 800x600 screen)
+            lo = proof.hfov_from_vfov(30.0, rect['w'], rect['h'])
             _key(c, 'KeyG')
-            assert _wait(lambda: any('cannot show less than 44' in x for x in lines), 5), lines
-            assert abs(s.view_shown - proof.hfov_from_vfov(30.0, rect['w'], rect['h'])) < 0.06
+            if lo > 44.0:
+                assert _wait(lambda: any('cannot show less than 44' in x for x in lines), 5), lines
+            else:
+                assert _wait(lambda: any('view 44 degrees (1:1)' in x for x in lines), 5), lines
+                _key(c, 'KeyZ')
+                _key(c, 'KeyZ')
+                assert _wait(lambda: any('cannot show less than 34' in x for x in lines), 5), lines
+            assert abs(s.view_shown - lo) < 0.06
             print([x for x in lines if 'cannot show' in x][0])
             # reload re-detects
             n = sum('head tracking on' in x for x in lines)
