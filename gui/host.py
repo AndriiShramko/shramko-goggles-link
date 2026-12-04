@@ -315,18 +315,22 @@ def window_available():
 
 
 def lane_handler(module, name, session, bus, home=None):
-    """Lane B / C handler when its file landed (constructor (session, emit) or none), else the contract class."""
+    """Lane B / C handler: `cls(session, emit)` (lead decision 4; `session` = stream.Session, `emit` = Bus.emit)
+    when its file landed, else (or when that constructor fails) the contract class, whose methods answer
+    `not_ready`: the window opens in any case."""
     try:
         mod = __import__('gui.' + module, fromlist=[name])
         cls = getattr(mod, name)
     except Exception:  # noqa: BLE001
         return getattr(js, name)()
-    for kw in ({'session': session, 'emit': bus.emit}, {'session': session}, {}):
+    try:
+        return cls(session, bus.emit)
+    except Exception as e:  # noqa: BLE001
         try:
-            return cls(**kw)
-        except TypeError:
-            continue
-    return getattr(js, name)()
+            sys.stderr.write('gui.%s.%s(session, emit) failed: %r; the screen answers not_ready\n' % (module, name, e))
+        except Exception:  # noqa: BLE001
+            pass
+        return getattr(js, name)()
 
 
 class Program:

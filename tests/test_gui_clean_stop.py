@@ -213,17 +213,21 @@ def fake_launcher(record, guard_ok=True):
     def park_if_deadman_stopping():
         pass
 
-    def stream_rounds(argv, adb, args, deploy_, eyepiece_pc):
+    def stream_rounds(argv, adb, args, deploy_, eyepiece_pc, hooks=None):
+        park = ns.park_if_deadman_stopping if hooks is None else hooks.park
         deploy_.SESSION['receiver_started'] = True
         args.on_picture('ddagrab', 'h264_nvenc', 100, {'shown': 3, 'dropped': 0})
         args.on_stats('send 100.0 fps avg | shown 3 dropped 0')
+        record.append(('swapped', sorted(k for k, v in vars(ns).items() if callable(v) and v is not orig.get(k))))
+        record.append(('sys.argv', list(sys.argv)))
         while True:                      # the stream loop: only Ctrl+C ends it
-            ns.park_if_deadman_stopping()
+            park()
             time.sleep(0.005)
 
-    def main():
-        record.append(('argv', sys.argv[1:]))
-        ns.take_instance_guard(sys.argv[1:])
+    def main(argv=None, hooks=None):     # the launcher's signature: main(argv, hooks) (lead decision 1)
+        argv = sys.argv[1:] if argv is None else list(argv)
+        record.append(('argv', argv))
+        ns.take_instance_guard(argv) if hooks is None else hooks.instance_guard(argv)
         args = types.SimpleNamespace(on_stats=lambda line: record.append('console_stats'),
                                      on_picture=lambda *a: record.append('console_picture'),
                                      on_goggles_log=lambda line: None)
@@ -234,7 +238,10 @@ def fake_launcher(record, guard_ok=True):
 
         args.on_stop = stop_once
         try:
-            ns.stream_rounds(sys.argv[1:], 'adb', args, deploy, ep)
+            if hooks is None:
+                ns.stream_rounds(argv, 'adb', args, deploy, ep)
+            else:
+                hooks.stream(argv, 'adb', args, deploy, ep)
         finally:
             stop_once()
             ep.web360_stop(args)
@@ -243,6 +250,7 @@ def fake_launcher(record, guard_ok=True):
                        park_if_deadman_stopping=park_if_deadman_stopping, main=main,
                        keys_stop=lambda: None, set_phase=lambda p: None, feedback_end=lambda c, t: None,
                        stop_trouble=lambda: [], log_only=lambda text: None)
+    orig = dict(vars(ns))
     return ns
 
 
@@ -267,8 +275,8 @@ def test_launcher_core_stops_like_ctrl_c(reason):
     assert 'web360_stop' in record
     assert 'real_guard' not in record                 # the window's one-copy guard is reused, never taken twice
     assert ('argv', ['--preset', 'fps']) in record
-    assert sl.take_instance_guard.__name__ == 'take_instance_guard'   # the wrappers are gone after the run
-    assert sl.stream_rounds.__name__ == 'stream_rounds' and sys.argv == argv_before
+    assert ('swapped', []) in record                  # lead decision 1: the hook object, no launcher function swapped
+    assert ('sys.argv', argv_before) in record and sys.argv == argv_before   # nor sys.argv, during the run
     assert not session.busy() and bus.last['session_end']['clean'] is True
 
 
@@ -276,7 +284,7 @@ def test_launcher_core_refusal_before_the_guard_is_refused():
     record = []
     sl = fake_launcher(record)
 
-    def main():
+    def main(argv=None, hooks=None):
         raise SystemExit("unknown option '--nope': nothing was started")
 
     sl.main = main

@@ -114,12 +114,15 @@ class Session(js.Session):
         self._end = None              # (code, text) of the session thread
         self.stops = 0                # how many times the S1 sequence ran (tests; one per session)
 
-    def _emit(self, name, payload):
+    def emit(self, name, payload):
+        """Push one gui/jsapi.EVENTS event to the window (the same `emit` lanes B and C get); never raises."""
         if self._emit_fn is not None:
             try:
                 self._emit_fn(name, payload)
             except Exception:  # noqa: BLE001
                 pass
+
+    _emit = emit
 
     # -- the contract ---------------------------------------------------------------------------------------
     def busy(self):
@@ -248,11 +251,46 @@ def _interrupt_thread(th):
     ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(th.ident), ctypes.py_object(KeyboardInterrupt))
 
 
+class WindowHooks:
+    """The window's side of the launcher's hook object (`shramko_goggles_link.Hooks`, lead decision 1): passed as
+    `main(options, hooks)`, so no launcher function and no `sys.argv` is swapped. One per session.
+      instance_guard: marks "the launcher's own checks passed" and reuses the one-copy guard the window process
+                      took at start (takes it only when the window has none).
+      stream:         keeps `args`, `adb`, `deploy` for the stop, chains the window's pushes after the console's own
+                      on_stats / on_picture / on_goggles_log, runs the launcher's stream_rounds with these hooks.
+      park:           after Stop began: KeyboardInterrupt (= console Ctrl+C), so no new round and no adb query."""
+
+    def __init__(self, core, launcher, events):
+        self.core, self.sl, self.events = core, launcher, events
+
+    def instance_guard(self, argv):
+        self.events.checks_passed()
+        if self.core.guard is None:
+            self.core.guard = self.sl.take_instance_guard(argv)
+        return self.core.guard
+
+    def stream(self, argv, adb, args, deploy, eyepiece_pc):
+        core = self.core
+        core.args, core.adb, core.deploy, core._ep = args, adb, deploy, eyepiece_pc
+        core._chain(args, self.events)
+        with core._plock:
+            core.phase = 'stream'
+        try:
+            return self.sl.stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=self)
+        finally:
+            with core._plock:
+                core.phase = 'stop'      # main()'s finally (stop_once, web360_stop) runs next: never interrupted
+            _flush()                     # a Ctrl+C sent just before lands here, not inside that finally
+
+    def park(self):
+        if self.core.stopping.is_set() and self.core.phase in ('setup', 'stream'):
+            raise KeyboardInterrupt      # the window's stop began: no new round, no adb query (as Ctrl+C)
+        self.sl.park_if_deadman_stopping()
+
+
 class LauncherCore:
-    """`shramko_goggles_link.main()` in the session thread, with two of its module functions wrapped for the run:
-    `take_instance_guard` (the window process took the one-copy guard at start: the session reuses it; the call
-    also marks "the launcher's own checks passed") and `stream_rounds` (keeps `args`, `adb`, `deploy` for the stop
-    and chains the window's pushes after the console's own on_stats / on_picture / on_goggles_log)."""
+    """`shramko_goggles_link.main(options, WindowHooks(...))` in the session thread: the console's own path with
+    the window's hooks; nothing in the launcher module is replaced for the run."""
 
     def __init__(self, guard=None, launcher=None, eyepiece=None):
         self.guard = guard
@@ -304,42 +342,14 @@ class LauncherCore:
 
     def run(self, options, events):
         sl = self.launcher()
-        real_guard, real_rounds = sl.take_instance_guard, sl.stream_rounds
-        real_park = sl.park_if_deadman_stopping
-
-        def park():
-            if self.stopping.is_set() and self.phase in ('setup', 'stream'):
-                raise KeyboardInterrupt      # the window's stop began: no new round, no adb query (as Ctrl+C)
-            return real_park()
-
-        def guard(argv):
-            events.checks_passed()
-            if self.guard is None:
-                self.guard = real_guard(argv)
-            return self.guard
-
-        def rounds(argv, adb, args, deploy, eyepiece_pc):
-            self.args, self.adb, self.deploy, self._ep = args, adb, deploy, eyepiece_pc
-            self._chain(args, events)
-            with self._plock:
-                self.phase = 'stream'
-            try:
-                return real_rounds(argv, adb, args, deploy, eyepiece_pc)
-            finally:
-                with self._plock:
-                    self.phase = 'stop'  # main()'s finally (stop_once, web360_stop) runs next: never interrupted
-                _flush()                 # a Ctrl+C sent just before lands here, not inside that finally
-
-        saved_argv = sys.argv
-        sl.take_instance_guard, sl.stream_rounds, sl.park_if_deadman_stopping = guard, rounds, park
-        sys.argv = [saved_argv[0] if saved_argv else 'shramko_goggles_link'] + list(options)
+        hooks = WindowHooks(self, sl, events)
         self.args = self.adb = self.deploy = None
         self.stopping.clear()
         self.finished = False
         self.phase = 'setup'
         code, text = 0, ''
         try:
-            sl.main()
+            sl.main(list(options), hooks)
         except KeyboardInterrupt:
             code, text = 0, STOPPED_TEXT
         except SystemExit as e:
@@ -355,8 +365,6 @@ class LauncherCore:
         finally:
             self.phase = 'idle'
             self.finished = True
-            sl.take_instance_guard, sl.stream_rounds, sl.park_if_deadman_stopping = real_guard, real_rounds, real_park
-            sys.argv = saved_argv
         self._after(code)
         return code, text
 
