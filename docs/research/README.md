@@ -51,6 +51,23 @@ and SHA-256 values remain. The paths and published hashes in
 [IMPORT_MANIFEST.json](n3/IMPORT_MANIFEST.json) describe the author's commit
 `d428891`.
 
+## Low latency on the Goggles 3 path ([latency/](latency/LOW_LATENCY_PLAN.md))
+
+A review of where a frame waits between the PC screen and the Goggles 3 panel, with a plan in phases. The code for those phases is in the repository: the new features are off by default, and four sender bug fixes are on. It was written and checked with an AI agent (Claude Code), snapshot of 2026-12-04.
+
+**Proven, on one Windows PC without goggles**
+
+- With the native Windows sender (`--capture native`), segment A (PC screen -> send) in the repo's own probe G9 is 17.8-18.8 ms p50. The default ffmpeg pipeline on the same PC gives 61.5-62.4 ms.
+- The plan's hypothesis for the slow FLV framing (encoder time base) is wrong. The `scale_d3d11` option fix is needed, but on that PC's NVIDIA driver the filter then fails to create its textures.
+- `FreshQueue.get` could block its caller for as long as pictures kept coming but could not be sent. That is fixed.
+
+**Not proven**
+
+- Anything on goggles: none of the receiver patches has run on a device. The receiver numbers come from a simulator with the goggles' measured decoder and display timing.
+- The own ADB host's gain. It is a bench tool until it is measured on goggles.
+
+Start with [latency/LOW_LATENCY_PLAN.md](latency/LOW_LATENCY_PLAN.md), section 0.
+
 ## Adding research
 
 Read-only work only: public sources, firmware archives, logs you already have.
