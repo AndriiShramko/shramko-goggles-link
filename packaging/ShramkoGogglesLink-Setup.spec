@@ -58,6 +58,10 @@ hiddenimports += ['gui.host', 'gui.stream', 'gui.home']
 # --- lane B: gui modules ---
 hiddenimports += ['gui.goggles']
 # --- end lane B ---
+# --- lane D: gui modules/datas ---
+# Simulator and Community tabs; their data (gui/ui/community/snapshot.json, the author's photo) rides with gui/ui.
+hiddenimports += ['gui.sim', 'gui.community']
+# --- end lane D ---
 hiddenimports += collect_submodules('usb')
 # train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
 # Without it the build goes on and --gui says the window is not in this build.

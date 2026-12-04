@@ -7,6 +7,8 @@ namespaces are the lanes' handlers:
     home.*     HomeApi     lane A  gui/home.py     window, Home, Start/Stop, Picture, Diagnostics, About, settings
     goggles.*  GogglesApi  lane B  gui/goggles.py  device table, Watch DeoVR 360 (web360), 360 file, Goggles 2/Integra, N3
     report.*   ReportApi   lane C  gui/report.py   Report a problem over orchestrator/feedback.py
+    sim.*      SimApi      lane D  gui/sim.py      Simulator tab: opens a whitelisted ShramkoGSFPV page in the browser
+    community.* CommunityApi lane D gui/community.py Community tab: author, honor board, everyone, how to join
 
 A lane subclasses its base class here in its own file and implements every method; it does not add a method JS can
 call without a contract change by the lead (tests/test_gui_contract.py pins the names and signatures).
@@ -52,6 +54,12 @@ REPORT_TRIGGERS = ('user', 'error', 'trouble', 'unclean')   # = orchestrator/fee
 REPORT_GROUPS = (1, 2, 3, 4, 5)                # = feedback.GROUPS; default ticked 1, 2, 3 (feedback.DEFAULT_TICKED)
 SETTINGS_FILE = 'settings.json'                # in feedback.base_dir() (%APPDATA%\ShramkoGogglesLink on Windows)
 DEOVR_COUNT_PATH = '/go/deovr?from=goggles-app&v={version}'   # lead 24 decision 1: one GET, not followed
+SIM_LINK_KINDS = ('fly', 'more', 'sound')      # = gui/sim.LINKS keys (lane D); the page passes a kind, never a URL
+COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'recommendation', 'idea', 'help')
+COMMUNITY_FEED_URLS = (                        # lane D: the only network reads of the Community tab, in this order
+    'https://raw.githubusercontent.com/AndriiShramko/shramko-goggles-link/update-feed/community.json',
+    'https://cdn.jsdelivr.net/gh/AndriiShramko/shramko-goggles-link@update-feed/community.json',
+)
 
 
 def ok(**values):
@@ -201,13 +209,55 @@ class ReportApi:
         raise NotImplementedError
 
 
-class Desktop:
-    """The `js_api` object. Built by lane A's host with the three lanes' handlers and lane A's Session."""
+class SimApi:
+    """Lane D (gui/sim.py). Read-only: never touches the goggles, never starts a session itself (the screen's Start
+    is Home's `home.start`)."""
 
-    def __init__(self, home, goggles, report, session, version=''):
+    def links(self):
+        """ok(links={'fly': url, 'more': url, 'sound': url}) — the whitelist (SIM_LINK_KINDS); `fly` carries the app's
+        UTM (utm_source=shramko_goggles_link&utm_medium=app&utm_campaign=gsfpv)."""
+        raise NotImplementedError
+
+    def open(self, kind):
+        """Open the whitelisted page `kind` (SIM_LINK_KINDS) in the default browser (webbrowser.open). Anything else
+        -> fail('unknown', ...): the page never passes a URL. ok(kind=..., url=...) | fail('no_browser', ...)."""
+        raise NotImplementedError
+
+    def state(self):
+        """ok(picture=bool, busy=bool, state=str|None) — whether a picture runs (Session + the last 'status'), so the
+        screen offers Start first and the fly button only while the goggles show the PC (U3)."""
+        raise NotImplementedError
+
+
+class CommunityApi:
+    """Lane D (gui/community.py). Read-only data; the one network read is COMMUNITY_FEED_URLS."""
+
+    def feed(self):
+        """The community data. GET COMMUNITY_FEED_URLS in order (3 s timeout each, 256 KB cap, https only), schema-
+        validated, cached in the app's data folder; on any failure the cache, else the bundled snapshot. The fetch
+        runs in a worker thread with a capped wait, so a dead network never holds the call long. ok(source=
+        'published'|'cache'|'snapshot'|'none', generated=str, author={...}, board=[{date, kind, what, link, name,
+        login}] (newest first, <= 8), everyone=[{login, name, url, initials, badges: [{kind, n}], total, step}]
+        (alphabetical, case-insensitive; step 'Supporter'|'Contributor'|'Core'|'' by the own total, never a place),
+        join=[{action, how, link, screen}], links={...})."""
+        raise NotImplementedError
+
+    def open(self, url):
+        """Open `url` in the default browser only if it is a link of the data last returned by feed() or one of the
+        fixed GitHub links; anything else -> fail('unknown', ...). ok(url=...) | fail('no_browser', ...)."""
+        raise NotImplementedError
+
+
+class Desktop:
+    """The `js_api` object. Built by lane A's host with the lanes' handlers and lane A's Session. `sim` and
+    `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
+
+    def __init__(self, home, goggles, report, session, version='', sim=None, community=None):
         self.home = home
         self.goggles = goggles
         self.report = report
+        self.sim = sim if sim is not None else SimApi()
+        self.community = community if community is not None else CommunityApi()
         self._session = session
         self._version = version
 
@@ -224,7 +274,7 @@ class Desktop:
         return True
 
 
-NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi}
+NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi}
 
 
 def public_methods(cls):

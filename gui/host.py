@@ -46,7 +46,8 @@ ICON_FILES = {'favicon.ico': ('shramko-goggles-link.ico', 'image/x-icon'),
               'shramko-goggles-link.png': ('shramko-goggles-link.png', 'image/png')}   # the shell's logo (3b)
 APP_ID = 'Shramko.GogglesLink'         # from source only: the taskbar shows our icon, not python.exe's group
 TYPES = {'.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript',
-         '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon'}
+         '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+         '.webp': 'image/webp'}                                            # lane D: the author's photo
 
 
 class Bus:
@@ -536,7 +537,9 @@ def build(argv, guard=None, core=None):
     home = home_mod.HomeApi(session, bus, base_options=list(argv), version=version)
     goggles = lane_handler('goggles', 'GogglesApi', session, bus)
     report = lane_handler('report', 'ReportApi', session, bus)
-    desktop = js.Desktop(home, goggles, report, session, version=version)
+    sim = lane_handler('sim', 'SimApi', session, bus)                      # lane D: Simulator tab
+    community = lane_handler('community', 'CommunityApi', session, bus)    # lane D: Community tab
+    desktop = js.Desktop(home, goggles, report, session, version=version, sim=sim, community=community)
     program = Program(session, desktop, bus)
     program.devices = home_mod.DeviceWatch(session, bus)   # U3/U4: nogoggles / ready; main() starts it
     return program

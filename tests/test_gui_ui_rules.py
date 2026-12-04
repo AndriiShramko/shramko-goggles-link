@@ -171,12 +171,13 @@ def test_nav_shows_four_places_and_the_rest_under_more():
     top = [c.attrs['data-nav'] for c in side.children if 'data-nav' in c.attrs]
     group = next(c for c in side.children if 'data-moregroup' in c.attrs)
     more = [c.attrs['data-nav'] for c in group.children if 'data-nav' in c.attrs]
-    assert top == ['home', 'goggles', 'video360', 'report']
+    main = ['home', 'goggles', 'video360', 'report', 'sim', 'community']   # lane D (lead 25): Simulator, Community
+    assert top == main
     assert more == ['picture', 'diag', 'faq', 'about']
     assert 'hidden' in group.attrs
     assert any('data-more' in c.attrs and c.attrs.get('aria-expanded') == 'false' for c in side.children)
     m = json.loads((UI / 'manifest.json').read_text(encoding='utf-8'))
-    assert [s['id'] for s in m['screens'] if s['nav'] == 'main'] == ['home', 'goggles', 'video360', 'report']
+    assert [s['id'] for s in m['screens'] if s['nav'] == 'main'] == main
     assert sorted(s['id'] for s in m['screens'] if s['nav'] == 'more') == sorted(more)
 
 
