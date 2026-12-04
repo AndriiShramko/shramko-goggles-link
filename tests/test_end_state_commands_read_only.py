@@ -216,15 +216,12 @@ def test_end_state_error_exit_starts_no_adb_server():
 
 
 def test_end_state_server_probe_is_a_plain_connect(monkeypatch):
-    """The probe opens a TCP socket only; a closed port is False without starting anything."""
-    import socket
-    s = socket.socket()
-    s.bind(('127.0.0.1', 0))
-    free = s.getsockname()[1]
-    s.close()
+    """The probe runs no program; without this run's bundled adb, or with a closed port, it is False (the full
+    ownership check: tests/test_end_state_own_server.py)."""
     monkeypatch.setattr(subprocess, 'run', lambda *a, **k: pytest.fail('adb client started'))
     monkeypatch.setattr(subprocess, 'Popen', lambda *a, **k: pytest.fail('adb client started'))
-    assert feedback.adb_server_running(free) is False
+    assert feedback.adb_server_running(None, port=_free_port()) is False
+    assert feedback.adb_server_running(FakeAdb(), port=_free_port()) is False
 
 
 def test_end_state_budget_30s():

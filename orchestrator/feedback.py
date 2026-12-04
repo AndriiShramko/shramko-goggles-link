@@ -22,6 +22,7 @@ import os
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -851,17 +852,153 @@ _AVC_VAL = re.compile(r'\b(name|path)=("[^"]*"|\S+)')
 _AVC_DEV = re.compile(r'\bdev=("[^"]*"|\S+)')
 
 
-def adb_server_running(port=None, timeout: float = 0.5) -> bool:
-    """True when an adb server already listens; a plain TCP connect, so no adb client (which would start one)."""
+def _adb_port(port=None):
     try:
-        port = int(port or os.environ.get('ANDROID_ADB_SERVER_PORT') or 5037)
+        return int(port or os.environ.get('ANDROID_ADB_SERVER_PORT') or 5037)
     except ValueError:
-        return False
+        return None
+
+
+def _under(path, base) -> bool:
+    p, b = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(base))
+    return p.startswith(b.rstrip('\\/') + os.sep)
+
+
+def _bundled_adb_running(base) -> bool:
+    """An adb.exe started from this build's own folder runs (the server `_stop_bundled_adb` stops at exit)."""
     try:
-        with socket.create_connection(('127.0.0.1', port), timeout=timeout):
-            return True
-    except OSError:
+        import winpnp
+        return any(name.lower() == 'adb.exe' and _under(winpnp._process_path(pid) or '', base)
+                   for pid, name in winpnp._processes())
+    except Exception:  # noqa: BLE001
         return False
+
+
+class _Wire:
+    """The adb host protocol on one socket: 4 hex digits of length + request; `OKAY` or `FAIL` + message."""
+
+    def __init__(self, port, timeout):
+        self.deadline = time.monotonic() + timeout
+        self.s = socket.create_connection(('127.0.0.1', port), timeout=timeout)
+
+    def _left(self):
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        self.s.settimeout(left)
+
+    def recv(self, n):
+        buf = b''
+        while len(buf) < n:
+            self._left()
+            c = self.s.recv(n - len(buf))
+            if not c:
+                raise ConnectionError('adb server closed the connection')
+            buf += c
+        return buf
+
+    def ask(self, req: str):
+        """'' on OKAY, else the server's FAIL message."""
+        b = req.encode('utf-8')
+        self._left()
+        self.s.sendall(b'%04x' % len(b) + b)
+        st = self.recv(4)
+        if st == b'OKAY':
+            return ''
+        if st == b'FAIL':
+            return self.recv(int(self.recv(4), 16)).decode('utf-8', 'replace') or 'FAIL'
+        raise ConnectionError('not an adb server')
+
+    def payload(self):
+        return self.recv(int(self.recv(4), 16)).decode('utf-8', 'replace')
+
+    def rest(self):
+        buf = b''
+        while True:
+            self._left()
+            c = self.s.recv(65536)
+            if not c:
+                return buf.decode('utf-8', 'replace')
+            buf += c
+
+    def close(self):
+        try:
+            self.s.close()
+        except OSError:
+            pass
+
+
+def _wire_version(port, timeout):
+    """The adb server's `host:version` (4 hex digits) on PORT, or None: anything else listening is not adb."""
+    try:
+        w = _Wire(port, timeout)
+    except OSError:
+        return None
+    try:
+        if w.ask('host:version'):
+            return None
+        v = w.payload()
+        return v if re.fullmatch(r'[0-9a-fA-F]{4}', v) else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        w.close()
+
+
+def adb_server_running(adb=None, port=None, timeout: float = 0.5) -> bool:
+    """Review 20 D2: True only for the adb server that this run's own bundled adb started and that the launcher
+    stops at exit (`_stop_bundled_adb`). Needs: no `ADB_SERVER_SOCKET` (the run's client used another socket), a
+    frozen build whose adb client (`adb.adb`) lies in its own folder, an adb.exe from that folder running, and an
+    adb server answering `host:version` on the port. No adb client is run, so nothing can start a server."""
+    if os.environ.get('ADB_SERVER_SOCKET'):
+        return False
+    base, client, port = getattr(sys, '_MEIPASS', None), getattr(adb, 'adb', None), _adb_port(port)
+    if not base or not isinstance(client, str) or not _under(client, base) or port is None:
+        return False
+    if not _bundled_adb_running(base):
+        return False
+    return _wire_version(port, timeout) is not None
+
+
+class WireAdb:
+    """`get-state` and `shell` of one transport over the adb host protocol, without any adb client process: a server
+    that died between the check and a read cannot be restarted by this stage (review 20 D2 c)."""
+
+    def __init__(self, transport, port=None):
+        self.transport, self.port = str(transport), _adb_port(port)
+
+    def _run(self, args, timeout=3, targeted=True):
+        if list(args) != ['get-state']:
+            raise ValueError('WireAdb runs get-state only')
+        import subprocess                   # lazily: importing it pulls msvcrt in (import has no side effects)
+        try:
+            w = _Wire(self.port, timeout)
+        except OSError as e:
+            return subprocess.CompletedProcess(args, 1, '', 'error: %s' % type(e).__name__)
+        try:
+            err = w.ask('host-transport-id:%s:get-state' % self.transport)
+            out = '' if err else w.payload()
+            return subprocess.CompletedProcess(args, 1 if err else 0, out + '\n' if out else '',
+                                               'error: %s' % err if err else '')
+        except (OSError, ValueError) as e:
+            return subprocess.CompletedProcess(args, 1, '', 'error: %s' % type(e).__name__)
+        finally:
+            w.close()
+
+    def shell(self, cmd, check=False, timeout=10):
+        try:
+            w = _Wire(self.port, timeout)
+        except OSError as e:
+            return 'error: %s' % type(e).__name__
+        try:
+            err = w.ask('host:transport-id:%s' % self.transport) or w.ask('shell:' + cmd)
+            return 'error: %s' % err if err else w.rest()
+        except TimeoutError:
+            return 'adb timed out after %d s' % timeout
+        except (OSError, ValueError) as e:
+            return 'error: %s' % type(e).__name__
+        finally:
+            w.close()
 
 
 def _avc_line(line: str) -> str:
@@ -927,10 +1064,12 @@ def end_state(adb, *, phase: str | None = None, server_running=None, clock=time.
         res['status'] = 'skipped: no goggles transport in this run'
         return res
     try:
-        probe = adb_server_running if server_running is None else server_running   # looked up at call time
-        if not probe():
+        ok = adb_server_running(adb) if server_running is None else server_running()   # looked up at call time
+        if not ok:
             res['status'] = 'skipped: no adb server runs'
             return res
+        if isinstance(getattr(adb, 'adb', None), str):     # a real adb client: read over the wire, run no client
+            adb = WireAdb(adb.transport)
         deadline = clock() + READ_BUDGET_S
         r = adb._run(['get-state'], timeout=GET_STATE_TIMEOUT_S)
         if r.returncode != 0 or (r.stdout or '').strip() != 'device':

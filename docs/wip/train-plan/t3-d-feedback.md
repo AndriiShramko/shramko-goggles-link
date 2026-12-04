@@ -165,6 +165,18 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
     `skipped: not the goggles of this run` and drops what was read (no `goggles`, no watchdog lines). Tests: other
     model / partial / empty answer = one getprop only; a device change after 3 identity reads stops there;
     adversary a1. NEG OK against 026a436 (3 tests). A full set is now 25 shell reads (12 x identity + 13).
+  - [x] 3. D2: `adb_server_running(adb)` is True only for the server this run's bundled adb started: no
+    `ADB_SERVER_SOCKET`, a frozen build whose client `adb.adb` lies in `sys._MEIPASS`, an adb.exe from that folder
+    running (`winpnp`, as `_stop_bundled_adb` sees it), and `host:version` answered on the port (adb host protocol,
+    no client). Then `get-state` and every read go over the adb host protocol (`feedback.WireAdb`:
+    `host-transport-id:<t>:get-state`, `host:transport-id:<t>` + `shell:<cmd>`), so no adb client process runs and
+    nothing can start a server, also when the server dies between the check and a read. A run from source or with
+    the user's adb reads nothing (`skipped: no adb server runs`). Tests `tests/test_end_state_own_server.py` 11 (fake
+    adb server thread on a free port, `subprocess.run`/`Popen` fail the test): reads over the wire = SENT; six
+    not-ours cases read nothing; server dies after the check / during the reads; wire timeout and FAIL; bundled
+    process check. NEG OK against 026a436 (10 of 11 fail). Not verified: the real adb server's answers to
+    `host-transport-id:` and `shell:` (protocol from adb's SERVICES.TXT, not run here); the server version is not
+    compared with the client's (the client is never run; the bundled process holding the port is the identity).
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
 - [ ] review + adversary of d0-d2 (one), review of d3-d4 (one): `SHIP`/`HOLD`
