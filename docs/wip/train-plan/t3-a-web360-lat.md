@@ -417,7 +417,7 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     (ROOT = own worktree): its 5 tests are all n1 (3 bad start times, pid 2^40, bogus `before`), none shows another
     defect; added: 6 damaged notes one line over 3 starts with no display call, a valid note still restores. 12
     passed; NEG on `7e6d6f1` (display.py): 11 of 12 fail, the valid-note guard passes. With display + int21: 61 passed.
-- [ ] Fix D6 of live run 21b (brief `review-21/brief21-fix-d6.md`), start head `12c83d6`
+- [x] Fix D6 of live run 21b (brief `review-21/brief21-fix-d6.md`), start head `12c83d6`
   - [x] 1 nothing after the stop request: `deadman.STOPPING` (process-wide Event) set as the first line of
     `Deadman.request`, before the request. Gates: `KeepAlive.tick` (no keep-alive); `deadman.park_if_stopping` at
     the start of `deploy_goggles3.deploy`; in `eyepiece_pc`: `park_if_stopping()` (the thread waits for deadman's
@@ -443,7 +443,9 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     once. Review test copied as `tests/test_web360_fixd6_note_readonly.py` (ROOT = own path): with the note
     adversary 13 passed; NEG on `12c83d6` (display.py): fails "3 lines in 3 starts". (Also in this commit: a space
     after the comma in the six `goggles_send(sock, ...)` calls of item 1.)
-  - [ ] lane run (dead-man, display, session, wiring, launcher files) + ruff
+  - [x] lane run (27 files: deadman x3, keepalive, deploy_guard, launcher x9, web360 adv/display/fix21/fixd6/
+    launcher_args/session/wiring, sender_stall, shown_guard; `GGL_WT` set): 339 passed, 1 skipped in 254.7 s
+    (`U:/Temp/goggles-video/main-pc/fixd6-lane.log`); ruff clean on the changed files.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -503,6 +505,14 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - `--web360-predict-ms=0`: the line "off by --web360-predict-ms 0; the raw pose goes to the site" once at the start.
 - `web360 lat:` without `?` for cap->send: NOT expected yet (item 2 not done).
 
+## For the live run (fix D6)
+- Title-bar close (and Ctrl+Break) of a 1080p-switched `--web360` session: after the line "asked the goggles to
+  return to their own state now" the run log has no `Restarting the screen capture`, no `the monitor mode changed
+  ... restarting the screen capture`, no `[goggles] client connected`, no `[goggles] head tracking on requested`;
+  then "the monitor ... is back", "exit after" <= 4.5 s; the goggles' watchdog state is not `done` (the stop came
+  from our request, not from its own clean-up).
+- A plain run without `--web360`, window close: stop line, then "exit after" well under 1 s, as in 1.4.0.
+
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
 - `t_dev_us` = IMU sample time; `CDS_FULLSCREEN` revert on kill; ddagrab on a mode switch; GoPro 240 fps; zmq
@@ -537,3 +547,4 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - Fix 21 (items 1, 3, 4; 2 left): ~35 replies; most went to tracing D1 through framing, capture clock and size lines
   after item 1. Cheaper: give D1 its own stage (it is a pipeline change, not a fix), and the brief quoting the
   run-log line that shows the framing.
+- Fix D6 (chat 21): ~30 replies; most went to locating every path that talks to the goggles (session connect, six socket writes, _stream_one restart, keep-alive, deploy) and to one NEG rerun (a multi-line log broke the test's parser). Cheaper: the brief naming `session()`/`_stream_one` as the only goggles writers; a shared child-process fixture with fake goggles socket and fake user32.
