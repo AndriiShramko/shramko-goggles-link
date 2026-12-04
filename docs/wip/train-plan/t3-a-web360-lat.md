@@ -345,7 +345,7 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     (`test_web360_cdp.py::test_close_when_browser_ignores_us_still_leaves_nothing`, a fake browser pid left at the
     check) passed alone 2 of 2 (time-sensitive under load). ruff on the changed files clean. Not run: the whole
     suite, gates, any launcher start (RULE 2); not confirmed on goggles; no real display mode change.
-- [ ] Minors of reviews B r3 / A r2 (chat 21, brief `review-21/brief21-t3a-minors.md`), start head `ddacba7`
+- [x] Minors of reviews B r3 / A r2 (chat 21, brief `review-21/brief21-t3a-minors.md`), start head `ddacba7`
   - [x] 1 N5: `DisplayHold` hands `_exit_step` to deadman once the switch is verified (every deadman exit of a
     `--web360` session: close, log-off, shutdown, Ctrl+Break, SIGBREAK, SIGTERM restores after the stop request);
     `restore()` takes it back (`Deadman.remove_before_exit`), so a later exit calls nothing; on_console hands only
@@ -370,6 +370,13 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     a 150 ms hole. Tests `tests/test_web360_predict_ramp.py` 5 passed (+ predict files 24 passed); NEG on
     `00cd134` (predict.py): 3 of 5 fail (start, gap, time back: 7.00 deg); the 2 passing are guards (lead after the
     ramp = 6.0 deg as today; `0`, P off raw; roll raw).
+  - [x] lane run after the four items (head `91ad84d`, 43 files: web360, t3a, launcher, deadman, display, vr360
+    predict, feedback, end-state, console; `GGL_WT=C:/dev/ggl-wt/t3-a`; `U:/Temp/goggles-video/main-pc/min21-lane.log`):
+    528 passed, 1 failed, 2 skipped in 326 s. The failure, `test_t3a_A_adversary_r2::test_restart_jump_size_at_100_deg_s`,
+    pinned the old 7 deg jump at the first predicted pose; refitted to the new rule (largest step < 2.0, at most one
+    raw step + one ramp share = 1.61): 22 passed with the predict files. ruff on all changed files clean. Outside
+    `--web360` only item 3's line differs (`_CURRENT` set in install(); `remove_before_exit` is called only by a hold).
+    Not run: the whole suite, gates, any launcher start (RULE 2); real console Ctrl+Break; not confirmed on goggles.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -417,6 +424,11 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - A second start (`--list-monitors`) WHILE a `--web360` session holds 1080p: no display line, the mode stays.
 - `--web360 --web360-display=keep` on the 4K 30 Hz monitor: no mode change; `--web360-predict-ms=0`: the status
   shows the raw pose (no prediction) and P toggles.
+- (minors, chat 21) Ctrl+Break in a 1080p-switched `--web360` session: the log shows the goggles' stop request
+  line first, then "the monitor ... is back at <owner mode>", then "exit after"; the monitor is at the owner's mode
+  when the window is gone, and the next start prints no "left at ... by an earlier 360 session" line.
+- (minors, chat 21) A steady head turn through a reconnect (cable out ~1 s, back) in DeoVR: the view comes back
+  without a visible snap ahead; the lead grows back within about 0.1 s (judged by eye, `web360-pose.csv` if logged).
 
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
@@ -446,3 +458,6 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - Integration (chat 21): ~35 replies; most on waiting for the 5.5-min touched-test run (one run killed and
   restarted after item 3) and on a NEG that failed by a missing function, redone with the test's own start-time
   read. Cheaper: run the long suite once after the last item; write NEG-able tests that avoid new helpers.
+- Minors (chat 21): ~30 replies; most went to M2 breaking 5 lane tests that relied on a bare Deadman being current,
+  and to a mixed run without `GGL_WT` (adversary files imported another worktree). Cheaper: `GGL_WT` defaulting to
+  the file's own worktree in every adversary file; a shared `current_deadman` fixture in conftest.
