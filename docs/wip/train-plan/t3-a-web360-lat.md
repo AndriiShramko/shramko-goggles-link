@@ -312,6 +312,11 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     the nvenc/amf GPU probe that always failed is no longer run (one log line fewer, ~1 s less at start).
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
+- [ ] Integration into train-3 (chat 21)
+  - [x] item 1, review A r2 n1: `cmdline_has_profile` — a quote before `--user-data-dir` means the path ends at the
+    closing quote (`"--user-data-dir=<ours> - Copy"` is not ours). `tests/test_t3a_A_adversary_r2.py` 3 passed,
+    `test_web360_fix20a.py` 10 passed; NEG on HEAD `71312d1` (browser.py): n1 test fails. n2: no action (the
+    launcher's one-copy guard before USB holds; only two direct `eyepiece_pc.py` runs reach it).
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

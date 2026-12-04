@@ -48,11 +48,14 @@ def find_browser():
 
 def cmdline_has_profile(cmdline, profile_dir):
     """True when the command line carries exactly `--user-data-dir=<profile_dir>` (optionally quoted), followed by
-    a quote, a space or the end: `...-profile-old`, an editor or a backup tool with the path never match."""
+    a quote, a space or the end: `...-profile-old`, an editor or a backup tool with the path never match.
+    When the whole argument is quoted (`"--user-data-dir=<path>"`, list2cmdline and shortcuts), the path ends at
+    the closing quote: a space inside the quotes is part of the path (`web360-profile - Copy` is not ours)."""
     if not cmdline:
         return False
-    path = os.path.abspath(profile_dir)
-    pat = r'(?:^|[\s"])--user-data-dir=("?)' + re.escape(path) + r'\1(?=["\s]|$)'
+    path = re.escape(os.path.abspath(profile_dir))
+    pat = (r'"--user-data-dir=' + path + r'"(?=\s|$)'
+           r'|(?:^|\s)--user-data-dir=("?)' + path + r'\1(?=["\s]|$)')
     return re.search(pat, cmdline, re.IGNORECASE if _WIN else 0) is not None
 
 
