@@ -10,7 +10,9 @@ Part of Shramko Goggles Link (AGPL-3.0-or-later).
 import argparse
 import hashlib
 import os
+import shutil
 import stat
+import subprocess
 import sys
 import urllib.request
 import zipfile
@@ -27,17 +29,30 @@ def sha256_of(path):
     return h.hexdigest()
 
 
-def fetch(dep, out, opener=urllib.request.urlopen):
-    """Download dep['url'] into out/<name>.zip, check its SHA-256, extract dep['member'] as out/<name>
-    (executable). Returns the extracted path. Raises SystemExit on any mismatch."""
-    os.makedirs(out, exist_ok=True)
-    archive = os.path.join(out, dep['name'] + '.zip')
-    with opener(dep['url'], timeout=300) as r, open(archive, 'wb') as f:
+def download(url, archive, opener=None):
+    """Save url as archive. Without an opener (the real build) curl does it when present: the ffmpeg host
+    answers Python's urllib with 403 and serves curl (seen in CI and on our PC, 2026-12-04). What is trusted is
+    never the transport: fetch() checks the SHA-256 of whatever arrived."""
+    curl = shutil.which('curl') if opener is None else None
+    if curl:
+        r = subprocess.run([curl, '-fL', '--retry', '3', '--max-time', '600', '-sS', '-o', archive, url])
+        if r.returncode != 0:
+            raise SystemExit(f'download failed (curl exit {r.returncode}): {url}')
+        return
+    with (opener or urllib.request.urlopen)(url, timeout=300) as r, open(archive, 'wb') as f:
         while True:
             block = r.read(1 << 20)
             if not block:
                 break
             f.write(block)
+
+
+def fetch(dep, out, opener=None):
+    """Download dep['url'] into out/<name>.zip, check its SHA-256, extract dep['member'] as out/<name>
+    (executable). Returns the extracted path. Raises SystemExit on any mismatch."""
+    os.makedirs(out, exist_ok=True)
+    archive = os.path.join(out, dep['name'] + '.zip')
+    download(dep['url'], archive, opener)
     got = sha256_of(archive)
     if got != dep['sha256']:
         os.remove(archive)
