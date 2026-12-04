@@ -39,7 +39,7 @@ TEXT_140_SERVICE = ('DJI Goggles N3 found on USB. It is not supported yet, so th
 
 # What a Goggles-3-like device would answer (values our code relies on); the N3 may differ, that is the point.
 G3_LIKE = {
-    'getprop ro.product.device': 'wm_n3_fake\n',
+    'getprop ro.product.device': 'fake_zv300\n',     # r22 F1: only a model naming zv300 is read further
     'getprop ro.product.cpu.abi': 'arm64-v8a\n',
     'uname -a': 'Linux localhost 4.9.118 #1 SMP PREEMPT %s aarch64\n' % MAC,
     'cat /proc/cpuinfo': 'Processor\t: AArch64 Processor rev 4 (aarch64)\nCPU architecture: 8\nSerial\t\t: %s\n' % SERIAL,
@@ -96,7 +96,8 @@ def _run(usb=N3_USB, rows=((SERIAL, 'device', 'product:wm_n3 transport_id:4'),),
         return ask
 
     ctx = {'arch': 'aarch64', 'sums': {}, 'need_kb': 5000, 'tmp_kb': 1024, 'known_builds': {'01.00.1400': 1}}
-    rc, path = nr.run(usb, make_adb, ask_fn, said.append, '1.5.0-test', ctx=ctx, folder=tmp_path, now=0)
+    rc, path = nr.run(usb, make_adb, ask_fn, said.append, '1.5.0-test', ctx=ctx, folder=tmp_path, now=0,
+                      **({'server_check': lambda adb: None} if 'server_check' in nr.run.__kwdefaults__ else {}))
     return types.SimpleNamespace(rc=rc, path=path, said=said, asked=asked, adb=adb)
 
 

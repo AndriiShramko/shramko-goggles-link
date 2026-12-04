@@ -27,6 +27,9 @@ that already exists. Not confirmed on goggles: nothing here was run against a re
       refusal texts compared verbatim in a test).
 - [x] 6. Tests `tests/test_n3_report.py` (38, fake adb `tests/fake_adb.py` subclassed), negative controls NEG OK,
       `ruff check` clean on the three changed source/test files.
+- [x] 7. Review 22 (device-safety adversary, `C:/dev/ggl-wt/review-22/n3-a-review.md`): F1 model must name zv300
+      before the rest, F2 a running adb server of another version is left alone, F3 control characters of device
+      output replaced; `tests/test_n3_report_adversary_r22.py` (5, NEG OK each on 4aa3e94).
 
 Not verified: any run on real goggles (rule: no adb against a device on this PC); the paths of busybox, the DJI
 libraries and the version property on an N3 or our Goggles 3 beyond what the code relies on (such checks answer
@@ -36,3 +39,5 @@ libraries and the version property on an N3 or our Goggles 3 beyond what the cod
 
 - n3-a stage 1 (22): most turns went to finding the launcher hooks (main order, offer, test rig) in a 1960-line
   file; a "where the modes branch in main()" line in docs/agent-map.md would have saved two reads.
+- review 22: most turns went to reading the Adb wrapper and the test rig to see how run() is fed; tests run only from
+  the repo root (conftest path), which cost one failed run; a note of that in the lane file would have saved it.

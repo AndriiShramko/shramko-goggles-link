@@ -50,6 +50,10 @@ TWO_N3 = ('Two or more DJI Goggles N3 on USB. Connect one, so the report is abou
 ADB_MANY = ('adb lists more than one device, so this program cannot tell which one is the N3; nothing was read. '
             'Disconnect the others and run again.')
 ADB_OTHER = ('The adb device reports itself as %s, not as a DJI Goggles N3; nothing more was read.')
+ADB_NOT_N3 = ('The adb device reports ro.product.device %s, which does not name a DJI Goggles N3 (zv300): it may be '
+              'another device, such as a phone. Nothing more was read.')
+SERVER_OTHER = ('An adb server of another program is running on this PC (%s). This program leaves it alone, so '
+                'nothing was read and nothing was sent.')
 
 # -------------------------------------------------------------------------------------------------- whitelist
 # A command is read-only when its verb is one of these and its arguments match the verb's pattern. No shell
@@ -489,11 +493,80 @@ def read_all(adb, ctx, timeout=20):
         except Exception as e:  # noqa: BLE001
             verdict, raw = UNKNOWN, 'could not be judged: %s' % type(e).__name__
         rows.append((chk, verdict, raw))
-        if chk.key == 'model':
+        if chk.key == 'model':       # r22 F1: the model is checked before the rest; only a zv300 goes on
             code = device_profiles.code_of(raw)
-            if code and code != N3:
-                return None, ADB_OTHER % device_profiles.lookup(code).name
+            if code != N3:
+                if code:
+                    return None, ADB_OTHER % device_profiles.lookup(code).name
+                return None, ADB_NOT_N3 % repr(clean(raw)[:64])
     return rows, None
+
+
+_CTRL = re.compile(r'[\x00-\x1f\x7f-\x9f]')
+
+
+def clean(text):
+    """r22 F3: device text with every control character (ESC, BEL, CR, C1) replaced, so a terminal escape sequence
+    read from the goggles never reaches the console or the report raw."""
+    return _CTRL.sub('?', str(text).replace('\t', ' '))
+
+
+# -------------------------------------------------------------------------------------------------- adb server
+def adb_server_version(port=None, timeout=2.0):
+    """r22 F2: version of the adb server already listening on 127.0.0.1 (ANDROID_ADB_SERVER_PORT or 5037), asked
+    with the read-only `host:version` request: an int; None when nothing listens; -1 when what answers is not one."""
+    import socket
+    try:
+        port = int(port or os.environ.get('ANDROID_ADB_SERVER_PORT') or 5037)
+    except ValueError:
+        return -1
+    try:
+        s = socket.create_connection(('127.0.0.1', port), timeout=timeout)
+    except OSError:
+        return None
+    data = b''
+    try:
+        s.sendall(b'000chost:version')
+        while len(data) < 12:
+            chunk = s.recv(12 - len(data))
+            if not chunk:
+                break
+            data += chunk
+    except OSError:
+        return -1
+    finally:
+        s.close()
+    try:
+        return int(data[8:12], 16) if data[:4] == b'OKAY' and len(data) == 12 else -1
+    except ValueError:
+        return -1
+
+
+def client_version(adb_path):
+    """The server version our adb client wants (`adb version`: 1.0.<N>), None when it cannot be told."""
+    import subprocess
+    try:
+        out = subprocess.run([adb_path, 'version'], capture_output=True, text=True, timeout=10,
+                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout or ''
+    except (OSError, subprocess.SubprocessError, TypeError):
+        return None
+    m = re.search(r'version \d+\.\d+\.(\d+)', out)
+    return int(m.group(1)) if m else None
+
+
+def server_problem(adb):
+    """None when our adb client may run `adb devices`: no server runs (adb starts its own, as for the Goggles 3), or
+    the running one has our client's version. Otherwise the refusal: an adb client of another version kills and
+    restarts the server it finds, and that server belongs to another program."""
+    running = adb_server_version()
+    if running is None:
+        return None
+    if running < 0:
+        return SERVER_OTHER % 'something that is not an adb server answers on its port'
+    mine = client_version(getattr(adb, 'adb', None))
+    if mine != running:
+        return SERVER_OTHER % ('version %d, this program\'s adb wants %s' % (running, mine if mine else 'unknown'))
+    return None
 
 
 _SECRET_PROP = re.compile(r'(\[[^\]]*(?:serial|sn|mac|addr|imei|uuid|ssid)[^\]]*\]:\s*\[)([^\]]+)(\])', re.I)
@@ -522,7 +595,7 @@ def render(version, serial, rows, when):
     for i, (chk, verdict, raw) in enumerate(rows, 1):
         out += ['%2d. %-14s %s' % (i, chk.key, verdict.upper() if verdict == DIFFERS else verdict),
                 '    step: %s' % chk.step,
-                '    read: %s  ->  %s' % (chk.cmd if len(chk.cmd) < 70 else chk.cmd[:67] + '...', raw)]
+                '    read: %s  ->  %s' % (chk.cmd if len(chk.cmd) < 70 else chk.cmd[:67] + '...', clean(raw))]
     return '\n'.join(out) + '\n'
 
 
@@ -531,7 +604,7 @@ def logs_dir(env=None):
     return Path(env.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs'
 
 
-def run(usb, make_adb, ask, say, version, *, ctx=None, fctx=None, folder=None, now=None):
+def run(usb, make_adb, ask, say, version, *, ctx=None, fctx=None, folder=None, now=None, server_check=server_problem):
     """The whole mode. Returns (rc, saved report path or None). Nothing reaches adb before refuse_before_adb and the
     consent; nothing but whitelisted reads reaches the goggles at all."""
     why = refuse_before_adb(usb)
@@ -547,6 +620,10 @@ def run(usb, make_adb, ask, say, version, *, ctx=None, fctx=None, folder=None, n
         say(STOPPED)
         return 0, None
     adb = make_adb()
+    why = server_check(adb)          # r22 F2: before `adb devices`, which would kill a server of another version
+    if why:
+        say(why)
+        return 1, None
     picked = pick_adb(adb.devices())
     if picked is None:
         say(NO_ADB)
