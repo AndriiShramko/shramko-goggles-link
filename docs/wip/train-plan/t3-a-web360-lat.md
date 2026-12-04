@@ -251,7 +251,7 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   `tests/test_t3a_review_b_r1.py` 11 + adversary copy `tests/test_t3a_review_b_adversary_r1.py` 4: NEG on `4aa553b`
   15 of 15 fail (7 by missing new functions); 14 files 180 passed (`U:/Temp/goggles-video/main-pc/t3a-fixb/tests.log`);
   ruff clean. Not confirmed on goggles.
-- [ ] review B r2 fixed (decision 11), brief `review-20/brief20-t3a-fix-B2.md`:
+- [x] review B r2 fixed (decision 11), brief `review-20/brief20-t3a-fix-B2.md`:
   - [x] item 1 N1: `D3D11_SCALE_CHAIN` False, `gpu_probe_encoders()` (outside `--web360`: QSV only), probe
     returns the copy path for nvenc/amf when the scale switch is off. Tests `tests/test_t3a_fix_b2.py` (5) +
     adversary copy `tests/test_t3a_B_adversary_r2.py`; 5 old tests re-fitted to the rule (scale-chain tests now set
@@ -270,7 +270,12 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     deadline -> state file kept, `display_startup` at the next start puts the mode back; no deadman -> restored
     before the handler returns; adversary r2 N2. NEG on `89e6d2e` (deadman.py + display.py): 4 of 4 fail.
     `tests/conftest.py` clears `deadman._CURRENT` per test; 2 old console tests now use the real Deadman.
-  - [ ] item 4 N3: test of the three-quick-fails fallback
+  - [x] item 4 N3: `test_inside_web360_three_quick_gpu_fails_go_on_by_the_copy_path_then_the_next_encoder`
+    (NVENC, QSV; stand-in session: 3 GPU sessions, 3 copy sessions, one line, encoder dropped from gpu_paths).
+    NEG on `4aa553b` (before the fallback): 2 of 2 fail. Intel change outside `--web360`: none any more (item 2).
+  - Differences from 1.4.0 left outside `--web360`: `display_startup` (reads the state file; restores only a mode a
+    killed web360 session left); internal only: `reader_loop` keeps `pose_pt/pose_seq`, the AUD splitter has a lock;
+    the nvenc/amf GPU probe that always failed is no longer run (one log line fewer, ~1 s less at start).
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 
@@ -306,6 +311,13 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - HDR, second monitor, window positions; a 59 Hz TV if at hand (P2).
 - A run outside `--web360` at 100 fps: late-dropped 0 like baseline B (old cut, 1.4.0 chain, 1.4.0 rate).
 - Why R1 judged one picture late: a run with the sized cut, capture 100, Python 3.13 (QPC clock).
+- (review B r2) Console close (title-bar X) of a `--web360` session with the goggles streaming AND without a
+  receiver: the log shows the stop request first, then "the monitor ... is back", then "exit after N s" (N < 4.5);
+  the monitor is in the owner's mode when the window is gone. `taskkill /F`: the next start prints "left at ... by
+  an earlier 360 session" and the mode comes back (N2).
+- (review B r2) A run without `--web360` on the RTX 4090: no "on the screen's GPU" line for h264_nvenc, NVENC by the
+  copy path, no "Picture hand-over" line, same start as 1.4.0 (N1, item 2). An AMD/NVIDIA card where scale_d3d11
+  opens is NOT needed any more (the chain is off everywhere).
 
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
@@ -328,3 +340,6 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - L3 (chat 20): ~32 replies; most on tuning the stop-aware lead against two rules that pull apart (ramp lead vs
   stop overshoot under IMU noise). Cheaper: write the judge and a parameter grid script first, tests after.
 - Review B r1 fix (chat 20): ~40 replies; most on the mid-task live report (R1 late drops traced in sends.csv) and re-fitting old rate tests. Cheaper: live report with a per-second drop column.
+- Review B r2 fix (chat 20): ~40 replies; most on the first lane run polluted by the r1 adversary file (its
+  `GGL_WT` default points at `C:/dev/ggl-wt/t3-a`; set `GGL_WT` to the worktree) and re-fitting 7 old tests to the
+  new rule. Cheaper: adversary files take ROOT from their own path; the brief names the env var.

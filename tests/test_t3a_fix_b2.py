@@ -141,6 +141,15 @@ def test_without_web360_three_quick_qsv_fails_go_to_the_next_encoder_as_in_1_4_0
     assert now[:3] == old[:3] and now[3] == old[3], 'a run without --web360 restarts differently from 1.4.0'
 
 
+@pytest.mark.parametrize('encoder', ['h264_nvenc', 'h264_qsv'])
+def test_inside_web360_three_quick_gpu_fails_go_on_by_the_copy_path_then_the_next_encoder(monkeypatch, encoder):
+    """Review B r2 N3: the in-session fallback (review B r1 R1) had no test."""
+    better, calls, gpu_paths, lines = _quick_fail_walk(ep_pc, monkeypatch, encoder, 'deovr')
+    assert calls == [True, True, True, False, False, False]          # 3 on the GPU chain, 3 by the copy path
+    assert better is False and encoder not in gpu_paths
+    assert sum('going on with the copy path' in s for s in lines) == 1, lines
+
+
 def test_without_web360_no_ffmpeg_help_check_and_no_hand_over_line(monkeypatch):
     def no_run(cmd, **kw):
         raise AssertionError('ffmpeg -h full was run outside --web360')
