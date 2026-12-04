@@ -386,7 +386,22 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     profile left; a hanging step exits at the 1.0 s deadline and `end_left_behind` ends the browser; registered/taken
     back; ordering; guard without --web360). NEG on `7e6d6f1` (deadman.py, browser.py, session.py): 6 of 7 fail, the
     guard passes. Deadman + adv20b/adv21b: 99 passed. Outside --web360: `before_exit` stays empty (no new step).
-  - [ ] 2 D1 `cap->send ?`: see below (after items 3 and 4).
+  - [ ] 2 D1 `cap->send ?` NOT DONE (worker stopped at the reply budget; items 1, 3, 4 committed). Found:
+    CAUSE: a `--web360` session streams Annex B (`DEFAULT_FRAMING = 'annexb'`, `eyepiece_pc.py:426`, plus the L2b
+    sized cut), so `encoder_reader` gets `ts None` and queues `pts_clock.next()` (read time); `stats['capture_clock']`
+    is never set (no "Frame age: capture clock" line in A1b's run log), so the stream loop (`eyepiece_pc.py:2064-2068`)
+    calls `latency.sent(pts, t_send, None)` and `FrameJoin.stats()['lat_a_p95_ms']` is None. Only FLV framing
+    with the `setpts=RTCTIME` stamp gives a capture time; L1's tests fed FrameJoin a capture time directly.
+    Prediction line while unknown (A1b log, already says estimated): `web360 predict: head pose 60 ms ahead (chain
+    41.2 + #1 ~5.0 est + #7 ~16.7 est + #12 ~10.0 est, cap 60; not measured yet: cap->send, so at least 50)`.
+    LEFT for the next worker: (a, preferred) `--web360` only: stamp the grabber output (`stamp` in the ddagrab
+    chains, today `flv and encoder in STAMPED_ENCODERS`) also for annexb + sized, carry each packet's pts on the size
+    line (`annexb.SIZE_FORMAT` + a pts field, maybe `-enc_time_base`), hand that capture time to `latency.sent` ONLY
+    (FreshQueue age and drops unchanged); first one ffmpeg check on `lavfi testsrc2` + h264_nvenc (no screen, no
+    window) of the pts unit at `-stats_enc_post`. (b) FLV framing in `--web360`: drops the sized cut and changes the
+    queue's stale judgement (D3 risk): not recommended. Test through `_run`'s wiring (fake ffmpeg emitting size
+    lines with pts) that `stats['latency']` gets a capture time with --web360 and none without. Then the lane run.
+  - [ ] lane run after the four items + ruff (brief's command, `GGL_WT` set, log `fix21b-*.log`): not run yet.
   - [x] 3 `--web360-predict-ms 0`: `Predict.__init__` says `OFF_LINE` once (the session builds one Predict at its
     start; reconnects keep the session); P still says it. Tests `tests/test_web360_fix21_predict_off.py` 2 passed
     (+ predict files 21 passed); NEG on `7e6d6f1` (predict.py): 2 of 2 fail.
@@ -450,6 +465,12 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - (minors, chat 21) A steady head turn through a reconnect (cable out ~1 s, back) in DeoVR: the view comes back
   without a visible snap ahead; the lead grows back within about 0.1 s (judged by eye, `web360-pose.csv` if logged).
 
+## For the live run (fix 21)
+- Title-bar close (and Ctrl+Break) of a `--web360` session: the log shows the stop request, then "the monitor ... is
+  back", then "exit after" <= 4.5 s; no browser process of the program's profile is left (Task Manager / CIM count 0).
+- `--web360-predict-ms=0`: the line "off by --web360-predict-ms 0; the raw pose goes to the site" once at the start.
+- `web360 lat:` without `?` for cap->send: NOT expected yet (item 2 not done).
+
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
 - `t_dev_us` = IMU sample time; `CDS_FULLSCREEN` revert on kill; ddagrab on a mode switch; GoPro 240 fps; zmq
@@ -481,3 +502,6 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
 - Minors (chat 21): ~30 replies; most went to M2 breaking 5 lane tests that relied on a bare Deadman being current,
   and to a mixed run without `GGL_WT` (adversary files imported another worktree). Cheaper: `GGL_WT` defaulting to
   the file's own worktree in every adversary file; a shared `current_deadman` fixture in conftest.
+- Fix 21 (items 1, 3, 4; 2 left): ~35 replies; most went to tracing D1 through framing, capture clock and size lines
+  after item 1. Cheaper: give D1 its own stage (it is a pipeline change, not a fix), and the brief quoting the
+  run-log line that shows the framing.
