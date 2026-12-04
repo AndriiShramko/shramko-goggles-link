@@ -77,7 +77,9 @@ def _assert_no_copy(cmd):
     assert 'hwdownload' not in g and 'hwupload' not in g, g
     assert 'bicubic' not in g and 'scale=' not in g.replace('_d3d11=', ''), 'CPU scale on the GPU path: %r' % g
     assert 'pad=' not in g, 'CPU pad on the GPU path: %r' % g
-    assert g.endswith('w=1920:h=1080:format=nv12[v]') or 'w=1920:h=1080:format=nv12:' in g, g
+    # vpp_qsv takes w/h, scale_d3d11 width/height (FFmpeg 8.1.1 `-h filter=...`)
+    assert (g.endswith('w=1920:h=1080:format=nv12[v]') or 'w=1920:h=1080:format=nv12:' in g
+            or g.endswith('scale_d3d11=width=1920:height=1080:format=nv12[v]')), g
     return g
 
 
@@ -97,7 +99,7 @@ def test_intel_owner_zero_copy():
 def test_nvidia_owner_zero_copy():
     cmd = _gpu('h264_nvenc')
     g = _assert_no_copy(cmd)
-    assert g.endswith(',scale_d3d11=w=1920:h=1080:format=nv12[v]'), g
+    assert g.endswith(',scale_d3d11=width=1920:height=1080:format=nv12[v]'), g
     assert 'derive_device=cuda' not in g, 'FFmpeg 7.1 cannot derive CUDA from D3D11 (ENOSYS)'
     i = cmd.index('-c:v')
     assert cmd[i + 1:i + 5] == ['h264_nvenc', '-preset', 'p1', '-tune'] and cmd[i + 5] == 'ull'
@@ -110,7 +112,7 @@ def test_nvidia_owner_zero_copy():
 def test_amd_owner_zero_copy():
     cmd = _gpu('h264_amf')
     g = _assert_no_copy(cmd)
-    assert g.endswith(',scale_d3d11=w=1920:h=1080:format=nv12[v]'), g
+    assert g.endswith(',scale_d3d11=width=1920:height=1080:format=nv12[v]'), g
     assert cmd[cmd.index('-usage') + 1] == 'ultralowlatency' and '-low_power' not in cmd
 
 
@@ -193,8 +195,52 @@ def test_owner_scale_downloads_only_1080p_nv12():
 def test_owner_scale_nvidia_amd_owner_and_fallbacks():
     for owner in ('nvidia', 'amd'):
         g = _graph(_owner(owner, encoder='libx264'))
-        assert g.endswith(',scale_d3d11=w=1920:h=1080:format=nv12,hwdownload,format=nv12[v]'), g
+        assert g.endswith(',scale_d3d11=width=1920:height=1080:format=nv12,hwdownload,format=nv12[v]'), g
         assert 'bgra' not in g
     assert 'hwdownload,format=bgra,crop' in _graph(_owner('intel', zoom=2.0)), 'zoom keeps the copy path'
     assert '-filter_complex' not in _owner('intel', capture='gdigrab')
     assert 'bgra' in _graph(_owner('bogus')), 'unknown owner = copy path'
+
+
+def test_qsv_low_power_on_the_copy_paths_only_where_the_probe_opened_it(monkeypatch):
+    """Plan F7: -low_power 1 (VDEnc) on the QSV copy paths too, but only after probe() encoded with it."""
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {})
+    assert '-low_power' not in _cmd(encoder='h264_qsv')                    # nothing probed: as before
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {'ffmpeg': True})
+    for kw in (dict(), dict(capture='gdigrab')):
+        cmd = _cmd(encoder='h264_qsv', **kw)
+        assert cmd.count('-low_power') == 1 and cmd[cmd.index('-low_power') + 1] == '1', kw
+    assert _gpu('h264_qsv').count('-low_power') == 1                      # zero-copy: once, as before
+    assert '-low_power' not in _cmd(encoder='h264_nvenc')
+    assert '-low_power' not in ep_pc.encoder_command('ffmpeg', 'test', 100, 40, 1, 1, encoder='h264_qsv',
+                                                     capture='test')
+    assert '-low_power' not in _cmd(encoder='h264_qsv', qsv_low_power=False)
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {'other-ffmpeg': True})
+    assert '-low_power' not in _cmd(encoder='h264_qsv')                    # the answer is per ffmpeg
+
+
+def test_qsv_probe_tries_low_power_first(monkeypatch):
+    import subprocess
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {})
+    runs = []
+
+    def run(cmd, outcome):
+        runs.append('-low_power' in cmd)
+        if outcome == 'timeout':
+            raise subprocess.TimeoutExpired(cmd, 25)
+        return subprocess.CompletedProcess(cmd, 0 if outcome == 'ok' else 1, b'', b'' if outcome == 'ok' else
+                                           b'[h264_qsv @ 0] Error: low power mode unsupported')
+
+    for first, second, want_ok, want_lp, want_runs in (
+            ('ok', None, True, True, [True]),
+            ('fail', 'ok', True, False, [True, False]),
+            ('timeout', None, False, False, [True])):         # no frames at all: no second 25 s probe
+        runs.clear()
+        outcomes = iter([first, second])
+        monkeypatch.setattr(ep_pc.subprocess, 'run', lambda cmd, **k: run(cmd, next(outcomes)))
+        ok, _err = ep_pc.probe('ffmpeg', 'desktop', 'ddagrab', 'h264_qsv', 100, 0)
+        assert (ok, ep_pc.QSV_LOW_POWER['ffmpeg'], runs) == (want_ok, want_lp, want_runs)
+    runs.clear()
+    monkeypatch.setattr(ep_pc.subprocess, 'run', lambda cmd, **k: run(cmd, 'ok'))
+    ep_pc.probe('ffmpeg', 'desktop', 'ddagrab', 'h264_nvenc', 100, 0)
+    assert runs == [False]                                     # other encoders: one probe, unchanged

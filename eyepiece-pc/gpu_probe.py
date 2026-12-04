@@ -268,6 +268,46 @@ def gpu_temps(_nvml=None):
     return _budget(lambda: _read_nvml(_nvml), {}, reasons, 'nvml')
 
 
+class TempCache:
+    """GPU temperatures read on a background thread every `period_s`, so the frame-sending thread never
+    waits for NVML (nvmlInit ... nvmlShutdown, up to BUDGET_S). `get()` returns the newest reading at
+    once ({} until the first one is in); the thread starts on the first get() and is a daemon."""
+
+    def __init__(self, read=gpu_temps, period_s=3.0):
+        self.read, self.period_s = read, period_s
+        self.value = {}
+        self.t_value = None             # time.monotonic() of the newest reading
+        self.lock = threading.Lock()
+        self.thread = None
+
+    def _run(self):
+        import time
+        while True:
+            try:
+                v = self.read() or {}
+            except Exception:  # noqa: BLE001 - a failed read keeps the old value
+                v = None
+            if v is not None:
+                with self.lock:
+                    self.value, self.t_value = dict(v), time.monotonic()
+            time.sleep(self.period_s)
+
+    def get(self):
+        with self.lock:
+            if self.thread is None:
+                self.thread = threading.Thread(target=self._run, name='gpu-temps', daemon=True)
+                self.thread.start()
+            return dict(self.value)
+
+
+_TEMPS = TempCache()
+
+
+def cached_temps():
+    """gpu_temps() without waiting: the newest background reading (see TempCache)."""
+    return _TEMPS.get()
+
+
 # ---------------------------------------------------------------- macOS / Linux
 
 def _run(cmd, runner=None):

@@ -426,9 +426,10 @@ STEP_IDR_FLOOR = 0.5
 
 
 def _default_temps():
+    # cached: the policy runs on the frame-sending thread, NVML may take up to gpu_probe.BUDGET_S (plan F6)
     try:
         import gpu_probe
-        return gpu_probe.gpu_temps()
+        return gpu_probe.cached_temps()
     except Exception:
         return {}
 

@@ -128,3 +128,51 @@ def test_macos_system_adapter_from_avfoundation():
 def test_real_layer_does_not_raise_here():
     a = gp.analyze()
     assert set(a) == {'platform', 'adapters', 'monitors', 'reasons'}
+
+
+def test_temp_cache_never_waits_for_nvml():
+    calls = []
+
+    def slow_read():
+        calls.append(time.monotonic())
+        time.sleep(0.3)                                   # NVML taking its time
+        return {'GPU': 71}
+
+    c = gp.TempCache(read=slow_read, period_s=0.05)
+    t0 = time.monotonic()
+    assert c.get() == {}                                  # nothing read yet, and no waiting for it
+    assert time.monotonic() - t0 < 0.05
+    deadline = time.monotonic() + 3
+    while c.get() != {'GPU': 71} and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert c.get() == {'GPU': 71} and c.t_value is not None
+    t0 = time.monotonic()
+    for _ in range(100):
+        c.get()
+    assert time.monotonic() - t0 < 0.05                   # reads never block on a running NVML call
+    assert c.thread is not None and c.thread.daemon
+
+
+def test_temp_cache_keeps_the_last_value_when_a_read_fails():
+    seq = iter([{'GPU': 60}])
+
+    def read():
+        try:
+            return next(seq)
+        except StopIteration:
+            raise RuntimeError('nvml gone')
+
+    c = gp.TempCache(read=read, period_s=0.02)
+    c.get()
+    deadline = time.monotonic() + 3
+    while c.get() != {'GPU': 60} and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.1)                                       # several failed reads later
+    assert c.get() == {'GPU': 60}
+
+
+def test_step_policy_default_reads_the_cache(monkeypatch):
+    import autotune
+    monkeypatch.setattr(gp, 'cached_temps', lambda: {'GPU': 90})
+    monkeypatch.setattr(gp, 'gpu_temps', lambda *a: (_ for _ in ()).throw(AssertionError('blocking read')))
+    assert autotune._default_temps() == {'GPU': 90}
