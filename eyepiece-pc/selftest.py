@@ -81,10 +81,24 @@ def probe(ffmpeg, path):
                             '-of', 'json', str(path)], capture_output=True, text=True)
         if r.returncode == 0:
             return json.loads(r.stdout)['streams'][0]
-    # fallback: decode with ffmpeg and count frames
+    # fallback (no ffprobe next to ffmpeg, e.g. the macOS package carries ffmpeg alone): decode with ffmpeg,
+    # and read codec and size from the stream line ffmpeg itself prints for the input
     r = subprocess.run([ffmpeg, '-v', 'error', '-i', str(path), '-f', 'null', '-'],
                        capture_output=True, text=True)
-    return dict(decode_returncode=r.returncode, decode_errors=r.stderr.strip()[-500:])
+    out = dict(decode_returncode=r.returncode, decode_errors=r.stderr.strip()[-500:])
+    info = subprocess.run([ffmpeg, '-hide_banner', '-i', str(path)], capture_output=True, text=True)
+    out.update(stream_line(info.stderr))
+    return out
+
+
+def stream_line(text):
+    """{'codec_name', 'width', 'height'} from ffmpeg's own "Stream #0:0: Video: h264 (High), yuv420p, 1920x1080"
+    line; {} when there is none. Only a decode that returned 0 makes the size count (see checks())."""
+    import re
+    m = re.search(r'Stream #\d+:\d+[^\n]*?: Video: (\w+)[^\n]*?[ ,](\d{2,5})x(\d{2,5})(?=[ ,\n]|$)', text or '')
+    if not m:
+        return {}
+    return dict(codec_name=m.group(1), width=int(m.group(2)), height=int(m.group(3)))
 
 
 def checks(r, pr, stats, frames, want_fps=0):
@@ -107,7 +121,8 @@ def checks(r, pr, stats, frames, want_fps=0):
         'all frames arrived': r['video'] == stats['sent'] and r['video'] >= frames * 0.95,
         'keyframes present': r['keys'] >= 1,
         'keyframe flag == IDR': r['key_mismatch'] == 0,
-        'decodes as 1920x1080': pr.get('width') == 1920 and pr.get('height') == 1080,
+        'decodes as 1920x1080': (pr.get('width') == 1920 and pr.get('height') == 1080
+                                 and pr.get('decode_returncode', 0) == 0),
         'no B-frames': str(pr.get('has_b_frames', '0')) == '0',
     })
     return out
