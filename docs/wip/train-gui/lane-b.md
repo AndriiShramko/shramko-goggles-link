@@ -175,3 +175,5 @@ Not changed on purpose: `refuse_service_mode` (an Integra that answers the ident
 - B1–B4 (lane B worker 2, ~40 replies): most turns went to finding where the pose lives (lane A drops
   `stats['pose']`) and the N3 `input` prompt, and one test append through a heredoc that broke `\n`. Cheaper: the
   lane plan naming "who emits `pose`" and "which launcher prompts exist in the window", and Edit for appends.
+- Stage 2 UI (B+C worker, ~20 replies): most turns went to reading the old screens and lane A's kit before writing;
+  cheaper: lane A's "For lanes B and C" quoting one finished screen block (state card + act + end line) to copy.
