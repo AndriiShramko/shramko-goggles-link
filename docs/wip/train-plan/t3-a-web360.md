@@ -168,7 +168,8 @@ how it looks in the goggles."
     unlabelled buttons ['', '', '', '2160p', '', ''] (paused): buttons are found by the '<n>p' label and place.
     `HEAD_TO_SITE` = (-1, +1, +1) is NOT confirmed on goggles. Fullscreen (both sites) not exercised by any test.
     The live harness (test only) rejects the YouTube consent and pauses videos for still pictures; the product does not.
-- [ ] Stage 3 pose pump + session: PARTLY DONE (commit after 8561fde), not ticked: player full screen fails live.
+- [x] Stage 3 pose pump + session: DONE by the third worker (`9fc10cb`): full screen proven live on both sites
+  (live 01:28, see the last notes below); open item: DeoVR took the gyro fallback in that run (below).
   Done: `eyepiece-pc/web360/session.py` (`Web360Session`), `sites.py` additions (`GOGGLES_HFOV_DEG` 44.0,
   `vfov_from_hfov`, `view_range`/`set_view` per adapter, DeoVR view by wheel, DETECT reports an ad first, the YouTube
   apply drops poses while `ad-showing`, `Adapter.set(extra=)`), fixture (`?ad=N`, YouTube-like bar with full-screen
@@ -246,6 +247,40 @@ how it looks in the goggles."
     `TypeError: not granted` while `document.hasFocus()` is false (`visibilityState` visible, userActivation active
     false); right after `Page.bringToFront` `hasFocus()` is true and the same call returns `ok` (fs HTML); the next
     mouse move, wheel and screenshot do not leave it. Full screen in Chrome follows page FOCUS, not the gesture alone.
+  - Third worker, phase 2 (visible, lock absent from 01:20; 2 local probes, 1 live run of 2 sites):
+    (a) the browser SAYS `TypeError: not granted` (visible probe `fsprobe-20261204-012051.json`: dpr 1.5, screen
+    2560x1440 CSS = 3840x2160, inner 2560x1440 (window already F11), visibility visible, `hasFocus()` false,
+    userActivation false). (c) Chrome WAS the Windows foreground window (`GetForegroundWindow` -> chrome.exe, title
+    of our page) at that moment: the OS foreground is not the cause; the page has no focus INSIDE Chrome after a CDP
+    `Page.navigate` from about:blank (focus stays in the browser frame). `Page.bringToFront` -> `hasFocus()` true ->
+    the same request `ok`; the YouTube-like button `.click()` likewise: refused before, `movie_player` full screen
+    after (`fsprobe-20261204-012112.json`). The product starts Chrome the same way, so it sees the same thing whatever
+    console starts it. (b) nothing of the session leaves full screen: mouse move, wheel, key b, `captureScreenshot`
+    after entering: still full screen (probes); live, only the harness's `exitFullscreen` left it. (d) not needed
+    (the sites' own buttons work once the page has focus); not tried.
+    CAUSE: the page had no keyboard focus, so Chrome refused element full screen ('not granted') although the window
+    was in front; the 01:04 success came after a real click had given the page focus.
+    FIX (`9fc10cb`): `_focus_page()` (`Page.bringToFront`) right after the start navigation and before every
+    full-screen attempt (the user may click into the location bar); DeoVR engages ONLY in full screen: no wheel (zoom,
+    view) before it is confirmed, one `DEOVR_FS_LINE`, automatic retry every 10 s, B in the waiting state retries at
+    once; view keys on DeoVR outside full screen say the line instead of wheeling; after B on DeoVR the view is set
+    again. Local: 5 passed + 1 opt-in skipped with the wiring tests 26 passed (97 s); new test
+    `test_deovr_waits_for_full_screen_and_never_wheels_before` (fixture `?nofs=1`: 3 requests, 0 wheels, one line;
+    then a granting page: tracking and the wheel), NEG OK on `492e35b`.
+    LIVE 01:28 (`live-session-20261204-012814.json`, visible 28.8 s + 57.4 s, 0 pids left): DeoVR press play 4.7 s,
+    tracking 13.8 s, full screen DIV, canvas 2560x1440 = screen 2560x1440, ok; YouTube ad 3.8 s -> tracking 40.9 s, full
+    screen HTML, canvas = screen, 8K. Esc (exitFullscreen) on both: `FS_LEFT_LINE`, not reopened by itself, B reopens
+    ("full screen on" 3.2 s / 2.8 s later). System pointer hidden (showing False) on both.
+    `session-deovr-20261204-012814.png`: the 360 picture fills the whole monitor; no bar, no page, no pointer, no ad;
+    only the video's own burned-in subtitles and a small FPS/GPU/CPU/LAT overlay top right (a desktop overlay of this
+    PC, also on the YouTube shot, not the site). `session-youtube-20261204-012814.png`: the 360 picture fills the
+    whole monitor; no bar, no page, no pointer, no ad; YouTube's small 360 compass top left and the channel's round
+    "subscribe" watermark bottom right (inside the player), the same desktop overlay top right.
+  - OPEN for the lead (not full screen): this live DeoVR run took the GYRO FALLBACK ("DeoVR changed its player") while
+    01:12 (no full screen) got the direct hook. Not diagnosed (budget): the self-check now runs right after the
+    full-screen resize; `engage_info['self_check']` is not saved by the harness. Check before the demo: save it, and
+    if the check fails on a settling canvas, wait for two equal canvas sizes before `open_adapter`. The harness's
+    full-screen event log came back empty (listener not attached to the live page; not needed for the proof).
 
 ## Stage 4 contract (web360 session)
 - Import: `from web360.session import Web360Session` (module `eyepiece-pc/web360/session.py`; add `web360.session`,
@@ -277,4 +312,7 @@ how it looks in the goggles."
 - Stage 1: 5 steps; the codec/fake-server test was the longest to write; a ready test helper for a fake ws server would be cheaper. Test run is ~29 s (PowerShell process scans in close()).
 - Stage 2: ~35 turns; most went to the correlation (whitening of empty bins, candidate choice by NCC) and three live re-runs (YouTube black canvas headless). Cheaper: a synthetic-shift unit test before the browser tests, and a one-shot live probe that dumps canvas pixel range before measuring.
 - Stage 3 (second worker): ~30 turns, not finished; most went to two visible runs that showed full screen refused in a visible window and to probing why (DeoVR button labels, canvas off the viewport). Cheaper: record `document.hasFocus()` and the fullscreenerror reason in the first visible run.
+- Stage 3 (third worker): ~30 turns; diagnosis took 2 visible probes once a probe script logged `hasFocus()` and the
+  rejection text; most turns went to the merge/test fixes and a dedupe bug in the new retry. Cheaper: log the
+  rejection's name and `hasFocus()` in the very first visible run of any full-screen feature.
 - Stage 3 (first worker): ~38 turns, not finished; most went to headless full screen (refused, 3 probes) and the DeoVR view check (the band measure is biased at 70 deg). Cheaper: know that headless Chrome never grants full screen and that the live DeoVR player needs play before wheel/hook; one 10 s visible probe of the full-screen click before writing the live test.
