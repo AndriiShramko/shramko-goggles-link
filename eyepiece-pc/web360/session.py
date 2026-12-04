@@ -1,14 +1,18 @@
 """web360 session: our own browser on the streamed monitor, the goggles' head pose turns the site's 360 player.
 
 One `Web360Session` per mode. It only READS the pose the sender already has (`stats['pose']`); nothing is sent to
-the goggles. One thread does everything that talks to the page (CDP is not shared with the caller):
+the goggles. Two threads talk to the page (CDP sends are locked; CDP is not shared with the caller): the pose pump
+sends each new pose the moment `reader_loop` signals it (`stats['pose_event']`, `stats['pose_seq']`) and nothing
+else; the control thread does every call that waits for the page (detect, engage, full screen, quality, pull):
 
   search  every 0.5 s `sites.detect`; an advertisement or the site's cookie question is waited out (one line,
           nothing touched); DeoVR waits until its video plays (one line, "press play"); a 360 player ->
   engage  adapter + self-check (sites.open_adapter), top quality, the player's own full screen, the view angle,
           the synthetic pointer parked in the middle (the bar and the pointer hide by themselves), yaw recentred ->
-  track   pose pump: the newest pose only, at most `POSE_HZ_MAX` a second; every 0.5 s detect again (advertisement,
-          other page, player gone -> search); a status line every `STATUS_EVERY_S`.
+  track   pose pump: every new pose (100 a second from the goggles), the newest only, at most `POSE_HZ_MAX` a
+          second; while the page has `MAX_INFLIGHT` poses unanswered (slow or stuck browser) nothing queues: older
+          unsent poses are dropped and counted, the newest goes when the page answers. Every 0.5 s detect again
+          (advertisement, other page, player gone -> search); a status line every `STATUS_EVERY_S`.
 
 Navigation and reload (Page.frameNavigated, navigatedWithinDocument with a new URL) go back to search. The window
 closed (the page connection dies and no page is left) ends the session. Keys in the browser window (ours, captured
@@ -33,7 +37,11 @@ GOGGLES_HFOV_DEG = sites.GOGGLES_HFOV_DEG   # 1:1 key: a head degree is a pictur
 DEFAULT_VIEW_DEG = 70.0     # lead decision 9: close to pixel for pixel for an 8K video on the goggles
 VIEW_STEP_DEG = 5.0
 VIEW_LIMITS = (20.0, 120.0)
-POSE_HZ_MAX = 100.0
+POSE_HZ_MAX = 200.0     # only a guard against a runaway source; the goggles send 100 a second, all of them pass
+PUMP_WAIT_S = 0.05      # the pump wakes on the pose event; this only bounds a missed or absent event
+PUMP_POLL_S = 0.001     # a pose source without an event (tests, other callers) is polled this often
+MAX_INFLIGHT = 2        # unanswered pose sends before the pump holds the next one (the newest wins)
+STUCK_S = 1.0           # an answer older than this is not waited for any more (counted)
 POLL_S = 0.5
 STATUS_EVERY_S = 5.0
 CALM_HZ = 59.0
@@ -42,6 +50,7 @@ START_URLS = {'deovr': 'https://deovr.com/', 'youtube': 'https://www.youtube.com
 # Not used by either site (checked: tests/test_web360_session.py live scan of the sites' scripts, plan Status):
 KEYS = {'KeyZ': 'narrow', 'KeyX': 'wide', 'KeyG': 'one', 'KeyR': 'recentre', 'KeyB': 'fullscreen'}
 AD_LINE = 'web360: advertisement, waiting'
+AD_AGAIN_LINE = 'web360: head tracking on again after the advertisement'
 CONSENT_LINE = 'web360: the site asks about cookies; answer it in the browser window, then the 360 video goes on'
 PLAY_LINE = 'web360: press play'
 FS_LEFT_LINE = 'web360: full screen closed; it stays off for this video (B in the browser: full screen again)'
@@ -140,9 +149,13 @@ class Web360Session:
     """See the module text and the plan's "Stage 4 contract". `start()` returns at once; `stop()` never raises."""
 
     def __init__(self, target, pose, monitor=None, view_deg=DEFAULT_VIEW_DEG, say=print, *, headless=False,
-                 profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S):
+                 profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S,
+                 pose_event=None, pose_meta=None):
         self.url = start_url(target)
         self.pose_source = pose
+        # `pose_event`: set by reader_loop on each new pose; `pose_meta()` -> (sequence number, perf_counter time).
+        # A mapping source (the sender's stats) carries both itself ('pose_event', 'pose_seq', 'pose_pt').
+        self.pose_event, self.pose_meta = pose_event, pose_meta
         self.monitor = monitor
         self.view = max(VIEW_LIMITS[0], min(VIEW_LIMITS[1], float(view_deg)))
         self._say = say
@@ -158,6 +171,13 @@ class Web360Session:
         self.pose_map = sites.PoseMap()
         self.draw_ms = collections.deque(maxlen=3000)
         self.sent = collections.deque(maxlen=6000)      # (page ms, site yaw, site pitch) for the tests
+        self.sent_pt = collections.deque(maxlen=6000)   # perf_counter of each send (rate in the status line)
+        self.pose_age_ms = collections.deque(maxlen=3000)   # pose received -> sent, when the source stamps it
+        self.skipped = 0                # newer pose came before an older one was sent: the older one never goes
+        self.held = 0                   # poses not sent because the page had not answered (slow or stuck page)
+        self._pump_thread = None
+        self._pump_stop = threading.Event()
+        self._ad_url = None             # page where an advertisement stopped head tracking
         self.frame_ms = 0.0
         self.lines = []
         self._stop = threading.Event()
@@ -269,13 +289,22 @@ class Web360Session:
             self._shutdown()
 
     def _loop(self):
-        period = 1.0 / POSE_HZ_MAX
+        """Control thread; the pose pump runs beside it for as long as this loop runs."""
+        self._pump_stop.clear()
+        self._pump_thread = threading.Thread(target=self._pump, name='web360-pose', daemon=True)
+        self._pump_thread.start()
+        try:
+            self._control()
+        finally:
+            self._pump_stop.set()
+            self._pump_thread.join(2.0)
+
+    def _control(self):
         next_poll = next_status = 0.0
-        last_send = 0.0
         self._engaged_url = None
         said = set()
         while not self._stop.is_set():
-            now = time.monotonic()
+            now = time.perf_counter()
             if self.cdp.dead and not self._reconnect():
                 self.say('web360: browser window closed; 360 mode off.')
                 return
@@ -289,11 +318,6 @@ class Web360Session:
                 elif self.state == 'track':
                     self._disengage()
                     next_poll = 0.0
-            if self.state == 'track':
-                p = read_pose(self.pose_source)
-                if p is not None and p[3] is not self._last_pose and now - last_send >= period - 0.0005:
-                    self._send(p)
-                    last_send = now
             if now >= next_poll:
                 next_poll = now + POLL_S
                 try:
@@ -315,7 +339,7 @@ class Web360Session:
                 elif self.state == 'search' and info.get('site'):
                     said.clear()
                     self._engage(info.get('site'))
-                    next_status = time.monotonic() + self.status_every
+                    next_status = time.perf_counter() + self.status_every
                 elif self.state == 'track' and info.get('site') != self.site and not info.get('error'):
                     self._disengage()
                 elif self.state == 'track' and self.fs and not info.get('fs') and not info.get('error'):
@@ -329,7 +353,73 @@ class Web360Session:
                 self.say(self.status_line())
                 if self.site == 'youtube' and now - self._engaged_at < QUALITY_RETRY_S:
                     self._youtube_quality()
-            time.sleep(0.002 if self.state == 'track' else 0.02)
+            self._stop.wait(0.01 if self.state == 'track' else 0.02)
+
+    def _pump_wait(self):
+        """Wait for the next pose: on the event of reader_loop, else a short poll. Returns at stop."""
+        ev = self.pose_event
+        if ev is None and isinstance(self.pose_source, dict):
+            ev = self.pose_source.get('pose_event')
+        if ev is not None:
+            ev.wait(PUMP_WAIT_S)
+            ev.clear()          # cleared before the read: a pose arriving now sets it again, none is missed
+        else:
+            time.sleep(PUMP_POLL_S)
+
+    def _pose_meta(self):
+        try:
+            if self.pose_meta is not None:
+                return self.pose_meta() or (None, None)
+            if isinstance(self.pose_source, dict):
+                return self.pose_source.get('pose_seq'), self.pose_source.get('pose_pt')
+        except Exception:
+            pass
+        return None, None
+
+    def _pump(self):
+        """Pose pump: each new pose goes to the page as soon as it arrives. No call that waits for the page runs
+        here (those are the control thread's); `adapter.set` only writes to the socket. Ends quietly at stop."""
+        gap = 1.0 / POSE_HZ_MAX
+        last_seq = None
+        last_send = 0.0
+        hold = False
+        while not (self._stop.is_set() or self._pump_stop.is_set()):
+            if hold:
+                time.sleep(PUMP_POLL_S)     # waiting for the page's answer, not for a pose
+            else:
+                self._pump_wait()
+            hold = False
+            a = self.adapter
+            if self.state != 'track' or a is None:
+                last_seq = None
+                continue
+            try:
+                n, oldest = a.cdp.inflight() if hasattr(a.cdp, 'inflight') else (0, 0.0)
+            except Exception:
+                n, oldest = 0, 0.0
+            if n >= MAX_INFLIGHT and oldest < STUCK_S:
+                self.held += 1          # the page has not answered: no queue; the newest pose goes when it does
+                hold = True
+                continue
+            seq, pt = self._pose_meta()
+            p = read_pose(self.pose_source)
+            if p is None or p[3] is self._last_pose:    # not new (`_last_pose = None` forces a send)
+                continue
+            wait = gap - (time.perf_counter() - last_send)
+            if wait > 0:
+                time.sleep(wait)        # only a source faster than POSE_HZ_MAX; then the newest pose
+                seq, pt = self._pose_meta()
+                p = read_pose(self.pose_source) or p
+            if seq is not None and last_seq is not None and seq - last_seq > 1:
+                self.skipped += seq - last_seq - 1
+            try:
+                self._send(p, a)
+            except Exception:
+                continue            # adapter closed under us (disengage, reconnect): the control thread decides
+            last_send = time.perf_counter()
+            if pt is not None:
+                self.pose_age_ms.append((last_send - pt) * 1000.0)
+            last_seq = seq
 
     def _reconnect(self):
         """The page connection died: a page of our browser still open -> attach to it; else the window is closed."""
@@ -412,7 +502,7 @@ class Web360Session:
         if p:
             self.pose_map.recentre(p[0])
         self._engaged_url = url
-        self._engaged_at = time.monotonic()
+        self._engaged_at = time.perf_counter()
         self._last_pose = None
         self.draw_ms.clear()
         self.state = 'track'
@@ -422,13 +512,13 @@ class Web360Session:
                  % (self.site, self.quality or 'quality ?', round(self.view_shown), fs, KEYS_LINE))
 
     def _disengage(self):
-        if self.adapter:
+        a, self.adapter = self.adapter, None
+        self.state = 'search'           # the pump stops before the adapter closes
+        if a:
             try:
-                self.adapter.close()
+                a.close()
             except Exception:
                 pass
-        self.adapter = None
-        self.state = 'search'
         self.site = ''
 
     def _youtube_quality(self):
@@ -501,14 +591,15 @@ class Web360Session:
 
     # ---- pump ----
 
-    def _send(self, p):
+    def _send(self, p, adapter=None):
         yaw, pitch, roll, ident = p
         self._last_pose = ident
         self._head = (yaw, pitch, roll)
         sy, sp, sr = self.pose_map.site(yaw, pitch, roll)
-        t = time.time() * 1000.0 + self._offset_ms
-        self.adapter.set(sy, sp, sr, extra='window.__gglLat&&__gglLat.mark(%.3f)' % t)
+        t = time.time() * 1000.0 + self._offset_ms     # page clock (epoch ms) for the page's draw log
+        (adapter or self.adapter).set(sy, sp, sr, extra='window.__gglLat&&__gglLat.mark(%.3f)' % t)
         self.sent.append((t, sy, sp))
+        self.sent_pt.append(time.perf_counter())
 
     def _pull(self):
         """Drawn-frame times and the frame interval from the page; re-measures the page clock offset."""
@@ -571,12 +662,13 @@ class Web360Session:
     def status_line(self):
         y, p, _ = self._head
         rel = sites.wrap180(y - self.pose_map.yaw0)
-        recent = list(self.sent)
-        now = time.time() * 1000.0 + self._offset_ms
-        hz = sum(1 for s in recent if now - s[0] <= 2000.0) / 2.0
+        now = time.perf_counter()
+        hz = sum(1 for s in list(self.sent_pt) if now - s <= 2.0) / 2.0
         d = p95(list(self.draw_ms)[-600:])
-        return ('web360: %s %s | view %.0f | yaw %d pitch %d | pose %d Hz | draw p95 %s%s'
+        age = p95(list(self.pose_age_ms)[-600:])
+        return ('web360: %s %s | view %.0f | yaw %d pitch %d | pose %d Hz%s | draw p95 %s%s'
                 % (self.site, self.quality or '?', self.view_shown or self.view, round(rel), round(p), round(hz),
+                   ' (age p95 %.1f ms, skipped %d)' % (age, self.skipped) if age is not None else '',
                    '%.0f ms' % d if d is not None else '-', '' if self.fs else ' | B full screen'))
 
     def _shutdown(self):

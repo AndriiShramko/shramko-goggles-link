@@ -1148,7 +1148,12 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             if mtype == ep.EP_POSE:
                 pose = ep.parse_pose(payload)
                 stats['pose'] = pose
-                stats['pose_t'] = time.monotonic()
+                stats['pose_t'] = time.monotonic()      # vr360 player's clock (kept)
+                stats['pose_pt'] = time.perf_counter()  # web360 pump: pose age at send
+                stats['pose_seq'] = stats.get('pose_seq', 0) + 1
+                ev = stats.get('pose_event')
+                if ev is not None:
+                    ev.set()                            # web360 pump sends this pose now
                 opentrack.send(pose)
             elif mtype == ep.EP_FRAME:
                 fr = ep.parse_frame(payload)
@@ -1924,13 +1929,20 @@ class Web360Link:
         self.starts = 0
         self.closer = None
         self.ended = False      # stopped, refused or the window closed: no second browser in this program
+        self.pose_event = threading.Event()     # reader_loop sets it on each pose (one event over reconnects)
 
     def pose(self):
         s = self.stats
         return s.get('pose') if s else None
 
+    def pose_meta(self):
+        """(sequence number, perf_counter time) of the newest pose, for the web360 pump."""
+        s = self.stats
+        return (s.get('pose_seq'), s.get('pose_pt')) if s else (None, None)
+
     def picture(self, stats):
         self.stats = stats
+        stats['pose_event'] = self.pose_event
         if self.session is not None or self.ended:
             return
         a = self.args
@@ -1941,7 +1953,8 @@ class Web360Link:
         try:
             s = cls(a.web360, self.pose, monitor=getattr(a, 'web360_monitor', None),
                     view_deg=getattr(a, 'web360_fov', WEB360_VIEW_DEFAULT), say=self.log,
-                    direct=getattr(a, 'web360_hook', 'on') != 'off')
+                    direct=getattr(a, 'web360_hook', 'on') != 'off', pose_event=self.pose_event,
+                    pose_meta=self.pose_meta)
         except Exception as e:  # noqa: BLE001 - the screen stream must go on
             self.ended = True
             self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)

@@ -131,7 +131,10 @@ def test_one_session_started_at_the_picture_and_stopped_on_each_end(monkeypatch,
     assert len(FakeSession.instances) == 1
     s = FakeSession.instances[0]
     assert (s.starts, s.stops) == (1, 1)
-    assert (s.target, s.monitor, s.view_deg, s.kw) == ('youtube', args.web360_monitor, 80.0, {'direct': False})
+    kw = dict(s.kw)
+    ev, meta = kw.pop('pose_event'), kw.pop('pose_meta')     # L2: the pump wakes on each pose of reader_loop
+    assert (s.target, s.monitor, s.view_deg, kw) == ('youtube', args.web360_monitor, 80.0, {'direct': False})
+    assert hasattr(ev, 'wait') and seen[-1].get('pose_event') is ev and meta()[0] == seen[-1].get('pose_seq')
     assert s.say == lines.append
     assert s.pose() is seen[-1]['pose']                  # the newest session's pose, not the first one's
     assert args.events == ['picture', 'picture', 'stats', 'on_stop']   # the launcher's hooks still run
@@ -142,7 +145,8 @@ def test_hook_on_passes_direct():
     args = ep_pc.parse_args(['--web360'])
     ep_pc.web360_prepare(args)
     args.on_picture('ddagrab', 'x', 100, {'shown': 40, 'pose': None})
-    assert FakeSession.instances[0].kw == {'direct': True} and FakeSession.instances[0].target == 'deovr'
+    kw = {k: v for k, v in FakeSession.instances[0].kw.items() if not k.startswith('pose_')}
+    assert kw == {'direct': True} and FakeSession.instances[0].target == 'deovr'
     ep_pc.web360_stop(args)
 
 

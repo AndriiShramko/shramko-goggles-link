@@ -218,6 +218,7 @@ class CDP:
         self._id = 0
         self._id_lock = threading.Lock()
         self._pending = {}
+        self._out = {}          # send_nowait id -> perf_counter at send, until the browser answers
         self.events = queue.Queue()
         self.listeners = []
         self.dead = False
@@ -232,6 +233,7 @@ class CDP:
                     continue
                 m = json.loads(msg)
                 if 'id' in m:
+                    self._out.pop(m['id'], None)
                     slot = self._pending.pop(m['id'], None)
                     if slot:
                         slot[1] = m
@@ -272,10 +274,21 @@ class CDP:
         return m.get('result', {})
 
     def send_nowait(self, method, params=None, session_id=None):
-        """Fire and forget: the reply (if any) is dropped. Returns the command id."""
+        """Fire and forget: the reply (if any) is dropped. Returns the command id. `inflight()` counts the ones
+        the browser has not answered yet (a slow or stuck page)."""
         i = self._next_id()
-        self.ws.send_text(self._body(i, method, params, session_id))
+        self._out[i] = time.perf_counter()
+        try:
+            self.ws.send_text(self._body(i, method, params, session_id))
+        except Exception:
+            self._out.pop(i, None)
+            raise
         return i
+
+    def inflight(self):
+        """(count, age in s of the oldest) of send_nowait commands without an answer yet."""
+        out = list(self._out.values())
+        return len(out), (time.perf_counter() - min(out)) if out else 0.0
 
     @staticmethod
     def _body(i, method, params, session_id):

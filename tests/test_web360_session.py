@@ -4,7 +4,8 @@ Always run: pure helpers, the missing-browser line, and two runs on the LOCAL te
 headless browser that the session itself starts and that is closed in `finally`:
   YouTube-like page with a 3 s advertisement: one waiting line, no pose and no input reach the page during it,
   tracking after it; full screen, bar and pointer hidden; pose -> drawn frame p95 within 2 frames + 2 ms (the
-  session's own number and an independent one from the page's draw log); at most 100 poses a second; Z/X/G view
+  session's own number and an independent one from the page's draw log); at most POSE_HZ_MAX (200) poses a
+  second from a 500 Hz source (every pose of the goggles' 100: tests/test_web360_pump.py); Z/X/G view
   keys; R recentre; a mid-video advertisement stops the pump (positive control: the page's counters do count).
   Navigation to a DeoVR-like page re-detects; the DeoVR view set by the wheel is the measured view; G clamps to the
   site's minimum; reload re-detects; closing the window ends the session.
@@ -250,9 +251,9 @@ def test_youtube_page_ad_wait_fullscreen_latency_keys_recentre(stand):
                                                          limit, rate, max(head.writes) * 1000))
             assert 10.0 < s.frame_ms < 40.0
             assert own <= limit and ind <= limit and n_ind >= 100
-            assert 80.0 <= rate <= 100.5
+            assert 150.0 <= rate <= session.POSE_HZ_MAX + 0.5      # a 500 Hz source: the 200 Hz guard holds
             gaps = [b[0] - a[0] for a, b in zip(sent, sent[1:])]
-            assert min(gaps) >= 9.0, min(gaps)
+            assert min(gaps) >= 1000.0 / session.POSE_HZ_MAX - 1.0, min(gaps)
             st_lines = [x for x in lines if x.startswith('web360: youtube') and 'pose' in x]
             assert st_lines and 'draw p95' in st_lines[-1], lines
             # view keys
