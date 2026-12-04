@@ -450,7 +450,7 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   - [x] lane run (27 files: deadman x3, keepalive, deploy_guard, launcher x9, web360 adv/display/fix21/fixd6/
     launcher_args/session/wiring, sender_stall, shown_guard; `GGL_WT` set): 339 passed, 1 skipped in 254.7 s
     (`U:/Temp/goggles-video/main-pc/fixd6-lane.log`); ruff clean on the changed files.
-- [ ] Fix D6b (lead 21: STOPPING only in a `--web360` session; brief in the lead's message), start head `be3ec73`
+- [x] Fix D6b (lead 21: STOPPING only in a `--web360` session; brief in the lead's message), start head `be3ec73`
   - [x] 1 condition: `Deadman.request` sets `STOPPING` only when a before-exit step is registered at that moment
     (`if self.before_exit`), and once more right before `_steps` if a step was registered during the request's
     join. Chosen over a "360 session" mark: steps are registered only by `web360/display.py:412`
@@ -478,6 +478,13 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     `be3ec73` too (the gate's place did not change); NEG by a mutant commit `d6e5546` (gate moved to right after
     remount,rw; dangling, not on the branch): 5 of 8 fail (AST, reaching-gate, firing at take_guard / permissive
     / remount,rw: "the deploy was cut"), the 3 firing after the moved gate pass, as expected.
+  - [x] 3 lane run (19 files: deadman x3, keepalive_progress, deploy callers/guard/rx_metrics, web360 display,
+    session, wiring, sender_wiring x2, fix21_browser_exit, adv21b, adv20b, fixd6, fixd6b, fixd6_note_readonly,
+    t3a_fix_b2; `GGL_WT` set): 311 passed, 1 skipped in 206.5 s (`U:/Temp/goggles-video/main-pc/fixd6b-lane.log`);
+    ruff clean on the changed files. Without `--web360` after this stage the dead-man path differs from 1.4.0 only
+    by no-op checks (`goggles_send` -> `park_if_stopping` returns at once, `KeepAlive.tick` reads an unset Event,
+    the deploy gate returns at once): same bytes, same keep-alives, same exit timing. This supersedes the item-1
+    line of fix D6 above ("stream writes and keep-alives stop at the event"). Not confirmed on goggles.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -580,3 +587,4 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
   after item 1. Cheaper: give D1 its own stage (it is a pipeline change, not a fix), and the brief quoting the
   run-log line that shows the framing.
 - Fix D6 (chat 21): ~30 replies; most went to locating every path that talks to the goggles (session connect, six socket writes, _stream_one restart, keep-alive, deploy) and to one NEG rerun (a multi-line log broke the test's parser). Cheaper: the brief naming `session()`/`_stream_one` as the only goggles writers; a shared child-process fixture with fake goggles socket and fake user32.
+- Fix D6b (chat 21): ~22 replies; most went to the lane run wait (3.5 min) and to the deploy-gate proof needing a mutant commit (`git commit-tree`) because the gate already sat at the head on `be3ec73`. Cheaper: neg_control accepting a patch file as the old side; the brief naming which tests are guards vs fixes.
