@@ -21,8 +21,10 @@ SIGTERM and interpreter exit all call `Session.clean_stop(reason)`, which does w
 The stop is idempotent: a second caller while it runs waits for the same result; with no session it returns at once.
 A second start while a session runs or stops is refused with `busy` and starts nothing.
 """
+import os
 import sys
 import threading
+import time
 import traceback
 
 from gui import jsapi as js
@@ -43,6 +45,8 @@ STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their 
 ENDED_TEXT = 'The session ended.'
 
 STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
+POSE_EVERY_S = 0.2            # the 'pose' event: at most this often, only when the sender read a new head pose
+GOGGLES_ENV = 'SHRAMKO_GOGGLES'   # the launcher's --goggles: set by main(), cleared around every window session
 
 
 def _jsonable(v):
@@ -67,6 +71,21 @@ def stats_payload(stats, line=''):
 def picture_payload(capture, encoder, fps, stats):
     return {'capture': str(capture), 'encoder': str(encoder), 'fps': int(fps or 0),
             'shown': int((stats or {}).get('shown') or 0)}
+
+
+def pose_payload(stats, now):
+    """The 'pose' event from the sender's stats (eyepiece_pc: stats['pose'] = {'yaw','pitch','roll'} in degrees,
+    stats['pose_t'] = its monotonic read time), or None when there is no pose. age_ms = now - pose_t."""
+    pose = (stats or {}).get('pose')
+    if not isinstance(pose, dict):
+        return None
+    try:
+        out = {k: round(float(pose[k]), 2) for k in ('yaw', 'pitch', 'roll')}
+        t = stats.get('pose_t')
+        out['age_ms'] = round(max(0.0, (now - float(t)) * 1000.0), 1) if t is not None else 0.0
+        return out
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 class Events:
@@ -98,6 +117,9 @@ class Events:
     def goggles_log(self, line):
         self._emit('goggles_log', {'line': str(line)})
 
+    def pose(self, payload):
+        self._emit('pose', payload)
+
 
 class Session(js.Session):
     """The only owner of a live session in this process and of the S1 exit path."""
@@ -112,7 +134,8 @@ class Session(js.Session):
         self._events = None
         self._stop_evt = None         # set while (and after, until the next start) a stop of this session runs
         self._end = None              # (code, text) of the session thread
-        self.stops = 0                # how many times the S1 sequence ran (tests; one per session)
+        self.last_options = []        # the options of the latest session (lane C records them in a report)
+        self.stops = 0               # how many times the S1 sequence ran (tests; one per session)
 
     def emit(self, name, payload):
         """Push one gui/jsapi.EVENTS event to the window (the same `emit` lanes B and C get); never raises."""
@@ -139,6 +162,7 @@ class Session(js.Session):
             if self._thread is not None:
                 return js.fail('busy', STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT)
             events = Events(self, kind)
+            self.last_options = list(opts)
             th = threading.Thread(target=self._worker, args=(kind, opts, events), name='ggl-session', daemon=True)
             self._thread, self._kind, self._events, self._stop_evt, self._end = th, kind, events, None, None
             th.start()
@@ -287,6 +311,15 @@ class WindowHooks:
             raise KeyboardInterrupt      # the window's stop began: no new round, no adb query (as Ctrl+C)
         self.sl.park_if_deadman_stopping()
 
+    def ask(self, prompt):
+        """A question main() would put to the console (today only the N3 report's consent, `input()` there). The
+        window asked before the start: GogglesApi.n3_report(risk_ack) starts the 'n3_report' session only after the
+        person accepted the consent text the window shows (gui/jsapi.py), so that session answers 'y'. Any other
+        question answers '' (= no, stop): a session never waits on a console nobody sees."""
+        answer = 'y' if self.events.kind == 'n3_report' else ''
+        self.core._log('window answer to the question %r: %r' % (str(prompt)[:80], answer))
+        return answer
+
 
 class LauncherCore:
     """`shramko_goggles_link.main(options, WindowHooks(...))` in the session thread: the console's own path with
@@ -329,6 +362,9 @@ class LauncherCore:
                 events.picture(capture, encoder, fps, stats)
             except Exception:  # noqa: BLE001
                 pass
+            if not held.get('pump'):
+                held['pump'] = True
+                threading.Thread(target=self._pose_pump, args=(held, events), name='ggl-pose', daemon=True).start()
 
         def on_goggles_log(line):
             if base_log is not None:
@@ -340,6 +376,39 @@ class LauncherCore:
 
         args.on_stats, args.on_picture, args.on_goggles_log = on_stats, on_picture, on_goggles_log
 
+    def _pose_pump(self, held, events, every_s=None):
+        """Section 12 item 1: the 'pose' event for the 360 indicator from the sender's stats dict (the one on_picture
+        got; the sender updates it in place), at most every POSE_EVERY_S and only for a new pose (pose_seq). Ends
+        with the stream (phase leaves 'setup' / 'stream'). Reads only; never raises."""
+        last = None
+        while self.phase in ('setup', 'stream') and not self.stopping.is_set():
+            try:
+                stats = held.get('stats') or {}
+                seq = stats.get('pose_seq')
+                if seq is not None and seq != last:
+                    payload = pose_payload(stats, time.monotonic())
+                    if payload is not None:
+                        last = seq
+                        events.pose(payload)
+            except Exception:  # noqa: BLE001 - the indicator never breaks the stream
+                pass
+            time.sleep(POSE_EVERY_S if every_s is None else every_s)
+
+    def _close_log(self, streams):
+        """Section 12 item 5: one log per session. The launcher's start_log() opens a run log and wraps sys.stdout /
+        sys.stderr in a Tee at every start; the window starts many sessions in one process, so after each session
+        the streams go back to what they were before it and its log file is closed. LOG['path'] stays (lane C
+        reports on the last session's log)."""
+        sys.stdout, sys.stderr = streams
+        log = getattr(self.launcher(), 'LOG', None)
+        fh = log.get('fh') if isinstance(log, dict) else None
+        if fh is not None:
+            log.update(fh=None, console=None)
+            try:
+                fh.close()
+            except Exception:  # noqa: BLE001
+                pass
+
     def run(self, options, events):
         sl = self.launcher()
         hooks = WindowHooks(self, sl, events)
@@ -348,6 +417,8 @@ class LauncherCore:
         self.finished = False
         self.phase = 'setup'
         code, text = 0, ''
+        streams = (sys.stdout, sys.stderr)
+        os.environ.pop(GOGGLES_ENV, None)    # section 12 item 3: only this session's --goggles reaches main()
         try:
             sl.main(list(options), hooks)
         except KeyboardInterrupt:
@@ -365,7 +436,9 @@ class LauncherCore:
         finally:
             self.phase = 'idle'
             self.finished = True
+            os.environ.pop(GOGGLES_ENV, None)    # and it never targets a later session or a device-table read
         self._after(code)
+        self._close_log(streams)
         return code, text
 
     def _log(self, text):

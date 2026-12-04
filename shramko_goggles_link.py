@@ -1409,7 +1409,11 @@ class Hooks:
       stream(argv, adb, args, deploy, eyepiece_pc)  the stream; `args` carries the console's callbacks (on_stats,
                             on_picture, on_goggles_log, on_stop) to chain; runs stream_rounds(..., hooks=self).
       park()                every park point of stream_rounds: no new round, no adb query once a stop began.
+      ask(prompt)           a question main() would put to the console (today: the N3 report's consent).
     """
+
+    def ask(self, prompt):
+        return input(prompt)
 
     def instance_guard(self, argv):
         return take_instance_guard(argv)
@@ -1512,7 +1516,9 @@ def main(argv=None, hooks=None):
         raise SystemExit(eyepiece_pc.tuning_report(args, out=say) or 0)
     take_instance_guard(argv) if hooks is None else hooks.instance_guard(argv)   # one copy per PC: before any USB
     if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
-        raise SystemExit(n3_report_mode())
+        if hooks is None:
+            raise SystemExit(n3_report_mode())
+        raise SystemExit(n3_report_mode(ask=hooks.ask, offer=False))   # the window: its consent, no console offer
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
@@ -1560,7 +1566,12 @@ def main(argv=None, hooks=None):
         say('Nothing was changed on the goggles. Send the lines above and the report file named below.')
         return
     import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
-    deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
+    if hooks is None:
+        deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
+    else:                                # train GUI K1: this thread (the window's session) feeds the keep-alive
+        import threading
+        deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only,
+                        owner=threading.current_thread())
     if '--uninstall' in argv:            # remove our files from the goggles; the rest resets on power-off
         reach_service_mode(adb)
         say('Service mode is on. Removing the receiver files from the goggles...')
@@ -1860,8 +1871,10 @@ class KeyReader:
             self.thread.join(timeout)
 
 
-def report_build(trigger, log_path, exit_class=''):
-    """A feedback.Report on a run log; log lines only, no goggles read (d2 adds them in run() after main())."""
+def report_build(trigger, log_path, exit_class='', argv=None):
+    """A feedback.Report on a run log; log lines only, no goggles read (d2 adds them in run() after main()).
+    `argv`: the options the report records; None = this process's command line (the console). The program window
+    passes the session's options (its own command line is `--gui`)."""
     import feedback
     rows = []
     try:
@@ -1883,7 +1896,8 @@ def report_build(trigger, log_path, exit_class=''):
                'fullscreen': x.get('fullscreen')} for x in samples]
     es = FB.get('end_state') if exit_class != 'previous run' else None     # d2: this run's reads only
     goggles = dict(es['goggles'], endState=es['status']) if es else None
-    bundle = feedback.collect(log_path, trigger, release=__version__, run_state=FB['state'], prev=FB['prev'], argv=sys.argv[1:],
+    bundle = feedback.collect(log_path, trigger, release=__version__, run_state=FB['state'], prev=FB['prev'],
+                              argv=sys.argv[1:] if argv is None else [str(a) for a in argv],
                               exit_class=exit_class, timeline=rows, facts=facts, foreground=fg, goggles=goggles,
                               watchdog=es['watchdog'] if es else None)
     return feedback.Report(bundle)
@@ -2127,17 +2141,18 @@ N3_OFFER = ('The N3 report is saved on this PC. Press R to see what a report to 
             'unless you press S), or Enter to close.')
 
 
-def n3_report_mode():
+def n3_report_mode(ask=None, offer=True):
     """--experimental-n3-report (lane n3-a): identity from the USB list, consent, then only the read-only whitelist
-    of orchestrator/n3_report.py over an adb connection that already exists. Then the t3-d offer, off unless R/S."""
+    of orchestrator/n3_report.py over an adb connection that already exists. Then the t3-d offer, off unless R/S.
+    `ask` None = input() (the console); the program window passes its hook and offer=False (no console prompt)."""
     import n3_report
 
     def make_adb():
         import deploy_goggles3 as deploy
         return deploy.Adb(deploy.find_adb())
 
-    rc, path = n3_report.run(n3_report.usb_devices(), make_adb, input, say, __version__)
-    if path and LOG['path'] and _stdin_is_console():
+    rc, path = n3_report.run(n3_report.usb_devices(), make_adb, input if ask is None else ask, say, __version__)
+    if offer and path and LOG['path'] and _stdin_is_console():
         report_offer('user', N3_OFFER, 'n3 report')
     return rc
 

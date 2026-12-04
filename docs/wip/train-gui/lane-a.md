@@ -129,6 +129,43 @@ Stage 2 (worker 2, 2026-12-04):
   `feedback.collect(argv=sys.argv[1:])` now records the window process's argv (`--gui ...`), not the session options
   (lane C).
 
+Stage 3 (worker 3, 2026-12-04; lead's live check 24 `review-24/gui-a-live-report.md` + plan section 12):
+- [x] **K1** (every window session cut ~90 s in). `deadman.install(..., owner=None)` / `KeepAlive(owner=)`:
+  `progress()` counts only calls from `ka.owner or main_thread()`. The console's `install()` call is unchanged (no
+  owner = the main thread); `main()` with hooks passes `owner=threading.current_thread()` = the window's session
+  thread. A hung or ended session thread feeds nothing; other threads (the GUI loop, helpers) never count.
+- [x] **K2** fallback page: `host.inject_shim` puts the shim at the first real `<script>` / `</head>` found by
+  `html.parser` (comments skipped; shell.html untouched), the shim also dispatches `pywebviewready`. Closing the tab
+  = beacon -> `gone` -> `on_closing` (S1) -> quit, as before but now reachable; new: a page that never polls within
+  `FIRST_POLL_S` 120 s (browser never opened / tab closed while loading) ends the program the same way.
+- [x] **K3** `WindowSink.close()` (queued events get `DRAIN_S` 1 s, then nothing goes to the window), called by
+  `Program.quit()` before `destroy()`; `GoneWindowFilter` on the `pywebview` logger drops only records whose
+  exception is the disposed WebView2.
+- [x] **S12.1 pose**: `LauncherCore._pose_pump` (thread from the first `on_picture`, every 0.2 s, only a new
+  `pose_seq`) emits `pose` = `{yaw, pitch, roll, age_ms}` (`stream.pose_payload`); ends with the stream.
+- [x] **S12.2 N3**: `Hooks.ask(prompt)` (console: `input`), `main()` with hooks calls
+  `n3_report_mode(ask=hooks.ask, offer=False)`; `WindowHooks.ask` answers `'y'` only for the `n3_report` session
+  (consent given in the window before `GogglesApi.n3_report(risk_ack)`), `''` otherwise; logged. G8 may include
+  the N3 button.
+- [x] **S12.3** `SHRAMKO_GOGGLES` popped before and after every window session (`LauncherCore.run`).
+- [x] **S12.4** Home: three key buttons (`data-nav` video360 / goggles / report, the shell navigates); Start sends
+  `goggles: (await goggles.devices()).selected`. Minor UI of the report: the pill follows `home.status()` at load
+  (emitted as `status`), "Stopped" no longer twice (message line only on a problem), numbers reset on `session_end`.
+- [x] **S12.5** one log per session: `LauncherCore._close_log` puts `sys.stdout/stderr` back as before the
+  session and closes its log after `_after`; `LOG['path']` stays (the last session's log for lane C).
+- [x] **S12.6** `report_build(trigger, log_path, exit_class='', argv=None)`: None = `sys.argv[1:]` (console);
+  `Session.last_options` now in lane A (same two lines as lane C's branch). **Request to lane C**: drop the
+  `sys.argv` swap + lock in `gui/report.py`, call `sl.report_build(..., argv=self._options())`.
+- Tests (venv313): new `tests/test_gui_stage3.py` **17 passed**; with all `tests/test_gui_*.py` + deadman (3 files),
+  n3_report, feedback_r20, end_state_commands_read_only, buttons_flag, deploy_callers_keepalive,
+  launcher_picture_stopped, ctrl_c_console, watchdog_retry: **286 passed** (32 s). ruff clean; `node --check` of
+  home.html's script and the shim: 0. **NEG on bd261bc: `NEG OK`** (15 failed, 2 passed = the two "console
+  unchanged" tests); K1 test alone on bd261bc fails on `all(ticks)` (keep-alive lapsed > 45 s).
+- Not verified: anything live (no goggles run, rule 2); the real WebView2 close race (K3 filter tested with a fake
+  record); the fallback page in a real browser (shim parsed + `node --check`, not executed).
+- Note: during this stage `gui/ui/screens/home.html` was reverted on disk once by something outside this worker
+  (edits re-applied); if another process works in `C:/dev/ggl-wt/gui-a`, it should not.
+
 ### For lanes B and C
 - Constructor: `class GogglesApi` / `class ReportApi` in `gui/goggles.py` / `gui/report.py`:
   `__init__(self, session, emit)`, called positionally by `gui/host.py: lane_handler`. If the module is missing or
@@ -167,6 +204,17 @@ Log: the newest `%LOCALAPPDATA%\ShramkoGogglesLink\logs\run-*.log` (one per Star
    /data/local/tmp/natartos_watchdog.state`, `mount` (the `/vendor` line shows `ro`), `pidof eyepiece_bridge` (empty),
    `tail -n 50 /data/local/tmp/natartos_watchdog.log`. Same set as `orchestrator/feedback.py READ_COMMANDS` and
    `train-2/tools/run_live.py state_goggles()`. Stock = Enforcing AND `/vendor` ro AND none of our processes.
+
+Re-check after stage 3 (lead):
+5. **K1, one session of 5 minutes.** Start, picture, wait 5 min (no click), Stop. Watchdog log: no `acting: no
+   keep-alive from the PC`, the session ends `the PC asked to stop`; run log: stats lines through the 5 min.
+6. **K2 fallback.** `SHRAMKO_GUI_HOST=browser`: the page's own Start works (status, numbers move), Stop; then close
+   the tab: within ~5 s the process exits rc 0 (stop first if a session runs). Optionally: never open the URL ->
+   the process exits after 120 s.
+7. **K3.** Start, close the window during the session: stdout has no `ObjectDisposedException` traceback.
+8. **S12.** Home: three key buttons switch screens; choose a device in the Goggles table, Start on Home -> log
+   shows that `--goggles`; a second Start in the same window -> a new `run-*.log`, the first log has no line of the
+   second session; N3 button (if an N3 is there) runs without waiting on the console.
 
 ## Cost notes
 - worker 1 (~40 replies): the A0 build failed twice on missing build inputs (moderngl, goggles-bridge upstream) before it
