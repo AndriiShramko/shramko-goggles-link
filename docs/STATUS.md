@@ -1,6 +1,6 @@
 # Status
 
-Updated with version 1.6.0 (candidate, not released). Version 1.5.1 is a candidate too, its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated with version 1.6.0 (candidate, not released). Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
