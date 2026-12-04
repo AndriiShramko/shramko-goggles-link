@@ -166,6 +166,17 @@ Stage 3 (worker 3, 2026-12-04; lead's live check 24 `review-24/gui-a-live-report
 - Note: during this stage `gui/ui/screens/home.html` was reverted on disk once by something outside this worker
   (edits re-applied); if another process works in `C:/dev/ggl-wt/gui-a`, it should not.
 
+Stage 3a (worker 3a, lead 25 task `review-25/gui-a-stage3a.md`, 2026-12-04). Worker 3 (lead 24's stage 3) ran in this
+same worktree at the same time and committed 918d84d / 72148f2 while 3a started; 3a builds on them, redoes nothing.
+The "revert" worker 3 saw was 3a: it found home.html modified (stage 3b's file since lead 25) and parked it as
+`review-25/gui-a-stage3a-home-html-predecessor.patch`; worker 3 re-applied and committed it (see the request below).
+- [x] **1. K1** (code of 918d84d). Extra test `tests/test_gui_keepalive_owner.py` (5): session-thread progress keeps
+  `KeepAlive.tick()` true for 100 s > `PROGRESS_S` (fake clock); a side thread's progress lapses after 40 s; the
+  main thread does not count for a window owner; console owner None = main thread as before; the REAL `main()`
+  through `LauncherCore` installs with `owner` = the `ggl-session` thread that runs it; the console `main()` calls
+  `install(adb, active=, log=log_only)` with exactly those keys from the main thread. **NEG on bd261bc
+  (deadman.py + launcher): `NEG OK`**, 4 failed / 1 passed (the console-unchanged test, by design).
+
 ### For lanes B and C
 - Constructor: `class GogglesApi` / `class ReportApi` in `gui/goggles.py` / `gui/report.py`:
   `__init__(self, session, emit)`, called positionally by `gui/host.py: lane_handler`. If the module is missing or
