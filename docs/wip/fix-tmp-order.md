@@ -13,8 +13,29 @@ Issues: #131 #136 #85 #76 #128 #71 #79 #87 #122. Fake adb and the shell harness 
 - [x] A3: closed order + firmware not in KNOWN_BUILDS + != 1 match: refusal before any write, no unwind - a553cbf
 - [x] Uninstall: same order; watchdog with `WD_CLOSED=uninstall` removes its own files before SELinux - a553cbf
 - [x] chmod: mode recorded by the probe; `WD_TMPMODE` to the watchdog + `tmp_mode_back` on the PC; unknown mode = no chmod - a553cbf
-- [x] tests `tests/test_fix_tmp_order.py` (26), golden `tests/data/fix_tmp_order_1_5_0.json`, harness snapshot - see commit below
-- [ ] NEG control on eb5c37f, affected test files, gates G1-G6
+- [x] tests `tests/test_fix_tmp_order.py` (26), golden `tests/data/fix_tmp_order_1_5_0.json`, harness snapshot - bce47d4
+- [x] H8 tests know D12/D13 (`test_h8_tmp_refused*.py`: read count 20, D13 reads whitelisted by exact text);
+      D13 reads capped at `H8_TIMEOUT_S` (`selinux_candidates(timeout=)`; normal path unchanged) - 21b123f
+- [x] NEG control (neg_control.py, ref eb5c37f, files deploy_goggles3.py + natartos_watchdog.sh + SHA256SUMS.txt):
+      `NEG OK`, junit: tests=26 failures=26 errors=0 skipped=0
+- [x] affected test files (42 files that import deploy_goggles3 / the harness): 758 passed, 15 failed, 4 skipped
+      before the H8 test update; the 15 were the H8 exact-list tests (D12/D13), fixed in 21b123f; then
+      h8 + h8_adv + fix_tmp_order + deploy_guard: 152 passed, 3 failed = the 3 launcher tests of
+      test_deploy_guard.py, which return SECOND_COPY_RC because another lane's live `shramko_goggles_link.py
+      --experimental-bridge` holds the machine-wide instance guard; the same 3 fail on eb5c37f now (neg_control
+      run: "3 failed"), so not this change. Not re-run with the guard free.
+- [x] gates run once (`scripts/gates.py --base origin/main`, at 21b123f): see "Gates" below
+
+## Gates (2026-12-04, machine shared with other lanes: a live `--experimental-bridge` launcher and 2 full suites)
+- G1 PASS, G2 PASS, G5 PASS (ruff: all checks passed), G6 PASS (0 hard, 0 notice), LINKS PASS.
+- G3 FAIL rc=3 = SECOND_COPY_RC: "already running in another window" (the other lane's live launcher holds the
+  global one-copy mutex). Not re-run with the guard free (no way to free it without touching their run).
+- G4 hit the gate's 900 s limit at 90% (last test `test_web360_fix20a.py::test_m1_stop_during_launch_leaves_no_browser`):
+  1904 passed, 19 skipped, 7 failed (`logs/gates/G4.log`). The 7: the 3 launcher tests of test_deploy_guard.py,
+  2 of test_start_notice.py and 1 of test_stock_restore.py (all SECOND_COPY_RC; with the guard under a private
+  mutex name, scratch plugin, all 6 pass), and `test_vr360_decode.py::test_decoder_thread_follows_the_clock`
+  (fails on eb5c37f too under the same load). The last 10% of G4 did not run: **not verified**; lead: G4 and
+  G3 again when the machine is free.
 
 ## Design as built (for the adversary)
 - **Probe place.** Inside `take_guard`, after `stop_by_watchdog` + `stop_watchdog`, before the first write. Not
@@ -86,5 +107,11 @@ about 1-2 s. Nothing else happens there: no remount, /vendor stays ro, no inject
 - That `busybox devmem` reads work for `u:r:su:s0` under enforcing on refusing units (the PC's decisive check).
 - That `chmod` of /data/local/tmp by the watchdog works on a stock-labelled folder while permissive.
 - The window length (estimate, not measured).
+- D13 on a real refusing unit: the 32 MB `dd` of /dev/mem is capped at 10 s (`H8_TIMEOUT_S`); a slow link logs
+  "read failed" instead of the count.
 
 ## Cost notes
+- 2026-12-04 lane worker: about 55 replies (over the 30 budget). Most went to waiting on gates on a loaded
+  shared machine (G4 15 min, 6 wait turns) and to the instance-guard failures that looked like regressions.
+  Cheaper: run G4 only when no other lane runs a launcher or a suite (check `Get-CimInstance Win32_Process`
+  first), and a gates option that takes the one-copy guard under a private name for tests.
