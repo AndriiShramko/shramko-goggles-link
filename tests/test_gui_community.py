@@ -175,7 +175,7 @@ def test_http_get_is_one_get_with_the_timeout_and_the_cap(monkeypatch):
 
 def test_validation_drops_junk_caps_sizes_and_keeps_only_https_links_to_known_hosts():
     raw = data([
-        {'login': 'ok-user', 'name': 'N\x00a‮me ' + 'x' * 200, 'url': 'http://github.com/ok-user', 'evil': 1,
+        {'login': 'ok-user', 'name': 'N\x00a\u202eme ' + 'x' * 200, 'url': 'http://github.com/ok-user', 'evil': 1,
          'kinds': {'code': 3, 'review': True, 'idea': -5, 'help': 10 ** 9, 'hack': 4, 'bug_report': '7'},
          'latest': [
              {'date': '2026-12-02', 'kind': 'code', 'what': 'w' * 500, 'link': 'https://github.com/x/y/pull/1', 'z': 1},
@@ -198,7 +198,7 @@ def test_validation_drops_junk_caps_sizes_and_keeps_only_https_links_to_known_ho
     assert [p['login'] for p in v['people']] == ['ok-user', '']
     p = v['people'][0]
     assert set(p) == {'login', 'name', 'url', 'kinds', 'latest'} and len(p['name']) == 80 and '\x00' not in p['name']
-    assert '‮' not in p['name'] and p['url'] == 'https://github.com/ok-user'      # http refused -> profile
+    assert '\u202e' not in p['name'] and p['url'] == 'https://github.com/ok-user'      # http refused -> profile
     assert p['kinds'] == {'code': 3, 'goggles_test': 0, 'translation': 0, 'bug_report': 0, 'review': 0,
                           'recommendation': 0, 'idea': 0, 'help': cm.MAX_COUNT}
     links = {e['what'][:5]: e['link'] for e in p['latest']}
@@ -338,8 +338,10 @@ def test_the_screen_order_texts_and_photo():
     assert 'author' in cards[0].cls()
     img = next(n for n in cards[0].iter() if n.tag == 'img')
     assert img.attrs['src'] == 'community/andrii-shramko.webp' and img.attrs.get('alt') == 'Andrii Shramko'
-    photo = ROOT / 'gui' / 'ui' / 'community' / 'andrii-shramko.webp'
-    assert photo.read_bytes() == (ROOT / 'docs' / 'assets' / 'andrii-shramko.webp').read_bytes()
+    from gui import host
+    assert host.ASSET_FILES['community/andrii-shramko.webp'][:2] == (('docs', 'assets'), 'andrii-shramko.webp')
+    assert host.asset_file(('docs', 'assets'), 'andrii-shramko.webp') == ROOT / 'docs' / 'assets' / 'andrii-shramko.webp'
+    assert not (ROOT / 'gui' / 'ui' / 'community' / 'andrii-shramko.webp').exists()   # G6: no second copy of the binary
     text = ' '.join(root.text().split())
     for words in ('Author of Shramko Goggles Link and ShramkoGSFPV', 'Anything that helps puts you on the board',
                   'Good first issues', 'Discussions', 'How to contribute', 'Supporter', 'Contributor', 'Core'):

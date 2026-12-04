@@ -49,7 +49,7 @@ NO_BROWSER_TEXT = 'Could not open the browser. Open {url} yourself.'
 
 LOGIN_RE = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})')
 DATE_RE = re.compile(r'\d{4}-\d{2}-\d{2}')
-_CTRL = re.compile('[\x00-\x1f\x7f-\x9f​-‏‪-‮⁦-⁩﻿]')
+_CTRL = re.compile('[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]')
 
 
 def data_dir(env=None):

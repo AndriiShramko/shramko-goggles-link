@@ -133,6 +133,11 @@ a = Analysis(
 a.datas += [(os.path.join('packaging', 'icon', _n), os.path.join(ROOT, 'packaging', 'icon', _n), 'DATA')
             for _n in ('shramko-goggles-link.ico', 'shramko-goggles-link.png')]
 # --- end lane A ---
+# --- lane D: author photo ---
+# The Community tab's author photo; gui/host.py ASSET_FILES serves it from this relative path (no copy in gui/ui).
+a.datas += [(os.path.join('docs', 'assets', 'andrii-shramko.webp'),
+             os.path.join(ROOT, 'docs', 'assets', 'andrii-shramko.webp'), 'DATA')]
+# --- end lane D photo ---
 pyz = PYZ(a.pure)
 
 exe = EXE(

@@ -44,6 +44,9 @@ WINDOW_SIZE = (1100, 760)
 ICON_DIR = ('packaging', 'icon')
 ICON_FILES = {'favicon.ico': ('shramko-goggles-link.ico', 'image/x-icon'),
               'shramko-goggles-link.png': ('shramko-goggles-link.png', 'image/png')}   # the shell's logo (3b)
+# Lane D / G6 (lead 25): the author's photo is served from docs/assets (source tree or bundle, spec lane D
+# photo block); no second copy of the binary under gui/ui.
+ASSET_FILES = {'community/andrii-shramko.webp': (('docs', 'assets'), 'andrii-shramko.webp', 'image/webp')}
 APP_ID = 'Shramko.GogglesLink'         # from source only: the taskbar shows our icon, not python.exe's group
 TYPES = {'.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript',
          '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
@@ -189,17 +192,22 @@ def inject_shim(body, shim):
     return (text[:off] + shim + '\n' + text[off:]).encode('utf-8')
 
 
-def icon_file(name='shramko-goggles-link.ico'):
-    """U1: the icon file from the frozen bundle (sys._MEIPASS) or the source tree, or None."""
+def asset_file(parts, name):
+    """A file at the same relative path in the frozen bundle (sys._MEIPASS) or the source tree, or None."""
     bases = [Path(__file__).resolve().parent.parent]
     mei = getattr(sys, '_MEIPASS', None)
     if mei:
         bases.insert(0, Path(mei))
     for base in bases:
-        p = base.joinpath(*ICON_DIR, name)
+        p = base.joinpath(*parts, name)
         if p.is_file():
             return p
     return None
+
+
+def icon_file(name='shramko-goggles-link.ico'):
+    """U1: the icon file from the frozen bundle (sys._MEIPASS) or the source tree, or None."""
+    return asset_file(ICON_DIR, name)
 
 
 def set_app_id(frozen=None):
@@ -357,6 +365,10 @@ class UiServer:
                     return self._send(403, b'forbidden')
                 if rel in ICON_FILES:
                     return self._icon(rel)
+                if rel in ASSET_FILES:
+                    parts, fname, ctype = ASSET_FILES[rel]
+                    p = asset_file(parts, fname)
+                    return self._send(200, p.read_bytes(), ctype) if p else self._send(404, b'not found')
                 if srv.api is not None and rel == 'events':
                     srv.last_poll, srv.polls = time.monotonic(), srv.polls + 1
                     q = self.path.partition('?')[2]
