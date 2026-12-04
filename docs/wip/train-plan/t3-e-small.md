@@ -21,7 +21,8 @@ proven to be Goggles 3 gets the identity request first on every platform (2), an
 - [ ] Plan written (2026-12-03, planner chat 18)
 - [ ] 1. `--selfcheck` and a refused model: spec + expectations here; code = R-e1 in t3-d d0
 - [x] 2a. adversary read of the `classify_usb` change (before code): HOLD, `review-19/t3e-2a-adversary.md`
-- [x] 2. `classify_usb`: dropped by the lead, see "Lead decisions" 1 (only the docstring corrected)
+- [x] 2. `classify_usb`: dropped by the lead, see "Lead decisions" 1; docstring now says "by the name alone"
+  and why (no code change; `tests/test_device_profiles.py` unchanged and passing)
 - [x] 2b. dropped by the lead with item 2, see "Lead decisions" 1
 - [x] 3. `mac/debug_usb.py`: ADB mode sends nothing, empty `links` prints `none - nothing will be sent`;
   4 tests in `tests/test_mac_debug_usb_adv.py`, 17 passed with `test_mac_debug_usb.py`; NEG OK x3 against de23b94;
@@ -164,6 +165,8 @@ Making N3, Integra or Goggles 2 work; any FAQ text before the live answer of ite
 - 2a adversary (2026-12-04): most turns went to tracing callers across four files; the decisive fact (our unit's
   bridge layout, D10) sat in `train-1-fix.md` and a test docstring. Cheaper: the plan citing the layout evidence of
   the unit, and running the existing tests under the proposal (pytest plugin) first.
+- item 3 + docstring (2026-12-04): 12 turns; most went to reading `goggles_usb` slices to trace what `_classify` and
+  `Link1.open` send. Cheaper: the plan naming `_classify`, `_each_open_link` and the fake's ADB layout up front.
 
 ## Lead decisions (2026-12-04, lead chat 19) on the adversary read `C:/dev/ggl-wt/review-19/t3e-2a-adversary.md`
 
