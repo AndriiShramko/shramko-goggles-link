@@ -75,7 +75,8 @@ def test_recorded_bridge_run_reaches_the_picture_with_numbers():
                      ('picture', 'confirmed')]
     assert [p['step_n'] for p in rec.of('status')] == [0, 1, 2, 3]
     assert not any(p.get('hint') == stream.STEP_HINT['looking'] for p in rec.of('status'))
-    assert rec.of('picture') == [{'capture': 'ddagrab', 'encoder': 'nvenc', 'fps': 100, 'shown': 0}]
+    # review 26 R3: the bridge counts no shown frames, so Details shows a dash, never "0 frames shown"
+    assert rec.of('picture') == [{'capture': 'ddagrab', 'encoder': 'nvenc', 'fps': 100, 'shown': None}]
     stats = rec.of('stats')
     assert len(stats) == 1 and stats[0]['send_fps'] == 49.1 and stats[0]['line'].startswith('[bridge] sent 49.1 fps')
     names = [n for n, _ in rec.events]
@@ -111,6 +112,29 @@ def test_bridge_run_that_ends_by_itself_shows_the_stop_and_a_lost_cable_waits_fo
     assert rec.of('status')[-1]['state'] == 'picture'
     ev.line('Stopped. Nothing more is sent to the goggles.')
     assert rec.of('status')[-1]['state'] == 'stopping'
+
+
+def test_r5_a_failed_usb_link_waits_for_virtual_flight_not_for_the_cable():
+    rec, ev = _bridge()
+    for line in RUN_LOG:
+        ev.line(line)
+    ev.line('The USB link ended (LIBUSB_ERROR_IO). Waiting for the goggles...')
+    last = rec.of('status')[-1]
+    assert (last['state'], last['step_id'], last['hint']) == ('waiting', 'looking', stream.BRIDGE_WAIT_HINT)
+
+
+def test_r4_a_bridge_session_the_launcher_hands_to_the_goggles3_path_shows_the_goggles3_steps():
+    # bridge_path() is False for a Goggles 3 (swapped in after the table was read): the 1.3.1 path runs in this session
+    rec, ev = _bridge()
+    ev.status('service')                 # WindowHooks.stream: stream_rounds begins with reach_service_mode
+    last = rec.of('status')[-1]
+    assert (last['step_id'], last['step_n'], last['steps_total'], last['step']) == (
+        'service', 2, 5, 'Switching the goggles to service mode')
+    assert last['hint'] == stream.FIRST_START_HINT and 'usual_s' not in last
+    ev.line('Service mode is on. Installing the receiver')
+    assert rec.of('status')[-1]['step_id'] == 'install'
+    ev.line(RUN_LOG[-1])                 # a bridge line means nothing on that path
+    assert rec.of('status')[-1]['step_id'] == 'install' and not rec.of('stats')
 
 
 def test_goggles3_session_steps_are_unchanged():

@@ -101,7 +101,7 @@ BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (lea
     ('Waiting for the goggles on USB', 'usb'),           # wait_for_device, Reporter.on_waiting before the 1st session
     ('Still waiting for the goggles on USB', 'usb'),
     ('The goggles left USB', 'usb'),                     # LOST_TEXT
-    ('The USB link ended', 'usb'),
+    ('The USB link ended', 'looking'),                   # the link failed, the device may still be on USB (R5)
     ('The goggles are back on USB', 'looking'),          # BACK_TEXT
     ('On the goggles, open More > DJI Virtual Flight', 'looking'),   # VIRTUAL_FLIGHT_HINT
     ('Still waiting for More > DJI Virtual Flight', 'looking'),
@@ -185,7 +185,9 @@ class Events:
         step never comes back). Old keys: state, kind, text (the state's sentence); new: step, step_id, step_n,
         steps_total, since."""
         if step_id not in self._steps:
-            return                    # e.g. a Goggles 3 step in a bridge session: it has no such step
+            if not (self._steps is BRIDGE_STEPS and step_id == 'service'):
+                return                # e.g. a Goggles 3 line in a bridge session: it has no such step
+            self._goggles3()          # R4: the launcher took the Goggles 3 path (bridge_path() False): its steps
         state, n, total, words = self._steps[step_id]
         with self._slock:
             if step_id == self.step_id or (self.step_id in STOP_STEPS and step_id not in STOP_STEPS):
@@ -203,7 +205,7 @@ class Events:
         """A line of the session's run log (LineTap): a launcher milestone begins its step. Never raises."""
         try:
             s = str(text).strip()
-            if self.kind == BRIDGE_KIND and self._bridge_line(s):
+            if self._steps is BRIDGE_STEPS and self._bridge_line(s):
                 return
             for prefix, step_id in self._lines:
                 if s.startswith(prefix):
@@ -211,6 +213,9 @@ class Events:
                     return
         except Exception:  # noqa: BLE001
             pass
+
+    def _goggles3(self):
+        self._steps, self._hints, self._usual, self._lines = STEPS, STEP_HINT, {}, LINE_STEPS
 
     def _bridge_line(self, s):
         """The bridge's numbers and picture: its fps line -> 'stats' (send_fps), its plan line -> remembered for the
@@ -225,7 +230,9 @@ class Events:
             return True
         if s.startswith(BRIDGE_READY):
             capture, encoder, fps = self._plan or ('', '', 0)
-            self.picture(capture, encoder, fps, {})
+            # R3: the bridge counts no shown frames: 'shown' None (Details shows a dash, not "0 frames shown")
+            self._emit('picture', dict(picture_payload(capture, encoder, fps, {}), shown=None))
+            self.status('confirmed')
             return True
         return False
 

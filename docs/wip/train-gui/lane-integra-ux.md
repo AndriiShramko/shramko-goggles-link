@@ -46,8 +46,10 @@ an Integra is on this PC's USB, and the fresh listing must never read the real b
 - [x] A1: `home.home_base()` drops `--experimental-bridge`, `--bridge-probe` and `--bridge-bitrate-mbps` /
   `--bridge-seconds` (both forms) from Home's base options; the bridge only via `start_bridge(risk_ack=True)`.
   `test_a1_home_start_drops_the_bridge_flags_of_the_window_start`, NEG vs e7c9f79 OK.
-- [ ] R3 bridge picture: no "0 frames shown".
-- [ ] R4 a 'bridge' session on the Goggles 3 path switches to the Goggles 3 steps; R5 "The USB link ended" -> looking.
+- [x] R3: the bridge's 'picture' event has `shown: None` (Details shows a dash; the bridge counts no shown frames).
+- [x] R4: a 'bridge' session that gets the Goggles 3 hook step 'service' (launcher's `bridge_path()` False) switches
+  to the Goggles 3 steps, hints and lines for the rest of the session. R5: "The USB link ended" -> 'looking' (VF hint).
+  `tests/test_gui_bridge_steps.py` (R3 assert, R4, R5 tests), NEG vs c16dcf3 OK (3 fail).
 
 ## Cost notes
 - Most turns: the lane suite hung silently for 7 min (pywebview exposure walk calling a new public attribute); a
