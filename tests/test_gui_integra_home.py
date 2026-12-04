@@ -1,0 +1,106 @@
+"""U5 (lead 26, G8 B on 34af1f2 with a real DJI Goggles Integra only): Home names a Goggles 2 / Integra, says what to
+do on the goggles and leads to the Goggles screen; its own Start never runs the Goggles 3 session for it.
+
+F1: Home showed "e3t connected." and one Start; F2: that Start ran the Goggles 3 session ("Switching the goggles to
+service mode") and ended on the console's refusal. Read-only PnP data only (the listing is faked here).
+"""
+from pathlib import Path
+
+import gui.jsapi as js
+import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
+from gui import home, host, stream
+
+import device_profiles  # noqa: E402,I001
+import winpnp  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+HOME_HTML = ROOT / 'gui' / 'ui' / 'screens' / 'home.html'
+HINT = ('On the goggles open More > DJI Virtual Flight and keep that screen, then start them on the Goggles '
+        'screen.')
+
+# the real Integra (docs/wip/goggles2-live.md, G8 B): bus name e3t-<serial>, RNDIS + mass storage + bulk, no adb
+INTEGRA = [{'mi': None, 'bus_name': 'e3t-5VPDKCA00399NQ'},
+           {'mi': 0, 'service': 'usb_rndis', 'cls': 'Net', 'name': 'Remote NDIS based Internet Sharing Device'},
+           {'mi': 2, 'service': 'USBSTOR', 'cls': 'USB', 'name': 'USB Mass Storage Device'},
+           {'mi': 3, 'service': '', 'cls': 'USBDevice', 'name': 'bulk'}]
+G3 = [{'mi': None, 'bus_name': 'Goggles3-1234'}, {'mi': 3, 'service': '', 'cls': 'USBDevice', 'name': 'bulk'}]
+
+
+def test_texts_are_the_u5_texts():
+    assert home.BRIDGE_DEVICE == 'DJI Goggles 2 / Goggles Integra (experimental)'
+    assert home.BRIDGE_HINT == HINT
+    assert 'Switch the goggles on' not in HINT and 'service mode' not in HINT
+
+
+def test_integra_on_usb_is_named_and_told_what_to_do(monkeypatch):
+    monkeypatch.setattr(winpnp, 'list_goggles', lambda: INTEGRA)
+    assert home.goggles_on_usb() == ('ready', HINT, home.BRIDGE_DEVICE, 'bridge')
+    for bus in ('DJI Goggles Integra-1A2B3C', 'DJI Goggles 2-6F5E4D'):          # known by name, any layout
+        monkeypatch.setattr(winpnp, 'list_goggles', lambda b=bus: [{'mi': None, 'bus_name': b}])
+        assert home.goggles_on_usb()[3:] == ('bridge',), bus
+
+
+def test_goggles3_and_n3_are_unchanged(monkeypatch):
+    monkeypatch.setattr(winpnp, 'list_goggles', lambda: G3)
+    name = device_profiles.lookup('zv902').name
+    assert home.goggles_on_usb() == ('ready', home.READY_TEXT % name, name)
+    monkeypatch.setattr(winpnp, 'list_goggles', lambda: [{'mi': None, 'bus_name': 'GogglesN3-FAKE01'}] + INTEGRA[1:])
+    assert len(home.goggles_on_usb()) == 3                                      # N3: refused path, not the bridge
+
+
+def test_device_watch_carries_the_bridge_path():
+    bus = host.Bus()
+    session = stream.Session(core=None, emit=bus.emit)
+    seq = iter([('ready', HINT, home.BRIDGE_DEVICE, 'bridge'), ('ready', home.READY_TEXT % 'G3', 'G3')])
+    w = home.DeviceWatch(session, bus, lister=lambda: next(seq))
+    p = w.check()
+    assert p == {'state': 'ready', 'kind': None, 'text': HINT, 'device': home.BRIDGE_DEVICE, 'path': 'bridge'}
+    assert w.seen['path'] == 'bridge' and bus.last['status']['path'] == 'bridge'
+    api = home.HomeApi(session, bus)
+    assert api.status()['path'] == 'bridge'
+    assert 'path' not in w.check() and 'path' not in w.seen                      # a Goggles 3 again: no path
+
+
+class FakeSession:
+    def __init__(self):
+        self.runs = []
+
+    def run_session(self, kind, options):
+        self.runs.append((kind, options))
+        return js.ok()
+
+    def busy(self):
+        return False
+
+
+class Watch:
+    def __init__(self, seen):
+        self.seen = seen
+
+
+def test_home_start_does_not_run_the_goggles3_session_for_a_bridge_device():
+    s = FakeSession()
+    api = home.HomeApi(s, host.Bus())
+    api.devices = Watch({'state': 'ready', 'path': 'bridge'})
+    r = api.start({})
+    assert s.runs == []                                                         # nothing started, no service mode
+    assert r['ok'] is False and r['error'] == {'code': 'bridge', 'text': HINT} and r['screen'] == 'goggles'
+    api.devices = Watch({'state': 'ready', 'device': 'DJI Goggles 3'})
+    assert api.start({})['ok'] and s.runs == [('picture', [])]                  # Goggles 3: unchanged
+    api.devices = None
+    assert api.start({})['ok'] and len(s.runs) == 2
+
+
+def test_build_gives_home_the_device_watch():
+    program = host.build([], core=object())
+    assert program.desktop.home.devices is program.devices
+
+
+def test_home_html_shows_the_hint_and_the_goggles_button_for_a_bridge_device():
+    html = HOME_HTML.read_text(encoding='utf-8')
+    assert 'id="home-goggles" type="button" data-nav="goggles" hidden' in html
+    assert '<span>Open the Goggles screen</span>' in html
+    assert 'id="home-hint" hidden' in html
+    assert "const bridge = p.path === 'bridge';" in html
+    assert "$('home-hint').hidden = !bridge; $('home-goggles').hidden = !bridge; $('home-start').hidden = bridge;" in html
+    assert "r.error.code === 'bridge') { say(r.error.text); ggl.go(r.screen || 'goggles'); return; }" in html
