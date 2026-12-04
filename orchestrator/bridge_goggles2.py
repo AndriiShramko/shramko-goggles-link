@@ -57,6 +57,7 @@ PINNED_COMMIT = 'f15306426c0ba063daec9acf4dfdcf4538f5be69'      # THIRD_PARTY.md
 MANIFEST_NAME = 'goggles_bridge.sha256'
 MANIFEST = HERE / MANIFEST_NAME                   # SHA-256 of every file of goggles_bridge/ at PINNED_COMMIT (D13)
 BUNDLE_DIR = 'goggles-bridge'                     # in the frozen bundle: <bundle>/goggles-bridge/goggles_bridge/...
+UPSTREAM_GUI = UPSTREAM_PACKAGE + '/app/'         # upstream's window program: bundled as data, never imported here
 FETCH_HINT = 'powershell -ExecutionPolicy Bypass -File scripts\\fetch_upstreams.ps1'      # source runs only
 BUNDLE_HINT = 'Download the installer again from the project page.'                      # frozen build
 DJI_ASSISTANT = 'https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series'
@@ -504,11 +505,14 @@ def verified_sources(root, manifest=None):
 def upstream_imports(sources):
     """Absolute module names the checked goggles-bridge files import (read with ast, nothing run). PyInstaller
     does not look inside data files, so the build lists them as hidden imports. `from m import n` gives m and
-    m.n (n may be a submodule); relative imports and goggles_bridge itself are left out."""
+    m.n (n may be a submodule); relative imports and goggles_bridge itself are left out. Files of upstream's
+    own window program (UPSTREAM_GUI: pywebview, winreg, update download) are left out too: this program never
+    imports them, and a GUI package found in the build Python would enter every run of the installer with its
+    PyInstaller hooks, also a run without --experimental-bridge (review r22 M1)."""
     import ast
     names = set()
     for name, data in sources.items():
-        if not name.endswith('.py'):
+        if not name.endswith('.py') or name.startswith(UPSTREAM_GUI):
             continue
         for node in ast.walk(ast.parse(data, name)):
             if isinstance(node, ast.Import):
