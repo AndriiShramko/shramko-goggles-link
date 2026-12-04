@@ -6,6 +6,7 @@ browser profile and never kill a process we did not start: "ours" means started 
 profile folder in its command line.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -41,21 +42,54 @@ def find_browser():
     return None
 
 
+def cmdline_has_profile(cmdline, profile_dir):
+    """True when the command line carries exactly `--user-data-dir=<profile_dir>` (optionally quoted), followed by
+    a quote, a space or the end: `...-profile-old`, an editor or a backup tool with the path never match."""
+    if not cmdline:
+        return False
+    path = os.path.abspath(profile_dir)
+    pat = r'(?:^|[\s"])--user-data-dir=("?)' + re.escape(path) + r'\1(?=["\s]|$)'
+    return re.search(pat, cmdline, re.IGNORECASE if _WIN else 0) is not None
+
+
 def process_ids_with_profile(profile_dir):
-    """Pids of running processes whose command line holds our profile folder (browser and its helpers)."""
+    """Pids of running processes started with our profile folder (browser and its helpers), exact argument."""
     needle = os.path.abspath(profile_dir)
     try:
         if _WIN:
             ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
-                  "$_.CommandLine.Contains($env:W360_NEEDLE) } | ForEach-Object { $_.ProcessId }")
+                  "$_.CommandLine.Contains($env:W360_NEEDLE) } | ForEach-Object { [string]$_.ProcessId + "
+                  "[char]9 + ($_.CommandLine -replace '[\\r\\n]', ' ') }")
             out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps],
                                  capture_output=True, text=True, timeout=30, creationflags=_NOWINDOW,
                                  env=dict(os.environ, W360_NEEDLE=needle)).stdout
-            return sorted(int(x) for x in out.split() if x.strip().isdigit())
-        out = subprocess.run(['ps', '-eo', 'pid=,args='], capture_output=True, text=True, timeout=15).stdout
-        return sorted(int(ln.split(None, 1)[0]) for ln in out.splitlines() if needle in ln)
+            rows = [ln.split('\t', 1) for ln in out.splitlines() if '\t' in ln]
+        else:
+            out = subprocess.run(['ps', '-eo', 'pid=,args='], capture_output=True, text=True, timeout=15).stdout
+            rows = [ln.strip().split(None, 1) for ln in out.splitlines() if ln.strip()]
+        return sorted(int(r[0]) for r in rows
+                      if len(r) == 2 and r[0].strip().isdigit() and cmdline_has_profile(r[1], needle)
+                      and int(r[0]) != os.getpid())
     except (OSError, subprocess.SubprocessError, ValueError):
         return []
+
+
+def end_left_behind(profile_dir, wait=5.0):
+    """Before a launch: end browsers of OUR profile folder left by an earlier run that was killed (else Chrome
+    hands our URL to that instance and exits with code 0). Returns how many processes were ended."""
+    left = process_ids_with_profile(profile_dir)
+    for pid in left:
+        Browser._kill_tree(pid)
+    end = time.monotonic() + wait
+    while left and time.monotonic() < end and process_ids_with_profile(profile_dir):
+        time.sleep(0.2)
+    if left and not _WIN:
+        for n in ('SingletonLock', 'SingletonSocket', 'SingletonCookie'):   # stale locks of the ended instance
+            try:
+                os.remove(os.path.join(profile_dir, n))
+            except OSError:
+                pass
+    return len(left)
 
 
 class Browser:
@@ -65,15 +99,20 @@ class Browser:
         self.proc, self.profile_dir, self.port, self.exe = proc, profile_dir, port, exe
         self._own_profile = own_profile
         self.closed = False
+        self.left_ended = 0     # processes of an earlier killed run ended before this launch
 
     @classmethod
     def launch(cls, profile_dir, url='about:blank', headless=False, exe=None, window_size=None,
-               extra_args=(), start_timeout=20.0):
+               extra_args=(), start_timeout=20.0, stop=None):
+        """`stop`: a threading.Event; when set during the start, the browser is ended and RuntimeError raised."""
         exe = exe or find_browser()
         if not exe:
             raise FileNotFoundError('neither Chrome nor Edge found')
         profile_dir = os.path.abspath(profile_dir)
         os.makedirs(profile_dir, exist_ok=True)
+        left = end_left_behind(profile_dir)
+        if stop is not None and stop.is_set():
+            raise RuntimeError('stopped before the browser start')
         port_file = os.path.join(profile_dir, 'DevToolsActivePort')
         if os.path.exists(port_file):
             os.remove(port_file)
@@ -90,16 +129,19 @@ class Browser:
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, creationflags=_NOWINDOW if headless else 0)
         b = cls(proc, profile_dir, None, exe, False)
+        b.left_ended = left
         try:
-            b.port = b._wait_port(port_file, start_timeout)
-        except Exception:
+            b.port = b._wait_port(port_file, start_timeout, stop)
+        except BaseException:
             b.close()
             raise
         return b
 
-    def _wait_port(self, port_file, timeout):
+    def _wait_port(self, port_file, timeout, stop=None):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
+            if stop is not None and stop.is_set():
+                raise RuntimeError('stopped during the browser start')
             if self.proc.poll() is not None:
                 raise RuntimeError('browser exited at start (code %s)' % self.proc.returncode)
             try:
@@ -122,6 +164,8 @@ class Browser:
         if self.closed:
             return
         self.closed = True
+        if not self.port:
+            timeout = min(timeout, 1.0)     # never reachable: no clean quit to wait for, end it
         if self.port and self.proc.poll() is None:
             try:
                 c = cdp_ws.connect_browser(self.port, timeout=3.0)

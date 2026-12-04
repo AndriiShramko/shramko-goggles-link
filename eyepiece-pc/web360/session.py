@@ -252,6 +252,10 @@ class Web360Session:
         try:
             if self._thread and self._thread is not threading.current_thread():
                 self._thread.join(timeout)
+                if self._thread.is_alive():
+                    # the thread is stuck: no browser of ours may outlive the program (daemon thread dies at exit)
+                    for pid in wb.process_ids_with_profile(self.profile_dir):
+                        wb.Browser._kill_tree(pid)
         except Exception:
             pass
         self._shutdown()
@@ -261,7 +265,10 @@ class Web360Session:
     def _launch(self):
         extra = [] if self.headless else ['--start-fullscreen'] + monitor_args(self.monitor)
         self.browser = wb.Browser.launch(self.profile_dir, url='about:blank', headless=self.headless, exe=self.exe,
-                                         window_size=self.window_size, extra_args=extra)
+                                         window_size=self.window_size, extra_args=extra, stop=self._stop)
+        if self.browser.left_ended:
+            self.say('web360: ended %d browser process(es) of ours left by an earlier run that was killed'
+                     % self.browser.left_ended)
         self._connect()
         self.cdp.send('Page.navigate', {'url': self.url}, timeout=10.0)
         self._focus_page()

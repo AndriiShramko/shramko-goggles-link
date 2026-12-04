@@ -231,6 +231,12 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     (`PosePredictor`), a reconnect is one of the two (seconds of real time pass), the first poses go raw, an equal
     time is a duplicate (no reset). A2 + 2 tests + predict file: 17 passed; NEG on `4aa553b`: A2 and the clock test
     fail (old lead on the raw pose).
+  - [x] m1, m2, p2: `Browser.launch(stop=)` aborts in `_wait_port` and ends the browser (close without a port waits
+    1 s, not 8); `stop()` kills our profile's processes if the thread is still alive after the join; before each
+    launch `end_left_behind` ends processes of OUR profile (one line in the session); "ours" = exact
+    `--user-data-dir=<path>` (`cmdline_has_profile`: quote, space or end after it; case-insensitive on Windows).
+    Fake browser `tests/web360_fixture/fake_browser.py` (behind a .cmd; hands over with exit 0 like Chrome). 3 tests
+    pass; NEG on `4aa553b`: 3 of 3 fail (thread alive after stop; "browser exited at start (code 0)"; no matcher).
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 
