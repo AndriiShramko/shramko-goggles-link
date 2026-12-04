@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [1.2.0] – 2026-12-04
+
+First public download: a signed, notarized app that needs nothing else installed.
+
 ### Added
 - Own screen capture (`gl-capture`: ScreenCaptureKit and Apple's hardware encoder) in place of ffmpeg for
   screen grabs. Confirmed with real goggles; the sender falls back to x264 through ffmpeg if its
@@ -23,7 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - libusb and adb are inside the app too (copies from Homebrew on the build Mac, with their notices).
 - ffmpeg is inside the app, built from source with x264 (`scripts/build_ffmpeg.sh`). The finished app
   needs nothing from Homebrew any more.
-- `scripts/release.sh` makes a signed, notarized ZIP for people who do not build (not yet run).
+- `scripts/release.sh` makes a signed, notarized ZIP for people who do not build.
 - New window layout: one card with the goggles' picture, settings as chips, rarely used settings in a
   popover, warm background and a serif headline.
 - The start button is called "Connect".

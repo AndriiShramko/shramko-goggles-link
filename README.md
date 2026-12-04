@@ -43,13 +43,23 @@
 The interface is in English and German and follows the Mac's system language; other languages show English.
 Translations are welcome (see [Roadmap](#roadmap)).
 
+## Download
+
+1. Open the [latest release](https://github.com/swissgenfpv/goggles-link-mac/releases/latest) and download
+   `Goggles-Link-…-arm64.zip`.
+2. Double-click the ZIP and drag **Goggles Link** into your **Applications** folder.
+3. Open it. A short tutorial shows how to plug in the goggles.
+
+Nothing else to install: the app brings Python, ffmpeg, libusb and adb with it. It is signed and
+notarized by Apple, so macOS opens it without a warning. The download is for Macs with Apple Silicon
+(M1 or later); on an Intel Mac, build it yourself (see [Build](#build)).
+
 ## Requirements
 
-- macOS 14 or later (developed on Apple Silicon)
+- macOS 14 or later, Apple Silicon
 - DJI Goggles 3 and a USB-C **data** cable, plugged straight into the Mac (no hub)
 
-The finished app brings everything else with it (Python, ffmpeg, libusb, adb). To **build** it you also
-need [Homebrew](https://brew.sh) with:
+To **build** the app yourself you also need [Homebrew](https://brew.sh) with:
 
 ```bash
 brew install libusb
@@ -65,7 +75,7 @@ Command Line Tools.
 
 ## Build
 
-There is no download yet: build it on the Mac that will run it.
+Only needed if you want to change the app or run it on a Mac the download does not cover.
 
 ```bash
 scripts/build_app.sh
@@ -77,8 +87,9 @@ SHA-256) and `pyusb` (pure Python, pinned version), verifies the checksums of th
 all tests, builds the app with that Python inside and signs it ad hoc. Result: `dist/Goggles Link.app`.
 `--offline` downloads nothing.
 
-The app is not notarized. It runs on the Mac it was built on; macOS asks for the Screen Recording
-permission again after every rebuild.
+An app built this way is not notarized. It runs on the Mac it was built on; macOS asks for the Screen
+Recording permission again after every rebuild. `scripts/release.sh` makes the signed, notarized ZIP and
+needs your own Developer ID (see the top of that script).
 
 ## Use
 
@@ -163,7 +174,7 @@ cd app && swift test
 - Change framing and zoom while streaming
 - Head-tracked panning across a large screen
 - Clear message when another program holds the goggles
-- Signed and notarized download
+- Download for Intel Macs
 
 ## Contributing
 

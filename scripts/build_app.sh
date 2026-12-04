@@ -17,7 +17,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Goggles Link"
 BUNDLE_ID="app.goggleslink.mac"
-VERSION="1.1.0"
+VERSION="1.2.0"
 PYUSB_VERSION="1.2.1"          # the version upstream's CI tests against
 PYTHON_VERSION="3.13.18"
 PYTHON_RELEASE="20261201"      # release tag of github.com/astral-sh/python-build-standalone
