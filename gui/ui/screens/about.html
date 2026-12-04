@@ -1,0 +1,46 @@
+<style>
+  #scr-about h1{font-size:22px;margin:0 0 16px}
+  #scr-about .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:var(--gap)}
+  #scr-about .top{display:flex;align-items:center;gap:14px}
+  #scr-about .top img{width:48px;height:48px;border-radius:12px}
+  #scr-about .top b{font-size:18px;display:block}
+  #scr-about .muted{color:var(--muted);font-size:13px}
+  #scr-about .text{white-space:pre-wrap;color:var(--muted);font-size:13.5px;margin:16px 0 0}
+</style>
+<!-- About (lane A, minimal): home.about() = notices.ABOUT and the contributors, shown as plain text. -->
+<h1>About</h1>
+<div class="card">
+  <div class="top">
+    <img id="ab-logo" src="shramko-goggles-link.png" alt="" width="48" height="48">
+    <div><b>Shramko Goggles Link</b><span class="muted" id="ab-ver"></span></div>
+  </div>
+  <div id="ab-progress" hidden></div>
+  <p class="text" id="ab-text"></p>
+  <p class="text" id="ab-people" hidden></p>
+</div>
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const logo = $('ab-logo');
+  logo.addEventListener('error', () => { logo.hidden = true; });
+  if (logo.complete && !logo.naturalWidth) logo.hidden = true;
+  let loaded = false;
+  ggl.ready.then(api => {
+    ggl.on('screen', id => {
+      if (id !== 'about' || loaded) return;
+      loaded = true;
+      const pr = ggl.progress($('ab-progress'));
+      const slow = setTimeout(() => pr.show({text: 'Loading'}), 500);
+      Promise.resolve(api.home.about()).then(r => {
+        if (!r || !r.ok) { $('ab-text').textContent = (r && r.error && r.error.text) || ''; return; }
+        $('ab-ver').textContent = r.version ? 'Version ' + r.version : '';
+        $('ab-text').textContent = r.text || '';
+        const people = Array.isArray(r.contributors) ? r.contributors.filter(Boolean) : [];
+        $('ab-people').textContent = people.length ? 'Contributors: ' + people.join(', ') : '';
+        $('ab-people').hidden = !people.length;
+      }, () => { loaded = false; }).finally(() => { clearTimeout(slow); pr.hide(); });
+    }, true);
+  });
+})();
+</script>
