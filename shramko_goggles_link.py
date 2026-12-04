@@ -1254,7 +1254,7 @@ def main():
     if '--scan-report' in argv:          # read-only SELinux report for volunteers: never writes
         reach_service_mode(adb)
         deploy.scan_report(adb, log=say)
-        say('Nothing was changed on the goggles. Send the line above and the report file named below.')
+        say('Nothing was changed on the goggles. Send the lines above and the report file named below.')
         return
     import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
     deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
@@ -1267,8 +1267,10 @@ def main():
             import notices
             raise Fatal(f'Uninstall stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
+        except deploy.TmpRefused as e:               # t3-c H8: the first upload refused; this run installed nothing
+            raise Fatal(deploy.UNINSTALL_TMP_REFUSED_TEXT.format(summary=e.summary)) from e
         return
-    if BUTTONS_FLAG in argv:             # lane b2: one calm line, stream start only
+    if BUTTONS_FLAG in argv:            # lane b2: one calm line, stream start only
         import notices
         say(notices.BUTTONS_EXPERIMENTAL.replace('{issues}', ISSUES).rstrip())
         log_only('goggles buttons: on (--goggles-buttons, bridge -b)')
@@ -1342,6 +1344,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
             import notices
             raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
+        except deploy.TmpRefused as e:               # t3-c H8: never retried (no second read set); stop_once runs
+            raise Fatal(deploy.TMP_REFUSED_TEXT.format(summary=e.summary)) from e
         except (RuntimeError, SystemExit) as e:
             if not adb.find_goggles() and rounds < 5:
                 say('The goggles went away during setup. Starting over...')
