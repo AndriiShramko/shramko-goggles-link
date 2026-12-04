@@ -13,7 +13,13 @@ from `origin/train-gui` 6de0d2b (BASE). No push, no merge; the launcher and the 
   JS goes there. Goggles 3 alone / two Goggles 3 unchanged; Goggles 3 + Integra: `pick_device` keeps the Goggles 3
   (unchanged, not TWO_TEXT: that is only for two Goggles 3). `tests/test_gui_integra_home.py`, NEG OK (6 of 7 fail
   on BASE, the 7th is the unchanged-Goggles-3 guard). `test_gui_ui_rules.py` ready buttons: + `home-goggles`.
-- [ ] 3 F3 bridge session steps: waiting hint, picture on READY, fps numbers, Stop, stop lines.
+- [x] 3 F3 `gui/stream.py` Events per kind: kind 'bridge' uses `BRIDGE_STEPS` (starting 0/3, looking 1/3 "Waiting
+  for DJI Virtual Flight on the goggles" hint `BRIDGE_WAIT_HINT` with `usual_s` 1, usb 1/3 with the USB hint only on
+  the bridge's own "waiting for USB / left USB" lines, answered 2/3 on `[bridge] {'event': 'ready'`, confirmed 3/3 on
+  READY with the 'picture' event from the plan line; stop request/receiver "Stopping the picture" / "Closing the link
+  to the goggles"; STOP_TEXT / SECONDS_STOP_TEXT -> receiver). `[bridge] sent N fps` -> 'stats' send_fps (the bridge
+  logs it every 6th stats row, ~6 s). Goggles 3 steps unchanged; a Goggles 3 step id in a bridge session is ignored.
+  `tests/test_gui_bridge_steps.py` (recorded B4 run log), NEG OK (4 of 5 fail on BASE, the 5th = Goggles 3 guard).
 - [ ] 4 console `not_goggles3_text` bridge branch: Virtual Flight line.
 - [ ] 5 lane tests, ruff, NEG 1-3.
 
