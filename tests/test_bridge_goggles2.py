@@ -139,6 +139,7 @@ def test_mac_x264_command_caps_every_frame_at_56kb():
                          bitrate_mbps=bridge.MAC_X264_BITRATE)
     cmd = engine.encoder_command(s)
     assert cmd[cmd.index('-c:v') + 1] == 'libx264' and 'h264_videotoolbox' not in cmd
+    assert cmd[cmd.index('-preset') + 1] == 'superfast' and cmd[cmd.index('-b:v') + 1] == '20000000'
     assert cmd[cmd.index('-bufsize') + 1] == str(bridge.MAX_FRAME_BYTES * 8)
     assert cmd[cmd.index('-bf') + 1] == '0' and 'ref=1' in cmd[cmd.index('-x264-params') + 1]
     assert 'h264_metadata=aud=insert' in cmd and cmd[-3:] == ['-f', 'avi', 'pipe:1']

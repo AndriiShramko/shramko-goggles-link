@@ -246,9 +246,14 @@ def find_ffmpeg(given=None):
 # macOS + 56 KB cap: VideoToolbox keyframes measured 105-333 KB on an Intel Mac at any bitrate (and its CBR
 # mode is refused there), so every keyframe would be dropped. libx264 with its buffer capped at 56 000 bytes
 # bounds every frame, keyframes included, like goggles-bridge caps NVENC on Windows (MAX_VBV_BITS).
-# Measured on an i7-1068NG7 (scripts/mac_frame_sizes.py, scrolling text 1080p60): 9.9x real time, largest
-# frame 52.6 KB, none over 56 KB.
-MAC_X264_BITRATE = 8
+# Measured on an i7-1068NG7 (scripts/mac_frame_sizes.py, scrolling text 1080p60): ultrafast 8 Mbps 9.9x real
+# time, superfast 6.1x, largest frame 52.6 KB, none over 56 KB. Live (Goggles 2 fw 01.11, 100 fps): ultrafast
+# 8 Mbps sent 100 fps, largest frame 54 KB, but moving windows left trails. Scrolling text at 100 fps, SSIM
+# against the source: ultrafast 8 Mbps 0.797, ultrafast 16 Mbps 0.831, superfast 20 Mbps 0.889 (veryfast is
+# too slow for 100 fps). Default: superfast, 20 Mbps (25 KB a frame on average at 100 fps).
+MAC_X264_BITRATE = 20
+X264_PRESETS = ('ultrafast', 'superfast', 'veryfast')
+MAC_X264 = {'preset': 'superfast'}
 
 
 def mac_x264_command(engine, settings, frames=0):
@@ -263,7 +268,7 @@ def mac_x264_command(engine, settings, frames=0):
                '-i', 'Capture screen %d:none' % settings.display_index, '-r', str(settings.fps), '-fps_mode', 'cfr',
                '-vf', "scale=w='if(%s,%d,-2)':h='if(%s,-2,%d)':flags=fast_bilinear,"
                       'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (wide, W, wide, H, W, H),
-               '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
+               '-an', '-c:v', 'libx264', '-preset', MAC_X264['preset'], '-tune', 'zerolatency',
                '-profile:v', 'baseline' if settings.h264_profile == 'baseline' else 'high',
                '-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(MAX_FRAME_BYTES * 8),
                '-bf', '0', '-g', str(period), '-level:v', '4.2' if settings.fps == 60 else '5.1',
@@ -277,8 +282,12 @@ def mac_x264_command(engine, settings, frames=0):
     return command + ['-f', 'avi' if settings.low_latency else 'h264', 'pipe:1']
 
 
-def use_mac_x264(engine):
+def use_mac_x264(engine, preset=None):
     """Make goggles-bridge's engine (its test encode and its stream) use mac_x264_command for AVFoundation."""
+    if preset:
+        if preset not in X264_PRESETS:
+            raise NoPipeline('--x264-preset is one of %s' % ', '.join(X264_PRESETS))
+        MAC_X264['preset'] = preset
     original = getattr(engine, '_original_encoder_command', engine.encoder_command)
     engine._original_encoder_command = original
 
@@ -293,7 +302,7 @@ def _settings(engine, **kw):
     return engine.BridgeSettings(dll=Path(''), **kw)
 
 
-def _pick_mac(engine, ffmpeg, want_capture, fps, bitrate, log, frame_guard=True):
+def _pick_mac(engine, ffmpeg, want_capture, fps, bitrate, log, frame_guard=True, x264_preset=None):
     """macOS. With the 56 KB frame guard (default): AVFoundation + libx264 (every frame under 56 KB).
     Without it: the ScreenCaptureKit helper first (VideoToolbox, lower delay), then AVFoundation + VideoToolbox."""
     from goggles_bridge import mac_capture
@@ -308,14 +317,14 @@ def _pick_mac(engine, ffmpeg, want_capture, fps, bitrate, log, frame_guard=True)
             raise NoPipeline('ffmpeg is needed on macOS (libx264 keeps every frame under 56 KB). Install it:\n'
                              '  python3 -m pip install imageio-ffmpeg     (no Homebrew needed)\n'
                              '  or: brew install ffmpeg')
-        use_mac_x264(engine)
+        use_mac_x264(engine, x264_preset)
         try:
             settings = _settings(engine, ffmpeg=Path(ffmpeg), fps=fps, capture='avfoundation',
                                  bitrate_mbps=bitrate or MAC_X264_BITRATE)
         except ValueError as e:
             raise NoPipeline('avfoundation + libx264: %s' % e) from None
         problem = engine.check_encoder(settings)
-        log('test encode libx264 + avfoundation: %s' % (problem or 'OK'))
+        log('test encode libx264 %s + avfoundation: %s' % (MAC_X264['preset'], problem or 'OK'))
         if problem is None:
             return settings
         raise NoPipeline('The screen could not be captured and encoded with libx264.\n  %s\n  Allow screen recording '
@@ -354,11 +363,11 @@ def _pick_mac(engine, ffmpeg, want_capture, fps, bitrate, log, frame_guard=True)
 
 
 def pick_pipeline(ffmpeg, want_encoder=None, want_capture=None, fps=100, bitrate=None, log=lambda s: None,
-                  frame_guard=True):
+                  frame_guard=True, x264_preset=None):
     """BridgeSettings for the first capture + encoder that encodes a test frame."""
     _c, engine, _s, _u = load()
     if MAC:
-        return _pick_mac(engine, ffmpeg, want_capture, fps, bitrate, log, frame_guard)
+        return _pick_mac(engine, ffmpeg, want_capture, fps, bitrate, log, frame_guard, x264_preset)
     if not ffmpeg:
         raise NoPipeline('ffmpeg not found. Install it (winget install Gyan.FFmpeg) or pass --ffmpeg <path>.')
     if want_encoder:
@@ -399,7 +408,7 @@ def run(settings, log_dir, say, status, log_only, seconds=0, transport_factory=N
     control, engine, session_mod, usb_transport = load()
     if settings.capture == 'avfoundation' and engine.encoder_command is not getattr(
             engine, '_original_encoder_command', engine.encoder_command):
-        vendor = 'libx264 (CPU, every frame under 56 KB)'
+        vendor = 'libx264 %s (CPU, every frame under 56 KB)' % MAC_X264['preset']
     elif settings.capture in MAC_CAPTURES:
         vendor = 'Apple VideoToolbox'
     else:
@@ -506,6 +515,8 @@ def parse_args(argv):
                     help='screencapturekit | avfoundation (macOS), gfxcapture | ddagrab (Windows)')
     ap.add_argument('--encoder', default=None, help='nvenc | amf (Windows)')
     ap.add_argument('--ffmpeg', default=None, help='path to ffmpeg')
+    ap.add_argument('--x264-preset', default=None, choices=X264_PRESETS,
+                    help='macOS with the frame guard: libx264 speed / quality (default superfast)')
     ap.add_argument('--seconds', type=int, default=0, help='stop after this many seconds (0 = until Ctrl+C)')
     guard = ap.add_mutually_exclusive_group()
     guard.add_argument('--frame-guard', dest='frame_guard', action='store_true', default=True,
@@ -543,7 +554,7 @@ def main(argv=None):
         ffmpeg = find_ffmpeg(args.ffmpeg)
         say('Checking the encoder...')
         settings = pick_pipeline(ffmpeg, args.encoder, args.capture, args.fps, args.bitrate, log=log_only,
-                                 frame_guard=args.frame_guard)
+                                 frame_guard=args.frame_guard, x264_preset=args.x264_preset)
         if args.selfcheck:
             say('Encoder check OK (%s). Selfcheck sends nothing to the goggles.' % settings.capture)
             return 0
