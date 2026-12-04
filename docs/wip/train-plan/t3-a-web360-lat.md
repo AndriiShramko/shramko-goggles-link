@@ -178,6 +178,16 @@ No number, no warning heading. Off only by a constant the lead sets after a came
 ## Status
 - [x] Plan written (code read at `db77e2d`); reworked after the adversary (chat 20), lead decisions recorded
 - [ ] L1 measurement: stamps, FS_LEFT, latprobe fake NVENC 30/60/100, pose log, pose step + LED, GoPro analysis
+  - [x] code part (chat 20): `a3a98d0` + wiring test fix. Status line `web360 lat: pose->pc 3.0+-0.1 | pump 0.1 |
+    page 3.0 | draw 30.0/40.0 | cap->send 40.0 | send->push 9.0 (ms p95; draw p50/p95)` (fake run), `?` when a
+    hop has no source; `Web360Session.lat_chain()` -> (sum ms, [missing hops]) for L3; pose log
+    `<latprobe run dir>/web360-pose.csv`; FS_LEFT line `web360 log: full screen left: page focus, visibility,
+    foreground window`; `web360/posestep.py` (`SHRAMKO_WEB360_POSE_STEP`, env only, <= 5 deg, 0.5 s halves,
+    Caps Lock by SendInput, restored in the pump's `finally`). `FrameJoin.stats` gained `lat_a_p95_ms`,
+    `lat_send_push_p95_ms`. Tests `tests/test_web360_lat.py` 8 passed; NEG on `6e7dd66` (session, latency,
+    eyepiece_pc): 8 of 8 fail. Lane (10 files): 112 passed, 5 failed (wiring kwargs, fixed), 2 skipped
+    (`U:/Temp/goggles-video/main-pc/l1/lane.log`); after the fix wiring + lat 29 passed; ruff clean. Real SendInput
+    LED and foreground window not run (no visible action allowed). Not confirmed on goggles.
 - [x] L2 pump on every new pose (event, no gate < 200 Hz, perf_counter, evaluates off the pump), YouTube line:
   `49d29c6`, `7301534`; fake 100 Hz: 100.0/s, age p95 <= 0.15 ms (3.13, 3.11; coarse and fine), NEG `db77e2d`
   64.0 / 88.4-88.7 per s, age p95 9.6-10.0. Not confirmed on goggles; live: status `pose 98-100 Hz`
@@ -229,3 +239,5 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
   last failure (one run per clock). Cheaper: assertion messages carrying the number from the start.
 - L5 (chat 20): ~20 replies; most went to reading the start path of `_run`/`run`/session to place the switch and
   the belts. Cheaper: an agent-map row "sender start order: resolve_monitor -> probes -> session -> finally".
+- L1 code (chat 20): ~25 replies; most on the 3.7-min lane suite (run twice for one wiring kwargs assert). Cheaper:
+  run `test_web360_wiring.py` first whenever the session's constructor gains a keyword.
