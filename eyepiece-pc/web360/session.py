@@ -31,7 +31,11 @@ import threading
 import time
 
 from . import browser as wb
-from . import cdp_ws, proof, sites
+from . import cdp_ws, posestep, proof, sites
+
+# Latency stage L1: the hops of the status line, in chain order (ms p95; draw also p50). `?` = not measured in this run.
+LAT_HOPS = ('pose->pc', 'pump', 'page', 'draw', 'cap->send', 'send->push')
+POSE_LOG = 'web360-pose.csv'
 
 GOGGLES_HFOV_DEG = sites.GOGGLES_HFOV_DEG   # 1:1 key: a head degree is a picture degree
 DEFAULT_VIEW_DEG = 70.0     # lead decision 9: close to pixel for pixel for an 8K video on the goggles
@@ -74,14 +78,15 @@ let it=0;const idle=()=>{const f=document.fullscreenElement;if(!f)return;
 const wake=()=>{clearTimeout(it);document.documentElement.classList.remove('__gglIdle');
  const f=document.fullscreenElement;if(f&&f.__gglCur){f.style.removeProperty('cursor');f.__gglCur=0}it=setTimeout(idle,%d)};
 addEventListener('mousemove',wake,true);document.addEventListener('fullscreenchange',wake);
-const L={pend:null,used:null,d:[],fi:[],last:0};L.mark=t=>{L.pend=t};
+const L={pend:null,used:null,d:[],fi:[],pg:[],last:0};L.mark=t=>{L.pend=t;
+ L.pg.push(performance.timeOrigin+performance.now()-t);if(L.pg.length>4000)L.pg.splice(0,2000)};
 const f=ts=>{const now=performance.timeOrigin+performance.now();
  if(L.used!==null){L.d.push(now-L.used);L.used=null;if(L.d.length>4000)L.d.splice(0,2000)}
  if(L.pend!==null){L.used=L.pend;L.pend=null}
  if(L.last){L.fi.push(ts-L.last);if(L.fi.length>240)L.fi.shift()}L.last=ts;requestAnimationFrame(f)};
 requestAnimationFrame(f);
-L.take=()=>{const d=L.d;L.d=[];const s=L.fi.slice().sort((a,b)=>a-b);
- return {d,fi:s.length?s[s.length>>1]:0,now:performance.timeOrigin+performance.now(),href:location.href}};
+L.take=()=>{const d=L.d,pg=L.pg;L.d=[];L.pg=[];const s=L.fi.slice().sort((a,b)=>a-b);
+ return {d,pg,fi:s.length?s[s.length>>1]:0,now:performance.timeOrigin+performance.now(),href:location.href}};
 window.__gglLat=L;const K=%s;
 addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey)return;const t=e.composedPath()[0]||e.target;
  if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')))return;const k=K[e.code];if(!k)return;
@@ -150,9 +155,16 @@ class Web360Session:
 
     def __init__(self, target, pose, monitor=None, view_deg=DEFAULT_VIEW_DEG, say=print, *, headless=False,
                  profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S,
-                 pose_event=None, pose_meta=None):
+                 pose_event=None, pose_meta=None, lat_meta=None, run_dir=None):
         self.url = start_url(target)
         self.pose_source = pose
+        # `lat_meta()` -> (latency.FrameJoin, its lock) of the stream, or None; a mapping source carries 'latency'
+        self.lat_meta = lat_meta
+        self.run_dir = run_dir
+        self.page_ms = collections.deque(maxlen=3000)   # our send -> page receives the pose (page clock)
+        self.pose_rx = collections.deque(maxlen=3000)   # (t_dev_us, PC receive us) of sent poses: pose->pc
+        self._pose_log = None
+        self._offset_ok = False
         # `pose_event`: set by reader_loop on each new pose; `pose_meta()` -> (sequence number, perf_counter time).
         # A mapping source (the sender's stats) carries both itself ('pose_event', 'pose_seq', 'pose_pt').
         self.pose_event, self.pose_meta = pose_event, pose_meta
@@ -196,6 +208,7 @@ class Web360Session:
         self._fs_retry_at = 0.0         # DeoVR: next automatic full-screen attempt after a failed one
         self._fs_said = None            # DeoVR: page where DEOVR_FS_LINE was said
         self._close_lock = threading.Lock()
+        self.step = posestep.from_env(say=self.say)    # TEST ONLY, environment variable only (posestep.py)
 
     # ---- public ----
 
@@ -348,11 +361,13 @@ class Web360Session:
                     self.fs = False             # the user left full screen (Esc): do not fight him
                     self._fs_declined = self._engaged_url
                     self.say(FS_LEFT_LINE)
+                    self.say(self._fs_left_facts())
                 if self.state == 'track':
                     self._pull()
             if self.state == 'track' and now >= next_status:
                 next_status = now + self.status_every
                 self.say(self.status_line())
+                self.say(self.lat_line())
                 if self.site == 'youtube' and now - self._engaged_at < QUALITY_RETRY_S:
                     self._youtube_quality()
             self._stop.wait(0.01 if self.state == 'track' else 0.02)
@@ -379,6 +394,19 @@ class Web360Session:
         return None, None
 
     def _pump(self):
+        try:
+            self._pump_run()
+        finally:
+            log, self._pose_log = self._pose_log, None
+            if log is not None:
+                try:
+                    log.close()
+                except OSError:
+                    pass
+            if self.step is not None:
+                self.step.close()       # Caps Lock as it was, also after an exception
+
+    def _pump_run(self):
         """Pose pump: each new pose goes to the page as soon as it arrives. No call that waits for the page runs
         here (those are the control thread's); `adapter.set` only writes to the socket. Ends quietly at stop."""
         gap = 1.0 / POSE_HZ_MAX
@@ -414,14 +442,40 @@ class Web360Session:
                 p = read_pose(self.pose_source) or p
             if seq is not None and last_seq is not None and seq - last_seq > 1:
                 self.skipped += seq - last_seq - 1
+            real, edge = p, False
+            if self.step is not None:   # TEST ONLY: the square wave goes instead of the head, on the pose's beat
+                p, edge = self.step.pose()
             try:
                 self._send(p, a)
             except Exception:
                 continue            # adapter closed under us (disengage, reconnect): the control thread decides
             last_send = time.perf_counter()
+            if edge:
+                t = self.step.edge(last_send)
+                self.say('web360 step: edge %d yaw %.1f at perf_counter %.6f s' % (len(self.step.edges), p[0], t))
+            self._last_pose = real[3]
             if pt is not None:
                 self.pose_age_ms.append((last_send - pt) * 1000.0)
+            self._stamp_pose(real[3], pt, last_send)
             last_seq = seq
+
+    def _stamp_pose(self, ident, pt, t_send):
+        """pose->pc sample (goggles time, PC receive time) and the pose log line (run dir only)."""
+        t_dev = ident.get('t_dev_us') if isinstance(ident, dict) else None
+        if t_dev is None or pt is None:
+            return
+        self.pose_rx.append((t_dev, pt * 1e6))
+        if self.run_dir and self._pose_log is None:
+            try:
+                self._pose_log = open(os.path.join(self.run_dir, POSE_LOG), 'a', encoding='utf-8', newline='')
+                self._pose_log.write('t_dev_us,t_pc_rx_us,t_pc_send_us,yaw,pitch,roll\n')
+            except OSError:
+                self.run_dir = None     # no log, no second try
+                return
+        if self._pose_log is not None:
+            self._pose_log.write('%d,%.1f,%.1f,%.4f,%.4f,%.4f\n' % (
+                t_dev, pt * 1e6, t_send * 1e6, ident.get('yaw', 0.0), ident.get('pitch', 0.0),
+                ident.get('roll') or 0.0))
 
     def _reconnect(self):
         """The page connection died: a page of our browser still open -> attach to it; else the window is closed."""
@@ -500,7 +554,7 @@ class Web360Session:
             self.say('web360: setting up the player failed (%s); trying again' % str(e)[:120])
             self._disengage()
             return
-        p = read_pose(self.pose_source)
+        p = (0.0,) if self.step is not None else read_pose(self.pose_source)    # the step wave is centred on 0
         if p:
             self.pose_map.recentre(p[0])
         self._engaged_url = url
@@ -617,8 +671,11 @@ class Web360Session:
             return
         if not r:
             return
+        if self._offset_ok:         # page hop only with a measured page clock offset at send time
+            self.page_ms.extend(r.get('pg') or ())
         if t1 - t0 < 8.0:
             self._offset_ms = r['now'] - (t0 + t1) / 2.0
+            self._offset_ok = True
         self.draw_ms.extend(r['d'])
         if r['fi'] and not self.frame_ms:
             n = monitor_notice(r['fi'])
@@ -677,6 +734,64 @@ class Web360Session:
                    ' (age p95 %.1f ms, skipped %d)' % (age, self.skipped) if age is not None else '',
                    '%.0f ms' % d if d is not None else '-', '' if self.fs else ' | B full screen'))
 
+    # ---- latency stage L1: hop by hop, one clock (perf_counter); never a guessed number ----
+
+    def _join(self):
+        try:
+            if self.lat_meta is not None:
+                return self.lat_meta() or (None, None)
+            if isinstance(self.pose_source, dict):
+                return self.pose_source.get('latency'), self.pose_source.get('lat_lock')
+        except Exception:
+            pass
+        return None, None
+
+    def lat_hops(self):
+        """{hop: ms p95 or None}; 'draw' is (p50, p95). 'pose->pc' also gives its clock error in '_pose_err'."""
+        h = dict.fromkeys(LAT_HOPS)
+        tail = lambda q: list(q)[-600:]     # noqa: E731
+        h['pump'] = p95(tail(self.pose_age_ms))
+        h['page'] = p95(tail(self.page_ms))
+        d = tail(self.draw_ms)
+        if d:
+            h['draw'] = (sorted(d)[len(d) // 2], p95(d))
+        join, lock = self._join()
+        if join is not None:
+            try:
+                if lock is not None:
+                    with lock:
+                        st, fit = join.stats(), join.clock.fit()
+                else:
+                    st, fit = join.stats(), join.clock.fit()
+            except Exception:
+                st, fit = {}, None
+            h['cap->send'] = st.get('lat_a_p95_ms')
+            h['send->push'] = st.get('lat_send_push_p95_ms')
+            rx = tail(self.pose_rx)
+            if fit is not None and rx:
+                h['pose->pc'] = p95([(t_pc - fit.to_pc(t_dev)) / 1000.0 for t_dev, t_pc in rx])
+                h['_pose_err'] = fit.rtt_min_us / 2000.0
+        return h
+
+    def lat_line(self, hops=None):
+        """`web360 lat: pose->pc | pump | page | draw p50/p95 | cap->send | send->push` (ms p95, `?` unknown)."""
+        return lat_line(self.lat_hops() if hops is None else hops)
+
+    def lat_chain(self):
+        """For stage L3: (sum of the measured hops in ms p95, [hops not measured in this run]). Draw counts its
+        p95. Not in it: IMU sample -> bridge send is inside pose->pc only if t_dev_us is the sample time; the
+        browser present and desktop composition (#7) and the panel (#12) are camera numbers, never here."""
+        return lat_chain(self.lat_hops())
+
+    def _fs_left_facts(self):
+        """FS_LEFT: who took the full screen (page focus, visibility, the Windows foreground window)."""
+        try:
+            r = self.cdp.evaluate('({f:document.hasFocus(),v:document.visibilityState})', timeout=3.0) or {}
+        except Exception:
+            r = {}
+        return ('web360 log: full screen left: page focus %s, visibility %s, foreground window %s'
+                % (r.get('f', '?'), r.get('v', '?'), foreground_window()))
+
     def _shutdown(self):
         with self._close_lock:
             for obj in (self.cdp, self.browser):
@@ -685,6 +800,54 @@ class Web360Session:
                         obj.close()
                     except Exception:
                         pass
+
+
+def _fmt(v):
+    return '?' if v is None else '%.1f' % v
+
+
+def lat_line(hops):
+    """Status text of `lat_hops()`; `?` where a hop is not measured in this run (never an estimate)."""
+    parts = []
+    for k in LAT_HOPS:
+        v = hops.get(k)
+        if k == 'draw':
+            parts.append('draw %s' % ('?' if not v else '%s/%s' % (_fmt(v[0]), _fmt(v[1]))))
+        elif k == 'pose->pc' and v is not None and hops.get('_pose_err') is not None:
+            parts.append('pose->pc %s+-%s' % (_fmt(v), _fmt(hops['_pose_err'])))
+        else:
+            parts.append('%s %s' % (k, _fmt(v)))
+    return 'web360 lat: %s (ms p95; draw p50/p95)' % ' | '.join(parts)
+
+
+def lat_chain(hops):
+    """(sum of measured hops, ms p95, draw p95; [missing hops]) - see Web360Session.lat_chain."""
+    total, missing = 0.0, []
+    for k in LAT_HOPS:
+        v = hops.get(k)
+        if k == 'draw' and v:
+            v = v[1]
+        if v is None:
+            missing.append(k)
+        else:
+            total += v
+    return round(total, 2), missing
+
+
+def foreground_window():
+    """Title and class of the Windows foreground window, quoted, at most 60 characters; '?' elsewhere."""
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        h = u.GetForegroundWindow()
+        if not h:
+            return 'none'
+        t, c = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(128)
+        u.GetWindowTextW(h, t, 256)
+        u.GetClassNameW(h, c, 128)
+        return '%r (%s)' % (t.value[:60], c.value[:40])
+    except Exception:
+        return '?'
 
 
 def _same_page(a, b):

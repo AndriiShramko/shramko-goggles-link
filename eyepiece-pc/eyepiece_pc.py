@@ -2080,6 +2080,11 @@ class Web360Link:
         s = self.stats
         return (s.get('pose_seq'), s.get('pose_pt')) if s else (None, None)
 
+    def lat_meta(self):
+        """(latency.FrameJoin, its lock) of the newest stream, for the web360 latency line (stage L1)."""
+        s = self.stats
+        return (s.get('latency'), s.get('lat_lock')) if s else (None, None)
+
     def picture(self, stats):
         self.stats = stats
         stats['pose_event'] = self.pose_event
@@ -2094,7 +2099,7 @@ class Web360Link:
             s = cls(a.web360, self.pose, monitor=getattr(a, 'web360_monitor', None),
                     view_deg=getattr(a, 'web360_fov', WEB360_VIEW_DEFAULT), say=self.log,
                     direct=getattr(a, 'web360_hook', 'on') != 'off', pose_event=self.pose_event,
-                    pose_meta=self.pose_meta)
+                    pose_meta=self.pose_meta, lat_meta=self.lat_meta, run_dir=getattr(a, 'latprobe_dir', None))
         except Exception as e:  # noqa: BLE001 - the screen stream must go on
             self.ended = True
             self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)
