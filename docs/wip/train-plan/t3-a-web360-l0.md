@@ -8,7 +8,55 @@ Brief: `C:/dev/ggl-wt/review-20/brief20-lat-l0.md`. Branch `t3-a-web360-l0` from
 - [x] Step 2 search for a no-copy NVIDIA chain: none works with the bundled ffmpeg on this PC (numbers below)
 - [x] Step 3 (partial): `scale_d3d11` option names fixed (`width`/`height`), tests + negative control; NVIDIA keeps
   the copy path through the unchanged probe fallback. The rate fix (capture rate = desktop refresh) is L6's call.
-- [ ] Next stage (proposed): capture rate = desktop refresh rate on the copy path (see "Proposal"); live `latprobe`.
+- [x] L0b step 1 (brief `review-20/brief20-lat-l0b.md`): no-resize chain measured on a 1920x1080 region (below)
+- [x] L0b step 2: no-resize chain first when the screen is 1920x1080 (NVIDIA only), probe ladder fallback, one line
+- [x] L6 step 3: capture at the desktop's refresh rate behind `CAPTURE_AT_REFRESH` (default False; lead flips)
+- [x] Step 4: `tests/test_native_chain_and_rate.py` 17 tests; NEG OK on `9166f8e` (whole file; ladder test alone)
+- [ ] Lead: live `latprobe` at 1920x1080 60 Hz with the no-resize chain, then with `CAPTURE_AT_REFRESH = True`.
+
+## L0b: the no-resize chain (1920x1080 region of the 4K 30 Hz desktop, no mode change, no window)
+
+Script `U:/Temp/goggles-video/main-pc/l0b/region.py` (bundled ffmpeg 9.1; `ddagrab video_size=1920x1080
+offset 0,0`, `h264_nvenc` product args, FLV pipe, stamp `settb=1/1000,setpts=RTCTIME` with `-enc_time_base
+1:1000` so the ms are not quantised to 1/fps; first 20 % skipped; 12 s each). Log `l0b/matrix2.txt`:
+
+| rate asked | no-resize pictures/s | ms p50 / p95 | copy (same region) pictures/s | ms p50 / p95 |
+|---|---|---|---|---|
+| 30 | 30.0 | 3.5 / 58.2 | 30.0 | 7.8 / 10.6 |
+| 60 | 59.8 | 9.6 / 49.7 | 59.6 | 8.1 / 14.4 |
+| 100 | 70.2 | 34.7 / 51.6 | 73.5 | 7.6 / 11.9 |
+
+- On the card: verbose log `Using input frames context (format d3d11) with h264_nvenc encoder.`, no hwdownload
+  (`l0b/fmt.txt`); NVENC converts bgra to 4:2:0 itself (stream `yuv420p(tv, bt470bg)`, High); colour of a
+  64x64 corner after decode 190/214/231 against 189/214/233 downloaded raw (`nat.h264`).
+- Keyframes: 12 in 12 s at 30 and 60 (the `-force_key_frames` period); 6 starts in a row worked (restart).
+- Finding: the no-resize chain has a heavier tail than the copy chain on THIS desktop (deciles at 60:
+  4 5 6 7 10 13 18 34 48 ms against 7 7 8 8 8 9 11 12 13). Not explained (NVENC waiting on the D3D11 texture
+  while DWM composes at 30 Hz is a guess); NVENC `-surfaces 1/2/4` did not change it. A whole 1080p desktop
+  at 60 Hz (the L5 case) is not measured here: the lead's latprobe decides; `NATIVE_GPU_CHAIN = False` turns it off.
+
+## L0b/L6: what the code does (`eyepiece-pc/eyepiece_pc.py`, `capture_win.py`)
+
+- `display_mode(display)`: EnumDisplaySettingsW of the monitor's GDI name (read-only), carried by `DdaOutput.name`
+  from autotune's monitor list; a plain output index = unknown (no change). Here: `\\.\DISPLAY1 (3840, 2160, 30)`.
+- `GPU_NATIVE = ('h264_nvenc',)`, switch `NATIVE_GPU_CHAIN = True`. `probe_gpu_path`: when the screen is 1920x1080
+  the no-resize command is probed first (must open and ddagrab must report 1920x1080), then the scale chain,
+  then the ladder's copy path as before; the GPU ladder line says `ok (no resize: ...)`, `ok (no-resize chain
+  failed (...); scaling on the GPU instead)` or `no (... | ...)`. The session builds `native=True` only if that
+  probe opened AND the size still is 1920x1080 (a later mode change gives the scale chain). AMD (AMF taking
+  a bgra texture not measured) and Intel (vpp_qsv) unchanged.
+- `CAPTURE_AT_REFRESH = False` (the switch the lead flips at the merge with L2b). `capture_rate()`: ddagrab only,
+  rate = refresh when the monitor runs slower than the asked rate, never raised, read at session start and
+  after every plan step (a mode change ends ddagrab, the new session reads it again); one line `capture at
+  the desktop's N Hz instead of F fps (no repeated pictures)`.
+- Places that assume a rate and what happens at the new one: grabber `framerate`, `_encoder_args` GOP and VBV
+  (`fps`), `FreshQueue(fps)` late-drop age limit (2 periods), `EP_STREAM` to the goggles and the stats lines
+  all take the same `fps` variable in `session`, so they follow. Autotune `StepPolicy` judges `plan.fps`
+  (low = send < 95 % of it): the plan's fps is lowered with `dataclasses.replace` (policy kept), so 60 is
+  judged against 60, not 100; its steps are 60 -> 50 fps, 30 -> bitrate only; a step-up above the refresh is
+  capped again. `GUARD_FPS = 105` (pile-up) stays valid below 100. `ALLOWED_FPS`/`normalize_fps` (50/100 for
+  `--fps`) unchanged: the user's 100 becomes 60 at a 60 Hz desktop. t3-b shown guard counts shown pictures,
+  no rate inside. Probes still run at 100 (6 frames).
 
 ## ffmpeg used
 
@@ -85,3 +133,18 @@ New test `test_scale_d3d11_uses_the_filter_option_names`: NEG OK on `HEAD` eyepi
 
 - Most turns: proving that no GPU chain works (scale_d3d11 failed twice for two different reasons, then CUDA/D3D12);
   a brief that listed the bundled ffmpeg's filter options up front would save ~4 replies.
+- L0b/L6: most turns went to the measurement script (the FLV ms were quantised to 1/fps until
+  `-enc_time_base 1:1000`; first matrix wasted) and to reading the probe ladder + autotune step rules; the L0 script
+  with a millisecond time base and a one-paragraph map of where `fps` flows in `session` would save ~5 replies.
+
+## Checks (L0b/L6)
+
+`ruff check` eyepiece_pc.py, capture_win.py, the new test: All checks passed. 13 pipeline/autotune/wiring test
+files: 135 passed (`U:/Temp/goggles-video/main-pc/l0b/pytest.log`). NEG on `9166f8e`: whole new file NEG OK
+(collection error: new names), ladder log test alone with old `capture_win.py` NEG OK (1 failed).
+
+## Not verified (L0b/L6)
+
+- Goggles: nothing run (rule 2). Not confirmed on goggles. No mode change: the real product probe of the no-resize
+  chain at a 1920x1080 desktop never ran (only the same graph on a region); the region tail may differ.
+- `CAPTURE_AT_REFRESH = True` in a real session (latprobe A, late drops) not run. AMD/Intel: no hardware here.
