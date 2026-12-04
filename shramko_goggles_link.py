@@ -593,7 +593,7 @@ def show_start_notice():
 
 def selfcheck():
     """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1."""
-    ok = True
+    ok, unsupported = True, False
     import eyepiece_pc
     import deploy_goggles3 as deploy
     import goggles_usb
@@ -639,11 +639,16 @@ def selfcheck():
         import device_profiles
         import winpnp
         verdicts = {'unknown': 'model unknown (identity request only)', 'not_zv902': 'not Goggles 3'}
+        refused = []                             # t3-e item 1 (#7): ids of DJI devices of another model
         for d in winpnp.dji_devices():           # PnP data only: nothing is opened or sent here
             layout = ' '.join(f'MI_{mi:02X}={tag}' for mi, tag in sorted(d['layout'].items())) or '-'
             model = device_profiles.lookup(d['code']).name if d['code'] else verdicts.get(d['verdict'], d['verdict'])
             print(f"INFO  DJI device {d['bus_name'] or '(no name)'} ({d['instance_id']}) "
                   f"port {d['port'] or '?'}: interfaces {layout} -> {model}")
+            if d['verdict'] == 'not_zv902':
+                refused += [n['id'] for n in d['nodes']]
+                name = model if d['code'] else 'DJI device %s' % (d['bus_name'] or '(no name)')
+                print(f'FOUND  {name} on USB: this version works with DJI Goggles 3 only; nothing was sent to it')
         try:
             nodes = winpnp.list_goggles()
         except device_profiles.TwoGoggles as e:
@@ -652,6 +657,8 @@ def selfcheck():
         m = winpnp.mode(nodes)
         if m == 'absent':
             print(absent_text(os.environ.get('SHRAMKO_GOGGLES')))
+        elif any(n['id'] in refused for n in nodes):   # the device the program would take is refused: no PASS
+            unsupported = True
         else:
             print('PASS  goggles on USB, mode: %s' % m)
             print(winpnp.describe(nodes))
@@ -663,6 +670,9 @@ def selfcheck():
             except BaseException as e:  # noqa: BLE001
                 print('INFO  USB link: %s' % e)
         print('INFO  DJI USB libraries on this PC: %s' % (', '.join(goggles_usb.libusb0_dlls()) or 'none (not needed)'))
+    if unsupported:                              # lead decision 5 (t3-00-common): never PASS then
+        print('selfcheck: UNSUPPORTED MODEL')
+        return 1
     print('selfcheck: %s' % ('PASS' if ok else 'FAIL'))
     return 0 if ok else 1
 

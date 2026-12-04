@@ -52,11 +52,19 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
 ## Status
 
 - [ ] Plan written (2026-12-03, planner chat 18)
-- [ ] d0. launcher wiring of requests R-b1, R-c1, R-e1 (early merge into `train-3`). Merge of `train-3` 9d73848.
+- [x] d0. launcher wiring of requests R-b1, R-c1, R-e1 (early merge into `train-3`). Merge of `train-3` 9d73848;
+  commits 149c7d9 (R-b1), e1e4c7f (R-c1), R-e1 in the commit that ticks this line. Not run: G1-G9, live (not
+  confirmed on goggles). Ambiguity decided: with Goggles 3 AND a refused model on USB, selfcheck prints FOUND for
+  the other model and still PASS (the program takes the Goggles 3; `pick_device` order); UNSUPPORTED MODEL only when
+  the device the program would take is refused. `--uninstall` has no launcher `stop_once` (its own stop is inside
+  `deploy.uninstall`; TmpRefused comes from `take_guard` before that try): unchanged, only the text is new.
   R-b1 (parts 1, 2 items 1-4) done: tests `test_launcher_picture_stopped.py` 4, `test_launcher_stats_progress.py` 2,
   NEG OK both against 9d73848; fake `deadman` of the rigs in `test_launcher_131.py`, `test_launcher_passes_tuning.py`
   got the three new names (and `log_only` the `mark` keyword). R-c1 done (stream and `--uninstall`, plus the
-  optional "Send the lines above"): `test_launcher_tmp_refused.py` 3, NEG OK against 9d73848. R-e1 open.
+  optional "Send the lines above"): `test_launcher_tmp_refused.py` 3, NEG OK against 9d73848. R-e1 done:
+  `test_selfcheck_refused_model.py` 4 (Windows only, skipped elsewhere), NEG OK (2 of 4 fail on 9d73848; the 2
+  "unchanged" cases pass there by design). All launcher tests + `test_start_notice.py`: 517 passed, 3 skipped; ruff
+  clean on changed files.
 - [x] d1a. device-safety adversary read of `feedback.READ_COMMANDS` and when they run (`C:/dev/ggl-wt/review-19/t3d-d1a-adversary.md`: SHIP after the ADV-19 edits in this file)
 - [ ] d1. program side: sanitiser, bundle, timeline, sampler, consent preview, triggers (a), (c), (d), (b) without goggles reads
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
@@ -210,6 +218,9 @@ signature (server side, after d3 data exist); replies to people quoting report i
 
 - d1a (chat 19, adversary): about 12 replies; most turns went to locating the goggles-side constants and the server's
   stored fields across three files; a short "who calls adb when" map in `docs/agent-map.md` would have saved three reads.
+- d0 (chat 19, about 30 replies): most turns went to finding the three fake `deadman` / `log_only` rigs that broke
+  on the new calls (`test_launcher_131`, `test_launcher_passes_tuning`); a list of launcher test rigs in
+  `docs/agent-map.md` would have saved three test runs.
 
 ## Lead decisions (2026-12-04, lead chat 19) on the adversary read `C:/dev/ggl-wt/review-19/t3d-d1a-adversary.md`
 
