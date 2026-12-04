@@ -316,3 +316,6 @@ Re-check after stage 3 (lead):
 - worker 3 (~30 replies): most turns went to reading the cross-lane facts for section 12 (lane B's chosen device,
   lane C's sys.argv swap, the N3 consent path) and to a home.html edit lost on disk and re-applied. Cheaper: the plan
   item naming the exact function/attribute on the other lane's branch, and one worker per worktree.
+- worker 3a (~45 replies): most turns went to the collision with worker 3 in the same worktree (its uncommitted
+  diff looked like a predecessor's, then its commits appeared mid-run) and to a late change of the status key names
+  after 3b landed. Cheaper: one worker per worktree, and the 3b key names in the 3a task file from the start.
