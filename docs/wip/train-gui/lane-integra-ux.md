@@ -51,6 +51,13 @@ an Integra is on this PC's USB, and the fresh listing must never read the real b
   to the Goggles 3 steps, hints and lines for the rest of the session. R5: "The USB link ended" -> 'looking' (VF hint).
   `tests/test_gui_bridge_steps.py` (R3 assert, R4, R5 tests), NEG vs c16dcf3 OK (3 fail).
 
+- After the review fixes (c469c6e): lane suite 519 passed, launcher tests 70 passed, ruff clean on touched files.
+  Note for tests: `host.build()` + `home.start()` lists the real PnP bus unless `program.devices` is None (an
+  Integra was on this PC's USB during the run: one adversary test saw 'bridge' until it was routed through
+  `program.devices`).
+
 ## Cost notes
 - Most turns: the lane suite hung silently for 7 min (pywebview exposure walk calling a new public attribute); a
   per-test `-o faulthandler_timeout=60` from the first run would have named the hanging line at once.
+- Review fixes: the fresh listing in Start hit the real USB bus in an older test (an Integra is plugged in here);
+  a fixture that fakes `winpnp.usb_nodes` for every Home test by default would have caught it before the suite.
