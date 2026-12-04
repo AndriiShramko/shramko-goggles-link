@@ -76,8 +76,26 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
     `C:/dev/ggl-wt/untrusted-logs/` (read with `python -I`), names replaced by `Pylvon`/`vorna`, plus this PC's
     live76b b1 log, in `tests/data/feedback/*.txt` (`.log` is gitignored). Wire contract below. For d1.3: the
     module imports no launcher, no `msvcrt`, starts no thread on import (tested in a subprocess).
-  - [ ] d1.2 `eyepiece-pc/timeline.py`, `orchestrator/foreground.py` (sampler) and their tests
-  - [ ] d1.3 launcher wiring: exit offer (a), (b), key thread (c, ADV-19 B1), (d) line, `run.state`, queue flush at start
+  - [x] d1.2 `eyepiece-pc/timeline.py`, `orchestrator/foreground.py` (sampler) and their tests: merged from
+    `t3-d-feedback-d12` (status `t3-d-feedback-d12.md`: timeline 11, sampler 19, NEG OK both)
+  - [x] d1.3 launcher wiring (commits 1b1c91a m1, 6773dc0 run log, fb701fc offers/keys/state/sampler/spec, and the
+    commit that ticks this line: real-console Ctrl+C proof). m1 of the d0 review: `tmp_refused_text`, round > 1 drops
+    "installed nothing"/"not touched" (`test_launcher_tmp_refused_rounds.py`, reviewer's test, NEG OK). Run log: every
+    `on_stats` line that is not a plain stats line (`plain_stats_line`) is logged, stats still 1 in 10, keep-alive sees
+    every line (`test_launcher_run_log.py` 2, NEG OK). `run.state` (`feedback_start` after `show_start_notice`,
+    `feedback_end` in `run()`), (d) once per log, (a)/(b) `report_offer` in `run()` after `main()` returned, after
+    `keys_stop()` and `_stop_bundled_adb()`, phase flag `set_phase` -> `feedback.PHASE` (`setup`/`stream`/`ended`),
+    goggles=None; key thread `KeyReader` (kbhit poll 0.1 s, '\x03' -> `interrupt_main`, none without a console
+    stdin, paused during a `--play360` stream: the player reads those keys); sampler from `on_picture` to after
+    `stop_once`; report summaries go to the window only (`_console`), never the run log. Tests
+    `test_feedback_offer.py` 23 (NEG OK against 6773dc0), `test_ctrl_c_console.py` 5 (real console, see below),
+    spec `feedback`, `foreground`, `timeline` (`test_spec_hiddenimports.py` 3, NEG OK). Report keys at exit: R, 1-5,
+    N (note/e-mail via `input()`), S, Enter; before a stream R, 1-4, S. Env `SHRAMKO_REPORT_TEST=1` sends
+    `X-Drony-Test: 1` (for the live scenario). Ctrl+C proof (lead decision 4): child in `CREATE_NEW_CONSOLE`
+    (hidden) runs the real `KeyReader`; Ctrl+C as `GenerateConsoleCtrlEvent` and as the typed keystroke
+    (`WriteConsoleInputW`, VK C + LEFT_CTRL), with and without a key first: KeyboardInterrupt in 0.21-0.34 s (4 of
+    4); control: a thread parked in `getwch` swallows the keystroke as '\x03' (B1 reproduced), while the
+    `GenerateConsoleCtrlEvent` form passes even then, so the live tool's stop cannot show B1. Not confirmed on goggles.
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
@@ -113,7 +131,8 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
 
 - Triggers: (a) error exit: `Something went wrong. Press R to see what a report would contain, or Enter to close.`
   replaces line 1441; (b) at the end of a run with trouble lines (restarts over 3 in 10 min, lost connection with a
-  reconnect, step-down failure, `picture stopped` of t3-b when present, watchdog `did not end`); (c) R during a stream
+  reconnect, step-down failure, `picture stopped` of t3-b when present, watchdog `did not end`;
+  d1.3: "restarts over 3 in 10 min" uses the timeline's approximate `t_s`, as log lines have no clock); (c) R during a stream
   only marks `user mark HH:MM:SS` (no goggles command, stream untouched); before a stream R opens the preview;
   (d) `run.state` (`running`/`clean`/`trouble <log>`) and one line at the next start, once per log. Keys by a thread
   with `msvcrt.getwch`; none when stdin is not a console; nothing ever blocks the start or the stream.
@@ -206,6 +225,10 @@ the stream (only the "Noted" line, stats unchanged, no adb command in the adb tr
 R, toggle 4, S with `X-Drony-Test: 1` to the real site: report id printed, `pull.py show` shows it, watchdog tail and
 end state present, no `Users\` in the stored file. One submission. Then an error exit with the cable out at the setup
 step: trigger (a) appears and no goggles read is tried. The site part needs the site deployed by the lead first (`/site`).
+d1.3 adds: stop the stream once with a typed Ctrl+C keystroke into the launcher console (KEYS_HELPER-style
+record, VK C + LEFT_CTRL, char 0x03), not only `GenerateConsoleCtrlEvent` (that event passes even a parked
+`getwch`); set `SHRAMKO_REPORT_TEST=1` for the S step; close the window during a stream once, then start again: the
+"did not end cleanly" line appears once.
 
 ## Site and agent side (ADV-19, M8-M10, m4; binding for d3, d4)
 
@@ -236,6 +259,9 @@ signature (server side, after d3 data exist); replies to people quoting report i
   a serial inside a GUID) and a gitignored `.log` corpus; a ready list of path shapes from real logs and test data
   stored as `.txt` from the start would have saved four replies. Closed ports cost 2 s each on Windows: queue
   tests fill the queue directly.
+- d1.3 (chat 19, about 40 replies): most turns went to the Ctrl+C proof (the first form, `GenerateConsoleCtrlEvent`,
+  passed even for the forbidden design; the keystroke form was needed) and to the 110 s launcher test set; a note in
+  ADV-19 B1 that the console event bypasses the input mode would have saved three runs.
 
 ## Wire contract (d1.1)
 

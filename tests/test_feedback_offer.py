@@ -251,9 +251,12 @@ def test_queue_flush_does_not_delay_start(env, monkeypatch):
     monkeypatch.setattr(sl, '_stdin_is_console', lambda: False)
     feedback._queue_add(b'{"page": "goggles-app"}', False, None, time.time())
     monkeypatch.setattr(feedback, '_post', lambda *a, **k: time.sleep(3) or ANSWER)
+    threads, real = [], feedback.queue_flush_async
+    monkeypatch.setattr(feedback, 'queue_flush_async', lambda **k: threads.append(real(**k)))
     t0 = time.monotonic()
     sl.feedback_start()
-    assert time.monotonic() - t0 < 1.0
+    assert time.monotonic() - t0 < 1.0 and len(threads) == 1
+    threads[0].join(10)                                  # no flush thread leaks into the next test
 
 
 def test_mark_during_stream_sends_no_adb(env, monkeypatch):
