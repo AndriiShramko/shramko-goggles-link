@@ -1,6 +1,7 @@
-{"schema": 1, "serial": 4, "latest": "1.4.0", "date": "2026-12-03", "safety": false,
- "fixed": ["The program picks the capture method and the encoder by itself",
-           "The picture starts through DJI's own USB driver when it is already installed",
-           "A latency probe: the key --latprobe runs a measurement session",
-           "An experimental 360 player: the key --play360"],
+{"schema": 1, "serial": 5, "latest": "1.5.1", "date": "2026-12-04", "safety": false,
+ "fixed": ["The setup works on goggles where /data/local/tmp is closed to root",
+           "A second run or --uninstall works without switching the goggles off",
+           "360 video from a website in the goggles: the key --web360",
+           "Report a problem from the program: press R or answer after an error",
+           "A stopped picture in the goggles is noticed and said"],
  "rollout_percent": 100}
