@@ -5,6 +5,7 @@ Tests never open USB devices and never call adb against a real device.
 """
 import os
 import sys
+import threading
 
 import pytest
 
@@ -13,6 +14,52 @@ for _sub in ('orchestrator', 'eyepiece-pc'):
     _p = os.path.join(_ROOT, _sub)
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+
+# Lead 22 (CI run 47334490316): a background thread of the program must end inside the test that started it and
+# never use the owner's own folders. update-check GETs the feed after 0-30 s of jitter; started by a launcher test
+# with the real %LOCALAPPDATA% it outlived that test and its GETs reached the next test's recorded transport.
+_NET_THREADS = ('update-check', 'feedback-queue', 'feedback-post')
+_STARTED = []                  # (thread, folder it uses or None)
+_REAL_START = threading.Thread.start
+
+
+def _thread_folder(t):
+    """The folder the thread reads and writes: update-check's state file, the queue flush's base."""
+    if t.name == 'update-check':
+        args = getattr(t, '_args', ())
+        return os.path.dirname(str(args[1])) if len(args) > 1 else None
+    if t.name == 'feedback-queue':
+        base = (getattr(t, '_kwargs', None) or {}).get('base')
+        return str(base) if base else os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    return None
+
+
+def _recording_start(self):
+    if self.name in _NET_THREADS:
+        _STARTED.append((self, _thread_folder(self)))
+    return _REAL_START(self)
+
+
+threading.Thread.start = _recording_start
+
+
+@pytest.fixture(autouse=True)
+def _program_threads_end_in_their_test(tmp_path_factory):
+    """Every update-check / report thread a test starts is joined at its end (bounded) and used only pytest's own
+    temporary folders: a thread left alive or one on the owner's folder fails the test that started it."""
+    _STARTED[:] = []
+    yield
+    started, _STARTED[:] = list(_STARTED), []
+    base = os.path.normcase(os.path.abspath(str(tmp_path_factory.getbasetemp())))
+    bad = []
+    for t, folder in started:
+        if folder is not None and not os.path.normcase(os.path.abspath(folder)).startswith(base):
+            bad.append('%s used %s (not a test folder)' % (t.name, folder))
+        t.join(35)
+        if t.is_alive():
+            bad.append('%s still running after the test' % t.name)
+    assert not bad, bad
 
 
 @pytest.fixture(autouse=True)

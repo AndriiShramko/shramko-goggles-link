@@ -20,18 +20,27 @@ from web360 import predict, sites  # noqa: E402
 from test_web360_sites import _open, stand  # noqa: E402,F401  (stand is the lane's headless fixture)
 
 
+def _need_direct(a, notice, info):
+    """The A1 pair measures the DeoVR direct adapter (Debugger.enable). Rule for this file (lead 22): on a hosted
+    runner (GITHUB_ACTIONS=true) whose headless Chrome gives another adapter, the test skips and names the adapter
+    it got (CI run 47334490316: DeoVRGyro on windows-2022); everywhere else a missing direct adapter fails loudly."""
+    if isinstance(a, sites.DeoVRDirect) and notice is None:
+        return
+    if os.environ.get('GITHUB_ACTIONS') == 'true':
+        pytest.skip('hosted runner: the stand gave the %s adapter (notice %r), not DeoVRDirect; the A1 pair runs on '
+                    "the lead's PC" % (type(a).__name__, notice))
+    assert isinstance(a, sites.DeoVRDirect) and notice is None, info
+
+
 # ---- A1 (major): Debugger stays enabled for the whole DeoVR session; a `debugger;` statement in any script of the
 # page then pauses the page for ever (nobody resumes): the player stops drawing, head turns move nothing.
 # Path: sites.open_adapter -> DeoVRDirect.locate -> cdp.send('Debugger.enable') (sites.py:265), kept enabled while
 # tracking; no Debugger.paused handler, no Debugger.setSkipAllPauses / resume anywhere in web360/.
-@pytest.mark.skipif(os.environ.get('GITHUB_ACTIONS') == 'true',
-                    reason="hosted runner: headless Chrome there did not give the DeoVR direct adapter in this "
-                           "test (CI run 47330627144, Windows); it runs on the lead's PC in the gates")
 def test_a1_debugger_statement_does_not_freeze_the_player(stand):  # noqa: F811
     c = _open(stand, 'deovr')
     a, notice, info = sites.open_adapter(c)
     try:
-        assert isinstance(a, sites.DeoVRDirect) and notice is None, info
+        _need_direct(a, notice, info)              # inside try: the finally closes the adapter
         c.evaluate("window.__advRaf=0;(function f(){window.__advRaf++;requestAnimationFrame(f)})();1")
         time.sleep(0.3)
         # what an anti-devtools snippet or a forgotten statement in a site/ad script does
@@ -55,7 +64,7 @@ def test_a1_control_same_measure_without_the_statement(stand):  # noqa: F811
     c = _open(stand, 'deovr')
     a, notice, info = sites.open_adapter(c)
     try:
-        assert isinstance(a, sites.DeoVRDirect) and notice is None, info
+        _need_direct(a, notice, info)              # inside try: the finally closes the adapter
         c.evaluate("window.__advRaf=0;(function f(){window.__advRaf++;requestAnimationFrame(f)})();1")
         time.sleep(0.8)
         r0 = c.evaluate('window.__advRaf', timeout=3.0)
@@ -64,6 +73,18 @@ def test_a1_control_same_measure_without_the_statement(stand):  # noqa: F811
         assert r1 - r0 >= 5, (r0, r1)
     finally:
         a.close()
+
+
+def test_a1_pair_skips_only_on_a_hosted_runner(monkeypatch):
+    """The rule of _need_direct without a browser: another adapter skips (naming it) only with GITHUB_ACTIONS=true;
+    on the lead's PC the same answer fails loudly."""
+    other = type('DeoVRGyro', (), {})()
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+    with pytest.raises(pytest.skip.Exception, match='DeoVRGyro'):
+        _need_direct(other, None, 'info')
+    monkeypatch.delenv('GITHUB_ACTIONS')
+    with pytest.raises(AssertionError):
+        _need_direct(other, None, 'info')
 
 
 # ---- A2 (major): the prediction keeps the lead of the poses before a goggles reboot for as long as the new

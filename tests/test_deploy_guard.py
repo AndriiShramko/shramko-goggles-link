@@ -687,7 +687,9 @@ def launcher(monkeypatch, adb, stream):
 
     import shramko_goggles_link as sl
     monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', '--once'])
-    for name in ('start_log', 'show_start_notice', 'reach_service_mode', '_stop_bundled_adb'):
+    # lead 22: update_check_at_start too: its real thread GETs the feed after 0-30 s and outlived the test
+    for name in ('start_log', 'show_start_notice', 'update_check_at_start', 'reach_service_mode',
+                 '_stop_bundled_adb'):
         monkeypatch.setattr(sl, name, lambda *a, **k: None)
     monkeypatch.setattr(sl, 'environment_report', lambda: '')
     monkeypatch.setattr(sl, '_owns_console', lambda: False)
