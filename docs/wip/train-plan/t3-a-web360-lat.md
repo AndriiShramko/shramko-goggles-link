@@ -221,7 +221,7 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   | 40 | raw / pred | 0.08 / 0.07 | 6.31 / 0.78 | 0.039 / 0.039 | 0.07 / 0.31 (p95 0.11) |
   | 60 | raw / pred | 0.08 / 0.08 | 9.44 / 1.45 | 0.039 / 0.039 | 0.07 / 1.86 (p95 0.91) |
   | 80 | raw / pred | 0.08 / 0.08 | 12.57 / 2.33 | 0.039 / 0.039 | 0.07 / 5.93 (p95 3.46) |
-- [ ] Review A r1 fixes (chat 20, `review-20/t3a-review-A-r1.md`); tests `tests/test_web360_adv20a.py` (adversary
+- [x] Review A r1 fixes (chat 20, `review-20/t3a-review-A-r1.md`); tests `tests/test_web360_adv20a.py` (adversary
   copy), `tests/test_web360_fix20a.py`
   - [x] M1: DeoVR direct hook sets `Debugger.setSkipAllPauses` right after `Debugger.enable` (V8 still evaluates our
     conditional breakpoint) and resumes any `Debugger.paused` at once (`send_nowait` on the reader thread), one line
@@ -243,7 +243,9 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     (`KEYS_QUEUED_MAX` 4, oldest drop) and the drain stops at stop (no per-key rate limit: the bound already caps
     the work at 4 actions per control tick). m5 (launcher flags) stays with t3-d: the request below is still open.
     4 tests; NEG on `f0513d2`: 4 of 4 fail.
-  - [ ] lane web360 files + ruff (see the line below when done)
+  - [x] review A r1 fixed: lane web360 files (9) + adv20a + fix20a: 138 passed, 2 skipped, 286 s
+    (`U:/Temp/goggles-video/main-pc/fix20a-lane.log`); ruff clean on `eyepiece-pc/web360` and the new tests. No
+    line needed in `eyepiece_pc.py` (M2 closed in `predict.py`). Not confirmed on goggles.
 
   Review A r1, for the live run (from the review): (1) status line `pose` near 100 Hz and `skipped` small with the
   goggles moving; (2) the log for `full screen left: page focus ..., foreground window ...` if FS_LEFT appears; (3) a
@@ -301,3 +303,4 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
   run `test_web360_wiring.py` first whenever the session's constructor gains a keyword.
 - L3 (chat 20): ~32 replies; most on tuning the stop-aware lead against two rules that pull apart (ramp lead vs
   stop overshoot under IMU noise). Cheaper: write the judge and a parameter grid script first, tests after.
+- Review A r1 fix (chat 20): ~33 replies; most went to the 4.8-min lane suite wait and to neg_control printing only the tail (one extra run to see the m1 reason). Cheaper: assertion messages with the reason in the first line; a ready fake-browser fixture in the lane.
