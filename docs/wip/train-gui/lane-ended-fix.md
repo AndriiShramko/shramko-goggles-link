@@ -17,10 +17,17 @@ No push, no merge, no tags; tests only (no launcher, no window, no goggles).
   39.0): request 0.1 s, receiver 1.8 s, "Returning the goggles to their own state" 3.4 s = the launcher's own stop
   (log order: dead-man request sent, bridge stopped, dji_glasses again, watchdog + SELinux reads enforcing). The
   window waited for the real stop. The run log lines carry no timestamps; the times come from the progress JSON.
-- Not fixed (seen while reading, out of scope): after a stop whose join timed out (`STOP_LATE_TEXT`), `_ended` runs
-  with `stopping` set and never clears `Session._thread`, so the window stays busy even after the thread ends.
+- [x] Lead 26 follow-up, "stop timed out -> busy forever": after a stop that gave up (`STOP_LATE_TEXT`, thread
+  still alive) `_ended` never cleared `Session._thread`. Now `_ended` treats a set `_stop_evt` (clean_stop returned)
+  as not stopping: clears `_thread` and emits `session_end` + `status` (`ended` / `error` with its text) like the
+  self-ended branch. `clean_stop`'s finally sets the event under the session lock and also clears when the worker's
+  `_end` is in (closes the gap between its alive check and `evt.set()`). Thread ending inside `_stop` before
+  `evt.set()`: unchanged (one `error`, cleared by the stop; guard test passes on BASE too). Tests: 3 more in
+  `tests/test_gui_ended_result.py` (join_s 0.2). `pytest tests/test_gui_*.py -q`: 399 passed; ruff clean;
+  NEG vs 34af1f2 (`-k "gave_up or inside_the_stop"`): `NEG OK` (2 failed, 1 passed = the race guard).
 - Not verified: the live window (G8 A re-run on real goggles) — tests only by task rule.
 
 ## Cost notes
 - Cheap lane (~14 replies): the task file named the evidence and the entry points; the one wasted turn was a test
   sink written as `.push()` instead of a callable (reading `host.Bus.emit` first would have saved it).
+- Follow-up (5 replies): cheap because the fake core and status-sink helpers were already in the new test file.

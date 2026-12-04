@@ -116,3 +116,85 @@ def test_start_again_from_the_result_works_and_the_result_stays_until_then():
     assert seen.statuses[len(seen.statuses) - [p['state'] for p in seen.statuses][::-1].index('ended')]['state'] \
         == 'starting'                                               # the next status after 'ended' is the Start's
     assert api.stop()['clean'] is True and bus.last['status']['state'] == 'ended'
+
+
+# -- a stop that gave up (STOP_LATE): the session thread outlived the join budget --------------------------------
+
+LATE_FAIL = 'The receiver did not stop in time.'
+
+
+class LateCore(Core):
+    """The worker ignores the Ctrl+C and ends only when `release` is set (after clean_stop gave up)."""
+
+    def __init__(self, code=0):
+        super().__init__(code)
+        self.release = threading.Event()
+
+    def run(self, options, events):
+        events.checks_passed()
+        self.release.wait(5)
+        if self.code:
+            return self.code, LATE_FAIL
+        raise KeyboardInterrupt
+
+
+def _late_home(code=0):
+    core = LateCore(code)
+    bus = host.Bus()
+    seen = Seen()
+    bus.sinks.append(seen)
+    session = stream.Session(core, emit=bus.emit, join_s=0.2)
+    api = home_mod.HomeApi(session, bus)
+    assert api.start({}) == js.ok(kind='picture')
+    return core, session, api, bus, seen, session._thread
+
+
+def _wait_not_busy(session, s=2.0):
+    deadline = time.monotonic() + s
+    while session.busy() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return not session.busy()
+
+
+def _late_stop_then_release(code):
+    core, session, api, bus, seen, th = _late_home(code)
+    assert api.stop() == js.ok(clean=False, text=stream.STOP_LATE_TEXT)
+    assert session.busy() and bus.last['status']['state'] == 'error'   # the stop gave up; the thread still runs
+    core.release.set()
+    th.join(2)
+    assert not th.is_alive()
+    return core, session, api, bus, seen
+
+
+def test_thread_ending_after_a_stop_gave_up_frees_the_window_and_reports_ended():
+    core, session, api, bus, seen = _late_stop_then_release(0)
+    assert not session.busy()                                      # Start works again without restarting the window
+    assert bus.last['session_end'] == {'kind': 'picture', 'reason': 'ended', 'clean': True,
+                                       'text': stream.STOPPED_TEXT}
+    assert bus.last['status'] == {'state': 'ended', 'kind': None, 'text': stream.STOPPED_TEXT}
+    assert api.start({}) == js.ok(kind='picture')
+    assert _wait_not_busy(session)
+
+
+def test_thread_ending_with_a_problem_after_a_stop_gave_up_reports_error_and_frees_the_window():
+    core, session, api, bus, seen = _late_stop_then_release(1)
+    assert not session.busy()
+    assert bus.last['session_end']['clean'] is False and bus.last['session_end']['text'] == LATE_FAIL
+    assert bus.last['status'] == {'state': 'error', 'kind': None, 'text': LATE_FAIL}
+    assert api.start({}) == js.ok(kind='picture')
+    assert _wait_not_busy(session)
+
+
+def test_thread_ending_inside_the_stop_after_its_join_gave_up_is_cleared_by_the_stop_and_reported_once():
+    core, session, api, bus, seen, th = _late_home(0)
+
+    def sink(name, payload):           # the thread ends inside _stop: after the join gave up, before evt.set()
+        if name == 'session_end' and payload.get('text') == stream.STOP_LATE_TEXT:
+            core.release.set()
+            th.join(2)
+
+    bus.sinks.append(sink)
+    assert api.stop() == js.ok(clean=False, text=stream.STOP_LATE_TEXT)
+    assert not th.is_alive() and not session.busy()                # clean_stop's finally cleared it, as before
+    assert _after_stop(seen) == ['error']                          # no second report from the thread
+    assert bus.last['status'] == {'state': 'error', 'kind': None, 'text': stream.STOP_LATE_TEXT}
