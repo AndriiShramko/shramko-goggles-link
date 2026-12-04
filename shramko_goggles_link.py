@@ -1496,13 +1496,13 @@ def window_start(argv):
 def main(argv=None, hooks=None):
     """The launcher's one path. `argv` None = the command line; `hooks` (see Hooks) only from the program window."""
     argv = dropped_video(sys.argv[1:] if argv is None else list(argv))   # contract 15: a dropped video plays in 360
+    if argv[:1] == ['--bind-winusb']:    # the hidden elevated copy: result goes to its file, no console (as 1.5.0)
+        raise SystemExit(bind_winusb_elevated(argv[1:]))
     if hooks is None:                    # the command line; the window's own session passes its hooks
         if window_start(argv):           # train GUI decision 2: the window is the default start on Windows
             import gui
             raise SystemExit(gui.launch([a for a in argv if a != GUI_FLAG]))   # before the console, log, guard, USB, adb
         cli_console()                    # every console-path run, as the 1.5.0 console build had one
-    if argv[:1] == ['--bind-winusb']:
-        raise SystemExit(bind_winusb_elevated(argv[1:]))
     unknown = check_argv(argv)
     if unknown is not None:
         say(usage())
