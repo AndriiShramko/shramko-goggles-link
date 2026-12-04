@@ -99,6 +99,24 @@ def test_stop_receiver_command_reports_cleanup_result_to_process(monkeypatch, na
             module.main()
 
 
+@pytest.mark.parametrize('name', ['mac/goggles_link_mac.py', 'linux/goggles_link_linux.py'])
+@pytest.mark.parametrize('result', ['ended', 'left'])
+def test_stop_receiver_command_reports_adopted_cleanup_from_fresh_session(monkeypatch, name, result):
+    """The menu's helper starts in a fresh process, so it has no prior SESSION ownership."""
+    module, _calls = _rig(monkeypatch, name, ['--stop-receiver'])
+    session = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False,
+               'receiver_started': False, 'unrestorable': False}
+    monkeypatch.setattr(module.deploy, 'SESSION', session)
+
+    def adopted_stop(_adb, **_kwargs):
+        assert session['receiver_started'] is False
+        return result
+
+    monkeypatch.setattr(module.deploy, 'stop_receiver', adopted_stop)
+    with pytest.raises(SystemExit, match=f'incomplete \\({result}\\)'):
+        module.main()
+
+
 def test_mac_gui_hard_stop_invokes_checked_launcher_cleanup():
     text = (REPO / 'mac' / 'menubar_app.py').read_text(encoding='utf-8')
     hard_stop = text[text.index('def _restore_goggles'):text.index('# ---- the flow')]
