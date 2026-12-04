@@ -186,6 +186,7 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   session `ModeWatch`; `--web360-display auto|keep`): `abd42dc`. This PC (read-only list, 71 modes): 3840x2160 30 Hz
   -> 1920x1080 60 Hz. Tests `tests/test_web360_display.py` 28 passed; NEG on `29dc73b`: whole file NEG OK
   (collection), old `eyepiece_pc.py` alone: 19 of 28 fail (the 9 left are pure `display.py` unit tests).
+  Lane web360 + chain tests (9 files): 135 passed, 2 skipped (`U:/Temp/goggles-video/main-pc/l5/lane.log`); ruff clean.
   Not run on a real display; not confirmed on goggles. Live list for the lead: see "L5 live run" below.
 - [ ] L3 prediction (soft band, offline on the pose log); L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
