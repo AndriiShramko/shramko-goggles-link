@@ -26,6 +26,50 @@ Issues: #131 #136 #85 #76 #128 #71 #79 #87 #122. Fake adb and the shell harness 
       run: "3 failed"), so not this change. Not re-run with the guard free.
 - [x] gates run once (`scripts/gates.py --base origin/main`, at 21b123f): see "Gates" below
 
+### Round 2 (adversary HOLD, review-24/fix-tmp-order-adversary.md, tests 4ff3cb7)
+- [x] F1 - eedacb8. Watchdog with `WD_CLOSED`: no `done` written before `restore_selinux`; the state keeps
+      `acting` through the one write, so the unchanged `WD_STOP` (waits while the state reads `acting`) cannot
+      kill it before the write, from any sender (own stop, the next session's `take_guard`, the unwind); under
+      enforcing its `cat` is refused and the wait ends by itself. Chosen over a new word `restoring`: a WD_STOP
+      that waits on a second word changes its text, which the open-folder golden pins byte for byte, and
+      take_guard sends WD_STOP before the probe, so a closed-only variant could not cover it.
+      PC `_closed_watchdog_stop`: no state ends the wait while the devmem word does not read enforcing
+      (`done`, `''` of the uninstall kind, anything); early end only on `watching` unanswered after WD_REACT_S;
+      budget WD_FINISH_S (30 s) as 1.5.0. Past it with SELinux not enforcing the PC does NOT send WD_STOP: the
+      watchdog is left running (only it writes enforcing), stop_receiver returns `left`, RECOVERY; --uninstall
+      fails with "watchdog files were left". Uninstall kind still removes its state file before the write (no
+      leftover file of ours); its guard is the PC's devmem wait. Its take_guard case (uninstall PC died mid-stop,
+      next session within seconds): WD_STOP does not wait on a missing state file; the next session then finds
+      permissive and adopts it (D3), so its own watchdog restores (= m4). Not changed.
+- [x] F2 - eedacb8. `deadman.session_active` returns `UNGUARDED` (truthy) while `selinux_wrote and wd_pending`;
+      the close handler still sends the request and says: "no watchdog was running on the goggles yet as far
+      as this PC knows; SELinux stays permissive until the goggles are switched off: switch them off and on".
+- [x] F3 - eedacb8. Closed --uninstall lists `/vendor/natartos` + our non-watchdog tmp files + inject pid
+      right after its rm, while permissive (`_ours_left`); a leftover fails the uninstall after the stop. Text:
+      "checked while SELinux was still permissive, right after the removal: /vendor/natartos and our receiver
+      files in /data/local/tmp are gone. Not checked: the watchdog's own files there (its log, state and
+      script); it removes them itself just before it sets SELinux back, and this PC cannot list that folder
+      once SELinux is enforcing", then UNINSTALL_DONE. Open path: same final `ls -d` text as before.
+- [x] m5 - restore_enforcing in the pre-guard window: "SELinux: no watchdog was started in this session, so
+      nothing sets it back before the goggles are switched off; the PC writes nothing."
+- [x] m6 - restore_stock_ui's 10-s wait, closed-folder sessions only: blind mid-wait (nothing visible +
+      getenforce enforcing/denied) gives the rule-E verdict (BLIND_UNKNOWN on these units) instead of a false
+      RECOVERY. Open path: no new command (golden unchanged). The order (PC first) is kept: request-first would
+      make the PC blind for its UI check on every clean stop.
+- [x] m7 - tmp_mode_back strips lines like tmp_probe.
+- [x] m4 - pin test only (safe outcome: enforcing, PC wrote nothing, no RECOVERY). Text stays alarming ("did not
+      finish the stop" + BLIND_UNKNOWN); no cheap safe fix (the PC cannot tell a closed folder while permissive).
+- [x] tests `tests/test_fix_tmp_order_r2.py` (9), harness test now expects `acting` at the write; SHA256SUMS
+      updated for the watchdog script
+- [x] runs at eedacb8: lane + adversary + r2 = 40 passed; test_deadman, _m2, _progress, test_deploy_guard,
+      test_h8_tmp_refused, _adv, test_uninstall_unfinished_stop, test_watchdog_cgroup, _cgroup_pc, _retry,
+      test_watchdog_sh = 293 passed (the 3 launcher tests of test_deploy_guard passed: the guard was free);
+      ruff on the changed files: all checks passed. Full gates.py not run (other lanes on this PC): lead.
+- [x] NEG (neg_control.py, ref 16bb41c, files deploy_goggles3.py, deadman.py, natartos_watchdog.sh,
+      SHA256SUMS.txt; r2 file minus the m4 pin, the 4 adversary tests, the changed harness test): `NEG OK`,
+      junit tests=13 failures=13 errors=0, each for its own reason (kill before the write, 'ended' instead of
+      'left', no UNGUARDED, old close text, ls after the stop, old m5 text, false RECOVERY, CRLF, 'done').
+
 ## Gates (2026-12-04, machine shared with other lanes: a live `--experimental-bridge` launcher and 2 full suites)
 - G1 PASS, G2 PASS, G5 PASS (ruff: all checks passed), G6 PASS (0 hard, 0 notice), LINKS PASS.
 - G3 FAIL rc=3 = SECOND_COPY_RC: "already running in another window" (the other lane's live launcher holds the
@@ -56,8 +100,9 @@ Issues: #131 #136 #85 #76 #128 #71 #79 #87 #122. Fake adb and the shell harness 
   devmem writes, no push, no remount, no watchdog start, and deploy/uninstall do not run the unwind (nothing
   to undo); the only non-read sent is `WD_STOP` before the probe, as 1.5.0 sends it there. One match: goes on.
 - **A2, watchdog.** Only with `WD_CLOSED` (from the start command, never a file, so nothing stale): after
-  stock UI, vendor ro and the mode, it removes stop/pid/alive and writes `done` (or `blocked`), then
-  `restore_selinux`; a read-back mismatch leaves permissive, so its `blocked` write still lands (rule B).
+  stock UI, vendor ro and the mode, it removes stop/pid/alive, keeps the state `acting` (round 2; round 1
+  wrote `done` here, F1), then `restore_selinux`; a read-back mismatch leaves permissive, so its `blocked`
+  write still lands (rule B).
   Without `WD_CLOSED` the 1.5.0 order stays: on open goggles the PC's `WD_STOP` kills at once on `done`, so a
   `done` before the devmem write would race the kill.
 - **A2, PC.** `stop_receiver` on a closed session runs `_closed_stop`: if the devmem word still reads
@@ -118,3 +163,7 @@ about 1-2 s. Nothing else happens there: no remount, /vendor stays ro, no inject
 - 2026-12-04 adversary (review-24/fix-tmp-order-adversary.md, HOLD, tests 4ff3cb7): about 20 replies; most went to
   reading the stop path end to end (watchdog act, WD_STOP, _closed_stop, deadman). Cheaper: a one-page state table
   "who writes which state file when, under which SELinux mode" next to the design, since F1 hides in that ordering.
+- 2026-12-04 round-2 worker: about 25 replies; most went to waiting on the 293-test related run (7.7 min, two
+  wait turns because the tool moved it to the background) and to working out that a new `restoring` word would
+  break the byte-for-byte golden via WD_STOP's text. Cheaper: start the long related run in the background right
+  after the first commit and write Status meanwhile; note in the brief which command texts the golden pins.
