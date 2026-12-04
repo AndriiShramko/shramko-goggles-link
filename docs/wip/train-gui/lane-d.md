@@ -61,7 +61,10 @@ thread joined with a cap, at most once per 30 min per process.
 - [x] Stage 1: contract + Simulator tab. Lead-file touches (pins updated, report to lead): `gui/host.py` build() +
   `.webp` type, `tests/test_gui_contract.py` PLANNED + 10 screens + lane D, `tests/test_gui_ui_rules.py` nav main 6,
   `tests/test_gui_host.py` 10 screens. `tests/test_gui_sim.py` + affected gui tests: 108 passed; ruff clean.
-- [ ] Stage 2: Community tab + build_feed + snapshot
+- [x] Stage 2: Community tab + build_feed + snapshot (25 people from CONTRIBUTORS.md, dates from `git blame`: all
+  2026-12-01..04 because the lines were last rewritten then). Spec block added. `tests/test_gui_community.py` +
+  `test_gui_sim.py`: 54 passed; ruff clean; `node --check` of both screens' scripts OK. Found by the TTL test: a
+  self-deadlock (`_show` under the lock), fixed.
 - [ ] Stage 3: spec block, tests_gui + ruff, NEG
 
 ## Cost notes

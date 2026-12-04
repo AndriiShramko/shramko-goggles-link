@@ -237,7 +237,8 @@ class CommunityApi:
         validated, cached in the app's data folder; on any failure the cache, else the bundled snapshot. The fetch
         runs in a worker thread with a capped wait, so a dead network never holds the call long. ok(source=
         'published'|'cache'|'snapshot'|'none', generated=str, author={...}, board=[{date, kind, what, link, name,
-        login}] (newest first, <= 8), everyone=[{login, name, url, initials, kinds, total, step}] (alphabetical),
+        login}] (newest first, <= 8), everyone=[{login, name, url, initials, badges: [{kind, n}], total, step}]
+        (alphabetical, case-insensitive; step 'Supporter'|'Contributor'|'Core'|'' by the own total, never a place),
         join=[{action, how, link, screen}], links={...})."""
         raise NotImplementedError
 
