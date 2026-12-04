@@ -106,9 +106,9 @@ a = Analysis(
         (os.path.join(ADB_DIR, 'AdbWinApi.dll'), '.'),
         (os.path.join(ADB_DIR, 'AdbWinUsbApi.dll'), '.'),
     ],
-    datas=[(os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
-           (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses'),
-           (os.path.join(ROOT, 'gui', 'ui'), 'gui/ui')] + BRIDGE_DATAS,   # train GUI: shell.html, manifest, screens
+    datas=[(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui'),        # train GUI: shell.html, manifest, screens
+           (os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
+           (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')] + BRIDGE_DATAS,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
