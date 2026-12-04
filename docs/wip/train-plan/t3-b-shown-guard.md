@@ -72,6 +72,18 @@ goggles back by itself instead of streaming into a frozen screen; the tests that
   `test_x264_stream`: 177 passed. NEG vs `0f0ce41` (file `eyepiece-pc/eyepiece_pc.py`, test the adversary file):
   `NEG OK: the test failed on the old code (exit 1); files restored.` (5 failed there). `ruff check`: all passed.
   Not run: G1-G9, live (not confirmed on goggles); launcher part of R-b1 still open (t3-d).
+- [x] review r2 HOLD -> state machine (2026-12-04, commit `7f67914`; findings
+  `C:/dev/ggl-wt/review-19/t3b-review-r2.md`). Majors A, B and the minor (cause logged) fixed by the state machine
+  (section "Stage 1, state machine"). `SHOWN_GAP_S` removed; test e kept (passes by the evidence-window rule), no
+  test asserted the gap restart itself. Tests: `test_shown_guard_states` (24 rows scripted + 3 rows real session),
+  r2 adversary G1, G2, G3 copied into `test_shown_guard_adversary` (G1's `sent >= 200` relaxed to `> 90`: it held
+  only while the guard never fired; the reviewer's own file fails there only, `(50, 150)`), deadman retry test
+  (`picture stopped:` moved out of NO_COUNTER, now False): lane 78 passed; reviewer's r2 file G2, G3 pass. Sender
+  tests (`test_sender_stall`, `test_deadman`, `test_play360_args`, `test_latency_stats`, `test_play360_fix1/2/3`,
+  `test_resume_after_pause`, `test_sender_wiring`, `test_x264_stream`, `test_au_framing`, `test_step_policy`,
+  `test_deploy_callers_keepalive`): 144 passed. NEG vs `7693dc7` (both code files): `NEG OK: the test failed on the
+  old code (exit 1); files restored.` (30 failed, 6 passed there). `ruff check`: all passed. Not run: live (not
+  confirmed on goggles); R-b1 parts 1-4 (launcher, t3-d).
 - [ ] 3a. device-safety adversary read of stage 3 (watchdog change, EP_OP_QUIT) before any code
 - [ ] 3. watchdog: receiver that survives `kill -9` is named and reported (only after 3a SHIP and the lead's decision)
 - [ ] review + device-safety adversary of stages 1, 2 (and 3 if done): `SHIP`/`HOLD`
@@ -115,7 +127,27 @@ pause, or before `confirmed` (the `blind` rule covers that). Until request R-b1 
 reaches the launcher's `StreamError` branch: the run ends through `stop_once` (the checked stop of today) with the
 right first line and the old "could not encode" second line; safe, wording fixed by R-b1.
 
-### Stage 1, after review r1 (2026-12-04)
+### Stage 1, state machine (review r2, 2026-12-04; replaces the r1 patch rules below)
+
+1. Detection (`session`, after `confirmed`, never while paused): `unshown_since` = send time of the FIRST frame not
+   shown yet; cleared only when `shown` grows or a pause begins; a gap in sending never moves it (`SHOWN_GAP_S` gone).
+2. Fires when `now - unshown_since >= SHOWN_STALL_S` (5 s) AND an unshown frame sent between `SHOWN_ACK_S` (1 s) and
+   `SHOWN_STALL_S` ago exists; evaluated at each sent frame. Lines `picture stopped: ...`, err `picture stopped`.
+3. Run state `total['picture_state']` (+ `total['picture_stop_at']`), across sessions and encoders of one run.
+4. NORMAL + stop: log `Connecting once more...`, `picture_stop_at` = detection time, RETRY, one new connection.
+5. RETRY succeeds only when the retry session reaches the confirmed picture (`shown >= 30`) before
+   `stop + SHOWN_BACK_S` (10 s, a pause does not extend it); the session then prints `picture back: ...` -> RECOVERED.
+6. RETRY, any other end (lost, any restart, blind, ended, `picture not back`, any exception) -> log `The picture did
+   not come back after the retry (<reason or exception type>: <first line>)` -> `PictureStopped`. Pass through:
+   KeyboardInterrupt, `player quit`, `probe done`, `--frames`.
+7. RECOVERED: guard armed again; a second stop -> `PictureStopped` at once; other ends are handled as before.
+8. Keep-alive (`deadman.ShownProgress`): from a `picture stopped:` line (False) to `picture back:` (True) only
+   `shown` growth is progress; other lines (restart reasons, paused, malformed) are False. Launcher lines: R-b1 part 3.
+9. Deviation from the lead's spec, item 2: "an unshown frame sent at least 1 s ago" alone is always the first unshown
+   frame itself; the lower bound (not older than `SHOWN_STALL_S`) keeps r1 test e green; allowance `min(1 s, window/2)`.
+10. Tests: `tests/test_shown_guard_states.py` (24 rows `_stream_one` with a scripted session + 3 rows real session).
+
+### Stage 1, after review r1 (2026-12-04; superseded by the state machine above)
 
 - Major 1 rule: after a picture stop (`total['picture_back']`), the retry session ending with `shown == 0` for ANY
   reason (`lost`, `blind`, `encoder stalled` or any other restart, `ended`, `picture not back`) raises
@@ -209,9 +241,10 @@ and `except eyepiece_pc.StreamError as e:` (today about line 1366):
         except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames
             raise Fatal(str(e))                   # no "could not encode", no reconnect, no redeploy; stop_once runs
 ```
-The sender guarantees (test `tests/test_shown_guard_adversary.py` F1, F1b, F2): after a picture stop `run` raises
-only `PictureStopped`, never `GogglesLost`, so the launcher's "the picture comes back by itself" redeploy branch is
-not reached. Rule for t3-d: no build that contains stage 1 is released before this part is merged (review r1). Test
+The sender guarantees (tests `tests/test_shown_guard_adversary.py` F1, F1b, F2, G2, G3 and
+`tests/test_shown_guard_states.py`): after a picture stop `run` raises only `PictureStopped` unless the retry
+reached the confirmed picture, never `GogglesLost` in RETRY, so the launcher's "the picture comes back by itself"
+redeploy branch is not reached from a stopped picture. Rule for t3-d: no build that contains stage 1 is released before this part is merged (review r1). Test
 the t3-d worker must make pass (own file, e.g. `tests/test_launcher_picture_stopped.py`): call `stream_rounds` with
 fakes (adb that finds the goggles, a deploy that counts calls, a fake `eyepiece_pc` module carrying the real
 `PictureStopped`, `StreamError`, `GogglesLost` classes, whose `run` counts calls and raises
@@ -243,6 +276,19 @@ line 1282; `deadman` is already imported there at about 1256):
    reasons and `picture stopped:` keep marking progress. Call `deadman.reset_stats_progress()` once next to
    `deadman.install(...)` (a new run starts without a base; not required for safety, a lower counter already resets).
 3. Leave `args.on_progress = _progress` as it is (quiet steps).
+4. (r2, RETRY) `say(text='')` gets the same keyword `mark=True` (`if mark: _progress()`), and in the function of
+   item 2 exactly:
+   ```python
+   args.on_goggles_log = lambda line: log_only('[goggles] ' + line, mark=not deadman.in_picture_retry())
+   ```
+   and the call `eyepiece_pc.run(args, log=say)` becomes
+   `eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))`.
+   Why: between the sender's `picture stopped:` and `picture back:` stats lines only real `shown` growth may feed
+   the keep-alive (lead's spec r2); `deadman.in_picture_retry()` is True exactly then (test
+   `tests/test_deadman_progress.py::test_retry_only_shown_growth_is_progress`). Test for t3-d (own file): with a
+   `KeepAlive` in `deadman._INSTALLED`, after `on_stats('picture stopped: x')` set `ka.last = None`; a goggles log
+   line and a `log` line of `run` leave `ka.last is None`; `on_stats('picture back: x')` sets it; afterwards a goggles
+   log line sets it again. NEG: the launcher of train-3 (the goggles log line sets it).
 Tests that must pass after the wiring: `tests/test_deadman_progress.py` (37), `tests/test_deadman.py`
 (`test_launcher_log_lines_are_progress` asserts `log_only`, `console_status`, `say` with the default still mark
 progress), `tests/test_deploy_callers_keepalive.py`. New test for t3-d (in its own file, e.g.
@@ -290,3 +336,7 @@ text (lead and texts).
 - Review r1 fixes (2026-12-04, about 14 replies): most turns went to reading `_stream_one`, the session loop and the
   launcher branches to place the checks; the adversary harness was reusable as is. Cheaper: the reviewer's finding
   naming the exact branch order (it did) plus a one-line map of session exit reasons in `docs/agent-map.md`.
+- Review r2 state machine (2026-12-04, about 22 replies): most turns went to reconciling the spec's "frame sent at
+  least 1 s ago" with r1 test e and to one test round lost on `SHOWN_ACK_S` >= the tests' 1 s window. Cheaper: a
+  spec checked against the existing tests' constants before handing out, and a scripted fake `session` from the
+  start (the table rows ran in seconds, the real-session rows in minutes).
