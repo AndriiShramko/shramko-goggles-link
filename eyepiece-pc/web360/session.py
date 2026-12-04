@@ -47,6 +47,7 @@ PUMP_POLL_S = 0.001     # a pose source without an event (tests, other callers) 
 MAX_INFLIGHT = 2        # unanswered pose sends before the pump holds the next one (the newest wins)
 STUCK_S = 1.0           # an answer older than this is not waited for any more (counted)
 POLL_S = 0.5
+KEYS_QUEUED_MAX = 4     # key actions waiting for the control thread; older ones drop (a page calling in a loop)
 STATUS_EVERY_S = 5.0
 CALM_HZ = 59.0
 QUALITY_RETRY_S = 30.0
@@ -202,7 +203,7 @@ class Web360Session:
         self._stop = threading.Event()
         self._thread = None
         self._alive = False
-        self._keys = collections.deque()
+        self._keys = collections.deque(maxlen=KEYS_QUEUED_MAX)   # a page calling __gglKey in a loop: newest only
         self._nav = None
         self._offset_ms = 0.0
         self._last_pose = None
@@ -339,7 +340,7 @@ class Web360Session:
                 self.say('web360: browser window closed; 360 mode off.')
                 return
             self._drain()
-            while self._keys:
+            while self._keys and not self._stop.is_set():
                 self._key(self._keys.popleft())
             if self._nav is not None:
                 (kind, url), self._nav = self._nav, None

@@ -21,7 +21,7 @@ _ROOT = 'U:/Temp/goggles-video/web360-tests'
 
 # ---- M1 ----
 
-def test_m1_pause_that_happens_anyway_is_resumed_and_said_once(stand):
+def test_m1_pause_that_happens_anyway_is_resumed_and_said_once(stand):  # noqa: F811
     """Belt under setSkipAllPauses: with skipping switched off by hand, `debugger;` pauses the page; the adapter
     resumes it at once, counts it and says one line (not one per pause)."""
     c = _open(stand, 'deovr')
@@ -128,6 +128,55 @@ def test_m2_left_behind_browser_does_not_break_next_start(fake, monkeypatch):
     finally:
         b2.close(timeout=2.0)
     assert _gone(prof)
+
+
+def test_m3_dead_or_reset_connection_is_a_cdperror_at_once():
+    from web360 import cdp_ws
+    c = object.__new__(cdp_ws.CDP)
+    c._id, c._id_lock, c._pending, c.dead = 0, threading.Lock(), {}, True
+    c.ws = None
+    t0 = time.monotonic()
+    with pytest.raises(cdp_ws.CDPError):
+        c.send('Runtime.evaluate', timeout=5.0)      # dead reader: no 5 s wait
+    assert time.monotonic() - t0 < 0.5
+
+    class _Reset:
+        def send_text(self, s):
+            raise cdp_ws.ConnectionClosed('reset')
+    c.dead, c.ws = False, _Reset()
+    with pytest.raises(cdp_ws.CDPError):
+        c.send('Runtime.evaluate', timeout=5.0)
+    assert c._pending == {}
+
+
+def test_m4_horizon_line_marks_constants_as_estimates():
+    h, parts = predict.auto_horizon(12.0, [], 0.0)
+    line = predict.horizon_line(h, parts)
+    assert 'chain 12.0' in line and '#1 ~5.0 est' in line and '#12 ~10.0 est' in line, line
+
+
+def test_p1_machine_wide_browser_before_a_per_user_chrome(tmp_path, monkeypatch):
+    if os.name != 'nt':
+        pytest.skip('Windows paths')
+    pf, local = tmp_path / 'pf', tmp_path / 'local'
+    edge = pf / 'Microsoft' / 'Edge' / 'Application' / 'msedge.exe'
+    user = local / 'Google' / 'Chrome' / 'Application' / 'chrome.exe'
+    for f in (edge, user):
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b'')
+    monkeypatch.setenv('PROGRAMFILES', str(pf))
+    monkeypatch.setenv('PROGRAMFILES(X86)', str(tmp_path / 'none'))
+    monkeypatch.setenv('LOCALAPPDATA', str(local))
+    assert wb.find_browser() == str(edge)
+    edge.unlink()
+    assert wb.find_browser() == str(user)            # the only one left
+
+
+def test_p3_key_queue_is_bounded():
+    s = session.Web360Session('deovr', {}, say=lambda s: None)
+    for _ in range(1000):
+        s._on_event({'method': 'Runtime.bindingCalled', 'params': {'name': '__gglKey', 'payload': 'fullscreen'}})
+    assert 1 <= len(s._keys) <= 8, len(s._keys)
 
 
 def test_p2_only_our_exact_profile_argument_matches():

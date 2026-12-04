@@ -259,10 +259,16 @@ class CDP:
 
     def send(self, method, params=None, timeout=30.0, session_id=None):
         """Send a command and wait for its reply; returns `result`, raises CDPError on an error reply."""
+        if self.dead:
+            raise CDPError('%s: connection closed' % method)
         i = self._next_id()
         slot = [threading.Event(), None]
         self._pending[i] = slot
-        self.ws.send_text(self._body(i, method, params, session_id))
+        try:
+            self.ws.send_text(self._body(i, method, params, session_id))
+        except Exception as e:      # a reset socket: every CDP failure is a CDPError (the session reconnects)
+            self._pending.pop(i, None)
+            raise CDPError('%s: connection closed (%s)' % (method, e)) from e
         if not slot[0].wait(timeout):
             self._pending.pop(i, None)
             raise CDPError('%s: no reply in %.1f s' % (method, timeout))

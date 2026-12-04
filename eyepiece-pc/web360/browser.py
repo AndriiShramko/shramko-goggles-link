@@ -22,12 +22,16 @@ def find_browser():
     """Path of Chrome, else Edge, else None."""
     cands = []
     if _WIN:
-        roots = [os.environ.get(k) for k in ('PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA')]
-        roots = [r for r in roots if r]
+        # machine-wide installs first (not writable by the user); a per-user Chrome only when there is none
+        roots = [r for r in (os.environ.get(k) for k in ('PROGRAMFILES', 'PROGRAMFILES(X86)')) if r]
         for r in roots:
             cands.append(os.path.join(r, 'Google', 'Chrome', 'Application', 'chrome.exe'))
         for r in roots:
             cands.append(os.path.join(r, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
+        local = os.environ.get('LOCALAPPDATA')
+        if local:
+            cands.append(os.path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+            cands.append(os.path.join(local, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
     else:
         for n in ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge'):
             p = shutil.which(n)

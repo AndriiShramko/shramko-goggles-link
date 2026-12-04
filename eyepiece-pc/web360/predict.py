@@ -91,7 +91,9 @@ def auto_horizon(chain_ms, missing, frame_ms=0.0):
 
 
 def horizon_line(h, parts, missing=False):
-    s = ' + '.join('%s %.1f' % (k, v) for k, v in parts.items() if k != 'missing')
+    # only `chain` is measured in this run; the hop constants are budget estimates and are marked so
+    s = ' + '.join(('%s %.1f' if k == 'chain' else '%s ~%.1f est') % (k, v) for k, v in parts.items()
+                   if k != 'missing')
     tail = ('; not measured yet: %s, so at least %g' % (parts['missing'], CONSERVATIVE_MS)) if missing else ''
     return 'web360 predict: head pose %.0f ms ahead (%s, cap %g%s); P in the browser: raw pose' % (
         h, s, AUTO_CAP_MS, tail)

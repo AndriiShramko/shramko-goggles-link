@@ -237,6 +237,22 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     `--user-data-dir=<path>` (`cmdline_has_profile`: quote, space or end after it; case-insensitive on Windows).
     Fake browser `tests/web360_fixture/fake_browser.py` (behind a .cmd; hands over with exit 0 like Chrome). 3 tests
     pass; NEG on `4aa553b`: 3 of 3 fail (thread alive after stop; "browser exited at start (code 0)"; no matcher).
+  - [x] other minors: m3 `CDP.send` raises CDPError at once on a dead connection and on a failed write (the
+    session's `except CDPError` sites then reconnect); m4 horizon line: hop constants printed `#1 ~5.0 est`, only
+    `chain` bare; p1 machine-wide Chrome, then machine-wide Edge, then per-user Chrome/Edge; p3 key queue bounded
+    (`KEYS_QUEUED_MAX` 4, oldest drop) and the drain stops at stop (no per-key rate limit: the bound already caps
+    the work at 4 actions per control tick). m5 (launcher flags) stays with t3-d: the request below is still open.
+    4 tests; NEG on `f0513d2`: 4 of 4 fail.
+  - [ ] lane web360 files + ruff (see the line below when done)
+
+  Review A r1, for the live run (from the review): (1) status line `pose` near 100 Hz and `skipped` small with the
+  goggles moving; (2) the log for `full screen left: page focus ..., foreground window ...` if FS_LEFT appears; (3) a
+  person's head turn left/right/up/down paired with snapshots (all three HEAD_TO_SITE signs still ASSUMED); (4)
+  power-cycle the goggles mid-session: view centre and pitch right after the reconnect (M2: no fixed offset, the
+  first poses raw); (5) DeoVR: a frozen picture with status lines going on (M1; now one line `the page paused in its
+  debugger ... resumed` would show it); (6) browser start: late drops in the first 10 s and the time to `head
+  tracking on`; (7) after a `taskkill /F` of the launcher, the next start says `ended N browser process(es) of ours`
+  and reaches 360 mode.
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 

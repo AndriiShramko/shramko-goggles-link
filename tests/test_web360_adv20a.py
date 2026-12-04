@@ -24,7 +24,7 @@ from test_web360_sites import _open, stand  # noqa: E402,F401  (stand is the lan
 # page then pauses the page for ever (nobody resumes): the player stops drawing, head turns move nothing.
 # Path: sites.open_adapter -> DeoVRDirect.locate -> cdp.send('Debugger.enable') (sites.py:265), kept enabled while
 # tracking; no Debugger.paused handler, no Debugger.setSkipAllPauses / resume anywhere in web360/.
-def test_a1_debugger_statement_does_not_freeze_the_player(stand):
+def test_a1_debugger_statement_does_not_freeze_the_player(stand):  # noqa: F811
     c = _open(stand, 'deovr')
     a, notice, info = sites.open_adapter(c)
     try:
@@ -46,7 +46,7 @@ def test_a1_debugger_statement_does_not_freeze_the_player(stand):
         a.close()
 
 
-def test_a1_control_same_measure_without_the_statement(stand):
+def test_a1_control_same_measure_without_the_statement(stand):  # noqa: F811
     """Control (passes on 4aa553b): the same frame count advances when no `debugger;` runs, so A1's failure is the
     pause, not headless throttling."""
     c = _open(stand, 'deovr')
