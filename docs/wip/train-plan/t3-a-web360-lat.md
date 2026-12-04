@@ -34,6 +34,10 @@ reworked after `review-20/lat-plan-adversary.md` (REWORK, 7 major, 9 minor). Not
 3. Order: L1, L2, L2b, L5, L6, L3, L4; each one agent, one kind of work, at most 30 replies. L4 goes ahead only if its
    spike shows a shift applied in under 5 ms without a CPU copy that costs more than it saves.
 4. The honest text stays on until a camera-measured p95 of 60 ms or less. 5. Late shift on the goggles: section 4b.
+6. L5 (replaces its "Choice"): target 1920x1080 at the highest refresh >= 60 Hz the streamed monitor offers; else the
+   smallest offered size >= 1920x1080 with >= 60 Hz; else no switch, one line. `auto` switches only when the refresh
+   is below 60 Hz OR the size is larger than 2560x1440; `keep` never; only `--web360`, only the streamed monitor.
+   One calm line before the switch (mode, comes back at the end, how to forbid) and one at the restore.
 
 ## 1. Budget: IMU sample to light in the eyepiece (each hop once)
 
@@ -177,7 +181,12 @@ No number, no warning heading. Off only by a constant the lead sets after a came
 - [x] L2 pump on every new pose (event, no gate < 200 Hz, perf_counter, evaluates off the pump), YouTube line:
   `49d29c6`, `7301534`; fake 100 Hz: 100.0/s, age p95 <= 0.15 ms (3.13, 3.11; coarse and fine), NEG `db77e2d`
   64.0 / 88.4-88.7 per s, age p95 9.6-10.0. Not confirmed on goggles; live: status `pose 98-100 Hz`
-- [ ] L2b splitter without the next-AUD wait (fake-receiver tests); L5 display mode 60 Hz, capture before/restart on switch, restore incl. kill and foreign mode; L6 capture 100 until L2b, FreshQueue clock
+- [ ] L2b splitter without the next-AUD wait (fake-receiver tests); L6 capture 100 until L2b, FreshQueue clock
+- [x] L5 display mode (`web360/display.py`, `eyepiece_pc` `web360_display_switch`/`display_startup`/`web360_stop`,
+  session `ModeWatch`; `--web360-display auto|keep`): `abd42dc`. This PC (read-only list, 71 modes): 3840x2160 30 Hz
+  -> 1920x1080 60 Hz. Tests `tests/test_web360_display.py` 28 passed; NEG on `29dc73b`: whole file NEG OK
+  (collection), old `eyepiece_pc.py` alone: 19 of 28 fail (the 9 left are pure `display.py` unit tests).
+  Not run on a real display; not confirmed on goggles. Live list for the lead: see "L5 live run" below.
 - [ ] L3 prediction (soft band, offline on the pose log); L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 
@@ -185,11 +194,31 @@ No number, no warning heading. Off only by a constant the lead sets after a came
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
   15.625 ms on 3.11): move its pose clock and age to `stats['pose_pt']` (perf_counter) and wait on
   `stats['pose_event']` / `stats['pose_seq']` (set by `reader_loop` since L2) instead of polling `pose_t`.
+- To the t3-d lane (launcher owner, L5, chat 20): (1) add `--web360-display` to `WEB360_FLAGS` and the help
+  (`--web360-display=keep   360 site: never change the monitor mode`); (2) call `eyepiece_pc.display_startup(say)`
+  at the launcher's start for every mode (today it runs inside `eyepiece_pc.run`, so only stream starts restore a
+  mode left by a killed session; `--scan-report`, `--uninstall`, reports do not).
+
+## L5 live run (lead; the only place the real mode changes)
+How each exit reaches the restore: normal stop / StreamError / exception / SystemExit / Ctrl+C -> `finally` of
+`eyepiece_pc.run` (and `main`, and the launcher's `finally` at l.1333) -> `web360_stop` -> `DisplayHold.restore`
+(once, lock); interpreter end -> `atexit`; console close, log-off, shutdown -> `SetConsoleCtrlHandler` (atexit does
+not run there); lost goggles -> mode kept for the reconnect, restored at the launcher's end; `taskkill /F`, crash,
+power loss -> CDS_FULLSCREEN is "temporary" per the docs (not in the registry: a reboot comes back in the registry
+mode); revert on process death is NOT promised by the docs -> state file `%LOCALAPPDATA%/ShramkoGogglesLink/
+web360-display.json` (written before the switch), restored by the next stream start if the monitor still shows our
+mode and the old pid is gone. Check: draw p95 at 1080p60; restore after stop, Ctrl+C, console close, `taskkill /F`
+(does Windows revert by itself? if not: next start's line), Win+L and a UAC prompt during the session (mode kept,
+capture restarts once: `the monitor mode changed` at most once), sleep and wake; window positions and the second
+monitor layout, HDR on/off before and after; the restore line's "windows stayed smaller" note true or not.
 
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
 - `t_dev_us` = IMU sample time; `CDS_FULLSCREEN` revert on kill; ddagrab on a mode switch; GoPro 240 fps; zmq
   latency (presence only); FreshQueue quantization as the 103-drop cause; `full screen closed` in p1.
+- L5: not run on a real display (fake user32 only; the real backend refuses to switch inside pytest); the console
+  handler and atexit under a real console close; pid reuse (an alive foreign process with our old pid only delays
+  the stale restore to a later start); DPI scale and window positions after the switch; HDR.
 
 ## Cost notes
 - Planning: ~24 replies, most on code slices; cheaper: agent-map row "web360 pose path"; write short first.
@@ -197,3 +226,5 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   file under 190 lines. Cheaper: adversary findings keyed to stage names, not plan line numbers.
 - L2 (chat 20): ~30 replies; most on waiting for the 3.5-min browser suite and on neg_control printing only the
   last failure (one run per clock). Cheaper: assertion messages carrying the number from the start.
+- L5 (chat 20): ~20 replies; most went to reading the start path of `_run`/`run`/session to place the switch and
+  the belts. Cheaper: an agent-map row "sender start order: resolve_monitor -> probes -> session -> finally".
