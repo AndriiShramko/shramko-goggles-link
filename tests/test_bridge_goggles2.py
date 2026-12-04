@@ -115,8 +115,8 @@ def test_guard_drops_big_frame_resyncs_on_keyframe_and_stops_after_three():
     assert inner.written[-1] == big
 
 
-def test_frame_guard_default_by_platform(monkeypatch):
-    assert bridge.parse_args([]).frame_guard is (not bridge.MAC)
+def test_frame_guard_on_by_default_on_every_os():
+    assert bridge.parse_args([]).frame_guard is True
     assert bridge.parse_args(['--frame-guard']).frame_guard is True
     assert bridge.parse_args(['--no-frame-guard']).frame_guard is False
 
@@ -128,3 +128,34 @@ def test_simulated_goggles2_streams_and_goggles3_is_refused():
     if os.environ.get('SHRAMKO_FAST_TESTS'):
         pytest.skip('slow simulation skipped')
     assert sim.main() == 0
+
+
+@needs_bridge
+def test_mac_x264_command_caps_every_frame_at_56kb():
+    bridge.load()
+    from goggles_bridge import engine
+    bridge.use_mac_x264(engine)
+    s = bridge._settings(engine, ffmpeg=Path('/x/ffmpeg'), fps=100, capture='avfoundation',
+                         bitrate_mbps=bridge.MAC_X264_BITRATE)
+    cmd = engine.encoder_command(s)
+    assert cmd[cmd.index('-c:v') + 1] == 'libx264' and 'h264_videotoolbox' not in cmd
+    assert cmd[cmd.index('-bufsize') + 1] == str(bridge.MAX_FRAME_BYTES * 8)
+    assert cmd[cmd.index('-bf') + 1] == '0' and 'ref=1' in cmd[cmd.index('-x264-params') + 1]
+    assert 'h264_metadata=aud=insert' in cmd and cmd[-3:] == ['-f', 'avi', 'pipe:1']
+    one = engine.encoder_command(s, frames=1)
+    assert one[-5:] == ['-frames:v', '1', '-f', 'null', '-']
+    sck = bridge._settings(engine, ffmpeg=Path('/x/ffmpeg'), fps=100, capture='screencapturekit')
+    assert 'libx264' not in engine.encoder_command(sck)          # other captures keep goggles-bridge's command
+
+
+@needs_bridge
+def test_mac_guard_needs_ffmpeg_and_refuses_screencapturekit(monkeypatch):
+    bridge.load()
+    from goggles_bridge import engine
+    with pytest.raises(bridge.NoPipeline, match='imageio-ffmpeg'):
+        bridge._pick_mac(engine, None, None, 100, None, lambda s: None, frame_guard=True)
+    with pytest.raises(bridge.NoPipeline, match='no-frame-guard'):
+        bridge._pick_mac(engine, '/x/ffmpeg', 'screencapturekit', 100, None, lambda s: None, frame_guard=True)
+    monkeypatch.setattr(engine, 'check_encoder', lambda s: None)
+    s = bridge._pick_mac(engine, '/x/ffmpeg', None, 100, None, lambda s: None, frame_guard=True)
+    assert s.capture == 'avfoundation' and s.bitrate_mbps == bridge.MAC_X264_BITRATE
