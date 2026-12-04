@@ -67,6 +67,11 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
   clean on changed files.
 - [x] d1a. device-safety adversary read of `feedback.READ_COMMANDS` and when they run (`C:/dev/ggl-wt/review-19/t3d-d1a-adversary.md`: SHIP after the ADV-19 edits in this file)
 - [ ] d1. program side: sanitiser, bundle, timeline, sampler, consent preview, triggers (a), (c), (d), (b) without goggles reads
+  (cut in three by the lead of chat 19):
+  - [ ] d1.1 core `orchestrator/feedback.py` (sanitise, bundle and groups, signature, preview file, RunState, send and
+    offline queue) and `tests/test_feedback_*.py`. In progress: part 1 (sanitiser + corpus) committed.
+  - [ ] d1.2 `eyepiece-pc/timeline.py`, `orchestrator/foreground.py` (sampler) and their tests
+  - [ ] d1.3 launcher wiring: exit offer (a), (b), key thread (c, ADV-19 B1), (d) line, `run.state`, queue flush at start
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
