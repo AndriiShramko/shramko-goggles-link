@@ -205,7 +205,8 @@ C. See checklist line "C" below.
   (`shramko-goggles-link`), not an `.app`; version = core version (1.4.0).
   `git diff origin/main --stat -- orchestrator eyepiece-pc shramko_goggles_link.py`: empty.
   When this lands on main, the trigger `branches: [m-a-build-ci]` (pinned by the test) must change.
-  Pushed head sha: see the commit after this one in this file.
+  Pushed head sha: `a583e4a8b7dd28d6f82aef17aa59c0abb58af545` (CI run of `macos.yml` on it not yet seen). This
+  status commit is local only (pushing it would start a second macOS run for a text change).
 
 Open for later stages (not built now): CODEOWNERS, `scan_injection` rule on `packaging/macos/**` and
 workflows, tester gate / "checked on goggles by <login>" mark, consent + stop hook through the launcher
@@ -213,3 +214,4 @@ workflows, tester gate / "checked on goggles by <login>" mark, consent + stop ho
 README "Install the package" (6).
 
 ## Cost notes
+- 2026-12-04 lead 22 stage A+C: most turns went to locating pinnable macOS ffmpeg/adb builds and their SHA-256 (3 calls); a prepared deps list (URL + SHA) in the brief would save them. Stage A guard check was cheap via docs/agent-map.md entries.
