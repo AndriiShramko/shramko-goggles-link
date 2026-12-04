@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy_goggles3 as dg
 import notices
 from fake_adb import FakeAdb
-from test_h8_tmp_refused import RefusingAdb, expected_h8, after_push
+from test_h8_tmp_refused import D13_READS, RefusingAdb, expected_h8, after_push
 
 D11 = re.compile(r'^cat /proc/[0-9]+/attr/current 2>&1$')
 
@@ -27,7 +27,8 @@ def clean(monkeypatch):
 
 def allowed(cmd):
     """The only strings the H8 code may send: the literal set, D11 from one pid, firmware_of's getprop."""
-    return cmd in {f'{c} 2>&1' for c in dg.H8_READS} or bool(D11.match(cmd)) or cmd == 'getprop 2>/dev/null'
+    return (cmd in {f'{c} 2>&1' for c in dg.H8_READS} or bool(D11.match(cmd)) or cmd == 'getprop 2>/dev/null'
+            or cmd in D13_READS)        # fix-tmp-order E: selinux_candidates' two reads (D13)
 
 
 class Hostile(FakeAdb):
@@ -52,7 +53,7 @@ def test_hostile_answers_never_build_a_new_command(pidof):
     lines = []
     dg.tmp_refusal_report(adb, log=lines.append)
     assert adb.calls and all(allowed(c) for c in adb.calls), [c for c in adb.calls if not allowed(c)]
-    assert len(adb.calls) <= len(dg.H8_READS) + 2                     # each read once, no retry
+    assert len(adb.calls) <= len(dg.H8_READS) + 2 + len(D13_READS)    # each read once, no retry
     assert all(len(ln) < 200_000 for ln in lines)
     per_cmd = len(lines) / (len(dg.H8_READS) + 2)
     assert per_cmd <= dg.H8_MAX_LINES + 2                                # 5000-line answers capped at 40

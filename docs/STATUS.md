@@ -1,6 +1,6 @@
 # Status
 
-Updated with version 1.5.0 (release date: 2026-12-04). Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated with version 1.5.1 (released 2026-12-04). Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
@@ -10,6 +10,10 @@ Updated with version 1.5.0 (release date: 2026-12-04). Version 1.4.0 released 20
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
 **DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. Since 1.5.0 there is an experimental path for Goggles 2 and Integra behind `--experimental-bridge` (see "What 1.5.0 changes"); without that flag they are refused as before. N3: nothing is opened on it.
+
+## What 1.5.1 changes
+
+Full list: [release notes](releases/1.5.1.md). The receiver install no longer fails on goggles where `/data/local/tmp` is closed to root while SELinux is enforcing (issues #131, #136, #85, #76, #128, #71, #79, #87, #122); `--uninstall` works on those goggles too; the folder's mode is put back at stop; the refusal report reads two more read-only facts. **Pending live check:** not yet confirmed on the goggles.
 
 ## What 1.5.0 changes
 
