@@ -409,6 +409,7 @@ class Program:
         self.session, self.desktop, self.bus = session, desktop, bus
         self.window = None
         self.server = None
+        self.devices = None                    # home.DeviceWatch (build() sets it, main() starts it)
         self.done = threading.Event()
         self.closed = threading.Event()        # Desktop.closing() returned: the window may close now
         self._closing = threading.Lock()
@@ -446,6 +447,8 @@ class Program:
 
     def quit(self):
         self.done.set()
+        if self.devices is not None:
+            self.devices.stop()
         for sink in list(self.bus.sinks):
             close = getattr(sink, 'close', None)        # K3: no event goes to a destroyed window
             if close is not None:
@@ -489,7 +492,9 @@ def build(argv, guard=None, core=None):
     goggles = lane_handler('goggles', 'GogglesApi', session, bus)
     report = lane_handler('report', 'ReportApi', session, bus)
     desktop = js.Desktop(home, goggles, report, session, version=version)
-    return Program(session, desktop, bus)
+    program = Program(session, desktop, bus)
+    program.devices = home_mod.DeviceWatch(session, bus)   # U3/U4: nogoggles / ready; main() starts it
+    return program
 
 
 def run_window(program, server):
@@ -526,6 +531,8 @@ def main(argv):
     use_window = window_available()
     server = UiServer(api=None if use_window else program.desktop, on_gone=program.on_gone).start()
     program.server = server
+    if program.devices is not None:
+        program.devices.start()                   # read-only PnP listing, every 2 s while no session runs
     code = 0
     try:
         (run_window if use_window else run_browser)(program, server)

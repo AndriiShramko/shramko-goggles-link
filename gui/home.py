@@ -8,12 +8,78 @@ Home picks another preset). Picture / Diagnostics / About / settings (stage A4) 
 import os
 import subprocess
 import sys
+import threading
+import time
 
 from gui import jsapi as js
 
 PRESETS = ('latency', 'fps', 'quality')
 VALUE_OPTIONS = {'preset': '--preset', 'monitor': '--monitor', 'goggles': '--goggles'}
 NOT_READY = 'This part of the window comes in the next step.'
+
+# U3/U4 device check before any session (stage 3a): 'nogoggles' / 'ready' status events while Home is idle.
+DEVICE_EVERY_S = 2.0          # task limit: the PnP listing at most every 2 s, and only while no session runs
+IDLE_STATES = ('idle', 'nogoggles', 'ready')   # an 'ended' / 'error' result stays on Home until the next Start
+NOGOGGLES_TEXT = 'Connect the DJI Goggles 3 to this PC with a USB cable and switch them on.'
+READY_TEXT = '%s connected.'
+TWO_TEXT = 'Two or more goggles are connected: choose one on the Goggles screen.'
+STEP_KEYS = ('step', 'step_id', 'step_n', 'steps_total', 'since', 'device')
+
+
+def goggles_on_usb():
+    """(state, text, device) from the PnP listing the launcher itself uses before service mode (winpnp.list_goggles:
+    SetupAPI enumeration, read-only; no adb, no USB write). Raises where there is no listing (not Windows)."""
+    import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
+    import device_profiles
+    import winpnp
+    try:
+        nodes = winpnp.list_goggles()
+    except device_profiles.TwoGoggles:
+        return 'ready', TWO_TEXT, None
+    if not nodes:
+        return 'nogoggles', NOGOGGLES_TEXT, None
+    name = winpnp.goggles_name(nodes) or 'DJI goggles'
+    return 'ready', READY_TEXT % name, name
+
+
+class DeviceWatch:
+    """Before any session Home shows 'nogoggles' (what to plug in) or 'ready' (the device and Start). check() reads
+    the listing only while no session runs and Home's last state is idle-like, and emits {'state', 'kind': None,
+    'text', 'device'} through Session.emit_idle when it differs from the last status (so right after 'idle')."""
+
+    def __init__(self, session, bus, every_s=DEVICE_EVERY_S, lister=None):
+        self.session, self.bus, self.every_s = session, bus, every_s
+        self.lister = lister or goggles_on_usb
+        self.stopped = threading.Event()
+        self.reads = 0                # listings done (tests: none while a session runs)
+
+    def check(self):
+        if self.session.busy():
+            return None
+        last = self.bus.last.get('status') or {'state': 'idle'}
+        if last.get('state') not in IDLE_STATES:
+            return None
+        try:
+            self.reads += 1
+            state, text, device = self.lister()
+        except Exception:  # noqa: BLE001 - no listing here: Home keeps its state
+            return None
+        payload = {'state': state, 'kind': None, 'text': text, 'device': device}
+        if all(last.get(k) == v for k, v in payload.items()):
+            return None
+        return payload if self.session.emit_idle('status', payload) else None
+
+    def run(self):
+        self.check()
+        while not self.stopped.wait(self.every_s):
+            self.check()
+
+    def start(self):
+        threading.Thread(target=self.run, name='ggl-devices', daemon=True).start()
+        return self
+
+    def stop(self):
+        self.stopped.set()
 
 
 def set_option(options, flag, value):
@@ -74,8 +140,9 @@ class HomeApi(js.HomeApi):
 
     def status(self):
         last = self._bus.last.get('status') or {'state': 'idle', 'kind': None, 'text': 'Ready.'}
+        extra = {k: last[k] for k in STEP_KEYS if k in last}       # U4 step fields / the checked device
         return js.ok(state=last.get('state'), kind=last.get('kind'), text=last.get('text', ''),
-                     version=self._version, busy=self._session.busy())
+                     version=self._version, busy=self._session.busy(), now=round(time.monotonic(), 3), **extra)
 
     def stats(self):
         return js.ok(stats=self._bus.last.get('stats') or {})

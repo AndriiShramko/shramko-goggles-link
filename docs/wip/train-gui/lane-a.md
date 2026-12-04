@@ -183,6 +183,23 @@ The "revert" worker 3 saw was 3a: it found home.html modified (stage 3b's file s
   real script outside every comment, before the shell's own script, on this run's token path; a loaded page that
   never polls ends with `no event poll` (heartbeat 0.3 s); no page yet = not armed, a polling page stays.
   **NEG on bd261bc (gui/host.py): `NEG OK`**, 2 failed / 1 passed (the "polling page stays" control).
+- [x] **3. K3** = 918d84d (`WindowSink.close()` from `Program.quit()`, `GoneWindowFilter`); item 6 adds the window's
+  own `closed` event -> `close(0)` (a window destroyed some other way also stops the pushes).
+- [x] **4. Section 12 items 1-6** = 918d84d (pose pump, `Hooks.ask` / `WindowHooks.ask`, `SHRAMKO_GOGGLES` popped per
+  session, one log per session, `report_build(argv=)`); `home.start({'goggles': ...})` was accepted since stage 1
+  (`test_gui_stream.py`). Nothing redone.
+- [x] **5. U4 data + device check.** `stream.Events.status(step_id)` emits `status` with the old keys (`text` = the
+  state's own sentence, unchanged) plus `step`, `step_id`, `step_n`, `steps_total`, `since`; a repeated step sends
+  nothing, a start step never follows a stop step; `starting` is emitted before the session thread starts (it
+  could arrive after `waiting` before). Sources: hooks (instance guard = looking, `stream()` = service, on_picture =
+  confirmed, S1 request / receiver) and the launcher's own lines through `stream.LineTap` on the session's run log
+  (`LOG['fh']` and the Tee's `fh`, set in `instance_guard` right after `start_log`; closed with the log):
+  `stream.LINE_STEPS`. No log file = hook steps only. `home.DeviceWatch` (thread `ggl-devices`, started in
+  `host.main`, stopped in `quit`): `winpnp.list_goggles()` only (read-only SetupAPI, as `reach_service_mode`), every
+  2 s, never while a session runs or after an `ended` / `error` result; emits via `Session.emit_idle` (under the
+  session lock: never after a Start's `starting`). `home.status()` adds the step keys, `device` and `now`.
+  Tests `tests/test_gui_u4_steps.py` (7), incl. the REAL `main()` with milestone lines: steps in order
+  starting..confirmed, request, receiver, selinux, then idle; log bytes unchanged; streams and `LOG['fh']` restored.
 
 ### For lanes B and C
 - Constructor: `class GogglesApi` / `class ReportApi` in `gui/goggles.py` / `gui/report.py`:
@@ -200,6 +217,26 @@ The "revert" worker 3 saw was 3a: it found home.html modified (stage 3b's file s
 - Stage 3: `session.last_options` = the latest session's options; `sl.report_build(trigger, log, exit_class,
   argv=...)` records them (no `sys.argv` swap); the session also emits `pose`; an `n3_report` session answers the
   launcher's consent question with yes (lane B keeps refusing it without `risk_ack`).
+- Stage 3a, lane C: `sl.report_build(trigger, log_path, exit_class, argv=session.last_options)`; drop the `sys.argv`
+  swap and its lock (public behaviour of `report.*` unchanged).
+- Stage 3a, `status` event (U4, for stage 3b and B/C screens). Session states keep `state` / `kind` / `text`; while a
+  session runs every status also has `step` (plain words to show), `step_id`, `step_n`, `steps_total`, `since`
+  (`time.monotonic()` of the step start; `home.status()` returns `now` on the same clock: elapsed = now - since):
+  | step_id | state | n/total | step |
+  |---|---|---|---|
+  | starting | starting | 0/5 | Starting |
+  | looking | waiting | 1/5 | Looking for the goggles |
+  | service | waiting | 2/5 | Switching the goggles to service mode |
+  | install | waiting | 3/5 | Installing the receiver in the goggles |
+  | picture | waiting | 4/5 | Starting the picture |
+  | confirmed | picture | 5/5 | Picture confirmed |
+  | request | stopping | 1/3 | Asking the goggles to stop |
+  | receiver | stopping | 2/3 | Stopping the receiver |
+  | selinux | stopping | 3/3 | Returning the goggles to their own state |
+  End states `idle` / `ended` / `error` carry no step. A lost cable goes back to `looking`. Before any session (and
+  after a Stop) Home gets `{'state': 'nogoggles'|'ready', 'kind': None, 'text': ..., 'device': 'Goggles3'|None}`
+  from the device check (every 2 s while idle; `ended` / `error` stay until the next Start). Two goggles = `ready`
+  with `device` None and the text "choose one on the Goggles screen".
 
 ### Live-check script (lead, G8 1-4; nothing of this was run by lane A)
 Setup (lead's live rules: lock, one Goggles 3 on USB, nothing else of ours running). From `C:/dev/ggl-wt/gui-a`:

@@ -43,6 +43,37 @@ NOTHING_RUNS = 'Nothing is running.'
 STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their own state by themselves within '
                   'about 20 s; switch them off and on if the picture stays.')
 ENDED_TEXT = 'The session ended.'
+WAITING_TEXT = 'Waiting for the goggles...'
+PICTURE_TEXT = 'The goggles are showing your screen.'
+
+# U4 (plan section 13): every session 'status' event also says which step runs. step = plain words, step_id = stable
+# id, step_n of steps_total, since = time.monotonic() when the step began (HomeApi.status() adds `now` for elapsed).
+# `state` and `text` keep their stage-1 meaning: text is the state's own sentence below, not the step.
+STATE_TEXT = {'starting': STARTING_TEXT, 'waiting': WAITING_TEXT, 'picture': PICTURE_TEXT, 'stopping': STOPPING_TEXT}
+STEPS = {                     # step_id: (state, step_n, steps_total, plain words)
+    'starting': ('starting', 0, 5, 'Starting'),
+    'looking': ('waiting', 1, 5, 'Looking for the goggles'),
+    'service': ('waiting', 2, 5, 'Switching the goggles to service mode'),
+    'install': ('waiting', 3, 5, 'Installing the receiver in the goggles'),
+    'picture': ('waiting', 4, 5, 'Starting the picture'),
+    'confirmed': ('picture', 5, 5, 'Picture confirmed'),
+    'request': ('stopping', 1, 3, 'Asking the goggles to stop'),
+    'receiver': ('stopping', 2, 3, 'Stopping the receiver'),
+    'selinux': ('stopping', 3, 3, 'Returning the goggles to their own state'),
+}
+STOP_STEPS = ('request', 'receiver', 'selinux')
+# The launcher's own milestone lines (say() / log_only(), leading spaces stripped) that begin a step. The other
+# steps come from the hooks: looking = instance guard, service = stream_rounds begins (reach_service_mode),
+# confirmed = on_picture, request / receiver = the window's stop (S1 steps 1 and 2).
+LINE_STEPS = (
+    ('Waiting for the goggles', 'looking'),              # AbsentWait; also after a lost cable
+    ('Goggles found on USB', 'service'),
+    ('The goggles are back on USB', 'service'),
+    ('Service mode is on. Installing the receiver', 'install'),
+    ('Receiver is running. Starting the picture', 'picture'),
+    ('bridge stopped', 'selinux'),                       # deploy_goggles3.stop_receiver, then restore_enforcing
+)
+TAP_BUF = 4096                # LineTap keeps at most this much of an unfinished line
 
 STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
 POSE_EVERY_S = 0.2            # the 'pose' event: at most this often, only when the sender read a new head pose
@@ -94,6 +125,8 @@ class Events:
     def __init__(self, session, kind):
         self._s, self.kind = session, kind
         self.checked = threading.Event()   # the launcher's own checks passed (it reached the instance guard)
+        self.step_id = self.since = None
+        self._slock = threading.Lock()
 
     def _emit(self, name, payload):
         try:
@@ -101,9 +134,32 @@ class Events:
         except Exception:  # noqa: BLE001 - the window never breaks the stream
             pass
 
+    def status(self, step_id):
+        """U4: one 'status' event for a new step (the same step again sends nothing; once the stop began, a start
+        step never comes back). Old keys: state, kind, text (the state's sentence); new: step, step_id, step_n,
+        steps_total, since."""
+        state, n, total, words = STEPS[step_id]
+        with self._slock:
+            if step_id == self.step_id or (self.step_id in STOP_STEPS and step_id not in STOP_STEPS):
+                return
+            self.step_id, self.since = step_id, round(time.monotonic(), 3)
+            self._emit('status', {'state': state, 'kind': self.kind, 'text': STATE_TEXT[state], 'step': words,
+                                  'step_id': step_id, 'step_n': n, 'steps_total': total, 'since': self.since})
+
+    def line(self, text):
+        """A line of the session's run log (LineTap): a launcher milestone begins its step. Never raises."""
+        try:
+            s = str(text).strip()
+            for prefix, step_id in LINE_STEPS:
+                if s.startswith(prefix):
+                    self.status(step_id)
+                    return
+        except Exception:  # noqa: BLE001
+            pass
+
     def checks_passed(self):
         self.checked.set()
-        self._emit('status', {'state': 'waiting', 'kind': self.kind, 'text': 'Waiting for the goggles...'})
+        self.status('looking')
 
     def stats(self, line, stats):
         if stats:
@@ -111,8 +167,7 @@ class Events:
 
     def picture(self, capture, encoder, fps, stats):
         self._emit('picture', picture_payload(capture, encoder, fps, stats))
-        self._emit('status', {'state': 'picture', 'kind': self.kind,
-                              'text': 'The goggles are showing your screen.'})
+        self.status('confirmed')
 
     def goggles_log(self, line):
         self._emit('goggles_log', {'line': str(line)})
@@ -147,6 +202,15 @@ class Session(js.Session):
 
     _emit = emit
 
+    def emit_idle(self, name, payload):
+        """Emit only while no session runs or stops (Home's device check, U3); True when emitted. Under the session
+        lock, so a Start that begins meanwhile sends its 'starting' after this event, never before it."""
+        with self._lock:
+            if self._thread is not None:
+                return False
+            self._emit(name, payload)
+            return True
+
     # -- the contract ---------------------------------------------------------------------------------------
     def busy(self):
         with self._lock:
@@ -165,8 +229,8 @@ class Session(js.Session):
             self.last_options = list(opts)
             th = threading.Thread(target=self._worker, args=(kind, opts, events), name='ggl-session', daemon=True)
             self._thread, self._kind, self._events, self._stop_evt, self._end = th, kind, events, None, None
+            events.status('starting')   # before the thread runs: its first step ('looking') always comes after this
             th.start()
-        self._emit('status', {'state': 'starting', 'kind': kind, 'text': STARTING_TEXT})
         done = threading.Event()
         threading.Thread(target=lambda: (th.join(), done.set()), daemon=True).start()
         waited = 0.0
@@ -212,11 +276,17 @@ class Session(js.Session):
 
     def _stop(self, th, kind, reason):
         self.stops += 1
-        self._emit('status', {'state': 'stopping', 'kind': kind, 'text': STOPPING_TEXT})
+        ev = self._events
+        if ev is not None:
+            ev.status('request')                        # U4 stop step 1
+        else:
+            self._emit('status', {'state': 'stopping', 'kind': kind, 'text': STOPPING_TEXT})
         begin = getattr(self._core, 'begin_stop', None)
         if begin is not None:
             self._call(begin)                           # 0. no new round, no adb query after a lost connection
         self._call(self._core.request_stop)             # 1. dead-man stop request (only while ours runs)
+        if ev is not None:
+            ev.status('receiver')                       # U4 stop step 2; 'bridge stopped' in the log = step 3
         if th.is_alive():
             self._call(self._core.interrupt, th)        # 2. = console Ctrl+C
         th.join(self._join_s)                           # 3. the launcher's own finally: stop_once, web360_stop
@@ -264,6 +334,37 @@ class Session(js.Session):
 
 # -- the real core: the launcher in this process ------------------------------------------------------------
 
+class LineTap:
+    """The session's run-log file with a reader: every write goes to the file unchanged (its errors too); each
+    complete line also goes to on_line, which never breaks a write."""
+
+    def __init__(self, fh, on_line):
+        self.fh, self.on_line = fh, on_line
+        self._buf = ''
+        self._lock = threading.Lock()
+
+    def write(self, s):
+        n = self.fh.write(s)
+        try:
+            with self._lock:
+                *lines, rest = (self._buf + str(s)).split('\n')
+                self._buf = rest[-TAP_BUF:]
+            for ln in lines:
+                self.on_line(ln)
+        except Exception:  # noqa: BLE001
+            pass
+        return n
+
+    def flush(self):
+        return self.fh.flush()
+
+    def close(self):
+        return self.fh.close()
+
+    def __getattr__(self, name):
+        return getattr(self.fh, name)
+
+
 def _flush():
     """A Python call and a loop: CPython raises a pending async exception at these points."""
     for _ in range(3):
@@ -288,6 +389,7 @@ class WindowHooks:
         self.core, self.sl, self.events = core, launcher, events
 
     def instance_guard(self, argv):
+        self.core._tap_log(self.events)  # main()'s start_log() ran just before: its milestone lines become steps
         self.events.checks_passed()
         if self.core.guard is None:
             self.core.guard = self.sl.take_instance_guard(argv)
@@ -297,6 +399,7 @@ class WindowHooks:
         core = self.core
         core.args, core.adb, core.deploy, core._ep = args, adb, deploy, eyepiece_pc
         core._chain(args, self.events)
+        self.events.status('service')    # stream_rounds begins with reach_service_mode
         with core._plock:
             core.phase = 'stream'
         try:
@@ -393,6 +496,24 @@ class LauncherCore:
             except Exception:  # noqa: BLE001 - the indicator never breaks the stream
                 pass
             time.sleep(POSE_EVERY_S if every_s is None else every_s)
+
+    def _tap_log(self, events):
+        """U4: the session's run log (main() opened it with start_log() just before the instance guard) gets a
+        LineTap, so the launcher's own milestone lines (say() through the Tee, log_only(), the stop's lines) become
+        status steps. Nothing in the launcher changes; _close_log closes the tap with the log. No log = no tap."""
+        try:
+            log = getattr(self.launcher(), 'LOG', None)
+            fh = log.get('fh') if isinstance(log, dict) else None
+            if fh is None or isinstance(fh, LineTap):
+                return None
+            tap = LineTap(fh, events.line)
+            log['fh'] = tap
+            for s in (sys.stdout, sys.stderr):
+                if getattr(s, 'fh', None) is fh:
+                    s.fh = tap
+            return tap
+        except Exception:  # noqa: BLE001 - steps are a display; the session goes on without them
+            return None
 
     def _close_log(self, streams):
         """Section 12 item 5: one log per session. The launcher's start_log() opens a run log and wraps sys.stdout /
