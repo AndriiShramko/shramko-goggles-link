@@ -224,13 +224,13 @@ def test_youtube_page_ad_wait_fullscreen_latency_keys_recentre(stand):
             assert st['cursor'] == 'none' and not st['bar'], st
             _fullscreen_asked(c, st, lines, 'movie_player')
             print('session full-screen check', s.fs, s.fs_check)
-            if s.fs:            # the user leaves full screen: one line, not reopened; V reopens it
+            if s.fs:            # the user leaves full screen: one line, not reopened; B reopens it
                 c.evaluate('document.exitFullscreen(),1')
                 assert _wait(lambda: session.FS_LEFT_LINE in lines, 3), lines
                 time.sleep(1.5)
                 assert not c.evaluate('!!document.fullscreenElement') and lines.count(session.FS_LEFT_LINE) == 1
-                assert s.status_line().endswith('| V full screen')
-                _key(c, 'KeyV')
+                assert s.status_line().endswith('| B full screen')
+                _key(c, 'KeyB')
                 assert _wait(lambda: 'web360: full screen on' in lines, 8), lines
                 assert c.evaluate('!!document.fullscreenElement')
             # pose -> drawn frame, rate cap
@@ -433,12 +433,12 @@ def _grab_screen(path, step=2):
     return w, h, pointer
 
 
-# Our keys (session.KEYS: Z X G R V) as a site's own key handler would test them.
+# Our keys (session.KEYS: Z X G R B) as a site's own key handler would test them.
 KEY_PATTERNS = {
-    'code': r'["\']Key[ZXGRV]["\']',
-    'key': r'\bkey\s*===?\s*["\'][zxgrvZXGRV]["\']',
-    'keyCode': r'\b(?:keyCode|which)\s*===?\s*(?:90|88|71|82|86)\b',
-    'case': r'\bcase\s+(?:90|88|71|82|86)\s*:',
+    'code': r'["\']Key[ZXGRVB]["\']',
+    'key': r'\bkey\s*===?\s*["\'][zxgrvbZXGRVB]["\']',
+    'keyCode': r'\b(?:keyCode|which)\s*===?\s*(?:90|88|71|82|86|66)\b',
+    'case': r'\bcase\s+(?:90|88|71|82|86|66)\s*:',
 }
 
 
@@ -515,13 +515,13 @@ def _live_run(name, url, profile, stamp):
             path = os.path.join(_root(), 'session-%s-%s.png' % (name, stamp))
             res['screen'] = _grab_screen(path)
             res['png'] = path
-            if s.fs:                                          # the user leaves full screen: not fought; V reopens
+            if s.fs:                                          # the user leaves full screen: not fought; B reopens
                 c.evaluate('document.exitFullscreen(),1')
                 ok = _wait(lambda: session.FS_LEFT_LINE in lines, 3)
                 time.sleep(2.0)
                 res['esc'] = {'line': ok, 'reopened_by_itself': c.evaluate('!!document.fullscreenElement')}
-                _key(c, 'KeyV')
-                res['esc']['v_reopens'] = _wait(lambda: 'web360: full screen on' in lines, 8)
+                _key(c, 'KeyB')
+                res['esc']['b_reopens'] = _wait(lambda: 'web360: full screen on' in lines, 8)
             res['keys'] = _scan_keys(c)
         finally:
             if c:

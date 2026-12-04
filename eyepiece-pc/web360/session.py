@@ -13,8 +13,8 @@ the goggles. One thread does everything that talks to the page (CDP is not share
 Navigation and reload (Page.frameNavigated, navigatedWithinDocument with a new URL) go back to search. The window
 closed (the page connection dies and no page is left) ends the session. Keys in the browser window (ours, captured
 before the site sees them, ignored while typing in a text field): Z narrower, X wider, G 1:1 with the goggles,
-R recentre yaw, V full screen again. The user leaving full screen (Esc) is not fought: one line, and full screen
-comes back only on the next video or with V. Every wait has a deadline.
+R recentre yaw, B full screen again. The user leaving full screen (Esc) is not fought: one line, and full screen
+comes back only on the next video or with B. Every wait has a deadline.
 
 Pose to drawn frame: the page records when the frame after the one that used a pose starts (requestAnimationFrame);
 the time from our send (page clock, offset measured each poll) to it is the `draw` number of the status line.
@@ -40,12 +40,12 @@ CALM_HZ = 59.0
 QUALITY_RETRY_S = 30.0
 START_URLS = {'deovr': 'https://deovr.com/', 'youtube': 'https://www.youtube.com/'}
 # Not used by either site (checked: tests/test_web360_session.py live scan of the sites' scripts, plan Status):
-KEYS = {'KeyZ': 'narrow', 'KeyX': 'wide', 'KeyG': 'one', 'KeyR': 'recentre', 'KeyV': 'fullscreen'}
+KEYS = {'KeyZ': 'narrow', 'KeyX': 'wide', 'KeyG': 'one', 'KeyR': 'recentre', 'KeyB': 'fullscreen'}
 AD_LINE = 'web360: advertisement, waiting'
 CONSENT_LINE = 'web360: the site asks about cookies; answer it in the browser window, then the 360 video goes on'
 PLAY_LINE = 'web360: press play'
-FS_LEFT_LINE = 'web360: full screen closed; it stays off for this video (V in the browser: full screen again)'
-KEYS_LINE = 'keys in the browser: Z narrower, X wider, G 1:1, R centre, V full screen'
+FS_LEFT_LINE = 'web360: full screen closed; it stays off for this video (B in the browser: full screen again)'
+KEYS_LINE = 'keys in the browser: Z narrower, X wider, G 1:1, R centre, B full screen'
 IDLE_S = 3.0        # without mouse input: the pointer is hidden over the full-screen player
 
 # The session's page script (before the site's own): drawn-frame log, our keys, every media element that plays
@@ -297,7 +297,7 @@ class Web360Session:
                         said.add(wait)
                 elif self.state == 'search' and info.get('site'):
                     said.clear()
-                    self._engage()
+                    self._engage(info.get('site'))
                     next_status = time.monotonic() + self.status_every
                 elif self.state == 'track' and info.get('site') != self.site and not info.get('error'):
                     self._disengage()
@@ -338,8 +338,18 @@ class Web360Session:
 
     # ---- engage / disengage ----
 
-    def _engage(self):
+    def _engage(self, site=None):
         try:
+            url = self.cdp.evaluate('location.href', timeout=3.0)
+            declined = _same_page(url, self._fs_declined)
+            if not declined:
+                self._fs_declined = None
+            self.fs = False
+            if site == 'deovr' and not declined:
+                # full screen first: a stable layout (the canvas is the screen, the page cannot scroll) for the view
+                # wheel and the direct hook's self-check (live 2026-12-04: the bar and the canvas moved while loading)
+                self.site = site
+                self.fs = self._fullscreen()
             a, notice, info = sites.open_adapter(self.cdp, direct=self.direct)
         except cdp_ws.CDPError as e:
             self.say('web360: the player is not ready (%s); trying again' % str(e)[:120])
@@ -347,6 +357,7 @@ class Web360Session:
         if a is None:
             return
         self.adapter, self.site = a, info['site']
+        self.engage_info = info         # detect + DeoVR self-check result, for the log and the tests
         if notice:
             self.say('web360: ' + notice)
         try:
@@ -354,11 +365,10 @@ class Web360Session:
                 self.quality = sites.deovr_quality_top(self.cdp, proof.canvas_rect(self.cdp)) or ''
             else:
                 self._youtube_quality()
-            url = self.cdp.evaluate('location.href', timeout=3.0)
-            declined = _same_page(url, self._fs_declined)
-            if not declined:
-                self._fs_declined = None
-            self.fs = False if declined else self._fullscreen()
+            if self.site == 'youtube' and not declined:
+                self.fs = self._fullscreen()
+            elif self.site == 'deovr' and not declined:
+                self.fs = self._fs_state_ok()
             self._apply_view(quiet=True)
             self._park_pointer()
         except cdp_ws.CDPError as e:
@@ -373,8 +383,8 @@ class Web360Session:
         self._last_pose = None
         self.draw_ms.clear()
         self.state = 'track'
-        fs = ('' if self.fs else '; full screen off (V)' if declined
-              else "; full screen did not open: press V or the player's full-screen button")
+        fs = ('' if self.fs else '; full screen off (B)' if declined
+              else "; full screen did not open: press B or the player's full-screen button")
         self.say('web360: %s 360 player found; head tracking on (%s, view %d deg%s). %s'
                  % (self.site, self.quality or 'quality ?', round(self.view_shown), fs, KEYS_LINE))
 
@@ -423,6 +433,11 @@ class Web360Session:
             if self.fs_check.get('fs'):
                 return False             # full screen but the picture does not fill it: a second press would leave
         return False
+
+    def _fs_state_ok(self):
+        self.fs_check = dict(self.cdp.evaluate(sites.FS_STATE, timeout=3.0) or {}, gesture=(self.fs_check or {}).get(
+            'gesture'))
+        return bool(self.fs_check.get('ok'))
 
     def _park_pointer(self):
         """Our synthetic pointer goes to the middle of the picture and stays: the site hides its bar and pointer."""
@@ -517,7 +532,7 @@ class Web360Session:
         d = p95(list(self.draw_ms)[-600:])
         return ('web360: %s %s | view %.0f | yaw %d pitch %d | pose %d Hz | draw p95 %s%s'
                 % (self.site, self.quality or '?', self.view_shown or self.view, round(rel), round(p), round(hz),
-                   '%.0f ms' % d if d is not None else '-', '' if self.fs else ' | V full screen'))
+                   '%.0f ms' % d if d is not None else '-', '' if self.fs else ' | B full screen'))
 
     def _shutdown(self):
         with self._close_lock:

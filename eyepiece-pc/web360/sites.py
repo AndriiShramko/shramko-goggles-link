@@ -362,6 +362,8 @@ _ALL = ("var all=(root,acc=[])=>{for(const e of root.querySelectorAll('*')){acc.
 def _escape(cdp, rect):
     cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2,
                                           'y': rect['y'] + rect['h'] / 2 - 100})
+    if cdp.evaluate('!!document.fullscreenElement'):
+        return              # Escape would also leave full screen; the picked entry closes DeoVR's menu itself
     for t in ('keyDown', 'keyUp'):
         cdp.send('Input.dispatchKeyEvent', {'type': t, 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
 
@@ -427,14 +429,25 @@ def deovr_quality_top(cdp, rect):
 def deovr_fullscreen(cdp, rect, gesture=True):
     """The bar's full-screen button: the element's own `.click()` as a user gesture, or (gesture=False) a trusted
     mouse click on its place."""
+    if gesture and gesture_click(cdp, DEOVR_FS_BUTTON):
+        return True
     bar = deovr_bar(cdp, rect)
-    btn = _bar_button(bar, 'Fullscreen')
+    at = cdp.evaluate('(()=>{const b=%s;if(!b)return null;const r=b.getBoundingClientRect();'
+                      'return r.width?{x:r.x+r.width/2,y:r.y+r.height/2}:null})()' % DEOVR_FS_BUTTON)
+    btn = at or _bar_button(bar, 'Fullscreen')
     if not btn:
         return False
     if gesture:
         return gesture_click(cdp, DEEP_AT % (btn['x'], btn['y']))
     click(cdp, btn['x'], btn['y'])
     return True
+
+
+# The full-screen button by its title (deovr.com 2026-12-04: title "Enter Fullscreen", icon name "fullscreen"; the
+# rects of the bar move while the player loads, so the element is found by name, not by place).
+DEOVR_FS_BUTTON = ('(()=>{' + _ALL + "return all(document).find(e=>e.tagName==='BUTTON'&&!/exit/i.test((e.getAttribute("
+                   "'aria-label')||'')+(e.title||''))&&(/full\\s*screen/i.test((e.getAttribute('aria-label')||'')+' '+"
+                   "(e.title||''))||e.querySelector('svg[name=fullscreen]')))||null})()")
 
 
 # ---- choice ----
