@@ -273,6 +273,9 @@ class Web360Session:
         if self.browser.left_ended:
             self.say('web360: ended %d browser process(es) of ours left by an earlier run that was killed'
                      % self.browser.left_ended)
+        if self.browser.profile_note:
+            self.say('web360: could not mark the last browser exit clean (%s); Chrome may offer to restore pages, '
+                     'close that box with its X.' % self.browser.profile_note)
         self._connect()
         self.cdp.send('Page.navigate', {'url': self.url}, timeout=10.0)
         self._focus_page()

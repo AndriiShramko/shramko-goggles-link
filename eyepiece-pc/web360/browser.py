@@ -5,6 +5,7 @@ The debugging port is chosen by the browser itself (`--remote-debugging-port=0`)
 browser profile and never kill a process we did not start: "ours" means started by us, or carrying our
 profile folder in its command line.
 """
+import json
 import os
 import re
 import shutil
@@ -99,6 +100,49 @@ def end_left_behind(profile_dir, wait=5.0):
     return len(left)
 
 
+# Fix D8 (live 21c): a session whose browser the dead-man step ended by a kill leaves the profile marked "crashed";
+# every later start then showed "Restore pages? Chrome didn't shut down correctly" over the 360 picture. Two layers,
+# both only on OUR profile folder: the profile's last exit is marked clean before the launch (Chromium reads
+# `profile.exit_type` from `<profile>/Default/Preferences`; the same file and key in Chrome and Edge), and the
+# Chromium switch that hides the crash-restore bubble is on the command line (a browser that does not know a
+# switch ignores it).
+HIDE_RESTORE_SWITCH = '--hide-crash-restore-bubble'
+
+
+def mark_clean_exit(profile_dir):
+    """Mark the last exit of OUR profile clean (`profile.exit_type` "Normal", `profile.exited_cleanly` true), atomic.
+    Returns None when done or nothing to do (no Preferences yet: a fresh profile has no bubble); a short reason when
+    the file could not be read or written (cut, not JSON, locked): the launch goes on anyway."""
+    path = os.path.join(profile_dir, 'Default', 'Preferences')
+    try:
+        with open(path, encoding='utf-8') as f:
+            prefs = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        return '%s: %s' % (type(e).__name__, str(e)[:80])
+    if not isinstance(prefs, dict):
+        return 'not a JSON object'
+    prof = prefs.get('profile')
+    if not isinstance(prof, dict):
+        prof = prefs['profile'] = {}
+    if prof.get('exit_type') == 'Normal' and prof.get('exited_cleanly') is True:
+        return None
+    prof['exit_type'], prof['exited_cleanly'] = 'Normal', True
+    tmp = path + '.ggl-tmp'
+    try:
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(prefs, f, separators=(',', ':'))
+        os.replace(tmp, path)
+    except OSError as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return '%s: %s' % (type(e).__name__, str(e)[:80])
+    return None
+
+
 class Browser:
     """One browser process tree of ours. Use `Browser.launch(...)`; `close()` is safe to call twice."""
 
@@ -107,6 +151,7 @@ class Browser:
         self._own_profile = own_profile
         self.closed = False
         self.left_ended = 0     # processes of an earlier killed run ended before this launch
+        self.profile_note = None    # why the profile's last exit could not be marked clean (D8), else None
 
     @classmethod
     def launch(cls, profile_dir, url='about:blank', headless=False, exe=None, window_size=None,
@@ -123,8 +168,9 @@ class Browser:
         port_file = os.path.join(profile_dir, 'DevToolsActivePort')
         if os.path.exists(port_file):
             os.remove(port_file)
+        profile_note = mark_clean_exit(profile_dir)     # after end_left_behind: nothing of ours writes it now
         args = [exe, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
-                '--user-data-dir=' + profile_dir, '--no-first-run', '--no-default-browser-check',
+                '--user-data-dir=' + profile_dir, HIDE_RESTORE_SWITCH, '--no-first-run', '--no-default-browser-check',
                 '--autoplay-policy=no-user-gesture-required', '--disable-backgrounding-occluded-windows',
                 '--disable-renderer-backgrounding', '--disable-background-timer-throttling']
         if headless:
@@ -137,6 +183,7 @@ class Browser:
                                 stderr=subprocess.DEVNULL, creationflags=_NOWINDOW if headless else 0)
         b = cls(proc, profile_dir, None, exe, False)
         b.left_ended = left
+        b.profile_note = profile_note
         try:
             b.port = b._wait_port(port_file, start_timeout, stop)
         except BaseException:

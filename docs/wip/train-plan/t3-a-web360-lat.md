@@ -508,6 +508,23 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   directly and broke 14 tests whose fake `deadman` module lacks it; the lookup fixed it (missing = no gate).
   Without `--web360`: STOPPING is never set, each gate is one dict lookup + one `Event.is_set`; same calls to the
   goggles, same order and timing. Not confirmed on goggles; m1 on hardware needs a replug inside the 4.5 s window.
+- [x] Fix D8 of live 21c (brief `review-21/brief21-fix-d8d9.md`, start head `ff7be79`): Chrome's "Restore pages?"
+  box after a kill-ended session. Chosen: two layers in `web360/browser.py`, both only on OUR profile folder:
+  `mark_clean_exit()` sets `profile.exit_type` "Normal" + `profile.exited_cleanly` true in
+  `<profile>/Default/Preferences` before the launch (after `end_left_behind`, atomic temp + replace, other keys
+  kept), and `--hide-crash-restore-bubble` on the command line. Why: the box comes from that Preferences key
+  (Chromium code, the same in Chrome and Edge), so marking it works without the switch; the switch covers a write
+  that failed. Not chosen: a CDP `Browser.close` in the dead-man step (it adds a wait to dead-man's 4.5 s deadline
+  and touches the dead-man path; the brief forbids changes there). Missing Preferences = fresh profile, nothing
+  written; cut / not JSON / not an object / locked: file left as it was, the launch goes on, one session line
+  "could not mark the last browser exit clean (<reason>); Chrome may offer to restore pages, close that box with
+  its X." Edge: the kill leaves the same `exit_type` "Crashed" and the start gets the same fix (test below runs on
+  Edge too); whether Edge also honours the switch is not checked (the Preferences mark alone suffices).
+  Tests `tests/test_web360_fixd8_restore_bubble.py`: 7 passed (real headless Chrome 158 and Edge, temp profiles:
+  launch, wait for `exit_type` "Crashed", `end_now()` kill, launch again: at process creation Preferences say
+  Normal / exited cleanly and the switch is in the command line; 4 bad-Preferences cases with the fake browser; one
+  merge-keeps-keys). NEG on `ff7be79` (browser.py + session.py): all fail; the kill test alone fails at the
+  `exit_type == 'Normal'` assert (line 96, Preferences still "Crashed"). Not confirmed on goggles.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64
@@ -574,6 +591,11 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
   then "the monitor ... is back", "exit after" <= 4.5 s; the goggles' watchdog state is not `done` (the stop came
   from our request, not from its own clean-up).
 - A plain run without `--web360`, window close: stop line, then "exit after" well under 1 s, as in 1.4.0.
+
+## For the live run (fix D8, D9)
+- D8: first a `--web360` session ended by a title-bar close (dead-man kill), then a second `--web360` session: no
+  "Restore pages? Chrome didn't shut down correctly" box in any frame of the second (desktop snapshots and the
+  eyepiece), and no "could not mark the last browser exit clean" line in its log.
 
 ## Not verified
 - Hops other than #4, #6, #9-#11 (G8): not run (RULE 2); NVENC A here: baseline had no numbers at this rework.
