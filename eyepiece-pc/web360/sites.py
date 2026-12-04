@@ -81,7 +81,7 @@ DETECT = r"""(()=>{const fs=!!document.fullscreenElement,mp=document.getElementB
 # The page's full-screen state, checked two ways: the page says so AND the biggest canvas is as large as the screen.
 FS_STATE = r"""(()=>{const c=[...document.querySelectorAll('canvas')].sort((a,b)=>b.width*b.height-a.width*a.height)[0];
  const r=c?c.getBoundingClientRect():{width:0,height:0};const f=document.fullscreenElement;
- return {fs:!!f,el:f?(f.id||f.tagName):null,cw:Math.round(r.width),ch:Math.round(r.height),sw:screen.width,sh:screen.height,
+ return {fs:!!f,el:f?(f.id||f.tagName):null,focus:document.hasFocus(),vis:document.visibilityState,cw:Math.round(r.width),ch:Math.round(r.height),sw:screen.width,sh:screen.height,
   ok:!!f&&Math.abs(r.width-screen.width)<=2&&Math.abs(r.height-screen.height)<=2}})()"""
 
 # The deepest element at a point (through shadow roots), its button if it is inside one.

@@ -414,6 +414,12 @@ class Web360Session:
         self.fs_check = self.cdp.evaluate(sites.FS_STATE, timeout=3.0)
         if self.fs_check and self.fs_check['ok']:
             return True
+        try:
+            # live 2026-12-04: the only full screen that opened came after the window had got the focus by a click;
+            # not verified that this call is enough (Windows may refuse a background process the foreground)
+            self.cdp.send('Page.bringToFront', timeout=3.0)
+        except cdp_ws.CDPError:
+            pass
         for gesture in (True, False):
             rect = proof.canvas_rect(self.cdp)
             self.cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2,
