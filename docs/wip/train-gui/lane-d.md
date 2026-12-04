@@ -65,6 +65,21 @@ thread joined with a cap, at most once per 30 min per process.
   2026-12-01..04 because the lines were last rewritten then). Spec block added. `tests/test_gui_community.py` +
   `test_gui_sim.py`: 54 passed; ruff clean; `node --check` of both screens' scripts OK. Found by the TTL test: a
   self-deadlock (`_show` under the lock), fixed.
-- [ ] Stage 3: spec block, tests_gui + ruff, NEG
+- [x] Stage 3: `tests/test_gui_*.py` 322 passed (34 s); ruff clean on gui/, tools/community, touched tests. NEG on
+  e6541c8: all lane D files -> `NEG OK` (collection fails: no gui.sim); only host/manifest/shell/icons/spec -> `NEG OK`
+  (4 failed, 50 passed: wiring, nav icons, spec block).
+- Not verified: nothing rendered (no window by task rules), so the look, the photo, initials, badges and the
+  `screen`-event load are read, not seen; no real GET (the `update-feed` branch and its `community.json` are lane E's,
+  until then every start falls back to the cache / snapshot); the GitHub links (Discussions, the `level: 20$-chat`
+  label, `issues/new/choose`) are taken from CONTRIBUTING.md, not opened.
+- Requests to the lead: (1) lead/lane-A files touched for the wiring: `gui/host.py` build() + `.webp`, pins in
+  `tests/test_gui_contract.py`, `test_gui_ui_rules.py` (nav main = 6), `test_gui_host.py` (10 screens). (2) Before the
+  1.6.0 build run `tools/community/build_feed.py --check` (exit 1 = rebuild the snapshot after CONTRIBUTORS.md moved).
+  (3) A first-run pytest of this lane deadlocked on the bug fixed in stage 2 and still hangs (background task
+  `bzde79eld`, venv313 python running tests/test_gui_community.py); left alive by the never-kill rule.
 
 ## Cost notes
+- Lane D (04.12): most turns went to reading the contract surface (jsapi, host, shell, rules tests, lane A notes) and
+  one hung pytest (a self-deadlock, found only because the run had no timeout). Cheaper: always run new tests with
+  `timeout N ... -o faulthandler_timeout=20` from the first run; a ready list of "files that pin the screen count /
+  nav / namespaces" in lane-a.md would have saved two test rounds.
