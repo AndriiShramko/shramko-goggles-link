@@ -145,14 +145,14 @@ class HomeApi(js.HomeApi):
         self._session, self._bus = session, bus
         self._base = [str(a) for a in base_options]
         self._version = version
-        self.devices = None           # host.build: the DeviceWatch, whose last listing says what is on USB
+        self._devices = None          # host.build: the DeviceWatch (private: pywebview exposes public attributes)
 
     def start(self, opts):
         try:
             options = start_options(opts, self._base)
         except ValueError as e:
             return js.fail('invalid', str(e))
-        if (getattr(self.devices, 'seen', None) or {}).get('path') == 'bridge':
+        if (getattr(self._devices, 'seen', None) or {}).get('path') == 'bridge':
             # U5: Home's Start never runs the Goggles 3 session for a Goggles 2 / Integra; the window opens the
             # Goggles screen (its own Start behind the risk box, start_bridge(risk_ack)). Nothing is started here.
             return dict(js.fail('bridge', BRIDGE_HINT), screen=BRIDGE_SCREEN)

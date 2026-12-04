@@ -81,19 +81,19 @@ class Watch:
 def test_home_start_does_not_run_the_goggles3_session_for_a_bridge_device():
     s = FakeSession()
     api = home.HomeApi(s, host.Bus())
-    api.devices = Watch({'state': 'ready', 'path': 'bridge'})
+    api._devices = Watch({'state': 'ready', 'path': 'bridge'})
     r = api.start({})
     assert s.runs == []                                                         # nothing started, no service mode
     assert r['ok'] is False and r['error'] == {'code': 'bridge', 'text': HINT} and r['screen'] == 'goggles'
-    api.devices = Watch({'state': 'ready', 'device': 'DJI Goggles 3'})
+    api._devices = Watch({'state': 'ready', 'device': 'DJI Goggles 3'})
     assert api.start({})['ok'] and s.runs == [('picture', [])]                  # Goggles 3: unchanged
-    api.devices = None
+    api._devices = None
     assert api.start({})['ok'] and len(s.runs) == 2
 
 
 def test_build_gives_home_the_device_watch():
     program = host.build([], core=object())
-    assert program.desktop.home.devices is program.devices
+    assert program.desktop.home._devices is program.devices
 
 
 def test_console_refusal_of_a_bridge_device_says_virtual_flight():
