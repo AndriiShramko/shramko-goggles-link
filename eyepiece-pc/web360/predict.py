@@ -179,6 +179,7 @@ class Predict:
         self.ahead = HeadAhead()
         self.used = 0           # poses sent ahead
         self.raw = 0            # poses sent raw (off, first poses, stale)
+        self.resets = 0         # history restarted because the goggles time went back
 
     def update(self, chain_ms, missing, frame_ms=0.0, force=False):
         """New measured chain (control thread, each status tick). Says the horizon at the first call and whenever
@@ -212,7 +213,13 @@ class Predict:
         if t_dev_us is None:
             self.raw += 1
             return yaw, pitch, roll
-        self.ahead.push(int(t_dev_us), yaw, pitch, roll)
+        t = int(t_dev_us)
+        if self.ahead._t and t / 1e6 < self.ahead._t[-1]:
+            # goggles time went back (goggles restarted, reconnect): the history belongs to the old run; the
+            # push below would drop every new pose and the old lead would ride on each new raw pose
+            self.ahead.reset()
+            self.resets += 1
+        self.ahead.push(t, yaw, pitch, roll)
         if not self.on or (age_ms is not None and age_ms > STALE_MS) or len(self.ahead._t) < SPEED_N:
             self.raw += 1
             return yaw, pitch, roll

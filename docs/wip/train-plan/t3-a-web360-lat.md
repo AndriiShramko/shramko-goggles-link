@@ -226,6 +226,11 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   - [x] M1: DeoVR direct hook sets `Debugger.setSkipAllPauses` right after `Debugger.enable` (V8 still evaluates our
     conditional breakpoint) and resumes any `Debugger.paused` at once (`send_nowait` on the reader thread), one line
     at the first; listener removed at close. A1 + control + belt test pass; NEG on `4aa553b`: A1 fails.
+  - [x] M2: `Predict.pose` restarts the history when the goggles time goes back (`resets` counter); the next
+    SPEED_N-1 poses go raw (lead exactly 0), then a lead from the new run only. Gap > 100 ms already restarts
+    (`PosePredictor`), a reconnect is one of the two (seconds of real time pass), the first poses go raw, an equal
+    time is a duplicate (no reset). A2 + 2 tests + predict file: 17 passed; NEG on `4aa553b`: A2 and the clock test
+    fail (old lead on the raw pose).
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 
