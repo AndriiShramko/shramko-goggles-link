@@ -1171,6 +1171,10 @@ def restore_stock_ui(adb, log=print, warn=None):
             if _stock_ok(st):
                 log("      the goggles run their own dji_glasses again (nothing of ours loaded)")
                 return True
+            if SESSION.get('closed_tmp') and _nothing_visible(st) and _shell_blind(adb):
+                # m6 (round 2), closed-folder goggles only: the watchdog acted on its own meanwhile (the receiver
+                # ended) and enforcing is back, so this PC went blind in the middle of the wait: rule E decides
+                return _blind_verdict(adb, log, warn)
         _recovery(log, warn, f'The goggles did not bring their own screen program back (service '
                   f'{st["svc"] or "unknown"}, ours {len(st["ours"])}, theirs {len(st["stock"])}).')
     except Exception as e:  # noqa: BLE001 - runs in a finally
@@ -1224,6 +1228,11 @@ def restore_enforcing(adb, log=print, warn=None):
         return False
     SESSION['blocked'] = True
     log(f'SELinux report (nothing written): address={_hex(addr)} still reads permissive after the stop')
+    if SESSION.get('wd_pending'):
+        # m5 (round 2): the pre-guard window of closed-folder goggles; no watchdog ran in this session
+        _recovery(log, warn, 'SELinux: no watchdog was started in this session, so nothing sets it back before '
+                  'the goggles are switched off; the PC writes nothing.')
+        return False
     _recovery(log, warn, 'SELinux: the watchdog on the goggles did not set it back; the PC writes nothing.')
     return False
 
@@ -1467,7 +1476,9 @@ def tmp_mode_back(adb, log=print):
         out = adb.shell(f'chmod {mode} {TMP} 2>/dev/null; {TMP_PROBE}', timeout=10)
     except Exception as e:  # noqa: BLE001 - a report only
         out = str(e)
-    now = next((_octal_mode(m.group(1)) for m in map(_TMP_MODE_LINE.fullmatch, out.split('\n')) if m), None)
+    # m7 (round 2): lines stripped as in tmp_probe (a trailing blank or \r gave a false "could not be confirmed")
+    now = next((_octal_mode(m.group(1)) for m in (_TMP_MODE_LINE.fullmatch(ln.strip()) for ln in out.splitlines())
+                if m), None)
     if now == mode:
         SESSION['tmp_mode_owed'] = None
         log(f'      {TMP} has its own mode {mode} again')
@@ -1479,7 +1490,12 @@ def tmp_mode_back(adb, log=print):
 def _closed_watchdog_stop(adb, log=print, wait_s=WD_FINISH_S):
     """A2: the clean stop on closed-folder goggles. The watchdog writes its files before its SELinux step and
     the folder closes with it, so its state reads '' afterwards; the decisive check is the PC's read-only
-    devmem read at the session's address. True when it reads enforcing (or the watchdog reports 'blocked')."""
+    devmem read at the session's address. 'enforcing' when it reads enforcing, 'blocked' when the watchdog
+    reports its write did not read back, 'stale' when a 'watching' left no answer after WD_REACT_S (no living
+    watchdog), else 'busy': wait_s passed and SELinux does not read enforcing.
+    Round 2 (F1): no state ends the wait early while SELinux does not read enforcing. 'done', '' (the
+    uninstall kind removes its state file before its SELinux step) and anything else can come before the one
+    write that only the watchdog makes (rule A), and a WD_STOP then would cut it off half way."""
     addr = SESSION['selinux_addr']
 
     def wd_state():
@@ -1490,23 +1506,27 @@ def _closed_watchdog_stop(adb, log=print, wait_s=WD_FINISH_S):
         if addr is not None and _devmem_read(adb, addr, 32) == SELINUX_ENFORCING:
             log('      the watchdog on the goggles stopped the receiver and set their own state back '
                 '(SELinux reads enforcing)')
-            return True
+            return 'enforcing'
         st = wd_state()
         if st == 'blocked':
             log('      the watchdog on the goggles stopped the receiver; its SELinux write did not read back')
-            return True
-        if st not in ('watching', 'acting', 'done', '') or (st != 'acting' and i >= WD_REACT_S):
-            break
+            return 'blocked'
+        if st == 'watching' and i >= WD_REACT_S:
+            log('      the watchdog on the goggles did not answer the stop request; the PC goes on')
+            return 'stale'
         time.sleep(1)
-    log('      the watchdog on the goggles did not finish the stop; the PC goes on')
-    return False
+    log(f'      the watchdog on the goggles did not set SELinux back within {int(wait_s)} s; it is left running '
+        '(only it sets SELinux back, the PC never writes it)')
+    return 'busy'
 
 
 def _closed_stop(adb, log=print, warn=None):
     """stop_receiver on closed-folder goggles (A2). While permissive the PC sees everything, so it stops the
     bridge, brings the stock dji_glasses back and sets the folder's mode back first (the watchdog still
     guards meanwhile); then the watchdog's stop (vendor ro, SELinux) with the devmem read as the check.
-    When enforcing is back already (the watchdog acted on its own) the PC only reads, blind as in rule E."""
+    When enforcing is back already (the watchdog acted on its own) the PC only reads, blind as in rule E.
+    Returns False when the watchdog was left running (round 2, F1: SELinux did not read enforcing within
+    WD_FINISH_S and a living watchdog may still be about to write it; ending it would leave nobody), else True."""
     addr = SESSION['selinux_addr']
     seen = bool(SESSION['selinux_wrote'] and addr is not None
                 and _devmem_read(adb, addr, 32) == SELINUX_PERMISSIVE)
@@ -1516,14 +1536,15 @@ def _closed_stop(adb, log=print, warn=None):
             log('      bridge stopped')
         restore_stock_ui(adb, log=log, warn=warn)
         tmp_mode_back(adb, log=log)
-    if not SESSION.get('wd_pending'):
-        _closed_watchdog_stop(adb, log=log)
+    if not SESSION.get('wd_pending') and _closed_watchdog_stop(adb, log=log) == 'busy':
+        return False
     stop_watchdog(adb)
     if not seen:
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         if not report_bridge_left(adb, log=log, warn=warn):
             log('      bridge stopped')
         restore_stock_ui(adb, log=log, warn=warn)
+    return True
 
 
 def permissive_guarded(adb, log=print):
@@ -1671,9 +1692,9 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
     try:
         model_gate(adb)
         if restore_selinux and SESSION.get('closed_tmp'):
-            # fix-tmp-order A2: the folder closes to the PC with enforcing; the PC's checks come first
-            _closed_stop(adb, log=log, warn=warn)
-            finished = 'ended'
+            # fix-tmp-order A2: the folder closes to the PC with enforcing; the PC's checks come first.
+            # 'left' (round 2, F1): the watchdog was not ended because it may still owe the SELinux write
+            finished = 'ended' if _closed_stop(adb, log=log, warn=warn) else 'left'
         else:
             if restore_selinux:
                 stop_by_watchdog(adb, log=log)
@@ -1699,6 +1720,13 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
     return finished
 
 
+def _ours_left(adb, tmp_names):
+    """Read-only: which of /vendor/natartos, the given names in /data/local/tmp and the inject pid file exist."""
+    out = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*tmp_names, INJECT_PID[len(TMP) + 1:]])
+                    + ' 2>/dev/null')
+    return [w for w in out.split() if w.startswith(('/vendor/natartos', TMP))]
+
+
 def uninstall(adb, log=print):
     """--uninstall: model and /vendor checks (read-only), then the deploy guard (take_guard: an earlier
     watchdog finishes, this session's starts; permissive_guarded hands it the restore). Stop the bridge and
@@ -1716,6 +1744,7 @@ def uninstall(adb, log=print):
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
     wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
     first = take_guard(adb, sums['natartos_watchdog.sh'], log=log) == 'selinux_first'
+    tmp_left = []
     try:
         # fix-tmp-order: on closed-folder goggles the same order as deploy; the watchdog removes its own files
         ok = (permissive_first(adb, sums['natartos_watchdog.sh'], log=log, kind='uninstall') if first
@@ -1733,6 +1762,10 @@ def uninstall(adb, log=print):
             adb.shell('sync')
         finally:
             vendor_readonly(adb, log=log)
+        if first:
+            # F3 (round 2): this PC can list /data/local/tmp on closed-folder goggles only while SELinux is
+            # permissive, i.e. now, before the stop; afterwards ls there is refused and 2>/dev/null hides it
+            tmp_left = _ours_left(adb, [n for n in OUR_TMP_FILES if n not in wd_files])
     except BaseException:
         if not (first and not SESSION['selinux_wrote']):     # closed folder, nothing written (A3): nothing to stop
             stop_receiver(adb, log=log, stays_on=False)
@@ -1749,16 +1782,18 @@ def uninstall(adb, log=print):
         raise UninstallFailed('the receiver stop did not finish; the goggles need a power cycle')
     if first:
         # A2: the watchdog (WD_CLOSED=uninstall) removed its own files before its SELinux step; enforcing is
-        # back, so this PC cannot list that folder any more: the ls below checks /vendor only
-        log('      the watchdog removed its own files in /data/local/tmp before SELinux was set back; this PC '
-            'cannot list that folder while SELinux is enforcing (not checked)')
+        # back, so this PC cannot list that folder any more: the list read while permissive decides (F3)
+        if tmp_left:
+            raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(tmp_left))
+        log('      checked while SELinux was still permissive, right after the removal: /vendor/natartos and our '
+            'receiver files in /data/local/tmp are gone. Not checked: the watchdog\'s own files there (its log, '
+            'state and script); it removes them itself just before it sets SELinux back, and this PC cannot list '
+            'that folder once SELinux is enforcing')
     else:
         adb.shell(f'cd {TMP} && rm -f {" ".join(wd_files)}')
-    left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
-                     + ' 2>/dev/null')
-    left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
-    if left:
-        raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
+        left = _ours_left(adb, OUR_TMP_FILES)
+        if left:
+            raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
     log(STAYS_ON)
 

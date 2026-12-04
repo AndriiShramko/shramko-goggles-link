@@ -332,7 +332,9 @@ def test_watchdog_closed_writes_its_files_before_the_selinux_write(tmp_path):
     r = g.run(WD_CLOSED='deploy', WD_TMPMODE='771')
     assert r.returncode == 0, r.stderr
     assert g.writes() == [f'busybox devmem {H_BYTE} 8 0x01'] and g.read('sim/word').strip() == H_ENFORCING
-    assert g.read('sim/state_at_enforcing').strip() == 'done'
+    # round 2 (F1): 'acting' through the SELinux write, never 'done' before it, so WD_STOP (it waits while the
+    # state reads 'acting') cannot kill the script between the two
+    assert g.read('sim/state_at_enforcing').strip() == 'acting'
     at = g.read('sim/tmp_at_enforcing').split()
     assert not {'natartos_watchdog.pid', 'natartos_watchdog.stop', 'natartos_watchdog.alive'} & set(at)
     calls = g.calls()

@@ -230,14 +230,16 @@ act() {
     restore_tmpmode
     if [ -n "$CLOSED" ]; then
         # fix-tmp-order A2: once enforcing is back the root shell may not even stat this folder, so every
-        # write here comes before the SELinux step; the PC's decisive check is its own devmem read
+        # write here comes before the SELinux step; the PC's decisive check is its own devmem read.
+        # Round 2 (F1): the state file keeps 'acting' through the SELinux write (never 'done' before it), so
+        # the PC's WD_STOP, which waits while it reads 'acting', cannot kill this script before its write;
+        # under enforcing that read is refused and the wait ends by itself.
         rm -f "$STOPF" "$PIDF" "$ALIVEF"
         if [ "$CLOSED" = uninstall ] && [ "$end" = done ]; then
             log "$end: the goggles are back in their own state; SELinux next, this watchdog's files removed"
             rm -f "$STATEF" "$LOG" "$T/natartos_watchdog.sh"
             LOG=/dev/null
         else
-            echo $end > "$STATEF"
             log "$end: the goggles are back in their own state; SELinux next (this folder closes with it)"
         fi
         restore_selinux
