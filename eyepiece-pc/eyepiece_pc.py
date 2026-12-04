@@ -1701,6 +1701,11 @@ def session(args, ffmpeg, capture, encoder, fps):
     pan = None
     # stage L6: one rate for the grabber, the encoder's GOP/VBV, FreshQueue's age limit, EP_STREAM and the plan
     fps = capture_rate(args, capture, display, fps, args.on_stats)
+    # stage L5: under --web360 a later mode change (by anybody) restarts the capture once with the new size/rate
+    mode_watch = None
+    if getattr(args, 'web360', None) and capture == 'ddagrab' and getattr(display, 'name', ''):
+        from web360.display import ModeWatch
+        mode_watch = ModeWatch(lambda: display_mode(display))
     try:
         sock.sendall(ep.stream_msg(WIDTH, HEIGHT, fps))
         if args.headtrack:
@@ -1800,6 +1805,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                 counter = 'step_ups' if step_word == 'autotune step-up' else 'step_downs'
                 stats[counter] = stats.get(counter, 0) + 1
                 continue
+            if mode_watch is not None and mode_watch.changed():
+                args.on_stats('the monitor mode changed (now %dx%d at %d Hz), restarting the screen capture'
+                              % mode_watch.base)
+                result['reason'], result['err'] = 'restart', 'display mode changed'
+                break
             better = getattr(args, 'better_capture', None)
             if better is not None and better.ready.is_set():
                 args.on_stats('%s + %s works again (probe ok), restarting the pipeline with it' % better.found)
@@ -2157,6 +2167,60 @@ def web360_stop(args):
     link = getattr(args, 'web360_link', None)
     if link is not None:
         link.stop()
+    hold = getattr(args, 'web360_display_hold', None)
+    if hold is not None:
+        hold.restore()      # stage L5: exactly once (atexit and the console handler call the same)
+
+
+# web360 stage L5: the display mode for the 360 session (web360/display.py). Tests put a fake user32 here.
+DISPLAY_USER32 = None
+DISPLAY_STATE_PATH = None   # None = %LOCALAPPDATA%/ShramkoGogglesLink/web360-display.json
+_DISPLAY_STARTUP = []       # the left-over check runs once per process
+
+
+def _display_backend():
+    if DISPLAY_USER32 is None and sys.platform != 'win32':
+        return None
+    from web360.display import Win32Display
+    return Win32Display(DISPLAY_USER32)
+
+
+def display_startup(log=print):
+    """Any start (stream, web360 or not): a mode left by a killed 360 session comes back, one line. Never raises."""
+    if _DISPLAY_STARTUP:
+        return
+    _DISPLAY_STARTUP.append(True)
+    try:
+        backend = _display_backend()
+        if backend is not None:
+            from web360.display import restore_stale
+            restore_stale(backend, DISPLAY_STATE_PATH, say=log)
+    except Exception as e:  # noqa: BLE001 - the picture must start anyway
+        log('Display mode check skipped (%s).' % e)
+
+
+def web360_display_switch(args, log=print):
+    """Stage L5: `--web360` + `--web360-display auto` on a named monitor: switch once per program. True = switched
+    now (the caller reads the monitor list again)."""
+    if not getattr(args, 'web360', None) or getattr(args, 'web360_display', 'auto') != 'auto':
+        return False
+    if getattr(args, 'web360_display_hold', None) is not None:
+        return False        # a reconnect of the launcher: the mode is held already
+    name = getattr(getattr(args, 'display', None), 'name', '')
+    if not name:
+        return False
+    try:
+        backend = _display_backend()
+        if backend is None:
+            return False
+        from web360.display import DisplayHold
+        hold = DisplayHold(name, backend, say=log, path=DISPLAY_STATE_PATH,
+                           kernel32=getattr(args, 'display_kernel32', None))
+    except Exception as e:  # noqa: BLE001 - the picture goes on in the current mode
+        log('web360: the monitor mode stays (%s).' % e)
+        return False
+    args.web360_display_hold = hold
+    return hold.apply('auto')
 
 
 def run(args, log=print):
@@ -2167,6 +2231,7 @@ def run(args, log=print):
     if getattr(args, 'latprobe_dir', None) and getattr(args, 'recorder', None) is None:
         args.recorder = RunDirWriter(args.latprobe_dir, dict(latprobe=getattr(args, 'latprobe', 0),
                                                               fps=args.fps, mbit=args.mbit, source=args.source))
+    display_startup(log)    # stage L5: a mode left by a killed 360 session comes back first
     # web360: the browser opens at the first picture in the goggles (Web360Link), once per program
     web360_prepare(args, log)
     keep_web360 = False
@@ -2216,6 +2281,11 @@ def _run(args, log=print):
     analysis = _analysis(log)                       # one DXGI walk for the monitor and the plan
     # contract 9 / request 1: --monitor (or the primary monitor) picks the captured screen; unknown -> exit 2
     args.display = resolve_monitor(args, log, analysis=analysis)
+    # web360 stage L5: the monitor mode is switched BEFORE anything reads its size or rate (probes, capture rate,
+    # the browser's rectangle); after a switch the monitor list is read again
+    if web360_display_switch(args, log):
+        analysis = _analysis(log)
+        args.display = resolve_monitor(args, log, analysis=analysis)
     # web360: the browser window goes on the streamed monitor
     if getattr(args, 'web360', None):
         args.web360_monitor = web360_monitor_rect(args, analysis)
@@ -2464,6 +2534,10 @@ def parse_args(argv=None):
                         % (WEB360_VIEW_MIN, WEB360_VIEW_MAX, WEB360_VIEW_DEFAULT))
     p.add_argument('--web360-hook', choices=('on', 'off'), default='on', dest='web360_hook',
                    help='DeoVR: off = use the site\'s own gyroscope setting instead of setting the view directly')
+    p.add_argument('--web360-display', choices=('auto', 'keep'), default='auto', dest='web360_display',
+                   help='360 site: auto (default) = the streamed monitor runs 1920x1080 at 60 Hz or more during '
+                        'the session when it is slower than 60 Hz or larger than 2560x1440, and your mode comes '
+                        'back at the end; keep = never change the monitor mode')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     args = p.parse_args(argv)

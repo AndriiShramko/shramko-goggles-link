@@ -1,0 +1,365 @@
+"""web360 stage L5: the streamed monitor runs 1920x1080 at 60 Hz or more for a 360 session; the owner's mode always
+comes back.
+
+Why: at 3840x2160 30 Hz the browser draws with p95 49 ms (32 at 60 Hz) and a 4K picture costs a 33 MB copy per
+frame; a 1920x1080 desktop is the stream's own size (no resize, the smallest copy).
+
+Choice (lead chat 20, decisions 1-2): switch only when the refresh is below 60 Hz or the size is larger than
+2560x1440. Target: 1920x1080 at the highest refresh of 60 Hz or more; else the smallest size of at least 1920x1080
+with 60 Hz or more; else no switch, one line.
+
+Restore paths: `DisplayHold.restore()` (exactly once, whoever calls first): the sender's `web360_stop` (normal end,
+exception, Ctrl+C via the `finally` of `run`/`main`, the launcher's `finally`), `atexit`, and a console handler for
+the console close, log-off and shutdown events (no `atexit` runs there). A hard kill or a power loss: the mode is
+set with CDS_FULLSCREEN (not written to the registry: the documentation calls such a mode temporary, so a restart of
+Windows comes back in the registry mode); whether Windows also drops it when the process is killed is NOT promised
+by the documentation and must be proven by the lead's live `taskkill /F`. As the belt for that, a state file is
+written BEFORE the switch; `restore_stale()` at the next start puts the mode back if the monitor still shows the
+mode WE set and our old process is gone; a mode somebody else set meanwhile is left alone and the file dropped.
+
+Everything Windows-specific goes through a `user32` object, so tests use a fake one. The real one refuses to change
+a mode inside pytest (`PYTEST_CURRENT_TEST`): no test ever switches the owner's monitor.
+"""
+import json
+import os
+import sys
+import threading
+import time
+from collections import namedtuple
+
+ENUM_CURRENT = -1
+DM_BITSPERPEL, DM_PELSWIDTH, DM_PELSHEIGHT, DM_DISPLAYFREQUENCY = 0x40000, 0x80000, 0x100000, 0x400000
+DM_INTERLACED = 2
+CDS_FULLSCREEN = 0x4          # temporary: not written to the registry
+DISP_CHANGE_SUCCESSFUL = 0
+CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT = 2, 5, 6
+
+TARGET = (1920, 1080)         # the stream's size
+MIN_HZ = 60
+LARGEST_KEPT = (2560, 1440)   # a larger desktop is switched even at 60 Hz or more
+STATE_NAME = 'web360-display.json'
+
+Mode = namedtuple('Mode', 'width height hz bpp')
+
+
+def text(m):
+    return '%dx%d at %d Hz' % (m.width, m.height, m.hz)
+
+
+def state_path():
+    base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    return os.path.join(base, 'ShramkoGogglesLink', STATE_NAME)
+
+
+def needs_switch(cur):
+    return cur is not None and (cur.hz < MIN_HZ or cur.width > LARGEST_KEPT[0] or cur.height > LARGEST_KEPT[1])
+
+
+def choose(cur, modes):
+    """The mode to switch to, or None (no switch needed, or none offered). Decisions 1-2 of lead chat 20."""
+    if not needs_switch(cur):
+        return None
+    ok = [m for m in modes if m.hz >= MIN_HZ and m.width >= TARGET[0] and m.height >= TARGET[1]
+          and (not cur.bpp or not m.bpp or m.bpp == cur.bpp)]
+    exact = [m for m in ok if (m.width, m.height) == TARGET]
+    if exact:
+        pick = max(exact, key=lambda m: m.hz)
+    elif ok:
+        pick = min(ok, key=lambda m: (m.width * m.height, -m.hz))
+    else:
+        return None
+    return None if pick[:3] == cur[:3] else pick
+
+
+def _devmode_class():
+    import ctypes
+    from ctypes import wintypes as w
+
+    class DEVMODEW(ctypes.Structure):
+        _fields_ = ([('dmDeviceName', w.WCHAR * 32)] + [(n, w.WORD) for n in
+                    ('dmSpecVersion', 'dmDriverVersion', 'dmSize', 'dmDriverExtra')] +
+                    [('dmFields', w.DWORD), ('dmPositionX', w.LONG), ('dmPositionY', w.LONG),
+                     ('dmDisplayOrientation', w.DWORD), ('dmDisplayFixedOutput', w.DWORD)] +
+                    [(n, ctypes.c_short) for n in ('dmColor', 'dmDuplex', 'dmYResolution', 'dmTTOption',
+                                                   'dmCollate')] +
+                    [('dmFormName', w.WCHAR * 32), ('dmLogPixels', w.WORD)] +
+                    [(n, w.DWORD) for n in ('dmBitsPerPel', 'dmPelsWidth', 'dmPelsHeight', 'dmDisplayFlags',
+                                            'dmDisplayFrequency', 'dmICMMethod', 'dmICMIntent', 'dmMediaType',
+                                            'dmDitherType', 'dmReserved1', 'dmReserved2', 'dmPanningWidth',
+                                            'dmPanningHeight')])
+    return DEVMODEW
+
+
+class Win32Display:
+    """Read and set the mode of one GDI monitor (`\\\\.\\DISPLAY1`). `user32` None = the real one (Windows)."""
+
+    def __init__(self, user32=None):
+        import ctypes
+        self.real = user32 is None
+        self.user32 = ctypes.windll.user32 if user32 is None else user32
+        self.DEVMODEW = _devmode_class()
+
+    def _dm(self):
+        import ctypes
+        dm = self.DEVMODEW()
+        dm.dmSize = ctypes.sizeof(self.DEVMODEW)
+        return dm
+
+    def _read(self, name, i):
+        import ctypes
+        dm = self._dm()
+        if not self.user32.EnumDisplaySettingsW(str(name), i, ctypes.byref(dm)):
+            return None
+        if dm.dmDisplayFlags & DM_INTERLACED:
+            return False
+        hz = int(dm.dmDisplayFrequency)
+        return Mode(int(dm.dmPelsWidth), int(dm.dmPelsHeight), hz if hz > 1 else 0, int(dm.dmBitsPerPel))
+
+    def current(self, name):
+        m = self._read(name, ENUM_CURRENT)
+        return m or None
+
+    def modes(self, name):
+        out, i = [], 0
+        while i < 4096:
+            m = self._read(name, i)
+            if m is None:
+                break
+            if m and m not in out:
+                out.append(m)
+            i += 1
+        return out
+
+    def _guard(self):
+        if self.real and os.environ.get('PYTEST_CURRENT_TEST'):
+            raise RuntimeError('tests never change the real display mode')
+
+    def set(self, name, mode):
+        import ctypes
+        self._guard()
+        dm = self._dm()
+        dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency = mode.width, mode.height, mode.hz
+        dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY
+        if mode.bpp:
+            dm.dmBitsPerPel = mode.bpp
+            dm.dmFields |= DM_BITSPERPEL
+        return int(self.user32.ChangeDisplaySettingsExW(str(name), ctypes.byref(dm), None, CDS_FULLSCREEN, None))
+
+    def reset(self, name):
+        """Back to the registry mode of this monitor (what Windows itself would come back to)."""
+        self._guard()
+        return int(self.user32.ChangeDisplaySettingsExW(str(name), None, None, 0, None))
+
+
+def pid_alive(pid, kernel32=None):
+    """True when process `pid` still runs (Windows: OpenProcess + GetExitCodeProcess; else os.kill 0)."""
+    if not pid:
+        return False
+    if sys.platform != 'win32' and kernel32 is None:
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k = kernel32 or ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, int(pid))      # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    try:
+        code = ctypes.c_ulong(0)
+        return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+    finally:
+        k.CloseHandle(h)
+
+
+def _write_state(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def _drop_state(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _put_back(backend, name, before):
+    """Registry mode first; if that is not the mode before the session, the mode before itself."""
+    backend.reset(name)
+    now = backend.current(name)
+    if before is not None and (now is None or now[:3] != before[:3]):
+        backend.set(name, before)
+        now = backend.current(name)
+    return now
+
+
+def restore_stale(backend, path=None, say=print, alive=None, pid=None):
+    """At any start: a state file left by a killed session. True when the mode was put back."""
+    path = path or state_path()
+    alive = alive or pid_alive
+    if not os.path.exists(path):
+        return False
+    try:
+        with open(path, encoding='utf-8') as f:
+            st = json.load(f)
+        name, ours, before = st['monitor'], Mode(*st['set']), Mode(*st['before'])
+        old_pid = int(st.get('pid') or 0)
+    except Exception:  # noqa: BLE001 - a broken file is dropped, nothing is changed
+        _drop_state(path)
+        return False
+    if old_pid and old_pid != (pid or os.getpid()) and alive(old_pid):
+        return False            # that session still runs and restores by itself
+    try:
+        cur = backend.current(name)
+        if cur is None or cur[:3] != ours[:3]:
+            return False        # somebody else set a mode meanwhile: left alone
+        now = _put_back(backend, name, before)
+        say('The monitor %s was left at %s by an earlier 360 session that did not end normally; it is back at %s '
+            'now.' % (name, text(ours), text(now) if now else text(before)))
+        return True
+    except Exception as e:  # noqa: BLE001 - the start must go on
+        say('The monitor %s may still be at %s from an earlier 360 session (%s).' % (name, text(ours), e))
+        return False
+    finally:
+        _drop_state(path)
+
+
+class DisplayHold:
+    """One switch per program and exactly one restore, from whichever exit path comes first."""
+
+    def __init__(self, name, backend, say=print, path=None, kernel32=None, clock=time.time):
+        self.name, self.backend, self.say = name, backend, say
+        self.path = path or state_path()
+        self.kernel32 = kernel32
+        self.clock = clock
+        self.before = self.target = None
+        self.active = False
+        self.restores = 0
+        self._lock = threading.Lock()
+        self._handler = None
+
+    def apply(self, policy='auto'):
+        """Switch when the choice says so; True = switched and verified. Never raises."""
+        if policy != 'auto':
+            return False
+        try:
+            cur = self.backend.current(self.name)
+            pick = choose(cur, self.backend.modes(self.name))
+        except Exception as e:  # noqa: BLE001 - the picture goes on in the current mode
+            self.say('web360: the monitor mode could not be read (%s); the mode stays.' % e)
+            return False
+        if pick is None:
+            if needs_switch(cur):
+                self.say('web360: the monitor %s runs %s and offers no 1920x1080 or larger mode at %d Hz or more; '
+                         'the mode stays.' % (self.name, text(cur), MIN_HZ))
+            return False
+        self.before, self.target = cur, pick
+        self.say('web360: the monitor %s goes from %s to %s for the 360 session (a smoother, quicker picture); '
+                 'your mode comes back when the session ends. To keep your mode: --web360-display keep.'
+                 % (self.name, text(cur), text(pick)))
+        try:
+            _write_state(self.path, dict(monitor=self.name, before=list(cur), set=list(pick), time=self.clock(),
+                                         pid=os.getpid()))
+        except OSError as e:
+            self.say('web360: no switch: the note that brings your mode back could not be written (%s).' % e)
+            return False
+        try:
+            code = self.backend.set(self.name, pick)
+        except Exception as e:  # noqa: BLE001
+            code = str(e)
+        if code != DISP_CHANGE_SUCCESSFUL:
+            _drop_state(self.path)
+            self.say('web360: Windows did not switch the monitor (%s); the mode stays at %s.' % (code, text(cur)))
+            return False
+        now = self.backend.current(self.name)
+        if now is None or now[:3] != pick[:3]:
+            self.say('web360: the monitor did not take %s (it shows %s); your mode is put back.'
+                     % (text(pick), text(now) if now else 'nothing'))
+            self.active = True
+            self.restore(quiet=True, force=True)
+            return False
+        self.active = True
+        self._belts()
+        return True
+
+    def _belts(self):
+        import atexit
+        atexit.register(self.restore)
+        k = self.kernel32
+        if k is None and sys.platform == 'win32':
+            import ctypes
+            k = ctypes.windll.kernel32
+        if k is None:
+            return
+        try:
+            import ctypes
+            proto = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_ulong)
+
+            def on_console(event):
+                if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
+                    self.restore()
+                return 0        # the next handler (Python's Ctrl+C, Windows' end) goes on as before
+            self._handler = proto(on_console)
+            k.SetConsoleCtrlHandler(self._handler, True)
+        except Exception:  # noqa: BLE001 - atexit and the state file stay
+            self._handler = None
+
+    def restore(self, quiet=False, force=False):
+        """Put the owner's mode back, once. A mode somebody else set meanwhile is left alone."""
+        with self._lock:
+            if not self.active:
+                return False
+            self.active = False
+            self.restores += 1
+        try:
+            cur = self.backend.current(self.name)
+            if not force and cur is not None and cur[:3] != self.target[:3]:
+                self.say('web360: the monitor mode was changed by something else during the session (now %s); it is '
+                         'left as it is.' % text(cur))
+                return False
+            now = _put_back(self.backend, self.name, self.before)
+            if not quiet:
+                self.say('web360: the monitor %s is back at %s. If some windows stayed smaller, move or maximise '
+                         'them once.' % (self.name, text(now) if now else text(self.before)))
+            return True
+        except Exception as e:  # noqa: BLE001 - exit path: say it, the state file stays for the next start
+            self.say('web360: the monitor mode could not be put back (%s); the next start tries again.' % e)
+            return False
+        finally:
+            if self.restores == 1:
+                _drop_state_if_done(self)
+
+
+def _drop_state_if_done(hold):
+    """The note is dropped unless the put-back failed with an error (then the next start tries again)."""
+    try:
+        cur = hold.backend.current(hold.name)
+    except Exception:  # noqa: BLE001
+        return
+    if cur is None or hold.target is None or cur[:3] != hold.target[:3]:
+        _drop_state(hold.path)
+
+
+class ModeWatch:
+    """A mode change under a running capture (by anybody): `changed()` is True once; the new session starts a
+    new watch with the new mode, so one change restarts the capture exactly once."""
+
+    def __init__(self, read, period=1.0, clock=time.monotonic):
+        self.read, self.period, self.clock = read, period, clock
+        self.base = read()
+        self.next = clock() + period
+
+    def changed(self):
+        if self.base is None or self.clock() < self.next:
+            return False
+        self.next = self.clock() + self.period
+        now = self.read()
+        if now is None or now == self.base:
+            return False
+        self.base = now
+        return True
