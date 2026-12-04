@@ -129,7 +129,19 @@ Stage 2 (worker 2, 2026-12-04):
   `feedback.collect(argv=sys.argv[1:])` now records the window process's argv (`--gui ...`), not the session options
   (lane C).
 
+Stage 3b (UI, worker 3b-1, 2026-12-04; worktree `gui-a-ui`, branch `gui-a-ui` from bd261bc; owner's rules U1-U4,
+plan §13; no Python edited, no launcher, no window, no adb, no USB):
+- [x] **U2** icon sprite `gui/ui/icons.svg` (own stroke drawing, 24 px grid, currentColor, nothing external); names
+  and usage below in "For lanes B and C".
+- [ ] **U1** logo in the sidebar + `<link rel="icon">`; **U3** state-driven Home + nav groups; **U4** progress component.
+- [ ] Texts, other lane-A screens (picture, diagnostics, faq, about).
+- [ ] Tests `tests/test_gui_ui_rules.py` + NEG on bd261bc; `tests/test_gui_*` green.
+
 ### For lanes B and C
+- Icons (U2): `<svg class="i" aria-hidden="true"><use href="icons.svg#NAME"/></svg>` next to a short word; an
+  icon-only control gets `title` + `aria-label`. `class="i lg"` = 22 px. NAMEs: home, goggles, video360, report, more,
+  chevron, play, stop, cancel, check, warn, error, info, usb, monitor, latency, fps, dropped, temp, battery, logs,
+  help, external, settings, refresh, pulse, copy, auto. A missing name fails `tests/test_gui_ui_rules.py`.
 - Constructor: `class GogglesApi` / `class ReportApi` in `gui/goggles.py` / `gui/report.py`:
   `__init__(self, session, emit)`, called positionally by `gui/host.py: lane_handler`. If the module is missing or
   the constructor raises, the contract class from `gui/jsapi.py` is used (answers `not_ready`).
