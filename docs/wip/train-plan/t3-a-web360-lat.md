@@ -198,7 +198,30 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   (collection), old `eyepiece_pc.py` alone: 19 of 28 fail (the 9 left are pure `display.py` unit tests).
   Lane web360 + chain tests (9 files): 135 passed, 2 skipped (`U:/Temp/goggles-video/main-pc/l5/lane.log`); ruff clean.
   Not run on a real display; not confirmed on goggles. Live list for the lead: see "L5 live run" below.
-- [ ] L3 prediction (soft band, offline on the pose log); L4 spike (zmq + D3D11 offset), then late shift
+- [x] L3 prediction (chat 20): `d43d5be` (+ `944cdeb` spec hidden imports `web360.display/posestep/predict`).
+  `web360/predict.py` (`HeadAhead` on `PosePredictor`'s history: 4-pose speed, deceleration vs 3 poses earlier,
+  soft band 5..20 deg/s, stop-aware constant-deceleration lead, roll raw: a roll overshoot tilts the horizon);
+  `--web360-predict-ms auto|0..80`, default in ONE place `predict.PREDICT_DEFAULT = 'auto'` (flip to `'0'` if the
+  live judgement finds it worse); key P toggles with one line; auto = `lat_chain()` + #1 5 + #7 one page frame
+  (16.7 until known) + #12 10, at least 50 while a hop is `?`, cap 80; line at start and on a change > 5 ms. Today:
+  all hops `?` -> 50 ms; the fake L1 line (95.1) -> cap 80. Honest line (section 6) once at the first `head
+  tracking on`, `HONEST_NOTICE` constant. Tests `tests/test_web360_predict.py` 14 passed (+ wiring, vr360 predict,
+  spec: 44 passed, `U:/Temp/goggles-video/main-pc/l3/t3.log`); NEG on `6be3dfd`: old session/eyepiece_pc 2 of 14
+  fail (the other 12 test the new module), module absent: collection error. Ramp rule tested as mean +-10 % and
+  >= 95 % of samples (98 %: IMU noise sometimes reads as a deceleration). Stop rule holds for a 200 ms stop from
+  100 deg/s; the synthetic 250 deg/s turns overshoot up to 5.9 deg at 80 ms (table). Judge
+  `tools/latprobe/pose_judge.py` (`--synthetic` or `web360-pose.csv`); its settle column reads 0 because rest is
+  detected late (smoothed speed): not a proof. Launcher flag: request to t3-d below. Not confirmed on goggles; not
+  judged by a person.
+
+  Synthetic head (120 s, 46 stops, peaks 40..250 deg/s, +-0.05 deg noise), deg:
+
+  | h ms | pose | err p50 | err p95 | rest jitter RMS | overshoot max / p95 |
+  |---|---|---|---|---|---|
+  | 40 | raw / pred | 0.08 / 0.07 | 6.31 / 0.78 | 0.039 / 0.039 | 0.07 / 0.31 (p95 0.11) |
+  | 60 | raw / pred | 0.08 / 0.08 | 9.44 / 1.45 | 0.039 / 0.039 | 0.07 / 1.86 (p95 0.91) |
+  | 80 | raw / pred | 0.08 / 0.08 | 12.57 / 2.33 | 0.039 / 0.039 | 0.07 / 5.93 (p95 3.46) |
+- [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 
 ## Requests
@@ -209,6 +232,9 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   (`--web360-display=keep   360 site: never change the monitor mode`); (2) call `eyepiece_pc.display_startup(say)`
   at the launcher's start for every mode (today it runs inside `eyepiece_pc.run`, so only stream starts restore a
   mode left by a killed session; `--scan-report`, `--uninstall`, reports do not).
+
+- To the t3-d lane (launcher owner, L3, chat 20): add `--web360-predict-ms` to `WEB360_FLAGS` (value flag) and
+  the help (`--web360-predict-ms=0   360 site: send the raw head pose (no prediction)`).
 
 ## L5 live run (lead; the only place the real mode changes)
 How each exit reaches the restore: normal stop / StreamError / exception / SystemExit / Ctrl+C -> `finally` of
@@ -241,3 +267,5 @@ monitor layout, HDR on/off before and after; the restore line's "windows stayed 
   the belts. Cheaper: an agent-map row "sender start order: resolve_monitor -> probes -> session -> finally".
 - L1 code (chat 20): ~25 replies; most on the 3.7-min lane suite (run twice for one wiring kwargs assert). Cheaper:
   run `test_web360_wiring.py` first whenever the session's constructor gains a keyword.
+- L3 (chat 20): ~32 replies; most on tuning the stop-aware lead against two rules that pull apart (ramp lead vs
+  stop overshoot under IMU noise). Cheaper: write the judge and a parameter grid script first, tests after.
