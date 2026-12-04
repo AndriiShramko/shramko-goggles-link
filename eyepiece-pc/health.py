@@ -8,6 +8,7 @@ probe has said ``ok`` for 60 s in a row. ``unknown`` never pauses: one visible l
 Wording rule: this only pauses the picture when the goggles report high temperature. It is not
 proven to lower the temperature (the decoder and panel keep running) until live gate G8 item 6.
 """
+import os
 import subprocess
 import threading
 import time
@@ -155,11 +156,31 @@ class IdleWatch:
         return self.paused != was
 
 
+# drawtext without a font file asks fontconfig for one. The gyan.dev Windows build of FFmpeg 8.1.1 has
+# fontconfig but no fonts.conf, and drawtext then crashes (segfault), so the picture lost its text. On
+# Windows drawtext gets a system font file instead, and fontconfig is not used.
+WINDOWS_FONTS = ('arial.ttf', 'segoeui.ttf')
+
+
+def drawtext_font(fonts_dir=None, nt=None):
+    """`fontfile='...':` for drawtext, escaped for a filter graph: the first of WINDOWS_FONTS in the Windows
+    fonts folder. '' elsewhere, or when none is there: drawtext then asks fontconfig as before."""
+    if fonts_dir is None:
+        if not (os.name == 'nt' if nt is None else nt):
+            return ''
+        fonts_dir = os.path.join(os.environ.get('WINDIR') or r'C:\Windows', 'Fonts')
+    for name in WINDOWS_FONTS:
+        path = os.path.join(fonts_dir, name)
+        if os.path.isfile(path):
+            return "fontfile='%s':" % path.replace('\\', '/').replace(':', '\\:')
+    return ''
+
+
 def pause_frame_command(ffmpeg, text=PAUSE_TEXT, width=1920, height=1080, with_text=True):
     vf = 'format=yuv420p'
     if with_text:
-        vf = ("drawtext=text='%s':fontcolor=0x808080:fontsize=56:x=(w-text_w)/2:y=(h-text_h)/2,"
-              % text.replace(':', '\\:').replace("'", '')) + vf
+        vf = ("drawtext=%stext='%s':fontcolor=0x808080:fontsize=56:x=(w-text_w)/2:y=(h-text_h)/2,"
+              % (drawtext_font(), text.replace(':', '\\:').replace("'", ''))) + vf
     return [ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
             'color=c=black:s=%dx%d:r=1' % (width, height), '-vf', vf, '-frames:v', '1',
             '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '1', '-bsf:v', 'h264_mp4toannexb',
