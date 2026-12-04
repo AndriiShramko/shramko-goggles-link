@@ -35,6 +35,9 @@ that already exists. Not confirmed on goggles: nothing here was run against a re
       `tests/test_n3_report_adversary_r22.py`, NEG OK on 3e61665:
   - [x] m2: a failed read (adb timeout, adb error line, empty answer) is "unknown" with the reason, never
         "differs"; a failed model read stops the mode (`MODEL_FAILED`).
+  - [x] m1: one deadline for all reads (`DEADLINE_S` 90, each read gets at most what is left), nothing more is
+        sent after a read that timed out, a progress line at most every 10 s; the report is still written and
+        names the checks that did not run ("Not run (...): keys").
 
 Not verified: any run on real goggles (rule: no adb against a device on this PC); the paths of busybox, the DJI
 libraries and the version property on an N3 or our Goggles 3 beyond what the code relies on (such checks answer

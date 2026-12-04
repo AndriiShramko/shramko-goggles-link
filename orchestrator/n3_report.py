@@ -54,6 +54,10 @@ ADB_NOT_N3 = ('The adb device reports ro.product.device %s, which does not name 
               'another device, such as a phone. Nothing more was read.')
 MODEL_FAILED = ('The first read, ro.product.device, gave no answer of the device (%s), so this program cannot tell '
                 'that it is a DJI Goggles N3. Nothing more was read.')
+DEADLINE_S, PROGRESS_S = 90, 10       # r22 m1: whole report at most ~90 s of reads; a progress line at most every 10 s
+PROGRESS = 'Reading: %d of %d commands done, %.0f s.'
+NOT_RUN_DEADLINE = 'not run: the %d s limit of the report was reached'
+NOT_RUN_SILENT = 'not run: the goggles stopped answering (a read timed out)'
 SERVER_OTHER = ('An adb server of another program is running on this PC (%s). This program leaves it alone, so '
                 'nothing was read and nothing was sent.')
 
@@ -488,19 +492,36 @@ def default_ctx():
 
 
 # -------------------------------------------------------------------------------------------------- reads
-def read_all(adb, ctx, timeout=20):
+def read_all(adb, ctx, timeout=20, *, deadline=DEADLINE_S, clock=time.monotonic, say=None, every=PROGRESS_S):
     """[(check, verdict, raw)], or (None, refusal) when the first read names another known model. Read-only:
-    each distinct command is sent once, and only after command_problems() found nothing."""
+    each distinct command is sent once, and only after command_problems() found nothing.
+    r22 m1: one deadline for all reads (each read gets at most what is left of it), and after a read that timed out
+    nothing more is sent; the checks not read are "unknown" with NOT_RUN. A progress line at most every `every` s."""
     outs, rows = {}, []
+    start = last = clock()
+    stop = None
+    distinct = len({c.cmd for c in CHECKS})
     for chk in CHECKS:
+        if chk.cmd not in outs and stop is None:
+            left = deadline - (clock() - start)
+            if left < 1:
+                stop = NOT_RUN_DEADLINE % deadline
+            elif say and clock() - last >= every:
+                last = clock()
+                say(PROGRESS % (len(outs), distinct, last - start))
+        if stop is not None and chk.cmd not in outs:
+            rows.append((chk, UNKNOWN, stop))
+            continue
         if chk.cmd not in outs:
             if command_problems(chk.cmd):
                 outs[chk.cmd] = None
             else:
                 try:
-                    outs[chk.cmd] = adb.shell(chk.cmd, timeout=timeout)
+                    outs[chk.cmd] = adb.shell(chk.cmd, timeout=max(1, min(timeout, int(left))))
                 except Exception as e:  # noqa: BLE001 - one failed read is one "unknown"
                     outs[chk.cmd] = 'read failed: %s' % type(e).__name__
+                if re.search(r'adb timed out after', outs[chk.cmd] or ''):
+                    stop = NOT_RUN_SILENT
         out = outs[chk.cmd]
         if out is None:
             rows.append((chk, UNKNOWN, 'not sent: not in the read-only whitelist'))
@@ -614,7 +635,12 @@ def render(version, serial, rows, when):
            'adb device: %s' % serial,
            'For each thing a step of the Goggles 3 install relies on: verdict, then the line that was read.',
            'Nothing beyond what was read is concluded here. Totals: %d same as Goggles 3, %d differs, %d unknown.'
-           % (counts[SAME], counts[DIFFERS], counts[UNKNOWN]), '']
+           % (counts[SAME], counts[DIFFERS], counts[UNKNOWN])]
+    not_run = [chk.key for chk, _, raw in rows if raw.startswith('not run:')]
+    if not_run:
+        out.append('Not run (%s): %s.' % (next(raw for _, _, raw in rows if raw.startswith('not run:'))[9:],
+                                          ', '.join(not_run)))
+    out.append('')
     for i, (chk, verdict, raw) in enumerate(rows, 1):
         out += ['%2d. %-14s %s' % (i, chk.key, verdict.upper() if verdict == DIFFERS else verdict),
                 '    step: %s' % chk.step,
@@ -627,7 +653,8 @@ def logs_dir(env=None):
     return Path(env.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs'
 
 
-def run(usb, make_adb, ask, say, version, *, ctx=None, fctx=None, folder=None, now=None, server_check=server_problem):
+def run(usb, make_adb, ask, say, version, *, ctx=None, fctx=None, folder=None, now=None, server_check=server_problem,
+        clock=time.monotonic, deadline=DEADLINE_S):
     """The whole mode. Returns (rc, saved report path or None). Nothing reaches adb before refuse_before_adb and the
     consent; nothing but whitelisted reads reaches the goggles at all."""
     why = refuse_before_adb(usb)
@@ -655,7 +682,7 @@ def run(usb, make_adb, ask, say, version, *, ctx=None, fctx=None, folder=None, n
         say(picked)
         return 1, None
     adb.serial, adb.transport = picked
-    rows, why = read_all(adb, ctx if ctx is not None else default_ctx())
+    rows, why = read_all(adb, ctx if ctx is not None else default_ctx(), deadline=deadline, clock=clock, say=say)
     if why:
         say(why)
         return 1, None

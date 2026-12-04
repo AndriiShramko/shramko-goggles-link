@@ -86,15 +86,68 @@ def _verdicts(text):
 # m2: a read that failed (adb timeout, adb error, empty answer) is "unknown" with the reason, never "differs".
 def test_a_failed_read_is_unknown_with_the_reason_never_differs(tmp_path):
     answers = dict(G3_LIKE, **{'mount': 'error: device offline\n',
-                               'getprop init.svc.dji_glasses': 'adb timed out after 20 s',
-                               'ls -la /system/bin/dji_glasses': ''})
+                               'getprop init.svc.dji_glasses': '',
+                               'ls -la /system/bin/dji_glasses': 'adb: error: closed\n',
+                               'cat /proc/net/tcp': 'adb timed out after 20 s'})     # last read: nothing after it
     r = _run(answers=answers, tmp_path=tmp_path)
     text = r.path.read_text(encoding='utf-8')
     v = _verdicts(text)
-    for key in ('vendor_dm', 'vendor_ro', 'acct', 'glasses_svc', 'glasses_bin'):
+    for key in ('vendor_dm', 'vendor_ro', 'acct', 'glasses_svc', 'glasses_bin', 'net_tcp'):
         assert v[key] == 'unknown', (key, v[key])
     assert 'read failed: error: device offline' in text and 'read failed: adb timed out after 20 s' in text
     assert 'read failed: empty answer' in text
+
+
+class ClockAdb(N3Adb):
+    """N3Adb on a fake clock: every read costs `step` s; from the `hang_from`-th read on, the device stays silent
+    for the whole timeout (as Adb._run reports it)."""
+
+    def __init__(self, step, hang_from=None):
+        super().__init__([(SERIAL, 'device', 'transport_id:4')])
+        self.t, self.step, self.hang_from, self.timeouts = 0.0, step, hang_from, []
+
+    def clock(self):
+        return self.t
+
+    def shell(self, cmd, check=False, timeout=60):
+        self.timeouts.append(timeout)
+        if self.hang_from is not None and len(self.timeouts) >= self.hang_from:
+            self.t += timeout
+            self.calls.append(cmd)
+            return 'adb timed out after %d s' % timeout
+        self.t += self.step
+        return super().shell(cmd, timeout=timeout)
+
+
+def _run_clocked(adb, tmp_path):
+    said = []
+    ctx = {'arch': 'aarch64', 'sums': {}, 'need_kb': 5000, 'tmp_kb': 1024, 'known_builds': {}}
+    rc, path = nr.run(N3_USB, lambda: adb, lambda q: 'y', said.append, '1.5.0-test', ctx=ctx, folder=tmp_path, now=0,
+                      server_check=lambda a: None, clock=adb.clock)
+    return rc, path, said
+
+
+# m1: a slow device: one deadline for the whole report, progress at most every 10 s, the report still written.
+def test_a_slow_device_meets_one_deadline_and_the_report_says_what_did_not_run(tmp_path):
+    adb = ClockAdb(step=9)
+    rc, path, said = _run_clocked(adb, tmp_path)
+    assert rc == 0 and path is not None
+    assert adb.t <= 90 + 1 and len(adb.calls) < 25
+    progress = [s for s in said if s.startswith('Reading:')]
+    assert progress and len(progress) <= 90 // 10
+    text = path.read_text(encoding='utf-8')
+    assert re.search(r'^Not run \(the 90 s limit of the report was reached\): .*net_tcp\.$', text, re.M)
+    assert _verdicts(text)['net_tcp'] == 'unknown'
+
+
+# m1: a device that stops answering costs one timeout, not 25 of them.
+def test_a_device_that_stops_answering_costs_one_timeout(tmp_path):
+    adb = ClockAdb(step=1, hang_from=3)
+    rc, path, said = _run_clocked(adb, tmp_path)
+    assert rc == 0 and path is not None
+    assert len(adb.calls) == 3 and adb.t <= 2 + 20
+    text = path.read_text(encoding='utf-8')
+    assert 'Not run (the goggles stopped answering (a read timed out))' in text
 
 
 def test_a_failed_model_read_stops_with_the_reason(tmp_path):
