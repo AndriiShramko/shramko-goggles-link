@@ -56,10 +56,13 @@ Worktree `C:/dev/ggl-wt/gui-b`, branch `gui-b` from `origin/train-gui` d9f7d62.
   from the bundle when frozen, `bridge_goggles2` in hiddenimports, frozen refusal (FROZEN_TEXT / D7) gone,
   `find_ffmpeg` takes the bundled ffmpeg.exe first, `--selfcheck` bundle line; licences in `packaging/licenses/`
   (`goggles-bridge-LICENSE.GPLv3.txt`, `goggles-bridge-SOURCE.txt`). No spec change was needed from lane B.
-- [x] B0 no-flag Integra text: `not_goggles3_text()` for zv900/zv901 (by USB name) names the model and the
-  experimental path (window button, console `--experimental-bridge`), still nothing sent; N3 and a device without
-  a model in its name keep the 1.4.0 text. Launcher edit by the lead's B0 instruction. Tests
-  `tests/test_gui_bridge_gate.py` (B0 part), NEG OK on origin/train-gui.
+- [x] B0 no-flag Integra text: `not_goggles3_text()` for every device the flag would send to the bridge path
+  names it and the experimental path (window button, console `--experimental-bridge`), still nothing sent.
+  zv900/zv901 by USB name: "identified as a DJI Goggles Integra by its USB name"; no model in the name (code None
+  = Goggles 2 / Integra layout; OUR Integra reports `e3t-5VPDKCA00399NQ`, so this is the case users hit):
+  "identified as a DJI Goggles 2 / Goggles Integra by its USB layout". N3 and other named models keep the 1.4.0
+  text. Launcher edit by the lead's B0 instruction. Tests `tests/test_gui_bridge_gate.py` (B0 part, 5 tests), NEG
+  OK on origin/train-gui; launcher/bridge/n3 tests 362 passed.
 - [ ] B0 build into `U:/Temp/goggles-video/gui-b/build/` + `--selfcheck` of the built exe (bridge line PASS).
 - [ ] B0 done-test (lead): live run of the built exe with `--experimental-bridge` on the Integra.
 - [ ] B1 device table, [ ] B2 Watch DeoVR 360, [ ] B3 Goggles 2 / Integra button, [ ] B4 N3 report — only after
