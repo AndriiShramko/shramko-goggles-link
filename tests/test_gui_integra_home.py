@@ -96,6 +96,16 @@ def test_build_gives_home_the_device_watch():
     assert program.desktop.home.devices is program.devices
 
 
+def test_console_refusal_of_a_bridge_device_says_virtual_flight():
+    vf = '  Before that, on the goggles open More > DJI Virtual Flight and keep that screen.\n'
+    for bus in ('e3t-5VPDKCA00399NQ', 'DJI Goggles Integra-1A2B3C', 'DJI Goggles 2-6F5E4D'):
+        code = device_profiles.classify_usb(bus, {0: 'rndis', 2: 'storage'})[0]
+        text = shramko_goggles_link.not_goggles3_text(bus, code)
+        assert vf in text, bus
+        assert text.index(device_profiles.BRIDGE_FLAG) < text.index(vf)        # right after the experimental path
+    assert 'Virtual Flight' not in shramko_goggles_link.not_goggles3_text('GogglesN3-FAKE01', 'zv300')
+
+
 def test_home_html_shows_the_hint_and_the_goggles_button_for_a_bridge_device():
     html = HOME_HTML.read_text(encoding='utf-8')
     assert 'id="home-goggles" type="button" data-nav="goggles" hidden' in html

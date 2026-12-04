@@ -20,7 +20,9 @@ from `origin/train-gui` 6de0d2b (BASE). No push, no merge; the launcher and the 
   to the goggles"; STOP_TEXT / SECONDS_STOP_TEXT -> receiver). `[bridge] sent N fps` -> 'stats' send_fps (the bridge
   logs it every 6th stats row, ~6 s). Goggles 3 steps unchanged; a Goggles 3 step id in a bridge session is ignored.
   `tests/test_gui_bridge_steps.py` (recorded B4 run log), NEG OK (4 of 5 fail on BASE, the 5th = Goggles 3 guard).
-- [ ] 4 console `not_goggles3_text` bridge branch: Virtual Flight line.
+- [x] 4 console `not_goggles3_text` bridge branch: new line `VIRTUAL_FLIGHT_LINE` "Before that, on the goggles open
+  More > DJI Virtual Flight and keep that screen." right after the experimental-path sentence; N3 text unchanged.
+  Test in `tests/test_gui_integra_home.py` (`-k console`), NEG OK.
 - [ ] 5 lane tests, ruff, NEG 1-3.
 
 ## Cost notes
