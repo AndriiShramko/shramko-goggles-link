@@ -18,7 +18,7 @@ import gui.update as gu
 import shramko_goggles_link as sl
 import update_notice as un
 
-START_UPDATE_CHECK = host.start_update_check      # the real one (tests/conftest.py turns it off for window tests)
+START_UPDATE_CHECK = getattr(host, "start_update_check", None)   # the real one (tests/conftest.py turns it off for window tests)
 PAGE = 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/'
 HOME, ABOUT = SCREENS / 'home.html', SCREENS / 'about.html'
 
