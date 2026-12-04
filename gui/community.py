@@ -217,6 +217,8 @@ def view(data):
     for p in data['people']:
         badges = [{'kind': k, 'n': n} for k, n in p['kinds'].items() if n]
         total = sum(b['n'] for b in badges)
+        if not total:
+            continue        # e.g. only a 'recommendation' in an old feed (owner 04.12: a sent link is not a contribution)
         everyone.append({'login': p['login'], 'name': p['name'], 'url': p['url'], 'initials': initials(p['name']),
                          'badges': badges, 'total': total, 'step': step(total)})
         week = [dict(e) for e in p['latest'] if first and first <= e['date'] <= last]

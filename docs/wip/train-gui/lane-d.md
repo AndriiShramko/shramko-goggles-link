@@ -48,7 +48,9 @@ case-insensitive. Board (lane gui-andrey, owner 04.12: "не нужно каки
 отличившихся"): the honor board of the week = people with a `latest` entry dated in the 7 days ending at
 `generated` (inclusive; no valid `generated`: the newest entry date), one row per person with up to 3 of that week's
 entries, newest first; people by their newest date, the same day alphabetical; at most 8 people; no ranks. The feed
-is rebuilt weekly (line E), so `generated` is the end of the shown week.
+is rebuilt weekly (line E) with `build_feed.py --date <today UTC>`, a release snapshot with `--date <release day>`:
+`generated` is the build day, so a quiet week shows nobody (review M1, lead 26). Without `--date` it is the newest
+entry date; `--check` ignores `generated`.
 
 Sources in order: published (raw.githubusercontent `update-feed`), jsDelivr mirror; GET only, 3 s each, 256 KB cap,
 https-only redirects; a valid one is cached; else the cache; else the bundled snapshot. The fetch runs in a worker

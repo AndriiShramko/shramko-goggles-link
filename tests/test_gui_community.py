@@ -458,3 +458,30 @@ def test_spec_bundles_the_lane_d_modules():
     block = spec[spec.index('# --- lane D: gui modules/datas ---'):spec.index('# --- end lane D ---')]
     assert "hiddenimports += ['gui.sim', 'gui.community']" in block
     assert "(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui')" in spec           # snapshot + photo ride with gui/ui
+
+
+def test_the_feed_date_is_the_build_day_so_a_quiet_week_shows_nobody():
+    """Review M1 (lead 26): `generated` was the newest contribution date, so a board three weeks old still read as
+    'this week'. The weekly rebuild passes its own day; the week then has nobody in it."""
+    d = bf.build(SAMPLE, None, dates={5: '2026-11-02'}, fallback='2026-11-01', generated='2026-12-20')
+    d = cm.validate(d)
+    assert d['generated'] == '2026-12-20' and cm.week_of(d) == ('2026-12-14', '2026-12-20')
+    author, board, everyone, join = cm.view(d)
+    assert board == [] and everyone
+
+
+def test_build_feed_date_flag_and_check_ignores_the_build_day(tmp_path):
+    out = tmp_path / 'community.json'
+    assert bf.main(['--out', str(out), '--date', '2027-01-04']) == 0
+    assert json.loads(out.read_text(encoding='utf-8'))['generated'] == '2027-01-04'
+    assert bf.main(['--out', str(out), '--check']) == 0           # the day is not content
+    with pytest.raises(SystemExit):
+        bf.main(['--out', str(out), '--date', '04.01.2027'])
+
+
+def test_a_person_with_only_a_sent_link_in_an_old_feed_is_not_listed():
+    """Owner 04.12: sending a link is not a contribution; an old feed's 'recommendation'-only person drops out."""
+    old = person('bob', kind='recommendation', date='2026-12-03')
+    author, board, everyone, join = cm.view(cm.validate(data([person('alice'), old])))
+    assert [e['login'] for e in everyone] == ['alice']
+    assert 'bob' not in [b['login'] for b in board]
