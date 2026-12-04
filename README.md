@@ -116,7 +116,8 @@ goggles cleans up after about 45 seconds.
 | Full run with a real DJI Goggles 3, firmware 01.00.1600, Apple Silicon Mac | works |
 | Unit tests, Swift core and Python backend | pass |
 | Picture filters against real ffmpeg (3440×1440 → 1920×1080) | pass |
-| Own capture helper (`gl-capture`) and window capture with real goggles | not yet tested |
+| Own capture helper (`gl-capture`), whole screen and single window, with real goggles | works |
+| Finished app with its own Python, ffmpeg, libusb and adb (nothing from Homebrew) | works |
 | Frame rate shown in the goggles' picture | not yet tested |
 
 Known risks, from upstream's issue tracker:

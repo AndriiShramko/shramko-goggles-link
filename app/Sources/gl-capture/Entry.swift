@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import GogglesLinkCore
 
@@ -8,6 +9,9 @@ import GogglesLinkCore
 enum Entry {
     static func main() async {
         signal(SIGPIPE, SIG_IGN)    // a reader that went away shows up as a failed write, not a kill
+        // A command-line tool has no connection to the window server until it asks for one.
+        // Capturing a single window needs it and aborts without (CGS_REQUIRE_INIT).
+        _ = CGMainDisplayID()
         do {
             let options = try CaptureOptions(arguments: Array(CommandLine.arguments.dropFirst()))
             let encoder = try Encoder(options: options, sink: Sink(options: options))

@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Added
 - Own screen capture (`gl-capture`: ScreenCaptureKit and Apple's hardware encoder) in place of ffmpeg for
-  screen grabs. Not yet confirmed with real goggles; the sender falls back to x264 through ffmpeg if its
+  screen grabs. Confirmed with real goggles; the sender falls back to x264 through ffmpeg if its
   probe of the helper fails.
 - Source "Window": show a single window instead of a whole screen.
 - "Show frame rate in the goggles" (advanced settings): the helper writes the rate of sent pictures into
@@ -29,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - The start button is called "Connect".
 
 ### Fixed
+- The capture helper no longer aborts when the source is a single window (`CGS_REQUIRE_INIT`); the
+  sender had fallen back to the whole screen through ffmpeg.
 - Long translated labels no longer squeeze the settings.
 - The window no longer jumps while the status text changes during setup.
 
