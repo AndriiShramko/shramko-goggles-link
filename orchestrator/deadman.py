@@ -33,11 +33,13 @@ ALIVE_EVERY_S = 5.0          # keep-alive period; the watchdog's shortest timer 
 PROGRESS_S = 45.0            # no main-loop progress for this long: the keep-alive stops (longest quiet step ~30 s)
 
 _KEEP = []                   # the ctypes callback must stay referenced while installed
-_CURRENT = []                # the Deadman of this process (the last one made; install() makes the only one)
+_CURRENT = []                # the Deadman of install(), set once its console handler is in place (B r3 M2)
 
 
 def current():
-    """The process's Deadman, or None (web360.display hands its console-close restore to it)."""
+    """The process's Deadman, or None (web360.display hands its restore to it). None until install() has its
+    console handler in place (on Windows; elsewhere at install()), so a restore never goes to a handler that never
+    runs: without it the display's own console handler restores."""
     return _CURRENT[0] if _CURRENT else None
 
 
@@ -51,7 +53,6 @@ class Deadman:
         self.budget_s, self.request_timeout_s, self.deadline_s = budget_s, request_timeout_s, deadline_s
         self.fired = threading.Event()
         self.before_exit = []
-        _CURRENT[:] = [self]
 
     def add_before_exit(self, step):
         """step() runs after the stop request and before the exit, until deadline_s from the event."""
@@ -314,8 +315,11 @@ def install(adb, active, log=print, request_stop=None, keep_alive=None):
             cb = proto(lambda t: bool(dm.on_ctrl(t)))
             if ctypes.windll.kernel32.SetConsoleCtrlHandler(cb, True):
                 _KEEP.append(cb)
+                _CURRENT[:] = [dm]   # review B r3 M2: current() only once the console handler is in place
         except Exception as e:  # noqa: BLE001
             log(f'console close handler not installed ({e}); the watchdog on the goggles still covers it')
+    else:
+        _CURRENT[:] = [dm]
     for name in ('SIGBREAK', 'SIGTERM', 'SIGHUP'):
         sig = getattr(signal, name, None)
         if sig is None:

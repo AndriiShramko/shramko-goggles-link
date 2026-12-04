@@ -130,7 +130,8 @@ def test_console_close_display_handler_does_not_hold_the_goggles_stop_request(mo
     monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
     a = _args()
     import deadman      # fix B2: the launcher's deadman exists in the process (the restore is its step)
-    deadman.Deadman(send=lambda t: None, active=lambda: True, log=lambda s: None, exit=lambda code: None)
+    deadman._CURRENT[:] = [deadman.Deadman(send=lambda t: None, active=lambda: True, log=lambda s: None,
+                                           exit=lambda code: None)]     # as install() makes it current (B r3 M2)
     assert ep_pc.web360_display_switch(a, lambda line: None)
     handler = a.display_kernel32.handlers[0]
     u.block = threading.Event()

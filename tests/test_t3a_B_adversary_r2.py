@@ -79,6 +79,7 @@ def test_console_close_the_owner_mode_is_back_before_deadman_ends_the_process(mo
         raise Exited()
 
     dm = deadman.Deadman(send=lambda t: None, active=lambda: True, log=lambda s: None, exit=exit_)
+    deadman._CURRENT[:] = [dm]          # what install() does once its console handler is in place (B r3 M2)
     k.handlers.append(dm.on_ctrl)                              # installed by the launcher at its start
     a = SimpleNamespace(web360='deovr', web360_display='auto', display=MON, display_kernel32=k)
     assert ep_pc.web360_display_switch(a, lambda line: None)

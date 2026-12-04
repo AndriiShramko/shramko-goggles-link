@@ -356,6 +356,14 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     deadman's join (its deadline). Tests (adv21b) `..._waits_for_that_restore` (the reviewer's) and
     `..._ends_at_deadmans_deadline` (deadline 0.6 s, reset hangs: stop request first, exit 0.5..1.0 s); 83 passed
     with display + deadman files; NEG on `6de00d8` (display.py): both fail (exit at once with 1080p in the driver).
+  - [x] 3 M2: `_CURRENT` set in `install()` (Windows: only when `SetConsoleCtrlHandler` succeeded; elsewhere at
+    install), no longer in `Deadman.__init__`. The one line of the stage that also runs without `--web360`. Tests
+    `tests/test_deadman_m2.py` 7 passed (fake kernel32/signals: bare Deadman not current, current after the handler,
+    none when the handler is refused, conftest reset fits, without a hold: `stop adb 2.5`, the 1.4.0 messages, exit
+    130 at once; hanging request joined 2.6..3.2 s). NEG on `01b57a1` (deadman.py): 2 of 7 fail (bare Deadman current,
+    refused handler current); the 5 passing are 1.4.0 guards. Lane tests that build a bare Deadman for the display
+    (`test_t3a_B_adversary_r2`, `_fix_b2` x2, `_review_b_adversary_r1`, `_review_b_r1`) now make it current as
+    install() does. Dead-man + display + adversary files 159 passed (run with `GGL_WT=C:/dev/ggl-wt/t3-a`).
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

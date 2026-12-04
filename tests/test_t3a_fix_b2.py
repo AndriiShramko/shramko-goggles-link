@@ -218,6 +218,7 @@ ep_pc.DISPLAY_STATE_PATH = state
 ep_pc.DISPLAY_USER32 = User32()
 k = Console()
 dm = deadman.Deadman(send=lambda t: f.write('stop request\n'), active=lambda: True, log=lambda s: None)
+deadman._CURRENT[:] = [dm]                         # what install() does once its console handler is in place
 k.handlers.append(dm.on_ctrl)                      # the launcher's handler, installed first; real os._exit
 a = SimpleNamespace(web360='deovr', web360_display='auto', display=ep_pc.DdaOutput(0, name='\\\\.\\DISPLAY1'),
                     display_kernel32=k)
@@ -302,6 +303,7 @@ def test_a_restore_longer_than_the_budget_is_finished_by_the_next_start(monkeypa
     def exit_(code):
         raise Exited()
     dm = deadman.Deadman(send=lambda t: None, active=lambda: True, log=said.append, exit=exit_)
+    deadman._CURRENT[:] = [dm]              # what install() does once its console handler is in place (B r3 M2)
     dm.deadline_s = 0.3                     # the stuck restore outlives deadman's deadline
     k.handlers.append(dm.on_ctrl)
     a = SimpleNamespace(web360='deovr', web360_display='auto', display=MON, display_kernel32=k)
