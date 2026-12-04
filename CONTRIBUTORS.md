@@ -36,6 +36,12 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@jonkers71](https://github.com/jonkers71) — the fix of the stall test's fake receiver, which now closes cleanly (`fccf029`).
 - [@igoromelchuk997](https://github.com/igoromelchuk997) — the report in #76: three simulators, the display modes, and what the goggles and the PC showed. The cause is not found yet.
 
+## In the 1.5.0 release
+
+- [@jonkers71](https://github.com/jonkers71) — tests for SGLF record counts, NAL layout and timestamp diagnostics (`9f0aa80`, PR #117).
+- Vyacheslav Venglovsky ([@venglov](https://github.com/venglov)) — `mac/debug_usb.py`: no handshake to goggles that are not Goggles 3, and every DJI device named with the one `Goggles.open()` picked (`9efdd99`, `5235413`, PR #100 through #106).
+- [@lawiz22](https://github.com/lawiz22) (`d19d55f`), [@Axelman8](https://github.com/Axelman8) (`d24b1e1`) and [@aaas72](https://github.com/aaas72) (`c6fdc23`, `43a412a`) — the README translations and the FAQ proofread listed under Translations below.
+
 ## Translations
 
 - [@lawiz22](https://github.com/lawiz22) — the README in French, `docs/i18n/README.fr.md` (PR #101).
