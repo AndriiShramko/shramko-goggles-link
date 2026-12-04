@@ -66,3 +66,87 @@ def test_run_without_the_flag_on_an_integra_refuses_with_the_new_text_and_sends_
     assert 'gate' in rig.calls
     for step in ('deploy', 'eyepiece_pc.run', 'stop_receiver', 'bind_winusb_elevated'):
         assert step not in rig.calls
+
+
+# -- B3: the "Start Goggles 2 / Integra" button, B4: the N3 readiness report (gui/goggles.py) ----------------------
+# Without the risk box nothing is called (not even the USB list); with it the options are exactly
+# ['--experimental-bridge'] (+ ['--goggles', <bus name>] when two DJI devices are on USB), never with web360/play360;
+# the launcher's bridge_path() / device_profiles.dispatch decide the path from there, the window adds none.
+
+@pytest.mark.parametrize('ack', [False, None, 'true', 1, 'yes', [True], {}])
+def test_no_risk_box_nothing_called(ack):
+    from test_gui_goggles import FakeSession, make_api
+    called = []
+    api, session = make_api(None, session=FakeSession())
+    api._pnp = lambda: called.append('pnp') or []
+    assert api.start_bridge(ack)['error']['code'] == 'risk_not_accepted'
+    assert api.n3_report(ack)['error']['code'] == 'risk_not_accepted'
+    assert session.calls == [] and called == []
+
+
+def test_one_device_options_are_exactly_the_flag():
+    from test_gui_goggles import integra_nodes, make_api
+    api, session = make_api(integra_nodes())
+    assert api.start_bridge(True) == {'ok': True, 'kind': 'bridge'}
+    assert session.calls == [('bridge', ['--experimental-bridge'])]
+    assert sl.check_argv(session.calls[0][1]) is None
+
+
+def test_goggles3_and_integra_the_integra_is_named(monkeypatch):
+    import winpnp
+    from test_gui_goggles import INTEGRA_BUS, make_api, two_devices
+    monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
+    nodes = two_devices()
+    api, session = make_api(nodes)
+    api.start_bridge(True)
+    assert session.calls == [('bridge', ['--experimental-bridge', '--goggles', INTEGRA_BUS])]
+    opts = session.calls[0][1]
+    assert sl.check_argv(opts) is None and not {o.partition('=')[0] for o in opts} & set(sl.NOT_WITH_BRIDGE)
+    # what the launcher does with that name: pick_device takes the Integra (not the Goggles 3 that would win
+    # without --goggles) and dispatch sends it to the bridge path; the Goggles 3 alone would stay on 'receiver'
+    dev = winpnp.pick_device(nodes, bus_name=INTEGRA_BUS)
+    assert device_profiles.dispatch(dev['code'], dev['verdict'], experimental=True) == 'bridge'
+    assert winpnp.pick_device(nodes)['bus_name'] != INTEGRA_BUS
+
+
+def test_the_chosen_row_wins_and_two_candidates_need_a_choice(monkeypatch):
+    from test_gui_goggles import G3_BUS, integra_nodes, make_api, two_devices
+    monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
+    api, session = make_api(two_devices())
+    api.select(G3_BUS)                       # the launcher sends a Goggles 3 to its own 1.3.1 path, as on the console
+    api.start_bridge(True)
+    assert session.calls == [('bridge', ['--experimental-bridge', '--goggles', G3_BUS])]
+    nodes = integra_nodes('6&AA&0&1', 'e3t-AAAA', 'd4') + integra_nodes('6&BB&0&2', 'e3t-BBBB', 'e5')
+    api2, s2 = make_api(nodes)
+    assert api2.start_bridge(True)['error']['code'] == 'choose' and s2.calls == []
+    api2.select('e3t-BBBB')
+    api2.start_bridge(True)
+    assert s2.calls == [('bridge', ['--experimental-bridge', '--goggles', 'e3t-BBBB'])]
+
+
+def test_usb_list_failure_leaves_the_choice_to_the_launcher():
+    from test_gui_goggles import make_api
+
+    def broken():
+        raise OSError('SetupDi failed')
+    api, session = make_api(None)
+    api._pnp = broken
+    api.start_bridge(True)
+    assert session.calls == [('bridge', ['--experimental-bridge'])]   # bridge.wait_for_device's one-device rule
+
+
+def test_the_launchers_refusal_reaches_the_window_unchanged():
+    from gui import jsapi as js
+    from test_gui_goggles import FakeSession, make_api
+    busy = js.fail('busy', 'A session is already running. Stop it first.')
+    api, session = make_api([], session=FakeSession(result=busy))
+    assert api.start_bridge(True) == busy and api.n3_report(True) == busy
+
+
+def test_n3_report_options_are_exactly_the_flag():
+    from test_gui_goggles import make_api, two_devices
+    api, session = make_api(two_devices())
+    api.select('Goggles3-753XN9N702FSPF')
+    assert api.n3_report(True) == {'ok': True, 'kind': 'n3_report'}
+    assert session.calls == [('n3_report', ['--experimental-n3-report'])]   # its own USB list: never --goggles
+    assert sl.N3_REPORT_FLAG == '--experimental-n3-report' and sl.check_argv(session.calls[0][1]) is None

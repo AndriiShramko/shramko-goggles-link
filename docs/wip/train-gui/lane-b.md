@@ -79,8 +79,12 @@ Worktree `C:/dev/ggl-wt/gui-b`, branch `gui-b` from `origin/train-gui` d9f7d62.
 - Open for the lead (not changed, tests pin it): the plain `--selfcheck` FOUND line for a Goggles 2 / Integra still
   says "this version works with DJI Goggles 3 only" (`test_int_pr73_order.FOUND_G2`, `test_bridge_launcher:183`
   pin the no-flag selfcheck as 1.3.1); pointing it at the path too needs the lead's call.
-- [ ] B1 device table, [ ] B2 Watch DeoVR 360, [ ] B3 Goggles 2 / Integra button, [ ] B4 N3 report — only after
-  the lead resumes this lane.
+- [x] Lane A merged (`gui-a` bd261bc, merge d76114a): `GogglesApi(session, emit)` built by `host.lane_handler`.
+- [x] B1–B4 API `gui/goggles.py` (`GogglesApi`, `device_rows`, `web360_options`, `send_count`, `web360_live_pose`):
+  tests `test_gui_goggles.py` (9), `test_gui_web360_args.py` (B2), `test_gui_bridge_gate.py` (B0 5 + B3/B4):
+  **44 passed**; NEG on origin/train-gui (`--files gui/goggles.py`): **NEG OK** (39 failed, 5 passed = the B0 tests,
+  launcher not swapped).
+- [ ] Screens `goggles.html`, `video360.html`; spec lane B block.
 
 Not changed on purpose: `refuse_service_mode` (an Integra that answers the identity request after PnP said
 'unknown'): `dispatch` keeps such a device on the receiver path even with the flag, so pointing it at
