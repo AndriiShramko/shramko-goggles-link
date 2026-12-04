@@ -121,6 +121,11 @@ def _prefix_of_aud(tail):
     return any(p.startswith(bytes(tail)) for p in (b'\x00\x00\x00\x01\x09', b'\x00\x00\x01\x09'))
 
 
+def vcl_count(au):
+    """Number of slice NAL units (types 1..5) in an access unit."""
+    return sum(1 for t in nal_types(au) if 1 <= t <= 5)
+
+
 class AccessUnitSplitter:
     """Feed raw encoder bytes, get back whole access units.
 
@@ -130,11 +135,14 @@ class AccessUnitSplitter:
     SIZE_FORMAT, see ``announce``). A picture then leaves the moment its last byte is here. Proof of
     completeness: the size is the encoder's own packet length, and the raw h264 muxer writes exactly
     the packet's bytes. Guards: the first SIZE_CALIBRATE pictures are cut at the next AUD as before and
-    each one's length must equal its announced size; every size cut must start with an AUD, hold no
-    other AUD and be followed by an AUD (or by bytes that can still become one); indices must come
-    1, 2, 3 ... Any miss switches this splitter back to the AUD cut for good (``note`` says why once).
-    A picture whose size has not arrived yet still leaves at the next AUD, so a late size line never
-    holds a picture longer than before.
+    each one's length must equal its announced size, and all of them must hold the same number of
+    slices; every size cut must start with an AUD, hold no other AUD, hold that number of slices and
+    be followed by a whole AUD or by nothing yet (1..4 bytes of a start code wait for the 5th: they may
+    be a NAL inside the picture); indices must come 0, 1, 2 ... Any miss switches this splitter back
+    to the AUD cut for good (``note`` says why once) and counts in ``trips``: the reader then makes the
+    queue wait for a keyframe. A picture whose size has not arrived yet still leaves at the next AUD,
+    so a late size line never holds a picture longer than before. ``flush`` never hands on a picture
+    shorter than its announced size.
     """
 
     def __init__(self, max_au_bytes=4 * 1024 * 1024, sized=False, calibrate=SIZE_CALIBRATE, note=None):
@@ -147,8 +155,14 @@ class AccessUnitSplitter:
         self.out_n = 0              # pictures handed on (index of the picture at the head of buf)
         self.next_size = 0          # index the next size line must carry
         self.known = {}             # index -> announced size, picture not handed on yet
-        self.cuts = {}              # index -> length of an AUD-cut picture whose size has not come yet
+        self.cuts = {}              # index -> (length, slices) of an AUD-cut picture whose size has not come yet
         self.early = 0              # pictures handed on by their size
+        self.slice_counts = set()   # slices per picture seen in the calibration
+        self.slices = None          # slices every size cut must hold (set when the calibration ends)
+        self.scan = 0               # the head picture was searched for an inner AUD up to here
+        self.short = False          # the head picture's size is known and its bytes are not all here
+        self.trips = 0              # checks that tripped (0 or 1: the first one ends the sized cut)
+        self.flush_dropped = 0      # pictures shorter than their size at the end of the stream
         self.note = note
         self.why = ''
 
@@ -158,23 +172,30 @@ class AccessUnitSplitter:
             self.known.clear()
             self.cuts.clear()
             self.why = why
+            self.trips += 1
             if self.note is not None:
                 self.note('Picture hand-over: back to the next-AUD cut (%s).' % why)
 
-    def _check(self, n, length):
-        """An AUD-cut picture n of `length` bytes against its announced size."""
+    def _check(self, n, length, slices):
+        """An AUD-cut picture n of `length` bytes and `slices` slices against its announced size."""
         if self.mode == 'aud':
             return
         if n not in self.known:
-            self.cuts[n] = length
+            self.cuts[n] = (length, slices)
             return
         size = self.known.pop(n)
         if size != length:
             self._off('picture %d: %d bytes, encoder said %d' % (n, length, size))
             return
         self.matched += 1
-        if self.mode == 'calibrate' and self.matched >= self.calibrate:
-            self.mode = 'sized'
+        if self.mode == 'calibrate':
+            self.slice_counts.add(slices)
+            if self.matched >= self.calibrate:
+                if len(self.slice_counts) != 1:
+                    self._off('slices per picture vary: %s' % sorted(self.slice_counts))
+                    return
+                self.slices = slices
+                self.mode = 'sized'
 
     def announce(self, n, size):
         """Packet n of the encoder had `size` bytes. Returns the pictures this completes."""
@@ -186,9 +207,9 @@ class AccessUnitSplitter:
                 return []
             self.next_size += 1
             if n in self.cuts:
-                length = self.cuts.pop(n)
+                length, slices = self.cuts.pop(n)
                 self.known[n] = size
-                self._check(n, length)
+                self._check(n, length, slices)
                 return []
             if n < self.out_n:          # cut before its size came and already checked: cannot happen
                 self._off('size line %d after its picture' % n)
@@ -207,11 +228,18 @@ class AccessUnitSplitter:
         if head is None:
             self._off('picture %d does not start with an AUD' % self.out_n)
             return None
-        inner = _AUD.search(self.buf, head.end(), min(len(self.buf), size + 4))
+        if size > self.max:
+            raise ValueError('access unit exceeds %d bytes' % self.max)
+        # the inner-AUD search goes on where the last one stopped (4 bytes back: a start code split
+        # over two reads), so a picture that comes in many reads is scanned once
+        end = min(len(self.buf), size + 4)
+        inner = _AUD.search(self.buf, max(head.end(), self.scan - 4), end)
         if inner is not None and inner.start() < size:
             self._off('picture %d: an AUD inside its %d bytes' % (self.out_n, size))
             return None
+        self.scan = end
         if len(self.buf) < size:
+            self.short = True           # no AUD before the end of the buffer: the AUD cut has nothing to do
             return None
         rest = self.buf[size:size + 5]
         tail = bytes(self.buf[max(0, size - 3):size])
@@ -220,16 +248,25 @@ class AccessUnitSplitter:
         if len(rest) >= 5 and not _AUD.match(rest):
             self._off('picture %d: no AUD after its %d bytes' % (self.out_n, size))
             return None
-        if 0 < len(rest) < 5 and not _prefix_of_aud(rest) and not _AUD.match(rest):
-            self._off('picture %d: no AUD after its %d bytes' % (self.out_n, size))
+        if 0 < len(rest) < 5 and not _AUD.match(rest):
+            if not _prefix_of_aud(rest):
+                self._off('picture %d: no AUD after its %d bytes' % (self.out_n, size))
+            # else 1..4 bytes of a start code: it may be a NAL inside this picture (a too small size);
+            # wait for the byte that says AUD or not
             return None
-        if size > self.max:
-            raise ValueError('access unit exceeds %d bytes' % self.max)
         au = bytes(self.buf[:size])
+        slices = vcl_count(au)
+        if self.slices is not None and slices != self.slices:     # None: calibrate=0 (tests only)
+            # a too small size ending where a slice starts, the read ending there too: bytes alone
+            # look right, the slice count does not
+            self._off('picture %d: %d slices in its %d bytes, the encoder writes %s' % (
+                self.out_n, slices, size, self.slices))
+            return None
         del self.buf[:size]
         del self.known[self.out_n]
         self.out_n += 1
         self.early += 1
+        self.scan = 0
         return au
 
     def feed(self, data):
@@ -241,11 +278,14 @@ class AccessUnitSplitter:
         units = []
         while True:
             before = len(units)
+            self.short = False
             while self.mode == 'sized' and (self.out_n or _AUD.match(self.buf)):
                 au = self._sized_cut()
                 if au is None:
                     break
                 units.append(au)
+            if self.short and self.mode == 'sized':
+                return units            # the head picture is still coming and holds no AUD: nothing to cut
             units += self._aud_split()
             # the AUD cut may have ended the calibration: then the picture now at the head goes by size
             if self.mode != 'sized' or len(units) == before:
@@ -263,25 +303,38 @@ class AccessUnitSplitter:
             if self.mode != 'aud' and self.out_n > 0:
                 self._off('%d bytes between pictures' % starts[0])
             del self.buf[:starts[0]]
+            self.scan = 0
             starts = [s - starts[0] for s in starts]
         for a, b in zip(starts, starts[1:]):
             au = bytes(self.buf[a:b])
             if len(au) > self.max:
                 raise ValueError('access unit exceeds %d bytes' % self.max)
             units.append(au)
-            self._check(self.out_n, len(au))
+            self._check(self.out_n, len(au), vcl_count(au) if self.mode == 'calibrate' else 0)
             self.out_n += 1
         # keep the last (possibly incomplete) AU in the buffer
         if len(starts) > 1:
             del self.buf[:starts[-1]]
+            self.scan = 0
         return units
 
     def flush(self):
+        """End of stream: the last picture. With its size known it goes only if all of it is here
+        (a killed or restarted ffmpeg leaves half a picture); without its size, as the old cut did, and
+        its length is kept so a size line that comes later is checked, not taken for a fallback."""
         with self.lock:
-            if self.buf and _AUD.match(self.buf):
-                au = bytes(self.buf)
-                self.buf.clear()
-                self.out_n += 1
-                return [au]
+            au = bytes(self.buf) if self.buf and _AUD.match(self.buf) else None
             self.buf.clear()
-            return []
+            self.scan = 0
+            if au is None:
+                return []
+            if self.mode != 'aud':
+                size = self.known.pop(self.out_n, None)
+                if size is not None and len(au) != size:
+                    self.flush_dropped += 1
+                    self.out_n += 1
+                    return []
+                if size is None:
+                    self.cuts[self.out_n] = (len(au), vcl_count(au) if self.mode == 'calibrate' else 0)
+            self.out_n += 1
+            return [au]

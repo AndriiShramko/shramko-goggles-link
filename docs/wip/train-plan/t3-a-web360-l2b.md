@@ -12,6 +12,28 @@ Nothing here ran on goggles: everything is "not confirmed on goggles" until the 
 - [x] 2. Signal chosen and wired (see "Signal"), old cut kept where not proven, one log line says so.
 - [x] 3. Tests `tests/test_annexb_sized.py` (fake receiver = a queue tap), NEG on `de363de`; measured on this PC.
 
+### Fix of review r1 (lead 20, brief `review-20/brief20-l2b-fix.md`, findings `review-20/l2b-review-r1.md`)
+- [ ] R1. Shipped ffmpeg 9.1 measured (section "9.1 measurement"); sized cut only for checked builds.
+- [x] D1. Too small size: a size cut must hold the calibrated slice count, 1..4 bytes of a start code after
+  it wait for the 5th; any trip makes the queue wait for a keyframe (`fq.need_idr`), one log line.
+- [x] D2. `flush()` never hands on a picture whose length differs from its known size.
+- [x] D3. `flush()` keeps the length of a picture it hands on without a size; a later size line is checked.
+- [x] Minors: R2 (360 test seeds the real probe answer), R3 (inner-AUD search goes on where it stopped; the
+  AUD cut is skipped while the head picture is still coming: one 612 000-byte picture in 4 KB reads, split
+  CPU 27.35 ms old cut, 2.51 ms sized cut, best of 5, this PC).
+
+### Which wrong sizes can still pass (D1)
+A size cut leaves only if: it starts with an AUD, holds no other AUD, holds exactly the slice count all 30
+calibration pictures had (each of them length-checked against its size), and the bytes after it are a whole
+AUD or nothing yet (1..4 bytes of a start code wait; a cut ending in `00` or `00 00 01` waits). Still passes:
+a size that is too small and (a) ends inside the LAST slice, or after the last slice inside trailing non-slice
+NALs (SEI, filler), and (b) the read ends exactly at that byte, and (c) the cut does not end in `00`. Then the
+next read does not start with an AUD: the check trips, nothing more leaves until a keyframe; the one picture
+already handed on may be cut short. A size too large cannot pass (an AUD inside, or the next picture's bytes
+are not an AUD). Why it does not happen with the encoder's own numbers: the size is the AVPacket length the
+encoder produced and `-f h264` writes exactly that packet; measured equal to the pipe bytes for every picture
+(below), so a short size needs a broken line that still parses with the exact next index.
+
 ## Signal (why this one)
 ffmpeg prints one stderr line per encoded packet, `-stats_enc_post pipe:2 -stats_enc_post_fmt "SGLAU {n} {size}"`
 (FFmpeg 6.1+, asked once per binary by `size_lines_supported`). The size is the encoder's own AVPacket length;

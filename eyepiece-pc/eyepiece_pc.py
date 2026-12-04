@@ -351,19 +351,40 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
 # (2026-12-04, scripts in the lane file): one packet = one access unit, written unchanged by -f h264.
 # QSV, AMF, VAAPI, VideoToolbox: not checked, they keep the next-AUD cut.
 SIZED_ENCODERS = ('h264_nvenc', 'libx264')
+# ffmpeg builds (the version of their banner) whose printed packet sizes were compared with the bytes on
+# the pipe, NVENC and libx264, 30/60/100 fps, a restart, >= 3000 pictures each (lane file of L2b):
+# the bundled gyan.dev 9.1 essentials (what users get) and the main PC's Shutter Encoder build.
+# Any other build keeps the next-AUD cut (review r1, R1).
+SIZED_FFMPEG_BUILDS = ('9.1-essentials_build-www.gyan.dev', 'N-113238-g1c061bf0d4')
 _SIZE_SUPPORT = {}
+_SIZE_WHY = {}
+_VERSION = re.compile(rb'ffmpeg version (\S+)')
 
 
 def size_lines_supported(ffmpeg):
-    """True if this ffmpeg knows -stats_enc_post (FFmpeg 6.1+); asked once per binary."""
+    """True if this ffmpeg knows -stats_enc_post (FFmpeg 6.1+) and is a build whose sizes were checked;
+    asked once per binary. The reason for False is in ``size_lines_why``."""
     if ffmpeg not in _SIZE_SUPPORT:
         try:
-            r = subprocess.run([ffmpeg, '-hide_banner', '-h', 'full'], capture_output=True, timeout=15,
+            r = subprocess.run([ffmpeg, '-h', 'full'], capture_output=True, timeout=15,
                                creationflags=NO_WINDOW)
-            _SIZE_SUPPORT[ffmpeg] = b'-stats_enc_post_fmt' in (r.stdout or b'')
+            m = _VERSION.search(r.stderr or b'') or _VERSION.search(r.stdout or b'')
+            build = m.group(1).decode('ascii', 'replace') if m else '?'
+            if b'-stats_enc_post_fmt' not in (r.stdout or b''):
+                _SIZE_WHY[ffmpeg] = 'this ffmpeg has no -stats_enc_post'
+            elif build not in SIZED_FFMPEG_BUILDS:
+                _SIZE_WHY[ffmpeg] = 'packet sizes not checked for ffmpeg %s' % build
+            else:
+                _SIZE_WHY[ffmpeg] = ''
         except (OSError, subprocess.TimeoutExpired):
-            _SIZE_SUPPORT[ffmpeg] = False
+            _SIZE_WHY[ffmpeg] = 'this ffmpeg did not answer -h full'
+        _SIZE_SUPPORT[ffmpeg] = not _SIZE_WHY[ffmpeg]
     return _SIZE_SUPPORT[ffmpeg]
+
+
+def size_lines_why(ffmpeg):
+    """Why ``size_lines_supported`` said False ('' if it said True or was seeded)."""
+    return _SIZE_WHY.get(ffmpeg, '')
 
 
 def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
@@ -1003,10 +1024,17 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
     flvdemux.CaptureClock): that time is the pts and sets the AU's age in ``fq``, so a picture that
     sat in ffmpeg is old even when the queue is empty. Anything else is raw Annex-B (``--framing
     annexb``): split at the next AUD, pts and age from the read time, as before."""
-    state = {'demux': None, 'head': b'', 'over_cap': False, 'closed': False}
+    state = {'demux': None, 'head': b'', 'over_cap': False, 'closed': False, 'trips': 0}
     skip = getattr(pts_clock, 'skip', None)    # RenderPts: a dropped AU still used its frame (t5a-s5 m2)
 
     def queue(units):
+        if sized is not None and sized.trips != state['trips']:
+            # lane L2b, after any doubt: a check of the sized cut tripped, so a picture already handed
+            # on may have been wrong; nothing more leaves (queued or coming) until a keyframe
+            state['trips'] = sized.trips
+            fq.need_idr, fq.idr_wait_since = True, clock()
+            if log is not None:
+                log('Picture hand-over: waiting for the next keyframe after that.')
         for item in units:
             au, ts = (item[0], item[2]) if isinstance(item, tuple) else (item, None)
             now = clock()
@@ -1544,7 +1572,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     sized = framing == 'annexb' and encoder in SIZED_ENCODERS and size_lines_supported(ffmpeg)
     if framing == 'annexb' and not sized and not getattr(args, 'quiet', False):
         print('Picture hand-over: at the next picture (%s).' % (
-            'this ffmpeg has no -stats_enc_post' if encoder in SIZED_ENCODERS else
+            (size_lines_why(ffmpeg) or 'packet sizes not checked') if encoder in SIZED_ENCODERS else
             'packet sizes not checked for %s' % encoder))
 
     def command(fps, pipe_input=()):
