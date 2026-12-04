@@ -131,7 +131,14 @@ Sync ref (PR head `79fb84a` merged with `origin/main` `d6a67c0`): `ccbed7c`. Neg
 - [x] B1 merge of `origin/main` `82e70b0` into `7400ed3`: no conflicted file (21 files from main: issue templates,
   i18n READMEs, macos-native bench, `mac/debug_usb.py` + tests, `test_resume_after_pause`, `test_validate_stream`;
   none of them touches the bridge path or the launcher). Author's commits keep their hashes (merge, no rebase).
-- [ ] R1 busy claim by code
+- [x] R1 busy claim by code: `is_busy_claim` checks errno EBUSY, `winerror` 170 (ERROR_BUSY), PyUSB
+  `backend_error_code` -6 (libusb1) or -16 (libusb0 -EBUSY), then libusb0's English claim prefix
+  `could not claim interface` together with FormatMessage(170) in this Windows' language (`windows_message`;
+  libusb0's bytes decoded from the ANSI code page, `ansi_encoding`); English words last. A claim that failed for
+  another reason (device not connected) still waits. `tests/test_bridge_busy_claim.py` 14 passed; NEG on
+  `7400ed3`: 9 failed (fr/de/ru texts direct and as a cause, libusb0 code, winerror 170, control_opener -> BusyClaim),
+  5 guards passed (libusb1 code, errno, three "not busy" texts). Not verified: the libusb0 return code of a busy
+  claim (its source maps unknown Windows errors to EIO, from memory, not read here); live on a non-English Windows.
 - [ ] R2 capture restarts on a still desktop
 - [ ] Minors: "Stopped" line after `--bridge-seconds`; summary over all sessions
 

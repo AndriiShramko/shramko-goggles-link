@@ -146,18 +146,53 @@ class BusyClaim(Refused):
 
 BUSY_TEXT = ("Another program holds the goggles' USB link, most likely DJI Assistant 2. Close DJI Assistant 2, "
              'then start again.\n  Nothing was sent to the goggles.')
-LIBUSB_ERROR_BUSY = -6                            # libusb1 code; libusb0 through PyUSB gives errno EBUSY (16)
+LIBUSB_ERROR_BUSY = -6                            # libusb1 code
+LIBUSB0_ERROR_BUSY = -errno.EBUSY                 # libusb0 returns -errno (PyUSB: backend_error_code)
+ERROR_BUSY = 170                                  # Windows: "The requested resource is in use."
+LIBUSB0_CLAIM = 'could not claim interface'      # libusb0's own English prefix, then "win error: <Windows text>"
+
+
+def windows_message(code):
+    """The text Windows gives for `code` in the language of this Windows (FormatMessage); '' elsewhere."""
+    try:
+        import ctypes
+        return ctypes.FormatError(code).strip().rstrip('.').strip()
+    except Exception:  # noqa: BLE001 - no Windows, no text
+        return ''
+
+
+def ansi_encoding():
+    """The code page libusb0 writes its messages in (the ANSI code page of this Windows)."""
+    return 'mbcs' if os.name == 'nt' else 'latin-1'
+
+
+def error_texts(exc):
+    """str(exc) and every text argument; bytes (libusb0's message through PyUSB) decoded from the ANSI code page."""
+    texts = [str(exc)]
+    for a in getattr(exc, 'args', ()):
+        if isinstance(a, (bytes, bytearray)):
+            texts.append(bytes(a).decode(ansi_encoding(), errors='replace'))
+        elif isinstance(a, str):
+            texts.append(a)
+    return [t.lower() for t in texts]
 
 
 def is_busy_claim(exc):
-    """True when `exc` (or an exception it was raised from) is a busy claim of the USB interface: errno EBUSY,
-    the libusb busy code, or a message saying busy / in use. Not verified against the real libusb0 driver."""
+    """True when `exc` (or an exception it was raised from) is a busy claim of the USB interface. By code first:
+    errno EBUSY, the libusb1 / libusb0 busy codes, Windows ERROR_BUSY (winerror 170), or libusb0's claim message
+    carrying the Windows text of ERROR_BUSY in this Windows' own language (FormatMessage, so a French or German
+    Windows matches too). English words ("busy", "in use") only as the last fallback. libusb0 itself maps
+    ERROR_BUSY to a general code (not checked against its source here), so its text is the code it gives."""
+    busy_text = windows_message(ERROR_BUSY).lower()
     seen = 0
     while exc is not None and seen < 8:
-        if getattr(exc, 'errno', None) == errno.EBUSY or getattr(exc, 'backend_error_code', None) == LIBUSB_ERROR_BUSY:
+        if (getattr(exc, 'errno', None) == errno.EBUSY or getattr(exc, 'winerror', None) == ERROR_BUSY
+                or getattr(exc, 'backend_error_code', None) in (LIBUSB_ERROR_BUSY, LIBUSB0_ERROR_BUSY)):
             return True
-        text = str(exc).lower()
-        if 'busy' in text or 'in use' in text:
+        texts = error_texts(exc)
+        if busy_text and any(LIBUSB0_CLAIM in t and busy_text in t for t in texts):
+            return True
+        if any('busy' in t or 'in use' in t for t in texts):
             return True
         exc, seen = exc.__cause__ or exc.__context__, seen + 1
     return False
