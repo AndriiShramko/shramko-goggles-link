@@ -70,6 +70,40 @@ Issues: #131 #136 #85 #76 #128 #71 #79 #87 #122. Fake adb and the shell harness 
       junit tests=13 failures=13 errors=0, each for its own reason (kill before the write, 'ended' instead of
       'left', no UNGUARDED, old close text, ls after the stop, old m5 text, false RECOVERY, CRLF, 'done').
 
+### Round 3 (live findings, review-25/fix-tmp-order-r3.md; live report r151 part 2, C11 F-acting, C12 F-statable)
+- [x] 1 Probe = a write. `TMP_PROBE` = `ls -ld` + create/rename/remove of our own `/data/local/tmp/.ggl_probe_$$`
+      (`touch`, `mv -f` to `.m`, `rm -f`; echo `tmp_write=ok|refused`). Closed = write refused OR ls denied with no
+      listing; doubt (no answer) = 1.5.0 order, whose watchdog start then decides (2). The mv is in the probe
+      because C12's push of `.tmp` landed while the mv did not (`natartos_watchdog.sh.tmp` left). Mode reads use
+      `TMP_LS`; the closed order's mode read under permissive also removes a probe file a refused rm left
+      (`TMP_MODE_READ`). Golden JSON untouched: the test filters the probe by `dg.TMP_PROBE`.
+- [x] 2 Chosen: both halves, each where it applies. Open order: `start_watchdog(quiet=True)` False in take_guard =
+      no SELinux write in that order; WD_STOP ends a late one, then the closed order (SELinux first, watchdog
+      while permissive). Closed order: a watchdog not seen `watching` after the write = `SystemExit(WD_NOT_STARTED)`
+      before /vendor; the unwind sends WD_STOP, then `restore_enforcing` with `wd_pending` calls `_pc_restore`:
+      rule 4 as the permissive write (session address from table/one match, 4-byte read = permissive, one byte
+      0x01, read-back; mismatch = blocked, RECOVERY, no second write). Why: the closed order cannot have a watchdog
+      before the write, so "never switch" alone cannot cover it; rule 4 allows exactly this write, nothing touches
+      /system, and rule A (one restorer) holds because the PC writes only when no watchdog of the session exists.
+      Replaces m5's RECOVERY in the pre-guard window (push mismatch, refused push, Ctrl+C, start not seen).
+- [x] 3 F-acting: `stop_by_watchdog` on a first read `acting` asks `WD_PROC` (read-only, WD_STOP's match + end
+      marker `wd_check=done`); only a full answer with no watchdog skips the request and the 30-s wait. A living
+      one, a cut answer or an adb error waits as before. Adversary r2 F1 tests green (their first read is `watching`).
+- [x] 4 tests `tests/test_fix_tmp_order_r3.py` (18): sequences closed session-session, session-uninstall-session
+      (C12), uninstall-uninstall, open session-session (after every stop enforcing, /vendor ro, no RECOVERY, no
+      "did not finish"); fallback on start not seen under enforcing; never starts (closed/open x deploy/uninstall)
+      = SystemExit + PC restore; restore read-back mismatch = one write + RECOVERY; F-acting dead/living/doubt.
+      Fake `Cached`: stat and reads pass after a permissive period, a push lands, other writes refused.
+      Changed lane tests (behaviour changed on purpose): pre-guard push mismatch now PC restore (was RECOVERY), m5
+      text, adversary r1 F2 state after the unwind (enforcing now), A3 write filter skips the refused probe, 4 new
+      probe cases, m7 CRLF on `TMP_LS`.
+- [x] runs: 4 lane files + r3 = 66 passed; ruff on changed files: all checks passed.
+- [x] NEG (neg_control.py, ref bfb310f, file deploy_goggles3.py; r3 file + PC-restore test + probe cases): `NEG OK`,
+      15 failed, 17 passed (the passing: open sequence, living-watchdog waits, the old probe cases).
+- [ ] related run `-k "deploy or watchdog or uninstall or tmp"`
+- [ ] release notes line (users see a change: a run after --uninstall works; a watchdog that does not start
+      stops the run with SELinux set back)
+
 ## Gates (2026-12-04, machine shared with other lanes: a live `--experimental-bridge` launcher and 2 full suites)
 - G1 PASS, G2 PASS, G5 PASS (ruff: all checks passed), G6 PASS (0 hard, 0 notice), LINKS PASS.
 - G3 FAIL rc=3 = SECOND_COPY_RC: "already running in another window" (the other lane's live launcher holds the

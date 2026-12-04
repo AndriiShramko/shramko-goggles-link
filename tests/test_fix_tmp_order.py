@@ -21,7 +21,10 @@ from fake_adb import FakeAdb
 from watchdog_harness import BYTE as H_BYTE, ENFORCING as H_ENFORCING, Goggles as HGoggles, drop_client_at, find_sh
 
 TMP = '/data/local/tmp'
-PROBE = 'ls -ld /data/local/tmp 2>&1'
+PROBE = dg.TMP_PROBE                            # round 3: ls -ld plus the write of our own probe file
+LS = getattr(dg, 'TMP_LS', PROBE)               # the listing alone (mode reads)
+MODE_READ = getattr(dg, 'TMP_MODE_READ', LS)    # closed order, permissive: leftover probe file removed + listing
+WD_PROC = getattr(dg, 'WD_PROC', None)          # round 3: read-only process check (passes through a closed folder)
 DENIED = 'ls: /data/local/tmp: Permission denied\n'
 REFUSAL = 'adb: error: stat failed when trying to push to {r}: Permission denied'
 VENDOR_OK = '/dev/block/by-name/vendor on /vendor type ext4 (ro,seclabel,relatime)\n'
@@ -100,12 +103,22 @@ class Unit(FakeAdb):
     def shut(self):
         return self.closed and self._enforcing()
 
+    def stat_shut(self):
+        """ls -ld of the folder refused (round 3 subclasses: a stat can pass while writes stay refused)."""
+        return self.shut()
+
     def shell(self, cmd, check=False, timeout=60):
         if cmd == PROBE:
             self.calls.append(cmd)
             if self.probe is not None:
                 return self.probe
-            return DENIED if self.shut() else ls_line(self.mode)
+            out = DENIED if self.stat_shut() else ls_line(self.mode)
+            if 'tmp_write' in cmd:      # the write part of the round-3 probe: refused while the folder is shut
+                out += 'tmp_write=refused\n' if self.shut() else 'tmp_write=ok\n'
+            return out
+        if cmd in (LS, MODE_READ):
+            self.calls.append(cmd)
+            return DENIED if self.stat_shut() else ls_line(self.mode)
         if self.shut():
             if cmd.startswith('getenforce'):
                 self.calls.append(cmd)
@@ -113,11 +126,11 @@ class Unit(FakeAdb):
             if cmd.startswith('echo svc='):
                 self.calls.append(cmd)
                 return f'svc={self.ui["svc"]}\n'
-            if TMP in cmd and cmd != dg.WD_STOP and not cmd.startswith('ls -d /vendor'):
+            if TMP in cmd and cmd not in (dg.WD_STOP, WD_PROC) and not cmd.startswith('ls -d /vendor'):
                 self.calls.append(cmd)
                 self.refused.append(cmd)
                 return ''
-        m = re.match(r'chmod (\d+) /data/local/tmp 2>/dev/null; ' + re.escape(PROBE) + '$', cmd)
+        m = re.match(r'chmod (\d+) /data/local/tmp 2>/dev/null; ' + re.escape(LS) + '$', cmd)
         if m:
             self.calls.append(cmd)
             self.mode = m.group(1)
@@ -177,9 +190,14 @@ def written_enforcing(adb):
     ('', (False, None)),
     ('error: device offline\n', (False, None)),
     ('ls: /data/local/tmp: No such file or directory\n', (False, None)),
+    # round 3 (live C12): the stat passes after a permissive period, the write of our probe file does not
+    (ls_line('777') + 'tmp_write=refused\n', (True, '777')),
+    (ls_line('777') + 'tmp_write=ok\n', (False, '777')),
+    (DENIED + 'tmp_write=ok\n', (True, None)),           # any refusal sign is the closed order
+    (DENIED + 'tmp_write=refused\n', (True, None)),
 ])
 def test_probe_reads_refusal_and_mode(out, want):
-    adb = FakeAdb(handlers=[(r'^ls -ld /data/local/tmp 2>&1$', lambda m: out)])
+    adb = FakeAdb(handlers=[(r'^ls -ld /data/local/tmp 2>&1', lambda m: out)])
     assert dg.tmp_probe(adb) == want
     assert adb.calls == [PROBE]
 
@@ -234,17 +252,20 @@ def test_closed_folder_clean_stop_confirms_by_the_devmem_read():
     assert c.index(dg.UI_STATE, c.index('getprop ro.product.device', c.index('forward 42420'))) < c.index(dg.WD_STOP_REQUEST)
 
 
-def test_closed_folder_failure_before_the_watchdog_starts_only_reads_and_says_recovery():
+def test_closed_folder_failure_before_the_watchdog_starts_is_set_back_by_the_pc():
+    """Round 3 (item 2): before round 3 this ended in RECOVERY (permissive until power-off). No watchdog of the
+    session ever ran, so the PC makes the one enforcing write itself by rule 4 (4-byte read, one byte, read-back)."""
     adb = Unit(closed=True)
     adb.corrupt.add('natartos_watchdog.sh')
     lines, warns = [], []
     with pytest.raises(dg.PushMismatch):
         dg.deploy(adb, log=lines.append, warn=warns.append)
-    assert len(adb.devmem_writes()) == 1                    # the permissive write only: the PC never writes enforcing
+    b = f'0x{ADDR + 1:X}'
+    assert adb.devmem_writes() == [f'busybox devmem {b} 8 0x00', f'busybox devmem {b} 8 0x01']
     assert adb.wd_starts == 0 and dg.WD_STOP_REQUEST not in adb.calls
     assert not any('remount' in x for x in adb.calls)
-    assert any('RECOVERY-TEXT' in w for w in warns)         # power-off sets it back; nothing of ours persists
-    assert not adb._enforcing()
+    assert not any('RECOVERY-TEXT' in w for w in warns + lines)
+    assert adb._enforcing() and 'written by this PC, read back' in '\n'.join(lines)
 
 
 # -- A3: unknown firmware in the new order --------------------------------------------------------------------
@@ -258,7 +279,8 @@ def test_closed_folder_unknown_firmware_refuses_with_zero_writes(matches, kind):
         (dg.deploy if kind == 'deploy' else dg.uninstall)(adb, log=lines.append)
     assert 'not supported yet' in str(ei.value) or 'could not be switched to permissive' in str(ei.value)
     assert adb.devmem_writes() == [] and adb._enforcing() and adb.wd_starts == 0
-    assert [x for x in adb.calls if x != dg.WD_STOP and WRITES.search(x)] == []   # WD_STOP: as 1.5.0 here
+    # WD_STOP: as 1.5.0 here; the probe's write of our own file is refused on these goggles (nothing lands)
+    assert [x for x in adb.calls if x not in (dg.WD_STOP, PROBE) and WRITES.search(x)] == []
     assert f'matches={len(matches)}' in '\n'.join(lines)
 
 
