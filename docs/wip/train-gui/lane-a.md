@@ -179,6 +179,9 @@ Stage 3 (worker 3, 2026-12-04; lead's live check 24 `review-24/gui-a-live-report
   `goggles_log`, `session_end`.
 - One session per process: a second `run_session` while one runs or stops returns `busy` and starts nothing; lanes do
   not stop the goggles themselves, they call `session.clean_stop(reason)`.
+- Stage 3: `session.last_options` = the latest session's options; `sl.report_build(trigger, log, exit_class,
+  argv=...)` records them (no `sys.argv` swap); the session also emits `pose`; an `n3_report` session answers the
+  launcher's consent question with yes (lane B keeps refusing it without `risk_ack`).
 
 ### Live-check script (lead, G8 1-4; nothing of this was run by lane A)
 Setup (lead's live rules: lock, one Goggles 3 on USB, nothing else of ours running). From `C:/dev/ggl-wt/gui-a`:
@@ -223,3 +226,6 @@ Re-check after stage 3 (lead):
 - worker 2 (~25 replies): most turns went to locating the live-check facts (log folder, stop log lines, the read-only
   state commands spread over feedback.py, 00-common.md and train-2 tools). Cheaper: one "goggles state after a run"
   entry in docs/agent-map.md naming READ_COMMANDS, the adb path and the expected values.
+- worker 3 (~30 replies): most turns went to reading the cross-lane facts for section 12 (lane B's chosen device,
+  lane C's sys.argv swap, the N3 consent path) and to a home.html edit lost on disk and re-applied. Cheaper: the plan
+  item naming the exact function/attribute on the other lane's branch, and one worker per worktree.
