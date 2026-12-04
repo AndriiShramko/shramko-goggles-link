@@ -170,7 +170,7 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--goggles-buttons',             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
          '--experimental-bridge',         # t4-a: Goggles 2 / Integra path (orchestrator/bridge_goggles2.py), off by default
          '--list-monitors', '--tune-full', '--tuning-json',   # T2 contract 9: passed on to the sender as they are
-         '--gui', '--cli'}                # train GUI contract: --gui opens the window (opt-in), --cli = the console (default)
+         '--gui', '--cli'}                # train GUI: no options or --gui = the window (Windows), --cli = the console
 GUI_FLAG, CLI_FLAG = '--gui', '--cli'
 BUTTONS_FLAG = '--goggles-buttons'
 BRIDGE_FLAG = '--experimental-bridge'    # = device_profiles.BRIDGE_FLAG
@@ -513,7 +513,8 @@ def check_argv(argv):
 
 def usage():
     return (f'Shramko Goggles Link {__version__}\n'
-            '  (no options)              the normal run: service mode, receiver install, picture\n'
+            '  (no options)              the program window (on Windows; elsewhere the console run)\n'
+            '  --cli                     the console version: service mode, receiver install, picture\n'
             '  --goggles <name>          which DJI device to use when several are on USB: the name\n'
             '                            --selfcheck prints, e.g. Goggles3-753XN9N702FSPF\n'
             '  --selfcheck               list the DJI devices on USB, change nothing\n'
@@ -558,8 +559,7 @@ def usage():
             '  --web360-hook=off         DeoVR: use the site\'s own gyroscope setting instead\n'
             '  --web360-display=keep     360 site: never change the monitor mode\n'
             '  --web360-predict-ms=0     360 site: send the raw head pose (no prediction)\n'
-            '  --gui                     open the program window instead of the console (in development)\n'
-            '  --cli                     the console version (the default)\n'
+            '  --gui                     open the program window (the same as no options on Windows)\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -1440,12 +1440,30 @@ class Hooks:
         park_if_deadman_stopping()
 
 
+CONSOLE = {'state': None, 'stdout': False}   # what cli_console() did in this run; _run_end reads it
+
+
 def cli_console():
-    """`--cli` (train GUI decision 2): once the build is windowed (console=False) the process has no console, so
-    `--cli` allocates one here, before anything is printed and before deadman.install(): the console's Ctrl+C and
-    its close / log-off / shutdown handler then work exactly as in the console build. A console that is already
-    there (the console build, a terminal) is used as is. Streams the caller redirected stay; missing ones are bound
-    to the new console. Returns 'had', 'allocated', 'failed' or 'not-windows'; never raises."""
+    """Every console-path run (train GUI decision 2, lead 25): the build is windowed (console=False), so the process
+    has no console; one is allocated here, before anything is printed and before deadman.install(): the console's
+    Ctrl+C and its close / log-off / shutdown handler then work exactly as in the console build. A console that is
+    already there (a terminal in a source run) is used as is. Streams the caller redirected (`> file`) stay; missing
+    ones are bound to the new console, and CONSOLE['stdout'] says whether the output shows there (then the run's end
+    waits for Enter, see _run_end). Returns 'had', 'allocated', 'failed' or 'not-windows'; never raises."""
+    CONSOLE.update(state=_alloc_console(), stdout=False)
+    if CONSOLE['state'] != 'allocated':
+        return CONSOLE['state']
+    for name, dev, mode in (('stdin', 'CONIN$', 'r'), ('stdout', 'CONOUT$', 'w'), ('stderr', 'CONOUT$', 'w')):
+        if getattr(sys, name) is None:
+            try:
+                setattr(sys, name, open(dev, mode, encoding='utf-8', errors='replace', buffering=1))
+                CONSOLE['stdout'] = CONSOLE['stdout'] or name == 'stdout'
+            except OSError:
+                pass
+    return 'allocated'
+
+
+def _alloc_console():
     if os.name != 'nt':
         return 'not-windows'
     try:
@@ -1458,22 +1476,33 @@ def cli_console():
         kernel32.SetConsoleCtrlHandler(None, False)   # Ctrl+C reaches this process (not ignored as in a GUI start)
     except Exception:  # noqa: BLE001 - no console: the run goes on as before
         return 'failed'
-    for name, dev, mode in (('stdin', 'CONIN$', 'r'), ('stdout', 'CONOUT$', 'w'), ('stderr', 'CONOUT$', 'w')):
-        if getattr(sys, name) is None:
-            try:
-                setattr(sys, name, open(dev, mode, encoding='utf-8', errors='replace', buffering=1))
-            except OSError:
-                pass
     return 'allocated'
+
+
+def window_default():
+    """Train GUI decision 2 (lead 25): a start with no options opens the program window, on Windows only."""
+    return sys.platform == 'win32'
+
+
+def window_start(argv):
+    """True when this command line opens the program window: no options on Windows (a double-click, the start menu)
+    or `--gui`. Never next to `--cli`, `--help` or an unknown option: those print, so they take the console path."""
+    if not argv:
+        return window_default()
+    return (GUI_FLAG in argv and CLI_FLAG not in argv and '--help' not in argv and '-h' not in argv
+            and check_argv(argv) is None)
 
 
 def main(argv=None, hooks=None):
     """The launcher's one path. `argv` None = the command line; `hooks` (see Hooks) only from the program window."""
     argv = dropped_video(sys.argv[1:] if argv is None else list(argv))   # contract 15: a dropped video plays in 360
+    if hooks is None:                    # the command line; the window's own session passes its hooks
+        if window_start(argv):           # train GUI decision 2: the window is the default start on Windows
+            import gui
+            raise SystemExit(gui.launch([a for a in argv if a != GUI_FLAG]))   # before the console, log, guard, USB, adb
+        cli_console()                    # every console-path run, as the 1.5.0 console build had one
     if argv[:1] == ['--bind-winusb']:
         raise SystemExit(bind_winusb_elevated(argv[1:]))
-    if CLI_FLAG in argv:
-        cli_console()                    # train GUI decision 2: a windowed build gets its console back here
     unknown = check_argv(argv)
     if unknown is not None:
         say(usage())
@@ -1484,7 +1513,7 @@ def main(argv=None, hooks=None):
     if '--help' in argv or '-h' in argv:
         say(usage())
         return
-    if GUI_FLAG in argv:                 # train GUI contract: the window is opt-in; no flag or --cli = the console as before
+    if GUI_FLAG in argv:                 # from the command line only next to --cli (window_start opens the rest)
         if CLI_FLAG in argv:
             raise SystemExit('--gui and --cli cannot be combined: nothing was started')
         import gui
@@ -2222,7 +2251,8 @@ def _run_end(code):
     closed = False
     if code == SECOND_COPY_RC and sys.argv[1:2] != ['--bind-winusb']:
         # contract 5: nothing went wrong here; no report hint, nothing to press; an own window closes by itself
-        if _owns_console():
+        closed = True
+        if _console_read():
             try:
                 time.sleep(10)
             except KeyboardInterrupt:
@@ -2234,13 +2264,29 @@ def _run_end(code):
                 closed = report_offer('error', OFFER_ERROR, 'error')   # (a): Enter closes; replaces the line below
             else:
                 say('If it keeps happening, send that file to us: %s' % ISSUES)
-        if _owns_console() and not closed:      # R20-R2: never closes without a key, whatever the offer did
-            try:
-                input('\nPress Enter to close this window...')
-            except (EOFError, KeyboardInterrupt):
-                pass
+        if _console_read() and not closed:      # R20-R2: never closes without a key, whatever the offer did
+            _press_enter()
+        closed = True
     elif trouble and offer:
-        report_offer('trouble', OFFER_TROUBLE % ', '.join(trouble), 'stopped')    # (b)
+        closed = report_offer('trouble', OFFER_TROUBLE % ', '.join(trouble), 'stopped')    # (b)
+    if not closed and CONSOLE['state'] == 'allocated' and CONSOLE['stdout'] and sys.argv[1:2] != ['--bind-winusb']:
+        _press_enter()      # train GUI decision 2: a console this run allocated does not vanish before it is read
+
+
+def _press_enter():
+    try:
+        input('\nPress Enter to close this window...')
+    except (EOFError, KeyboardInterrupt):
+        pass
+
+
+def _console_read():
+    """The run's end may wait in this console: the program's own console window showing its output. A console this
+    run allocated (cli_console) counts only when stdout shows there: a caller's `> file` (G7 `--selfcheck > log`)
+    never waits for a key."""
+    if CONSOLE['state'] == 'allocated':
+        return CONSOLE['stdout']
+    return _owns_console()
 
 
 if __name__ == '__main__':

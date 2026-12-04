@@ -245,6 +245,7 @@ def test_without_the_flag_the_bridge_is_never_touched(monkeypatch, launcher):
         raise AssertionError('bridge_path called without the flag')
     monkeypatch.setattr(sl, 'bridge_path', boom)
     monkeypatch.setattr(sys, 'argv', ['sgl'])
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no options = the window on Windows
     with pytest.raises(Stop):
         sl.main()
     assert launcher.count('notice') == 1

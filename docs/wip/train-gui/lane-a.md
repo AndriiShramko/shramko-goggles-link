@@ -355,6 +355,36 @@ Re-check after stage 3 (lead):
    shows that `--goggles`; a second Start in the same window -> a new `run-*.log`, the first log has no line of the
    second session; N3 button (if an N3 is there) runs without waiting on the console.
 
+### Stage 4 (default) — worker 4d, 04.12, branch `gui-default` from dbf08e3 (task `review-25/gui-default.md`)
+- [x] **Dispatch** `main()`: `window_start(argv)` (no options and `window_default()` = `sys.platform == 'win32'`, or
+  `--gui` without `--cli` / `--help` / an unknown option) -> `gui.launch` first, before console, log, guard, dead-man,
+  USB, adb. Everything else (dropped video, `--cli`, `--selfcheck`, `--uninstall`, `--about`, `--help`, `--bind-winusb`,
+  `--gui --cli` refusal, ...) = the console path. Only with `hooks is None`: the window's own session
+  (`main(options, WindowHooks)`, options may be empty) never opens a window or a console. macOS/Linux unchanged.
+- [x] **Console** `cli_console()` for every console-path run, first thing after the dispatch (before `--bind-winusb`,
+  any print, `deadman.install`). New `CONSOLE = {'state', 'stdout'}`; `_alloc_console()` split out. `_run_end`:
+  `_console_read()` replaces `_owns_console()` in the second-copy sleep and the error "Press Enter": an allocated console
+  counts only when stdout shows there (G7 `exe --selfcheck ... > log` never waits, also on rc != 0); an allocated
+  console with its stdout waits for Enter at the end of every run (rc 0 too), once; not for `--bind-winusb`, not for
+  the second copy (10 s close as before). Terminal / 1.5.0-style consoles unchanged.
+- [x] **Spec** `console=False` (one line; the header comment "console app" on line 2 left as it was: lead's call).
+- [x] **usage()** `(no options)` = the program window (on Windows), new `--cli` line = the console version (moved up),
+  `--gui` = the same as no options on Windows.
+- [x] Tests: new `tests/test_gui_default_start.py` (33). Existing tests changed only where the new default broke them
+  (empty argv on Windows now opens the window): `window_default -> False` in `test_launcher_131.rig` (also used by
+  `test_launcher_tmp_refused`, `test_n3_report`), `test_launcher_passes_tuning.rig`, `test_bridge_bundle`,
+  `test_bridge_goggles2`, `test_int_pr73_order.run_main`, `test_gui_contract` (no-option case);
+  `test_gui_launcher_hook`: expectations now include `cli_console` on every console path, the `console` fixture
+  isolates `CONSOLE`.
+
+User-visible changes for the lead's README / STATUS: a double-click or the start menu opens the program window, no
+console; `--cli` (or any option, or a dropped video) = the console version in its own console window, which now waits
+for Enter at the end; from a terminal the console version opens its own console window and the terminal does not
+wait for it (a `> file` redirect still gets the lines); `--help` text changed as above.
+Not verified (device rule 2 / no build here): the built windowed exe; AllocConsole honouring the hidden `nShow=0` of
+the elevated `--bind-winusb` copy; children without `CREATE_NO_WINDOW` (adb, pnputil, powershell in deploy / winpnp)
+flashing console windows from the window path; `_stdin_is_console()` / report offers in an allocated console.
+
 ## Cost notes
 - worker 1 (~40 replies): the A0 build failed twice on missing build inputs (moderngl, goggles-bridge upstream) before it
   measured; and a test hung on `HTTPServer.shutdown()` of a server never started. Cheaper: a "build env" block in

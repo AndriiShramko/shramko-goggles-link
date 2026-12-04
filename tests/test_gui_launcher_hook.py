@@ -205,6 +205,7 @@ class Dev(io.StringIO):
 def console(monkeypatch):
     def make(window=0, alloc=1, streams=(None, None, None)):
         k = FakeKernel32(window, alloc)
+        monkeypatch.setattr(sl, 'CONSOLE', {'state': None, 'stdout': False})   # stage 4: no state left to other tests
         monkeypatch.setattr(sl.os, 'name', 'nt')
         monkeypatch.setattr(ctypes, 'windll', types.SimpleNamespace(kernel32=k), raising=False)
         monkeypatch.setattr(sl, 'open', lambda dev, mode, **kw: Dev(dev, mode, kw), raising=False)
@@ -263,11 +264,12 @@ def dispatch(monkeypatch):
 
 
 @pytest.mark.parametrize('cmdline, expected', [
-    ([], ['start_log']),                                  # no flag: the console start, unchanged
+    ([], ['cli_console', 'start_log']),                   # no flag off Windows: the console start (stage 4)
     (['--cli'], ['cli_console', 'start_log']),            # --cli: console first, then the same start
-    (['--preset', 'fps'], ['start_log']),
+    (['--preset', 'fps'], ['cli_console', 'start_log']),  # stage 4: every console-path run gets its console
 ])
 def test_command_line_start_is_the_console_start(dispatch, monkeypatch, cmdline, expected):
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no flag = the window on Windows
     monkeypatch.setattr(sl.sys, 'argv', ['shramko_goggles_link.py', *cmdline])
     with pytest.raises(_Console):
         sl.main()                                         # argv None = the command line, as run() calls it
@@ -275,13 +277,14 @@ def test_command_line_start_is_the_console_start(dispatch, monkeypatch, cmdline,
 
 
 def test_explicit_argv_wins_over_the_command_line(dispatch, monkeypatch):
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no flag = the window on Windows
     monkeypatch.setattr(sl.sys, 'argv', ['shramko_goggles_link.py', '--gui'])
     with pytest.raises(_Console):
         sl.main([])
-    assert dispatch == ['start_log']
+    assert dispatch == ['cli_console', 'start_log']
     with pytest.raises(SystemExit):
         sl.main(['--gui', '--preset', 'fps'])
-    assert dispatch[-1] == ('gui', ['--preset', 'fps']) and 'cli_console' not in dispatch
+    assert dispatch[-1] == ('gui', ['--preset', 'fps']) and dispatch.count('cli_console') == 1
 
 
 # -- 3. the spec ---------------------------------------------------------------------------------------------
