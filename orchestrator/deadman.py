@@ -13,6 +13,7 @@ ctypes), SIGBREAK, SIGTERM, and SIGHUP on macOS and Linux. Ctrl+C is left to the
 program that has loaded user32.dll does not get LOGOFF and SHUTDOWN; then the watchdog's timeout covers it.
 """
 import os
+import re
 import signal
 import threading
 import time
@@ -118,13 +119,102 @@ def marking(log):
     return out
 
 
+# t3-b stage 2 (#76): a stats line marks progress only when the goggles' `shown` counter grew.
+# The counter is "shown N dropped" of the 3 s stats line (eyepiece_pc.session, contract C1); the tail's
+# "shown 37.3 fps" and log lines such as "start notice shown: version ..." are not it.
+_SHOWN_RE = re.compile(r'(?:^|\|)\s*shown (\d+) dropped -?\d+')
+_PAUSED_RE = re.compile(r'\|\s*paused (\S+)')
+_PLAYER_HELD_RE = re.compile(r'^360: [^|]* (?:paused|end)\s*(?:\||$)')
+PICTURE_STOPPED_LINE = 'picture stopped:'      # t3-b r2: = eyepiece_pc.PICTURE_STOPPED + ':' (test checks it)
+PICTURE_BACK_LINE = 'picture back:'            # t3-b r2: = eyepiece_pc.PICTURE_BACK + ':'
+
+
+class ShownProgress:
+    """Keeps the last `shown` value seen in stats lines. __call__(line) -> True when the line is progress for
+    the keep-alive (rules in stats_progress). Never raises."""
+
+    def __init__(self):
+        self.base = None            # last `shown` seen; None = no stats line with a counter yet
+        self.retry = False          # t3-b r2: between `picture stopped:` and `picture back:` (the sender's RETRY)
+
+    def __call__(self, line):
+        try:
+            if line.startswith(PICTURE_STOPPED_LINE):
+                self.retry = True                   # RETRY: from here only real `shown` growth is progress
+                return False
+            if line.startswith(PICTURE_BACK_LINE):
+                self.retry = False                  # the retry reached the confirmed picture
+                return True
+            m = _SHOWN_RE.search(line)
+            if m is None:
+                return not self.retry               # no counter: deploy step, probe, restart reason (today)
+            n = int(m.group(1))
+            p = _PAUSED_RE.search(line)
+            held = (p is not None and p.group(1) != 'False') or _PLAYER_HELD_RE.search(line) is not None
+            base = self.base
+            if base is None or n < base:
+                base = 0                            # first line, or a new session restarted the count at 0
+            self.base = n
+            if held:
+                return not self.retry               # health/idle pause, the 360 player's pause or end (today)
+            return n > base
+        except Exception:  # noqa: BLE001 - the safe answer is today's behaviour, see stats_progress
+            return not self.retry
+
+    def reset(self):
+        self.base = None
+        self.retry = False
+
+
+_SHOWN = ShownProgress()
+
+
+def stats_progress(line):
+    """True when a sender stats line is progress for the keep-alive of the goggles' watchdog.
+
+    - t3-b r2: the sender's RETRY, from a `picture stopped:` line (False) to a `picture back:` line (True): only
+      real `shown` growth is progress; every other line, paused or malformed ones too, is False. RETRY ends the
+      run within SHOWN_BACK_S, so the keep-alive cannot lapse on a stream that recovers;
+    - no `shown N dropped` counter in the line (deploy steps, encoder probes, restart reasons): True, as every
+      line was before;
+    - counter present and the stream is paused (`paused` field not `False`) or the 360 player is paused or at
+      its end: True (frames do not have to grow there); the value becomes the new base;
+    - counter present otherwise: True only when N is above the base. The base is the last N seen; on the first
+      line, and when N is below the last N (a reconnect starts a new session that counts from 0), the base is 0,
+      so a new session is progress as soon as it shows a frame and never by its restart alone;
+    - anything malformed (not a string, a parse error): True. The safe answer is today's behaviour: False on a
+      healthy stream lets the keep-alive lapse after 45 s and the watchdog ends the user's flight; True only keeps
+      the old defect for that one line, and the sender's own guard (PictureStopped) still ends a stopped picture.
+    Not thread-aware: the launcher calls it from on_stats in the main thread, as progress() expects."""
+    return _SHOWN(line)
+
+
+def reset_stats_progress():
+    _SHOWN.reset()
+
+
+def in_picture_retry():
+    """t3-b r2: True while the sender is in RETRY (see stats_progress); R-b1 part 2 item 4 uses it for other lines."""
+    return _SHOWN.retry
+
+
+def stats_marking(log):
+    """log for the sender's stats lines (args.on_stats): marks progress only when stats_progress says so."""
+    def out(line, *a, **k):
+        if stats_progress(line):
+            progress()
+        return log(line, *a, **k)
+    return out
+
+
 def run_stream(eyepiece_pc, argv):
     """eyepiece_pc.main(argv) for the entry points other than the Windows launcher (mac/goggles_link_mac.py,
     deploy_goggles3.main): the stream loop's stats lines and quiet steps mark progress, so the keep-alive
     of install() keeps going while the stream runs (gate-5 review: without it the watchdog acts ~90 s in)."""
     eyepiece_pc.utf8_line_output()
     args = eyepiece_pc.parse_args(argv)
-    args.on_stats = marking(args.on_stats)
+    reset_stats_progress()
+    args.on_stats = stats_marking(args.on_stats)     # t3-b stage 2: a flat `shown` is not progress
     args.on_progress = progress
     total = eyepiece_pc.run(args)
     print('done: sent %d frames, goggles displayed %d' % (total['sent'], total['shown']))

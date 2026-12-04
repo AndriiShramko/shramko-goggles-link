@@ -31,7 +31,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -100,6 +100,16 @@ class StreamError(RuntimeError):
 
 class GogglesLost(RuntimeError):
     """The connection to the goggles ended (unplugged, switched off)."""
+
+
+class PictureStopped(StreamError):
+    """t3-b (#76): the goggles stopped showing frames after the first confirmed picture, and one retry did not
+    bring them back. The run ends through the launcher's normal stop so the goggles return to their own screen."""
+
+
+PICTURE_STOPPED_TEXT = ('The goggles stopped showing the picture while this PC kept sending it. The program stops '
+                        'the stream so the goggles return to their own screen; if they do not, switch them off '
+                        'and on.')
 
 
 def find_ffmpeg(explicit=None):
@@ -648,6 +658,15 @@ GUARD_FPS = 105            # encoder output above this rate means it is draining
 GUARD_WINDOW_S = 3
 GUARD_WINDOWS = 2          # consecutive windows above GUARD_FPS before the pipeline restarts
 STALL_S = 5.0              # no access unit from the encoder for this long (not paused) = stalled
+SHOWN_STALL_S = 5.0        # t3-b: after the confirmed picture, frames sent but none shown this long = picture stopped
+SHOWN_BACK_S = 10.0        # t3-b: the one retry must reach the confirmed picture within this long after the stop
+SHOWN_ACK_S = 1.0          # t3-b r2: a sent frame gets this long for its ack before it counts as not shown
+PICTURE_CONFIRMED_SHOWN = 30             # t3-b r2: the session's `confirmed` threshold (stats['shown'] >= 30)
+PICTURE_STOPPED = 'picture stopped'      # session err (and stats line start, contract C1) of the guard
+PICTURE_NOT_BACK = 'picture not back'    # session err of the retry that did not reach the confirmed picture
+PICTURE_BACK = 'picture back'            # t3-b r2: stats line start: the retry reached the confirmed picture
+# t3-b r2: the run's picture state, total['picture_state'] (lane file, "state machine")
+PICTURE_NORMAL, PICTURE_RETRY, PICTURE_RECOVERED = 'normal', 'retry', 'recovered'
 IDR_CAP_BYTES = 1 << 20    # goggles limit: an AU above 1 MiB is never sent (R22)
 STEP_DOWN = 0.9            # bitrate factor after an AU over the cap (sender's own step without autotune)
 PING_S = 1.0               # EP_PING period (contract 10): PONGs feed latency.ClockFit
@@ -1582,6 +1601,10 @@ def session(args, ffmpeg, capture, encoder, fps):
         if getattr(args, 'latprobe', 0) and getattr(args, 'latprobe_deadline', None) is None:
             args.latprobe_deadline = t0 + args.latprobe       # contract 14: the clock starts with the picture
         confirmed = False
+        shown_seen, unshown_since, unshown_sent = 0, None, 0     # t3-b: frames sent since `shown` last grew
+        unshown_times = deque()          # t3-b r2: send times of those frames, the last SHOWN_STALL_S only
+        back_s = getattr(args, 'shown_back_s', None)     # t3-b: set by _stream_one in RETRY (the one retry)
+        back_from = getattr(args, 'shown_back_from', None) or t0     # t3-b r1: counted from the picture stop
         monitor = getattr(args, 'health_monitor', None)
         pause_au = getattr(args, 'pause_frame', None)
         pause_clock = PtsClock()
@@ -1704,6 +1727,40 @@ def session(args, ffmpeg, capture, encoder, fps):
             if not confirmed and stats['shown'] >= 30:
                 confirmed = True
                 args.on_picture(capture, encoder, fps, stats)
+            # t3-b (#76): the guard never runs while paused (health, idle, the 360 player's own pause)
+            held = stats['paused'] or bool(getattr(holder['player'], 'paused', False))
+            if back_s is not None:
+                # t3-b r2 (RETRY): success is the confirmed picture, not one shown frame; the deadline counts from
+                # the picture stop across everything, a pause does not extend it
+                if confirmed:
+                    back_s = None
+                    args.picture_back = True     # t3-b r3: the one event that promotes RETRY -> RECOVERED
+                    args.on_stats(f'{PICTURE_BACK}: the goggles show the picture again')
+                elif now - back_from >= back_s:
+                    result['reason'], result['err'] = 'restart', PICTURE_NOT_BACK
+                    break
+            if held or not confirmed or stats['shown'] > shown_seen:
+                shown_seen, unshown_since, unshown_sent = stats['shown'], None, stats['sent']
+                unshown_times.clear()
+            elif stats['sent'] > unshown_sent:
+                # t3-b r2: `unshown_since` is the FIRST sent frame not shown yet; a gap in sending never moves it
+                if unshown_since is None:
+                    unshown_since = now
+                unshown_sent = stats['sent']
+                unshown_times.append(now)
+                while unshown_times[0] < now - SHOWN_STALL_S:
+                    unshown_times.popleft()
+                # The evidence must be a frame that had SHOWN_ACK_S for its ack. A frame sent just now (the first
+                # one after an encoder gap) cannot have been acked yet, so it alone never fires the guard; frames
+                # from before such a gap (older than SHOWN_STALL_S) are not evidence about the picture now.
+                # The allowance is at most half the window (only shorter windows of tests need that).
+                ack_s = min(SHOWN_ACK_S, SHOWN_STALL_S / 2)
+                if now - unshown_since >= SHOWN_STALL_S and unshown_times[0] <= now - ack_s:
+                    args.on_stats(f'{PICTURE_STOPPED}: the goggles showed no new frame for {SHOWN_STALL_S:.0f} s '
+                                  f'while the PC kept sending')
+                    result['reason'], result['err'] = 'restart', PICTURE_STOPPED
+                    result['stopped_at'] = now
+                    break
             if not confirmed and now - t0 > args.blind_seconds and stats['sent'] > fps * 3:
                 result['reason'] = 'blind'
                 break
@@ -1988,6 +2045,12 @@ def _record_fps(args, fps):
         update(fps=int(fps))
 
 
+def _picture_not_back(log, cause):
+    """t3-b r2: the end of the run in RETRY. The log keeps the measured cause; people read the picture-stop text."""
+    log('The picture did not come back after the retry (%s). Stopping the stream.' % cause)
+    return PictureStopped(PICTURE_STOPPED_TEXT)
+
+
 def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
     """Keep one grabber + encoder going; True = switch to the better grabber."""
     if True:
@@ -2002,7 +2065,19 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
         quick_fails = 0
         while True:
             _record_fps(args, fps)
-            r = session(args, ffmpeg, capture, encoder, fps)
+            # t3-b r2: the run's picture state NORMAL -> RETRY -> RECOVERED, in `total` across sessions and encoders
+            state = total.setdefault('picture_state', PICTURE_NORMAL)
+            args.shown_back_s = SHOWN_BACK_S if state == PICTURE_RETRY else None
+            args.shown_back_from = total.get('picture_stop_at')    # t3-b r1: the bound counts from the picture stop
+            args.picture_back = False          # t3-b r3: set by session together with the `picture back:` line
+            try:
+                r = session(args, ffmpeg, capture, encoder, fps)
+            except Exception as e:  # noqa: BLE001 - t3-b: in RETRY any failure ends the run the same way
+                if state == PICTURE_RETRY and args.picture_back:
+                    total['picture_state'] = PICTURE_RECOVERED      # t3-b r3: the picture was back; its own cause
+                elif state == PICTURE_RETRY:
+                    raise _picture_not_back(log, '%s: %s' % (type(e).__name__, (str(e).splitlines() or [''])[0][:200])) from e
+                raise
             fps = r.get('fps', fps)          # a step-down inside the session lowered it
             total['fps'] = fps               # what the goggles' last EP_STREAM said (self-test G2 checks it)
             _record_fps(args, fps)
@@ -2012,6 +2087,23 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
             if args.frames or r['reason'] in ('probe done', 'player quit'):
                 total['done'] = True
                 return False
+            err = r.get('err') or ''
+            # t3-b r2 (#76): RETRY succeeds only when the retry session reached the confirmed picture before the
+            # deadline; any other end of it (lost, blind, any restart, ended) ends the run: never a GogglesLost
+            # (the launcher would redeploy) and never a second new connection
+            if state == PICTURE_RETRY:
+                if args.picture_back:          # t3-b r3: only with the `picture back:` line, never by a count
+                    state = total['picture_state'] = PICTURE_RECOVERED
+                else:
+                    raise _picture_not_back(log, '%s: %s' % (r['reason'], (err.splitlines() or ['no message'])[0][:200]))
+            if r['reason'] == 'restart' and err.startswith(PICTURE_STOPPED):
+                if state == PICTURE_RECOVERED:
+                    raise PictureStopped(PICTURE_STOPPED_TEXT)      # the second stop in the run: no second retry
+                log('The goggles stopped showing the picture. Connecting once more to send them a fresh picture.')
+                total['picture_state'] = PICTURE_RETRY
+                total['picture_stop_at'] = r.get('stopped_at') or time.monotonic()
+                time.sleep(0.2)
+                continue
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'))
             died = r['reason'] == 'ended' and (r.get('err') or '').startswith(PLAYER360_STOPPED)
