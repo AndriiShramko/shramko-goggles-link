@@ -37,12 +37,37 @@ ffmpeg without `-stats_enc_post`: old cut, line `... (this ffmpeg has no -stats_
 ## Measured on this PC (ffmpeg N-113238, RTX 4090, test pattern 1920x1080 to a pipe, no goggles, no window)
 Script `U:/Temp/goggles-video/main-pc/l2b/l2b_measure.py ENC FPS FRAMES`: per picture the time from the read
 that holds its last byte to its hand-over, old cut and sized cut on the same bytes; both give identical pictures.
-Results in `U:/Temp/goggles-video/main-pc/l2b/measure-3.txt` (see Status numbers below).
+Results `U:/Temp/goggles-video/main-pc/l2b/measure-3.txt` (pictures after the 30 calibration ones, ms):
+
+| Encoder, fps | old p50 / p95 / max | sized p50 / p95 / max | pictures by size |
+|---|---|---|---|
+| libx264 30 | 30.25 / 46.44 / 51.86 | 0.0 / 0.0 / 0.0 | 150 of 180 |
+| libx264 100 | 8.69 / 13.6 / 27.22 | 0.0 / 0.0 / 0.52 | 570 of 600 |
+| h264_nvenc 30 | 30.61 / 46.28 / 47.98 | 0.0 / 0.0 / 0.0 | 150 of 180 |
+| h264_nvenc 100 | 2.9 / 25.57 / 29.72 | 0.0 / 0.15 / 0.27 | 570 of 600 |
+
+All runs: pictures byte-identical between the two cuts, mode stayed `sized`, no fallback note, first picture a
+keyframe. ("0.0": the size line came before the last byte's read.) The time is from the READ of the last byte,
+not from ffmpeg's write; the read thread is idle in these runs, so the two are close.
+
+Tests: `tests/test_annexb_sized.py` 17 passed; NEG on `de363de`: NEG OK (fails on the old code). Stream pipeline
+(29 test files that touch session, reader, splitter, command): 362 passed, 2 skipped, 1 failed =
+`test_play360_args.py::test_session_feeds_the_encoder_...`: the new `-h full` probe was the first Popen it
+recorded; fixed in the test by seeding `_SIZE_SUPPORT` (keeps its assertion); after that file plus 360, x264
+stream and splitter tests: 55 passed. `ruff check` on the 4 changed files: clean.
 
 ## Not verified
 - Goggles: nothing ran on goggles (RULE 2). The live run must show it (see the plan's L2b readiness).
 - QSV and AMF: no Intel or AMD adapter on this PC; they keep the old cut.
 - latprobe fake A before/after: not run (it starts the sender's session; left to the lead's run).
 - Users' bundled ffmpeg builds: only this PC's build was checked; another build without the option keeps the old cut.
+- The whole suite and gates: not run (the lead's). The `-h full` probe adds one short ffmpeg start per binary.
+
+## What the live run must show
+Sender log has no line `Picture hand-over: back to the next-AUD cut` and no `at the next picture` line for NVENC;
+goggles show a clean picture (no smear or grey blocks after the 31st picture), the same shown/late counts as
+before, and latprobe A p50 lower by about one capture period (10 ms at 100 fps, 33 ms at 30 fps).
 
 ## Cost notes
+- Most turns: waiting on the 29-file pipeline run (6 min, mostly `test_watchdog_sh.py`) with blocked sleeps;
+  cheaper: run it once in the background with `SHRAMKO_FFMPEG` and PATH set, and exclude `test_watchdog_sh.py`.

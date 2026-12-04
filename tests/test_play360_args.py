@@ -299,6 +299,7 @@ def test_session_feeds_the_encoder_from_the_player_and_stamps_render_time(monkey
         return real_popen(cmd, **k)
     monkeypatch.setattr(ep_pc.ep, 'video_msg', video_msg)
     monkeypatch.setattr(ep_pc.subprocess, 'Popen', popen)
+    monkeypatch.setitem(ep_pc._SIZE_SUPPORT, ffmpeg, True)   # L2b: no -h probe before the encoder's Popen
     rx = Receiver(20.0)
     lines = []
     n = 40
