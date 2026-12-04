@@ -33,6 +33,20 @@ from `origin/train-gui` 6de0d2b (BASE). No push, no merge; the launcher and the 
   connected."), not TWO_TEXT (TWO_TEXT is for two Goggles 3 only); the bridge fps reaches the window only from the
   log line it writes every 6th stats row (~every 6 s), its console status line is not tapped.
 
+## Review 26 (HOLD) fixes
+Report `C:/dev/ggl-wt/review-26/gui-integra-ux-review.md`; its tests copied as `tests/test_gui_integra_ux_review.py`
+(bodies verbatim; added an autouse fixture with the synthetic Goggles 3 + Integra PnP list of `test_gui_goggles.py`:
+an Integra is on this PC's USB, and the fresh listing must never read the real bus in tests).
+- [x] R1 + R2: `HomeApi.start` decides by a fresh read-only listing (`_start_path`): the table's choice by name
+  (`goggles_on_usb(bus_name)` = `winpnp.list_goggles(bus_name=...)`, what `--goggles` takes), else the watch's
+  `read()`. The watch lists in `ended` / `error` too (updates `seen`, emits nothing: the result stays).
+  `home._devices` is `lambda: program.devices` (a test that sets `p.devices = None` gets no listing).
+  Tests changed to the new rule: `test_gui_ended_result.py` (listing goes on while the result shows),
+  `test_gui_u4_steps.py` (one read in 'ended'). NEG vs 4437674 (home.py, host.py): 4 of 4 review tests fail.
+- [ ] A1 strip the bridge flag from Home's base options.
+- [ ] R3 bridge picture: no "0 frames shown".
+- [ ] R4 a 'bridge' session on the Goggles 3 path switches to the Goggles 3 steps; R5 "The USB link ended" -> looking.
+
 ## Cost notes
 - Most turns: the lane suite hung silently for 7 min (pywebview exposure walk calling a new public attribute); a
   per-test `-o faulthandler_timeout=60` from the first run would have named the hanging line at once.

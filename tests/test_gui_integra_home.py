@@ -93,7 +93,7 @@ def test_home_start_does_not_run_the_goggles3_session_for_a_bridge_device():
 
 def test_build_gives_home_the_device_watch():
     program = host.build([], core=object())
-    assert program.desktop.home._devices is program.devices
+    assert program.desktop.home._devices() is program.devices
 
 
 def test_console_refusal_of_a_bridge_device_says_virtual_flight():

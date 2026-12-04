@@ -556,7 +556,7 @@ def build(argv, guard=None, core=None):
                          update=update)
     program = Program(session, desktop, bus)
     program.devices = home_mod.DeviceWatch(session, bus)   # U3/U4: nogoggles / ready; main() starts it
-    home._devices = program.devices                        # U5: Home's Start does not start a Goggles 2 / Integra
+    home._devices = lambda: program.devices   # U5: Home's Start reads this watch's listing (None: no listing)
     return program
 
 
