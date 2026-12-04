@@ -115,6 +115,8 @@ class Unit(FakeAdb):
             out = DENIED if self.stat_shut() else ls_line(self.mode)
             if 'tmp_write' in cmd:      # the write part of the round-3 probe: refused while the folder is shut
                 out += 'tmp_write=refused\n' if self.shut() else 'tmp_write=ok\n'
+            if 'getenforce' in cmd:     # adversary r3 A2 patch: the probe reads SELinux too (refused while shut)
+                out += '' if self.shut() else 'Permissive\n0\n' if not self._enforcing() else 'Enforcing\n1\n'
             return out
         if cmd in (LS, MODE_READ):
             self.calls.append(cmd)
