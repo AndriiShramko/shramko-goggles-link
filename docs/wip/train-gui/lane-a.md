@@ -373,9 +373,16 @@ Re-check after stage 3 (lead):
 - [x] Tests: new `tests/test_gui_default_start.py` (33). Existing tests changed only where the new default broke them
   (empty argv on Windows now opens the window): `window_default -> False` in `test_launcher_131.rig` (also used by
   `test_launcher_tmp_refused`, `test_n3_report`), `test_launcher_passes_tuning.rig`, `test_bridge_bundle`,
-  `test_bridge_goggles2`, `test_int_pr73_order.run_main`, `test_gui_contract` (no-option case);
-  `test_gui_launcher_hook`: expectations now include `cli_console` on every console path, the `console` fixture
-  isolates `CONSOLE`.
+  `test_bridge_goggles2`, `test_int_pr73_order.run_main`, `test_start_notice.run_main_until_service_mode`,
+  `test_gui_contract` (no-option case); `test_gui_launcher_hook`: expectations now include `cli_console` on every
+  console path, the `console` fixture isolates `CONSOLE`.
+  Runs (venv313), each with a throwaway plugin replacing `gui.launch` by a failure so no test could open a window:
+  `-k "gui or launcher or argv or cli or spec or bundle"` 478 passed, 2 failed; every file calling the launcher's
+  `main()`/`run()` 566 passed, 4 skipped, 3 failed. Of those, `test_window_missing_says_so_and_touches_nothing` is the
+  plugin itself (it tests the real `gui.launch`; passes without it); `test_int_pr73_order` and 2 `test_start_notice`
+  were fixed as above, then without the plugin: pr73 + contract + default_start + launcher_hook 83 passed,
+  start_notice + contract 28 passed. ruff clean. NEG on dbf08e3 (`shramko_goggles_link.py` + spec swapped):
+  `NEG OK`, 26 of 33 new tests fail on the old code. Whole suite not run (lead).
 
 User-visible changes for the lead's README / STATUS: a double-click or the start menu opens the program window, no
 console; `--cli` (or any option, or a dropped video) = the console version in its own console window, which now waits
@@ -401,3 +408,7 @@ flashing console windows from the window path; `_stdin_is_console()` / report of
 - worker 3b-1 (~20 replies): most turns went to reading the plan, mock-up, shell and the parallel 3a diff to guess the
   coming `status` keys; one test bug (regex caught STATES as pill icons). Cheaper: 3a writes the `status`/device-check
   payload into "For lanes B and C" before 3b starts, and a headless browser in venv313 would let the look be checked.
+- worker 4d (~30 replies): most turns went to finding the existing tests that start `main()` with an empty command
+  line (11 files, several through shared `rig` fixtures) safely: a throwaway pytest plugin replacing `gui.launch` so no
+  test could open a real window. Cheaper: one conftest fixture / helper that every launcher test uses to start
+  `main()`, so a default change touches one place.

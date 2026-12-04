@@ -40,6 +40,7 @@ def run_main_until_service_mode(monkeypatch, tmp_path, argv=()):
     out = []
     monkeypatch.setenv('APPDATA', str(tmp_path))
     monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', *argv])
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no options = the window on Windows
     monkeypatch.setattr(builtins, 'input', _forbidden_input)
     monkeypatch.setattr(sys, 'stdin', NoStdin())
     monkeypatch.setattr(sl, 'start_log', lambda: None)
