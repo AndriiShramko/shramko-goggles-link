@@ -302,7 +302,8 @@ def signature(trigger: str, problem: str) -> str:
 # ---------------------------------------------------------------- run log reading
 
 _EVENT = re.compile(r'(?i)restart|step(?:ping)?[- ]down|connection (?:lost|to the goggles)|lost the|reconnect|'
-                    r'user mark|display mode|picture stopped|picture back|did not end|^Problem:')
+                    r'user mark|display mode|picture stopped|picture back|^Problem:|'
+                    r'receiver (?:on|in) the goggles did not end')   # R20-D1: not "The last run did not end"
 _PROBLEM = re.compile(r'^\s*Problem:\s*(.*)$')
 _FIRMWARE = re.compile(r'firmware (\d{2}\.\d{2}\.\d{4})')
 _MODEL = re.compile(r'\b(DJI Goggles \w+|e3t_zv\d+|zv\d{3})\b')

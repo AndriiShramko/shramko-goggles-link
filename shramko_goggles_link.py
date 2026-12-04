@@ -1333,7 +1333,8 @@ def main():
         sender calling on_stop. Does nothing when nothing of ours runs and SELinux was not written."""
         if (deploy.SESSION.get('receiver_started') or deploy.SESSION.get('selinux_wrote')
                 or deploy.SESSION.get('unrestorable')):
-            deploy.stop_receiver(adb, log=log_only, warn=say)   # RECOVERY reaches the console
+            deploy.stop_receiver(adb, log=log_only,                    # RECOVERY reaches the console
+                                 warn=lambda text: stop_warn(deploy, text))
 
     args.on_stop = stop_once                                             # contract 3
     args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
@@ -1467,7 +1468,8 @@ UNCLEAN_TAIL = ' Press R now to see what a report about it would contain; nothin
 OFFER_KEYS = 'Keys: 1-5 tick or untick a group, N add a note or an e-mail, S send, Enter close.'
 KEYS_EARLY = 'Keys: 1-4 tick or untick a group, S send, R show it again. The program goes on meanwhile.'
 REPORT_URL = ''          # '' = feedback.ENDPOINT; tests set a local address
-FB = {'phase': 'setup', 'state': None, 'prev': None, 'keys': None, 'sampler': None, 'samples': [], 'report': None, 'play360': False}
+FB = {'phase': 'setup', 'state': None, 'prev': None, 'keys': None, 'sampler': None, 'samples': [], 'report': None,
+      'play360': False, 'receiver_left': False}
 
 
 def set_phase(phase):
@@ -1682,16 +1684,26 @@ def sampler_stop():
         s.stop()
 
 
+def stop_warn(deploy, text):
+    """The stop's console warnings. R20-D1: 'the receiver did not end' in a report comes only from this run's own
+    stop verdict (the exact BRIDGE_LEFT / BUTTONS_HELD text the stop passes here), never from a text match."""
+    if text in (deploy.BRIDGE_LEFT, deploy.BUTTONS_HELD):
+        FB['receiver_left'] = True
+    say(text)
+
+
 def trouble_reasons(log_path):
     """(b): restarts over 3 in 10 min, a lost connection with a reconnect, a failed step-down, `picture stopped`,
-    a receiver or watchdog that did not end. Log lines only."""
+    a receiver that did not end. R20-D1: a reason about the goggles' state comes only from this run's own stop
+    verdict (FB['receiver_left']); log lines are matched by the start of a sender/launcher event line, never by a
+    phrase that a notice, a help text, a path or a quoted earlier log can also contain."""
     try:
         import feedback
         import timeline
         lines = feedback.read_log_lines(log_path)
         tl = timeline.build(lines)
     except Exception:  # noqa: BLE001
-        return []
+        return ['the receiver did not end'] if FB.get('receiver_left') else []
     out = []
     kinds = tl['summary']['events_by_kind']
     if kinds.get('picture_stopped'):
@@ -1702,9 +1714,9 @@ def trouble_reasons(log_path):
     lost = [k for k, ln in enumerate(lines) if ln.startswith('The connection to the goggles ended')]
     if lost and any(ln.startswith('Receiver is running') for ln in lines[lost[0]:]):
         out.append('the connection was lost')
-    if any('step-down failed' in ln for ln in lines):
+    if any(ln.lstrip().startswith('autotune step-down failed') for ln in lines):
         out.append('a step-down failed')
-    if any('did not end' in ln for ln in lines):
+    if FB.get('receiver_left'):
         out.append('the receiver did not end')
     return out
 

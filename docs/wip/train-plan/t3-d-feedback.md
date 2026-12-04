@@ -101,6 +101,15 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
     - [x] R20-N1 (+ R20-R3): `feedback.final_answer`: every 4xx except 408, 425, 429 is final (`refused`, dropped
       from the queue, one log line); a 2xx without an id is `error` (kept as the file, never re-sent).
       `test_feedback_send.py` +17 (`*_r20`), NEG OK against 9542c29 (9 of 17 fail there).
+    - [x] R20-D1: "the receiver did not end" only from this run's stop verdict: `stop_warn(deploy, text)` sets
+      `FB['receiver_left']` on the exact `BRIDGE_LEFT`/`BUTTONS_HELD` text; `trouble_reasons` no longer matches
+      'did not end'; step-down by the sender line start `autotune step-down failed`; bundle `_EVENT` matches
+      `receiver (on|in) the goggles did not end`, not the unclean notice. Other patterns checked: `The connection
+      to the goggles ended` and `Receiver is running` are line starts printed only by `stream_rounds`; timeline
+      kinds are line starts except `restart` (substrings of sender lines `restarting the pipeline/encoder`): no
+      program notice, help text or path prints those words; left as is. `tests/test_feedback_r20.py` 8 +
+      adversary test, NEG OK against a36e8dc (7 of 9 fail; the 2 passing are a positive control and a title case
+      that was already a line start).
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
