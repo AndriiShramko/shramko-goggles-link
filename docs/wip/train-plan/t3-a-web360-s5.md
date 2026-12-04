@@ -6,7 +6,10 @@ Worker file of `t3-a-web360.md` "Stages" row 5. Branch `t3-a-web360-s5` from `dd
 - [x] 1. `scripts/web360_selftest.py` + `tests/test_web360_selftest.py` (local page: pass, fail with the driver
   broken, blocked; DeoVR hook broken -> fallback with the plan's notice reported as `fail`)
 - [ ] 1b. live run on this PC (JSON and console lines below)
-- [ ] 2. `.github/workflows/web360-selftest.yml` + `tests/test_web360_selftest_workflow.py`
+- [x] 2. `.github/workflows/web360-selftest.yml` + `tests/test_web360_selftest_workflow.py` (4 passed, 1 skipped:
+  PyYAML not installed; text check of triggers, permissions, runner, pins as `ci.yml`, fail only on `fail`). The
+  job does not open an issue (lead decision 1 of chat 18 asks for one; the brief forbids write permissions): a red
+  scheduled run is the signal. Not run on GitHub (no push).
 - [ ] 3. delay notice: which line serves; once per session, not per reconnect (test)
 - [ ] 4. DeoVR hook broken on the local page: the session says the plan's fallback notice (test)
 
