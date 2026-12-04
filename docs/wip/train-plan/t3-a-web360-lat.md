@@ -52,6 +52,17 @@ reworked after `review-20/lat-plan-adversary.md` (REWORK, 7 major, 9 minor). Not
    of a 1 s GOP waits for the keyframe (sends.csv: 863 ms hole 8.27 -> 9.135 s ending at k=1, the only one besides
    the 50 fps restart; baseline B has none). Why that one picture was judged late is NOT explained (suspects: the
    15.6 ms `time.monotonic` of Python 3.11 in the 2-period age test, pictures released from the stderr thread).
+11. (review B r2, lead rule) A run WITHOUT `--web360` is the released 1.4.0 in everything a user can see or the
+   goggles can receive; whatever this lane added to the capture and encoder ladder applies only inside a `--web360`
+   session (compare `git show v1.4.0:eyepiece-pc/eyepiece_pc.py`). (a) N1: outside `--web360` the scale_d3d11 chain
+   for NVENC/AMF is never probed (1.4.0's probe always failed on the option name; nobody saw a picture from it; it
+   FAILS on the RTX 4090). Inside `--web360` the only NVIDIA GPU chain is the no-resize chain; the scale chain with
+   the corrected names stays behind `D3D11_SCALE_CHAIN = False` (turned on only after a live web360 run on a card
+   where it opens, picture checked by eye). (b) The QSV three-quick-fails fallback to the copy path, the one-time
+   `ffmpeg -h full` check and the "Picture hand-over" line: only inside `--web360`. (c) `display_startup` at every
+   start stays. (d) N2: console close = goggles' stop request first, then the display restore to completion or to a
+   bounded time-out inside the handler's budget, then the exit; what does not finish is restored by the state file
+   at the next start.
 
 ## 1. Budget: IMU sample to light in the eyepiece (each hop once)
 
@@ -240,6 +251,14 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   `tests/test_t3a_review_b_r1.py` 11 + adversary copy `tests/test_t3a_review_b_adversary_r1.py` 4: NEG on `4aa553b`
   15 of 15 fail (7 by missing new functions); 14 files 180 passed (`U:/Temp/goggles-video/main-pc/t3a-fixb/tests.log`);
   ruff clean. Not confirmed on goggles.
+- [ ] review B r2 fixed (decision 11), brief `review-20/brief20-t3a-fix-B2.md`:
+  - [x] item 1 N1: `D3D11_SCALE_CHAIN` False, `gpu_probe_encoders()` (outside `--web360`: QSV only), probe
+    returns the copy path for nvenc/amf when the scale switch is off. Tests `tests/test_t3a_fix_b2.py` (5) +
+    adversary copy `tests/test_t3a_B_adversary_r2.py`; 5 old tests re-fitted to the rule (scale-chain tests now set
+    the switch). NEG on `89e6d2e`: 5 of 6 fail by assertion (the 6th, no-resize on 1080p, is a guard).
+  - [ ] item 2: QSV fallback, `-h full`, hand-over line only in `--web360`; ladder compared with 1.4.0
+  - [ ] item 3 N2: deadman before-exit hook for the display restore
+  - [ ] item 4 N3: test of the three-quick-fails fallback
 - [ ] L4 spike (zmq + D3D11 offset), then late shift
 - [ ] Live: L1 GoPro baseline; after L2+L2b+L5+L6; after L3; after L4
 

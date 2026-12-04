@@ -143,8 +143,8 @@ def test_working_pipelines_takes_the_gpu_path_first(monkeypatch):
     got = list(ep_pc.working_pipelines('ffmpeg', 'desktop', 0, log=lambda m: None, gpu_paths=gpu))
     assert got == [('ddagrab', 'h264_nvenc'), ('ddagrab', 'h264_qsv')]
     assert gpu == {'h264_qsv'}
-    assert calls == [('ddagrab', 'h264_nvenc', True), ('ddagrab', 'h264_nvenc', False),
-                     ('ddagrab', 'h264_qsv', True)]
+    # review B r2 N1: outside --web360 the nvenc GPU path is not probed at all (1.4.0's probe always failed)
+    assert calls == [('ddagrab', 'h264_nvenc', False), ('ddagrab', 'h264_qsv', True)]
 
 
 def test_stand_in_probe_is_never_asked_for_the_gpu_path(monkeypatch):

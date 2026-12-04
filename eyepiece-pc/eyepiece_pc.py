@@ -228,9 +228,36 @@ _WEB360_RUN = [False]       # set by run(): this program streams a --web360 sess
 _NATIVE_OK = {}             # (encoder, display) -> True when the no-resize probe opened on that display
 
 
+# Lead 20 (review B r2 N1): the scale_d3d11 chain of NVIDIA and AMD (above, with the option names L0 found) never
+# gave a picture anywhere: 1.4.0 always failed its probe on the old option name, so every NVIDIA and AMD user
+# streamed by the copy path; on this RTX 4090 it fails with the right names; AMD was never measured. OFF: it is
+# never probed or built, in no run. What would turn it on: a live run, inside a --web360 session, on a card where
+# the probe opens, with the picture in the goggles checked by eye (NVIDIA and AMD separately). Even then it
+# applies only inside --web360 (`gpu_probe_encoders`); a run without --web360 keeps 1.4.0's ladder.
+D3D11_SCALE_CHAIN = False
+D3D11_SCALE_ENCODERS = ('h264_nvenc', 'h264_amf')
+
+
 def native_chain_on():
     """The one predicate for the no-resize chain: the switch is on AND this run is a --web360 session."""
     return bool(NATIVE_GPU_CHAIN and _WEB360_RUN[0])
+
+
+def d3d11_scale_on():
+    """The scale_d3d11 chain may be probed: its switch is on AND this run is a --web360 session."""
+    return bool(D3D11_SCALE_CHAIN and _WEB360_RUN[0])
+
+
+def gpu_probe_encoders():
+    """Encoders whose zero-copy path the ladder probes. Without --web360 exactly what 1.4.0 could open: Intel's
+    vpp_qsv only (1.4.0 also ran the nvenc/amf probe, which always failed on the option name). Inside --web360:
+    NVENC for the no-resize chain (the live run's chain), AMF only with the scale switch on."""
+    encs = ['h264_qsv']
+    if native_chain_on() or d3d11_scale_on():
+        encs.append('h264_nvenc')
+    if d3d11_scale_on():
+        encs.append('h264_amf')
+    return tuple(encs)
 
 
 def gpu_scale_chain(encoder, zoom=1.0):
@@ -579,6 +606,9 @@ def probe_gpu_path(ffmpeg, encoder, fps, display):
             _NATIVE_OK[key] = True
             return True, 'no resize: the %dx%d screen goes to the encoder as it is' % (WIDTH, HEIGHT)
         note = 'no-resize chain failed (%s)' % (why[:120] or 'failed')
+    if encoder in D3D11_SCALE_ENCODERS and not d3d11_scale_on():
+        # review B r2 N1: the scale_d3d11 chain is off (see D3D11_SCALE_CHAIN): the copy path of this encoder
+        return False, note or 'the screen is not %dx%d and the GPU scale chain is off' % (WIDTH, HEIGHT)
     ok, why = _probe_gpu_cmd(encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder,
                                              capture='ddagrab', out='null', gpu_path=True))
     if note:
@@ -694,7 +724,7 @@ def _context(source, display, probe_fn, encoders, want_encoder, want_capture, lo
              check_adapters=True):
     ctx = ProbeContext(source, display, probe_fn, CAPTURES, encoders, want_encoder, want_capture, log, failed,
                        encoder_possible=lambda e: encoder_possible(e, _adapter_names()),
-                       gpu_capable=getattr(probe, 'gpu_path_capable', False), gpu_encoders=tuple(GPU_SCALE),
+                       gpu_capable=getattr(probe, 'gpu_path_capable', False), gpu_encoders=gpu_probe_encoders(),
                        software_fps=SOFTWARE_FPS, check_adapters=check_adapters, try_gpu=gpu_paths is not None)
     ctx.vendors = ENCODER_VENDOR
     return ctx
@@ -743,7 +773,7 @@ def _legacy_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
             if source != 'test' and not want_encoder and not encoder_possible(encoder, names):
                 log('  skip %-10s: no %s graphics adapter' % (encoder, ENCODER_VENDOR[encoder]))
                 continue
-            if (gpu_paths is not None and capture == 'ddagrab' and source != 'test' and encoder in GPU_SCALE
+            if (gpu_paths is not None and capture == 'ddagrab' and source != 'test' and encoder in gpu_probe_encoders()
                     and getattr(probe, 'gpu_path_capable', False)):
                 gpu_paths.discard(encoder)
                 ok, err = probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)

@@ -113,6 +113,7 @@ def test_equal_size_probes_no_resize_first_and_stops_there(monkeypatch):
 
 
 def test_no_resize_failing_falls_back_to_the_scale_chain_with_a_note(monkeypatch):
+    monkeypatch.setattr(ep_pc, 'D3D11_SCALE_CHAIN', True)   # the switch's code path (off in the product, N1)
     _mode(monkeypatch, (1920, 1080, 60))
     seen = _fake_probe(monkeypatch, native_ok=False)
     ok, note = ep_pc.probe_gpu_path('ff', 'h264_nvenc', 100, MON)
@@ -122,6 +123,7 @@ def test_no_resize_failing_falls_back_to_the_scale_chain_with_a_note(monkeypatch
 
 
 def test_both_failing_names_both_and_the_copy_path_follows(monkeypatch):
+    monkeypatch.setattr(ep_pc, 'D3D11_SCALE_CHAIN', True)   # the switch's code path (off in the product, N1)
     _mode(monkeypatch, (1920, 1080, 60))
     _fake_probe(monkeypatch, native_ok=False, scale_ok=False)
     ok, why = ep_pc.probe_gpu_path('ff', 'h264_nvenc', 100, MON)
@@ -129,6 +131,7 @@ def test_both_failing_names_both_and_the_copy_path_follows(monkeypatch):
 
 
 def test_different_size_never_probes_no_resize(monkeypatch):
+    monkeypatch.setattr(ep_pc, 'D3D11_SCALE_CHAIN', True)   # the switch's code path (off in the product, N1)
     _mode(monkeypatch, (3840, 2160, 30))
     seen = _fake_probe(monkeypatch, native_ok=True)
     ok, note = ep_pc.probe_gpu_path('ff', 'h264_nvenc', 100, MON)

@@ -133,11 +133,11 @@ def test_no_resize_chain_only_inside_a_web360_run(monkeypatch):
     monkeypatch.setattr(ep_pc, '_WEB360_RUN', [False])
     assert not ep_pc.native_chain_on()
     ep_pc.probe_gpu_path('ff', 'h264_nvenc', 100, MON)
-    assert seen == ['scale']                       # every other user: the 1.4.0 ladder
+    assert seen == []                              # every other user: the 1.4.0 copy path (review B r2 N1)
     monkeypatch.setattr(ep_pc, '_WEB360_RUN', [True])
     assert ep_pc.native_chain_on()
     ep_pc.probe_gpu_path('ff', 'h264_nvenc', 100, MON)
-    assert seen == ['scale', 'native']
+    assert seen == ['native']
 
 
 def test_a_size_change_after_the_no_resize_probe_runs_the_copy_path(monkeypatch):

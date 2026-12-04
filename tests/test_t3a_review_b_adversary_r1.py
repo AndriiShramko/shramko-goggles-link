@@ -96,6 +96,7 @@ def test_after_the_no_resize_probe_a_mode_change_never_runs_an_unprobed_scale_ch
     3 quick fails, then the next encoder (1.4.0 used the NVENC copy path here)."""
     mode = {'m': (1920, 1080, 60)}
     monkeypatch.setattr(ep_pc, 'display_mode', lambda display: mode['m'])
+    monkeypatch.setattr(ep_pc, '_WEB360_RUN', [True])   # fix B2: the no-resize chain exists only in --web360
     probed = []
 
     def fake_probe(cmd, need_size=None):
@@ -107,8 +108,9 @@ def test_after_the_no_resize_probe_a_mode_change_never_runs_an_unprobed_scale_ch
     ok, _note = ep_pc.probe_gpu_path('ff', 'h264_nvenc', 100, MON)
     assert ok                                   # -> gpu_paths.add('h264_nvenc') in the ladder
     mode['m'] = (3840, 2160, 30)                # the mode changes during the program
+    gpu_path, native = ep_pc.session_gpu_chain('h264_nvenc', MON, {'h264_nvenc'})   # what session.command() asks
     cmd = ep_pc.encoder_command('ff', 'desktop', 100, 20, MON, 1, encoder='h264_nvenc', capture='ddagrab',
-                                gpu_path=True, native=ep_pc.native_fits('h264_nvenc', MON, probed=True))
+                                gpu_path=gpu_path, native=native)
     g = cmd[cmd.index('-filter_complex') + 1]
     assert 'scale_d3d11' not in g or 'scale' in probed, (
         'session runs the scale_d3d11 chain that was never probed (probed: %s)' % probed)
