@@ -51,6 +51,15 @@ and SHA-256 values remain. The paths and published hashes in
 [IMPORT_MANIFEST.json](n3/IMPORT_MANIFEST.json) describe the author's commit
 `d428891`.
 
+## DJI Goggles 2 on macOS ([goggles2/](goggles2/README.md))
+
+Live tests by [devilcg](https://github.com/devilcg), 2026-11-30 to 2026-12-05, on one Goggles 2 with
+firmware 01.11 and an Intel Mac. Proven there: Goggles 2 answer the identity request on a new open with
+nothing sent before it; after a dropped session a new simulator-mode request (`0b/1a`) is rejected with
+`d6`, so a stream must recover inside its session; VideoToolbox keyframes (105-333 KB) do not fit the
+56 KB cap, while libx264 with a 56 KB buffer keeps every frame under it at 100 fps. Not proven: latency,
+Integra, Windows.
+
 ## Adding research
 
 Read-only work only: public sources, firmware archives, logs you already have.
