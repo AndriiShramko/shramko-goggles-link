@@ -30,6 +30,7 @@
   #scr-community .msg{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:10px;white-space:pre-wrap;color:var(--muted)}
   #scr-community .msg.bad{color:var(--bad)}
   #scr-community .prog{margin-bottom:var(--gap)}
+  #scr-community .share{margin:10px 0 0;font-size:13px;color:var(--muted)}
 </style>
 <!-- Community (lane D): read-only. The data comes from community.feed() (published community.json, else the cache,
      else the snapshot bundled in this version). Links never navigate the window: each is a button that asks
@@ -67,6 +68,7 @@
   <h3><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg><span>Join us &mdash; no programming needed</span></h3>
   <ul class="rows" id="c-join"></ul>
   <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span>Anything that helps puts you on the board.</span></div>
+  <p class="share" id="c-share">Like it? Tell your friends who fly with DJI goggles.</p>
   <div class="bar">
     <button class="btn" type="button" id="c-contrib" data-link="contributing" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>How to contribute</span></button>
     <button class="btn" type="button" id="c-good" data-link="good_first" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Good first issues</span></button>
@@ -83,8 +85,8 @@
   const IC = {no: 'error', link: 'external', report: 'report'};
   const KIND = {code: ['Code', 'settings'], goggles_test: ['Tested on goggles', 'goggles'],
                 translation: ['Translation', 'refresh'], bug_report: ['Bug report with logs', 'logs'],
-                review: ['Review or video', 'video360'], recommendation: ['Recommendation', 'star'],
-                idea: ['Idea', 'auto'], help: ['Helped in Discussions', 'help']};
+                review: ['Review or video', 'video360'],
+                idea: ['Idea', 'auto'], help: ['Helped people', 'help']};
   const SRC = {published: '', cache: 'Shown from the last download.',
                snapshot: 'Shown from the list in this version.', none: 'The list could not be loaded.'};
   let links = {}, loading = false, loaded = false;

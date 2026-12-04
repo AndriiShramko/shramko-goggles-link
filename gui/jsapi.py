@@ -56,7 +56,7 @@ REPORT_GROUPS = (1, 2, 3, 4, 5)                # = feedback.GROUPS; default tick
 SETTINGS_FILE = 'settings.json'                # in feedback.base_dir() (%APPDATA%\ShramkoGogglesLink on Windows)
 DEOVR_COUNT_PATH = '/go/deovr?from=goggles-app&v={version}'   # lead 24 decision 1: one GET, not followed
 SIM_LINK_KINDS = ('fly', 'more', 'sound')      # = gui/sim.LINKS keys (lane D); the page passes a kind, never a URL
-COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'recommendation', 'idea', 'help')
+COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'idea', 'help')   # no 'recommendation' (owner 04.12)
 UPDATE_WHERE = ('banner', 'about')             # the Download buttons of the update notice (= utm_content)
 COMMUNITY_FEED_URLS = (                        # lane D: the only network reads of the Community tab, in this order
     'https://raw.githubusercontent.com/AndriiShramko/shramko-goggles-link/update-feed/community.json',

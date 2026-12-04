@@ -1,7 +1,7 @@
 """Build community.json for the Community tab (train GUI, lane D) and write the snapshot bundled in the build.
 
 Input: CONTRIBUTORS.md (sections -> kinds; PR / issue numbers and commits -> links; the date of each line from
-`git blame` when the line has none) + optional docs/community/extras.json (public reviews and recommendations:
+`git blame` when the line has none) + optional docs/community/extras.json (public reviews; sending a link is not a contribution:
 {"schema": 1, "items": [{"name", "login", "link", "date", "kind", "what"}]}). Output: schema 1 of
 docs/wip/train-gui/lane-d.md, validated by gui/community.validate, deterministic (same input -> same bytes, sorted).
 
@@ -39,7 +39,7 @@ SECTIONS = ((r'maintainer', None), (r'code on main', 'code'), (r'in the .*releas
 PERSON = re.compile(r'\[@([A-Za-z0-9-]+)\]\(https://github\.com/[A-Za-z0-9-]+/?\)')
 NAMED = re.compile(r'^-\s+(?:\*\*)?([^\[\]()*@]+?)(?:\*\*)?\s+\(\[@([A-Za-z0-9-]+)\]')
 LIVE = re.compile(r'\b(?:tested live|ran it\b[^.;]*\blive|live runs?)\b', re.I)
-EXTRA_WHAT = {'review': 'A review', 'recommendation': 'A recommendation'}
+EXTRA_WHAT = {'review': 'A review'}
 
 JOIN = [
     {'action': 'Test on your goggles', 'screen': 'report', 'link': '',
@@ -50,10 +50,8 @@ JOIN = [
      'how': 'Open an issue and attach the log the program saved.'},
     {'action': 'Write or film a review', 'link': REPO + '/discussions',
      'how': 'Post it anywhere public and share the link in Discussions.'},
-    {'action': 'Tell a friend', 'link': REPO,
-     'how': 'Send the project page to a pilot with DJI Goggles 3.'},
     {'action': 'Help someone', 'link': REPO + '/discussions',
-     'how': 'Answer a question in Discussions.'},
+     'how': 'Answer questions in GitHub Discussions or in Discord chats about the project.'},
 ]
 
 

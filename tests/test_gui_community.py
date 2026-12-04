@@ -200,7 +200,7 @@ def test_validation_drops_junk_caps_sizes_and_keeps_only_https_links_to_known_ho
     assert set(p) == {'login', 'name', 'url', 'kinds', 'latest'} and len(p['name']) == 80 and '\x00' not in p['name']
     assert '\u202e' not in p['name'] and p['url'] == 'https://github.com/ok-user'      # http refused -> profile
     assert p['kinds'] == {'code': 3, 'goggles_test': 0, 'translation': 0, 'bug_report': 0, 'review': 0,
-                          'recommendation': 0, 'idea': 0, 'help': cm.MAX_COUNT}
+                          'idea': 0, 'help': cm.MAX_COUNT}
     links = {e['what'][:5]: e['link'] for e in p['latest']}
     assert len(p['latest']) == 7 and len(p['latest'][0]['what']) == 160 and p['latest'][0]['what'].endswith('…')
     assert links['video'] == 'https://www.youtube.com/watch?v=1'
@@ -248,6 +248,38 @@ def test_the_board_is_this_weeks_people_and_everyone_is_alphabetical_with_steps(
     assert all('place' not in p and 'rank' not in p for p in everyone)
     assert everyone[0]['badges'] == [{'kind': 'code', 'n': 10}] and everyone[0]['initials'] == 'AL'
     assert cm.initials('Vyacheslav Venglovsky') == 'VV' and cm.initials('deanpayne-rgb') == 'DR'
+
+
+def test_sending_a_link_is_not_a_contribution_and_an_old_feed_with_it_still_loads():
+    """Lane gui-andrey item 5 (owner 04.12): the `recommendation` kind is gone; an old published feed that still
+    has it is accepted whole, the kind ignored (no badge, no board entry, not in the total)."""
+    assert 'recommendation' not in js.COMMUNITY_KINDS
+    old = person('alice', date='2026-12-03', kind='code', n=2)
+    old['kinds']['recommendation'] = 5
+    old['latest'].append({'date': '2026-12-04', 'kind': 'recommendation', 'what': 'Told a friend', 'link': ''})
+    v = cm.validate(data([old]))
+    assert v is not None and 'recommendation' not in v['people'][0]['kinds']
+    assert [e['kind'] for e in v['people'][0]['latest']] == ['code']
+    _, board, everyone, _ = cm.view(v)
+    assert everyone[0]['total'] == 2 and everyone[0]['badges'] == [{'kind': 'code', 'n': 2}]
+    assert [e['kind'] for e in board[0]['items']] == ['code']
+    d = bf.build('', {'schema': 1, 'items': [{'name': 'Fan', 'link': '', 'date': '2026-12-05',
+                                              'kind': 'recommendation', 'what': 'Shared it'}]}, dates={}, fallback='2026-12-01')
+    assert d['people'] == [] and 'recommendation' not in bf.EXTRA_WHAT
+    assert all(j['action'] != 'Tell a friend' for j in bf.JOIN)
+
+
+def test_the_join_block_says_share_with_friends_without_a_board_promise():
+    root = parse(PAGE)
+    share = next(n for n in root.iter() if n.attrs.get('id') == 'c-share')
+    assert ' '.join(share.text().split()) == 'Like it? Tell your friends who fly with DJI goggles.'
+    assert not any(n.tag in ('button', 'a') or 'data-link' in n.attrs for n in share.iter())
+    assert not any(a.attrs.get('class') == 'note' for a in share.chain())          # not under the board promise
+    src = PAGE.read_text(encoding='utf-8')
+    assert src.index('id="c-join"') < src.index('id="c-share"')
+    assert src.index('Anything that helps puts you on the board.') < src.index('id="c-share"')
+    code = scripts(PAGE)
+    assert "help: ['Helped people', 'help']" in code and 'recommendation' not in code
 
 
 def entries(*days, kind='code'):
@@ -363,8 +395,12 @@ def test_build_feed_is_deterministic_on_the_real_contributors_and_the_snapshot_i
     text = (ROOT / 'CONTRIBUTORS.md').read_text(encoding='utf-8')
     for p in snap['people']:
         assert '[@%s](' % p['login'] in text, p['login']             # nobody invented
-    assert {j['action'] for j in snap['join']} >= {'Test on your goggles', 'Translate', 'Report a bug',
-                                                    'Write or film a review', 'Tell a friend', 'Help someone'}
+    assert {j['action'] for j in snap['join']} == {'Test on your goggles', 'Translate', 'Report a bug',
+                                                    'Write or film a review', 'Help someone'}
+    assert all('recommendation' not in p['kinds'] for p in snap['people'])
+    help_ = next(j for j in snap['join'] if j['action'] == 'Help someone')
+    assert help_ == {'action': 'Help someone', 'link': cm.LINKS['discussions'],
+                     'how': 'Answer questions in GitHub Discussions or in Discord chats about the project.'}
     assert json.loads((ROOT / 'docs' / 'community' / 'extras.json').read_text(encoding='utf-8')) == {
         'schema': 1, 'items': []}
 

@@ -34,7 +34,7 @@ in `gui/jsapi.py` the `sim` and `community` namespaces; in `manifest.json` / `sh
  "review_hosts": ["youtube.com", ...],            # only hosts the program also knows (community.KNOWN_REVIEW_HOSTS)
  "people": [{"login", "name", "url",
              "kinds": {"code": n, "goggles_test": n, "translation": n, "bug_report": n, "review": n,
-                       "recommendation": n, "idea": n, "help": n},
+                       "idea": n, "help": n},    # no "recommendation" since lane gui-andrey (04.12); an old feed with it is accepted, the kind ignored
              "latest": [{"date": "YYYY-MM-DD", "kind", "what", "link"}]}],
  "join": [{"action", "how", "link", "screen"}]}   # screen: optional, only "report" (a button to that tab)
 ```
