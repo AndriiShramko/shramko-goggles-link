@@ -112,6 +112,7 @@ class Session(js.Session):
         self._events = None
         self._stop_evt = None         # set while (and after, until the next start) a stop of this session runs
         self._end = None              # (code, text) of the session thread
+        self.last_options = []        # the options of the latest session (lane C records them in a report)
         self.stops = 0                # how many times the S1 sequence ran (tests; one per session)
 
     def emit(self, name, payload):
@@ -139,6 +140,7 @@ class Session(js.Session):
             if self._thread is not None:
                 return js.fail('busy', STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT)
             events = Events(self, kind)
+            self.last_options = list(opts)
             th = threading.Thread(target=self._worker, args=(kind, opts, events), name='ggl-session', daemon=True)
             self._thread, self._kind, self._events, self._stop_evt, self._end = th, kind, events, None, None
             th.start()

@@ -1,0 +1,123 @@
+<style>
+  #scr-report h1{font-size:24px;margin:0 0 4px}
+  #scr-report .sub{color:var(--muted);margin:0 0 20px}
+  #scr-report .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:var(--gap)}
+  #scr-report .chips{display:flex;gap:8px;margin-bottom:14px}
+  #scr-report .chip{background:var(--chip);border:1px solid var(--line);color:var(--txt);border-radius:999px;padding:6px 14px;cursor:pointer;font-size:13px}
+  #scr-report .chip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
+  #scr-report label.f{display:block;margin-bottom:12px}
+  #scr-report label.f span{display:block;color:var(--muted);font-size:13px;margin-bottom:4px}
+  #scr-report textarea,#scr-report input[type=text]{width:100%;box-sizing:border-box;background:var(--panel2);color:var(--txt);
+    border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+  #scr-report textarea{min-height:110px;resize:vertical}
+  #scr-report .chk{display:flex;gap:8px;align-items:flex-start;margin:6px 0 10px}
+  #scr-report .note{color:var(--muted);font-size:13px;margin:6px 0}
+  #scr-report pre{background:var(--panel2);border-radius:10px;padding:12px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all}
+  #scr-report .btn{border:0;border-radius:12px;padding:14px 34px;font-size:17px;font-weight:600;cursor:pointer;background:var(--accent2);color:#fff}
+  #scr-report .btn.small{padding:8px 16px;font-size:14px;background:var(--chip);border:1px solid var(--line);color:var(--txt);margin-right:8px}
+  #scr-report .btn:disabled{opacity:.55;cursor:default}
+  #scr-report .banner{background:var(--panel2);border:1px solid var(--warn);border-radius:var(--radius);padding:12px 16px;margin-bottom:var(--gap)}
+  #scr-report .res{margin-top:12px;white-space:pre-wrap}
+  #scr-report .res.good{color:var(--good)} #scr-report .res.warn{color:var(--warn)} #scr-report .res.bad{color:var(--bad)}
+  #scr-report .hide{display:none}
+</style>
+<h1>Report a problem</h1>
+<p class="sub">A bug or an idea, straight to the developer. You see the exact text before it leaves.</p>
+<div class="banner hide" id="rp-offer"><span id="rp-offer-text"></span>
+  <button class="btn small" id="rp-offer-go" type="button" style="margin-left:10px">See the report</button></div>
+<div class="card">
+  <div class="chips" id="rp-kind">
+    <button class="chip on" type="button" data-kind="Problem">Problem</button>
+    <button class="chip" type="button" data-kind="Idea">Idea</button>
+  </div>
+  <label class="f"><span>What happened</span>
+    <textarea id="rp-text" maxlength="2000" placeholder="The picture froze when I opened the simulator..."></textarea></label>
+  <label class="f"><span>Contact (optional)</span>
+    <input type="text" id="rp-contact" maxlength="200" placeholder="email, so we can reply"></label>
+  <label class="chk"><input type="checkbox" id="rp-diag" checked>
+    <span>Attach the technical report (helps us fix it faster)</span></label>
+  <div id="rp-box">
+    <div class="note">This is exactly what will be sent. Serial numbers become a short hash; your name and home folder are removed; no screenshots.</div>
+    <pre id="rp-pre">Preparing...</pre>
+    <div class="note" id="rp-sha"></div>
+  </div>
+  <div style="height:10px"></div>
+  <button class="btn" id="rp-send" type="button" disabled>Send</button>
+  <div class="res" id="rp-res"></div>
+  <div class="hide" id="rp-fallback" style="margin-top:10px">
+    <button class="btn small" id="rp-copy" type="button">Copy the report</button>
+    <button class="btn small" id="rp-issue" type="button">Open GitHub issue</button>
+  </div>
+  <div class="note">No network? The report waits in a queue and is sent at the next start of the program.</div>
+</div>
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  let api = null, kind = 'Problem', trigger = 'user', ticked = [], issue = '', copyText = '', timer = null, sending = false;
+  function res(text, cls){ const r = $('rp-res'); r.textContent = text || ''; r.className = 'res ' + (cls || ''); }
+  function note(){ const t = $('rp-text').value.trim(); return t ? (kind === 'Idea' ? 'Idea: ' : 'Problem: ') + t : ''; }
+  function show(r){
+    if (!r || !r.ok) { res(r && r.error && r.error.text || 'Not ready.', 'bad'); $('rp-send').disabled = true; return false; }
+    ticked = r.ticked; copyText = r.preview;
+    $('rp-pre').textContent = r.preview;
+    $('rp-sha').textContent = 'SHA-256 ' + r.sha256;
+    $('rp-send').disabled = false;
+    return true;
+  }
+  // the checkbox = groups 1..4 on or off (group 5 is the note and the e-mail)
+  async function applyDiag(){
+    const want = $('rp-diag').checked;
+    let r = null;
+    for (const g of [1, 2, 3]) if ((ticked.indexOf(g) >= 0) !== want) r = await api.report.toggle(g);
+    if (!want && ticked.indexOf(4) >= 0) r = await api.report.toggle(4);
+    if (r) show(r);
+    $('rp-box').classList.toggle('hide', !want);
+  }
+  async function refresh(){
+    const r = await api.report.set_note(note(), $('rp-contact').value.trim());
+    show(r);
+  }
+  async function open(t){
+    trigger = t; res(''); $('rp-fallback').classList.add('hide');
+    $('rp-pre').textContent = 'Preparing...'; $('rp-send').disabled = true;
+    const r = await api.report.build(t);
+    if (show(r)) { $('rp-diag').checked = ticked.length > 0; await applyDiag(); await refresh(); }
+  }
+  function later(){ clearTimeout(timer); $('rp-send').disabled = true; timer = setTimeout(() => refresh().catch(()=>{}), 350); }
+  document.querySelectorAll('#rp-kind [data-kind]').forEach(b => b.addEventListener('click', () => {
+    kind = b.dataset.kind;
+    document.querySelectorAll('#rp-kind [data-kind]').forEach(x => x.classList.toggle('on', x === b));
+    later();
+  }));
+  $('rp-text').addEventListener('input', later);
+  $('rp-contact').addEventListener('input', later);
+  $('rp-diag').addEventListener('change', () => applyDiag().catch(e => res(String(e), 'bad')));
+  $('rp-copy').addEventListener('click', () => {
+    try { navigator.clipboard.writeText(copyText).then(() => res('Copied. Paste it into a GitHub issue.', 'good')); }
+    catch (e) { res('Select the text above and copy it by hand.', 'warn'); }
+  });
+  $('rp-issue').addEventListener('click', () => { window.open(issue, '_blank'); });
+  $('rp-send').addEventListener('click', async () => {
+    if (sending) return; sending = true; $('rp-send').disabled = true; res('Sending...');
+    try {
+      clearTimeout(timer);
+      const sync = await api.report.set_note(note(), $('rp-contact').value.trim());   // the text shown is the text sent
+      if (!show(sync)) return;
+      const r = await api.report.send();
+      if (!r || !r.ok) { res(r && r.error && r.error.text || 'Not sent.', 'bad'); $('rp-send').disabled = false; return; }
+      if (r.sent) res(r.text, 'good');
+      else if (r.queued) res(r.text, 'warn');
+      else { res(r.text, 'bad'); issue = r.issue_url; copyText = r.copy_text + '\n\n' + $('rp-pre').textContent;
+             $('rp-fallback').classList.remove('hide'); $('rp-send').disabled = false; }
+    } catch (e) { res(String(e), 'bad'); $('rp-send').disabled = false; }
+    finally { sending = false; }
+  });
+  ggl.on('report_offer', p => {
+    $('rp-offer-text').textContent = p && p.text || '';
+    $('rp-offer').classList.remove('hide');
+    $('rp-offer-go').onclick = () => { ggl.go('report'); if (api) open(p.trigger); };
+  });
+  ggl.ready.then(a => { api = a; open('user').catch(e => res(String(e), 'bad')); });
+})();
+</script>

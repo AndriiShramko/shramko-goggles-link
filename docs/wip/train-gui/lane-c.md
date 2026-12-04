@@ -31,5 +31,11 @@ launcher; a needed hook is a request to the lead.
    ticked groups only.
 
 ## Status
+- [x] C1 build/toggle/set_note/preview (gui/report.py), screen gui/ui/screens/report.html
+- [x] C2 send via launcher report_send, queue, refused -> copy + GitHub issue fallback
+- [x] C3 report_offer events (error, trouble, unclean) chained onto Session._emit_fn; banner "See the report"
+- [x] tests/test_gui_report.py 11 passed; NEG OK (collection error on old ref). Session options: one line in gui/stream.py (Session.last_options)
+- not verified: the screen in a real window (no live run by rule); javascript only read, not executed
 
 ## Cost notes
+- worker 1 (~20 replies): most turns reading launcher/stream contracts; the lane doc naming where session options live would have saved them.
