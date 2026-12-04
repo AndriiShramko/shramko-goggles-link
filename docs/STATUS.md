@@ -1,15 +1,32 @@
 # Status
 
-Updated: 2026-12-03, version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated with version 1.5.0 (release date: <!-- LEAD: release date -->). Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
-**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (installer of 1.4.0, `ShramkoGogglesLink-Setup-1.4.0.exe`, live on 2026-12-03: 99.1 sent on average at the end of a 60 s run; with a simulator in front the goggles received 40 to 50 per second), with head tracking forwarded to opentrack. Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (installer of 1.4.0, `ShramkoGogglesLink-Setup-1.4.0.exe`, live on 2026-12-03: 99.1 sent on average at the end of a 60 s run; with a simulator in front the goggles received 40 to 50 per second), with head tracking forwarded to opentrack. That was run with the installer of 1.4.0 (`ShramkoGogglesLink-Setup-1.4.0.exe`); the installer of 1.5.0 has not yet been run on the goggles (see "Not verified"). Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them.
 
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
 **DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. The Integra / Goggles 2 path is designed (see [ARCHITECTURE.md](ARCHITECTURE.md)) but not built or tested yet.
+
+## What 1.5.0 changes
+
+Full list: [release notes](releases/1.5.0.md). Everything not named in the notes as run on real goggles is "not yet confirmed on the goggles".
+
+<!-- LEAD: G8 -->
+The live series of 1.5.0 on the built installer has not run yet. Everything that only 1.5.0 adds is not yet confirmed on the goggles, except the checks named here.
+
+- 360 video from a website, `--web360[=deovr|youtube|<address>]`: the program opens its own browser (Chrome, else Edge) on the streamed monitor, you press play, the head pose turns the site's view. Options: `--web360-fov`, `--web360-hook=off`, `--web360-display=keep`, `--web360-predict-ms=0`. Ran live on one Goggles 3 on DeoVR and on YouTube, five runs on earlier code (`docs/wip/train-plan/t3-a-web360.md`; report `review-19/live360w-report.md` of our runs): the 360 picture filled the screen and the stream went on. <!-- LEAD: web360 live -->The mode on the merged code has not been run live. Turning a head was not tried in any run.
+- The monitor is switched to 1920x1080 at the highest refresh of at least 60 Hz that it offers, only inside a 360 session and with the default setting only when the monitor is below 60 Hz or larger than 2560x1440, and put back on every end; `--web360-display=keep` never switches. The program's own switch was not run on the goggles.
+- Delay: <!-- LEAD: web360 latency -->the stream from the PC screen to the goggles' display push, measured on one PC (RTX 4090) with `latprobe`: at 1920x1080 60 Hz the 95th percentile went from 88.02 ms to 52.70 ms (50.50 ms with Python 3.13) after the capture changes, at 3840x2160 30 Hz from 138.63 ms to 113.90 ms (one 60 s run each). The delay from a head turn to the picture was not measured with a camera and is higher. Head prediction is on by default; the key P in the browser switches it.
+- Report a problem from the program: offered after an error, after a run with trouble, on R, and at the next start after an unclean run. Five groups; 1 to 3 are ticked in advance (technical and masked), 4 and 5 never. Nothing is sent until S on a preview. <!-- LEAD: feedback live -->Not yet sent from the installed program to the live site.
+- A picture that stops while the PC keeps sending is noticed after 5 s, the stream is stopped with one text, one retry. Not run on the goggles.
+- A refused first file in `/data/local/tmp` now stops the setup before any change and writes a fixed read-only set of facts into the log (issues #71, #79, #85, #87, #122). It does not fix the refusal. Not run on the goggles.
+- `--selfcheck` with a refused model ends with `selfcheck: UNSUPPORTED MODEL` and exit code 1.
+- A run without `--web360` keeps the capture and encoder choice of 1.4.0 (compared with the 1.4.0 code by a test).
+- Not changed: the code that installs the receiver files on the goggles, apart from the stop above; the watchdog on the goggles.
 
 ## What 1.4.0 changes
 
@@ -130,6 +147,8 @@ The messages for states that cannot be produced on a desk are checked with made-
 - On some Goggles 3 the receiver setup fails (issues #71, #79, #85, #87): the first copy of a file to the goggles is refused with `Permission denied`. Reported firmware: 01.00.1600 (#71, #85, #87) and 01.00.1300 (#79); another user reports a full setup on 01.00.1600. The cause is not known. Not solved in 1.4.0.
 - Known problem, issue #76: one user reports that the Goggles 3 stopped responding when Liftoff, Uncrashed or FPV Logic was started while the stream ran (he recalls version 1.3.0). Switching the goggles off and on brought them back; unplugging the cable and closing the simulator did not. The program on the PC showed no error. The cause is not established and 1.4.0 does not address it. Our own run with Liftoff: Micro Drones through Steam, in a window, on a laptop with an RTX 3070: the picture did not stop and the frame rate fell to 40-50 per second under load; the reported freeze was not reproduced.
 
+- 1.5.0, not verified: the live series on the installer (the 360 site mode on the merged code, the monitor switch of the program itself, the report sent to the live site, the stopped-picture guard, the refused-setup stop, `--selfcheck` with a refused model); turning the head in the 360 site mode (the direction rests on signs marked as not confirmed on goggles in `eyepiece-pc/web360/sites.py`); Edge, a premium DeoVR account, a 120 Hz monitor, other graphics cards; the delay from a head turn to the picture and the panel's delay; `mac/debug_usb.py` on a Mac.
+- Known problems reported on 1.4.0: #122 (Windows, firmware 01.00.1400: the first copy to the goggles refused with `Permission denied`, the same step as the issues above) and #124 (macOS 27.2.1, firmware 01.00.1600: test pattern, then `GogglesLost`). Causes are not established; 1.5.0 solves neither.
 
 ## What changes on the PC and on the goggles
 
@@ -144,7 +163,7 @@ Experimental, off by default. Without a key the receiver starts as in 1.3.0 (no 
 ## Not yet
 
 1. Integra / Goggles 2 path (goggles-bridge).
-2. Latency measured end to end (not measured; do not quote a number).
+2. Latency from a head turn to the picture, measured with a camera (not measured; the stream numbers are in the 1.5.0 notes and say what they are).
 3. macOS, Linux.
 4. Code signing of the installer (Windows SmartScreen shows "unknown publisher": More info, Run anyway).
 
