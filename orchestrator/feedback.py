@@ -64,6 +64,7 @@ GROUP_KEYS = {          # diagnostics keys of each group (APP_DIAG_KEYS of the s
     4: ('foreground',),
 }
 DEFAULT_TICKED = frozenset({1, 2, 3})     # lead decision 4 / ADV-19 B2: 4 and 5 are never pre-ticked
+PHASE = 'setup'     # ADV-19 B3: set by the launcher (setup, stream, ended); goggles reads (d2) only when `ended`
 
 
 # ---------------------------------------------------------------- paths

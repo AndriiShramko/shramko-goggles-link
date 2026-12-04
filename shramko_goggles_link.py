@@ -1256,6 +1256,7 @@ def main():
     import eyepiece_pc
 
     show_start_notice()                  # printed before any packet or write to goggles; asks nothing
+    feedback_start()                     # d1.3: run.state, (d) line, queue flush, key thread; never blocks
     if '--scan-report' not in argv and '--uninstall' not in argv:
         update_check_at_start(argv)      # contract 6, hook 1: plain stream start only
     if os.name == 'nt':
@@ -1294,6 +1295,7 @@ def main():
     stream_args += options
     args = eyepiece_pc.parse_args(stream_args)
     args.play360_info = play360_info     # contract 15: the sender does not probe the file again
+    FB['play360'] = bool(getattr(args, 'play360', None))   # d1.3: the 360 player reads the keys during its stream
     state = {'n': 0}
     if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
         log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
@@ -1309,6 +1311,7 @@ def main():
             log_only(line, mark=False)
 
     def on_picture(capture, encoder, fps, stats):
+        sampler_start()                  # d1.3: foreground sampler with the stream, memory only
         say()
         say('READY: the goggles are showing your screen (%d frames on their display so far).' % stats['shown'])
         say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
@@ -1338,6 +1341,7 @@ def main():
         stream_rounds(argv, adb, args, deploy, eyepiece_pc)
     finally:
         stop_once()
+        sampler_stop()                   # d1.3: after the stop, never before it
 
 
 TMP_REFUSED_LATER = ('  An earlier round of this run installed the receiver and changed SELinux; this round '
@@ -1360,6 +1364,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     while True:
         rounds += 1
+        set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
         reach_service_mode(adb, first=(rounds == 1))
         if rounds == 1:
             import device_profiles
@@ -1387,6 +1392,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc):
         if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
             say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')
+        set_phase('stream')              # d1.3: a key now only marks the log (c)
         import deadman
         deadman.reset_stats_progress()   # t3-b r3 R1: a run that ended in RETRY does not leave RETRY to this one
         try:
@@ -1450,6 +1456,313 @@ def _stop_bundled_adb():
         pass
 
 
+# ---------------------------------------------------------------------------------------------
+# Report a problem straight from the program (lane t3-d, d1.3; core in orchestrator/feedback.py)
+# ---------------------------------------------------------------------------------------------
+
+OFFER_ERROR = 'Something went wrong. Press R to see what a report would contain, or Enter to close.'
+OFFER_TROUBLE = ('This run had trouble (%s). Press R to see what a report would contain, or Enter to close.')
+UNCLEAN_LINE = {'unclean': 'The last run did not end cleanly.', 'trouble': 'The last run had trouble.'}
+UNCLEAN_TAIL = ' Press R now to see what a report about it would contain; nothing is sent unless you press S.'
+OFFER_KEYS = 'Keys: 1-5 tick or untick a group, N add a note or an e-mail, S send, Enter close.'
+KEYS_EARLY = 'Keys: 1-4 tick or untick a group, S send, R show it again. The program goes on meanwhile.'
+REPORT_URL = ''          # '' = feedback.ENDPOINT; tests set a local address
+FB = {'phase': 'setup', 'state': None, 'prev': None, 'keys': None, 'sampler': None, 'samples': [], 'report': None, 'play360': False}
+
+
+def set_phase(phase):
+    """ADV-19 B3: `setup` / `stream` / `ended`; the key thread and (d2) the goggles reads follow it."""
+    FB['phase'] = phase
+    fb = sys.modules.get('feedback')
+    if fb is not None:
+        fb.PHASE = phase
+
+
+def _console(text=''):
+    """Window only, never the run log: report summaries name group 4 values, which must not reach group 1."""
+    out = LOG['console'] or sys.stdout
+    try:
+        out.write(text + '\n')
+        out.flush()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _stdin_is_console():
+    if os.name != 'nt':
+        return False
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        mode = ctypes.c_uint32()
+        return bool(k.GetConsoleMode(k.GetStdHandle(-10), ctypes.byref(mode)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _open_file(path):
+    try:
+        os.startfile(str(path))           # Notepad or the person's text viewer
+    except Exception:  # noqa: BLE001
+        _console('Open it with any text editor: %s' % path)
+
+
+class KeyReader:
+    """ADV-19 B1: keys without taking Ctrl+C away. Polls `kbhit()` every 0.1 s and calls `getwch()` only when a key
+    waits (a thread parked in `getwch` turns off processed input: Ctrl+C would arrive as '\\x03' and stop nothing).
+    A '\\x03' read anyway is handed to the main thread as KeyboardInterrupt. No thread without a console stdin."""
+    POLL_S = 0.1
+
+    def __init__(self, on_key, kb=None, interrupt=None, active=lambda: True):
+        import _thread
+        import threading
+        self.on_key, self.kb, self.active = on_key, kb, active
+        self.interrupt = interrupt or _thread.interrupt_main
+        self.stop_event = threading.Event()
+        self.thread = None
+
+    def start(self):
+        if self.kb is None:
+            if not _stdin_is_console():
+                return False
+            import msvcrt
+            self.kb = msvcrt
+        import threading
+        self.thread = threading.Thread(target=self.loop, name='shramko-keys', daemon=True)
+        self.thread.start()
+        return True
+
+    def loop(self):
+        while not self.stop_event.is_set():
+            try:
+                if not self.active() or not self.kb.kbhit():
+                    self.stop_event.wait(self.POLL_S)
+                    continue
+                ch = self.kb.getwch()
+                if ch in ('\x00', '\xe0') and self.kb.kbhit():
+                    self.kb.getwch()             # second half of an arrow or function key
+                    continue
+            except Exception:  # noqa: BLE001
+                return
+            if ch == '\x03':
+                if FB.get('phase') != 'ended':
+                    self.interrupt()
+                continue
+            try:
+                self.on_key(ch)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def stop(self, timeout=0.5):
+        self.stop_event.set()
+        if self.thread is not None:
+            self.thread.join(timeout)
+
+
+def report_build(trigger, log_path, exit_class=''):
+    """A feedback.Report on a run log; log lines only, no goggles read (d2 adds them in run() after main())."""
+    import feedback
+    rows = []
+    try:
+        import timeline
+        tl = timeline.build(feedback.read_log_lines(log_path))
+        rows = tl['intervals'] + tl['events']
+    except Exception:  # noqa: BLE001
+        pass
+    samples = list(FB['samples'] or ())
+    sampler = FB['sampler']
+    if sampler is not None and not samples:
+        samples = sampler.snapshot()
+    facts, fg = {}, []
+    if samples:
+        import foreground
+        s = foreground.summarise(samples)
+        facts = {'displayModes': s['modes'], 'gpuTempMaxC': s['gpu_temp_max_c'], 'gpuLoadMaxPct': s['gpu_load_max_pct']}
+        fg = [{'t': '' if x.get('t_s') is None else '%.0f' % x['t_s'], 'exe': x.get('exe') or '',
+               'fullscreen': x.get('fullscreen')} for x in samples]
+    bundle = feedback.collect(log_path, trigger, release=__version__, run_state=FB['state'], argv=sys.argv[1:],
+                              exit_class=exit_class, timeline=rows, facts=facts, foreground=fg, goggles=None)
+    return feedback.Report(bundle)
+
+
+def report_show(rep, keys=OFFER_KEYS):
+    """Every change writes a NEW preview file and opens it (ADV-19 M6); the window shows what S sends."""
+    import feedback
+    path = rep.write_preview()
+    _console()
+    for line in rep.console_lines():
+        _console(line)
+    _console('The exact text is in this file (it opens now): %s' % path)
+    _console('S sends exactly this file, SHA-256 %s' % feedback.sha256(path.read_bytes()))
+    _console(keys)
+    _open_file(path)
+
+
+def report_send(rep):
+    import feedback
+    res = feedback.send(rep.last_path, release=__version__, url=REPORT_URL or feedback.ENDPOINT,
+                        test=os.environ.get('SHRAMKO_REPORT_TEST') == '1', log=lambda s: log_only(s, mark=False))
+    _console(res.text)
+    return res
+
+
+def on_key(ch):
+    """Key thread (c): during a stream a key only marks the log; before a stream R opens the preview."""
+    if FB.get('phase') == 'stream':
+        stamp = time.strftime('%H:%M:%S')
+        log_only('user mark %s' % stamp, mark=False)          # nothing goes to the goggles; the stream is untouched
+        _console('\nNoted (user mark %s). The picture goes on; a report at the end shows this moment.' % stamp)
+        return
+    if FB.get('phase') != 'setup' or not LOG['path']:
+        return
+    c = ch.lower()
+    rep = FB['report']
+    if c == 'r':
+        prev = FB['prev']
+        rep = FB['report'] = (report_build(prev[0], prev[1], 'previous run') if prev
+                              else report_build('user', LOG['path'], 'running'))
+        report_show(rep, KEYS_EARLY)
+    elif rep is not None and c in '1234':
+        rep.toggle(int(c))
+        report_show(rep, KEYS_EARLY)
+    elif rep is not None and c == 's' and rep.last_path:
+        report_send(rep)
+        FB['report'] = None
+
+
+def feedback_start():
+    """(d), after show_start_notice: run.state, the one line about an unclean last run, old previews, the queue
+    flush in a daemon thread, the key thread. Never blocks the start, never raises."""
+    if not LOG['path']:
+        return
+    try:
+        import feedback
+        set_phase('setup')
+        rs = feedback.RunState()
+        prev = rs.previous()
+        rs.running(LOG['path'])
+        FB['state'] = rs
+        if prev:
+            FB['prev'] = prev
+            rs.mark_offered(prev[1])
+            say(UNCLEAN_LINE.get(prev[0], UNCLEAN_LINE['unclean']) + UNCLEAN_TAIL)
+        feedback.cleanup_previews()
+        feedback.queue_flush_async(release=__version__, url=REPORT_URL or feedback.ENDPOINT,
+                                   log=lambda s: log_only(s, mark=False))
+        keys = KeyReader(on_key, active=lambda: not (FB.get('phase') == 'stream' and FB['play360']))
+        if keys.start():
+            FB['keys'] = keys
+    except Exception as e:  # noqa: BLE001
+        log_only('report: start step failed: %s' % type(e).__name__, mark=False)
+
+
+def keys_stop():
+    """Before any offer or input(): the key thread ends (ADV-19 B1)."""
+    keys, FB['keys'] = FB['keys'], None
+    if keys is not None:
+        keys.stop()
+
+
+def sampler_start():
+    """Foreground sampler with the stream (its data only in memory, only into group 4 and technical G2 facts)."""
+    if not LOG['path'] or FB['sampler'] is not None:
+        return
+    try:
+        import foreground
+        FB['sampler'] = foreground.Sampler()
+        FB['sampler'].start()
+    except Exception:  # noqa: BLE001
+        FB['sampler'] = None
+
+
+def sampler_stop():
+    s = FB['sampler']
+    if s is not None:
+        FB['samples'] = s.snapshot()
+        s.stop()
+
+
+def trouble_reasons(log_path):
+    """(b): restarts over 3 in 10 min, a lost connection with a reconnect, a failed step-down, `picture stopped`,
+    a receiver or watchdog that did not end. Log lines only."""
+    try:
+        import feedback
+        import timeline
+        lines = feedback.read_log_lines(log_path)
+        tl = timeline.build(lines)
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    kinds = tl['summary']['events_by_kind']
+    if kinds.get('picture_stopped'):
+        out.append('the picture stopped')
+    times = sorted(e['t_s'] for e in tl['events'] if e['kind'] in ('restart', 'capture_restart'))
+    if any(times[k + 3] - times[k] <= 600 for k in range(len(times) - 3)):
+        out.append('%d restarts' % len(times))
+    lost = [k for k, ln in enumerate(lines) if ln.startswith('The connection to the goggles ended')]
+    if lost and any(ln.startswith('Receiver is running') for ln in lines[lost[0]:]):
+        out.append('the connection was lost')
+    if any('step-down failed' in ln for ln in lines):
+        out.append('a step-down failed')
+    if any('did not end' in ln for ln in lines):
+        out.append('the receiver did not end')
+    return out
+
+
+def feedback_end(code, trouble):
+    rs = FB['state']
+    if rs is None:
+        return
+    if code or trouble:
+        rs.trouble(LOG['path'])
+    else:
+        rs.clean()
+
+
+def _offer_key():
+    if _stdin_is_console():
+        import msvcrt
+        ch = msvcrt.getwch()
+        if ch in ('\x00', '\xe0'):
+            msvcrt.getwch()
+            return ''
+        return ch
+    return (input() or '\r')[:1]
+
+
+def report_offer(trigger, line, exit_class):
+    """(a), (b): after main() returned, so after stop_once and its verdict lines (ADV-19 B3). Waits for a key."""
+    say(line)
+    rep = None
+    while True:
+        try:
+            c = _offer_key().lower()
+        except (EOFError, KeyboardInterrupt):
+            return
+        if c in ('\r', '\n', '\x03', '\x1b'):
+            return
+        try:
+            if c == 'r':
+                rep = rep or report_build(trigger, LOG['path'], exit_class)
+                report_show(rep)
+            elif rep is not None and c in '12345':
+                rep.toggle(int(c))
+                report_show(rep)
+            elif rep is not None and c == 'n':
+                note = input('Note (one line, Enter to skip): ')
+                contact = input('E-mail for an answer (Enter to skip): ')
+                rep.set_note(note, contact)
+                report_show(rep)
+            elif rep is not None and c == 's' and rep.last_path:
+                report_send(rep)
+                return
+        except (EOFError, KeyboardInterrupt):
+            return
+        except Exception as e:  # noqa: BLE001
+            log_only('report: %s' % type(e).__name__, mark=False)
+            return
+
+
 def run():
     code = 0
     try:
@@ -1470,7 +1783,17 @@ def run():
         import traceback
         log_only(traceback.format_exc())
         say('\nUnexpected problem: %s' % e)
+    try:
+        keys_stop()                       # d1.3: the key thread ends before any offer or input()
+    except KeyboardInterrupt:
+        pass
+    set_phase('ended')
+    # d2: goggles end-state reads go here (main thread, after main() returned, before _stop_bundled_adb)
     _stop_bundled_adb()
+    trouble = trouble_reasons(LOG['path']) if LOG['path'] and FB['state'] is not None else []
+    feedback_end(code, trouble)
+    offer = (LOG['path'] and FB['state'] is not None and sys.argv[1:2] != ['--bind-winusb']
+             and _stdin_is_console())
     if code == SECOND_COPY_RC and sys.argv[1:2] != ['--bind-winusb']:
         # contract 5: nothing went wrong here; no report hint, nothing to press; an own window closes by itself
         if _owns_console():
@@ -1481,12 +1804,17 @@ def run():
     elif code and sys.argv[1:2] != ['--bind-winusb']:
         if LOG['path']:
             say('\nA report of this run was saved here:\n  %s' % LOG['path'])
-            say('If it keeps happening, send that file to us: %s' % ISSUES)
-        if _owns_console():
+            if offer:
+                report_offer('error', OFFER_ERROR, 'error')     # (a): Enter closes; replaces the line below
+            else:
+                say('If it keeps happening, send that file to us: %s' % ISSUES)
+        if _owns_console() and not offer:
             try:
                 input('\nPress Enter to close this window...')
             except (EOFError, KeyboardInterrupt):
                 pass
+    elif trouble and offer:
+        report_offer('trouble', OFFER_TROUBLE % ', '.join(trouble), 'stopped')    # (b)
     return code
 
 
