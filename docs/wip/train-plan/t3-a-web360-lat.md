@@ -390,6 +390,13 @@ No number, no warning heading. Off only by a constant the lead sets after a came
   - [x] 3 `--web360-predict-ms 0`: `Predict.__init__` says `OFF_LINE` once (the session builds one Predict at its
     start; reconnects keep the session); P still says it. Tests `tests/test_web360_fix21_predict_off.py` 2 passed
     (+ predict files 21 passed); NEG on `7e6d6f1` (predict.py): 2 of 2 fail.
+  - [x] 4 n1 (review int): `restore_stale` checks every value inside the try (monitor a non-empty str; pid int
+    0..2^32-1; started int 0..2^64-1 or null; set/before four ints in range, bool refused); a bad note is dropped
+    with `DAMAGED_LINE` (one line; the file is gone, so once); `before` must be one of `backend.modes(name)` or the
+    note is dropped with that line and nothing set. Review file copied as `tests/test_web360_fix21_note_adversary.py`
+    (ROOT = own worktree): its 5 tests are all n1 (3 bad start times, pid 2^40, bogus `before`), none shows another
+    defect; added: 6 damaged notes one line over 3 starts with no display call, a valid note still restores. 12
+    passed; NEG on `7e6d6f1` (display.py): 11 of 12 fail, the valid-note guard passes. With display + int21: 61 passed.
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

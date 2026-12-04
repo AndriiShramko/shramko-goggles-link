@@ -256,6 +256,22 @@ def _put_back(backend, name, before):
     return now
 
 
+DAMAGED_LINE = ('The note of an earlier 360 session about the monitor mode was damaged (%s); it is dropped and the '
+                'monitor mode is left as it is.')
+
+
+def _int_in(v, lo, hi):
+    return type(v) is int and lo <= v <= hi        # bool is not a number here
+
+
+def _note_mode(v):
+    """A mode from the state note: four ints in range, else ValueError."""
+    if not isinstance(v, list) or len(v) != 4 or not (_int_in(v[0], 1, 65535) and _int_in(v[1], 1, 65535)
+                                                      and _int_in(v[2], 0, 1000) and _int_in(v[3], 0, 64)):
+        raise ValueError('mode')
+    return Mode(*v)
+
+
 def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=None):
     """At any start: a state file left by a killed session. True when the mode was put back. The note names its
     writer by pid and process start time: while that process runs (a second copy, `--scan-report`, `--version`
@@ -266,10 +282,18 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
     try:
         with open(path, encoding='utf-8') as f:
             st = json.load(f)
-        name, ours, before = st['monitor'], Mode(*st['set']), Mode(*st['before'])
-        old_pid = int(st.get('pid') or 0)
-    except Exception:  # noqa: BLE001 - a broken file is dropped, nothing is changed
+        name, ours, before = st['monitor'], _note_mode(st['set']), _note_mode(st['before'])
+        old_pid = st.get('pid') or 0
+        # fix 21 item 4 (review int n1): every value is checked here, before any use
+        if not isinstance(name, str) or not name:
+            raise ValueError('monitor')
+        if not _int_in(old_pid, 0, 0xFFFFFFFF):
+            raise ValueError('pid')
+        if st.get('started') is not None and not _int_in(st['started'], 0, 2 ** 64 - 1):
+            raise ValueError('started')
+    except Exception as e:  # noqa: BLE001 - a broken file is dropped, nothing is changed
         _drop_state(path)
+        say(DAMAGED_LINE % (e.__class__.__name__,))
         return False
     if old_pid and old_pid != (pid or os.getpid()) and switcher_alive(st, alive, started):
         return False            # that session still runs and restores by itself
@@ -277,6 +301,9 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         cur = backend.current(name)
         if cur is None or cur[:3] != ours[:3]:
             return False        # somebody else set a mode meanwhile: left alone
+        if tuple(before[:3]) not in {tuple(m[:3]) for m in backend.modes(name)}:
+            say(DAMAGED_LINE % ('a mode the monitor does not offer',))
+            return False        # never a mode the monitor does not list; the note goes (finally)
         now = _put_back(backend, name, before)
         say('The monitor %s was left at %s by an earlier 360 session that did not end normally; it is back at %s '
             'now.' % (name, text(ours), text(now) if now else text(before)))
