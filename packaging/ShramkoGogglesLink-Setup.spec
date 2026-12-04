@@ -52,6 +52,9 @@ hiddenimports += ['web360', 'web360.session', 'web360.sites', 'web360.proof', 'w
 # train GUI contract: the window package (gui/ at the repo root; --gui imports it lazily). Lane A adds its modules
 # here through a request to the lead (gui.host, gui.stream, gui.home, gui.settings; lane B gui.goggles; C gui.report).
 hiddenimports += ['gui', 'gui.jsapi']
+# --- lane A: gui modules ---
+hiddenimports += ['gui.host', 'gui.stream', 'gui.home']
+# --- end lane A ---
 hiddenimports += collect_submodules('usb')
 # train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
 # Without it the build goes on and --gui says the window is not in this build.

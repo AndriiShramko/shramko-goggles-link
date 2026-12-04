@@ -1,0 +1,118 @@
+<style>
+  #scr-home h1{font-size:24px;margin:0 0 4px}
+  #scr-home .sub{color:var(--muted);margin:0 0 20px}
+  #scr-home .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:var(--gap)}
+  #scr-home .row{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  #scr-home .go{border:0;border-radius:12px;padding:14px 34px;font-size:17px;font-weight:600;cursor:pointer;
+    background:var(--accent2);color:#fff;min-width:150px}
+  #scr-home .go:hover{background:var(--accent)}
+  #scr-home .go.stop{background:var(--bad)}
+  #scr-home .go:disabled{opacity:.55;cursor:default}
+  #scr-home .state{display:flex;align-items:center;gap:10px;font-size:15px}
+  #scr-home .dot{width:11px;height:11px;border-radius:50%;background:var(--muted);flex:0 0 11px}
+  #scr-home .dot.picture{background:var(--good)} #scr-home .dot.error{background:var(--bad)}
+  #scr-home .dot.starting,#scr-home .dot.waiting,#scr-home .dot.stopping{background:var(--warn)}
+  #scr-home .msg{color:var(--muted);font-size:13px;margin-top:10px;min-height:1.4em;white-space:pre-wrap}
+  #scr-home .msg.bad{color:var(--bad)}
+  #scr-home .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+  #scr-home .stat{background:var(--panel2);border-radius:10px;padding:12px}
+  #scr-home .stat .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+  #scr-home .stat .k{color:var(--muted);font-size:12px}
+  #scr-home .chips{display:flex;gap:8px;flex-wrap:wrap}
+  #scr-home .chip{background:var(--chip);border:1px solid var(--line);color:var(--txt);border-radius:999px;
+    padding:6px 14px;cursor:pointer;font-size:13px}
+  #scr-home .chip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
+  #scr-home h2{font-size:14px;color:var(--muted);font-weight:600;margin:0 0 12px;text-transform:uppercase;letter-spacing:.04em}
+</style>
+<h1>Shramko Goggles Link</h1>
+<p class="sub">Your PC screen in the DJI Goggles 3.</p>
+<div class="card">
+  <div class="row">
+    <button class="go" id="home-go" type="button">Start</button>
+    <div class="state"><span class="dot" id="home-dot"></span><span id="home-state">Ready.</span></div>
+  </div>
+  <div class="msg" id="home-msg"></div>
+</div>
+<div class="card">
+  <h2>Live numbers</h2>
+  <div class="stats">
+    <div class="stat"><div class="v" id="hs-shown">&ndash;</div><div class="k">frames shown</div></div>
+    <div class="stat"><div class="v" id="hs-dropped">&ndash;</div><div class="k">dropped</div></div>
+    <div class="stat"><div class="v" id="hs-lat">&ndash;</div><div class="k">latency p95</div></div>
+    <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k">send fps</div></div>
+    <div class="stat"><div class="v" id="hs-dec">&ndash;</div><div class="k">decode</div></div>
+    <div class="stat"><div class="v" id="hs-temp">&ndash;</div><div class="k">goggles temp</div></div>
+    <div class="stat"><div class="v" id="hs-bat">&ndash;</div><div class="k">battery</div></div>
+  </div>
+</div>
+<div class="card">
+  <h2>Picture</h2>
+  <div class="chips" id="home-presets">
+    <button class="chip on" type="button" data-preset="">Auto</button>
+    <button class="chip" type="button" data-preset="quality">Quality</button>
+    <button class="chip" type="button" data-preset="fps">Smooth</button>
+    <button class="chip" type="button" data-preset="latency">Lowest latency</button>
+  </div>
+</div>
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const RUNNING = ['starting', 'waiting', 'picture'];
+  let state = 'idle', preset = '';
+  function fmt(v, unit, digits){
+    if (v === null || v === undefined || v === '') return '–';
+    const n = Number(v); if (!isFinite(n)) return String(v);
+    return n.toLocaleString('en-US', {maximumFractionDigits: digits || 0}) + (unit || '');
+  }
+  function showState(p){
+    state = (p && p.state) || 'idle';
+    $('home-state').textContent = (p && p.text) || state;
+    $('home-dot').className = 'dot ' + state;
+    const go = $('home-go');
+    go.disabled = state === 'stopping';
+    const running = RUNNING.indexOf(state) >= 0;
+    go.textContent = running ? 'Stop' : (state === 'stopping' ? 'Stopping...' : 'Start');
+    go.classList.toggle('stop', running);
+  }
+  function say(text, bad){ const m = $('home-msg'); m.textContent = text || ''; m.classList.toggle('bad', !!bad); }
+  function showStats(s){
+    if (!s) return;
+    $('hs-shown').textContent = fmt(s.shown);
+    $('hs-dropped').textContent = fmt(s.dropped);
+    $('hs-lat').textContent = fmt(s.lat_p95_ms, ' ms', 0);
+    $('hs-fps').textContent = fmt(s.send_fps, '', 0);
+    $('hs-dec').textContent = s.decode_us == null ? '–' : fmt(s.decode_us / 1000, ' ms', 1);
+    const h = s.health || {};
+    if (h.temp_c != null) $('hs-temp').textContent = fmt(h.temp_c, '°C', 0);
+    if (h.battery_pct != null) $('hs-bat').textContent = fmt(h.battery_pct, '%', 0);
+  }
+  function showHealth(h){
+    if (!h) return;
+    if (h.temp_c != null) $('hs-temp').textContent = fmt(h.temp_c, '°C', 0);
+    if (h.battery_pct != null) $('hs-bat').textContent = fmt(h.battery_pct, '%', 0);
+  }
+  ggl.on('status', showState);
+  ggl.on('stats', showStats);
+  ggl.on('health', showHealth);
+  ggl.on('picture', p => { if (p) $('hs-shown').textContent = fmt(p.shown); });
+  ggl.on('session_end', p => say(p && p.text, p && !p.clean));
+  document.querySelectorAll('#home-presets [data-preset]').forEach(b => b.addEventListener('click', () => {
+    preset = b.dataset.preset;
+    document.querySelectorAll('#home-presets [data-preset]').forEach(x => x.classList.toggle('on', x === b));
+  }));
+  ggl.ready.then(api => {
+    api.home.status().then(r => { if (r && r.ok) showState(r); });
+    api.home.stats().then(r => { if (r && r.ok) showStats(r.stats); });
+    $('home-go').addEventListener('click', () => {
+      const go = $('home-go'); go.disabled = true; say('');
+      const running = RUNNING.indexOf(state) >= 0;
+      const call = running ? api.home.stop() : api.home.start({preset: preset || null});
+      call.then(r => {
+        if (r && !r.ok) { say(r.error && r.error.text, true); if (!running) showState({state: 'idle', text: 'Ready.'}); }
+        else if (r && running) say(r.text, !r.clean);
+      }).catch(e => say(String(e), true)).finally(() => { if (state !== 'stopping') go.disabled = false; });
+    });
+  });
+})();
+</script>

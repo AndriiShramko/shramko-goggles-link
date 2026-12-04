@@ -53,4 +53,125 @@ After each: SELinux Enforcing, `/vendor` ro, none of our processes.
 
 ## Status
 
+Checklist (worker 1, 2026-12-04; stopped for the lead's first live check, as the task says):
+- [x] **A0 measured** (no launcher run, device rule 2). Venv `C:/dev/ggl-wt/venv-a0` (Python 3.13.3, PyInstaller 6.22.3 =
+  the 3.11 release env's version, moderngl 5.13.0, pyusb 1.2.1, Pillow 12.0.0), spec unchanged, goggles-bridge from
+  `train-3/_upstream`. Onefile without pywebview **52,116,783 B**, with `pywebview==6.2.1` **56,056,742 B**: **+3,939,959 B
+  (+3.76 MiB)**. Both builds rc 0 (logs `U:/Temp/goggles-video/gui-a/a0/build-base.log`, `build-gui.log`). Cold start of a
+  probe onefile (not the launcher: pywebview + `gui/ui` + ffmpeg + adb, 51.2 MB, opens `shell.html`, closes on `loaded`),
+  launch to window `loaded`: **4.74 s, 2.74 s, 2.77 s** (Python up after 1.61 / 1.26 / 1.43 s = extraction; `import webview`
+  +0.04 s). NOT measured: the launcher exe itself with `--gui` (rule 2: only the lead, in a live run); G7 gate not run here.
+- [x] **A1 host** `gui/host.py`: pywebview window when pywebview + WebView2 are there (`_is_chromium`), else (or
+  `SHRAMKO_GUI_HOST=browser`) the default browser on `http://127.0.0.1:<random port>/<token>/`. One local server for both;
+  127.0.0.1 only, 403 without / with a wrong token or a foreign Host header; fallback = API shim (POST `/api/<ns>/<m>`, only
+  contract names, no `closing`) + long-poll events + `pagehide` beacon / 60 s no-poll = the window close.
+- [x] **A2 session + S1** `gui/stream.py`: `Session` (one session, `busy`, refusal before the guard = `refused` with the
+  launcher's text) + `LauncherCore` (launcher `main()` in one thread; for the run it swaps `take_instance_guard` (reuse the
+  window's guard, taken in `host.main` before any window), `stream_rounds` (keep args/adb/deploy, chain the console
+  callbacks + pushes) and `park_if_deadman_stopping` (after Stop: no new round, no adb query); all restored after).
+  `clean_stop`: begin_stop -> dead-man `request_stop` (only while ours runs, bounded 2.7 s) -> KeyboardInterrupt into the
+  session thread (= console Ctrl+C; never once main()'s finally may have begun: phase lock + flush) -> join 25 s -> belt
+  `stop_once` (no-op after main() returned) + `web360_stop`. Exits bound: Stop, window `closing` (window stays open with
+  "Stopping...", closes after the stop), exception from the window loop, SIGTERM/SIGBREAK/SIGHUP, atexit.
+- [~] **A3** Home: one Start/Stop, state, live numbers (shown, dropped, latency p95, send fps, decode) from on_stats /
+  on_picture, preset chips. Left: temperature / battery (`health` event: where `read_health` values land in the stats
+  dict is not traced; tiles fill only if `stats['health']` has `temp_c` / `battery_pct`), the four checks, `pose` event.
+- [ ] **A4** monitors / settings / Picture, Diagnostics, FAQ, About screens (`environment()`, `about()`, `open_logs()` done
+  in `home.py`; `monitors`, `get_settings`, `set_settings` answer `not_ready`).
+- Tests (venv313): `test_gui_clean_stop.py` + `test_gui_host.py` + `test_gui_stream.py` + `test_gui_contract.py`:
+  **59 passed** x3 runs (8.8-8.9 s); ruff clean. NEG on origin/train-gui: `NEG OK` (collection fails, the modules absent).
+
+Stage-1 requests to the lead, and the lead's decisions (lead 24, 04.12; also `review-24/gui-train-plan.md` section 11
+item 5):
+1. Launcher hook -> **a real entry `main(argv, hooks)` with an explicit hook object replaces the swap of three launcher
+   functions; ownership of this hook in `shramko_goggles_link.py` goes to lane A** (minimal diff, console unchanged with
+   no args and with `--cli`).
+2. Console vs window -> **ONE exe, windowed (`console=False`) once the GUI is the default; `--cli` must AllocConsole so
+   the console's Ctrl+C / close handler (deadman path) works exactly as today.** This stage keeps the default = console
+   (the switch happens at train merge); the AllocConsole path is implemented and tested behind `--cli` with fakes.
+3. Spec -> **only a marked `# --- lane A: gui modules ---` hiddenimports block** for gui.host, gui.stream, gui.home
+   (lane B adds its own marked block later; nothing else in the spec is touched).
+4. Lanes B / C -> **screens are constructed as `(session, emit)`**; exposed in the Session/emit API, see below.
+
+Stage 2 (worker 2, 2026-12-04):
+- [x] **D1 hook.** `shramko_goggles_link.py`: `class Hooks` (the console's own three steps: `instance_guard(argv)`,
+  `stream(argv, adb, args, deploy, eyepiece_pc)`, `park()`), `main(argv=None, hooks=None)` (argv None = the command
+  line, as `run()` calls it), `stream_rounds(..., hooks=None)` (its three park points call `hooks.park` when given).
+  With hooks None every call is the one before. `gui/stream.py`: `WindowHooks` (checks passed + reuse of the window's
+  guard; keeps args/adb/deploy, chains the pushes, phase lock + flush; park after Stop = KeyboardInterrupt);
+  `LauncherCore.run` = `sl.main(options, WindowHooks(...))`: no launcher function and no `sys.argv` is swapped.
+- [x] **D2 `--cli`.** `cli_console()` right after the `--bind-winusb` line, before `check_argv`, `start_log` and
+  `deadman.install`: `GetConsoleWindow()` != 0 -> `'had'` (the console build, a terminal: nothing done, so today's
+  build is unchanged); else `AllocConsole()`, `SetConsoleCtrlHandler(NULL, FALSE)` (Ctrl+C not ignored), then only
+  the std streams that are None get `CONIN$` / `CONOUT$` (utf-8, line-buffered); a redirected stream stays; a failure
+  = `'failed'` and the run goes on. Spec stays `console=True` (default switch at train merge, lead).
+- [x] **D3 spec.** Marked block `# --- lane A: gui modules ---` / `# --- end lane A ---` after the contract's
+  `['gui', 'gui.jsapi']` line; nothing else in the spec changed.
+- [x] **D4 `(session, emit)`.** `host.lane_handler` calls `cls(session, bus.emit)` positionally; any failure there =
+  the contract class (`not_ready`), the window still opens. `Session.emit(name, payload)` is now public.
+- Tests (venv313, fakes only): new `tests/test_gui_launcher_hook.py` (the REAL `main()` through `LauncherCore` +
+  `WindowHooks` with every goggles/USB/adb step faked: options reach `main` as argv, window guard reused, no launcher
+  function or `sys.argv` changed during the run, deadman install < deploy < dead-man request < `stop_receiver` once <
+  `web360_stop`; `stream_rounds` park points go to the hooks; console `Hooks` = the console steps; `--cli`
+  AllocConsole / had / failed / redirected stream with `ctypes.windll` mocked; no flag and `--preset fps` = console
+  start without `cli_console`, `--cli` = `cli_console` before `start_log`; explicit argv wins over `sys.argv`; spec
+  block; `(session, emit)`); `test_gui_clean_stop.py` fake launcher moved to `main(argv, hooks)`.
+  GUI + contract + spec files: **76 passed** (10.0 s). Launcher regression files touching `main`/`stream_rounds`
+  (buttons_flag, deploy_callers_keepalive, feedback_offer, launcher_131, launcher_picture_stopped,
+  launcher_tmp_refused, launcher_tmp_refused_rounds, watchdog_retry, web360_fixd6c_launcher_gates, ctrl_c_console):
+  **87 passed**. ruff clean. **NEG on 1bad910: `NEG OK`** (14 failed + 4 errors of 19; the one pass is the stage-1
+  refusal test, behaviour unchanged). Full gates.py not run (lead).
+- Not verified: AllocConsole for real (ctypes mocked; no windowed build made), Ctrl+C / CTRL_CLOSE in an allocated
+  console; the real launcher against goggles; SIGTERM/SIGBREAK while the WinForms loop holds the main thread.
+- Findings for the lead (read from code, not run): (a) every Start in one window process calls `start_log()` again: a
+  new `run-*.log`, and `sys.stdout` becomes `Tee(Tee(...))`, so the earlier run's log keeps receiving later sessions'
+  printed lines (and `console_status` lines through `LOG['console']`); `start_log` is lead-owned. (b)
+  `feedback.collect(argv=sys.argv[1:])` now records the window process's argv (`--gui ...`), not the session options
+  (lane C).
+
+### For lanes B and C
+- Constructor: `class GogglesApi` / `class ReportApi` in `gui/goggles.py` / `gui/report.py`:
+  `__init__(self, session, emit)`, called positionally by `gui/host.py: lane_handler`. If the module is missing or
+  the constructor raises, the contract class from `gui/jsapi.py` is used (answers `not_ready`).
+- `session` = `gui.stream.Session`: `busy()`; `run_session(kind, options)` (kind in `jsapi.SESSION_KINDS`; options =
+  launcher options without `--gui` / `--cli`; returns `ok(kind=)` once the launcher's own checks passed, or
+  `fail('busy' | 'refused' | 'unknown_kind', text)`; runs the launcher's `main(options, hooks)` in one thread);
+  `clean_stop(reason)` (S1, idempotent, `ok(clean=, text=)`); `emit(name, payload)`.
+- `emit(name, payload)` = `host.Bus.emit`: pushes a `jsapi.EVENTS` event to the window (pywebview or the fallback's
+  long poll), keeps the last payload per event, never raises. The session itself emits `status`, `stats`, `picture`,
+  `goggles_log`, `session_end`.
+- One session per process: a second `run_session` while one runs or stops returns `busy` and starts nothing; lanes do
+  not stop the goggles themselves, they call `session.clean_stop(reason)`.
+
+### Live-check script (lead, G8 1-4; nothing of this was run by lane A)
+Setup (lead's live rules: lock, one Goggles 3 on USB, nothing else of ours running). From `C:/dev/ggl-wt/gui-a`:
+`SHRAMKO_FFMPEG=C:\Users\andri\bin\ffmpeg.exe C:/dev/ggl-wt/venv313/Scripts/python.exe -X utf8 shramko_goggles_link.py --gui`
+(pywebview is in venv313: the window; `SHRAMKO_GUI_HOST=browser` = the fallback host, it prints its token URL).
+Log: the newest `%LOCALAPPDATA%\ShramkoGogglesLink\logs\run-*.log` (one per Start, finding a).
+1. **Start, Stop.** Click Start on Home -> Starting -> Waiting for the goggles -> picture, numbers move. Log:
+   `Service mode is on. Installing the receiver...`, `Receiver is running. Starting the picture...`, `picture
+   confirmed: <capture> + <encoder> at <fps> fps`, stats lines; click Stop -> `window stop: dead-man stop request
+   sent`, then the stop's own lines as after a console Ctrl+C (`bridge stopped`, SELinux back), no `Traceback`, no
+   `receiver not stopped`. Window: "Stopped. The goggles are back to their own state." Goggles: own screen.
+2. **Start, close the window.** Start -> picture -> click the window's X. The window stays with "Stopping: ..." and
+   then closes; the process exits (rc 0). Log: `window stop: dead-man stop request sent`, `bridge stopped`. Start
+   `--gui` again -> Start: the new log has no `an earlier receiver still runs; stopping it first`, picture comes; Stop.
+3. **Start twice.** (a) While a session runs, start a second `... shramko_goggles_link.py --gui`: it exits rc 3 with
+   the already-running text before any window; the first picture keeps going. (b) In-window: run with
+   `SHRAMKO_GUI_HOST=browser`, Start in the page, then
+   `curl -s -X POST -d "{\"args\":[{}]}" <printed URL>api/home/start` -> `"busy"` ("A session is already running. Stop
+   it first."), the log shows no second `Service mode is on`, picture unharmed; then Stop.
+4. After EACH check, goggles' state, read-only only (00-common rule 10), `C:\dev\_tools\platform-tools\adb.exe -s
+   <serial> shell <cmd>` with: `getprop ro.product.device` (= e3t_zv902), `getprop init.svc.dji_glasses` (= running),
+   `getenforce` (Enforcing, or `Permission denied` = enforcing for the root shell), `cat
+   /data/local/tmp/natartos_watchdog.state`, `mount` (the `/vendor` line shows `ro`), `pidof eyepiece_bridge` (empty),
+   `tail -n 50 /data/local/tmp/natartos_watchdog.log`. Same set as `orchestrator/feedback.py READ_COMMANDS` and
+   `train-2/tools/run_live.py state_goggles()`. Stock = Enforcing AND `/vendor` ro AND none of our processes.
+
 ## Cost notes
+- worker 1 (~40 replies): the A0 build failed twice on missing build inputs (moderngl, goggles-bridge upstream) before it
+  measured; and a test hung on `HTTPServer.shutdown()` of a server never started. Cheaper: a "build env" block in
+  ENV.md (packages + `SHRAMKO_GOGGLES_BRIDGE`), and run new socket tests under `timeout` from the first run.
+- worker 2 (~25 replies): most turns went to locating the live-check facts (log folder, stop log lines, the read-only
+  state commands spread over feedback.py, 00-common.md and train-2 tools). Cheaper: one "goggles state after a run"
+  entry in docs/agent-map.md naming READ_COMMANDS, the adb path and the expected values.
