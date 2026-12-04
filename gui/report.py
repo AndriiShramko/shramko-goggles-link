@@ -5,10 +5,9 @@ the launcher's report_build() / report_send() are called. Nothing is sent withou
 send() sends exactly the bytes of the last preview file, which is what preview() shows.
 
 One thing differs from the console: the console records `sys.argv[1:]` (its own options). In the window that would be
-`--gui`, so the report is built with the options of the session that ran (Session.last_options), by holding
-`sys.argv` at those options for the duration of report_build() only (a lock; always restored).
+`--gui`, so the report is built with the options of the session that ran (Session.last_options), passed to
+report_build() as its explicit `argv` (lane A's launcher hook; `sys.argv` is never touched).
 """
-import sys
 import threading
 
 import gui.jsapi as js
@@ -19,7 +18,6 @@ OFFER_TEXT = {
     'trouble': 'This run had trouble (%s). You can send a report; you see exactly what it contains first.',
     'unclean': 'The last run did not end cleanly. You can send a report about it; nothing is sent unless you press Send.',
 }
-_ARGV_LOCK = threading.Lock()
 
 
 def _launcher():
@@ -50,19 +48,11 @@ class ReportApi(js.ReportApi):
         sl = self.sl()
         prev = sl.FB.get('prev')
         if trigger == 'unclean' and prev:
-            call = lambda: sl.report_build(prev[0], prev[1], 'previous run')     # noqa: E731
-        else:
-            running = bool(self._session is not None and self._session.busy())
-            exit_class = {'error': 'error', 'trouble': 'stopped'}.get(trigger, 'running' if running else 'stopped')
-            call = lambda: sl.report_build(trigger if trigger != 'unclean' else 'user',    # noqa: E731
-                                           sl.LOG.get('path'), exit_class)
-        with _ARGV_LOCK:
-            saved = sys.argv
-            sys.argv = [saved[0] if saved else 'shramko_goggles_link.py'] + self._options()
-            try:
-                return call()
-            finally:
-                sys.argv = saved
+            return sl.report_build(prev[0], prev[1], 'previous run', argv=self._options())
+        running = bool(self._session is not None and self._session.busy())
+        exit_class = {'error': 'error', 'trouble': 'stopped'}.get(trigger, 'running' if running else 'stopped')
+        return sl.report_build(trigger if trigger != 'unclean' else 'user', sl.LOG.get('path'), exit_class,
+                               argv=self._options())
 
     def _state(self):
         rep = self._rep

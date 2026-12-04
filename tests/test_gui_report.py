@@ -116,12 +116,21 @@ def test_groups_4_and_5_never_preticked(env):
     assert env().build('user')['ticked'] == [1, 2, 3]
 
 
-def test_report_records_the_session_options_not_the_window_args(env):
+def test_report_records_the_session_options_not_the_window_args(env, monkeypatch):
     a = env(options=('--preset', 'quality'))
+    seen = []
+    real = sl.report_build
+
+    def spy(*args, **kw):
+        seen.append((list(sys.argv), kw.get('argv')))
+        return real(*args, **kw)
+    monkeypatch.setattr(sl, 'report_build', spy)
     body = json.loads(a.build('user')['preview'])
     argv = body['diagnostics']['run']['argv']
     assert '--gui' not in argv and 'quality' in argv
-    assert sys.argv == ['shramko_goggles_link.py', '--gui']          # restored
+    # train merge: lane A's explicit options argument; sys.argv is never swapped around report_build()
+    assert seen == [(['shramko_goggles_link.py', '--gui'], ['--preset', 'quality'])]
+    assert sys.argv == ['shramko_goggles_link.py', '--gui']
 
 
 def test_nothing_is_sent_without_send(env):

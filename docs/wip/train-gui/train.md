@@ -11,7 +11,13 @@ Nothing here ran the launcher, a window, adb or USB (device rule 2). No push, no
   `not_goggles3_text` only, apart from lane A's hook)
 - [x] 4. merge `gui-c` (b0fbc05): conflict only in `gui/stream.py` `self.stops = 0` comment spacing (lane A's line
   kept); lane C's two `last_options` lines are identical to lane A's 918d84d and merged as one
-- [ ] 5. lane C switch to the explicit options call (gui/report.py), swap and lane C's `last_options` code removed
+- [x] 5. lane C switch: `gui/report.py` calls `sl.report_build(..., argv=self._options())` (both the current-run and
+  the previous-run build; `_options()` reads lane A's `Session.last_options`, the call lane-a.md "For lanes B and C"
+  names); `sys.argv` swap, `_ARGV_LOCK` and `import sys` removed; lane C's own `last_options` code in stream.py
+  is gone (merged into lane A's identical lines). Test adapted where it pinned the old mechanism
+  (`test_report_records_the_session_options_not_the_window_args`: "restored" -> spy: `sys.argv` stays `--gui`
+  during `report_build`, `argv=` = the session's options). `tests/test_gui_report.py` 11 passed; NEG on 0544ce1
+  (old report.py): `NEG OK`
 - [ ] 6. checks: tests/test_gui_*, test_deadman*, spec/bundle, bridge gate, ruff on changed files
 - [ ] 7. this file: heads, conflicts, counts, combined live steps for G8
 
