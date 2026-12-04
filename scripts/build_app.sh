@@ -88,8 +88,11 @@ fi
 [ -f "$PYDEPS/usb/core.py" ] || die "pyusb was not installed into build/pydeps"
 
 say "Swift build (release)"
-(cd "$ROOT/app" && swift build -c release 2>&1 | tail -1)
-BINARY="$(cd "$ROOT/app" && swift build -c release --show-bin-path)/GogglesLink"
+# The compiler writes source paths into the programs (for #file and the debugger). Mapped to ".",
+# the build Mac's folders and account name stay out of what is published.
+SWIFT_FLAGS=(-c release -Xswiftc -file-prefix-map -Xswiftc "$ROOT=.")
+(cd "$ROOT/app" && swift build "${SWIFT_FLAGS[@]}" 2>&1 | tail -1)
+BINARY="$(cd "$ROOT/app" && swift build "${SWIFT_FLAGS[@]}" --show-bin-path)/GogglesLink"
 CAPTURE="$(dirname "$BINARY")/gl-capture"
 [ -x "$BINARY" ] || die "the app binary was not built"
 [ -x "$CAPTURE" ] || die "the capture helper was not built"
@@ -99,6 +102,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$RES/backend" "$RES/upstream/goggles-mods"
 cp "$BINARY" "$APP/Contents/MacOS/GogglesLink"
 cp "$CAPTURE" "$APP/Contents/MacOS/gl-capture"     # screen capture helper (backend/gl_capture.py)
+# Without the debugger's list of object files, which names the build folder too.
+strip -S "$APP/Contents/MacOS/GogglesLink" "$APP/Contents/MacOS/gl-capture" 2>/dev/null \
+  || die "the programs could not be stripped"
 cp "$ROOT"/backend/*.py "$RES/backend/"
 for part in orchestrator eyepiece-pc; do
   rsync -a --exclude '__pycache__' "$ROOT/upstream/$part" "$RES/upstream/"
@@ -192,6 +198,10 @@ PLIST
 say "Receiver files in the bundle: checksums"
 (cd "$RES/upstream/goggles-mods/dist" && shasum -a 256 -c SHA256SUMS.txt >/dev/null) \
   || die "receiver files changed while copying"
+
+say "Nothing of the build Mac in the bundle (home folder, account name)"
+LEAKS="$(grep -rlaF -e "$HOME" -e "/Users/$(id -un)" "$APP" || true)"
+[ -z "$LEAKS" ] || die "these files name the build Mac's folders: $LEAKS"
 
 # GL_SIGN_IDENTITY names a "Developer ID Application: ..." certificate in the keychain (set by
 # scripts/release.sh). Without it the signature is ad hoc: the app runs on this Mac only.
