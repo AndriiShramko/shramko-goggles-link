@@ -605,7 +605,7 @@ def cleanup_previews(base: Path | None = None, now: float | None = None) -> int:
 
 @dataclass
 class SendResult:
-    status: str          # sent | queued (network, 5xx, garbage) | busy (429, queued) | refused (400/413) | error
+    status: str          # sent | queued (network, 408, 425, 5xx) | busy (429, queued) | refused (final 4xx) | error
     sha256: str = ''
     report_id: str = ''
     delete_key: str = ''
@@ -624,6 +624,15 @@ class SendResult:
         return ('The report could not be sent. It is saved here: %s\n'
                 'You can attach it to an issue: https://github.com/AndriiShramko/shramko-goggles-link/issues'
                 % self.path)
+
+
+RETRY_4XX = (408, 425, 429)
+
+
+def final_answer(code: int) -> bool:
+    """R20-N1: a client error that a retry cannot cure (400, 401, 403, 404, 405, 410, 413, 415, 422, ...) is final;
+    408, 425, 429, 5xx and no answer at all stay retryable."""
+    return 400 <= code < 500 and code not in RETRY_4XX
 
 
 def _post(url: str, data: bytes, *, release: str, test: bool, timeout: float):
@@ -704,8 +713,9 @@ def _record_sent(base, rid, key, digest, now):
 def send_bytes(data: bytes, *, release: str, url: str = ENDPOINT, test: bool = False, base: Path | None = None,
                deadline_s: float = SEND_TIMEOUT_S, queue: bool = True, log=None, now: float | None = None,
                path: str = '') -> SendResult:
-    """POST exactly `data`; never raises; returns within about `deadline_s`. 429, 5xx, network trouble and a 2xx
-    without a report id keep the bytes in the queue (when `queue`); 400 and 413 do not."""
+    """POST exactly `data`; never raises; returns within about `deadline_s`. Network trouble, 408, 425, 429 and 5xx
+    keep the bytes in the queue (when `queue`); every other 4xx is final (R20-N1) and a 2xx without a report id
+    is never re-sent (R20-R3)."""
     log = log or (lambda s: None)
     now = time.time() if now is None else now
     digest = sha256(data)
@@ -727,7 +737,10 @@ def send_bytes(data: bytes, *, release: str, url: str = ENDPOINT, test: bool = F
                 _record_sent(base, rid, key, digest, now)
                 log('report: sent as %s, sha256 %s' % (rid, digest))
                 return SendResult('sent', digest, rid, key, code, path)
-        if code in (400, 413):
+            # R20-R3: the site took it but gave no id: never re-sent (it may be stored), kept as the file
+            log('report: the site answered HTTP %d without a report id, not re-sent' % code)
+            return SendResult('error', digest, http=code, path=path)
+        if final_answer(code):
             log('report: refused by the site (HTTP %d), not retried' % code)
             return SendResult('refused', digest, http=code, path=path)
         status = 'busy' if code == 429 else 'queued'

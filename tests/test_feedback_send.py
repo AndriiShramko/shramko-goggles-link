@@ -108,13 +108,43 @@ def test_no_test_header_unless_asked(tmp_path, site):
 
 
 @pytest.mark.parametrize('mode,status,kept', [('busy', 'busy', 1), ('bad', 'refused', 0), ('big', 'refused', 0),
-                                              ('down5', 'queued', 1), ('garbage', 'queued', 1)])
+                                              ('down5', 'queued', 1), ('garbage', 'error', 0)])   # R20-R3
 def test_answers(tmp_path, site, mode, status, kept):
     s = site(mode)
     r = fb.send(preview(tmp_path), release='1.5.0', url=s.url, base=tmp_path)
     assert r.status == status and len(queued(tmp_path)) == kept
-    if status == 'refused':
+    if status in ('refused', 'error'):
         assert 'saved here' in r.text and r.path.endswith('.txt')
+
+
+@pytest.mark.parametrize('code,status,kept', [(c, 'refused', 0) for c in (400, 401, 403, 404, 405, 410, 413, 415, 422)]
+                         + [(c, 'busy' if c == 429 else 'queued', 1) for c in (408, 425, 429, 500, 502, 503)])
+def test_final_and_retryable_answers_r20(tmp_path, monkeypatch, code, status, kept):
+    """R20-N1: a client error a retry cannot cure is final (dropped, one log line); 408, 425, 429, 5xx are queued."""
+    monkeypatch.setattr(fb, '_post', lambda *a, **k: (code, b'{}'))
+    logs = []
+    r = fb.send(preview(tmp_path), release='1.5.0', url='http://127.0.0.1:9/api/app-report', base=tmp_path,
+                log=logs.append)
+    assert r.status == status and len(queued(tmp_path)) == kept
+    if status == 'refused':
+        assert sum('not retried' in ln for ln in logs) == 1
+
+
+def test_flush_drops_a_final_answer_r20(tmp_path, monkeypatch):
+    """R20-N1: a queued item the site answers 415 is dropped by the flush, not re-sent at every start."""
+    monkeypatch.setattr(fb, '_post', lambda *a, **k: (503, b''))
+    fb.send(preview(tmp_path), release='1.5.0', url='http://127.0.0.1:9/api/app-report', base=tmp_path)
+    assert len(queued(tmp_path)) == 1
+    monkeypatch.setattr(fb, '_post', lambda *a, **k: (415, b'{"error": "unsupported"}'))
+    res = fb.queue_flush(release='1.5.0', url='http://127.0.0.1:9/api/app-report', base=tmp_path)
+    assert [r.status for r in res] == ['refused'] and queued(tmp_path) == []
+
+
+def test_2xx_without_id_is_not_resent_r20(tmp_path, monkeypatch):
+    """R20-R3: a 2xx without a valid id is kept as the file ('error'), never queued for a second POST."""
+    monkeypatch.setattr(fb, '_post', lambda *a, **k: (201, b'{"ok": true}'))
+    r = fb.send(preview(tmp_path), release='1.5.0', url='http://127.0.0.1:9/api/app-report', base=tmp_path)
+    assert r.status == 'error' and queued(tmp_path) == [] and r.path.endswith('.txt')
 
 
 def test_site_down_is_quick_and_queued(tmp_path):

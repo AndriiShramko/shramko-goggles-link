@@ -96,6 +96,11 @@ graphics, USB and goggles facts by itself, shows the exact text before sending, 
     (`WriteConsoleInputW`, VK C + LEFT_CTRL), with and without a key first: KeyboardInterrupt in 0.21-0.34 s (4 of
     4); control: a thread parked in `getwch` swallows the keystroke as '\x03' (B1 reproduced), while the
     `GenerateConsoleCtrlEvent` form passes even then, so the live tool's stop cannot show B1. Not confirmed on goggles.
+  - [ ] d1 fix of review 20 round 1 (`C:/dev/ggl-wt/review-20/t3d-d1-review-r1.md`), adversary tests copied to
+    `tests/test_feedback_adversary_r20.py`:
+    - [x] R20-N1 (+ R20-R3): `feedback.final_answer`: every 4xx except 408, 425, 429 is final (`refused`, dropped
+      from the queue, one log line); a 2xx without an id is `error` (kept as the file, never re-sent).
+      `test_feedback_send.py` +17 (`*_r20`), NEG OK against 9542c29 (9 of 17 fail there).
 - [ ] d2. end-state reads from the goggles (after d1a `SHIP`)
 - [ ] d3. site endpoint `/api/app-report` (site repo)
 - [ ] d4. agent side: `pull.py --page/--group/forget`, the DATA block; privacy text of the site (sonnet)
