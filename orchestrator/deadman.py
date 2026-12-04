@@ -53,17 +53,25 @@ class Deadman:
         self.budget_s, self.request_timeout_s, self.deadline_s = budget_s, request_timeout_s, deadline_s
         self.fired = threading.Event()
         self.before_exit = []
+        self._last = []               # steps that run after every other step (web360: the browser, fix 21 D2)
 
-    def add_before_exit(self, step):
-        """step() runs after the stop request and before the exit, until deadline_s from the event."""
-        self.before_exit.append(step)
+    def add_before_exit(self, step, last=False):
+        """step() runs after the stop request and before the exit, until deadline_s from the event. last=True:
+        after every step added without it (web360: the browser ends after the display restore)."""
+        if last:
+            self._last.append(step)
+            self.before_exit.append(step)
+            return
+        at = next((i for i, s in enumerate(self.before_exit) if s in self._last), len(self.before_exit))
+        self.before_exit.insert(at, step)
 
     def remove_before_exit(self, step):
         """The step is no longer needed (web360: the session put the monitor mode back itself)."""
-        try:
-            self.before_exit.remove(step)
-        except ValueError:
-            pass
+        for steps in (self.before_exit, self._last):
+            try:
+                steps.remove(step)
+            except ValueError:
+                pass
 
     def _steps(self, t0):
         for step in list(self.before_exit):

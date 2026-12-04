@@ -27,6 +27,7 @@ import collections
 import math
 import os
 import re
+import sys
 import threading
 import time
 
@@ -216,6 +217,7 @@ class Web360Session:
         self._fs_retry_at = 0.0         # DeoVR: next automatic full-screen attempt after a failed one
         self._fs_said = None            # DeoVR: page where DEOVR_FS_LINE was said
         self._close_lock = threading.Lock()
+        self._dm = None                 # the deadman that holds self._exit_browser (fix 21 D2)
         self.step = posestep.from_env(say=self.say)    # TEST ONLY, environment variable only (posestep.py)
         # stage L3: the pose ahead by the delay; None = predict.PREDICT_DEFAULT (the one place of the default)
         self.predict = predict.Predict(predict.PREDICT_DEFAULT if predict_ms is None else predict_ms, say=self.say)
@@ -267,12 +269,38 @@ class Web360Session:
         extra = [] if self.headless else ['--start-fullscreen'] + monitor_args(self.monitor)
         self.browser = wb.Browser.launch(self.profile_dir, url='about:blank', headless=self.headless, exe=self.exe,
                                          window_size=self.window_size, extra_args=extra, stop=self._stop)
+        self._hand_browser_to_deadman()
         if self.browser.left_ended:
             self.say('web360: ended %d browser process(es) of ours left by an earlier run that was killed'
                      % self.browser.left_ended)
         self._connect()
         self.cdp.send('Page.navigate', {'url': self.url}, timeout=10.0)
         self._focus_page()
+
+    def _hand_browser_to_deadman(self):
+        """Fix 21 D2: every dead-man exit (window close, Ctrl+Break, SIGTERM) ends our browser as its last step:
+        after the goggles' stop request and the display restore, inside its deadline. Only a --web360 session has
+        a Web360Session, so nothing is registered without --web360; the session's own end takes it back."""
+        current = getattr(sys.modules.get('deadman'), 'current', None)
+        try:
+            dm = current() if current else None
+        except Exception:  # noqa: BLE001
+            dm = None
+        if dm is None:
+            return
+        with self._close_lock:
+            self._dm = dm
+        dm.add_before_exit(self._exit_browser, last=True)
+
+    def _release_deadman(self):
+        dm, self._dm = self._dm, None
+        if dm is not None:
+            dm.remove_before_exit(self._exit_browser)
+
+    def _exit_browser(self):
+        b = self.browser
+        if b is not None:
+            b.end_now()
 
     def _focus_page(self):
         """Keyboard focus to the page. A window started with a URL by CDP keeps the focus in its own frame (the
@@ -833,6 +861,7 @@ class Web360Session:
 
     def _shutdown(self):
         with self._close_lock:
+            self._release_deadman()
             for obj in (self.cdp, self.browser):
                 if obj is not None:
                     try:

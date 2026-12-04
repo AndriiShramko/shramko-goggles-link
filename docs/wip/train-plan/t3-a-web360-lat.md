@@ -377,6 +377,15 @@ No number, no warning heading. Off only by a constant the lead sets after a came
     raw step + one ramp share = 1.61): 22 passed with the predict files. ruff on all changed files clean. Outside
     `--web360` only item 3's line differs (`_CURRENT` set in install(); `remove_before_exit` is called only by a hold).
     Not run: the whole suite, gates, any launcher start (RULE 2); real console Ctrl+Break; not confirmed on goggles.
+- [ ] Fixes after live run 21 (brief `review-21/brief21-fix-live.md`), start head `7e6d6f1`
+  - [x] 1 D2 browser left open: `Web360Session._launch` hands `_exit_browser` to deadman (`add_before_exit(...,
+    last=True)`: after every other step, so after the display restore) once the browser is up; `_shutdown` takes it
+    back. The step is `Browser.end_now()`: process tree of our own pid (`taskkill /T /F`, never by name), only while
+    our Popen still runs. Tests `tests/test_web360_fix21_browser_exit.py` 7 passed (child with the real os._exit and
+    the fake browser: close / Ctrl+Break / SIGTERM order `stop request, mode back, browser end`, no process of the
+    profile left; a hanging step exits at the 1.0 s deadline and `end_left_behind` ends the browser; registered/taken
+    back; ordering; guard without --web360). NEG on `7e6d6f1` (deadman.py, browser.py, session.py): 6 of 7 fail, the
+    guard passes. Deadman + adv20b/adv21b: 99 passed. Outside --web360: `before_exit` stays empty (no new step).
 
 ## Requests
 - To the vr360 lane (L2, chat 20): `vr360/player.py` takes the pose on `time.monotonic` (pose 50 Hz, GetTickCount64

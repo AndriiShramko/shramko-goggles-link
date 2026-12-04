@@ -200,6 +200,13 @@ class Browser:
         except subprocess.TimeoutExpired:
             pass
 
+    def end_now(self):
+        """Dead-man step (fix 21 D2): the program ends within seconds, so no clean quit: our own process tree, by
+        the pid we started (the handle we hold keeps that pid ours), never by name. What a cut step leaves is
+        ended by the next start (`end_left_behind`, by our profile folder)."""
+        if self.proc.poll() is None:
+            self._kill_tree(self.proc.pid)
+
     @staticmethod
     def _kill_tree(pid):
         try:
