@@ -56,6 +56,17 @@ an Integra is on this PC's USB, and the fresh listing must never read the real b
   Integra was on this PC's USB during the run: one adversary test saw 'bridge' until it was routed through
   `program.devices`).
 
+## Review 26 round 2 (HOLD, test-only)
+- [x] R2-1: `tests/conftest.py` `_no_real_usb_bus_read` (autouse): `winpnp.usb_nodes` fails the test unless faked
+  (also at teardown, for a call from a thread or one the program swallows). It caught 2 tests reading the real bus:
+  `test_gui_adversary.py::test_every_page_call_starts_the_bridge_and_n3_only_through_their_risk_box` (7 reads via
+  Home's start; fixture `exposed` now fakes `winpnp.dji_devices` with the table's DEVICES and the sweep asserts
+  `home.start` reached a session) and `test_deploy_guard.py::test_find_goggles_two_zv902_needs_goggles_flag`
+  (pre-existing, `--goggles` name lookup; empty fake bus). Review test A1 calls `start({})` and asserts a run
+  (NEG vs e7c9f79 OK). Lane suite 519 passed, launcher tests 70 passed, ruff clean.
+- The whole `tests/` run (2605 tests) stalled at ~88% and hit my 590 s timeout without a dump; see below for the
+  re-run of that part.
+
 ## Cost notes
 - Most turns: the lane suite hung silently for 7 min (pywebview exposure walk calling a new public attribute); a
   per-test `-o faulthandler_timeout=60` from the first run would have named the hanging line at once.
