@@ -46,13 +46,24 @@ Windows G4 hit its 900 s limit at 98 % (last test started `test_web360_sites.py:
 
 No test deleted; no assertion weakened on Windows.
 
+Found locally after the red run: `test_web360_session.py::test_helpers` (both OS) still expected deovr.com without
+the utm marks that 142ea2e (in `edcad60`, not in `9638686`) adds; aligned with `tests/test_web360_utm.py:18`.
+
+Local G4 on this PC (whole `tests`, one run, `--durations=40`, other sessions active, partly during my edits):
+1552.6 s, 2022 passed, 1 failed (test_helpers above), 18 skipped. Slowest: web360_selftest 68.8 / 68.3 / 47.7 s,
+watchdog_cgroup 63.6 s, watchdog_sh 59.3 s; 27 of the 40 slowest are web360 browser tests. No test hung.
+
 ## Status
 
 - [x] worktree `C:/dev/ggl-wt/t3-ci`, branch `t3-ci-fix` from `edcad60`
 - [x] product: `--web360` refused off Windows; normal run silent off Windows proved (9 tests, NEG OK on edcad60)
 - [x] tests: table above; touched files locally 197 passed (Windows), ruff clean
 - [x] ci.yml timeouts
-- [ ] local G4 time on this PC (log `U:/Temp/goggles-video/main-pc/t3ci-g4.log`)
-- [ ] pushed sha, CI run
+- [x] local G4 time on this PC: 1552.6 s (log `U:/Temp/goggles-video/main-pc/t3ci-g4.log`)
+- [x] pushed `551b32e` (step 1), then the head below with test_helpers
+- [ ] CI run of the head: the lead's script waits; expected green on both OS (not verified: Linux not runnable here)
 
 ## Cost notes
+
+- t3-ci (lead 22): most turns went to reading each red test's body one by one; a CI log with the assertion lines
+  (pytest `-rA --tb=line` in G4) would have given the causes from one grep.
