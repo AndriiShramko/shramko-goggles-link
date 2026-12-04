@@ -13,7 +13,34 @@ Nothing here ran on goggles: everything is "not confirmed on goggles" until the 
 - [x] 3. Tests `tests/test_annexb_sized.py` (fake receiver = a queue tap), NEG on `de363de`; measured on this PC.
 
 ### Fix of review r1 (lead 20, brief `review-20/brief20-l2b-fix.md`, findings `review-20/l2b-review-r1.md`)
-- [ ] R1. Shipped ffmpeg 9.1 measured (section "9.1 measurement"); sized cut only for checked builds.
+- [x] R1. Shipped ffmpeg 9.1 measured (section "9.1 measurement"); sized cut only for checked builds
+  (`SIZED_FFMPEG_BUILDS` by the banner's version: `9.1-essentials_build-www.gyan.dev`, `N-113238-g1c061bf0d4`;
+  any other build: old cut, line `Picture hand-over: at the next picture (packet sizes not checked for ffmpeg X)`).
+  Test `test_printed_sizes_equal_the_pipe_bytes_of_each_picture` repeats the check on whichever build is here.
+- Tests after the fix: `test_annexb_sized.py` + `test_annexb_sized_adversary.py` (the review's 7) +
+  `test_annexb_sized_r1.py` + `test_play360_args.py`: 60 passed. NEG on `ff7371f`: adversary 7 of 7 failed,
+  r1 file 8 failed (5 passed: the 4 real-ffmpeg checks test ffmpeg, not the code, and the no-trip control).
+  Stream pipeline (23 files that touch reader, splitter, command, session; `test_watchdog_sh.py` excluded) +
+  r1 file: 230 passed, 2 skipped (log `U:/Temp/goggles-video/main-pc/l2b-fix-pipeline.log`). `ruff check` clean.
+
+### 9.1 measurement (shipped ffmpeg, SHA-256 `ed8f66cb877087a9...`, RTX 4090, test pattern 1920x1080 to a pipe)
+Script `U:/Temp/goggles-video/main-pc/l2b/l2b_measure91.py ENC FPS 1520 2`: two ffmpeg runs per case (an encoder
+restart: new size lines, new splitter, count from 0), keyframes forced every second (`-force_key_frames`, the
+product's on-demand path), every printed size compared with the length of the same picture cut at the next AUD,
+old and sized cut byte-identical. Results `U:/Temp/goggles-video/main-pc/l2b/measure91.txt`:
+
+| Encoder, fps | pictures | size mismatches | keyframes | by size | old wait p50 / p95 / max ms | sized p50 / p95 / max ms |
+|---|---|---|---|---|---|---|
+| h264_nvenc 100 | 3040 | 0 | 32 | 2980 | 12.03 / 15.85 / 25.21 | 0.0 / 0.0 / 0.41 |
+| h264_nvenc 60 | 3040 | 0 | 52 | 2980 | 15.12 / 30.09 / 41.08 | 0.0 / 0.0 / 0.42 |
+| h264_nvenc 30 | 3040 | 0 | 102 | 2980 | 30.6 / 46.13 / 52.66 | 0.0 / 0.0 / 0.42 |
+| libx264 100 | 3040 | 0 | 32 | 2980 | 8.15 / 15.66 / 18.88 | 0.0 / 0.0 / 0.49 |
+| libx264 60 | 3040 | 0 | 52 | 2980 | 15.25 / 30.29 / 33.97 | 0.0 / 0.0 / 0.54 |
+| libx264 30 | 3040 | 0 | 102 | 2980 | 30.63 / 45.85 / 49.54 | 0.0 / 0.0 / 0.49 |
+
+All 12 runs: size lines = pictures, indices in order, first picture IDR with SPS and PPS, one slice per picture,
+mode stayed `sized`, 0 trips, no note, no stderr error line. Wait = from the read holding a picture's last
+byte to its hand-over, after the 30 calibration pictures (with the r1 fix in place).
 - [x] D1. Too small size: a size cut must hold the calibrated slice count, 1..4 bytes of a start code after
   it wait for the 5th; any trip makes the queue wait for a keyframe (`fq.need_idr`), one log line.
 - [x] D2. `flush()` never hands on a picture whose length differs from its known size.
@@ -82,7 +109,10 @@ stream and splitter tests: 55 passed. `ruff check` on the 4 changed files: clean
 - Goggles: nothing ran on goggles (RULE 2). The live run must show it (see the plan's L2b readiness).
 - QSV and AMF: no Intel or AMD adapter on this PC; they keep the old cut.
 - latprobe fake A before/after: not run (it starts the sender's session; left to the lead's run).
-- Users' bundled ffmpeg builds: only this PC's build was checked; another build without the option keeps the old cut.
+- Users' bundled ffmpeg builds: the shipped 9.1 essentials and this PC's Shutter Encoder build were checked;
+  any other build (Linux apt, Mac, a newer gyan.dev) keeps the old cut until measured and added.
+- After the r1 fix: real decoder behaviour after a trip (keyframe wait) not seen on goggles; a trip never
+  happened in the 18 240 measured pictures, so it is proven by the fake-queue tests only.
 - The whole suite and gates: not run (the lead's). The `-h full` probe adds one short ffmpeg start per binary.
 
 ## What the live run must show
@@ -90,6 +120,17 @@ Sender log has no line `Picture hand-over: back to the next-AUD cut` and no `at 
 goggles show a clean picture (no smear or grey blocks after the 31st picture), the same shown/late counts as
 before, and latprobe A p50 lower by about one capture period (10 ms at 100 fps, 33 ms at 30 fps).
 
+### For the live run (review r1, lead 20)
+- Use the shipped 9.1 ffmpeg (set `SHRAMKO_FFMPEG` to the extracted bundled file
+  `C:/dev/shramko-goggles-link/installer-out/dist/ShramkoGogglesLink/_internal/ffmpeg.exe`), not Shutter Encoder's.
+- Sender log: count of `Picture hand-over:` lines (expect none for NVENC; after the r1 fix a stop no longer
+  prints one; a `waiting for the next keyframe` line means a check tripped).
+- A forced keyframe and an encoder restart mid-run (resolution change): picture clean within one frame after.
+- A busy screen (large IDR, several 32 KB writes) at 100 fps: no smear after picture 31.
+- Shown and late counts against a run of `de363de` with the same settings; latprobe A p50 before/after.
+
 ## Cost notes
 - Most turns: waiting on the 29-file pipeline run (6 min, mostly `test_watchdog_sh.py`) with blocked sleeps;
   cheaper: run it once in the background with `SHRAMKO_FFMPEG` and PATH set, and exclude `test_watchdog_sh.py`.
+- r1 fix (lead 20): most turns went to waiting on the 6-minute 9.1 measurement (12 realtime ffmpeg runs) with a
+  blocked wait loop; cheaper: start it first, before the code fix, if the waits need not show the fixed splitter.
