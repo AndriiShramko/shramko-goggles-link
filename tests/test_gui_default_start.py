@@ -110,7 +110,7 @@ CONSOLE_PATH = [
     ['--cli'], ['--selfcheck'], ['--uninstall'], ['--restore-usb'], ['--scan-report'],
     ['--experimental-n3-report'], ['--experimental-bridge'], ['--about'], ['--version'], ['--help'], ['-h'],
     ['--preset', 'fps'], ['--list-monitors'], ['--bogus'],
-    ['--bind-winusb', 'USB\\VID_2CA3&PID_0020\\1', 'Goggles3', 'C:/t/r.txt'],
+    # --bind-winusb (the hidden elevated copy) is handled before any console: tests/test_gui_no_child_console.py
     ['--gui', '--cli'], ['--gui', '--help'], ['--gui', '--bogus'],
 ]
 
