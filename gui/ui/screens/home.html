@@ -1,118 +1,179 @@
 <style>
-  #scr-home h1{font-size:24px;margin:0 0 4px}
-  #scr-home .sub{color:var(--muted);margin:0 0 20px}
-  #scr-home .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:var(--gap)}
-  #scr-home .row{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-  #scr-home .go{border:0;border-radius:12px;padding:14px 34px;font-size:17px;font-weight:600;cursor:pointer;
-    background:var(--accent2);color:#fff;min-width:150px}
+  #scr-home .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin-bottom:var(--gap)}
+  #scr-home .line{display:flex;align-items:center;gap:12px;font-size:17px}
+  #scr-home .line b{font-weight:600}
+  #scr-home .muted{color:var(--muted);font-size:13px;display:flex;align-items:center;gap:8px;margin-top:8px}
+  #scr-home .row{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+  #scr-home .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  #scr-home .go{display:inline-flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:14px;
+    padding:15px 34px;font-size:17px;font-weight:600;cursor:pointer;background:var(--accent2);color:#fff;min-width:170px}
   #scr-home .go:hover{background:var(--accent)}
+  #scr-home .go.big{width:100%;margin-top:18px;padding:18px}
   #scr-home .go.stop{background:var(--bad)}
-  #scr-home .go:disabled{opacity:.55;cursor:default}
-  #scr-home .state{display:flex;align-items:center;gap:10px;font-size:15px}
-  #scr-home .dot{width:11px;height:11px;border-radius:50%;background:var(--muted);flex:0 0 11px}
-  #scr-home .dot.picture{background:var(--good)} #scr-home .dot.error{background:var(--bad)}
-  #scr-home .dot.starting,#scr-home .dot.waiting,#scr-home .dot.stopping{background:var(--warn)}
-  #scr-home .msg{color:var(--muted);font-size:13px;margin-top:10px;min-height:1.4em;white-space:pre-wrap}
-  #scr-home .msg.bad{color:var(--bad)}
-  #scr-home .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
-  #scr-home .stat{background:var(--panel2);border-radius:10px;padding:12px}
-  #scr-home .stat .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
-  #scr-home .stat .k{color:var(--muted);font-size:12px}
-  #scr-home .chips{display:flex;gap:8px;flex-wrap:wrap}
-  #scr-home .chip{background:var(--chip);border:1px solid var(--line);color:var(--txt);border-radius:999px;
-    padding:6px 14px;cursor:pointer;font-size:13px}
-  #scr-home .chip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
-  #scr-home h2{font-size:14px;color:var(--muted);font-weight:600;margin:0 0 12px;text-transform:uppercase;letter-spacing:.04em}
+  #scr-home .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel2);
+    border-radius:11px;padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer}
+  #scr-home .btn:hover{border-color:var(--accent)}
+  #scr-home button:disabled{opacity:.6;cursor:default}
+  #scr-home .good{color:var(--good)} #scr-home .warn{color:var(--warn)} #scr-home .bad{color:var(--bad)}
+  #scr-home .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px}
+  #scr-home .stat{background:var(--panel2);border-radius:12px;padding:12px 14px}
+  #scr-home .stat .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+  #scr-home .stat .k{color:var(--muted);font-size:12px;display:flex;align-items:center;gap:6px}
+  #scr-home .stat .k .i{width:14px;height:14px;flex-basis:14px}
+  #scr-home details{margin-top:14px}
+  #scr-home summary{cursor:pointer;color:var(--muted);font-size:13px;display:inline-flex;align-items:center;gap:6px;list-style:none}
+  #scr-home summary::-webkit-details-marker{display:none}
+  #scr-home details .stats{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));margin-top:10px}
+  #scr-home .msg{display:flex;align-items:flex-start;gap:10px;color:var(--warn);font-size:14px}
+  @media(max-width:720px){#scr-home .stats{grid-template-columns:repeat(2,1fr)}}
 </style>
-<h1>Shramko Goggles Link</h1>
-<p class="sub">Your PC screen in the DJI Goggles 3.</p>
-<div class="card">
+<!-- Home (lane A). One block per window state (plan section 13 U3): body[data-state] + data-when show only the
+     block that is usable now. The progress block is filled by the shell from the 'status' event (U4). -->
+<div class="card" data-when="checking">
+  <div class="line"><span class="spin lg"></span><b>Looking for the goggles...</b></div>
+</div>
+
+<div class="card" data-when="nogoggles">
+  <div class="line"><svg class="i lg warn" aria-hidden="true"><use href="icons.svg#usb"/></svg><b>Plug the DJI Goggles 3 into this PC and turn them on.</b></div>
+  <div class="muted"><span class="spin"></span><span>Looking for them...</span></div>
+</div>
+
+<div class="card" data-when="ready">
+  <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-device">Ready.</b></div>
+  <button class="go big" id="home-start" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start</span></button>
+</div>
+
+<div class="card" data-when="starting waiting stopping">
+  <div data-progress="status"></div>
+  <div class="acts" data-when="starting waiting">
+    <button class="btn" id="home-cancel" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg><span>Cancel</span></button>
+  </div>
+</div>
+
+<div class="card" data-when="picture">
   <div class="row">
-    <button class="go" id="home-go" type="button">Start</button>
-    <div class="state"><span class="dot" id="home-dot"></span><span id="home-state">Ready.</span></div>
+    <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-pic-title">Showing your screen</b></div>
+    <button class="go stop" id="home-stop" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#stop"/></svg><span>Stop</span></button>
   </div>
-  <div class="msg" id="home-msg"></div>
-</div>
-<div class="card">
-  <h2>Live numbers</h2>
   <div class="stats">
-    <div class="stat"><div class="v" id="hs-shown">&ndash;</div><div class="k">frames shown</div></div>
-    <div class="stat"><div class="v" id="hs-dropped">&ndash;</div><div class="k">dropped</div></div>
-    <div class="stat"><div class="v" id="hs-lat">&ndash;</div><div class="k">latency p95</div></div>
-    <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k">send fps</div></div>
-    <div class="stat"><div class="v" id="hs-dec">&ndash;</div><div class="k">decode</div></div>
-    <div class="stat"><div class="v" id="hs-temp">&ndash;</div><div class="k">goggles temp</div></div>
-    <div class="stat"><div class="v" id="hs-bat">&ndash;</div><div class="k">battery</div></div>
+    <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg>fps</div></div>
+    <div class="stat"><div class="v" id="hs-lat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg>latency p95</div></div>
+    <div class="stat"><div class="v" id="hs-dropped">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#dropped"/></svg>dropped</div></div>
+  </div>
+  <details>
+    <summary><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Details</span></summary>
+    <div class="muted" id="home-pic-line"></div>
+    <div class="stats">
+      <div class="stat"><div class="v" id="hs-shown">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg>frames shown</div></div>
+      <div class="stat"><div class="v" id="hs-dec">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg>decode</div></div>
+      <div class="stat" id="ht-temp" hidden><div class="v" id="hs-temp">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#temp"/></svg>goggles temp</div></div>
+      <div class="stat" id="ht-bat" hidden><div class="v" id="hs-bat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#battery"/></svg>battery</div></div>
+    </div>
+  </details>
+</div>
+
+<div class="card" data-when="ended">
+  <div class="line"><svg class="i lg good" id="home-end-ok" aria-hidden="true"><use href="icons.svg#check"/></svg><svg class="i lg warn" id="home-end-warn" aria-hidden="true" hidden><use href="icons.svg#warn"/></svg><b id="home-end-text">Stopped.</b></div>
+  <div class="acts">
+    <button class="go" id="home-again" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start again</span></button>
+    <button class="btn" id="home-end-report" type="button" data-nav="report" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>See the report</span></button>
   </div>
 </div>
-<div class="card">
-  <h2>Picture</h2>
-  <div class="chips" id="home-presets">
-    <button class="chip on" type="button" data-preset="">Auto</button>
-    <button class="chip" type="button" data-preset="quality">Quality</button>
-    <button class="chip" type="button" data-preset="fps">Smooth</button>
-    <button class="chip" type="button" data-preset="latency">Lowest latency</button>
+
+<div class="card" data-when="error">
+  <div class="line"><svg class="i lg bad" aria-hidden="true"><use href="icons.svg#error"/></svg><b id="home-err-text">Something went wrong.</b></div>
+  <div class="acts">
+    <button class="btn" id="home-err-report" type="button" data-nav="report"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>See the report</span></button>
+    <button class="btn" id="home-retry" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start again</span></button>
   </div>
+</div>
+
+<div class="card msg" id="home-msg" data-when="ready starting waiting picture ended error" hidden>
+  <svg class="i lg" aria-hidden="true"><use href="icons.svg#warn"/></svg><span id="home-msg-text"></span>
 </div>
 <script>
 (function(){
   'use strict';
   const $ = id => document.getElementById(id);
-  const RUNNING = ['starting', 'waiting', 'picture'];
-  let state = 'idle', preset = '';
+  const NUMS = ['hs-fps', 'hs-lat', 'hs-dropped', 'hs-shown', 'hs-dec', 'hs-temp', 'hs-bat'];
+  let end = null;            // the last session_end payload of this session
   function fmt(v, unit, digits){
     if (v === null || v === undefined || v === '') return '–';
     const n = Number(v); if (!isFinite(n)) return String(v);
     return n.toLocaleString('en-US', {maximumFractionDigits: digits || 0}) + (unit || '');
   }
-  function showState(p){
-    state = (p && p.state) || 'idle';
-    $('home-state').textContent = (p && p.text) || state;
-    $('home-dot').className = 'dot ' + state;
-    const go = $('home-go');
-    go.disabled = state === 'stopping';
-    const running = RUNNING.indexOf(state) >= 0;
-    go.textContent = running ? 'Stop' : (state === 'stopping' ? 'Stopping...' : 'Start');
-    go.classList.toggle('stop', running);
-  }
-  function say(text, bad){ const m = $('home-msg'); m.textContent = text || ''; m.classList.toggle('bad', !!bad); }
-  function showStats(s){
-    if (!s) return;
-    $('hs-shown').textContent = fmt(s.shown);
-    $('hs-dropped').textContent = fmt(s.dropped);
-    $('hs-lat').textContent = fmt(s.lat_p95_ms, ' ms', 0);
-    $('hs-fps').textContent = fmt(s.send_fps, '', 0);
-    $('hs-dec').textContent = s.decode_us == null ? '–' : fmt(s.decode_us / 1000, ' ms', 1);
-    const h = s.health || {};
-    if (h.temp_c != null) $('hs-temp').textContent = fmt(h.temp_c, '°C', 0);
-    if (h.battery_pct != null) $('hs-bat').textContent = fmt(h.battery_pct, '%', 0);
+  function say(text){ $('home-msg-text').textContent = text || ''; $('home-msg').hidden = !text; }
+  function clearNumbers(){
+    NUMS.forEach(id => { $(id).textContent = '–'; });
+    $('ht-temp').hidden = true; $('ht-bat').hidden = true; $('home-pic-line').textContent = '';
   }
   function showHealth(h){
     if (!h) return;
-    if (h.temp_c != null) $('hs-temp').textContent = fmt(h.temp_c, '°C', 0);
-    if (h.battery_pct != null) $('hs-bat').textContent = fmt(h.battery_pct, '%', 0);
+    if (h.temp_c != null) { $('hs-temp').textContent = fmt(h.temp_c, '°C', 0); $('ht-temp').hidden = false; }
+    if (h.battery_pct != null) { $('hs-bat').textContent = fmt(h.battery_pct, '%', 0); $('ht-bat').hidden = false; }
   }
-  ggl.on('status', showState);
-  ggl.on('stats', showStats);
-  ggl.on('health', showHealth);
-  ggl.on('picture', p => { if (p) $('hs-shown').textContent = fmt(p.shown); });
-  ggl.on('session_end', p => say(p && p.text, p && !p.clean));
-  document.querySelectorAll('#home-presets [data-preset]').forEach(b => b.addEventListener('click', () => {
-    preset = b.dataset.preset;
-    document.querySelectorAll('#home-presets [data-preset]').forEach(x => x.classList.toggle('on', x === b));
-  }));
+  function showStats(s){
+    if (!s || ggl.state !== 'picture') return;      // numbers only while the picture runs (never after Stop)
+    $('hs-fps').textContent = fmt(s.send_fps, '', 0);
+    $('hs-lat').textContent = fmt(s.lat_p95_ms, ' ms', 0);
+    $('hs-dropped').textContent = fmt(s.dropped);
+    $('hs-shown').textContent = fmt(s.shown);
+    $('hs-dec').textContent = s.decode_us == null ? '–' : fmt(s.decode_us / 1000, ' ms', 1);
+    showHealth(s.health);
+  }
+  // One status source: everything below comes from the shell's 'state' event (= the 'status' event).
+  function showState(ev){
+    const s = ev.state, p = ev.status || {};
+    if (s === 'ready') {
+      const d = Array.isArray(p.devices) && p.devices[0];
+      $('home-device').textContent = p.device || p.model || (d && (d.model || d.bus_name)) || p.text || 'Ready.';
+    }
+    if (s === 'starting') { end = null; say(''); clearNumbers(); }
+    if (s === 'picture') $('home-pic-title').textContent = p.text || 'Showing your screen';
+    if (s === 'stopping' || s === 'ended' || s === 'error') clearNumbers();
+    const unclean = !!(end && end.clean === false);
+    if (s === 'ended') {
+      // one sentence: a clean end says the status text once; an unclean one says what went wrong
+      $('home-end-text').textContent = (unclean ? (end.text || p.text) : (p.text || (end && end.text))) || 'Stopped.';
+      $('home-end-ok').hidden = unclean; $('home-end-warn').hidden = !unclean; $('home-end-report').hidden = !unclean;
+    }
+    if (s === 'error') $('home-err-text').textContent = p.text || (end && end.text) || 'Something went wrong.';
+  }
+  ggl.on('state', showState, true);
+  ggl.on('stats', showStats, true);
+  ggl.on('health', h => { if (ggl.state === 'picture') showHealth(h); }, true);
+  ggl.on('picture', p => {
+    if (!p || ggl.state !== 'picture') return;
+    $('hs-shown').textContent = fmt(p.shown);
+    $('home-pic-line').textContent = [p.capture, p.encoder].filter(Boolean).join(' + ') + (p.fps ? ' · ' + p.fps + ' fps' : '');
+  });
+  ggl.on('session_end', p => {
+    end = p || null; clearNumbers();
+    if (ggl.state === 'ended' || ggl.state === 'error') showState({state: ggl.state, status: ggl.last('status') || {}});
+  });
+
   ggl.ready.then(api => {
-    api.home.status().then(r => { if (r && r.ok) showState(r); });
-    api.home.stats().then(r => { if (r && r.ok) showStats(r.stats); });
-    $('home-go').addEventListener('click', () => {
-      const go = $('home-go'); go.disabled = true; say('');
-      const running = RUNNING.indexOf(state) >= 0;
-      const call = running ? api.home.stop() : api.home.start({preset: preset || null});
-      call.then(r => {
-        if (r && !r.ok) { say(r.error && r.error.text, true); if (!running) showState({state: 'idle', text: 'Ready.'}); }
-        else if (r && running) say(r.text, !r.clean);
-      }).catch(e => say(String(e), true)).finally(() => { if (state !== 'stopping') go.disabled = false; });
-    });
+    // Start uses the device chosen in the Goggles table (goggles.devices().selected), as --goggles does.
+    function chosen(){
+      try {
+        return Promise.resolve(api.goggles.devices()).then(r => (r && r.ok && r.selected) || null, () => null);
+      } catch (e) { return Promise.resolve(null); }
+    }
+    function start(btn){
+      say('');
+      ggl.act(btn, () => chosen().then(g => api.home.start({preset: ggl.prefs.preset || null, goggles: g})))
+        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not start.'); },
+              e => say('Could not start: ' + (e && e.message || e)));
+    }
+    function stop(btn){
+      ggl.act(btn, () => api.home.stop())
+        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not stop.'); }, () => {});
+    }
+    $('home-start').addEventListener('click', e => start(e.currentTarget));
+    $('home-again').addEventListener('click', e => start(e.currentTarget));
+    $('home-retry').addEventListener('click', e => start(e.currentTarget));
+    $('home-stop').addEventListener('click', e => stop(e.currentTarget));
+    $('home-cancel').addEventListener('click', e => stop(e.currentTarget));
   });
 })();
 </script>

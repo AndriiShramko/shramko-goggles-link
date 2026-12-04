@@ -133,8 +133,16 @@ Stage 3b (UI, worker 3b-1, 2026-12-04; worktree `gui-a-ui`, branch `gui-a-ui` fr
 plan §13; no Python edited, no launcher, no window, no adb, no USB):
 - [x] **U2** icon sprite `gui/ui/icons.svg` (own stroke drawing, 24 px grid, currentColor, nothing external); names
   and usage below in "For lanes B and C".
-- [ ] **U1** logo in the sidebar + `<link rel="icon">`; **U3** state-driven Home + nav groups; **U4** progress component.
-- [ ] Texts, other lane-A screens (picture, diagnostics, faq, about).
+- [x] **U1** sidebar logo `shramko-goggles-link.png` (relative to the shell; a build without it shows the old mark, no
+  broken image) + `<link rel="icon">` (fallback page). **U3** `body[data-state]` from `status` (one source: the pill,
+  Home and every screen read the shell's `state` event); nav = Home, Goggles, 360 video, Report a problem + More
+  (Picture, Diagnostics, FAQ, About); Home = one block per state. **U4** `ggl.act` / `ggl.progress` in the shell.
+  The fragment loader parses with DOMParser (no HTML string assignment left in `gui/ui`).
+- [x] Texts (English, short, no unmeasured numbers); minimal lane-A screens `picture.html` (preset for the next
+  Start, `ggl.prefs.preset`), `diagnostics.html` (environment, Copy, Open log folder), `faq.html`, `about.html`.
+  Decision: the mock-up's three key buttons on Home (§12 item 4) are dropped: U3 (owner, later) says ready = device
+  + one Start, and the nav already shows Goggles, 360 video, Report a problem with icons. Preset chips moved from
+  Home to Picture (U3: nothing but Start on Home).
 - [ ] Tests `tests/test_gui_ui_rules.py` + NEG on bd261bc; `tests/test_gui_*` green.
 
 ### For lanes B and C
