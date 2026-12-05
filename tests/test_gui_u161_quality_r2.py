@@ -69,6 +69,11 @@ def own_settings(tmp_path, monkeypatch):
 
 # -- M1: the sender's arguments ----------------------------------------------------------------------------------
 
+# lead 29: guards of review 29's commit range (e864289..lane head), not product rules: after the train absorbs main
+# any legitimate sender change trips them. Run them on a re-review: set GGL_REVIEW_GUARDS=1.
+REVIEW_RANGE = pytest.mark.skipif(not os.environ.get('GGL_REVIEW_GUARDS'), reason='review-range guard (GGL_REVIEW_GUARDS=1)')
+
+
 def _git(*args):
     return subprocess.run(['git', '-C', str(ROOT)] + list(args), capture_output=True, check=True).stdout
 
@@ -115,6 +120,7 @@ def _call(mod, *a, **k):
         return ('err', type(e).__name__, str(e))
 
 
+@REVIEW_RANGE
 def test_r2_m1_sender_encoder_args_byte_identical_to_e864289(old_sender, capsys):
     """Every encoder (the six branches, unknown, empty, None) x plan words (hand-picked odd values + 6,000 seeded
     fuzz strings with Unicode whitespace) x fps/Mbit/s/keyframe/threads/vbv: the same argv (or the same error)."""
@@ -132,6 +138,7 @@ def test_r2_m1_sender_encoder_args_byte_identical_to_e864289(old_sender, capsys)
     assert not bad, bad[:5]
 
 
+@REVIEW_RANGE
 def test_r2_m1_sender_diff_touches_only_encoder_words_and_encoder_args():
     """The fix changes nothing else the sender runs: every changed line of the sender, the launcher and the
     orchestrator lies inside `encoder_words` or `_encoder_args` of eyepiece_pc.py."""
