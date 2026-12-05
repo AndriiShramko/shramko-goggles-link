@@ -315,15 +315,29 @@ _IDENTITY = re.compile(r'\bE3T[ _](ZV9\d\d)\b', re.I)
 _BRIDGE_PATH = re.compile(r'DJI Goggles Integra / Goggles 2 path')
 IDENTITY_MODELS = {'ZV900': 'DJI Goggles 2', 'ZV901': 'DJI Goggles Integra', 'ZV902': 'DJI Goggles 3'}
 BRIDGE_UNIDENTIFIED = 'DJI Goggles Integra / Goggles 2 (not identified)'
+# review 28 m1: the identity is read only from the goggles' own answer: the 'identity' value of the bridge's
+# "[bridge] {...}" row, or its refusal's quoted 'answered the identity request as "<text>"'; never from a sentence
+# that lists the supported codes. An answer that names no known model is reported as that answer.
+_ANSWER = (re.compile(r"\[bridge\].*?['\"]identity['\"]\s*:\s*['\"]([^'\"]*)['\"]"),
+           re.compile(r'answered the identity request as "([^"]*)"'))
+IDENTITY_UNKNOWN = 'Not identified (the goggles answered "%s")'
+
+
+def _answered_model(answer):
+    code = _IDENTITY.search(answer)
+    model = IDENTITY_MODELS.get(code.group(1).upper()) if code else None
+    return model or (IDENTITY_UNKNOWN % answer.strip()[:40] if answer.strip() else BRIDGE_UNIDENTIFIED)
 
 
 def detected_model(lines) -> str:
     """The goggles model this run detected (see above), or '' when the log names none."""
     ident, bridge, named = '', False, ''
     for ln in lines:
-        m = _IDENTITY.search(ln)
-        if m:
-            ident = IDENTITY_MODELS.get(m.group(1).upper(), ident)
+        for rx in _ANSWER:
+            m = rx.search(ln)
+            if m:
+                ident = _answered_model(m.group(1))
+                break
         if _BRIDGE_PATH.search(ln):
             bridge = True
         found = _MODEL.findall(ln)

@@ -218,6 +218,20 @@ def test_a3_the_360_switch_starts_on_the_streaming_goggles_not_a_choice_made_mid
     assert web and web[0][1][-2:] == ['--goggles', G3A], s.calls
 
 
+def test_m1_the_model_comes_from_the_answer_never_from_a_refusal_that_lists_the_codes():
+    """Review m1: the bridge's refusal for another device names the supported codes; the report gives the answer."""
+    import feedback as fb
+    refusal = ('Problem: The device answered the identity request as "WM170 V01", not as DJI Goggles 2 (E3T ZV900) '
+               'or Goggles Integra (E3T ZV901)')
+    start = 'DJI Goggles Integra / Goggles 2 path (Goggles 2: experimental). The goggles keep their firmware;'
+    model = fb.detected_model([start, refusal])
+    assert 'Goggles 2' not in model and 'Integra' not in model and 'WM170 V01' in model, model
+    assert fb.detected_model([start, 'The device answered the identity request as "E3T ZV901 X"']) == \
+        'DJI Goggles Integra'
+    assert fb.detected_model([start, 'Supported: DJI Goggles 2 (E3T ZV900)']) == fb.BRIDGE_UNIDENTIFIED
+    assert fb.detected_model([start, "[bridge] {'event': 'ready', 'identity': 'E3T ZV900 AC'}"]) == 'DJI Goggles 2'
+
+
 def test_a3_settings_are_refused_while_a_session_runs():
     session = FakeSession(busy=True)
     r = home.HomeApi(session, host.Bus()).set_settings({'preset': 'sharp'})
