@@ -3,7 +3,9 @@
 real gui/stream.Session with a fake core; run_bridge / choose_settings with a fake prewarm runner and the pinned
 goggles-bridge's real check_encoder. No launcher, no goggles, no adb, no USB, no ffmpeg run."""
 import re
+import subprocess
 import sys
+import threading
 import time
 import types
 from pathlib import Path
@@ -213,7 +215,6 @@ def test_r5_names_the_last_log_that_was_written(tmp_path):
 def _choose(tmp_path, outcomes):
     """choose_settings with the pinned check_encoder; outcomes per ffmpeg start: 'ok', 'fail' or 'timeout'
     (the last one repeats). Returns (settings, row, said, [(fps, Mbps) per start])."""
-    import subprocess
     calls = []
 
     def run(cmd, **kw):
@@ -257,3 +258,88 @@ def test_r6_a_timeout_never_claims_the_pc_cannot(tmp_path):
         assert calls == [(100, 32), (100, 32), (60, 24)], (outcomes, calls)
         assert bridge.PREWARM_SLOW_TEXT % (100, 32, 60, 24) in said, said
         assert not any('could not run' in t for t in said), said
+
+
+# -- D1: the console close handler covers the encoder test -----------------------------------------------------------
+def _fake_close():
+    state = dict(installed=0, removed=0, handlers=[])
+
+    def console_close(on_close):
+        state['installed'] += 1
+        state['handlers'].append(on_close)
+
+        def remove():
+            state['removed'] += 1
+        return remove
+    return state, console_close
+
+
+def test_d1_console_close_handler_is_active_during_every_encoder_test(tmp_path):
+    """Adversary b2: the handler was installed only after the engine was built, so a console close / log-off /
+    Ctrl+Break during the up to 4 test encodes met no handler of ours. Now it is active during each, and removed when
+    the run ends with the test's error."""
+    state, console_close = _fake_close()
+    active = []
+
+    def run(cmd, **kw):
+        active.append(state['installed'] - state['removed'])
+        return types.SimpleNamespace(returncode=1, stderr='x\n', stdout='')
+    _run(tmp_path, run, console_close=console_close)
+    assert len(active) == 4 and all(n == 1 for n in active), active
+    assert state['installed'] == state['removed'] == 1, state
+
+
+def _sleeper(spawned):
+    """A stand-in for a test ffmpeg that hangs (a real child process, not ffmpeg): says one line, then sleeps."""
+    def popen(cmd, **kw):
+        p = subprocess.Popen([sys.executable, '-c', 'import sys, time; sys.stderr.write("cold\\n"); '
+                              'sys.stderr.flush(); time.sleep(60)'], **kw)
+        spawned.append(p)
+        return p
+    return popen
+
+
+def test_d1_close_during_a_hung_encoder_test_ends_it_through_its_handle(tmp_path):
+    """A console close while the test ffmpeg hangs: the handler ends that ffmpeg through its process handle, no
+    further test starts, the run ends with PREWARM_STOPPED_TEXT and the handler returns before Windows' wait."""
+    state, console_close = _fake_close()
+    spawned = []
+    procs = bridge.PrewarmProcs(popen=_sleeper(spawned))
+    result = {}
+
+    def go():
+        try:
+            result['text'] = _run(tmp_path, procs, console_close=console_close)[0]
+        except BaseException as e:  # noqa: BLE001
+            result['error'] = e
+    th = threading.Thread(target=go, daemon=True)
+    th.start()
+    deadline = time.monotonic() + 15
+    while not procs.live and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert procs.live, 'the test ffmpeg did not start'
+    t0 = time.monotonic()
+    state['handlers'][0]('the window was closed')      # what Windows calls on its own thread
+    waited = time.monotonic() - t0
+    th.join(15)
+    try:
+        assert result.get('text') == bridge.PREWARM_STOPPED_TEXT, result
+        assert len(spawned) == 1 and spawned[0].poll() is not None, [p.poll() for p in spawned]
+        assert waited < bridge.CLOSE_WAIT_S and state['installed'] == state['removed'] == 1, (waited, state)
+    finally:
+        for p in spawned:
+            p.kill()
+
+
+def test_d1_prewarm_procs_timeout_kills_the_child(tmp_path):
+    """PrewarmProcs keeps subprocess.run's contract for check_encoder: on timeout the child is killed and
+    TimeoutExpired carries its stderr; afterwards kill() refuses any new start."""
+    spawned = []
+    procs = bridge.PrewarmProcs(popen=_sleeper(spawned))
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        procs(['ffmpeg.exe'], capture_output=True, text=True, errors='replace', timeout=1.5)
+    assert 'cold' in (e.value.stderr or '') and spawned[0].poll() is not None and procs.live == []
+    procs.kill()
+    with pytest.raises(OSError):
+        procs(['ffmpeg.exe'], capture_output=True, text=True, timeout=1.5)
+    assert len(spawned) == 1

@@ -893,6 +893,7 @@ PREWARM_TAIL_LINES = 6                            # encoder log lines in the err
 PREWARM_TEXT = 'Testing the video encoder on this PC; nothing is sent to the goggles yet.'
 PREWARM_FALLBACK_TEXT = 'The encoder could not run at %d fps, %d Mbps on this PC; using %d fps, %d Mbps.'
 PREWARM_SLOW_TEXT = 'The encoder test at %d fps, %d Mbps did not finish in time on this PC; using %d fps, %d Mbps.'
+PREWARM_STOPPED_TEXT = 'Stopped during the encoder test. Nothing was sent to the goggles.'
 FIRST_FRAMES_N = 20                               # the 'first_frames' row: the first frames of every session
 _PROCESS = dict(t0=time.monotonic(), spawns=0, runs=0)   # per process: ffmpeg spawns and bridge runs (A/B fields)
 
@@ -927,6 +928,49 @@ def _text(value):
 
 class _PrewarmTimeout(Exception):
     pass
+
+
+class PrewarmProcs:
+    """subprocess.run for the encoder tests that keeps each test ffmpeg's process handle while it runs (review 28
+    D1): kill(), called by the console close handler, ends a running test through its handle and refuses new ones."""
+
+    def __init__(self, popen=subprocess.Popen):
+        self.popen, self.live, self.killed, self.lock = popen, [], False, threading.Lock()
+
+    def __call__(self, cmd, *, timeout=None, capture_output=False, **kw):
+        if capture_output:
+            kw['stdout'] = kw['stderr'] = subprocess.PIPE
+        with self.lock:
+            if self.killed:
+                raise OSError('the run is stopping')
+        with self.popen(cmd, **kw) as p:
+            with self.lock:
+                self.live.append(p)
+                if self.killed:           # kill() came between the check and the start
+                    p.kill()
+            try:
+                out, err = p.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                out, err = p.communicate()
+                raise subprocess.TimeoutExpired(p.args, timeout, output=out, stderr=err) from None
+            except BaseException:         # e.g. the window's Stop (KeyboardInterrupt): as subprocess.run does
+                p.kill()
+                raise
+            finally:
+                with self.lock:
+                    self.live.remove(p)
+        return subprocess.CompletedProcess(p.args, p.returncode, out, err)
+
+    def kill(self):
+        with self.lock:
+            self.killed = True
+            live = list(self.live)
+        for p in live:
+            try:
+                p.kill()
+            except OSError:
+                pass
 
 
 def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM_TIMEOUT_S, log_file=None,
@@ -1016,15 +1060,18 @@ def prewarm_failed_text(tries, log_file):
 
 
 def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=subprocess.run,
-                    timeout_s=PREWARM_TIMEOUT_S):
+                    timeout_s=PREWARM_TIMEOUT_S, stopped=None):
     """The settings of the session: the first of prewarm_candidates() whose test encode passes on this PC (each
     checked by check_settings first). Returns (settings, the 'prewarm' row); none passing raises BridgeError naming
-    the encoder with the tail of its log. Runs before the engine exists: nothing has gone to the goggles."""
+    the encoder with the tail of its log. Runs before the engine exists: nothing has gone to the goggles.
+    `stopped()` true (the console close handler) raises BridgeError(PREWARM_STOPPED_TEXT) before the next try."""
     say(PREWARM_TEXT)
     tries, log_file = [], None
     candidates = prewarm_candidates(up, opts, dll, ffmpeg)
     own = candidates[0]                   # R6: the session's own settings twice (the first ffmpeg of a process can
     for k, s in enumerate([own] + candidates, 1):   # start cold) before any fallback
+        if stopped is not None and stopped():
+            raise BridgeError(PREWARM_STOPPED_TEXT)
         if k == 2:
             log_only('bridge path: encoder test again at the same settings (a first start can be cold)')
         check_settings(up, s, mode)
@@ -1660,7 +1707,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     stops the run before anything is opened.
     Stage C: before the engine is built (so before anything reaches the goggles) choose_settings() warms the encoder
     with the session's exact command and falls back to 60 fps, then 60 fps at 16 Mbps; none passing raises
-    BridgeError. `prewarm_run` is its subprocess.run (default subprocess.run; a simulated run without it skips the
+    BridgeError. `prewarm_run` is its subprocess.run (default PrewarmProcs(), whose kill() the console close handler
+    calls: the handler is installed before the first test, review 28 D1; a simulated run without it skips the
     prewarm). Rows for the live A/B go to the jsonl and the run log: session_in_process and prewarm after 'starting',
     encoder_spawn at every encoder start, first_frames per session."""
     opts = parse_options(argv)
@@ -1708,13 +1756,6 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     log_only('bridge path: encoder command %s (%s), F1 switch %s (%s), encoder prewarm %s (%s), Goggles 2 consent %s'
              % (mode, ENC_ENV, ','.join(sorted(f1_set)) or 'off', F1_ENV, 'on' if prewarm else 'off', PREWARM_ENV,
                 'given' if consent else 'not given'))
-    if prewarm and (prewarm_run is not None or not simulated):     # before the engine: nothing went to the goggles
-        settings, prewarm_row = choose_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe', mode, say,
-                                                log_only, log_path, prewarm_run or subprocess.run)
-    else:
-        prewarm_row = dict(result='off' if not prewarm else 'skipped (simulated run)')
-        if not prewarm:
-            log_only('bridge path: %s=off (test switch): no encoder test before the goggles' % PREWARM_ENV)
     _PROCESS['runs'] += 1
     run_n = _PROCESS['runs']
     holder, ab = {}, dict(ready=None, frames=None)
@@ -1774,32 +1815,47 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             raise
     kw = dict(on_event=on_engine_event, stop_event=stop, duration=opts['seconds'], reconnect=not opts['once'],
               transport_factory=engine_factory, process_factory=start_encoder)
-    say('%s: %s at %d fps, %d Mbps, %s + %s. %s'
-        % (device_profiles.lookup(dev.get('code')).name if dev.get('code') else 'Goggles 2 / Integra (by USB layout)',
-           'picture' if not opts['seconds'] else '%d s picture' % opts['seconds'], settings.fps, settings.bitrate_mbps,
-           settings.capture, settings.encoder, 'Reads the identity first; only ZV900 / ZV901 get the picture.'))
-    log_only('bridge path: device %s (%s) port %s; goggles-bridge %s at %s; settings %s; log %s'
-             % (dev.get('bus_name'), dev.get('instance_id'), dev.get('port'), upstream_commit(up.root), up.root,
-                settings, log_path))
-    engine = holder['engine'] = up.engine.BridgeEngine(settings, log_path, **kw)
+    ended = threading.Event()
+    closed = []
+    runner = prewarm_run or PrewarmProcs()
+
+    def on_close(event):                  # m4: the engine stops (and ends its ffmpeg) before Windows ends us
+        log_only('bridge path: %s: stopping the engine' % event)
+        closed.append(event)
+        stop.set()
+        getattr(runner, 'kill', lambda: None)()   # D1: an encoder test still running ends through its handle
+        ended.wait(CLOSE_WAIT_S)
+    if console_close is None:
+        console_close = (lambda on_close: (lambda: None)) if simulated else install_console_close
+    remove_close = console_close(on_close)   # review 28 D1: before the first ffmpeg of the run (the encoder test)
+    try:
+        if prewarm and (prewarm_run is not None or not simulated):   # before the engine: nothing went to the goggles
+            settings, prewarm_row = choose_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe', mode,
+                                                    say, log_only, log_path, runner, stopped=stop.is_set)
+        else:
+            prewarm_row = dict(result='off' if not prewarm else 'skipped (simulated run)')
+            if not prewarm:
+                log_only('bridge path: %s=off (test switch): no encoder test before the goggles' % PREWARM_ENV)
+        say('%s: %s at %d fps, %d Mbps, %s + %s. %s'
+            % (device_profiles.lookup(dev.get('code')).name if dev.get('code') else
+               'Goggles 2 / Integra (by USB layout)', 'picture' if not opts['seconds'] else
+               '%d s picture' % opts['seconds'], settings.fps, settings.bitrate_mbps, settings.capture,
+               settings.encoder, 'Reads the identity first; only ZV900 / ZV901 get the picture.'))
+        log_only('bridge path: device %s (%s) port %s; goggles-bridge %s at %s; settings %s; log %s'
+                 % (dev.get('bus_name'), dev.get('instance_id'), dev.get('port'), upstream_commit(up.root), up.root,
+                    settings, log_path))
+        engine = holder['engine'] = up.engine.BridgeEngine(settings, log_path, **kw)
+    except BaseException:                 # the encoder test failed or was stopped: the handler goes with the run
+        stop.set()
+        ended.set()
+        remove_close()
+        raise
 
     def reminders():
         while not stop.is_set():
             reporter.remind()
             stop.wait(1.0)
     threading.Thread(target=reminders, daemon=True).start()
-    ended = threading.Event()
-
-    closed = []
-
-    def on_close(event):                  # m4: the engine stops (and ends its ffmpeg) before Windows ends us
-        log_only('bridge path: %s: stopping the engine' % event)
-        closed.append(event)
-        stop.set()
-        ended.wait(CLOSE_WAIT_S)
-    if console_close is None:
-        console_close = (lambda on_close: (lambda: None)) if simulated else install_console_close
-    remove_close = console_close(on_close)
     try:
         engine.run()
         if opts['seconds'] and not closed and not factory.state['refused']:
