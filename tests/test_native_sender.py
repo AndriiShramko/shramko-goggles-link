@@ -204,6 +204,15 @@ def test_fresh_queue_drops_a_late_disposable_picture_without_waiting_for_an_idr(
     assert q.get(0) == (('k', 6), True) and not q.need_idr
 
 
+def test_fresh_queue_entries_stay_item_key_time_for_every_picture():
+    """What reads FreshQueue.items unpacks (item, key, t), as on main; a non-reference picture keeps that shape."""
+    q = ep_pc.FreshQueue(100, 1, clock=lambda: 0.0)
+    q.put(('k', 0), True, 0.0)
+    q.put(('n', 1), False, 0.0, disposable=True)
+    assert [(item, key, t) for item, key, t in q.items] == [(('k', 0), True, 0.0), (('n', 1), False, 0.0)]
+    assert q.items == [(('k', 0), True, 0.0), (('n', 1), False, 0.0)]
+
+
 def test_encoder_reader_takes_native_records():
     now_us = int(time.perf_counter() * 1e6)
     data = (view(now_us) + rec(KEY_AU, 1, now_us) + rec(N_AU, 2, now_us + 10_000) + rec(P_AU, 0, now_us + 20_000))

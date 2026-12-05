@@ -1152,6 +1152,11 @@ class CaptureClock:
         return max(age - self.floor, 0.0)
 
 
+class _NonRef(tuple):
+    """A FreshQueue entry (item, key, t) of a non-reference picture: dropping it leaves the reference chain
+    whole. Entries stay 3-tuples for everything that reads FreshQueue.items."""
+
+
 class FreshQueue:
     """Access units from the encoder reader thread to the sender; stale ones are dropped.
 
@@ -1186,7 +1191,8 @@ class FreshQueue:
         with self.cond:
             t = self.clock() if t is None else t
             self.last_put = t
-            self.items.append((item, key, t, disposable))
+            entry = (item, key, t)
+            self.items.append(_NonRef(entry) if disposable else entry)
             self.cond.notify()
 
     def stalled(self, now, limit_s=None):
@@ -1201,7 +1207,9 @@ class FreshQueue:
     def pick(self, now):
         """Return (item, key) to send now, or None; drops stale AUs on the way."""
         while self.items:
-            item, key, t, disposable = self.items[0]
+            entry = self.items[0]
+            item, key, t = entry
+            disposable = isinstance(entry, _NonRef)
             newer = len(self.items) - 1
             age = max(now - t, now - self.items[-1][2] + newer * self.period)
             del self.items[0]
