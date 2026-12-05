@@ -1260,7 +1260,11 @@ class FreshQueue:
         self.idr_wait_since = None
         self.puts = 0                   # pictures put so far
         self.idr_wait_puts = 0          # self.puts when the current IDR wait began
-        self.dropped = 0
+        self.dropped = 0                # late pictures and the ones after them up to the next keyframe
+        # u161: pictures a pause (idle dim, health) held back, up to the first keyframe after it. Not late: the
+        # stats line's `late-dropped` climbing ~fps a second in a dim read as a frozen sender (#159 live D1)
+        self.held = 0
+        self.wait_held = False          # the current IDR wait was started by a pause
         self.last_put = clock()
 
     def put(self, item, key, t=None):
@@ -1291,21 +1295,26 @@ class FreshQueue:
             # there is and it restores the reference chain
             late = age > self.limit + 1e-9 and not (key and newer == 0)
             if late or (self.need_idr and not key):
-                self.dropped += 1
+                if self.need_idr and self.wait_held:
+                    self.held += 1
+                else:
+                    self.dropped += 1
                 if not self.need_idr:
                     self.need_idr, self.idr_wait_since, self.idr_wait_puts = True, now, self.puts
                 continue
             if key:
-                self.need_idr, self.idr_wait_since = False, None
+                self.need_idr, self.idr_wait_since, self.wait_held = False, None, False
             return item, key
         return None
 
-    def wait_for_key(self, now):
+    def wait_for_key(self, now, held=False):
         """Any thread: drop everything up to the next keyframe. One step under the lock, time first (review B r1
-        R3: the reader thread's two-store assignment let the session read need_idr=True with no time)."""
+        R3: the reader thread's two-store assignment let the session read need_idr=True with no time).
+        held=True: a pause asks it; the pictures it drops count as `held`, not as late (u161)."""
         with self.cond:
             self.idr_wait_since = now
             self.idr_wait_puts = self.puts
+            self.wait_held = held
             self.need_idr = True
 
     def need_restart(self, now):
@@ -2187,7 +2196,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             if heat or idled:
                 # no video while paused; the dark frame goes out once a second
                 stats['paused'], stats['pause_reason'] = True, ('health' if heat else 'idle')
-                fq.wait_for_key(time.monotonic())
+                fq.wait_for_key(time.monotonic(), held=True)
                 item = None if item is not FreshQueue.END else item
                 au = pause_au if heat else (idle_au or pause_au)
                 if au and time.monotonic() - last_pause_send >= 1.0:
@@ -2294,6 +2303,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 stats['keys'] += key
                 stats['bytes'] += len(au)
             stats['stale_dropped'] = fq.dropped
+            stats['pause_held'] = fq.held
             now = time.monotonic()
             if not confirmed and stats['shown'] >= 30:
                 confirmed = True
