@@ -1,47 +1,43 @@
-# Train 1.6.1 — lead handoff (lead 27 → lead 28, 05.12 ~16:00)
+# Train 1.6.1 — lead handoff (lead 28, 05.12 ~15:30)
 
-Check state first: `bash C:/dev/ggl-wt/lead-tools/lead_start.sh` (pulls program reports too), then
-`git -C C:/dev/ggl-wt/train-161 log --oneline -8`, the Status of each lane file here, and
-`gh pr list -R AndriiShramko/shramko-goggles-link --state open`. Lead 27's folder: `C:/dev/ggl-wt/review-27/`.
+Check state first: `bash C:/dev/ggl-wt/lead-tools/lead_start.sh`, then `git -C C:/dev/ggl-wt/train-161 log --oneline -8`,
+the Status of each lane file here, `gh pr list -R AndriiShramko/shramko-goggles-link --state open`.
+Lead 28's folder (briefs, findings, build/run logs): `C:/dev/ggl-wt/review-28/`. Lead 27's: `C:/dev/ggl-wt/review-27/`.
 
-## Done (lead 27, 05.12)
-- Site 0.6.9 live (Goggles page texts in 4 languages, review SHIP, verify-live PASS); site main `ec9f5d2` pushed.
-- Merged into main: TN000 #158; jonkers71 #157 #156 #151 #129; devilcg #147 #144 #143 #148 (our intake commits on
-  his branches); ours #108 #114 #115 #162 (CI flake) #164. #165 (CONTRIBUTORS + Community snapshot) auto-merge after CI
-  by a background job — check `gh pr view 165 --json state`; if open and green: `gh pr merge 165 --merge --admin`.
-- Replies posted to every open PR (decisions in vault journal «люди GitHub» 05.12 and `review-27/intake/backlog.md`).
-- train-161 = main (devilcg etc.) + plans + u161-ux S1 (merged `e9447d5`).
+## Done (lead 28, 05.12)
+- `u161-ux` S2 merged (`4d029f1`): review + adversary r1 HOLD (M1/A2 Goggles 2 consent bypass by bar Start, A1 press
+  turning into the opposite action, A3, m1-m6) -> fixed; r2 HOLD (B1 guard disabled a shown Stop — lead's brief rule
+  was wrong) -> lead fix `402be86` (guard only delays a Start; monotonic clock) with the r2 adversary tests.
+- `u161-f1` merged (`aac9a16`): stage B + fixes (honest 5-s check bound to its session; F1 restart once) + stage C:
+  the encoder is warmed with the session's exact settings BEFORE any USB open (leading cause of the owner's Integra
+  first-start miss, ~50 %, not proven: cold FFmpeg after the goggles acked simulator mode —
+  `review-27/f1/stage-a.md` "По журналам Андрея"); fallback 100 -> 60 fps -> 16 Mbit/s with one same-settings retry
+  (P-20 GTX 970); `settle` removed; `restart` test-only. Review r2 SHIP, 5 minors fixed (`5ba8ab2..dccf1e0`).
+- Adversary sweep tests updated to S1's rule (`79ec78a`, `95d89eb`); f1 r2 tests skip without goggles-bridge (`bd2a535`).
+- Version 1.6.1 (`7f71bc4`). Gates on `7f71bc4`: all pass except 10 upstream-less tests (fixed in `bd2a535`).
+- Candidate built: `U:/Temp/goggles-video/train-161/build-bd2a535/ShramkoGogglesLink-Setup-1.6.1.exe`, SHA-256
+  `7b6c1bc46c0d31e5dacd73a909e259507a3216cf0b78b5ac120d0cbc063a6e79`, 63,905,425 bytes, selfcheck PASS
+  (`review-28/build161-bd2a535/summary.txt`); also on the hub `~/goggles-candidates/1.6.1-bd2a535/` for the laptop.
+- main: PR #64 (mj-hwp, Mac SCK sender base + our 2 minor fixes) merged `8a0c620`. #165 merged.
+- GitHub answered: #153 #154 #11 #14 #27 #32 #159 #160 #64; D#113 table filled. Hub `pulled.txt` owner fixed.
 
-## Running when lead 27 stopped (agents of lead 27's chat; they write files, nobody needs to wake them)
-- `u161-ux` S2 — DONE 05.12 ~16:30 (5 commits b6a67a8..8aa890c, all 10 items; tests 17+10+4 new, NEG; GUI 522 passed; G1 G2 G5 G6 LINKS pass, G3 not re-run after the last 2 small edits, G4 not run; 25 screenshots `U:/Temp/goggles-video/ux-s2/shots/`; one line added to `packaging/ShramkoGogglesLink-Setup.spec` (`gui.texts` hidden import); requests (a) 'not answering' → `texts.SWITCH_ON_HINT` step and (b) `code: goggles2_needs_consent` on the refusal → for u161-f1 in `gui/stream.py`). NEXT: review + goggles adversary on `train-161...u161-ux` (S2 is large: review and adversary as two agents), fixes, merge; then f1 does requests (a)(b). Was: (worktree `C:/dev/ggl-wt/u161-ux`): bar Start/Stop + Report + Build it with us on every screen, Quality,
-  visible-disabled settings, texts, before-Start steps, feedback model, Goggles 2 refusal handling, screenshots
-  (`U:/Temp/goggles-video/ux-s2/`). Spec: `review-27/ux/brief-s2.md` + `review-27/ux/s2-additions.md` (items 6-10).
-  It may stop at ~45 replies with an exact Status of what is left: then start the next S2 agent with the same brief.
-- `u161-f1` stage B — DONE 05.12 ~16:10 (`abc2125`, `d9c5858`; 20 new tests, NEG 18/20, gates pass except G4 not run; offline PSNR min still desktop 19.8 → 55.3 dB, CPU 2.01 → 1.60 cores; live switches `SHRAMKO_BRIDGE_ENC=new|160|new60`, `SHRAMKO_BRIDGE_F1=off|settle|restart`; requests to u161-ux in its Status). NEXT: review + goggles adversary on `train-161...u161-f1`, then merge. Was: (worktree `C:/dev/ggl-wt/u161-f1`): bridge command wrapper (one-graph ddagrab = perf fix 1,
-  keyframe policy), honest status in `gui/stream.py`, F1 candidates behind switches, Goggles 2 consent refusal
-  `goggles2_needs_consent` (contract C1 in 00-plan.md). Inputs: `review-27/f1/stage-a.md`, `review-27/perf/stage-a.md`.
+## Running when written
+- G8 A-UX live on Goggles 3 of the candidate (agent; brief `review-28/brief-g8-161.md`; report -> `g8.md` here).
+- `u161-i18n` fix round 1 (review HOLD: major 1 = a translated text compared in `_switch_to_360` starts web360 in
+  pl/ru/uk; major 2 ruff) — findings `review-28/u161-i18n-r1.md`.
 
 ## Next, in order
-1. When S2 Status says done: one review + goggles adversary (diff `train-161...u161-ux`), fixes, merge into train-161.
-   Same for u161-f1 stage B (adversary mandatory: bridge = goggles path).
-2. Mac base: `intake/pr-64` in `C:/dev/ggl-intake` (main merged into mj-hwp's #64, adversary CLEAN, 2 minor:
-   `--log-frames` line per dropped frame after the dead-man stop at `eyepiece_pc.py:1920-1928`; native path does not
-   require a first keyframe `:1206,:1438-1440`) → fix the minors as our commits, push to his branch (we told him we
-   would), `gh pr ready 64`, CI, merge; then the Mac candidate (file + SHA-256) to testers (list in
-   `review-27/intake/mac-base.md`). #12 parts (`intake/pr-12-parts`, co-authored JF-Belanger): adversary MAJOR — a
-   timed-out 0x64 enable write now ends a Windows run with a false "refused" (`goggles_usb.py:205-208, 781-782`,
-   launcher `:1340-1345`); decision lead 27: the enable step must keep main's behaviour on a timeout (re-check and
-   re-send after 2 s); `review-27/intake/test_adv_macbase_12.py` must pass; then live G8 on the libusb0 driver
-   (7 checks in `review-27/intake/adv-macbase.md`) before merge.
-3. TN000 #159: waiting for his fixes (3 adversary minors posted); then live G8 Goggles 3 (scenarios in
-   `review-27/intake/adv-tn000.md`). #160 after #159. #161 as lanes after his `SHRAMKO_GOGGLES_DIST` fix.
-4. `u161-i18n` after S2 merges (`review-27/i18n/plan.md`); newcomer issues per language.
-5. Live acceptance A-UX + Integra session with the owner (ONE request, full scenario from `review-27/f1/stage-a.md` §7
-   + perf `stage-a.md` §5: Integra on the main PC under the GoPro, Goggles 3 unplugged; his laptop for the hybrid
-   check). Then build, G8 Goggles 3, release 1.6.1 (`/goggles` references/release.md), site: Integra not
-   experimental; replies to people.
-6. GitHub order (README call "Build it with us", D#18 roadmap, D#61 "window done", guide issues incl. window
-   translations), line E (`community.json` on update-feed weekly), mail replies to reporters P-16, R-20261202-0003,
-   R-20261203-0001 via the laptop (board line).
-7. Open questions to people: #155 mulasnet (log + firmware), #80 plisek98 (post-adb PR + C sources), #118 K5ST3N
-   (4 points; from 12-06 we add 1 and 3 ourselves), #110 Zeyphers (e-mail link; lane in the train).
+1. G8 result -> if PASS: board row "A/B можно" + ONE request to the owner (laptop + Integra, steps 1-6 of stage-a
+   "По журналам Андрея", prewarm off vs on; the laptop session has the candidate row on the board; it had not picked
+   up the 13:30/13:55 rows by 15:25 — the request must make the laptop chat run the board rows).
+2. `u161-i18n`: fixes -> r2 check of majors -> merge into train-161.
+3. `u161-quality` stage B from train-161 after the i18n merge (spec: 00-plan.md row + `review-28/quality/stage-a.md` §4, §7);
+   review + goggles adversary (manual values reach the senders).
+4. #12 parts (`C:/dev/ggl-intake` `intake/pr-12-parts` `0ec17e3`, all gates PASS): live G8 on the libusb0 driver (7
+   checks in `review-27/intake/adv-macbase.md`) -> our PR co-authored JF-Belanger -> merge.
+5. TN000 #159: if no push from him, our commits for the 3 adversary minors on his branch (told him in the PR), live G8.
+6. Mac candidate from main (+ #153 signing fix in `m-a-build-ci`: ad-hoc re-sign before zip, CI `codesign --verify
+   --strict` on every framework; page: quarantine workaround) -> testers (#153 #154 #10).
+7. Release 1.6.1 (`/goggles` references/release.md): train absorbs main (#64), gates, build, G8 incl. path from zero
+   (owner power-cycles Goggles 3), site: Integra supported; replies; credits line for mj-hwp.
+8. Next train: `u162-res` (00-plan.md row), N3, line E (`community.json`).
