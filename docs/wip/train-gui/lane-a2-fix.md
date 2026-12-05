@@ -38,8 +38,18 @@ No push, no merge; tests only (no launcher, no window, no goggles, no adb).
   timeout); a start error's box still waits for OK. `tests/test_gui_launch_message.py` fake takes `**kw`.
   Test `tests/test_gui_second_copy_box.py` (incl. `host.main` with rc 3 builds nothing): 4 passed; NEG vs 11e8eda
   (`gui/__init__.py`): `NEG OK` (2 failed, 2 passed = the start-error and starts-nothing controls).
-- [ ] FA2-3 (options line in the run log): the console has no options line either (grep of the launcher and of
-  21 run logs: none); plan: `WindowHooks.instance_guard` logs the session kind + options.
-- [ ] Gate: `pytest tests/test_gui_*.py tests/test_update_notice*.py -q`, ruff.
+- [x] FA2-3 (options line in the run log). Cause: no code wrote one; the console has none either (grep of the
+  launcher and of 21 run logs: no options line), only the report (`report_build(argv=...)`) records them. Fix:
+  `gui/stream.py` `WindowHooks.instance_guard` (right after main()'s start_log and the tap) logs
+  `window session: <kind>; options: <list2cmdline(options)>` via log_only. Test `tests/test_gui_options_line.py`:
+  2 passed; NEG vs 11e8eda (`gui/stream.py`): `NEG OK` (2 failed).
+- [x] Gate: `pytest tests/test_gui_*.py tests/test_update_notice*.py -q`: 539 passed; ruff on gui/ + the 5 touched
+  tests: clean. No launcher test touched (the launcher file is unchanged).
+- Not verified: the live window / fallback on real goggles (task rule: tests only); real `MessageBoxTimeoutW` box
+  (tests use a fake user32, no box opened); the real origin of the 02:09:46 start (not reproducible from the
+  evidence; the guard makes a replay start nothing either way).
 
 ## Cost notes
+- ~40 replies: most went to reading for FA2-2b's origin (driver g8.py, evidence logs, every page start site) that
+  stayed unproven; a task line saying "the driver's code is at g8a2/tools/g8.py session(), 3b POSTs without a page
+  token" and "the console has no options line" would have saved ~8 reads.

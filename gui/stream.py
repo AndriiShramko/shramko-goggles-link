@@ -479,6 +479,15 @@ class LineTap:
         return getattr(self.fh, name)
 
 
+OPTIONS_LINE = 'window session: %s; options: %s'
+
+
+def options_text(options):
+    """The session's launcher options as one command-line string (Windows quoting), '(none)' when empty."""
+    import subprocess
+    return subprocess.list2cmdline([str(o) for o in options or ()]) or '(none)'
+
+
 def _flush():
     """A Python call and a loop: CPython raises a pending async exception at these points."""
     for _ in range(3):
@@ -504,6 +513,8 @@ class WindowHooks:
 
     def instance_guard(self, argv):
         self.core._tap_log(self.events)  # main()'s start_log() ran just before: its milestone lines become steps
+        # FA2-3 (G8 A2, lead 26): the run log says what this session was started with (the table's --goggles etc.)
+        self.core._log(OPTIONS_LINE % (self.events.kind, options_text(argv)))
         self.events.checks_passed()
         if self.core.guard is None:
             self.core.guard = self.sl.take_instance_guard(argv)
