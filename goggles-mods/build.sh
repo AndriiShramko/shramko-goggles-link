@@ -59,4 +59,4 @@ echo "== eyepiece_bridge =="
 
 echo "== dist =="
 ls -la "$OUT"
-cd "$OUT" && sha256sum * 2>/dev/null | tee SHA256SUMS.txt
+cd "$OUT" && ls | grep -v "^SHA256SUMS.txt$" | xargs sha256sum | tee SHA256SUMS.txt
