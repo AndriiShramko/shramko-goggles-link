@@ -1,0 +1,434 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TNO <95405751+TN000@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:12:18 +0100
+Subject: [PATCH 2/5] eyepiece: -W newest frame wins at the display
+
+Phase 1 of the low-latency plan. The display's own queue is a FIFO of 6
+that never gives a frame back early; when the PC sends a little faster
+than the panel refreshes, it fills and every frame waits there (F3).
+
+With -W MARGIN the bridge keeps at most one frame in that queue. A decoded
+frame waits in a one-frame slot, where a newer frame replaces it (the old
+one goes back to the decoder), and a helper thread pushes it MARGIN us
+before the next refresh, predicted from the display's own pop times. Only
+the goggles' own display clock is used; the panel keeps its stock fixed
+refresh and nothing comes from the PC. MARGIN 0 pushes as soon as the
+display took the previous frame.
+
+Frames are reported to the PC (EP_FRAME) when they reach the display.
+EP_INFO carries EP_FEAT_NEWEST when it is on. Single VOP only.
+
+Goggles simulator (fake HAL, 10 ms refresh, 2.9 ms decode, PC at 100.3
+fps): receive -> latch mean 39.6 ms with the FIFO, 9.6 ms with -W 2000.
+
+Signed-off-by: TNO <95405751+TN000@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mods/eyepiece/README.md                |   1 +
+ mods/eyepiece/bridge/bridge.h          |   9 ++
+ mods/eyepiece/bridge/dispout.c         | 180 ++++++++++++++++++++++++-
+ mods/eyepiece/bridge/eyepiece_bridge.c |  19 ++-
+ mods/eyepiece/bridge/hwdec.c           |  21 ++-
+ 5 files changed, 222 insertions(+), 8 deletions(-)
+
+diff --git a/mods/eyepiece/README.md b/mods/eyepiece/README.md
+index 489952d..cb87764 100644
+--- a/mods/eyepiece/README.md
++++ b/mods/eyepiece/README.md
+@@ -104,6 +104,7 @@ Protocol version 1.
+ -O fb        convert into fb_shared instead (overlay path)
+ -T           with -O plane: keep the GUI visible over the video
+ -M           log display timing every 3 s
++-W MARGIN    newest frame wins at the display, held until MARGIN µs before the next refresh
+ -Q VFP       experimental: display qsync (variable refresh)
+ -L R,F,V     hw: decoder start-config knobs
+ -N           null decoder (protocol/latency test)
+diff --git a/mods/eyepiece/bridge/bridge.h b/mods/eyepiece/bridge/bridge.h
+index 29c1b14..89bb9c3 100644
+--- a/mods/eyepiece/bridge/bridge.h
++++ b/mods/eyepiece/bridge/bridge.h
+@@ -53,6 +53,8 @@ typedef struct {
+     int no_reorder, flag24, val2c;   /* -L r,f,v  start-config knobs              */
+     int direct_vops;                 /* -O plane[:mask]: VOP bitmask for zero-copy
+                                         scan-out on VIDEO0 (0 = convert into fb_shared) */
++    int newest;                      /* -W: newest decoded frame wins at the display  */
++    uint32_t newest_margin_us;       /* -W MARGIN_US                                  */
+ } hwdec_tune_t;
+ hwdec_t *hwdec_open(int codec, int w, int h, int nframes, int sync_dir,
+                     const hwdec_tune_t *tune, hwdec_frame_cb cb, void *user);
+@@ -62,9 +64,16 @@ void hwdec_close(hwdec_t *d);
+ /* dispout.c — zero-copy NV12 scan-out on DUSS_DISP_PLANE_VIDEO0 (experimental) */
+ typedef struct dispout dispout_t;
+ typedef void (*dispout_release_cb)(void *user, void *fb);
++typedef void (*dispout_pushed_cb)(void *user, uint64_t pts);   /* -W: a slot frame reached the display */
+ /* src_w/src_h: stream size; ≠ 1920x1080 → plane scaler to the panel (aspect kept) */
+ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb release, void *user);
+ int  dispout_push(dispout_t *o, void *fb);
++/* -W newest frame wins: at most one frame in the display queue, a newer one
++ * replaces the frame waiting for it; margin_us > 0 also holds it until that
++ * long before the next refresh. -1 = not available (stays off).           */
++int  dispout_set_newest(dispout_t *o, uint32_t margin_us, dispout_pushed_cb pushed, void *user);
++/* 1 = pushed now, 0 = taken into the slot (released or reported later), -1 = refused */
++int  dispout_submit(dispout_t *o, void *fb);
+ void dispout_close(dispout_t *o);
+ void dispout_qsync_off(void);
+ /* latch reports (EP_LATCH): drained by a normal thread, never the callbacks */
+diff --git a/mods/eyepiece/bridge/dispout.c b/mods/eyepiece/bridge/dispout.c
+index 6292c80..1d0cdcd 100644
+--- a/mods/eyepiece/bridge/dispout.c
++++ b/mods/eyepiece/bridge/dispout.c
+@@ -90,6 +90,24 @@ struct dispout {
+     int metrics;
+     uint32_t m_lat[512], m_iv[512]; int m_nlat, m_niv;
+     uint64_t m_last_pop, m_last_report;
++    /* -W newest frame wins (see dispout_set_newest) */
++    int newest;
++    uint32_t margin_us;           /* > 0: hold the slot until this long before the next refresh */
++    pthread_mutex_t push_mu;      /* one pusher at a time, so frames reach the display in order */
++    pthread_cond_t cv;
++    void *slot;                   /* decoded, not pushed yet                       */
++    int have_pushed;
++    uint32_t last_seq;            /* seq of the last frame pushed                  */
++    uint64_t t_last_push;
++    int latched_valid;
++    uint32_t latched_seq;         /* newest frame the display is known to have taken */
++    uint64_t t_vsync;             /* last refresh that latched a frame (pop time)  */
++    uint32_t period_us;           /* refresh period, from the pop intervals        */
++    uint32_t replaced;            /* slot frames replaced by a newer one           */
++    int stop;
++    pthread_t thread;             /* newest_thread, joined by dispout_close         */
++    dispout_pushed_cb on_pushed;
++    void *pushed_user;
+ };
+ 
+ /* ---- latch reports (EP_LATCH) ----------------------------------------------
+@@ -166,6 +184,21 @@ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
+             if (o->held[i].fb && o->held[i].seq == nseq) {
+                 latch_put(o->held[i].pts, o->held[i].t_push, t, nseq); break;
+             }
++        if (o->newest) {
++            o->latched_seq = nseq; o->latched_valid = 1;
++            if (o->t_vsync) {                /* refresh period: pop intervals, also over skipped refreshes */
++                uint64_t iv = t - o->t_vsync;
++                uint32_t k = (uint32_t)((iv + o->period_us / 2) / o->period_us);
++                if (k >= 1 && k <= 8) {
++                    int64_t per = (int64_t)(iv / k);
++                    int64_t d = per - (int64_t)o->period_us;
++                    if (d > -(int64_t)o->period_us / 5 && d < (int64_t)o->period_us / 5)
++                        o->period_us = (uint32_t)((int64_t)o->period_us + d / 16);
++                }
++            }
++            o->t_vsync = t;
++            pthread_cond_signal(&o->cv);
++        }
+     }
+     if (me >= 0 && o->metrics) {
+         /* frame `me` leaves the screen at the refresh that latches the next one */
+@@ -232,10 +265,139 @@ void dispout_housekeeping(void) {
+         /* counters kept under o->mu: copy them there, log outside the lock */
+         pthread_mutex_lock(&o->mu);
+         uint32_t popped = o->popped, reclaimed = o->reclaimed;
++        uint32_t replaced = o->replaced, period_us = o->period_us;
++        int newest = o->newest;
+         pthread_mutex_unlock(&o->mu);
+         vlog("dispout: pushed %u, returned %u, reclaimed (display drops) %u, errors %u",
+              pushed, popped, reclaimed, __atomic_load_n(&o->errors, __ATOMIC_RELAXED));
++        if (newest)
++            vlog("dispout[W]: %u frames replaced in the slot, refresh period %.3f ms",
++                 replaced, period_us / 1000.0);
++    }
++}
++
++/* ---- -W newest frame wins ---------------------------------------------------
++ * The display keeps its own FIFO (6 deep) and never hands a queued frame back
++ * early, so a frame pushed too soon can only wait there while newer ones pile
++ * up behind it (F3). With -W the bridge keeps at most one frame in that queue:
++ * a decoded frame goes to the display when its queue is empty, otherwise it
++ * waits in a one-frame slot here, where a newer frame replaces it (the older
++ * one goes straight back to the decoder). A helper thread pushes the slot once
++ * on_pop shows that the display took the queued frame (never from inside the
++ * callback).
++ * With a margin (-W MARGIN_US > 0) the helper also holds the slot until
++ * MARGIN_US before the display's next refresh, predicted from the display's own
++ * pop times, so a frame decoded meanwhile still replaces it. Only the goggles'
++ * own display clock is used: nothing comes from the PC and the panel keeps its
++ * stock fixed refresh.                                                      */
++#define NEWEST_FIRST_US_PERIODS 3    /* no pop after a push this long: assume it was taken */
++#define VSYNC_STALE_US 1000000       /* older refresh reference: don't predict, push at once */
++
++static int queued_locked(dispout_t *o, uint64_t now) {
++    if (!o->have_pushed) return 0;
++    if (o->latched_valid && (int32_t)(o->latched_seq - o->last_seq) >= 0) return 0;
++    /* the first frame of a run has no frame before it, so no pop tells that it
++     * was taken: after a few refreshes it surely was                        */
++    return now - o->t_last_push < (uint64_t)NEWEST_FIRST_US_PERIODS * o->period_us;
++}
++
++/* When the slot may be pushed: now, or MARGIN before the next refresh. */
++static uint64_t deadline_locked(dispout_t *o, uint64_t now) {
++    if (!o->margin_us || !o->t_vsync || now - o->t_vsync > VSYNC_STALE_US) return now;
++    uint64_t p = o->period_us;
++    uint64_t t_next = o->t_vsync + ((now - o->t_vsync) / p + 1) * p;
++    uint64_t dl = t_next - o->margin_us;
++    return dl > now ? dl : now;         /* inside the margin already: push now */
++}
++
++static int push_now(dispout_t *o, void *fb);
++
++static void *newest_thread(void *arg) {
++    dispout_t *o = arg;
++    pthread_mutex_lock(&o->mu);
++    while (!o->stop) {
++        uint64_t now = now_us(), wake = 0;
++        if (!o->slot) wake = 0;
++        else if (queued_locked(o, now)) wake = o->t_last_push + (uint64_t)NEWEST_FIRST_US_PERIODS * o->period_us;
++        else {
++            uint64_t dl = deadline_locked(o, now);
++            if (dl <= now) {
++                /* push: take push_mu first (lock order push_mu → mu), then re-check */
++                pthread_mutex_unlock(&o->mu);
++                pthread_mutex_lock(&o->push_mu);
++                pthread_mutex_lock(&o->mu);
++                now = now_us();
++                void *fb = NULL;
++                if (o->slot && !queued_locked(o, now) && deadline_locked(o, now) <= now) {
++                    fb = o->slot; o->slot = NULL;
++                }
++                pthread_mutex_unlock(&o->mu);
++                if (fb && push_now(o, fb) < 0) o->release(o->user, fb);   /* refused: back to the decoder */
++                pthread_mutex_unlock(&o->push_mu);
++                pthread_mutex_lock(&o->mu);
++                continue;
++            }
++            wake = dl;
++        }
++        if (!wake) { pthread_cond_wait(&o->cv, &o->mu); continue; }
++        struct timespec ts;
++        clock_gettime(CLOCK_MONOTONIC, &ts);
++        uint64_t mono = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
++        uint64_t wait = wake > now ? wake - now : 0;
++        if (wait > 50000) wait = 50000;
++        uint64_t at = mono + wait;
++        ts.tv_sec = (time_t)(at / 1000000u); ts.tv_nsec = (long)(at % 1000000u) * 1000;
++        pthread_cond_timedwait(&o->cv, &o->mu, &ts);
++    }
++    pthread_mutex_unlock(&o->mu);
++    return NULL;
++}
++
++int dispout_set_newest(dispout_t *o, uint32_t margin_us, dispout_pushed_cb pushed, void *user) {
++    if (o->nvop != 1) {
++        vlog("dispout: -W needs a single VOP (frame recycling is single-VOP only); off");
++        return -1;
+     }
++    pthread_condattr_t ca;
++    pthread_condattr_init(&ca);
++    pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
++    pthread_cond_init(&o->cv, &ca);
++    pthread_mutex_init(&o->push_mu, NULL);
++    o->period_us = 10000;
++    o->margin_us = margin_us;
++    o->on_pushed = pushed; o->pushed_user = user;
++    if (pthread_create(&o->thread, NULL, newest_thread, o) != 0) {
++        vlog("dispout: -W helper thread failed; off");
++        return -1;
++    }
++    pthread_mutex_lock(&o->mu);                 /* on_pop and housekeeping read it under mu */
++    o->newest = 1;
++    pthread_mutex_unlock(&o->mu);
++    vlog("dispout: newest frame wins (-W)%s, margin %u us", margin_us ? ", pushed just before the refresh" : "",
++         margin_us);
++    return 0;
++}
++
++/* -W: 1 = pushed now, 0 = waiting in the slot (pushed or released later),
++ * -1 = refused (the caller still owns the frame).                          */
++int dispout_submit(dispout_t *o, void *fb) {
++    if (!o->newest) return dispout_push(o, fb) == 0 ? 1 : -1;
++    pthread_mutex_lock(&o->push_mu);
++    pthread_mutex_lock(&o->mu);
++    if (!o->margin_us && !o->slot && !queued_locked(o, now_us())) {
++        pthread_mutex_unlock(&o->mu);
++        int r = push_now(o, fb);
++        pthread_mutex_unlock(&o->push_mu);
++        return r == 0 ? 1 : -1;
++    }
++    void *old = o->slot;
++    o->slot = fb;
++    if (old) o->replaced++;
++    pthread_cond_signal(&o->cv);
++    pthread_mutex_unlock(&o->mu);
++    pthread_mutex_unlock(&o->push_mu);
++    if (old) o->release(o->user, old);      /* superseded before it was shown */
++    return 0;
+ }
+ 
+ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb release, void *user) {
+@@ -290,7 +452,9 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+ }
+ 
+ /* 0 = queued on ≥1 VOP (frame now owned by the display until popped) */
+-int dispout_push(dispout_t *o, void *fb) {
++int dispout_push(dispout_t *o, void *fb) { return push_now(o, fb); }
++
++static int push_now(dispout_t *o, void *fb) {
+     pthread_mutex_lock(&o->mu);
+     int slot = -1;
+     for (int i = 0; i < 32; i++) if (!o->held[i].fb) { slot = i; break; }
+@@ -325,8 +489,13 @@ int dispout_push(dispout_t *o, void *fb) {
+         pthread_mutex_lock(&o->mu); o->held[slot].fb = NULL; pthread_mutex_unlock(&o->mu);
+         return -1;
+     }
++    pthread_mutex_lock(&o->mu);
++    o->have_pushed = 1; o->last_seq = o->held[slot].seq; o->t_last_push = o->held[slot].t_push;
++    uint64_t pts = o->held[slot].pts;
++    pthread_mutex_unlock(&o->mu);
+     if (__atomic_add_fetch(&o->pushed, 1, __ATOMIC_RELAXED) == 1)
+         vlog("dispout: first frame pushed to %d VOP(s)", ok);
++    if (o->newest && o->on_pushed) o->on_pushed(o->pushed_user, pts);
+     return 0;
+ }
+ 
+@@ -341,6 +510,15 @@ void dispout_qsync_off(void) {
+ 
+ void dispout_close(dispout_t *o) {
+     if (!o) return;
++    if (o->newest) {
++        pthread_mutex_lock(&o->mu);
++        o->stop = 1;
++        void *fb = o->slot; o->slot = NULL;
++        pthread_cond_broadcast(&o->cv);
++        pthread_mutex_unlock(&o->mu);
++        pthread_join(o->thread, NULL);             /* no push after this: the display closes next */
++        if (fb) o->release(o->user, fb);
++    }
+     dispout_qsync_off();
+     for (int i = 0; i < o->nvop; i++) {
+         D.release_plane(o->disp[i], o->plane[i]);
+diff --git a/mods/eyepiece/bridge/eyepiece_bridge.c b/mods/eyepiece/bridge/eyepiece_bridge.c
+index a98decc..f100dfe 100644
+--- a/mods/eyepiece/bridge/eyepiece_bridge.c
++++ b/mods/eyepiece/bridge/eyepiece_bridge.c
+@@ -41,7 +41,7 @@ static int  opt_any_addr = 0, opt_null_dec = 0;
+  * decode 2.7 ms); falls back to software decode if it fails to open.     */
+ static int  opt_hw = 1, opt_hw_frames = 12, opt_hw_sync = -1;   /* -D, -F, -S */
+ static int  opt_direct = 1;  /* -O VOP mask (VOP0 drives both eyes via DSI2DSI), 0 = fb */
+-static hwdec_tune_t opt_hw_tune = { 1, 0, 0, 0 };                 /* -L, -O */
++static hwdec_tune_t opt_hw_tune = { 1, 0, 0, 0, 0, 0 };           /* -L, -O, -W */
+ static int opt_gui_transparent = 1;                               /* -T clears it */
+ static int g_latch_on;               /* EP_OP_LATCH: the PC wants EP_LATCH reports (atomic) */
+ static const char *opt_log = NULL;   /* default: tmp_path("eyepiece.log") */
+@@ -499,7 +499,7 @@ static void serve_client(int fd) {
+     g_need_key = 1;
+     pthread_mutex_unlock(&g_q_mu);
+ 
+-    uint16_t features = EP_FEAT_LATCH;
++    uint16_t features = EP_FEAT_LATCH | (opt_hw_tune.newest && opt_hw_tune.direct_vops ? EP_FEAT_NEWEST : 0);
+     ep_info_t info = { EP_VERSION, (uint16_t)opt_fb_w, (uint16_t)opt_fb_h,
+                        (uint8_t)(opt_video ? (opt_hw ? 2 : 1) : 0), g_ht_flags, features };
+     __atomic_store_n(&g_latch_on, 0, __ATOMIC_RELAXED);
+@@ -627,6 +627,12 @@ static void usage(const char *a0) {
+         "              frame recycling is single-VOP only and can leak buffers on drops)\n"
+         "  -O fb       convert into fb_shared instead (overlay path; slow with -D hw: uncached)\n"
+         "  -M          log display timing (push→latch, refresh interval) every 3 s\n"
++        "  -W MARGIN   newest frame wins at the display: at most one frame in its queue, a newer\n"
++        "              decoded frame replaces the one waiting for it, which is held until MARGIN us\n"
++        "              before the next refresh (predicted from the display's own pops; e.g. 2000).\n"
++        "              0 = no prediction: push when the display took the previous frame (a frame\n"
++        "              then waits one refresh more when the PC sends at the panel rate).\n"
++        "              Single VOP only. Tune MARGIN with the EP_LATCH push->latch numbers\n"
+         "  -Q VFP      EXPERIMENTAL: display qsync (variable refresh), max front porch VFP lines\n"
+         "  -T          with -O plane: keep the GUI visible over the video (default: GUI made\n"
+         "              transparent through the overlay)\n"
+@@ -671,7 +677,7 @@ static int take_over(void) {
+ 
+ int main(int argc, char **argv) {
+     int o;
+-    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:l:Zh")) != -1) {
++    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:W:l:Zh")) != -1) {
+         switch (o) {
+         case 'p': opt_port = atoi(optarg); break;
+         case 'A': opt_any_addr = 1; break;
+@@ -696,6 +702,13 @@ int main(int argc, char **argv) {
+             break;
+         case 'T': opt_gui_transparent = 0; break;
+         case 'M': setenv("EYEPIECE_METRICS", "1", 1); break;   /* display timing metrics */
++        case 'W': {                                             /* newest frame wins */
++            int m = atoi(optarg);
++            if (m < 0 || m > 9000) { usage(argv[0]); return 2; }
++            opt_hw_tune.newest = 1;
++            opt_hw_tune.newest_margin_us = (uint32_t)m;
++            break;
++        }
+         case 'Q': setenv("EYEPIECE_QSYNC", optarg, 1); break;  /* experimental VRR, vfp lines */
+         case 'S': opt_hw_sync = atoi(optarg); break;
+         case 'L': sscanf(optarg, "%d,%d,%d", &opt_hw_tune.no_reorder, &opt_hw_tune.flag24,
+diff --git a/mods/eyepiece/bridge/hwdec.c b/mods/eyepiece/bridge/hwdec.c
+index 9c182d3..899f261 100644
+--- a/mods/eyepiece/bridge/hwdec.c
++++ b/mods/eyepiece/bridge/hwdec.c
+@@ -104,6 +104,7 @@ struct hwdec {
+     int sync_dir;                 /* <0 = no cache sync before reading frames */
+     hwdec_frame_cb cb; void *user;
+     dispout_t *disp;              /* zero-copy scan-out, or NULL               */
++    int newest;                   /* -W: frames reported when they reach the display */
+     pthread_mutex_t mu;
+     pthread_cond_t strm_cv, ret_cv;
+     void *ret_q[MAX_BUF * 2]; int ret_n;
+@@ -186,7 +187,7 @@ static int cb_frame_full(void *user, void *desc) {
+     if (d->sync_dir >= 0) hal.mem_sync(PTR(desc, FRM_MEM), (uint32_t)d->sync_dir);
+     int w = (int)U32(desc, FRM_W), h = (int)U32(desc, FRM_H);
+     int stride = (int)U32(desc, FRM_STRIDE), uvoff = (int)U32(desc, FRM_UV_OFF);
+-    if (d->frames_out == 0)
++    if (__atomic_load_n(&d->frames_out, __ATOMIC_RELAXED) == 0)
+         vlog("hwdec: first frame fmt=%u %dx%d stride=%d uvoff=%d pts=%llu",
+              U32(desc, FRM_FMT), w, h, stride, uvoff, (unsigned long long)U64(desc, FRM_PTS));
+     if (w > 0 && h > 0 && stride >= w && uvoff >= stride * h && d->frame_va[idx]) {
+@@ -195,10 +196,15 @@ static int cb_frame_full(void *user, void *desc) {
+                           .ys = stride, .us = stride, .vs = stride, .cstep = 2,
+                           .w = w, .h = h, .full_range = 0 };
+         if (d->disp) {
+-            if (dispout_push(d->disp, desc) == 0) {
++            if (d->newest) {
++                /* -W: pushed now or waiting in the newest-frame slot; hw_pushed
++                 * reports it when it reaches the display, a newer frame may
++                 * replace it first (then it comes back through disp_release) */
++                if (dispout_submit(d->disp, desc) >= 0) return 0;
++            } else if (dispout_push(d->disp, desc) == 0) {
+                 /* the display owns the frame now; on_pop → disp_release → decoder */
+                 d->cb(d->user, NULL, U64(desc, FRM_PTS));
+-                d->frames_out++;
++                __atomic_fetch_add(&d->frames_out, 1, __ATOMIC_RELAXED);
+                 return 0;
+             }
+             /* display queue full (-1001, bursts at 100 fps): drop this frame.
+@@ -209,7 +215,7 @@ static int cb_frame_full(void *user, void *desc) {
+             return 0;
+         }
+         d->cb(d->user, &img, U64(desc, FRM_PTS));
+-        d->frames_out++;
++        __atomic_fetch_add(&d->frames_out, 1, __ATOMIC_RELAXED);
+     }
+     queue_return(d, desc);
+     return 0;
+@@ -243,6 +249,12 @@ static void *return_thread(void *arg) {
+ 
+ static void disp_release(void *user, void *fb) { queue_return((hwdec_t *)user, fb); }
+ 
++static void hw_pushed(void *user, uint64_t pts) {      /* -W: a frame reached the display */
++    hwdec_t *d = user;
++    d->cb(d->user, NULL, pts);
++    __atomic_fetch_add(&d->frames_out, 1, __ATOMIC_RELAXED);
++}
++
+ static int align_up(int v, int a) { return (v + a - 1) / a * a; }
+ 
+ hwdec_t *hwdec_open(int codec, int w, int h, int nframes, int sync_dir,
+@@ -322,6 +334,7 @@ hwdec_t *hwdec_open(int codec, int w, int h, int nframes, int sync_dir,
+     if (tune && tune->direct_vops) {
+         d->disp = dispout_open(tune->direct_vops, w, h, disp_release, d);
+         if (!d->disp) vlog("hwdec: direct scan-out unavailable → converting into fb_shared");
++        else if (tune->newest) d->newest = dispout_set_newest(d->disp, tune->newest_margin_us, hw_pushed, d) == 0;
+     }
+     for (int i = 0; i < d->nframe; i++)
+         if ((r = give_frame(d, d->frame[i])) != 0) { vlog("hwdec: give frame %d: %d", i, r); return NULL; }

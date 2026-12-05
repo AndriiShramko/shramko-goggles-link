@@ -1,0 +1,505 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TNO <95405751+TN000@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:12:17 +0100
+Subject: [PATCH 1/5] eyepiece: EP_LATCH display latch reports, dispout logging
+ off the hot threads
+
+Phase 0 of the low-latency plan: measure push -> latch per frame.
+
+- dispout records (pts, push time, latch time, seq) when the display takes
+  a frame (seen as the first pop of the frame before it) into a ring.
+- A stats thread drains the ring and sends EP_LATCH while the PC asked for
+  it (EP_CTRL op 4). Nothing changes when a frame is pushed.
+- ep_info_t.rsv becomes feature bits; this bridge sets EP_FEAT_LATCH.
+- The -M metrics and the every-600-pushes counter line are logged from the
+  stats thread; on_pop and the decoder callback only count.
+- Usage text: the default VOP mask is 1, not 3.
+
+Signed-off-by: TNO <95405751+TN000@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mods/eyepiece/README.md                |  7 +-
+ mods/eyepiece/bridge/bridge.h          |  5 ++
+ mods/eyepiece/bridge/dispout.c         | 97 +++++++++++++++++++++-----
+ mods/eyepiece/bridge/eyepiece_bridge.c | 32 ++++++++-
+ mods/eyepiece/bridge/pacing.h          | 96 +++++++++++++++++++++++++
+ mods/eyepiece/bridge/proto.h           | 48 ++++++++++++-
+ 6 files changed, 261 insertions(+), 24 deletions(-)
+ create mode 100644 mods/eyepiece/bridge/pacing.h
+
+diff --git a/mods/eyepiece/README.md b/mods/eyepiece/README.md
+index 0b75311..489952d 100644
+--- a/mods/eyepiece/README.md
++++ b/mods/eyepiece/README.md
+@@ -55,13 +55,14 @@ Protocol version 1.
+ |-----|------|---------|
+ | PC → goggles | `0x01` VIDEO | pts, codec + Annex-B access unit (flags bit0 = keyframe) |
+ | PC → goggles | `0x02` PING | PC timestamp |
+-| PC → goggles | `0x03` CTRL | op: 1 = recenter, 2 = quit |
++| PC → goggles | `0x03` CTRL | op: 1 = recenter, 2 = quit, 3 = head tracking on/off, 4 = latch reports on/off |
+ | PC → goggles | `0x04` STREAM | width, height, codec, fps (sent before video) |
+ | goggles → PC | `0x81` POSE | yaw/pitch/roll in degrees, device timestamp |
+ | goggles → PC | `0x82` PONG | PC + device timestamps |
+ | goggles → PC | `0x83` LOG | text |
+ | goggles → PC | `0x84` FRAME | per-frame timing / queue / drop stats |
+-| goggles → PC | `0x85` INFO | version, framebuffer size, decoder, head-tracking state |
++| goggles → PC | `0x85` INFO | version, framebuffer size, decoder, head-tracking state, feature bits |
++| goggles → PC | `0x86` LATCH | per latched frame: pts, push and latch times (after CTRL op 4) |
+ 
+ [bridge/proto.h](bridge/proto.h) is the authoritative definition.
+ 
+@@ -99,7 +100,7 @@ Protocol version 1.
+ -D sw|hw     decoder: hw = VC8000D (default), sw = device libavcodec
+ -F N         hw: number of frame buffers (default 12)
+ -S DIR       hw: cache sync direction before reading frames
+--O plane[:M] zero-copy scan-out on the VIDEO0 plane of VOP mask M (default plane:3)
++-O plane[:M] zero-copy scan-out on the VIDEO0 plane of VOP mask M (default plane:1)
+ -O fb        convert into fb_shared instead (overlay path)
+ -T           with -O plane: keep the GUI visible over the video
+ -M           log display timing every 3 s
+diff --git a/mods/eyepiece/bridge/bridge.h b/mods/eyepiece/bridge/bridge.h
+index 6a29cab..29c1b14 100644
+--- a/mods/eyepiece/bridge/bridge.h
++++ b/mods/eyepiece/bridge/bridge.h
+@@ -67,6 +67,11 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+ int  dispout_push(dispout_t *o, void *fb);
+ void dispout_close(dispout_t *o);
+ void dispout_qsync_off(void);
++/* latch reports (EP_LATCH): drained by a normal thread, never the callbacks */
++int  dispout_take_latches(ep_latch_t *out, int max);
++void dispout_drop_latches(void);
++/* periodic dispout logging (-M metrics, counters), from a normal thread     */
++void dispout_housekeeping(void);
+ 
+ /* headtrack.c — head attitude from the goggles' MCU (100 Hz, no drone).
+  * The DJI bus clients run in a forked helper process (isolates DJI's
+diff --git a/mods/eyepiece/bridge/dispout.c b/mods/eyepiece/bridge/dispout.c
+index 67de707..6292c80 100644
+--- a/mods/eyepiece/bridge/dispout.c
++++ b/mods/eyepiece/bridge/dispout.c
+@@ -84,7 +84,7 @@ struct dispout {
+     void *user;
+     pthread_mutex_t mu;
+     /* per-frame refcount: a frame pushed to N VOPs is free after N pops */
+-    struct { void *fb; int refs; uint32_t seq; uint64_t t_push; } held[32];
++    struct { void *fb; int refs; uint32_t seq; uint64_t t_push, pts; } held[32];
+     uint32_t pushed, popped, errors, reclaimed;
+     /* -M metrics: push→latch (frame waited for its refresh) and refresh interval */
+     int metrics;
+@@ -92,6 +92,40 @@ struct dispout {
+     uint64_t m_last_pop, m_last_report;
+ };
+ 
++/* ---- latch reports (EP_LATCH) ----------------------------------------------
++ * Filled in on_pop (display callback thread), drained by a normal bridge
++ * thread (dispout_take_latches). Measurement only: nothing reads it to change
++ * when a frame is pushed. The ring keeps the newest entries when nobody drains. */
++#define LATCH_RING 256
++static ep_latch_t g_latch[LATCH_RING];
++static unsigned g_latch_w, g_latch_r;
++static pthread_mutex_t g_latch_mu = PTHREAD_MUTEX_INITIALIZER;
++
++static void latch_put(uint64_t pts, uint64_t t_push, uint64_t t_latch, uint32_t seq) {
++    pthread_mutex_lock(&g_latch_mu);
++    g_latch[g_latch_w % LATCH_RING] = (ep_latch_t){ pts, t_push, t_latch, seq, 0 };
++    g_latch_w++;
++    if (g_latch_w - g_latch_r > LATCH_RING) g_latch_r = g_latch_w - LATCH_RING;
++    pthread_mutex_unlock(&g_latch_mu);
++}
++
++int dispout_take_latches(ep_latch_t *out, int max) {
++    int n = 0;
++    pthread_mutex_lock(&g_latch_mu);
++    while (n < max && g_latch_r != g_latch_w) out[n++] = g_latch[g_latch_r++ % LATCH_RING];
++    pthread_mutex_unlock(&g_latch_mu);
++    return n;
++}
++
++void dispout_drop_latches(void) {
++    pthread_mutex_lock(&g_latch_mu);
++    g_latch_r = g_latch_w;
++    pthread_mutex_unlock(&g_latch_mu);
++}
++
++static dispout_t *g_out;        /* the open scan-out (one per process): housekeeping;
++                                   published with release, read with acquire           */
++
+ static int load(void) {
+     void *h = dlopen("libduml_hal.so", RTLD_NOW | RTLD_GLOBAL);
+     if (!h) { vlog("dispout: dlopen: %s", dlerror()); return -1; }
+@@ -124,6 +158,15 @@ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
+     o->popped++;
+     int me = -1;
+     for (int i = 0; i < 32; i++) if (o->held[i].fb == fb) { me = i; break; }
++    if (me >= 0 && o->held[me].refs == o->nvop) {
++        /* first pop of `me`: the display latched the frame pushed after it */
++        uint64_t t = now_us();
++        uint32_t nseq = o->held[me].seq + 1;
++        for (int i = 0; i < 32; i++)
++            if (o->held[i].fb && o->held[i].seq == nseq) {
++                latch_put(o->held[i].pts, o->held[i].t_push, t, nseq); break;
++            }
++    }
+     if (me >= 0 && o->metrics) {
+         /* frame `me` leaves the screen at the refresh that latches the next one */
+         uint64_t t = now_us();
+@@ -159,16 +202,40 @@ static void pct(uint32_t *v, int n, double *p50, double *p95, double *mx) {
+ static void metrics_report(dispout_t *o) {
+     uint64_t t = now_us();
+     if (t - o->m_last_report < 3000000) return;
++    static uint32_t lat[512], iv[512];      /* housekeeping thread only */
+     pthread_mutex_lock(&o->mu);
+-    if (o->m_nlat >= 10 && o->m_niv >= 10) {
++    int nlat = o->m_nlat, niv = o->m_niv;
++    memcpy(lat, o->m_lat, (size_t)nlat * sizeof(lat[0]));
++    memcpy(iv, o->m_iv, (size_t)niv * sizeof(iv[0]));
++    o->m_nlat = o->m_niv = 0; o->m_last_report = t;
++    pthread_mutex_unlock(&o->mu);
++    /* sorting and logging outside the lock: on_pop never waits for them */
++    if (nlat >= 10 && niv >= 10) {
+         double l50, l95, lmx, i50, i95, imx;
+-        pct(o->m_lat, o->m_nlat, &l50, &l95, &lmx);
+-        pct(o->m_iv, o->m_niv, &i50, &i95, &imx);
++        pct(lat, nlat, &l50, &l95, &lmx);
++        pct(iv, niv, &i50, &i95, &imx);
+         vlog("dispout[M]: push→latch p50 %.1f p95 %.1f max %.1f ms | refresh interval p50 %.2f p95 %.2f max %.1f ms | n=%d",
+-             l50, l95, lmx, i50, i95, imx, o->m_nlat);
++             l50, l95, lmx, i50, i95, imx, nlat);
++    }
++}
++
++/* Periodic logging, from a normal bridge thread (never the decoder or display
++ * callback threads, which only count).                                     */
++void dispout_housekeeping(void) {
++    dispout_t *o = __atomic_load_n(&g_out, __ATOMIC_ACQUIRE);
++    if (!o) return;
++    if (o->metrics) metrics_report(o);
++    static uint32_t last_logged;
++    uint32_t pushed = __atomic_load_n(&o->pushed, __ATOMIC_RELAXED);
++    if (pushed / 600 != last_logged / 600) {
++        last_logged = pushed;
++        /* counters kept under o->mu: copy them there, log outside the lock */
++        pthread_mutex_lock(&o->mu);
++        uint32_t popped = o->popped, reclaimed = o->reclaimed;
++        pthread_mutex_unlock(&o->mu);
++        vlog("dispout: pushed %u, returned %u, reclaimed (display drops) %u, errors %u",
++             pushed, popped, reclaimed, __atomic_load_n(&o->errors, __ATOMIC_RELAXED));
+     }
+-    o->m_nlat = o->m_niv = 0; o->m_last_report = t;
+-    pthread_mutex_unlock(&o->mu);
+ }
+ 
+ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb release, void *user) {
+@@ -218,6 +285,7 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+         vlog("dispout: vop %d plane %d acquired", vop, plane);
+     }
+     if (!o->nvop) { free(o); return NULL; }
++    __atomic_store_n(&g_out, o, __ATOMIC_RELEASE);
+     return o;
+ }
+ 
+@@ -227,9 +295,10 @@ int dispout_push(dispout_t *o, void *fb) {
+     int slot = -1;
+     for (int i = 0; i < 32; i++) if (!o->held[i].fb) { slot = i; break; }
+     if (slot >= 0) { o->held[slot].fb = fb; o->held[slot].refs = o->nvop; o->held[slot].seq = o->pushed;
+-                     o->held[slot].t_push = now_us(); }
++                     o->held[slot].t_push = now_us();
++                     o->held[slot].pts = *(uint64_t *)((uint8_t *)fb + 0x30); }   /* before DISP_TS */
+     pthread_mutex_unlock(&o->mu);
+-    if (slot < 0) { o->errors++; return -1; }
++    if (slot < 0) { __atomic_fetch_add(&o->errors, 1, __ATOMIC_RELAXED); return -1; }
+     /* display timestamp (duss_frame_buffer +0x30, µs). The decoder copies the
+      * PC's pts there; EYEPIECE_DISP_TS = keep | zero | now (experiment knob).  */
+     static int ts_mode = -1;
+@@ -247,7 +316,7 @@ int dispout_push(dispout_t *o, void *fb) {
+     for (int i = 0; i < o->nvop; i++) {
+         int r = D.push_frame(o->disp[i], o->plane[i], fb);
+         if (r == 0) { ok++; continue; }
+-        if (o->errors++ < 20) vlog("dispout: push_frame vop#%d: %d", i, r);
++        if (__atomic_fetch_add(&o->errors, 1, __ATOMIC_RELAXED) < 20) vlog("dispout: push_frame vop#%d: %d", i, r);
+         pthread_mutex_lock(&o->mu);                  /* this VOP won't pop it */
+         o->held[slot].refs--;
+         pthread_mutex_unlock(&o->mu);
+@@ -256,12 +325,8 @@ int dispout_push(dispout_t *o, void *fb) {
+         pthread_mutex_lock(&o->mu); o->held[slot].fb = NULL; pthread_mutex_unlock(&o->mu);
+         return -1;
+     }
+-    o->pushed++;
+-    if (o->pushed == 1) vlog("dispout: first frame pushed to %d VOP(s)", ok);
+-    if (o->metrics) metrics_report(o);
+-    if (o->pushed % 600 == 0)
+-        vlog("dispout: pushed %u, returned %u, reclaimed (display drops) %u, errors %u",
+-             o->pushed, o->popped, o->reclaimed, o->errors);
++    if (__atomic_add_fetch(&o->pushed, 1, __ATOMIC_RELAXED) == 1)
++        vlog("dispout: first frame pushed to %d VOP(s)", ok);
+     return 0;
+ }
+ 
+diff --git a/mods/eyepiece/bridge/eyepiece_bridge.c b/mods/eyepiece/bridge/eyepiece_bridge.c
+index 64f4c2f..a98decc 100644
+--- a/mods/eyepiece/bridge/eyepiece_bridge.c
++++ b/mods/eyepiece/bridge/eyepiece_bridge.c
+@@ -43,6 +43,7 @@ static int  opt_hw = 1, opt_hw_frames = 12, opt_hw_sync = -1;   /* -D, -F, -S */
+ static int  opt_direct = 1;  /* -O VOP mask (VOP0 drives both eyes via DSI2DSI), 0 = fb */
+ static hwdec_tune_t opt_hw_tune = { 1, 0, 0, 0 };                 /* -L, -O */
+ static int opt_gui_transparent = 1;                               /* -T clears it */
++static int g_latch_on;               /* EP_OP_LATCH: the PC wants EP_LATCH reports (atomic) */
+ static const char *opt_log = NULL;   /* default: tmp_path("eyepiece.log") */
+ 
+ /* ---- logging / time ------------------------------------------------------ */
+@@ -175,6 +176,19 @@ static void *pose_thread(void *arg) {
+     return NULL;
+ }
+ 
++/* ---- stats thread: reports and logging off the decoder/display threads ---- */
++static void *stats_thread(void *arg) {
++    (void)arg;
++    ep_latch_t l[64];
++    while (!g_exit) {
++        usleep(5000);
++        dispout_housekeeping();
++        int n = dispout_take_latches(l, 64);
++        if (n > 0 && __atomic_load_n(&g_latch_on, __ATOMIC_RELAXED)) tx(EP_LATCH, l, (uint32_t)(n * (int)sizeof(l[0])));
++    }
++    return NULL;
++}
++
+ /* ---- Back key (optional, for menu launches) ------------------------------ */
+ /* Open the input device whose name is `want` (event numbers depend on probe
+  * order and on dji_glasses creating omc_keys as uinput); fallback path if no
+@@ -485,8 +499,11 @@ static void serve_client(int fd) {
+     g_need_key = 1;
+     pthread_mutex_unlock(&g_q_mu);
+ 
++    uint16_t features = EP_FEAT_LATCH;
+     ep_info_t info = { EP_VERSION, (uint16_t)opt_fb_w, (uint16_t)opt_fb_h,
+-                       (uint8_t)(opt_video ? (opt_hw ? 2 : 1) : 0), g_ht_flags, 0 };
++                       (uint8_t)(opt_video ? (opt_hw ? 2 : 1) : 0), g_ht_flags, features };
++    __atomic_store_n(&g_latch_on, 0, __ATOMIC_RELAXED);
++    dispout_drop_latches();
+     tx(EP_INFO, &info, sizeof(info));
+     vlog("client connected");
+ 
+@@ -538,6 +555,12 @@ static void serve_client(int fd) {
+                 vlog("head tracking %s requested", p[1] ? "on" : "off");
+                 if (p[1]) { pthread_mutex_lock(&g_pose_mu); g_recenter = 1; pthread_mutex_unlock(&g_pose_mu); }
+                 if (opt_headtrack) headtrack_enable(p[1] != 0);
++            } else if (h.len >= 2 && p[0] == EP_OP_LATCH) {
++                int on = p[1] != 0;
++                if (on && !__atomic_load_n(&g_latch_on, __ATOMIC_RELAXED))
++                    dispout_drop_latches();                         /* start with fresh entries */
++                __atomic_store_n(&g_latch_on, on, __ATOMIC_RELAXED);
++                vlog("latch reports %s", on ? "on" : "off");
+             } else if (h.len >= 1 && p[0] == EP_OP_QUIT) {
+                 vlog("quit requested by PC");
+                 g_exit = 1;
+@@ -558,6 +581,7 @@ static void serve_client(int fd) {
+     pthread_mutex_lock(&g_tx_mu);
+     g_cfd = -1;
+     pthread_mutex_unlock(&g_tx_mu);
++    __atomic_store_n(&g_latch_on, 0, __ATOMIC_RELAXED);
+     close(fd);
+     if (opt_headtrack) headtrack_enable(0);   /* only while a PC asks for it */
+     pthread_mutex_lock(&g_q_mu);
+@@ -598,8 +622,9 @@ static void usage(const char *a0) {
+         "              (-D sw / -D hw both imply -O fb unless -O plane is given after them)\n"
+         "  -F N        hw: number of frame buffers (default 12)\n"
+         "  -S DIR      hw: duss_hal_mem_sync(frame, DIR) before reading frames (default: none)\n"
+-        "  -O plane[:M] zero-copy scan-out on the VIDEO0 plane of VOP mask M (1 = vop0,\n"
+-        "              3 = both eyes; default: plane:3)\n"
++        "  -O plane[:M] zero-copy scan-out on the VIDEO0 plane of VOP mask M (default 1 = vop0,\n"
++        "              which drives both eyes through the DSI2DSI bridge; 3 = both VOPs, whose\n"
++        "              frame recycling is single-VOP only and can leak buffers on drops)\n"
+         "  -O fb       convert into fb_shared instead (overlay path; slow with -D hw: uncached)\n"
+         "  -M          log display timing (push→latch, refresh interval) every 3 s\n"
+         "  -Q VFP      EXPERIMENTAL: display qsync (variable refresh), max front porch VFP lines\n"
+@@ -747,6 +772,7 @@ int main(int argc, char **argv) {
+ 
+     pthread_t th;
+     pthread_create(&th, NULL, pose_thread, NULL); pthread_detach(th);
++    pthread_create(&th, NULL, stats_thread, NULL); pthread_detach(th);
+     if (opt_video) { pthread_create(&th, NULL, decode_thread, NULL); pthread_detach(th); }
+     show_waiting();
+     if (opt_back)  { pthread_create(&th, NULL, back_thread, NULL); pthread_detach(th); }
+diff --git a/mods/eyepiece/bridge/pacing.h b/mods/eyepiece/bridge/pacing.h
+new file mode 100644
+index 0000000..c7b04b5
+--- /dev/null
++++ b/mods/eyepiece/bridge/pacing.h
+@@ -0,0 +1,96 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++/*
++ * pacing.h — pure helpers of the low-latency receive path (no OS calls, so
++ * they are unit-tested on the PC):
++ *
++ *   ep_h264_disposable()  is this H.264 access unit a non-reference picture
++ *                         (nal_ref_idc = 0 on its first slice)? Nothing in the
++ *                         stream refers to such a picture, so the receiver may
++ *                         skip it without breaking the decoder's reference chain.
++ *   ep_pick()             which queued AU the decoder takes next ("newest wins"):
++ *                         reference AUs are never skipped and go in order; a
++ *                         non-reference AU that is older than another queued AU
++ *                         is superseded. Every entry before the returned index is
++ *                         a superseded non-reference AU and is dropped.
++ *   ep_window_offset()    scan-out window position (bridge -X) from the view the
++ *                         picture was made for and the head pose now.
++ *
++ * Header-only on purpose: one copy for the bridge and its tests.
++ */
++#ifndef EYEPIECE_PACING_H
++#define EYEPIECE_PACING_H
++#include <stdint.h>
++
++/* 1 = disposable (the first slice NAL has nal_ref_idc 0), 0 = reference or not
++ * H.264 Annex-B / no slice found (never skipped). Only the first slice counts:
++ * the goggles' stream has one picture per AU and nal_ref_idc is the same for
++ * all slices of a picture (H.264 7.4.1).                                    */
++static inline int ep_h264_disposable(const uint8_t *au, uint32_t len) {
++    uint32_t i = 0;
++    while (i + 3 < len) {
++        /* start code 00 00 01 (the 4-byte form ends in the same three bytes) */
++        if (au[i] == 0 && au[i + 1] == 0 && au[i + 2] == 1) {
++            uint8_t h = au[i + 3];
++            uint8_t type = h & 0x1f;
++            if (h & 0x80) return 0;                    /* forbidden_zero_bit: not H.264 */
++            if (type == 1 || type == 5) return ((h >> 5) & 3) == 0 && type != 5;
++            if (type == 20 || type == 14) return 0;    /* SVC/MVC: not ours, keep    */
++            i += 4;
++            continue;
++        }
++        i++;
++    }
++    return 0;
++}
++
++/* ref[k] != 0: AU k (0 = oldest) is a reference picture. Returns the index to
++ * decode next, -1 for an empty queue. Entries [0, index) are superseded
++ * non-reference AUs (the caller drops them).                               */
++static inline int ep_pick(const uint8_t *ref, int n) {
++    if (n <= 0) return -1;
++    for (int k = 0; k < n; k++)
++        if (ref[k]) return k;          /* oldest reference first, in stream order */
++    return n - 1;                      /* only disposable AUs: the newest one     */
++}
++
++/* Scan-out window (bridge -X). The picture (pic_w x pic_h) was made centred on
++ * view (vyaw, vpitch); the head now points at (yaw, pitch). The panel window
++ * (win_w x win_h) moves by the pose difference times pixels per degree, is
++ * clamped inside the picture and rounded down to the alignment the display
++ * needs (x to `align_x` pixels, y to 2 rows for 4:2:0 chroma).           */
++static inline void ep_window_offset(int pic_w, int pic_h, int win_w, int win_h,
++                                    float vyaw, float vpitch, float ppd_x, float ppd_y,
++                                    float yaw, float pitch, int align_x, int *x, int *y) {
++    float dyaw = yaw - vyaw;
++    while (dyaw > 180.f) dyaw -= 360.f;
++    while (dyaw < -180.f) dyaw += 360.f;
++    float fx = (pic_w - win_w) / 2.0f + dyaw * ppd_x;
++    float fy = (pic_h - win_h) / 2.0f - (pitch - vpitch) * ppd_y;
++    int maxx = pic_w - win_w, maxy = pic_h - win_h;
++    int ix = fx <= 0.f ? 0 : fx >= (float)maxx ? maxx : (int)(fx + 0.5f);
++    int iy = fy <= 0.f ? 0 : fy >= (float)maxy ? maxy : (int)(fy + 0.5f);
++    if (align_x < 1) align_x = 1;
++    ix -= ix % align_x;
++    iy &= ~1;
++    if (ix < 0) ix = 0;
++    if (iy < 0) iy = 0;
++    *x = ix; *y = iy;
++}
++
++/* Linear head-pose prediction from the last two samples (t in µs) to `t_at`,
++ * at most `max_us` ahead of the newest sample (no runaway on a stale stream).
++ * Angles in degrees; yaw wraps at ±180.                                    */
++static inline float ep_predict_angle(float a0, uint64_t t0, float a1, uint64_t t1,
++                                     uint64_t t_at, uint32_t max_us, int wraps) {
++    if (t1 <= t0 || t_at <= t1) return a1;
++    float d = a1 - a0;
++    if (wraps) { while (d > 180.f) d -= 360.f; while (d < -180.f) d += 360.f; }
++    uint64_t ahead = t_at - t1;
++    if (ahead > max_us) ahead = max_us;
++    float v = d / (float)(t1 - t0);                    /* degrees per µs */
++    float a = a1 + v * (float)ahead;
++    if (wraps) { while (a > 180.f) a -= 360.f; while (a < -180.f) a += 360.f; }
++    return a;
++}
++
++#endif
+diff --git a/mods/eyepiece/bridge/proto.h b/mods/eyepiece/bridge/proto.h
+index e4ed006..99ac8e9 100644
+--- a/mods/eyepiece/bridge/proto.h
++++ b/mods/eyepiece/bridge/proto.h
+@@ -30,21 +30,38 @@ enum {
+     EP_CTRL   = 0x03,  /* u8 op (EP_OP_*)                                        */
+     EP_STREAM = 0x04,  /* ep_stream_t: size/codec of the following video (needed by
+                           the hardware decoder before it can allocate buffers)    */
++    EP_VIEW   = 0x05,  /* ep_view_t: the head pose the next EP_VIDEO with the same
++                          pts was made for (scan-out window, bridge -X)          */
+     /* goggles → PC */
+     EP_POSE   = 0x81,  /* ep_pose_t                                              */
+     EP_PONG   = 0x82,  /* u64 t_pc_us, u64 t_dev_us                              */
+     EP_LOG    = 0x83,  /* UTF-8 text                                             */
+     EP_FRAME  = 0x84,  /* ep_frame_t, one per displayed frame                    */
+     EP_INFO   = 0x85,  /* ep_info_t, sent once on connect                        */
++    EP_LATCH  = 0x86,  /* ep_latch_t[n]: frames the display latched (EP_OP_LATCH) */
++    EP_CREDIT = 0x87,  /* ep_credit_t: receive window (EP_OP_PACING)             */
++    EP_NEEDKEY = 0x88, /* no payload: reference chain lost, waiting for an IDR
++                          (sent while EP_OP_PACING is on)                        */
+ };
+ 
+ #define EP_FLAG_KEY 0x01
+ 
+ enum { EP_CODEC_H264 = 0, EP_CODEC_HEVC = 1 };
+ enum { EP_OP_RECENTER = 1, EP_OP_QUIT = 2,
+-       EP_OP_HEADTRACK = 3 };   /* + u8 on: start/stop the MCU attitude stream (EP_POSE).
++       EP_OP_HEADTRACK = 3,     /* + u8 on: start/stop the MCU attitude stream (EP_POSE).
+                                    Off until the PC asks; off again on disconnect.
+                                    Bridges without it ignore the op and stream always. */
++       EP_OP_LATCH = 4,         /* + u8 on: EP_LATCH reports (measurement only: nothing
++                                   on either side changes its timing from them)      */
++       EP_OP_PACING = 5 };      /* + u8 window: newest-wins receive queue + EP_CREDIT
++                                   (0 = off). Credits carry no time.                  */
++
++/* ep_info_t.features (was rsv): what this bridge understands. Bridges that
++ * predate a bit send 0 there; the PC then leaves the feature off.           */
++#define EP_FEAT_LATCH   0x0001  /* EP_OP_LATCH / EP_LATCH                           */
++#define EP_FEAT_PACING  0x0002  /* EP_OP_PACING / EP_CREDIT / EP_NEEDKEY            */
++#define EP_FEAT_NEWEST  0x0004  /* newest-frame display slot is on (-W)             */
++#define EP_FEAT_WINDOW  0x0008  /* scan-out window steering is on (-X), EP_VIEW used */
+ 
+ typedef struct __attribute__((packed)) {
+     uint64_t pts_us;   /* PC capture time (PC monotonic clock)                  */
+@@ -86,7 +103,34 @@ typedef struct __attribute__((packed)) {
+     uint16_t fb_w, fb_h;   /* output framebuffer size                           */
+     uint8_t  decoder;      /* 0 = none, 1 = software (libavcodec), 2 = hardware (VC8000D) */
+     uint8_t  headtrack;    /* bit0 = MCU attitude stream received                */
+-    uint16_t rsv;
++    uint16_t features;     /* EP_FEAT_* (0 on older bridges)                     */
+ } ep_info_t;
+ 
++typedef struct __attribute__((packed)) {
++    uint64_t pts_us;       /* ep_video_t.pts_us of the latched frame (0 = waiting screen) */
++    uint64_t t_push_us;    /* goggles clock: frame pushed to the display                  */
++    uint64_t t_latch_us;   /* goggles clock: the display took it (seen as the pop of the
++                              frame before it, so the first frame of a run has no entry)  */
++    uint32_t seq;          /* push sequence number (gaps = frames the display never showed) */
++    uint32_t rsv;
++} ep_latch_t;
++
++typedef struct __attribute__((packed)) {
++    uint32_t consumed;     /* EP_VIDEO AUs of this connection no longer queued on the
++                              goggles (decoded, skipped or dropped)                   */
++    uint32_t window;       /* the PC may have `window` AUs beyond `consumed` in flight */
++    uint32_t skipped;      /* non-reference AUs replaced by a newer one before decode  */
++    uint32_t rsv;
++} ep_credit_t;
++
++typedef struct __attribute__((packed)) {
++    uint64_t pts_us;       /* the EP_VIDEO (same pts) this view belongs to                */
++    float    yaw_deg;      /* head pose (EP_POSE frame) the picture's centre was made for */
++    float    pitch_deg;
++    float    px_per_deg_x; /* picture pixels per degree of yaw: + = turning right moves
++                              the shown window right inside the picture                */
++    float    px_per_deg_y; /* picture pixels per degree of pitch: + = looking up moves
++                              the window up                                            */
++} ep_view_t;
++
+ #endif

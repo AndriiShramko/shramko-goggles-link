@@ -109,29 +109,47 @@ class FlvDemuxer:
 
 
 class NativeDemuxer:
-    """Frames from the native macOS capture helper (macos-native/sgl-capture).
+    """Frames from the native capture helpers (macos-native/sgl-capture, windows-native/sgl-capture-win).
 
-    Record: 'SGLF' magic, u32 length (LE), u8 flags (bit0 = keyframe), u64 capture time in
-    microseconds (helper's monotonic clock), then `length` bytes of Annex-B access unit.
+    Record: 'SGLF' magic, u32 length (LE), u8 flags (bit0 = keyframe, bit1 = non-reference picture),
+    u64 capture time in microseconds (helper's monotonic clock; on Windows QueryPerformanceCounter, the
+    clock of time.perf_counter), then `length` bytes of Annex-B access unit. A 'SGLV' record (length
+    16: yaw, pitch, px/deg x, px/deg y as LE floats) may come just before the SGLF record of a picture:
+    the head pose that picture was made for (pan mode, for the goggles' EP_VIEW).
     """
     HDR = struct.Struct('<4sIBQ')
+    VIEW = struct.Struct('<4f')
 
     def __init__(self):
         self.buf = bytearray()
         self.last_capture_us = 0
+        self.view = None
 
     def feed(self, data):
+        return [(au, key) for au, key, _ts, _info in self.feed_timed(data)]
+
+    def feed_timed(self, data):
+        """Like feed(), but each item is (access unit, is_keyframe, capture time in ms, info).
+
+        The time is the record's microseconds // 1000 in 32 bits, the form of an FLV tag time, for
+        the sender's CaptureClock. info: {'t_us': record time, 'nonref': bit1, 'view': (yaw, pitch,
+        px/deg x, px/deg y) from the SGLV record before it, or None}."""
         self.buf.extend(data)
         out = []
         while len(self.buf) >= self.HDR.size:
             magic, ln, flags, t_us = self.HDR.unpack_from(self.buf, 0)
-            if magic != b'SGLF' or ln > MAX_TAG:
+            if magic not in (b'SGLF', b'SGLV') or ln > MAX_TAG or (magic == b'SGLV' and ln != self.VIEW.size):
                 raise ValueError('bad frame record from the capture helper')
             if len(self.buf) < self.HDR.size + ln:
                 break
-            au = bytes(self.buf[self.HDR.size:self.HDR.size + ln])
+            body = bytes(self.buf[self.HDR.size:self.HDR.size + ln])
             del self.buf[:self.HDR.size + ln]
+            if magic == b'SGLV':
+                self.view = self.VIEW.unpack(body)
+                continue
             self.last_capture_us = t_us
-            out.append((au, bool(flags & 1)))
+            out.append((body, bool(flags & 1), (t_us // 1000) & 0xFFFFFFFF,
+                        {'t_us': t_us, 'nonref': bool(flags & 2), 'view': self.view}))
+            self.view = None
         return out
 

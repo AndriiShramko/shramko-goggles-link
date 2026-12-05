@@ -1754,6 +1754,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     park = park_if_deadman_stopping if hooks is None else hooks.park
     rounds = 0
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
+    refused = getattr(deploy, 'switches_refused', lambda: '')()   # a test switch set where it does not work:
+    if refused:                                                   # stop before service mode, goggles untouched
+        raise Fatal(refused)
     while True:
         park()                           # review 21 m1: no new round after dead-man fired (only --web360 sets it)
         rounds += 1

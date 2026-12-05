@@ -1,0 +1,971 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TNO <95405751+TN000@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:12:18 +0100
+Subject: [PATCH 5/5] eyepiece: -X scan-out window steering for head-tracked
+ pictures (experimental)
+
+Phase 4 of the low-latency plan, off by default.
+
+The PC sends a picture larger than the panel (e.g. 2304x1296) and tags
+each one with EP_VIEW (the head pose it was made for, pixels per degree).
+With -X STEP (needs -W) every push hands the display a copy of the decoder's
+frame descriptor that describes a panel-sized window of the picture: same
+buffer and stride, shifted plane offsets. The window is placed from the MCU
+head pose extrapolated to the moment the frame is mid-panel (next refresh
+from the display's own pops, plus half a period) minus the tagged pose.
+The decoder's descriptor is never changed; every window is clamped inside
+the picture and aligned before use; a window the display refuses doubles
+the x step (up to 256 px). -Y also re-pushes the current picture with a
+newer window on refreshes without a new frame.
+
+- vdec_frame.h: the frame descriptor layout shared by hwdec and dispout
+  (+0x44 inferred to be the luma offset: the per-plane table pattern).
+- dispout: decoder buffers are reference-counted, so one buffer can be
+  behind several pushed clones; EP_LATCH flags mark re-pushes.
+- No waiting screen with -X: the decoder has to open at the PC's size.
+- pacing.h: NaN/inf guards; on_pose: an infinite yaw no longer hangs the
+  wrap loop.
+
+Goggles simulator (100 Hz pose sweep, 44 px/deg), head pose error at
+mid-panel, rms: 0.05 deg steered vs 0.49 unsteered at 100 fps; 0.22 vs
+2.29 with an 80 ms old view tag; 0.03 (-Y) / 0.35 / 0.81 at 30 fps.
+Simulated, not measured. The descriptor fields and the alignment are
+inferred and need a check on goggles (README).
+
+Signed-off-by: TNO <95405751+TN000@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mods/eyepiece/README.md                |  48 ++++-
+ mods/eyepiece/bridge/bridge.h          |  14 ++
+ mods/eyepiece/bridge/dispout.c         | 262 ++++++++++++++++++++++---
+ mods/eyepiece/bridge/eyepiece_bridge.c | 126 +++++++++++-
+ mods/eyepiece/bridge/hwdec.c           |  37 ++--
+ mods/eyepiece/bridge/pacing.h          |   7 +
+ mods/eyepiece/bridge/proto.h           |   3 +-
+ mods/eyepiece/bridge/vdec_frame.h      |  37 ++++
+ 8 files changed, 473 insertions(+), 61 deletions(-)
+ create mode 100644 mods/eyepiece/bridge/vdec_frame.h
+
+diff --git a/mods/eyepiece/README.md b/mods/eyepiece/README.md
+index 01f371b..1665fc4 100644
+--- a/mods/eyepiece/README.md
++++ b/mods/eyepiece/README.md
+@@ -57,12 +57,13 @@ Protocol version 1.
+ | PC → goggles | `0x02` PING | PC timestamp |
+ | PC → goggles | `0x03` CTRL | op: 1 = recenter, 2 = quit, 3 = head tracking on/off, 4 = latch reports on/off, 5 = pacing window (0 = off) |
+ | PC → goggles | `0x04` STREAM | width, height, codec, fps (sent before video) |
++| PC → goggles | `0x05` VIEW | pts, yaw, pitch, pixels per degree: the pose the picture with that pts was made for (`-X`) |
+ | goggles → PC | `0x81` POSE | yaw/pitch/roll in degrees, device timestamp |
+ | goggles → PC | `0x82` PONG | PC + device timestamps |
+ | goggles → PC | `0x83` LOG | text |
+ | goggles → PC | `0x84` FRAME | per-frame timing / queue / drop stats |
+ | goggles → PC | `0x85` INFO | version, framebuffer size, decoder, head-tracking state, feature bits |
+-| goggles → PC | `0x86` LATCH | per latched frame: pts, push and latch times (after CTRL op 4) |
++| goggles → PC | `0x86` LATCH | per latched frame: pts, push and latch times, flags (bit0 = `-Y` re-push) (after CTRL op 4) |
+ | goggles → PC | `0x87` CREDIT | consumed AUs, window, skipped (after CTRL op 5; no timestamps) |
+ | goggles → PC | `0x88` NEEDKEY | reference chain lost, waiting for an IDR (while CTRL op 5 is on) |
+ 
+@@ -109,6 +110,8 @@ Protocol version 1.
+ -W MARGIN    newest frame wins at the display, held until MARGIN µs before the next refresh
+ -P N         pacing: the hardware decoder works on at most N AUs at once (default 1)
+ -R N         nice -N (1..10) for the receive, decode and display threads (normal scheduler class; default off)
++-X STEP      EXPERIMENTAL scan-out window steering (needs -W), window start in steps of STEP px
++-Y           EXPERIMENTAL with -X: re-push the current picture with a newer window
+ -Q VFP       experimental: display qsync (variable refresh)
+ -L R,F,V     hw: decoder start-config knobs
+ -N           null decoder (protocol/latency test)
+@@ -140,3 +143,46 @@ time in them, and nothing on either side changes its timing because of the
+ other. An encoder that makes one reference picture every 2-4 frames and the
+ rest non-reference lets the PC send far above the panel rate without any
+ queue building up on the goggles.
++
++## Scan-out window steering (`-X`, experimental, off by default)
++
++For head-tracked pictures (the panned desktop, a 360 player) the PC sends a
++picture larger than the panel, for example 2304x1296 for the 1920x1080 panel,
++and tags each one with EP_VIEW: the head pose it was made for and its pixels
++per degree. The bridge shows a panel-sized window of it. For every push the
++window is placed from the MCU head pose, extrapolated to the moment the frame
++is in the middle of its scan-out (the next refresh plus half a period), minus
++the tagged pose. Fast, small head motion is then followed at the display
++instead of after a full PC round trip; the PC still follows large and slow
++motion and all roll, so the window stays near the centre.
++
++How it works: the display gets a copy of the decoder's frame descriptor with
++the window's size and plane offsets moved into the same buffer and stride.
++The decoder's own descriptor is never changed. Each window is clamped inside
++the picture before it is used, so the display never reads outside the buffer.
++With `-Y`, a refresh that gets no new frame gets the current picture again
++with a newer window (useful when the PC sends fewer frames than the panel
++shows).
++
++The descriptor fields are inferred: `+0x44` is taken to be the luma offset
++(see [bridge/vdec_frame.h](bridge/vdec_frame.h)), and the start alignment the
++display accepts is unknown. If the display refuses a window, the bridge doubles
++the step, up to 256 px, and logs it. Whether the display accepts the same
++buffer again under another descriptor (`-Y`) is also unknown. To check this
++on goggles, run the bridge with `-W 2000 -X 16` from adb and have the PC send a
++larger stream with EP_VIEW tags. While the bridge runs, the log shows
++`dispout[X]` lines. If the picture is wrong (shifted colours, black), stop the
++bridge: nothing is written outside `/data/local/tmp`, and the stock UI comes
++back.
++
++There is no waiting screen with `-X`. The hardware decoder cannot be reopened
++in the process, and it has to open at the PC's larger size, not at the
++1920x1080 of the pre-encoded waiting picture.
++
++All of this can be tried without goggles in the simulator
++(`goggles-mods/sim` in Shramko Goggles Link). Simulated with 100 Hz MCU
++samples at 44 px/deg, the window is placed within about 0.05 deg rms of the
++head pose at mid-panel, against about 0.5 deg rms without steering. With an
++80 ms old view tag (a slower PC pipeline) it is about 0.2 deg rms against
++about 2.3 deg. These are simulated numbers, not measurements.
++
+diff --git a/mods/eyepiece/bridge/bridge.h b/mods/eyepiece/bridge/bridge.h
+index 197e8b1..782fd16 100644
+--- a/mods/eyepiece/bridge/bridge.h
++++ b/mods/eyepiece/bridge/bridge.h
+@@ -46,6 +46,13 @@ swdec_t *swdec_open(int codec, int threads, int fast);
+ int swdec_decode(swdec_t *d, const uint8_t *au, int len, fbout_t *fb,
+                  int cvt_threads, uint32_t *decode_us, uint32_t *convert_us);
+ 
++/* dispout -X: where the panel window goes inside a decoded picture larger
++ * than it. Called just before each push with the frame's pts and the time
++ * its light will be mid-panel; set *x, *y (top-left, picture pixels) and
++ * return 1, or return 0 for the centre. dispout clamps and aligns it.      */
++typedef int (*dispout_window_cb)(void *user, uint64_t pts, uint64_t t_light, int pic_w, int pic_h,
++                                 int win_w, int win_h, int *x, int *y);
++
+ /* hwdec.c — VC8000D via /dev/vdec0 (experimental) */
+ typedef struct hwdec hwdec_t;
+ /* img == NULL: the frame went straight to the display plane (stats only) */
+@@ -56,6 +63,10 @@ typedef struct {
+                                         scan-out on VIDEO0 (0 = convert into fb_shared) */
+     int newest;                      /* -W: newest decoded frame wins at the display  */
+     uint32_t newest_margin_us;       /* -W MARGIN_US                                  */
++    int win_w, win_h, win_align;     /* -X: panel window inside a larger picture (0 = off) */
++    int win_repush;                  /* -Y: re-push the current frame with a newer window */
++    dispout_window_cb win_cb;
++    void *win_user;
+ } hwdec_tune_t;
+ hwdec_t *hwdec_open(int codec, int w, int h, int nframes, int sync_dir,
+                     const hwdec_tune_t *tune, hwdec_frame_cb cb, void *user);
+@@ -75,6 +86,9 @@ int  dispout_push(dispout_t *o, void *fb);
+  * replaces the frame waiting for it; margin_us > 0 also holds it until that
+  * long before the next refresh. -1 = not available (stays off).           */
+ int  dispout_set_newest(dispout_t *o, uint32_t margin_us, dispout_pushed_cb pushed, void *user);
++/* -X (needs -W): window of win_w x win_h, x in steps of `align` pixels      */
++int  dispout_set_window(dispout_t *o, int win_w, int win_h, int align, int repush,
++                        dispout_window_cb cb, void *user);
+ /* 1 = pushed now, 0 = taken into the slot (released or reported later), -1 = refused */
+ int  dispout_submit(dispout_t *o, void *fb);
+ void dispout_close(dispout_t *o);
+diff --git a/mods/eyepiece/bridge/dispout.c b/mods/eyepiece/bridge/dispout.c
+index e991ad0..3217c53 100644
+--- a/mods/eyepiece/bridge/dispout.c
++++ b/mods/eyepiece/bridge/dispout.c
+@@ -23,6 +23,7 @@
+ #include <string.h>
+ #include <time.h>
+ #include "bridge.h"
++#include "vdec_frame.h"
+ 
+ #define PLANE_VIDEO0 4
+ #define ACQUIRE_MODE 6            /* what test_disp passes for an explicit plane id */
+@@ -74,6 +75,8 @@ typedef struct __attribute__((packed)) {
+ 
+ #define PANEL_W 1920
+ #define PANEL_H 1080
++#define NHELD 32                  /* descriptors the display may hold at once */
++#define NORIG (NHELD + 1)         /* decoder buffers behind them (+ the -Y current frame) */
+ 
+ struct dispout {
+     void *dev;
+@@ -83,8 +86,14 @@ struct dispout {
+     dispout_release_cb release;
+     void *user;
+     pthread_mutex_t mu;
+-    /* per-frame refcount: a frame pushed to N VOPs is free after N pops */
+-    struct { void *fb; int refs; uint32_t seq; uint64_t t_push, pts; } held[32];
++    /* per pushed descriptor: a frame pushed to N VOPs is free after N pops.
++     * fb is what the display got (with -X a window clone), orig the decoder
++     * buffer behind it                                                     */
++    struct { void *fb, *orig; int refs, repush; uint32_t seq; uint64_t t_push, pts; } held[NHELD];
++    /* decoder buffers the display uses: with -X one buffer can be behind
++     * several clones (and the -Y current frame); it goes back to the decoder
++     * when the last of them is done                                          */
++    struct { void *fb; int refs; } orig[NORIG];
+     uint32_t pushed, popped, errors, reclaimed;
+     /* -M metrics: push→latch (frame waited for its refresh) and refresh interval */
+     int metrics;
+@@ -108,6 +117,17 @@ struct dispout {
+     pthread_t thread;             /* newest_thread, joined by dispout_close         */
+     dispout_pushed_cb on_pushed;
+     void *pushed_user;
++    /* -X scan-out window (see dispout_set_window) */
++    int win_on, win_w, win_h, win_align;
++    int win_x, win_y;             /* window of the last push                       */
++    dispout_window_cb win_cb;
++    void *win_user;
++    uint8_t *clone;               /* NHELD descriptors, one per held[] entry       */
++    int repush;                   /* -Y: push the current frame again on a refresh
++                                     without a new one, with a newer window        */
++    void *cur;                    /* -Y: decoder buffer of the newest window frame  */
++    uint64_t repush_after;        /* -Y: at most one try per refresh                */
++    uint32_t win_pushes, repushes;
+ };
+ 
+ /* ---- latch reports (EP_LATCH) ----------------------------------------------
+@@ -119,9 +139,9 @@ static ep_latch_t g_latch[LATCH_RING];
+ static unsigned g_latch_w, g_latch_r;
+ static pthread_mutex_t g_latch_mu = PTHREAD_MUTEX_INITIALIZER;
+ 
+-static void latch_put(uint64_t pts, uint64_t t_push, uint64_t t_latch, uint32_t seq) {
++static void latch_put(uint64_t pts, uint64_t t_push, uint64_t t_latch, uint32_t seq, uint32_t flags) {
+     pthread_mutex_lock(&g_latch_mu);
+-    g_latch[g_latch_w % LATCH_RING] = (ep_latch_t){ pts, t_push, t_latch, seq, 0 };
++    g_latch[g_latch_w % LATCH_RING] = (ep_latch_t){ pts, t_push, t_latch, seq, flags };
+     g_latch_w++;
+     if (g_latch_w - g_latch_r > LATCH_RING) g_latch_r = g_latch_w - LATCH_RING;
+     pthread_mutex_unlock(&g_latch_mu);
+@@ -161,6 +181,31 @@ static int load(void) {
+     return 0;
+ }
+ 
++/* One more user of decoder buffer fb (0), or -1 when the table is full. */
++static int orig_get_locked(dispout_t *o, void *fb) {
++    int fr = -1;
++    for (int i = 0; i < NORIG; i++) {
++        if (o->orig[i].fb == fb) { o->orig[i].refs++; return 0; }
++        if (!o->orig[i].fb && fr < 0) fr = i;
++    }
++    if (fr < 0) return -1;
++    o->orig[fr].fb = fb; o->orig[fr].refs = 1;
++    return 0;
++}
++
++/* One user less. The last one hands the buffer back through rel[] or, with
++ * rel == NULL (a refused push: the caller still owns it), only forgets it. */
++static void orig_put_locked(dispout_t *o, void *fb, void **rel, int *nrel) {
++    for (int i = 0; i < NORIG; i++)
++        if (o->orig[i].fb == fb) {
++            if (--o->orig[i].refs <= 0) {
++                o->orig[i].fb = NULL;
++                if (rel) rel[(*nrel)++] = fb;
++            }
++            return;
++        }
++}
++
+ /* The display drops frames when they arrive faster than it scans out (queue
+  * of 6; e.g. 100 fps into the 100 Hz panel with jitter) and does NOT return
+  * dropped frames through the frame-cycle callback. Each drop then leaks one
+@@ -171,18 +216,20 @@ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
+     (void)inst; (void)plane;
+     dispout_t *o = user;
+     if (!fb) return 0;
+-    void *rel[33]; int nrel = 0;
++    void *rel[NORIG + 1]; int nrel = 0;
+     pthread_mutex_lock(&o->mu);
+     o->popped++;
+     int me = -1;
+-    for (int i = 0; i < 32; i++) if (o->held[i].fb == fb) { me = i; break; }
++    for (int i = 0; i < NHELD; i++) if (o->held[i].fb == fb) { me = i; break; }
+     if (me >= 0 && o->held[me].refs == o->nvop) {
+         /* first pop of `me`: the display latched the frame pushed after it */
+         uint64_t t = now_us();
+         uint32_t nseq = o->held[me].seq + 1;
+-        for (int i = 0; i < 32; i++)
++        for (int i = 0; i < NHELD; i++)
+             if (o->held[i].fb && o->held[i].seq == nseq) {
+-                latch_put(o->held[i].pts, o->held[i].t_push, t, nseq); break;
++                latch_put(o->held[i].pts, o->held[i].t_push, t, nseq,
++                          o->held[i].repush ? EP_LATCH_REPUSH : 0);
++                break;
+             }
+         if (o->newest) {
+             o->latched_seq = nseq; o->latched_valid = 1;
+@@ -204,7 +251,7 @@ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
+         /* frame `me` leaves the screen at the refresh that latches the next one */
+         uint64_t t = now_us();
+         uint32_t nseq = o->held[me].seq + 1;
+-        for (int i = 0; i < 32; i++)
++        for (int i = 0; i < NHELD; i++)
+             if (o->held[i].fb && o->held[i].seq == nseq && o->m_nlat < 512) {
+                 o->m_lat[o->m_nlat++] = (uint32_t)(t - o->held[i].t_push); break;
+             }
+@@ -213,11 +260,15 @@ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
+     }
+     if (me >= 0) {
+         uint32_t seq = o->held[me].seq;
+-        if (--o->held[me].refs <= 0) { o->held[me].fb = NULL; rel[nrel++] = fb; }
++        if (--o->held[me].refs <= 0) {
++            o->held[me].fb = NULL;
++            orig_put_locked(o, o->held[me].orig, rel, &nrel);
++        }
+         if (o->nvop == 1)
+-            for (int i = 0; i < 32; i++)
++            for (int i = 0; i < NHELD; i++)
+                 if (o->held[i].fb && (int32_t)(o->held[i].seq - seq) < 0) {
+-                    rel[nrel++] = o->held[i].fb; o->held[i].fb = NULL; o->reclaimed++;
++                    o->held[i].fb = NULL; o->reclaimed++;
++                    orig_put_locked(o, o->held[i].orig, rel, &nrel);
+                 }
+     }
+     pthread_mutex_unlock(&o->mu);
+@@ -266,13 +317,18 @@ void dispout_housekeeping(void) {
+         pthread_mutex_lock(&o->mu);
+         uint32_t popped = o->popped, reclaimed = o->reclaimed;
+         uint32_t replaced = o->replaced, period_us = o->period_us;
+-        int newest = o->newest;
++        int newest = o->newest, win_on = o->win_on;
++        uint32_t win_pushes = o->win_pushes, repushes = o->repushes;
++        int win_x = o->win_x, win_y = o->win_y;
+         pthread_mutex_unlock(&o->mu);
+         vlog("dispout: pushed %u, returned %u, reclaimed (display drops) %u, errors %u",
+              pushed, popped, reclaimed, __atomic_load_n(&o->errors, __ATOMIC_RELAXED));
+         if (newest)
+             vlog("dispout[W]: %u frames replaced in the slot, refresh period %.3f ms",
+                  replaced, period_us / 1000.0);
++        if (win_on)
++            vlog("dispout[X]: %u window pushes (%u re-pushes), window at +%d+%d",
++                 win_pushes, repushes, win_x, win_y);
+     }
+ }
+ 
+@@ -290,6 +346,7 @@ void dispout_housekeeping(void) {
+  * pop times, so a frame decoded meanwhile still replaces it. Only the goggles'
+  * own display clock is used: nothing comes from the PC and the panel keeps its
+  * stock fixed refresh.                                                      */
++#define DISP_QUEUE_FULL -1001        /* push_frame: the display's queue (6) is full */
+ #define NEWEST_FIRST_US_PERIODS 3    /* no pop after a push this long: assume it was taken */
+ #define VSYNC_STALE_US 1000000       /* older refresh reference: don't predict, push at once */
+ 
+@@ -310,7 +367,15 @@ static uint64_t deadline_locked(dispout_t *o, uint64_t now) {
+     return dl > now ? dl : now;         /* inside the margin already: push now */
+ }
+ 
+-static int push_now(dispout_t *o, void *fb);
++/* The refresh after `now`, predicted from the pops (now + a period without). */
++static uint64_t next_refresh_locked(dispout_t *o, uint64_t now) {
++    uint64_t p = o->period_us;
++    if (!o->t_vsync || now - o->t_vsync > VSYNC_STALE_US) return now + p;
++    return o->t_vsync + ((now - o->t_vsync) / p + 1) * p;
++}
++
++static int push_desc(dispout_t *o, void *fb, int repush);
++static int push_now(dispout_t *o, void *fb) { return push_desc(o, fb, 0); }
+ 
+ static void *newest_thread(void *arg) {
+     dispout_t *o = arg;
+@@ -318,7 +383,8 @@ static void *newest_thread(void *arg) {
+     pthread_mutex_lock(&o->mu);
+     while (!o->stop) {
+         uint64_t now = now_us(), wake = 0;
+-        if (!o->slot) wake = 0;
++        int again = o->cur && now >= o->repush_after;     /* -Y: current frame may go again */
++        if (!o->slot && !again) wake = o->cur ? o->repush_after : 0;
+         else if (queued_locked(o, now)) wake = o->t_last_push + (uint64_t)NEWEST_FIRST_US_PERIODS * o->period_us;
+         else {
+             uint64_t dl = deadline_locked(o, now);
+@@ -329,11 +395,17 @@ static void *newest_thread(void *arg) {
+                 pthread_mutex_lock(&o->mu);
+                 now = now_us();
+                 void *fb = NULL;
+-                if (o->slot && !queued_locked(o, now) && deadline_locked(o, now) <= now) {
+-                    fb = o->slot; o->slot = NULL;
++                int rp = 0;
++                if (!queued_locked(o, now) && deadline_locked(o, now) <= now) {
++                    if (o->slot) { fb = o->slot; o->slot = NULL; }
++                    else if (o->cur && now >= o->repush_after) {
++                        fb = o->cur; rp = 1;
++                        o->repush_after = next_refresh_locked(o, now);
++                    }
+                 }
+                 pthread_mutex_unlock(&o->mu);
+-                if (fb && push_now(o, fb) < 0) o->release(o->user, fb);   /* refused: back to the decoder */
++                if (fb && push_desc(o, fb, rp) < 0 && !rp)
++                    o->release(o->user, fb);                  /* refused: back to the decoder */
+                 pthread_mutex_unlock(&o->push_mu);
+                 pthread_mutex_lock(&o->mu);
+                 continue;
+@@ -379,6 +451,79 @@ int dispout_set_newest(dispout_t *o, uint32_t margin_us, dispout_pushed_cb pushe
+     return 0;
+ }
+ 
++/* ---- -X scan-out window ------------------------------------------------------
++ * The PC sends a picture larger than the panel, made for a head pose it tags
++ * with EP_VIEW. Each push hands the display a copy of the frame descriptor
++ * that describes a panel-sized window inside the decoded picture (same buffer
++ * and stride, shifted plane offsets), placed by the bridge's callback from
++ * the head pose predicted for the moment the frame is mid-panel. The decoder's
++ * own descriptor is never changed (the next picture is written through it).
++ * Every window is clamped inside the picture and aligned before it is used.
++ * EXPERIMENTAL: the luma offset field (vdec_frame.h) and the address alignment
++ * the display accepts are inferred, not documented.                        */
++static uint64_t light_locked(dispout_t *o, uint64_t now) {
++    uint64_t p = o->period_us;
++    return next_refresh_locked(o, now) + p / 2;     /* latch, then half the scan */
++}
++
++static int win_fits(const dispout_t *o, void *fb) {
++    uint32_t w = U32(fb, FRM_W), h = U32(fb, FRM_H), s = U32(fb, FRM_STRIDE), us = U32(fb, FRM_UV_STRIDE);
++    return U32(fb, FRM_FMT) == PIXFMT_NV12 && U32(fb, FRM_PLANES) == 2 &&
++           w >= (uint32_t)o->win_w && h >= (uint32_t)o->win_h &&
++           (w > (uint32_t)o->win_w || h > (uint32_t)o->win_h) &&
++           !(w & 1) && !(h & 1) && s >= w && us >= w &&
++           U32(fb, FRM_UV_OFF) >= U32(fb, FRM_LUMA_OFF) + s * h;
++}
++
++static void win_place(const dispout_t *o, int pw, int ph, int *x, int *y) {
++    int mx = pw - o->win_w, my = ph - o->win_h;
++    int xx = *x < 0 ? 0 : *x > mx ? mx : *x;
++    int yy = *y < 0 ? 0 : *y > my ? my : *y;
++    int a = o->win_align;
++    xx = (xx + a / 2) / a * a;     /* nearest allowed start, still inside the picture */
++    if (xx > mx) xx -= a;
++    if (xx < 0) xx = 0;
++    *x = xx & ~1;                  /* NV12: a chroma pair starts on an even pixel */
++    *y = yy & ~1;
++}
++
++static void win_clone(const dispout_t *o, const void *fb, void *c, int x, int y) {
++    uint32_t s = U32(fb, FRM_STRIDE), us = U32(fb, FRM_UV_STRIDE);
++    uint32_t ww = (uint32_t)o->win_w, wh = (uint32_t)o->win_h;
++    memcpy(c, fb, FRM_DESC_SZ);
++    U32(c, FRM_W) = ww;
++    U32(c, FRM_H) = wh;
++    U32(c, FRM_LUMA_OFF) = U32(fb, FRM_LUMA_OFF) + (uint32_t)y * s + (uint32_t)x;
++    U32(c, FRM_LUMA_H) = wh;
++    U32(c, FRM_UV_OFF) = U32(fb, FRM_UV_OFF) + (uint32_t)(y / 2) * us + (uint32_t)x;
++    U32(c, FRM_UV_H) = wh / 2;
++    /* plane sizes (assumed): what the window covers */
++    if (U32(fb, FRM_VALID_A)) U32(c, FRM_VALID_A) = s * wh;
++    if (U32(fb, FRM_VALID_B)) U32(c, FRM_VALID_B) = us * (wh / 2);
++}
++
++int dispout_set_window(dispout_t *o, int win_w, int win_h, int align, int repush,
++                       dispout_window_cb cb, void *user) {
++    if (!o->newest) { vlog("dispout: -X needs -W (newest frame wins); window off"); return -1; }
++    if (win_w <= 0 || win_h <= 0 || ((win_w | win_h) & 1) || align < 1 || align > 256) {
++        vlog("dispout: -X: bad window %dx%d / x step %d; window off", win_w, win_h, align);
++        return -1;
++    }
++    uint8_t *clone = calloc(NHELD, FRM_DESC_SZ);
++    if (!clone) return -1;
++    pthread_mutex_lock(&o->mu);
++    o->clone = clone;
++    o->win_w = win_w; o->win_h = win_h; o->win_align = align;
++    o->win_cb = cb; o->win_user = user;
++    o->win_x = o->win_y = -1;
++    o->repush = repush;
++    o->win_on = 1;
++    pthread_mutex_unlock(&o->mu);
++    vlog("dispout: scan-out window %dx%d, x step %d px%s (EXPERIMENTAL)", win_w, win_h, align,
++         repush ? ", current frame re-pushed on refreshes without a new one (-Y)" : "");
++    return 0;
++}
++
+ /* -W: 1 = pushed now, 0 = waiting in the slot (pushed or released later),
+  * -1 = refused (the caller still owns the frame).                          */
+ int dispout_submit(dispout_t *o, void *fb) {
+@@ -455,15 +600,42 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+ /* 0 = queued on ≥1 VOP (frame now owned by the display until popped) */
+ int dispout_push(dispout_t *o, void *fb) { return push_now(o, fb); }
+ 
+-static int push_now(dispout_t *o, void *fb) {
++/* Push decoder buffer fb (with -X: a window clone of it).
++ * repush (-Y): fb is the current frame again, with a newer window.
++ * 0 = pushed, 1 = repush not needed (no clone, or the same window is on the
++ * display already), -1 = refused (a new frame: the caller still owns fb).   */
++static int push_desc(dispout_t *o, void *fb, int repush) {
++    uint64_t now = now_us();
++    uint64_t pts = U64(fb, FRM_PTS);              /* before DISP_TS (only clones get it) */
++    int win = o->win_on && win_fits(o, fb), x = 0, y = 0;
++    if (win) {
++        pthread_mutex_lock(&o->mu);
++        uint64_t t_light = light_locked(o, now);
++        pthread_mutex_unlock(&o->mu);
++        int pw = (int)U32(fb, FRM_W), ph = (int)U32(fb, FRM_H);
++        x = (pw - o->win_w) / 2; y = (ph - o->win_h) / 2;
++        if (o->win_cb && !o->win_cb(o->win_user, pts, t_light, pw, ph, o->win_w, o->win_h, &x, &y)) {
++            x = (pw - o->win_w) / 2; y = (ph - o->win_h) / 2;      /* no view/pose: centre */
++        }
++        win_place(o, pw, ph, &x, &y);
++        if (repush && x == o->win_x && y == o->win_y) return 1;
++    } else if (repush) {
++        return 1;                                  /* only a clone can go again */
++    }
+     pthread_mutex_lock(&o->mu);
+     int slot = -1;
+-    for (int i = 0; i < 32; i++) if (!o->held[i].fb) { slot = i; break; }
+-    if (slot >= 0) { o->held[slot].fb = fb; o->held[slot].refs = o->nvop; o->held[slot].seq = o->pushed;
+-                     o->held[slot].t_push = now_us();
+-                     o->held[slot].pts = *(uint64_t *)((uint8_t *)fb + 0x30); }   /* before DISP_TS */
++    for (int i = 0; i < NHELD; i++) if (!o->held[i].fb) { slot = i; break; }
++    if (slot < 0 || orig_get_locked(o, fb) < 0) {
++        pthread_mutex_unlock(&o->mu);
++        __atomic_fetch_add(&o->errors, 1, __ATOMIC_RELAXED);
++        return -1;
++    }
++    void *desc = fb;
++    if (win) { desc = o->clone + (size_t)slot * FRM_DESC_SZ; win_clone(o, fb, desc, x, y); }
++    o->held[slot].fb = desc; o->held[slot].orig = fb; o->held[slot].refs = o->nvop;
++    o->held[slot].repush = repush; o->held[slot].seq = o->pushed;
++    o->held[slot].t_push = now; o->held[slot].pts = pts;
+     pthread_mutex_unlock(&o->mu);
+-    if (slot < 0) { __atomic_fetch_add(&o->errors, 1, __ATOMIC_RELAXED); return -1; }
+     /* display timestamp (duss_frame_buffer +0x30, µs). The decoder copies the
+      * PC's pts there; EYEPIECE_DISP_TS = keep | zero | now (experiment knob).  */
+     static int ts_mode = -1;
+@@ -472,31 +644,54 @@ static int push_now(dispout_t *o, void *fb) {
+         ts_mode = !e ? 0 : !strcmp(e, "zero") ? 1 : !strcmp(e, "now") ? 2 : 0;
+         vlog("dispout: timestamp mode %s", ts_mode == 1 ? "zero" : ts_mode == 2 ? "now" : "keep");
+     }
+-    if (ts_mode == 1) *(uint64_t *)((uint8_t *)fb + 0x30) = 0;
++    if (ts_mode == 1) *(uint64_t *)((uint8_t *)desc + FRM_PTS) = 0;
+     else if (ts_mode == 2) {
+         struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+-        *(uint64_t *)((uint8_t *)fb + 0x30) = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
++        *(uint64_t *)((uint8_t *)desc + FRM_PTS) = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+     }
+-    int ok = 0;
++    int ok = 0, last_err = 0;
+     for (int i = 0; i < o->nvop; i++) {
+-        int r = D.push_frame(o->disp[i], o->plane[i], fb);
++        int r = D.push_frame(o->disp[i], o->plane[i], desc);
+         if (r == 0) { ok++; continue; }
+-        if (__atomic_fetch_add(&o->errors, 1, __ATOMIC_RELAXED) < 20) vlog("dispout: push_frame vop#%d: %d", i, r);
++        last_err = r;
++        if (__atomic_fetch_add(&o->errors, 1, __ATOMIC_RELAXED) < 20)
++            vlog("dispout: push_frame vop#%d: %d%s", i, r, win ? " (window clone)" : "");
+         pthread_mutex_lock(&o->mu);                  /* this VOP won't pop it */
+         o->held[slot].refs--;
+         pthread_mutex_unlock(&o->mu);
+     }
+     if (!ok) {
+-        pthread_mutex_lock(&o->mu); o->held[slot].fb = NULL; pthread_mutex_unlock(&o->mu);
++        pthread_mutex_lock(&o->mu);
++        o->held[slot].fb = NULL;
++        orig_put_locked(o, fb, NULL, NULL);
++        /* a refused window (not a full queue): the display may need the window
++         * start on a coarser boundary, so try the next one (up to 256 px) */
++        int step = 0;
++        if (win && last_err != DISP_QUEUE_FULL && o->win_align < 256)
++            step = o->win_align = o->win_align * 2 > 256 ? 256 : o->win_align * 2;
++        pthread_mutex_unlock(&o->mu);
++        if (step) vlog("dispout: -X window refused (%d): x step now %d px", last_err, step);
+         return -1;
+     }
++    void *rel[1]; int nrel = 0;
+     pthread_mutex_lock(&o->mu);
+     o->have_pushed = 1; o->last_seq = o->held[slot].seq; o->t_last_push = o->held[slot].t_push;
+-    uint64_t pts = o->held[slot].pts;
++    if (win) {
++        o->win_x = x; o->win_y = y; o->win_pushes++;
++        if (repush) o->repushes++;
++        else if (o->repush && o->cur != fb) {
++            /* fb is the current frame now: keep it for re-pushes */
++            orig_get_locked(o, fb);                  /* has an entry: cannot fail */
++            if (o->cur) orig_put_locked(o, o->cur, rel, &nrel);
++            o->cur = fb;
++            o->repush_after = 0;
++        }
++    }
+     pthread_mutex_unlock(&o->mu);
++    for (int i = 0; i < nrel; i++) o->release(o->user, rel[i]);
+     if (__atomic_add_fetch(&o->pushed, 1, __ATOMIC_RELAXED) == 1)
+         vlog("dispout: first frame pushed to %d VOP(s)", ok);
+-    if (o->newest && o->on_pushed) o->on_pushed(o->pushed_user, pts);
++    if (o->newest && o->on_pushed && !repush) o->on_pushed(o->pushed_user, pts);
+     return 0;
+ }
+ 
+@@ -512,13 +707,16 @@ void dispout_qsync_off(void) {
+ void dispout_close(dispout_t *o) {
+     if (!o) return;
+     if (o->newest) {
++        void *rel[1]; int nrel = 0;
+         pthread_mutex_lock(&o->mu);
+         o->stop = 1;
+         void *fb = o->slot; o->slot = NULL;
++        if (o->cur) { orig_put_locked(o, o->cur, rel, &nrel); o->cur = NULL; }
+         pthread_cond_broadcast(&o->cv);
+         pthread_mutex_unlock(&o->mu);
+         pthread_join(o->thread, NULL);             /* no push after this: the display closes next */
+         if (fb) o->release(o->user, fb);
++        for (int i = 0; i < nrel; i++) o->release(o->user, rel[i]);
+     }
+     dispout_qsync_off();
+     for (int i = 0; i < o->nvop; i++) {
+diff --git a/mods/eyepiece/bridge/eyepiece_bridge.c b/mods/eyepiece/bridge/eyepiece_bridge.c
+index 72ef64c..2516953 100644
+--- a/mods/eyepiece/bridge/eyepiece_bridge.c
++++ b/mods/eyepiece/bridge/eyepiece_bridge.c
+@@ -43,11 +43,13 @@ static int  opt_any_addr = 0, opt_null_dec = 0;
+  * decode 2.7 ms); falls back to software decode if it fails to open.     */
+ static int  opt_hw = 1, opt_hw_frames = 12, opt_hw_sync = -1;   /* -D, -F, -S */
+ static int  opt_direct = 1;  /* -O VOP mask (VOP0 drives both eyes via DSI2DSI), 0 = fb */
+-static hwdec_tune_t opt_hw_tune = { 1, 0, 0, 0, 0, 0 };           /* -L, -O, -W */
++static hwdec_tune_t opt_hw_tune = { .no_reorder = 1 };            /* -L, -O, -W, -X */
+ static int opt_gui_transparent = 1;                               /* -T clears it */
+ static int g_latch_on;               /* EP_OP_LATCH: the PC wants EP_LATCH reports (atomic) */
+ static int opt_inflight = 1;         /* -P: AUs in the hw decoder at once while pacing */
+ static int opt_nice = 0;             /* -R: nice -N for the receive/decode/display threads */
++static int opt_win_step = 0;         /* -X: scan-out window steering, x step in pixels (0 = off) */
++static int opt_win_repush = 0;       /* -Y: re-push the current frame with a newer window */
+ static const char *opt_log = NULL;   /* default: tmp_path("eyepiece.log") */
+ 
+ /* ---- logging / time ------------------------------------------------------ */
+@@ -145,19 +147,90 @@ static uint8_t g_ht_flags;
+ 
+ /* MCU head attitude (helper process, 100 Hz).  Pitch/roll are gravity-
+  * referenced and kept; yaw is arbitrary and drifts → recenter yaw only.   */
++/* -X: the last two poses (as sent in EP_POSE), for the prediction to the
++ * moment a frame is on the panel                                            */
++static struct { uint64_t t; float yaw, pitch; } g_pose_hist[2];
++static int g_pose_hist_n;
++
++/* -X: EP_VIEW tags, the pose each picture was made for, looked up by pts */
++#define VIEW_RING 64
++static ep_view_t g_views[VIEW_RING];
++static unsigned g_view_w;
++static pthread_mutex_t g_view_mu = PTHREAD_MUTEX_INITIALIZER;
++
++static void views_clear(void) {
++    pthread_mutex_lock(&g_view_mu);
++    memset(g_views, 0, sizeof(g_views));
++    pthread_mutex_unlock(&g_view_mu);
++}
++
+ static void on_pose(float yaw, float pitch, float roll) {
++    uint64_t t = now_us();
++    int recentered = 0;
+     pthread_mutex_lock(&g_pose_mu);
+-    if (g_recenter) { g_yaw0 = yaw; g_recenter = 0; }
++    if (g_recenter) { g_yaw0 = yaw; g_recenter = 0; g_pose_hist_n = 0; recentered = 1; }
+     float y = yaw - g_yaw0;
+     g_pose_count++;
+-    pthread_mutex_unlock(&g_pose_mu);
++    if (y != y || y > 1e6f || y < -1e6f) y = 0.f;      /* bad sample: the loops below must end */
+     while (y > 180.f) y -= 360.f;
+     while (y < -180.f) y += 360.f;
++    g_pose_hist[0] = g_pose_hist[1];
++    g_pose_hist[1].t = t; g_pose_hist[1].yaw = y; g_pose_hist[1].pitch = pitch;
++    if (g_pose_hist_n < 2) g_pose_hist_n++;
++    pthread_mutex_unlock(&g_pose_mu);
++    if (recentered) views_clear();      /* tags made in the old yaw frame: centre until new ones */
+     g_ht_flags |= 1;
+-    ep_pose_t m = { now_us(), y, pitch, roll, 1, EP_POSE_SRC_MCU, 0 };
++    ep_pose_t m = { t, y, pitch, roll, 1, EP_POSE_SRC_MCU, 0 };
+     tx(EP_POSE, &m, sizeof(m));
+ }
+ 
++static void view_put(const ep_view_t *v) {
++    pthread_mutex_lock(&g_view_mu);
++    g_views[g_view_w++ % VIEW_RING] = *v;
++    pthread_mutex_unlock(&g_view_mu);
++}
++
++static int view_get(uint64_t pts, ep_view_t *v) {
++    int found = 0;
++    pthread_mutex_lock(&g_view_mu);
++    for (unsigned i = 0; i < VIEW_RING && !found; i++) {
++        const ep_view_t *e = &g_views[(g_view_w - 1 - i) % VIEW_RING];      /* newest first */
++        if (e->pts_us == pts && pts) { *v = *e; found = 1; }
++    }
++    pthread_mutex_unlock(&g_view_mu);
++    return found;
++}
++
++static int sane(float a, float lim) { return a == a && a <= lim && a >= -lim; }
++
++/* -X window: the head pose predicted for t_light (the frame mid-panel) minus
++ * the pose the picture was made for, in picture pixels (pacing.h). 0 = no
++ * tag or no pose: dispout centres the window.                               */
++#define PREDICT_MAX_US 30000
++static int window_cb(void *user, uint64_t pts, uint64_t t_light, int pic_w, int pic_h,
++                     int win_w, int win_h, int *x, int *y) {
++    (void)user;
++    ep_view_t v;
++    if (!view_get(pts, &v)) return 0;
++    if (!sane(v.yaw_deg, 360.f) || !sane(v.pitch_deg, 180.f) ||
++        !sane(v.px_per_deg_x, 1000.f) || !sane(v.px_per_deg_y, 1000.f)) return 0;
++    pthread_mutex_lock(&g_pose_mu);
++    int n = g_pose_hist_n;
++    uint64_t t0 = g_pose_hist[0].t, t1 = g_pose_hist[1].t;
++    float y0 = g_pose_hist[0].yaw, y1 = g_pose_hist[1].yaw;
++    float p0 = g_pose_hist[0].pitch, p1 = g_pose_hist[1].pitch;
++    pthread_mutex_unlock(&g_pose_mu);
++    if (n < 1) return 0;
++    float yaw = y1, pitch = p1;
++    if (n == 2) {
++        yaw = ep_predict_angle(y0, t0, y1, t1, t_light, PREDICT_MAX_US, 1);
++        pitch = ep_predict_angle(p0, t0, p1, t1, t_light, PREDICT_MAX_US, 0);
++    }
++    ep_window_offset(pic_w, pic_h, win_w, win_h, v.yaw_deg, v.pitch_deg, v.px_per_deg_x,
++                     v.px_per_deg_y, yaw, pitch, 1, x, y);
++    return 1;
++}
++
+ static void *pose_thread(void *arg) {
+     (void)arg;
+     uint64_t last_tick = 0;
+@@ -537,6 +610,14 @@ static int g_showing_video;
+ 
+ static void show_waiting(void) {
+     if (!opt_video) return;
++    if (g_gui_hidden && opt_hw_tune.win_align) {
++        /* -X: the decoder has to open at the PC's larger picture size and can't
++         * be reopened in-process, so no pre-encoded 1920x1080 waiting screen */
++        static int said;
++        if (!said++) vlog("-X: no waiting screen (the decoder opens at the PC's picture size)");
++        g_showing_video = 0;
++        return;
++    }
+     if (g_gui_hidden) {
+         const unsigned char *d = opt_back ? waiting_h264_back1 : waiting_h264_back0;
+         unsigned len = opt_back ? waiting_h264_back1_len : waiting_h264_back0_len;
+@@ -609,7 +690,8 @@ static void serve_client(int fd) {
+     pthread_mutex_unlock(&g_q_mu);
+ 
+     uint16_t features = EP_FEAT_LATCH | EP_FEAT_PACING |
+-                        (opt_hw_tune.newest && opt_hw_tune.direct_vops ? EP_FEAT_NEWEST : 0);
++                        (opt_hw_tune.newest && opt_hw_tune.direct_vops ? EP_FEAT_NEWEST : 0) |
++                        (opt_hw_tune.win_align ? EP_FEAT_WINDOW : 0);
+     ep_info_t info = { EP_VERSION, (uint16_t)opt_fb_w, (uint16_t)opt_fb_h,
+                        (uint8_t)(opt_video ? (opt_hw ? 2 : 1) : 0), g_ht_flags, features };
+     __atomic_store_n(&g_latch_on, 0, __ATOMIC_RELAXED);
+@@ -650,6 +732,13 @@ static void serve_client(int fd) {
+             p = NULL;
+             break;
+         }
++        case EP_VIEW:
++            if (h.len >= sizeof(ep_view_t) && opt_hw_tune.win_align) {
++                ep_view_t vw;
++                memcpy(&vw, p, sizeof(vw));
++                view_put(&vw);
++            }
++            break;
+         case EP_STREAM:
+             if (h.len >= sizeof(ep_stream_t)) {
+                 pthread_mutex_lock(&g_q_mu);
+@@ -763,6 +852,13 @@ static void usage(const char *a0) {
+         "              0 = no prediction: push when the display took the previous frame (a frame\n"
+         "              then waits one refresh more when the PC sends at the panel rate).\n"
+         "              Single VOP only. Tune MARGIN with the EP_LATCH push->latch numbers\n"
++        "  -X STEP     EXPERIMENTAL scan-out window steering (needs -W): the PC sends a picture\n"
++        "              larger than -s with EP_VIEW tags; each refresh shows a -s sized window of\n"
++        "              it placed by the head pose predicted for mid-panel. STEP = horizontal\n"
++        "              step in pixels the display accepts for the window start (e.g. 16).\n"
++        "              No waiting screen with -X (the decoder opens at the PC's size)\n"
++        "  -Y          EXPERIMENTAL with -X: re-push the current picture with a newer window on\n"
++        "              refreshes that get no new frame (one decoder buffer pushed again)\n"
+         "  -R N        nice -N (1..10) for the receive, decode and -W display threads\n"
+         "              (normal scheduler class, capped at -10; default off)\n"
+         "  -Q VFP      EXPERIMENTAL: display qsync (variable refresh), max front porch VFP lines\n"
+@@ -809,7 +905,7 @@ static int take_over(void) {
+ 
+ int main(int argc, char **argv) {
+     int o;
+-    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:W:P:R:l:Zh")) != -1) {
++    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:W:P:R:X:Yl:Zh")) != -1) {
+         switch (o) {
+         case 'p': opt_port = atoi(optarg); break;
+         case 'A': opt_any_addr = 1; break;
+@@ -834,6 +930,11 @@ int main(int argc, char **argv) {
+             break;
+         case 'T': opt_gui_transparent = 0; break;
+         case 'M': setenv("EYEPIECE_METRICS", "1", 1); break;   /* display timing metrics */
++        case 'X':                                               /* scan-out window steering */
++            opt_win_step = atoi(optarg);
++            if (opt_win_step < 1 || opt_win_step > 256) { usage(argv[0]); return 2; }
++            break;
++        case 'Y': opt_win_repush = 1; break;                    /* re-push with a newer window */
+         case 'R':                                               /* nice for the frame path */
+             opt_nice = atoi(optarg);
+             if (opt_nice < 1 || opt_nice > 10) { usage(argv[0]); return 2; }   /* see ep_thread_boost */
+@@ -867,6 +968,19 @@ int main(int argc, char **argv) {
+     }
+     if (opt_null_dec) opt_hw = 0;
+     opt_hw_tune.direct_vops = opt_hw ? opt_direct : 0;
++    if (opt_win_step) {
++        /* -X needs the zero-copy display path with -W on one VOP */
++        if (!opt_hw_tune.direct_vops || !opt_hw_tune.newest || (opt_hw_tune.direct_vops & (opt_hw_tune.direct_vops - 1))) {
++            fprintf(stderr, "-X needs -W and -O plane on a single VOP (the default); -X ignored\n");
++        } else {
++            opt_hw_tune.win_w = opt_fb_w; opt_hw_tune.win_h = opt_fb_h;
++            opt_hw_tune.win_align = opt_win_step;
++            opt_hw_tune.win_repush = opt_win_repush;
++            opt_hw_tune.win_cb = window_cb;
++        }
++    } else if (opt_win_repush) {
++        fprintf(stderr, "-Y needs -X; -Y ignored\n");
++    }
+     if (take_over() < 0) {
+         fprintf(stderr, "another bridge did not exit; giving up\n");
+         _exit(1);
+diff --git a/mods/eyepiece/bridge/hwdec.c b/mods/eyepiece/bridge/hwdec.c
+index 5e39d43..0229897 100644
+--- a/mods/eyepiece/bridge/hwdec.c
++++ b/mods/eyepiece/bridge/hwdec.c
+@@ -21,6 +21,7 @@
+ #include <time.h>
+ #include <unistd.h>
+ #include "bridge.h"
++#include "vdec_frame.h"
+ 
+ /* ---- descriptors (sizes/offsets from test_vdec_allocate_buffer) -------- */
+ #define STRM_DESC_SZ   0x1c8
+@@ -30,25 +31,8 @@
+ #define STRM_LEN       0x40   /* u32 bytes of bitstream                     */
+ #define STRM_PTS       0x1c0  /* u64                                        */
+ 
+-#define FRM_DESC_SZ    0x330
+-#define FRM_MEM        0x20
+-#define FRM_FMT        0x28   /* 2 = DUSS_PIXFMT_YUV8_SP420_YUV (NV12)      */
+-#define FRM_PTS        0x30   /* u64 output ts                              */
+-#define FRM_W          0x38
+-#define FRM_H          0x3c
+-#define FRM_STRIDE     0x40
+-#define FRM_VALID_A    0x50   /* both 0 → empty buffer being handed back    */
+-#define FRM_LUMA_H     0x4c
+-#define FRM_UV_STRIDE  0x5c
+-#define FRM_UV_OFF     0x60
+-#define FRM_VALID_B    0x6c
+-#define FRM_UV_H       0x68
+-#define FRM_PLANES     0xb0
+-#define PIXFMT_NV12    2
++/* frame descriptor: vdec_frame.h */
+ 
+-#define U32(p, o) (*(uint32_t *)((uint8_t *)(p) + (o)))
+-#define U64(p, o) (*(uint64_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+ 
+ typedef struct { const char *name; void *attach, *detach, *rsv; } hal_dev_t;
+ 
+@@ -313,7 +297,7 @@ hwdec_t *hwdec_open(int codec, int w, int h, int nframes, int sync_dir,
+         }
+         U32(f, FRM_FMT) = PIXFMT_NV12;
+         U32(f, FRM_W) = (uint32_t)w; U32(f, FRM_H) = (uint32_t)h;
+-        U32(f, FRM_STRIDE) = (uint32_t)d->stride; U32(f, 0x44) = 0;
++        U32(f, FRM_STRIDE) = (uint32_t)d->stride; U32(f, FRM_LUMA_OFF) = 0;
+         U32(f, FRM_LUMA_H) = (uint32_t)h;
+         U32(f, FRM_UV_STRIDE) = (uint32_t)d->stride;
+         U32(f, FRM_UV_OFF) = (uint32_t)(h * d->stride);
+@@ -332,9 +316,20 @@ hwdec_t *hwdec_open(int codec, int w, int h, int nframes, int sync_dir,
+     r = hal.device_start(d->vdec, &sc);
+     if (r != 0) { vlog("hwdec: vdec0 start: %d", r); return NULL; }
+     if (tune && tune->direct_vops) {
+-        d->disp = dispout_open(tune->direct_vops, w, h, disp_release, d);
++        /* -X: the panel shows a win_w x win_h window of a larger picture */
++        int win = tune->win_align && tune->win_w > 0 && tune->win_h > 0 &&
++                  w >= tune->win_w && h >= tune->win_h && (w > tune->win_w || h > tune->win_h);
++        d->disp = dispout_open(tune->direct_vops, win ? tune->win_w : w, win ? tune->win_h : h, disp_release, d);
+         if (!d->disp) vlog("hwdec: direct scan-out unavailable → converting into fb_shared");
+-        else if (tune->newest) d->newest = dispout_set_newest(d->disp, tune->newest_margin_us, hw_pushed, d) == 0;
++        else {
++            if (tune->newest) d->newest = dispout_set_newest(d->disp, tune->newest_margin_us, hw_pushed, d) == 0;
++            if (tune->win_align && !win)
++                vlog("hwdec: -X: the %dx%d stream is not larger than the %dx%d window; no steering",
++                     w, h, tune->win_w, tune->win_h);
++            else if (win)
++                dispout_set_window(d->disp, tune->win_w, tune->win_h, tune->win_align, tune->win_repush,
++                                   tune->win_cb, tune->win_user);
++        }
+     }
+     for (int i = 0; i < d->nframe; i++)
+         if ((r = give_frame(d, d->frame[i])) != 0) { vlog("hwdec: give frame %d: %d", i, r); return NULL; }
+diff --git a/mods/eyepiece/bridge/pacing.h b/mods/eyepiece/bridge/pacing.h
+index c7b04b5..493210c 100644
+--- a/mods/eyepiece/bridge/pacing.h
++++ b/mods/eyepiece/bridge/pacing.h
+@@ -62,11 +62,16 @@ static inline void ep_window_offset(int pic_w, int pic_h, int win_w, int win_h,
+                                     float vyaw, float vpitch, float ppd_x, float ppd_y,
+                                     float yaw, float pitch, int align_x, int *x, int *y) {
+     float dyaw = yaw - vyaw;
++    if (dyaw != dyaw || dyaw > 1e6f || dyaw < -1e6f) dyaw = 0.f;   /* the loops below must end */
+     while (dyaw > 180.f) dyaw -= 360.f;
+     while (dyaw < -180.f) dyaw += 360.f;
+     float fx = (pic_w - win_w) / 2.0f + dyaw * ppd_x;
+     float fy = (pic_h - win_h) / 2.0f - (pitch - vpitch) * ppd_y;
++    if (fx != fx) fx = (pic_w - win_w) / 2.0f;        /* NaN (bad tag): centre */
++    if (fy != fy) fy = (pic_h - win_h) / 2.0f;
+     int maxx = pic_w - win_w, maxy = pic_h - win_h;
++    if (maxx < 0) maxx = 0;
++    if (maxy < 0) maxy = 0;
+     int ix = fx <= 0.f ? 0 : fx >= (float)maxx ? maxx : (int)(fx + 0.5f);
+     int iy = fy <= 0.f ? 0 : fy >= (float)maxy ? maxy : (int)(fy + 0.5f);
+     if (align_x < 1) align_x = 1;
+@@ -84,11 +89,13 @@ static inline float ep_predict_angle(float a0, uint64_t t0, float a1, uint64_t t
+                                      uint64_t t_at, uint32_t max_us, int wraps) {
+     if (t1 <= t0 || t_at <= t1) return a1;
+     float d = a1 - a0;
++    if (d != d || d > 1e6f || d < -1e6f) return a1;
+     if (wraps) { while (d > 180.f) d -= 360.f; while (d < -180.f) d += 360.f; }
+     uint64_t ahead = t_at - t1;
+     if (ahead > max_us) ahead = max_us;
+     float v = d / (float)(t1 - t0);                    /* degrees per µs */
+     float a = a1 + v * (float)ahead;
++    if (a != a || a > 1e6f || a < -1e6f) return a1;
+     if (wraps) { while (a > 180.f) a -= 360.f; while (a < -180.f) a += 360.f; }
+     return a;
+ }
+diff --git a/mods/eyepiece/bridge/proto.h b/mods/eyepiece/bridge/proto.h
+index 99ac8e9..29b6a01 100644
+--- a/mods/eyepiece/bridge/proto.h
++++ b/mods/eyepiece/bridge/proto.h
+@@ -112,8 +112,9 @@ typedef struct __attribute__((packed)) {
+     uint64_t t_latch_us;   /* goggles clock: the display took it (seen as the pop of the
+                               frame before it, so the first frame of a run has no entry)  */
+     uint32_t seq;          /* push sequence number (gaps = frames the display never showed) */
+-    uint32_t rsv;
++    uint32_t flags;        /* EP_LATCH_REPUSH                                              */
+ } ep_latch_t;
++#define EP_LATCH_REPUSH 0x1   /* -Y: the same picture again, with a newer scan-out window */
+ 
+ typedef struct __attribute__((packed)) {
+     uint32_t consumed;     /* EP_VIDEO AUs of this connection no longer queued on the
+diff --git a/mods/eyepiece/bridge/vdec_frame.h b/mods/eyepiece/bridge/vdec_frame.h
+new file mode 100644
+index 0000000..cc6e195
+--- /dev/null
++++ b/mods/eyepiece/bridge/vdec_frame.h
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++/*
++ * vdec_frame.h — the duss_frame_buffer descriptor the VC8000D writes and the
++ * display's VIDEO0 plane reads (sizes/offsets from test_vdec_allocate_buffer;
++ * shared by hwdec.c and dispout.c).
++ *
++ * The descriptor carries one table entry per plane, 0x1c bytes apart:
++ *   plane 0 (Y):  stride 0x40, offset 0x44, height 0x4c, size 0x50
++ *   plane 1 (UV): stride 0x5c, offset 0x60, height 0x68, size 0x6c
++ * 0x60 is the UV offset (h * stride), so 0x44 is taken to be the luma offset
++ * (hwdec sets it to 0). dispout -X relies on that; check it on the device.
++ */
++#ifndef EYEPIECE_VDEC_FRAME_H
++#define EYEPIECE_VDEC_FRAME_H
++
++#define FRM_DESC_SZ    0x330
++#define FRM_MEM        0x20
++#define FRM_FMT        0x28   /* 2 = DUSS_PIXFMT_YUV8_SP420_YUV (NV12)      */
++#define FRM_PTS        0x30   /* u64 output ts                              */
++#define FRM_W          0x38
++#define FRM_H          0x3c
++#define FRM_STRIDE     0x40
++#define FRM_LUMA_OFF   0x44   /* see above: 0 from the decoder              */
++#define FRM_LUMA_H     0x4c
++#define FRM_VALID_A    0x50   /* both 0 → empty buffer being handed back    */
++#define FRM_UV_STRIDE  0x5c
++#define FRM_UV_OFF     0x60
++#define FRM_UV_H       0x68
++#define FRM_VALID_B    0x6c
++#define FRM_PLANES     0xb0
++#define PIXFMT_NV12    2
++
++#define U32(p, o) (*(uint32_t *)((uint8_t *)(p) + (o)))
++#define U64(p, o) (*(uint64_t *)((uint8_t *)(p) + (o)))
++#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
++
++#endif
