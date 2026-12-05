@@ -156,6 +156,23 @@ def find_ffmpeg(explicit=None):
     raise SystemExit('ffmpeg not found; set SHRAMKO_FFMPEG')
 
 
+def encoder_words(encoder, preset=''):
+    """The encoder's speed/latency words `_encoder_args` really passes for the plan's `preset` (u161-quality M1, lead
+    29: the window shows these, never the plan's raw words). h264_nvenc 'PRESET TUNE' ('' -> 'p1 ull', 'p4' ->
+    'p4 ull'), h264_qsv 'PRESET low_delay_brc' ('' -> 'veryfast low_delay_brc'), h264_amf 'ultralowlatency speed'
+    (usage, quality), libx264 'ultrafast zerolatency'; '' for an encoder without such words."""
+    words = str(preset or '').split()
+    if encoder == 'h264_nvenc':
+        return '%s %s' % (words[0] if words else 'p1', words[1] if len(words) > 1 else 'ull')
+    if encoder == 'h264_qsv':
+        return '%s low_delay_brc' % next((w for w in words if w != 'low_delay_brc'), 'veryfast')
+    if encoder == 'h264_amf':
+        return 'ultralowlatency speed'
+    if encoder == 'libx264':
+        return 'ultrafast zerolatency'
+    return ''
+
+
 def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0):
     """Encoder settings the goggles' hardware decoder accepts.
 
@@ -172,20 +189,18 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
     period = fps * keyframe_s
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv)]
     gop = ['-g', str(period), '-force_key_frames', 'expr:not(mod(n,%d))' % period]
-    words = str(preset or '').split()
+    words = encoder_words(encoder, preset).split()      # M1: the one source of these words (the window shows them)
     if encoder == 'h264_nvenc':
-        nv_preset = words[0] if words else 'p1'
-        nv_tune = words[1] if len(words) > 1 else 'ull'
+        nv_preset, nv_tune = words
         return (['-c:v', 'h264_nvenc', '-preset', nv_preset, '-tune', nv_tune, '-rc', 'cbr', '-zerolatency', '1',
                  '-delay', '0', '-profile:v', 'high', '-level:v', '5.1'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced-idr', '1', '-aud', '1'] + gop)
     if encoder == 'h264_amf':
-        return (['-c:v', 'h264_amf', '-usage', 'ultralowlatency', '-quality', 'speed', '-rc', 'cbr',
+        return (['-c:v', 'h264_amf', '-usage', words[0], '-quality', words[1], '-rc', 'cbr',
                  '-latency', '1', '-profile:v', 'high', '-level', '5.1'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-header_spacing', str(period)] + gop)
     if encoder == 'h264_qsv':
-        qsv_preset = next((w for w in words if w != 'low_delay_brc'), 'veryfast')
-        return (['-c:v', 'h264_qsv', '-preset', qsv_preset, '-async_depth', '1', '-look_ahead', '0',
+        return (['-c:v', 'h264_qsv', '-preset', words[0], '-async_depth', '1', '-look_ahead', '0',
                  '-low_delay_brc', '1', '-profile:v', 'high'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-idr_interval', '0'] + gop)
     if encoder == 'h264_vaapi':
@@ -216,7 +231,7 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
         # tags: the hardware branches send none either (the grab is converted with swscale defaults).
         x264 = ('aud=1:keyint=%d:min-keyint=%d:scenecut=0:ref=1:bframes=0:nal-hrd=cbr:force-cfr=1:'
                 'repeat-headers=1:threads=%d:8x8dct=1' % (period, period, max(1, int(x264_threads))))
-        return (['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',
+        return (['-c:v', 'libx264', '-preset', words[0], '-tune', words[1], '-pix_fmt', 'yuv420p',
                  '-profile:v', 'high', '-level:v', '5.1'] + rate + ['-x264-params', x264] + gop)
     raise ValueError('unknown encoder %r' % encoder)
 
@@ -1245,7 +1260,11 @@ class FreshQueue:
         self.idr_wait_since = None
         self.puts = 0                   # pictures put so far
         self.idr_wait_puts = 0          # self.puts when the current IDR wait began
-        self.dropped = 0
+        self.dropped = 0                # late pictures and the ones after them up to the next keyframe
+        # u161: pictures a pause (idle dim, health) held back, up to the first keyframe after it. Not late: the
+        # stats line's `late-dropped` climbing ~fps a second in a dim read as a frozen sender (#159 live D1)
+        self.held = 0
+        self.wait_held = False          # the current IDR wait was started by a pause
         self.last_put = clock()
 
     def put(self, item, key, t=None):
@@ -1276,21 +1295,26 @@ class FreshQueue:
             # there is and it restores the reference chain
             late = age > self.limit + 1e-9 and not (key and newer == 0)
             if late or (self.need_idr and not key):
-                self.dropped += 1
+                if self.need_idr and self.wait_held:
+                    self.held += 1
+                else:
+                    self.dropped += 1
                 if not self.need_idr:
                     self.need_idr, self.idr_wait_since, self.idr_wait_puts = True, now, self.puts
                 continue
             if key:
-                self.need_idr, self.idr_wait_since = False, None
+                self.need_idr, self.idr_wait_since, self.wait_held = False, None, False
             return item, key
         return None
 
-    def wait_for_key(self, now):
+    def wait_for_key(self, now, held=False):
         """Any thread: drop everything up to the next keyframe. One step under the lock, time first (review B r1
-        R3: the reader thread's two-store assignment let the session read need_idr=True with no time)."""
+        R3: the reader thread's two-store assignment let the session read need_idr=True with no time).
+        held=True: a pause asks it; the pictures it drops count as `held`, not as late (u161)."""
         with self.cond:
             self.idr_wait_since = now
             self.idr_wait_puts = self.puts
+            self.wait_held = held
             self.need_idr = True
 
     def need_restart(self, now):
@@ -2172,7 +2196,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             if heat or idled:
                 # no video while paused; the dark frame goes out once a second
                 stats['paused'], stats['pause_reason'] = True, ('health' if heat else 'idle')
-                fq.wait_for_key(time.monotonic())
+                fq.wait_for_key(time.monotonic(), held=True)
                 item = None if item is not FreshQueue.END else item
                 au = pause_au if heat else (idle_au or pause_au)
                 if au and time.monotonic() - last_pause_send >= 1.0:
@@ -2279,6 +2303,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 stats['keys'] += key
                 stats['bytes'] += len(au)
             stats['stale_dropped'] = fq.dropped
+            stats['pause_held'] = fq.held
             now = time.monotonic()
             if not confirmed and stats['shown'] >= 30:
                 confirmed = True

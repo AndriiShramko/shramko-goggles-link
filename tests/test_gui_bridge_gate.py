@@ -81,7 +81,9 @@ def test_no_risk_box_nothing_called(ack):
     api._pnp = lambda: called.append('pnp') or []
     assert api.start_bridge(ack)['error']['code'] == 'risk_not_accepted'
     assert api.n3_report(ack)['error']['code'] == 'risk_not_accepted'
-    assert session.calls == [] and called == []
+    # u161-ux S1: start_bridge reads the USB list once (read-only) to see whether the goggles need the box (an
+    # Integra does not); an empty list = unknown goggles = the box is needed; nothing is started either way
+    assert session.calls == [] and called in ([], ['pnp'])
 
 
 def test_one_device_options_are_exactly_the_flag():
@@ -115,7 +117,9 @@ def test_the_chosen_row_wins_and_two_candidates_need_a_choice(monkeypatch):
     api, session = make_api(two_devices())
     api.select(G3_BUS)                       # the launcher sends a Goggles 3 to its own 1.3.1 path, as on the console
     api.start_bridge(True)
-    assert session.calls == [('bridge', ['--experimental-bridge', '--goggles', G3_BUS])]
+    # u161-ux C1: no bridge row chosen (the box was ticked): the consent goes along; the launcher sends a Goggles 3
+    # to its own path, where the consent means nothing
+    assert session.calls == [('bridge', ['--experimental-bridge', '--goggles', G3_BUS, '--goggles2-consent'])]
     nodes = integra_nodes('6&AA&0&1', 'e3t-AAAA', 'd4') + integra_nodes('6&BB&0&2', 'e3t-BBBB', 'e5')
     api2, s2 = make_api(nodes)
     assert api2.start_bridge(True)['error']['code'] == 'choose' and s2.calls == []
@@ -132,7 +136,8 @@ def test_usb_list_failure_leaves_the_choice_to_the_launcher():
     api, session = make_api(None)
     api._pnp = broken
     api.start_bridge(True)
-    assert session.calls == [('bridge', ['--experimental-bridge'])]   # bridge.wait_for_device's one-device rule
+    # bridge.wait_for_device's one-device rule; u161-ux C1: goggles the list cannot name, ticked box = consent
+    assert session.calls == [('bridge', ['--experimental-bridge', '--goggles2-consent'])]
 
 
 def test_the_launchers_refusal_reaches_the_window_unchanged():

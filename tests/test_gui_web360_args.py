@@ -162,7 +162,9 @@ def test_no_combination_the_console_refuses_comes_out_of_the_window(monkeypatch)
     for kind_names in names:
         assert not ('--web360' in kind_names and '--play360' in kind_names)
         assert not (sl.BRIDGE_FLAG in kind_names and kind_names & set(sl.NOT_WITH_BRIDGE))
-    assert [k for k, _ in session.calls] == ['web360', 'web360', 'play360', 'bridge']
+    # u161-ux S1: the 360 site on the Integra (no head tracking) starts the bridge picture, never the web360 session;
+    # review 27 M2: the own video on the Integra is refused (no play360 session)
+    assert [k for k, _ in session.calls] == ['bridge', 'bridge', 'bridge']
     # and the console still refuses them, so even a list built elsewhere never reaches the goggles
     import eyepiece_pc
     with pytest.raises(SystemExit):

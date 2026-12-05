@@ -100,7 +100,8 @@ def test_send_ends_in_one_sentence_and_the_fallback_only_after_a_failed_send():
     done = [n for n in root.iter() if n.attrs.get('data-stage') == 'done']
     assert len(done) == 1
     assert [n.attrs.get('id') for n in done[0].iter() if n.tag == 'b'] == ['rp-donetext']
-    assert [n.attrs.get('id') for n in done[0].iter() if n.tag == 'button'] == ['rp-again']
+    # u161-ux S2 item 9.3: Build it with us (the problem line in the prompt), then Build a new report
+    assert [n.attrs.get('id') for n in done[0].iter() if n.tag == 'button'] == ['rp-build-us', 'rp-again']
     fb = _by_id(root, 'rp-fallback')
     assert 'hidden' in fb.attrs and _stage_of(fb) == {'built'}
     assert sorted(n.attrs.get('id') for n in fb.iter() if n.tag == 'button') == ['rp-copy', 'rp-issue']
@@ -130,8 +131,9 @@ def test_the_offer_banner_shows_only_after_an_offer_event():
 def test_build_and_send_go_through_the_shared_progress():
     root = _root()
     js = scripts(REPORT)
-    assert "ggl.act(btn, () => open(t), {progress: $('rp-bprog'), text: 'Building the report'})" in js
-    assert "ggl.act(e.currentTarget, send, {progress: $('rp-sprog'), text: 'Sending the report'})" in js
+    # u161-i18n: the texts are keyed
+    assert "ggl.act(btn, () => open(t), {progress: $('rp-bprog'), text: ggl.t('report.building_the_report')})" in js
+    assert "ggl.act(e.currentTarget, send, {progress: $('rp-sprog'), text: ggl.t('report.sending_the_report')})" in js
     for ident in ('rp-bprog', 'rp-sprog'):
         n = _by_id(root, ident)
         assert 'hidden' in n.attrs and not n.children and not ''.join(n.data).strip(), ident

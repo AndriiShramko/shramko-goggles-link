@@ -90,7 +90,8 @@ def answering(text):
 
 
 def make_factory(up):
-    return bridge.transport_factory(up, 'e3t', 'Port_#0003.Hub_#0002', None, pnp=lambda: [dev()])
+    return bridge.transport_factory(up, 'e3t', 'Port_#0003.Hub_#0002', None, pnp=lambda: [dev()],
+                                    goggles2_consent=True)      # 1.6.1 C1: these ZV900 replies stand for a consented run
 
 
 def writes(links):
@@ -297,7 +298,8 @@ def test_simulator_answers_identity_cold(monkeypatch):
     import simulate_goggles2 as sim
     monkeypatch.setattr(bridge, 'PROBE_READ_MS', 1)
     g = sim.FakeGoggles(sim_up())
-    factory = bridge.transport_factory(g.up, '', '', None, pnp=lambda: [{}], open_inner=lambda dll: g.open())
+    factory = bridge.transport_factory(g.up, '', '', None, pnp=lambda: [{}], open_inner=lambda dll: g.open(),
+                                       goggles2_consent=True)
     t = factory('x.dll')
     t.write(bridge.build_packet('heartbeat', 2))
     assert t.stage == 2 and g.got == {bridge.IDENTITY: 1, bridge.HEARTBEAT: 1}
@@ -310,7 +312,7 @@ def test_simulator_without_cold_identity_stops_after_the_cap(monkeypatch):
     g = sim.FakeGoggles(sim_up(), cold_identity=False)
     links = []
     factory = bridge.transport_factory(g.up, '', '', None, pnp=lambda: [{}],
-                                       open_inner=lambda dll: links.append(g.open()) or links[-1])
+                                       open_inner=lambda dll: links.append(g.open()) or links[-1], goggles2_consent=True)
     for _ in range(bridge.PROBE_ATTEMPTS - 1):
         with pytest.raises(FakeUsbError):
             factory('x.dll')
@@ -333,7 +335,8 @@ def test_simulator_zv902_gets_one_packet(monkeypatch):
     import simulate_goggles2 as sim
     monkeypatch.setattr(bridge, 'PROBE_READ_MS', 1)
     g = sim.FakeGoggles(sim_up(), identity='E3T ZV902 AC SIM')
-    factory = bridge.transport_factory(g.up, '', '', None, pnp=lambda: [{}], open_inner=lambda dll: g.open())
+    factory = bridge.transport_factory(g.up, '', '', None, pnp=lambda: [{}], open_inner=lambda dll: g.open(),
+                                       goggles2_consent=True)
     with pytest.raises(bridge.IdentityRefused):
         factory('x.dll')
     assert g.got == {bridge.IDENTITY: 1}

@@ -28,19 +28,35 @@ import threading
 import time
 import traceback
 
+from gui import i18n
 from gui import jsapi as js
+
+try:            # gui/texts.py comes with lane u161-ux (train 1.6.1); this branch alone does not have it yet
+    from gui import texts
+except ImportError:  # pragma: no cover - the same words as u161-ux's gui/texts.py (8aa890c) until that merge
+    class texts:  # noqa: N801 - stands in for the module, same names
+        CONSENT_CODE = 'goggles2_needs_consent'
+        SWITCH_ON_HINT = 'Switch the goggles on (screen lit). The program goes on by itself once they answer.'
+        AT_THE_MOMENT = (
+            ('The goggles are connected but not answering yet', SWITCH_ON_HINT),   # Goggles 3
+            ('Control handshake timed out', SWITCH_ON_HINT),                      # Integra / Goggles 2, engine
+        )
 
 JOIN_S = 25.0                 # stop_receiver takes 5-11 s (orchestrator/deadman.py); the join never waits longer
 START_WAIT_S = 15.0           # run_session waits this long for the launcher's own checks (refused vs started)
 REQUEST_BUDGET_S = 2.7        # = deadman.EXIT_BUDGET_S - 0.3: the dead-man request is given as long as there
 REQUEST_TIMEOUT_S = 2.5       # = deadman.REQUEST_TIMEOUT_S: the one adb command
 
+PROBLEM_TEXT = 'The session stopped with a problem.'
+NOT_STARTED_TEXT = 'Nothing was started.'
 BUSY_TEXT = 'A session is already running. Stop it first.'
 STOPPING_BUSY_TEXT = 'The previous session is still stopping. Wait a moment and start again.'
 STARTING_TEXT = 'Starting...'
 STOPPING_TEXT = 'Stopping: the goggles go back to their own state...'
 STOPPED_TEXT = 'Stopped. The goggles are back to their own state.'
 NOTHING_RUNS = 'Nothing is running.'
+# review 28 R1-1: the answer's `text` is shown (translated); code decides on this code, never on the text
+NOTHING_RUNS_CODE = 'nothing_runs'
 STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their own state by themselves within '
                   'about 20 s; switch them off and on if the picture stays.')
 ENDED_TEXT = 'The session ended.'
@@ -63,6 +79,7 @@ STEPS = {                     # step_id: (state, step_n, steps_total, plain word
     'install': ('waiting', 3, 5, 'Installing the receiver in the goggles'),
     'picture': ('waiting', 4, 5, 'Starting the picture'),
     'confirmed': ('picture', 5, 5, 'Picture confirmed'),
+    'switch_on': ('waiting', 1, 5, 'Waiting for the goggles to answer'),    # texts.AT_THE_MOMENT (u161-ux item 4)
     'request': ('stopping', 1, 3, 'Asking the goggles to stop'),
     'receiver': ('stopping', 2, 3, 'Stopping the receiver'),
     'selinux': ('stopping', 3, 3, 'Returning the goggles to their own state'),
@@ -74,7 +91,9 @@ FIRST_START_HINT = 'The first start can take up to ~40 s.'
 STOP_HINT = 'If this takes long, the goggles return to their own state by themselves within about 20 s.'
 STEP_HINT = {'looking': 'Switch the goggles on and connect them to this PC with a USB cable.',
              'service': FIRST_START_HINT, 'install': FIRST_START_HINT, 'picture': FIRST_START_HINT,
-             'request': STOP_HINT, 'receiver': STOP_HINT, 'selinux': STOP_HINT}
+             'request': STOP_HINT, 'receiver': STOP_HINT, 'selinux': STOP_HINT, 'switch_on': texts.SWITCH_ON_HINT}
+# what to do now (the "at the moment" hint), not a "taking long" line: shown after 1 s, not the block's default 20 s
+STEP_USUAL_S = {'switch_on': 1}
 # The launcher's own milestone lines (say() / log_only(), leading spaces stripped) that begin a step. The other
 # steps come from the hooks: looking = instance guard, service = stream_rounds begins (reach_service_mode),
 # confirmed = on_picture, request / receiver = the window's stop (S1 steps 1 and 2).
@@ -91,18 +110,32 @@ LINE_STEPS = (
 # confirmed, the window's stop steps request / receiver), so the stop logic above is shared.
 BRIDGE_KIND = 'bridge'
 BRIDGE_WAIT_HINT = 'On the goggles open More > DJI Virtual Flight and keep that screen.'
+# Train 1.6.1 (lane u161-f1, owner 05.12: "the window acted as if it works, the goggles kept the DJI Virtual Flight
+# screen"): the bridge only knows that it SENDS; no packet of the goggles says "displayed". So no 'confirmed' step and
+# never PICTURE_TEXT on this path: 'sending' (state 'picture', so Stop works) with BRIDGE_SENDING_TEXT, and after
+# BRIDGE_CHECK_S the same step with BRIDGE_CHECK_HINT added ('sending_check'); nothing can take that hint back.
+BRIDGE_SENDING_TEXT = 'Sending the picture to the goggles…'
+BRIDGE_CHECK_HINT = 'If the goggles still show the Virtual Flight screen, press Stop and Start again.'
+BRIDGE_CHECK_S = 5.0
 BRIDGE_STEPS = {
     'starting': ('starting', 0, 3, 'Starting'),
+    'encoder_test': ('starting', 0, 3, 'Testing the video encoder on this PC'),   # stage C prewarm, before USB
     'looking': ('waiting', 1, 3, 'Waiting for DJI Virtual Flight on the goggles'),
     'usb': ('waiting', 1, 3, 'Waiting for the goggles on USB'),
     'answered': ('waiting', 2, 3, 'Starting the picture'),
-    'confirmed': ('picture', 3, 3, 'Picture confirmed'),
+    'sending': ('picture', 3, 3, 'Sending the picture to the goggles'),
+    'sending_check': ('picture', 3, 3, 'Sending the picture to the goggles'),
+    'switch_on': ('waiting', 1, 3, 'Waiting for the goggles to answer'),    # texts.AT_THE_MOMENT
     'request': ('stopping', 1, 2, 'Stopping the picture'),
     'receiver': ('stopping', 2, 2, 'Closing the link to the goggles'),
 }
-BRIDGE_STEP_HINT = {'looking': BRIDGE_WAIT_HINT, 'usb': STEP_HINT['looking']}
-BRIDGE_USUAL_S = {'looking': 1}   # what to do now, not a "taking long" line: shown after 1 s, not 20 s
+BRIDGE_STEP_TEXT = {'sending': BRIDGE_SENDING_TEXT, 'sending_check': BRIDGE_SENDING_TEXT + ' ' + BRIDGE_CHECK_HINT}
+BRIDGE_STEP_HINT = {'looking': BRIDGE_WAIT_HINT, 'usb': STEP_HINT['looking'], 'sending': BRIDGE_CHECK_HINT,
+                    'sending_check': BRIDGE_CHECK_HINT, 'switch_on': texts.SWITCH_ON_HINT}
+BRIDGE_USUAL_S = {'looking': 1,   # what to do now, not a "taking long" line: shown after 1 s, not 20 s
+                  'sending': int(BRIDGE_CHECK_S), 'sending_check': int(BRIDGE_CHECK_S), 'switch_on': 1}
 BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (leading spaces stripped)
+    ('Testing the video encoder on this PC', 'encoder_test'),   # bridge_goggles2.PREWARM_TEXT (stage C)
     ('Waiting for the goggles on USB', 'usb'),           # wait_for_device, Reporter.on_waiting before the 1st session
     ('Still waiting for the goggles on USB', 'usb'),
     ('The goggles left USB', 'usb'),                     # LOST_TEXT
@@ -111,14 +144,73 @@ BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (lea
     ('On the goggles, open More > DJI Virtual Flight', 'looking'),   # VIRTUAL_FLIGHT_HINT
     ('Still waiting for More > DJI Virtual Flight', 'looking'),
     ("[bridge] {'event': 'ready'", 'answered'),          # the identity answered E3T ZV900 / ZV901
-    ('The picture is back', 'confirmed'),
+    ('The picture is back', 'sending'),                  # sent again after a reconnect; not seen on the goggles
     ('Stopped. Nothing more is sent to the goggles', 'receiver'),   # STOP_TEXT (the run ended)
     ('Stopped after ', 'receiver'),                      # SECONDS_STOP_TEXT
 )
+# Train 1.6.1 lane u161-i18n 1c: the sentences the window SHOWS, each with its key in gui/ui/i18n/en.json (test (b) checks
+# them). Only the shown fields go through shown(); log lines, step ids and the text the launcher matches stay English.
+_KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT: 'starting', STOPPING_TEXT: 'stopping',
+          STOPPED_TEXT: 'stopped', NOTHING_RUNS: 'nothing_runs', STOP_LATE_TEXT: 'stop_late', ENDED_TEXT: 'ended',
+          CLOSING_TEXT: 'closing', EXIT_WAIT_TEXT: 'exit_wait', WAITING_TEXT: 'waiting', PICTURE_TEXT: 'picture',
+          FIRST_START_HINT: 'first_start', STOP_HINT: 'stop_hint', STEP_HINT['looking']: 'looking_hint',
+          BRIDGE_WAIT_HINT: 'bridge_wait', BRIDGE_SENDING_TEXT: 'sending', BRIDGE_CHECK_HINT: 'check',
+          BRIDGE_STEP_TEXT['sending_check']: 'sending_check', PROBLEM_TEXT: 'problem',
+          NOT_STARTED_TEXT: 'nothing_started'}
+for _pre, _tbl in (('step.g3.', STEPS), ('step.br.', BRIDGE_STEPS)):
+    for _sid, _row in _tbl.items():
+        _KNOWN.setdefault(_row[3], _pre + _sid)
+_KNOWN = {_k: 'py.stream.' + _v for _k, _v in _KNOWN.items()}
+
+
+_LANG = [0.0, 'en']        # [when read, language]: the language is looked up at most twice a second (disk), not per text
+LANG_TTL_S = 0.5
+
+
+def _language():
+    now = time.monotonic()
+    if now - _LANG[0] > LANG_TTL_S or _LANG[0] == 0.0:
+        _LANG[1], _LANG[0] = i18n.current(), now
+    return _LANG[1]
+
+
+def shown(text):
+    """A fixed sentence of this file in the window's language; any other text (launcher lines, errors) comes back
+    unchanged. Called only where the text leaves for the page, never on what the code matches."""
+    key = _KNOWN.get(text) if isinstance(text, str) else None
+    if key:
+        return i18n.tr(key, text, lang=_language())
+    return texts.localize(text) if hasattr(texts, 'localize') else text
+
+
+def shown_pair(text):
+    """{'text': the shown sentence} plus 'text_en': the English, only when the two differ. The page keeps text_en for
+    the report prefill (the report payload stays English: review 28 R1-7)."""
+    out = {'text': shown(text)}
+    if isinstance(text, str) and out['text'] != text:
+        out['text_en'] = text
+    return out
+
+
 BRIDGE_READY = 'READY: the first frame was sent to the goggles'     # bridge_goggles2.READY_TEXT
 BRIDGE_SENT = re.compile(r'\[bridge\] sent (\d+(?:\.\d+)?) fps\b')  # Reporter.on_stats, logged every 6th stats row
 BRIDGE_PLAN = re.compile(r': picture at (\d+) fps, \d+ Mbps, (\w+) \+ (\w+)\.')   # the plan line before the run
 TAP_BUF = 4096                # LineTap keeps at most this much of an unfinished line
+# u161-quality B1 item 2: the 'settings' event from the session's own run-log lines (never guessed numbers)
+TUNING_LINE = re.compile(r'Automatic tuning: (\w+) preset, (\d+) fps ([\d.]+) Mbit/s, first try (\w+) \(')  # autotune.plan
+STEP_LINE = re.compile(r'(autotune step-down|autotune step-up|picture of \d+ bytes over [^:;]*): (\d+) fps ([\d.]+) '
+                       r'Mbit/s -> (\d+) fps ([\d.]+) Mbit/s, restarting')            # eyepiece_pc session(): a plan step
+CAP_LINE = re.compile(r'picture of \d+ bytes over [^:;]*; bitrate ([\d.]+) -> ([\d.]+) Mbit/s, restarting')  # no plan
+STEP_WHY = {'autotune step-down': 'step_down', 'autotune step-up': 'step_up'}            # else 'idr_cap'
+BRIDGE_NUMBERS = re.compile(r': picture at (\d+) fps, (\d+) Mbps, (\w+) \+ (\w+)\.')   # BRIDGE_PLAN with its Mbps
+PREWARM_TEXTS = {   # = bridge_goggles2.PREWARM_FALLBACK_TEXT, PREWARM_SLOW_TEXT (tests check they are equal)
+    'bridge_fallback': 'The encoder could not run at %d fps, %d Mbps on this PC; using %d fps, %d Mbps.',
+    'bridge_slow': 'The encoder test at %d fps, %d Mbps did not finish in time on this PC; using %d fps, %d Mbps.'}
+PREWARM_LINES = {why: re.compile(re.escape(t).replace('%d', r'(\d+)')) for why, t in PREWARM_TEXTS.items()}
+# m4 (review 29): the sender's chain line (eyepiece_pc._stream_one): the capture and whether the picture stays on the
+# screen's GPU ('gpu') or is copied to the encoder ('copy')
+CHAIN_LINE = re.compile(r"Streaming with .+ \((\w+)(, on the screen's GPU, no copy)?\), \d+ frames per second\.")
+SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset', 'capture', 'chain')
 
 STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
 POSE_EVERY_S = 0.2            # the 'pose' event: at most this often, only when the sender read a new head pose
@@ -167,17 +259,25 @@ def pose_payload(stats, now):
 class Events:
     """What the core reports from inside the session thread; turned into gui/jsapi.EVENTS pushes. Never raises."""
 
+    timer = staticmethod(threading.Timer)   # the bridge's BRIDGE_CHECK_S hint (tests put a fake here)
+
     def __init__(self, session, kind):
         self._s, self.kind = session, kind
         self.checked = threading.Event()   # the launcher's own checks passed (it reached the instance guard)
         self.step_id = self.since = None
         self._slock = threading.Lock()
+        self._gen = 0                # +1 per new step: a delayed check belongs to the step it was armed for
+        self._closed = False         # the session ended (Session._ended / _stop): no status of it reaches the window
+        self.end_code = None         # a code for the window on session_end / the end status (C1 consent refusal)
         bridge = kind == BRIDGE_KIND
         self._steps = BRIDGE_STEPS if bridge else STEPS
         self._hints = BRIDGE_STEP_HINT if bridge else STEP_HINT
-        self._usual = BRIDGE_USUAL_S if bridge else {}
+        self._usual = BRIDGE_USUAL_S if bridge else STEP_USUAL_S
         self._lines = BRIDGE_LINE_STEPS if bridge else LINE_STEPS
-        self._plan = None             # bridge: (capture, encoder, fps) from its plan line, for the 'picture' event
+        self._texts = BRIDGE_STEP_TEXT if bridge else {}
+        self._plan = None            # bridge: (capture, encoder, fps) from its plan line, for the 'picture' event
+        self._now = dict.fromkeys(SETTINGS_KEYS)   # u161-quality B1 item 2: the 'settings' event's numbers
+        self._change = None
 
     def _emit(self, name, payload):
         try:
@@ -189,29 +289,68 @@ class Events:
         """U4: one 'status' event for a new step (the same step again sends nothing; once the stop began, a start
         step never comes back). Old keys: state, kind, text (the state's sentence); new: step, step_id, step_n,
         steps_total, since."""
+        self._status(step_id)
+
+    def _status(self, step_id, armed=None, hint=None):
+        """status(); `armed` = the step generation a delayed check was armed for: it emits only while that very
+        step still runs (checked under the same lock as the session's end, so it never follows the end)."""
         if step_id not in self._steps:
             if not (self._steps is BRIDGE_STEPS and step_id == 'service'):
                 return                # e.g. a Goggles 3 line in a bridge session: it has no such step
             self._goggles3()          # R4: the launcher took the Goggles 3 path (bridge_path() False): its steps
         state, n, total, words = self._steps[step_id]
         with self._slock:
+            if self._closed:
+                return                # review 28 R1: the session ended; its last word (an error) stays
+            if armed is not None and (armed != self._gen or self.step_id != 'sending'
+                                      or getattr(self._s, '_events', self) is not self):
+                return                # another step, or another session's Events, came first
             if step_id == self.step_id or (self.step_id in STOP_STEPS and step_id not in STOP_STEPS):
                 return
+            if step_id == 'encoder_test' and self.step_id in self._steps:   # R3: after the USB wait it is part of
+                n = max(n, self._steps[self.step_id][1])                    # that wait: the number never goes back
+            self._gen += 1
+            gen = self._gen
             self.step_id, self.since = step_id, round(time.monotonic(), 3)
-            payload = {'state': state, 'kind': self.kind, 'text': STATE_TEXT[state], 'step': words,
+            payload = {'state': state, 'kind': self.kind, 'step': shown(words),
+                       **shown_pair(self._texts.get(step_id) or STATE_TEXT[state]),
                        'step_id': step_id, 'step_n': n, 'steps_total': total, 'since': self.since, 'now': self.since}
-            if step_id in self._hints:
-                payload['hint'] = self._hints[step_id]
+            if hint or step_id in self._hints:
+                payload['hint'] = shown(hint or self._hints[step_id])
             if step_id in self._usual:
                 payload['usual_s'] = self._usual[step_id]
             self._emit('status', payload)
+        if step_id == 'sending':
+            self._arm_check(gen)
+
+    def _arm_check(self, gen):
+        """BRIDGE_CHECK_S after 'sending': the same step with the Stop + Start hint, only if this session is still
+        live and still in the 'sending' step of generation `gen` (review 28 R1)."""
+        def check():
+            self._status('sending_check', armed=gen)
+        try:
+            t = self.timer(BRIDGE_CHECK_S, check)
+            t.daemon = True
+            t.start()
+        except Exception:  # noqa: BLE001 - the window never breaks the stream
+            pass
 
     def line(self, text):
         """A line of the session's run log (LineTap): a launcher milestone begins its step. Never raises."""
         try:
             s = str(text).strip()
+            if texts.CONSENT_CODE in s:
+                self.end_code = texts.CONSENT_CODE     # the bridge's refused row (C1): the end carries the code
+            try:                                       # u161-quality: numbers only, no step or text changes here;
+                self.settings_line(s)                  # B (review 29): its failure never skips the line's own step
+            except Exception:  # noqa: BLE001
+                pass
             if self._steps is BRIDGE_STEPS and self._bridge_line(s):
                 return
+            for part, hint in texts.AT_THE_MOMENT:      # anywhere in the line: the engine's row carries it inside
+                if part in s:
+                    self._status('switch_on', hint=hint)
+                    return
             for prefix, step_id in self._lines:
                 if s.startswith(prefix):
                     self.status(step_id)
@@ -219,12 +358,19 @@ class Events:
         except Exception:  # noqa: BLE001
             pass
 
+    def close(self):
+        """The session's end is about to be shown: from here no status of this session reaches the window."""
+        with self._slock:
+            self._closed = True
+
     def _goggles3(self):
-        self._steps, self._hints, self._usual, self._lines = STEPS, STEP_HINT, {}, LINE_STEPS
+        self._steps, self._hints, self._usual, self._lines, self._texts = (STEPS, STEP_HINT, STEP_USUAL_S,
+                                                                            LINE_STEPS, {})
 
     def _bridge_line(self, s):
         """The bridge's numbers and picture: its fps line -> 'stats' (send_fps), its plan line -> remembered for the
-        'picture' event, READY -> 'picture' + 'confirmed'. True when the line was one of these."""
+        'picture' event, READY -> 'picture' + 'sending' (never 'confirmed': the PC only knows that it sends). True
+        when the line was one of these."""
         m = BRIDGE_SENT.match(s)
         if m:
             self.stats(s, {'send_fps': float(m.group(1))})
@@ -232,18 +378,106 @@ class Events:
         m = BRIDGE_PLAN.search(s)
         if m:
             self._plan = (m.group(2), m.group(3), int(m.group(1)))
+            self.status('looking')    # R3: said after the encoder test, before the goggles: now the wait begins
             return True
         if s.startswith(BRIDGE_READY):
             capture, encoder, fps = self._plan or ('', '', 0)
             # R3: the bridge counts no shown frames: 'shown' None (Details shows a dash, not "0 frames shown")
             self._emit('picture', dict(picture_payload(capture, encoder, fps, {}), shown=None))
-            self.status('confirmed')
+            self.status('sending')
             return True
         return False
 
+    def _settings(self, change=False, **values):
+        self._now.update(values)
+        if change is not False:
+            self._change = change
+        payload = dict(self._now, path='bridge' if self._steps is BRIDGE_STEPS else 'receiver', change=self._change)
+        self._emit('settings', payload)
+
+    def settings_line(self, s):
+        """u161-quality B1 item 2: a run-log line that names the session's numbers -> one 'settings' event. The plan
+        line (a new round starts from it: the last change is cleared), a plan step or the 1 MiB picture cap (with
+        its reason), the bridge's plan line (with Mbps) and its encoder-test fallback, the sender's chain line. True
+        when it was one; never raises (B, review 29: False on a number it cannot read)."""
+        try:
+            return self._settings_line(s)
+        except Exception:  # noqa: BLE001
+            return False
+
+    def bridge_chip(self, opts):
+        """m4 (review 29): the Quality chip a bridge start passed (gui/home.bridge_flags in its options), '' = Auto
+        (none passed: the bridge's own numbers). Shown with the bridge's 'settings' event; never raises."""
+        try:
+            from gui.home import BRIDGE_CHIPS, bridge_flags
+            opts = [str(o) for o in opts or ()]
+            self._now['preset'] = next((p for p in BRIDGE_CHIPS if all(f in opts for f in bridge_flags(p))), '')
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _settings_line(self, s):
+        m = CHAIN_LINE.search(s)
+        if m:
+            self._settings(capture=m.group(1), chain='gpu' if m.group(2) else 'copy')
+            return True
+        m = TUNING_LINE.search(s)
+        if m:
+            self._settings(None, preset=m.group(1), fps=int(m.group(2)), mbit=float(m.group(3)), encoder=m.group(4))
+            return True
+        m = STEP_LINE.search(s)
+        if m:
+            why = STEP_WHY.get(m.group(1), 'idr_cap')
+            old, new = (int(m.group(2)), float(m.group(3))), (int(m.group(4)), float(m.group(5)))
+            self._settings({'why': why, 'from': {'fps': old[0], 'mbit': old[1]}, 'to': {'fps': new[0], 'mbit': new[1]}},
+                           fps=new[0], mbit=new[1])
+            return True
+        m = CAP_LINE.search(s)
+        if m:
+            fps = self._now.get('fps')
+            old, new = float(m.group(1)), float(m.group(2))
+            self._settings({'why': 'idr_cap', 'from': {'fps': fps, 'mbit': old}, 'to': {'fps': fps, 'mbit': new}},
+                           mbit=new)
+            return True
+        m = BRIDGE_NUMBERS.search(s)
+        if m:
+            self._settings(fps=int(m.group(1)), mbit=float(m.group(2)), capture=m.group(3), encoder=m.group(4))
+            return True
+        for why, rx in PREWARM_LINES.items():
+            m = rx.search(s)
+            if m:
+                a, b, c, d = (int(x) for x in m.groups())
+                self._settings({'why': why, 'from': {'fps': a, 'mbit': float(b)}, 'to': {'fps': c, 'mbit': float(d)}},
+                               fps=c, mbit=float(d))
+                return True
+        return False
+
+    def plan_settings(self, plan, capture, encoder, fps, mbit=None):
+        """The first picture (Goggles 3): the encoder that opened and the plan's buffer and encoder preset for it
+        (eyepiece_pc.plan_encoder_numbers: `plan.encoder_preset[encoder]`, `plan.vbv_frames`). `encoder_preset` is
+        what the sender really passes (eyepiece_pc.encoder_words, M1); `mbit` the encoder's own (`args.mbit`, m1:
+        after the sender's 1 MiB cap step it is lower than the plan's), else the plan's. Never raises."""
+        try:
+            values = {'capture': str(capture), 'encoder': str(encoder)}
+            if fps:
+                values['fps'] = int(fps)
+            if plan is not None:
+                from gui.home import encoder_words
+                values.update(preset=getattr(plan, 'preset', None) or self._now.get('preset'),
+                              vbv_frames=int(getattr(plan, 'vbv_frames', 0) or 0) or None,
+                              encoder_preset=encoder_words(str(encoder), str(
+                                  (getattr(plan, 'encoder_preset', None) or {}).get(encoder) or '')))
+                if getattr(plan, 'mbit', None):
+                    values['mbit'] = float(plan.mbit)
+            if isinstance(mbit, (int, float)) and not isinstance(mbit, bool) and mbit > 0:
+                values['mbit'] = float(mbit)
+            self._settings(**values)
+        except Exception:  # noqa: BLE001 - the window never breaks the stream
+            pass
+
     def checks_passed(self):
         self.checked.set()
-        self.status('looking')
+        if self._steps is not BRIDGE_STEPS:   # review 28 R3: a bridge session waits after the encoder test (plan line)
+            self.status('looking')
 
     def stats(self, line, stats):
         if stats:
@@ -258,6 +492,18 @@ class Events:
 
     def pose(self, payload):
         self._emit('pose', payload)
+
+
+CONSENT_REFUSED_PART = 'open the Goggles screen and confirm the risk box'   # bridge_goggles2.GOGGLES2_CONSENT_TEXT
+
+
+def end_extra(events, text):
+    """Keys the end events add (u161-ux request b): `code` of the C1 consent refusal, from the bridge's refused row
+    (Events.end_code) or, when only the end text came, from its refusal sentence. Empty for every other end."""
+    code = getattr(events, 'end_code', None)
+    if not code and CONSENT_REFUSED_PART in str(text or ''):
+        code = texts.CONSENT_CODE
+    return {'code': code} if code else {}
 
 
 class Session(js.Session):
@@ -309,10 +555,12 @@ class Session(js.Session):
             return js.fail('refused', '--gui and --cli are not session options: nothing was started')
         with self._lock:
             if self._closing:
-                return js.fail('closing', CLOSING_TEXT)
+                return js.fail('closing', shown(CLOSING_TEXT))
             if self._thread is not None:
-                return js.fail('busy', STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT)
+                return js.fail('busy', shown(STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT))
             events = Events(self, kind)
+            if kind == 'bridge':
+                events.bridge_chip(opts)   # m4 (review 29): the bridge's 'settings' event names the chip it started
             self.last_options = list(opts)
             th = threading.Thread(target=self._worker, args=(kind, opts, events), name='ggl-session', daemon=True)
             self._thread, self._kind, self._events, self._stop_evt, self._end = th, kind, events, None, None
@@ -326,14 +574,14 @@ class Session(js.Session):
             waited += 0.05
         if done.is_set() and not events.checked.is_set():
             code, text = self._end or (1, '')
-            return js.fail('refused', text or 'Nothing was started.')
+            return js.fail('refused', shown(text or NOT_STARTED_TEXT))
         return js.ok(kind=kind)
 
     def clean_stop(self, reason):
         with self._lock:
             th, kind = self._thread, self._kind
             if th is None:
-                return js.ok(clean=True, text=NOTHING_RUNS)
+                return js.ok(clean=True, code=NOTHING_RUNS_CODE, text=shown(NOTHING_RUNS))
             if self._stop_evt is not None:
                 evt, owner = self._stop_evt, False
             else:
@@ -342,8 +590,8 @@ class Session(js.Session):
                 self._stop_evt = evt
         if not owner:
             evt.wait(self._join_s + REQUEST_BUDGET_S + 5)
-            return evt.result or js.ok(clean=False, text=STOP_LATE_TEXT)
-        result = js.ok(clean=False, text=STOP_LATE_TEXT)
+            return evt.result or js.ok(clean=False, text=shown(STOP_LATE_TEXT))
+        result = js.ok(clean=False, text=shown(STOP_LATE_TEXT))
         try:
             result = self._stop(th, kind, reason)
         finally:
@@ -375,8 +623,8 @@ class Session(js.Session):
                 return told
             if not told:
                 told = True
-                self._emit('status', {'state': 'stopping', 'kind': kind, 'text': EXIT_WAIT_TEXT,
-                                      'step': EXIT_WAIT_TEXT})
+                self._emit('status', {'state': 'stopping', 'kind': kind, 'text': shown(EXIT_WAIT_TEXT),
+                                      'step': shown(EXIT_WAIT_TEXT)})
             th.join(slice_s)
 
     # -- internals ------------------------------------------------------------------------------------------
@@ -392,7 +640,7 @@ class Session(js.Session):
         if ev is not None:
             ev.status('request')                        # U4 stop step 1
         else:
-            self._emit('status', {'state': 'stopping', 'kind': kind, 'text': STOPPING_TEXT})
+            self._emit('status', {'state': 'stopping', 'kind': kind, 'text': shown(STOPPING_TEXT)})
         begin = getattr(self._core, 'begin_stop', None)
         if begin is not None:
             self._call(begin)                           # 0. no new round, no adb query after a lost connection
@@ -409,10 +657,13 @@ class Session(js.Session):
         code, text = self._end or (0, '')
         clean = joined and not code
         out = STOPPED_TEXT if clean else (text or STOP_LATE_TEXT)
-        self._emit('session_end', {'kind': kind, 'reason': str(reason), 'clean': clean, 'text': out})
+        if ev is not None:
+            ev.close()                                  # nothing of this session follows its end (review 28 R1)
+        extra = end_extra(ev, out)
+        self._emit('session_end', dict({'kind': kind, 'reason': str(reason), 'clean': clean, **shown_pair(out)}, **extra))
         # 'ended' (not 'idle'): the result stays on Home until the next Start (home.IDLE_STATES; G8 A, lead 26)
-        self._emit('status', {'state': 'ended' if clean else 'error', 'kind': None, 'text': out})
-        return js.ok(clean=clean, text=out)
+        self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, **shown_pair(out)}, **extra))
+        return js.ok(clean=clean, text=shown(out))
 
     def _worker(self, kind, options, events):
         code, text = 1, ''
@@ -430,9 +681,9 @@ class Session(js.Session):
         except KeyboardInterrupt:      # the stop's Ctrl+C landed in a handler above
             code, text = 0, STOPPED_TEXT
         finally:
-            self._ended(kind, code, text)
+            self._ended(kind, code, text, events)
 
-    def _ended(self, kind, code, text):
+    def _ended(self, kind, code, text, events=None):
         with self._lock:
             self._end = (code, text)
             # a stop that gave up (STOP_LATE: clean_stop returned while this thread ran on) left the end to us
@@ -440,10 +691,13 @@ class Session(js.Session):
             if not stopping and self._thread is threading.current_thread():
                 self._thread = None
         if not stopping:                 # ended by itself (an error, --once, Back) or after a stop that gave up
+            if events is not None:
+                events.close()           # its pending 5-s check never follows this end (review 28 R1)
             clean = not code
-            out = text or (ENDED_TEXT if clean else 'The session stopped with a problem.')
-            self._emit('session_end', {'kind': kind, 'reason': 'ended', 'clean': clean, 'text': out})
-            self._emit('status', {'state': 'ended' if clean else 'error', 'kind': None, 'text': out})
+            out = text or (ENDED_TEXT if clean else PROBLEM_TEXT)
+            extra = end_extra(events, out)
+            self._emit('session_end', dict({'kind': kind, 'reason': 'ended', 'clean': clean, **shown_pair(out)}, **extra))
+            self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, **shown_pair(out)}, **extra))
 
 
 # -- the real core: the launcher in this process ------------------------------------------------------------
@@ -594,6 +848,8 @@ class LauncherCore:
                 events.picture(capture, encoder, fps, stats)
             except Exception:  # noqa: BLE001
                 pass
+            events.plan_settings(getattr(args, 'plan', None), capture, encoder, fps,   # u161-quality B1 item 2
+                                 getattr(args, 'mbit', None))                         # m1: the encoder's own
             if not held.get('pump'):
                 held['pump'] = True
                 threading.Thread(target=self._pose_pump, args=(held, events), name='ggl-pose', daemon=True).start()

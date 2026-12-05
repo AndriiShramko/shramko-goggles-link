@@ -140,7 +140,7 @@ class Scripts(HTMLParser):
         self.scripts, self.comments, self._in = [], [], False
 
     def handle_starttag(self, tag, attrs):
-        if tag == 'script':
+        if tag == 'script' and dict(attrs).get('type') != 'application/json':   # a data block is not a script
             self._in = True
             self.scripts.append('')
 

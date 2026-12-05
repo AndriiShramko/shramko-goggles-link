@@ -28,6 +28,15 @@ bundle_datas, which refuses the build on any difference); the frozen program che
 
 No head tracking on this path: Virtual Flight sends no pose to the PC.
 
+The ffmpeg command (train 1.6.1): goggles-bridge builds it; bridge_command() is the one place that edits it (ddagrab
+in one -filter_complex graph; NVENC keyframes: three IDRs in the first 0.3 s, a 1 s intra-refresh wave, a safety IDR
+every 30 s) and check_settings() checks the edited list. Before the goggles are contacted the encoder is warmed with
+that exact command (prewarm_encoder: upstream's check_encoder, one frame); a failure falls back to 60 fps, then to
+60 fps at 16 Mbps, and with none passing the run ends before any packet (stage C). Test switches for the live A/B
+(not user options): SHRAMKO_BRIDGE_ENC=new|160|new60, SHRAMKO_BRIDGE_F1=off|restart and
+SHRAMKO_BRIDGE_PREWARM=on|off. A Goggles 2 (ZV900) gets the picture
+only with the window's risk-box consent (contract C1, --goggles2-consent); the Integra (ZV901) never needs it.
+
 Part of Shramko Goggles Link, AGPL-3.0-or-later.
 """
 import collections
@@ -39,6 +48,7 @@ import importlib.util
 import os
 import re
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -153,6 +163,18 @@ class IdentityRefused(Refused):
 class DeviceRefused(Refused):
     """More than one DJI device on USB, or the one device is not the launcher's pick (D5): refused before any
     write, checked at every open."""
+
+
+class ConsentRefused(Refused):
+    """Contract C1: the identity says DJI Goggles 2 and the session carries no risk-box consent. Nothing but the
+    identity request was sent. `code` lets the window open the risk box."""
+    code = 'goggles2_needs_consent'
+
+
+GOGGLES2_CONSENT_FLAG = '--goggles2-consent'      # the launcher passes it only after the window's risk box
+GOGGLES2_CONSENT_CODE = ConsentRefused.code
+GOGGLES2_CONSENT_TEXT = ('These are DJI Goggles 2 (experimental): open the Goggles screen and confirm the risk box '
+                         'first.')
 
 
 class BusyClaim(Refused):
@@ -350,11 +372,13 @@ class GuardedTransport:
     # 3 s is three GOPs, fps-independent (60 and 100 fps), and well inside DROP_WINDOW_S.
     RESYNC_LIMIT_S = 3.0
 
-    def __init__(self, inner, on_event=None, limit=MAX_FRAME_BYTES, stage=1, clock=time.monotonic):
+    def __init__(self, inner, on_event=None, limit=MAX_FRAME_BYTES, stage=1, clock=time.monotonic, on_frame=None):
         if stage not in STAGE_TEMPLATES:
             raise ValueError('unknown guard stage %r' % (stage,))
         self.inner = inner
         self.on_event = on_event or (lambda event, **fields: None)
+        self.on_frame = on_frame          # stage C log: on_frame(frame_bytes, keyframe, sent) once a frame is complete
+        self.frame_key = False            # the frame in progress started with a keyframe
         self.limit = limit
         self.stage = stage
         self.frame_bytes = 0              # encoded bytes of the video frame in progress
@@ -387,10 +411,12 @@ class GuardedTransport:
         keep = []                                         # indexes of the packets that go out
         frame, written, dropping = self.frame_bytes, self.frame_written, self.frame_dropping
         start = len(keep)                                 # first kept packet of the frame in progress
+        done = []                                         # (frame bytes, keyframe, sent) of frames completed here
         for i, p in enumerate(pkts):
             if frame == 0 and not dropping:               # a new frame starts with this packet
                 start = len(keep)
                 written = False
+                self.frame_key = starts_keyframe(p.payload)
                 if self.resync:
                     self._resync_bound()
                     if not starts_keyframe(p.payload):
@@ -409,6 +435,7 @@ class GuardedTransport:
                 if not dropping and self.resync:
                     self.resync = False                  # this frame started with a keyframe and was sent whole
                     self.resync_since = None
+                done.append((frame, self.frame_key, not dropping))
                 frame, written, dropping = 0, False, False
         if keep:
             self.inner.write(b''.join(data[spans[i][0]:spans[i][1]] for i in keep))
@@ -416,6 +443,12 @@ class GuardedTransport:
                 self.sent[pkts[i].cmd] = self.sent.get(pkts[i].cmd, 0) + 1
         self.frame_bytes, self.frame_dropping = frame, dropping
         self.frame_written = bool(frame) and not dropping and (written or bool(keep[start:]))
+        if self.on_frame is not None:
+            for frame_bytes, key, sent in done:
+                try:
+                    self.on_frame(frame_bytes, key, sent)
+                except Exception:  # noqa: BLE001 - a log hook never stops the stream
+                    pass
 
     def _resync_bound(self):
         """A frame starts while resyncing: stop if no keyframe went out within RESYNC_LIMIT_S of the drop, with
@@ -814,12 +847,380 @@ def make_settings(up, opts, dll, ffmpeg):
         raise BridgeError(str(e)) from None
 
 
-def check_settings(up, settings):
-    """The encoder contract (hard safety rule 2) read from the command goggles-bridge would run: NVENC or AMF,
-    no B-frames, rate-control buffer at most MAX_VBV_BITS. Returns the command."""
+# ---------------------------------------------------------------------------------------------
+# The ffmpeg command and the test switches of train 1.6.1 (lane u161-f1 stage B; evidence: review-27/f1/stage-a.md
+# sections 2-4, review-27/perf/stage-a.md fix 1)
+# ---------------------------------------------------------------------------------------------
+ENC_ENV = 'SHRAMKO_BRIDGE_ENC'                    # test switch for the owner's live A/B, not a user option
+ENC_MODES = ('new', '160', 'new60')               # new (default) | 160: the 1.6.0 command unchanged | new60: new at 60 fps
+F1_ENV = 'SHRAMKO_BRIDGE_F1'                      # test switch: off (default) | restart (stage C removed settle)
+F1_MODES = ('restart',)
+F1_RESTART_S = 3.0                                # restart: the first streaming session ends once after this
+F1_RESTART_TEXT = 'Test switch %s=restart: the first session restarts once' % F1_ENV
+KEYFRAME_START_IDRS = 3                           # IDRs in the first 0.3 s of every encoder start (every fps/10 frames)
+KEYFRAME_SAFETY_S = 30                            # then one IDR every 30 s; the intra-refresh wave (-g) is 1 s
+BRIDGE_VBV_BITS = {60: 384_000, 100: 400_000}     # NVENC buffer measured under the cap (largest 52.5 / 44.3 KB)
+
+
+def enc_mode(environ=None):
+    value = ((os.environ if environ is None else environ).get(ENC_ENV) or 'new').strip().lower()
+    if value not in ENC_MODES:
+        raise BridgeError('%s (test switch): %s' % (ENC_ENV, ', '.join(ENC_MODES)))
+    return value
+
+
+def f1_modes(environ=None):
+    value = ((os.environ if environ is None else environ).get(F1_ENV) or 'off').strip().lower()
+    if value == 'off':
+        return frozenset()
+    modes = frozenset(p.strip() for p in value.replace('+', ',').split(','))
+    if not modes <= set(F1_MODES):
+        raise BridgeError('%s (test switch): off or restart' % F1_ENV)
+    return modes
+
+
+# ---------------------------------------------------------------------------------------------
+# Stage C: warm the encoder with the session's exact command before the goggles are contacted (owner 05.12: find
+# the cause, no crutches; cause analysis review-27/f1/stage-a.md "По журналам Андрея (lead 28)": the first FFmpeg of
+# a window process started cold AFTER the goggles had acked simulator mode). RULE: the goggles get simulator mode
+# only after an encode on this PC has succeeded with the exact settings of the session.
+# ---------------------------------------------------------------------------------------------
+PREWARM_ENV = 'SHRAMKO_BRIDGE_PREWARM'            # test switch for the owner's live A/B: on (default) | off
+PREWARM_TIMEOUT_S = 20                            # one test encode (upstream's own check: 30 s); duration logged
+PREWARM_FALLBACK_FPS = 60                         # P-20 (Goggles 2, GTX 970): the person's run worked with
+PREWARM_FALLBACK_MBPS = 16                        # --fps=60 --bridge-bitrate-mbps=16
+PREWARM_TAIL_LINES = 6                            # encoder log lines in the error text
+PREWARM_TEXT = 'Testing the video encoder on this PC; nothing is sent to the goggles yet.'
+PREWARM_FALLBACK_TEXT = 'The encoder could not run at %d fps, %d Mbps on this PC; using %d fps, %d Mbps.'
+PREWARM_SLOW_TEXT = 'The encoder test at %d fps, %d Mbps did not finish in time on this PC; using %d fps, %d Mbps.'
+PREWARM_STOPPED_TEXT = 'Stopped during the encoder test. Nothing was sent to the goggles.'
+FIRST_FRAMES_N = 20                               # the 'first_frames' row: the first frames of every session
+_PROCESS = dict(t0=time.monotonic(), spawns=0, runs=0)   # per process: ffmpeg spawns and bridge runs (A/B fields)
+
+
+def prewarm_on(environ=None):
+    value = ((os.environ if environ is None else environ).get(PREWARM_ENV) or 'on').strip().lower()
+    if value not in ('on', 'off'):
+        raise BridgeError('%s (test switch): on or off' % PREWARM_ENV)
+    return value == 'on'
+
+
+def next_spawn():
+    """The index of an ffmpeg start in this process (prewarm encodes and session encoders alike), from 1."""
+    _PROCESS['spawns'] += 1
+    return _PROCESS['spawns']
+
+
+def file_age_s(path):
+    """Seconds since the file was created (Windows; last change elsewhere): a fresh _MEI copy is seconds old."""
+    try:
+        st = os.stat(str(path))
+    except OSError:
+        return None
+    return round(time.time() - (st.st_ctime if os.name == 'nt' else st.st_mtime), 1)
+
+
+def _text(value):
+    if value is None:
+        return ''
+    return value.decode('utf-8', 'replace') if isinstance(value, bytes) else str(value)
+
+
+class _PrewarmTimeout(Exception):
+    pass
+
+
+class PrewarmProcs:
+    """subprocess.run for the encoder tests that keeps each test ffmpeg's process handle while it runs (review 28
+    D1): kill(), called by the console close handler, ends a running test through its handle and refuses new ones."""
+
+    def __init__(self, popen=subprocess.Popen):
+        self.popen, self.live, self.killed, self.lock = popen, [], False, threading.Lock()
+
+    def __call__(self, cmd, *, timeout=None, capture_output=False, **kw):
+        if capture_output:
+            kw['stdout'] = kw['stderr'] = subprocess.PIPE
+        with self.lock:
+            if self.killed:
+                raise OSError('the run is stopping')
+        with self.popen(cmd, **kw) as p:
+            with self.lock:
+                self.live.append(p)
+                if self.killed:           # kill() came between the check and the start
+                    p.kill()
+            try:
+                out, err = p.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                out, err = p.communicate()
+                raise subprocess.TimeoutExpired(p.args, timeout, output=out, stderr=err) from None
+            except BaseException:         # e.g. the window's Stop (KeyboardInterrupt): as subprocess.run does
+                p.kill()
+                raise
+            finally:
+                with self.lock:
+                    self.live.remove(p)
+        return subprocess.CompletedProcess(p.args, p.returncode, out, err)
+
+    def kill(self):
+        with self.lock:
+            self.killed = True
+            live = list(self.live)
+        for p in live:
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+
+def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM_TIMEOUT_S, log_file=None,
+                    clock=time.perf_counter):
+    """One test encode on this PC before any packet: upstream's check_encoder(settings, run=...) with the command
+    this session runs (bridge_command of encoder_command(settings, frames=1): same ffmpeg, capture, encoder and
+    options; one frame to null). Bounded by `timeout_s`; the encoder's stderr goes to `log_file`. Returns
+    dict(ok, ms, fps, bitrate_mbps, spawn, problem, tail)."""
+    seen = {}
+
+    def runner(cmd, **kw):
+        cmd = bridge_command(cmd, settings, mode)
+        kw['timeout'] = timeout_s
+        seen['spawn'] = next_spawn()
+        try:
+            result = run(cmd, **kw)
+        except subprocess.TimeoutExpired as e:
+            seen['stderr'] = _text(e.stderr)
+            raise _PrewarmTimeout() from None
+        seen['stderr'] = _text(getattr(result, 'stderr', ''))
+        return result
+    t0 = clock()
+    try:
+        problem = up.engine.check_encoder(settings, run=runner)
+    except _PrewarmTimeout:
+        problem = 'No frame was encoded within %d s' % timeout_s
+        seen['timed_out'] = True
+    except OSError as e:                  # the exe did not start (missing, blocked)
+        problem = 'FFmpeg did not start: %s' % e
+    ms = round((clock() - t0) * 1000)
+    stderr = seen.get('stderr') or ''
+    written = None                        # R5: the log is named only once it exists
+    if log_file is not None and stderr:
+        try:
+            Path(log_file).parent.mkdir(parents=True, exist_ok=True)
+            Path(log_file).write_text(stderr, encoding='utf-8')
+            written = str(log_file)
+        except OSError:
+            pass
+    capture = getattr(settings, 'capture', None)
+    return dict(ok=problem is None, ms=ms, fps=settings.fps, bitrate_mbps=settings.bitrate_mbps,
+                spawn=seen.get('spawn'), problem=problem, tail=stderr.strip().splitlines()[-PREWARM_TAIL_LINES:],
+                capture=capture, hint='' if problem is None else encoder_log_hint(stderr, capture), log=written,
+                timed_out=bool(seen.get('timed_out')))
+
+
+def prewarm_candidates(up, opts, dll, ffmpeg):
+    """The session's settings, then the same encoder at PREWARM_FALLBACK_FPS (its default bitrate if the chosen one
+    is too high there), then at PREWARM_FALLBACK_MBPS if that is lower; repeats are skipped."""
+    out = [make_settings(up, opts, dll, ffmpeg)]
+
+    def add(**kw):
+        try:
+            s = make_settings(up, dict(opts, **kw), dll, ffmpeg)
+        except BridgeError:
+            return False
+        if all((s.fps, s.bitrate_mbps) != (o.fps, o.bitrate_mbps) for o in out):
+            out.append(s)
+        return True
+    if out[0].fps != PREWARM_FALLBACK_FPS and not add(fps=PREWARM_FALLBACK_FPS):
+        add(fps=PREWARM_FALLBACK_FPS, bitrate_mbps=None)
+    if PREWARM_FALLBACK_MBPS < min(s.bitrate_mbps for s in out):
+        add(fps=PREWARM_FALLBACK_FPS, bitrate_mbps=PREWARM_FALLBACK_MBPS)
+    return out
+
+
+def encoder_name(settings):
+    return 'AMD AMF' if getattr(settings, 'encoder', None) == 'amf' else 'NVIDIA NVENC'
+
+
+def prewarm_failed_text(tries, log_file):
+    last = tries[-1]
+    tried = ', '.join(dict.fromkeys('%d fps %d Mbps' % (t['fps'], t['bitrate_mbps']) for t in tries))
+    # R4: the bridge's own action for this failure (as in the session); upstream's line never names the capture
+    # that just failed as the one to try
+    first = (last['problem'] or '').splitlines()[0] if last['problem'] else ''
+    first = first.replace(', or try --capture %s' % last.get('capture'), '')
+    lines = ['The video encoder (%s) could not encode on this PC (tried %s). Nothing was sent to the goggles.'
+             % (last['encoder'], tried), last.get('hint') or first]
+    if last['tail']:
+        lines.append('Encoder log, last lines:')
+        lines.extend(last['tail'])
+    logs = [t['log'] for t in tries if t.get('log') and Path(t['log']).is_file()]   # R5: only logs that exist
+    if logs:
+        lines.append('Encoder log: %s' % logs[-1])
+    return '\n  '.join(line for line in lines if line)
+
+
+def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=subprocess.run,
+                    timeout_s=PREWARM_TIMEOUT_S, stopped=None):
+    """The settings of the session: the first of prewarm_candidates() whose test encode passes on this PC (each
+    checked by check_settings first). Returns (settings, the 'prewarm' row); none passing raises BridgeError naming
+    the encoder with the tail of its log. Runs before the engine exists: nothing has gone to the goggles.
+    `stopped()` true (the console close handler) raises BridgeError(PREWARM_STOPPED_TEXT) before the next try."""
+    say(PREWARM_TEXT)
+    tries, log_file = [], None
+    candidates = prewarm_candidates(up, opts, dll, ffmpeg)
+    own = candidates[0]                   # R6: the session's own settings twice (the first ffmpeg of a process can
+    for k, s in enumerate([own] + candidates, 1):   # start cold) before any fallback
+        if stopped is not None and stopped():
+            raise BridgeError(PREWARM_STOPPED_TEXT)
+        if k == 2:
+            log_only('bridge path: encoder test again at the same settings (a first start can be cold)')
+        check_settings(up, s, mode)
+        log_file = Path(log_path).with_name('%s.prewarm-%d.log' % (Path(log_path).stem, k))
+        t = prewarm_encoder(up, s, mode, run=run, timeout_s=timeout_s, log_file=log_file)
+        t['encoder'] = encoder_name(s)
+        tries.append(t)
+        log_only('bridge path: encoder test %d %s in %d ms at %d fps, %d Mbps (%s, ffmpeg start %s of this process)%s'
+                 % (k, 'passed' if t['ok'] else 'FAILED', t['ms'], s.fps, s.bitrate_mbps, t['encoder'], t['spawn'],
+                    '' if t['ok'] else ': %s' % ' | '.join(((t['problem'] or '').splitlines() or [''])[:1] + t['tail'])))
+        if not t['ok'] and t['hint']:
+            break                         # R4: a missing capture / encoder or a driver refusal: fps cannot change it
+        if t['ok']:
+            if s is not own:              # "could not run" only when both tries at its own settings failed, not slow
+                text = PREWARM_SLOW_TEXT if any(x['timed_out'] for x in tries[:2]) else PREWARM_FALLBACK_TEXT
+                say(text % (own.fps, own.bitrate_mbps, s.fps, s.bitrate_mbps))
+            row = dict(result='ok' if s is own else 'fallback', ms=sum(x['ms'] for x in tries), fps=s.fps,
+                       bitrate_mbps=s.bitrate_mbps, encoder=t['encoder'],
+                       tries=[dict(fps=x['fps'], bitrate_mbps=x['bitrate_mbps'], ms=x['ms'], ok=x['ok'],
+                                   spawn=x['spawn']) for x in tries])
+            return s, row
+    raise BridgeError(prewarm_failed_text(tries, log_file))
+
+
+def keyframe_expr(fps):
+    """NVENC IDRs: KEYFRAME_START_IDRS every fps/10 frames at the start, then one every KEYFRAME_SAFETY_S."""
+    step = fps // 10
+    return 'expr:lt(n,%d)*not(mod(n,%d))+not(mod(n,%d))' % (KEYFRAME_START_IDRS * step, step, KEYFRAME_SAFETY_S * fps)
+
+
+def _option(cmd, name):
+    try:
+        return cmd[cmd.index(name) + 1]
+    except (ValueError, IndexError):
+        return None
+
+
+def bridge_command(cmd, settings, mode='new'):
+    """The one place that edits goggles-bridge's ffmpeg command (engine.encoder_command). Mode '160' returns it
+    unchanged. Otherwise (a) ddagrab becomes the source of one -filter_complex graph with the same filters (the form
+    of the Goggles 3 sender; offline 17 -> 2 lost video frames, perf stage-a B0 -> B2), and (b) with NVENC: -g = fps
+    (a 1 s intra-refresh wave), keyframe_expr(fps), buffer at most BRIDGE_VBV_BITS[fps]. AMF keeps its periodic IDRs
+    (no intra refresh there). On Windows goggles-bridge restarts the encoder at an oversize frame, so the frame after
+    it is an IDR of the new encoder and the guard's resync bound is never waited for."""
+    out = [str(c) for c in cmd]
+    if mode == '160':
+        return out
+    for i in range(len(out) - 5):
+        if (out[i:i + 3] == ['-f', 'lavfi', '-i'] and out[i + 3].startswith('ddagrab=') and out[i + 4] == '-vf'):
+            out[i:i + 6] = ['-filter_complex', '%s,%s[v]' % (out[i + 3], out[i + 5]), '-map', '[v]']
+            break
+    if 'h264_nvenc' in out and '-force_key_frames' in out:
+        fps = int(settings.fps)
+        out[out.index('-g') + 1] = str(fps)
+        out[out.index('-force_key_frames') + 1] = keyframe_expr(fps)
+        bufsize = _option(out, '-bufsize')
+        if fps in BRIDGE_VBV_BITS and bufsize and bufsize.isdigit():
+            out[out.index('-bufsize') + 1] = str(min(int(bufsize), BRIDGE_VBV_BITS[fps]))
+    return out
+
+
+class F1Switch:
+    """SHRAMKO_BRIDGE_F1 (default off until the owner's live session decides): candidates for the first session the
+    goggles ignore after Virtual Flight opens (stage-a section 4). restart: the first session that itself streams for
+    F1_RESTART_S ends once, at a write of that same session, and the engine opens a new one (the owner's Stop + Start,
+    automated; only with reconnect). A session lost earlier takes its clock with it (review 28 R2). Test only, default
+    off; it goes away if the owner's live A/B shows the encoder prewarm (stage C) is enough. Stage C removed 'settle'
+    (a sleep after the goggles' answer: under the leading cause it could only make the miss worse)."""
+
+    def __init__(self, modes, retry_error, log_only, *, reconnect=True, clock=time.monotonic):
+        self.modes, self.retry_error, self.log_only = frozenset(modes), retry_error, log_only
+        self.restart = 'restart' in self.modes and reconnect
+        self.clock = clock
+        self.first_stream = None          # clock time of the CURRENT session's first frame (review 28 R2)
+        self.session = None               # the wrapped transport of the current session: the clock belongs to it
+        self.restarted = False
+
+    def on_event(self, row):
+        event = row.get('event')
+        if event == 'streaming' and self.first_stream is None:
+            self.first_stream = self.clock()
+        elif event == 'session_ended':
+            self.first_stream = None      # a session lost before F1_RESTART_S takes its clock with it
+
+    def restart_due(self, session=None):
+        """True once: at a write of the session that itself streamed F1_RESTART_S (`session` = its wrapper)."""
+        if not self.restart or self.restarted or self.first_stream is None:
+            return False
+        if session is not None and session is not self.session:
+            return False
+        if self.clock() - self.first_stream < F1_RESTART_S:
+            return False
+        self.restarted = True
+        self.log_only('bridge path: %s=restart: ending the first session %.1f s after its first frame'
+                      % (F1_ENV, F1_RESTART_S))
+        return True
+
+    def transport(self, inner):
+        self.first_stream = None          # a new session: its clock starts at its own first frame, not before
+        if not self.restart or self.restarted:
+            return inner
+        self.session = _RestartOnce(inner, self)
+        return self.session
+
+
+class _RestartOnce:
+    """The engine's transport; the first write once F1Switch.restart_due() raises the engine's retried USB error
+    before anything of it goes out (the engine ends the session, stops ffmpeg and opens a new one)."""
+
+    def __init__(self, inner, f1):
+        self.inner, self.f1 = inner, f1
+
+    def write(self, data):
+        if self.f1.restart_due(self):
+            raise self.f1.retry_error(F1_RESTART_TEXT)
+        return self.inner.write(data)
+
+    def read(self, timeout_ms=100):
+        return self.inner.read(timeout_ms)
+
+    def close(self):
+        return self.inner.close()
+
+    def __enter__(self):
+        enter = getattr(self.inner, '__enter__', None)
+        if enter is not None:
+            enter()
+        return self
+
+    def __exit__(self, *exc):
+        exit_ = getattr(self.inner, '__exit__', None)
+        return exit_(*exc) if exit_ is not None else self.inner.close()
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+def check_settings(up, settings, mode='new'):
+    """The encoder contract (hard safety rule 2) read from the command this path runs (bridge_command of
+    goggles-bridge's own): NVENC or AMF, no B-frames, rate-control buffer at most MAX_VBV_BITS; outside mode '160'
+    the NVENC keyframes of keyframe_expr. Returns the command."""
     if not settings.windows:
         raise BridgeError('this path streams with NVENC (NVIDIA) or AMF (AMD) through gfxcapture or ddagrab')
-    cmd = [str(c) for c in up.engine.encoder_command(settings)]
+    raw = [str(c) for c in up.engine.encoder_command(settings)]
+    cmd = bridge_command(raw, settings, mode)
+    upstream_buf = _option(raw, '-bufsize')     # a changed goggles-bridge is refused even where the edit would fit
+    if upstream_buf is None or not upstream_buf.isdigit() or int(upstream_buf) > MAX_VBV_BITS:
+        raise BridgeError('goggles-bridge encoder settings refused: encoder buffer %s bits > %d'
+                          % (upstream_buf, MAX_VBV_BITS))
 
     def option(name):
         try:
@@ -835,6 +1236,9 @@ def check_settings(up, settings):
     bufsize = option('-bufsize')
     if bufsize is None or not bufsize.isdigit() or int(bufsize) > MAX_VBV_BITS:
         problems.append('encoder buffer %s bits > %d' % (bufsize, MAX_VBV_BITS))
+    if mode != '160' and 'h264_nvenc' in cmd and '-force_key_frames' in cmd:
+        if option('-force_key_frames') != keyframe_expr(int(settings.fps)) or option('-g') != str(settings.fps):
+            problems.append('keyframes not the 1.6.1 policy')
     if problems:
         raise BridgeError('goggles-bridge encoder settings refused: %s' % '; '.join(problems))
     return cmd
@@ -943,6 +1347,10 @@ class Reporter:
     def on_waiting(self, row):
         message = str(row.get('message', ''))
         low = message.lower()
+        if message.startswith(F1_RESTART_TEXT):
+            self.waiting = ('f1', self.clock())   # a test switch, not a lost link: nothing counted
+            self.say(F1_RESTART_TEXT + '.')
+            return
         if 'waiting for powered goggles' in low or 'not attached' in low or 'no such device' in low:
             kind = 'usb'                  # upstream DeviceNotFoundError: the goggles are not on USB
         elif 'simulator' in low or 'virtual flight' in low:
@@ -1050,9 +1458,16 @@ def capture_ended_hint(message, capture, read_bytes=65536):
         return ''
     try:
         with open(message[len(CAPTURE_ENDED):].strip(), 'rb') as f:
-            head = f.read(read_bytes).decode('utf-8', 'replace').lower()
+            head = f.read(read_bytes).decode('utf-8', 'replace')
     except (OSError, ValueError):
         return ''
+    return encoder_log_hint(head, capture)
+
+
+def encoder_log_hint(log_text, capture):
+    """capture_ended_hint's reading of an encoder log's text (the session's log, or the prewarm's stderr: review 28
+    R4, the same failure gives the same action wherever it is found). '' when none applies."""
+    head = (log_text or '').lower()
     if capture in CAPTURES and "no such filter: '%s'" % capture in head:
         return NO_CAPTURE_TEXT % (capture, 'gfxcapture' if capture == 'ddagrab' else 'ddagrab')
     for codec, name, other in (('h264_nvenc', 'NVIDIA NVENC', 'amf'), ('h264_amf', 'AMD AMF', 'nvenc')):
@@ -1141,7 +1556,7 @@ def check_one_device(pnp, bus_name, port):
 
 
 def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, open_inner=None,
-                      clock=time.monotonic):
+                      clock=time.monotonic, goggles2_consent=False, on_frame=None):
     """BridgeEngine transport_factory: the chosen device only, behind GuardedTransport, after the identity probe.
 
     Every call first checks the one-device rule from PnP data (`pnp`, winpnp.dji_devices): more than one DJI
@@ -1154,7 +1569,9 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
     retries after its delay) until PROBE_ATTEMPTS failed probes, then IdentityRefused. The inner transport is
     closed on every failed probe. Failed probes are counted in this closure across reconnects and never
     reset; an open that fails before the write does not count; once refused, every later call raises the same
-    Refused type without opening anything.
+    Refused type without opening anything. Contract C1: a ZV900 (DJI Goggles 2) reply without `goggles2_consent`
+    closes the link and raises ConsentRefused (GOGGLES2_CONSENT_TEXT; event 'refused' with code
+    GOGGLES2_CONSENT_CODE); a ZV901 (Integra) never needs it.
     factory.state: failed (int), refused (message or None), refused_as (the Refused type), identity (the last
     accepted Identity)."""
     open_inner = open_inner or control_opener(up, write_size)
@@ -1174,7 +1591,7 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
             inner = open_inner(dll)
         except Refused as e:              # DeviceRefused, BusyClaim: before any write, no attempt counted
             refuse(str(e), type(e))
-        guarded = GuardedTransport(inner, on_event)
+        guarded = GuardedTransport(inner, on_event, on_frame=on_frame)
         try:
             found = probe_identity(guarded, PROBE_SEQ + state['failed'], clock=clock)
         except BaseException as e:
@@ -1185,6 +1602,10 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
             if state['failed'] >= PROBE_ATTEMPTS:
                 refuse(no_reply_text(state['failed']))
             raise
+        if found is not None and found.code == 'ZV900' and not goggles2_consent:
+            guarded.close()
+            (on_event or (lambda event, **fields: None))('refused', code=GOGGLES2_CONSENT_CODE, identity=found.text)
+            refuse(GOGGLES2_CONSENT_TEXT, ConsentRefused)
         if found is not None and found.code in MODELS:
             state['identity'] = found
             guarded.open_stage2()
@@ -1269,7 +1690,8 @@ def install_console_close(on_close, log_only=lambda text: None):
 
 
 def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=None, pnp=None,
-               remember_device=None, transport=None, process_factory=None, dll=None, up=None, console_close=None):
+               remember_device=None, transport=None, process_factory=None, dll=None, up=None, console_close=None,
+               goggles2_consent=None, prewarm_run=None):
     """Stream to one PnP-chosen device on the bridge path until Ctrl+C, --bridge-seconds or a fatal error.
 
     `dev` is a winpnp.dji_devices() entry already dispatched to 'bridge'. With `transport` (dll -> a fake inner
@@ -1280,8 +1702,20 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     one-device rule is checked with it before every open (D5).
     Raises BridgeError (the window text) when the run cannot start or had to stop; IdentityRefused when the
     device did not name itself as Goggles 2 / Integra; DeviceRefused when more than one DJI device is on USB or
-    the one there is not `dev`."""
+    the one there is not `dev`; ConsentRefused for a Goggles 2 without `goggles2_consent` (default: the
+    GOGGLES2_CONSENT_FLAG in argv). The test switches ENC_ENV / F1_ENV / PREWARM_ENV are read here; a wrong value
+    stops the run before anything is opened.
+    Stage C: before the engine is built (so before anything reaches the goggles) choose_settings() warms the encoder
+    with the session's exact command and falls back to 60 fps, then 60 fps at 16 Mbps; none passing raises
+    BridgeError. `prewarm_run` is its subprocess.run (default PrewarmProcs(), whose kill() the console close handler
+    calls: the handler is installed before the first test, review 28 D1; a simulated run without it skips the
+    prewarm). Rows for the live A/B go to the jsonl and the run log: session_in_process and prewarm after 'starting',
+    encoder_spawn at every encoder start, first_frames per session."""
     opts = parse_options(argv)
+    consent = GOGGLES2_CONSENT_FLAG in argv if goggles2_consent is None else bool(goggles2_consent)
+    mode, f1_set, prewarm = enc_mode(), f1_modes(), prewarm_on()
+    if mode == 'new60' and opts['fps'] is None:
+        opts['fps'] = 60
     up = up or load_upstream()
     simulated = transport is not None
     if pnp is None:
@@ -1308,8 +1742,10 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         if not ffmpeg:
             raise BridgeError('FFmpeg not found. Run "winget install Gyan.FFmpeg" (NVENC or AMF build), or set SHRAMKO_FFMPEG')
     settings = make_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe')
-    check_settings(up, settings)
+    check_settings(up, settings, mode)
     reporter = Reporter(say, log_only, status, remember_device)
+    f1 = F1Switch(f1_set, getattr(getattr(up, 'usb', None), 'UsbTransportError', BridgeError), log_only,
+                  reconnect=not opts['once'])
     stop = threading.Event()
     log_dir = Path(log_dir or Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ShramkoGogglesLink' / 'logs')
     log_path = log_dir / time.strftime('bridge-%Y%m%d-%H%M%S.jsonl')
@@ -1317,45 +1753,109 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     while log_path.exists():
         k += 1
         log_path = log_dir / (time.strftime('bridge-%Y%m%d-%H%M%S') + '-%d.jsonl' % k)
+    log_only('bridge path: encoder command %s (%s), F1 switch %s (%s), encoder prewarm %s (%s), Goggles 2 consent %s'
+             % (mode, ENC_ENV, ','.join(sorted(f1_set)) or 'off', F1_ENV, 'on' if prewarm else 'off', PREWARM_ENV,
+                'given' if consent else 'not given'))
+    _PROCESS['runs'] += 1
+    run_n = _PROCESS['runs']
+    holder, ab = {}, dict(ready=None, frames=None)
+
+    def jlog(event, **fields):            # the A/B rows: the engine's jsonl (once it runs) and the run log
+        try:
+            log = getattr(holder.get('engine'), 'log', None)
+            reporter(log(event, **fields) if callable(log) else dict(event=event, **fields))
+        except Exception:  # noqa: BLE001 - a log row never stops the stream
+            pass
+
+    def since_ready_ms():
+        return None if ab['ready'] is None else round((time.perf_counter() - ab['ready']) * 1000, 1)
+
+    def first_frames_row(partial):
+        if ab['frames'] is not None:
+            frames, ab['frames'] = ab['frames'], None
+            jlog('first_frames', n=len(frames), partial=partial, frames=frames)   # [bytes, key, sent, ms since ready]
+
+    def on_frame(frame_bytes, key, sent):
+        if ab['frames'] is not None:
+            ab['frames'].append([frame_bytes, int(bool(key)), int(bool(sent)), since_ready_ms()])
+            if len(ab['frames']) >= FIRST_FRAMES_N:
+                first_frames_row(False)
+
+    def on_engine_event(row):
+        event = row.get('event')
+        if event == 'ready':
+            first_frames_row(True)
+            ab['ready'], ab['frames'] = time.perf_counter(), []
+        reporter(row)
+        f1.on_event(row)
+        if event == 'starting':
+            jlog('session_in_process', n=run_n, process_s=round(time.monotonic() - _PROCESS['t0'], 1))
+            jlog('prewarm', **prewarm_row)
+        elif event in ('session_ended', 'error', 'stopped'):
+            first_frames_row(True)
+            ab['ready'] = None
+    popen = process_factory or subprocess.Popen
+
+    def start_encoder(cmd, *a, **kw):     # the engine starts every ffmpeg through this: the edited command runs
+        cmd = bridge_command(cmd, settings, mode)
+        spawn, t0 = next_spawn(), time.perf_counter()
+        try:
+            return popen(cmd, *a, **kw)
+        finally:
+            jlog('encoder_spawn', popen_ms=round((time.perf_counter() - t0) * 1000, 1), spawn_in_process=spawn,
+                 ffmpeg=cmd[0], ffmpeg_age_s=file_age_s(cmd[0]), since_ready_ms=since_ready_ms())
     factory = transport_factory(up, bus_name, port, lambda event, **fields: reporter(dict(event=event, **fields)),
-                                pnp=pnp, open_inner=open_inner)
+                                pnp=pnp, open_inner=open_inner, goggles2_consent=consent, on_frame=on_frame)
 
     def engine_factory(dll):
         try:
-            return factory(dll)
+            return f1.transport(factory(dll))
         except Refused:
             stop.set()                    # also if the engine caught it: its loop ends, nothing more is opened
             raise
-    kw = dict(on_event=reporter, stop_event=stop, duration=opts['seconds'], reconnect=not opts['once'],
-              transport_factory=engine_factory)
-    if process_factory is not None:
-        kw['process_factory'] = process_factory
-    say('%s: %s at %d fps, %d Mbps, %s + %s. %s'
-        % (device_profiles.lookup(dev.get('code')).name if dev.get('code') else 'Goggles 2 / Integra (by USB layout)',
-           'picture' if not opts['seconds'] else '%d s picture' % opts['seconds'], settings.fps, settings.bitrate_mbps,
-           settings.capture, settings.encoder, 'Reads the identity first; only ZV900 / ZV901 get the picture.'))
-    log_only('bridge path: device %s (%s) port %s; goggles-bridge %s at %s; settings %s; log %s'
-             % (dev.get('bus_name'), dev.get('instance_id'), dev.get('port'), upstream_commit(up.root), up.root,
-                settings, log_path))
-    engine = up.engine.BridgeEngine(settings, log_path, **kw)
+    kw = dict(on_event=on_engine_event, stop_event=stop, duration=opts['seconds'], reconnect=not opts['once'],
+              transport_factory=engine_factory, process_factory=start_encoder)
+    ended = threading.Event()
+    closed = []
+    runner = prewarm_run or PrewarmProcs()
+
+    def on_close(event):                  # m4: the engine stops (and ends its ffmpeg) before Windows ends us
+        log_only('bridge path: %s: stopping the engine' % event)
+        closed.append(event)
+        stop.set()
+        getattr(runner, 'kill', lambda: None)()   # D1: an encoder test still running ends through its handle
+        ended.wait(CLOSE_WAIT_S)
+    if console_close is None:
+        console_close = (lambda on_close: (lambda: None)) if simulated else install_console_close
+    remove_close = console_close(on_close)   # review 28 D1: before the first ffmpeg of the run (the encoder test)
+    try:
+        if prewarm and (prewarm_run is not None or not simulated):   # before the engine: nothing went to the goggles
+            settings, prewarm_row = choose_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe', mode,
+                                                    say, log_only, log_path, runner, stopped=stop.is_set)
+        else:
+            prewarm_row = dict(result='off' if not prewarm else 'skipped (simulated run)')
+            if not prewarm:
+                log_only('bridge path: %s=off (test switch): no encoder test before the goggles' % PREWARM_ENV)
+        say('%s: %s at %d fps, %d Mbps, %s + %s. %s'
+            % (device_profiles.lookup(dev.get('code')).name if dev.get('code') else
+               'Goggles 2 / Integra (by USB layout)', 'picture' if not opts['seconds'] else
+               '%d s picture' % opts['seconds'], settings.fps, settings.bitrate_mbps, settings.capture,
+               settings.encoder, 'Reads the identity first; only ZV900 / ZV901 get the picture.'))
+        log_only('bridge path: device %s (%s) port %s; goggles-bridge %s at %s; settings %s; log %s'
+                 % (dev.get('bus_name'), dev.get('instance_id'), dev.get('port'), upstream_commit(up.root), up.root,
+                    settings, log_path))
+        engine = holder['engine'] = up.engine.BridgeEngine(settings, log_path, **kw)
+    except BaseException:                 # the encoder test failed or was stopped: the handler goes with the run
+        stop.set()
+        ended.set()
+        remove_close()
+        raise
 
     def reminders():
         while not stop.is_set():
             reporter.remind()
             stop.wait(1.0)
     threading.Thread(target=reminders, daemon=True).start()
-    ended = threading.Event()
-
-    closed = []
-
-    def on_close(event):                  # m4: the engine stops (and ends its ffmpeg) before Windows ends us
-        log_only('bridge path: %s: stopping the engine' % event)
-        closed.append(event)
-        stop.set()
-        ended.wait(CLOSE_WAIT_S)
-    if console_close is None:
-        console_close = (lambda on_close: (lambda: None)) if simulated else install_console_close
-    remove_close = console_close(on_close)
     try:
         engine.run()
         if opts['seconds'] and not closed and not factory.state['refused']:

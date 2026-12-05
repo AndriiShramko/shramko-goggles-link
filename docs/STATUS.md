@@ -1,6 +1,6 @@
 # Status
 
-Updated with version 1.6.0 (candidate; live check of the built installer 2026-12-05, see below). Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated with version 1.6.1 (once released). Version 1.6.0 (live check of the built installer 2026-12-05, see below) is the last one whose installer had the full live series on Goggles 3; a 1.6.1 candidate passed the checks of the program window on the same Goggles 3. Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
@@ -9,7 +9,17 @@ Updated with version 1.6.0 (candidate; live check of the built installer 2026-12
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
-**DJI Goggles Integra / Goggles 2 / N3:** not supported. 1.3.0 lists them and leaves them alone. Since 1.5.0 there is an experimental path for Goggles 2 and Integra behind `--experimental-bridge` (see "What 1.5.0 changes"); without that flag they are refused as before. N3: nothing is opened on it.
+**DJI Goggles Integra:** supported since 1.6.1. The built installer showed a picture at 54-77 fps on our own Integra (1.6.0, 2026-12-04/05); no head tracking; open More > DJI Virtual Flight on the goggles first. **Goggles 2:** experimental (the window starts it only from the Goggles screen after a risk box; we have not checked it ourselves). **N3:** not supported, nothing is opened on it; Mac, Linux, N3 and Goggles 2 are being built by the community and become official after a check.
+
+## What 1.6.1 changes
+
+Full list: [release notes](releases/1.6.1.md). Every screen has a Start/Stop bar; "Report a problem" opens the report with the screen and the last error; "Build it with us"; the window speaks English, Russian, Ukrainian and Polish. **Integra:** the encoder is warmed with the session's settings before the goggles are touched (should make "first Start without a picture" rarer; not proven: if the first Start shows nothing, press Stop and Start again); on an encoder failure the bridge falls back 100 fps, 60 fps, 16 Mbit/s with one retry. **Quality screen:** what each choice sets and what changes between choices, current settings while streaming, the choices drive the Integra bridge too, the choice is saved, a line when the PC screen is larger than 1920x1080 or not 16:9, manual settings for advanced users (safe ranges, a warning, Back to defaults). No delay number was measured for any choice.
+
+TN000's sender fixes (PR #159): the graphics card temperature read outside the send loop, Intel QSV `low_power` on the copy paths, three follow-up fixes.
+
+**Not verified for 1.6.1:** other firmware than 01.00.1400, Goggles 2, AMD and Intel graphics, whether the Integra first-start fix holds (not proven yet); 1.6.1 was checked live on Goggles 3 only, its Integra changes (warm-up, Quality on the bridge, fallback) were not run on a real Integra: reports welcome in Discussion #113.
+
+**Open on 1.6.0, checked against the open issues on 2026-12-05 and not fixed by 1.6.1:** a failed receiver setup or "cannot connect" on some Goggles 3 (#136, #128, #122, #87, #85, #79), the goggles not detected by DJI Assistant 2 after a session (#103), not smooth while the counter shows about 100 fps (#77), Liftoff/Uncrashed/TrypFPV on a GTX 1060 (#76), firmware 01.00.1600 reports (#131), macOS reports (#153, #154, #124, #127), and the download page not opening from the USA (#78). Causes are not established. Details in each issue.
 
 ## What 1.6.0 changes
 
@@ -176,7 +186,7 @@ Experimental, off by default. Without a key the receiver starts as in 1.3.0 (no 
 
 ## Not yet
 
-1. Integra / Goggles 2 path: experimental in 1.5.0 behind `--experimental-bridge`; not official, not checked on the merged code.
+1. Goggles 2: experimental, not checked by us on the released code. Integra: supported since 1.6.1.
 2. Latency from a head turn to the picture, measured with a camera (not measured; the stream numbers are in the 1.5.0 notes and say what they are).
 3. macOS, Linux.
 4. Code signing of the installer (Windows SmartScreen shows "unknown publisher": More info, Run anyway).
