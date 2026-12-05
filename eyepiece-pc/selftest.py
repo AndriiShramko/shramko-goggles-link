@@ -19,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import ep_protocol as ep  # noqa: E402
-from annexb import is_idr  # noqa: E402
+from annexb import is_idr, nal_types  # noqa: E402
 import eyepiece_pc  # noqa: E402
 
 
@@ -31,7 +31,8 @@ class FakeReceiver(threading.Thread):
         self.srv.listen(1)
         self.port = self.srv.getsockname()[1]
         self.out_path = out_path
-        self.result = dict(first_type=None, stream=None, video=0, keys=0, key_mismatch=0, bytes=0)
+        self.result = dict(first_type=None, stream=None, video=0, keys=0, key_mismatch=0, bytes=0,
+                           malformed=0)
 
     def run(self):
         conn, _ = self.srv.accept()
@@ -59,6 +60,9 @@ class FakeReceiver(threading.Thread):
                         self.result['video'] += 1
                         self.result['keys'] += key
                         self.result['key_mismatch'] += key != is_idr(au)
+                        # every picture starts with an AUD, every keyframe carries its SPS (PR #12)
+                        types = nal_types(au)
+                        self.result['malformed'] += (not types or types[0] != 9 or (key and 7 not in types))
                         self.result['bytes'] += len(au)
                         out.write(au)
                         # acknowledge display like the bridge (ep_frame_t)
@@ -107,7 +111,9 @@ def checks(r, pr, stats, frames, want_fps=0):
         'all frames arrived': r['video'] == stats['sent'] and r['video'] >= frames * 0.95,
         'keyframes present': r['keys'] >= 1,
         'keyframe flag == IDR': r['key_mismatch'] == 0,
+        'every picture starts with an AUD, keyframes carry SPS': r['malformed'] == 0,
         'decodes as 1920x1080': pr.get('width') == 1920 and pr.get('height') == 1080,
+        'one reference frame': str(pr.get('refs')) == '1',
         'no B-frames': str(pr.get('has_b_frames', '0')) == '0',
     })
     return out

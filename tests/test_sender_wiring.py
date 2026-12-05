@@ -182,10 +182,10 @@ def test_run_streams_the_given_fps_when_the_plan_says_50(monkeypatch):
 
 def _rx(fps):
     return dict(first_type=selftest.ep.EP_STREAM, stream=dict(w=1920, h=1080, codec=0, fps=fps), video=300,
-                keys=6, key_mismatch=0, bytes=1)
+                keys=6, key_mismatch=0, bytes=1, malformed=0)
 
 
-PROBE = {'width': 1920, 'height': 1080, 'has_b_frames': 0}
+PROBE = {'width': 1920, 'height': 1080, 'refs': 1, 'has_b_frames': 0}
 
 
 def test_selftest_checks_header_fps_against_the_reported_fps():
