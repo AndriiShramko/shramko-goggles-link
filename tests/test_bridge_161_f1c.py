@@ -172,9 +172,9 @@ def test_prewarm_runs_before_the_engine_and_before_anything_is_opened(tmp_path, 
 
 def test_a_failed_prewarm_falls_back_to_60_fps_then_16_mbps(tmp_path, monkeypatch):
     r = run(tmp_path, monkeypatch, rc={(100, 32): 1, (60, 24): 1})
-    assert [o for o in r.order if isinstance(o, tuple)] == [('prewarm', 100, 32), ('prewarm', 60, 24),
-                                                           ('prewarm', 60, 16)]
-    assert r.order.index('engine built') == 3 and r.order.index('goggles open') == 4
+    assert [o for o in r.order if isinstance(o, tuple)] == [('prewarm', 100, 32), ('prewarm', 100, 32),  # R6
+                                                           ('prewarm', 60, 24), ('prewarm', 60, 16)]
+    assert r.order.index('engine built') == 4 and r.order.index('goggles open') == 5
     s = r.engines[0].settings
     assert (s.fps, s.bitrate_mbps) == (60, 16)
     assert mbps_of(r.started[0]) == 16 and fps_of(r.started[0]) == 60
@@ -183,12 +183,13 @@ def test_a_failed_prewarm_falls_back_to_60_fps_then_16_mbps(tmp_path, monkeypatc
     assert any(': picture at 60 fps, 16 Mbps' in t for t in r.said)            # the plan line names what runs
     row = next(x for x in r.engines[0].rows if x['event'] == 'prewarm')
     assert row['result'] == 'fallback' and (row['fps'], row['bitrate_mbps']) == (60, 16)
-    assert [t['ok'] for t in row['tries']] == [False, False, True]
+    assert [t['ok'] for t in row['tries']] == [False, False, False, True]
 
 
 def test_60_fps_passing_stops_the_fallback_there(tmp_path, monkeypatch):
     r = run(tmp_path, monkeypatch, rc={(100, 32): 1})
-    assert [o for o in r.order if isinstance(o, tuple)] == [('prewarm', 100, 32), ('prewarm', 60, 24)]
+    assert [o for o in r.order if isinstance(o, tuple)] == [('prewarm', 100, 32), ('prewarm', 100, 32),  # R6
+                                                           ('prewarm', 60, 24)]
     assert 'The encoder could not run at 100 fps, 32 Mbps on this PC; using 60 fps, 24 Mbps.' in r.said
 
 
@@ -199,9 +200,9 @@ def test_no_encode_passing_is_a_clear_error_before_anything_is_opened(tmp_path, 
     assert text.startswith('The video encoder (NVIDIA NVENC) could not encode on this PC (tried 100 fps 32 Mbps, '
                            '60 fps 24 Mbps, 60 fps 16 Mbps). Nothing was sent to the goggles.')
     assert 'No capable devices found' in text and 'Error while opening encoder' in text   # the tail of its log
-    assert 'prewarm-3.log' in text
+    assert 'prewarm-4.log' in text                                            # R6: 100 fps twice, then 60, 60/16
     logs = sorted(p.name for p in tmp_path.glob('*.prewarm-*.log'))
-    assert len(logs) == 3 and 'No capable devices found' in (tmp_path / logs[2]).read_text(encoding='utf-8')
+    assert len(logs) == 4 and 'No capable devices found' in (tmp_path / logs[3]).read_text(encoding='utf-8')
 
 
 def test_a_timed_out_prewarm_is_a_failure_with_its_own_time(tmp_path):

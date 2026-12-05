@@ -892,6 +892,7 @@ PREWARM_FALLBACK_MBPS = 16                        # --fps=60 --bridge-bitrate-mb
 PREWARM_TAIL_LINES = 6                            # encoder log lines in the error text
 PREWARM_TEXT = 'Testing the video encoder on this PC; nothing is sent to the goggles yet.'
 PREWARM_FALLBACK_TEXT = 'The encoder could not run at %d fps, %d Mbps on this PC; using %d fps, %d Mbps.'
+PREWARM_SLOW_TEXT = 'The encoder test at %d fps, %d Mbps did not finish in time on this PC; using %d fps, %d Mbps.'
 FIRST_FRAMES_N = 20                               # the 'first_frames' row: the first frames of every session
 _PROCESS = dict(t0=time.monotonic(), spawns=0, runs=0)   # per process: ffmpeg spawns and bridge runs (A/B fields)
 
@@ -952,6 +953,7 @@ def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM
         problem = up.engine.check_encoder(settings, run=runner)
     except _PrewarmTimeout:
         problem = 'No frame was encoded within %d s' % timeout_s
+        seen['timed_out'] = True
     except OSError as e:                  # the exe did not start (missing, blocked)
         problem = 'FFmpeg did not start: %s' % e
     ms = round((clock() - t0) * 1000)
@@ -967,7 +969,8 @@ def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM
     capture = getattr(settings, 'capture', None)
     return dict(ok=problem is None, ms=ms, fps=settings.fps, bitrate_mbps=settings.bitrate_mbps,
                 spawn=seen.get('spawn'), problem=problem, tail=stderr.strip().splitlines()[-PREWARM_TAIL_LINES:],
-                capture=capture, hint='' if problem is None else encoder_log_hint(stderr, capture), log=written)
+                capture=capture, hint='' if problem is None else encoder_log_hint(stderr, capture), log=written,
+                timed_out=bool(seen.get('timed_out')))
 
 
 def prewarm_candidates(up, opts, dll, ffmpeg):
@@ -996,7 +999,7 @@ def encoder_name(settings):
 
 def prewarm_failed_text(tries, log_file):
     last = tries[-1]
-    tried = ', '.join('%d fps %d Mbps' % (t['fps'], t['bitrate_mbps']) for t in tries)
+    tried = ', '.join(dict.fromkeys('%d fps %d Mbps' % (t['fps'], t['bitrate_mbps']) for t in tries))
     # R4: the bridge's own action for this failure (as in the session); upstream's line never names the capture
     # that just failed as the one to try
     first = (last['problem'] or '').splitlines()[0] if last['problem'] else ''
@@ -1019,7 +1022,11 @@ def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=su
     the encoder with the tail of its log. Runs before the engine exists: nothing has gone to the goggles."""
     say(PREWARM_TEXT)
     tries, log_file = [], None
-    for k, s in enumerate(prewarm_candidates(up, opts, dll, ffmpeg), 1):
+    candidates = prewarm_candidates(up, opts, dll, ffmpeg)
+    own = candidates[0]                   # R6: the session's own settings twice (the first ffmpeg of a process can
+    for k, s in enumerate([own] + candidates, 1):   # start cold) before any fallback
+        if k == 2:
+            log_only('bridge path: encoder test again at the same settings (a first start can be cold)')
         check_settings(up, s, mode)
         log_file = Path(log_path).with_name('%s.prewarm-%d.log' % (Path(log_path).stem, k))
         t = prewarm_encoder(up, s, mode, run=run, timeout_s=timeout_s, log_file=log_file)
@@ -1031,9 +1038,10 @@ def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=su
         if not t['ok'] and t['hint']:
             break                         # R4: a missing capture / encoder or a driver refusal: fps cannot change it
         if t['ok']:
-            if k > 1:
-                say(PREWARM_FALLBACK_TEXT % (tries[0]['fps'], tries[0]['bitrate_mbps'], s.fps, s.bitrate_mbps))
-            row = dict(result='ok' if k == 1 else 'fallback', ms=sum(x['ms'] for x in tries), fps=s.fps,
+            if s is not own:              # "could not run" only when both tries at its own settings failed, not slow
+                text = PREWARM_SLOW_TEXT if any(x['timed_out'] for x in tries[:2]) else PREWARM_FALLBACK_TEXT
+                say(text % (own.fps, own.bitrate_mbps, s.fps, s.bitrate_mbps))
+            row = dict(result='ok' if s is own else 'fallback', ms=sum(x['ms'] for x in tries), fps=s.fps,
                        bitrate_mbps=s.bitrate_mbps, encoder=t['encoder'],
                        tries=[dict(fps=x['fps'], bitrate_mbps=x['bitrate_mbps'], ms=x['ms'], ok=x['ok'],
                                    spawn=x['spawn']) for x in tries])

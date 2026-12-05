@@ -207,3 +207,53 @@ def test_r5_names_the_last_log_that_was_written(tmp_path):
     named = _named_logs(text)
     assert len(calls) > 1 and len(named) == 1 and named[0].endswith('.prewarm-1.log'), text
     assert Path(named[0]).read_text(encoding='utf-8') == 'first try said this\n'
+
+
+# -- R6: a cold first failure is repeated at the same settings -------------------------------------------------------
+def _choose(tmp_path, outcomes):
+    """choose_settings with the pinned check_encoder; outcomes per ffmpeg start: 'ok', 'fail' or 'timeout'
+    (the last one repeats). Returns (settings, row, said, [(fps, Mbps) per start])."""
+    import subprocess
+    calls = []
+
+    def run(cmd, **kw):
+        cmd = [str(c) for c in cmd]
+        fps = int(re.search(r'framerate=(\d+)', ' '.join(cmd)).group(1))
+        calls.append((fps, int(cmd[cmd.index('-b:v') + 1]) // 1_000_000))
+        what = outcomes[min(len(calls), len(outcomes)) - 1]
+        if what == 'timeout':
+            raise subprocess.TimeoutExpired(cmd, kw['timeout'], stderr='waiting for a desktop frame')
+        return types.SimpleNamespace(returncode=0 if what == 'ok' else 1,
+                                     stderr='' if what == 'ok' else NVENC_REFUSED, stdout='')
+    said = []
+    settings, row = bridge.choose_settings(_up(), bridge.parse_options([]), 'simulated.dll', 'ffmpeg.exe', 'new',
+                                           said.append, said.append, tmp_path / 'bridge-x.jsonl', run=run)
+    return settings, row, said, calls
+
+
+def test_r6_one_cold_failure_keeps_the_session_settings(tmp_path):
+    """Adversary b4: only the very first ffmpeg of the process fails (cold). The same settings are tried again and
+    pass: the session runs at 100 fps, 32 Mbps and the window claims nothing about the PC."""
+    settings, row, said, calls = _choose(tmp_path, ['fail', 'ok'])
+    assert (settings.fps, settings.bitrate_mbps) == (100, 32)
+    assert calls == [(100, 32), (100, 32)] and row['result'] == 'ok' and [t['ok'] for t in row['tries']] == [0, 1]
+    assert not any(t.startswith('The encoder ') for t in said), said
+
+
+def test_r6_two_failures_fall_back_and_say_could_not_run(tmp_path):
+    """Both tries at the session's settings fail for a non-timeout reason: then 60 fps, and only then the sentence
+    that the PC could not run 100 fps."""
+    settings, row, said, calls = _choose(tmp_path, ['fail', 'fail', 'ok'])
+    assert calls == [(100, 32), (100, 32), (60, 24)] and (settings.fps, settings.bitrate_mbps) == (60, 24)
+    assert row['result'] == 'fallback'
+    assert bridge.PREWARM_FALLBACK_TEXT % (100, 32, 60, 24) in said, said
+
+
+def test_r6_a_timeout_never_claims_the_pc_cannot(tmp_path):
+    """One of the two tries at the session's settings timed out: the fallback is said as a slow test, never as
+    'could not run'."""
+    for outcomes in (['timeout', 'fail', 'ok'], ['fail', 'timeout', 'ok']):
+        settings, row, said, calls = _choose(tmp_path, outcomes)
+        assert calls == [(100, 32), (100, 32), (60, 24)], (outcomes, calls)
+        assert bridge.PREWARM_SLOW_TEXT % (100, 32, 60, 24) in said, said
+        assert not any('could not run' in t for t in said), said
