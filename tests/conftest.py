@@ -63,6 +63,17 @@ def _program_threads_end_in_their_test(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_window_update_check(monkeypatch):
+    """Lane gui-andrey: gui/host.main() starts the update check of the window (the console's check_once on the
+    owner's %LOCALAPPDATA% state file and the real feed URLs). Window tests that run main() must not: it is off
+    here; tests/test_gui_update.py tests it with a temporary state file and a fake opener."""
+    host = sys.modules.get('gui.host')
+    if host is not None and hasattr(host, 'start_update_check'):
+        monkeypatch.setattr(host, 'start_update_check', lambda program, argv: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _no_deadman_left_from_another_test():
     """deadman.current() is the last Deadman made in the process; a test sees only the one it makes itself."""
     dm = sys.modules.get('deadman')
@@ -97,6 +108,38 @@ def _display_note_in_tmp(tmp_path):
     ep._DISPLAY_STARTUP[:] = old[1]
     if old[2] is not None:
         ep.WEB360_OS = old[2]
+
+
+REAL_BUS_TEXT = 'REAL-USB-BUS-READ: this test read the PC\'s real USB bus (winpnp.usb_nodes); fake it in the test'
+
+
+@pytest.fixture(autouse=True)
+def _no_real_usb_bus_read():
+    """Review 26 round 2 (R2-1): no test reads this PC's real USB bus. With a real DJI Goggles Integra plugged in,
+    Home's Start check (gui/home.py _start_path -> goggles_on_usb -> winpnp.list_goggles -> usb_nodes) refused every
+    start of the adversary sweep, so the sweep checked nothing. winpnp.usb_nodes (the one SetupAPI enumeration the
+    device listing, the Goggles table and the window's device watch go through) fails the test unless the test fakes
+    it (monkeypatch.setattr(winpnp, 'usb_nodes', ...) or a fake listing above it). A call from a thread or one the
+    program swallows still fails the test at teardown."""
+    try:
+        import winpnp
+    except Exception:  # noqa: BLE001 - a test without orchestrator/ imports
+        yield
+        return
+    real, calls = winpnp.usb_nodes, []
+
+    def guard(*a, **k):
+        import traceback
+        calls.append(''.join(traceback.format_stack(limit=6)[:-1]))
+        pytest.fail(REAL_BUS_TEXT, pytrace=False)
+
+    winpnp.usb_nodes = guard
+    try:
+        yield calls
+    finally:
+        winpnp.usb_nodes = real
+    if calls:
+        pytest.fail('%s (%d call(s)); first from:\n%s' % (REAL_BUS_TEXT, len(calls), calls[0]), pytrace=False)
 
 
 @pytest.fixture(autouse=True)

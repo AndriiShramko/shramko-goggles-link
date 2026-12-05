@@ -41,6 +41,7 @@ def rig(monkeypatch, tmp_path):
     import deploy_goggles3 as deploy
     import goggles_usb
     calls, out, logged, argvs, runs = [], [], [], [], []
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no options = the window on Windows
     monkeypatch.setenv('APPDATA', str(tmp_path))
     monkeypatch.setattr(builtins, 'input', lambda *a, **k: (_ for _ in ()).throw(AssertionError('input()')))
     for name in ('start_log', 'environment_report', 'quick_edit_off', 'update_check_at_start'):

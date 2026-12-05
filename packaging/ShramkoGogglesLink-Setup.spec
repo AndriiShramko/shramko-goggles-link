@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Single-file installer ShramkoGogglesLink-Setup-<version>.exe (PyInstaller 6.x, console app).
+# Single-file installer ShramkoGogglesLink-Setup-<version>.exe (PyInstaller 6.x, windowed: console=False; --cli and command-line options get a console).
 # Build from the repo root: powershell -ExecutionPolicy Bypass -File scripts\build_onefile.ps1
 # Part of Shramko Goggles Link (AGPL-3.0-or-later).
 #
@@ -49,7 +49,31 @@ hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr3
 # web360: lane t3-a stage 4; the sender imports web360.session and web360.browser with --web360
 hiddenimports += ['web360', 'web360.session', 'web360.sites', 'web360.proof', 'web360.browser', 'web360.cdp_ws',
                   'web360.display', 'web360.posestep', 'web360.predict']
+# train GUI contract: the window package (gui/ at the repo root; --gui imports it lazily). Lane A adds its modules
+# here through a request to the lead (gui.host, gui.stream, gui.home, gui.settings; lane B gui.goggles; C gui.report).
+hiddenimports += ['gui', 'gui.jsapi']
+# --- lane A: gui modules ---
+hiddenimports += ['gui.host', 'gui.stream', 'gui.home']
+# --- end lane A ---
+# --- lane B: gui modules ---
+hiddenimports += ['gui.goggles']
+# --- end lane B ---
+# --- lane D: gui modules/datas ---
+# Simulator and Community tabs; their data (gui/ui/community/snapshot.json, the author's photo) rides with gui/ui.
+hiddenimports += ['gui.sim', 'gui.community']
+# --- end lane D ---
+# gui/host.py lane_handler() imports these with __import__ (PyInstaller cannot see it): without them the built file
+# answers with the contract class (34af1f2: `state NotImplementedError` from gui.update on every launch).
+# tests/test_gui_spec_lane_modules.py: every lane_handler module and every gui/*.py file is listed.
+hiddenimports += ['gui.report', 'gui.update', 'gui.links']
 hiddenimports += collect_submodules('usb')
+# train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
+# Without it the build goes on and --gui says the window is not in this build.
+try:
+    import webview as _webview  # noqa: F401
+    hiddenimports += collect_submodules('webview')
+except ImportError:
+    print('NOTE: pywebview is not installed in the build Python: the window (--gui) is left out of this build')
 # moderngl picks its GL context backend (glcontext.wgl) by name at run time: collect both packages whole.
 # Build environment: pip install moderngl (brings glcontext); licences in packaging/licenses/ (MIT).
 hiddenimports += collect_submodules('moderngl') + collect_submodules('glcontext')
@@ -96,7 +120,8 @@ a = Analysis(
         (os.path.join(ADB_DIR, 'AdbWinApi.dll'), '.'),
         (os.path.join(ADB_DIR, 'AdbWinUsbApi.dll'), '.'),
     ],
-    datas=[(os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
+    datas=[(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui'),        # train GUI: shell.html, manifest, screens
+           (os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')] + BRIDGE_DATAS,
     hiddenimports=hiddenimports,
     hookspath=[],
@@ -106,6 +131,17 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# --- lane A: gui datas ---
+# U1: the app icon for the window (title bar, taskbar) and the page (favicon, logo); gui/host.py icon_file() reads it
+# at this same relative path in the bundle.
+a.datas += [(os.path.join('packaging', 'icon', _n), os.path.join(ROOT, 'packaging', 'icon', _n), 'DATA')
+            for _n in ('shramko-goggles-link.ico', 'shramko-goggles-link.png')]
+# --- end lane A ---
+# --- lane D: author photo ---
+# The Community tab's author photo; gui/host.py ASSET_FILES serves it from this relative path (no copy in gui/ui).
+a.datas += [(os.path.join('docs', 'assets', 'andrii-shramko.webp'),
+             os.path.join(ROOT, 'docs', 'assets', 'andrii-shramko.webp'), 'DATA')]
+# --- end lane D photo ---
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -121,7 +157,7 @@ exe = EXE(
     upx=False,                      # UPX-packed files get flagged by antivirus far more often
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=True,
+    console=False,
     icon=os.path.join(ROOT, 'packaging', 'icon', 'shramko-goggles-link.ico'),
     version=VERSION_FILE,
     disable_windowed_traceback=False,

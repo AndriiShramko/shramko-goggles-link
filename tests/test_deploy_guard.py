@@ -667,9 +667,12 @@ def test_find_goggles_takes_only_zv902(monkeypatch):
 
 def test_find_goggles_two_zv902_needs_goggles_flag(monkeypatch):
     import device_profiles
+    import winpnp
     second = ('G3OTHER', '', 'e3t_zv902')
     monkeypatch.setattr(dg.Adb, '_run', fake_run([G3, second]))
     monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
+    # --goggles looks the name up on the bus (winpnp.pick_device): an empty fake bus, never this PC's (review 26 R2-1)
+    monkeypatch.setattr(winpnp, 'usb_nodes', lambda present=True: [])
     with pytest.raises(device_profiles.TwoGoggles):
         dg.Adb('adb').find_goggles()
     # --goggles names a bus device, never an adb serial: two zv902 over adb stay a refusal (t1-e)

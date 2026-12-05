@@ -73,6 +73,7 @@ def rec(monkeypatch):
 
 def run_main(monkeypatch, argv):
     monkeypatch.setattr(sys, 'argv', ['sgl'] + argv)
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no options = the window on Windows
     return sl.main()
 
 

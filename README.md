@@ -26,7 +26,7 @@ The program uses the goggles' own service mode and puts a small receiver on them
 
 [![Shramko Goggles Link demo: the Windows desktop inside DJI Goggles 3 over USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Status (v1.5.1):** works live on **DJI Goggles 3** (checked with the 1.4.0 installer on one unit, firmware 01.00.1400; the 1.5.1 fix for the receiver install on goggles with `/data/local/tmp` closed to root was checked live on one unit in its stock state; the 1.5.0 installer was run live on the goggles, see [docs/STATUS.md](docs/STATUS.md)) — the PC monitor shows inside the goggles over USB, 1080p, 50 or 100 fps (99 sent per second in a 60 s run; 40-50 received with a simulator in front), with head tracking. The **DJI Goggles Integra / Goggles 2** path is only an **experiment** since 1.5.0, behind `--experimental-bridge`, not confirmed on the code as released (see [below](#experimental-goggles-2-and-integra-new-in-150)). Requires only **Windows 10/11 64-bit**: any graphics card (NVIDIA, AMD or Intel encode in hardware, otherwise the processor does) and **no DJI software**. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.5.1.exe`. Details in [docs/STATUS.md](docs/STATUS.md).
+> **Status (v1.6.0):** works live on **DJI Goggles 3**. The built 1.6.0 installer was run on one unit, firmware 01.00.1400, on 2026-12-05: from zero after a power cycle the window was ready in 3.8 s, Start to picture took 29 s, Stop 4.3 s; a series in one power cycle and two 5-minute sessions ended with the goggles back to their own state (details in [docs/releases/1.6.0.md](docs/releases/1.6.0.md) and [docs/STATUS.md](docs/STATUS.md)). It includes the 1.5.1 fix for the receiver install on goggles with `/data/local/tmp` closed to root. The PC monitor shows inside the goggles over USB, 1080p, 50 or 100 fps (99 sent per second in a 60 s run with 1.4.0; 40-50 received with a simulator in front), with head tracking. The **DJI Goggles Integra / Goggles 2** path is **experimental**: the window starts it only from the Goggles screen after a risk box is ticked; on a real Integra the built installer showed a picture at 54-77 fps; Goggles 2 itself we have not checked (see [below](#experimental-goggles-2-and-integra-new-in-150)). Requires **Windows 10/11 64-bit** and **no DJI software**; AMD and Intel graphics are not checked by us. The download is one file named with its version, `ShramkoGogglesLink-Setup-1.6.0.exe`.
 
 > **🍎 macOS (unofficial port):** there is now a macOS version — mirror your Mac screen into DJI Goggles 3 using Apple's hardware encoder, at ~100 fps / 1080p with head tracking. Setup and usage are in **[mac/README.md](mac/README.md)**. Tested on Apple Silicon (M1 Pro), macOS 15+, Goggles 3 firmware 01.00.1600.
 
@@ -68,6 +68,21 @@ DJI goggles have no HDMI input, so you normally cannot show a computer monitor i
 - **DJI Goggles Integra / Goggles 2 (experimental, new in 1.5.0):** through the goggles' built-in *DJI Virtual Flight* screen, behind `--experimental-bridge`; no head tracking. Run on real goggles by three people on two models on earlier code; not confirmed on the code as released.
 - **Head tracking:** the goggles' orientation (100 Hz) is forwarded to opentrack (UDP 4242) so you can look around in a simulator.
 - **Companion to our FPV simulator** — fly [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) in your goggles.
+
+## The program window (new in 1.6.0)
+
+A double-click opens a window with our icon. Home shows only what you can use now. Screens: Home, Goggles (devices by their USB name; "Next start uses"), 360 (a Watch DeoVR 360 button), Report a problem (a preview before anything is sent), Simulator, Community, About.
+
+- **Goggles 2 and Integra (experimental).** The window names them and tells you to open More > DJI Virtual Flight on the goggles. It starts them only from the Goggles screen, after you tick the risk box. No service mode and no adb for them.
+- **New-version notice.** One line on Home only when a newer version exists. The check is the same once-a-day request to GitHub as before; nothing about you or the goggles is sent.
+- **Links to our own sites** carry campaign tags (`utm_source=shramko_goggles_link`, the screen, the button, the version) so the site's statistics show which button people used. Nothing else is sent, and nothing without your click.
+- **Not checked:** other firmware than 01.00.1400, Goggles 2, other graphics cards than our NVIDIA, head turn in DeoVR in this check, the browser fallback page for PCs without WebView2. On the Goggles screen the Integra picture card shows no fps number (Home shows it).
+
+## Simulator and Community in the window (new in 1.6.0)
+
+The Simulator screen is my free browser FPV simulator [ShramkoGSFPV](https://gsfpv.flyreelstudio.eu): fly your own scans made with a phone or a 360 camera (put the scan link in the simulator), build obstacles, fly by sound with eyes closed. No install. The button opens it in your browser, so it shows in the goggles while the picture runs.
+
+The Community screen shows the author, the "Honor board of the week" (people with a contribution in the last 7 days of the list's date, no ranks), and everyone alphabetically with badges by kind of help. It says how to join without programming, and has a note: "Did I forget someone? I'm sorry in advance, please tell me." The list updates weekly from the project's update branch; offline the window uses the version's own list.
 
 ## 360 video from a website (new in 1.5.0)
 
@@ -116,6 +131,8 @@ After an error, after a run with trouble, when you press R, and at the next star
 ## Quick start
 
 The easiest way is the **one-click installer** from the [download page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/) — no build tools needed. It is not published as a GitHub release; it lives on the site.
+
+**How to start:** download the installer, install, double-click the program. A window opens (no console) and guides you: plug the goggles in, press Start. While it connects it shows the step and the seconds; Stop ends with "Stopped. The goggles are back to their own state." If you want the console, run it with `--cli` or with any option.
 
 To build and run from source instead:
 

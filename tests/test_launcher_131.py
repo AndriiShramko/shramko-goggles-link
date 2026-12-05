@@ -43,6 +43,7 @@ def _forbidden_input(*a, **k):
 def rig(monkeypatch, tmp_path):
     import deploy_goggles3 as deploy
     calls, out, guard_calls = [], [], []
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no options = the window on Windows
     monkeypatch.setenv('APPDATA', str(tmp_path))
     monkeypatch.setattr(builtins, 'input', _forbidden_input)
     monkeypatch.setattr(sl, 'start_log', lambda: None)
