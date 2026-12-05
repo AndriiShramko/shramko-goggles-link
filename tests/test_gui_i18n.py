@@ -129,7 +129,7 @@ def test_b_every_key_the_pages_use_is_in_en_json():
 
 # ---- (b) for Python: every message gui/*.py sends to the window is keyed and its English is en.json's ----------------
 def py_messages():
-    """{key: english} of every `tr('py.x', ENGLISH, ...)` in gui/*.py (not stream.py: lane 1c) and texts._KNOWN."""
+    """{key: english} of every `tr('py.x', ENGLISH, ...)` in gui/*.py and the _KNOWN sentences of texts.py and stream.py."""
     import ast
     import importlib
     found = {}
@@ -147,14 +147,16 @@ def py_messages():
             english = eval(compile(ast.Expression(n.args[1]), path.name, 'eval'), vars(mod))
             assert found.setdefault(key, english) == english, 'key %s has two English texts' % key
     from gui import texts
-    for english, key in texts._KNOWN.items():
-        assert found.setdefault(key, english) == english, key
+    from gui import stream
+    for known in (texts._KNOWN, stream._KNOWN):         # 1c: the fixed sentences of gui/texts.py and gui/stream.py
+        for english, key in known.items():
+            assert found.setdefault(key, english) == english, key
     return found
 
 
 def test_b_every_python_message_is_keyed_with_the_same_english():
     msgs = py_messages()
-    assert len(msgs) >= 40, len(msgs)
+    assert len(msgs) >= 80, len(msgs)
     bad = {k: (v, EN.get(k)) for k, v in msgs.items() if EN.get(k) != v}
     assert not bad, bad
     assert not [k for k in EN if k.startswith('py.') and k not in msgs], 'en.json has py keys nobody uses'
@@ -319,3 +321,16 @@ def test_window_language_fallback_and_switch(tmp_path):
     assert a['keysShown'] == [] and b['keysShown'] == [], out
     assert (b['home'], b['faq'], b['pill'], b['lang'], b['pick']) == ('Home', 'Which goggles work?', 'Ready', 'en', 'en'), b
     assert out['saved'] == [{'language': 'en'}], out
+
+
+def test_b_stream_texts_follow_the_language(monkeypatch):
+    from gui import stream
+    monkeypatch.setattr(i18n, 'current', lambda: 'en')
+    monkeypatch.setattr(stream, 'LANG_TTL_S', -1)
+    assert stream.shown(stream.BUSY_TEXT) == stream.BUSY_TEXT and stream.shown('a launcher line') == 'a launcher line'
+    monkeypatch.setattr(i18n, 'table', lambda lang, d=None: {'py.stream.busy': 'XX busy'})
+    monkeypatch.setattr(i18n, 'current', lambda: 'xx')
+    monkeypatch.setattr(stream, 'LANG_TTL_S', -1)
+    assert stream.shown(stream.BUSY_TEXT) == 'XX busy'
+    assert stream.shown('a launcher line') == 'a launcher line'
+    assert stream.shown(stream.STOPPED_TEXT) == stream.STOPPED_TEXT       # key missing in the language: English
