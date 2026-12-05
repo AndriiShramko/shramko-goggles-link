@@ -244,8 +244,9 @@ so the zip had no `_CodeSignature/CodeResources`; CI verified only the main prog
   Zips (CI's `shasum`): `ShramkoGogglesLink-macOS-1.6.0-arm64.zip` 42473817 bytes
   `b88aff027efaa7a0db7634d4c204f7c31ba3cdc0c58e95a3e1b4948ed04ade2b`; `ShramkoGogglesLink-macOS-1.6.0-x86_64.zip`
   47980123 bytes `7de336620485afe26b9d079097795e2aeaae2bedae109511ddb6dd1669bb7e3d`. Artifacts 30 days.
-  Not verified: SHA-256 of the downloaded artifact on this PC (download ran at about 90 KB/s, stopped unfinished;
-  the lead's `certutil -hashfile` check stays open); Gatekeeper first open of the quarantined download on a real Mac and the goggles run (testers);
+  Downloaded both artifacts on this PC (`gh run download`): sizes and `sha256sum` equal the CI lines above; the
+  arm64 zip holds `ShramkoGogglesLink/_internal/Python.framework/Versions/3.13/_CodeSignature/CodeResources`.
+  Not verified: Gatekeeper first open of the quarantined download on a real Mac and the goggles run (testers);
   the download page keeps the `xattr` workaround until a tester confirms. Nothing posted to #153 / Discussion #10.
 
 ## Cost notes
