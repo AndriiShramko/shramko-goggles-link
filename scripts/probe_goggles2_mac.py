@@ -85,10 +85,10 @@ class UsbLink:
         self.closed = False
         self.claimed = False
         self.detached = False              # Linux: we took MI_04 from its kernel driver and must give it back
-        if sys.platform.startswith('linux') and dev.is_kernel_driver_active(INTERFACE):
-            dev.detach_kernel_driver(INTERFACE)
-            self.detached = True
         try:
+            if sys.platform.startswith('linux') and dev.is_kernel_driver_active(INTERFACE):
+                dev.detach_kernel_driver(INTERFACE)
+                self.detached = True
             usb_util.claim_interface(dev, INTERFACE)
             self.claimed = True
         except BaseException:
@@ -121,12 +121,13 @@ class UsbLink:
                 self.util.release_interface(self.dev, INTERFACE)
         except Exception:
             pass
-        try:
-            if self.detached:
-                self.dev.attach_kernel_driver(INTERFACE)
-                self.detached = False
-        finally:
-            self.util.dispose_resources(self.dev)
+        finally:                           # a second Ctrl+C during the release must not skip the reattach
+            try:
+                if self.detached:
+                    self.dev.attach_kernel_driver(INTERFACE)
+                    self.detached = False
+            finally:
+                self.util.dispose_resources(self.dev)
 
 
 def opener(find, backend, loc, usb_util, usb_core):
