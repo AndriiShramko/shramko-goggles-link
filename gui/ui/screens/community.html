@@ -31,6 +31,10 @@
   #scr-community .msg.bad{color:var(--bad)}
   #scr-community .prog{margin-bottom:var(--gap)}
   #scr-community .share{margin:10px 0 0;font-size:13px;color:var(--muted)}
+  #scr-community .forgot{margin:14px 0 0;font-size:13px;color:var(--muted)}
+  #scr-community .forgot button{background:none;border:0;padding:0 0 0 10px;font:inherit;font-size:13px;color:var(--accent);cursor:pointer;display:inline-flex;gap:4px;align-items:center}
+  #scr-community .forgot button:disabled{opacity:.5;cursor:default}
+  #scr-community .forgot .i{width:12px;height:12px;flex-basis:12px}
 </style>
 <!-- Community (lane D): read-only. The data comes from community.feed() (published community.json, else the cache,
      else the snapshot bundled in this version). Links never navigate the window: each is a button that asks
@@ -75,6 +79,9 @@
     <button class="btn" type="button" id="c-disc" data-link="discussions" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Discussions</span></button>
   </div>
   <div class="note" id="c-src"></div>
+  <p class="forgot" id="c-forgot">Did I forget someone? I&#39;m sorry in advance &mdash; please tell me and I&#39;ll add you.
+  <button type="button" id="c-author-li" data-link="author_linkedin" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Write to Andrii on LinkedIn</span></button>
+  <button type="button" id="c-disc2" data-link="discussions" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>GitHub Discussions</span></button></p>
 </div>
 <span id="c-icon" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg></span>
 <script>

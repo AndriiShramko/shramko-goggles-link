@@ -89,3 +89,9 @@ thread joined with a cap, at most once per 30 min per process.
   one hung pytest (a self-deadlock, found only because the run had no timeout). Cheaper: always run new tests with
   `timeout N ... -o faulthandler_timeout=20` from the first run; a ready list of "files that pin the screen count /
   nav / namespaces" in lane-a.md would have saved two test rounds.
+
+## Status (gui-community-note)
+Done: "Did I forget someone?" note + LinkedIn/GitHub Discussions link buttons on Community, LINKS author_linkedin, test added. 423 gui tests pass.
+
+## Cost notes (gui-community-note)
+Few turns; reading the existing screen and test helpers once was enough.
