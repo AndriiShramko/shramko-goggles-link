@@ -214,6 +214,44 @@ def test_restart_ends_the_first_session_once_after_3_s():
     assert not f1.restart_due()
 
 
+def test_restart_ends_only_the_session_that_streamed_3_s_itself():
+    """Review 28 R2 (adversary test_a2, adapted): session 1 streams and is lost after 1 s; session 2 opens 10 s later.
+    Its handshake writes go out; only its own 3 s of frames end it, once; a stale wrapper never ends anything."""
+    clock = Clock()
+    f1 = bridge.F1Switch({'restart'}, Retry, lambda t: None, clock=clock)
+    s1 = f1.transport(Inner())
+    s1.write(b'frame')
+    f1.on_event({'event': 'streaming'})                 # session 1's first frame at t = 0
+    clock.t = 1.0
+    s1.write(b'frame')                                  # then the link is lost (not by the switch)
+    f1.on_event({'event': 'session_ended'})
+    clock.t = 11.0
+    inner2 = Inner()
+    s2 = f1.transport(inner2)                           # the reconnect: the Virtual Flight handshake
+    s2.write(b'hb')
+    f1.on_event({'event': 'streaming'})                 # session 2's own first frame at t = 11
+    clock.t = 13.9
+    s2.write(b'f1')
+    s1.write(b'stale')                                  # the old wrapper is not the current session: no restart
+    assert not f1.restarted
+    clock.t = 14.0
+    with pytest.raises(Retry):
+        s2.write(b'f2')
+    s2.write(b'f3')
+    assert inner2.writes == [b'hb', b'f1', b'f3']
+
+
+def test_restart_clock_is_not_carried_into_a_new_transport_without_session_ended():
+    clock = Clock()
+    f1 = bridge.F1Switch({'restart'}, Retry, lambda t: None, clock=clock)
+    f1.transport(Inner()).write(b'frame')
+    f1.on_event({'event': 'streaming'})
+    clock.t = 11.0
+    s2 = f1.transport(Inner())                          # opened again with no session_ended row in between
+    s2.write(b'hb')
+    assert not f1.restarted
+
+
 def test_restart_needs_reconnect_and_is_off_by_default():
     clock = Clock()
     for f1 in (bridge.F1Switch({'restart'}, Retry, lambda t: None, reconnect=False, clock=clock),

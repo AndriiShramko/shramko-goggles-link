@@ -906,15 +906,16 @@ def bridge_command(cmd, settings, mode='new'):
 
 class F1Switch:
     """SHRAMKO_BRIDGE_F1 (default off until the owner's live session decides): candidates for the first session the
-    goggles ignore after Virtual Flight opens (stage-a section 4). restart: the first session that streams ends once
-    F1_RESTART_S after its first frame and the engine opens a new one (the owner's Stop + Start, automated; only with
-    reconnect). settle: the encoder of every session starts F1_SETTLE_S after the goggles accepted it."""
+    goggles ignore after Virtual Flight opens (stage-a section 4). restart: the first session that itself streams for
+    F1_RESTART_S ends once, at a write of that same session, and the engine opens a new one (the owner's Stop + Start,
+    automated; only with reconnect). A session lost earlier takes its clock with it (review 28 R2). settle: the encoder of every session starts F1_SETTLE_S after the goggles accepted it."""
 
     def __init__(self, modes, retry_error, log_only, *, reconnect=True, clock=time.monotonic, sleep=time.sleep):
         self.modes, self.retry_error, self.log_only = frozenset(modes), retry_error, log_only
         self.restart = 'restart' in self.modes and reconnect
         self.clock, self.sleep = clock, sleep
-        self.first_stream = None          # clock time of the run's first frame
+        self.first_stream = None          # clock time of the CURRENT session's first frame (review 28 R2)
+        self.session = None               # the wrapped transport of the current session: the clock belongs to it
         self.restarted = False
         self.settle_due = False
 
@@ -924,6 +925,8 @@ class F1Switch:
             self.settle_due = True
         elif event == 'streaming' and self.first_stream is None:
             self.first_stream = self.clock()
+        elif event == 'session_ended':
+            self.first_stream = None      # a session lost before F1_RESTART_S takes its clock with it
 
     def process_factory(self, inner):
         def start(cmd, *a, **kw):
@@ -935,8 +938,11 @@ class F1Switch:
             return inner(cmd, *a, **kw)
         return start
 
-    def restart_due(self):
+    def restart_due(self, session=None):
+        """True once: at a write of the session that itself streamed F1_RESTART_S (`session` = its wrapper)."""
         if not self.restart or self.restarted or self.first_stream is None:
+            return False
+        if session is not None and session is not self.session:
             return False
         if self.clock() - self.first_stream < F1_RESTART_S:
             return False
@@ -946,7 +952,11 @@ class F1Switch:
         return True
 
     def transport(self, inner):
-        return _RestartOnce(inner, self) if self.restart and not self.restarted else inner
+        self.first_stream = None          # a new session: its clock starts at its own first frame, not before
+        if not self.restart or self.restarted:
+            return inner
+        self.session = _RestartOnce(inner, self)
+        return self.session
 
 
 class _RestartOnce:
@@ -957,7 +967,7 @@ class _RestartOnce:
         self.inner, self.f1 = inner, f1
 
     def write(self, data):
-        if self.f1.restart_due():
+        if self.f1.restart_due(self):
             raise self.f1.retry_error(F1_RESTART_TEXT)
         return self.inner.write(data)
 
