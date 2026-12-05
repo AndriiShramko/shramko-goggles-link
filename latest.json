@@ -1,7 +1,7 @@
-{"schema": 1, "serial": 6, "latest": "1.6.0", "date": "2026-12-05", "safety": false,
- "fixed": ["A program window: start and stop with one click, progress while it connects",
-           "DJI Integra and Goggles 2 from the window (experimental), with the steps to take",
-           "Watch DeoVR 360 and Report a problem right from the window",
-           "Simulator and Community tabs",
-           "The receiver install fix of 1.5.1 is inside"],
+{"schema": 1, "serial": 7, "latest": "1.6.1", "date": "2026-12-05", "safety": false,
+ "fixed": ["DJI Integra supported: Start from any screen, the encoder is warmed before the first Start",
+           "A Start/Stop bar on every screen, and the report names the screen it came from",
+           "The window in English, Russian, Ukrainian and Polish",
+           "Quality screen: what each choice sets, current settings, manual settings for advanced users",
+           "Sender fixes from TN000 (#159)"],
  "rollout_percent": 100}
