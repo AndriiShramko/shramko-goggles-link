@@ -9,6 +9,7 @@ The simulator runs the real `eyepiece_bridge` sources on a PC (x86-64 Linux or W
 | `build_sim.sh` | Builds `eyepiece_bridge_sim` as a static x86-64 binary with the NDK's x86-64 clang. |
 | `sim_client.py` | Speaks the Eyepiece protocol like the sender. It sends small synthetic access units at a fixed rate, without an encoder, and reports receive -> latch, credits and skips on the receiver's own clock. |
 | `window_check.py` | Joins the latch trace with `sim_client.py --dump`. It measures how far the `-X` window is from the head pose at mid-panel, against the unsteered centre. |
+| `sanitize/` | Sanitizer and fuzz checks of the bridge: AddressSanitizer + LeakSanitizer + UBSan, ThreadSanitizer and valgrind builds against these scenarios and 28 malformed messages. For every receiver change; see [sanitize/README.md](sanitize/README.md). |
 
 Decoder and display timing in `fake_hal.c`:
 - **Decoder:** one stream at a time, `SIM_DECODE_US` per picture (default 2900).
