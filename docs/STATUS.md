@@ -16,12 +16,14 @@ Updated with version 1.6.1 (once released). Version 1.6.0 (live check of the bui
 Full list: [release notes](releases/1.6.1.md). Every screen has a Start/Stop bar; "Report a problem" opens the report with the screen and the last error; "Build it with us"; the window speaks English, Russian, Ukrainian and Polish. **Integra:** the encoder is warmed with the session's settings before the goggles are touched (should make "first Start without a picture" rarer; not proven: if the first Start shows nothing, press Stop and Start again); on an encoder failure the bridge falls back 100 fps, 60 fps, 16 Mbit/s with one retry. **Quality screen:** what each choice sets and what changes between choices, current settings while streaming, the choices drive the Integra bridge too, the choice is saved, a line when the PC screen is larger than 1920x1080 or not 16:9, manual settings for advanced users (safe ranges, a warning, Back to defaults). No delay number was measured for any choice.
 
 <!-- removable until PR #159 is merged -->
-TN000's sender fixes (PR #159): the graphics card temperature read off the send loop, Intel QSV `low_power` on the copy paths, three follow-up fixes.
+TN000's sender fixes (PR #159): the graphics card temperature read outside the send loop, Intel QSV `low_power` on the copy paths, three follow-up fixes.
 <!-- end removable -->
 
-**Not verified for 1.6.1:** other firmware than 01.00.1400, Goggles 2, AMD and Intel graphics, the Integra first-start fix on PCs other than the owner's.
+**Not verified for 1.6.1:** other firmware than 01.00.1400, Goggles 2, AMD and Intel graphics, whether the Integra first-start fix holds (not proven yet).
 
 **Open on 1.6.0, checked against the open issues on 2026-12-05 and not fixed by 1.6.1:** a failed receiver setup or "cannot connect" on some Goggles 3 (#136, #128, #122, #87, #85, #79), the goggles not detected by DJI Assistant 2 after a session (#103), not smooth while the counter shows about 100 fps (#77), Liftoff/Uncrashed/TrypFPV on a GTX 1060 (#76), firmware 01.00.1600 reports (#131), macOS reports (#153, #154, #124, #127), and the download page not opening from the USA (#78). Causes are not established. Details in each issue.
+
+**Known open problem, found in our own live test, also in 1.6.0, being fixed:** if the PC screen stays unchanged long enough for the picture to dim (10 minutes by default), the picture in the goggles can stop updating for 1.5-3 minutes after the sender has lowered its frame rate.
 
 ## What 1.6.0 changes
 
