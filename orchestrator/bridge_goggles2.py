@@ -956,16 +956,18 @@ def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM
         problem = 'FFmpeg did not start: %s' % e
     ms = round((clock() - t0) * 1000)
     stderr = seen.get('stderr') or ''
+    written = None                        # R5: the log is named only once it exists
     if log_file is not None and stderr:
         try:
             Path(log_file).parent.mkdir(parents=True, exist_ok=True)
             Path(log_file).write_text(stderr, encoding='utf-8')
+            written = str(log_file)
         except OSError:
             pass
     capture = getattr(settings, 'capture', None)
     return dict(ok=problem is None, ms=ms, fps=settings.fps, bitrate_mbps=settings.bitrate_mbps,
                 spawn=seen.get('spawn'), problem=problem, tail=stderr.strip().splitlines()[-PREWARM_TAIL_LINES:],
-                capture=capture, hint='' if problem is None else encoder_log_hint(stderr, capture))
+                capture=capture, hint='' if problem is None else encoder_log_hint(stderr, capture), log=written)
 
 
 def prewarm_candidates(up, opts, dll, ffmpeg):
@@ -1004,8 +1006,9 @@ def prewarm_failed_text(tries, log_file):
     if last['tail']:
         lines.append('Encoder log, last lines:')
         lines.extend(last['tail'])
-    if log_file:
-        lines.append('Encoder log: %s' % log_file)
+    logs = [t['log'] for t in tries if t.get('log') and Path(t['log']).is_file()]   # R5: only logs that exist
+    if logs:
+        lines.append('Encoder log: %s' % logs[-1])
     return '\n  '.join(line for line in lines if line)
 
 

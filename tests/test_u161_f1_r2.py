@@ -2,6 +2,7 @@
 (`C:/dev/ggl-wt/review-28/test_u161-f1_adversary_r2.py`) adapted, plus the cases each fix adds. Fakes only: the
 real gui/stream.Session with a fake core; run_bridge / choose_settings with a fake prewarm runner and the pinned
 goggles-bridge's real check_encoder. No launcher, no goggles, no adb, no USB, no ffmpeg run."""
+import re
 import sys
 import time
 import types
@@ -177,3 +178,32 @@ def test_r4_no_hint_never_names_the_failed_capture(tmp_path):
     text, opened, _ = _run(tmp_path, run)
     assert not opened and 'try --capture ddagrab' not in text and 'has no ddagrab capture' in text, text
     assert len(run.calls) > 1
+
+
+# -- R5: the error names only logs that exist ------------------------------------------------------------------------
+def _named_logs(text):
+    return [p.strip() for p in re.findall(r'Encoder log: (.+)', text)]
+
+
+def test_r5_ffmpeg_that_cannot_start_names_no_log(tmp_path):
+    """Adversary b3c: the ffmpeg file cannot start (missing, blocked by antivirus): no stderr, no log written, so
+    the error names no log (it said 'Encoder log: <...prewarm-3.log>', a file that does not exist)."""
+    def run(cmd, **kw):
+        raise FileNotFoundError(2, 'The system cannot find the file specified')
+    text, opened, _ = _run(tmp_path, run)
+    assert not opened and 'FFmpeg did not start' in text, text
+    assert _named_logs(text) == [], text
+
+
+def test_r5_names_the_last_log_that_was_written(tmp_path):
+    """Try 1 printed an error (its log exists), the later tries printed nothing: the error names try 1's log."""
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return types.SimpleNamespace(returncode=1, stderr='first try said this\n' if len(calls) == 1 else '',
+                                     stdout='')
+    text, opened, _ = _run(tmp_path, run)
+    named = _named_logs(text)
+    assert len(calls) > 1 and len(named) == 1 and named[0].endswith('.prewarm-1.log'), text
+    assert Path(named[0]).read_text(encoding='utf-8') == 'first try said this\n'
