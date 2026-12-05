@@ -8,6 +8,7 @@ This project stands on open work of the community. We use and modify it; authors
 | [toolya](https://github.com/grom-labs/toolya) | grom-labs | AGPL-3.0 | Goggles 3: enabling ADB over DUML (enable plan) | `62ad6ab` |
 | [natartos](https://github.com/grom-labs/natartos) | grom-labs | AGPL-3.0 | Goggles 3: mods in `/vendor`, overlay | `f51ba1d` |
 | Eyepiece (natartos PR #5) | zuim | AGPL-3.0 | Goggles 3: receiver in the goggles and the EP protocol | branch `f51ba1d` |
+| [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) | Zuim (based on toolya and natartos by grom-labs) | AGPL-3.0-or-later | Goggles 3, tinkerglass mode (`--tinkerglass`): its PC Display mod is the receiver; the PC side here speaks its bridge protocol v4 and its control link, newly written from their schemas (pinned copies in `contract/tinkerglass/`); no tinkerglass code or binary is copied or bundled | `2b09651` |
 | [dji-goggles3-pc-display](https://github.com/suhocki/dji-goggles3-pc-display) | suhocki | MIT | Encoder lessons (macOS Eyepiece sender), reference H.264 settings; no code bundled | - |
 | [dji_protocol](https://github.com/samuelsadok/dji_protocol) | samuelsadok | (no license file upstream) | Documentation of DJI protocols only; no code bundled | - |
 | [ffmpeg](https://ffmpeg.org/) | FFmpeg developers | GPL (build-dependent) | Separate program for screen capture and encoding; not linked into this code | see `packaging/licenses/` |
