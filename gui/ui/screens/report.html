@@ -95,7 +95,7 @@
   const STAGES = ['start', 'built', 'done'];
   // every icon this script sets (tests check the names against icons.svg)
   const IC = {ok: 'check', saved: 'info', no: 'error', info: 'info'};
-  let api = null, kind = 'Problem', ticked = [], issue = '', copyText = '', timer = null, offer = null;
+  let api = null, kind = 'Problem', ticked = [], issue = '', copyText = '', timer = null, offer = null, lastAuto = '', sentOnce = false;
 
   function setIcon(svg, name){ svg.firstElementChild.setAttribute('href', 'icons.svg#' + name); }
   // U3: one step of the screen at a time
@@ -155,6 +155,7 @@
       $('rp-donetext').textContent = r.text || (r.sent ? ggl.t('report.sent') : ggl.t('report.saved_in_the_queue'));
       setIcon($('rp-doneicon'), r.sent ? IC.ok : IC.saved);
       $('rp-doneicon').classList.toggle('good', !!r.sent); $('rp-doneicon').classList.toggle('warn', !r.sent);
+      sentOnce = true;
       stage('done');
     } else {
       res(r.text, 'bad'); issue = r.issue_url; copyText = r.copy_text + '\n\n' + $('rp-pre').textContent;
@@ -184,7 +185,13 @@
   ggl.on('report_open', ctx => {
     ctx = ctx || {};
     const t = $('rp-text');
-    if (!t.value.trim()) t.value = 'On the ' + (ctx.screen || 'Home') + ' screen.' + (ctx.error ? ' Last error: ' + ctx.error : '');
+    // each open refreshes the automatic sentence the window wrote and keeps the person's own words after it;
+    // a text that does not start with the last automatic one (rewritten) stays as it is; after a Send we start clean
+    const auto = 'On the ' + (ctx.screen || 'Home') + ' screen.' + (ctx.error ? ' Last error: ' + ctx.error : '');
+    const cur = t.value.trim();
+    if (!cur || sentOnce) t.value = auto;
+    else if (lastAuto && cur.indexOf(lastAuto) === 0) t.value = auto + cur.slice(lastAuto.length);
+    sentOnce = false; lastAuto = auto;
     ggl.ready.then(() => build($('rp-build'), ctx.error ? 'error' : 'user'));
   });
   ggl.ready.then(a => {
