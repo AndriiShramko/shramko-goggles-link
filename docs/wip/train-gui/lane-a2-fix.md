@@ -31,8 +31,13 @@ No push, no merge; tests only (no launcher, no window, no goggles, no adb).
   current token otherwise, so a second tab's next click works). The window (pywebview) has no HTTP API (api=None).
   Test `tests/test_gui_start_once.py`: 5 passed; NEG vs 11e8eda (`gui/host.py`): `NEG OK` (5 failed).
   NOTE for the lead's G8 driver: step 3b's scripted POST `api/home/start` (no token) now answers `stale`, not `busy`.
-- [ ] FA2-1 (second copy lives > 5 min): cause found, not fixed yet: `gui/__init__.py` `launch()` -> `message()`
-  -> `MessageBoxW` (modal, no timeout) in the windowed build with no console; plan: `MessageBoxTimeoutW` ~10 s.
+- [x] FA2-1 (second copy lives > 5 min). Cause: `gui/__init__.py` BASE:55 `launch()` -> `message(ALREADY_RUNNING)`
+  -> BASE:82 `MessageBoxW` (modal, no timeout): with no console (windowed build) the copy waits for an OK nobody
+  clicks; the launcher's 10 s sleep (~2293) is only for a console. Fix: `message(..., timeout_s)`; the second copy
+  uses `SECOND_COPY_BOX_S = 10` via `MessageBoxTimeoutW` (no export: the box on a daemon thread, return after the
+  timeout); a start error's box still waits for OK. `tests/test_gui_launch_message.py` fake takes `**kw`.
+  Test `tests/test_gui_second_copy_box.py` (incl. `host.main` with rc 3 builds nothing): 4 passed; NEG vs 11e8eda
+  (`gui/__init__.py`): `NEG OK` (2 failed, 2 passed = the start-error and starts-nothing controls).
 - [ ] FA2-3 (options line in the run log): the console has no options line either (grep of the launcher and of
   21 run logs: none); plan: `WindowHooks.instance_guard` logs the session kind + options.
 - [ ] Gate: `pytest tests/test_gui_*.py tests/test_update_notice*.py -q`, ruff.
