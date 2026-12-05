@@ -15,9 +15,10 @@ DIRS = [ROOT / 'orchestrator', ROOT / 'eyepiece-pc', ROOT / 'tools' / 'latprobe'
 LAZY_NAMED = {'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win', 'latency'}
 # Reached only from latprobe.main() (`--target goggles`, the developer CLI); the launcher calls
 # latprobe.measure(target='fake') and never main(), so the goggles probe driver is not listed on purpose.
-# native_sender (the opt-in `--capture native` sender) is left out of the spec on purpose: the spec is the
-# maintainers'. To ship the native sender in the installer, add it to hiddenimports and drop it here (the
-# last assert below then asks for that).
+# native_sender (the opt-in `--capture native` sender) is not added to the spec's list here: the spec is the
+# maintainers'. eyepiece_pc imports it at the top, so PyInstaller finds the module through that import (pathex
+# has eyepiece-pc); the helper sgl-capture-win.exe is not bundled. To list it, add it to hiddenimports and drop
+# it here (the last assert below then asks for that).
 NOT_LISTED = {'run_goggles', 'native_sender'}
 
 

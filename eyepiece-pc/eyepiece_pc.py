@@ -57,6 +57,7 @@ from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_p
 WIDTH, HEIGHT = 1920, 1080
 IS_MAC = sys.platform == 'darwin'
 IS_LINUX = sys.platform.startswith('linux')
+IS_WINDOWS = sys.platform == 'win32'
 # t3-ci: the 360 site mode (--web360) is built and checked on Windows only (display modes, console handlers, finding
 # our browser's processes); elsewhere it is refused with one line before anything starts. Tests of its logic set it.
 WEB360_OS = sys.platform == 'win32'
@@ -1465,7 +1466,8 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
     read time, as before. ``native`` (the macOS helper, ``--capture sck``): complete SGLF pictures,
     pts from the read time."""
     # adversary of #64, minor-2: the native helper is a separate process, so no picture leaves before its first
-    # keyframe (ffmpeg's first AU is an IDR; the helper's first record is not trusted to be one)
+    # keyframe (ffmpeg's first AU is an IDR; the helper's first record is not trusted to be one). The same for
+    # the Windows helper, whose stream is known by its first bytes (b'SGL' in split below)
     state = {'demux': NativeDemuxer() if native else None, 'head': b'', 'over_cap': False, 'closed': False,
              'trips': 0, 'await_key': bool(native)}
     skip = getattr(pts_clock, 'skip', None)    # RenderPts: a dropped AU still used its frame (t5a-s5 m2)
@@ -1520,6 +1522,8 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
                     stats['before_first_key_dropped'] = stats.get('before_first_key_dropped', 0) + 1
                     if skip is not None:
                         skip()
+                    if info is not None and flow is not None:
+                        flow.on_dropped()
                     continue
                 state['await_key'] = False
             if key and on_key is not None:
@@ -1558,6 +1562,7 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
                 state['demux'] = FlvDemuxer()
             elif chunk[:3] == b'SGL':
                 state['demux'] = NativeDemuxer()
+                state['await_key'] = True
             else:
                 state['demux'] = sized if sized is not None else AccessUnitSplitter()
         d = state['demux']
@@ -3189,7 +3194,7 @@ def parse_args(argv=None):
     p.add_argument('--opentrack-port', type=int, default=4242, help='0 disables')
     p.add_argument('--encoder', choices=ALL_ENCODERS, default=os.environ.get('SHRAMKO_ENCODER') or None,
                    help='force one encoder instead of trying them in order')
-    captures = ALL_CAPTURES + (['sck'] if IS_MAC else []) + [native_sender.NATIVE]
+    captures = ALL_CAPTURES + (['sck'] if IS_MAC else []) + ([native_sender.NATIVE] if IS_WINDOWS else [])
     p.add_argument('--capture', choices=captures, default=os.environ.get('SHRAMKO_CAPTURE') or None,
                    help='force one screen grabber; native = windows-native/sgl-capture-win (Windows, built with '
                         'windows-native\\build.ps1: Desktop Duplication + NVENC or Media Foundation, no copy)')
@@ -3276,7 +3281,8 @@ def parse_args(argv=None):
     if bool(args.latprobe) != bool(args.latprobe_dir) or args.latprobe < 0:
         p.error('--latprobe SECONDS and --latprobe-dir DIR go together')
     if not IS_LINUX:
-        for flag, used in (('--pan', args.pan), ('--region', args.region),
+        native_pan = args.pan and IS_WINDOWS and args.capture == native_sender.NATIVE
+        for flag, used in (('--pan', args.pan and not native_pan), ('--region', args.region),
                            ('--encoder h264_vaapi', args.encoder == 'h264_vaapi'),
                            ('--capture x11grab', args.capture == 'x11grab')):
             if used:

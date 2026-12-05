@@ -462,3 +462,99 @@ def test_helper_exits_when_its_stdin_closes(tmp_path):
     native.NativeControl(p.stdin).close()
     p.stdout.close()
     assert p.wait(5) is not None
+
+
+def test_no_picture_of_the_windows_helper_leaves_before_its_first_keyframe():
+    """The rule main has for the macOS helper (#64): a helper is a separate process, so its first record is not
+    trusted to be a keyframe. The Windows helper's stream is known by its first bytes; a picture dropped there
+    gives its credit slot back."""
+    now_us = int(time.perf_counter() * 1e6)
+    data = (rec(P_AU, 0, now_us) + rec(N_AU, 2, now_us + 10_000) + rec(KEY_AU, 1, now_us + 20_000)
+            + rec(P_AU, 0, now_us + 30_000))
+    flow = native.CreditFlow()
+    stats = dict(filler_bytes=0, native_flow=flow)
+    fq = ep_pc.FreshQueue(100, 1)
+    ep_pc.encoder_reader(io.BytesIO(data), fq, ep_pc.PileUpGuard(), stats, ep_pc.PtsClock(),
+                         capture_clock=ep_pc.CaptureClock())
+    assert [(item[0], key) for item, key, _t in fq.items] == [(KEY_AU, True), (P_AU, False)]
+    assert stats['before_first_key_dropped'] == 2
+    assert (flow.written, flow.done) == (4, 2)
+
+
+class _GateLock:
+    """A lock that holds back one thread's second entry until `hold` is set: it opens the window between
+    two critical sections of that thread to another thread, so the test needs no timing luck."""
+
+    def __init__(self):
+        self.inner = threading.Lock()
+        self.hold = threading.Event()
+        self.first = None
+        self.exits = {}
+
+    def __enter__(self):
+        me = threading.current_thread()
+        if me is self.first and self.exits.get(me):
+            self.hold.wait(5)
+        self.inner.acquire()
+
+    def __exit__(self, *exc):
+        me = threading.current_thread()
+        self.exits[me] = self.exits.get(me, 0) + 1
+        self.inner.release()
+
+
+def test_budget_check_and_write_are_one_step():
+    """Two threads set the budget (the reader thread on EP_CREDIT, the send loop on a drop). The helper must end
+    up with the number last_budget holds; else a later budget() of that number is skipped and never sent."""
+    buf = io.BytesIO()
+    c = native.NativeControl(buf)
+    gate = c.lock = _GateLock()
+    t = threading.Thread(target=c.budget, args=(5,))
+    gate.first = t
+    t.start()
+    deadline = time.monotonic() + 5
+    while not gate.exits.get(t) and time.monotonic() < deadline:
+        time.sleep(0.005)
+    c.budget(6)                         # the other thread, between the first thread's check and its write
+    gate.hold.set()
+    t.join(5)
+    lines = buf.getvalue().decode().splitlines()
+    assert lines[-1] == 'budget %d' % c.last_budget == 'budget 6', lines
+
+
+def _refused(argv, capsys):
+    try:
+        ep_pc.parse_args(argv)
+    except SystemExit as e:
+        assert e.code == 2
+        return capsys.readouterr().err
+    raise AssertionError('accepted %r' % (argv,))
+
+
+def test_capture_native_is_offered_on_windows_only(monkeypatch, capsys):
+    """Like sck on macOS: off Windows the option is not among the choices, from the command line or from
+    SHRAMKO_CAPTURE (before, it got through and the session failed later with a TypeError: no helper path)."""
+    monkeypatch.delenv('SHRAMKO_CAPTURE', raising=False)
+    for win, mac, linux in ((False, False, True), (False, True, False)):
+        monkeypatch.setattr(ep_pc, 'IS_WINDOWS', win)
+        monkeypatch.setattr(ep_pc, 'IS_MAC', mac)
+        monkeypatch.setattr(ep_pc, 'IS_LINUX', linux)
+        assert 'invalid choice' in _refused(['--capture', 'native'], capsys)
+        monkeypatch.setenv('SHRAMKO_CAPTURE', 'native')
+        assert 'unsupported SHRAMKO_CAPTURE value' in _refused([], capsys)
+        monkeypatch.delenv('SHRAMKO_CAPTURE')
+    monkeypatch.setattr(ep_pc, 'IS_WINDOWS', True)
+    monkeypatch.setattr(ep_pc, 'IS_MAC', False)
+    monkeypatch.setattr(ep_pc, 'IS_LINUX', False)
+    assert ep_pc.parse_args(['--capture', 'native']).capture == 'native'
+
+
+def test_pan_on_windows_only_with_the_native_helper(monkeypatch, capsys):
+    """--pan's help says: Linux, and Windows with --capture native. The Linux-only check refused it there too."""
+    monkeypatch.delenv('SHRAMKO_CAPTURE', raising=False)
+    monkeypatch.setattr(ep_pc, 'IS_WINDOWS', True)
+    monkeypatch.setattr(ep_pc, 'IS_MAC', False)
+    monkeypatch.setattr(ep_pc, 'IS_LINUX', False)
+    a = ep_pc.parse_args(['--capture', 'native', '--pan'])
+    assert a.capture == 'native' and a.pan
+    assert '--pan is only available on Linux' in _refused(['--pan'], capsys)      # ddagrab has no pan
