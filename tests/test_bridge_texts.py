@@ -60,6 +60,13 @@ def test_frame_guard_text_says_what_the_program_did_only():
     assert 'was not sent.' not in text.replace('It was not sent,', '')      # the old "write ... not sent" line
 
 
+def test_frame_dropped_text_says_what_the_program_did_only():
+    lines = reporter_lines('frame_dropped', wire_bytes=60000, frame_bytes=60000, limit=56000, dropped=1)
+    text = ' '.join(lines)
+    assert '60000' in text and '56000' in text and 'not sent' in text and 'next keyframe' in text
+    assert 'Stopped' not in text and not GOGGLES_VERBS.search(text)
+
+
 def test_refusals_say_only_the_identity_request_was_sent():
     class Ident:
         text = 'E3T ZV999'
