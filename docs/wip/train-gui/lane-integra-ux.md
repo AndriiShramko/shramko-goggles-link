@@ -64,11 +64,15 @@ an Integra is on this PC's USB, and the fresh listing must never read the real b
   `home.start` reached a session) and `test_deploy_guard.py::test_find_goggles_two_zv902_needs_goggles_flag`
   (pre-existing, `--goggles` name lookup; empty fake bus). Review test A1 calls `start({})` and asserts a run
   (NEG vs e7c9f79 OK). Lane suite 519 passed, launcher tests 70 passed, ruff clean.
-- The whole `tests/` run (2605 tests) stalled at ~88% and hit my 590 s timeout without a dump; see below for the
-  re-run of that part.
+- Not verified: the whole `tests/` run (2605 tests). It reached ~88% with the guard (only the 2 tests above failed
+  up to there), then stalled: `test_watchdog_cgroup.py::test_target_directory_write_fails_bound_of_120_ticks...`
+  sits in `tests/watchdog_harness.py:196` for over 60 s on this PC, and the rest of the files after it did not
+  finish within 170 s either. Whether the guard catches a test in the last ~12% is open (the lead's full gate run).
 
 ## Cost notes
 - Most turns: the lane suite hung silently for 7 min (pywebview exposure walk calling a new public attribute); a
   per-test `-o faulthandler_timeout=60` from the first run would have named the hanging line at once.
 - Review fixes: the fresh listing in Start hit the real USB bus in an older test (an Integra is plugged in here);
   a fixture that fakes `winpnp.usb_nodes` for every Home test by default would have caught it before the suite.
+- Round 2: most turns went to a whole-suite run beyond the asked scope (stalls in the watchdog harness on Windows);
+  a known list of slow/hanging files in docs/agent-map.md would have let me exclude them up front.
