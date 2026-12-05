@@ -34,7 +34,8 @@ def own_settings(tmp_path, monkeypatch):
     real_i18n = i18n.settings_path
     monkeypatch.setattr(i18n, 'settings_path', lambda b=None: real_i18n(base if b is None else b))
     monkeypatch.setattr(settings_mod, 'settings_path', lambda: base / i18n.SETTINGS_FILE)
-    monkeypatch.setattr(home, 'pc_encoders', lambda *a, **k: ['h264_nvenc', 'libx264'])   # an RTX PC
+    # an RTX PC (raising=False: a negative control on the code before B2 fails in the tests, not in this fixture)
+    monkeypatch.setattr(home, 'pc_encoders', lambda *a, **k: ['h264_nvenc', 'libx264'], raising=False)
     monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
     monkeypatch.setitem(winpnp.SELECT, 'bus_name', None)
     monkeypatch.setitem(winpnp.SELECT, 'port', None)
