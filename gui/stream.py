@@ -185,6 +185,8 @@ class Events:
         self.checked = threading.Event()   # the launcher's own checks passed (it reached the instance guard)
         self.step_id = self.since = None
         self._slock = threading.Lock()
+        self._gen = 0                # +1 per new step: a delayed check belongs to the step it was armed for
+        self._closed = False         # the session ended (Session._ended / _stop): no status of it reaches the window
         bridge = kind == BRIDGE_KIND
         self._steps = BRIDGE_STEPS if bridge else STEPS
         self._hints = BRIDGE_STEP_HINT if bridge else STEP_HINT
@@ -203,14 +205,26 @@ class Events:
         """U4: one 'status' event for a new step (the same step again sends nothing; once the stop began, a start
         step never comes back). Old keys: state, kind, text (the state's sentence); new: step, step_id, step_n,
         steps_total, since."""
+        self._status(step_id)
+
+    def _status(self, step_id, armed=None):
+        """status(); `armed` = the step generation a delayed check was armed for: it emits only while that very
+        step still runs (checked under the same lock as the session's end, so it never follows the end)."""
         if step_id not in self._steps:
             if not (self._steps is BRIDGE_STEPS and step_id == 'service'):
                 return                # e.g. a Goggles 3 line in a bridge session: it has no such step
             self._goggles3()          # R4: the launcher took the Goggles 3 path (bridge_path() False): its steps
         state, n, total, words = self._steps[step_id]
         with self._slock:
+            if self._closed:
+                return                # review 28 R1: the session ended; its last word (an error) stays
+            if armed is not None and (armed != self._gen or self.step_id != 'sending'
+                                      or getattr(self._s, '_events', self) is not self):
+                return                # another step, or another session's Events, came first
             if step_id == self.step_id or (self.step_id in STOP_STEPS and step_id not in STOP_STEPS):
                 return
+            self._gen += 1
+            gen = self._gen
             self.step_id, self.since = step_id, round(time.monotonic(), 3)
             payload = {'state': state, 'kind': self.kind, 'text': self._texts.get(step_id) or STATE_TEXT[state],
                        'step': words,
@@ -221,15 +235,13 @@ class Events:
                 payload['usual_s'] = self._usual[step_id]
             self._emit('status', payload)
         if step_id == 'sending':
-            self._arm_check()
+            self._arm_check(gen)
 
-    def _arm_check(self):
-        """BRIDGE_CHECK_S after 'sending': the same step with the Stop + Start hint, if nothing else came first."""
+    def _arm_check(self, gen):
+        """BRIDGE_CHECK_S after 'sending': the same step with the Stop + Start hint, only if this session is still
+        live and still in the 'sending' step of generation `gen` (review 28 R1)."""
         def check():
-            with self._slock:
-                due = self.step_id == 'sending'
-            if due:
-                self.status('sending_check')
+            self._status('sending_check', armed=gen)
         try:
             t = self.timer(BRIDGE_CHECK_S, check)
             t.daemon = True
@@ -249,6 +261,11 @@ class Events:
                     return
         except Exception:  # noqa: BLE001
             pass
+
+    def close(self):
+        """The session's end is about to be shown: from here no status of this session reaches the window."""
+        with self._slock:
+            self._closed = True
 
     def _goggles3(self):
         self._steps, self._hints, self._usual, self._lines, self._texts = STEPS, STEP_HINT, {}, LINE_STEPS, {}
@@ -441,6 +458,8 @@ class Session(js.Session):
         code, text = self._end or (0, '')
         clean = joined and not code
         out = STOPPED_TEXT if clean else (text or STOP_LATE_TEXT)
+        if ev is not None:
+            ev.close()                                  # nothing of this session follows its end (review 28 R1)
         self._emit('session_end', {'kind': kind, 'reason': str(reason), 'clean': clean, 'text': out})
         # 'ended' (not 'idle'): the result stays on Home until the next Start (home.IDLE_STATES; G8 A, lead 26)
         self._emit('status', {'state': 'ended' if clean else 'error', 'kind': None, 'text': out})
@@ -462,9 +481,9 @@ class Session(js.Session):
         except KeyboardInterrupt:      # the stop's Ctrl+C landed in a handler above
             code, text = 0, STOPPED_TEXT
         finally:
-            self._ended(kind, code, text)
+            self._ended(kind, code, text, events)
 
-    def _ended(self, kind, code, text):
+    def _ended(self, kind, code, text, events=None):
         with self._lock:
             self._end = (code, text)
             # a stop that gave up (STOP_LATE: clean_stop returned while this thread ran on) left the end to us
@@ -472,6 +491,8 @@ class Session(js.Session):
             if not stopping and self._thread is threading.current_thread():
                 self._thread = None
         if not stopping:                 # ended by itself (an error, --once, Back) or after a stop that gave up
+            if events is not None:
+                events.close()           # its pending 5-s check never follows this end (review 28 R1)
             clean = not code
             out = text or (ENDED_TEXT if clean else 'The session stopped with a problem.')
             self._emit('session_end', {'kind': kind, 'reason': 'ended', 'clean': clean, 'text': out})
