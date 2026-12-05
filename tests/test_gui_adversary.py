@@ -127,8 +127,15 @@ def test_every_page_call_starts_the_bridge_and_n3_only_through_their_risk_box(ex
     n3 = [s for s in started if sl.N3_REPORT_FLAG in s[3]]
     assert bridge and n3                      # positive control: the boxed buttons do start them
     assert any(s[0] == 'home.start' for s in started)   # Home's own start path is swept, not refused (R2-1)
+    # train 1.6.1 S1 (Integra supported): the bridge starts only from the Goggles screen's start_bridge; without the
+    # ticked box only for a device the USB list shows as Integra (no risk), never with the Goggles 2 consent flag;
+    # the consent flag only after the box (the bridge itself refuses a Goggles 2 without it, contract C1)
+    consent = getattr(sl, 'GOGGLES2_CONSENT_FLAG', '--goggles2-consent')
     for name, args, kind, opts in bridge:
-        assert name == 'goggles.start_bridge' and args[0] is True and kind == 'bridge', (name, args, opts)
+        assert name == 'goggles.start_bridge' and kind == 'bridge', (name, args, opts)
+        if args[0] is not True:
+            assert consent not in opts and INTEGRA_BUS in opts, (name, args, opts)
+    assert all(s[0] == 'goggles.start_bridge' and s[1][0] is True for s in started if consent in s[3]), started
     for name, args, kind, opts in n3:
         assert name == 'goggles.n3_report' and args[0] is True and kind == 'n3_report', (name, args, opts)
     for name, args, kind, opts in started:
@@ -148,7 +155,7 @@ def test_a_table_choice_reaches_the_run_only_as_a_bus_name_of_a_listed_device(ex
         g.select(bad)
         del sessions[:]
         g.watch_web360('deovr', None)
-        assert sessions and '--goggles' not in sessions[-1][1], (bad, sessions)   # refused or cleared: no target
+        assert not sessions or '--goggles' not in sessions[-1][1], (bad, sessions)   # refused, or cleared: no target
     assert g.select(INTEGRA_BUS)['ok'] is True
     del sessions[:]
     g.watch_web360('deovr', None)
