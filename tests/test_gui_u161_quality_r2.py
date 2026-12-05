@@ -140,7 +140,15 @@ def test_r2_m1_sender_diff_touches_only_encoder_words_and_encoder_args():
                  'goggles-mods').decode().split()
     # stage B2 (lane: range checks in autotune.limits() for a hand-edited file, stage A section 4): autotune.py may
     # change only inside `limits` and its MAX_KEYFRAME_S constant
-    assert [n for n in names if n != 'eyepiece-pc/autotune.py'] == ['eyepiece-pc/eyepiece_pc.py'], names
+    # u161-quality B2 fix r1 (A1): settings.py may change only `_clean_option` and the `import math` it needs
+    assert [n for n in names if n not in ('eyepiece-pc/autotune.py', 'eyepiece-pc/settings.py')] == ['eyepiece-pc/eyepiece_pc.py'], names
+    if 'eyepiece-pc/settings.py' in names:
+        def srest(rev):
+            src = _git('show', '%s:eyepiece-pc/settings.py' % rev).decode('utf-8')
+            return [ast.dump(n) for n in ast.parse(src).body
+                    if not (isinstance(n, ast.FunctionDef) and n.name == '_clean_option')
+                    and not (isinstance(n, ast.Import) and [x.name for x in n.names] == ['math'])]
+        assert srest(OLD) == srest(head)
     if 'eyepiece-pc/autotune.py' in names:
         # by structure, not by line ranges: every top-level node outside `limits` and MAX_KEYFRAME_S is equal
         def rest(rev):
