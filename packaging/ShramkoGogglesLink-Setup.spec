@@ -37,7 +37,7 @@ hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_p
 # Imported inside functions (T1/T2): without them the built file says "autotune not available" and the
 # one-copy guard, notices and device profiles depend on PyInstaller's guess. tests/test_spec_hiddenimports.py
 # checks that every in-repo module the launcher can reach is listed here.
-hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggles2', 'n3_report',  # orchestrator
+hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggles2', 'n3_report', 'n3_adb',  # orchestrator
                   'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win',  # eyepiece-pc (t2-a, t2-b)
                   'latency', 'health', 'flvdemux',
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
