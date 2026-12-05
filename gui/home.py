@@ -268,6 +268,37 @@ def saved_preset(base=None):
     return v if v in PRESETS else ''
 
 
+MATCH_FLAG = '--match-display'      # = shramko_goggles_link.MATCH_DISPLAY_FLAG (train 1.6.2, u162-res)
+
+
+def saved_match_display(base=None):
+    """The Quality screen's toggle "Switch to 1920x1080 while streaming" (window block `match_display`), off by default."""
+    return i18n.read_settings(base).get('match_display') is True
+
+
+def save_match_display(on, base=None):
+    if not isinstance(on, bool):
+        raise ValueError('match_display must be true or false')
+    st = i18n._settings()
+
+    def change(data):
+        data['window'] = dict(data.get('window') or {}, match_display=on)
+    if not st.update(change, i18n.settings_path(base)):
+        raise OSError('the settings file could not be written')
+    return saved_match_display(base)
+
+
+def monitor_rows(analysis):
+    """`home.monitors()` data from autotune's monitor list (the `--list-monitors` numbers)."""
+    out = []
+    for m in (analysis or {}).get('monitors') or ():
+        out.append({'id': str(m.get('index')), 'name': str(m.get('label') or m.get('name') or ''),
+                    'width': int(m.get('width') or 0), 'height': int(m.get('height') or 0),
+                    'refresh': int(m.get('refresh_hz') or 0), 'adapter': str(m.get('adapter') or ''),
+                    'primary': bool(m.get('primary'))})
+    return out
+
+
 def save_preset(preset, base=None):
     if preset not in ('',) + PRESETS:
         raise ValueError('unknown preset %r' % (preset,))
@@ -624,7 +655,10 @@ class HomeApi(js.HomeApi):
                 chips = []
             name = chosen or (pin if chips else '')
             return self._session.run_session('bridge', [device_profiles.BRIDGE_FLAG]
-                                             + (['--goggles', name] if name else []) + chips)
+                                             + (['--goggles', name] if name else []) + chips
+                                             + ([MATCH_FLAG] if saved_match_display() else []))
+        if saved_match_display() and MATCH_FLAG not in options:       # u162-res: opt-in, off by default
+            options = options + [MATCH_FLAG]
         return self._session.run_session('picture', options)
 
     def stop(self):
@@ -647,7 +681,13 @@ class HomeApi(js.HomeApi):
             return js.fail('failed', i18n.tr('py.home.diag_failed', 'The diagnostics could not be read: {error}', error=e))
 
     def monitors(self):
-        return js.fail('not_ready', i18n.tr('py.home.not_ready', NOT_READY))
+        # u162-res: the --list-monitors data from autotune.analyse(), no goggles contact
+        try:
+            import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+            import autotune
+            return js.ok(monitors=monitor_rows(autotune.analyse()))
+        except Exception as e:  # noqa: BLE001 - an answer, never an exception out of the API
+            return js.fail('failed', i18n.tr('py.home.monitors_failed', 'The screens could not be read: {error}', error=e))
 
     def get_settings(self):
         # u161-i18n: the one setting so far is the window's language; `language` = the one in use (the saved
@@ -655,10 +695,11 @@ class HomeApi(js.HomeApi):
         # u161-quality B1 item 4: `preset` = the saved Quality chip ('' = Auto)
         try:
             chosen = i18n.saved()
-            return js.ok(settings={'language': chosen, 'preset': saved_preset()}, language=i18n.resolve(chosen),
+            return js.ok(settings={'language': chosen, 'preset': saved_preset(), 'match_display': saved_match_display()},
+                         language=i18n.resolve(chosen),
                          languages=i18n.languages())
         except Exception:  # noqa: BLE001 - the window then stays in English
-            return js.ok(settings={'language': '', 'preset': ''}, language=i18n.SOURCE, languages=[])
+            return js.ok(settings={'language': '', 'preset': '', 'match_display': False}, language=i18n.SOURCE, languages=[])
 
     def set_settings(self, values):
         # B1 item 4: the Quality chip, only while no session runs (the chips are locked then: review 28 A3)
@@ -674,6 +715,17 @@ class HomeApi(js.HomeApi):
                 save_preset(preset)
             except Exception as e:  # noqa: BLE001 - an answer, never an exception out of the API
                 return js.fail('not_saved', i18n.tr('py.home.preset_not_saved', 'The quality choice could not be saved: {error}', error=e))
+            return self.get_settings()
+        # u162-res: the Quality screen's toggle, only while no session runs
+        if isinstance(values, dict) and values and set(values) == {'match_display'}:
+            if self._session.busy():
+                return js.fail('busy', i18n.tr('py.home.settings_busy', 'Settings cannot change while a session runs. Press Stop first.'))
+            if not isinstance(values.get('match_display'), bool):
+                return js.fail('invalid', i18n.tr('py.home.match_invalid', 'This choice is not in this version.'))
+            try:
+                save_match_display(values['match_display'])
+            except Exception as e:  # noqa: BLE001 - an answer, never an exception out of the API
+                return js.fail('not_saved', i18n.tr('py.home.match_not_saved', 'The choice could not be saved: {error}', error=e))
             return self.get_settings()
         # u161-quality B2: the manual settings ({'manual': {'receiver': {...}, 'bridge': {...}}}; {'manual': None} =
         # Back to defaults), checked here before anything is written; only while no session runs
