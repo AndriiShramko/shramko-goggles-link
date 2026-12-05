@@ -34,7 +34,7 @@ AUTHOR = {'name': 'Andrii Shramko', 'login': 'AndriiShramko', 'url': 'https://gi
 LINKS = {                             # fixed GitHub links of the Join block and the author card
     'author': AUTHOR['url'],
     'contributing': REPO + '/blob/main/CONTRIBUTING.md',
-    'good_first': REPO + '/issues?q=is%3Aopen+label%3A%22level%3A+20%24-chat%22',
+    'good_first': REPO + '/issues?q=is%3Aopen+label%3A%22good+first+issue%22',   # review 28 m6: what the door says
     'discussions': REPO + '/discussions',
     'author_linkedin': 'https://www.linkedin.com/in/andrii-shramko/',
     # u161-ux S2 item 9 (owner 05.12): the doors of the Build it with us panel (checked 05.12: D#18 "Roadmap: what

@@ -260,6 +260,16 @@ def test_m5_no_bare_colon_and_no_key_in_the_window_programs_own_texts():
         assert not texts.KEY.search(text.replace('%%', '%')), text
 
 
+def test_m6_good_first_issues_opens_the_good_first_issue_label():
+    """Review m6: the door "Good first issues" lists the `good first issue` label (it listed `level: 20$-chat`)."""
+    import urllib.parse
+    from gui import community
+    url = community.LINKS['good_first']
+    assert url.startswith('https://github.com/AndriiShramko/shramko-goggles-link/issues?')
+    assert urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)['q'] == ['is:open label:"good first issue"']
+    assert 'Good first issues' in (UI / 'shell.html').read_text(encoding='utf-8')
+
+
 def test_a3_settings_are_refused_while_a_session_runs():
     session = FakeSession(busy=True)
     r = home.HomeApi(session, host.Bus()).set_settings({'preset': 'sharp'})
