@@ -18,7 +18,8 @@ Frame guard: a frame of about 65 KB or more can leave the goggles' screen black 
 goggles-bridge caps the encoder buffer at MAX_FRAME_BYTES (56 000 bytes) and skips larger frames on Windows;
 GuardedTransport measures every frame across writes on every OS: a larger frame of which nothing went out is
 dropped whole and sending goes on from the next keyframe in the same session; three such drops within 10 s,
-or a frame that grows past the limit after part of it was written, stop the stream. These limits are never raised.
+no keyframe within 3 s of a drop, or a frame that grows past the limit after part of it was written, stop the
+stream. These limits are never raised.
 
 goggles-bridge is a dependency: scripts/fetch_upstreams.ps1 puts it in _upstream/goggles-bridge at the commit
 in THIRD_PARTY.md. It is not copied into this tree and its files keep their licence. The installer carries the
@@ -338,9 +339,16 @@ class GuardedTransport:
     is kept (live, Goggles 2 rejected simulator mode with d6 after a reconnect). DROP_LIMIT drops within
     DROP_WINDOW_S, or a frame that grows past the limit after part of it was written (bytes that went out
     cannot be taken back), raise FrameTooLarge, and every later write is refused.
+    The wait for that keyframe is bounded: a frame that starts RESYNC_LIMIT_S or more after the drop while no
+    keyframe has gone out stops the stream exactly as the first oversize frame did before resync existed (same
+    message, same 'frame_guard' event), so the picture never stays frozen with the session open.
     On Windows goggles-bridge skips such frames before they get here; on other systems this is the only guard."""
 
     DROP_LIMIT, DROP_WINDOW_S = 3, 10.0
+    # Keyframes come every 1 s on this path (goggles-bridge's AVFoundation settings and the libx264 candidates
+    # in docs/research/goggles2: 6 keyframes in a 6 s clip), so a healthy stream offers one within about 1 s;
+    # 3 s is three GOPs, fps-independent (60 and 100 fps), and well inside DROP_WINDOW_S.
+    RESYNC_LIMIT_S = 3.0
 
     def __init__(self, inner, on_event=None, limit=MAX_FRAME_BYTES, stage=1, clock=time.monotonic):
         if stage not in STAGE_TEMPLATES:
@@ -353,6 +361,8 @@ class GuardedTransport:
         self.frame_written = False        # part of the frame in progress already went out in an earlier write
         self.frame_dropping = False       # the frame in progress is being dropped
         self.resync = False               # drop frames until one starts with a keyframe
+        self.resync_since = None          # clock time of the drop that started the resync
+        self.resync_frame = (0, 0)        # (wire bytes, frame bytes) of that dropped frame, for the stop event
         self.drops = []                   # clock times of dropped oversize frames
         self.clock = clock
         self.stopped = None               # the FrameTooLarge message once the guard stopped the stream
@@ -381,8 +391,10 @@ class GuardedTransport:
             if frame == 0 and not dropping:               # a new frame starts with this packet
                 start = len(keep)
                 written = False
-                if self.resync and not starts_keyframe(p.payload):
-                    dropping = True
+                if self.resync:
+                    self._resync_bound()
+                    if not starts_keyframe(p.payload):
+                        dropping = True
             frame += len(p.payload) - VIDEO_HEADER
             if not dropping and frame > self.limit:
                 if written:
@@ -396,6 +408,7 @@ class GuardedTransport:
             if p.payload[VIDEO_LAST] == 1:
                 if not dropping and self.resync:
                     self.resync = False                  # this frame started with a keyframe and was sent whole
+                    self.resync_since = None
                 frame, written, dropping = 0, False, False
         if keep:
             self.inner.write(b''.join(data[spans[i][0]:spans[i][1]] for i in keep))
@@ -404,8 +417,21 @@ class GuardedTransport:
         self.frame_bytes, self.frame_dropping = frame, dropping
         self.frame_written = bool(frame) and not dropping and (written or bool(keep[start:]))
 
+    def _resync_bound(self):
+        """A frame starts while resyncing: stop if no keyframe went out within RESYNC_LIMIT_S of the drop, with
+        the message and event of the stop at the first oversize frame (main before resync)."""
+        if self.resync_since is None or self.clock() - self.resync_since < self.RESYNC_LIMIT_S:
+            return
+        wire_bytes, frame_bytes = self.resync_frame
+        self.stopped = ('A frame larger than the goggles accept (over %d bytes) reached the guard; it was '
+                        'not sent. The stream stopped; lower the bitrate (--bridge-bitrate-mbps=16)' % self.limit)
+        self.on_event('frame_guard', wire_bytes=wire_bytes, frame_bytes=frame_bytes, limit=self.limit, dropped=1)
+        raise FrameTooLarge(self.stopped)
+
     def _dropped(self, wire_bytes, frame_bytes):
         now = self.clock()
+        if self.resync_since is None:
+            self.resync_since, self.resync_frame = now, (wire_bytes, frame_bytes)
         self.drops = [t for t in self.drops if now - t < self.DROP_WINDOW_S] + [now]
         self.on_event('frame_dropped', wire_bytes=wire_bytes, frame_bytes=frame_bytes, limit=self.limit,
                       dropped=len(self.drops))
