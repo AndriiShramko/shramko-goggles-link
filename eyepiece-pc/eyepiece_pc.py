@@ -37,7 +37,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'orchestrator'))
 import ep_protocol as ep  # noqa: E402
-from annexb import SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, strip_filler  # noqa: E402
+from annexb import SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, nal_types, strip_filler  # noqa: E402
 from flvdemux import FlvDemuxer, NativeDemuxer  # noqa: E402
 import native_sender  # noqa: E402
 import latency  # noqa: E402
@@ -599,6 +599,66 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     return cmd + ['-f', 'h264', out]
 
 
+def native_command(fps, mbit, display, keyframe_s, frames=0, zoom=1.0, encoder='h264_videotoolbox'):
+    """Explicit opt-in only; the helper owns ScreenCaptureKit and VideoToolbox."""
+    if not IS_MAC:
+        raise StreamError('ScreenCaptureKit requires macOS.')
+    if encoder != 'h264_videotoolbox' or zoom != 1.0:
+        raise StreamError('ScreenCaptureKit requires h264_videotoolbox and --zoom 1.')
+    if fps <= 0 or mbit <= 0 or display < 0 or keyframe_s <= 0 or frames < 0:
+        raise StreamError('Invalid native capture rate, display, keyframe interval or frame count.')
+    helper = Path(os.environ.get('SHRAMKO_SCK') or
+                  Path(__file__).resolve().parent.parent / 'macos-native/sgl-capture')
+    if not helper.is_file() or not os.access(helper, os.X_OK):
+        raise StreamError('Native helper missing: build macos-native/sgl-capture or set SHRAMKO_SCK.')
+    return [str(helper), '--fps', str(fps), '--bitrate', str(round(mbit * 1_000_000)),
+            '--display', str(display), '--keyint', str(fps * keyframe_s), '--frames', str(frames)]
+
+
+def native_units(demuxer, data):
+    """SGLF carries complete pictures, so forward without waiting for the next AUD."""
+    units = demuxer.feed(data)
+    for au, key in units:
+        types = nal_types(au)
+        if (not au.startswith(b'\0\0\0\1\x09') or types.count(9) != 1 or
+                not any(t in (1, 5) for t in types) or key != (5 in types) or
+                (key and types[:3] != [9, 7, 8])):
+            raise StreamError('Invalid access unit from native capture helper.')
+    return units
+
+
+def native_probe(ffmpeg, encoder, fps, display):
+    cmd = native_command(fps, 20, display, 1, frames=6, encoder=encoder) + ['--probe']
+    captured = subprocess.run(cmd, capture_output=True, timeout=12)
+    if captured.returncode:
+        raise StreamError(captured.stderr.decode('utf-8', 'replace')[-800:] or 'Native capture failed.')
+    demuxer = NativeDemuxer()
+    units = native_units(demuxer, captured.stdout)
+    if len(units) != 6 or demuxer.buf or not units[0][1]:
+        raise StreamError('Native capture probe returned incomplete frames.')
+    stream = b''.join(au for au, _ in units)
+    parsed = subprocess.run([ffmpeg, '-nostdin', '-v', 'info', '-xerror', '-f', 'h264', '-i', 'pipe:0',
+                             '-c:v', 'copy', '-bsf:v', 'trace_headers', '-f', 'null', '-'],
+                            input=stream, capture_output=True, timeout=10)
+    trace = parsed.stderr.decode('utf-8', 'replace')
+    def fields(name):
+        return [int(n) for n in re.findall(r'\b' + name + r'\s+[01]+\s+=\s+(\d+)', trace)]
+
+    refs, bits, slices = (fields(name) for name in ('max_num_ref_frames', 'log2_max_frame_num_minus4', 'slice_type'))
+    # Previously checked Mac FFmpeg and native samples use five-bit frame_num. Four is also supported.
+    if (parsed.returncode or not refs or set(refs) != {1} or not bits or
+            not set(bits) <= {0, 1} or not slices or any(n % 5 not in (0, 2) for n in slices)):
+        raise StreamError('Native H.264 must have one reference frame, I/P slices and 4–5-bit frame numbers.')
+    decoded = subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-f', 'h264', '-i', 'pipe:0',
+                              '-map', '0:v:0', '-f', 'framehash', '-'],
+                             input=stream, capture_output=True, timeout=10)
+    hashes = decoded.stdout.decode('utf-8', 'replace')
+    pictures = [line for line in hashes.splitlines() if line and not line.startswith('#')]
+    if decoded.returncode or '#dimensions 0: 1920x1080' not in hashes or len(pictures) != 6:
+        raise StreamError('Native H.264 probe failed independent 1920×1080 decoding.')
+    return True, ''
+
+
 # Lane L2b: encoders whose packet sizes were checked against the bytes on the pipe on the main PC
 # (2026-12-04, scripts in the lane file): one packet = one access unit, written unchanged by -f h264.
 # QSV, AMF, VAAPI, VideoToolbox: not checked, they keep the next-AUD cut.
@@ -648,14 +708,21 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
     """Encode a few real frames with this grabber + encoder. Returns (ok, last error lines).
 
     h264_qsv is tried with -low_power 1 first (QSV_LOW_POWER keeps the answer for encoder_command)."""
+    if source == 'desktop' and capture == 'sck':
+        try:
+            return native_probe(ffmpeg, encoder, fps, display)
+        except (OSError, ValueError, StreamError, subprocess.TimeoutExpired) as error:
+            return False, str(error)
     if gpu_path:
         return probe_gpu_path(ffmpeg, encoder, fps, display)
     if encoder == 'h264_qsv' and source != 'test':
         ok, err = _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
                                              capture=capture, out='null', qsv_low_power=True))
         QSV_LOW_POWER[ffmpeg] = ok
-        if ok or err == PROBE_TIMEOUT_MSG:
-            return ok, err          # no frames at all is not about VDEnc: no second 25 s wait
+        if ok:
+            return ok, err
+        # a failed or timed-out -low_power run says nothing about the plain command (a VDEnc/HuC init
+        # can hang where the plain encoder works): try it before h264_qsv is given up (#159 F2)
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
                           out='null', qsv_low_power=False)
     return _probe_run(cmd)
@@ -739,7 +806,7 @@ def _is_error_line(line):
 def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
     """Encode a few frames with the owner-scale path. Returns (ok, why not); 16:9 screens only."""
     cmd = encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder, capture='ddagrab',
-                          out='null', owner_scale=owner)
+                          out='null', owner_scale=owner, qsv_low_power=False)   # no probe answer of its own
     cmd[cmd.index('-loglevel') + 1] = 'verbose'
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
@@ -832,6 +899,11 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
     """Yield (capture, encoder) pairs, best first: the walk of `CaptureBackend.candidates` (t2-a stage 6).
 
     macOS and Linux have no backend yet and walk their own list (`_legacy_pipelines`, as on the base)."""
+    if want_capture == 'sck':
+        if not IS_MAC:
+            raise StreamError('--capture sck requires macOS.')
+        if source != 'test' and want_encoder not in (None, 'h264_videotoolbox'):
+            raise StreamError('--capture sck requires --encoder h264_videotoolbox.')
     backend = backend or _default_backend()
     if backend is None:
         yield from _legacy_pipelines(ffmpeg, source, display, want_encoder, want_capture, log, failed, gpu_paths)
@@ -859,6 +931,8 @@ def _legacy_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
     `gpu_paths` (set or None): for ddagrab, the zero-copy path of each GPU encoder is probed first and the
     encoders whose path opened are added (the session then builds the command with gpu_path=True)."""
     encoders = [want_encoder] if want_encoder else ENCODERS
+    if want_capture == 'sck' and source != 'test':
+        encoders = ['h264_videotoolbox']
     captures = [want_capture] if want_capture else CAPTURES
     if source == 'test':
         captures = ['test']
@@ -1164,8 +1238,8 @@ class FreshQueue:
     the grabber runs at the target rate, so pictures are at least one period apart. A dropped
     picture breaks the reference chain (1 reference frame), so after a drop everything up to the
     next IDR is skipped. A late IDR is sent only when nothing newer is queued. If no IDR comes
-    within 2 keyframe periods the pipeline is restarted
-    (a running ffmpeg cannot be asked for an IDR).
+    within 2 keyframe periods, counted both in time and in pictures (see need_restart), the pipeline
+    is restarted (a running ffmpeg cannot be asked for an IDR).
     """
 
     END = object()
@@ -1174,6 +1248,8 @@ class FreshQueue:
         self.period = 1.0 / fps
         self.limit = FRESH_PERIODS * self.period
         self.idr_wait_max = 2 * max(keyframe_s, 1)
+        # the encoder's GOP is counted in pictures (-g fps*keyframe_s, force_key_frames mod(n, period))
+        self.gop = max(1, round(fps * max(keyframe_s, 1)))
         self.clock = clock
         self.cond = threading.Condition()
         self.items = []
@@ -1181,6 +1257,8 @@ class FreshQueue:
         self.pileup = False
         self.need_idr = False
         self.idr_wait_since = None
+        self.puts = 0                   # pictures put so far
+        self.idr_wait_puts = 0          # self.puts when the current IDR wait began
         self.dropped = 0
         self.last_put = clock()
         self.on_drop = None          # called for each dropped AU (native helper: credit accounting)
@@ -1191,6 +1269,7 @@ class FreshQueue:
         with self.cond:
             t = self.clock() if t is None else t
             self.last_put = t
+            self.puts += 1
             entry = (item, key, t)
             self.items.append(_NonRef(entry) if disposable else entry)
             self.cond.notify()
@@ -1223,7 +1302,7 @@ class FreshQueue:
                 if disposable and not self.need_idr:
                     continue            # nothing refers to it: the pictures after it still decode
                 if not self.need_idr:
-                    self.need_idr, self.idr_wait_since = True, now
+                    self.need_idr, self.idr_wait_since, self.idr_wait_puts = True, now, self.puts
                     if self.on_need_idr is not None:
                         self.on_need_idr()
                 continue
@@ -1237,11 +1316,22 @@ class FreshQueue:
         R3: the reader thread's two-store assignment let the session read need_idr=True with no time)."""
         with self.cond:
             self.idr_wait_since = now
+            self.idr_wait_puts = self.puts
             self.need_idr = True
 
     def need_restart(self, now):
-        since = self.idr_wait_since
-        return self.need_idr and since is not None and now - since > self.idr_wait_max
+        """True when the IDR wait is a real stall: it has lasted 2 keyframe periods and either 2 GOPs of
+        pictures came without a keyframe that could go out, or the encoder has been silent that long.
+        A capture slower than fps stretches a legitimate keyframe wait in time, not in pictures (the GOP
+        is counted in pictures), so it never restarts the pipeline; a pause restarts the wait
+        (wait_for_key on every paused tick). TN000 #159 F1."""
+        with self.cond:
+            since = self.idr_wait_since
+            if not self.need_idr or since is None or now - since <= self.idr_wait_max:
+                return False
+            puts = self.puts - self.idr_wait_puts
+            silent_since = self.last_put if puts else since
+            return puts > 2 * self.gop or now - silent_since > self.idr_wait_max
 
     def get(self, timeout=0.5):
         """Block until an AU can be sent; None on timeout, END when the encoder has stopped.
@@ -1358,7 +1448,7 @@ class KeyframeThumbs:
 
 
 def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on_key=None, capture_clock=None,
-                   log=None, sizes=None):
+                   log=None, sizes=None, native=False):
     """Thread: split the encoder output into AUs, strip filler, stamp pts, queue them.
     ``sizes`` (annexb.SizeLines, lane L2b): ffmpeg's per-packet size lines; with them a raw Annex-B
     picture is queued as soon as its last byte is read (AccessUnitSplitter sized=True), from this
@@ -1368,12 +1458,16 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
     The framing is read from the stream: FLV (starts with b'FLV', t2-a stage 5) gives one AU per tag
     the moment its last byte is read, with its capture time (``capture_clock``, a
     flvdemux.CaptureClock): that time is the pts and sets the AU's age in ``fq``, so a picture that
-    sat in ffmpeg is old even when the queue is empty. SGLF records (b'SGL', the native helper) are
-    read the same way, their capture time on the perf_counter clock; a non-reference picture is
+    sat in ffmpeg is old even when the queue is empty. SGLF records (b'SGL', the Windows native helper)
+    are read the same way, their capture time on the perf_counter clock; a non-reference picture is
     marked disposable in ``fq`` and the view of a pan-mode picture goes to ``stats['views'][pts]``.
     Anything else is raw Annex-B (``--framing annexb``): split at the next AUD, pts and age from the
-    read time, as before."""
-    state = {'demux': None, 'head': b'', 'over_cap': False, 'closed': False, 'trips': 0}
+    read time, as before. ``native`` (the macOS helper, ``--capture sck``): complete SGLF pictures,
+    pts from the read time."""
+    # adversary of #64, minor-2: the native helper is a separate process, so no picture leaves before its first
+    # keyframe (ffmpeg's first AU is an IDR; the helper's first record is not trusted to be one)
+    state = {'demux': NativeDemuxer() if native else None, 'head': b'', 'over_cap': False, 'closed': False,
+             'trips': 0, 'await_key': bool(native)}
     skip = getattr(pts_clock, 'skip', None)    # RenderPts: a dropped AU still used its frame (t5a-s5 m2)
 
     def queue(units):
@@ -1421,6 +1515,13 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
                         flow.on_dropped()
                     continue
                 state['over_cap'] = False
+            if state['await_key']:
+                if not key:
+                    stats['before_first_key_dropped'] = stats.get('before_first_key_dropped', 0) + 1
+                    if skip is not None:
+                        skip()
+                    continue
+                state['await_key'] = False
             if key and on_key is not None:
                 on_key(au)
             if ts is None:
@@ -1445,6 +1546,9 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
             fq.put((au, pts), key, now - capture_clock.queue_age(age) if capture_clock.trusted else now, **extra)
 
     def split(chunk):
+        if native:
+            # Complete native records share the cap/recovery queue; retain read-time (untrusted) pts.
+            return [au for au, _key in native_units(state['demux'], chunk)]
         if state['demux'] is None:
             state['head'] += chunk
             if len(state['head']) < 3:
@@ -1487,10 +1591,12 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
                 if state['closed']:
                     break
                 queue(split(chunk))
+        if native and state['demux'].buf:
+            raise StreamError('Native screen capture ended in an incomplete frame record.')
         with lock:
             if isinstance(state['demux'], AccessUnitSplitter) and not state['closed']:
                 queue(state['demux'].flush())
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, StreamError) as e:
         stats['reader_err'] = str(e)
     finally:
         with lock:
@@ -1945,6 +2051,27 @@ def new_player360(args, fps, stats, ffmpeg=None):
     return player
 
 
+_PARK_LINE = threading.Lock()      # taken once: the frame log's single line about the dead-man stop
+
+
+def send_video(sock, au, pts, key, log=None, kind='capture', before=b''):
+    """Log an outgoing AU before writing; size/recovery policy belongs to encoder_reader.
+    Fix D6 (adversary of #64, minor-1): after dead-man the frame log gets one summary line for the whole process,
+    never an 'attempt' line per frame, and the thread parks before a frame is logged or sent.
+    ``before``: a message that leaves in the same write, in front of the picture (EP_VIEW of a pan-mode picture
+    of the Windows native helper); the log line counts the picture's own bytes."""
+    if log is not None and deadman_stopping() and _PARK_LINE.acquire(blocking=False):
+        log('video_tx state=parked kind=%s reason=deadman: no frame leaves after the dead-man stop' % kind)
+    park_if_stopping()
+    message = ep.video_msg(au, pts, key)
+    if log is not None:
+        log('video_tx state=attempt mono_us=%d pts_us=%d kind=%s key=%d '
+            'au_bytes=%d payload_bytes=%d wire_bytes=%d' %
+            (time.monotonic_ns() // 1000, pts, kind, key, len(au),
+             len(message) - ep.HDR_SIZE, len(message)))
+    goggles_send(sock, before + message if before else message)
+
+
 def session(args, ffmpeg, capture, encoder, fps):
     """One connection to the goggles with one grabber + encoder.
 
@@ -1967,6 +2094,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     epoch = int(time.time()) - 100000
     display = plan_display(args, capture, encoder)
 
+    native_sck = args.source == 'desktop' and capture == 'sck'
     play360 = capture == PIPE360
     holder = {'player': None}            # contract 15: the 360 player of the running encoder
     framing = 'annexb' if play360 else getattr(args, 'framing', None) or DEFAULT_FRAMING
@@ -1989,6 +2117,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         return o
 
     def command(fps, pipe_input=()):
+        if native_sck:
+            return native_command(fps, args.mbit, display, args.keyframe_seconds,
+                                  frames=args.frames, encoder=encoder, zoom=getattr(args, 'zoom', 1.0))
         # the current plan (a step changes it) gives this encoder's preset and the VBV size (request 5)
         preset, vbv_frames = plan_encoder_numbers(getattr(args, 'plan', None), encoder)
         gpu_path, native = session_gpu_chain(encoder, display, getattr(args, 'gpu_paths', None)) \
@@ -2048,7 +2179,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         threading.Thread(target=encoder_reader,
                          args=(p.stdout, q, PileUpGuard(), stats, pts),
                          kwargs={'on_key': getattr(args, 'on_keyframe', None),
-                                 'capture_clock': capture_clock, 'sizes': sizes,
+                                 'capture_clock': capture_clock, 'sizes': sizes, 'native': native_sck,
                                  'log': None if getattr(args, 'quiet', False) else print},
                          daemon=True).start()
         return p, tail, q
@@ -2109,7 +2240,11 @@ def session(args, ffmpeg, capture, encoder, fps):
     if getattr(args, 'web360', None) and capture == 'ddagrab' and getattr(display, 'name', ''):
         from web360.display import ModeWatch
         mode_watch = ModeWatch(lambda: display_mode(display))
+    frame_log = args.on_stats if getattr(args, 'log_frames', False) else None
     try:
+        if frame_log is not None:
+            frame_log('video_tx_session capture=%s encoder=%s fps=%d mbit=%g display=%d' %
+                      (capture, encoder, fps, args.mbit, display))
         opentrack = OpentrackForwarder(args.opentrack_port)
         t = threading.Thread(target=reader_loop, args=(sock, stats, opentrack, stop, args.on_goggles_log),
                              daemon=True)
@@ -2183,7 +2318,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                 item = None if item is not FreshQueue.END else item
                 au = pause_au if heat else (idle_au or pause_au)
                 if au and time.monotonic() - last_pause_send >= 1.0:
-                    goggles_send(sock, ep.video_msg(au, pause_clock.next(), True))
+                    send_video(sock, au, pause_clock.next(), True, frame_log,
+                               kind='health' if heat else 'idle')
                     flow.on_sent(from_helper=False)
                     last_pause_send = time.monotonic()
             else:
@@ -2275,10 +2411,9 @@ def session(args, ffmpeg, capture, encoder, fps):
             if item is not None:
                 (au, pts), key = item
                 view = stats['views'].pop(pts, None) if stats.get('views') else None
-                msg = ep.video_msg(au, pts, key)
-                if view is not None and holder.get('margin'):
-                    msg = ep.view_msg(pts, *view) + msg        # bridge -X: the pose it was made for, first
-                goggles_send(sock, msg)
+                # bridge -X: the pose the picture was made for goes first, in the same write
+                before = ep.view_msg(pts, *view) if view is not None and holder.get('margin') else b''
+                send_video(sock, au, pts, key, frame_log, before=before)
                 flow.on_sent()
                 # pts is a capture time only with a trusted capture clock (wall/qpc). Annex-B pts is the
                 # read time and a 'spawn' pts counts the ffmpeg startup: both give send->push, never an
@@ -3054,7 +3189,8 @@ def parse_args(argv=None):
     p.add_argument('--opentrack-port', type=int, default=4242, help='0 disables')
     p.add_argument('--encoder', choices=ALL_ENCODERS, default=os.environ.get('SHRAMKO_ENCODER') or None,
                    help='force one encoder instead of trying them in order')
-    p.add_argument('--capture', choices=ALL_CAPTURES + [native_sender.NATIVE], default=os.environ.get('SHRAMKO_CAPTURE') or None,
+    captures = ALL_CAPTURES + (['sck'] if IS_MAC else []) + [native_sender.NATIVE]
+    p.add_argument('--capture', choices=captures, default=os.environ.get('SHRAMKO_CAPTURE') or None,
                    help='force one screen grabber; native = windows-native/sgl-capture-win (Windows, built with '
                         'windows-native\\build.ps1: Desktop Duplication + NVENC or Media Foundation, no copy)')
     p.add_argument('--pacing', type=int, default=0, metavar='N',
@@ -3111,7 +3247,14 @@ def parse_args(argv=None):
                    '= the measured delay, 0 = the raw pose, at most 80; P in the browser switches it off and on')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
+    p.add_argument('--log-frames', action='store_true',
+                   help='log each video send attempt and its exact byte size (diagnostic; adds log I/O)')
     args = p.parse_args(argv)
+    # argparse does not check string defaults supplied through the environment.
+    if args.capture is not None and args.capture not in captures:
+        p.error('unsupported SHRAMKO_CAPTURE value %r; choose from %s' % (args.capture, ', '.join(captures)))
+    if args.capture == 'sck' and args.source != 'test' and args.encoder not in (None, 'h264_videotoolbox'):
+        p.error('--capture sck requires --encoder h264_videotoolbox')
     if args.play360 is not None and not args.play360.strip():
         p.error('--play360 needs a video file')
     # web360: a wrong start, --play360 with it, or no Chrome/Edge: one line before any step toward the goggles
@@ -3143,7 +3286,7 @@ def parse_args(argv=None):
             import zmq  # noqa: F401
         except ImportError:
             p.error('--pan needs the Python package pyzmq (pip install pyzmq)')
-    args.on_stats = print
+    args.on_stats = (lambda line: print(line, flush=True)) if args.log_frames else print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
     args.on_picture = lambda capture, encoder, fps, stats: print(
         'PICTURE IN GOGGLES: %d frames displayed (%s + %s, %d fps)' % (stats['shown'], capture, encoder, fps))

@@ -272,14 +272,17 @@ class TempCache:
     """GPU temperatures read on a background thread every `period_s`, so the frame-sending thread never
     waits for NVML (nvmlInit ... nvmlShutdown). `get()` returns the newest reading at once: {} until the
     first one is in, and {} again when the newest is older than `max_age_s` (a hung or failing NVML reads
-    as unknown, not as the last temperature). The thread starts on the first get() and is a daemon. It
+    as unknown, not as the last temperature). The thread starts on get() and is a daemon. It
     calls NVML itself, not through _budget: it may wait, and a hung NVML call then holds this one
-    thread, not a new budget thread every period."""
+    thread, not a new budget thread every period. It ends with the session: when nobody has called
+    get() for `max_age_s` it stops (no NVML call every period while the GUI idles between sessions;
+    on an Optimus laptop an NVML call wakes the dGPU), and the next get() starts it again (#159 F3)."""
 
     def __init__(self, read=_read_nvml, period_s=3.0, max_age_s=15.0):
         self.read, self.period_s, self.max_age_s = read, period_s, max_age_s
         self.value = {}
         self.t_value = None             # time.monotonic() of the newest reading
+        self.t_asked = None             # time.monotonic() of the newest get()
         self.lock = threading.Lock()
         self.thread = None
 
@@ -294,10 +297,15 @@ class TempCache:
                 with self.lock:
                     self.value, self.t_value = dict(v), time.monotonic()
             time.sleep(self.period_s)
+            with self.lock:             # one step with get(): either it sees the thread gone, or we see it ask
+                if time.monotonic() - self.t_asked > self.max_age_s:
+                    self.thread = None
+                    return
 
     def get(self):
         import time
         with self.lock:
+            self.t_asked = time.monotonic()
             if self.thread is None:
                 self.thread = threading.Thread(target=self._run, name='gpu-temps', daemon=True)
                 self.thread.start()

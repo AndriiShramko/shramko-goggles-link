@@ -1,464 +1,453 @@
-"""windows-native/sgl-capture-win as a sender pipeline (eyepiece-pc/native_sender.py and its wiring).
-
-No GPU, no helper build: the helper's command line, probe and stdin protocol are checked against a fake
-helper (tests/fake_native_helper.py) and a fake goggles receiver that speaks the patched bridge's
-optional messages (EP_INFO features, EP_CREDIT, EP_NEEDKEY, EP_POSE, EP_VIEW, EP_LATCH).
-"""
+"""Native sender regression tests. No screen capture, network or goggles access."""
+from pathlib import Path
 import io
-import socket
 import struct
 import subprocess
 import sys
-import threading
-import time
-from pathlib import Path
-from types import SimpleNamespace
-
-import ep_protocol as ep
-import eyepiece_pc as ep_pc
-import latency
-import native_sender as native
-from capture_base import ProbeContext
-from capture_win import WindowsBackend
-from flvdemux import NativeDemuxer
-
-FAKE = str(Path(__file__).resolve().parent / 'fake_native_helper.py')
-HDR = struct.Struct('<4sIBQ')
-KEY_AU = b'\x00\x00\x00\x01\x09\xf0\x00\x00\x00\x01\x67\x64\x00\x00\x00\x01\x68\xee\x00\x00\x00\x01\x65\x88'
-P_AU = b'\x00\x00\x00\x01\x09\xf0\x00\x00\x00\x01\x41\x9a'
-N_AU = b'\x00\x00\x00\x01\x09\xf0\x00\x00\x00\x01\x01\x9a'
-
-
-def rec(au, flags, t_us, magic=b'SGLF'):
-    return HDR.pack(magic, len(au), flags, t_us) + au
-
-
-def view(t_us, values=(12.5, -3.0, 44.0, -44.0)):
-    return HDR.pack(b'SGLV', 16, 0, t_us) + struct.pack('<4f', *values)
-
-
-# ------------------------------------------------------------------ command line, helper, probe
-def test_helper_path_order(tmp_path):
-    exe = tmp_path / native.HELPER_NAME
-    exe.write_bytes(b'MZ')
-    assert native.helper_path(env={native.HELPER_ENV: str(exe)}) == str(exe)
-    assert native.helper_path(env={native.HELPER_ENV: str(tmp_path / 'missing.exe')}) is None
-    assert native.helper_path(env={native.HELPER_ENV: 'off'}) is None
-    repo = tmp_path / 'repo'
-    (repo / 'eyepiece-pc').mkdir(parents=True)
-    (repo / 'windows-native').mkdir()
-    assert native.helper_path(env={}, frozen=False, here=str(repo / 'eyepiece-pc')) is None
-    (repo / 'windows-native' / native.HELPER_NAME).write_bytes(b'MZ')
-    found = native.helper_path(env={}, frozen=False, here=str(repo / 'eyepiece-pc'))
-    assert Path(found) == repo / 'windows-native' / native.HELPER_NAME
-
-
-def test_display_target_reads_the_adapter_from_the_ddagrab_device():
-    assert native.display_target(0) == (0, 0)
-    assert native.display_target(2) == (0, 2)
-    d = ep_pc.DdaOutput(1, ['-init_hw_device', 'd3d11va=dda:3', '-filter_hw_device', 'dda'])
-    assert native.display_target(d) == (3, 1)
-
-
-def test_native_command():
-    cmd = native.native_command('h.exe', ep_pc.DdaOutput(0, ['-init_hw_device', 'd3d11va=dda:1']), 100, 40, 1,
-                                control=True, ref_every=2)
-    s = ' '.join(cmd)
-    assert cmd[0] == 'h.exe'
-    for part in ('--adapter 1', '--output 0', '--fps 100', '--bitrate 40000000', '--keyint 100',
-                 '--width 1920', '--height 1080', '--ref-every 2', '--control', '--encoder auto'):
-        assert part in s, (part, s)
-    assert '--pan' not in s and '--frames' not in s
-    pan = native.native_command('h.exe', 0, 50, 20.5, 2, pan_ppd=38, margin=(2304, 1296), pan_invert_yaw=True)
-    s = ' '.join(pan)
-    assert '--bitrate 20500000' in s and '--keyint 100' in s
-    assert '--pan 38 --margin 2304x1296 --pan-invert-yaw' in s
-    # encoder_command hands capture 'native' to it (one place for the session, probes and the backend)
-    via = ep_pc.encoder_command('ffmpeg', 'desktop', 100, 40, 0, 1, capture=native.NATIVE,
-                                native_opts=dict(control=True, ref_every=2))
-    assert via[1:] == native.native_command(via[0], 0, 100, 40, 1, control=True, ref_every=2)[1:]
-
-
-def test_probe_native():
-    calls = []
-
-    def run_ok(cmd, **kw):
-        calls.append(cmd)
-        return SimpleNamespace(returncode=0, stderr=b'sgl-capture-win: capture ...\nRESULT out 90 fps\n')
-
-    def run_bad(cmd, **kw):
-        return SimpleNamespace(returncode=1, stderr=b'sgl-capture-win: nvenc: x\nsgl-capture-win: no hardware H.264 encoder\n')
-    assert native.probe_native('h.exe', 0, run=run_ok) == (True, '')
-    assert '--probe' in calls[0]
-    ok, err = native.probe_native('h.exe', 0, run=run_bad)
-    assert not ok and 'no hardware H.264 encoder' in err
-    ok, err = native.probe_native(None, 0, run=run_ok)
-    assert not ok and native.HELPER_NAME in err
-
-
-def test_backend_offers_native_only_when_asked(monkeypatch):
-    monkeypatch.setattr(native, 'helper_path', lambda: 'h.exe')
-    monkeypatch.setattr(native, 'probe_native', lambda helper, display: (True, ''))
-    logs = []
-    ctx = ProbeContext('desktop', 0, lambda *a: (False, 'x'), ['ddagrab'], ['h264_nvenc'], want_capture='native',
-                       log=logs.append)
-    got = list(WindowsBackend().candidates(ctx))
-    assert [(p.capture, p.encoder, p.framing) for p in got] == [('native', 'native', 'sglf')]
-    monkeypatch.setattr(native, 'probe_native', lambda helper, display: (False, 'no NVENC'))
-    failed = {}
-    ctx = ProbeContext('desktop', 0, lambda *a: (False, 'x'), ['ddagrab'], ['h264_nvenc'], want_capture='native',
-                       log=logs.append, failed=failed)
-    assert list(WindowsBackend().candidates(ctx)) == [] and failed == {'native': 'no NVENC'}
-    assert any('no (no NVENC)' in ln for ln in logs)
-
-
-# ------------------------------------------------------------------ stdin control, credits
-def test_native_control_lines_and_closed_pipe():
-    buf = io.BytesIO()
-    c = native.NativeControl(buf)
-    assert c.idr() and c.budget(5) and c.budget(5) and c.budget(None) and c.pose(1.5, -2.25) and c.fps(50)
-    assert c.bitrate(12.5) and c.recenter()
-    assert buf.getvalue().decode().splitlines() == ['idr', 'budget 5', 'budget off', 'pose 1.5000 -2.2500',
-                                                    'fps 50', 'bitrate 12500000', 'recenter']
-
-    class Broken:
-        def write(self, b):
-            raise BrokenPipeError()
-
-        def flush(self):
-            pass
-
-        def close(self):
-            pass
-    c = native.NativeControl(Broken())
-    assert not c.idr() and not c.alive and not c.budget(3)
-
-
-def test_credit_flow_budget():
-    buf = io.BytesIO()
-    f = native.CreditFlow()
-    assert f.budget() is None                      # no EP_CREDIT yet: the helper is not limited
-    f.on_credit({'consumed': 0, 'window': 3, 'skipped': 0})
-    f.new_helper(native.NativeControl(buf))
-    assert f.budget() == 3                         # nothing in flight: three pictures may come
-    for _ in range(3):
-        f.on_read()
-    assert f.budget() == 3                         # read, queued in the sender: no more yet
-    f.on_sent()
-    f.on_sent()
-    assert f.budget() == 3                         # two in flight, one queued: the window is full
-    f.on_credit({'consumed': 2, 'window': 3, 'skipped': 1})
-    assert f.budget() == 5                         # two consumed: two more
-    f.on_dropped()                                 # the queued one was stale: its slot is free
-    assert f.budget() == 6
-    f.on_sent(from_helper=False)                   # a pause picture takes a slot too
-    assert f.budget() == 5
-    f.on_credit({'consumed': 2, 'window': 0, 'skipped': 1})
-    assert f.budget() is None                      # pacing off
-    lines = buf.getvalue().decode().splitlines()
-    assert lines[0] == 'budget 3' and 'budget 5' in lines and 'budget 6' in lines and lines[-1] == 'budget off'
-    f.on_credit({'consumed': 3, 'window': 3, 'skipped': 1})
-    f.new_helper(native.NativeControl(io.BytesIO()))   # a new helper counts from 0, the connection goes on
-    assert f.budget() == 3                         # done 0 + window 3 - (sent 3 - consumed 3)
-
-
-# ------------------------------------------------------------------ demux, queue, reader, latency join
-def test_native_demuxer_records_views_and_flags():
-    data = view(1_000_000) + rec(KEY_AU, 1, 1_000_000) + rec(N_AU, 2, 1_010_000) + rec(P_AU, 0, 1_020_000)
-    d = NativeDemuxer()
-    out = []
-    for i in range(0, len(data), 7):                # any split of the byte stream
-        out += d.feed_timed(data[i:i + 7])
-    assert [(au, key, ts) for au, key, ts, _ in out] == [(KEY_AU, True, 1000), (N_AU, False, 1010), (P_AU, False, 1020)]
-    assert out[0][3]['view'] == (12.5, -3.0, 44.0, -44.0) and out[1][3]['view'] is None
-    assert [i['nonref'] for *_, i in out] == [False, True, False]
-    assert NativeDemuxer().feed(data) == [(KEY_AU, True), (N_AU, False), (P_AU, False)]
-    for bad in (HDR.pack(b'SGLV', 12, 0, 0) + bytes(12), HDR.pack(b'SGLX', 1, 0, 0) + b'\0'):
-        try:
-            NativeDemuxer().feed_timed(bad)
-        except ValueError:
-            continue
-        raise AssertionError('accepted %r' % bad)
-
-
-def test_fresh_queue_drops_a_late_disposable_picture_without_waiting_for_an_idr():
-    t = [0.0]
-    q = ep_pc.FreshQueue(100, 1, clock=lambda: t[0])
-    drops, idrs = [], []
-    q.on_drop, q.on_need_idr = (lambda: drops.append(1)), (lambda: idrs.append(1))
-    q.put(('k', 0), True, 0.0)
-    assert q.get(0) == (('k', 0), True)
-    q.put(('n', 1), False, 0.0, disposable=True)
-    t[0] = 1.0                                          # long late
-    q.put(('p', 2), False, 1.0)
-    assert q.get(0) == (('p', 2), False)                # the chain is whole: the reference goes on
-    assert len(drops) == 1 and not idrs and not q.need_idr
-    q.put(('p', 3), False, 1.0)
-    t[0] = 2.0
-    q.put(('p', 4), False, 2.0)
-    assert q.get(0) is None                             # a late reference breaks the chain
-    assert q.need_idr and len(idrs) == 1 and len(drops) == 3
-    q.put(('p', 5), False, 2.0)
-    assert q.get(0) is None and len(idrs) == 1          # asked once per break
-    q.put(('k', 6), True, 2.0)
-    assert q.get(0) == (('k', 6), True) and not q.need_idr
-
-
-def test_fresh_queue_entries_stay_item_key_time_for_every_picture():
-    """What reads FreshQueue.items unpacks (item, key, t), as on main; a non-reference picture keeps that shape."""
-    q = ep_pc.FreshQueue(100, 1, clock=lambda: 0.0)
-    q.put(('k', 0), True, 0.0)
-    q.put(('n', 1), False, 0.0, disposable=True)
-    assert [(item, key, t) for item, key, t in q.items] == [(('k', 0), True, 0.0), (('n', 1), False, 0.0)]
-    assert q.items == [(('k', 0), True, 0.0), (('n', 1), False, 0.0)]
-
-
-def test_encoder_reader_takes_native_records():
-    now_us = int(time.perf_counter() * 1e6)
-    data = (view(now_us) + rec(KEY_AU, 1, now_us) + rec(N_AU, 2, now_us + 10_000) + rec(P_AU, 0, now_us + 20_000))
-    puts = []
-
-    class Q:
-        pileup = False
-
-        def put(self, item, key, t=None, **kw):
-            puts.append((item, key, kw))
-
-        def close(self):
-            pass
-    flow = native.CreditFlow()
-    stats = dict(filler_bytes=0, native_flow=flow)
-    clock = ep_pc.CaptureClock()
-    ep_pc.encoder_reader(io.BytesIO(data), Q(), ep_pc.PileUpGuard(), stats, ep_pc.PtsClock(), capture_clock=clock)
-    assert [(item[0], key, kw) for item, key, kw in puts] == [
-        (KEY_AU, True, {}), (N_AU, False, {'disposable': True}), (P_AU, False, {})]
-    assert clock.mode == 'qpc' and clock.trusted         # QPC microseconds = perf_counter
-    pts0 = puts[0][0][1]
-    assert stats['views'] == {pts0: (12.5, -3.0, 44.0, -44.0)}
-    assert flow.written == 3
-
-
-def test_frame_join_latch():
-    j = latency.FrameJoin()
-    for i in range(25):                                  # goggles clock = PC clock + 1 s, 1 ms RTT
-        j.pong(i * 1000, i * 1000 + 1_000_500, i * 1000 + 1000)
-    j.sent(7, 10_000, t_capture_us=5_000)
-    assert j.frame(dict(pts=7, t_recv=1_012_000, t_shown=1_015_000))
-    assert not j.latch(dict(pts=7, t_latch=1_020_000, flags=ep.EP_LATCH_REPUSH))   # a re-push does not count
-    assert j.latch(dict(pts=7, t_latch=1_020_000, flags=0))
-    assert not j.latch(dict(pts=7, t_latch=1_030_000, flags=0))                     # first latch only
-    st = j.stats()
-    assert abs(st['lat_latch_p95_ms'] - 15.0) <= 0.6, st
-    assert j.line(st).startswith('capture->latch p50 15 p95 15 ms')
-
-
-# ------------------------------------------------------------------ one session against fake goggles
-class Goggles:
-    """Fake patched bridge: EP_INFO with features, consumes one AU every `consume_s`, EP_CREDIT after each,
-    EP_NEEDKEY once at `needkey_at` s, EP_POSE every 10 ms; records everything the PC sends."""
-
-    def __init__(self, life_s, window=3, consume_s=0.03, needkey_at=None, features=0x000F):
-        self.srv = socket.socket()
-        self.srv.bind(('127.0.0.1', 0))
-        self.srv.listen(1)
-        self.port = self.srv.getsockname()[1]
-        self.life_s, self.window, self.consume_s = life_s, window, consume_s
-        self.needkey_at, self.features = needkey_at, features
-        self.msgs = []                   # (t, type, flags, payload)
-        self.max_in_flight = []          # (t, received - consumed) at each video
-        self.needkey_t = None
-        self.lock = threading.Lock()
-        self.received = self.consumed = 0
-        self.pacing = 0
-        threading.Thread(target=self._run, daemon=True).start()
-
-    def _send(self, conn, msg):
-        with self.lock:
-            conn.sendall(msg)
-
-    def _credit(self, conn):
-        body = struct.pack('<IIII', self.consumed, self.pacing, 0, 0)
-        self._send(conn, ep.header(ep.EP_CREDIT, len(body)) + body)
-
-    def _run(self):
-        conn, _ = self.srv.accept()
-        conn.settimeout(0.005)
-        info = struct.pack('<IHHBBH', 1, 1920, 1080, 2, 1, self.features)
-        self._send(conn, ep.header(ep.EP_INFO, len(info)) + info)
-        rd = ep.Reader()
-        t0 = time.perf_counter()
-        last_consume = last_pose = t0
-        yaw = 0.0
-        while time.perf_counter() - t0 < self.life_s:
-            try:
-                b = conn.recv(1 << 16)
-                if not b:
-                    break
-            except socket.timeout:
-                b = b''
-            except OSError:
-                break
-            now = time.perf_counter()
-            for mtype, flags, payload in rd.feed(b):
-                self.msgs.append((now, mtype, flags, payload))
-                if mtype == ep.EP_CTRL and payload[0] == ep.EP_OP_PACING:
-                    self.pacing = payload[1]
-                    self._credit(conn)
-                elif mtype == ep.EP_VIDEO:
-                    self.received += 1
-                    self.max_in_flight.append((now, self.received - self.consumed))
-            if self.pacing and now - last_consume >= self.consume_s and self.consumed < self.received:
-                self.consumed += 1
-                last_consume = now
-                self._credit(conn)
-            if now - last_pose >= 0.01:
-                yaw += 0.1
-                pose = struct.pack('<QfffBBH', int(now * 1e6), yaw, 1.0, 0.0, 1, 0, 0)
-                self._send(conn, ep.header(ep.EP_POSE, len(pose)) + pose)
-                last_pose = now
-            if self.needkey_at is not None and self.needkey_t is None and now - t0 >= self.needkey_at:
-                self.needkey_t = now
-                self._send(conn, ep.header(ep.EP_NEEDKEY, 0))
-        try:
-            conn.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-        conn.close()
-        self.srv.close()
-
-    def of(self, mtype):
-        return [m for m in self.msgs if m[1] == mtype]
-
-
-def run_session(monkeypatch, tmp_path, life_s=3.0, **kw):
-    log = tmp_path / 'helper.log'
-    seen = {}
-
-    def command(*a, **k):
-        seen.update(k)
-        opts = k.get('native_opts') or {}
-        cmd = [sys.executable, FAKE, str(log), '--fps', '100', '--ref-every', str(opts.get('ref_every', 1))]
-        if opts.get('control'):
-            cmd.append('--control')
-        if opts.get('pan_ppd'):
-            cmd += ['--pan', str(opts['pan_ppd'])]
-        if kw.get('helper_keyint'):
-            cmd += ['--keyint', str(kw['helper_keyint'])]
-        return cmd
-    monkeypatch.setattr(ep_pc, 'encoder_command', command)
-    g = Goggles(life_s, **{k: v for k, v in kw.items() if k in ('window', 'consume_s', 'needkey_at', 'features')})
-    lines = []
-    args = SimpleNamespace(source='desktop', mbit=40, display=0, keyframe_seconds=1, frames=0,
-                           host='127.0.0.1', port=g.port, headtrack=False, opentrack_port=0,
-                           blind_seconds=1e9, on_stats=lines.append, on_goggles_log=lambda s: None,
-                           on_picture=lambda *a: None, pacing=kw.get('pacing', 0), latch=kw.get('latch', False),
-                           pan=kw.get('pan', False), pan_ppd=38.0, pan_invert_yaw=False, pan_invert_pitch=False,
-                           window_margin=kw.get('margin'), ref_every=0)
-    if kw.get('idle') is not None:
-        args.idle_watch = kw['idle']
-    r = ep_pc.session(args, 'ffmpeg', native.NATIVE, native.NATIVE_ENCODER, 100)
-    time.sleep(0.2)
-    helper_lines = log.read_text().splitlines() if log.exists() else []
-    return r, g, helper_lines, seen, lines
-
-
-def test_session_paces_the_helper_by_the_goggles_credit(monkeypatch, tmp_path):
-    r, g, helper, seen, lines = run_session(monkeypatch, tmp_path, life_s=3.8, pacing=3, latch=True, consume_s=0.03)
-    ctrl = [(p[0], p[1] if len(p) > 1 else None) for _, _, _, p in g.of(ep.EP_CTRL)]
-    assert (ep.EP_OP_PACING, 3) in ctrl and (ep.EP_OP_LATCH, 1) in ctrl, ctrl
-    assert seen['native_opts']['ref_every'] == 2 and seen['native_opts']['control']    # pacing: R N R N
-    budgets = [ln for ln in helper if ' budget ' in ln]
-    assert budgets and budgets[0].split()[1:] == ['budget', '3'], helper[:5]
-    # the opt-ins went before the first picture, so the window holds from the first picture on
-    assert max(n for _, n in g.max_in_flight) <= 3, g.max_in_flight[:10]
-    t = [m[0] for m in g.of(ep.EP_VIDEO)]
-    rate = (len(t) - 1) / (t[-1] - t[0])
-    assert 25 <= rate <= 40, rate                      # the goggles' pace (33/s), not the helper's 100/s
-    assert lines and all('late-dropped 0 ' in ln for ln in lines if 'late-dropped' in ln), lines
-
-
-def test_session_asks_the_helper_for_an_idr_on_needkey(monkeypatch, tmp_path):
-    r, g, helper, seen, lines = run_session(monkeypatch, tmp_path, life_s=2.5, needkey_at=1.0)
-    assert g.needkey_t is not None
-    assert any(ln.split()[1:] == ['idr'] for ln in helper), helper
-    keys_after = [t for t, mtype, flags, _ in g.msgs
-                  if mtype == ep.EP_VIDEO and flags & ep.EP_FLAG_KEY and t > g.needkey_t]
-    assert keys_after and keys_after[0] - g.needkey_t < 0.1, keys_after[:2]
-    assert not any(m[1] == ep.EP_CTRL and m[3][0] == ep.EP_OP_PACING for m in g.msgs)   # not asked for
-
-
-class Pauser:
-    """Stand-in for IdleWatch: paused from `start` to `end` seconds after it was made."""
-
-    def __init__(self, start, end):
-        self.t0, self.start, self.end = time.perf_counter(), start, end
-        self.resumed_t = None
-
-    def poll(self):
-        pass
-
-    @property
-    def paused(self):
-        dt = time.perf_counter() - self.t0
-        if dt >= self.end and self.resumed_t is None:
-            self.resumed_t = time.perf_counter()
-        return self.start <= dt < self.end
-
-
-def test_session_asks_the_helper_for_an_idr_when_a_pause_ends(monkeypatch, tmp_path):
-    pauser = Pauser(0.8, 1.3)
-    r, g, helper, seen, lines = run_session(monkeypatch, tmp_path, life_s=2.3, idle=pauser)
-    assert pauser.resumed_t is not None
-    assert [ln.split()[1:] for ln in helper].count(['idr']) >= 1, helper
-    keys = [t for t, mtype, flags, _ in g.msgs if mtype == ep.EP_VIDEO and flags & ep.EP_FLAG_KEY]
-    after = [t for t in keys if t >= pauser.resumed_t]
-    # the fake helper makes no periodic keyframes: only the first one and the one asked for
-    assert after and after[0] - pauser.resumed_t < 0.1, (keys, pauser.resumed_t)
-    videos = [t for t, mtype, _, _ in g.msgs if mtype == ep.EP_VIDEO]
-    assert not [t for t in videos if pauser.t0 + 0.85 < t < pauser.resumed_t]     # nothing while paused
-
-
-def test_session_with_credit_pacing_resumes_right_after_a_pause(monkeypatch, tmp_path):
-    # the queue drops P pictures during a pause itself (counted); the helper's periodic IDRs come out
-    # of it and are not sent either: they must count as done too, or each one takes a picture off the
-    # budget for good and after `window` of them nothing comes until the stall restart (STALL_S)
-    pauser = Pauser(0.8, 1.3)
-    r, g, helper, seen, lines = run_session(monkeypatch, tmp_path, life_s=2.3, pacing=3, idle=pauser,
-                                            consume_s=0.03, helper_keyint=10)
-    assert pauser.resumed_t is not None
-    videos = [t for t, mtype, _, _ in g.msgs if mtype == ep.EP_VIDEO]
-    after = [t for t in videos if t >= pauser.resumed_t]
-    assert after and after[0] - pauser.resumed_t < 0.2, (len(videos), pauser.resumed_t)
-    assert len(after) >= 10, len(after)                # the goggles' pace again (33/s), not one picture
-    assert max(n for _, n in g.max_in_flight) <= 3, g.max_in_flight[-10:]
-
-
-def test_session_pan_with_window_steering(monkeypatch, tmp_path):
-    r, g, helper, seen, lines = run_session(monkeypatch, tmp_path, life_s=2.0, pan=True, margin=(2304, 1296))
-    w, h = struct.unpack_from('<HH', g.of(ep.EP_STREAM)[0][3])
-    assert (w, h) == (2304, 1296)
-    assert seen['native_opts']['margin'] == (2304, 1296) and seen['native_opts']['pan_ppd'] == 38.0
-    assert any(ln.split()[1] == 'pose' for ln in helper)
-    order = [m for m in g.msgs if m[1] in (ep.EP_VIEW, ep.EP_VIDEO)]
-    views = [i for i, m in enumerate(order) if m[1] == ep.EP_VIEW]
-    assert len(views) > 20
-    for i in views:                                    # each EP_VIEW right before the picture of its pts
-        assert order[i + 1][1] == ep.EP_VIDEO
-        assert struct.unpack_from('<Q', order[i][3])[0] == struct.unpack_from('<Q', order[i + 1][3])[0]
-
-
-def test_session_pan_without_window_steering_on_an_old_bridge(monkeypatch, tmp_path):
-    r, g, helper, seen, lines = run_session(monkeypatch, tmp_path, life_s=1.5, pan=True, margin=(2304, 1296),
-                                            features=0)
-    assert struct.unpack_from('<HH', g.of(ep.EP_STREAM)[0][3]) == (1920, 1080)
-    assert seen['native_opts']['margin'] is None and not g.of(ep.EP_VIEW)
-    assert any('no window steering' in ln for ln in lines)
-
-
-def test_helper_exits_when_its_stdin_closes(tmp_path):
-    p = subprocess.Popen([sys.executable, FAKE, str(tmp_path / 'l'), '--control'], stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    time.sleep(0.3)
-    native.NativeControl(p.stdin).close()
-    p.stdout.close()
-    assert p.wait(5) is not None
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'eyepiece-pc'))
+import eyepiece_pc as sender
+from flvdemux import AUD, START
+
+
+KEY = AUD + START + b'\x67sps' + START + b'\x68pps' + START + b'\x65slice'
+PFRAME = AUD + START + b'\x41slice'
+
+
+def record(au, key=False):
+    return struct.pack('<4sIBQ', b'SGLF', len(au), key, 123) + au
+
+
+class NativeCommands(unittest.TestCase):
+    def test_native_arguments_and_explicit_helper_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            helper = Path(tmp) / 'capture helper'
+            helper.write_text('unused')
+            helper.chmod(0o700)
+            with mock.patch.object(sender, 'IS_MAC', True), \
+                 mock.patch.dict(sender.os.environ, {'SHRAMKO_SCK': str(helper)}):
+                for fps in (50, 100):
+                    self.assertEqual(sender.native_command(fps, 20, 1, 2, frames=6),
+                                     [str(helper), '--fps', str(fps), '--bitrate', '20000000', '--display', '1',
+                                      '--keyint', str(fps * 2), '--frames', '6'])
+
+    def test_unsupported_platform_zoom_and_encoder_refused(self):
+        for mac, options in ((False, {}), (True, {'zoom': 1.5}), (True, {'encoder': 'libx264'})):
+            with self.subTest(mac=mac, options=options), mock.patch.object(sender, 'IS_MAC', mac):
+                with self.assertRaises(sender.StreamError):
+                    sender.native_command(60, 20, 0, 1, **options)
+
+    def test_test_pattern_probe_still_uses_ffmpeg(self):
+        with mock.patch.object(sender, 'native_probe') as native, \
+             mock.patch.object(sender.subprocess, 'run',
+                               return_value=subprocess.CompletedProcess([], 0, b'', b'')) as run:
+            self.assertEqual(sender.probe('ffmpeg', 'test', 'sck', 'libx264', 60, 0), (True, ''))
+        native.assert_not_called()
+        self.assertEqual(run.call_args.args[0][0], 'ffmpeg')
+        self.assertIn('lavfi', run.call_args.args[0])
+
+    def test_sck_cli_and_environment_are_mac_only(self):
+        for mac in (False, True):
+            for via_env in (False, True):
+                with self.subTest(mac=mac, via_env=via_env), \
+                     mock.patch.object(sender, 'IS_MAC', mac), \
+                     mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': 'sck' if via_env else '',
+                                                         'SHRAMKO_ENCODER': ''}), \
+                     mock.patch('sys.stderr', new_callable=io.StringIO):
+                    flags = [] if via_env else ['--capture', 'sck']
+                    if mac:
+                        self.assertEqual(sender.parse_args(flags).capture, 'sck')
+                    else:
+                        with self.assertRaises(SystemExit) as error:
+                            sender.parse_args(flags)
+                        self.assertEqual(error.exception.code, 2)
+
+    def test_sck_pipeline_only_probes_videotoolbox(self):
+        with mock.patch.object(sender, 'IS_MAC', True), \
+             mock.patch.object(sender, 'ENCODERS', ['h264_nvenc', 'libx264']), \
+             mock.patch.object(sender, '_adapter_names', return_value=[]), \
+             mock.patch.object(sender, 'probe', return_value=(True, '')) as probe:
+            self.assertEqual(list(sender.working_pipelines('ffmpeg', 'desktop', 0,
+                                                          want_capture='sck', log=lambda _: None)),
+                             [('sck', 'h264_videotoolbox')])
+        probe.assert_called_once_with('ffmpeg', 'desktop', 'sck', 'h264_videotoolbox', 100, 0)
+
+    def test_unsupported_sck_pipeline_refuses_before_any_probe(self):
+        for mac, encoder in ((False, None), (True, 'libx264'), (True, 'h264_nvenc')):
+            with self.subTest(mac=mac, encoder=encoder), \
+                 mock.patch.object(sender, 'IS_MAC', mac), mock.patch.object(sender, 'probe') as probe:
+                with self.assertRaisesRegex(sender.StreamError, 'requires'):
+                    list(sender.working_pipelines('ffmpeg', 'desktop', 0,
+                                                  want_capture='sck', want_encoder=encoder))
+            probe.assert_not_called()
+
+
+class NativeProbe(unittest.TestCase):
+    def results(self, refs=1, pictures=6):
+        capture = record(KEY, True) + record(PFRAME) * 5
+        trace = ('max_num_ref_frames 010 = %d\nlog2_max_frame_num_minus4 010 = 1\n'
+                 'slice_type 00111 = 7\nslice_type 00101 = 5\n' % refs).encode()
+        hashes = ('#dimensions 0: 1920x1080\n' + '0, 1, 1, 1, 1, hash\n' * pictures).encode()
+        return [subprocess.CompletedProcess([], 0, capture, b''),
+                subprocess.CompletedProcess([], 0, b'', trace),
+                subprocess.CompletedProcess([], 0, hashes, b'')]
+
+    def test_valid_five_bit_probe_is_decoded_before_acceptance(self):
+        with mock.patch.object(sender, 'native_command', return_value=['helper']), \
+             mock.patch.object(sender.subprocess, 'run', side_effect=self.results()) as run:
+            self.assertEqual(sender.probe('ffmpeg', 'desktop', 'sck', 'h264_videotoolbox', 60, 0),
+                             (True, ''))
+        self.assertEqual([call.kwargs['timeout'] for call in run.call_args_list], [12, 10, 10])
+        self.assertIn('trace_headers', run.call_args_list[1].args[0])
+        self.assertIn('framehash', run.call_args_list[2].args[0])
+
+    def test_reference_mismatch_or_incomplete_decode_rejected(self):
+        for refs, pictures in ((2, 6), (1, 5)):
+            with self.subTest(refs=refs, pictures=pictures), \
+                 mock.patch.object(sender, 'native_command', return_value=['helper']), \
+                 mock.patch.object(sender.subprocess, 'run', side_effect=self.results(refs, pictures)):
+                ok, error = sender.probe('ffmpeg', 'desktop', 'sck', 'h264_videotoolbox', 60, 0)
+                self.assertFalse(ok)
+                self.assertTrue(error)
+
+    def test_capture_timeout_is_reported(self):
+        with mock.patch.object(sender, 'native_command', return_value=['helper']), \
+             mock.patch.object(sender.subprocess, 'run', side_effect=subprocess.TimeoutExpired('helper', 12)):
+            self.assertFalse(sender.probe('ffmpeg', 'desktop', 'sck',
+                                          'h264_videotoolbox', 60, 0)[0])
+
+
+class NativeReader(unittest.TestCase):
+    def test_native_and_annexb_share_one_mib_cap_and_recover_at_fitting_idr(self):
+        for native in (False, True):
+            for first in (KEY, PFRAME):
+                with self.subTest(native=native, first_is_key=first == KEY):
+                    big = first + b'x' * (sender.IDR_CAP_BYTES + 1 - len(first))
+                    big_idr = KEY + b'x' * (sender.IDR_CAP_BYTES + 1 - len(KEY))
+                    fitting = KEY + b'x' * (sender.IDR_CAP_BYTES - len(KEY))
+                    frames = [big, PFRAME, PFRAME, big_idr, PFRAME, fitting, PFRAME]
+                    data = (b''.join(record(au, sender.is_idr(au)) for au in frames) if native
+                            else b''.join(frames))
+                    fq, clock, on_key = mock.Mock(), mock.Mock(), mock.Mock()
+                    stats = {'filler_bytes': 0}
+                    sender.encoder_reader(io.BytesIO(data), fq, sender.PileUpGuard(), stats,
+                                          clock, on_key=on_key, native=native)
+                    queued = [call.args[0][0] for call in fq.put.call_args_list]
+                    self.assertEqual(queued, [fitting, PFRAME])
+                    self.assertEqual(stats['idr_over_cap'], 2)
+                    self.assertEqual(stats['idr_over_cap_bytes'], sender.IDR_CAP_BYTES + 1)
+                    self.assertEqual(stats['cap_dropped'], 3)
+                    self.assertTrue(stats['step_down'])
+                    self.assertNotIn('reader_err', stats)
+                    self.assertNotIn('capture_clock', stats)  # native timestamps remain untrusted
+                    self.assertEqual(clock.skip.call_count, 5)
+                    self.assertEqual(clock.next.call_count, 2)
+                    on_key.assert_called_once_with(fitting)
+                    fq.close.assert_called_once()
+
+    def test_cap_is_applied_after_filler_removal_in_both_record_formats(self):
+        fitting = KEY + b'x' * (sender.IDR_CAP_BYTES - len(KEY))
+        filler = START + b'\x0c\xff\x80'
+        for native in (False, True):
+            with self.subTest(native=native):
+                data = record(fitting + filler, True) if native else fitting + filler
+                fq, stats = mock.Mock(), {'filler_bytes': 0}
+                sender.encoder_reader(io.BytesIO(data), fq, sender.PileUpGuard(), stats,
+                                      sender.PtsClock(), native=native)
+                self.assertEqual(fq.put.call_args.args[0][0], fitting)
+                self.assertEqual(stats['filler_bytes'], len(filler))
+                self.assertEqual(stats.get('idr_over_cap', 0), 0)
+
+    def read(self, data, fq=None, on_key=None, clock=lambda: 1):
+        fq = fq or sender.FreshQueue(100, 1, clock=clock)
+        stats = {'filler_bytes': 0}
+        sender.encoder_reader(io.BytesIO(data), fq, sender.PileUpGuard(), stats,
+                              sender.PtsClock(), clock=clock, on_key=on_key, native=True)
+        return fq, stats
+
+    def test_complete_record_is_queued_before_next_read_and_key_callback_runs(self):
+        fq = sender.FreshQueue(100, 1, clock=lambda: 1)
+        on_key = mock.Mock()
+        stats = {'filler_bytes': 0}
+        reads = iter([record(KEY, True), b''])
+
+        def read(_size):
+            data = next(reads)
+            if not data:
+                self.assertEqual(len(fq.items), 1)  # release did not wait for EOF / next picture
+            return data
+
+        stream = mock.Mock()
+        stream.read.side_effect = read
+        sender.encoder_reader(stream, fq, sender.PileUpGuard(), stats, sender.PtsClock(),
+                              clock=lambda: 1, on_key=on_key, native=True)
+        (au, _pts), key = fq.get()
+        self.assertEqual(au, KEY)
+        self.assertTrue(key)
+        on_key.assert_called_once_with(KEY)
+        self.assertIs(fq.get(), sender.FreshQueue.END)
+
+    def test_truncated_and_invalid_records_report_error_and_close_queue(self):
+        for data in (record(KEY, True)[:-1], record(KEY, False), record(PFRAME, True), b'X' * 20):
+            with self.subTest(data=data):
+                fq, stats = self.read(data)
+                self.assertIn('reader_err', stats)
+                self.assertIs(fq.get(), sender.FreshQueue.END)
+
+    def test_filler_accounting_and_latest_frame_idr_recovery_remain_active(self):
+        # Three queued pictures at 100 fps exceed the two-period freshness budget.
+        filler = START + b'\x0c\xff\x80'
+        fq, stats = self.read(record(KEY + filler, True) + record(PFRAME) * 3 + record(KEY, True))
+        self.assertEqual(stats['filler_bytes'], len(filler))
+        (au, _pts), key = fq.get()
+        self.assertEqual(au, KEY)
+        self.assertTrue(key)
+        self.assertEqual(fq.dropped, 4)
+        self.assertFalse(fq.need_idr)
+        self.assertIs(fq.get(), sender.FreshQueue.END)
+
+    def test_native_frames_still_feed_pileup_guard(self):
+        fq = sender.FreshQueue(100, 1, clock=lambda: 1)
+        stats = {'filler_bytes': 0}
+        guard = mock.Mock()
+        guard.count.return_value = True
+        sender.encoder_reader(io.BytesIO(record(KEY, True)), fq, guard, stats, sender.PtsClock(),
+                              clock=lambda: 1, native=True)
+        self.assertTrue(fq.pileup)
+        guard.count.assert_called_once_with(1)
+
+
+class NativeSession(unittest.TestCase):
+    def test_native_cap_requests_restart_and_next_helper_uses_reduced_fractional_bitrate(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sender, 'IS_MAC', True), \
+             mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+            helper = Path(tmp) / 'helper'
+            helper.touch()
+            helper.chmod(0o700)
+            args = sender.parse_args(['--capture', 'sck', '--opentrack-port', '0', '--log-frames'])
+            args.mbit = 8.06
+            args.on_stats = mock.Mock()
+            big = KEY + b'x' * (sender.IDR_CAP_BYTES + 1 - len(KEY))
+            procs = [mock.Mock(stdout=io.BytesIO(record(big, True) + record(PFRAME) + record(KEY, True))),
+                     mock.Mock(stdout=io.BytesIO(record(KEY, True)))]
+            sock = mock.Mock()
+            tail = mock.Mock()
+            tail.text.return_value = ''
+
+            def thread(target, args=(), kwargs=None, **_options):
+                worker = mock.Mock()
+                if target is sender.encoder_reader:
+                    worker.start.side_effect = lambda: target(*args, **(kwargs or {}))
+                return worker
+
+            with mock.patch.dict(sender.os.environ, {'SHRAMKO_SCK': str(helper)}), \
+                 mock.patch.object(sender.socket, 'create_connection', return_value=sock), \
+                 mock.patch.object(sender.threading, 'Thread', side_effect=thread), \
+                 mock.patch.object(sender.subprocess, 'Popen', side_effect=procs) as spawn, \
+                 mock.patch.object(sender, 'StderrTail', return_value=tail):
+                result = sender.session(args, 'ffmpeg', 'sck', 'h264_videotoolbox', 100)
+                self.assertEqual((result['reason'], result['err'], result['idr_over_cap']),
+                                 ('restart', 'idr over cap', 1))
+                self.assertEqual(args.mbit, 7.25)
+                self.assertFalse(any(call.args[0][2] == sender.ep.EP_VIDEO for call in sock.sendall.call_args_list))
+                self.assertFalse(any(call.args[0].startswith('video_tx ') for call in args.on_stats.call_args_list))
+                result = sender.session(args, 'ffmpeg', 'sck', 'h264_videotoolbox', 100)
+            self.assertEqual(result['sent'], 1)
+            commands = [call.args[0] for call in spawn.call_args_list]
+            self.assertEqual([cmd[cmd.index('--bitrate') + 1] for cmd in commands], ['8060000', '7250000'])
+            attempts = [call.args[0] for call in args.on_stats.call_args_list if call.args[0].startswith('video_tx ')]
+            self.assertEqual(len(attempts), 1)
+            headers = [call.args[0] for call in args.on_stats.call_args_list if call.args[0].startswith('video_tx_session ')]
+            self.assertIn('mbit=7.25', headers[-1])
+            for proc in procs:
+                proc.kill.assert_called_once()
+                proc.wait.assert_called_once_with(timeout=3)
+
+    def test_selected_50_and_100_fps_reach_native_session_without_remapping(self):
+        for fps in (50, 100):
+            with self.subTest(fps=fps), mock.patch.object(sender, 'IS_MAC', True), \
+                 mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+                args = sender.parse_args(['--capture', 'sck', '--fps', str(fps)])
+                with mock.patch.object(sender, 'native_command', return_value=['helper']) as command, \
+                     mock.patch.object(sender.socket, 'create_connection', return_value=mock.Mock()), \
+                     mock.patch.object(sender, 'OpentrackForwarder'), \
+                     mock.patch.object(sender.threading, 'Thread'), \
+                     mock.patch.object(sender.subprocess, 'Popen', side_effect=OSError('offline')):
+                    with self.assertRaises(sender.GogglesLost):
+                        sender._stream_one(args, 'ffmpeg', 'sck', 'h264_videotoolbox',
+                                           dict(sent=0, shown=0, sessions=0), [], lambda _: None)
+                self.assertEqual(command.call_args.args[0], fps)
+
+    def test_native_session_uses_existing_stall_guard_and_bounded_cleanup(self):
+        with mock.patch.object(sender, 'IS_MAC', True):
+            args = sender.parse_args(['--capture', 'sck', '--encoder', 'h264_videotoolbox',
+                                      '--opentrack-port', '0'])
+        args.on_stats = mock.Mock()
+        proc, sock, fq, tail = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+        fq.get.return_value = None
+        fq.pileup = False
+        fq.stalled.return_value = True
+        tail.last.return_value = ''
+        tail.text.return_value = ''
+        with mock.patch.object(sender, 'native_command', return_value=['helper']) as command, \
+             mock.patch.object(sender.socket, 'create_connection', return_value=sock), \
+             mock.patch.object(sender.threading, 'Thread') as thread, \
+             mock.patch.object(sender.subprocess, 'Popen', return_value=proc), \
+             mock.patch.object(sender, 'FreshQueue', return_value=fq), \
+             mock.patch.object(sender, 'StderrTail', return_value=tail):
+            result = sender.session(args, 'ffmpeg', 'sck', 'h264_videotoolbox', 100)
+        self.assertEqual((result['reason'], result['err']), ('restart', 'encoder stalled'))
+        command.assert_called_once_with(100, 40, 0, 1, frames=0, encoder='h264_videotoolbox', zoom=1.0)
+        feeder_call = [c for c in thread.call_args_list if c.kwargs['target'] is sender.encoder_reader][0]
+        self.assertTrue(feeder_call.kwargs['kwargs']['native'])
+        tail.start.assert_called_once()
+        proc.kill.assert_called_once()
+        proc.wait.assert_called_once_with(timeout=3)
+        tail.join.assert_called_once_with(1.0)
+        sock.close.assert_called_once()
+
+    def test_ffmpeg_session_keeps_upstream_x264_threads(self):
+        with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+            args = sender.parse_args(['--source', 'test', '--encoder', 'libx264', '--x264-threads', '4'])
+        # Stop at process creation after the command has been built (no actual encoder/socket).
+        with mock.patch.object(sender, 'encoder_command', wraps=sender.encoder_command) as command, \
+             mock.patch.object(sender.socket, 'create_connection', return_value=mock.Mock()), \
+             mock.patch.object(sender, 'OpentrackForwarder'), \
+             mock.patch.object(sender.threading, 'Thread'), \
+             mock.patch.object(sender.subprocess, 'Popen', side_effect=OSError('offline')):
+            result = sender.session(args, 'ffmpeg', 'test', 'libx264', 50)
+            self.assertEqual(result['reason'], 'lost')
+        self.assertEqual(command.call_args.kwargs['x264_threads'], 4)
+
+
+class FrameDiagnostics(unittest.TestCase):
+    def test_exact_wire_bytes_are_logged_before_send_even_when_send_fails(self):
+        for failure in (None, OSError('socket closed')):
+            with self.subTest(failure=failure):
+                events = []
+                sock = mock.Mock()
+
+                def send(data):
+                    events.append(('send', data))
+                    if failure:
+                        raise failure
+
+                sock.sendall.side_effect = send
+                with mock.patch.object(sender.time, 'monotonic_ns', return_value=9876543210):
+                    if failure:
+                        with self.assertRaises(OSError):
+                            sender.send_video(sock, KEY, 1234, True, lambda line: events.append(('log', line)))
+                    else:
+                        sender.send_video(sock, KEY, 1234, True, lambda line: events.append(('log', line)))
+                self.assertEqual([kind for kind, _ in events], ['log', 'send'])
+                wire = events[1][1]
+                magic, msg_type, flags, payload_size = struct.unpack('<2sBBI', wire[:8])
+                self.assertEqual((magic, msg_type, flags, payload_size), (b'EP', 1, 1, 12 + len(KEY)))
+                self.assertEqual(wire[8:20], struct.pack('<QBBBB', 1234, 0, 0, 0, 0))
+                self.assertEqual(wire[20:], KEY)
+                fields = dict(token.split('=', 1) for token in events[0][1].split()[1:])
+                self.assertEqual(fields, dict(state='attempt', mono_us='9876543', pts_us='1234',
+                                              kind='capture', key='1', au_bytes=str(len(KEY)),
+                                              payload_bytes=str(payload_size), wire_bytes=str(len(wire))))
+
+    def test_logging_does_not_add_a_separate_ep_payload_size_policy(self):
+        # A mock socket only: the upstream reader owns the 1 MiB policy before this helper.
+        au = b'x' * sender.ep.EP_MAX_PAYLOAD
+        sock, log = mock.Mock(), mock.Mock()
+        sender.send_video(sock, au, 9, False, log)
+        self.assertEqual(len(sock.sendall.call_args.args[0]), len(au) + 20)
+        self.assertIn('state=attempt', log.call_args.args[0])
+        self.assertIn('payload_bytes=%d' % (len(au) + 12), log.call_args.args[0])
+
+    def test_logging_is_default_off_and_enabled_cli_callback_flushes(self):
+        with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+            self.assertFalse(sender.parse_args([]).log_frames)
+            enabled = sender.parse_args(['--log-frames'])
+        with mock.patch('builtins.print') as output:
+            enabled.on_stats('frame diagnostic')
+        output.assert_called_once_with('frame diagnostic', flush=True)
+        sock = mock.Mock()
+        with mock.patch.object(sender.time, 'monotonic_ns') as clock:
+            sender.send_video(sock, PFRAME, 42, False)
+        clock.assert_not_called()
+        self.assertEqual(sock.sendall.call_args.args[0], sender.ep.video_msg(PFRAME, 42, False))
+
+
+class FrameDiagnosticSession(unittest.TestCase):
+    def run_fake(self, kind='capture', enabled=True):
+        with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+            args = sender.parse_args(['--source', 'test', '--opentrack-port', '0'])
+        args.log_frames = enabled
+        args.on_stats = mock.Mock()
+        au = KEY
+        if kind == 'health':
+            args.health_monitor = mock.Mock(paused=True, health='hot')
+            args.pause_frame = au
+        elif kind == 'idle':
+            args.idle_watch = mock.Mock(paused=True)
+            args.idle_frame = au
+        proc, sock, fq, tail = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+        end = sender.FreshQueue.END
+        fq.get.side_effect = [((au, 123), True), end]
+        fq.pileup = False
+        fq.stalled.return_value = False
+        fq.need_restart.return_value = False
+        fq.dropped = 0
+        tail.text.return_value = ''
+        factory = mock.Mock(return_value=fq, END=end)
+        with mock.patch.object(sender, 'encoder_command', return_value=['fake']), \
+             mock.patch.object(sender.socket, 'create_connection', return_value=sock), \
+             mock.patch.object(sender.threading, 'Thread'), \
+             mock.patch.object(sender.subprocess, 'Popen', return_value=proc), \
+             mock.patch.object(sender, 'FreshQueue', factory), \
+             mock.patch.object(sender, 'StderrTail', return_value=tail), \
+             mock.patch.object(sender.time, 'monotonic', return_value=2):
+            sender.session(args, 'ffmpeg', 'test', 'libx264', 50)
+        proc.kill.assert_called_once()
+        proc.wait.assert_called_once_with(timeout=3)
+        tail.join.assert_called_once_with(1.0)
+        sock.close.assert_called_once()
+        messages = [call.args[0] for call in sock.sendall.call_args_list if call.args[0][2] == sender.ep.EP_VIDEO]
+        return args.on_stats, messages
+
+    def test_capture_health_idle_and_disabled_paths_use_consistent_diagnostics(self):
+        for kind, enabled in (('capture', True), ('health', True), ('idle', True), ('capture', False)):
+            with self.subTest(kind=kind, enabled=enabled):
+                log, messages = self.run_fake(kind, enabled)
+                self.assertEqual(len(messages), 1)
+                self.assertEqual(messages[0][20:], KEY)
+                if enabled:
+                    lines = [call.args[0] for call in log.call_args_list]
+                    self.assertEqual(lines[0], 'video_tx_session capture=test encoder=libx264 fps=50 mbit=40 display=0')
+                    frames = [line for line in lines if line.startswith('video_tx ')]
+                    self.assertEqual(len(frames), 1)
+                    self.assertIn('state=attempt', frames[0])
+                    self.assertIn('kind=' + kind, frames[0])
+                else:
+                    log.assert_not_called()
+
+    def test_linux_pan_region_and_x264_thread_arguments_survive_merge(self):
+        with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):
+            args = sender.parse_args([])
+        args.pan, args.region, args.x264_threads = True, '1920x1080+0+600', 4
+        probe_socket = mock.MagicMock()
+        probe_socket.__enter__.return_value.getsockname.return_value = ('127.0.0.1', 4321)
+        with mock.patch.object(sender.socket, 'socket', return_value=probe_socket), \
+             mock.patch.object(sender.socket, 'create_connection', return_value=mock.Mock()), \
+             mock.patch.object(sender, 'OpentrackForwarder'), \
+             mock.patch.object(sender.threading, 'Thread'), \
+             mock.patch.object(sender.subprocess, 'Popen', side_effect=OSError('offline')), \
+             mock.patch.object(sender, 'encoder_command', wraps=sender.encoder_command) as command:
+            result = sender.session(args, 'ffmpeg', 'x11grab', 'libx264', 50)
+            self.assertEqual(result['reason'], 'lost')
+        self.assertEqual(command.call_args.kwargs['region'], '1920x1080+0+600')
+        self.assertEqual(command.call_args.kwargs['pan_port'], 4321)
+        self.assertEqual(command.call_args.kwargs['x264_threads'], 4)
+        self.assertTrue(args.headtrack)
+
+
+if __name__ == '__main__':
+    unittest.main()

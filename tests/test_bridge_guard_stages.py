@@ -12,6 +12,8 @@ transport; no USB device, no goggles-bridge code (except the needs_upstream test
 - a frame is measured across writes; the first frame over 56 000 bytes raises and nothing more goes out.
 """
 import os
+import random
+import struct
 import sys
 from pathlib import Path
 
@@ -50,18 +52,23 @@ def pkt(cmd, receiver, flags, payload, seq=7, sender=HOST):
     return duml.frame(body)
 
 
-def video(encoded, last=True, seq=9):
+IDR_START = b'\x00\x00\x00\x01\x65'                   # an IDR slice NAL: a frame the decoder can start from
+
+
+def video(encoded, last=True, seq=9, key=False):
     header = bytearray(32)
     header[LAST] = 1 if last else 0
-    return pkt(bridge.VIDEO, G28_1, 0x00, bytes(header) + b'\x00' * encoded, seq)
+    body = (IDR_START + b'\x00' * (encoded - len(IDR_START))) if key else b'\x00' * encoded
+    return pkt(bridge.VIDEO, G28_1, 0x00, bytes(header) + body, seq)
 
 
-def frame_packets(size, last=True):
-    """`size` encoded bytes as 978-byte video packets; the last one carries the last flag if `last`."""
+def frame_packets(size, last=True, key=False):
+    """`size` encoded bytes as 978-byte video packets; the last one carries the last flag if `last`; with `key`
+    the first packet starts with an IDR slice."""
     out, k = b'', 0
     while k < size:
         n = min(bridge.V1_CHUNK, size - k)
-        out += video(n, last=last and k + n == size, seq=k)
+        out += video(n, last=last and k + n == size, seq=k, key=key and k == 0)
         k += n
     return out
 
@@ -213,13 +220,191 @@ def test_frame_of_exactly_the_limit_over_writes_passes():
     assert len(inner.writes) == 4
 
 
-def test_first_oversize_frame_raises_no_silent_drop():
+def test_oversize_frame_dropped_whole_then_resumes_at_a_keyframe():
+    events = []
+    inner = Inner()
+    t = [0.0]
+    g = bridge.GuardedTransport(inner, on_event=lambda e, **f: events.append((e, f)), stage=2, clock=lambda: t[0])
+    g.write(frame_packets(56_001, key=True))              # over the limit, nothing written yet: dropped whole
+    assert inner.writes == [] and g.resync
+    assert events == [('frame_dropped', {'wire_bytes': len(frame_packets(56_001)), 'frame_bytes': 56_001,
+                                         'limit': 56_000, 'dropped': 1})]
+    g.write(frame_packets(5_000))                         # refers to the dropped frame: dropped too, no event
+    assert inner.writes == [] and len(events) == 1
+    g.write(HEARTBEAT)                                    # control packets keep going out
+    g.write(frame_packets(30_000, key=True))              # the next keyframe that fits: sent, resync over
+    g.write(frame_packets(5_000))
+    assert inner.writes[1:] == [frame_packets(30_000, key=True), frame_packets(5_000)] and not g.resync
+
+
+def test_keyframe_split_over_writes_resumes_and_is_sent_whole():
     g, inner = guard(2)
+    g.write(frame_packets(60_000, key=True))              # dropped
+    g.write(frame_packets(20_000, last=False, key=True))  # a keyframe in two writes
+    g.write(frame_packets(20_000))
+    assert len(inner.writes) == 2 and not g.resync
+
+
+def test_three_drops_within_ten_seconds_stop_the_stream():
+    events = []
+    inner = Inner()
+    t = [0.0]
+    g = bridge.GuardedTransport(inner, on_event=lambda e, **f: events.append((e, f)), stage=2, clock=lambda: t[0])
+    for when in (0.0, 4.0):
+        t[0] = when
+        g.write(frame_packets(60_000, key=True))
+        t[0] = when + 1.0                                 # a keyframe that fits ends each resync inside its bound
+        g.write(frame_packets(1_000, key=True))
+    t[0] = 9.0
     with pytest.raises(bridge.FrameTooLarge):
-        g.write(frame_packets(56_001))
+        g.write(frame_packets(60_000, key=True))
+    assert [e for e, _ in events] == ['frame_dropped'] * 3 + ['frame_guard']
+    refused(g, frame_packets(100, key=True), bridge.FrameTooLarge)
+    assert inner.writes == [frame_packets(1_000, key=True)] * 2
+
+
+def test_drops_far_apart_do_not_stop():
+    t = [0.0]
+    inner = Inner()
+    g = bridge.GuardedTransport(inner, stage=2, clock=lambda: t[0])
+    for when in (0.0, 11.0, 22.0, 33.0):
+        t[0] = when
+        g.write(frame_packets(60_000, key=True))
+        g.write(frame_packets(1_000, key=True))
+    assert len(inner.writes) == 4 and g.stopped is None
+
+
+def test_only_the_oversize_frame_of_a_write_is_left_out():
+    g, inner = guard(2)
+    small, big = frame_packets(1_000, key=True), frame_packets(57_000, key=True)
+    g.write(small + big)                                  # two frames in one write: the fitting one goes out
+    assert inner.writes == [small]
+
+
+# Bounded resync (intake, lead 27): no keyframe within RESYNC_LIMIT_S of a drop -> the stop main had at the first
+# oversize frame (same message, same event), never a silent frozen stream.
+
+MAIN_STOP = ('A frame larger than the goggles accept (over 56000 bytes) reached the guard; it was not sent. The '
+             'stream stopped; lower the bitrate (--bridge-bitrate-mbps=16)')
+
+
+def timed_guard():
+    events, inner, t = [], Inner(), [0.0]
+    g = bridge.GuardedTransport(inner, on_event=lambda e, **f: events.append((e, f)), stage=2, clock=lambda: t[0])
+    return g, inner, events, t
+
+
+def test_resync_bound_is_three_seconds():
+    assert bridge.GuardedTransport.RESYNC_LIMIT_S == 3.0
+    assert bridge.GuardedTransport.RESYNC_LIMIT_S < bridge.GuardedTransport.DROP_WINDOW_S
+
+
+def test_no_keyframe_within_the_bound_stops_like_the_first_oversize_frame():
+    g, inner, events, t = timed_guard()
+    big = frame_packets(56_001, key=True)
+    g.write(big)                                          # dropped, resync starts at t=0
+    for when in (1.0, 2.0, 2.99):                         # P-frames only: dropped, no stop yet
+        t[0] = when
+        g.write(frame_packets(5_000))
+    assert inner.writes == [] and g.stopped is None
+    t[0] = 3.0                                            # still no keyframe 3 s after the drop
+    with pytest.raises(bridge.FrameTooLarge) as stop:
+        g.write(frame_packets(5_000))
+    assert str(stop.value) == MAIN_STOP and g.stopped == MAIN_STOP
+    assert events == [('frame_dropped', {'wire_bytes': len(big), 'frame_bytes': 56_001, 'limit': 56_000,
+                                         'dropped': 1}),
+                      ('frame_guard', {'wire_bytes': len(big), 'frame_bytes': 56_001, 'limit': 56_000,
+                                       'dropped': 1})]
+    refused(g, HEARTBEAT, bridge.FrameTooLarge)           # nothing at all after the stop, as before resync
+    refused(g, frame_packets(1_000, key=True), bridge.FrameTooLarge)
     assert inner.writes == []
-    refused(g, frame_packets(100), bridge.FrameTooLarge)
-    assert inner.writes == []
+
+
+def test_late_keyframe_does_not_restart_the_stream():
+    g, inner, events, t = timed_guard()
+    g.write(frame_packets(60_000, key=True))
+    t[0] = 3.5                                            # the first keyframe after the drop comes too late
+    with pytest.raises(bridge.FrameTooLarge):
+        g.write(frame_packets(1_000, key=True))
+    assert inner.writes == [] and [e for e, _ in events] == ['frame_dropped', 'frame_guard']
+
+
+def test_resync_bound_counts_from_the_first_drop():
+    g, inner, events, t = timed_guard()
+    g.write(frame_packets(60_000, key=True))              # t=0: first drop
+    t[0] = 2.0
+    g.write(frame_packets(60_000, key=True))              # a keyframe, also too large: second drop, same resync
+    t[0] = 3.0
+    with pytest.raises(bridge.FrameTooLarge):
+        g.write(frame_packets(1_000))
+    assert inner.writes == [] and [e for e, _ in events] == ['frame_dropped'] * 2 + ['frame_guard']
+
+
+def test_keyframe_within_the_bound_resumes_and_clears_it():
+    g, inner, events, t = timed_guard()
+    g.write(frame_packets(60_000, key=True))              # t=0: drop
+    t[0] = 1.0
+    g.write(frame_packets(5_000))                         # P-frame: dropped
+    t[0] = 2.9
+    key = frame_packets(30_000, key=True)
+    g.write(key)                                          # keyframe inside the bound: sent, resync over
+    for when in (3.0, 6.0, 9.0):                          # long after the drop: P-frames go out, no stop
+        t[0] = when
+        g.write(frame_packets(5_000))
+    assert inner.writes == [key] + [frame_packets(5_000)] * 3 and not g.resync and g.stopped is None
+    t[0] = 20.0
+    g.write(frame_packets(60_000, key=True))              # a new drop starts a new bound
+    t[0] = 22.9
+    g.write(frame_packets(1_000, key=True))
+    assert inner.writes[-1] == frame_packets(1_000, key=True) and g.stopped is None
+
+
+BODY = 11 + 32                                            # DUML V1 header + video header: encoded bytes start here
+
+
+def written_frames(writes):
+    """Encoded-byte size and keyframe flag of every frame that went out, measured from the written bytes."""
+    frames, size, key = [], 0, None
+    for w in writes:
+        k = 0
+        while k < len(w):
+            n = struct.unpack_from('<H', w, k + 1)[0] & 0x3FF
+            if key is None:
+                key = w[k + BODY:k + BODY + len(IDR_START)] == IDR_START
+            size += n - BODY - 2
+            if w[k + 11 + LAST] == 1:
+                frames.append((size, key))
+                size, key = 0, None
+            k += n
+    return frames
+
+
+@pytest.mark.parametrize('seed', range(16))
+def test_random_streams_never_send_oversize_resume_only_at_keyframes_and_stop_within_the_bound(seed):
+    rnd = random.Random(seed)
+    p_key = (0.0, 0.01, 0.05, 0.3)[seed % 4]
+    sizes = (1_000, 20_000, 40_000, 56_000, 56_001, 65_000)   # frame_packets: seq fits 16 bits
+    g, inner, events, t = timed_guard()
+    marks = []                                            # (writes so far, event) when an event happens
+    g.on_event = lambda e, **f: (events.append((e, f)), marks.append((len(inner.writes), e)))
+    first_drop = None
+    for n in range(900):                                  # 15 s at 60 fps
+        t[0] = n / 60
+        size = rnd.choices(sizes, weights=(50, 30, 10, 4, 3, 3))[0]
+        try:
+            g.write(frame_packets(size, key=rnd.random() < p_key))
+        except bridge.FrameTooLarge:
+            break
+        if g.resync and first_drop is None:
+            first_drop = t[0]
+        if not g.resync:
+            first_drop = None
+        assert first_drop is None or t[0] - first_drop < 3.0   # never a resync past the bound
+    frames = written_frames(inner.writes)
+    assert all(size <= 56_000 for size, _ in frames)
+    for at, e in marks:
+        if e == 'frame_dropped' and at < len(frames):
+            assert frames[at][1], 'the first frame sent after a drop is not a keyframe'
 
 
 def test_frame_without_last_flag_cannot_grow_past_the_limit():

@@ -111,16 +111,18 @@ def test_ffmpeg_does_not_duplicate_frames():
 
 def test_fresh_queue_get_times_out_while_pictures_keep_coming_but_cannot_go_out():
     """get(timeout) returns None in time even while new pictures keep arriving that cannot go out
-    (waiting for an IDR, or paused): the timeout counts from the call (it used to restart with every put)."""
+    (waiting for an IDR, or paused): the timeout counts from the call (it used to restart with every put).
+    The feeder stops by itself after 3 s, so the old get() fails the test (returns after ~3.3 s) instead of
+    blocking the run."""
     q = ep_pc.FreshQueue(100, 1)
     q.need_idr, q.idr_wait_since = True, time.monotonic()        # waiting for an IDR (or paused)
     done = threading.Event()
 
     def feed():
-        n = 0
-        while not done.is_set():
+        for n in range(300):                                     # 3 s at most
+            if done.is_set():
+                return
             q.put(('p', n), False)
-            n += 1
             time.sleep(0.01)
     threading.Thread(target=feed, daemon=True).start()
     t0 = time.monotonic()

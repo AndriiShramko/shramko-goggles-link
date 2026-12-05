@@ -7,8 +7,8 @@
 //     "SGLF"  u32 length (LE)  u8 flags (bit0 = keyframe)  u64 capture time in microseconds (LE)
 //     <length bytes: one Annex-B access unit = AUD, SPS/PPS on keyframes, slices>
 //
-// The capture time is on the host clock (mach absolute time), the same clock Python's
-// time.monotonic() reads, so the sender can show how long a frame spent on the Mac.
+// The time is sampled at screen-frame arrival or when repeating the last picture. It uses
+// the host clock (mach absolute time), the same clock Python's time.monotonic() reads.
 //
 // Build:  swiftc -O -o sgl-capture sgl-capture.swift        (see build.sh)
 // Usage:  sgl-capture --fps 100 --bitrate 40000000 --display 0 --keyint 100 [--frames N] [--probe]
@@ -131,6 +131,8 @@ final class Encoder {
     private var session: VTCompressionSession?
     private let opts: Options
     private var frameIndex: Int64 = 0
+    private let outputLock = NSLock()
+    private var minimumCaptureMicros: UInt64 = 0
     private var emitted = 0
     private let startCode: [UInt8] = [0, 0, 0, 1]
 
@@ -211,6 +213,10 @@ final class Encoder {
     }
 
     private func emit(_ sb: CMSampleBuffer, captureMicros: UInt64, began: UInt64) {
+        // Keep timestamp assignment and the complete stdout write in the same order.
+        outputLock.lock()
+        defer { outputLock.unlock() }
+
         var key = true
         if let list = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[CFString: Any]],
            let first = list.first,
@@ -267,7 +273,10 @@ final class Encoder {
         var length = UInt32(out.count).littleEndian
         withUnsafeBytes(of: &length) { record += $0 }
         record.append(key ? 1 : 0)
-        var stamp = captureMicros.littleEndian
+        // Uptime is converted from UInt64 nanoseconds, leaving room for the microsecond step.
+        let orderedMicros = max(captureMicros, minimumCaptureMicros)
+        minimumCaptureMicros = orderedMicros + 1
+        var stamp = orderedMicros.littleEndian
         withUnsafeBytes(of: &stamp) { record += $0 }
         record += out
         writeAll(record)
@@ -335,6 +344,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        let arrivalMicros = nowMicros()
         guard type == .screen, CMSampleBufferIsValid(sampleBuffer) else { return }
         if let list = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
            let raw = list.first?[.status] as? Int,
@@ -342,15 +352,9 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             return                                             // idle / blank / suspended: no new picture
         }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-        var micros = nowMicros()
-        if pts.isValid {
-            let seconds = CMTimeGetSeconds(pts)
-            if seconds > 0 { micros = UInt64(seconds * 1_000_000) }
-        }
         lastBuffer = pixelBuffer
         lastEncodeNanos = DispatchTime.now().uptimeNanoseconds
-        encoder.encode(pixelBuffer, captureMicros: micros)
+        encoder.encode(pixelBuffer, captureMicros: arrivalMicros)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {

@@ -38,13 +38,20 @@ The program uses the goggles' own service mode and puts a small receiver on them
 
 ## Reviews by other pilots
 
-Independent videos about Shramko Goggles Link, made by pilots on their own channels:
+Independent videos and posts about Shramko Goggles Link, made by pilots on YouTube and Instagram:
 
-| Video | Author | Language | Date | What it shows |
+| Review | Author | Language | Date | What it shows |
 |---|---|---|---|---|
 | [youtu.be/F5EI0GGxYas](https://youtu.be/F5EI0GGxYas) | FracTaL FPV | French | 2026-12-02 | The whole PC screen (simulators, desktop, videos) in DJI Goggles 3 over the USB cable |
 | [youtu.be/_tWLOj29S60](https://youtu.be/_tWLOj29S60) | MichasWelt | German | 2026-12-01 | DJI Goggles 3 with simulators on the PC, flown through the program |
 | [youtu.be/V4_hgj-oJ9I](https://youtu.be/V4_hgj-oJ9I) | FracTaL FPV | French | 2026-12-03 | Follow-up: getting DJI Assistant 2 to see the goggles again after a session (`--uninstall`, reinstall Assistant); tracked in [#103](https://github.com/AndriiShramko/shramko-goggles-link/issues/103) |
+| [Instagram reel](https://www.instagram.com/reel/DgccTDNIjXO/) | misterg_fpv | English | 2026-12-02 | DJI Goggles 3 connected to the PC to fly FPV simulators in the goggles |
+| [Instagram post](https://www.instagram.com/p/DgcuBMxjQj5/) | FracTaL FPV | French | 2026-12-02 | Post about the video review: the PC screen duplicated in the goggles over one USB cable, free and open source |
+| [Instagram post](https://www.instagram.com/p/Dgalv1XR-OP/) | tmw.fpv | English | 2026-12-01 | Community macOS port based on the program: any FPV sim on a Mac through DJI Goggles 3 over USB, tested with VelociDrone, Uncrashed, TRYP FPV and The Zone (see [#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)) |
+| [Instagram post](https://www.instagram.com/p/DgaE7pOo8Kf/) | eynfpv | English | 2026-12-01 | Tutorial in 5 steps: TRYP FPV simulator in DJI Goggles 3 on a Windows PC |
+| [Instagram post](https://www.instagram.com/p/DgY4LG6oNHu/) | eynfpv | English | 2026-12-01 | Flying the TRYP FPV simulator in DJI Goggles 3 with goggles and radio |
+| [Instagram reel](https://www.instagram.com/reel/DgXqkUARrC-/) | tmw.fpv | English | 2026-11-30 | Community macOS port based on the program: Uncrashed, Velocidrone and The Zone in DJI Goggles 3 on a Mac (not the official version yet, see [#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)) |
+| [Instagram reel](https://www.instagram.com/reel/DgUxNGFoJsa/) | eynfpv | English | 2026-11-29 | Practising FPV in simulators through your own DJI Goggles 3 |
 
 Made a video or a post about it? Open an issue or a discussion with the link and it goes here.
 
