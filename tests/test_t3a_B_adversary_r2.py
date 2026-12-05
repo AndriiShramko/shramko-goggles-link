@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-ROOT = os.environ.get('GGL_WT', 'C:/dev/ggl-wt/t3-a-fixb')
+ROOT = os.environ.get('GGL_WT', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'eyepiece-pc'))
 sys.path.insert(0, os.path.join(ROOT, 'orchestrator'))
 import eyepiece_pc as ep_pc  # noqa: E402
