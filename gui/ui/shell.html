@@ -252,6 +252,7 @@
       if (document.querySelector('[data-moregroup] [data-nav="' + id + '"]')) setMore(true);
       window.scrollTo(0, 0);
       screenNow = id;
+      locks(ggl.state);
       ggl.emit('screen', id);
     },
     // Resolves when pywebview injected window.pywebview.api (or at once in the token-browser fallback, where the
@@ -349,8 +350,7 @@
     else { $('statuspill').removeAttribute('tabindex'); $('statuspill').removeAttribute('title'); }
     if (s === 'error') lastError = p.text || lastError;
     runButton(s);
-    // item 7: a setting that cannot change during a stream stays visible, disabled, with its calm line
-    document.querySelectorAll('fieldset[data-lock]').forEach(f => { f.disabled = RUNNING.indexOf(s) >= 0; });
+    locks(s);
     document.querySelectorAll('[data-progress="status"]').forEach(el => {
       if (wait && s !== 'checking') ggl.progress(el).show({text: p.step || p.text || k[0], step_n: p.step_n,
         steps_total: p.steps_total, since: p.since, now: p.now, usual_s: p.usual_s, hint: p.hint});
@@ -380,6 +380,11 @@
       });
   };
   ggl.stop = function(btn){ return ggl.act(btn, () => ggl.ready.then(api => api.home.stop())); };
+  // item 7: a setting that cannot change during a stream stays visible, disabled, with its calm line (also for the
+  // screens that load after the first status: ggl.go applies it again)
+  function locks(s){
+    document.querySelectorAll('fieldset[data-lock]').forEach(f => { f.disabled = RUNNING.indexOf(s) >= 0; });
+  }
   function barMsg(text){ $('bar-msg').textContent = text || ''; $('bar-msg').hidden = !text; }
   function runButton(s){
     const b = $('bar-run'), running = RUNNING.indexOf(s) >= 0;

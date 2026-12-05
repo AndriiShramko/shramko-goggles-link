@@ -118,6 +118,7 @@ def test_quality_choices_stay_visible_and_disabled_while_a_stream_runs():
     assert note.text().strip() == 'Stop the stream to change these.'
     src = scripts(SHELL)
     assert "document.querySelectorAll('fieldset[data-lock]').forEach(f => { f.disabled = RUNNING.indexOf(s) >= 0; });" in src
+    assert 'locks(s);' in src.split('function setState', 1)[1] and 'locks(ggl.state);' in src.split('go(id){', 1)[1].split('},', 1)[0]
     css = SHELL.read_text(encoding='utf-8')
     assert 'fieldset.lock[disabled] .locknote{display:flex}' in css and 'fieldset.lock .locknote{display:none' in css
 
