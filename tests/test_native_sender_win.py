@@ -213,6 +213,24 @@ def test_fresh_queue_entries_stay_item_key_time_for_every_picture():
     assert q.items == [(('k', 0), True, 0.0), (('n', 1), False, 0.0)]
 
 
+def test_a_picture_held_by_a_pause_still_gives_its_credit_slot_back():
+    """main counts the pictures a pause drops as held, not as late-dropped (1.6.1). Either way the picture is not
+    sent, so the helper's credit count must hear of it."""
+    t = [0.0]
+    q = ep_pc.FreshQueue(100, 1, clock=lambda: t[0])
+    drops = []
+    q.on_drop = lambda: drops.append(1)
+    q.wait_for_key(0.0, held=True)                       # what the send loop does with every tick of a pause
+    q.put(('p', 1), False, 0.0)
+    assert q.get(0) is None
+    assert (q.held, q.dropped, len(drops)) == (1, 0, 1)
+    t[0] = 5.0
+    q.put(('late', 2), False, 0.0)                       # after a late drop outside a pause: dropped, as before
+    q.need_idr, q.wait_held = False, False
+    assert q.get(0) is None
+    assert (q.held, q.dropped, len(drops)) == (1, 1, 2)
+
+
 def test_encoder_reader_takes_native_records():
     now_us = int(time.perf_counter() * 1e6)
     data = (view(now_us) + rec(KEY_AU, 1, now_us) + rec(N_AU, 2, now_us + 10_000) + rec(P_AU, 0, now_us + 20_000))
