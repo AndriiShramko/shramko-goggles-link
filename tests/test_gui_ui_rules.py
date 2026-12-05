@@ -213,7 +213,7 @@ def test_home_shows_exactly_what_each_state_allows():
     nog = ' '.join(c.text() for c in root.children if c.tag == 'div' and shown_in(c, 'nogoggles')
                    and 'hidden' not in c.attrs)
     assert 'Plug' in nog and 'turn them on' in nog
-    assert _buttons(root, 'ready') == ['home-start']
+    assert _buttons(root, 'ready') == ['home-goggles', 'home-start']   # U5: one of them, by the device's path
     assert _buttons(root, 'starting') == _buttons(root, 'waiting') == ['home-cancel']
     assert _buttons(root, 'stopping') == []
     for s in ('starting', 'waiting', 'stopping'):

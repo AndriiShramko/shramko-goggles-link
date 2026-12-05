@@ -22,6 +22,7 @@ The stop is idempotent: a second caller while it runs waits for the same result;
 A second start while a session runs or stops is refused with `busy` and starts nothing.
 """
 import os
+import re
 import sys
 import threading
 import time
@@ -80,6 +81,38 @@ LINE_STEPS = (
     ('Receiver is running. Starting the picture', 'picture'),
     ('bridge stopped', 'selinux'),                       # deploy_goggles3.stop_receiver, then restore_enforcing
 )
+# F3 / U5 (lead 26, G8 B): the Goggles 2 / Integra session ('bridge', orchestrator/bridge_goggles2.py) has no service
+# mode, receiver or SELinux step; its own lines say where it is. Same step ids where the meaning is the same (looking,
+# confirmed, the window's stop steps request / receiver), so the stop logic above is shared.
+BRIDGE_KIND = 'bridge'
+BRIDGE_WAIT_HINT = 'On the goggles open More > DJI Virtual Flight and keep that screen.'
+BRIDGE_STEPS = {
+    'starting': ('starting', 0, 3, 'Starting'),
+    'looking': ('waiting', 1, 3, 'Waiting for DJI Virtual Flight on the goggles'),
+    'usb': ('waiting', 1, 3, 'Waiting for the goggles on USB'),
+    'answered': ('waiting', 2, 3, 'Starting the picture'),
+    'confirmed': ('picture', 3, 3, 'Picture confirmed'),
+    'request': ('stopping', 1, 2, 'Stopping the picture'),
+    'receiver': ('stopping', 2, 2, 'Closing the link to the goggles'),
+}
+BRIDGE_STEP_HINT = {'looking': BRIDGE_WAIT_HINT, 'usb': STEP_HINT['looking']}
+BRIDGE_USUAL_S = {'looking': 1}   # what to do now, not a "taking long" line: shown after 1 s, not 20 s
+BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (leading spaces stripped)
+    ('Waiting for the goggles on USB', 'usb'),           # wait_for_device, Reporter.on_waiting before the 1st session
+    ('Still waiting for the goggles on USB', 'usb'),
+    ('The goggles left USB', 'usb'),                     # LOST_TEXT
+    ('The USB link ended', 'looking'),                   # the link failed, the device may still be on USB (R5)
+    ('The goggles are back on USB', 'looking'),          # BACK_TEXT
+    ('On the goggles, open More > DJI Virtual Flight', 'looking'),   # VIRTUAL_FLIGHT_HINT
+    ('Still waiting for More > DJI Virtual Flight', 'looking'),
+    ("[bridge] {'event': 'ready'", 'answered'),          # the identity answered E3T ZV900 / ZV901
+    ('The picture is back', 'confirmed'),
+    ('Stopped. Nothing more is sent to the goggles', 'receiver'),   # STOP_TEXT (the run ended)
+    ('Stopped after ', 'receiver'),                      # SECONDS_STOP_TEXT
+)
+BRIDGE_READY = 'READY: the first frame was sent to the goggles'     # bridge_goggles2.READY_TEXT
+BRIDGE_SENT = re.compile(r'\[bridge\] sent (\d+(?:\.\d+)?) fps\b')  # Reporter.on_stats, logged every 6th stats row
+BRIDGE_PLAN = re.compile(r': picture at (\d+) fps, \d+ Mbps, (\w+) \+ (\w+)\.')   # the plan line before the run
 TAP_BUF = 4096                # LineTap keeps at most this much of an unfinished line
 
 STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
@@ -134,6 +167,12 @@ class Events:
         self.checked = threading.Event()   # the launcher's own checks passed (it reached the instance guard)
         self.step_id = self.since = None
         self._slock = threading.Lock()
+        bridge = kind == BRIDGE_KIND
+        self._steps = BRIDGE_STEPS if bridge else STEPS
+        self._hints = BRIDGE_STEP_HINT if bridge else STEP_HINT
+        self._usual = BRIDGE_USUAL_S if bridge else {}
+        self._lines = BRIDGE_LINE_STEPS if bridge else LINE_STEPS
+        self._plan = None             # bridge: (capture, encoder, fps) from its plan line, for the 'picture' event
 
     def _emit(self, name, payload):
         try:
@@ -145,27 +184,57 @@ class Events:
         """U4: one 'status' event for a new step (the same step again sends nothing; once the stop began, a start
         step never comes back). Old keys: state, kind, text (the state's sentence); new: step, step_id, step_n,
         steps_total, since."""
-        state, n, total, words = STEPS[step_id]
+        if step_id not in self._steps:
+            if not (self._steps is BRIDGE_STEPS and step_id == 'service'):
+                return                # e.g. a Goggles 3 line in a bridge session: it has no such step
+            self._goggles3()          # R4: the launcher took the Goggles 3 path (bridge_path() False): its steps
+        state, n, total, words = self._steps[step_id]
         with self._slock:
             if step_id == self.step_id or (self.step_id in STOP_STEPS and step_id not in STOP_STEPS):
                 return
             self.step_id, self.since = step_id, round(time.monotonic(), 3)
             payload = {'state': state, 'kind': self.kind, 'text': STATE_TEXT[state], 'step': words,
                        'step_id': step_id, 'step_n': n, 'steps_total': total, 'since': self.since, 'now': self.since}
-            if step_id in STEP_HINT:
-                payload['hint'] = STEP_HINT[step_id]
+            if step_id in self._hints:
+                payload['hint'] = self._hints[step_id]
+            if step_id in self._usual:
+                payload['usual_s'] = self._usual[step_id]
             self._emit('status', payload)
 
     def line(self, text):
         """A line of the session's run log (LineTap): a launcher milestone begins its step. Never raises."""
         try:
             s = str(text).strip()
-            for prefix, step_id in LINE_STEPS:
+            if self._steps is BRIDGE_STEPS and self._bridge_line(s):
+                return
+            for prefix, step_id in self._lines:
                 if s.startswith(prefix):
                     self.status(step_id)
                     return
         except Exception:  # noqa: BLE001
             pass
+
+    def _goggles3(self):
+        self._steps, self._hints, self._usual, self._lines = STEPS, STEP_HINT, {}, LINE_STEPS
+
+    def _bridge_line(self, s):
+        """The bridge's numbers and picture: its fps line -> 'stats' (send_fps), its plan line -> remembered for the
+        'picture' event, READY -> 'picture' + 'confirmed'. True when the line was one of these."""
+        m = BRIDGE_SENT.match(s)
+        if m:
+            self.stats(s, {'send_fps': float(m.group(1))})
+            return True
+        m = BRIDGE_PLAN.search(s)
+        if m:
+            self._plan = (m.group(2), m.group(3), int(m.group(1)))
+            return True
+        if s.startswith(BRIDGE_READY):
+            capture, encoder, fps = self._plan or ('', '', 0)
+            # R3: the bridge counts no shown frames: 'shown' None (Details shows a dash, not "0 frames shown")
+            self._emit('picture', dict(picture_payload(capture, encoder, fps, {}), shown=None))
+            self.status('confirmed')
+            return True
+        return False
 
     def checks_passed(self):
         self.checked.set()

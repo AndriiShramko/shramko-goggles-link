@@ -20,28 +20,51 @@ NOT_READY = 'This part of the window comes in the next step.'
 # U3/U4 device check before any session (stage 3a): 'nogoggles' / 'ready' status events while Home is idle.
 DEVICE_EVERY_S = 2.0          # task limit: the PnP listing at most every 2 s, and only while no session runs
 IDLE_STATES = ('idle', 'nogoggles', 'ready')   # an 'ended' / 'error' result stays on Home until the next Start
+RESULT_STATES = ('ended', 'error')            # R1: listed too (DeviceWatch.seen), but no status replaces the result
 NOGOGGLES_TEXT = 'Connect the DJI Goggles 3 to this PC with a USB cable and switch them on.'
 READY_TEXT = '%s connected.'
 TWO_TEXT = 'Two or more goggles are connected: choose one on the Goggles screen.'
-STEP_KEYS = ('step', 'step_id', 'step_n', 'steps_total', 'since', 'device')
+# U5 (lead 26, G8 B: the Integra showed as "e3t connected." and Start failed with the console's refusal): a device the
+# launcher sends to the bridge path (device_profiles.dispatch with the flag = 'bridge', as gui/goggles.py's Integra
+# row) gets its model, what to do on the goggles and a way to the Goggles screen, where its own Start and risk box are.
+BRIDGE_DEVICE = 'DJI Goggles 2 / Goggles Integra (experimental)'
+BRIDGE_HINT = ('On the goggles open More > DJI Virtual Flight and keep that screen, then start them on the Goggles '
+               'screen.')
+BRIDGE_SCREEN = 'goggles'
+STEP_KEYS = ('step', 'step_id', 'step_n', 'steps_total', 'since', 'device', 'path')
 
 
-def goggles_on_usb():
+def goggles_on_usb(bus_name=None):
     """(state, text, device) from the PnP listing the launcher itself uses before service mode (winpnp.list_goggles:
-    SetupAPI enumeration, read-only; no adb, no USB write). Raises where there is no listing (not Windows)."""
+    SetupAPI enumeration, read-only; no adb, no USB write). Raises where there is no listing (not Windows).
+    A Goggles 2 / Integra (by its USB name, or the Integra's e3t-<serial> with the Goggles 2 / Integra USB layout)
+    gives ('ready', BRIDGE_HINT, BRIDGE_DEVICE, 'bridge'). `bus_name`: the device `--goggles <name>` takes (R2)."""
     import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
     import device_profiles
     import winpnp
     try:
-        nodes = winpnp.list_goggles()
+        nodes = winpnp.list_goggles(bus_name=bus_name) if bus_name else winpnp.list_goggles()
     except device_profiles.TwoGoggles:
         return 'ready', TWO_TEXT, None
     if not nodes:
         return 'nogoggles', NOGOGGLES_TEXT, None
     bus = winpnp.goggles_name(nodes)
-    code = device_profiles.classify_usb(bus, {})[0] if bus else None
+    layout = {n['mi']: winpnp.iface_tag(n) for n in nodes if n.get('mi') is not None}
+    code, verdict = device_profiles.classify_usb(bus, layout) if (bus or layout) else (None, 'unknown')
+    if device_profiles.dispatch(code, verdict, experimental=True) == 'bridge':
+        return 'ready', BRIDGE_HINT, BRIDGE_DEVICE, 'bridge'
     name = device_profiles.lookup(code).name if code else (bus or 'DJI goggles')   # the model name ('DJI Goggles 3')
     return 'ready', READY_TEXT % name, name
+
+
+def listing_payload(result):
+    """goggles_on_usb()'s (state, text, device[, path]) as a status payload; 'path': 'bridge' only for a Goggles 2 /
+    Integra (Home shows BRIDGE_HINT and the Goggles button)."""
+    state, text, device, *path = result
+    payload = {'state': state, 'kind': None, 'text': text, 'device': device}
+    if path and path[0]:
+        payload['path'] = path[0]
+    return payload
 
 
 class DeviceWatch:
@@ -54,22 +77,30 @@ class DeviceWatch:
         self.lister = lister or goggles_on_usb
         self.stopped = threading.Event()
         self.reads = 0                # listings done (tests: none while a session runs)
+        self.seen = {}                # the last listing's payload (HomeApi.start: a bridge device is not started)
 
     def check(self):
         if self.session.busy():
             return None
         last = self.bus.last.get('status') or {'state': 'idle'}
-        if last.get('state') not in IDLE_STATES:
+        result = last.get('state') in RESULT_STATES
+        if last.get('state') not in IDLE_STATES and not result:
             return None
         try:
             self.reads += 1
-            state, text, device = self.lister()
+            payload = self.read()
         except Exception:  # noqa: BLE001 - no listing here: Home keeps its state
             return None
-        payload = {'state': state, 'kind': None, 'text': text, 'device': device}
-        if all(last.get(k) == v for k, v in payload.items()):
+        self.seen = payload
+        if result:
+            return None               # R1: the device is known again, the result sentence stays until the next Start
+        if all(last.get(k) == v for k, v in payload.items()) and last.get('path') == payload.get('path'):
             return None
         return payload if self.session.emit_idle('status', payload) else None
+
+    def read(self):
+        """One fresh listing as a status payload (HomeApi.start reads it too, R1)."""
+        return listing_payload(self.lister())
 
     def run(self):
         self.check()
@@ -100,6 +131,26 @@ def set_option(options, flag, value):
     return out + [flag, str(value)]
 
 
+# A1 (review 26): `--gui --experimental-bridge` hands the flag to the window as a base option; Home's Start never runs
+# the bridge (only the Goggles screen's start_bridge(risk_ack=True) does), so the bridge's own options leave Home's base.
+BRIDGE_ONLY = ('--experimental-bridge', '--bridge-probe')          # = device_profiles.BRIDGE_FLAG, BRIDGE_ONLY_FLAGS
+BRIDGE_ONLY_VALUES = ('--bridge-bitrate-mbps', '--bridge-seconds')  # bridge_goggles2.VALUE_OPTIONS named for it
+
+
+def home_base(options):
+    """The program's start options without the bridge's own flags and values (both `--x v` and `--x=v`)."""
+    out, i, opts = [], 0, [str(a) for a in options or ()]
+    while i < len(opts):
+        a = opts[i]
+        name = a.split('=', 1)[0]
+        if name in BRIDGE_ONLY or name in BRIDGE_ONLY_VALUES:
+            i += 2 if (a == name and name in BRIDGE_ONLY_VALUES) else 1
+            continue
+        out.append(a)
+        i += 1
+    return out
+
+
 def start_options(opts, base_options=()):
     """The launcher options for Home's Start: base options of this program run, then Home's choices."""
     opts = opts or {}
@@ -127,14 +178,38 @@ class HomeApi(js.HomeApi):
 
     def __init__(self, session, bus, base_options=(), version=''):
         self._session, self._bus = session, bus
-        self._base = [str(a) for a in base_options]
+        self._base = home_base(base_options)     # A1: never the bridge's flag (only start_bridge(risk_ack=True))
         self._version = version
+        self._devices = None          # the DeviceWatch, or host.build's callable giving program.devices (private:
+                                      # pywebview exposes public attributes to the page)
+
+    def _start_path(self, opts):
+        """'bridge' when the device this Start would take is a Goggles 2 / Integra, from a FRESH read-only listing
+        (R1: never the watch's snapshot, which a session leaves behind): the table's choice (`--goggles`, R2) by
+        name, else what the watch lists. No watch (unit tests without host.build) or no listing: None."""
+        watch = self._devices() if callable(self._devices) else self._devices
+        if watch is None:
+            return None
+        chosen = str((opts or {}).get('goggles') or '').strip() if isinstance(opts, dict) else ''
+        try:
+            if chosen:
+                payload = listing_payload(goggles_on_usb(chosen))
+            else:
+                read = getattr(watch, 'read', None)
+                payload = read() if read is not None else getattr(watch, 'seen', None)
+            return (payload or {}).get('path')
+        except Exception:  # noqa: BLE001 - no listing here: the launcher's own gate decides, as before
+            return None
 
     def start(self, opts):
         try:
             options = start_options(opts, self._base)
         except ValueError as e:
             return js.fail('invalid', str(e))
+        if self._start_path(opts) == 'bridge':
+            # U5: Home's Start never runs the Goggles 3 session for a Goggles 2 / Integra; the window opens the
+            # Goggles screen (its own Start behind the risk box, start_bridge(risk_ack)). Nothing is started here.
+            return dict(js.fail('bridge', BRIDGE_HINT), screen=BRIDGE_SCREEN)
         return self._session.run_session('picture', options)
 
     def stop(self):

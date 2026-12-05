@@ -110,6 +110,38 @@ def _display_note_in_tmp(tmp_path):
         ep.WEB360_OS = old[2]
 
 
+REAL_BUS_TEXT = 'REAL-USB-BUS-READ: this test read the PC\'s real USB bus (winpnp.usb_nodes); fake it in the test'
+
+
+@pytest.fixture(autouse=True)
+def _no_real_usb_bus_read():
+    """Review 26 round 2 (R2-1): no test reads this PC's real USB bus. With a real DJI Goggles Integra plugged in,
+    Home's Start check (gui/home.py _start_path -> goggles_on_usb -> winpnp.list_goggles -> usb_nodes) refused every
+    start of the adversary sweep, so the sweep checked nothing. winpnp.usb_nodes (the one SetupAPI enumeration the
+    device listing, the Goggles table and the window's device watch go through) fails the test unless the test fakes
+    it (monkeypatch.setattr(winpnp, 'usb_nodes', ...) or a fake listing above it). A call from a thread or one the
+    program swallows still fails the test at teardown."""
+    try:
+        import winpnp
+    except Exception:  # noqa: BLE001 - a test without orchestrator/ imports
+        yield
+        return
+    real, calls = winpnp.usb_nodes, []
+
+    def guard(*a, **k):
+        import traceback
+        calls.append(''.join(traceback.format_stack(limit=6)[:-1]))
+        pytest.fail(REAL_BUS_TEXT, pytrace=False)
+
+    winpnp.usb_nodes = guard
+    try:
+        yield calls
+    finally:
+        winpnp.usb_nodes = real
+    if calls:
+        pytest.fail('%s (%d call(s)); first from:\n%s' % (REAL_BUS_TEXT, len(calls), calls[0]), pytrace=False)
+
+
 @pytest.fixture(autouse=True)
 def _one_copy_guard_freed_after_each_test():
     """The launcher keeps its one-copy guard (orchestrator/instance_guard.py) for the life of the process; the

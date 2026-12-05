@@ -118,7 +118,8 @@ def test_device_check_emits_nogoggles_then_ready_only_on_change_and_only_while_i
     assert session.emit_idle('status', {'state': 'ready'}) is False
     session._thread = None
     bus.emit('status', {'state': 'ended', 'kind': None, 'text': 'The session ended.'})
-    assert w.check() is None and w.reads == reads                # the result sentence stays until the next Start
+    assert w.check() is None and w.reads == reads + 1            # the result sentence stays until the next Start;
+    assert bus.last['status']['state'] == 'ended' and w.seen['device'] == 'Goggles3'   # R1: the device is read again
     bus.emit('status', {'state': 'idle', 'kind': None, 'text': stream.STOPPED_TEXT})
     assert w.check()['state'] == 'ready'                         # after 'idle' (window start): Home learns the device
 

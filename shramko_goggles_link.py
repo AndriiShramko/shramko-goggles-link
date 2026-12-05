@@ -1014,6 +1014,10 @@ def refuse_service_mode(info):
                     f'  {prof.why}')
 
 
+# U5 (lead 26): the experimental path needs this screen on the goggles; said with the refusal, not only after a start.
+VIRTUAL_FLIGHT_LINE = 'Before that, on the goggles open More > DJI Virtual Flight and keep that screen.'
+
+
 def not_goggles3_text(bus_name, code):
     """The refusal for a DJI device known from PnP data as another model (nothing sent, no driver change)."""
     import device_profiles
@@ -1033,6 +1037,7 @@ def not_goggles3_text(bus_name, code):
                 '  it reads the model first and goes on only with a Goggles 2 / Integra): in the program window the\n'
                 f'  "Start Goggles 2 / Integra" button on the Goggles screen; in the console, run again with '
                 f'{device_profiles.BRIDGE_FLAG}.\n'
+                f'  {VIRTUAL_FLIGHT_LINE}\n'
                 '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
     return (f'{name} found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.\n'
             f'  {device_profiles.SUPPORTED_TEXT} Nothing was sent to it and its USB driver was not changed.\n'

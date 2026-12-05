@@ -97,7 +97,9 @@ def test_clean_stop_leaves_ended_with_the_result_sentence_and_the_device_check_n
     assert bus.last['status'] == {'state': 'ended', 'kind': None, 'text': stream.STOPPED_TEXT}
     st = api.status()
     assert st['state'] == 'ended' and st['text'] == stream.STOPPED_TEXT
-    assert watch.reads == reads                                     # no listing while the result shows
+    # review 26 R1: the device is listed again while the result shows (Home's Start must know what is on USB now),
+    # but no listing replaces the result sentence (checked above: bus.last is still the 'ended' status)
+    assert watch.reads > reads and watch.seen.get('state') in ('ready', 'nogoggles')
 
 
 def test_failed_stop_leaves_error_and_the_device_check_never_replaces_it():
