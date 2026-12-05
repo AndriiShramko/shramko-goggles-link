@@ -93,9 +93,7 @@ A double-click opens a window with our icon. Home shows only what you can use no
 - **Quality screen:** it says what each choice sets on this PC and what changes between choices, shows the current settings while streaming, the choices drive the Integra bridge too, the chosen choice is saved, and a line appears when the PC screen is larger than 1920x1080 or not 16:9. Advanced users get manual settings (safe ranges only, a warning, Back to defaults, and a "Manual settings on" mark). We have not measured a delay for any choice, so none is printed.
 - **Not verified:** other firmware than 01.00.1400, Goggles 2, AMD and Intel graphics, whether the Integra first-start fix holds.
 
-<!-- removable until PR #159 is merged -->
 - **Sender fixes from TN000 (PR #159):** the graphics card temperature is read outside the send loop, Intel QSV `low_power` on the copy paths, three follow-up fixes.
-<!-- end removable -->
 
 ## Simulator and Community in the window (new in 1.6.0)
 

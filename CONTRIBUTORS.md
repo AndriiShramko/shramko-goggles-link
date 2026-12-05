@@ -52,11 +52,9 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 - [@mj-hwp](https://github.com/mj-hwp) — the macOS capture base: an opt-in ScreenCaptureKit sender with validated SGLF frames (PR #64). Part of the separate Mac package, not of the Windows installer.
 - [@TN000](https://github.com/TN000) — the Pause picture text works without fontconfig by giving drawtext a Windows font file (PR #158).
-<!-- removable until PR #159 is merged -->
 - [@TN000](https://github.com/TN000) — sender fixes (PR #159): the graphics card temperature read outside the send loop, Intel QSV `low_power` on the copy paths, three follow-up fixes.
-<!-- end removable -->
 - [@devilcg](https://github.com/devilcg) — Goggles 2 live test notes (PR #143), the identity probe and frame-size measurement script (PR #144), loading libusb-1.0 from the libusb-package wheel (PR #147), dropping an oversize frame whole and resuming at the next keyframe in the bridge (PR #148).
-- [@Canaill51](https://github.com/Canaill51) — the Integra test of 1.5.0 that the Integra work built on; also a tests change so that a fork without release tags skips the 1.4.0 comparisons (PR #168, not merged when this was written).
+- [@Canaill51](https://github.com/Canaill51) — the Integra test of 1.5.0 that the Integra work built on; also a tests change so that a fork without release tags skips the 1.4.0 comparisons (PR #168).
 ## Translations
 
 - [@lawiz22](https://github.com/lawiz22) — the README in French, `docs/i18n/README.fr.md` (PR #101).
