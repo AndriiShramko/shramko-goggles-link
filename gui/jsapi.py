@@ -46,6 +46,11 @@ EVENTS = {
     'health':      "{'temp_c': float|None, 'battery_pct': int|None, 'state': 'ok'|'warn'|'stop'|'unknown', 'why': str}",
     'report_offer': "{'trigger': 'error'|'trouble'|'unclean', 'text': str}  (where the console prints OFFER_*)",
     'session_end': "{'kind': str, 'reason': str, 'clean': bool, 'text': str}",
+    # u161-quality B1 item 2 (lead 28): the settings the session runs with, from its own run-log lines and plan
+    'settings':    "{'path': 'receiver'|'bridge', 'preset': str|None, 'fps': int|None, 'mbit': float|None, "
+                   "'vbv_frames': int|None, 'encoder': str|None, 'encoder_preset': str|None, 'capture': str|None, "
+                   "'change': None | {'why': 'step_down'|'step_up'|'idr_cap'|'bridge_fallback'|'bridge_slow', "
+                   "'from': {'fps', 'mbit'}, 'to': {'fps', 'mbit'}}}  (gui/stream.Events.settings_line)",
 }
 
 SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report')
@@ -129,6 +134,18 @@ class HomeApi:
 
     def set_settings(self, values):
         """Validate and store `values` (only known keys); ok(settings=...) | fail('invalid', ...)."""
+        raise NotImplementedError
+
+    def quality_plan(self, preset):
+        """u161-quality B1 item 1 (lead 28): what every Quality chip sets on this PC, data only (the page words it).
+        `preset` = the chip shown as chosen ('' | None = Auto). Reads no device (Home's last listing gives the path).
+        ok(chosen=str, path='receiver'|'bridge', problem=str ('' or why the Goggles 3 plan could not be read),
+        receiver={'' (Auto) | preset: {'preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset',
+        'may_step': bool}} | None  (autotune.plan, as the sender's start),
+        auto={'preset', 'why': 'option'|'settings'|'hybrid'|'one_gpu'|'default'} | None,
+        bridge={'' | preset: {'fps', 'mbit', 'tries': [[fps, mbit], ...]}}, step={'fps', 'hot_c'} | None,
+        screen={'width', 'height', 'refresh_hz', 'fit': ['shrink'] ['bars']} | None) | fail('invalid', ...).
+        Never a delay number: none was measured per choice."""
         raise NotImplementedError
 
     def about(self):

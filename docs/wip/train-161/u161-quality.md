@@ -55,25 +55,27 @@ B1 progress (worker 1 stopped at a clean point, ~45 replies):
 - Tests `tests/test_gui_u161_quality.py` (8, NEG OK vs train-161 for home.py+goggles.py); updated pins in
   `test_gui_u161_integra.py:49` and `test_gui_i18n.py:300,302`. Left for item 4: a headless-Edge page test (restore
   after a restart, click calls set_settings) in the same file.
-- [ ] item 1 (`home.quality_plan(preset)`; add to `gui/jsapi.HomeApi` + `tests/test_gui_contract.py PLANNED`): answer
-  data only, page builds sentences with `ggl.t`: {path: 'bridge'|'receiver' from the DeviceWatch's `seen` (no new
-  listing), receiver: {latency|fps|quality: plan row}, auto: {preset, why: one_gpu|hybrid|settings}, bridge: {chip:
-  {fps, mbit, tries}}, step: {fps: autotune.STEP_LOW_FPS, hot_c: STEP_HOT_C}, screen: {width, height, refresh_hz}}.
-  Plan row from `autotune.plan(autotune.analyse(), Options(preset, monitor/fps/encoder/capture from self._base))`:
-  preset, fps, mbit, vbv_frames, encoder (pipelines[0]), encoder_preset.get(encoder). `why` = 'settings' when
-  `options_from_settings` gave a preset, else topology hybrid. Diff + §5 effects in the page; one line "no delay
-  number per choice was measured".
-- [ ] item 2: `settings` event (add to `jsapi.EVENTS`). Events.line: "Automatic tuning: P preset, F fps M Mbit/s, first
-  try E (" ; "(autotune step-down|autotune step-up|picture of N bytes ...): F fps M Mbit/s -> F fps M Mbit/s,
-  restarting" (`eyepiece_pc.py:2056`); sender cap step "; bitrate X -> Y Mbit/s, restarting the pipeline" (:2048);
-  bridge `BRIDGE_PLAN` with the Mbps group; `PREWARM_FALLBACK_TEXT`/`_SLOW_TEXT` (`bridge_goggles2.py:894-895`).
-  VBV and encoder preset from the real plan (`args.plan`, reachable in `LauncherCore._chain`). Chain: no sender line
-  names it today (only "try ... on the screen's GPU (no copy)" in `working_pipelines`, :834): leave out or parse that.
-- [ ] item 5: page line from `quality_plan.screen` when width > 1920 or height > 1080 or not 16:9.
-- [ ] i18n keys for items 1, 2, 5 (ru/uk/pl, informal): add with
-  `U:/Temp/claude/b8453c7d5e0217ef/b736abff-e108-4653-96d5-793e00e1b9df/scratchpad/add_keys.py <repo> <keys.json>`
-  (keeps the file format; `keys_step1.json` there is the example), then `scripts/sync_shell_i18n.py`.
-- [ ] NEG for items 1, 2; final run of new tests + `tests/test_gui_*.py` to a log; `ruff check .`.
+- [x] item 1 Python (worker 2): `gui/home.py` `quality_plan(preset)` -> ok(chosen, path, problem, receiver {'' (Auto)
+  | preset: {preset, fps, mbit, vbv_frames, encoder, encoder_preset, may_step}}, auto {preset, why:
+  option|settings|hybrid|one_gpu|default}, bridge {'' | preset: {fps, mbit, tries}}, step {fps, hot_c}, screen
+  {width, height, refresh_hz, fit: [shrink] [bars]}); helpers `receiver_plan(base, analysis)` (= the sender's
+  autotune.plan call, flags --monitor/--fps/--encoder/--capture/--preset from Home's base), `bridge_plan()`,
+  `screen_fit()`. **Contract (lead to approve):** `gui/jsapi.HomeApi.quality_plan(self, preset)` documented;
+  `tests/test_gui_contract.py PLANNED` has it.
+- [x] item 2 Python: `settings` event, **contract:** added to `gui/jsapi.EVENTS` (payload documented there).
+  `gui/stream.py`: `Events.settings_line` (called first in `Events.line`, consumes nothing: steps and texts unchanged)
+  parses `TUNING_LINE`, `STEP_LINE` (step_down/step_up/idr_cap), `CAP_LINE` (sender cap without a plan),
+  `BRIDGE_NUMBERS` (= BRIDGE_PLAN with Mbps), `PREWARM_TEXTS` (= bridge constants, pinned by a test);
+  `Events.plan_settings(args.plan, capture, encoder, fps)` from `LauncherCore._chain.on_picture` (vbv_frames,
+  encoder_preset of the encoder that opened). A new "Automatic tuning:" line (new round) clears `change`. No chain.
+- [x] i18n keys for items 1, 2, 5 added in en/ru/uk/pl (46 keys, `keys_b1_items125.json` in the scratchpad), shell synced.
+- [x] NEG item 1 (gui/home.py vs train-161: 3 failed, NEG OK), NEG item 2 (gui/stream.py: 2 failed, NEG OK).
+- [ ] page, item 1: `picture.html` card "What each choice sets on this PC" (one line per chip, Auto line with why, diff
+  + §5 sentences on a click, step rule / bridge tries, no-delay line), from `home.quality_plan`.
+- [ ] page, item 2: `home.html` Details "Current settings" table + last change; `picture.html` "Now:" line.
+- [ ] page, item 5: `picture.html` screen line from `quality_plan.screen.fit`.
+- [ ] headless-Edge test (item 4 save on click + restore on start; item 1 diff text; item 5 line), NEG for item 4 page.
+- [ ] final run of new tests + `tests/test_gui_*.py` to a log; `ruff check .`.
 
 ## Cost notes
 - worker 1 (B1 items 3-4): most turns went to reading the stream/bridge/autotune plumbing (where the plan, step and

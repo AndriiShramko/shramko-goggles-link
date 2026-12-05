@@ -18,7 +18,8 @@ PLANNED = {
     'home': {'start': '(self, opts)', 'stop': '(self)', 'status': '(self)', 'stats': '(self)',
              'environment': '(self)', 'monitors': '(self)', 'get_settings': '(self)',
              'set_settings': '(self, values)', 'about': '(self)', 'uninstall': '(self)',
-             'restore_usb': '(self)', 'open_logs': '(self)'},
+             'restore_usb': '(self)', 'open_logs': '(self)',
+             'quality_plan': '(self, preset)'},                                    # u161-quality B1 item 1 (lead 28)
     'goggles': {'devices': '(self)', 'select': '(self, bus_name)', 'watch_web360': '(self, target, fov)',
                 'play360': '(self, path)', 'pose': '(self)', 'start_bridge': '(self, risk_ack)',
                 'n3_report': '(self, risk_ack)'},

@@ -101,3 +101,146 @@ def test_chip_is_saved_in_the_window_block_and_read_back(tmp_path, monkeypatch):
     busy = home.HomeApi(_Idle(busy=True), host.Bus())
     assert busy.set_settings({'preset': 'fps'})['error']['code'] == 'busy'
     assert home.saved_preset() == ''
+
+
+# -- item 1: what every chip sets (the sender's own plan) ---------------------------------------------------------------
+
+def _row(plan):
+    enc = plan.pipelines[0].encoder
+    return (plan.preset, plan.fps, plan.mbit, plan.vbv_frames, enc, plan.encoder_preset.get(enc, ''))
+
+
+def _shown(row):
+    return (row['preset'], row['fps'], row['mbit'], row['vbv_frames'], row['encoder'], row['encoder_preset'])
+
+
+def test_quality_plan_rows_are_the_senders_own_plan(tmp_path, monkeypatch):
+    import autotune
+    from test_autotune_choice import _analysis
+    monkeypatch.setenv('APPDATA', str(tmp_path))       # the autotune's settings.json: empty
+    a = _analysis('desktop')                            # one RTX 4080, 5120x1440 primary
+    out = home.receiver_plan((), analysis=a)
+    for preset in home.PRESETS:
+        assert _shown(out['receiver'][preset]) == _row(autotune.plan(a, autotune.Options(preset=preset))), preset
+    assert _shown(out['receiver']['latency']) == ('latency', 100, 30, 1, 'h264_nvenc', 'p1 ull')
+    assert _shown(out['receiver']['fps']) == ('fps', 100, 30, 2, 'h264_nvenc', '')
+    assert _shown(out['receiver']['quality']) == ('quality', 100, 50, 2, 'h264_nvenc', 'p4')
+    assert _shown(out['receiver']['']) == _shown(out['receiver']['latency'])
+    assert out['auto'] == {'preset': 'latency', 'why': 'one_gpu'}
+    assert out['step'] == {'fps': autotune.STEP_LOW_FPS, 'hot_c': autotune.STEP_HOT_C} == {'fps': 50, 'hot_c': 87}
+    assert out['screen'] == {'width': 5120, 'height': 1440, 'refresh_hz': 120, 'fit': ['shrink', 'bars']}
+    assert not any(r['may_step'] for r in out['receiver'].values())
+
+    lap = home.receiver_plan((), analysis=_analysis('laptop'))   # Intel draws the screen, the RTX has no output
+    assert lap['auto'] == {'preset': 'fps', 'why': 'hybrid'}
+    assert lap['receiver']['quality']['may_step'] is True and lap['receiver']['fps']['may_step'] is False
+    assert lap['screen']['fit'] == ['shrink']                    # 2560x1440 is 16:9 (2560 x 9 = 1440 x 16)
+    # a preset in the settings file's options, or one the program was started with, is what Auto starts with
+    (tmp_path / 'ShramkoGogglesLink').mkdir()
+    (tmp_path / 'ShramkoGogglesLink' / 'settings.json').write_text('{"schema": 1, "options": {"preset": "quality"}}',
+                                                                  encoding='utf-8')
+    assert home.receiver_plan((), analysis=a)['auto'] == {'preset': 'quality', 'why': 'settings'}
+    assert home.receiver_plan(('--preset', 'fps'), analysis=a)['auto'] == {'preset': 'fps', 'why': 'option'}
+
+
+def test_screen_fit_codes():
+    assert home.screen_fit(1920, 1080) == []
+    assert home.screen_fit(3840, 2160) == ['shrink']
+    assert home.screen_fit(1680, 1050) == ['bars']
+    assert home.screen_fit(3440, 1440) == ['shrink', 'bars']
+
+
+def test_quality_plan_answer(monkeypatch):
+    from gui import host
+    api = home.HomeApi(_Idle(), host.Bus())
+    api._devices = types.SimpleNamespace(seen={'path': 'bridge', 'state': 'ready'})
+    monkeypatch.setattr(home, 'receiver_plan', lambda base: 1 / 0)
+    r = api.quality_plan('quality')
+    assert r['ok'] and r['chosen'] == 'quality' and r['path'] == 'bridge' and r['receiver'] is None
+    assert r['problem'] == 'The settings of this PC could not be read: division by zero'
+    assert r['bridge'][''] == {'fps': 100, 'mbit': 32, 'tries': [[100, 32], [60, 24], [60, 16]]}
+    assert r['bridge']['quality'] == {'fps': 60, 'mbit': 24, 'tries': [[60, 24], [60, 16]]}
+    assert api.quality_plan('ultra')['error']['code'] == 'invalid'
+    api._devices = None
+    monkeypatch.setattr(home, 'receiver_plan', lambda base: {'receiver': {}, 'auto': {'preset': 'latency', 'why': 'x'}})
+    r = api.quality_plan(None)
+    assert r['path'] == 'receiver' and r['chosen'] == '' and r['auto']['preset'] == 'latency' and r['problem'] == ''
+
+
+# -- item 2: the 'settings' event from the session's own lines ----------------------------------------------------------
+
+def _events(kind='picture'):
+    from gui import stream
+    got = []
+    ev = stream.Events(types.SimpleNamespace(_emit=lambda n, p: got.append((n, p))), kind)
+    return ev, got
+
+
+def _settings(got):
+    return [p for n, p in got if n == 'settings']
+
+
+def test_settings_event_follows_the_plan_and_its_steps(tmp_path, monkeypatch):
+    import autotune
+    from pathlib import Path
+    from gui import stream
+    from test_autotune_choice import _analysis
+    monkeypatch.setenv('APPDATA', str(tmp_path))
+    plan = autotune.plan(_analysis('desktop'), autotune.Options(preset='quality'))
+    tuning = [m for m in plan.messages if m.startswith('Automatic tuning:')]
+    assert len(tuning) == 1
+    ev, got = _events()
+    ev.line(tuning[0])                                   # the sender logs it at its start (eyepiece_pc.load_plan)
+    s = _settings(got)[-1]
+    assert (s['path'], s['preset'], s['fps'], s['mbit'], s['encoder'], s['change']) == (
+        'receiver', 'quality', 100, 50.0, 'h264_nvenc', None)
+    # the first picture: the encoder that opened and the plan's buffer and encoder preset for it
+    core = stream.LauncherCore()
+    args = types.SimpleNamespace(on_stats=lambda line: None, on_picture=lambda *a: None, plan=plan)
+    core._chain(args, ev)
+    args.on_picture('ddagrab', 'h264_nvenc', 100, {'shown': 1})
+    s = _settings(got)[-1]
+    assert (s['vbv_frames'], s['encoder_preset'], s['capture'], s['fps'], s['mbit']) == (2, 'p4', 'ddagrab', 100, 50.0)
+    # the sender's step lines (formats: eyepiece_pc.py session(), checked against its source below)
+    src = (Path(home.__file__).resolve().parents[1] / 'eyepiece-pc' / 'eyepiece_pc.py').read_text(encoding='utf-8')
+    assert "'%s: %d fps %s Mbit/s -> %d fps %s Mbit/s, restarting the encoder in the same '" in src
+    assert "'%s; bitrate %s -> %s Mbit/s, restarting the pipeline'" in src
+    assert "'picture of %d bytes over the goggles\\' 1 MiB limit dropped (not sent, nor the pictures '" in src
+    cap = ("picture of 1200000 bytes over the goggles' 1 MiB limit dropped (not sent, nor the pictures after it up to "
+           "the next keyframe that fits)")
+    ev.line('autotune step-down: 100 fps 50 Mbit/s -> 50 fps 50 Mbit/s, restarting the encoder in the same connection')
+    s = _settings(got)[-1]
+    assert (s['fps'], s['mbit'], s['vbv_frames']) == (50, 50.0, 2)
+    assert s['change'] == {'why': 'step_down', 'from': {'fps': 100, 'mbit': 50.0}, 'to': {'fps': 50, 'mbit': 50.0}}
+    ev.line(cap + ': 50 fps 50 Mbit/s -> 50 fps 45.0 Mbit/s, restarting the encoder in the same connection')
+    assert _settings(got)[-1]['change']['why'] == 'idr_cap' and _settings(got)[-1]['mbit'] == 45.0
+    ev.line('autotune step-up: 50 fps 45.0 Mbit/s -> 100 fps 45.0 Mbit/s, restarting the encoder in the same connection')
+    assert _settings(got)[-1]['change']['why'] == 'step_up' and _settings(got)[-1]['fps'] == 100
+    ev.line(cap + '; bitrate 45.0 -> 40.5 Mbit/s, restarting the pipeline')
+    s = _settings(got)[-1]
+    assert s['change'] == {'why': 'idr_cap', 'from': {'fps': 100, 'mbit': 45.0}, 'to': {'fps': 100, 'mbit': 40.5}}
+    n = len(got)
+    ev.line('fps avg | 99 sent | 98 shown')               # an ordinary line: nothing
+    ev.line(tuning[0])                                   # a new round starts from the plan: no change shown
+    assert len(_settings(got[n:])) == 1 and _settings(got)[-1]['change'] is None and _settings(got)[-1]['fps'] == 100
+
+
+def test_settings_event_on_the_bridge():
+    import bridge_goggles2 as bridge
+    from pathlib import Path
+    from gui import stream
+    assert stream.PREWARM_TEXTS == {'bridge_fallback': bridge.PREWARM_FALLBACK_TEXT,
+                                    'bridge_slow': bridge.PREWARM_SLOW_TEXT}
+    src = Path(bridge.__file__).read_text(encoding='utf-8')
+    assert "say('%s: %s at %d fps, %d Mbps, %s + %s. %s'" in src
+    ev, got = _events('bridge')
+    ev.line(bridge.PREWARM_FALLBACK_TEXT % (100, 32, 60, 24))
+    ev.line('%s: %s at %d fps, %d Mbps, %s + %s. %s' % ('DJI Goggles Integra', 'picture', 60, 24, 'ddagrab', 'nvenc',
+                                                        'Reads the identity first.'))
+    s = _settings(got)[-1]
+    assert (s['path'], s['fps'], s['mbit'], s['capture'], s['encoder'], s['preset']) == (
+        'bridge', 60, 24.0, 'ddagrab', 'nvenc', None)
+    assert s['change'] == {'why': 'bridge_fallback', 'from': {'fps': 100, 'mbit': 32.0}, 'to': {'fps': 60, 'mbit': 24.0}}
+    assert [p['step_id'] for n, p in got if n == 'status'] == ['looking']   # the plan line's step, as before
+    ev.line(bridge.PREWARM_SLOW_TEXT % (100, 24, 60, 16))
+    assert _settings(got)[-1]['change']['why'] == 'bridge_slow'

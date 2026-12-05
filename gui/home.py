@@ -241,6 +241,96 @@ def save_preset(preset, base=None):
     return saved_preset(base)
 
 
+# B1 item 1: what every Quality chip sets on this PC, as data (the page words it with ggl.t). Goggles 3: the same
+# autotune.plan() call the sender makes at its start (eyepiece_pc.load_plan): no probe, no measurement, no device
+# contact. Bridge: its own numbers above. No delay number per choice: none was measured (stage A section 5).
+PLAN_FLAGS = {'monitor': '--monitor', 'fps': '--fps', 'encoder': '--encoder', 'capture': '--capture'}
+GOGGLES_SIZE = (1920, 1080)          # the goggles' picture (eyepiece_pc WIDTH x HEIGHT, the bridge's scale)
+
+
+def option_value(options, flag):
+    """The last value of `flag` in `options` (`--flag v` or `--flag=v`), else None."""
+    out, opts = None, [str(a) for a in options or ()]
+    for i, a in enumerate(opts):
+        if a == flag and i + 1 < len(opts):
+            out = opts[i + 1]
+        elif a.startswith(flag + '='):
+            out = a[len(flag) + 1:]
+    return out
+
+
+def plan_row(plan, hybrid_note=False):
+    """One chip's row from an autotune Plan: the numbers the sender starts with (first encoder of its order)."""
+    enc = plan.pipelines[0].encoder if plan.pipelines else None
+    return {'preset': plan.preset, 'fps': int(plan.fps), 'mbit': plan.mbit, 'vbv_frames': int(plan.vbv_frames),
+            'encoder': enc, 'encoder_preset': (plan.encoder_preset or {}).get(enc, '') if enc else '',
+            'may_step': bool(hybrid_note)}
+
+
+def screen_fit(width, height):
+    """Item 5 codes: 'shrink' = larger than the goggles' 1920x1080 (every picture is shrunk), 'bars' = not 16:9."""
+    w, h = GOGGLES_SIZE
+    out = []
+    if width > w or height > h:
+        out.append('shrink')
+    if width * h != height * w:
+        out.append('bars')
+    return out
+
+
+def bridge_plan():
+    """{'' (Auto) | preset: {'fps', 'mbit', 'tries': [[fps, mbit], ...]}}: what the bridge starts with and its encoder
+    test order (bridge_tries)."""
+    rows = dict(BRIDGE_CHIPS, **{'': BRIDGE_DEFAULT})
+    return {p: {'fps': f, 'mbit': m, 'tries': [list(t) for t in bridge_tries(f, m)]} for p, (f, m) in rows.items()}
+
+
+def receiver_plan(base=(), analysis=None, autotune=None):
+    """Goggles 3: {'receiver': {'' | preset: row}, 'auto': {'preset', 'why'}, 'step': {'fps', 'hot_c'}, 'screen': {...}}.
+    why: 'option' (the program was started with --preset), 'settings' (a preset in the settings file's options),
+    'hybrid' (Intel draws the screen, a second GPU without one: autotune.default_preset), 'one_gpu' (one GPU draws the
+    screen and runs games), 'default'."""
+    if autotune is None:
+        import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+        import autotune
+    if analysis is None:
+        analysis = autotune.analyse()
+    kw = {}
+    for key, flag in PLAN_FLAGS.items():
+        v = option_value(base, flag)
+        if v not in (None, ''):
+            try:
+                kw[key] = int(v) if key == 'fps' else v
+            except ValueError:
+                continue             # the sender refuses a bad --fps itself
+    t = autotune.topology(analysis, kw.get('monitor'))
+    owner_enc = autotune.ENCODER_OF.get((t['owner'] or {}).get('vendor'))
+    rows = {}
+    for preset in ('',) + PRESETS:
+        p = autotune.plan(analysis, autotune.Options(preset=preset or option_value(base, '--preset'), **kw))
+        enc = p.pipelines[0].encoder if p.pipelines else None
+        # the plan's own note (autotune.plan, "Quality encodes on a GPU without a monitor"): may step to 50 fps
+        rows[preset] = plan_row(p, p.preset == 'quality' and p.source == 'static' and t['hybrid'] and enc is not None
+                                and enc != owner_enc)
+    if option_value(base, '--preset'):
+        why = 'option'
+    elif autotune.options_from_settings(autotune.Options(**kw))[0].preset in PRESETS:
+        why = 'settings'
+    elif t['hybrid']:
+        why = 'hybrid'
+    elif t['owner'] is not None and t['owner'] is t['game']:
+        why = 'one_gpu'
+    else:
+        why = 'default'
+    m = t['monitor']
+    screen = None
+    if m and m.get('width') and m.get('height'):
+        screen = {'width': int(m['width']), 'height': int(m['height']), 'refresh_hz': m.get('refresh_hz'),
+                  'fit': screen_fit(int(m['width']), int(m['height']))}
+    return {'receiver': rows, 'auto': {'preset': rows['']['preset'], 'why': why},
+            'step': {'fps': autotune.STEP_LOW_FPS, 'hot_c': autotune.STEP_HOT_C}, 'screen': screen}
+
+
 def start_options(opts, base_options=()):
     """The launcher options for Home's Start: base options of this program run, then Home's choices."""
     opts = opts or {}
@@ -378,6 +468,23 @@ class HomeApi(js.HomeApi):
         if self._session.busy():   # review 28 A3: a setting the window shows locked is refused here too
             return js.fail('busy', i18n.tr('py.home.settings_busy', 'Settings cannot change while a session runs. Press Stop first.'))
         return js.fail('not_ready', i18n.tr('py.home.not_ready', NOT_READY))
+
+    def quality_plan(self, preset):
+        """B1 item 1 (gui/jsapi.HomeApi.quality_plan): every chip's numbers on this PC, data only; reads no device
+        (the path comes from the DeviceWatch's last listing, no new one)."""
+        if preset is None:
+            preset = ''
+        if preset not in ('',) + PRESETS:
+            return js.fail('invalid', i18n.tr('py.home.preset_unknown', 'This quality choice is not in this version.'))
+        watch = self._devices() if callable(self._devices) else self._devices
+        seen = getattr(watch, 'seen', None) or {}
+        out = {'chosen': preset, 'path': 'bridge' if seen.get('path') == 'bridge' else 'receiver',
+               'bridge': bridge_plan(), 'receiver': None, 'auto': None, 'step': None, 'screen': None, 'problem': ''}
+        try:
+            out.update(receiver_plan(self._base))
+        except Exception as e:  # noqa: BLE001 - an answer, never an exception out of the API
+            out['problem'] = i18n.tr('py.home.plan_failed', 'The settings of this PC could not be read: {error}', error=e)
+        return js.ok(**out)
 
     def about(self):
         try:
