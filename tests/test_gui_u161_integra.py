@@ -16,7 +16,7 @@ import shramko_goggles_link as sl
 import winpnp
 from gui import home
 from gui import goggles as gg
-from test_gui_goggles import G3_BUS, INTEGRA_BUS, Bus, FakeSession, integra_nodes, make_api, two_devices
+from test_gui_goggles import G3_BUS, Bus, FakeSession, integra_nodes, make_api, two_devices
 
 UI = Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'screens'
 G2_BUS = 'DJI Goggles 2-6F5E4D'
