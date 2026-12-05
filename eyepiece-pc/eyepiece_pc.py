@@ -1222,8 +1222,8 @@ class FreshQueue:
     the grabber runs at the target rate, so pictures are at least one period apart. A dropped
     picture breaks the reference chain (1 reference frame), so after a drop everything up to the
     next IDR is skipped. A late IDR is sent only when nothing newer is queued. If no IDR comes
-    within 2 keyframe periods the pipeline is restarted
-    (a running ffmpeg cannot be asked for an IDR).
+    within 2 keyframe periods, counted both in time and in pictures (see need_restart), the pipeline
+    is restarted (a running ffmpeg cannot be asked for an IDR).
     """
 
     END = object()
@@ -1232,6 +1232,8 @@ class FreshQueue:
         self.period = 1.0 / fps
         self.limit = FRESH_PERIODS * self.period
         self.idr_wait_max = 2 * max(keyframe_s, 1)
+        # the encoder's GOP is counted in pictures (-g fps*keyframe_s, force_key_frames mod(n, period))
+        self.gop = max(1, round(fps * max(keyframe_s, 1)))
         self.clock = clock
         self.cond = threading.Condition()
         self.items = []
@@ -1239,6 +1241,8 @@ class FreshQueue:
         self.pileup = False
         self.need_idr = False
         self.idr_wait_since = None
+        self.puts = 0                   # pictures put so far
+        self.idr_wait_puts = 0          # self.puts when the current IDR wait began
         self.dropped = 0
         self.last_put = clock()
 
@@ -1246,6 +1250,7 @@ class FreshQueue:
         with self.cond:
             t = self.clock() if t is None else t
             self.last_put = t
+            self.puts += 1
             self.items.append((item, key, t))
             self.cond.notify()
 
@@ -1271,7 +1276,7 @@ class FreshQueue:
             if late or (self.need_idr and not key):
                 self.dropped += 1
                 if not self.need_idr:
-                    self.need_idr, self.idr_wait_since = True, now
+                    self.need_idr, self.idr_wait_since, self.idr_wait_puts = True, now, self.puts
                 continue
             if key:
                 self.need_idr, self.idr_wait_since = False, None
@@ -1283,11 +1288,22 @@ class FreshQueue:
         R3: the reader thread's two-store assignment let the session read need_idr=True with no time)."""
         with self.cond:
             self.idr_wait_since = now
+            self.idr_wait_puts = self.puts
             self.need_idr = True
 
     def need_restart(self, now):
-        since = self.idr_wait_since
-        return self.need_idr and since is not None and now - since > self.idr_wait_max
+        """True when the IDR wait is a real stall: it has lasted 2 keyframe periods and either 2 GOPs of
+        pictures came without a keyframe that could go out, or the encoder has been silent that long.
+        A capture slower than fps stretches a legitimate keyframe wait in time, not in pictures (the GOP
+        is counted in pictures), so it never restarts the pipeline; a pause restarts the wait
+        (wait_for_key on every paused tick). TN000 #159 F1."""
+        with self.cond:
+            since = self.idr_wait_since
+            if not self.need_idr or since is None or now - since <= self.idr_wait_max:
+                return False
+            puts = self.puts - self.idr_wait_puts
+            silent_since = self.last_put if puts else since
+            return puts > 2 * self.gop or now - silent_since > self.idr_wait_max
 
     def get(self, timeout=0.5):
         """Block until an AU can be sent; None on timeout, END when the encoder has stopped.
