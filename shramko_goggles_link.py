@@ -1135,25 +1135,6 @@ def bridge_import_stop():
         raise Fatal(BRIDGE_UNAVAILABLE_TEXT) from None
 
 
-def bridge_match_display(argv):
-    """Train 1.6.2 `--match-display` on the Goggles 2 / Integra bridge: the primary monitor (the bridge captures
-    ddagrab's default output) goes to 1920x1080 through the 360 mode's DisplayHold. Returns the hold, or None
-    (flag off, no switch, any failure: one line, the stream goes on)."""
-    if MATCH_DISPLAY_FLAG not in argv:
-        return None
-    try:
-        import eyepiece_pc
-        args = eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'])
-        args.display = eyepiece_pc.resolve_monitor(args, log_only)
-        eyepiece_pc.display_startup(say)
-        args.match_display = True
-        eyepiece_pc.match_display_switch(args, say)
-        return getattr(args, 'web360_display_hold', None)
-    except Exception as e:  # noqa: BLE001 - the picture goes on in the current mode
-        say(f'display: the monitor mode stays ({e}).')
-        return None
-
-
 def bridge_path(argv):
     """--experimental-bridge (t4-a): choose the path from PnP data before any packet, then run the bridge.
 
@@ -1202,16 +1183,12 @@ def bridge_path(argv):
         log_only('ffmpeg of the Goggles 3 path not found (%s); the bridge path searches by itself' % e)
     log_only(environment_report())
     log_dir = LOG['path'].parent if LOG['path'] else None
-    hold = bridge_match_display(argv)    # train 1.6.2: `--match-display` on the bridge too
     try:                                 # the one-device rule (D5) is checked by the bridge before every open
         summary = bridge.run_bridge(dev, argv, say, log_only, status=console_status, ffmpeg=ffmpeg,
                                     log_dir=log_dir, pnp=winpnp.dji_devices, remember_device=remember_device,
                                     **bridge_consent(bridge, argv))
     except bridge.BridgeError as e:
         raise Fatal(str(e)) from None
-    finally:
-        if hold is not None:
-            hold.restore()               # exactly once; the other ends (close, Ctrl+C, log-off) restore too
     log_only('bridge path summary: %s' % summary)
     return True
 

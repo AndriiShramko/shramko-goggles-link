@@ -162,7 +162,10 @@ def test_launcher_passes_the_flag_on():
     assert '--match-display' not in sgl.stream_options([])
 
 
-def test_bridge_without_the_flag_does_not_touch_the_display(monkeypatch, state):  # noqa: F811
+def test_the_bridge_path_switches_no_monitor(monkeypatch, state):  # noqa: F811
+    import inspect
     u = _fake(monkeypatch, **{D2: ((3840, 2160, 30), THIS_PC)})
-    assert sgl.bridge_match_display(['--experimental-bridge']) is None
+    assert not hasattr(sgl, 'bridge_match_display')
+    src = inspect.getsource(sgl.bridge_path)
+    assert 'match' not in src.lower() and 'DisplayHold' not in src and '.restore(' not in src
     assert u.calls == []

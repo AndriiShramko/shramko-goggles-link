@@ -38,3 +38,6 @@ test harness that holds `DisplayHold` without goggles, then the next start resto
 
 ## Cost notes
 - Cost: most turns went to reading wiring (launcher, bridge, GUI prefs) before editing; a function index for gui/home.py and shell prefs in agent-map would have saved ~6 replies.
+- Fix round (review SHIP): bridge hold removed (bridge_match_display, finally-restore, home.py bridge flag); toggle hidden on a bridge device; restore_stale text generic. Goggles 3 sender unchanged.
+- Cost (fix round): small; one reply to find all bridge spots by grep first.
+

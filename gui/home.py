@@ -655,8 +655,7 @@ class HomeApi(js.HomeApi):
                 chips = []
             name = chosen or (pin if chips else '')
             return self._session.run_session('bridge', [device_profiles.BRIDGE_FLAG]
-                                             + (['--goggles', name] if name else []) + chips
-                                             + ([MATCH_FLAG] if saved_match_display() else []))
+                                             + (['--goggles', name] if name else []) + chips)
         if saved_match_display() and MATCH_FLAG not in options:       # u162-res: opt-in, off by default
             options = options + [MATCH_FLAG]
         return self._session.run_session('picture', options)

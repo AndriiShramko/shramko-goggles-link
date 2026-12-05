@@ -231,7 +231,7 @@
     $('pic-screen').textContent = k ? ggl.t(k, {w: s.width, h: s.height}) : '';
     $('pic-screen').hidden = !k;
     // u162-res: the same condition (larger than 1920x1080 or not 16:9) offers the 1920x1080 switch
-    const show = fit.length > 0 && !!s;
+    const show = fit.length > 0 && !!s && plan.path !== 'bridge';   // Goggles 3 only: the bridge ignores the flag
     $('pic-match').hidden = !show;
     if (show) $('pic-match-line').textContent = ggl.t('picture.match_line', {w: s.width, h: s.height, hz: s.refresh_hz || '?'});
   }

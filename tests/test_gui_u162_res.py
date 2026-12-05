@@ -123,3 +123,18 @@ def test_page_refused_save_puts_the_toggle_back(shell):  # noqa: F811
     out = run(shell, 'matchfail')
     assert ['set_settings', {'match_display': True}] in out['calls'], out['calls']
     assert out['match_on'] is False and out['match_err'] == 'The choice could not be saved: the file is locked', out
+
+
+def test_page_bridge_device_does_not_offer_the_toggle(shell):  # noqa: F811
+    out = run(shell, 'bridge')
+    assert out['match_line'] is None, out
+
+
+def test_home_bridge_start_never_passes_the_flag(appdata):
+    home.save_match_display(True)
+    s = _Session()
+    api = _api(s)
+    with mock.patch.object(home.HomeApi, '_start_payload', return_value={'path': 'bridge', 'risk': False,
+                                                                       'bus_name': 'Integra-1'}):
+        api.start({})
+    assert s.runs and s.runs[-1][0] == 'bridge' and '--match-display' not in s.runs[-1][1], s.runs

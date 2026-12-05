@@ -333,11 +333,11 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
                 say(DAMAGED_LINE % ('a mode the monitor does not offer',))
             return False        # never a mode the monitor does not list; the note goes (finally)
         now = _put_back(backend, name, before)
-        say('The monitor %s was left at %s by an earlier 360 session that did not end normally; it is back at %s '
+        say('The monitor %s was left at %s by an earlier session that did not end normally; it is back at %s '
             'now.' % (name, text(ours), text(now) if now else text(before)))
         return True
     except Exception as e:  # noqa: BLE001 - the start must go on
-        say('The monitor %s may still be at %s from an earlier 360 session (%s).' % (name, text(ours), e))
+        say('The monitor %s may still be at %s from an earlier session (%s).' % (name, text(ours), e))
         return False
     finally:
         _drop_state(path)
