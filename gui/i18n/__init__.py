@@ -126,12 +126,19 @@ def save(code, base=None):
     return data
 
 
+def fits(text, english):
+    """True when a translated value has exactly the placeholders of its English text (review 28 R1-3): a value that
+    lost `{url}` would drop the address, an extra `{x}` would show braces; such a value is not used."""
+    return set(PLACEHOLDER.findall(text)) == set(PLACEHOLDER.findall(english))
+
+
 def t(key, lang=None, lang_dir=None, **values):
-    """The text of `key` in `lang` (English for a key that language lacks), placeholders filled; '' for an unknown
-    key (never the key itself)."""
+    """The text of `key` in `lang` (English for a key that language lacks or whose placeholders differ from the
+    English), placeholders filled; '' for an unknown key (never the key itself)."""
+    english = table(SOURCE, lang_dir).get(key, '')
     text = table(lang, lang_dir).get(key) if lang and lang != SOURCE else None
-    if not text:
-        text = table(SOURCE, lang_dir).get(key, '')
+    if not text or not fits(text, english):
+        text = english
     return PLACEHOLDER.sub(lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), text)
 
 
@@ -149,4 +156,6 @@ def tr(key, english, lang=None, lang_dir=None, **values):
     are `{name}`; the values come as already formatted text."""
     lang = lang or current()
     text = table(lang, lang_dir).get(key) if lang != SOURCE else None
-    return PLACEHOLDER.sub(lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), text or english)
+    if not text or not fits(text, english):
+        text = english                  # R1-3: a value without the English placeholders is never shown
+    return PLACEHOLDER.sub(lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), text)

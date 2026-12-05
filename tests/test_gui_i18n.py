@@ -257,6 +257,16 @@ def test_d_a_missing_key_shows_english_never_the_key(langs):
     assert i18n.t('nope', 'pl', langs) == ''
 
 
+def test_d_a_translation_with_other_placeholders_shows_english(langs):
+    """Review 28 R1-3: a translated value is used only with exactly the English placeholders."""
+    (langs / 'de.json').write_text(json.dumps({'language.name': 'Deutsch', 'a': 'Hallo', 'b': 'Tschüss {x}'}),
+                                   encoding='utf-8')
+    assert i18n.t('a', 'de', langs, name='Ola') == 'Hello Ola'                   # lost {name}: English
+    assert i18n.t('b', 'de', langs) == 'Bye'                                     # an extra {x}: English
+    assert i18n.tr('a', 'Hello {name}', lang='de', lang_dir=langs, name='Ola') == 'Hello Ola'
+    assert i18n.tr('a', 'Hello {name}', lang='pl', lang_dir=langs, name='Ola') == 'Cześć Ola'
+
+
 def test_d_tests_stay_english_on_a_polish_windows(monkeypatch):
     """Lead (review 28 r1): tests do not depend on the PC's Windows language. A Polish Windows is faked at the API the
     loader reads (GetUserDefaultUILanguage = 0x0415); with conftest's pin an English-pinned check still passes, and
@@ -316,7 +326,9 @@ def test_window_language_fallback_and_switch(tmp_path):
     shutil.copy(Path(__file__).resolve().parent / 'u161_i18n_fake_api.js', ui / 'fake.js')
     # 'xx': a partial table; shell.goggles and shell.close are missing (English per key)
     (ui / 'i18n' / 'xx.json').write_text(json.dumps({'language.name': 'Xxlang', 'shell.home': 'XHOME',
-                                                    'faq.which_goggles_work': 'XQ', 'shell.pill_ready': 'XREADY'}),
+                                                    'faq.which_goggles_work': 'XQ', 'shell.pill_ready': 'XREADY',
+                                                    'shell.could_not_start_error': 'XLOST',   # lost {error}
+                                                    'shell.could_not_stop_error': 'XSTOP {error}'}),
                                          encoding='utf-8')
     shell = (ui / 'shell.html').read_text(encoding='utf-8')
     assert '<script>\n(function(){' in shell
@@ -338,6 +350,7 @@ def test_window_language_fallback_and_switch(tmp_path):
     a, b = out['a'], out['b']
     assert (a['home'], a['faq'], a['pill'], a['lang']) == ('XHOME', 'XQ', 'XREADY', 'xx'), a
     assert (a['goggles'], a['close']) == ('Goggles', 'Close'), a           # missing in xx: English, not the key
+    assert (a['tLost'], a['tFits']) == ('Could not start: E1', 'XSTOP E2'), a   # R1-3: placeholders as English
     assert a['options'] == ['en:English', 'xx:Xxlang'] and a['pick'] == 'xx', a
     assert a['keysShown'] == [] and b['keysShown'] == [], out
     assert (b['home'], b['faq'], b['pill'], b['lang'], b['pick']) == ('Home', 'Which goggles work?', 'Ready', 'en', 'en'), b

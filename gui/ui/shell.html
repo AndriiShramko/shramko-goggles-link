@@ -279,9 +279,12 @@
   const I18N_ATTRS = ['title', 'placeholder', 'aria-label', 'alt'];
   const I18N_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
   const norm = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  // review 28 R1-3: a translated value is used only with exactly the English placeholders (else the English)
+  const holes = s => Array.from(new Set(String(s).match(/\{\w+\}/g) || [])).sort().join(',');
   ggl.t = function(key, vars){
     let s = I18N.cur[key];
-    if (typeof s !== 'string' || !s) s = I18N.en[key];
+    const en = I18N.en[key];
+    if (typeof s !== 'string' || !s || (typeof en === 'string' && holes(s) !== holes(en))) s = en;
     if (typeof s !== 'string') return '';
     return vars ? s.replace(/\{(\w+)\}/g, (m, k) => Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m) : s;
   };

@@ -29,6 +29,7 @@
             close: document.getElementById('build-close').getAttribute('title'), lang: document.documentElement.lang,
             options: Array.from(document.querySelectorAll('#lang-pick option')).map(o => o.value + ':' + o.textContent),
             pick: document.getElementById('lang-pick').value,
+            tLost: ggl.t('shell.could_not_start_error', {error: 'E1'}), tFits: ggl.t('shell.could_not_stop_error', {error: 'E2'}),
             keysShown: Object.keys(en).filter(k => body.indexOf(k) >= 0)};
   }
   window.addEventListener('load', () => setTimeout(async () => {
