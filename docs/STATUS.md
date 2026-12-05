@@ -17,7 +17,7 @@ Full list: [release notes](releases/1.6.1.md). Every screen has a Start/Stop bar
 
 TN000's sender fixes (PR #159): the graphics card temperature read outside the send loop, Intel QSV `low_power` on the copy paths, three follow-up fixes.
 
-**Not verified for 1.6.1:** other firmware than 01.00.1400, Goggles 2, AMD and Intel graphics, whether the Integra first-start fix holds (not proven yet).
+**Not verified for 1.6.1:** other firmware than 01.00.1400, Goggles 2, AMD and Intel graphics, whether the Integra first-start fix holds (not proven yet); 1.6.1 was checked live on Goggles 3 only, its Integra changes (warm-up, Quality on the bridge, fallback) were not run on a real Integra: reports welcome in Discussion #113.
 
 **Open on 1.6.0, checked against the open issues on 2026-12-05 and not fixed by 1.6.1:** a failed receiver setup or "cannot connect" on some Goggles 3 (#136, #128, #122, #87, #85, #79), the goggles not detected by DJI Assistant 2 after a session (#103), not smooth while the counter shows about 100 fps (#77), Liftoff/Uncrashed/TrypFPV on a GTX 1060 (#76), firmware 01.00.1600 reports (#131), macOS reports (#153, #154, #124, #127), and the download page not opening from the USA (#78). Causes are not established. Details in each issue.
 
