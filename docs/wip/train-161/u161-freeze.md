@@ -20,6 +20,16 @@ Lane of train 161. Base 512441f (head of PR #159). Evidence: `C:/dev/ggl-wt/revi
   alone: 41 passed with the fix and 41 passed on 512441f; with the new test and test_step_down first: 46
   passed. So the 13 are cross-file interference of that big combined run, not this change (base run of the
   same 85 files: see next line).
+  Base run, the same 85 files with eyepiece_pc.py of 512441f: 942 passed, 15 failed = the same 13 web360
+  tests + the 2 new tests.
+
+### Not verified
+
+- Live run on Goggles 3 (the lead's): with the fix, `late-dropped` stays flat during a dim and the resume after
+  a real screen change. The sender's resume after a step-down + dim is shown only with the fake encoder.
+- That the owner's screen really stayed below the change level for the 2 minutes of S3r (no camera or
+  screen capture of the monitor in S3r/S3m); inferred from the dim holding while thumbnails stayed fresh.
+- The console glue fix (launcher) is proposed, not made.
 
 ### Cause (A1)
 
@@ -53,3 +63,7 @@ Fix: `console_status` sets a flag; `say` writes `'\r' + ' ' * 118 + '\r'` (or `'
 The live tool should also match `dimming it` / `resuming it` anywhere in a line.
 
 ## Cost notes
+
+- 2026-12-05 u161 worker: most turns went to waiting for the 85-file test runs (5 min each, twice) and to
+  proving the "freeze" was the dim; cheaper: a lane-sized test list in agent-map (tests per area) instead of
+  every file importing eyepiece_pc, and a live tool that greps `paused idle` in the run log.
