@@ -118,6 +118,11 @@ class AdjacentIdr(unittest.TestCase):
             validate.validate_trace_default(stream(4, frame_bits=8, aud=False, gop=1), 4, True)
             validate.validate_trace(stream(4, gop=1), 4, True)
 
+    def test_late_adjacent_pair_reports_picture_indices(self):
+        for check in (validate.validate_trace_default, validate.validate_trace):
+            with self.subTest(path=check.__name__), self.assertRaisesRegex(SystemExit, r'pictures 2 and 3'):
+                run(check, stream(3, gop=2) + stream(1), 4)
+
 
 START = b'\0\0\0\1'
 AUD = START + b'\x09\xf0'
@@ -197,12 +202,22 @@ class SglfRecords(unittest.TestCase):
 class SglfCommandLine(unittest.TestCase):
     """Exercise --sglf through argument parsing, with the downstream checks stubbed."""
 
-    def run_sglf(self, data, frames):
+    def run_sglf(self, data, frames, *options):
         with TemporaryDirectory() as folder:
             path = Path(folder) / 'input.sglf'
             path.write_bytes(data)
-            with patch.object(sys, 'argv', ['validate.py', str(path), str(frames), '--sglf']):
+            with patch.object(sys, 'argv', ['validate.py', str(path), str(frames), '--sglf', *options]):
                 validate.main()
+
+    def test_adjacent_idr_opt_out_reaches_downstream(self):
+        data = sglf(KEY_AU, 1) + sglf(KEY_AU, 1)
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(validate, 'validate_stream') as downstream:
+            with self.assertRaisesRegex(SystemExit, r'two keyframes in a row'):
+                self.run_sglf(data, 2)
+            downstream.assert_not_called()
+            self.run_sglf(data, 2, '--allow-adjacent-idr')
+        downstream.assert_called_once()
+        self.assertTrue(downstream.call_args.args[0].allow_adjacent_idr)
 
     def test_record_count_mismatch_stops_before_stream_validation(self):
         data = sglf(KEY_AU, 1) + sglf(P_AU, 0)
