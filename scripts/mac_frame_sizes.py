@@ -1,7 +1,8 @@
 """macOS: which H.264 encoder settings keep every frame, keyframes included, under 56 000 bytes?
 
 The bridge's 56 KB frame cap (PR #134 review: on by default, also on macOS) only works when keyframes fit:
-with the cap on, an oversize keyframe is dropped and the picture resumes at the next keyframe that fits.
+with the cap on, main's bridge stops the stream cleanly at the first frame over 56 000 bytes (nothing over the
+cap is ever sent), so one oversize keyframe ends the session.
 Live on an Intel Mac, VideoToolbox keyframes were 105-333 KB. This script measures candidates offline, with
 no goggles and nothing sent anywhere:
 
