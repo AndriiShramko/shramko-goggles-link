@@ -44,6 +44,11 @@ NOTHING_RUNS = 'Nothing is running.'
 STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their own state by themselves within '
                   'about 20 s; switch them off and on if the picture stays.')
 ENDED_TEXT = 'The session ended.'
+# FA2-2a (G8 A2, lead 26): the program's exit never ends the process while a session thread still runs.
+CLOSING_TEXT = 'The program is closing: nothing new is started.'
+EXIT_WAIT_TEXT = ('Stopping: the goggles finish their current step safely, then the program closes. '
+                  'Keep the cable in.')
+EXIT_WAIT_SLICE_S = 0.5
 WAITING_TEXT = 'Waiting for the goggles...'
 PICTURE_TEXT = 'The goggles are showing your screen.'
 
@@ -270,6 +275,7 @@ class Session(js.Session):
         self._end = None              # (code, text) of the session thread
         self.last_options = []        # the options of the latest session (lane C records them in a report)
         self.stops = 0               # how many times the S1 sequence ran (tests; one per session)
+        self._closing = False         # FA2-2a: the program is ending; run_session starts nothing from here
 
     def emit(self, name, payload):
         """Push one gui/jsapi.EVENTS event to the window (the same `emit` lanes B and C get); never raises."""
@@ -302,6 +308,8 @@ class Session(js.Session):
         if any(o in ('--gui', '--cli') for o in opts):
             return js.fail('refused', '--gui and --cli are not session options: nothing was started')
         with self._lock:
+            if self._closing:
+                return js.fail('closing', CLOSING_TEXT)
             if self._thread is not None:
                 return js.fail('busy', STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT)
             events = Events(self, kind)
@@ -345,6 +353,31 @@ class Session(js.Session):
                 evt.result = result
                 evt.set()                      # under the lock: _ended sees this stop either running or given up
         return result
+
+    # -- the program's exit (FA2-2a) ---------------------------------------------------------------------------
+    def close_for_exit(self):
+        """The program is ending: from here run_session refuses. Under the session lock, so a start either made its
+        thread before this (and the exit's clean_stop sees it) or starts nothing."""
+        with self._lock:
+            self._closing = True
+
+    def wait_ended(self, slice_s=EXIT_WAIT_SLICE_S):
+        """Block until no session thread of this process is alive. Every exit calls it after clean_stop: a stop
+        that gave up (STOP_LATE: a launcher step, e.g. an adb call inside a deploy step, has not reached its own
+        safe point) is never followed by a process exit that kills that thread mid-step (rule 5: a killed run
+        leaves permissive, /vendor rw). No upper bound: the launcher's own steps end by their own time-outs; while
+        it waits the window shows 'stopping' with EXIT_WAIT_TEXT. Returns True when it had to wait."""
+        told = False
+        while True:
+            with self._lock:
+                th, kind = self._thread, self._kind
+            if th is None or not th.is_alive() or th is threading.current_thread():
+                return told
+            if not told:
+                told = True
+                self._emit('status', {'state': 'stopping', 'kind': kind, 'text': EXIT_WAIT_TEXT,
+                                      'step': EXIT_WAIT_TEXT})
+            th.join(slice_s)
 
     # -- internals ------------------------------------------------------------------------------------------
     def _call(self, fn, *a):

@@ -483,25 +483,45 @@ class Program:
 
     def _close_after_stop(self):
         try:
-            self.desktop.closing()
+            self._exit_stop('window', self.desktop.closing)
         finally:
             self.closed.set()
             self.quit()
+
+    def _exit_stop(self, reason, stop=None):
+        """FA2-2a (G8 A2, lead 26): every exit of the process. No new session starts from here, the one clean stop
+        runs, then the exit waits until the session thread ended: a stop that gave up while a launcher step was
+        still running (a start in progress: service mode, receiver install, the SELinux step, the watchdog start)
+        is never followed by an exit that kills that thread mid-step. The window shows 'stopping' meanwhile."""
+        close = getattr(self.session, 'close_for_exit', None)
+        if close is not None:
+            close()
+        try:
+            if stop is not None:
+                stop()
+            else:
+                self.session.clean_stop(reason)
+        finally:
+            wait = getattr(self.session, 'wait_ended', None)
+            if wait is not None:
+                wait()
 
     def on_gone(self, why):
         """Fallback: the page was closed (beacon) or stopped polling: the same as the window close."""
         self.on_closing()
 
     def on_signal(self, signum, _frame=None):
-        self.session.clean_stop('signal')
-        self.closed.set()
-        self.quit()
+        try:
+            self._exit_stop('signal')
+        finally:
+            self.closed.set()
+            self.quit()
 
     def on_exception(self):
-        self.session.clean_stop('exception')
+        self._exit_stop('exception')
 
     def at_exit(self):
-        self.session.clean_stop('exit')
+        self._exit_stop('exit')
 
     def quit(self):
         self.done.set()
