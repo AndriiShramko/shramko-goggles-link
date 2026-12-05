@@ -41,7 +41,19 @@ their tests. `gui/jsapi.py` contract: add the new method/event and say so in Sta
 Senders (`orchestrator/**`) only if §4 requires a range check there.
 
 ## Status
-- [x] B1  - [x] B1 fix r1 (review 29)  - [ ] B1 re-review  - [ ] B2  - [ ] B2 review + adversary  - [ ] live window check
+- [x] B1  - [x] B1 fix r1 (review 29)  - [x] B1 re-review (SHIP: `C:/dev/ggl-wt/review-29/quality/b1-r2.md`)
+  - [ ] B2  - [ ] B2 review + adversary  - [ ] live window check
+
+B2 progress (stage B2 worker):
+- [x] (1) round-2 guards copied: `tests/test_gui_u161_quality_r2.py` (names kept; ROOT = this checkout, `GGL_LANE`
+  still overrides): 11 passed.
+- [ ] (2) r2 minors 1 and 2  - [ ] (3) B2 manual settings
+- Finding for a later train (r2-m3, launcher-owned, older than this lane, not fixed here): a model-less Integra
+  (`e3t-...`) caught half-enumerated by the launcher's `pick_device` classifies as `(None, 'unknown')` -> path
+  `receiver`, so `main()` hands a pinned start's `--fps` to the 1.3.1 path (`_tie_to_bus_name` + the identity gate
+  refuse the Integra there). Fix in the launcher: `wait_for_device` keeps waiting while a model-less device's layout
+  is incomplete, or a bridge-only `--bridge-fps=`; also look at `_bind_allowed` allowing service-mode driver setup
+  on `unknown`. Details: b1-r2.md "r2-m3".
 
 B1 progress (worker 1 stopped at a clean point, ~45 replies):
 - [x] item 3: `gui/home.py` `BRIDGE_CHIPS` = latency (100 fps, 32), fps/Smooth (100, 24), quality/Sharpest (60, 24);
