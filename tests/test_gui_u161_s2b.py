@@ -8,7 +8,7 @@ import shramko_goggles_link as sl
 from gui import home, host, texts
 from gui import goggles as gg
 from test_gui_goggles import FakeSession, integra_nodes
-from test_gui_ui_rules import SCREENS, SHELL, STATES, UI, parse, scripts, shown_in
+from test_gui_ui_rules import SCREENS, SHELL, UI, parse, scripts, shown_in
 
 import device_profiles  # noqa: E402,I001
 import winpnp  # noqa: E402
