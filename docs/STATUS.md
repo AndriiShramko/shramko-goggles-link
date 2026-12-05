@@ -1,6 +1,6 @@
 # Status
 
-Updated with version 1.6.1 (once released). Version 1.6.0 (live check of the built installer 2026-12-05, see below) is the last one whose installer had the full live series on Goggles 3; a 1.6.1 candidate passed the checks of the program window on the same Goggles 3. Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated with version 1.6.2 (once released). Version 1.6.1 was checked live on our Goggles 3 only. Version 1.6.0 (live check of the built installer 2026-12-05, see below) is the last one whose installer had the full live series on Goggles 3; a 1.6.1 candidate passed the checks of the program window on the same Goggles 3. Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
@@ -10,6 +10,14 @@ Updated with version 1.6.1 (once released). Version 1.6.0 (live check of the bui
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
 **DJI Goggles Integra:** supported since 1.6.1. The built installer showed a picture at 54-77 fps on our own Integra (1.6.0, 2026-12-04/05); no head tracking; open More > DJI Virtual Flight on the goggles first. **Goggles 2:** experimental (the window starts it only from the Goggles screen after a risk box; we have not checked it ourselves). **N3:** not supported, nothing is opened on it; Mac, Linux, N3 and Goggles 2 are being built by the community and become official after a check.
+
+## What 1.6.2 changes
+
+Full list: [release notes](releases/1.6.2.md). **Goggles 3 receiver:** a double free in the receiver's video handler is fixed (TN000, PR #174); it could stop the picture when the receiver cannot open its frame buffer. The program replaces the receiver on the goggles at the next Start. We could not reproduce the fault on goggles. **New, off by default:** Quality screen option "Switch to 1920x1080 while streaming" for Goggles 3 when the PC screen is larger than 1920x1080 or not 16:9 (the screen goes black for a moment at Start and Stop, windows may move, the monitor's mode comes back at Stop; `--match-display`; not for Integra or Goggles 2). One measurement on one PC: 39.4 ms of CPU time per picture to shrink 4K against 1.45 ms from a 1080 source; that is CPU time, not delay. **Turkish** in the language picker (kutsaltotem, PR #180). Integra is unchanged and still not run on a real Integra.
+
+<!-- G8: live check of 1.6.2 on Goggles 3: upgrade from the 1.6.1 receiver, a 5-minute stream with a real simulator, path from zero after a power cycle -->
+
+**Not verified for 1.6.2:** other firmware than 01.00.1400, Goggles 2, AMD and Intel graphics, the 1920x1080 option on other PCs, the receiver fix where the fault itself happens, Integra changes of 1.6.1 on a real Integra (Discussion #113).
 
 ## What 1.6.1 changes
 
