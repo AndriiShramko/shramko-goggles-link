@@ -1,0 +1,85 @@
+--- a/dispout.c
++++ b/dispout.c
+@@ -24,6 +24,8 @@
+ #include <time.h>
+ #include "bridge.h"
+ 
++static void *g_hal;
++
+ #define PLANE_VIDEO0 4
+ #define ACQUIRE_MODE 6            /* what test_disp passes for an explicit plane id */
+ #define MAX_VOP 2
+@@ -95,6 +97,7 @@
+ static int load(void) {
+     void *h = dlopen("libduml_hal.so", RTLD_NOW | RTLD_GLOBAL);
+     if (!h) { vlog("dispout: dlopen: %s", dlerror()); return -1; }
++    g_hal = h;
+ #define L(f, n) do { *(void **)&D.f = dlsym(h, n); if (!D.f) { vlog("dispout: missing %s", n); return -1; } } while (0)
+     L(device_open, "duss_hal_device_open");
+     L(display_open, "duss_hal_display_open");
+@@ -109,6 +112,9 @@
+     return 0;
+ }
+ 
++/* genlock (display sync): panel timing follows the PC's frame rate, see genlock.inc */
++#include "genlock.inc"
++
+ /* The display drops frames when they arrive faster than it scans out (queue
+  * of 6; e.g. 100 fps into the 100 Hz panel with jitter) and does NOT return
+  * dropped frames through the frame-cycle callback. Each drop then leaks one
+@@ -124,13 +130,16 @@
+     o->popped++;
+     int me = -1;
+     for (int i = 0; i < 32; i++) if (o->held[i].fb == fb) { me = i; break; }
+-    if (me >= 0 && o->metrics) {
++    if (me >= 0 && (o->metrics || G.on)) {
+         /* frame `me` leaves the screen at the refresh that latches the next one */
+         uint64_t t = now_us();
+         uint32_t nseq = o->held[me].seq + 1;
+         for (int i = 0; i < 32; i++)
+-            if (o->held[i].fb && o->held[i].seq == nseq && o->m_nlat < 512) {
+-                o->m_lat[o->m_nlat++] = (uint32_t)(t - o->held[i].t_push); break;
++            if (o->held[i].fb && o->held[i].seq == nseq) {
++                uint32_t lat = (uint32_t)(t - o->held[i].t_push);
++                if (o->metrics && o->m_nlat < 512) o->m_lat[o->m_nlat++] = lat;
++                if (o->nvop == 1) gl_sample(t, lat);
++                break;
+             }
+         if (o->m_last_pop && o->m_niv < 512) o->m_iv[o->m_niv++] = (uint32_t)(t - o->m_last_pop);
+         o->m_last_pop = t;
+@@ -214,6 +223,7 @@
+         }
+         o->disp[o->nvop] = disp;
+         o->plane[o->nvop] = plane;
++        if (vop == 0 && o->nvop == 0) gl_init(g_hal, disp);
+         o->nvop++;
+         vlog("dispout: vop %d plane %d acquired", vop, plane);
+     }
+@@ -225,9 +235,10 @@
+ int dispout_push(dispout_t *o, void *fb) {
+     pthread_mutex_lock(&o->mu);
+     int slot = -1;
++    uint64_t t_push = now_us();
+     for (int i = 0; i < 32; i++) if (!o->held[i].fb) { slot = i; break; }
+     if (slot >= 0) { o->held[slot].fb = fb; o->held[slot].refs = o->nvop; o->held[slot].seq = o->pushed;
+-                     o->held[slot].t_push = now_us(); }
++                     o->held[slot].t_push = t_push; }
+     pthread_mutex_unlock(&o->mu);
+     if (slot < 0) { o->errors++; return -1; }
+     /* display timestamp (duss_frame_buffer +0x30, µs). The decoder copies the
+@@ -258,6 +269,7 @@
+     }
+     o->pushed++;
+     if (o->pushed == 1) vlog("dispout: first frame pushed to %d VOP(s)", ok);
++    if (o->nvop == 1) gl_apply(t_push);       /* genlock: timing change timed to this push */
+     if (o->metrics) metrics_report(o);
+     if (o->pushed % 600 == 0)
+         vlog("dispout: pushed %u, returned %u, reclaimed (display drops) %u, errors %u",
+@@ -267,6 +279,7 @@
+ 
+ /* Turn qsync off again (exit and crash handler; idempotent). */
+ void dispout_qsync_off(void) {
++    dispout_timing_restore();
+     void *d = g_qsync_disp;
+     if (!d || !D.qsync_set) return;
+     g_qsync_disp = NULL;

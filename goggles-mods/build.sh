@@ -16,6 +16,16 @@ mkdir -p "$OUT"
 MOD_CFLAGS="-shared -fPIC -O2 -fno-builtin -nostdlib -I$SRC/include -I$SRC/mods"
 BR="$SRC/mods/eyepiece/bridge"
 
+# Display sync (genlock): the pinned bridge sources are copied to a build dir and patched there;
+# $SRC itself is never changed. See genlock/genlock.inc.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BUILD="${BUILD:-${TMPDIR:-/tmp}/eyepiece-bridge-genlock}"
+rm -rf "$BUILD" && mkdir -p "$BUILD"
+cp "$BR"/*.c "$BR"/*.h "$BUILD"/
+cp "$HERE/genlock/genlock.inc" "$BUILD"/
+patch -s -p1 -d "$BUILD" < "$HERE/genlock/dispout.patch"
+BR="$BUILD"
+
 echo "== loader =="
 "$CLANG" $MOD_CFLAGS -Wl,-soname,natartos_loader.so -o "$OUT/natartos_loader.so" "$SRC/src/natartos_loader.c"
 
