@@ -3,7 +3,7 @@ no goggles, no launcher. Run: venv313 python -X utf8 -m pytest -q <this file>  (
 import os
 import sys
 
-WT = os.environ.get('GGL_WT', 'C:/dev/ggl-wt/t3-a')
+WT = os.environ.get('GGL_WT', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 for _p in (os.path.join(WT, 'eyepiece-pc'), os.path.join(WT, 'tests')):
     if _p not in sys.path:
         sys.path.insert(0, _p)

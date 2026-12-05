@@ -27,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = '1.6.1'
+__version__ = '1.6.2'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -170,9 +170,11 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--goggles-buttons',             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
          '--experimental-bridge',         # t4-a: Goggles 2 / Integra path (orchestrator/bridge_goggles2.py), off by default
          '--list-monitors', '--tune-full', '--tuning-json',   # T2 contract 9: passed on to the sender as they are
+         '--match-display',               # train 1.6.2 (u162-res): the captured monitor runs 1920x1080 while streaming
          '--gui', '--cli'}                # train GUI: no options or --gui = the window (Windows), --cli = the console
 GUI_FLAG, CLI_FLAG = '--gui', '--cli'
 BUTTONS_FLAG = '--goggles-buttons'
+MATCH_DISPLAY_FLAG = '--match-display'   # = eyepiece_pc's flag; off by default; with --web360 the 360 rules win
 BRIDGE_FLAG = '--experimental-bridge'    # = device_profiles.BRIDGE_FLAG
 TUNING_FLAGS = ('--list-monitors', '--tune-full', '--tuning-json')
 REPORT_FLAGS = ('--list-monitors', '--tuning-json')     # answer and exit: no goggles, no guard, no admin, no adb
@@ -338,7 +340,7 @@ def stream_options(argv):
                 raise SystemExit(f'{name} is given twice: nothing was started')
             seen.add(name)
             out.append(a)
-        elif a in TUNING_FLAGS:
+        elif a in TUNING_FLAGS or a == MATCH_DISPLAY_FLAG:
             out.append(a)
         k += 1
     # web360 (chat 21): the 360 site's options reach the sender only together with --web360
@@ -532,6 +534,8 @@ def usage():
             '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
             '  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
             '                            more is faster on a weak PC but may break the picture\n'
+            '  --match-display           the streamed monitor runs 1920x1080 while streaming (the goggles size),\n'
+            '                            your mode comes back at the end; off by default\n'
             '  --no-update-check         do not look for a newer version on GitHub\n'
             '  --goggles-buttons         experimental: during the picture the receiver on the goggles\n'
             '                            takes their buttons, Back on the goggles stops the picture\n'

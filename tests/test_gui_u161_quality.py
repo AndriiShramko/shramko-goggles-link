@@ -93,7 +93,7 @@ def test_chip_is_saved_in_the_window_block_and_read_back(program_settings_file):
     assert api.get_settings()['settings']['preset'] == ''
     api.set_settings({'language': 'en'})
     r = api.set_settings({'preset': 'quality'})
-    assert r['ok'] and r['settings'] == {'language': 'en', 'preset': 'quality'}, r
+    assert r['ok'] and r['settings'] == {'language': 'en', 'preset': 'quality', 'match_display': False}, r
     saved = json.loads(program_settings_file.read_text(encoding='utf-8'))
     assert saved['window'] == {'language': 'en', 'preset': 'quality'}
     assert (saved.get('options') or {}).get('preset') is None   # the autotune's own block is not touched

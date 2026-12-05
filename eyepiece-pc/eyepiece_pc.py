@@ -281,6 +281,7 @@ OWNER_SCALE = {
 GPU_NATIVE = ('h264_nvenc',)
 NATIVE_GPU_CHAIN = True     # internal switch: False = the no-resize chain is never probed (scale/copy as before)
 _WEB360_RUN = [False]       # set by run(): this program streams a --web360 session
+_MATCH_RUN = [False]        # set by run(): `--match-display` and the captured monitor is 1920x1080 for this run
 _NATIVE_OK = {}             # (encoder, display) -> True when the no-resize probe opened on that display
 
 
@@ -295,8 +296,9 @@ D3D11_SCALE_ENCODERS = ('h264_nvenc', 'h264_amf')
 
 
 def native_chain_on():
-    """The one predicate for the no-resize chain: the switch is on AND this run is a --web360 session."""
-    return bool(NATIVE_GPU_CHAIN and _WEB360_RUN[0])
+    """The one predicate for the no-resize chain: the switch is on AND this run is a --web360 session or a
+    `--match-display` run whose captured monitor is at 1920x1080 (train 1.6.2)."""
+    return bool(NATIVE_GPU_CHAIN and (_WEB360_RUN[0] or _MATCH_RUN[0]))
 
 
 def d3d11_scale_on():
@@ -2727,6 +2729,38 @@ def web360_display_switch(args, log=print):
     return hold.apply('auto')
 
 
+def match_display_switch(args, log=print):
+    """Train 1.6.2 `--match-display` (not with --web360: the 360 rules win): the captured monitor goes to 1920x1080
+    for the session through the 360 mode's DisplayHold. True = switched now (the caller reads the monitor list
+    again). `args.match_display_ok` = the monitor is at 1920x1080 for this run (switched, or already there)."""
+    if not getattr(args, 'match_display', False) or getattr(args, 'web360', None):
+        return False
+    hold = getattr(args, 'web360_display_hold', None)
+    if hold is not None:
+        args.match_display_ok = bool(hold.active)       # a reconnect of the launcher: held already
+        return False
+    args.match_display_ok = False
+    name = getattr(getattr(args, 'display', None), 'name', '')
+    if not name:
+        log('display: this monitor cannot be switched here; the mode stays.')
+        return False
+    try:
+        backend = _display_backend()
+        if backend is None:
+            return False
+        from web360.display import DisplayHold, TARGET
+        hold = DisplayHold(name, backend, say=log, path=DISPLAY_STATE_PATH,
+                           kernel32=getattr(args, 'display_kernel32', None))
+        args.web360_display_hold = hold
+        switched = hold.apply('match')
+        cur = backend.current(name)
+        args.match_display_ok = bool(cur is not None and (cur.width, cur.height) == TARGET)
+        return switched
+    except Exception as e:  # noqa: BLE001 - the picture goes on in the current mode
+        log('display: the monitor mode stays (%s).' % e)
+        return False
+
+
 def run(args, log=print):
     """Keep the picture in the goggles: pick a working pipeline, restart it when capture stops.
 
@@ -2791,6 +2825,11 @@ def _run(args, log=print):
     if web360_display_switch(args, log):
         analysis = _analysis(log)
         args.display = resolve_monitor(args, log, analysis=analysis)
+    # train 1.6.2: `--match-display` switches the captured monitor to 1920x1080 here, before the probes read it
+    if match_display_switch(args, log):
+        analysis = _analysis(log)
+        args.display = resolve_monitor(args, log, analysis=analysis)
+    _MATCH_RUN[0] = bool(getattr(args, 'match_display_ok', False))
     # web360: the browser window goes on the streamed monitor
     if getattr(args, 'web360', None):
         args.web360_monitor = web360_monitor_rect(args, analysis)
@@ -3091,6 +3130,10 @@ def parse_args(argv=None):
     p.add_argument('--web360-predict-ms', type=_web360_predict_ms, default=None, dest='web360_predict_ms',
                    metavar='auto|MS', help='360 site: send the head pose this far ahead of the delay, auto (default) '
                    '= the measured delay, 0 = the raw pose, at most 80; P in the browser switches it off and on')
+    p.add_argument('--match-display', action='store_true', dest='match_display',
+                   help='the streamed monitor runs 1920x1080 (the goggles size) at its best refresh of 60 Hz or '
+                        'more while streaming, so the PC does not shrink the picture; your mode comes back at the '
+                        'end (off by default; with --web360 the 360 rules apply)')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     p.add_argument('--log-frames', action='store_true',

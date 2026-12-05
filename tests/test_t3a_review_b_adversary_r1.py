@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-ROOT = os.environ.get('GGL_WT', 'C:/dev/ggl-wt/t3-a')
+ROOT = os.environ.get('GGL_WT', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 for sub in ('eyepiece-pc', 'orchestrator'):
     p = os.path.join(ROOT, sub)
     if p not in sys.path:

@@ -21,6 +21,9 @@ software. Authorship and licenses are preserved. Pinned commits are in THIRD_PAR
 
 - Eyepiece (natartos PR #5) — Copyright (c) zuim — GNU AGPL-3.0
   Role: DJI Goggles 3 — the in-goggles receiver and the Eyepiece (EP) protocol.
+  The shipped receiver is natartos PR #5 @ f51ba1d plus the patches in
+  goggles-mods/patches/natartos-f51ba1d-fixes/ (double-free fix in the EP_VIDEO handler: TN000).
+  AGPL-3.0 corresponding source: the pinned commit plus these patches.
 
 - dji-goggles3-pc-display — Copyright (c) suhocki — MIT License
   https://github.com/suhocki/dji-goggles3-pc-display

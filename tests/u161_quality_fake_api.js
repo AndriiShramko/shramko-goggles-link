@@ -23,12 +23,14 @@
     home: {status: () => ok({state: 'ready', kind: null, text: 'Ready.'}), stats: () => ok({stats: {}}),
            environment: () => ok({text: ''}), monitors: () => ok({monitors: []}), about: () => ok({version: '1.6.1'}),
            // the saved chip: at once, or 1.5 s late ('early': the person clicks before the answer)
-           get_settings: () => { const r = ok({settings: {language: 'en', preset: saved}, language: 'en', languages: []});
+           get_settings: () => { const r = ok({settings: {language: 'en', preset: saved, match_display: scen === 'matchon'}, language: 'en', languages: []});
                                  return scen === 'early' ? later(1500, null).then(() => r) : r; },
            // savefail: the settings file cannot be written (review 29 m2); manualfail: home.py refuses a value
            set_settings: v => { calls.push(['set_settings', v]);
                                 if (scen === 'savefail') return Promise.resolve({ok: false, error: {code: 'not_saved',
                                   text: 'The quality choice could not be saved: the file is locked'}});
+                                if (scen === 'matchfail' && v && 'match_display' in v) return Promise.resolve({ok: false,
+                                  error: {code: 'not_saved', text: 'The choice could not be saved: the file is locked'}});
                                 if (v && 'manual' in v) {
                                   if (scen === 'manualfail') return Promise.resolve({ok: false, error: {code: 'invalid',
                                     text: 'This value is not one the window offers: 70.'}});
@@ -74,6 +76,10 @@
     out.sets = shown('home-sets') === null ? null : Array.from($('home-sets-list').children).map(e => e.textContent);
     out.sets_change = shown('home-sets-change');
     out.save_err = shown('pic-save-err');
+    // u162-res: the 1920x1080 line and toggle
+    out.match_line = shown('pic-match-line') === null || $('pic-match').hidden ? null : $('pic-match-line').textContent;
+    out.match_on = $('pic-match-on') ? $('pic-match-on').checked : null;
+    out.match_err = shown('pic-match-err');
     // B2 and r2-m2
     out.noname = shown('pic-plan-noname');
     out.plan_manual = shown('pic-plan-manual');
@@ -126,6 +132,12 @@
     end = T0 + 1000;
   } else if (scen === 'early') {
     setTimeout(() => chip('latency').click(), 600);          // before get_settings answers (1.5 s)
+    end = T0 + 1000;
+  } else if (scen === 'matchclick' || scen === 'matchfail') {
+    setTimeout(() => { window.ggl.go('picture'); $('pic-match-on').click(); }, T0);
+    end = T0 + 1000;
+  } else if (scen === 'matchon') {
+    setTimeout(() => window.ggl.go('picture'), T0);
     end = T0 + 1000;
   } else if (scen === 'restore') {
     setTimeout(() => $('home-start').click(), T0);           // the restored chip reaches Start
