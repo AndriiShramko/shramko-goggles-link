@@ -233,8 +233,20 @@ so the zip had no `_CodeSignature/CodeResources`; CI verified only the main prog
   tests/test_mac_debug_usb_adv.py` 55 passed; ruff clean. NEG OK twice (codesign_tree + workflow vs `ab43b86`; workflow
   alone, `-k workflow`). Main's `tests/test_mac_debug_usb*.py` failed alone after 740c3b6 (17 failed: the fake `usb`
   had no `usb.backend.libusb1`); test-only fix `fake_libusb1_backend` in the fakes, mac code untouched.
-- [ ] D-d push `m-a-build-ci`, `macos.yml` run green (both arches)
-- [ ] D-e artifact name, size, SHA-256, step tails
+- [x] D-d pushed `f924a55`; `macos.yml` run https://github.com/AndriiShramko/shramko-goggles-link/actions/runs/47536740467
+  success, both jobs (arm64 `macos-15`, x86_64 `macos-15-intel`), first try.
+- [x] D-e both arches: raw PyInstaller output verify exit 1 (`_internal/Python.framework` and `Versions/3.13`: "code has
+  no resources but signature indicates they must be present", the #153 message); sign 51 items inside-out; verify of
+  the unzipped package 52 checked, 0 failed, `Versions/3.13/_CodeSignature/CodeResources` present; NEG step "NEG OK:
+  1 framework seal(s) removed; the verify failed (exit 1)" ("invalid resource directory"); `--version` = `Shramko
+  Goggles Link macOS 1.6.0 (core 1.6.0, f924a55)`; `--selfcheck` exit 3 (ffmpeg 9.1, adb 1.0.41, 7 receiver files
+  match, libusb loads); mac unit tests 55 passed; videotoolbox self-test passed on arm64, not available on x86_64.
+  Zips (CI's `shasum`): `ShramkoGogglesLink-macOS-1.6.0-arm64.zip` 42473817 bytes
+  `b88aff027efaa7a0db7634d4c204f7c31ba3cdc0c58e95a3e1b4948ed04ade2b`; `ShramkoGogglesLink-macOS-1.6.0-x86_64.zip`
+  47980123 bytes `7de336620485afe26b9d079097795e2aeaae2bedae109511ddb6dd1669bb7e3d`. Artifacts 30 days.
+  Not verified: Gatekeeper first open of the quarantined download on a real Mac and the goggles run (testers);
+  the download page keeps the `xattr` workaround until a tester confirms. Nothing posted to #153 / Discussion #10.
 
 ## Cost notes
 - 2026-12-04 lead 22 stage A+C: most turns went to locating pinnable macOS ffmpeg/adb builds and their SHA-256 (3 calls); a prepared deps list (URL + SHA) in the brief would save them. Stage A guard check was cheap via docs/agent-map.md entries.
+- 2026-12-05 lead 29 stage D: most turns went to main's `tests/test_mac_debug_usb*.py` failing alone after the merge (fake `usb` without `usb.backend`, 3 bisect calls) and to a YAML step name cut at ` #153` (a plain-scalar comment); running the CI's own test file list right after a merge and never putting ` #` in a step name would save them.
