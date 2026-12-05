@@ -13,7 +13,7 @@ Check state first: `bash C:/dev/ggl-wt/lead-tools/lead_start.sh` (pulls program 
 - train-161 = main (devilcg etc.) + plans + u161-ux S1 (merged `e9447d5`).
 
 ## Running when lead 27 stopped (agents of lead 27's chat; they write files, nobody needs to wake them)
-- `u161-ux` S2 (worktree `C:/dev/ggl-wt/u161-ux`): bar Start/Stop + Report + Build it with us on every screen, Quality,
+- `u161-ux` S2 — DONE 05.12 ~16:30 (5 commits b6a67a8..8aa890c, all 10 items; tests 17+10+4 new, NEG; GUI 522 passed; G1 G2 G5 G6 LINKS pass, G3 not re-run after the last 2 small edits, G4 not run; 25 screenshots `U:/Temp/goggles-video/ux-s2/shots/`; one line added to `packaging/ShramkoGogglesLink-Setup.spec` (`gui.texts` hidden import); requests (a) 'not answering' → `texts.SWITCH_ON_HINT` step and (b) `code: goggles2_needs_consent` on the refusal → for u161-f1 in `gui/stream.py`). NEXT: review + goggles adversary on `train-161...u161-ux` (S2 is large: review and adversary as two agents), fixes, merge; then f1 does requests (a)(b). Was: (worktree `C:/dev/ggl-wt/u161-ux`): bar Start/Stop + Report + Build it with us on every screen, Quality,
   visible-disabled settings, texts, before-Start steps, feedback model, Goggles 2 refusal handling, screenshots
   (`U:/Temp/goggles-video/ux-s2/`). Spec: `review-27/ux/brief-s2.md` + `review-27/ux/s2-additions.md` (items 6-10).
   It may stop at ~45 replies with an exact Status of what is left: then start the next S2 agent with the same brief.
