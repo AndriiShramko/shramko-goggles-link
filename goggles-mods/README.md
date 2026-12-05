@@ -18,3 +18,6 @@ bash build.sh
 
 ## Установка
 Делает `../orchestrator/deploy_goggles3.py` (SELinux permissive, /vendor rw, push, инъекция, запуск моста, forward).
+
+## Экспериментальная сборка с низкой задержкой
+`bash build-lowlat.sh` собирает приёмник из тех же исходников с патчами из `patches/natartos-f51ba1d/` в `dist-lowlat/`; `dist/` не меняется. Что делают патчи, безопасность и порядок проверки на очках: [patches/natartos-f51ba1d/README.md](patches/natartos-f51ba1d/README.md) (English). Симулятор очков для проверки без очков: [sim/README.md](sim/README.md).

@@ -13,6 +13,9 @@ installer-out/
 _upstream/
 platform-tools/
 macos-native/sgl-capture
+windows-native/sgl-capture-win.exe
+goggles-mods/dist-lowlat/
+goggles-mods/sim/out/
 *.h264
 *.mp4
 

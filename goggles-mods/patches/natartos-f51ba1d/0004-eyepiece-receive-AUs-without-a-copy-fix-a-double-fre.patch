@@ -1,0 +1,169 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TNO <95405751+TN000@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:12:18 +0100
+Subject: [PATCH 4/5] eyepiece: receive AUs without a copy, fix a double free,
+ -R nice
+
+- EP_VIDEO: the fixed ep_video_t part is read onto the stack and the access
+  unit straight into its own buffer; the memmove of every AU (30-100 KB)
+  on the receive thread is gone.
+- Fix a double free: an EP_VIDEO message with -V (head tracking only) or
+  one too short to hold an AU was freed in the handler and again after
+  the switch.
+- -R N: nice -N (N = 1..10) for the receive, decode and -W display
+  threads. Normal scheduler class only, and capped at nice -10 (CFS weight
+  9548 against 1024 at nice 0), so a busy frame thread cannot starve DJI's
+  own services; off by default.
+
+Signed-off-by: TNO <95405751+TN000@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mods/eyepiece/README.md                |  1 +
+ mods/eyepiece/bridge/bridge.h          |  1 +
+ mods/eyepiece/bridge/dispout.c         |  1 +
+ mods/eyepiece/bridge/eyepiece_bridge.c | 42 +++++++++++++++++++++-----
+ 4 files changed, 37 insertions(+), 8 deletions(-)
+
+diff --git a/mods/eyepiece/README.md b/mods/eyepiece/README.md
+index 63101d0..01f371b 100644
+--- a/mods/eyepiece/README.md
++++ b/mods/eyepiece/README.md
+@@ -108,6 +108,7 @@ Protocol version 1.
+ -M           log display timing every 3 s
+ -W MARGIN    newest frame wins at the display, held until MARGIN µs before the next refresh
+ -P N         pacing: the hardware decoder works on at most N AUs at once (default 1)
++-R N         nice -N (1..10) for the receive, decode and display threads (normal scheduler class; default off)
+ -Q VFP       experimental: display qsync (variable refresh)
+ -L R,F,V     hw: decoder start-config knobs
+ -N           null decoder (protocol/latency test)
+diff --git a/mods/eyepiece/bridge/bridge.h b/mods/eyepiece/bridge/bridge.h
+index 6c092ee..197e8b1 100644
+--- a/mods/eyepiece/bridge/bridge.h
++++ b/mods/eyepiece/bridge/bridge.h
+@@ -9,6 +9,7 @@ uint64_t now_us(void);
+ /* $EYEPIECE_TMP/<name>, default /data/local/tmp/<name> (host tests set EYEPIECE_TMP) */
+ const char *tmp_path(const char *name);
+ void vlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++void ep_thread_boost(const char *who);   /* -R: lower nice for a frame-path thread */
+ 
+ /* fbout.c — natartos fb_shared producer */
+ typedef struct {
+diff --git a/mods/eyepiece/bridge/dispout.c b/mods/eyepiece/bridge/dispout.c
+index 1d0cdcd..e991ad0 100644
+--- a/mods/eyepiece/bridge/dispout.c
++++ b/mods/eyepiece/bridge/dispout.c
+@@ -314,6 +314,7 @@ static int push_now(dispout_t *o, void *fb);
+ 
+ static void *newest_thread(void *arg) {
+     dispout_t *o = arg;
++    ep_thread_boost("display");
+     pthread_mutex_lock(&o->mu);
+     while (!o->stop) {
+         uint64_t now = now_us(), wake = 0;
+diff --git a/mods/eyepiece/bridge/eyepiece_bridge.c b/mods/eyepiece/bridge/eyepiece_bridge.c
+index db1884d..72ef64c 100644
+--- a/mods/eyepiece/bridge/eyepiece_bridge.c
++++ b/mods/eyepiece/bridge/eyepiece_bridge.c
+@@ -25,6 +25,7 @@
+ #include <string.h>
+ #include <sys/file.h>
+ #include <sys/ioctl.h>
++#include <sys/resource.h>
+ #include <sys/socket.h>
+ #include <time.h>
+ #include <unistd.h>
+@@ -46,6 +47,7 @@ static hwdec_tune_t opt_hw_tune = { 1, 0, 0, 0, 0, 0 };           /* -L, -O, -W
+ static int opt_gui_transparent = 1;                               /* -T clears it */
+ static int g_latch_on;               /* EP_OP_LATCH: the PC wants EP_LATCH reports (atomic) */
+ static int opt_inflight = 1;         /* -P: AUs in the hw decoder at once while pacing */
++static int opt_nice = 0;             /* -R: nice -N for the receive/decode/display threads */
+ static const char *opt_log = NULL;   /* default: tmp_path("eyepiece.log") */
+ 
+ /* ---- logging / time ------------------------------------------------------ */
+@@ -403,6 +405,7 @@ static void hw_frame(void *user, const yuv_img_t *img, uint64_t pts) {
+ 
+ static void *decode_thread(void *arg) {
+     (void)arg;
++    ep_thread_boost("decode");
+     swdec_t *dec[2] = { NULL, NULL };
+     int failed[2] = { 0, 0 };
+     hwdec_t *hw = NULL;
+@@ -583,8 +586,19 @@ static void show_video(void) {
+     }
+ }
+ 
++/* -R: a lower nice value for the threads on the frame path. CFS only (no
++ * real-time class), and at most nice -10 (CFS weight 9548 against 1024 at
++ * nice 0), so a busy frame thread cannot starve DJI's own services; 0
++ * (default) leaves the scheduler alone.                                    */
++void ep_thread_boost(const char *who) {
++    if (!opt_nice) return;
++    if (setpriority(PRIO_PROCESS, (id_t)gettid(), -opt_nice) != 0)
++        vlog("%s: nice -%d failed (%s)", who, opt_nice, strerror(errno));
++}
++
+ static void serve_client(int fd) {
+     int one = 1;
++    ep_thread_boost("receive");
+     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+     pthread_mutex_lock(&g_tx_mu);
+     g_cfd = fd;
+@@ -611,16 +625,22 @@ static void serve_client(int fd) {
+             vlog("protocol error (type 0x%02x len %u) → dropping client", h.type, h.len);
+             break;
+         }
+-        uint8_t *p = malloc(h.len ? h.len : 1);
++        /* EP_VIDEO: the fixed part goes on the stack and the AU straight into
++         * its own buffer, so nothing is copied after recv()                  */
++        ep_video_t v;
++        uint32_t plen = h.len;
++        int is_au = h.type == EP_VIDEO && h.len > sizeof(v);
++        if (is_au) {
++            if (read_all(fd, &v, sizeof(v)) < 0) break;
++            plen = h.len - (uint32_t)sizeof(v);
++        }
++        uint8_t *p = malloc(plen ? plen : 1);
+         if (!p) break;
+-        if (h.len && read_all(fd, p, h.len) < 0) { free(p); break; }
++        if (plen && read_all(fd, p, plen) < 0) { free(p); break; }
+         switch (h.type) {
+         case EP_VIDEO: {
+-            if (h.len <= sizeof(ep_video_t) || !opt_video) { free(p); break; }
+-            ep_video_t v;
+-            memcpy(&v, p, sizeof(v));
+-            uint32_t n = h.len - (uint32_t)sizeof(v);
+-            memmove(p, p + sizeof(v), n);
++            if (!is_au || !opt_video) break;      /* freed below (was a double free) */
++            uint32_t n = plen;
+             uint8_t key = (uint8_t)(h.flags & EP_FLAG_KEY);
+             uint8_t ref = (uint8_t)(key || v.codec != EP_CODEC_H264 || !ep_h264_disposable(p, n));
+             au_t a = { p, n, v.pts_us, now_us(), v.codec, key, ref, 1 };
+@@ -743,6 +763,8 @@ static void usage(const char *a0) {
+         "              0 = no prediction: push when the display took the previous frame (a frame\n"
+         "              then waits one refresh more when the PC sends at the panel rate).\n"
+         "              Single VOP only. Tune MARGIN with the EP_LATCH push->latch numbers\n"
++        "  -R N        nice -N (1..10) for the receive, decode and -W display threads\n"
++        "              (normal scheduler class, capped at -10; default off)\n"
+         "  -Q VFP      EXPERIMENTAL: display qsync (variable refresh), max front porch VFP lines\n"
+         "  -T          with -O plane: keep the GUI visible over the video (default: GUI made\n"
+         "              transparent through the overlay)\n"
+@@ -787,7 +809,7 @@ static int take_over(void) {
+ 
+ int main(int argc, char **argv) {
+     int o;
+-    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:W:P:l:Zh")) != -1) {
++    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:W:P:R:l:Zh")) != -1) {
+         switch (o) {
+         case 'p': opt_port = atoi(optarg); break;
+         case 'A': opt_any_addr = 1; break;
+@@ -812,6 +834,10 @@ int main(int argc, char **argv) {
+             break;
+         case 'T': opt_gui_transparent = 0; break;
+         case 'M': setenv("EYEPIECE_METRICS", "1", 1); break;   /* display timing metrics */
++        case 'R':                                               /* nice for the frame path */
++            opt_nice = atoi(optarg);
++            if (opt_nice < 1 || opt_nice > 10) { usage(argv[0]); return 2; }   /* see ep_thread_boost */
++            break;
+         case 'P':                                               /* pacing: AUs in the decoder */
+             opt_inflight = atoi(optarg);
+             if (opt_inflight < 1 || opt_inflight > 8) { usage(argv[0]); return 2; }
