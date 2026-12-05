@@ -36,6 +36,7 @@ LINKS = {                             # fixed GitHub links of the Join block and
     'contributing': REPO + '/blob/main/CONTRIBUTING.md',
     'good_first': REPO + '/issues?q=is%3Aopen+label%3A%22level%3A+20%24-chat%22',
     'discussions': REPO + '/discussions',
+    'author_linkedin': 'https://www.linkedin.com/in/andrii-shramko/',
 }
 KNOWN_REVIEW_HOSTS = ('dev.to', 'facebook.com', 'flyreelstudio.eu', 'habr.com', 'instagram.com', 'linkedin.com',
                       'medium.com', 'news.ycombinator.com', 'reddit.com', 'tiktok.com', 'vimeo.com', 'x.com',

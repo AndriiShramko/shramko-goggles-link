@@ -485,3 +485,16 @@ def test_a_person_with_only_a_sent_link_in_an_old_feed_is_not_listed():
     author, board, everyone, join = cm.view(cm.validate(data([person('alice'), old])))
     assert [e['login'] for e in everyone] == ['alice']
     assert 'bob' not in [b['login'] for b in board]
+
+
+def test_the_forgotten_someone_note_with_contact_links(tmp_path):
+    root = parse(PAGE)
+    text = ' '.join(n.text() for n in root.iter() if n.attrs.get('id') == 'c-forgot')
+    assert 'Did I forget someone?' in text and 'sorry in advance' in text and "I'll add you" in text.replace('&#39;', "'")
+    btns = {n.attrs['data-link']: n for n in root.iter() if n.tag == 'button' and n.attrs.get('id') in ('c-author-li', 'c-disc2')}
+    assert set(btns) == {'author_linkedin', 'discussions'}
+    assert 'Write to Andrii on LinkedIn' in btns['author_linkedin'].text() and 'GitHub Discussions' in btns['discussions'].text()
+    assert 'mailto:' not in PAGE.read_text(encoding='utf-8') and '@' not in PAGE.read_text(encoding='utf-8')
+    a, opened = api(tmp_path, Get({}))
+    assert a.open(cm.LINKS['author_linkedin'])['ok'] and opened == [cm.LINKS['author_linkedin']]
+    assert a.open('https://www.linkedin.com/in/someone-else/')['error']['code'] == 'unknown'
