@@ -30,6 +30,7 @@ import webbrowser
 from pathlib import Path
 
 from gui import jsapi as js
+from gui import texts
 
 UI_DIR = Path(__file__).resolve().parent / 'ui'
 HOST_ENV = 'SHRAMKO_GUI_HOST'          # 'browser' = the fallback host even when the window is available
@@ -64,6 +65,7 @@ class Bus:
         self._lock = threading.Lock()
 
     def emit(self, name, payload):
+        payload = texts.window_payload(name, payload)   # u161-ux S2 items 2, 10: window words, the consent code
         with self._lock:
             self.last[name] = payload
             sinks = list(self.sinks)

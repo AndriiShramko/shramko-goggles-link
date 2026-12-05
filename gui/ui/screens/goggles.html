@@ -54,7 +54,10 @@
   <div class="msg bad" id="gg-runmsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#error"/></svg><span></span></div>
 </div>
 
-<div class="card" data-when="checking nogoggles ready ended error">
+<!-- u161-ux S2 item 7: the table and the boxes stay visible while a session runs, disabled, with one calm line -->
+<div class="card">
+  <fieldset class="lock" data-lock>
+  <div class="lockable">
   <table id="gg-table" hidden>
     <thead><tr><th>Model</th><th>Name on USB</th><th>State</th><th>Support</th></tr></thead>
     <tbody id="gg-rows"></tbody>
@@ -64,6 +67,9 @@
     <button class="btn ghost" type="button" id="gg-refresh"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span>Refresh</span></button>
     <span class="note" id="gg-sel" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#goggles"/></svg><span id="gg-seltext"></span></span>
   </div>
+  </div>
+  <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Stop the stream to change these.</span></p>
+  </fieldset>
 </div>
 
 <div class="card" id="gg-g3box" data-when="nogoggles ready ended error" hidden>
@@ -75,25 +81,31 @@
   <div class="line"><svg class="i lg bad" aria-hidden="true"><use href="icons.svg#error"/></svg><b id="gg-notext">This model is not supported.</b></div>
 </div>
 
-<div class="card" id="gg-bridgebox" data-when="nogoggles ready ended error" hidden>
+<div class="card" id="gg-bridgebox" hidden>
   <h3><svg class="i" id="gg-bicon" aria-hidden="true"><use href="icons.svg#warn"/></svg><span id="gg-btitle">Goggles 2 &middot; experimental</span></h3>
   <div class="warnbox" id="gg-notice">Experimental path for DJI Goggles 2.</div>
-  <label class="checkbox" id="gg-risklabel"><input type="checkbox" id="gg-risk"><span>I understand this is experimental and I accept the risk on my own device.</span></label>
+  <fieldset class="lock" data-lock>
+  <label class="checkbox lockable" id="gg-risklabel"><input type="checkbox" id="gg-risk"><span>I understand this is experimental and I accept the risk on my own device.</span></label>
   <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="gg-vf">On the goggles, open More &gt; DJI Virtual Flight and leave that screen showing.</span></div>
-  <div class="bar">
+  <div class="bar lockable">
     <button class="btn primary" type="button" id="gg-bridge" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span id="gg-bstart">Start Goggles 2</span></button>
   </div>
+  <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Stop the stream to change these.</span></p>
+  </fieldset>
   <div class="prog" id="gg-bprog" hidden></div>
   <div class="msg" id="gg-msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
 </div>
 
-<div class="card" id="gg-n3box" data-when="nogoggles ready ended error" hidden>
+<div class="card" id="gg-n3box" hidden>
   <h3><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>N3 readiness report &middot; read only</span></h3>
   <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="gg-n3text">Experimental N3 readiness report: it works only when the owner has already opened adb on the goggles himself.</span></div>
-  <label class="checkbox"><input type="checkbox" id="gg-n3ack"><span>I opened adb on my N3 myself. Read the report.</span></label>
-  <div class="bar">
+  <fieldset class="lock" data-lock>
+  <label class="checkbox lockable"><input type="checkbox" id="gg-n3ack"><span>I opened adb on my N3 myself. Read the report.</span></label>
+  <div class="bar lockable">
     <button class="btn" type="button" id="gg-n3" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>Read the N3 report</span></button>
   </div>
+  <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Stop the stream to change these.</span></p>
+  </fieldset>
   <div class="prog" id="gg-n3prog" hidden></div>
   <div class="msg" id="gg-n3msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
 </div>
@@ -105,6 +117,7 @@
   const IDLE = ['checking', 'nogoggles', 'ready', 'ended', 'error'];   // no session: the table and the boxes
   const MINE = ['bridge', 'n3_report'];
   const N3 = 'zv300';
+  const CONSENT = 'goggles2_needs_consent';      // = gui/texts.CONSENT_CODE
   const WAIT_S = 20;          // the start's own progress gives way to the status progress, at the latest after this
   const SVG = 'http://www.w3.org/2000/svg';
   // every icon this script draws (tests check the names against icons.svg)
@@ -149,7 +162,8 @@
       if (d === cur) tr.className = 'sel';
       const sup = d.supported ? SUPPORT.receiver : d.path === 'receiver' ? SUPPORT.unknown : (SUPPORT[d.path] || SUPPORT.refused);
       cell(tr, d.model); cell(tr, d.bus_name || '(no name)'); cell(tr, d.state, stateTag(d.state)); cell(tr, sup[0], sup);
-      if (d.bus_name) tr.addEventListener('click', () => choose(tr, d.selected ? '' : d.bus_name));
+      // item 7: while a session runs the row stays readable, the choice waits for Stop
+      if (d.bus_name) tr.addEventListener('click', () => { if (IDLE.indexOf(ggl.state) >= 0) choose(tr, d.selected ? '' : d.bus_name); });
       body.appendChild(tr);
     });
     $('gg-table').hidden = !devs.length;
@@ -219,7 +233,19 @@
     buttons();
   }, true);
   // ended / error: one sentence from the session's own end text, the next action under it
+  // u161-ux S2 item 10: the bridge refused goggles that answered as a Goggles 2 without the risk-box consent (code
+  // goggles2_needs_consent, from any Start: Home, Simulator, this screen). This screen opens with the risk box of
+  // that device (goggles.devices() marks its row) and the sentence; after the tick its Start adds the consent.
+  function needsConsent(p){
+    if (!p || p.code !== CONSENT) return false;
+    $('gg-risk').checked = false;
+    ggl.go('goggles');
+    refresh().then(() => say('gg-msg', p.text, false, IC.exp));
+    return true;
+  }
+  ggl.on('state', ev => { if (ev.state === 'error' || ev.state === 'ended') needsConsent(ev.status); });
   ggl.on('session_end', p => {
+    if (needsConsent(p)) { $('gg-end').hidden = true; return; }
     if (!p || MINE.indexOf(p.kind) < 0) { $('gg-end').hidden = true; return; }
     const bad = p.clean === false || ggl.state === 'error';
     $('gg-endtext').textContent = p.text || (bad ? 'The session ended with a problem.' : 'Stopped.');

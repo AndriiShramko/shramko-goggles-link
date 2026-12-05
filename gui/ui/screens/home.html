@@ -71,6 +71,7 @@
     <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-pic-title">Showing your screen</b></div>
     <button class="go stop" id="home-stop" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#stop"/></svg><span>Stop</span></button>
   </div>
+  <div class="muted" id="home-pic-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>If the goggles still show the Virtual Flight screen, press Stop and Start again.</span></div>
   <div class="stats">
     <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg>fps</div></div>
     <div class="stat"><div class="v" id="hs-lat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg>latency p95</div></div>
@@ -146,12 +147,15 @@
       // U5: a Goggles 2 (risk box) gets the instruction and the Goggles screen, no Start here. S1 (u161-ux): an
       // Integra (risk false) starts here; Virtual Flight is a short "before Start" line, not a refusal.
       const bridge = p.path === 'bridge', boxed = bridge && p.risk !== false;
-      const hint = boxed ? (p.text || '') : (bridge ? (p.before || '') : '');
+      // u161-ux S2 item 4: the "before Start" steps of the detected model (Goggles 3 too), from home.listing_payload
+      const hint = boxed ? (p.text || '') : (p.before || '');
       $('home-hint-text').textContent = hint;
       $('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;
     }
     if (s === 'starting') { end = null; say(''); clearNumbers(); }
     if (s === 'picture') $('home-pic-title').textContent = p.text || 'Showing your screen';
+    // item 4: on the Integra / Goggles 2 picture, until the goggles themselves say they show it (F1 workaround)
+    if (s === 'picture') $('home-pic-hint').hidden = p.kind !== 'bridge';
     if (s === 'stopping' || s === 'ended' || s === 'error') clearNumbers();
     const unclean = !!(end && end.clean === false);
     if (s === 'ended') {

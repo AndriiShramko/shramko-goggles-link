@@ -52,6 +52,8 @@ SWITCH_REASON = 'switch to 360'
 # review 27 (S1): M1 contract C1, the risk-box consent the bridge needs for a Goggles 2; M2 the own-video button on
 # goggles without head tracking; m4 a Stop pressed during the 360 click wins (nothing starts after it)
 CONSENT_FLAG = '--goggles2-consent'                   # = shramko_goggles_link.GOGGLES2_CONSENT_FLAG
+ANY_BRIDGE = '*'                                      # item 10: the refused device had no chosen name
+ANSWERED_G2_MODEL = 'DJI Goggles 2 (answered as)'     # item 10: the row of a device that answered as a Goggles 2
 PLAY360_FLAT_TEXT = ('Your own 360 video needs the head tracking of DJI Goggles 3. On these goggles, open the file in '
                      'your video player on the streamed screen. Nothing was started.')
 STOPPED_TEXT = 'Stopped.'
@@ -126,7 +128,7 @@ def device_state(dev):
     return 'connected'
 
 
-def device_rows(devs, selected=None):
+def device_rows(devs, selected=None, answered_g2=()):
     """Table rows from `winpnp.dji_devices()` entries. `path` is what the launcher's `device_profiles.dispatch` gives
     the device with the experimental flag (the Goggles 2 / Integra button), so a Goggles 3 shows 'receiver', a Goggles
     2 / Integra 'bridge', an N3 or another named model 'refused'; a drone or a controller is 'refused' as in
@@ -148,6 +150,12 @@ def device_rows(devs, selected=None):
             model = UNKNOWN_MODEL
         bus = d.get('bus_name') or ''
         risk = path == 'bridge' and bridge_risk(code)
+        # u161-ux S2 item 10: a bridge device whose identity answered Goggles 2 (the bridge's consent refusal; its USB
+        # name, e.g. e3t-<serial>, did not say so) gets the Goggles 2 row, its risk box and the consent at Start
+        answered = path == 'bridge' and not risk and bool(answered_g2) and (
+            (d.get('bus_name') or '') in answered_g2 or ANY_BRIDGE in answered_g2)
+        if answered:
+            risk, model = True, ANSWERED_G2_MODEL
         rows.append({'bus_name': bus, 'model': model, 'code': code, 'path': path,
                      'supported': bool(prof is not None and prof.supported and not other)
                      or (path == 'bridge' and not risk),
@@ -232,6 +240,22 @@ class GogglesApi(js.GogglesApi):
         self._open_flat = opener or open_flat
         self._flat_wait_s = flat_wait_s
         self._flat_thread = None      # the waiter that opens the page once a just-started picture shows (tests join)
+        self._answered_g2 = set()     # item 10: bus names (or ANY_BRIDGE) the bridge refused as a Goggles 2
+        sinks = getattr(self._bus, 'sinks', None)
+        if isinstance(sinks, list):
+            sinks.append(self._on_event)
+
+    def _on_event(self, name, payload):
+        """u161-ux S2 item 10: the bridge's consent refusal (gui/texts.needs_consent) marks the device it was about:
+        the chosen one, else ANY_BRIDGE (the only bridge device on USB). Never raises."""
+        try:
+            from gui import texts
+            if name in ('status', 'session_end') and texts.needs_consent(payload):
+                self._answered_g2.add(self._selected or ANY_BRIDGE)
+                _log('Goggles 2 consent refusal: the Goggles screen shows the risk box for %s'
+                     % (self._selected or 'the bridge device'))
+        except Exception:  # noqa: BLE001
+            pass
 
     # -- helpers -------------------------------------------------------------------------------------------
     def _devices(self):
@@ -258,7 +282,7 @@ class GogglesApi(js.GogglesApi):
         """(rows read, the bridge row this click is about or None): the chosen row, else the only goggles row. Rows
         None when the USB list could not be read (then the launcher's own gates decide, as before)."""
         try:
-            rows = [r for r in device_rows(self._devices(), self._selected) if r['kind'] != 'other']
+            rows = [r for r in device_rows(self._devices(), self._selected, self._answered_g2) if r['kind'] != 'other']
         except Exception:  # noqa: BLE001
             return None, None
         pick = [r for r in rows if r['bus_name'] == self._selected] if self._selected else rows
@@ -348,7 +372,7 @@ class GogglesApi(js.GogglesApi):
     # -- the contract --------------------------------------------------------------------------------------
     def devices(self):
         try:
-            rows = device_rows(self._devices(), self._selected)
+            rows = device_rows(self._devices(), self._selected, self._answered_g2)
         except Exception as e:  # noqa: BLE001
             return js.fail('failed', 'The USB list could not be read: %s' % e)
         notes = {}

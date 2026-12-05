@@ -36,7 +36,9 @@ BRIDGE_SCREEN = 'goggles'
 # "before Start" line, not a refusal (only the bridge's own "no answer to the simulator-mode request" says it is
 # closed). A Goggles 2 keeps the Goggles screen with its risk box (gui/goggles.RISK_CODES).
 INTEGRA_DEVICE = 'DJI Goggles Integra'
-BEFORE_START_VF = 'Before Start: on the goggles open More > DJI Virtual Flight.'
+# u161-ux S2 item 4: only the steps that really matter, per detected model (gui/texts.py, diag-a.md section 9)
+from gui.texts import BEFORE_START_BRIDGE as BEFORE_START_VF  # noqa: E402
+from gui.texts import BEFORE_START_G3  # noqa: E402
 STEP_KEYS = ('step', 'step_id', 'step_n', 'steps_total', 'since', 'device', 'path')
 
 
@@ -76,6 +78,8 @@ def listing_payload(result):
         payload['path'] = path[0]
         if len(path) > 1 and isinstance(path[1], dict):
             payload.update(path[1])   # S1: 'risk' (Goggles 2: the Goggles screen's box), 'before' (Integra)
+    elif state == 'ready' and device:
+        payload['before'] = BEFORE_START_G3   # u161-ux S2 item 4: one named Goggles 3 (or receiver) device
     return payload
 
 
