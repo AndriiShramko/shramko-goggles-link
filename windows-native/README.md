@@ -76,6 +76,8 @@ python macos-native\validate.py out.sglf 400 --sglf --ffmpeg <path\ffmpeg.exe>
 | `--pan-shear-ms MS` | Pan mode: pre-shear the picture horizontally for a rolling scan-out of MS milliseconds while the head turns. |
 | `--check-options` | Check the options and exit. |
 | `--label TEXT` | Prefix of the RESULT line. |
+| `--synthetic` | No screen capture: generated pictures on a fixed clock (see below). 1920x1080 only; not with `--control`, `--pan` or `--margin`. |
+| `--trace FILE` | With `--synthetic`: one JSON line per slot, and a summary. |
 
 Exit codes:
 
@@ -91,6 +93,40 @@ The last line on stderr is a summary:
 ```
 RESULT out 95.1 fps | screen 11.9 fps | repeats 83.2 fps | compose+encode 2.52 ms | capture->out 3.44 ms (max 16.39) | 24 KB/frame | skipped for credit 0 | encoder nvenc
 ```
+
+## Synthetic input: checking the encoder's output
+
+`--synthetic` replaces the screen capture with generated pictures, so that a run can be repeated and checked picture by picture. Everything after the picture is the code a session runs: the same encoder set-up, the same access units, the same SGLF records.
+
+```powershell
+sgl-capture-win --synthetic --fps 60 --bitrate 40000000 --frames 1380 --trace run.jsonl > run.sglf
+python windows-native\synth_check.py run.sglf run.jsonl --warmup-slots 180 --ffmpeg <path\ffmpeg.exe>
+```
+
+- **The pictures** are the `moving` workload of `macos-native/vtbench.swift`, written out again in the helper: the same seeded texture, pan, moving rectangle and slot marker (40 blocks of 32x32 luma at (0,16): `1010`, the slot as 32 bits, `0101`). They are made on the CPU as NV12 (BT.709, limited range) and copied to the encoder's input texture, so the video processor is not in the path.
+- **The clock:** slot k is due at start + k / fps (a high-resolution timer, then a short spin). Its picture is ready before that time and is given to the encoder at it. A slot is missed when the next one is already due before it could be given to the encoder (the rule of `vtbench.swift`); a missed slot is counted and not encoded later. `--frames N` is the number of slots; without `--frames` or `--seconds` the run goes on until Ctrl+C, with the same memory use throughout.
+- **The two times** of a picture, on the QueryPerformanceCounter clock in microseconds:
+
+  | | submit | bitstream ready |
+  |---|---|---|
+  | NVENC (synchronous) | right before `nvEncEncodePicture` | `nvEncLockBitstream` returned |
+  | Media Foundation (asynchronous MFT) | right before the `ProcessInput` call that was accepted | `ProcessOutput` returned the sample |
+
+  A Media Foundation encoder may hand a picture out later than the next input; an output is paired with its input by the sample time.
+- **The records** are the usual SGLF records; a record's time is the picture's submit time. `validate.py --sglf` reads them as it reads a session's.
+- **The trace** (`--trace FILE`, JSON lines):
+  - the first line names the workload, the settings, the encoder, the adapter and the two endpoints;
+  - one line per slot: `slot`, `scheduled_us`, and then either `submit_us`, `ready_us`, `bytes`, `idr`, `nonref`, or `missed`, or `failed` (the encoder refused the picture), or `no_output` (it took the picture and had not given it back 256 pictures later, or by the end of the run);
+  - the last line is a summary: the counts, the bytes of all access units and their SHA-256.
+
+`synth_check.py` then checks the run:
+1. every slot is in the trace once, and the records match the trace: number, order, length, flags, submit time, total length and SHA-256;
+2. FFmpeg decodes the access units, and the marker of every decoded picture gives the submitted slots in order. `[150, 150, 152]` for `[150, 151, 152]` fails although the counts agree;
+3. it prints the counts, the submit -> bitstream-ready times and the real bit rate of the slots after `--warmup-slots`, as one line or with `--json` as a whole result.
+
+It exits with 1 and says the first difference when a check fails. Its marker reading is the one of `macos-native/bench-vt.py` (the same FFmpeg filter and threshold), so one shared check can replace it later.
+
+The times are of the encoder only. A session adds the capture, the compositor and the video processor before the submit, and the sender after the ready; those are measured by latprobe (below).
 
 ## Records on stdout
 
@@ -155,6 +191,8 @@ No goggles were connected. The goggles' side was a test stand-in.
 | Pan: `pose` command -> SGLV record out, poses at 250 Hz, 100 fps cap | p50 5.4 ms, p95 8.1 ms. Includes the wait for the next 10 ms slot. |
 | Media Foundation path (NVIDIA MFT, async) | 2.6 ms compose + encode, 4.2 ms capture -> out average |
 | `validate.py --sglf` with FFmpeg decode | passed: NVENC with `--ref-every` 1 and 2, MF; the build without `-Headers` (MF only) too |
+| `--synthetic`, 60 fps, 40 Mbit/s asked, 180 warm-up + 1200 measured slots, `synth_check.py`: NVENC | two runs: 1200 of 1200 slots encoded in both, every decoded picture is its slot. Submit -> bitstream ready p50 3.4 and 3.3, p95 6.2 and 7.6, p99 8.1 and 10.4 ms. 19.2 Mbit/s real. The PC was in use; in other runs one long encode (20 to 85 ms) cost up to 4 slots, which the trace shows as missed. |
+| The same with the Media Foundation encoder (NVIDIA MFT) | two runs: 1200 and 1199 of 1200 slots encoded (1 missed after a 24 ms encode), every decoded picture is its slot. Submit -> bitstream ready p50 3.8 and 3.9, p95 7.9 and 9.1, p99 11.7 and 12.8 ms. 14.2 Mbit/s real. |
 | Sender with `--capture native` against the test stand-in for the goggles | NEEDKEY -> IDR in the same 10 ms; with `--pacing 3`, at most 3 pictures in flight |
 
 The G9 command is `python -X utf8 tools/latprobe/latprobe.py --target fake --seconds 20 --capture native` (leave out `--capture native` for the ffmpeg pipeline). The PC monitor ran at 59 Hz, and the marker strip changed every 16.7 ms. On this screen both paths saw the counter go backwards between consecutive pictures now and then (ffmpeg 72–138 times per run, native 65–75). No capture path can cause that, so the strip is not reliable picture by picture here. The repeat and skip counts of these runs are therefore not compared: the native runs had about 550 repeats, with the counter mostly advancing two counts per new picture. Only A is compared, measured the same way for both paths.
