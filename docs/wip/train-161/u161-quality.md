@@ -41,7 +41,7 @@ their tests. `gui/jsapi.py` contract: add the new method/event and say so in Sta
 Senders (`orchestrator/**`) only if §4 requires a range check there.
 
 ## Status
-- [x] B1  - [ ] B1 review + adversary  - [ ] B2  - [ ] B2 review + adversary  - [ ] live window check
+- [x] B1  - [x] B1 fix r1 (review 29)  - [ ] B1 re-review  - [ ] B2  - [ ] B2 review + adversary  - [ ] live window check
 
 B1 progress (worker 1 stopped at a clean point, ~45 replies):
 - [x] item 3: `gui/home.py` `BRIDGE_CHIPS` = latency (100 fps, 32), fps/Smooth (100, 24), quality/Sharpest (60, 24);
@@ -92,11 +92,45 @@ B1 progress (worker 1 stopped at a clean point, ~45 replies):
 
 B1 fix r1 (review 29: `review-29/quality/b1-review-r1.md` M1 M2 m1-m5 n1 n2, `b1-adv-r1.md` A B; brief
 `brief-b1-fix-r1.md`):
-- [x] code + tests (commit 1). Tests: `tests/test_gui_u161_quality_r1.py` (the reviewers' failing tests with their
+- [x] code + tests (commit eae4722). Tests: `tests/test_gui_u161_quality_r1.py` (the reviewers' failing tests with their
   names + the adversary's guards + one test per other finding), page tests M2/m2/m3 in `test_gui_u161_quality_page.py`
   (new fake scenarios `bridgeclick`, `savefail`, `replug`), pins updated in `test_gui_u161_quality.py`,
   `test_gui_u161_integra.py:51`, n1 in `test_gui_ui_rules.py`.
-- [ ] NEG per fix vs e864289, `tests/test_gui_*.py` once, ruff.
+- [x] M1: `eyepiece_pc.encoder_words(encoder, preset)` = the words `_encoder_args` passes (it now takes them from
+  there; argv identical to e864289 on 12,672 encoder x words x fps x Mbit/s inputs, scratch check); `home.plan_row` and
+  `stream.Events.plan_settings` send them, so `encoder_preset` (contract, `gui/jsapi.py`) = "the words the sender
+  passes" (NVENC Smooth = `p1 ull`, Sharpest `p4 ull`). Tests `test_r1_M1_*` (reviewer's + every encoder x words +
+  Lowest latency -> Smooth changes only the buffer): NEG OK (31 failed on e864289).
+- [x] M2: `picture.html diff()`: fps and Mbit/s both change -> frame time + data per picture (Mbit/s / fps) + data over
+  USB per second (5 new keys, en/ru/uk/pl); `led_mbit_*` only at equal fps, `led_fps_*` only at equal Mbit/s.
+  `test_r1_M2_bridge_sharpest_is_not_described_as_less_sharp` (page): NEG OK (assertion: "less sharp").
+- [x] A (lead's ruling): chip flags only together with `--goggles <bus name>` of a row whose path is 'bridge' (Goggles
+  screen: the chosen row, else the ONLY row, pinned by its bus name; Home: the table's choice, else the fresh listing's
+  `bus_name`). Nothing nameable, a Goggles 3 chosen, an unreadable list: no chip flag. **Reading of "one row" (lead,
+  confirm):** one Integra row is pinned by its bus name and gets the chip (else the chips would do nothing on a single
+  Integra); unpinned it never gets one. `test_open_a1/a2_*`, `test_r1_a_a_goggles3_row_or_no_bus_name_gets_no_chip_flag`:
+  NEG OK (3 failed). Pins updated: `test_home_start_on_an_integra_passes_the_chip`,
+  `test_goggles_screen_start_takes_the_saved_chip`, `test_gui_u161_integra.py:51`.
+- [x] B: `Events.line` calls `settings_line` in its own try; `settings_line` never raises. `test_open_b_*`: NEG OK.
+- [x] m1: `plan_settings(..., mbit=args.mbit)` from `_chain`. `test_r1_m1_*` (reviewer's): NEG OK.
+- [x] m2: the chip click reads the answer; refused -> the chip the file holds comes back, `r.error.text` under the
+  chips (`#pic-save-err`); the other chips wait during the save. `test_r1_m2_*` (page, scenario `savefail`): NEG OK.
+- [x] m3: heading names the device ("(DJI Goggles 3)" also with nothing plugged in / "(DJI Goggles 2 / Integra)");
+  a `status` event whose path differs from the plan's reloads it (`load()`). `test_r1_m3_*` (page, `replug`): NEG OK.
+- [x] m4: item 2 chain: `CHAIN_LINE` parses the sender's "Streaming with ... (capture[, on the screen's GPU, no copy])"
+  -> `capture`, `chain` 'gpu'|'copy' (contract: added to the `settings` payload); shown in `#pic-now` and Home's
+  Details ("Capture"). Bridge: `Session.run_session('bridge')` -> `Events.bridge_chip(opts)`: `preset` = the chip the
+  start passed, '' = Auto (Home shows "Auto"). `test_r1_m4_*` (5): NEG OK; page `test_item2_*`: NEG OK.
+- [x] m5: `receiver_plan` passes the sender's ffmpeg (`eyepiece_pc.find_ffmpeg`) to `autotune.plan`; rows carry
+  `measured` (plan source 'cache'), the page says "measured on this PC (--tune-full)". `test_r1_m5_*`: NEG OK.
+- [x] n1: `test_gui_ui_rules.py` checks `api.home.quality_plan(` only inside `picture.html`'s `function load()`.
+  n2: docstrings (`gui/home.py`, `gui/jsapi.py`) say analyse() reads this PC's graphics cards and monitors.
+- [x] The adversary's guards came along unchanged in `tests/test_gui_u161_quality_r1.py` (the chain line added to the
+  milestone guard). `tests/test_gui_*.py`: **670 passed, 0 failed (85 s)**; `ruff check .`: All checks passed.
+- Not verified: the real pywebview window and any live Goggles 3 / Integra run (rule: no goggles); that the sender's
+  "Streaming with" line reaches `Events.line` in a real session (same log path as "Automatic tuning:", by reading);
+  m5 with a real `--tune-full` cache (the test fakes a 'cache' plan and checks the ffmpeg passed); a launcher run with
+  the new `--goggles` pin on one Integra (project rule: no launcher runs outside a live task).
 
 ## Cost notes
 - worker 1 (B1 items 3-4): most turns went to reading the stream/bridge/autotune plumbing (where the plan, step and
@@ -106,3 +140,7 @@ B1 fix r1 (review 29: `review-29/quality/b1-review-r1.md` M1 M2 m1-m5 n1 n2, `b1
   i18n literal rules in test_gui_i18n, the ggl.act counting rule in test_gui_ui_rules found only by the full run);
   a "page rules a screen script must meet" list in docs/agent-map.md (keyed literals, explicit key maps, ggl.act per
   api.home call) would have saved ~4 turns and the second full run.
+- worker 3 (B1 fix r1): ~30 replies; most went to reading the findings' code paths (encoder words, stream settings
+  parser, start_bridge rows, picture.html) before the first edit; the reviewers' failing tests plus file:line made it
+  cheap. Batching the NEG runs in one shell loop saved ~8 turns; a shared fake-api scenario list in the page harness
+  (instead of each reviewer patching the JS by string replace) would save another 2.
