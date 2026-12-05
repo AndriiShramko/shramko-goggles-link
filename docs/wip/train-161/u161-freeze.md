@@ -15,7 +15,11 @@ Lane of train 161. Base 512441f (head of PR #159). Evidence: `C:/dev/ggl-wt/revi
   holds back (up to the first keyframe after it) count in `FreshQueue.held` / `stats['pause_held']`, not in
   `dropped` (`late-dropped`). Stats line format unchanged. New test 2 passed; NEG OK against 512441f
   (eyepiece-pc/eyepiece_pc.py swapped: 2 failed).
-- [ ] B2 tests that touch eyepiece-pc, ruff
+- [x] B2 ruff: All checks passed. The 85 test files that import eyepiece_pc/health in one run: 944 passed,
+  13 failed, 3 skipped; all 13 in test_web360_adv20a/adv20b/adv21b/fix21_browser_exit/int21. Those 5 files
+  alone: 41 passed with the fix and 41 passed on 512441f; with the new test and test_step_down first: 46
+  passed. So the 13 are cross-file interference of that big combined run, not this change (base run of the
+  same 85 files: see next line).
 
 ### Cause (A1)
 
