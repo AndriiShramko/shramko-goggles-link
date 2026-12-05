@@ -1,0 +1,225 @@
+<style>
+  #scr-home .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin-bottom:var(--gap)}
+  #scr-home .line{display:flex;align-items:center;gap:12px;font-size:17px}
+  #scr-home .line b{font-weight:600}
+  #scr-home .muted{color:var(--muted);font-size:13px;display:flex;align-items:center;gap:8px;margin-top:8px}
+  #scr-home .row{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+  #scr-home .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  #scr-home .go{display:inline-flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:14px;
+    padding:15px 34px;font-size:17px;font-weight:600;cursor:pointer;background:var(--accent2);color:#fff;min-width:170px}
+  #scr-home .go:hover{background:var(--accent)}
+  #scr-home .go.big{width:100%;margin-top:18px;padding:18px}
+  #scr-home .go.stop{background:var(--bad)}
+  #scr-home .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel2);
+    border-radius:11px;padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer}
+  #scr-home .btn:hover{border-color:var(--accent)}
+  #scr-home button:disabled{opacity:.6;cursor:default}
+  #scr-home .good{color:var(--good)} #scr-home .warn{color:var(--warn)} #scr-home .bad{color:var(--bad)}
+  #scr-home .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px}
+  #scr-home .stat{background:var(--panel2);border-radius:12px;padding:12px 14px}
+  #scr-home .stat .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+  #scr-home .stat .k{color:var(--muted);font-size:12px;display:flex;align-items:center;gap:6px}
+  #scr-home .stat .k .i{width:14px;height:14px;flex-basis:14px}
+  #scr-home details{margin-top:14px}
+  #scr-home summary{cursor:pointer;color:var(--muted);font-size:13px;display:inline-flex;align-items:center;gap:6px;list-style:none}
+  #scr-home summary::-webkit-details-marker{display:none}
+  #scr-home details .stats{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));margin-top:10px}
+  #scr-home .msg{display:flex;align-items:flex-start;gap:10px;color:var(--warn);font-size:14px}
+  #scr-home .upd{padding:12px 18px}
+  #scr-home .upd .line{font-size:14px}
+  #scr-home .upd.bad{border-color:var(--bad)}
+  @media(max-width:720px){#scr-home .stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+<!-- Update banner (lane gui-andrey): one line only when update.state() says a newer version exists (U2: nothing
+     when up to date); idle states only, never over the picture. -->
+<div class="card upd" id="home-update" data-when="checking nogoggles ready ended error" hidden>
+  <div class="row">
+    <div class="line"><svg class="i lg good" id="home-update-new" aria-hidden="true"><use href="icons.svg#refresh"/></svg><svg class="i lg bad" id="home-update-safety" aria-hidden="true" hidden><use href="icons.svg#error"/></svg><span id="home-update-text"></span></div>
+    <button class="btn" id="home-update-get" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Download</span></button>
+  </div>
+</div>
+
+<!-- Home (lane A). One block per window state (plan section 13 U3): body[data-state] + data-when show only the
+     block that is usable now. The progress block is filled by the shell from the 'status' event (U4). -->
+<div class="card" data-when="checking">
+  <div class="line"><span class="spin lg"></span><b>Looking for the goggles...</b></div>
+</div>
+
+<div class="card" data-when="nogoggles">
+  <div class="line"><svg class="i lg warn" aria-hidden="true"><use href="icons.svg#usb"/></svg><b>Plug the DJI Goggles 3 into this PC and turn them on.</b></div>
+  <div class="muted"><span class="spin"></span><span>Looking for them...</span></div>
+</div>
+
+<div class="card" data-when="ready">
+  <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-device">Ready.</b></div>
+  <!-- U5: a Goggles 2 / Integra (status path 'bridge') gets what to do on the goggles and the way to the Goggles
+       screen (its Start is there, behind the risk box); Home's own Start is hidden for it. -->
+  <div class="muted" id="home-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-hint-text"></span></div>
+  <button class="go big" id="home-start" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start</span></button>
+  <button class="go big" id="home-goggles" type="button" data-nav="goggles" hidden><svg class="i lg" aria-hidden="true"><use href="icons.svg#goggles"/></svg><span>Open the Goggles screen</span></button>
+</div>
+
+<div class="card" data-when="starting waiting stopping">
+  <div data-progress="status"></div>
+  <div class="acts" data-when="starting waiting">
+    <button class="btn" id="home-cancel" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg><span>Cancel</span></button>
+  </div>
+</div>
+
+<div class="card" data-when="picture">
+  <div class="row">
+    <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-pic-title">Showing your screen</b></div>
+    <button class="go stop" id="home-stop" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#stop"/></svg><span>Stop</span></button>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg>fps</div></div>
+    <div class="stat"><div class="v" id="hs-lat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg>latency p95</div></div>
+    <div class="stat"><div class="v" id="hs-dropped">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#dropped"/></svg>dropped</div></div>
+  </div>
+  <details>
+    <summary><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Details</span></summary>
+    <div class="muted" id="home-pic-line"></div>
+    <div class="stats">
+      <div class="stat"><div class="v" id="hs-shown">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg>frames shown</div></div>
+      <div class="stat"><div class="v" id="hs-dec">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg>decode</div></div>
+      <div class="stat" id="ht-temp" hidden><div class="v" id="hs-temp">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#temp"/></svg>goggles temp</div></div>
+      <div class="stat" id="ht-bat" hidden><div class="v" id="hs-bat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#battery"/></svg>battery</div></div>
+    </div>
+  </details>
+</div>
+
+<div class="card" data-when="ended">
+  <div class="line"><svg class="i lg good" id="home-end-ok" aria-hidden="true"><use href="icons.svg#check"/></svg><svg class="i lg warn" id="home-end-warn" aria-hidden="true" hidden><use href="icons.svg#warn"/></svg><b id="home-end-text">Stopped.</b></div>
+  <div class="acts">
+    <button class="go" id="home-again" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start again</span></button>
+    <button class="btn" id="home-end-report" type="button" data-nav="report" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>See the report</span></button>
+  </div>
+</div>
+
+<div class="card" data-when="error">
+  <div class="line"><svg class="i lg bad" aria-hidden="true"><use href="icons.svg#error"/></svg><b id="home-err-text">Something went wrong.</b></div>
+  <div class="acts">
+    <button class="btn" id="home-err-report" type="button" data-nav="report"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>See the report</span></button>
+    <button class="btn" id="home-retry" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start again</span></button>
+  </div>
+</div>
+
+<div class="card msg" id="home-msg" data-when="ready starting waiting picture ended error" hidden>
+  <svg class="i lg" aria-hidden="true"><use href="icons.svg#warn"/></svg><span id="home-msg-text"></span>
+</div>
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const NUMS = ['hs-fps', 'hs-lat', 'hs-dropped', 'hs-shown', 'hs-dec', 'hs-temp', 'hs-bat'];
+  let end = null;            // the last session_end payload of this session
+  function fmt(v, unit, digits){
+    if (v === null || v === undefined || v === '') return '–';
+    const n = Number(v); if (!isFinite(n)) return String(v);
+    return n.toLocaleString('en-US', {maximumFractionDigits: digits || 0}) + (unit || '');
+  }
+  function say(text){ $('home-msg-text').textContent = text || ''; $('home-msg').hidden = !text; }
+  function clearNumbers(){
+    NUMS.forEach(id => { $(id).textContent = '–'; });
+    $('ht-temp').hidden = true; $('ht-bat').hidden = true; $('home-pic-line').textContent = '';
+  }
+  function showHealth(h){
+    if (!h) return;
+    if (h.temp_c != null) { $('hs-temp').textContent = fmt(h.temp_c, '°C', 0); $('ht-temp').hidden = false; }
+    if (h.battery_pct != null) { $('hs-bat').textContent = fmt(h.battery_pct, '%', 0); $('ht-bat').hidden = false; }
+  }
+  function showStats(s){
+    if (!s || ggl.state !== 'picture') return;      // numbers only while the picture runs (never after Stop)
+    $('hs-fps').textContent = fmt(s.send_fps, '', 0);
+    $('hs-lat').textContent = fmt(s.lat_p95_ms, ' ms', 0);
+    $('hs-dropped').textContent = fmt(s.dropped);
+    $('hs-shown').textContent = fmt(s.shown);
+    $('hs-dec').textContent = s.decode_us == null ? '–' : fmt(s.decode_us / 1000, ' ms', 1);
+    showHealth(s.health);
+  }
+  // One status source: everything below comes from the shell's 'state' event (= the 'status' event).
+  function showState(ev){
+    const s = ev.state, p = ev.status || {};
+    if (s === 'ready') {
+      const d = Array.isArray(p.devices) && p.devices[0];
+      $('home-device').textContent = p.device || p.model || (d && (d.model || d.bus_name)) || p.text || 'Ready.';
+      const bridge = p.path === 'bridge';           // U5: Goggles 2 / Integra: the instruction, no Goggles 3 Start
+      $('home-hint-text').textContent = bridge ? (p.text || '') : '';
+      $('home-hint').hidden = !bridge; $('home-goggles').hidden = !bridge; $('home-start').hidden = bridge;
+    }
+    if (s === 'starting') { end = null; say(''); clearNumbers(); }
+    if (s === 'picture') $('home-pic-title').textContent = p.text || 'Showing your screen';
+    if (s === 'stopping' || s === 'ended' || s === 'error') clearNumbers();
+    const unclean = !!(end && end.clean === false);
+    if (s === 'ended') {
+      // one sentence: a clean end says the status text once; an unclean one says what went wrong
+      $('home-end-text').textContent = (unclean ? (end.text || p.text) : (p.text || (end && end.text))) || 'Stopped.';
+      $('home-end-ok').hidden = unclean; $('home-end-warn').hidden = !unclean; $('home-end-report').hidden = !unclean;
+    }
+    if (s === 'error') $('home-err-text').textContent = p.text || (end && end.text) || 'Something went wrong.';
+  }
+  ggl.on('state', showState, true);
+  ggl.on('stats', showStats, true);
+  ggl.on('health', h => { if (ggl.state === 'picture') showHealth(h); }, true);
+  ggl.on('picture', p => {
+    if (!p || ggl.state !== 'picture') return;
+    $('hs-shown').textContent = fmt(p.shown);
+    $('home-pic-line').textContent = [p.capture, p.encoder].filter(Boolean).join(' + ') + (p.fps ? ' · ' + p.fps + ' fps' : '');
+  });
+  ggl.on('session_end', p => {
+    end = p || null; clearNumbers();
+    if (ggl.state === 'ended' || ggl.state === 'error') showState({state: ggl.state, status: ggl.last('status') || {}});
+  });
+
+  ggl.ready.then(api => {
+    // Start uses the device chosen in the Goggles table (goggles.devices().selected), as --goggles does.
+    function chosen(){
+      try {
+        return Promise.resolve(api.goggles.devices()).then(r => (r && r.ok && r.selected) || null, () => null);
+      } catch (e) { return Promise.resolve(null); }
+    }
+    function start(btn){
+      say('');
+      ggl.act(btn, () => chosen().then(g => api.home.start({preset: ggl.prefs.preset || null, goggles: g})))
+        .then(r => {
+          if (r && !r.ok && r.error && r.error.code === 'bridge') { say(r.error.text); ggl.go(r.screen || 'goggles'); return; }
+          if (r && !r.ok) say((r.error && r.error.text) || 'Could not start.');
+        },
+              e => say('Could not start: ' + (e && e.message || e)));
+    }
+    function stop(btn){
+      ggl.act(btn, () => api.home.stop())
+        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not stop.'); }, () => {});
+    }
+    $('home-start').addEventListener('click', e => start(e.currentTarget));
+    $('home-again').addEventListener('click', e => start(e.currentTarget));
+    $('home-retry').addEventListener('click', e => start(e.currentTarget));
+    $('home-stop').addEventListener('click', e => stop(e.currentTarget));
+    $('home-cancel').addEventListener('click', e => stop(e.currentTarget));
+
+    // Update banner: the check runs in the background at window start (jitter up to 30 s, then at most two GETs
+    // of 5 s), so ask once now and once after it had time; any failure = no banner.
+    function showUpdate(r){
+      const on = !!(r && r.ok && r.newer);
+      if (on) {
+        $('home-update-text').textContent = r.text || '';
+        $('home-update-new').hidden = !!r.safety; $('home-update-safety').hidden = !r.safety;
+        $('home-update').classList.toggle('bad', !!r.safety);
+      }
+      $('home-update').hidden = !on;
+    }
+    function checkUpdate(){
+      try { Promise.resolve(api.update.state()).then(showUpdate, () => showUpdate(null)); }
+      catch (e) { showUpdate(null); }
+    }
+    checkUpdate();
+    setTimeout(checkUpdate, 45000);
+    $('home-update-get').addEventListener('click', e => {
+      say('');
+      ggl.act(e.currentTarget, () => api.update.open('banner'))
+        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not open the download page.'); },
+              () => say('Could not open the download page.'));
+    });
+  });
+})();
+</script>

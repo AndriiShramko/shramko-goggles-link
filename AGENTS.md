@@ -1,8 +1,25 @@
 # AGENTS.md — notes for AI coding agents
 
-Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** over the USB cable, with head tracking (1080p, ~100 fps). Verified live on **Goggles 3 only**; the DJI Goggles Integra / Goggles 2 path is designed but **not built or tested yet (planned)**. AGPL-3.0-or-later.
+Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** over the USB cable, with head tracking (1080p, ~100 fps). Current version 1.6.0: a double-click opens a program window (`--cli` or any option gives the console as before). Verified live on **Goggles 3 only**; the DJI Goggles Integra / Goggles 2 path exists since 1.5.0 only as an **experiment** behind `--experimental-bridge` (run by three people on two models on earlier code, not confirmed on the code as released). AGPL-3.0-or-later.
 
 For a step-by-step build/deploy walkthrough and a copy-paste prompt, see [AGENT_SETUP.md](AGENT_SETUP.md).
+
+## Helping a first-time contributor
+
+Many people who open this repo with an agent have never written code or sent a pull request. If the person you work for says so, or asks "what is a fork", work in this mode:
+
+- **Explain each step in one or two plain sentences before you do it** (what it is, why, what changes on their computer or on GitHub). No jargon without a short explanation.
+- **Ask before anything that publishes**: creating the fork, `git push`, opening the pull request. Local steps (clone, branch, edit, tests) need no extra question.
+- **One issue, the smallest change that does what it asks.** No refactoring, no reformatting, no "while I'm here" fixes. Touch only the files the issue names.
+- **Never talk to goggles in this mode**: no `adb`, no USB, no `shramko_goggles_link.py` live run, nothing from `orchestrator/` against a device. Tests and simulations only. Never download or run binaries from other projects.
+- **Run the checks** before the pull request: `python -X utf8 -m pytest -q tests` (for docs-only changes: `python -X utf8 scripts/gates.py --only LINKS`). Show the person the result in plain words.
+- **Show the diff and explain it line by line**; the person is the author and must be able to say what changed.
+- Commit with `git commit -s` (sign-off, DCO) and a message like `docs: README in Polish (#88)`. Fill in `.github/pull_request_template.md`, including which agent and model helped.
+- The person signs in to GitHub themselves (`gh auth login` in a browser). Never ask for their password or token, and never use someone else's account.
+
+The usual flow with the GitHub CLI: `gh repo fork AndriiShramko/shramko-goggles-link --clone` → `git switch -c <short-branch-name>` → edit → checks → `git commit -s` → `git push -u origin <branch>` → `gh pr create --fill --web` (the person reviews the text in the browser and clicks Create). If `gh` or `git` is missing, explain how to install it for their system and wait.
+
+After the pull request is open: tell the person that the maintainer answers in the pull request, and that a review with requested changes is normal. Offer to make those changes with them.
 
 ## Map
 

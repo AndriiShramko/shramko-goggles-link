@@ -18,14 +18,38 @@ import sys
 import tempfile
 
 
+CANCEL_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP")
+                       if hasattr(signal, name))
+_starting_tool = False
+_pending_cancel = None
+
+
+def complete_tool_start():
+    """Enable immediate cancellation once the child handle is owned."""
+    global _starting_tool, _pending_cancel
+    _starting_tool = False
+    signal_number, _pending_cancel = _pending_cancel, None
+    if signal_number is not None:
+        raise Cancelled(signal_number)
+
+
 def command(args, *, timeout, stderr=None):
     """Run local tooling in its own process group, including compiler subprocesses."""
-    with subprocess.Popen(
-        args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE if stderr is None else stderr,
-        start_new_session=True,
-    ) as process:
+    global _starting_tool
+    # A signal in the spawn window is replayed once the process handle is owned.
+    _starting_tool = True
+    try:
+        process = subprocess.Popen(
+            args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE if stderr is None else stderr,
+            start_new_session=True,
+        )
+    except BaseException:
+        complete_tool_start()
+        raise
+    with process:
         try:
+            complete_tool_start()
             stdout, errors = process.communicate(timeout=timeout)
         except BaseException:
             try:
@@ -470,15 +494,20 @@ class Cancelled(Exception):
 
 
 def cancel(signum, _frame):
+    global _pending_cancel
     # A second signal must not interrupt child reaping or removal of the temporary directory.
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for sig in CANCEL_SIGNALS:
         signal.signal(sig, signal.SIG_IGN)
+    if _starting_tool:
+        # Raising inside Popen can leave a started group without an owned handle.
+        _pending_cancel = signum
+        return
     raise Cancelled(signum)
 
 
 def main():
     args = arguments()
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for sig in CANCEL_SIGNALS:
         signal.signal(sig, cancel)
     try:
         with tempfile.TemporaryDirectory(prefix="vtbench-") as temp:
