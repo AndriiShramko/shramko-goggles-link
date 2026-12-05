@@ -186,7 +186,9 @@ def test_after_a_sent_report_the_panel_is_offered_with_the_problem_line():
     assert 'Want to fix it yourself with your AI?' in done.text()
     src = scripts(SCREENS / 'report.html')
     assert "$('rp-build-us').dataset.problem = $('rp-text').value.trim();" in src
-    assert "if (bb) { ggl.build(bb.dataset.problem || ''); return; }" in scripts(SHELL)
+    # u161-ux S2 r1 (review 28 m3): without a report's note, the error the window shows
+    assert ("if (bb) { ggl.build(bb.dataset.problem || (ggl.state === 'error' ? lastError : '')); return; }"
+            in scripts(SHELL))
 
 
 def test_the_community_join_list_has_the_fix_it_with_your_ai_item():

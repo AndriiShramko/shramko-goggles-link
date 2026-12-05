@@ -475,7 +475,8 @@
     const rb = e.target.closest('[data-report]');
     if (rb) { ggl.report(); return; }
     const bb = e.target.closest('[data-build]');
-    if (bb) { ggl.build(bb.dataset.problem || ''); return; }
+    // review 28 m3: from any button, the prompt carries the error the window shows (the Python side scrubs it)
+    if (bb) { ggl.build(bb.dataset.problem || (ggl.state === 'error' ? lastError : '')); return; }
     const m = e.target.closest('[data-more]');
     if (m) { setMore(m.getAttribute('aria-expanded') !== 'true'); return; }
     const b = e.target.closest('[data-nav]'); if (b) ggl.go(b.dataset.nav);

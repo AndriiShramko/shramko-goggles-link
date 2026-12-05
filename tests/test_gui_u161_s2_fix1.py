@@ -182,6 +182,12 @@ def test_m2_the_bars_stop_and_play_icons_show(shell_server):
     assert not re.search(r"\$\('(bar-run-icon|pill-icon)'\)\.hidden\s*=", src)
 
 
+def test_m3_build_it_with_us_from_an_error_carries_the_error(shell_server):
+    """Review m3: the bar's Build it with us while the window shows an error passes that error as the problem line."""
+    out = run_shell(shell_server, 'build', 300)
+    assert 'build:Could not start: see me@example.com' in out['calls'], out
+
+
 def test_a1_the_guard_is_at_least_600_ms_and_restarts_on_every_change():
     """Brief rule 2, source pin: the guard length and its restart on each state change; a click is handled by the
     action the button showed."""
