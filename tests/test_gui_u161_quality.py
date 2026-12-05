@@ -87,15 +87,14 @@ class _Idle:
         return self._busy
 
 
-def test_chip_is_saved_in_the_window_block_and_read_back(tmp_path, monkeypatch):
-    monkeypatch.setenv('APPDATA', str(tmp_path))
+def test_chip_is_saved_in_the_window_block_and_read_back(program_settings_file):
     from gui import host
     api = home.HomeApi(_Idle(), host.Bus())
     assert api.get_settings()['settings']['preset'] == ''
     api.set_settings({'language': 'en'})
     r = api.set_settings({'preset': 'quality'})
     assert r['ok'] and r['settings'] == {'language': 'en', 'preset': 'quality'}, r
-    saved = json.loads((tmp_path / 'ShramkoGogglesLink' / 'settings.json').read_text(encoding='utf-8'))
+    saved = json.loads(program_settings_file.read_text(encoding='utf-8'))
     assert saved['window'] == {'language': 'en', 'preset': 'quality'}
     assert (saved.get('options') or {}).get('preset') is None   # the autotune's own block is not touched
     assert home.HomeApi(_Idle(), host.Bus()).get_settings()['settings']['preset'] == 'quality'   # "a restart"
@@ -119,10 +118,10 @@ def _shown(row):
     return (row['preset'], row['fps'], row['mbit'], row['vbv_frames'], row['encoder'], row['encoder_preset'])
 
 
-def test_quality_plan_rows_are_the_senders_own_plan(tmp_path, monkeypatch):
+def test_quality_plan_rows_are_the_senders_own_plan(program_settings_file):
     import autotune
     from test_autotune_choice import _analysis
-    monkeypatch.setenv('APPDATA', str(tmp_path))       # the autotune's settings.json: empty
+    # the autotune's settings.json: empty (program_settings_file: in tmp_path on every OS, conftest)
     a = _analysis('desktop')                            # one RTX 4080, 5120x1440 primary
     out = home.receiver_plan((), analysis=a)
     for preset in home.PRESETS:
@@ -141,9 +140,8 @@ def test_quality_plan_rows_are_the_senders_own_plan(tmp_path, monkeypatch):
     assert lap['receiver']['quality']['may_step'] is True and lap['receiver']['fps']['may_step'] is False
     assert lap['screen']['fit'] == ['shrink']                    # 2560x1440 is 16:9 (2560 x 9 = 1440 x 16)
     # a preset in the settings file's options, or one the program was started with, is what Auto starts with
-    (tmp_path / 'ShramkoGogglesLink').mkdir()
-    (tmp_path / 'ShramkoGogglesLink' / 'settings.json').write_text('{"schema": 1, "options": {"preset": "quality"}}',
-                                                                  encoding='utf-8')
+    program_settings_file.parent.mkdir(parents=True)
+    program_settings_file.write_text('{"schema": 1, "options": {"preset": "quality"}}', encoding='utf-8')
     assert home.receiver_plan((), analysis=a)['auto'] == {'preset': 'quality', 'why': 'settings'}
     assert home.receiver_plan(('--preset', 'fps'), analysis=a)['auto'] == {'preset': 'fps', 'why': 'option'}
 

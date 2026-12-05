@@ -168,6 +168,25 @@ def _window_language_is_english(monkeypatch, tmp_path):
     yield
 
 
+@pytest.fixture
+def program_settings_file(tmp_path, monkeypatch):
+    """The program's settings file (eyepiece-pc/settings.py) inside tmp_path on every OS; returns where it must be:
+    Windows %APPDATA%\\ShramkoGogglesLink, macOS ~/Library/Application Support/ShramkoGogglesLink, Linux
+    $XDG_CONFIG_HOME/shramko-goggles-link. A test that set only %APPDATA% wrote and read the hosted Ubuntu runner's
+    own ~/.config and looked for the file in tmp_path (CI 05.12, run 47547834254). %APPDATA% is set on every OS:
+    the window-language fixture above keeps a test's own %APPDATA% folder."""
+    monkeypatch.setenv('APPDATA', str(tmp_path))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    if sys.platform == 'win32':
+        folder = tmp_path / 'ShramkoGogglesLink'
+    elif sys.platform == 'darwin':
+        monkeypatch.setenv('HOME', str(tmp_path))
+        folder = tmp_path / 'Library' / 'Application Support' / 'ShramkoGogglesLink'
+    else:
+        folder = tmp_path / 'shramko-goggles-link'
+    return folder / 'settings.json'
+
+
 @pytest.fixture(autouse=True)
 def _one_copy_guard_freed_after_each_test():
     """The launcher keeps its one-copy guard (orchestrator/instance_guard.py) for the life of the process; the

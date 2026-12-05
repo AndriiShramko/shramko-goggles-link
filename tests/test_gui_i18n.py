@@ -293,14 +293,14 @@ class _Session:
         return True
 
 
-def test_d_the_choice_is_saved_and_may_change_during_a_stream(tmp_path, monkeypatch):
-    monkeypatch.setenv('APPDATA', str(tmp_path))      # R1-9: the program's settings file (eyepiece-pc/settings.py)
+def test_d_the_choice_is_saved_and_may_change_during_a_stream(tmp_path, program_settings_file):
+    # R1-9: the program's settings file (eyepiece-pc/settings.py), in tmp_path on every OS (conftest)
     api = home_mod.HomeApi(_Session(), host.Bus())
     r = api.get_settings()
     assert r['ok'] and r['settings'] == {'language': '', 'preset': ''} and {'code': 'en', 'name': 'English'} in r['languages']
     r = api.set_settings({'language': 'en'})                  # a session runs: the language may still change
     assert r['ok'] and r['settings'] == {'language': 'en', 'preset': ''} and r['language'] == 'en'
-    saved = json.loads((tmp_path / 'ShramkoGogglesLink' / 'settings.json').read_text(encoding='utf-8'))
+    saved = json.loads(program_settings_file.read_text(encoding='utf-8'))
     assert saved['window'] == {'language': 'en'} and saved['schema'] == 1, saved
     assert not (tmp_path / 'settings.json').exists()
     assert api.set_settings({'language': 'xx'})['error']['code'] == 'invalid'
