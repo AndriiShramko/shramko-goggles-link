@@ -11,7 +11,6 @@ language (GetUserDefaultUILanguage, read once), else English. Nothing here touch
 """
 import json
 import locale
-import os
 import re
 import threading
 from pathlib import Path
@@ -91,20 +90,31 @@ def resolve(chosen, system=None, lang_dir=None):
     return match(sys_tag, available) or SOURCE
 
 
+def _settings():
+    """eyepiece-pc/settings.py, the program's one settings file (schema 1): imported the way the launcher and the
+    build provide it (top-level module; `shramko_goggles_link` puts the folder on sys.path)."""
+    try:
+        import settings
+    except ImportError:
+        import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+        import settings
+    return settings
+
+
 def settings_path(base=None):
-    if base is None:
-        from orchestrator import feedback
-        base = feedback.base_dir()
-    return Path(base) / SETTINGS_FILE
+    """The settings file: the program's (settings.json in %APPDATA%/ShramkoGogglesLink on Windows), or `base`/settings.json."""
+    if base is not None:
+        return Path(base) / SETTINGS_FILE
+    return _settings().settings_path()
 
 
 def read_settings(base=None):
-    """The program's settings dict ({} when the file is missing or broken)."""
+    """The window's block of the settings file ({} when missing or broken)."""
     try:
-        data = json.loads(settings_path(base).read_text(encoding='utf-8'))
-    except (OSError, ValueError):
+        window = _settings().load(settings_path(base)).get('window')
+    except Exception:  # noqa: BLE001 - never stops a message: English
         return {}
-    return data if isinstance(data, dict) else {}
+    return window if isinstance(window, dict) else {}
 
 
 def saved(base=None):
@@ -113,17 +123,16 @@ def saved(base=None):
 
 
 def save(code, base=None):
-    """Store the window's language ('' = follow Windows) next to the other settings; other keys stay."""
+    """Store the window's language ('' = follow Windows) in the settings file's `window` block; other keys stay."""
     if code and not (isinstance(code, str) and CODE.match(code)):
         raise ValueError('unknown language %r' % (code,))
-    path = settings_path(base)
-    data = read_settings(base)
-    data['language'] = code or ''
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix('.tmp')
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
-    os.replace(tmp, path)
-    return data
+    st = _settings()
+
+    def change(data):
+        data['window'] = dict(data.get('window') or {}, language=code or '')
+    if not st.update(change, settings_path(base)):
+        raise OSError('the settings file could not be written')
+    return read_settings(base)
 
 
 def fits(text, english):

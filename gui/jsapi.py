@@ -53,7 +53,7 @@ STOP_REASONS = ('button', 'window', 'exception', 'signal', 'exit', 'ended')
 WEB360_TARGETS = ('deovr', 'youtube')          # or an http(s) address, as `--web360=<address>`
 REPORT_TRIGGERS = ('user', 'error', 'trouble', 'unclean')   # = orchestrator/feedback.TRIGGERS
 REPORT_GROUPS = (1, 2, 3, 4, 5)                # = feedback.GROUPS; default ticked 1, 2, 3 (feedback.DEFAULT_TICKED)
-SETTINGS_FILE = 'settings.json'                # in feedback.base_dir() (%APPDATA%\ShramkoGogglesLink on Windows)
+SETTINGS_FILE = 'settings.json'                # eyepiece-pc/settings.py: %APPDATA%\ShramkoGogglesLink\settings.json (Windows); the window's choices: block `window`
 DEOVR_COUNT_PATH = '/go/deovr?from=goggles-app&v={version}'   # lead 24 decision 1: one GET, not followed
 SIM_LINK_KINDS = ('fly', 'more', 'sound')      # = gui/sim.LINKS keys (lane D); the page passes a kind, never a URL
 COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'idea', 'help')   # no 'recommendation' (owner 04.12)

@@ -95,6 +95,9 @@ def load(path=None, log=None):
         out['options'][k] = _clean_option(k, opts.get(k))
     cache = data.get('tuning_cache')
     out['tuning_cache'] = dict(cache) if isinstance(cache, dict) else {}
+    window = data.get('window')                 # the window's own choices (gui/i18n: {'language': code}), kept as is
+    if isinstance(window, dict):
+        out['window'] = {str(k): v for k, v in window.items() if isinstance(v, (str, int, float, bool))}
     return out
 
 

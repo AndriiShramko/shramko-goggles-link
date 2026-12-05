@@ -304,7 +304,7 @@ class HomeApi(js.HomeApi):
                 return js.fail('invalid', i18n.tr('py.home.lang_unknown', 'This language is not in this version.'))
             try:
                 i18n.save(code)
-            except (OSError, ValueError) as e:
+            except Exception as e:  # noqa: BLE001 - any save problem is an answer, never an exception out of the API
                 return js.fail('not_saved', i18n.tr('py.home.lang_not_saved', 'The language could not be saved: {error}', error=e))
             return self.get_settings()
         if self._session.busy():   # review 28 A3: a setting the window shows locked is refused here too

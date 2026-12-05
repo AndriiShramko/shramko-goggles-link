@@ -147,7 +147,7 @@ def _window_language_is_english(monkeypatch, tmp_path):
     """u161-i18n (review 28 R1-8, lead): the window's language in tests is English, whatever this PC's Windows UI
     language is and whatever the owner picked in his installed window. The loader's two sources are pinned: the
     Windows UI language reads as unknown and the saved choice comes from a temp folder (a test that sets
-    %LOCALAPPDATA% itself keeps its own folder). A test that wants another language sets it itself (monkeypatch of
+    %APPDATA% itself keeps its own folder). A test that wants another language sets it itself (monkeypatch of
     `i18n.current`, `i18n._system`, `stream._language`, or a `lang=` argument)."""
     try:
         from gui import i18n
@@ -155,10 +155,10 @@ def _window_language_is_english(monkeypatch, tmp_path):
         yield
         return
     monkeypatch.setattr(i18n, '_system', '')                       # = no Windows language known: English
-    real_path, real_env = i18n.settings_path, os.environ.get('LOCALAPPDATA')
+    real_path, real_env = i18n.settings_path, os.environ.get('APPDATA')
 
     def settings_path(base=None):
-        if base is None and os.environ.get('LOCALAPPDATA') == real_env:
+        if base is None and os.environ.get('APPDATA') == real_env:
             base = tmp_path / 'ggl-settings'                        # never the owner's settings.json
         return real_path(base)
     monkeypatch.setattr(i18n, 'settings_path', settings_path)

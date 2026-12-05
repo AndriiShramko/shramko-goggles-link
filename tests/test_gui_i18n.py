@@ -294,14 +294,15 @@ class _Session:
 
 
 def test_d_the_choice_is_saved_and_may_change_during_a_stream(tmp_path, monkeypatch):
-    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    monkeypatch.setenv('APPDATA', str(tmp_path))      # R1-9: the program's settings file (eyepiece-pc/settings.py)
     api = home_mod.HomeApi(_Session(), host.Bus())
     r = api.get_settings()
     assert r['ok'] and r['settings'] == {'language': ''} and {'code': 'en', 'name': 'English'} in r['languages']
     r = api.set_settings({'language': 'en'})                  # a session runs: the language may still change
     assert r['ok'] and r['settings'] == {'language': 'en'} and r['language'] == 'en'
     saved = json.loads((tmp_path / 'ShramkoGogglesLink' / 'settings.json').read_text(encoding='utf-8'))
-    assert saved == {'language': 'en'}
+    assert saved['window'] == {'language': 'en'} and saved['schema'] == 1, saved
+    assert not (tmp_path / 'settings.json').exists()
     assert api.set_settings({'language': 'xx'})['error']['code'] == 'invalid'
     assert api.set_settings({'language': 'en', 'preset': 'fps'})['error']['code'] == 'busy'
 
@@ -415,3 +416,17 @@ def test_r17_report_prefill_stays_english_in_polish(monkeypatch):
     assert 'text_en' not in texts.window_payload('status', {'state': 'error', 'text': stream.STOP_LATE_TEXT})
     src = (UI / 'shell.html').read_text(encoding='utf-8')
     assert "lastError = p.text_en || p.text || lastError" in src and "lastError = p.text_en || p.text; });" in src
+
+
+def test_r19_one_settings_file_and_the_autotune_keeps_the_language(tmp_path):
+    """R1-9: the language lives in the program's settings.json (block `window`); a later update by the autotune
+    (load -> change -> save of the same module) does not drop it, and the quality options do not drop the language."""
+    import settings
+    p = tmp_path / 'settings.json'
+    i18n.save('pl', base=tmp_path)
+    assert settings.update(lambda d: d['tuning_cache'].update({'k': 1}), p) is True
+    assert i18n.saved(base=tmp_path) == 'pl'
+    data = json.loads(p.read_text(encoding='utf-8'))
+    assert data['schema'] == 1 and data['tuning_cache'] == {'k': 1} and data['window'] == {'language': 'pl'}
+    i18n.save('', base=tmp_path)
+    assert i18n.saved(base=tmp_path) == '' and json.loads(p.read_text(encoding='utf-8'))['tuning_cache'] == {'k': 1}
