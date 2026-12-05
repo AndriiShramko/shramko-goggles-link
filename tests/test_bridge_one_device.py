@@ -47,7 +47,7 @@ def reply(text, seq):
 
 
 class Link:
-    """A fake inner transport: records writes, answers each identity request with ZV900."""
+    """A fake inner transport: records writes, answers each identity request with ZV901 (Integra: no consent needed)."""
 
     def __init__(self):
         self.writes, self.pending, self.closed = [], [], False
@@ -56,7 +56,7 @@ class Link:
         data = bytes(data)
         self.writes.append(data)
         if data[9:11] == b'\x00\xff':
-            self.pending.append(reply(b'E3T ZV900 AC', data[6] | data[7] << 8))
+            self.pending.append(reply(b'E3T ZV901 AC', data[6] | data[7] << 8))
 
     def read(self, timeout_ms=100):
         return self.pending.pop(0) if self.pending else b''
