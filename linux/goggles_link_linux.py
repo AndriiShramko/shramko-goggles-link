@@ -76,11 +76,13 @@ def reach_service_mode(adb):
 def main():
     p = argparse.ArgumentParser(description='Mirror the Linux (X11) screen into DJI Goggles 3.')
     p.add_argument('--detect', action='store_true', help='only identify the goggles, change nothing')
+    p.add_argument('--stop-receiver', action='store_true',
+                   help='stop the receiver and restore the goggles, then exit')
     p.add_argument('--adb')
     p.add_argument('--redeploy', action='store_true', help='redo the full setup even if the receiver looks ready')
     p.add_argument('--no-stream', action='store_true')
     p.add_argument('--no-restore', action='store_true',
-                   help="don't repaint the goggles' normal view when the stream ends")
+                   help='leave the receiver installed and the watchdog running when the stream ends')
     p.add_argument('--source', choices=('desktop', 'test'), default='desktop')
     args, rest = p.parse_known_args()
 
@@ -91,34 +93,42 @@ def main():
         return
 
     adb = deploy.Adb(deploy.find_adb(args.adb))
+    if args.stop_receiver:
+        result = deploy.stop_receiver(adb, log=say, warn=say)
+        if result != 'finished':
+            raise SystemExit('receiver cleanup is incomplete (%s)' % result)
+        return
+
     # The goggles' watchdog acts when the keep-alive stops (defect D, gate 5); a receiver left by an earlier
     # run (already_deployed) has its watchdog too, so this run keeps it alive and stops it on SIGHUP as well.
     import deadman
-    adopted = not args.redeploy and already_deployed(adb)
-    deadman.install(adb, active=lambda: adopted or deadman.session_active(deploy.SESSION), log=say)
-    if adopted:
-        say('Goggles already set up \u2014 starting video...')
-        adb.forward(deploy.EP_PORT)          # ensure the port forward is in place (idempotent)
-    else:
-        reach_service_mode(adb)
-        deploy.deploy(adb, log=deadman.marking(say))
-    if args.no_stream:
-        say('Deployed. Stream with: python3 eyepiece-pc/eyepiece_pc.py --headtrack')
-        return
-    say('Streaming to the goggles (Ctrl+C to stop)...')
-    import eyepiece_pc
-
-    # SIGTERM (the app's Stop) should unwind cleanly like Ctrl+C does
-    def _on_sigterm(*_):
-        raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, _on_sigterm)
+    adopted = False
     try:
-        deadman.run_stream(eyepiece_pc, ['--source', args.source, '--headtrack', *rest])
-    except KeyboardInterrupt:
-        pass
+        adopted = not args.redeploy and already_deployed(adb)
+        deadman.install(adb, active=lambda: adopted or deadman.session_active(deploy.SESSION), log=say)
+        if adopted:
+            say('Goggles already set up \u2014 starting video...')
+            adb.forward(deploy.EP_PORT)      # ensure the port forward is in place (idempotent)
+        else:
+            reach_service_mode(adb)
+            deploy.deploy(adb, log=deadman.marking(say))
+        if args.no_stream:
+            say('Deployed. Stream with: python3 eyepiece-pc/eyepiece_pc.py --headtrack')
+            return
+        say('Streaming to the goggles (Ctrl+C to stop)...')
+        import eyepiece_pc
+
+        # SIGTERM (the app's Stop) should unwind cleanly like Ctrl+C does
+        def _on_sigterm(*_):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, _on_sigterm)
+        try:
+            deadman.run_stream(eyepiece_pc, ['--source', args.source, '--headtrack', *rest])
+        except KeyboardInterrupt:
+            pass
     finally:
-        if not args.no_restore:
-            restore_goggles(adb)
+        if not args.no_restore and not args.no_stream:
+            deploy.stop_receiver(adb, log=say, warn=say)
 
 
 def already_deployed(adb):
@@ -131,20 +141,6 @@ def already_deployed(adb):
         return '0100007F:A5B4' in tcp        # bridge listening on 127.0.0.1:42420 (0xA5B4)
     except Exception:  # noqa: BLE001
         return False
-
-
-def restore_goggles(adb, log=say):
-    """Tell the goggles' overlay to drop our frames and repaint their normal UI.
-
-    The overlay watches for /data/local/tmp/fb_stop; touching it makes it clean up and
-    restart dji_glasses, so the goggles return to normal without a reboot. Without this the
-    goggles just hold the last streamed frame, frozen.
-    """
-    try:
-        adb.shell('touch /data/local/tmp/fb_stop')
-        log('goggles returned to their normal view')
-    except Exception as e:  # noqa: BLE001
-        log('could not restore the goggles (%s); power them off and on to clear the frozen frame' % e)
 
 
 if __name__ == '__main__':
