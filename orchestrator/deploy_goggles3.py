@@ -584,51 +584,34 @@ def _owed():
         hook()
 
 
-# Lane fix-stop-at-selinux (G8 A3 FA3-1): the log line of a stop that came before the SELinux write (closed-folder
-# order: nothing of ours was on the goggles yet). Before this a stop there ended the session with no line at all.
-STOPPED_BEFORE_SELINUX = 'stopped before SELinux was switched: nothing was changed on the goggles'
+# Lane fix-stop-at-selinux (G8 A3 FA3-1, review 26): a stop inside deploy before the SELinux write ended the session
+# with no line. The line says only what is provably true: "nothing was changed" only in the closed-folder order
+# before anything below was begun; else what was already begun. Bookkeeping only: no device command added or moved.
+STOPPED_BEFORE_SELINUX = 'stopped before SELinux was switched'
+NOTHING_CHANGED_TAIL = 'nothing was changed on the goggles'
+DONE_WD_COPIED = 'the watchdog file was copied to /data/local/tmp'
+DONE_WD_STARTED = "this session's watchdog was started"
+DONE_VENDOR_RW = '/vendor was remounted read-write'
+DONE_TMP_MODE = 'the mode of /data/local/tmp was changed'
+_STEP_DONE = []     # what this deploy round began on the goggles (each entry added BEFORE its adb call)
 
 
-class WriteHold:
-    """Lane fix-stop-at-selinux: the one SELinux write and its read-back are never torn by the program window's stop.
-    The window's stop (gui/stream.py LauncherCore.interrupt) calls interrupt(thread, inject): outside the hold it
-    injects its KeyboardInterrupt at once (as before); inside, it only marks it, and the hold raises it in the session
-    thread right after the read-back, where deploy's unwind runs the restore (stop_receiver, as at [2/6]). An
-    interrupt injected just before the hold lands at the hold's first call, before any device command. The console's
-    Ctrl+C does not come here (it reaches the adb child too); the flag set before the write covers it (1.5.1)."""
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._thread = None
-        self._pending = False
-
-    def __enter__(self):
-        with self._lock:
-            self._thread, self._pending = threading.current_thread(), False
-        return self
-
-    def __exit__(self, et, ev, tb):
-        with self._lock:
-            pending, self._thread, self._pending = self._pending, None, False
-        if pending and et is None:
-            raise KeyboardInterrupt      # the deferred stop, now at a safe point (the read-back is done)
-        return False
-
-    def held(self, thread):
-        with self._lock:
-            return self._thread is thread
-
-    def interrupt(self, thread, inject):
-        """'held' (the stop waits for the write's end) or 'sent' (inject(thread) ran, under the same lock)."""
-        with self._lock:
-            if self._thread is not None and self._thread is thread:
-                self._pending = True
-                return 'held'
-            inject(thread)
-            return 'sent'
+def _done(what):
+    if what not in _STEP_DONE:
+        _STEP_DONE.append(what)
 
 
-WRITE_HOLD = WriteHold()
+def stopped_before_selinux_line(first):
+    """The unwind's line for a Ctrl+C / window stop before this session's SELinux write (selinux_wrote False)."""
+    if first and not _STEP_DONE and not SESSION.get('unrestorable'):
+        return f'{STOPPED_BEFORE_SELINUX}: {NOTHING_CHANGED_TAIL}'
+    parts = [STOPPED_BEFORE_SELINUX]
+    if SESSION.get('unrestorable'):
+        parts.append('SELinux was permissive already when this run began (an earlier run did not finish)')
+    if _STEP_DONE:
+        parts.append('already done: ' + ', '.join(_STEP_DONE) + '; the stop (the watchdog\'s or this PC\'s) undoes '
+                     'it, or it resets when the goggles are powered off')
+    return '; '.join(parts)
 
 
 def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
@@ -677,23 +660,22 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
         # Owed from just before the write (round-2 review 3): a close or a pulled cable during the write or
         # its read-back still finds the session active and the restore file in place. Early is harmless:
         # every restore (PC and watchdog) reads the 4 bytes first and writes only on the permissive value.
-        with WRITE_HOLD:            # fix-stop-at-selinux: the window's stop waits for the read-back, then unwinds
-            SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
-            _owed()
-            adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x00')
-            back = _devmem_read(adb, addr + 1, 8)
-            if back != 0:
-                SESSION['blocked'] = True
-                _owed()                     # blocked: the restore file goes away (no write after a mismatch)
-                try:                        # remembered on the goggles until they restart (round 5, rule B)
-                    adb.shell(f'echo blocked > {WD_STATE}')
-                except Exception:  # noqa: BLE001 - the in-memory flag still blocks this session
-                    pass
-                rep['read_back'] = _hex(back, 2)
-                log('SELinux report (read-back mismatch): ' + _report_line(rep))
-                log(notices.RECOVERY or 'Power the goggles off and on.')
-                raise SelinuxWriteMismatch(f'the SELinux byte did not read back as 0 after the write '
-                                           f'({rep["read_back"]}); no second write is made')
+        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
+        _owed()
+        adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x00')
+        back = _devmem_read(adb, addr + 1, 8)
+        if back != 0:
+            SESSION['blocked'] = True
+            _owed()                     # blocked: the restore file goes away (no write after a mismatch)
+            try:                        # remembered on the goggles until they restart (round 5, rule B)
+                adb.shell(f'echo blocked > {WD_STATE}')
+            except Exception:  # noqa: BLE001 - the in-memory flag still blocks this session
+                pass
+            rep['read_back'] = _hex(back, 2)
+            log('SELinux report (read-back mismatch): ' + _report_line(rep))
+            log(notices.RECOVERY or 'Power the goggles off and on.')
+            raise SelinuxWriteMismatch(f'the SELinux byte did not read back as 0 after the write '
+                                       f'({rep["read_back"]}); no second write is made')
     t0 = time.time()
     while time.time() - t0 < wait_s:
         if _selinux_is_permissive(adb):
@@ -948,7 +930,10 @@ def deploy(adb, log=print, warn=None, buttons=False):
     model_gate(adb)
     need = payload_kb()
     vendor_gate(adb, need, log=log)
+    _STEP_DONE[:] = []
     first = take_guard(adb, sums['natartos_watchdog.sh'], log=log, warn=warn) == 'selinux_first'
+    if not first:
+        _done(DONE_WD_STARTED)       # 'guarded': take_guard started this session's watchdog
     try:
         log('[1/6] SELinux permissive...')
         if first:       # fix-tmp-order A: closed-folder goggles, the SELinux write before the watchdog
@@ -969,6 +954,7 @@ def deploy(adb, log=print, warn=None, buttons=False):
                 raise SystemExit(STALE_LEFT)
             log('      the earlier receiver has ended')
         log('[2/6] remount /vendor rw + dirs...')
+        _done(DONE_VENDOR_RW)
         adb.shell('mount -o remount,rw /vendor')
         try:
             mode = SESSION.get('tmp_mode')
@@ -978,6 +964,7 @@ def deploy(adb, log=print, warn=None, buttons=False):
             else:
                 if mode != '777':   # set back at the stop: the watchdog (WD_TMPMODE) and the PC (tmp_mode_back)
                     SESSION['tmp_mode_owed'] = mode
+                    _done(DONE_TMP_MODE)
                 adb.shell(f'mkdir -p {" ".join(OUR_DIRS)} /data/local/tmp; chmod 755 {" ".join(OUR_DIRS)}; '
                           'chmod 777 /data/local/tmp')
             log('[3/6] push loader + mods + bridge + inject (verified)...')
@@ -990,10 +977,10 @@ def deploy(adb, log=print, warn=None, buttons=False):
         finally:
             vendor_readonly(adb, log=log, warn=warn)
     except BaseException as e:
+        if isinstance(e, KeyboardInterrupt) and not SESSION['selinux_wrote']:
+            log('      ' + stopped_before_selinux_line(first))      # FA3-1: this stop used to leave no line
         if not (first and not SESSION['selinux_wrote']):    # closed folder, nothing written (A3): nothing to undo
             stop_receiver(adb, log=log, warn=warn)   # nothing injected yet: the watchdog sets enforcing back
-        elif isinstance(e, KeyboardInterrupt):      # FA3-1: a stop here used to end the session with no line
-            log('      ' + STOPPED_BEFORE_SELINUX)
         raise
     try:
         log('[5/6] inject loader into dji_glasses...')
@@ -1466,6 +1453,7 @@ def take_guard(adb, want_sha, log=print, warn=None):
         log('      /data/local/tmp is closed to this PC while SELinux is enforcing (or SELinux is permissive '
             'already, so a write there proves nothing): SELinux is switched first, then the watchdog is started')
         return 'selinux_first'
+    _done(DONE_WD_COPIED)
     try:
         push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
     except RuntimeError as e:
@@ -1589,6 +1577,7 @@ def permissive_first(adb, want_sha, log=print, warn=None, kind='deploy'):
         # rule B: this session found the goggles enforcing (the probe, the 4-byte read before the write)
         log('      an earlier SELinux write did not read back, but the goggles were restarted since')
     SESSION['tmp_mode'] = _tmp_mode(adb)        # readable now: the mode deploy's chmod sets back at the stop
+    _done(DONE_WD_COPIED)
     try:
         push_verified(adb, 'natartos_watchdog.sh', WD_REMOTE, want_sha, log=log)
     except RuntimeError as e:
@@ -1596,6 +1585,7 @@ def permissive_first(adb, want_sha, log=print, warn=None, kind='deploy'):
             raise
         tmp_refusal_report(adb, log=log)
         raise SystemExit(TMP_REFUSED_PERMISSIVE) from e
+    _done(DONE_WD_STARTED)
     if not start_watchdog(adb, log=log, warn=warn, env=_wd_env(kind), quiet=True):
         # round 3 (item 2, live C12): permissive and no watchdog watches, so nobody would set SELinux back: stop
         # here, before /vendor; the unwind (stop_receiver) ends any late watchdog by WD_STOP and then the PC

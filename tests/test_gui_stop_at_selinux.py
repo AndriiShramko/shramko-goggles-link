@@ -2,9 +2,9 @@
 (window X, the fallback's tab close, a signal) ended the session with no line after `[1/6]`. The real
 `deploy_goggles3.deploy` runs here in the window's real session path (LauncherCore + WindowHooks + Program exits),
 with the device steps faked: no launcher, no window, no goggles, no adb.
-  before the write: the stop ends the step, the log says plainly that nothing was changed, no restore runs;
-  inside the write: the stop waits for the write's read-back (never torn), then the restore runs once;
-  in both the process-exit hook (the window's destroy) comes only after."""
+  before the write (closed-folder order, nothing begun): the stop ends the step, the log says plainly that nothing
+  was changed, no restore runs; during the write (70e0bda's path, review 26 removed the hold): the restore runs once;
+  in both the process-exit hook (the window's destroy) comes only after. The guarded order names what was begun."""
 import signal
 import threading
 import time
@@ -17,6 +17,7 @@ from gui import stream
 from test_gui_clean_stop import make
 
 NOTHING_CHANGED = 'stopped before SELinux was switched: nothing was changed on the goggles'    # the lead's words
+STOPPED_BEFORE = 'stopped before SELinux was switched'
 
 
 class RecWindow:
@@ -170,23 +171,40 @@ def test_exit_before_the_selinux_write_says_nothing_was_changed(monkeypatch, rou
 
 
 @pytest.mark.parametrize('route', sorted(EXITS))
-def test_exit_inside_the_selinux_write_waits_for_the_read_back_then_restores(monkeypatch, route):
+def test_exit_during_the_selinux_write_restores_and_says_no_stopped_before(monkeypatch, route):
+    """Review 26: the write path is 70e0bda's (no hold): the stop's Ctrl+C lands when the write's adb call returns;
+    the flag was set before the write, so the unwind restores; no "stopped before SELinux" line there."""
     record, logs, adb, session, program = _start(monkeypatch, 'write')
     try:
         EXITS[route](program)
-        time.sleep(0.8)                         # well past the stop's join: the write is still running
-        assert 'restore' not in record, 'the stop tore the SELinux write: restore before its read-back'
-        assert 'exit_hook' not in record, 'the process exit came while the session was inside the SELinux step'
-        assert session.busy()
+        time.sleep(0.3)
         adb.release.set()
         assert _wait(lambda: 'exit_hook' in record, 10), 'the exit did not finish'
-        assert record.count('restore') == 1
-        assert record.index('write') < record.index('read_back') < record.index('restore') < record.index('exit_hook')
-        assert stream.WRITE_HELD_LINE in logs
-        assert not any(NOTHING_CHANGED in line for line in logs)
+        assert record.count('restore') == 1 and record.index('restore') < record.index('exit_hook')
+        assert not any(STOPPED_BEFORE in line for line in logs), logs
         assert not session.busy()
     finally:
         adb.release.set()
+
+
+def test_guarded_order_stop_before_the_write_names_the_started_watchdog(monkeypatch):
+    """Open-folder goggles: take_guard started this session's watchdog before [1/6], so "nothing was changed" would be
+    false; the line names it and the usual stop (stop_receiver) runs."""
+    record = []
+    adb = FakeAdb(record, block_write=False)
+    _patch_device(monkeypatch, record, adb, block_search=False)
+    monkeypatch.setattr(dg, 'take_guard', lambda *a, **k: 'guarded')
+
+    def ctrl_c(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(dg, '_selinux_address', ctrl_c)
+    logs = []
+    with pytest.raises(KeyboardInterrupt):
+        dg.deploy(adb, log=logs.append)
+    line = [ln for ln in logs if STOPPED_BEFORE in ln]
+    assert len(line) == 1 and "watchdog was started" in line[0] and NOTHING_CHANGED not in line[0], logs
+    assert record.count('restore') == 1 and 'write' not in record
 
 
 def test_console_ctrl_c_before_the_write_says_nothing_was_changed(monkeypatch):
@@ -204,17 +222,3 @@ def test_console_ctrl_c_before_the_write_says_nothing_was_changed(monkeypatch):
         dg.deploy(adb, log=logs.append)
     assert any(NOTHING_CHANGED in line for line in logs), logs
     assert 'write' not in record and 'restore' not in record
-
-
-def test_write_hold_defers_only_inside_and_sends_outside():
-    hold = dg.WriteHold()
-    sent = []
-    me = threading.current_thread()
-    assert hold.interrupt(me, sent.append) == 'sent' and sent == [me]
-    with pytest.raises(KeyboardInterrupt):
-        with hold:
-            assert hold.held(me)
-            assert hold.interrupt(me, sent.append) == 'held' and sent == [me]
-    assert not hold.held(me)
-    with hold:                                   # a later write without a stop runs through
-        pass

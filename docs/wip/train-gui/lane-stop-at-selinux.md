@@ -31,11 +31,24 @@ Task: `C:/dev/ggl-wt/review-26/fix-stop-at-selinux.md`. Branch `fix-stop-at-seli
   end_state,ctrl_c}*.py`: 861 passed (547 s; ran with FA3-3/flush in, before the opener thread); after the opener
   change `tests/test_gui_fallback_quiet.py`: 3 passed (no other test calls `run_browser`). ruff on the 3 touched
   sources + 2 new tests: clean.
-- Not verified: live window / fallback on real goggles (tests only by the task rule); that the async Ctrl+C never
-  lands between the hold's lock and its first call (CPython eval-breaker detail; if it does, it lands before the
-  write's adb call, the flag is set, the restore reads enforcing); FA3-2b's cause on the live copy.
-- Left: nothing in the task's list. Not done: a "nothing changed" line for a stop BEFORE `[1/6]` (take_guard may
-  have started a watchdog there, so the sentence would not be true; out of the `[1/6]` scope).
+- SUPERSEDED by review 26 (adversary HOLD, `C:/dev/ggl-wt/review-26/fix-stop-at-selinux-adversary.md`): the hold
+  above let the deferred write land after the window's dead-man request had made the watchdog act (A: permissive,
+  no watchdog), and gave a false read-back mismatch (B); "nothing changed" was said after a watchdog start (C).
+- [x] Review 26 rework (lead decision): `WRITE_HOLD` removed; `gui/stream.py` = 70e0bda; the write path = 70e0bda.
+  Kept only the line, worded by what is true: `stopped_before_selinux_line(first)` in deploy's unwind on a
+  KeyboardInterrupt with `selinux_wrote` False. "...: nothing was changed on the goggles" only in the closed-folder
+  order with nothing begun (`_STEP_DONE` empty, not `unrestorable`); else "stopped before SELinux was switched" +
+  "SELinux was permissive already ..." (unrestorable) + "already done: <watchdog file copied / this session's
+  watchdog was started / /vendor remounted read-write / the mode of /data/local/tmp changed>; the stop (the watchdog's
+  or this PC's) undoes it, or it resets when the goggles are powered off". `_STEP_DONE` entries are added before
+  their adb call (take_guard push, deploy after 'guarded', permissive_first push and start, remount, chmod 777);
+  bookkeeping only, no device command added or moved. Adversary file copied unchanged to
+  `tests/test_gui_stop_at_selinux_adv.py`: 6 passed (no test adjusted). Own tests: hold tests deleted; kept the 3
+  routes x before-the-write + console; the 3 routes x during-the-write now check the 70e0bda restore and no
+  "stopped before" line; new guarded-order test. 17 passed (stop_at_selinux 8 + adv 6 + fallback 3);
+  NEG vs 70e0bda (`orchestrator/deploy_goggles3.py`, `-k "before_the or guarded or console"`): `NEG OK` (5 failed).
+- Not verified: live window / fallback on real goggles (tests only by the task rule); FA3-2b's cause on the live copy.
+- Left: nothing in the task's list.
 - [x] FA3-3: `gui/host.py` `QuietHTTPServer.handle_error` drops ConnectionAborted/Reset/BrokenPipe (a closed tab's
   long poll) silently, other errors keep the standard traceback. FA3-2a: the URL line `print(..., flush=True)`.
   Test `tests/test_gui_fallback_quiet.py` (2 tests): NEG vs 70e0bda (`gui/host.py`): `NEG OK` (2 failed). Commit 6a487e7.
@@ -50,3 +63,5 @@ Task: `C:/dev/ggl-wt/review-26/fix-stop-at-selinux.md`. Branch `fix-stop-at-seli
 - ~33 replies: the most went to the gate (9 min, run twice because the first ran from `tests/` and failed to import)
   and to the NEG output (neg_control prints only the tail: `--tb=line` + grep is needed to see the reason). Cheaper:
   a task line "run pytest from the repo root, deploy tests take ~9 min" and "G8's BROWSER stand-in is cmd.exe".
+- Review 26 adversary (~14 replies, HOLD): the most went to following the window's dead-man request into the watchdog
+  script's `act`; cheaper with a task line "the window's stop sends the dead-man request before the interrupt".
