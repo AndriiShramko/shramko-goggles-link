@@ -100,7 +100,7 @@ def test_bridge_path_does_not_close_assistant_up_front(path_rig):
 def test_frozen_build_runs_the_path_with_the_same_notice(path_rig, monkeypatch):
     monkeypatch.setattr(bridge._paths, 'frozen', lambda: True)
     assert sl.bridge_path([FLAG]) is True
-    assert path_rig['said'][0] == bridge.EXPERIMENTAL_NOTICE and path_rig['waited'] == 1
+    assert path_rig['said'][0] == sl.BRIDGE_START_TEXT and path_rig['waited'] == 1   # u161-ux m5: launcher's text
     assert len(path_rig['run']) == 1 and path_rig['kills'] == []
     assert not hasattr(bridge, 'FROZEN_TEXT') and not hasattr(sl, 'bridge_frozen_stop')
 

@@ -143,9 +143,12 @@
     if (s === 'ready') {
       const d = Array.isArray(p.devices) && p.devices[0];
       $('home-device').textContent = p.device || p.model || (d && (d.model || d.bus_name)) || p.text || 'Ready.';
-      const bridge = p.path === 'bridge';           // U5: Goggles 2 / Integra: the instruction, no Goggles 3 Start
-      $('home-hint-text').textContent = bridge ? (p.text || '') : '';
-      $('home-hint').hidden = !bridge; $('home-goggles').hidden = !bridge; $('home-start').hidden = bridge;
+      // U5: a Goggles 2 (risk box) gets the instruction and the Goggles screen, no Start here. S1 (u161-ux): an
+      // Integra (risk false) starts here; Virtual Flight is a short "before Start" line, not a refusal.
+      const bridge = p.path === 'bridge', boxed = bridge && p.risk !== false;
+      const hint = boxed ? (p.text || '') : (bridge ? (p.before || '') : '');
+      $('home-hint-text').textContent = hint;
+      $('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;
     }
     if (s === 'starting') { end = null; say(''); clearNumbers(); }
     if (s === 'picture') $('home-pic-title').textContent = p.text || 'Showing your screen';

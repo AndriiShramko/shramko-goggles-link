@@ -196,6 +196,10 @@ VALUE_FLAGS |= set(WEB360_FLAGS[1:])
 STREAM_PREFIXES += WEB360_FLAGS
 BRIDGE_PREFIXES = ('--bridge-bitrate-mbps', '--bridge-seconds')   # bridge path only, accepted only with BRIDGE_FLAG
 BRIDGE_ONLY_FLAGS = {'--bridge-probe'}  # = bridge_goggles2.BRIDGE_FLAGS; accepted only with BRIDGE_FLAG
+# contract C1 (train 1.6.1, u161-ux M1): the risk-box consent for a DJI Goggles 2. The window adds it only from the
+# Goggles screen's start_bridge(True); accepted only with BRIDGE_FLAG; bridge_path hands it to the bridge
+# (argv, and goggles2_consent= once run_bridge declares it), where lane u161-f1 refuses a Goggles 2 without it.
+GOGGLES2_CONSENT_FLAG = '--goggles2-consent'
 # int pr73 (lead 22): the 360 player and the 360 site are Goggles 3 path features; with BRIDGE_FLAG they are refused
 NOT_WITH_BRIDGE = PLAY360_FLAGS + WEB360_FLAGS
 # t2-w r2 M1: the names are matched exactly (`--mon=X` or `--latprobe-d=X` would be argparse abbreviations in the
@@ -496,7 +500,7 @@ def tune_before_goggles(options):
 def check_argv(argv):
     """Return the first argument this launcher does not know, or None."""
     bridge = BRIDGE_FLAG in argv
-    flags = FLAGS | (BRIDGE_ONLY_FLAGS if bridge else set())
+    flags = FLAGS | ((BRIDGE_ONLY_FLAGS | {GOGGLES2_CONSENT_FLAG}) if bridge else set())
     k = 0
     while k < len(argv):
         a = argv[k]
@@ -538,6 +542,8 @@ def usage():
             '                            --fps=60|100, --bridge-bitrate-mbps=<n>, --bridge-seconds=<s>\n'
             '  --bridge-probe            with --experimental-bridge: send one identity request, print the\n'
             '                            reply and stop; no picture is sent\n'
+            '  --goggles2-consent        with --experimental-bridge: you accept the risk of the experimental\n'
+            '                            DJI Goggles 2 path on your own device (the risk box of the window)\n'
             '  --preset latency|fps|quality   automatic tuning goal (default: fps on laptops with two\n'
             '                            graphics chips, latency elsewhere)\n'
             '  --monitor <n|name>        which monitor to show (default: the main one)\n'
@@ -1044,6 +1050,13 @@ def not_goggles3_text(bus_name, code):
             '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
 
 
+def logged_refusal(text):
+    """`text` after writing it to the run log (u161-ux S1: a window session ends on the Fatal without a say(), so the
+    refusal was only in the window; the console says it again as "Problem: ...")."""
+    log_only('Refused: ' + text)
+    return text
+
+
 def adb_wait_text(adb, winpnp):
     """Why service mode did not come up after the wait: what was looked for and what was seen."""
     seen = getattr(adb, 'seen', None) or {}
@@ -1073,6 +1086,23 @@ def adb_wait_text(adb, winpnp):
 
 PROBE_FLAG_ARG = '--bridge-probe'
 BRIDGE_UNAVAILABLE_TEXT = ('--experimental-bridge is not available in this build. Nothing was sent to the goggles.')
+# u161-ux m5 (owner 05.12: the Integra is supported, the Goggles 2 stays experimental): the first line of every bridge
+# session; bridge_goggles2.EXPERIMENTAL_NOTICE stays the bridge's own text (lane u161-f1)
+BRIDGE_START_TEXT = ('DJI Goggles Integra / Goggles 2 path (Goggles 2: experimental). The goggles keep their '
+                     'firmware;\n  this program sends them only the Virtual Flight handshake and the picture. '
+                     'No head tracking on this path.')
+
+
+def bridge_consent(bridge, argv):
+    """Contract C1: the window's Goggles 2 consent as run_bridge keywords. argv always carries
+    GOGGLES2_CONSENT_FLAG (bridge_goggles2.parse_options skips a bare flag it does not know); `goggles2_consent=`
+    goes along once run_bridge declares it (lane u161-f1), so neither lane breaks the other whichever merges first."""
+    import inspect
+    try:
+        params = inspect.signature(bridge.run_bridge).parameters
+    except (TypeError, ValueError):
+        return {}
+    return {'goggles2_consent': GOGGLES2_CONSENT_FLAG in argv} if 'goggles2_consent' in params else {}
 
 
 def probe_not_bridge_text(dev):
@@ -1113,8 +1143,9 @@ def bridge_path(argv):
     import bridge_goggles2 as bridge
     import device_profiles
     import winpnp
-    say(bridge.EXPERIMENTAL_NOTICE)
+    say(BRIDGE_START_TEXT)
     log_only('bridge path: on (%s)' % BRIDGE_FLAG)
+    log_only('bridge path: Goggles 2 consent %s' % ('given' if GOGGLES2_CONSENT_FLAG in argv else 'not given'))
     try:
         dev = bridge.wait_for_device(winpnp, say, log_only)
     except bridge.BridgeError as e:
@@ -1150,7 +1181,8 @@ def bridge_path(argv):
     log_dir = LOG['path'].parent if LOG['path'] else None
     try:                                 # the one-device rule (D5) is checked by the bridge before every open
         summary = bridge.run_bridge(dev, argv, say, log_only, status=console_status, ffmpeg=ffmpeg,
-                                    log_dir=log_dir, pnp=winpnp.dji_devices, remember_device=remember_device)
+                                    log_dir=log_dir, pnp=winpnp.dji_devices, remember_device=remember_device,
+                                    **bridge_consent(bridge, argv))
     except bridge.BridgeError as e:
         raise Fatal(str(e)) from None
     log_only('bridge path summary: %s' % summary)
@@ -1249,10 +1281,10 @@ def reach_service_mode(adb, first=True):
         except goggles_usb.NotGoggles3 as e:
             if e.code:
                 remember_device(device_profiles.lookup(e.code).name)    # contract 6, hook 2
-            raise Fatal(not_goggles3_text(e.bus_name, e.code)) from None
+            raise Fatal(logged_refusal(not_goggles3_text(e.bus_name, e.code))) from None
         except goggles_usb.NoDriver as e:
             if e.verdict not in ('zv902', 'unknown'):     # never a driver change on another model
-                raise Fatal(not_goggles3_text(winpnp.goggles_name(nodes), None)) from None
+                raise Fatal(logged_refusal(not_goggles3_text(winpnp.goggles_name(nodes), None))) from None
             # Right after plugging in, Windows is still attaching the interfaces and installing its
             # own drivers (on a PC that sees the goggles for the first time this takes a while).
             # Acting on a half-built device list would ask for a driver setup nobody needs.
