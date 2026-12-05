@@ -8,6 +8,7 @@ machine while measuring. pts = QPC microseconds. EP_PING once per 50 ms for the 
 
   python -X utf8 tools/latprobe/latprobe.py --target fake --seconds 20
   python -X utf8 tools/latprobe/latprobe.py --target fake --seconds 20 --max-p95 40   # gate G9, exit 1 above
+  python -X utf8 tools/latprobe/latprobe.py --target fake --seconds 20 --capture native   # windows-native helper
   python -X utf8 tools/latprobe/latprobe.py --analyze <run dir>
 
 Needs a desktop session and a GPU (ddagrab). Library: measure(pipeline, seconds, target) returns the result
@@ -59,6 +60,31 @@ def product_pipeline(ffmpeg, fps=100, mbit=40.0, keyframe_seconds=1.0, encoder='
     return eyepiece_pc.encoder_command(ffmpeg, 'desktop', fps, mbit, display, keyframe_seconds,
                                        encoder=encoder, capture=capture, gpu_path=gpu_path,
                                        owner_scale=owner_scale, framing=framing, stamp_epoch=stamp_epoch)
+
+
+class AuReader:
+    """Access units from the encoder's stdout, told apart by the first bytes as the session's
+    encoder_reader does: SGLF records (`--capture native`, windows-native/sgl-capture-win) or raw
+    Annex-B. feed(chunk) -> [(au, is_keyframe, None)]."""
+
+    def __init__(self):
+        self.demux = None
+        self.head = b''
+
+    def feed(self, chunk):
+        if self.demux is None:
+            self.head += chunk
+            if len(self.head) < 3:
+                return []
+            chunk, self.head = self.head, b''
+            if chunk[:3] == b'SGL':
+                from flvdemux import NativeDemuxer
+                self.demux = NativeDemuxer()
+            else:
+                self.demux = AccessUnitSplitter()
+        if isinstance(self.demux, AccessUnitSplitter):
+            return [(au, is_idr(au), None) for au in self.demux.feed(chunk)]
+        return [(au, key, None) for au, key in self.demux.feed(chunk)]
 
 
 def session_epoch():
@@ -188,7 +214,7 @@ def measure(pipeline, seconds, target='fake', fps=100, ffmpeg=None, out_dir=None
             demux = FlvDemuxer()
             clock = CaptureClock(epoch=stamp_epoch if encoder in STAMPED_ENCODERS else None)
         else:
-            sp = AccessUnitSplitter()
+            sp = AuReader()
         t_end = time.monotonic() + seconds
         last_ping = 0
         i = 0
@@ -200,7 +226,7 @@ def measure(pipeline, seconds, target='fake', fps=100, ffmpeg=None, out_dir=None
                 if flv:
                     aus = [(au, key, ts) for au, key, ts in demux.feed_timed(chunk)]
                 else:
-                    aus = [(au, is_idr(au), None) for au in sp.feed(chunk)]
+                    aus = sp.feed(chunk)
                 for au, key, ts in aus:
                     pts = qpc_us()
                     wire = pts
