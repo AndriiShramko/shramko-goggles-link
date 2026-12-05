@@ -75,14 +75,46 @@ def test_read_on_a_vanished_device_is_still_usb_gone():
         _link(FakeDev(read_error=_gone())).read(64, 1)
 
 
-def test_enable_packet_that_timed_out_is_not_reported_as_service_mode(monkeypatch):
+def test_enable_packet_that_timed_out_is_not_reported_as_service_mode_nor_as_a_refusal(monkeypatch):
+    """Lead 27 (adversary major-1): a timed-out 0x64 while the goggles stay is no answer either way. enable() keeps
+    main's True so the launcher checks again after 2 s and re-sends; only the log tells the truth."""
     monkeypatch.delenv(duml.DEV_SCAN_ENV, raising=False)
     monkeypatch.setattr(goggles_usb.time, 'sleep', lambda s: None)
-    link = _link(FakeDev(write_error=usb_core.USBTimeoutError('Operation timed out', errno=60)), 'zv902')
+    monkeypatch.setattr(goggles_usb, 'ENABLE_WAIT_MS', 30)
+    dev = FakeDev(write_error=usb_core.USBTimeoutError('Operation timed out', errno=60))
+    link = _link(dev, 'zv902')
+    g = goggles_usb.Goggles([link])
+    assert g._send_and_wait(link, duml.enable_plan()['enable'], 30, lambda s: None) is None
+    lines = []
+    assert g._run_enable(link, duml.enable_plan(), lines.append) is True
+    assert not any('service mode enabled' in line for line in lines)
+    assert not any('did not switch' in line for line in lines)
+    assert any('not a refusal' in line for line in lines)
+    assert dev.written == []
+
+
+def test_enable_packet_that_went_out_while_the_goggles_stayed_is_still_a_refusal(monkeypatch):
+    monkeypatch.delenv(duml.DEV_SCAN_ENV, raising=False)
+    monkeypatch.setattr(goggles_usb.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(goggles_usb, 'ENABLE_WAIT_MS', 30)
+    dev = FakeDev()
+    link = _link(dev, 'zv902')
     lines = []
     assert goggles_usb.Goggles([link])._run_enable(link, duml.enable_plan(), lines.append) is False
-    assert not any('service mode enabled' in line for line in lines)
     assert any('did not switch' in line for line in lines)
+    assert dev.written == [duml.enable_plan()['enable']]
+
+
+def test_enable_write_timed_out_and_the_goggles_left_the_bus_is_service_mode(monkeypatch):
+    monkeypatch.delenv(duml.DEV_SCAN_ENV, raising=False)
+    monkeypatch.setattr(goggles_usb.time, 'sleep', lambda s: None)
+    dev = FakeDev(write_error=usb_core.USBTimeoutError('Operation timed out', errno=60))
+    link = _link(dev, 'zv902')
+    lines = []
+    assert goggles_usb.Goggles([link])._send_and_wait(link, duml.enable_plan()['enable'], 30, lines.append) is None
+    dev.read_error = _gone()
+    assert goggles_usb.Goggles([link])._send_and_wait(link, duml.enable_plan()['enable'], 5000, lines.append) is True
+    assert any('service mode enabled' in line for line in lines)
 
 
 def test_handshake_write_timeout_ends_the_handshake_quietly():

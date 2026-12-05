@@ -716,7 +716,10 @@ class Goggles:
         return last
 
     def enable(self, log=print):
-        """Run the adb-enable plan on the live DUML link of a zv902 node. Returns True on success."""
+        """Run the adb-enable plan on the live DUML link of a zv902 node. False only on a definite refusal (0x64 went
+        out and the goggles stayed); True when they switched, and also when the 0x64 write timed out and they stayed:
+        as before PR #12 parts the caller then checks the goggles again after 2 s and re-sends (lead 27, adversary
+        major-1)."""
         plan = duml.enable_plan()
         for link in self._each_open_link():
             try:
@@ -747,7 +750,12 @@ class Goggles:
         except UsbGone:
             return True
         log('enabling service mode (cmd_id 0x64)...')
-        if self._send_and_wait(link, plan['enable'], ENABLE_WAIT_MS, log):
+        switched = self._send_and_wait(link, plan['enable'], ENABLE_WAIT_MS, log)
+        if switched:
+            return True
+        if switched is None:
+            # not a refusal: the packet never went out; main's round (2 s, check again, re-send) takes over
+            log('cmd_id 0x64 timed out and the goggles stayed - not a refusal; the goggles are checked again')
             return True
         if os.environ.get(duml.DEV_SCAN_ENV) != '1' or getattr(link, 'model_code', None) != 'zv902':
             log('cmd_id 0x64 did not switch')
@@ -776,10 +784,16 @@ class Goggles:
         return False
 
     def _send_and_wait(self, link, pkt, wait_ms, log):
+        """True: the goggles dropped off the bus (= switched). False: the packet went out and they stayed for
+        wait_ms (a refusal). None: the write timed out and they stayed (no answer either way)."""
+        sent = True
         try:
             link.write(pkt)
-        except UsbTimeout:
-            return False
+        except UsbTimeout as e:
+            # adversary major-1: a pending write can also end in a timeout when the goggles switch and leave the
+            # bus, so the bus is watched exactly as after a packet that went out
+            sent = False
+            log('cmd_id 0x%02x: the write timed out (%s) - watching the bus' % (pkt[10], e))
         except UsbGone:
             log('service mode enabled by cmd_id 0x%02x' % pkt[10])
             return True
@@ -790,7 +804,7 @@ class Goggles:
             except UsbGone:
                 log('service mode enabled by cmd_id 0x%02x' % pkt[10])
                 return True
-        return False
+        return False if sent else None
 
 
 def _find_dji_dll():
