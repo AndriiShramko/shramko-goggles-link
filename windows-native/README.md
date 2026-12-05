@@ -172,4 +172,4 @@ Not measured: AMD and Intel Media Foundation encoders, hybrid laptops (the deskt
 
 ## License
 
-AGPL-3.0-or-later, like the rest of the repository. `nvEncodeAPI.h` (MIT, NVIDIA Corporation) from nv-codec-headers is compiled in only in a build with `-Headers`; see [THIRD_PARTY.md](../THIRD_PARTY.md).
+AGPL-3.0-or-later, like the rest of the repository. `nvEncodeAPI.h` (MIT, NVIDIA Corporation) from nv-codec-headers `n12.1.14.0` is compiled in only in a build with `-Headers`.

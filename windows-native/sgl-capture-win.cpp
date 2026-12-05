@@ -374,8 +374,9 @@ protected:
 class NvencEncoder : public Encoder {
 public:
     bool open(ID3D11Device *dev, int w, int h, int fps, int bitrate, int vbv_frames) {
-        HMODULE m = LoadLibraryW(L"nvEncodeAPI64.dll");
-        if (!m) { logf("nvenc: nvEncodeAPI64.dll not found (no NVIDIA driver)"); return false; }
+        // only the driver's copy in System32: never one from the application or current folder or PATH
+        HMODULE m = LoadLibraryExW(L"nvEncodeAPI64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!m) { logf("nvenc: nvEncodeAPI64.dll not in System32 (no NVIDIA driver)"); return false; }
         auto get_max = (NVENCSTATUS(NVENCAPI *)(uint32_t *))GetProcAddress(m, "NvEncodeAPIGetMaxSupportedVersion");
         auto create = (NVENCSTATUS(NVENCAPI *)(NV_ENCODE_API_FUNCTION_LIST *))GetProcAddress(m, "NvEncodeAPICreateInstance");
         if (!get_max || !create) { logf("nvenc: entry points missing"); return false; }
