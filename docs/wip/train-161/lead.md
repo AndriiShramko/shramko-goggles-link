@@ -17,7 +17,7 @@ Check state first: `bash C:/dev/ggl-wt/lead-tools/lead_start.sh` (pulls program 
   visible-disabled settings, texts, before-Start steps, feedback model, Goggles 2 refusal handling, screenshots
   (`U:/Temp/goggles-video/ux-s2/`). Spec: `review-27/ux/brief-s2.md` + `review-27/ux/s2-additions.md` (items 6-10).
   It may stop at ~45 replies with an exact Status of what is left: then start the next S2 agent with the same brief.
-- `u161-f1` stage B (worktree `C:/dev/ggl-wt/u161-f1`): bridge command wrapper (one-graph ddagrab = perf fix 1,
+- `u161-f1` stage B — DONE 05.12 ~16:10 (`abc2125`, `d9c5858`; 20 new tests, NEG 18/20, gates pass except G4 not run; offline PSNR min still desktop 19.8 → 55.3 dB, CPU 2.01 → 1.60 cores; live switches `SHRAMKO_BRIDGE_ENC=new|160|new60`, `SHRAMKO_BRIDGE_F1=off|settle|restart`; requests to u161-ux in its Status). NEXT: review + goggles adversary on `train-161...u161-f1`, then merge. Was: (worktree `C:/dev/ggl-wt/u161-f1`): bridge command wrapper (one-graph ddagrab = perf fix 1,
   keyframe policy), honest status in `gui/stream.py`, F1 candidates behind switches, Goggles 2 consent refusal
   `goggles2_needs_consent` (contract C1 in 00-plan.md). Inputs: `review-27/f1/stage-a.md`, `review-27/perf/stage-a.md`.
 
