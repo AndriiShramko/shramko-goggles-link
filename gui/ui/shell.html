@@ -386,17 +386,20 @@
     document.querySelectorAll('fieldset[data-lock]').forEach(f => { f.disabled = RUNNING.indexOf(s) >= 0; });
   }
   function barMsg(text){ $('bar-msg').textContent = text || ''; $('bar-msg').hidden = !text; }
-  // review 28 A1: the bar is one toggle in a fixed place, so a press can never turn into the opposite action. After
-  // any change of the state it shows, the button stays disabled for GUARD_MS (each new change starts it again, so it
-  // waits until the state is stable); a click is handled by the action it was rendered for (shownRun).
+  // review 28 A1 + r2 B1/B2: the bar is one toggle in a fixed place, so a press can never turn into the opposite
+  // action. The guard only ever delays a Start: after a change of the state it shows, a Start stays disabled for
+  // GUARD_MS (each new change starts it again), so a late Stop press or a double-click never becomes a Start; a Stop
+  // that is shown is never disabled by it. Monotonic clock; the guard always ends by its own timer. A click is handled
+  // by the action the button was rendered for (dataset.run).
   const GUARD_MS = 1500;
+  const now = () => performance.now();
   let shownState = null, guardUntil = 0, guardTimer = null;
   function runButton(s){
     const b = $('bar-run'), running = RUNNING.indexOf(s) >= 0;
-    if (shownState !== null && s !== shownState) {
-      guardUntil = Date.now() + GUARD_MS;
+    if (shownState !== null && s !== shownState && !running) {
+      guardUntil = now() + GUARD_MS;
       clearTimeout(guardTimer);
-      guardTimer = setTimeout(() => runButton(ggl.state), GUARD_MS + 20);
+      guardTimer = setTimeout(() => { guardUntil = 0; runButton(ggl.state); }, GUARD_MS + 20);
     }
     shownState = s;
     // starting / stopping (and the first check): disabled with a spinner; waiting for the goggles: Stop stays
@@ -408,13 +411,14 @@
     // review 28 m2: an <svg> has no `hidden` property: its attribute shows and hides it
     $('bar-run-spin').hidden = !(wait || s === 'waiting'); $('bar-run-icon').toggleAttribute('hidden', !$('bar-run-spin').hidden);
     $('bar-run-icon').firstElementChild.setAttribute('href', 'icons.svg#' + (running ? 'stop' : 'play'));
-    b.disabled = pending || wait || s === 'nogoggles' || Date.now() < guardUntil;
+    b.disabled = pending || wait || s === 'nogoggles' || (!running && now() < guardUntil);
   }
   $('bar-run').addEventListener('click', e => {
     const b = e.currentTarget;
-    if (pending || b.disabled || Date.now() < guardUntil) return;
+    if (pending || b.disabled) return;
     // the action this button showed: a Stop press on a session that is gone stops nothing and never starts
     const stop = b.dataset.run === 'stop';
+    if (!stop && now() < guardUntil) return;
     if (stop !== (RUNNING.indexOf(ggl.state) >= 0)) { runButton(ggl.state); return; }
     pending = true; barMsg('');
     (stop ? ggl.stop(b) : ggl.start(b))

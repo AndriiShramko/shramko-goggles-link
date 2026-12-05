@@ -188,15 +188,16 @@ def test_m3_build_it_with_us_from_an_error_carries_the_error(shell_server):
     assert 'build:Could not start: see me@example.com' in out['calls'], out
 
 
-def test_a1_the_guard_is_at_least_600_ms_and_restarts_on_every_change():
-    """Brief rule 2, source pin: the guard length and its restart on each state change; a click is handled by the
-    action the button showed."""
+def test_a1_the_guard_is_at_least_600_ms_and_only_delays_a_start():
+    """Brief rule 2 as corrected in round 2 (B1): the guard restarts on each change to a non-running state and only
+    delays a Start (a shown Stop is never disabled by it); monotonic clock; a click is handled by the action the
+    button showed."""
     src = (UI / 'shell.html').read_text(encoding='utf-8')
     ms = int(re.search(r'const GUARD_MS = (\d+);', src).group(1))
     assert ms >= 600
     fn = src.split('function runButton(s){', 1)[1].split('\n  }\n', 1)[0]
-    assert 'if (shownState !== null && s !== shownState) {' in fn and 'guardUntil = Date.now() + GUARD_MS;' in fn
-    assert "Date.now() < guardUntil" in fn
+    assert 'if (shownState !== null && s !== shownState && !running) {' in fn and 'guardUntil = now() + GUARD_MS;' in fn
+    assert '(!running && now() < guardUntil)' in fn and 'Date.now()' not in fn
     assert 'if (stop !== (RUNNING.indexOf(ggl.state) >= 0)) { runButton(ggl.state); return; }' in src
 
 
