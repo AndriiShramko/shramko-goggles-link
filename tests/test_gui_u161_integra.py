@@ -46,7 +46,8 @@ def test_home_start_on_an_integra_runs_the_bridge_session(monkeypatch):
     api, s = _home(monkeypatch, integra_nodes())
     r = api.start({'preset': 'fps'})
     assert r['ok'] is True, r
-    assert s.calls == [('bridge', ['--experimental-bridge'])]          # the Goggles screen's own session, no preset
+    # the Goggles screen's own session; u161-quality B1 item 3: the chip as the bridge's own fps and Mbit/s
+    assert s.calls == [('bridge', ['--experimental-bridge', '--fps=100', '--bridge-bitrate-mbps=24'])]
 
 
 def test_home_start_on_a_goggles2_still_goes_to_the_risk_box(monkeypatch):

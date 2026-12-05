@@ -363,5 +363,7 @@
  "py.update.available": "Dostępna jest wersja {latest}.",
  "py.update.latest": "Masz najnowszą wersję.",
  "py.update.no_browser": "Nie udało się otworzyć przeglądarki. Otwórz {url} sam.",
- "py.update.safety": "Wersja {latest} naprawia problem z bezpieczeństwem gogli. Zainstaluj ją, zanim znów użyjesz gogli."
+ "py.update.safety": "Wersja {latest} naprawia problem z bezpieczeństwem gogli. Zainstaluj ją, zanim znów użyjesz gogli.",
+ "py.home.preset_unknown": "Tej opcji jakości nie ma w tej wersji.",
+ "py.home.preset_not_saved": "Nie udało się zapisać wyboru jakości: {error}"
 }

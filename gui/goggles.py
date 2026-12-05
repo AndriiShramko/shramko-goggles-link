@@ -156,6 +156,16 @@ def open_flat(url):
         return False
 
 
+def chip_flags():
+    """u161-quality B1 item 3: the saved Quality chip as the bridge's `--fps=` / `--bridge-bitrate-mbps=`
+    (gui/home.BRIDGE_CHIPS; Auto or an unreadable setting: none, the bridge's own default)."""
+    try:
+        from gui.home import bridge_flags, saved_preset
+        return bridge_flags(saved_preset())
+    except Exception:  # noqa: BLE001 - the bridge's default, as before
+        return []
+
+
 def _launcher():
     import shramko_goggles_link as sl
     return sl
@@ -572,7 +582,7 @@ class GogglesApi(js.GogglesApi):
         # list cannot name; Home, the Simulator tab and the 360 flat start (start_bridge(False)) never add it
         consent = [CONSENT_FLAG] if risk_ack is True and (row is None or row['risk']) else []
         return self._session.run_session('bridge', [dp.BRIDGE_FLAG] + (['--goggles', target] if target else [])
-                                         + consent)
+                                         + consent + chip_flags())
 
     def n3_report(self, risk_ack):
         if risk_ack is not True:

@@ -28,9 +28,15 @@
 (function(){
   'use strict';
   const chips = document.querySelectorAll('#pic-presets [data-preset]');
+  const mark = p => chips.forEach(x => { const on = (x.dataset.preset || '') === (p || ''); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   chips.forEach(b => b.addEventListener('click', () => {
     ggl.prefs.preset = b.dataset.preset || null;
-    chips.forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    ggl.prefs.touched = true;
+    mark(ggl.prefs.preset);
+    // u161-quality B1 item 4: the choice is kept for the next start of the program (home.set_settings)
+    ggl.ready.then(api => api.home.set_settings({preset: ggl.prefs.preset || ''})).catch(() => {});
   }));
+  // the saved choice, once the shell read it (home.get_settings)
+  ggl.on('prefs', () => mark(ggl.prefs.preset), true);
 })();
 </script>

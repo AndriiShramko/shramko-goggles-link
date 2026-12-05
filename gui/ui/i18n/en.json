@@ -363,5 +363,7 @@
  "py.update.available": "Version {latest} is available.",
  "py.update.latest": "You have the latest version.",
  "py.update.no_browser": "Could not open the browser. Open {url} yourself.",
- "py.update.safety": "Version {latest} fixes a goggles-safety problem. Install it before you use the goggles again."
+ "py.update.safety": "Version {latest} fixes a goggles-safety problem. Install it before you use the goggles again.",
+ "py.home.preset_unknown": "This quality choice is not in this version.",
+ "py.home.preset_not_saved": "The quality choice could not be saved: {error}"
 }

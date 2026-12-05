@@ -43,4 +43,39 @@ Senders (`orchestrator/**`) only if §4 requires a range check there.
 ## Status
 - [ ] B1  - [ ] B1 review + adversary  - [ ] B2  - [ ] B2 review + adversary  - [ ] live window check
 
+B1 progress (worker 1 stopped at a clean point, ~45 replies):
+- [x] item 3: `gui/home.py` `BRIDGE_CHIPS` = latency (100 fps, 32), fps/Smooth (100, 24), quality/Sharpest (60, 24);
+  Auto passes nothing. Why: Sharpest = most bits per picture the tested values allow (400,000 vs 320,000 bits; 40 Mbit/s
+  at 100 is outside the lead's 32/24/16); Smooth = 100 fps with less data per picture (less USB and encoder load).
+  `bridge_flags()` in Home's Integra start; `gui/goggles.py chip_flags()` reads the SAVED chip in `start_bridge` (no
+  signature change). `bridge_tries()` = the bridge's encoder-test order (test checks it against `prewarm_candidates`).
+- [x] item 4 Python: `saved_preset()/save_preset()` (window block `preset`), `get_settings` returns `settings.preset`,
+  `set_settings({'preset'})` (refused while busy). Page: `picture.html` saves on click, `shell.html` initLang restores
+  it into `ggl.prefs.preset` and emits a local `prefs` event; `ggl.prefs.touched` keeps a click made before the answer.
+- Tests `tests/test_gui_u161_quality.py` (8, NEG OK vs train-161 for home.py+goggles.py); updated pins in
+  `test_gui_u161_integra.py:49` and `test_gui_i18n.py:300,302`. Left for item 4: a headless-Edge page test (restore
+  after a restart, click calls set_settings) in the same file.
+- [ ] item 1 (`home.quality_plan(preset)`; add to `gui/jsapi.HomeApi` + `tests/test_gui_contract.py PLANNED`): answer
+  data only, page builds sentences with `ggl.t`: {path: 'bridge'|'receiver' from the DeviceWatch's `seen` (no new
+  listing), receiver: {latency|fps|quality: plan row}, auto: {preset, why: one_gpu|hybrid|settings}, bridge: {chip:
+  {fps, mbit, tries}}, step: {fps: autotune.STEP_LOW_FPS, hot_c: STEP_HOT_C}, screen: {width, height, refresh_hz}}.
+  Plan row from `autotune.plan(autotune.analyse(), Options(preset, monitor/fps/encoder/capture from self._base))`:
+  preset, fps, mbit, vbv_frames, encoder (pipelines[0]), encoder_preset.get(encoder). `why` = 'settings' when
+  `options_from_settings` gave a preset, else topology hybrid. Diff + §5 effects in the page; one line "no delay
+  number per choice was measured".
+- [ ] item 2: `settings` event (add to `jsapi.EVENTS`). Events.line: "Automatic tuning: P preset, F fps M Mbit/s, first
+  try E (" ; "(autotune step-down|autotune step-up|picture of N bytes ...): F fps M Mbit/s -> F fps M Mbit/s,
+  restarting" (`eyepiece_pc.py:2056`); sender cap step "; bitrate X -> Y Mbit/s, restarting the pipeline" (:2048);
+  bridge `BRIDGE_PLAN` with the Mbps group; `PREWARM_FALLBACK_TEXT`/`_SLOW_TEXT` (`bridge_goggles2.py:894-895`).
+  VBV and encoder preset from the real plan (`args.plan`, reachable in `LauncherCore._chain`). Chain: no sender line
+  names it today (only "try ... on the screen's GPU (no copy)" in `working_pipelines`, :834): leave out or parse that.
+- [ ] item 5: page line from `quality_plan.screen` when width > 1920 or height > 1080 or not 16:9.
+- [ ] i18n keys for items 1, 2, 5 (ru/uk/pl, informal): add with
+  `U:/Temp/claude/b8453c7d5e0217ef/b736abff-e108-4653-96d5-793e00e1b9df/scratchpad/add_keys.py <repo> <keys.json>`
+  (keeps the file format; `keys_step1.json` there is the example), then `scripts/sync_shell_i18n.py`.
+- [ ] NEG for items 1, 2; final run of new tests + `tests/test_gui_*.py` to a log; `ruff check .`.
+
 ## Cost notes
+- worker 1 (B1 items 3-4): most turns went to reading the stream/bridge/autotune plumbing (where the plan, step and
+  prewarm lines are made and whether they reach `Events.line`); a §3 table in stage-a with the exact log-line formats
+  and the call that carries them to the window would have saved ~8 turns.

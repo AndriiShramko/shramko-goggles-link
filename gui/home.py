@@ -190,6 +190,57 @@ def home_base(options):
     return out
 
 
+# u161-quality B1 item 3: the Quality chips drive the bridge (DJI Goggles 2 / Integra) too. Only values the bridge
+# already runs: its default 100 fps 32 Mbit/s and its encoder-test fallbacks 60 fps 24 and 16 Mbit/s
+# (bridge_goggles2.FPS_CHOICES, BITRATE_CHOICES, prewarm_candidates). The bridge's encoder test still tries the chip's
+# numbers first and falls back at run time. Auto passes nothing (the bridge's own default).
+BRIDGE_CHIPS = {'latency': (100, 32), 'fps': (100, 24), 'quality': (60, 24)}
+BRIDGE_DEFAULT = (100, 32)            # upstream engine: min(32, fps x 8 x 50,000 / 1e6) at 100 fps
+BRIDGE_FALLBACK_FPS, BRIDGE_FALLBACK_MBPS = 60, 16   # = bridge_goggles2.PREWARM_FALLBACK_FPS / _MBPS
+BRIDGE_FRAME_BYTES = 50_000           # upstream MAX_AVERAGE_FRAME_BYTES: Mbit/s <= fps x 8 x this / 1e6
+
+
+def bridge_flags(preset):
+    """`--fps=` and `--bridge-bitrate-mbps=` of a chip for the bridge path; [] for Auto (the bridge decides)."""
+    if preset in (None, ''):
+        return []
+    if preset not in BRIDGE_CHIPS:
+        raise ValueError('unknown preset %r' % (preset,))
+    fps, mbps = BRIDGE_CHIPS[preset]
+    return ['--fps=%d' % fps, '--bridge-bitrate-mbps=%d' % mbps]
+
+
+def bridge_tries(fps, mbps):
+    """The (fps, Mbit/s) the bridge's encoder test tries in order (bridge_goggles2.prewarm_candidates): the chosen
+    numbers, then 60 fps (its default rate there when the chosen one is too high), then 60 fps 16 Mbit/s."""
+    out = [(fps, mbps)]
+    cap = int(BRIDGE_FALLBACK_FPS * 8 * BRIDGE_FRAME_BYTES / 1e6)
+    if fps != BRIDGE_FALLBACK_FPS:
+        out.append((BRIDGE_FALLBACK_FPS, mbps if mbps <= cap else min(BRIDGE_DEFAULT[1], cap)))
+    if BRIDGE_FALLBACK_MBPS < min(m for _, m in out):
+        out.append((BRIDGE_FALLBACK_FPS, BRIDGE_FALLBACK_MBPS))
+    return [t for i, t in enumerate(out) if t not in out[:i]]
+
+
+# B1 item 4: the chosen chip is kept in the window's block of the settings file (as the language), so a restart
+# keeps it. '' = Auto. The autotune never reads this block (it reads `options`).
+def saved_preset(base=None):
+    v = i18n.read_settings(base).get('preset')
+    return v if v in PRESETS else ''
+
+
+def save_preset(preset, base=None):
+    if preset not in ('',) + PRESETS:
+        raise ValueError('unknown preset %r' % (preset,))
+    st = i18n._settings()
+
+    def change(data):
+        data['window'] = dict(data.get('window') or {}, preset=preset)
+    if not st.update(change, i18n.settings_path(base)):
+        raise OSError('the settings file could not be written')
+    return saved_preset(base)
+
+
 def start_options(opts, base_options=()):
     """The launcher options for Home's Start: base options of this program run, then Home's choices."""
     opts = opts or {}
@@ -262,7 +313,8 @@ class HomeApi(js.HomeApi):
             import device_profiles
             chosen =str((opts or {}).get('goggles') or '').strip()
             return self._session.run_session('bridge', [device_profiles.BRIDGE_FLAG]
-                                             + (['--goggles', chosen] if chosen else []))
+                                             + (['--goggles', chosen] if chosen else [])
+                                             + bridge_flags((opts or {}).get('preset')))   # B1 item 3
         return self._session.run_session('picture', options)
 
     def stop(self):
@@ -290,13 +342,29 @@ class HomeApi(js.HomeApi):
     def get_settings(self):
         # u161-i18n: the one setting so far is the window's language; `language` = the one in use (the saved
         # choice, else the Windows UI language, else English), `languages` = the picker's list (files present)
+        # u161-quality B1 item 4: `preset` = the saved Quality chip ('' = Auto)
         try:
             chosen = i18n.saved()
-            return js.ok(settings={'language': chosen}, language=i18n.resolve(chosen), languages=i18n.languages())
+            return js.ok(settings={'language': chosen, 'preset': saved_preset()}, language=i18n.resolve(chosen),
+                         languages=i18n.languages())
         except Exception:  # noqa: BLE001 - the window then stays in English
-            return js.ok(settings={'language': ''}, language=i18n.SOURCE, languages=[])
+            return js.ok(settings={'language': '', 'preset': ''}, language=i18n.SOURCE, languages=[])
 
     def set_settings(self, values):
+        # B1 item 4: the Quality chip, only while no session runs (the chips are locked then: review 28 A3)
+        if isinstance(values, dict) and values and set(values) == {'preset'}:
+            if self._session.busy():
+                return js.fail('busy', i18n.tr('py.home.settings_busy', 'Settings cannot change while a session runs. Press Stop first.'))
+            preset = values.get('preset')
+            if preset is None:
+                preset = ''
+            if preset not in ('',) + PRESETS:
+                return js.fail('invalid', i18n.tr('py.home.preset_unknown', 'This quality choice is not in this version.'))
+            try:
+                save_preset(preset)
+            except Exception as e:  # noqa: BLE001 - an answer, never an exception out of the API
+                return js.fail('not_saved', i18n.tr('py.home.preset_not_saved', 'The quality choice could not be saved: {error}', error=e))
+            return self.get_settings()
         # u161-i18n: the language is only words, so it may change during a stream (the lock below is for the picture)
         if isinstance(values, dict) and values and set(values) == {'language'}:
             code = values.get('language')
