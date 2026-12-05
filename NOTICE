@@ -22,6 +22,13 @@ software. Authorship and licenses are preserved. Pinned commits are in THIRD_PAR
 - Eyepiece (natartos PR #5) — Copyright (c) zuim — GNU AGPL-3.0
   Role: DJI Goggles 3 — the in-goggles receiver and the Eyepiece (EP) protocol.
 
+- tinkerglass — Copyright (c) 2026 Zuim — GNU AGPL-3.0-or-later (based on toolya and natartos by grom-labs)
+  https://github.com/tinkerglass-org/tinkerglass
+  Role: DJI Goggles 3, tinkerglass mode (--tinkerglass): tinkerglass' PC Display mod is the receiver on the
+  goggles. This program talks to it with a new implementation of its bridge protocol v4 and its control link,
+  written from the schemas in contract/tinkerglass/ (pinned, unmodified copies). tinkerglass itself is installed
+  by the user from its own web app; this program does not copy or redistribute it.
+
 - dji-goggles3-pc-display — Copyright (c) suhocki — MIT License
   https://github.com/suhocki/dji-goggles3-pc-display
   Role: reference for the H.264 encoder settings (a macOS Eyepiece sender); no code bundled.

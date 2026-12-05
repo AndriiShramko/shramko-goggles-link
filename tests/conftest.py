@@ -45,6 +45,16 @@ threading.Thread.start = _recording_start
 
 
 @pytest.fixture(autouse=True)
+def _no_real_tinkerglass_goggles(monkeypatch):
+    """The tinkerglass mode's detection never reads this PC's real USB state in a test (goggles plugged in while the
+    tests run must not change a launcher test's path). Tests of the tinkerglass mode use TG_PIPE_TCP or stub it."""
+    import tg_usb
+    monkeypatch.setattr(tg_usb, 'present', lambda: False)
+    monkeypatch.delenv('TG_PIPE_TCP', raising=False)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _program_threads_end_in_their_test(tmp_path_factory):
     """Every update-check / report thread a test starts is joined at its end (bounded) and used only pytest's own
     temporary folders: a thread left alive or one on the owner's folder fails the test that started it."""
