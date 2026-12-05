@@ -280,7 +280,7 @@ def test_the_join_block_says_share_with_friends_without_a_board_promise():
     assert src.index('id="c-join"') < src.index('id="c-share"')
     assert src.index('Anything that helps puts you on the board.') < src.index('id="c-share"')
     code = scripts(PAGE)
-    assert "help: ['Helped people', 'help']" in code and 'recommendation' not in code
+    assert "help: [ggl.t('community.helped_people'), 'help']" in code and 'recommendation' not in code   # u161-i18n
 
 
 def entries(*days, kind='code'):
@@ -450,7 +450,7 @@ def test_the_screen_icons_labels_and_no_remote_content():
     # links go through community.open behind ggl.act; icon-only buttons get title + aria-label; the load shows progress
     assert 'ggl.act(btn, () => api.community.open(url))' in code
     assert "b.title = label; b.setAttribute('aria-label', label);" in code
-    assert 'api.community.feed()' in code and "prog.show({text: 'Loading the community board'})" in code
+    assert 'api.community.feed()' in code and "prog.show({text: ggl.t('community.loading_the_community_board')})" in code
     assert 'setTimeout(() => prog.show' in code and ', 500)' in code
 
 

@@ -1,0 +1,271 @@
+"""u161-i18n (train 1.6.1): the program window in every language, with a language picker.
+
+(a) every visible string of the window's pages is keyed (text nodes, title / placeholder / aria-label / alt, and the
+    sentences the pages' scripts show); the English in the HTML is word for word the English of en.json;
+(b, pages) every key the pages use exists in en.json;
+(c) every language file: a JSON object of strings, its name in `language.name`, no unknown keys, the English
+    placeholders;
+(d) fallback: chosen -> Windows UI language -> English; a key a language lacks shows English, never the key;
+(e) the picker lists the files present.
+No goggles, no adb, no USB, no launcher: pure files, a temp settings folder and the real shell.html in headless Edge over
+a fake window.pywebview.api.
+"""
+import html.parser
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+
+import pytest
+
+from gui import host, i18n
+from gui import home as home_mod
+
+REPO = Path(__file__).resolve().parent.parent
+UI = REPO / 'gui' / 'ui'
+PAGES = [UI / 'shell.html'] + sorted((UI / 'screens').glob('*.html'))
+EN = json.loads((UI / 'i18n' / 'en.json').read_text(encoding='utf-8'))
+ATTRS = ('title', 'placeholder', 'aria-label', 'alt')
+# brand names and signs stay as they are (lane rules)
+KEEP = re.compile(r'^(?:[^A-Za-z]*|Shramko Goggles Link|Goggles Link|GitHub|Andrii Shramko|YouTube 360|DJI Goggles Integra)$')
+LIT = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"")
+# script literals that are not words on the screen: the report's note and its first line go to the developer in
+# English (report payload); data values from Python; CSS
+JS_KEEP = {'use strict', 'Problem', 'Idea', 'Idea: ', 'Problem: ', 'On the ', 'Home', ' screen.', ' Last error: ',
+           'service mode', 'Andrii Shramko', 'DJI Goggles Integra', 'spin lg', 'Enter', 'Escape', '<!DOCTYPE html><body>'}
+
+
+def norm(s):
+    return ' '.join(s.split())
+
+
+class Page(html.parser.HTMLParser):
+    """Text nodes with their element's data-i18n, attributes, and the sentence-like literals of the scripts."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack, self.raw, self.head = [], None, False
+        self.texts, self.attrs, self.lits, self.keys = [], [], [], []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == 'head':
+            self.head = True
+        if tag in ('script', 'style'):
+            self.raw = tag
+        for k, v in a.items():
+            if k in ATTRS and v and v.strip() and not self.head:
+                self.attrs.append((k, v, a.get('data-i18n-' + k)))
+            if k == 'data-i18n' or k.startswith('data-i18n-'):
+                self.keys.append(v)
+        if tag not in ('br', 'img', 'input', 'meta', 'link', 'hr', 'source'):
+            self.stack.append((tag, a.get('data-i18n')))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        if tag == self.raw:
+            self.raw = None
+        if tag == 'head':
+            self.head = False
+        while self.stack and self.stack.pop()[0] != tag:
+            pass
+
+    def handle_data(self, data):
+        if self.raw == 'script':
+            for line in data.split('\n'):
+                if line.strip().startswith('//'):
+                    continue
+                self.keys += re.findall(r"ggl\.t\('([^']+)'", line)
+                self.keys += re.findall(r"'((?:shell|home|goggles)\.[a-z0-9_]+)'", line)
+                for m in LIT.finditer(line):
+                    v = m.group(1) if m.group(1) is not None else m.group(2)
+                    if re.search(r'[A-Za-z]{2}', v) and (' ' in v.strip() or re.match(r'[A-Z][a-z]', v)) \
+                            and not re.match(r'^[#.\[]|^https?:|icons\.svg|^translate\(', v) \
+                            and not re.match(r'^[a-z0-9_]+(\.[a-z0-9_]+)+$', v) and v not in JS_KEEP:
+                        self.lits.append(v)
+            return
+        if self.raw or self.head or not data.strip():
+            return
+        self.texts.append((norm(data), self.stack[-1][1] if self.stack else None))
+
+
+def parse(path):
+    p = Page()
+    p.feed(path.read_text(encoding='utf-8'))
+    p.close()
+    return p
+
+
+# ---- (a) every visible string is keyed, and the English is the English of en.json ----------------------------------
+@pytest.mark.parametrize('path', PAGES, ids=lambda p: p.name)
+def test_a_every_visible_string_is_keyed(path):
+    p = parse(path)
+    bare = [t for t, k in p.texts if not k and not KEEP.match(t)]
+    assert not bare, '%s: text without data-i18n: %s' % (path.name, bare[:8])
+    wrong = [(k, t, EN.get(k)) for t, k in p.texts if k and norm(EN.get(k, '')) != t]
+    assert not wrong, '%s: inline English differs from en.json: %s' % (path.name, wrong[:5])
+    attrs = [(a, v) for a, v, k in p.attrs if not KEEP.match(v.strip()) and (not k or norm(EN.get(k, '')) != norm(v))]
+    assert not attrs, '%s: attribute not keyed (or not the en.json text): %s' % (path.name, attrs[:8])
+    assert not p.lits, '%s: script sentences not keyed (use ggl.t): %s' % (path.name, p.lits[:8])
+
+
+# ---- (b) for the pages: every key they use exists in en.json -------------------------------------------------------
+def test_b_every_key_the_pages_use_is_in_en_json():
+    used = set()
+    for path in PAGES:
+        used.update(parse(path).keys)
+    assert len(used) > 200
+    missing = sorted(k for k in used if k not in EN)
+    assert not missing, missing
+
+
+# ---- (c) language files ---------------------------------------------------------------------------------------------
+def table_problems(code, data, en=EN):
+    """Problems of one language table against English (empty list = fine)."""
+    if not i18n.CODE.match(code):
+        return ['file name %r is not a language code (xx or xx-YY)' % code]
+    if not isinstance(data, dict):
+        return ['not a JSON object']
+    out = []
+    if not isinstance(data.get(i18n.NAME_KEY), str) or not data.get(i18n.NAME_KEY).strip():
+        out.append('no %s (the language in its own name)' % i18n.NAME_KEY)
+    for k, v in data.items():
+        if k not in en:
+            out.append('unknown key %s' % k)
+        elif not isinstance(v, str):
+            out.append('%s: not a string' % k)
+        elif sorted(i18n.PLACEHOLDER.findall(v)) != sorted(i18n.PLACEHOLDER.findall(en[k])):
+            out.append('%s: placeholders %s, English has %s' % (k, i18n.PLACEHOLDER.findall(v),
+                                                                  i18n.PLACEHOLDER.findall(en[k])))
+    return out
+
+
+@pytest.mark.parametrize('path', sorted((UI / 'i18n').glob('*.json')), ids=lambda p: p.name)
+def test_c_each_language_file_is_valid(path):
+    data = json.loads(path.read_text(encoding='utf-8'))       # valid JSON, or the test fails here
+    assert table_problems(path.stem, data) == []
+
+
+def test_c_the_check_catches_bad_tables():
+    """Control: the check above is not blind."""
+    assert table_problems('xx', {'language.name': 'X', 'shell.step_of': 'Krok {n}'})          # lost {total}
+    assert table_problems('xx', {'language.name': 'X', 'shell.nope': 'a'})                     # unknown key
+    assert table_problems('xx', {'shell.home': 'Dom'})                                         # no name
+    assert table_problems('xx', ['a'])
+    assert table_problems('Polish', {'language.name': 'X'})
+    assert table_problems('pt-BR', {'language.name': 'Português', 'shell.step_of': 'Passo {n} de {total}'}) == []
+
+
+def test_c_en_json_is_the_source():
+    assert EN[i18n.NAME_KEY] == 'English'
+    assert all(isinstance(v, str) and v.strip() for v in EN.values())
+    assert EN['shell.step_of'] == 'Step {n} of {total}' and EN['shell.start'] == 'Start'
+
+
+# ---- (d) fallback ---------------------------------------------------------------------------------------------------
+@pytest.fixture
+def langs(tmp_path):
+    d = tmp_path / 'i18n'
+    d.mkdir()
+    (d / 'en.json').write_text(json.dumps({'language.name': 'English', 'a': 'Hello {name}', 'b': 'Bye'}), encoding='utf-8')
+    (d / 'pl.json').write_text(json.dumps({'language.name': 'Polski', 'a': 'Cześć {name}'}), encoding='utf-8')
+    (d / 'pt-BR.json').write_text(json.dumps({'language.name': 'Português (Brasil)'}), encoding='utf-8')
+    (d / 'zh-Hans.json').write_text(json.dumps({'language.name': '简体中文'}), encoding='utf-8')
+    (d / 'notes.txt').write_text('x', encoding='utf-8')
+    (d / 'Not a code.json').write_text('{}', encoding='utf-8')
+    return d
+
+
+def test_d_chosen_then_windows_then_english(langs):
+    assert i18n.resolve('pl', system='de_DE', lang_dir=langs) == 'pl'
+    assert i18n.resolve('', system='pl_PL', lang_dir=langs) == 'pl'
+    assert i18n.resolve('fr', system='pt_BR', lang_dir=langs) == 'pt-BR'           # chosen file gone: Windows
+    assert i18n.resolve('', system='zh_CN', lang_dir=langs) == 'zh-Hans'
+    assert i18n.resolve('', system='de_DE', lang_dir=langs) == 'en'
+    assert i18n.resolve(None, system='', lang_dir=langs) == 'en'
+
+
+def test_d_a_missing_key_shows_english_never_the_key(langs):
+    assert i18n.t('a', 'pl', langs, name='Ola') == 'Cześć Ola'
+    assert i18n.t('b', 'pl', langs) == 'Bye'
+    assert i18n.t('b', 'fr', langs) == 'Bye'
+    assert i18n.t('nope', 'pl', langs) == ''
+
+
+def test_d_windows_ui_language_is_read_once():
+    first = i18n.windows_ui_language()
+    assert isinstance(first, str) and i18n.windows_ui_language() is first
+
+
+class _Session:
+    def busy(self):
+        return True
+
+
+def test_d_the_choice_is_saved_and_may_change_during_a_stream(tmp_path, monkeypatch):
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    api = home_mod.HomeApi(_Session(), host.Bus())
+    r = api.get_settings()
+    assert r['ok'] and r['settings'] == {'language': ''} and {'code': 'en', 'name': 'English'} in r['languages']
+    r = api.set_settings({'language': 'en'})                  # a session runs: the language may still change
+    assert r['ok'] and r['settings'] == {'language': 'en'} and r['language'] == 'en'
+    saved = json.loads((tmp_path / 'ShramkoGogglesLink' / 'settings.json').read_text(encoding='utf-8'))
+    assert saved == {'language': 'en'}
+    assert api.set_settings({'language': 'xx'})['error']['code'] == 'invalid'
+    assert api.set_settings({'language': 'en', 'preset': 'fps'})['error']['code'] == 'busy'
+
+
+# ---- (e) the picker lists the files present ---------------------------------------------------------------------------
+def test_e_picker_list_is_the_files_present(langs):
+    assert i18n.languages(langs) == [{'code': 'en', 'name': 'English'}, {'code': 'pl', 'name': 'Polski'},
+                                     {'code': 'pt-BR', 'name': 'Português (Brasil)'}, {'code': 'zh-Hans', 'name': '简体中文'}]
+    assert [x['code'] for x in i18n.languages()] == i18n.codes() and i18n.codes()[0] == 'en'
+    assert set(i18n.codes()) == {p.stem for p in (UI / 'i18n').glob('*.json')}
+
+
+# ---- (d, e) in the real window: headless Edge -------------------------------------------------------------------------
+EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+
+
+def test_window_language_fallback_and_switch(tmp_path):
+    if not os.path.exists(EDGE):
+        pytest.skip('Edge not on this PC')
+    ui = tmp_path / 'ui'
+    shutil.copytree(UI, ui)
+    shutil.copy(Path(__file__).resolve().parent / 'u161_i18n_fake_api.js', ui / 'fake.js')
+    # 'xx': a partial table; shell.goggles and shell.close are missing (English per key)
+    (ui / 'i18n' / 'xx.json').write_text(json.dumps({'language.name': 'Xxlang', 'shell.home': 'XHOME',
+                                                    'faq.which_goggles_work': 'XQ', 'shell.pill_ready': 'XREADY'}),
+                                         encoding='utf-8')
+    shell = (ui / 'shell.html').read_text(encoding='utf-8')
+    assert '<script>\n(function(){' in shell
+    (ui / 'shell.html').write_text(shell.replace('<script>\n(function(){', '<script src="fake.js"></script>\n<script>\n'
+                                                 '(function(){', 1), encoding='utf-8')
+    handler = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), lambda *a, **k: handler(*a, directory=str(ui), **k))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        r = subprocess.run([EDGE, '--headless=new', '--disable-gpu', '--user-data-dir=' + str(tmp_path / 'edge'),
+                            '--virtual-time-budget=8000', '--dump-dom',
+                            'http://127.0.0.1:%d/shell.html' % srv.server_address[1]],
+                           capture_output=True, timeout=120, text=True, encoding='utf-8', errors='replace')
+    finally:
+        srv.shutdown()
+    m = re.search(r'<pre id="i18n-out">(.*?)</pre>', r.stdout, re.S)
+    assert m, 'no harness output: ' + r.stdout[-400:] + r.stderr[-400:]
+    out = json.loads(m.group(1).replace('&quot;', '"').replace('&amp;', '&'))
+    a, b = out['a'], out['b']
+    assert (a['home'], a['faq'], a['pill'], a['lang']) == ('XHOME', 'XQ', 'XREADY', 'xx'), a
+    assert (a['goggles'], a['close']) == ('Goggles', 'Close'), a           # missing in xx: English, not the key
+    assert a['options'] == ['en:English', 'xx:Xxlang'] and a['pick'] == 'xx', a
+    assert a['keysShown'] == [] and b['keysShown'] == [], out
+    assert (b['home'], b['faq'], b['pill'], b['lang'], b['pick']) == ('Home', 'Which goggles work?', 'Ready', 'en', 'en'), b
+    assert out['saved'] == [{'language': 'en'}], out

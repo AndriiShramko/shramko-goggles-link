@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 
+from gui import i18n
 from gui import jsapi as js
 from gui import texts
 
@@ -287,9 +288,25 @@ class HomeApi(js.HomeApi):
         return js.fail('not_ready', NOT_READY)
 
     def get_settings(self):
-        return js.fail('not_ready', NOT_READY)
+        # u161-i18n: the one setting so far is the window's language; `language` = the one in use (the saved
+        # choice, else the Windows UI language, else English), `languages` = the picker's list (files present)
+        try:
+            chosen = i18n.saved()
+            return js.ok(settings={'language': chosen}, language=i18n.resolve(chosen), languages=i18n.languages())
+        except Exception:  # noqa: BLE001 - the window then stays in English
+            return js.ok(settings={'language': ''}, language=i18n.SOURCE, languages=[])
 
     def set_settings(self, values):
+        # u161-i18n: the language is only words, so it may change during a stream (the lock below is for the picture)
+        if isinstance(values, dict) and values and set(values) == {'language'}:
+            code = values.get('language')
+            if not (code == '' or (isinstance(code, str) and code in i18n.codes())):
+                return js.fail('invalid', 'This language is not in this version.')
+            try:
+                i18n.save(code)
+            except (OSError, ValueError) as e:
+                return js.fail('not_saved', 'The language could not be saved: %s' % e)
+            return self.get_settings()
         if self._session.busy():   # review 28 A3: a setting the window shows locked is refused here too
             return js.fail('busy', 'Settings cannot change while a session runs. Press Stop first.')
         return js.fail('not_ready', NOT_READY)

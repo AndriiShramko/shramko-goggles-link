@@ -29,7 +29,7 @@ def utm_of(url):
 
 def test_the_header_says_by_shramko_team():
     shell = (UI / 'shell.html').read_text(encoding='utf-8')
-    assert '<small>by Shramko Team</small>' in shell
+    assert '<small data-i18n="shell.by_shramko_team">by Shramko Team</small>' in shell   # u161-i18n: keyed
     assert '<b>Goggles Link</b>' in shell
 
 

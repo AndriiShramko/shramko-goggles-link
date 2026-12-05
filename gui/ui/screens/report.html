@@ -34,17 +34,17 @@
      start = one sentence + Build; built = kind, note, contact, the report (under "What will be sent") + Send;
      done = one result sentence + Build a new report. The offer banner shows only after a report_offer event; Copy
      and GitHub only after a failed send. U4: Build and Send go through ggl.act with their progress blocks. -->
-<h1>Report a problem</h1>
+<h1 data-i18n="report.report_a_problem">Report a problem</h1>
 
 <div class="banner" id="rp-offer" hidden>
   <svg class="i lg warn" aria-hidden="true"><use href="icons.svg#warn"/></svg><span id="rp-offer-text"></span>
-  <button class="btn small" id="rp-offer-go" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>See the report</span></button>
+  <button class="btn small" id="rp-offer-go" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span data-i18n="report.see_the_report">See the report</span></button>
 </div>
 
 <div class="card" data-stage="start">
-  <div class="line"><svg class="i lg" aria-hidden="true"><use href="icons.svg#report"/></svg><b>A bug or an idea? Build the report, read it, then send it.</b></div>
+  <div class="line"><svg class="i lg" aria-hidden="true"><use href="icons.svg#report"/></svg><b data-i18n="report.a_bug_or_an_idea_build">A bug or an idea? Build the report, read it, then send it.</b></div>
   <div class="bar">
-    <button class="btn" id="rp-build" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#report"/></svg><span>Build the report</span></button>
+    <button class="btn" id="rp-build" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#report"/></svg><span data-i18n="report.build_the_report">Build the report</span></button>
   </div>
   <div class="msg bad" id="rp-bmsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#error"/></svg><span></span></div>
 </div>
@@ -53,39 +53,39 @@
 
 <div class="card" data-stage="built" hidden>
   <div class="chips" id="rp-kind">
-    <label class="chip"><input type="radio" name="rp-kind" value="Problem" checked><svg class="i" aria-hidden="true"><use href="icons.svg#warn"/></svg><span>Problem</span></label>
-    <label class="chip"><input type="radio" name="rp-kind" value="Idea"><svg class="i" aria-hidden="true"><use href="icons.svg#help"/></svg><span>Idea</span></label>
+    <label class="chip"><input type="radio" name="rp-kind" value="Problem" checked><svg class="i" aria-hidden="true"><use href="icons.svg#warn"/></svg><span data-i18n="report.problem">Problem</span></label>
+    <label class="chip"><input type="radio" name="rp-kind" value="Idea"><svg class="i" aria-hidden="true"><use href="icons.svg#help"/></svg><span data-i18n="report.idea">Idea</span></label>
   </div>
-  <label class="f"><span>What happened</span>
-    <textarea id="rp-text" maxlength="2000" placeholder="The picture froze when I opened the simulator..."></textarea></label>
-  <label class="f"><span>Contact (optional)</span>
-    <input type="text" id="rp-contact" maxlength="200" placeholder="email, so we can reply"></label>
+  <label class="f"><span data-i18n="report.what_happened">What happened</span>
+    <textarea id="rp-text" maxlength="2000" placeholder="The picture froze when I opened the simulator..." data-i18n-placeholder="report.the_picture_froze_when_i_opened"></textarea></label>
+  <label class="f"><span data-i18n="report.contact_optional">Contact (optional)</span>
+    <input type="text" id="rp-contact" maxlength="200" placeholder="email, so we can reply" data-i18n-placeholder="report.email_so_we_can_reply"></label>
   <label class="chk"><input type="checkbox" id="rp-diag" checked>
-    <span>Attach the technical report (helps us fix it faster)</span></label>
+    <span data-i18n="report.attach_the_technical_report_helps_us">Attach the technical report (helps us fix it faster)</span></label>
   <details id="rp-box">
-    <summary><svg class="i" aria-hidden="true"><use href="icons.svg#logs"/></svg><span>What will be sent</span></summary>
-    <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>This is exactly what will be sent. Serial numbers become a short hash; your name and home folder are removed; no screenshots.</span></div>
+    <summary><svg class="i" aria-hidden="true"><use href="icons.svg#logs"/></svg><span data-i18n="report.what_will_be_sent">What will be sent</span></summary>
+    <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="report.this_is_exactly_what_will_be">This is exactly what will be sent. Serial numbers become a short hash; your name and home folder are removed; no screenshots.</span></div>
     <pre id="rp-pre"></pre>
     <div class="note" id="rp-sha"></div>
   </details>
   <div class="bar">
-    <button class="btn" id="rp-send" type="button" disabled><svg class="i lg" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Send</span></button>
+    <button class="btn" id="rp-send" type="button" disabled><svg class="i lg" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="report.send">Send</span></button>
   </div>
   <div class="prog" id="rp-sprog" hidden></div>
   <div class="msg" id="rp-res" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
   <div class="bar" id="rp-fallback" hidden>
-    <button class="btn small" id="rp-copy" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span>Copy the report</span></button>
-    <button class="btn small" id="rp-issue" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Open GitHub issue</span></button>
+    <button class="btn small" id="rp-copy" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span data-i18n="report.copy_the_report">Copy the report</span></button>
+    <button class="btn small" id="rp-issue" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="report.open_github_issue">Open GitHub issue</span></button>
   </div>
 </div>
 
 <div class="card" data-stage="done" hidden>
-  <div class="line"><svg class="i lg good" id="rp-doneicon" aria-hidden="true"><use href="icons.svg#check"/></svg><b id="rp-donetext">Sent.</b></div>
+  <div class="line"><svg class="i lg good" id="rp-doneicon" aria-hidden="true"><use href="icons.svg#check"/></svg><b id="rp-donetext" data-i18n="report.sent">Sent.</b></div>
   <!-- u161-ux S2 item 9.3: the same Build it with us panel, its prompt with this report's problem line -->
-  <div class="msg" id="rp-buildline"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span>Want to fix it yourself with your AI?</span>
-    <button class="btn small" id="rp-build-us" type="button" data-build><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span>Build it with us</span></button></div>
+  <div class="msg" id="rp-buildline"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="report.want_to_fix_it_yourself_with">Want to fix it yourself with your AI?</span>
+    <button class="btn small" id="rp-build-us" type="button" data-build><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="report.build_it_with_us">Build it with us</span></button></div>
   <div class="bar">
-    <button class="btn small" id="rp-again" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span>Build a new report</span></button>
+    <button class="btn small" id="rp-again" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span data-i18n="report.build_a_new_report">Build a new report</span></button>
   </div>
 </div>
 <script>
@@ -110,7 +110,7 @@
   function res(text, cls){ line('rp-res', text, cls); }
   function note(){ const t = $('rp-text').value.trim(); return t ? (kind === 'Idea' ? 'Idea: ' : 'Problem: ') + t : ''; }
   function show(r){
-    if (!r || !r.ok) { res(r && r.error && r.error.text || 'Not ready.', 'bad'); $('rp-send').disabled = true; return false; }
+    if (!r || !r.ok) { res(r && r.error && r.error.text || ggl.t('report.not_ready'), 'bad'); $('rp-send').disabled = true; return false; }
     ticked = r.ticked; copyText = r.preview;
     $('rp-pre').textContent = r.preview;
     $('rp-sha').textContent = 'SHA-256 ' + r.sha256;
@@ -133,14 +133,14 @@
   async function open(t){
     line('rp-bmsg', ''); res(''); $('rp-fallback').hidden = true;
     const r = await api.report.build(t);
-    if (!r || !r.ok) { stage('start'); line('rp-bmsg', (r && r.error && r.error.text) || 'The report could not be prepared.', 'bad'); return; }
+    if (!r || !r.ok) { stage('start'); line('rp-bmsg', (r && r.error && r.error.text) || ggl.t('report.the_report_could_not_be_prepared_2'), 'bad'); return; }
     show(r); $('rp-diag').checked = ticked.length > 0; await applyDiag(); await refresh();
     stage('built');
   }
   function build(btn, t){
     $('rp-offer').hidden = true;
-    return ggl.act(btn, () => open(t), {progress: $('rp-bprog'), text: 'Building the report'})
-      .catch(e => { stage('start'); line('rp-bmsg', 'The report could not be prepared: ' + (e && e.message || e), 'bad'); });
+    return ggl.act(btn, () => open(t), {progress: $('rp-bprog'), text: ggl.t('report.building_the_report')})
+      .catch(e => { stage('start'); line('rp-bmsg', ggl.t('report.the_report_could_not_be_prepared', {error: e && e.message || e}), 'bad'); });
   }
   function later(){ clearTimeout(timer); $('rp-send').disabled = true; timer = setTimeout(() => refresh().catch(() => {}), 350); }
   // Send: progress, then one sentence; Copy + GitHub only when sending failed
@@ -149,10 +149,10 @@
     const sync = await api.report.set_note(note(), $('rp-contact').value.trim());   // the text shown is the text sent
     if (!show(sync)) return;
     const r = await api.report.send();
-    if (!r || !r.ok) { res(r && r.error && r.error.text || 'Not sent.', 'bad'); return; }
+    if (!r || !r.ok) { res(r && r.error && r.error.text || ggl.t('report.not_sent'), 'bad'); return; }
     if (r.sent || r.queued) {
       $('rp-build-us').dataset.problem = $('rp-text').value.trim();
-      $('rp-donetext').textContent = r.text || (r.sent ? 'Sent.' : 'Saved in the queue.');
+      $('rp-donetext').textContent = r.text || (r.sent ? ggl.t('report.sent') : ggl.t('report.saved_in_the_queue'));
       setIcon($('rp-doneicon'), r.sent ? IC.ok : IC.saved);
       $('rp-doneicon').classList.toggle('good', !!r.sent); $('rp-doneicon').classList.toggle('warn', !r.sent);
       stage('done');
@@ -168,8 +168,8 @@
   $('rp-contact').addEventListener('input', later);
   $('rp-diag').addEventListener('change', () => applyDiag().catch(e => res(String(e), 'bad')));
   $('rp-copy').addEventListener('click', () => {
-    try { navigator.clipboard.writeText(copyText).then(() => res('Copied. Paste it into a GitHub issue.', 'good')); }
-    catch (e) { res('Select the text above and copy it by hand.', 'warn'); }
+    try { navigator.clipboard.writeText(copyText).then(() => res(ggl.t('report.copied_paste_it_into_a_github'), 'good')); }
+    catch (e) { res(ggl.t('report.select_the_text_above_and_copy'), 'warn'); }
   });
   $('rp-issue').addEventListener('click', () => { window.open(issue, '_blank'); });
   // the offer banner: only after a report_offer event; its button builds that report
@@ -194,7 +194,7 @@
     $('rp-offer-go').addEventListener('click', e => { ggl.go('report'); build(e.currentTarget, (offer && offer.trigger) || 'user'); });
     $('rp-send').addEventListener('click', e => {
       res(''); $('rp-fallback').hidden = true;
-      ggl.act(e.currentTarget, send, {progress: $('rp-sprog'), text: 'Sending the report'})
+      ggl.act(e.currentTarget, send, {progress: $('rp-sprog'), text: ggl.t('report.sending_the_report')})
         .catch(err => res(String(err), 'bad'));
     });
   });

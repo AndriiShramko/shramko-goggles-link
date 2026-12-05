@@ -22,36 +22,36 @@
 <!-- Simulator (lane D): ShramkoGSFPV in the default browser; the running picture puts it into the goggles.
      U3: no picture -> Start first (Home's home.start); picture -> the big fly button. The pages come from the Python
      whitelist (gui/sim.py LINKS): this file passes a kind, never an address. -->
-<h1>Simulator</h1>
+<h1 data-i18n="sim.simulator">Simulator</h1>
 
 <div class="card">
-  <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#sim"/></svg><b>ShramkoGSFPV: a free FPV simulator in your browser</b></div>
-  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Fly real places scanned as 3D Gaussian splats. By Andrii Shramko, the author of this program. Open source (MIT).</span></div>
+  <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#sim"/></svg><b data-i18n="sim.shramkogsfpv_a_free_fpv_simulator_in">ShramkoGSFPV: a free FPV simulator in your browser</b></div>
+  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="sim.fly_real_places_scanned_as_3d">Fly real places scanned as 3D Gaussian splats. By Andrii Shramko, the author of this program. Open source (MIT).</span></div>
 </div>
 
 <div class="card">
   <ul class="ben">
-    <li><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg><span>Free, in the browser: no install, no account.</span></li>
-    <li><svg class="i" aria-hidden="true"><use href="icons.svg#video360"/></svg><span>Fly your own scan: shoot it with a phone, a 360 camera or any scanner, publish it on SuperSplat, paste its link.</span></li>
-    <li><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg><span>1,300+ public scans to fly.</span></li>
-    <li><svg class="i" aria-hidden="true"><use href="icons.svg#sim"/></svg><span>Courses of gates and obstacles.</span></li>
-    <li><svg class="i" aria-hidden="true"><use href="icons.svg#pulse"/></svg><span>Fly by Sound: hear the walls in wired headphones and fly with your eyes closed.</span></li>
-    <li><svg class="i" aria-hidden="true"><use href="icons.svg#settings"/></svg><span>Your radio over USB (EdgeTX), a gamepad or the keyboard.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg><span data-i18n="sim.free_in_the_browser_no_install">Free, in the browser: no install, no account.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#video360"/></svg><span data-i18n="sim.fly_your_own_scan_shoot_it">Fly your own scan: shoot it with a phone, a 360 camera or any scanner, publish it on SuperSplat, paste its link.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg><span data-i18n="sim.1_300_public_scans_to_fly">1,300+ public scans to fly.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#sim"/></svg><span data-i18n="sim.courses_of_gates_and_obstacles">Courses of gates and obstacles.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#pulse"/></svg><span data-i18n="sim.fly_by_sound_hear_the_walls">Fly by Sound: hear the walls in wired headphones and fly with your eyes closed.</span></li>
+    <li><svg class="i" aria-hidden="true"><use href="icons.svg#settings"/></svg><span data-i18n="sim.your_radio_over_usb_edgetx_a">Your radio over USB (EdgeTX), a gamepad or the keyboard.</span></li>
   </ul>
 </div>
 
 <div class="card" data-when="checking">
-  <div class="line"><span class="spin lg"></span><b>Looking for the goggles...</b></div>
+  <div class="line"><span class="spin lg"></span><b data-i18n="sim.looking_for_the_goggles">Looking for the goggles...</b></div>
 </div>
 
 <div class="card" data-when="nogoggles">
-  <div class="line"><svg class="i lg warn" aria-hidden="true"><use href="icons.svg#usb"/></svg><b>Plug your DJI goggles into this PC and turn them on. Then start the picture and fly in your goggles.</b></div>
+  <div class="line"><svg class="i lg warn" aria-hidden="true"><use href="icons.svg#usb"/></svg><b data-i18n="sim.plug_your_dji_goggles_into_this">Plug your DJI goggles into this PC and turn them on. Then start the picture and fly in your goggles.</b></div>
 </div>
 
 <div class="card" data-when="ready ended error">
-  <div class="line"><svg class="i lg" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b>Start the picture first so the browser shows in your goggles.</b></div>
+  <div class="line"><svg class="i lg" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b data-i18n="sim.start_the_picture_first_so_the">Start the picture first so the browser shows in your goggles.</b></div>
   <div class="muted" id="sim-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="sim-hint-text"></span></div>
-  <button class="btn primary big" type="button" id="sim-start"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start</span></button>
+  <button class="btn primary big" type="button" id="sim-start"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="sim.start">Start</span></button>
   <div class="msg" id="sim-startmsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#error"/></svg><span></span></div>
 </div>
 
@@ -60,15 +60,15 @@
 </div>
 
 <div class="card" data-when="picture">
-  <button class="btn primary big" type="button" id="sim-fly"><svg class="i lg" aria-hidden="true"><use href="icons.svg#sim"/></svg><span>Fly now in your browser</span></button>
-  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Opens in your default browser; best in Chrome or Edge. Your goggles show it.</span></div>
+  <button class="btn primary big" type="button" id="sim-fly"><svg class="i lg" aria-hidden="true"><use href="icons.svg#sim"/></svg><span data-i18n="sim.fly_now_in_your_browser">Fly now in your browser</span></button>
+  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="sim.opens_in_your_default_browser_best">Opens in your default browser; best in Chrome or Edge. Your goggles show it.</span></div>
   <div class="prog" id="sim-flyprog" hidden></div>
 </div>
 
 <div class="card">
   <div class="bar">
-    <button class="btn" type="button" id="sim-more"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>More about the simulator</span></button>
-    <button class="btn" type="button" id="sim-sound"><svg class="i" aria-hidden="true"><use href="icons.svg#pulse"/></svg><span>Fly by Sound</span></button>
+    <button class="btn" type="button" id="sim-more"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="sim.more_about_the_simulator">More about the simulator</span></button>
+    <button class="btn" type="button" id="sim-sound"><svg class="i" aria-hidden="true"><use href="icons.svg#pulse"/></svg><span data-i18n="sim.fly_by_sound">Fly by Sound</span></button>
   </div>
   <div class="msg" id="sim-msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#error"/></svg><span></span></div>
 </div>
@@ -95,8 +95,8 @@
     function open(btn, kind, msg, opts){
       say(msg, '');
       return ggl.act(btn, () => api.sim.open(kind), opts)
-        .then(r => { if (r && r.ok === false) say(msg, (r.error && r.error.text) || 'Could not open the browser.', true); },
-              e => say(msg, 'Could not open the browser: ' + (e && e.message || e), true));
+        .then(r => { if (r && r.ok === false) say(msg, (r.error && r.error.text) || ggl.t('sim.could_not_open_the_browser'), true); },
+              e => say(msg, ggl.t('sim.could_not_open_the_browser_error', {error: e && e.message || e}), true));
     }
     $('sim-start').addEventListener('click', e => {
       say('sim-startmsg', '');
@@ -104,9 +104,9 @@
         .then(r => {
           // S1 (u161-ux): as Home: an Integra starts here; a Goggles 2 goes to the Goggles screen (its risk box)
           if (r && !r.ok && r.error && r.error.code === 'bridge') { say('sim-startmsg', r.error.text, false); ggl.go(r.screen || 'goggles'); return; }
-          if (r && !r.ok) say('sim-startmsg', (r.error && r.error.text) || 'Could not start.', true);
+          if (r && !r.ok) say('sim-startmsg', (r.error && r.error.text) || ggl.t('sim.could_not_start'), true);
         },
-              err => say('sim-startmsg', 'Could not start: ' + (err && err.message || err), true));
+              err => say('sim-startmsg', ggl.t('sim.could_not_start_error', {error: err && err.message || err}), true));
     });
     // the "before Start" line of the connected goggles (Integra: Virtual Flight), from Home's device status
     ggl.on('state', ev => {
@@ -115,7 +115,7 @@
       $('sim-hint-text').textContent = hint; $('sim-hint').hidden = !hint;
     }, true);
     $('sim-fly').addEventListener('click', e => open(e.currentTarget, 'fly', 'sim-msg',
-      {progress: $('sim-flyprog'), text: 'Opening the simulator in your browser'}));
+      {progress: $('sim-flyprog'), text: ggl.t('sim.opening_the_simulator_in_your_browser')}));
     $('sim-more').addEventListener('click', e => open(e.currentTarget, 'more', 'sim-msg'));
     $('sim-sound').addEventListener('click', e => open(e.currentTarget, 'sound', 'sim-msg'));
   });

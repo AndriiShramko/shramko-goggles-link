@@ -296,7 +296,7 @@ def test_the_progress_component_answers_a_click_at_once_and_counts_seconds():
     prog = js[js.index('ggl.progress = function'):js.index('ggl.act = function')]
     for key in ('d.step_n', 'd.steps_total', 'd.since', 'd.usual_s', 'd.hint'):
         assert key in prog, key
-    assert "'Step ' + c.n + ' of ' + c.total" in js and 'fmtSec(sec)' in js
+    assert "ggl.t('shell.step_of', {n: c.n, total: c.total})" in js and 'fmtSec(sec)' in js   # u161-i18n
     assert re.search(r"const HINT = '[^']+';", js)
     # the shell fills every status progress block from the 'status' event's step fields
     assert re.search(r"p\.step \|\| p\.text", js) and 'step_n: p.step_n' in js and 'since: p.since' in js
