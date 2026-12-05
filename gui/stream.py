@@ -34,6 +34,8 @@ JOIN_S = 25.0                 # stop_receiver takes 5-11 s (orchestrator/deadman
 START_WAIT_S = 15.0           # run_session waits this long for the launcher's own checks (refused vs started)
 REQUEST_BUDGET_S = 2.7        # = deadman.EXIT_BUDGET_S - 0.3: the dead-man request is given as long as there
 REQUEST_TIMEOUT_S = 2.5       # = deadman.REQUEST_TIMEOUT_S: the one adb command
+WRITE_HELD_LINE = ('window stop: the SELinux write is in progress; the stop waits for its read-back, then SELinux is '
+                   'set back')
 
 BUSY_TEXT = 'A session is already running. Stop it first.'
 STOPPING_BUSY_TEXT = 'The previous session is still stopping. Wait a moment and start again.'
@@ -712,7 +714,13 @@ class LauncherCore:
     def interrupt(self, th):
         with self._plock:             # never once main()'s finally may have begun (phase 'stop' / 'idle')
             if self.phase in ('setup', 'stream') and th.ident is not None:
-                _interrupt_thread(th)
+                # fix-stop-at-selinux (G8 A3 FA3-1): inside the one SELinux write and its read-back the Ctrl+C waits
+                # for the read-back (deploy_goggles3.WRITE_HOLD), then deploy's unwind restores, as at [2/6]
+                hold = getattr(self.deploy or sys.modules.get('deploy_goggles3'), 'WRITE_HOLD', None)
+                if hold is None:
+                    _interrupt_thread(th)
+                elif hold.interrupt(th, _interrupt_thread) == 'held':
+                    self._log(WRITE_HELD_LINE)
 
     def active(self):
         if self.deploy is None:

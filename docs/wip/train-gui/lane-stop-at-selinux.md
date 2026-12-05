@@ -1,0 +1,35 @@
+# Lane `fix-stop-at-selinux` (lead 26, 05.12): an exit during `[1/6] SELinux permissive...` leaves no trace
+
+Task: `C:/dev/ggl-wt/review-26/fix-stop-at-selinux.md`. Branch `fix-stop-at-selinux` from `origin/train-gui` `70e0bda`
+(BASE). No push, no merge; tests only (no launcher, no window, no goggles, no adb).
+
+## Status
+- [x] FA3-1 route (read, evidence `g8a3/F2`, `F3`, `W5`). No other route: the exit IS the window's clean stop.
+  `gui/host.py` `Program._exit_stop` -> `Session.clean_stop` -> `gui/stream.py` `_stop` -> `LauncherCore.interrupt`
+  -> `_interrupt_thread` (BASE stream.py:499, PyThreadState_SetAsyncExc) lands KeyboardInterrupt in the session thread
+  inside `deploy_goggles3.selinux_permissive` -> `_selinux_address` -> `selinux_candidates` (the structural search:
+  the logs of the same goggles say "search, firmware unknown"; read-only). Then `deploy()`'s `except BaseException`
+  (BASE deploy_goggles3.py ~943) skips `stop_receiver` by design (closed folder, `first` and not `selinux_wrote`)
+  and logs nothing; the launcher's `stop_once` (shramko_goggles_link.py 1713) is a no-op (nothing written);
+  `request_stop` logs only when `session_active` (nothing written -> no `window stop:` line); the thread ends
+  code 0 -> `_stop` joined, clean (W5 page: stopping -> ended 0.2 s) -> `quit()` -> `host.main` returns ->
+  `sys.exit(main())` (host.py:698) rc 0. Not deadman (it would log "... exit after" and rc 130).
+  Permissive provably NOT left: `log_only` writes and flushes each line; "SELinux state at ...: one byte write" is
+  logged before the flag and before the devmem write, and it is absent in all 3 logs (present in F2 s1, F4, W1);
+  had the flag been set, the unwind runs `stop_receiver`, which logs.
+- [x] FA3-1 fix. `deploy_goggles3`: `STOPPED_BEFORE_SELINUX` logged by deploy's unwind on a KeyboardInterrupt
+  before the write (closed-folder order; console and window share it, so the console's silent Ctrl+C there is fixed
+  the same way); `WriteHold` / `WRITE_HOLD` around the flag + the one-byte write + its read-back. `gui/stream.py`
+  `LauncherCore.interrupt`: inside the hold the window's Ctrl+C is deferred (`WRITE_HELD_LINE` logged) and raised by
+  the hold right after the read-back, so deploy's unwind runs `stop_receiver` (the [2/6] restore); elsewhere it is
+  sent at once as before. Console Ctrl+C not deferred (it reaches the adb child too; the flag set before the write
+  covers it, 1.5.1 unchanged). Test `tests/test_gui_stop_at_selinux.py` (real `deploy()` in LauncherCore +
+  WindowHooks + Program exits, device steps faked; 3 routes x {search, write} + console + hold unit): 8 passed;
+  NEG vs 70e0bda (`orchestrator/deploy_goggles3.py gui/stream.py`): `NEG OK` (8 failed: 3x "the stop tore the
+  SELinux write", console: line absent).
+- [ ] Gate for item 1: `pytest tests/test_gui_*.py` + deploy tests touched, ruff.
+- [ ] FA3-3: swallow `ConnectionAbortedError` of a closed tab quietly (UiServer handle_error).
+- [ ] FA3-2: flush the fallback URL line; the no-page exit after FIRST_POLL_S (cause not found yet: the evidence
+  says `_watch` never fired `gone`, since the later tab close still exited in 7 s).
+
+## Cost notes

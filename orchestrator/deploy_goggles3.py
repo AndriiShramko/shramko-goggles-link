@@ -584,6 +584,53 @@ def _owed():
         hook()
 
 
+# Lane fix-stop-at-selinux (G8 A3 FA3-1): the log line of a stop that came before the SELinux write (closed-folder
+# order: nothing of ours was on the goggles yet). Before this a stop there ended the session with no line at all.
+STOPPED_BEFORE_SELINUX = 'stopped before SELinux was switched: nothing was changed on the goggles'
+
+
+class WriteHold:
+    """Lane fix-stop-at-selinux: the one SELinux write and its read-back are never torn by the program window's stop.
+    The window's stop (gui/stream.py LauncherCore.interrupt) calls interrupt(thread, inject): outside the hold it
+    injects its KeyboardInterrupt at once (as before); inside, it only marks it, and the hold raises it in the session
+    thread right after the read-back, where deploy's unwind runs the restore (stop_receiver, as at [2/6]). An
+    interrupt injected just before the hold lands at the hold's first call, before any device command. The console's
+    Ctrl+C does not come here (it reaches the adb child too); the flag set before the write covers it (1.5.1)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._thread = None
+        self._pending = False
+
+    def __enter__(self):
+        with self._lock:
+            self._thread, self._pending = threading.current_thread(), False
+        return self
+
+    def __exit__(self, et, ev, tb):
+        with self._lock:
+            pending, self._thread, self._pending = self._pending, None, False
+        if pending and et is None:
+            raise KeyboardInterrupt      # the deferred stop, now at a safe point (the read-back is done)
+        return False
+
+    def held(self, thread):
+        with self._lock:
+            return self._thread is thread
+
+    def interrupt(self, thread, inject):
+        """'held' (the stop waits for the write's end) or 'sent' (inject(thread) ran, under the same lock)."""
+        with self._lock:
+            if self._thread is not None and self._thread is thread:
+                self._pending = True
+                return 'held'
+            inject(thread)
+            return 'sent'
+
+
+WRITE_HOLD = WriteHold()
+
+
 def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     """Clear selinux_state.enforcing through /dev/mem, then wait until the kernel sees it.
 
@@ -630,22 +677,23 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
         # Owed from just before the write (round-2 review 3): a close or a pulled cable during the write or
         # its read-back still finds the session active and the restore file in place. Early is harmless:
         # every restore (PC and watchdog) reads the 4 bytes first and writes only on the permissive value.
-        SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
-        _owed()
-        adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x00')
-        back = _devmem_read(adb, addr + 1, 8)
-        if back != 0:
-            SESSION['blocked'] = True
-            _owed()                     # blocked: the restore file goes away (no write after a mismatch)
-            try:                        # remembered on the goggles until they restart (round 5, rule B)
-                adb.shell(f'echo blocked > {WD_STATE}')
-            except Exception:  # noqa: BLE001 - the in-memory flag still blocks this session
-                pass
-            rep['read_back'] = _hex(back, 2)
-            log('SELinux report (read-back mismatch): ' + _report_line(rep))
-            log(notices.RECOVERY or 'Power the goggles off and on.')
-            raise SelinuxWriteMismatch(f'the SELinux byte did not read back as 0 after the write '
-                                       f'({rep["read_back"]}); no second write is made')
+        with WRITE_HOLD:            # fix-stop-at-selinux: the window's stop waits for the read-back, then unwinds
+            SESSION['selinux_addr'], SESSION['selinux_wrote'] = addr, True
+            _owed()
+            adb.shell(f'busybox devmem {_hex(addr + 1)} 8 0x00')
+            back = _devmem_read(adb, addr + 1, 8)
+            if back != 0:
+                SESSION['blocked'] = True
+                _owed()                     # blocked: the restore file goes away (no write after a mismatch)
+                try:                        # remembered on the goggles until they restart (round 5, rule B)
+                    adb.shell(f'echo blocked > {WD_STATE}')
+                except Exception:  # noqa: BLE001 - the in-memory flag still blocks this session
+                    pass
+                rep['read_back'] = _hex(back, 2)
+                log('SELinux report (read-back mismatch): ' + _report_line(rep))
+                log(notices.RECOVERY or 'Power the goggles off and on.')
+                raise SelinuxWriteMismatch(f'the SELinux byte did not read back as 0 after the write '
+                                           f'({rep["read_back"]}); no second write is made')
     t0 = time.time()
     while time.time() - t0 < wait_s:
         if _selinux_is_permissive(adb):
@@ -941,9 +989,11 @@ def deploy(adb, log=print, warn=None, buttons=False):
             adb.shell('for m in %s; do touch /vendor/natartos/enabled/$m; done; sync' % ' '.join(MODS))
         finally:
             vendor_readonly(adb, log=log, warn=warn)
-    except BaseException:
+    except BaseException as e:
         if not (first and not SESSION['selinux_wrote']):    # closed folder, nothing written (A3): nothing to undo
             stop_receiver(adb, log=log, warn=warn)   # nothing injected yet: the watchdog sets enforcing back
+        elif isinstance(e, KeyboardInterrupt):      # FA3-1: a stop here used to end the session with no line
+            log('      ' + STOPPED_BEFORE_SELINUX)
         raise
     try:
         log('[5/6] inject loader into dji_glasses...')
