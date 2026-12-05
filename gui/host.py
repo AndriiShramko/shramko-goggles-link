@@ -286,7 +286,8 @@ class UiServer:
 
     @property
     def url(self):
-        return 'http://127.0.0.1:%d%s' % (self.port, self.base)
+        url = 'http://127.0.0.1:%d%s' % (self.port, self.base)
+        return url + '?lang=tr' if os.environ.get('SHRAMKO_LANG', '').lower() == 'tr' else url
 
     def start(self):
         self._serving = True
