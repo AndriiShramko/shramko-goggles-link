@@ -2,7 +2,10 @@
 by USB location and checked again on every open, and the verdict says whether a cold identity was answered."""
 import queue
 import sys
+import types
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -130,3 +133,84 @@ def test_location_checked_again_on_open():
     else:
         raise AssertionError('opened a device at another location')
     assert g.sent == [] and g.claimed == 0
+
+
+# Linux: MI_04 is taken from its kernel driver on open; every exit path must give it back (else it stays
+# detached until replug).
+
+class LinuxDev(FakeDev):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.driver_active = True
+        self.detaches = self.attaches = 0
+
+    def is_kernel_driver_active(self, i):
+        assert i == probe.INTERFACE
+        return self.driver_active
+
+    def detach_kernel_driver(self, i):
+        assert i == probe.INTERFACE
+        self.driver_active = False
+        self.detaches += 1
+
+    def attach_kernel_driver(self, i):
+        assert i == probe.INTERFACE
+        self.driver_active = True
+        self.attaches += 1
+
+
+class LinuxUtil(FakeUtil):
+    released = 0
+
+    @staticmethod
+    def release_interface(dev, i):
+        assert i == probe.INTERFACE
+        LinuxUtil.released += 1
+
+
+class ClaimFails(LinuxUtil):
+    @staticmethod
+    def claim_interface(dev, i):
+        raise FakeCore.USBError('Resource busy', errno=16)
+
+
+def on_linux(monkeypatch):
+    monkeypatch.setattr(probe, 'sys', types.SimpleNamespace(platform='linux'))
+
+
+def test_linux_driver_given_back_after_every_open(monkeypatch):
+    on_linux(monkeypatch)
+    monkeypatch.setattr(sys.modules[__name__], 'FakeUtil', LinuxUtil)
+    g = LinuxDev(cold=False)                   # no reply: all PROBE_ATTEMPTS opens are used
+    code, _ = run([g])
+    assert code == 3 and g.detaches == bridge.PROBE_ATTEMPTS
+    assert g.attaches == bridge.PROBE_ATTEMPTS and g.driver_active
+
+
+def test_linux_driver_given_back_when_claim_fails(monkeypatch):
+    on_linux(monkeypatch)
+    g = LinuxDev()
+    with pytest.raises(FakeCore.USBError):
+        probe.opener(lambda **kw: [g], object(), '20-1.2', ClaimFails, FakeCore)()
+    assert g.detaches == 1 and g.attaches == 1 and g.driver_active and g.sent == []
+
+
+def test_linux_driver_given_back_when_write_fails(monkeypatch):
+    on_linux(monkeypatch)
+
+    class Broken(LinuxDev):
+        def write(self, ep, data, timeout=0):
+            raise FakeCore.USBError('No such device', errno=19)
+
+    g = Broken()
+    with pytest.raises(FakeCore.USBError):
+        probe.probe(probe.opener(lambda **kw: [g], object(), '20-1.2', LinuxUtil, FakeCore), lambda s: None,
+                    attempts=1, clock=Clock())
+    assert g.detaches == 1 and g.attaches == 1 and g.driver_active
+
+
+def test_macos_driver_untouched(monkeypatch):
+    monkeypatch.setattr(probe, 'sys', types.SimpleNamespace(platform='darwin'))
+    g = LinuxDev()
+    probe.opener(lambda **kw: [g], object(), '20-1.2', LinuxUtil, FakeCore)().close()
+    assert g.detaches == 0 and g.attaches == 0 and g.driver_active

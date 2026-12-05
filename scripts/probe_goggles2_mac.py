@@ -83,9 +83,17 @@ class UsbLink:
     def __init__(self, dev, usb_util, usb_core):
         self.dev, self.util, self.core = dev, usb_util, usb_core
         self.closed = False
+        self.claimed = False
+        self.detached = False              # Linux: we took MI_04 from its kernel driver and must give it back
         if sys.platform.startswith('linux') and dev.is_kernel_driver_active(INTERFACE):
             dev.detach_kernel_driver(INTERFACE)
-        usb_util.claim_interface(dev, INTERFACE)
+            self.detached = True
+        try:
+            usb_util.claim_interface(dev, INTERFACE)
+            self.claimed = True
+        except BaseException:
+            self.close()
+            raise
 
     def write(self, data):
         data = bytes(data)
@@ -103,8 +111,21 @@ class UsbLink:
             raise
 
     def close(self):
-        if not self.closed:
-            self.closed = True
+        """Every exit path: release MI_04, give it back to the kernel driver if we detached it (Linux), close.
+        Each step runs even when the one before it failed, so the interface is never left detached."""
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            if self.claimed:
+                self.util.release_interface(self.dev, INTERFACE)
+        except Exception:
+            pass
+        try:
+            if self.detached:
+                self.dev.attach_kernel_driver(INTERFACE)
+                self.detached = False
+        finally:
             self.util.dispose_resources(self.dev)
 
 
