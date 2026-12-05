@@ -16,7 +16,7 @@ from gui import host  # noqa: E402
 @pytest.fixture
 def shown(monkeypatch):
     said = []
-    monkeypatch.setattr(gui, 'message', lambda text, title='Shramko Goggles Link': said.append(text) or True)
+    monkeypatch.setattr(gui, 'message', lambda text, title='Shramko Goggles Link', **kw: said.append(text) or True)
     monkeypatch.setattr(gui, 'no_child_consoles', lambda: True)
     return said
 

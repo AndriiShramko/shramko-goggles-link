@@ -14,6 +14,7 @@ the window loop (clean_stop('exception')), SIGTERM / SIGBREAK / SIGHUP (clean_st
 (atexit, clean_stop('exit')). The one-copy guard is taken before any window, exactly like the console.
 """
 import atexit
+import collections
 import html.parser
 import http.server
 import json
@@ -145,10 +146,22 @@ class GoneWindowFilter(logging.Filter):
         return 'ObjectDisposed' not in text and 'disposed object' not in text
 
 
+# FA2-2b (G8 A2, lead 26): a session started 15 s after a Stop with no click (fallback host). Each call carries an
+# id unique to this page and call; a start also carries the page's one-use click token. The server never delivers
+# an id twice and runs a start only with the current token (then rotates it): a replayed or re-sent POST, or a
+# POST that did not come from the page's own call, starts nothing.
+START_METHODS = ('home.start', 'home.uninstall', 'home.restore_usb', 'goggles.watch_web360', 'goggles.play360',
+                 'goggles.start_bridge', 'goggles.n3_report')
+STALE_START_TEXT = ('This start was not a new click in the window (it came twice or from elsewhere): nothing was '
+                    'started. Click the button again.')
+CALLS_KEPT = 512                       # ids remembered (a replay comes within seconds)
+
 SHIM = """<script>(function(){'use strict';
-const T=%(base)s, NS=%(ns)s;
-function call(ns,m,a){return fetch(T+'api/'+ns+'/'+m,{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({args:a})}).then(r=>r.json()).then(r=>{if(r&&r.__error)throw new Error(r.__error);return r.value;});}
+const T=%(base)s, NS=%(ns)s, ST=%(start)s; let tok=%(tok)s, seq=0;
+const PG=Math.random().toString(36).slice(2)+Date.now().toString(36);
+function call(ns,m,a){const b={args:a,id:PG+'.'+(++seq)};if(ST.indexOf(ns+'.'+m)>=0)b.tok=tok;
+ return fetch(T+'api/'+ns+'/'+m,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})
+ .then(r=>r.json()).then(r=>{if(r&&r.tok)tok=r.tok;if(r&&r.__error)throw new Error(r.__error);return r.value;});}
 const api={};for(const ns in NS){if(ns==='desktop'){NS[ns].forEach(m=>api[m]=(...a)=>call(ns,m,a));continue;}
  api[ns]={};NS[ns].forEach(m=>api[ns][m]=(...a)=>call(ns,m,a));}
 window.pywebview={api:api,fallback:true};let after=0;
@@ -247,6 +260,9 @@ class UiServer:
         self.polls = 0
         self._gone = threading.Event()
         self._serving = False
+        self.click_token = secrets.token_urlsafe(16)    # FA2-2b: one start per token
+        self._calls = collections.OrderedDict()         # FA2-2b: call id -> answer (None while it runs)
+        self._calls_lock = threading.Lock()
         self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), self._handler())
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
@@ -311,15 +327,39 @@ class UiServer:
             return None
         return p if p.is_file() else None
 
-    def call(self, ns, method, args):
+    def call(self, ns, method, args, call_id=None, tok=None):
         names = api_methods()
         if method not in names.get(ns, ()):
             return {'__error': 'unknown method %s.%s' % (ns, method)}
+        start = '%s.%s' % (ns, method) in START_METHODS
+        fresh = None
+        with self._calls_lock:
+            if call_id is not None:
+                if call_id in self._calls:      # FA2-2b: a replayed / re-sent POST is never delivered twice
+                    out = self._calls[call_id]
+                    return out if out is not None else {'value': js.fail('stale', STALE_START_TEXT)}
+                self._calls[call_id] = None
+                while len(self._calls) > CALLS_KEPT:
+                    self._calls.popitem(last=False)
+            if start:
+                if not (isinstance(tok, str) and secrets.compare_digest(tok, self.click_token)):
+                    out = {'value': js.fail('stale', STALE_START_TEXT), 'tok': self.click_token}
+                    if call_id is not None:
+                        self._calls[call_id] = out
+                    return out
+                fresh = self.click_token = secrets.token_urlsafe(16)   # used: the next start needs the new one
         target = self.api if ns == 'desktop' else getattr(self.api, ns)
         try:
-            return {'value': getattr(target, method)(*args)}
+            out = {'value': getattr(target, method)(*args)}
         except Exception as e:  # noqa: BLE001 - JS gets a line, never a trace
-            return {'__error': '%s: %s' % (type(e).__name__, e)}
+            out = {'__error': '%s: %s' % (type(e).__name__, e)}
+        if fresh is not None:
+            out['tok'] = fresh
+        if call_id is not None:
+            with self._calls_lock:
+                if call_id in self._calls:
+                    self._calls[call_id] = out
+        return out
 
     def _handler(self):
         srv = self
@@ -385,7 +425,8 @@ class UiServer:
                     return self._send(404, b'not found')
                 body = p.read_bytes()
                 if srv.api is not None and p.name == 'shell.html' and p.parent == srv.root:
-                    shim = SHIM % {'base': json.dumps(srv.base), 'ns': json.dumps(api_methods())}
+                    shim = SHIM % {'base': json.dumps(srv.base), 'ns': json.dumps(api_methods()),
+                                   'start': json.dumps(list(START_METHODS)), 'tok': json.dumps(srv.click_token)}
                     body = inject_shim(body, shim)
                     srv.loaded = time.monotonic()
                 self._send(200, body, TYPES.get(p.suffix.lower(), 'application/octet-stream'))
@@ -411,12 +452,15 @@ class UiServer:
                 if len(parts) != 3 or parts[0] != 'api':
                     return self._send(404, b'not found')
                 try:
-                    args = json.loads(raw or b'{}').get('args') or []
+                    body = json.loads(raw or b'{}')
+                    args = body.get('args') or []
                     if not isinstance(args, list):
                         raise ValueError('args')
                 except Exception:  # noqa: BLE001
                     return self._send(400, b'bad request')
-                out = srv.call(parts[1], parts[2], args)
+                cid = body.get('id')
+                cid = cid if isinstance(cid, str) and 0 < len(cid) <= 100 else None
+                out = srv.call(parts[1], parts[2], args, call_id=cid, tok=body.get('tok'))
                 self._send(200, json.dumps(out).encode(), 'application/json')
 
         return H
@@ -483,25 +527,45 @@ class Program:
 
     def _close_after_stop(self):
         try:
-            self.desktop.closing()
+            self._exit_stop('window', self.desktop.closing)
         finally:
             self.closed.set()
             self.quit()
+
+    def _exit_stop(self, reason, stop=None):
+        """FA2-2a (G8 A2, lead 26): every exit of the process. No new session starts from here, the one clean stop
+        runs, then the exit waits until the session thread ended: a stop that gave up while a launcher step was
+        still running (a start in progress: service mode, receiver install, the SELinux step, the watchdog start)
+        is never followed by an exit that kills that thread mid-step. The window shows 'stopping' meanwhile."""
+        close = getattr(self.session, 'close_for_exit', None)
+        if close is not None:
+            close()
+        try:
+            if stop is not None:
+                stop()
+            else:
+                self.session.clean_stop(reason)
+        finally:
+            wait = getattr(self.session, 'wait_ended', None)
+            if wait is not None:
+                wait()
 
     def on_gone(self, why):
         """Fallback: the page was closed (beacon) or stopped polling: the same as the window close."""
         self.on_closing()
 
     def on_signal(self, signum, _frame=None):
-        self.session.clean_stop('signal')
-        self.closed.set()
-        self.quit()
+        try:
+            self._exit_stop('signal')
+        finally:
+            self.closed.set()
+            self.quit()
 
     def on_exception(self):
-        self.session.clean_stop('exception')
+        self._exit_stop('exception')
 
     def at_exit(self):
-        self.session.clean_stop('exit')
+        self._exit_stop('exit')
 
     def quit(self):
         self.done.set()

@@ -52,8 +52,11 @@ def launch(argv):
         message(START_ERROR % (str(e)[:300] or type(e).__name__))
         raise
     if code == _second_copy_rc():
-        message(ALREADY_RUNNING)
+        message(ALREADY_RUNNING, timeout_s=SECOND_COPY_BOX_S)   # FA2-1: "closes by itself", so it does
     return code
+
+
+SECOND_COPY_BOX_S = 10    # FA2-1 (G8 A2, lead 26): the second copy's box closes by itself (a modal box lived > 5 min)
 
 
 ALREADY_RUNNING = ('Shramko Goggles Link is already running on this PC. Look for its window or its icon in the '
@@ -68,10 +71,12 @@ def _second_copy_rc():
     return getattr(sys.modules.get('shramko_goggles_link'), 'SECOND_COPY_RC', 3)
 
 
-def message(text, title='Shramko Goggles Link'):
+def message(text, title='Shramko Goggles Link', timeout_s=None):
     """Windowed build (lead 25, adversary r2 minor): when no window opens (a second copy, a start error) the user
     sees a message box instead of nothing. Not shown when a console is there (it shows the printed text) or off
-    Windows. Returns True when shown."""
+    Windows. Returns True when shown. `timeout_s` (FA2-1): the box closes by itself after that many seconds
+    (user32 MessageBoxTimeoutW); without that export the box runs on a daemon thread and this returns after
+    `timeout_s`, so the process ends and the box with it. None: modal until OK (a start error must be read)."""
     import os
     if os.name != 'nt':
         return False
@@ -79,7 +84,18 @@ def message(text, title='Shramko Goggles Link'):
         import ctypes
         if ctypes.windll.kernel32.GetConsoleWindow():
             return False
-        ctypes.windll.user32.MessageBoxW(None, text, title, 0x40)   # MB_ICONINFORMATION, modal, the user clicks OK
+        user32 = ctypes.windll.user32
+        if not timeout_s:
+            user32.MessageBoxW(None, text, title, 0x40)   # MB_ICONINFORMATION, modal, the user clicks OK
+            return True
+        timed = getattr(user32, 'MessageBoxTimeoutW', None)
+        if timed is not None:
+            timed(None, text, title, 0x40, 0, int(timeout_s * 1000))
+            return True
+        import threading
+        th = threading.Thread(target=user32.MessageBoxW, args=(None, text, title, 0x40), daemon=True)
+        th.start()
+        th.join(timeout_s)
         return True
     except Exception:  # noqa: BLE001
         return False
