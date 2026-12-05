@@ -113,3 +113,67 @@ def test_r3_prewarm_off_waits_after_the_plan_line(monkeypatch):
     st = _steps_of([PLAN, READY_ROW, bridge.READY_TEXT], monkeypatch)
     assert [(p['step_id'], p['step_n']) for p in st] == [('starting', 0), ('looking', 1), ('answered', 2),
                                                          ('sending', 3)]
+
+
+# -- run_bridge: the prewarm, simulated ------------------------------------------------------------------------------
+def _up():
+    up = bridge.load_upstream()
+    up.engine.default_windows_encoder = lambda *a, **k: 'nvenc'
+    return up
+
+
+def _run(tmp_path, prewarm_run, argv=(), console_close=None):
+    dev = dict(bus_name='e3t', port='Port_#0003.Hub_#0002', instance_id='USB\\VID_2CA3&PID_0020\\SIM', code=None,
+               verdict='not_zv902')
+    opened, said = [], []
+
+    def transport(dll):
+        opened.append(dll)
+        raise AssertionError('the goggles were opened in a test whose prewarm never passes')
+    try:
+        bridge.run_bridge(dev, list(argv) + ['--bridge-seconds=1'], lambda t='': said.append(t), said.append,
+                          ffmpeg='ffmpeg.exe', log_dir=tmp_path, up=_up(), transport=transport,
+                          process_factory=lambda *a, **k: None, prewarm_run=prewarm_run,
+                          console_close=console_close)
+    except bridge.BridgeError as e:
+        return str(e), opened, said
+    raise AssertionError('the run did not end with the prewarm failure')
+
+
+def failing(stderr, rc=1):
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append([str(c) for c in cmd])
+        return types.SimpleNamespace(returncode=rc, stderr=stderr, stdout='')
+    run.calls = calls
+    return run
+
+
+def test_r4_missing_capture_filter_keeps_the_session_action(tmp_path):
+    """Adversary b3: an FFmpeg without ddagrab (default capture). Upstream's line says 'or try --capture ddagrab' (the
+    capture that just failed); the error gives NO_CAPTURE_TEXT as the session did, after one try (fps cannot help)."""
+    run = failing(NO_DDAGRAB)
+    text, opened, _ = _run(tmp_path, run)
+    assert not opened
+    assert bridge.NO_CAPTURE_TEXT % ('ddagrab', 'gfxcapture') in text and 'try --capture ddagrab' not in text, text
+    assert len(run.calls) == 1 and '(tried 100 fps 32 Mbps)' in text, (len(run.calls), text)
+
+
+def test_r4_hybrid_laptop_refusal_keeps_the_ddagrab_action(tmp_path):
+    """Adversary b3b: --capture=gfxcapture on a hybrid Intel + NVIDIA laptop, NVENC refuses: HYBRID_GPU_TEXT
+    ('--capture=ddagrab'), not upstream's generic driver line."""
+    run = failing(NVENC_REFUSED)
+    text, opened, _ = _run(tmp_path, run, argv=['--capture=gfxcapture'])
+    assert not opened
+    assert '--capture=ddagrab' in text and 'Check the NVIDIA driver' not in text, text
+    assert len(run.calls) == 1
+
+
+def test_r4_no_hint_never_names_the_failed_capture(tmp_path):
+    """A 'Filter not found' for another filter (no hint applies): upstream's 'or try --capture ddagrab' is cut while
+    ddagrab is what failed; the fps fallbacks still run (the failure may depend on them)."""
+    run = failing('No such filter: hwdownload\nFilter not found\n')
+    text, opened, _ = _run(tmp_path, run)
+    assert not opened and 'try --capture ddagrab' not in text and 'has no ddagrab capture' in text, text
+    assert len(run.calls) > 1

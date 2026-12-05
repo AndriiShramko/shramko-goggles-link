@@ -962,8 +962,10 @@ def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM
             Path(log_file).write_text(stderr, encoding='utf-8')
         except OSError:
             pass
+    capture = getattr(settings, 'capture', None)
     return dict(ok=problem is None, ms=ms, fps=settings.fps, bitrate_mbps=settings.bitrate_mbps,
-                spawn=seen.get('spawn'), problem=problem, tail=stderr.strip().splitlines()[-PREWARM_TAIL_LINES:])
+                spawn=seen.get('spawn'), problem=problem, tail=stderr.strip().splitlines()[-PREWARM_TAIL_LINES:],
+                capture=capture, hint='' if problem is None else encoder_log_hint(stderr, capture))
 
 
 def prewarm_candidates(up, opts, dll, ffmpeg):
@@ -993,8 +995,12 @@ def encoder_name(settings):
 def prewarm_failed_text(tries, log_file):
     last = tries[-1]
     tried = ', '.join('%d fps %d Mbps' % (t['fps'], t['bitrate_mbps']) for t in tries)
+    # R4: the bridge's own action for this failure (as in the session); upstream's line never names the capture
+    # that just failed as the one to try
+    first = (last['problem'] or '').splitlines()[0] if last['problem'] else ''
+    first = first.replace(', or try --capture %s' % last.get('capture'), '')
     lines = ['The video encoder (%s) could not encode on this PC (tried %s). Nothing was sent to the goggles.'
-             % (last['encoder'], tried), (last['problem'] or '').splitlines()[0] if last['problem'] else '']
+             % (last['encoder'], tried), last.get('hint') or first]
     if last['tail']:
         lines.append('Encoder log, last lines:')
         lines.extend(last['tail'])
@@ -1019,6 +1025,8 @@ def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=su
         log_only('bridge path: encoder test %d %s in %d ms at %d fps, %d Mbps (%s, ffmpeg start %s of this process)%s'
                  % (k, 'passed' if t['ok'] else 'FAILED', t['ms'], s.fps, s.bitrate_mbps, t['encoder'], t['spawn'],
                     '' if t['ok'] else ': %s' % ' | '.join(((t['problem'] or '').splitlines() or [''])[:1] + t['tail'])))
+        if not t['ok'] and t['hint']:
+            break                         # R4: a missing capture / encoder or a driver refusal: fps cannot change it
         if t['ok']:
             if k > 1:
                 say(PREWARM_FALLBACK_TEXT % (tries[0]['fps'], tries[0]['bitrate_mbps'], s.fps, s.bitrate_mbps))
@@ -1392,9 +1400,16 @@ def capture_ended_hint(message, capture, read_bytes=65536):
         return ''
     try:
         with open(message[len(CAPTURE_ENDED):].strip(), 'rb') as f:
-            head = f.read(read_bytes).decode('utf-8', 'replace').lower()
+            head = f.read(read_bytes).decode('utf-8', 'replace')
     except (OSError, ValueError):
         return ''
+    return encoder_log_hint(head, capture)
+
+
+def encoder_log_hint(log_text, capture):
+    """capture_ended_hint's reading of an encoder log's text (the session's log, or the prewarm's stderr: review 28
+    R4, the same failure gives the same action wherever it is found). '' when none applies."""
+    head = (log_text or '').lower()
     if capture in CAPTURES and "no such filter: '%s'" % capture in head:
         return NO_CAPTURE_TEXT % (capture, 'gfxcapture' if capture == 'ddagrab' else 'ddagrab')
     for codec, name, other in (('h264_nvenc', 'NVIDIA NVENC', 'amf'), ('h264_amf', 'AMD AMF', 'nvenc')):
