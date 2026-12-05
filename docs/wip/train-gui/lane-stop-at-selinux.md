@@ -27,7 +27,15 @@ Task: `C:/dev/ggl-wt/review-26/fix-stop-at-selinux.md`. Branch `fix-stop-at-seli
   WindowHooks + Program exits, device steps faked; 3 routes x {search, write} + console + hold unit): 8 passed;
   NEG vs 70e0bda (`orchestrator/deploy_goggles3.py gui/stream.py`): `NEG OK` (8 failed: 3x "the stop tore the
   SELinux write", console: line absent).
-- [ ] Gate for item 1: `pytest tests/test_gui_*.py` + deploy tests touched, ruff.
+- [x] Gate: `pytest tests/test_gui_*.py` + the 23 `tests/test_{deploy,fix_tmp,selinux,deadman,watchdog,blind,
+  end_state,ctrl_c}*.py`: 861 passed (547 s; ran with FA3-3/flush in, before the opener thread); after the opener
+  change `tests/test_gui_fallback_quiet.py`: 3 passed (no other test calls `run_browser`). ruff on the 3 touched
+  sources + 2 new tests: clean.
+- Not verified: live window / fallback on real goggles (tests only by the task rule); that the async Ctrl+C never
+  lands between the hold's lock and its first call (CPython eval-breaker detail; if it does, it lands before the
+  write's adb call, the flag is set, the restore reads enforcing); FA3-2b's cause on the live copy.
+- Left: nothing in the task's list. Not done: a "nothing changed" line for a stop BEFORE `[1/6]` (take_guard may
+  have started a watchdog there, so the sentence would not be true; out of the `[1/6]` scope).
 - [x] FA3-3: `gui/host.py` `QuietHTTPServer.handle_error` drops ConnectionAborted/Reset/BrokenPipe (a closed tab's
   long poll) silently, other errors keep the standard traceback. FA3-2a: the URL line `print(..., flush=True)`.
   Test `tests/test_gui_fallback_quiet.py` (2 tests): NEG vs 70e0bda (`gui/host.py`): `NEG OK` (2 failed). Commit 6a487e7.
@@ -39,3 +47,6 @@ Task: `C:/dev/ggl-wt/review-26/fix-stop-at-selinux.md`. Branch `fix-stop-at-seli
   (`gui/host.py`): `NEG OK`. Not explained: what let that copy exit 7 s after the later tab close.
 
 ## Cost notes
+- ~33 replies: the most went to the gate (9 min, run twice because the first ran from `tests/` and failed to import)
+  and to the NEG output (neg_control prints only the tail: `--tb=line` + grep is needed to see the reason). Cheaper:
+  a task line "run pytest from the repo root, deploy tests take ~9 min" and "G8's BROWSER stand-in is cmd.exe".
