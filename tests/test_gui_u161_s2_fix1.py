@@ -174,6 +174,14 @@ def test_a1_a_double_click_on_stop_never_starts_a_new_stream(shell_server):
     assert 'start' not in out['calls'], out
 
 
+def test_m2_the_bars_stop_and_play_icons_show(shell_server):
+    """Review m2: the bar's <svg> icon was never shown (`.hidden` is not an SVG property)."""
+    out = run_shell(shell_server, 'icon', 2000)
+    assert out['seen'][1:] == ['icon:stop:shown', 'icon:start:shown'], out
+    src = (UI / 'shell.html').read_text(encoding='utf-8')
+    assert not re.search(r"\$\('(bar-run-icon|pill-icon)'\)\.hidden\s*=", src)
+
+
 def test_a1_the_guard_is_at_least_600_ms_and_restarts_on_every_change():
     """Brief rule 2, source pin: the guard length and its restart on each state change; a click is handled by the
     action the button showed."""

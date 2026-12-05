@@ -340,7 +340,7 @@
     ggl.state = s; document.body.dataset.state = s;
     const k = PILL[s] || PILL.ready, wait = WAITS.indexOf(s) >= 0;
     $('pill-text').textContent = k[0];
-    $('pill-spin').hidden = !wait; $('pill-icon').hidden = wait || !k[1];
+    $('pill-spin').hidden = !wait; $('pill-icon').toggleAttribute('hidden', wait || !k[1]);   // <svg>: review 28 m2
     if (k[1]) $('pill-icon').firstElementChild.setAttribute('href', 'icons.svg#' + k[1]);
     $('statuspill').dataset.tone = k[2];
     // item 1: the red "Problem" line is clickable and opens the same report as the bar's button
@@ -405,7 +405,8 @@
     b.dataset.run = running ? 'stop' : 'start';
     b.classList.toggle('stop', running);
     $('bar-run-text').textContent = running ? RUN_TEXT[s] : 'Start';
-    $('bar-run-spin').hidden = !(wait || s === 'waiting'); $('bar-run-icon').hidden = !$('bar-run-spin').hidden;
+    // review 28 m2: an <svg> has no `hidden` property: its attribute shows and hides it
+    $('bar-run-spin').hidden = !(wait || s === 'waiting'); $('bar-run-icon').toggleAttribute('hidden', !$('bar-run-spin').hidden);
     $('bar-run-icon').firstElementChild.setAttribute('href', 'icons.svg#' + (running ? 'stop' : 'play'));
     b.disabled = pending || wait || s === 'nogoggles' || Date.now() < guardUntil;
   }
