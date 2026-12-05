@@ -1917,8 +1917,16 @@ def new_player360(args, fps, stats, ffmpeg=None):
     return player
 
 
+_PARK_LINE = threading.Lock()      # taken once: the frame log's single line about the dead-man stop
+
+
 def send_video(sock, au, pts, key, log=None, kind='capture'):
-    """Log an outgoing AU before writing; size/recovery policy belongs to encoder_reader."""
+    """Log an outgoing AU before writing; size/recovery policy belongs to encoder_reader.
+    Fix D6 (adversary of #64, minor-1): after dead-man the frame log gets one summary line for the whole process,
+    never an 'attempt' line per frame, and the thread parks before a frame is logged or sent."""
+    if log is not None and deadman_stopping() and _PARK_LINE.acquire(blocking=False):
+        log('video_tx state=parked kind=%s reason=deadman: no frame leaves after the dead-man stop' % kind)
+    park_if_stopping()
     message = ep.video_msg(au, pts, key)
     if log is not None:
         log('video_tx state=attempt mono_us=%d pts_us=%d kind=%s key=%d '
