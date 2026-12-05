@@ -94,7 +94,8 @@ def test_no_network_and_no_cache_gives_the_bundled_snapshot(tmp_path):
 
 def test_nothing_at_all_still_answers_with_the_author(tmp_path):
     r = api(tmp_path, Get({}), snapshot=tmp_path / 'missing.json')[0].feed()
-    assert r['ok'] and r['source'] == 'none' and r['board'] == r['everyone'] == r['join'] == []
+    assert r['ok'] and r['source'] == 'none' and r['board'] == r['everyone'] == []
+    assert r["join"] == [cm.AI_JOIN]       # u161-ux S2 item 9.4: the Fix it with your AI item is always there
     assert r['author']['name'] == 'Andrii Shramko' and r['links']['discussions'].endswith('/discussions')
 
 

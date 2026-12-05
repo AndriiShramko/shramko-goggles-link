@@ -85,6 +85,40 @@
   main{flex:1;min-width:0;padding:26px 30px 60px;max-width:960px}
   section.screen{display:none}
   section.screen.on{display:block}
+  /* u161-ux S2 item 8 (owner 05.12): one bar on EVERY screen: Start/Stop (the same session as Home), Report a
+     problem and Build it with us (item 9). */
+  .topbar{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg);
+    padding:10px 0 12px;margin:-10px 0 14px;border-bottom:1px solid var(--line)}
+  .topbar .grow{flex:1}
+  .barbtn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel2);
+    border-radius:11px;padding:9px 15px;font-size:14px;font-weight:600;cursor:pointer}
+  .barbtn:hover{border-color:var(--accent)}
+  .barbtn:disabled{opacity:.6;cursor:default}
+  .barbtn.run{background:var(--accent2);border-color:var(--accent2);color:#fff;min-width:120px;justify-content:center}
+  .barbtn.run.stop{background:var(--bad);border-color:var(--bad)}
+  .barbtn.report{border-color:var(--warn);color:var(--warn)}
+  .barmsg{color:var(--warn);font-size:13px}
+  #statuspill.clickable{cursor:pointer;text-decoration:underline}
+  /* item 7: settings that cannot change during a stream stay visible, disabled, with one calm line */
+  fieldset.lock{border:0;margin:0;padding:0;min-width:0}
+  fieldset.lock[disabled] .lockable{opacity:.5}
+  fieldset.lock .locknote{display:none;color:var(--muted);font-size:13px;margin:10px 0 0;align-items:center;gap:8px}
+  fieldset.lock[disabled] .locknote{display:flex}
+  /* item 9: the Build it with us panel (in the window, never a new tab) */
+  .buildwrap{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;
+    justify-content:center;overflow:auto;padding:40px 16px}
+  .buildpanel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px;max-width:640px;
+    width:100%;position:relative}
+  .buildpanel h2{font-size:18px;margin:0 34px 8px 0}
+  .buildpanel p{margin:0 0 12px;color:var(--muted)}
+  .buildpanel .door{background:var(--panel2);border-radius:12px;padding:14px;margin-top:12px}
+  .buildpanel .door b{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  .buildpanel .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .buildpanel textarea{width:100%;min-height:118px;margin:0 0 10px;background:var(--bg);color:var(--txt);
+    border:1px solid var(--line);border-radius:10px;padding:10px;font:13px/1.45 inherit;resize:vertical}
+  .buildpanel .small{font-size:12px;margin-top:14px}
+  .buildpanel .x{position:absolute;top:14px;right:14px;border:0;background:none;cursor:pointer;color:var(--muted)}
+  .buildpanel .msg{font-size:13px;color:var(--good)}
   .missing{color:var(--muted);padding:40px 0}
   .mobtop,.mobmore{display:none}
   @media(max-width:720px){
@@ -106,12 +140,11 @@
     <button class="navbtn" type="button" data-nav="home"><svg class="i" aria-hidden="true"><use href="icons.svg#home"/></svg><span>Home</span></button>
     <button class="navbtn" type="button" data-nav="goggles"><svg class="i" aria-hidden="true"><use href="icons.svg#goggles"/></svg><span>Goggles</span></button>
     <button class="navbtn" type="button" data-nav="video360"><svg class="i" aria-hidden="true"><use href="icons.svg#video360"/></svg><span>360 video</span></button>
-    <button class="navbtn" type="button" data-nav="report"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>Report a problem</span></button>
     <button class="navbtn" type="button" data-nav="sim"><svg class="i" aria-hidden="true"><use href="icons.svg#sim"/></svg><span>Simulator</span></button>
     <button class="navbtn" type="button" data-nav="community"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span>Community</span></button>
     <button class="navbtn" type="button" data-more aria-expanded="false"><svg class="i" aria-hidden="true"><use href="icons.svg#more"/></svg><span>More</span><svg class="i chev" aria-hidden="true"><use href="icons.svg#chevron"/></svg></button>
     <div class="moregroup" data-moregroup hidden>
-      <button class="navbtn" type="button" data-nav="picture"><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg><span>Picture</span></button>
+      <button class="navbtn" type="button" data-nav="picture"><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg><span>Quality</span></button>
       <button class="navbtn" type="button" data-nav="diag"><svg class="i" aria-hidden="true"><use href="icons.svg#pulse"/></svg><span>Diagnostics</span></button>
       <button class="navbtn" type="button" data-nav="faq"><svg class="i" aria-hidden="true"><use href="icons.svg#help"/></svg><span>FAQ</span></button>
       <button class="navbtn" type="button" data-nav="about"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>About</span></button>
@@ -123,6 +156,16 @@
     <div class="mobtop" id="mobtop"></div>
     <div class="mobmore" id="mobmore" data-moregroup hidden></div>
     <main>
+      <!-- u161-ux S2 item 8: the bar of every screen. Start/Stop follows the session (ggl.start / ggl.stop, the same
+           calls as Home's buttons); Report a problem opens the report with this screen and the last error; Build it
+           with us opens the panel below. -->
+      <div class="topbar" id="topbar">
+        <button class="barbtn run" type="button" id="bar-run" data-run="start" disabled><span class="spin" id="bar-run-spin"></span><svg class="i" id="bar-run-icon" aria-hidden="true" hidden><use href="icons.svg#play"/></svg><span id="bar-run-text">Start</span></button>
+        <span class="barmsg" id="bar-msg" role="status" hidden></span>
+        <span class="grow"></span>
+        <button class="barbtn report" type="button" id="bar-report" data-nav="report" data-report><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>Report a problem</span></button>
+        <button class="barbtn" type="button" id="bar-build" data-build><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span>Build it with us</span></button>
+      </div>
       <section class="screen" id="scr-home" data-screen="home"></section>
       <section class="screen" id="scr-picture" data-screen="picture"></section>
       <section class="screen" id="scr-goggles" data-screen="goggles"></section>
@@ -134,6 +177,40 @@
       <section class="screen" id="scr-sim" data-screen="sim"></section>
       <section class="screen" id="scr-community" data-screen="community"></section>
     </main>
+  </div>
+</div>
+<!-- u161-ux S2 item 9 (owner 05.12): Build it with us. Every door opens its link through community.open (the
+     browser, never this window); the prompt comes from community.build_with_us (version + the problem line, no
+     personal data). -->
+<div class="buildwrap" id="build" hidden>
+  <div class="buildpanel" role="dialog" aria-modal="true" aria-labelledby="build-title">
+    <button class="x" type="button" id="build-close" aria-label="Close" title="Close"><svg class="i lg" aria-hidden="true"><use href="icons.svg#cancel"/></svg></button>
+    <h2 id="build-title">Shramko Goggles Link is open source. Anyone can make it better &mdash; with or without coding.</h2>
+    <p>Saw a bug or have an idea? Fix it with your own AI assistant. The maintainer reviews every change twice and puts it in the next version &mdash; with your name on the Community tab.</p>
+    <div class="door" id="door-code">
+      <b><svg class="i" aria-hidden="true"><use href="icons.svg#settings"/></svg><span>I write code</span></b>
+      <div class="acts">
+        <button class="barbtn" type="button" data-door="contributing"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>How to contribute</span></button>
+        <button class="barbtn" type="button" data-door="good_first"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Good first issues</span></button>
+        <button class="barbtn" type="button" data-door="roadmap"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Roadmap</span></button>
+      </div>
+    </div>
+    <div class="door" id="door-ai">
+      <b><svg class="i" aria-hidden="true"><use href="icons.svg#help"/></svg><span>I don't code, but I have an AI (ChatGPT, Claude, Gemini, Copilot&hellip;)</span></b>
+      <textarea id="build-prompt" readonly aria-label="Prompt for your AI assistant"></textarea>
+      <div class="acts">
+        <button class="barbtn run" type="button" id="build-copy"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span>Copy prompt</span></button>
+        <button class="barbtn" type="button" data-door="start_here"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Start here</span></button>
+        <span class="msg" id="build-msg" role="status"></span>
+      </div>
+    </div>
+    <div class="door" id="door-idea">
+      <b><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span>I have an idea</span></b>
+      <div class="acts">
+        <button class="barbtn" type="button" data-door="ideas"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Share your idea</span></button>
+      </div>
+    </div>
+    <p class="small">No obligation. Changes never reach other people's goggles without two safety reviews and a live test.</p>
   </div>
 </div>
 <script>
@@ -174,6 +251,7 @@
       document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === id));
       if (document.querySelector('[data-moregroup] [data-nav="' + id + '"]')) setMore(true);
       window.scrollTo(0, 0);
+      screenNow = id;
       ggl.emit('screen', id);
     },
     // Resolves when pywebview injected window.pywebview.api (or at once in the token-browser fallback, where the
@@ -264,6 +342,15 @@
     $('pill-spin').hidden = !wait; $('pill-icon').hidden = wait || !k[1];
     if (k[1]) $('pill-icon').firstElementChild.setAttribute('href', 'icons.svg#' + k[1]);
     $('statuspill').dataset.tone = k[2];
+    // item 1: the red "Problem" line is clickable and opens the same report as the bar's button
+    const bad = s === 'error';
+    $('statuspill').classList.toggle('clickable', bad);
+    if (bad) { $('statuspill').setAttribute('tabindex', '0'); $('statuspill').title = 'Report this problem'; }
+    else { $('statuspill').removeAttribute('tabindex'); $('statuspill').removeAttribute('title'); }
+    if (s === 'error') lastError = p.text || lastError;
+    runButton(s);
+    // item 7: a setting that cannot change during a stream stays visible, disabled, with its calm line
+    document.querySelectorAll('fieldset[data-lock]').forEach(f => { f.disabled = RUNNING.indexOf(s) >= 0; });
     document.querySelectorAll('[data-progress="status"]').forEach(el => {
       if (wait && s !== 'checking') ggl.progress(el).show({text: p.step || p.text || k[0], step_n: p.step_n,
         steps_total: p.steps_total, since: p.since, now: p.now, usual_s: p.usual_s, hint: p.hint});
@@ -272,6 +359,90 @@
     ggl.emit('state', {state: s, status: p});
   }
   ggl.on('status', p => setState(viewState(p), p || {}));
+
+  // ---- u161-ux S2 item 8: one Start/Stop for the whole window. Home, the bar (and the Simulator tab, which calls
+  // api.home.start itself) drive the same session: one press = one api.home.start / api.home.stop call; ggl.act
+  // disables the pressed button at once and the host's one-use click token keeps "start once per press".
+  const RUNNING = ['starting', 'waiting', 'picture', 'stopping'];
+  const RUN_TEXT = {starting: 'Starting', waiting: 'Stop', picture: 'Stop', stopping: 'Stopping'};
+  let pending = false, lastError = '', screenNow = 'home';
+  const labels = {};
+  function chosen(api){   // Start uses the device chosen in the Goggles table (goggles.devices().selected), as --goggles
+    try { return Promise.resolve(api.goggles.devices()).then(r => (r && r.ok && r.selected) || null, () => null); }
+    catch (e) { return Promise.resolve(null); }
+  }
+  ggl.start = function(btn){
+    return ggl.act(btn, () => ggl.ready.then(api => chosen(api).then(g => api.home.start({preset: ggl.prefs.preset || null, goggles: g}))))
+      .then(r => {
+        // a Goggles 2 (risk box) starts on the Goggles screen; the text of the answer says why
+        if (r && !r.ok && r.error && r.error.code === 'bridge') ggl.go(r.screen || 'goggles');
+        return r;
+      });
+  };
+  ggl.stop = function(btn){ return ggl.act(btn, () => ggl.ready.then(api => api.home.stop())); };
+  function barMsg(text){ $('bar-msg').textContent = text || ''; $('bar-msg').hidden = !text; }
+  function runButton(s){
+    const b = $('bar-run'), running = RUNNING.indexOf(s) >= 0;
+    // starting / stopping (and the first check): disabled with a spinner; waiting for the goggles: Stop stays
+    // pressable (the person may give up, as Home's Cancel); nothing to start without goggles
+    const wait = s === 'checking' || s === 'starting' || s === 'stopping';
+    b.dataset.run = running ? 'stop' : 'start';
+    b.classList.toggle('stop', running);
+    $('bar-run-text').textContent = running ? RUN_TEXT[s] : 'Start';
+    $('bar-run-spin').hidden = !(wait || s === 'waiting'); $('bar-run-icon').hidden = !$('bar-run-spin').hidden;
+    $('bar-run-icon').firstElementChild.setAttribute('href', 'icons.svg#' + (running ? 'stop' : 'play'));
+    b.disabled = pending || wait || s === 'nogoggles';
+  }
+  $('bar-run').addEventListener('click', e => {
+    const b = e.currentTarget;
+    if (pending || b.disabled) return;
+    pending = true; barMsg('');
+    const stop = b.dataset.run === 'stop';
+    (stop ? ggl.stop(b) : ggl.start(b))
+      .then(r => { if (r && !r.ok) barMsg((r.error && r.error.text) || (stop ? 'Could not stop.' : 'Could not start.')); },
+            err => barMsg((stop ? 'Could not stop: ' : 'Could not start: ') + (err && err.message || err)))
+      .finally(() => { pending = false; runButton(ggl.state); });
+  });
+  ggl.on('state', ev => { if (ev.state === 'starting') { barMsg(''); lastError = ''; } });
+
+  // ---- item 1: Report a problem from any screen: the report opens with this screen and the last error filled in
+  ggl.on('session_end', p => { if (p && p.clean === false && p.text) lastError = p.text; });
+  ggl.report = function(){
+    const ctx = {screen: labels[screenNow] || screenNow, error: lastError};
+    ggl.go('report');
+    ggl.emit('report_open', ctx);
+  };
+  $('statuspill').addEventListener('click', () => { if (ggl.state === 'error') ggl.report(); });
+  $('statuspill').addEventListener('keydown', e => { if (ggl.state === 'error' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ggl.report(); } });
+
+  // ---- item 9: Build it with us. ggl.build(problem): the panel, its prompt with the problem line (or none)
+  let doors = {};
+  function buildMsg(text){ $('build-msg').textContent = text || ''; }
+  ggl.build = function(problem){
+    buildMsg(''); $('build').hidden = false; $('build-close').focus();
+    return ggl.ready.then(api => api.community.build_with_us(problem || ''))
+      .then(r => {
+        if (!r || !r.ok) { buildMsg((r && r.error && r.error.text) || 'Could not prepare the prompt.'); return; }
+        doors = r.links || {}; $('build-prompt').value = r.prompt || '';
+      }, () => buildMsg('Could not prepare the prompt.'));
+  };
+  function closeBuild(){ $('build').hidden = true; }
+  $('build-close').addEventListener('click', closeBuild);
+  $('build').addEventListener('click', e => { if (e.target === $('build')) closeBuild(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('build').hidden) closeBuild(); });
+  document.querySelectorAll('#build [data-door]').forEach(b => b.addEventListener('click', () => {
+    const url = doors[b.dataset.door];
+    if (!url) return;
+    buildMsg('');
+    ggl.act(b, () => ggl.ready.then(api => api.community.open(url)))
+      .then(r => { if (r && !r.ok) buildMsg((r.error && r.error.text) || 'Could not open the browser.'); }, () => {});
+  }));
+  $('build-copy').addEventListener('click', () => {
+    const text = $('build-prompt').value;
+    const done = () => buildMsg('Copied. Paste it into your AI assistant.');
+    const byHand = () => { $('build-prompt').select(); buildMsg('Selected: press Ctrl+C to copy.'); };
+    try { navigator.clipboard.writeText(text).then(done, byHand); } catch (e) { byHand(); }
+  });
 
   // ---- navigation: Home, Goggles, 360 video, Report a problem; the rest under More
   function setMore(open){
@@ -282,6 +453,10 @@
   document.querySelectorAll('#side > [data-nav], #side > [data-more]').forEach(b => mob.appendChild(b.cloneNode(true)));
   document.querySelectorAll('#side [data-moregroup] [data-nav]').forEach(b => mobmore.appendChild(b.cloneNode(true)));
   document.addEventListener('click', e => {
+    const rb = e.target.closest('[data-report]');
+    if (rb) { ggl.report(); return; }
+    const bb = e.target.closest('[data-build]');
+    if (bb) { ggl.build(bb.dataset.problem || ''); return; }
     const m = e.target.closest('[data-more]');
     if (m) { setMore(m.getAttribute('aria-expanded') !== 'true'); return; }
     const b = e.target.closest('[data-nav]'); if (b) ggl.go(b.dataset.nav);
@@ -299,6 +474,7 @@
     let manifest;
     try { manifest = await (await fetch('manifest.json')).json(); } catch (e) { manifest = {screens: []}; }
     for (const s of manifest.screens) {
+      labels[s.id] = s.label;
       const sec = $('scr-' + s.id);
       if (!sec) continue;
       try {

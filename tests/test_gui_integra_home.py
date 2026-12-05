@@ -129,4 +129,7 @@ def test_home_html_shows_the_hint_and_the_goggles_button_for_a_bridge_device():
     assert 'id="home-hint" hidden' in html
     assert "const bridge = p.path === 'bridge', boxed = bridge && p.risk !== false;" in html
     assert "$('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;" in html
-    assert "r.error.code === 'bridge') { say(r.error.text); ggl.go(r.screen || 'goggles'); return; }" in html
+    # u161-ux S2 item 8: Home's Start is the shell's ggl.start (the bar's too): it opens the Goggles screen, Home says why
+    shell = (ROOT / 'gui' / 'ui' / 'shell.html').read_text(encoding='utf-8')
+    assert "if (r && !r.ok && r.error && r.error.code === 'bridge') ggl.go(r.screen || 'goggles');" in shell
+    assert "ggl.start(btn).then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not start.'); }," in html

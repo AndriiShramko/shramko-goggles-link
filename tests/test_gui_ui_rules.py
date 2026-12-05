@@ -171,7 +171,8 @@ def test_nav_shows_four_places_and_the_rest_under_more():
     top = [c.attrs['data-nav'] for c in side.children if 'data-nav' in c.attrs]
     group = next(c for c in side.children if 'data-moregroup' in c.attrs)
     more = [c.attrs['data-nav'] for c in group.children if 'data-nav' in c.attrs]
-    main = ['home', 'goggles', 'video360', 'report', 'sim', 'community']   # lane D (lead 25): Simulator, Community
+    # lane D (lead 25): Simulator, Community; u161-ux S2 item 1: Report a problem is the bar's button, not a menu item
+    main = ['home', 'goggles', 'video360', 'sim', 'community']
     assert top == main
     assert more == ['picture', 'diag', 'faq', 'about']
     assert 'hidden' in group.attrs
@@ -179,6 +180,7 @@ def test_nav_shows_four_places_and_the_rest_under_more():
     m = json.loads((UI / 'manifest.json').read_text(encoding='utf-8'))
     assert [s['id'] for s in m['screens'] if s['nav'] == 'main'] == main
     assert sorted(s['id'] for s in m['screens'] if s['nav'] == 'more') == sorted(more)
+    assert [s['id'] for s in m['screens'] if s['nav'] == 'bar'] == ['report']
 
 
 def test_every_home_block_has_data_when_with_known_states_only():
