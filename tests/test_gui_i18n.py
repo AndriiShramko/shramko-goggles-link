@@ -205,6 +205,12 @@ def test_c_each_language_file_is_valid(path):
     assert table_problems(path.stem, data) == []
 
 
+def test_c_polish_home_tab_is_not_the_start_button():
+    """Lead decision (review 28 r1): the Polish Home tab is "Główna"; "Start" is the button's word only."""
+    pl = json.loads((UI / 'i18n' / 'pl.json').read_text(encoding='utf-8'))
+    assert pl['shell.home'] == 'Główna' and pl['shell.home'] != pl['shell.start']
+
+
 def test_c_the_check_catches_bad_tables():
     """Control: the check above is not blind."""
     assert table_problems('xx', {'language.name': 'X', 'shell.step_of': 'Krok {n}'})          # lost {total}
