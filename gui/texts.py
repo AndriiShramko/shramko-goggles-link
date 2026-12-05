@@ -64,8 +64,17 @@ def window_text(text):
         for rx, rep in RULES:
             t = rx.sub(rep, t)
         if KEY.search(t):
-            lead = t[:len(t) - len(t.lstrip())]
-            t = lead + ' '.join(s for s in re.split(r'(?<=[.!?:])\s+', t.strip()) if not KEY.search(s))
+            lead, kept = t[:len(t) - len(t.lstrip())], []
+            for s in re.split(r'(?<=[.!?:])\s+', t.strip()):
+                if not KEY.search(s):
+                    kept.append(s)
+                elif kept and kept[-1].endswith(':'):
+                    # review 28 m5: no bare colon left: a one-word head ("Hint:") goes with its sentence, a longer
+                    # one ends with a full stop ("Could not start.")
+                    head = kept.pop()
+                    if len(head.split()) > 1:
+                        kept.append(head[:-1].rstrip() + '.')
+            t = lead + ' '.join(kept) if kept else ''
         if t.strip() or not line.strip():
             out.append(t.rstrip())
     t = '\n'.join(out).strip()

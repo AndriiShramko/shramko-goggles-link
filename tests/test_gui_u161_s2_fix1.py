@@ -246,6 +246,20 @@ def test_m1_the_model_comes_from_the_answer_never_from_a_refusal_that_lists_the_
     assert fb.detected_model([start, "[bridge] {'event': 'ready', 'identity': 'E3T ZV900 AC'}"]) == 'DJI Goggles 2'
 
 
+def test_m5_no_bare_colon_and_no_key_in_the_window_programs_own_texts():
+    """Review m5: dropping a sentence with a key leaves no dangling head; the message box and the printed text of the
+    window program name no command-line key."""
+    import gui
+    assert texts.window_text('Could not start: run it with --cli') == 'Could not start.'
+    assert texts.window_text('Fatal: x\n  Hint: start with --capture=gdigrab') == 'Fatal: x'
+    for probe in ('Could not start: run it with --cli', 'Fatal: x\n  Hint: start with --capture=gdigrab',
+                  'Problem: the goggles stopped. Try: --restore-usb', 'Hint: --cli'):
+        out = texts.window_text(probe)
+        assert not texts.KEY.search(out) and not re.search(r':\s*$', out, re.M), (probe, out)
+    for text in (gui.START_ERROR, gui.WINDOW_MISSING):
+        assert not texts.KEY.search(text.replace('%%', '%')), text
+
+
 def test_a3_settings_are_refused_while_a_session_runs():
     session = FakeSession(busy=True)
     r = home.HomeApi(session, host.Bus()).set_settings({'preset': 'sharp'})

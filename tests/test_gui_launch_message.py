@@ -33,7 +33,9 @@ def test_start_error_says_it_and_still_raises(shown, monkeypatch):
     monkeypatch.setattr(host, 'main', boom)
     with pytest.raises(RuntimeError):
         gui.launch([])
-    assert len(shown) == 1 and 'WebView2 missing' in shown[0] and '--cli' in shown[0]
+    # u161-ux S2 r1 (review 28 m5): the console version is named, not its command-line key
+    assert len(shown) == 1 and 'WebView2 missing' in shown[0] and 'console version' in shown[0]
+    assert '--cli' not in shown[0]
     assert '\\ShramkoGogglesLink\\logs' in shown[0] and 'not touched' in shown[0]
 
 
