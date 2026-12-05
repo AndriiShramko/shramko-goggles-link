@@ -55,6 +55,8 @@ CONSENT_FLAG = '--goggles2-consent'                   # = shramko_goggles_link.G
 PLAY360_FLAT_TEXT = ('Your own 360 video needs the head tracking of DJI Goggles 3. On these goggles, open the file in '
                      'your video player on the streamed screen. Nothing was started.')
 STOPPED_TEXT = 'Stopped.'
+CHOOSE_360_TEXT = ('Several goggles are on USB. Click the ones you are using in the table on the Goggles screen first. '
+                   'Nothing was started.')
 
 
 def bridge_risk(code):
@@ -264,6 +266,11 @@ class GogglesApi(js.GogglesApi):
             return rows, pick[0]
         return rows, None
 
+    def _ambiguous_with_bridge(self, rows):
+        """True when several goggles are on USB, none is chosen, and one of them takes the bridge path: the 360
+        session (Goggles 3 only) must not start on a guess."""
+        return bool(rows) and not self._selected and len(rows) > 1 and any(r['path'] == 'bridge' for r in rows)
+
     def _open_when_picture(self, url, start_status):
         """After a start: open `url` once the status says 'picture'; give up when the session ends or after
         flat_wait_s. Runs in its own thread (the start call returns at once)."""
@@ -323,6 +330,11 @@ class GogglesApi(js.GogglesApi):
             return None
         from gui.stream import NOTHING_RUNS
         if st.get('state') in ('starting', 'waiting', 'picture') and st.get('kind') in SWITCH_KINDS:
+            # R2-1: the person's Stop may have begun during the USB read: then it is their stop, not this switch's,
+            # and nothing starts after it
+            if self._status().get('state') not in ('starting', 'waiting', 'picture'):
+                _log('360 click after a Stop: ' + STOPPED_TEXT)
+                return js.ok(kind=None, stopped=True, note=STOPPED_TEXT)
             res = self._session.clean_stop(SWITCH_REASON)
             if not (isinstance(res, dict) and res.get('ok') and res.get('clean')):
                 return js.fail('busy', SWITCH_LATE_TEXT)
@@ -381,6 +393,8 @@ class GogglesApi(js.GogglesApi):
         _rows, row = self._bridge_row()
         if row is not None:
             return self._watch_flat(flat, row, was_busy, st)
+        if self._ambiguous_with_bridge(_rows):
+            return js.fail('choose', CHOOSE_360_TEXT)   # review 27 round 2: never the 360 session on a guess
         late = self._switch_to_360(was_busy, st)
         if late is not None:
             return late
@@ -397,9 +411,12 @@ class GogglesApi(js.GogglesApi):
         # chosen or only bridge row, or a running bridge stream) a refusal, logged: a 360 file played flat in a
         # browser shows the stretched whole sphere, while the person's own player on the streamed screen plays it.
         busy_bridge = self._session.busy() and self._status().get('kind') == 'bridge'
-        if busy_bridge or self._bridge_row()[1] is not None:
+        rows, row = self._bridge_row()
+        if busy_bridge or row is not None:
             _log(PLAY360_FLAT_TEXT)
             return js.fail('no_head_tracking', PLAY360_FLAT_TEXT)
+        if self._ambiguous_with_bridge(rows):
+            return js.fail('choose', CHOOSE_360_TEXT)
         return self._session.run_session('play360', self._with_goggles(['--play360=' + p]))
 
     def pose(self):
