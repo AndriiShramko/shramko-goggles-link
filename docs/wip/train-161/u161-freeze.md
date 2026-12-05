@@ -11,7 +11,10 @@ Lane of train 161. Base 512441f (head of PR #159). Evidence: `C:/dev/ggl-wt/revi
   dim frame sent, no restart line, then the screen change resumes the picture (the IDR of the changed screen
   reaches the receiver: the sender is not frozen); it fails on `late-dropped` 23 -> 158 between two
   `paused idle` stats lines, and the unit test fails with TypeError (no `held`).
-- [ ] B1 fix in the sender (FreshQueue / session pause accounting), test passes, NEG OK
+- [x] B1 fix in the sender: `FreshQueue.wait_for_key(now, held=True)` from the paused tick; pictures a pause
+  holds back (up to the first keyframe after it) count in `FreshQueue.held` / `stats['pause_held']`, not in
+  `dropped` (`late-dropped`). Stats line format unchanged. New test 2 passed; NEG OK against 512441f
+  (eyepiece-pc/eyepiece_pc.py swapped: 2 failed).
 - [ ] B2 tests that touch eyepiece-pc, ruff
 
 ### Cause (A1)
