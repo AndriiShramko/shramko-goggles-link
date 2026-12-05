@@ -19,9 +19,18 @@ OUT="${OUT:-$HERE/dist-lowlat}"
 BASE=f51ba1de3c288e4bd931928750f281b464577c9e
 PATCHES="$HERE/patches/natartos-f51ba1d"
 
-if [ "$(cd "$OUT" 2>/dev/null && pwd)" = "$HERE/dist" ]; then
-    echo "OUT must not be dist/ (the shipped build)" >&2
-    exit 2
+# OUT is deleted and rebuilt below: never dist/ (the shipped build), this folder or any folder above it. -ef
+# compares the folders themselves, so another spelling, letter case or a link to them is refused too.
+if [ -e "$OUT" ]; then
+    d="$HERE"
+    for bad in "$HERE/dist" "$HERE/patches"; do
+        [ "$OUT" -ef "$bad" ] && { echo "OUT must not be $bad" >&2; exit 2; }
+    done
+    while :; do
+        [ "$OUT" -ef "$d" ] && { echo "OUT must not be $d or a folder above it" >&2; exit 2; }
+        [ "$d" = "$(dirname "$d")" ] && break
+        d="$(dirname "$d")"
+    done
 fi
 git -C "$SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || {
     echo "$SRC has no commit $BASE: run scripts/fetch_upstreams.ps1 or set SRC" >&2

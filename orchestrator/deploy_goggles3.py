@@ -28,16 +28,36 @@ REPO = HERE.parent
 for _p in (str(HERE), str(REPO / 'eyepiece-pc')):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-from _paths import resource_path, bundled_exe  # noqa: E402
+from _paths import frozen, resource_path, bundled_exe  # noqa: E402
 import notices
 
 DIST_DEFAULT = Path(resource_path('goggles-mods/dist'))
 # Test switch for the experimental low-latency receiver (goggles-mods/build-lowlat.sh, not a user option):
-# SHRAMKO_GOGGLES_DIST names another folder with the same files and its own SHA256SUMS.txt, e.g.
-# goggles-mods/dist-lowlat. Unset or empty: goggles-mods/dist, as before. The files are checked against that
-# folder's SHA256SUMS.txt and pushed the same verified way; the next deploy without it pushes dist/ again.
+# SHRAMKO_GOGGLES_DIST=<this checkout>/goggles-mods/dist-lowlat pushes that folder instead of dist/. It works only
+# from a source checkout and only for that one folder: a folder's own SHA256SUMS.txt vouches only for itself, so
+# the installed (frozen) program and any other folder are refused, and deploy() stops before the goggles.
+# Unset or empty: goggles-mods/dist, as before; the next deploy without it pushes dist/ again.
 DIST_ENV = 'SHRAMKO_GOGGLES_DIST'
-DIST = Path(os.environ.get(DIST_ENV) or DIST_DEFAULT)
+DIST_LOWLAT = REPO / 'goggles-mods' / 'dist-lowlat'
+
+
+def dist_from_env(value, is_frozen=None):
+    """(folder to push, why the switch is refused or ''). Unset or empty: (DIST_DEFAULT, '')."""
+    value = (value or '').strip()
+    if not value:
+        return DIST_DEFAULT, ''
+    if is_frozen is None:
+        is_frozen = frozen()
+    if is_frozen:
+        return DIST_DEFAULT, (f'{DIST_ENV} works only from a source checkout, not in the installed program; '
+                              'nothing was changed')
+    if Path(value).resolve() != DIST_LOWLAT.resolve():
+        return DIST_DEFAULT, (f'{DIST_ENV} may name only {DIST_LOWLAT} (goggles-mods/build-lowlat.sh), '
+                              f'not {value}; nothing was changed')
+    return DIST_LOWLAT, ''
+
+
+DIST, DIST_REFUSED = dist_from_env(os.environ.get(DIST_ENV))
 SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'  # dev reference; frozen calls run() in-process
 
 # Physical address of the kernel's selinux_state per firmware build; the enforcing byte is at +1.
@@ -925,7 +945,7 @@ def _stale_receiver_gone(adb, total_s=STALE_WAIT_S, step_s=STALE_STEP_S):
 # checked here against this list (number range or None for a bare flag) before anything reaches the goggles;
 # an unknown option, a bad number or a missing dependency stops the run. Unset or empty: no change.
 BRIDGE_FLAGS_ENV = 'SHRAMKO_BRIDGE_FLAGS'
-LOWLAT_FLAGS = {'-W': (0, 9000), '-P': (1, 8), '-X': (1, 256), '-Y': None, '-R': (1, 20)}
+LOWLAT_FLAGS = {'-W': (0, 9000), '-P': (1, 8), '-X': (1, 256), '-Y': None, '-R': (1, 10)}   # -R: the bridge's cap
 LOWLAT_NEEDS = {'-X': '-W', '-Y': '-X'}
 
 
@@ -936,6 +956,9 @@ def bridge_flags(value, dist=None):
     tokens = (value or '').split()
     if not tokens:
         return ''
+    if frozen():
+        raise SystemExit(f'{BRIDGE_FLAGS_ENV} works only from a source checkout, not in the installed program; '
+                         'nothing was changed')
     if Path(dist or DIST).resolve() == DIST_DEFAULT.resolve():
         raise SystemExit(f'{BRIDGE_FLAGS_ENV} is for the low-latency receiver: set {DIST_ENV} to its folder '
                          '(goggles-mods/dist-lowlat from goggles-mods/build-lowlat.sh); nothing was changed')
@@ -963,6 +986,19 @@ def bridge_flags(value, dist=None):
     return ''.join(' ' + t for t in out)
 
 
+def switches_refused():
+    """Why SHRAMKO_GOGGLES_DIST or SHRAMKO_BRIDGE_FLAGS cannot be used as set, or '' (unset, or usable). The
+    program asks this before it switches the goggles to service mode, so a refused test switch changes nothing on
+    them; deploy() checks the same again."""
+    if DIST_REFUSED:
+        return DIST_REFUSED
+    try:
+        bridge_flags(os.environ.get(BRIDGE_FLAGS_ENV))
+    except SystemExit as e:
+        return str(e)
+    return ''
+
+
 def deploy(adb, log=print, warn=None, buttons=False):
     """Install and start the receiver. buttons=True (launcher --goggles-buttons, experimental in 1.3.1) starts
     the bridge with -b: it grabs the goggles buttons and ends on Back; the default starts it as 1.3.0 did,
@@ -975,6 +1011,8 @@ def deploy(adb, log=print, warn=None, buttons=False):
     park = getattr(sys.modules.get('deadman'), 'park_if_stopping', None)
     if park is not None:
         park()                       # fix D6: no deploy step after a dead-man event
+    if DIST_REFUSED:
+        raise SystemExit(DIST_REFUSED)                        # before anything reaches the goggles
     extra = bridge_flags(os.environ.get(BRIDGE_FLAGS_ENV))   # checked before anything reaches the goggles
     if DIST.resolve() != DIST_DEFAULT.resolve():
         log(f'      receiver files from {DIST} ({DIST_ENV}, test build){"; options" + extra if extra else ""}')

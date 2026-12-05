@@ -13,7 +13,7 @@ New behaviour stays off until either the bridge is started with the option, or t
 | 0001 | **EP_LATCH**: for each frame the display latches, the pts plus push and latch times on the goggles' clock. The PC prints capture -> latch. Dispout logging moves off the frame threads. | PC: `--latch` (CTRL op 4) | `LATCH` 1 |
 | 0002 | **`-W MARGIN`, newest frame wins at the display.** At most one frame waits for the display; a newer decoded frame replaces it. The waiting frame is held until MARGIN µs before the next refresh, predicted from the display's own pops. | bridge `-W 2000` | `NEWEST` 4 |
 | 0003 | **Pacing.** The receive queue lets a newer access unit replace a waiting *non-reference* picture. Reference pictures are never dropped. EP_CREDIT carries counts only (consumed, window, skipped); EP_NEEDKEY reports a broken reference chain, and the PC answers with an IDR. `-P N`: AUs in the hardware decoder at once. | PC: `--pacing 3` (CTRL op 5) | `PACING` 2 |
-| 0004 | **Receive without a copy.** The AU buffer goes from the socket to the decoder. Also fixes a double free (an EP_VIDEO message with `-V`, or one too short for an AU, was freed twice), and adds `-R N` (nice for the frame threads, normal scheduler class). | always (copy path); `-R` by option | - |
+| 0004 | **Receive without a copy.** The AU buffer goes from the socket to the decoder. Also fixes a double free (an EP_VIDEO message with `-V`, or one too short for an AU, was freed twice), and adds `-R N` (nice for the frame threads and the threads they start, normal scheduler class, at most nice -10). | always (copy path); `-R` by option | - |
 | 0005 | **`-X STEP`, scan-out window steering (experimental).** The PC sends a picture larger than the panel, tagged with EP_VIEW. Each refresh shows a panel-sized window of it, placed from the MCU head pose predicted for mid-panel. `-Y` re-pushes the current picture with a newer window. | bridge `-W 2000 -X 16` and PC `--pan ... --window-margin 2304x1296` | `WINDOW` 8 |
 
 The patch messages use the names of the low-latency plan (summarised in issue #133):
@@ -43,13 +43,13 @@ The patched `-X` path never changes the decoder's own frame descriptor. It hands
 bash goggles-mods/build-lowlat.sh       # SRC=<natartos checkout with f51ba1d>  NDKBIN=<NDK llvm bin>  as for build.sh
 ```
 
-The script exports `f51ba1d` from `SRC` into a temporary folder, applies the patches there, and runs `build.sh` into `goggles-mods/dist-lowlat/`. That folder gets its own `SHA256SUMS.txt` and is gitignored. Building the bridge from these patches gave the same bytes as building the `lowlat` branch they were exported from.
+The script exports `f51ba1d` from `SRC` into a temporary folder, applies the patches there, and runs `build.sh` into `goggles-mods/dist-lowlat/`. That folder gets its own `SHA256SUMS.txt` and is gitignored. Building the bridge from these patches gave the same bytes as building the natartos commits they were exported from.
 
 ## Try it on goggles
 
 Run these steps on your own goggles only, and only if you accept the risk of an experimental receiver. Recovery is the same as for the shipped receiver: the launcher's stop path, `--uninstall` for the files, and a power-off for the rest.
 
-Two test switches choose the build. They are not user options: unset, nothing changes.
+Two test switches choose the build. They are not user options: unset, nothing changes. They work only from a source checkout of this repository: `SHRAMKO_GOGGLES_DIST` may name only this checkout's `goggles-mods/dist-lowlat` (a folder's own `SHA256SUMS.txt` vouches only for itself), and the installed program refuses it. The program checks both before it switches the goggles to service mode: a refused value stops it there, and the goggles are not touched. `deploy()` checks them again.
 
 ```powershell
 $env:SHRAMKO_GOGGLES_DIST = "$PWD\goggles-mods\dist-lowlat"   # push this folder instead of dist/
@@ -64,7 +64,7 @@ $env:SHRAMKO_BRIDGE_FLAGS = "-W 2000"                         # receiver options
 | `-P` | 1..8 |
 | `-X` | 1..256, needs `-W` |
 | `-Y` | needs `-X` |
-| `-R` | 1..20 |
+| `-R` | 1..10 (nice -10 at most, so the frame threads cannot starve DJI's own services; the bridge refuses more too). It applies to the receive thread (the main thread, from the first PC connection on), the decode and display threads, and the threads they start, such as the colour converters: Linux threads inherit nice. |
 
 Anything else stops the run, and the flags are refused with the default `dist/`. The next deploy without `SHRAMKO_GOGGLES_DIST` pushes the `dist/` receiver again: the push compares hashes. Unset the variables with `Remove-Item Env:SHRAMKO_GOGGLES_DIST, Env:SHRAMKO_BRIDGE_FLAGS`.
 

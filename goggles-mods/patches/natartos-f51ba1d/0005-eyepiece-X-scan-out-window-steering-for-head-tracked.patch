@@ -47,7 +47,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 mods/eyepiece/bridge/vdec_frame.h
 
 diff --git a/mods/eyepiece/README.md b/mods/eyepiece/README.md
-index 9c98f99..75d8222 100644
+index 01f371b..1665fc4 100644
 --- a/mods/eyepiece/README.md
 +++ b/mods/eyepiece/README.md
 @@ -57,12 +57,13 @@ Protocol version 1.
@@ -68,7 +68,7 @@ index 9c98f99..75d8222 100644
 @@ -109,6 +110,8 @@ Protocol version 1.
  -W MARGIN    newest frame wins at the display, held until MARGIN µs before the next refresh
  -P N         pacing: the hardware decoder works on at most N AUs at once (default 1)
- -R N         nice -N for the receive, decode and display threads (normal scheduler class; default off)
+ -R N         nice -N (1..10) for the receive, decode and display threads (normal scheduler class; default off)
 +-X STEP      EXPERIMENTAL scan-out window steering (needs -W), window start in steps of STEP px
 +-Y           EXPERIMENTAL with -X: re-push the current picture with a newer window
  -Q VFP       experimental: display qsync (variable refresh)
@@ -599,7 +599,7 @@ index e991ad0..3217c53 100644
      dispout_qsync_off();
      for (int i = 0; i < o->nvop; i++) {
 diff --git a/mods/eyepiece/bridge/eyepiece_bridge.c b/mods/eyepiece/bridge/eyepiece_bridge.c
-index 1640de8..2a586db 100644
+index 72ef64c..2516953 100644
 --- a/mods/eyepiece/bridge/eyepiece_bridge.c
 +++ b/mods/eyepiece/bridge/eyepiece_bridge.c
 @@ -43,11 +43,13 @@ static int  opt_any_addr = 0, opt_null_dec = 0;
@@ -726,7 +726,7 @@ index 1640de8..2a586db 100644
      if (g_gui_hidden) {
          const unsigned char *d = opt_back ? waiting_h264_back1 : waiting_h264_back0;
          unsigned len = opt_back ? waiting_h264_back1_len : waiting_h264_back0_len;
-@@ -608,7 +689,8 @@ static void serve_client(int fd) {
+@@ -609,7 +690,8 @@ static void serve_client(int fd) {
      pthread_mutex_unlock(&g_q_mu);
  
      uint16_t features = EP_FEAT_LATCH | EP_FEAT_PACING |
@@ -736,7 +736,7 @@ index 1640de8..2a586db 100644
      ep_info_t info = { EP_VERSION, (uint16_t)opt_fb_w, (uint16_t)opt_fb_h,
                         (uint8_t)(opt_video ? (opt_hw ? 2 : 1) : 0), g_ht_flags, features };
      __atomic_store_n(&g_latch_on, 0, __ATOMIC_RELAXED);
-@@ -649,6 +731,13 @@ static void serve_client(int fd) {
+@@ -650,6 +732,13 @@ static void serve_client(int fd) {
              p = NULL;
              break;
          }
@@ -750,7 +750,7 @@ index 1640de8..2a586db 100644
          case EP_STREAM:
              if (h.len >= sizeof(ep_stream_t)) {
                  pthread_mutex_lock(&g_q_mu);
-@@ -762,6 +851,13 @@ static void usage(const char *a0) {
+@@ -763,6 +852,13 @@ static void usage(const char *a0) {
          "              0 = no prediction: push when the display took the previous frame (a frame\n"
          "              then waits one refresh more when the PC sends at the panel rate).\n"
          "              Single VOP only. Tune MARGIN with the EP_LATCH push->latch numbers\n"
@@ -761,10 +761,10 @@ index 1640de8..2a586db 100644
 +        "              No waiting screen with -X (the decoder opens at the PC's size)\n"
 +        "  -Y          EXPERIMENTAL with -X: re-push the current picture with a newer window on\n"
 +        "              refreshes that get no new frame (one decoder buffer pushed again)\n"
-         "  -R N        nice -N (1..20) for the receive, decode and -W display threads\n"
-         "              (normal scheduler class: cannot starve the system; default off)\n"
+         "  -R N        nice -N (1..10) for the receive, decode and -W display threads\n"
+         "              (normal scheduler class, capped at -10; default off)\n"
          "  -Q VFP      EXPERIMENTAL: display qsync (variable refresh), max front porch VFP lines\n"
-@@ -808,7 +904,7 @@ static int take_over(void) {
+@@ -809,7 +905,7 @@ static int take_over(void) {
  
  int main(int argc, char **argv) {
      int o;
@@ -773,7 +773,7 @@ index 1640de8..2a586db 100644
          switch (o) {
          case 'p': opt_port = atoi(optarg); break;
          case 'A': opt_any_addr = 1; break;
-@@ -833,6 +929,11 @@ int main(int argc, char **argv) {
+@@ -834,6 +930,11 @@ int main(int argc, char **argv) {
              break;
          case 'T': opt_gui_transparent = 0; break;
          case 'M': setenv("EYEPIECE_METRICS", "1", 1); break;   /* display timing metrics */
@@ -784,8 +784,8 @@ index 1640de8..2a586db 100644
 +        case 'Y': opt_win_repush = 1; break;                    /* re-push with a newer window */
          case 'R':                                               /* nice for the frame path */
              opt_nice = atoi(optarg);
-             if (opt_nice < 1 || opt_nice > 20) { usage(argv[0]); return 2; }
-@@ -866,6 +967,19 @@ int main(int argc, char **argv) {
+             if (opt_nice < 1 || opt_nice > 10) { usage(argv[0]); return 2; }   /* see ep_thread_boost */
+@@ -867,6 +968,19 @@ int main(int argc, char **argv) {
      }
      if (opt_null_dec) opt_hw = 0;
      opt_hw_tune.direct_vops = opt_hw ? opt_direct : 0;
