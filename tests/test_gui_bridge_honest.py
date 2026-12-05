@@ -153,8 +153,9 @@ def test_r1_check_of_an_ended_session_never_lands_in_the_next_session(monkeypatc
     first = stream.Session(Core(TO_FIRST_FRAME), emit=lambda n, p: seen.append((n, dict(p))), join_s=2.0)
     first.run_session('bridge', [])
     _wait_ended(first, seen, 1)
-    waiting = Core([])
-    first._core = waiting                               # Start again in the same window (one Session per window)
+    waiting = Core(['Goggles 2 / Integra (by USB layout): picture at 100 fps, 32 Mbps, ddagrab + nvenc.'],
+                   wait=True)                           # review 28 R3: the plan line begins the Virtual Flight wait
+    first._core = waiting                              # Start again in the same window (one Session per window)
     first.run_session('bridge', [])
     try:
         assert _statuses(seen)[-1]['step_id'] == 'looking'

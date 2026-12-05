@@ -53,12 +53,14 @@ def _bridge():
     rec = Rec()
     ev = stream.Events(rec, 'bridge')
     ev.status('starting')
-    ev.checks_passed()                   # the instance guard hook: 'looking'
+    ev.checks_passed()                   # the instance guard hook; review 28 R3: a bridge session stays 'starting'
     return rec, ev
 
 
 def test_bridge_waits_with_the_virtual_flight_hint_never_the_usb_one():
     rec, ev = _bridge()
+    assert rec.of('status')[-1]['step_id'] == 'starting'            # R3: the encoder test may still come (step 0)
+    ev.line(RUN_LOG[[i for i, s in enumerate(RUN_LOG) if ': picture at ' in s][0]])   # the plan line: the wait
     looking = rec.of('status')[-1]
     assert looking['step_id'] == 'looking' and looking['steps_total'] == 3
     assert looking['hint'] == 'On the goggles open More > DJI Virtual Flight and keep that screen.'

@@ -241,6 +241,8 @@ class Events:
                 return                # another step, or another session's Events, came first
             if step_id == self.step_id or (self.step_id in STOP_STEPS and step_id not in STOP_STEPS):
                 return
+            if step_id == 'encoder_test' and self.step_id in self._steps:   # R3: after the USB wait it is part of
+                n = max(n, self._steps[self.step_id][1])                    # that wait: the number never goes back
             self._gen += 1
             gen = self._gen
             self.step_id, self.since = step_id, round(time.monotonic(), 3)
@@ -306,6 +308,7 @@ class Events:
         m = BRIDGE_PLAN.search(s)
         if m:
             self._plan = (m.group(2), m.group(3), int(m.group(1)))
+            self.status('looking')    # R3: said after the encoder test, before the goggles: now the wait begins
             return True
         if s.startswith(BRIDGE_READY):
             capture, encoder, fps = self._plan or ('', '', 0)
@@ -317,7 +320,8 @@ class Events:
 
     def checks_passed(self):
         self.checked.set()
-        self.status('looking')
+        if self._steps is not BRIDGE_STEPS:   # review 28 R3: a bridge session waits after the encoder test (plan line)
+            self.status('looking')
 
     def stats(self, line, stats):
         if stats:
