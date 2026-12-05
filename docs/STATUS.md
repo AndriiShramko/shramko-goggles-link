@@ -23,8 +23,6 @@ TN000's sender fixes (PR #159): the graphics card temperature read outside the s
 
 **Open on 1.6.0, checked against the open issues on 2026-12-05 and not fixed by 1.6.1:** a failed receiver setup or "cannot connect" on some Goggles 3 (#136, #128, #122, #87, #85, #79), the goggles not detected by DJI Assistant 2 after a session (#103), not smooth while the counter shows about 100 fps (#77), Liftoff/Uncrashed/TrypFPV on a GTX 1060 (#76), firmware 01.00.1600 reports (#131), macOS reports (#153, #154, #124, #127), and the download page not opening from the USA (#78). Causes are not established. Details in each issue.
 
-**Known open problem, found in our own live test, also in 1.6.0, being fixed:** if the PC screen stays unchanged long enough for the picture to dim (10 minutes by default), the picture in the goggles can stop updating for 1.5-3 minutes after the sender has lowered its frame rate.
-
 ## What 1.6.0 changes
 
 Full list: [release notes](releases/1.6.0.md). A double-click opens a program window with Home (only what can be used now, progress with the current step, three numbers while the picture runs), a Goggles screen, a 360 video screen and "Report a problem"; command-line use is unchanged with any option or `--cli`; includes the 1.5.1 fix below. Also the Simulator and Community screens, the header "by Shramko Team", a once-a-day new-version notice, and campaign tags on links to our own sites. Goggles 2 and Integra (experimental) start only from the Goggles screen after a risk box is ticked.
