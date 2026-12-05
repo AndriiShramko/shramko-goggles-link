@@ -53,7 +53,7 @@ def test_the_bar_start_stop_follows_the_session_and_uses_homes_one_path():
     assert 'runButton(s);' in src.split('function setState', 1)[1].split('ggl.emit(', 1)[0]
     # one press = one call: the pending guard, then ggl.start / ggl.stop, which are Home's start and stop
     click = src.split("$('bar-run').addEventListener('click'", 1)[1].split('});', 1)[0]
-    assert 'if (pending || b.disabled) return;' in click and 'pending = true' in click
+    assert 'if (pending || b.disabled || Date.now() < guardUntil) return;' in click and 'pending = true' in click
     assert "(stop ? ggl.stop(b) : ggl.start(b))" in click
     start = src.split('ggl.start = function(btn){', 1)[1].split('};', 1)[0]
     assert start.count('ggl.act(btn') == 1 and start.count('api.home.start(') == 1
