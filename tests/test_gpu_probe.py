@@ -206,6 +206,33 @@ def test_temp_cache_hung_nvml_holds_one_thread():
     assert c.get() == {}
 
 
+def test_temp_cache_thread_ends_when_nobody_asks_and_comes_back():
+    """#159 F3: the NVML thread ends with the session (nobody calls get() for max_age_s), and the next
+    session's get() starts it again."""
+    calls = []
+    c = gp.TempCache(read=lambda: calls.append(1) or {'GPU': 50}, period_s=0.02, max_age_s=0.1)
+    c.get()
+    first = c.thread
+    deadline = time.monotonic() + 3
+    while c.thread is not None and time.monotonic() < deadline:
+        time.sleep(0.02)                                  # nobody asks
+    assert c.thread is None
+    first.join(1)
+    assert not first.is_alive()
+    n = len(calls)
+    time.sleep(0.3)                                       # 15 periods: no NVML call
+    assert len(calls) == n
+    c.get()                                               # a new session asks again
+    assert c.thread is not None and c.thread is not first
+    deadline = time.monotonic() + 3
+    while len(calls) == n and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(calls) > n
+    while c.get() != {'GPU': 50} and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert c.get() == {'GPU': 50}
+
+
 def test_temp_cache_reads_nvml_directly():
     assert gp.TempCache().read is gp._read_nvml          # no _budget thread per reading
 
