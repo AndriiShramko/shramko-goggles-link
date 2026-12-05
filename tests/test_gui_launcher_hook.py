@@ -60,8 +60,8 @@ def real_launcher(monkeypatch):
     monkeypatch.setattr(sl, 'environment_report', lambda: 'environment')
     monkeypatch.setattr(sl, 'take_instance_guard', lambda argv: rec.append('console_guard'))
     monkeypatch.setattr(sl, 'reach_service_mode', lambda adb, first=True: rec.append('service_mode'))
-    monkeypatch.setattr(ctypes, 'windll', types.SimpleNamespace(
-        kernel32=types.SimpleNamespace(SetConsoleTitleW=lambda title: rec.append('title'))))
+    monkeypatch.setattr(ctypes, 'windll', types.SimpleNamespace(   # raising=False: no windll on Linux CI
+        kernel32=types.SimpleNamespace(SetConsoleTitleW=lambda title: rec.append('title'))), raising=False)
     monkeypatch.setattr(deadman, 'install', lambda *a, **k: rec.append('deadman_install'))
     monkeypatch.setattr(deploy_goggles3, 'find_adb', lambda: 'adb.exe')
     monkeypatch.setattr(deploy_goggles3, 'Adb', lambda path: FakeAdb())
