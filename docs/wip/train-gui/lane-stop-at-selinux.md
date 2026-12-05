@@ -47,6 +47,8 @@ Task: `C:/dev/ggl-wt/review-26/fix-stop-at-selinux.md`. Branch `fix-stop-at-seli
   routes x before-the-write + console; the 3 routes x during-the-write now check the 70e0bda restore and no
   "stopped before" line; new guarded-order test. 17 passed (stop_at_selinux 8 + adv 6 + fallback 3);
   NEG vs 70e0bda (`orchestrator/deploy_goggles3.py`, `-k "before_the or guarded or console"`): `NEG OK` (5 failed).
+- [x] Gate on abb9334: `pytest tests/test_gui_*.py` + the 23 deploy/deadman/watchdog/fix_tmp/... files: 868 passed
+  (543 s), 0 failed; ruff on gui/, deploy_goggles3.py and the 3 lane tests: clean.
 - Not verified: live window / fallback on real goggles (tests only by the task rule); FA3-2b's cause on the live copy.
 - Left: nothing in the task's list.
 - [x] FA3-3: `gui/host.py` `QuietHTTPServer.handle_error` drops ConnectionAborted/Reset/BrokenPipe (a closed tab's
@@ -63,5 +65,8 @@ Task: `C:/dev/ggl-wt/review-26/fix-stop-at-selinux.md`. Branch `fix-stop-at-seli
 - ~33 replies: the most went to the gate (9 min, run twice because the first ran from `tests/` and failed to import)
   and to the NEG output (neg_control prints only the tail: `--tb=line` + grep is needed to see the reason). Cheaper:
   a task line "run pytest from the repo root, deploy tests take ~9 min" and "G8's BROWSER stand-in is cmd.exe".
+- Review-26 rework (~14 replies): most went to waiting on the 9-min gate (Bash moves waits to background after 180 s);
+  cheaper: the first task naming "the window's stop sends the dead-man request before the interrupt" (the hold
+  would not have been built).
 - Review 26 adversary (~14 replies, HOLD): the most went to following the window's dead-man request into the watchdog
   script's `act`; cheaper with a task line "the window's stop sends the dead-man request before the interrupt".
