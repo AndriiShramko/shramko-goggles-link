@@ -68,6 +68,26 @@ class UsbGone(RuntimeError):
     """The device went away mid-transfer - what a successful enable looks like."""
 
 
+class UsbTimeout(RuntimeError):
+    """A transfer timed out (nothing to send/receive right now) - NOT a disconnect."""
+
+
+# A libusb-1.0 timeout arrives as a USBTimeoutError with backend code -7 (LIBUSB_ERROR_TIMEOUT),
+# errno 60 on macOS (110 on Linux) and the text "Operation timed out". All of them are recognised,
+# so a quiet read is never taken for a disconnect.
+def _is_timeout(e):
+    import usb.core
+    tt = getattr(usb.core, 'USBTimeoutError', None)
+    if tt is not None and isinstance(e, tt):
+        return True
+    if getattr(e, 'errno', None) in (110, 60):
+        return True
+    if getattr(e, 'backend_error_code', None) in (-116, -7):
+        return True
+    msg = str(e).lower()
+    return 'timeout' in msg or 'timed out' in msg
+
+
 # ---------------------------------------------------------------------------------------------
 # Link 1: libusb-win32 family (DJI's two forks and the stock one) through PyUSB's libusb0 backend
 # ---------------------------------------------------------------------------------------------
@@ -182,6 +202,10 @@ class Libusb0Link:
         try:
             self.dev.write(self.ep_out, data, timeout=timeout_ms)
         except usb.core.USBError as e:
+            if _is_timeout(e):
+                # A write timeout means the packet did not go out - not that the device vanished
+                # (otherwise the enable step would falsely report success).
+                raise UsbTimeout(str(e).strip())
             raise UsbGone(str(e).strip())
 
     def read(self, length=65536, timeout_ms=HS_MS):
@@ -191,10 +215,7 @@ class Libusb0Link:
         except usb.core.USBError as e:
             # A read timeout just means "nothing yet". errno is 110 on Linux but 60 on macOS
             # ("Operation timed out"), so check the exception type and both wordings.
-            msg = str(e).lower()
-            if (isinstance(e, getattr(usb.core, 'USBTimeoutError', ())) or e.errno in (60, 110)
-                    or 'timeout' in msg or 'timed out' in msg
-                    or getattr(e, 'backend_error_code', None) in (-116, -7)):
+            if _is_timeout(e):
                 return b''
             raise UsbGone(str(e).strip())
 
@@ -594,7 +615,7 @@ class Goggles:
         for i, pkt in enumerate(plan['handshake']):
             try:
                 link.write(pkt)
-            except UsbGone:
+            except (UsbGone, UsbTimeout):
                 break
             time.sleep(0.05 if i < plan['init_count'] else 0.06)
             data = link.read(65536, HS_MS)
@@ -681,7 +702,7 @@ class Goggles:
                         refused = self._refused(link, code)
                     continue
                 blob = self._handshake(link, plan)
-            except UsbGone:
+            except (UsbGone, UsbTimeout):        # UsbTimeout: the identity request did not go out
                 continue
             dev_id, fw = duml.parse_version(blob)
             if dev_id or fw:
@@ -706,7 +727,7 @@ class Goggles:
                         ' - nothing sent but the identity request')
                     continue
                 blob = self._handshake(link, plan)
-            except UsbGone:
+            except (UsbGone, UsbTimeout):        # UsbTimeout: the identity request did not go out
                 continue
             if plan['expect'] not in blob:
                 log('%s: no answer to the handshake' % link.label)
@@ -736,6 +757,8 @@ class Goggles:
             cid = pkt[10]
             try:
                 link.write(pkt)
+            except UsbTimeout:
+                continue
             except UsbGone:
                 log('service mode enabled by cmd_id 0x%02x' % cid)
                 return True
@@ -755,6 +778,8 @@ class Goggles:
     def _send_and_wait(self, link, pkt, wait_ms, log):
         try:
             link.write(pkt)
+        except UsbTimeout:
+            return False
         except UsbGone:
             log('service mode enabled by cmd_id 0x%02x' % pkt[10])
             return True
