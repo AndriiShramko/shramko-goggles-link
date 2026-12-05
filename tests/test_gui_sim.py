@@ -102,7 +102,7 @@ def test_the_host_builds_the_lane_handlers_and_the_fallback_exposes_them():
     bus = host.Bus()
     assert isinstance(host.lane_handler('sim', 'SimApi', FakeSession(), bus), sim.SimApi)
     methods = host.api_methods()
-    assert methods['sim'] == ['links', 'open', 'state'] and methods['community'] == ['feed', 'open']
+    assert methods['sim'] == ['links', 'open', 'state'] and methods['community'] == ['build_with_us', 'feed', 'open']   # u161-ux S2 item 9
     d = js.Desktop(js.HomeApi(), js.GogglesApi(), js.ReportApi(), FakeSession())
     assert type(d.sim) is js.SimApi and type(d.community) is js.CommunityApi          # missing lane = contract class
     src = (host.Path(host.__file__)).read_text(encoding='utf-8')

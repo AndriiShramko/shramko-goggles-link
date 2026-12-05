@@ -13,6 +13,7 @@ import types
 from types import SimpleNamespace
 
 import pytest
+from released_source import released_source
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'eyepiece-pc'))
@@ -92,11 +93,11 @@ def test_inside_web360_nvenc_on_a_1080p_screen_takes_the_no_resize_chain_only(mo
 
 # ---- item 2: without --web360 the ladder, the commands, the restarts and the start-up are 1.4.0's -------------
 # The 1.4.0 code is imported from git (`git show v1.4.0:eyepiece-pc/eyepiece_pc.py`) into a temporary module next
-# to today's helper modules; nothing is pinned by hand.
+# to today's helper modules; nothing is pinned by hand. A clone without the tag skips (tests/released_source.py).
 
 @pytest.fixture(scope='module')
 def ep140():
-    text = subprocess.check_output(['git', '-C', ROOT, 'show', 'v1.4.0:eyepiece-pc/eyepiece_pc.py'])
+    text = released_source('v1.4.0', 'eyepiece-pc/eyepiece_pc.py')
     mod = types.ModuleType('ep140_released')
     mod.__file__ = os.path.join(ROOT, 'eyepiece-pc', 'ep140_released.py')
     exec(compile(text, mod.__file__, 'exec'), mod.__dict__)

@@ -65,6 +65,8 @@ def make_api(nodes=None, session=None, **kw):
     from gui.goggles import GogglesApi
     session = session or FakeSession()
     pnp = (lambda: winpnp.dji_devices(nodes)) if nodes is not None else None
+    kw.setdefault('opener', lambda url: True)     # u161-ux: tests never open a real browser
+    kw.setdefault('flat_wait_s', 0.3)
     return GogglesApi(session, Bus().emit, pnp=pnp, **kw), session
 
 
@@ -98,8 +100,9 @@ def test_two_same_id_devices_are_two_rows_by_bus_name(read_only):
     assert list(rows) == [G3_BUS, INTEGRA_BUS, N3_BUS]
     g3, integra, n3 = rows[G3_BUS], rows[INTEGRA_BUS], rows[N3_BUS]
     assert (g3['model'], g3['path'], g3['supported'], g3['experimental']) == ('DJI Goggles 3', 'receiver', True, False)
+    # u161-ux S1 item 3: the Integra (e3t-<serial>, the bridge layout) is supported, no experimental label
     assert (integra['model'], integra['path'], integra['supported'], integra['experimental']) == \
-        (BRIDGE_MODEL, 'bridge', False, True)
+        (BRIDGE_MODEL, 'bridge', True, False)
     assert integra['code'] is None and g3['code'] == 'zv902'
     assert (n3['model'], n3['path'], n3['supported']) == ('DJI Goggles N3', 'refused', False)
     assert all(r['state'] == 'connected' and r['selected'] is False for r in rows.values())

@@ -18,14 +18,16 @@ PLANNED = {
     'home': {'start': '(self, opts)', 'stop': '(self)', 'status': '(self)', 'stats': '(self)',
              'environment': '(self)', 'monitors': '(self)', 'get_settings': '(self)',
              'set_settings': '(self, values)', 'about': '(self)', 'uninstall': '(self)',
-             'restore_usb': '(self)', 'open_logs': '(self)'},
+             'restore_usb': '(self)', 'open_logs': '(self)',
+             'quality_plan': '(self, preset)'},                                    # u161-quality B1 item 1 (lead 28)
     'goggles': {'devices': '(self)', 'select': '(self, bus_name)', 'watch_web360': '(self, target, fov)',
                 'play360': '(self, path)', 'pose': '(self)', 'start_bridge': '(self, risk_ack)',
                 'n3_report': '(self, risk_ack)'},
     'report': {'build': '(self, trigger)', 'toggle': '(self, group)', 'set_note': '(self, text, contact)',
                'preview': '(self)', 'send': '(self)'},
     'sim': {'links': '(self)', 'open': '(self, kind)', 'state': '(self)'},          # lane D (lead 25)
-    'community': {'feed': '(self)', 'open': '(self, url)'},                         # lane D (lead 25)
+    'community': {'feed': '(self)', 'open': '(self, url)',                          # lane D (lead 25)
+                  'build_with_us': '(self, problem)'},                             # u161-ux S2 item 9
     'update': {'state': '(self)', 'open': '(self, where)'},                         # lane gui-andrey (lead 26)
 }
 SESSION = {'run_session': '(self, kind, options)', 'clean_stop': '(self, reason)', 'busy': '(self)'}

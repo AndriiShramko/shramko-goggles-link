@@ -143,6 +143,51 @@ def _no_real_usb_bus_read():
 
 
 @pytest.fixture(autouse=True)
+def _window_language_is_english(monkeypatch, tmp_path):
+    """u161-i18n (review 28 R1-8, lead): the window's language in tests is English, whatever this PC's Windows UI
+    language is and whatever the owner picked in his installed window. The loader's two sources are pinned: the
+    Windows UI language reads as unknown and the saved choice comes from a temp folder (a test that sets
+    %APPDATA% itself keeps its own folder). A test that wants another language sets it itself (monkeypatch of
+    `i18n.current`, `i18n._system`, `stream._language`, or a `lang=` argument)."""
+    try:
+        from gui import i18n
+    except Exception:  # noqa: BLE001 - a test run without the window's package
+        yield
+        return
+    monkeypatch.setattr(i18n, '_system', '')                       # = no Windows language known: English
+    real_path, real_env = i18n.settings_path, os.environ.get('APPDATA')
+
+    def settings_path(base=None):
+        if base is None and os.environ.get('APPDATA') == real_env:
+            base = tmp_path / 'ggl-settings'                        # never the owner's settings.json
+        return real_path(base)
+    monkeypatch.setattr(i18n, 'settings_path', settings_path)
+    stream = sys.modules.get('gui.stream')
+    if stream is not None and hasattr(stream, '_LANG'):
+        monkeypatch.setattr(stream, '_LANG', [0.0, 'en'])           # no language cached from another test
+    yield
+
+
+@pytest.fixture
+def program_settings_file(tmp_path, monkeypatch):
+    """The program's settings file (eyepiece-pc/settings.py) inside tmp_path on every OS; returns where it must be:
+    Windows %APPDATA%\\ShramkoGogglesLink, macOS ~/Library/Application Support/ShramkoGogglesLink, Linux
+    $XDG_CONFIG_HOME/shramko-goggles-link. A test that set only %APPDATA% wrote and read the hosted Ubuntu runner's
+    own ~/.config and looked for the file in tmp_path (CI 05.12, run 47547834254). %APPDATA% is set on every OS:
+    the window-language fixture above keeps a test's own %APPDATA% folder."""
+    monkeypatch.setenv('APPDATA', str(tmp_path))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    if sys.platform == 'win32':
+        folder = tmp_path / 'ShramkoGogglesLink'
+    elif sys.platform == 'darwin':
+        monkeypatch.setenv('HOME', str(tmp_path))
+        folder = tmp_path / 'Library' / 'Application Support' / 'ShramkoGogglesLink'
+    else:
+        folder = tmp_path / 'shramko-goggles-link'
+    return folder / 'settings.json'
+
+
+@pytest.fixture(autouse=True)
 def _one_copy_guard_freed_after_each_test():
     """The launcher keeps its one-copy guard (orchestrator/instance_guard.py) for the life of the process; the
     kernel frees it when the process ends. Tests start the launcher many times inside one pytest process. On

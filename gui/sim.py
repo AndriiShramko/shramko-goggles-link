@@ -7,6 +7,7 @@ touches the goggles, adb, USB or a session (the screen's Start is Home's `home.s
 import webbrowser
 
 from gui import jsapi as js
+from gui.i18n import tr
 from gui import links as utm
 
 BASE = 'https://gsfpv.flyreelstudio.eu'
@@ -32,14 +33,14 @@ class SimApi(js.SimApi):
 
     def open(self, kind):
         if not isinstance(kind, str) or kind not in LINKS:
-            return js.fail('unknown', UNKNOWN_TEXT)
+            return js.fail('unknown', tr('py.link.unknown', UNKNOWN_TEXT))
         url = LINKS[kind]
         try:
             opened = self._open(url)
         except Exception:  # noqa: BLE001
             opened = False
         if opened is False:
-            return js.fail('no_browser', NO_BROWSER_TEXT.format(url=url))
+            return js.fail('no_browser', tr('py.sim.no_browser', NO_BROWSER_TEXT, url=url))
         return js.ok(kind=kind, url=url)
 
     def state(self):

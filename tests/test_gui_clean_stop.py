@@ -174,7 +174,7 @@ def test_concurrent_stops_run_the_sequence_once():
 
 def test_clean_stop_with_no_session_does_nothing():
     core, session, program, reasons, _ = make()
-    assert session.clean_stop('window') == js.ok(clean=True, text=stream.NOTHING_RUNS)
+    assert session.clean_stop('window') == js.ok(clean=True, code=stream.NOTHING_RUNS_CODE, text=stream.NOTHING_RUNS)
     assert core.calls == [] and session.stops == 0
 
 

@@ -127,8 +127,17 @@ def test_every_page_call_starts_the_bridge_and_n3_only_through_their_risk_box(ex
     n3 = [s for s in started if sl.N3_REPORT_FLAG in s[3]]
     assert bridge and n3                      # positive control: the boxed buttons do start them
     assert any(s[0] == 'home.start' for s in started)   # Home's own start path is swept, not refused (R2-1)
+    # train 1.6.1 S1 (Integra supported): Home, the Simulator and the 360 tab may start the bridge for a device the USB
+    # list shows as Integra (no risk box); every bridge start without the ticked box targets that Integra and never
+    # carries the Goggles 2 consent flag; the consent flag comes only from the Goggles screen's start_bridge(True)
+    # (the bridge itself refuses a Goggles 2 without it, contract C1)
+    consent = getattr(sl, 'GOGGLES2_CONSENT_FLAG', '--goggles2-consent')
+    assert any(s[0] == 'goggles.start_bridge' and s[1][0] is True for s in bridge), bridge   # the box path works
     for name, args, kind, opts in bridge:
-        assert name == 'goggles.start_bridge' and args[0] is True and kind == 'bridge', (name, args, opts)
+        assert kind == 'bridge', (name, args, opts)
+        if not (name == 'goggles.start_bridge' and args[0] is True):
+            assert consent not in opts and opts[-2:] == ['--goggles', INTEGRA_BUS], (name, args, opts)
+    assert all(s[0] == 'goggles.start_bridge' and s[1][0] is True for s in started if consent in s[3]), started
     for name, args, kind, opts in n3:
         assert name == 'goggles.n3_report' and args[0] is True and kind == 'n3_report', (name, args, opts)
     for name, args, kind, opts in started:
@@ -148,11 +157,13 @@ def test_a_table_choice_reaches_the_run_only_as_a_bus_name_of_a_listed_device(ex
         g.select(bad)
         del sessions[:]
         g.watch_web360('deovr', None)
-        assert sessions and '--goggles' not in sessions[-1][1], (bad, sessions)   # refused or cleared: no target
+        assert not sessions or '--goggles' not in sessions[-1][1], (bad, sessions)   # refused, or cleared: no target
     assert g.select(INTEGRA_BUS)['ok'] is True
     del sessions[:]
     g.watch_web360('deovr', None)
-    assert sessions[-1][1][-2:] == ['--goggles', INTEGRA_BUS] and sl.BRIDGE_FLAG not in sessions[-1][1]
+    # 1.6.1 S1: the 360 tab on an Integra streams the desktop with the site open (bridge path), on that Integra only
+    assert sessions[-1][1][-2:] == ['--goggles', INTEGRA_BUS]
+    assert '--goggles2-consent' not in sessions[-1][1]
 
 
 # -- 2. host.main: the session's stop before the bundled adb server goes --------------------------------------------
