@@ -17,6 +17,25 @@ PRESETS = ('latency', 'fps', 'quality')
 VALUE_OPTIONS = {'preset': '--preset', 'monitor': '--monitor', 'goggles': '--goggles'}
 NOT_READY = 'This part of the window comes in the next step.'
 
+ABOUT_TR = """Shramko Goggles Link {version}
+Telif hakkı (c) 2026 Andrii Shramko ve katkıda bulunanlar.
+
+goggles-bridge (Ammaar-Alam, GPL-3.0), toolya ve natartos (grom-labs,
+AGPL-3.0) ile Eyepiece (zuim, AGPL-3.0) içerir. Kurulum paketi FFmpeg
+ve Android SDK Platform-Tools (Google) içindeki adb aracını da içerir.
+Ayrıntılar için THIRD_PARTY.md ve lisans klasörüne bakın.
+
+Bu yazılım hiçbir garanti olmadan sunulur. Özgür Yazılım Vakfı’nın
+yayımladığı GNU Affero Genel Kamu Lisansı’nın 3. sürümü veya dilerseniz
+daha yeni bir sürümü uyarınca yeniden dağıtabilir ve değiştirebilirsiniz.
+
+Bu sürümün kaynak kodu:
+https://github.com/AndriiShramko/shramko-goggles-link/tree/v{version}
+
+Bağımsız ve resmî olmayan bir projedir. DJI ile bağlantısı veya DJI onayı
+yoktur. DJI ve DJI Goggles, sahiplerinin ticari markalarıdır.
+"""
+
 # U3/U4 device check before any session (stage 3a): 'nogoggles' / 'ready' status events while Home is idle.
 DEVICE_EVERY_S = 2.0          # task limit: the PnP listing at most every 2 s, and only while no session runs
 IDLE_STATES = ('idle', 'nogoggles', 'ready')   # an 'ended' / 'error' result stays on Home until the next Start
@@ -244,7 +263,8 @@ class HomeApi(js.HomeApi):
         try:
             import notices
             import shramko_goggles_link as sl
-            text = sl.notice(notices.ABOUT) if hasattr(sl, 'notice') else notices.ABOUT
+            notice = ABOUT_TR if os.environ.get('SHRAMKO_LANG', '').lower() == 'tr' else notices.ABOUT
+            text = sl.notice(notice) if hasattr(sl, 'notice') else notice
         except Exception:  # noqa: BLE001
             text = ''
         return js.ok(version=self._version, text=text or '', contributors=[], links={})
