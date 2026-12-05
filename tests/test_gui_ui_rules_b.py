@@ -106,7 +106,9 @@ def test_goggles_screen_shows_per_state_only_what_can_be_used():
     assert "$('gg-n3box').hidden = !(cur && cur.code === N3);" in js and "const N3 = 'zv300';" in js
     assert "cur = devs.find(d => d.selected) || (devs.length === 1 ? devs[0] : null);" in js
     # the Start stays disabled without the tick and while anything runs
-    assert "$('gg-bridge').disabled = !$('gg-risk').checked || !idle;" in js
+    # u161-ux S1: the tick only for a Goggles 2 (risk); an Integra row (risk false) has no box
+    assert "$('gg-bridge').disabled = (boxed && !$('gg-risk').checked) || !idle;" in js
+    assert "const boxed = !(cur && cur.path === 'bridge' && cur.risk === false);" in js
     assert "$('gg-n3').disabled = !$('gg-n3ack').checked || !idle;" in js
 
 
@@ -119,7 +121,8 @@ def test_video360_screen_shows_per_state_only_what_can_be_used():
     assert _buttons(root, 'error', True) == ['v-deovr', 'v-endreport', 'v-play', 'v-urlgo', 'v-yt']
     for s in ('starting', 'waiting'):
         assert _buttons(root, s, True) == ['v-cancel'], s
-    assert _buttons(root, 'picture', True) == ['v-stop']
+    # u161-ux S1: the site buttons also while a picture runs (switch on a Goggles 3, flat page without head tracking)
+    assert _buttons(root, 'picture', True) == ['v-deovr', 'v-stop', 'v-urlgo', 'v-yt']
     assert _buttons(root, 'stopping', True) == []
     # the 360 session's own controls (head direction, field of view, Details) only while it runs
     for ident in ('v-posebox', 'v-yaw', 'v-pitch', 'v-fovtile', 'v-details'):
@@ -168,7 +171,9 @@ def test_every_action_goes_through_the_shared_progress_until_the_status_takes_ov
     body = js[js.index('function begin('):]
     body = body[:body.index('\n  }\n')]
     assert 'ggl.act(btn' in body and 'progress: $(prog)' in body and 'keep: true' in body
-    assert '(r && r.ok && moves === m0) ? moved(r) : r' in body            # progress until the status moves
+    # progress until the status moves (u161-ux S1, video360: a flat page answer with a note does not wait for it)
+    assert ('(r && r.ok && moves === m0) ? moved(r) : r' in body
+            or '(r && r.ok && !r.note && moves === m0) ? moved(r) : r' in body)
     assert 'if (IDLE.indexOf(s) < 0) { moves++; if (wake) wake(); }' in js
     # the session card: the shell's status progress while starting, waiting and stopping only
     prog = [n for n in root.iter() if n.attrs.get('data-progress') == 'status']

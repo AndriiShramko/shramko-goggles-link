@@ -76,12 +76,12 @@
 </div>
 
 <div class="card" id="gg-bridgebox" data-when="nogoggles ready ended error" hidden>
-  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#warn"/></svg><span>Goggles 2 / Integra &middot; experimental</span></h3>
-  <div class="warnbox" id="gg-notice">Experimental path for DJI Goggles 2 / Goggles Integra.</div>
-  <label class="checkbox"><input type="checkbox" id="gg-risk"><span>I understand this is experimental and I accept the risk on my own device.</span></label>
+  <h3><svg class="i" id="gg-bicon" aria-hidden="true"><use href="icons.svg#warn"/></svg><span id="gg-btitle">Goggles 2 &middot; experimental</span></h3>
+  <div class="warnbox" id="gg-notice">Experimental path for DJI Goggles 2.</div>
+  <label class="checkbox" id="gg-risklabel"><input type="checkbox" id="gg-risk"><span>I understand this is experimental and I accept the risk on my own device.</span></label>
   <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="gg-vf">On the goggles, open More &gt; DJI Virtual Flight and leave that screen showing.</span></div>
   <div class="bar">
-    <button class="btn primary" type="button" id="gg-bridge" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start Goggles 2 / Integra</span></button>
+    <button class="btn primary" type="button" id="gg-bridge" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span id="gg-bstart">Start Goggles 2</span></button>
   </div>
   <div class="prog" id="gg-bprog" hidden></div>
   <div class="msg" id="gg-msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
@@ -108,7 +108,7 @@
   const WAIT_S = 20;          // the start's own progress gives way to the status progress, at the latest after this
   const SVG = 'http://www.w3.org/2000/svg';
   // every icon this script draws (tests check the names against icons.svg)
-  const IC = {ok: 'check', exp: 'warn', no: 'error', info: 'info', usb: 'usb', svc: 'settings', bad: 'warn'};
+  const IC = {gg: 'goggles', ok: 'check', exp: 'warn', no: 'error', info: 'info', usb: 'usb', svc: 'settings', bad: 'warn'};
   const SUPPORT = {receiver: ['supported', 'ok', IC.ok], bridge: ['experimental', 'exp', IC.exp],
     refused: ['not supported', 'no', IC.no], unknown: ['model read at start', '', IC.info]};
   let api = null, cur = null, busy = false, moves = 0, wake = null;
@@ -161,6 +161,12 @@
   // U3: the boxes follow the row in use
   function boxes(){
     $('gg-bridgebox').hidden = !(cur && cur.path === 'bridge');
+    // S1 (u161-ux): the Integra is supported (no experimental label, no risk box); a Goggles 2 keeps both
+    const boxed = !!(cur && cur.path === 'bridge' && cur.risk !== false);
+    $('gg-btitle').textContent = boxed ? 'Goggles 2 · experimental' : 'DJI Goggles Integra';
+    $('gg-bicon').firstElementChild.setAttribute('href', 'icons.svg#' + (boxed ? IC.exp : IC.gg));
+    $('gg-notice').hidden = !boxed; $('gg-risklabel').hidden = !boxed;
+    $('gg-bstart').textContent = boxed ? 'Start Goggles 2' : 'Start';
     $('gg-n3box').hidden = !(cur && cur.code === N3);
     $('gg-g3box').hidden = !(cur && cur.path === 'receiver');
     $('gg-nobox').hidden = !(cur && cur.path === 'refused' && cur.code !== N3);
@@ -170,7 +176,8 @@
   }
   function buttons(){
     const idle = IDLE.indexOf(ggl.state) >= 0 && ggl.state !== 'checking' && !busy;
-    $('gg-bridge').disabled = !$('gg-risk').checked || !idle;
+    const boxed = !(cur && cur.path === 'bridge' && cur.risk === false);
+    $('gg-bridge').disabled = (boxed && !$('gg-risk').checked) || !idle;
     $('gg-n3').disabled = !$('gg-n3ack').checked || !idle;
   }
   function refresh(){ return api ? Promise.resolve(api.goggles.devices()).then(render, e => say('gg-listmsg', String(e), true)) : Promise.resolve(); }

@@ -12,21 +12,86 @@ followed (http.client never follows a redirect), bounded by COUNT_TIMEOUT_S; any
 the session. It runs after `run_session` returned, so it cannot delay or block the start.
 """
 import http.client
+import subprocess
 import sys
+import threading
 import time
 import urllib.parse
+import webbrowser
 
 from gui import jsapi as js
 
 COUNT_HOST = 'drony-bydgoszcz.flyreelstudio.eu'
 COUNT_TIMEOUT_S = 3.0
-BRIDGE_MODEL = 'DJI Goggles 2 / Goggles Integra'     # code None + the Goggles 2 / Integra USB layout (not_goggles3_text)
+# u161-ux S1 item 3 (owner 05.12: "Integra is not experimental: we have it and it works. Goggles 2 stays experimental"):
+# a bridge device named Goggles 2 (zv900) keeps the experimental label and the risk box; the Integra (zv901 by name, or
+# the Goggles 2 / Integra USB layout with no model in its name: the owner's Integra shows as e3t-<serial>) is supported.
+# The bridge still reads the identity first and streams only to E3T ZV900 / ZV901 (bridge_goggles2.match_identity).
+INTEGRA_MODEL = 'DJI Goggles Integra'
+BRIDGE_MODEL = INTEGRA_MODEL                          # code None + the Goggles 2 / Integra USB layout (see above)
+RISK_CODES = ('zv900',)                               # the bridge models that still need the risk box
 UNKNOWN_MODEL = 'DJI device (the model is read when a session starts)'
 OTHER_MODEL = 'DJI device that is not goggles (drone, controller or camera)'
 RISK_TEXT = 'Tick the box first: this path is experimental. Nothing was started.'
 CHOOSE_TEXT = ('Several DJI devices are on USB. Click the Goggles 2 / Integra in the table first, then press the '
                'button again. Nothing was started.')
 NO_POSE_TEXT = 'No head pose yet.'
+# u161-ux S1 item 2: the 360 tab on goggles without head tracking (the bridge path) opens the site in the PC browser
+# on the streamed desktop; on a Goggles 3 a running picture is switched to the 360 session through the stop path.
+FLAT_TEXT = ("These goggles have no head tracking here: 360 videos don't turn with your head; normal videos play "
+             "as usual.")
+FLAT_URLS = {'deovr': 'https://deovr.com/', 'youtube': 'https://www.youtube.com/'}   # = web360.session.START_URLS
+FLAT_WAIT_S = 180.0           # a started bridge waits for Virtual Flight; the page opens when the picture shows
+FLAT_LATE_TEXT = 'The picture did not start, so the page was not opened.'
+RISK_FIRST_TEXT = ('These goggles start on the Goggles screen first (tick the box there); then press this button '
+                   'again. Nothing was started.')
+SWITCH_KINDS = ('picture', 'web360', 'play360')   # a Goggles 3 session the 360 click may stop and replace
+SWITCH_LATE_TEXT = 'The running picture did not stop in time, so the 360 session was not started.'
+SWITCH_REASON = 'switch to 360'
+
+
+def bridge_risk(code):
+    """True when the window asks for the risk box before a bridge start: a Goggles 2 (zv900) only."""
+    return code in RISK_CODES
+
+
+def flat_url(target):
+    """The address the PC browser opens on goggles without head tracking: DeoVR (with the app's UTM, as the 360
+    session marks it), YouTube, or a pasted http(s) address as it is. Anything else raises ValueError."""
+    t = str(target or '').strip()
+    if t.lower() in FLAT_URLS:
+        url = FLAT_URLS[t.lower()]
+    else:
+        parts = urllib.parse.urlsplit(t)
+        if parts.scheme.lower() not in ('http', 'https') or not parts.netloc or any(c.isspace() for c in t):
+            raise ValueError('This address cannot be opened: paste an http or https address. Nothing was started.')
+        url = t
+    try:
+        from web360.session import deovr_utm
+        return deovr_utm(url)
+    except Exception:  # noqa: BLE001 - no sender module here: the address as it is
+        return url
+
+
+def open_flat(url):
+    """Open `url` full screen in Chrome / Edge (a new window of the person's own browser), else the default
+    browser. Never raises; False when nothing could be opened."""
+    try:
+        from web360.browser import find_browser
+        exe = find_browser()
+    except Exception:  # noqa: BLE001
+        exe = None
+    if exe:
+        try:
+            subprocess.Popen([exe, '--new-window', '--start-fullscreen', url], close_fds=True,
+                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            return True
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        return webbrowser.open(url, new=1) is not False
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _launcher():
@@ -65,9 +130,11 @@ def device_rows(devs, selected=None):
         else:
             model = UNKNOWN_MODEL
         bus = d.get('bus_name') or ''
+        risk = path == 'bridge' and bridge_risk(code)
         rows.append({'bus_name': bus, 'model': model, 'code': code, 'path': path,
-                     'supported': bool(prof is not None and prof.supported and not other),
-                     'experimental': path == 'bridge', 'state': device_state(d), 'kind': d.get('kind') or '',
+                     'supported': bool(prof is not None and prof.supported and not other)
+                     or (path == 'bridge' and not risk),
+                     'experimental': risk, 'risk': risk, 'state': device_state(d), 'kind': d.get('kind') or '',
                      'port': d.get('port') or '', 'selected': bool(selected) and bus == selected})
     return rows
 
@@ -136,7 +203,8 @@ def web360_live_pose():
 
 class GogglesApi(js.GogglesApi):
 
-    def __init__(self, session, emit, pnp=None, count=None, version=None, live_pose=None):
+    def __init__(self, session, emit, pnp=None, count=None, version=None, live_pose=None, opener=None,
+                 flat_wait_s=FLAT_WAIT_S):
         self._session, self._emit = session, emit
         self._bus = getattr(emit, '__self__', None)        # host.Bus (lane A docs): its last 'pose' event
         self._pnp = pnp
@@ -144,6 +212,9 @@ class GogglesApi(js.GogglesApi):
         self._version = version
         self._live_pose = live_pose or web360_live_pose
         self._selected = None
+        self._open_flat = opener or open_flat
+        self._flat_wait_s = flat_wait_s
+        self._flat_thread = None      # the waiter that opens the page once a just-started picture shows (tests join)
 
     # -- helpers -------------------------------------------------------------------------------------------
     def _devices(self):
@@ -162,6 +233,87 @@ class GogglesApi(js.GogglesApi):
 
     def _with_goggles(self, options):
         return options + (['--goggles', self._selected] if self._selected else [])
+
+    def _status(self):
+        return (getattr(self._bus, 'last', None) or {}).get('status') or {}
+
+    def _bridge_row(self):
+        """(rows read, the bridge row this click is about or None): the chosen row, else the only goggles row. Rows
+        None when the USB list could not be read (then the launcher's own gates decide, as before)."""
+        try:
+            rows = [r for r in device_rows(self._devices(), self._selected) if r['kind'] != 'other']
+        except Exception:  # noqa: BLE001
+            return None, None
+        pick = [r for r in rows if r['bus_name'] == self._selected] if self._selected else rows
+        if len(pick) == 1 and pick[0]['path'] == 'bridge':
+            return rows, pick[0]
+        return rows, None
+
+    def _open_when_picture(self, url, start_status):
+        """After a start: open `url` once the status says 'picture'; give up when the session ends or after
+        flat_wait_s. Runs in its own thread (the start call returns at once)."""
+        def wait():
+            end = time.monotonic() + self._flat_wait_s
+            while time.monotonic() < end:
+                st = self._status()
+                state = st.get('state')
+                if state == 'picture':
+                    self._open_flat(url)
+                    return
+                if st is not start_status and state in ('ended', 'error', 'idle'):
+                    break
+                time.sleep(0.2)
+            # no picture: the session's own end text says why; the page stays closed (FLAT_LATE_TEXT in the log)
+            try:
+                _launcher().log_only('360 tab: ' + FLAT_LATE_TEXT)
+            except Exception:  # noqa: BLE001
+                pass
+        th =threading.Thread(target=wait, name='ggl-flat360', daemon=True)
+        self._flat_thread = th
+        th.start()
+        return th
+
+    def _watch_flat(self, target, row):
+        """S1 item 2, goggles without head tracking: the site in the PC browser on the streamed desktop. A running
+        picture: open now. Starting: open when it shows. Nothing runs: start the same bridge session the Goggles
+        screen starts (a Goggles 2 needs its risk box there first), then open."""
+        try:
+            url = flat_url(target)
+        except ValueError as e:
+            return js.fail('invalid', str(e))
+        if self._session.busy():
+            st = self._status()
+            state = st.get('state')
+            if state == 'picture':
+                opened = self._open_flat(url)
+                if opened is False:
+                    return js.fail('no_browser', 'Could not open the browser. Open %s in Chrome or Edge.' % url)
+                return js.ok(kind='flat', url=url, note=FLAT_TEXT, opened=True)
+            if state in ('starting', 'waiting') and st.get('kind') == 'bridge':
+                self._open_when_picture(url, st)
+                return js.ok(kind='flat', url=url, note=FLAT_TEXT, opened=False)
+            return js.fail('busy', 'A session is already running. Stop it first.')
+        if row['risk']:
+            return dict(js.fail('bridge', RISK_FIRST_TEXT), screen='goggles')
+        res = self.start_bridge(False)
+        if not (isinstance(res, dict) and res.get('ok')):
+            return res
+        self._open_when_picture(url, self._status())
+        return js.ok(kind='flat', url=url, note=FLAT_TEXT, opened=False)
+
+    def _switch_to_360(self):
+        """S1 item 2, Goggles 3: a running picture (or 360) session ends through the one stop path (clean_stop, as
+        the Stop button), then the 360 session starts. Never a kill: a stop that did not end clean starts nothing.
+        None = nothing ran, go on; a dict = the answer to return."""
+        if not self._session.busy():
+            return None
+        st = self._status()
+        if st.get('state') not in ('starting', 'waiting', 'picture') or st.get('kind') not in SWITCH_KINDS:
+            return None               # run_session answers 'busy' as before (a stop, uninstall, report...)
+        res = self._session.clean_stop(SWITCH_REASON)
+        if not (isinstance(res, dict) and res.get('ok') and res.get('clean')):
+            return js.fail('busy', SWITCH_LATE_TEXT)
+        return None
 
     # -- the contract --------------------------------------------------------------------------------------
     def devices(self):
@@ -201,6 +353,14 @@ class GogglesApi(js.GogglesApi):
             options = web360_options(target, fov)
         except ValueError as e:
             return js.fail('invalid', str(e))
+        # S1 item 2: route by the goggles on USB, never the Goggles 3 360 session on a bridge device (it ended in
+        # "not a Goggles 3" on an Integra, report A-20261205-0005)
+        _rows, row = self._bridge_row()
+        if row is not None:
+            return self._watch_flat(target if target is not None else 'deovr', row)
+        late = self._switch_to_360()
+        if late is not None:
+            return late
         res = self._session.run_session('web360', self._with_goggles(options))
         if isinstance(res, dict) and res.get('ok') and options[0] == '--web360=deovr':
             self._count(self._version_text())
@@ -233,15 +393,17 @@ class GogglesApi(js.GogglesApi):
             return js.fail('no_pose', NO_POSE_TEXT)
 
     def start_bridge(self, risk_ack):
-        if risk_ack is not True:
-            return js.fail('risk_not_accepted', RISK_TEXT)
         import device_profiles as dp
+        # S1 item 3: the risk box only for a Goggles 2 (or when the USB list cannot say which goggles these are)
+        rows, row = self._bridge_row()
+        rows = rows or []
+        if row is None and not self._selected and len(rows) > 1:
+            cands = [r for r in rows if r['path'] == 'bridge' and r['bus_name']]
+            row = cands[0] if len(cands) == 1 else None      # the one the start below would take
+        if risk_ack is not True and (row is None or row['risk']):
+            return js.fail('risk_not_accepted', RISK_TEXT)
         target = self._selected
         if not target:
-            try:
-                rows = [r for r in device_rows(self._devices()) if r['kind'] != 'other']
-            except Exception:  # noqa: BLE001 - no table: the launcher's own device choice (one-device rule) decides
-                rows = []
             if len(rows) > 1:
                 cands = [r['bus_name'] for r in rows if r['path'] == 'bridge' and r['bus_name']]
                 if len(cands) != 1:

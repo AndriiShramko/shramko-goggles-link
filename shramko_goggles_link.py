@@ -1044,6 +1044,13 @@ def not_goggles3_text(bus_name, code):
             '  If a Goggles 3 is connected too, run again with --goggles <its name> (see --selfcheck).')
 
 
+def logged_refusal(text):
+    """`text` after writing it to the run log (u161-ux S1: a window session ends on the Fatal without a say(), so the
+    refusal was only in the window; the console says it again as "Problem: ...")."""
+    log_only('Refused: ' + text)
+    return text
+
+
 def adb_wait_text(adb, winpnp):
     """Why service mode did not come up after the wait: what was looked for and what was seen."""
     seen = getattr(adb, 'seen', None) or {}
@@ -1249,10 +1256,10 @@ def reach_service_mode(adb, first=True):
         except goggles_usb.NotGoggles3 as e:
             if e.code:
                 remember_device(device_profiles.lookup(e.code).name)    # contract 6, hook 2
-            raise Fatal(not_goggles3_text(e.bus_name, e.code)) from None
+            raise Fatal(logged_refusal(not_goggles3_text(e.bus_name, e.code))) from None
         except goggles_usb.NoDriver as e:
             if e.verdict not in ('zv902', 'unknown'):     # never a driver change on another model
-                raise Fatal(not_goggles3_text(winpnp.goggles_name(nodes), None)) from None
+                raise Fatal(logged_refusal(not_goggles3_text(winpnp.goggles_name(nodes), None))) from None
             # Right after plugging in, Windows is still attaching the interfaces and installing its
             # own drivers (on a PC that sees the goggles for the first time this takes a while).
             # Acting on a half-built device list would ask for a driver setup nobody needs.

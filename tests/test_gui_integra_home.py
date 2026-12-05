@@ -27,17 +27,21 @@ G3 = [{'mi': None, 'bus_name': 'Goggles3-1234'}, {'mi': 3, 'service': '', 'cls':
 
 
 def test_texts_are_the_u5_texts():
-    assert home.BRIDGE_DEVICE == 'DJI Goggles 2 / Goggles Integra (experimental)'
+    assert home.BRIDGE_DEVICE == 'DJI Goggles 2 (experimental)'          # u161-ux S1: the Integra is supported
+    assert home.INTEGRA_DEVICE == 'DJI Goggles Integra'
     assert home.BRIDGE_HINT == HINT
     assert 'Switch the goggles on' not in HINT and 'service mode' not in HINT
 
 
 def test_integra_on_usb_is_named_and_told_what_to_do(monkeypatch):
     monkeypatch.setattr(winpnp, 'list_goggles', lambda: INTEGRA)
-    assert home.goggles_on_usb() == ('ready', HINT, home.BRIDGE_DEVICE, 'bridge')
-    for bus in ('DJI Goggles Integra-1A2B3C', 'DJI Goggles 2-6F5E4D'):          # known by name, any layout
-        monkeypatch.setattr(winpnp, 'list_goggles', lambda b=bus: [{'mi': None, 'bus_name': b}])
-        assert home.goggles_on_usb()[3:] == ('bridge',), bus
+    # u161-ux S1: the Integra (e3t-<serial>, the bridge layout) is supported: its name, Start here, a before-Start line
+    assert home.goggles_on_usb() == ('ready', 'DJI Goggles Integra connected.', home.INTEGRA_DEVICE, 'bridge',
+                                     {'risk': False, 'before': home.BEFORE_START_VF})
+    monkeypatch.setattr(winpnp, 'list_goggles', lambda: [{'mi': None, 'bus_name': 'DJI Goggles Integra-1A2B3C'}])
+    assert home.goggles_on_usb()[3:] == ('bridge', {'risk': False, 'before': home.BEFORE_START_VF})
+    monkeypatch.setattr(winpnp, 'list_goggles', lambda: [{'mi': None, 'bus_name': 'DJI Goggles 2-6F5E4D'}])
+    assert home.goggles_on_usb() == ('ready', HINT, home.BRIDGE_DEVICE, 'bridge', {'risk': True})
 
 
 def test_goggles3_and_n3_are_unchanged(monkeypatch):
@@ -123,6 +127,6 @@ def test_home_html_shows_the_hint_and_the_goggles_button_for_a_bridge_device():
     assert 'id="home-goggles" type="button" data-nav="goggles" hidden' in html
     assert '<span>Open the Goggles screen</span>' in html
     assert 'id="home-hint" hidden' in html
-    assert "const bridge = p.path === 'bridge';" in html
-    assert "$('home-hint').hidden = !bridge; $('home-goggles').hidden = !bridge; $('home-start').hidden = bridge;" in html
+    assert "const bridge = p.path === 'bridge', boxed = bridge && p.risk !== false;" in html
+    assert "$('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;" in html
     assert "r.error.code === 'bridge') { say(r.error.text); ggl.go(r.screen || 'goggles'); return; }" in html

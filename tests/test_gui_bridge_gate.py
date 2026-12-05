@@ -81,7 +81,9 @@ def test_no_risk_box_nothing_called(ack):
     api._pnp = lambda: called.append('pnp') or []
     assert api.start_bridge(ack)['error']['code'] == 'risk_not_accepted'
     assert api.n3_report(ack)['error']['code'] == 'risk_not_accepted'
-    assert session.calls == [] and called == []
+    # u161-ux S1: start_bridge reads the USB list once (read-only) to see whether the goggles need the box (an
+    # Integra does not); an empty list = unknown goggles = the box is needed; nothing is started either way
+    assert session.calls == [] and called in ([], ['pnp'])
 
 
 def test_one_device_options_are_exactly_the_flag():
