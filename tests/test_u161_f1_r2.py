@@ -120,6 +120,9 @@ def test_r3_prewarm_off_waits_after_the_plan_line(monkeypatch):
 
 # -- run_bridge: the prewarm, simulated ------------------------------------------------------------------------------
 def _up():
+    # like the needs_upstream tests: skip without a goggles-bridge checkout (CI fetches it at the pin)
+    if not (bridge.upstream_root() / 'goggles_bridge' / 'engine.py').is_file():
+        pytest.skip('goggles-bridge not fetched (scripts/fetch_upstreams.ps1)')
     up = bridge.load_upstream()
     up.engine.default_windows_encoder = lambda *a, **k: 'nvenc'
     return up
@@ -302,6 +305,7 @@ def _sleeper(spawned):
 def test_d1_close_during_a_hung_encoder_test_ends_it_through_its_handle(tmp_path):
     """A console close while the test ffmpeg hangs: the handler ends that ffmpeg through its process handle, no
     further test starts, the run ends with PREWARM_STOPPED_TEXT and the handler returns before Windows' wait."""
+    _up()                                    # skip here, not inside the thread, without a goggles-bridge checkout
     state, console_close = _fake_close()
     spawned = []
     procs = bridge.PrewarmProcs(popen=_sleeper(spawned))
