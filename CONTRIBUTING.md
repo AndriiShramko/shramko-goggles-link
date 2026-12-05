@@ -17,6 +17,8 @@ You do not need to be a programmer. Most work on this project is done by people 
 
 The step-by-step guide with ready prompts, for people who have never sent a pull request: [Start here: help with your AI agent, even if you are not a programmer](https://github.com/AndriiShramko/shramko-goggles-link/discussions/55).
 
+**Never sent a pull request?** Do the [practice task](docs/first-prs/README.md) first: one tiny file, merged by the maintainer, the whole path in about ten minutes. No install needed for translations, docs and tests: [open the repo in GitHub Codespaces](https://codespaces.new/AndriiShramko/shramko-goggles-link) (a ready workspace in the browser; it never talks to goggles). No AI subscription? Free options that can do these tasks: GitHub Copilot Free (in VS Code or Codespaces), Gemini CLI with a Google account, or any free AI chat for translations and research.
+
 How to do it, step by step:
 
 1. Pick an [open issue](https://github.com/AndriiShramko/shramko-goggles-link/issues) and write "I'll take this" in it, so two people don't do the same thing. The [roadmap](https://github.com/AndriiShramko/shramko-goggles-link/discussions/18) says who is already on what.
