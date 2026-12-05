@@ -710,8 +710,10 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
         ok, err = _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
                                              capture=capture, out='null', qsv_low_power=True))
         QSV_LOW_POWER[ffmpeg] = ok
-        if ok or err == PROBE_TIMEOUT_MSG:
-            return ok, err          # no frames at all is not about VDEnc: no second 25 s wait
+        if ok:
+            return ok, err
+        # a failed or timed-out -low_power run says nothing about the plain command (a VDEnc/HuC init
+        # can hang where the plain encoder works): try it before h264_qsv is given up (#159 F2)
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
                           out='null', qsv_low_power=False)
     return _probe_run(cmd)

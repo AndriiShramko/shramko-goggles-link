@@ -286,7 +286,8 @@ def test_qsv_probe_tries_low_power_first(monkeypatch):
     for first, second, want_ok, want_lp, want_runs in (
             ('ok', None, True, True, [True]),
             ('fail', 'ok', True, False, [True, False]),
-            ('timeout', None, False, False, [True])):         # no frames at all: no second 25 s probe
+            ('timeout', 'ok', True, False, [True, False]),    # a hung VDEnc init: the plain encoder still works
+            ('timeout', 'timeout', False, False, [True, False])):   # no frames either way: QSV given up
         runs.clear()
         outcomes = iter([first, second])
         monkeypatch.setattr(ep_pc.subprocess, 'run', lambda cmd, **k: run(cmd, next(outcomes)))
