@@ -204,7 +204,9 @@ def test_b2_manual_settings_offer_only_the_ranges_warn_and_say_which_wins(shell)
         out['man_text']
     assert not re.search(r'56[,.]?000|frame cap|VBV', out['man_text']), out['man_text']
     assert (out['plan_manual'], out['home_manual']) == (None, None)
-    assert '<input' not in (UI / 'screens' / 'picture.html').read_text(encoding='utf-8')     # no free text
+    # no free text (u162-res: the one checkbox of the 1920x1080 toggle is a choice, not text)
+    inputs = re.findall(r'<input[^>]*>', (UI / 'screens' / 'picture.html').read_text(encoding='utf-8'))
+    assert all('type="checkbox"' in i for i in inputs), inputs
 
 
 def test_b2_save_sends_the_picked_values_and_home_marks_manual_settings_on(shell):

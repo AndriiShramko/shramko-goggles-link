@@ -33,7 +33,11 @@ R3 of `00-plan.md`: Start/Stop and window close on the 4K monitor, CPU per pictu
 test harness that holds `DisplayHold` without goggles, then the next start restores (never kill a run with goggles).
 
 ## Status
-- [ ] A sender + launcher, tests, NEG
-- [ ] B window line + toggle, i18n, tests, NEG
+- [x] A sender + launcher, tests (tests/test_u162_match_display.py, 13 pass), NEG OK. Bridge: primary monitor held in bridge_path (bridge capture output not verified = primary). Note: old tests t3a_B_adversary_r2 and t3a_review_b_adversary_r1 pin C:/dev/ggl-wt/t3-a-fixb and pollute later tests in one pytest process (not mine).
+- [x] B window line + toggle (picture.html, shell.html prefs), i18n en/ru/uk/pl, home.monitors(), saved setting, Start flag; tests/test_gui_u162_res.py 13 pass, NEG OK. Not done: Goggles-screen start_bridge (gui/goggles.py, not owned) does not pass the flag; Goggles 2 risk-box starts ignore the toggle. Updated 3 old asserts (settings dict gained match_display; no-free-text rule allows the checkbox).
 
 ## Cost notes
+- Cost: most turns went to reading wiring (launcher, bridge, GUI prefs) before editing; a function index for gui/home.py and shell prefs in agent-map would have saved ~6 replies.
+- Fix round (review SHIP): bridge hold removed (bridge_match_display, finally-restore, home.py bridge flag); toggle hidden on a bridge device; restore_stale text generic. Goggles 3 sender unchanged.
+- Cost (fix round): small; one reply to find all bridge spots by grep first.
+
