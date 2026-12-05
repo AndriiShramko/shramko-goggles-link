@@ -160,8 +160,8 @@ def chip_flags():
     """u161-quality B1 item 3: the saved Quality chip as the bridge's `--fps=` / `--bridge-bitrate-mbps=`
     (gui/home.BRIDGE_CHIPS; Auto or an unreadable setting: none, the bridge's own default)."""
     try:
-        from gui.home import bridge_flags, saved_preset
-        return bridge_flags(saved_preset())
+        from gui.home import bridge_flags, saved_bridge_manual, saved_preset
+        return bridge_flags(saved_preset(), saved_bridge_manual())     # B2: with the manual bridge settings
     except Exception:  # noqa: BLE001 - the bridge's default, as before
         return []
 
@@ -587,6 +587,9 @@ class GogglesApi(js.GogglesApi):
         chips = chip_flags()
         pin = target or (row['bus_name'] if row is not None and len(rows) == 1 else None)
         if not (pin and any(r['path'] == 'bridge' and r['bus_name'] == pin for r in rows)):
+            if chips and not pin:
+                from gui.home import log_unpinned
+                log_unpinned()             # r2-m2: no USB name: said in the run log, not dropped silently
             chips = []
         name = target or (pin if chips else None)
         return self._session.run_session('bridge', [dp.BRIDGE_FLAG] + (['--goggles', name] if name else [])

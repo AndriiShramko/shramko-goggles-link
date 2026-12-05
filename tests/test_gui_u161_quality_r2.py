@@ -138,7 +138,20 @@ def test_r2_m1_sender_diff_touches_only_encoder_words_and_encoder_args():
     head = _git('rev-parse', 'HEAD').decode().strip()
     names = _git('diff', '--name-only', OLD, head, '--', 'eyepiece-pc', 'orchestrator', 'shramko_goggles_link.py',
                  'goggles-mods').decode().split()
-    assert names == ['eyepiece-pc/eyepiece_pc.py'], names
+    # stage B2 (lane: range checks in autotune.limits() for a hand-edited file, stage A section 4): autotune.py may
+    # change only inside `limits` and its MAX_KEYFRAME_S constant
+    assert [n for n in names if n != 'eyepiece-pc/autotune.py'] == ['eyepiece-pc/eyepiece_pc.py'], names
+    if 'eyepiece-pc/autotune.py' in names:
+        at = ast.parse((ROOT / 'eyepiece-pc' / 'autotune.py').read_text(encoding='utf-8'))
+        ok_spans = [(n.lineno, n.end_lineno) for n in at.body
+                    if (isinstance(n, ast.FunctionDef) and n.name == 'limits')
+                    or (isinstance(n, ast.Assign) and [getattr(t, 'id', '') for t in n.targets] == ['MAX_KEYFRAME_S'])]
+        assert len(ok_spans) == 2, ok_spans
+        adiff = _git('diff', '-U0', OLD, head, '--', 'eyepiece-pc/autotune.py').decode('utf-8')
+        for m in re.finditer(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@', adiff, re.M):
+            start, count = int(m.group(1)), int(m.group(2) or 1)
+            last = start + max(count, 1) - 1
+            assert any(lo <= start and last <= hi + 1 for lo, hi in ok_spans), (m.group(0), ok_spans)
     tree = ast.parse((ROOT / 'eyepiece-pc' / 'eyepiece_pc.py').read_text(encoding='utf-8'))
     spans = [(f.lineno, f.end_lineno) for f in tree.body
              if isinstance(f, ast.FunctionDef) and f.name in ('encoder_words', '_encoder_args')]

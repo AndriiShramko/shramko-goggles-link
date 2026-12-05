@@ -12,6 +12,18 @@
   #scr-picture ul.plan li.on{color:inherit;font-weight:600}
   #scr-picture .diff{font-weight:600;font-size:13px;margin:12px 0 4px}
   #scr-picture .now{font-size:13px;margin:12px 0 0}
+  #scr-picture details.card summary{cursor:pointer;list-style:none}
+  #scr-picture details.card summary::-webkit-details-marker{display:none}
+  #scr-picture details.card summary h2{margin:0;display:inline}
+  #scr-picture .warn{color:var(--warn);font-size:13px;margin:12px 0 0;display:flex;align-items:center;gap:8px}
+  #scr-picture h3{font-size:13px;margin:16px 0 8px}
+  #scr-picture .man{display:grid;grid-template-columns:auto auto 1fr;gap:6px 12px;align-items:center;font-size:13px}
+  #scr-picture .man .hint{color:var(--muted);font-size:12px}
+  #scr-picture .man select{background:var(--panel2);color:inherit;border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+  #scr-picture .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  #scr-picture .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel2);
+    border-radius:11px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer;color:inherit}
+  #scr-picture .btn:disabled{opacity:.6;cursor:default}
 </style>
 <!-- Quality (lane A; u161-ux S2 item 6, owner 05.12: "Picture" was unclear, the screen is "Quality"; the screen id
      stays 'picture'). The preset for the next Start. Item 7: while a stream runs the choices stay visible and
@@ -42,10 +54,35 @@
   <ul class="plan" id="pic-plan-led"></ul>
   <p class="note" id="pic-plan-rule" hidden></p>
   <p class="note" id="pic-plan-problem" hidden></p>
+  <p class="note" id="pic-plan-manual" hidden><span data-i18n="picture.manual_on_note">Manual settings are on: they win over these choices, and the numbers above include them.</span></p>
+  <p class="note" id="pic-plan-noname" hidden><span data-i18n="picture.bridge_no_name">These goggles give no USB name: the Quality choice and the manual settings do not reach them, the bridge starts with its own numbers.</span></p>
   <p class="note"><span data-i18n="picture.no_delay_number">No delay number was measured for any of these choices.</span></p>
   <p class="note" id="pic-screen" hidden></p>
   <p class="now" id="pic-now" hidden></p>
 </div>
+<!-- u161-quality B2 (owner 05.12: "for more advanced users, a menu to type everything in by hand, but warn them"): only
+     the stage A section 4 values (home.quality_plan 'manual'.ranges; no free text), checked by home.set_settings
+     before anything is written; Back to defaults = every option automatic again. Locked while a stream runs. -->
+<details class="card" id="pic-manual">
+  <summary><svg class="i" aria-hidden="true"><use href="icons.svg#settings"/></svg> <h2 data-i18n="picture.manual">Manual settings</h2></summary>
+  <p class="warn"><svg class="i" aria-hidden="true"><use href="icons.svg#warn"/></svg><span data-i18n="picture.manual_warning">If a value is wrong the goggles may show nothing. Back to defaults returns the automatic settings.</span></p>
+  <p class="note"><span data-i18n="picture.manual_wins">Manual values win over the Quality choice; what you leave on Auto follows the Quality choice. Options given on the command line win over both.</span></p>
+  <fieldset class="lock" data-lock>
+    <div class="lockable">
+      <h3 data-i18n="picture.manual_g3">DJI Goggles 3</h3>
+      <div class="man" id="pic-man-receiver"></div>
+      <h3 data-i18n="picture.manual_bridge">DJI Goggles 2 / Integra</h3>
+      <div class="man" id="pic-man-bridge"></div>
+      <p class="note"><span data-i18n="picture.manual_kept">Kept on this PC. The Goggles 3 values also apply when the program runs without this window.</span></p>
+      <div class="acts">
+        <button class="btn" id="pic-man-save" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg><span data-i18n="picture.manual_save">Save</span></button>
+        <button class="btn" id="pic-man-reset" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span data-i18n="picture.manual_reset">Back to defaults</span></button>
+      </div>
+    </div>
+    <p class="note" id="pic-man-msg" role="status" hidden></p>
+    <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="picture.stop_the_stream_to_change_these">Stop the stream to change these.</span></p>
+  </fieldset>
+</details>
 <script>
 (function(){
   'use strict';
@@ -118,6 +155,8 @@
     $('pic-plan-measured').hidden = !measured;
     $('pic-plan-problem').textContent = (plan && !bridge() && plan.problem) || '';
     $('pic-plan-problem').hidden = !$('pic-plan-problem').textContent;
+    // r2-m2 (review 29): a bridge device without a USB name gets no chip / manual flag: say so here
+    $('pic-plan-noname').hidden = !(bridge() && plan.named === false);
     if (rs) ORDER.forEach(p => {
       const r = rs[p];
       if (!r) return;
@@ -191,20 +230,101 @@
     }
     $('pic-now').textContent = text; $('pic-now').hidden = !on;
   }
+  // ---- B2: manual settings (values and ranges from home.quality_plan 'manual'; codes only, words via ggl.t) ----
+  const MAN_FIELDS = {receiver: ['fps', 'mbit', 'vbv_frames', 'keyframe_s', 'encoder', 'capture'],
+                      bridge: ['fps', 'mbit', 'encoder', 'capture']};
+  const MAN_LABEL = {fps: 'picture.man_fps', mbit: 'picture.man_mbit', vbv_frames: 'picture.man_buffer',
+                     keyframe_s: 'picture.man_keyframe', encoder: 'picture.man_encoder', capture: 'picture.man_capture'};
+  const MAN_HINT = {receiver: {mbit: 'picture.man_hint_mbit', vbv_frames: 'picture.man_hint_buffer',
+                               keyframe_s: 'picture.man_hint_keyframe', encoder: 'picture.man_hint_x264',
+                               capture: 'picture.man_hint_gdigrab'},
+                    bridge: {mbit: 'picture.man_hint_bridge_mbit', capture: 'picture.man_hint_gfxcapture'}};
+  let manual = null;
+  const optText = (k, v) => k === 'encoder' ? (ENC[v] || String(v)) : k === 'mbit' ? num(v) : String(v);
+  function manualForm(vals){
+    const ranges = manual && manual.ranges;
+    if (!ranges) return;
+    vals = vals || manual.values || {};
+    Object.keys(MAN_FIELDS).forEach(g => {
+      const box = $('pic-man-' + g);
+      box.replaceChildren();
+      MAN_FIELDS[g].forEach(k => {
+        const sel = document.createElement('select'), lab = document.createElement('label');
+        sel.id = 'pic-man-' + g + '-' + k;
+        lab.htmlFor = sel.id; lab.textContent = ggl.t(MAN_LABEL[k]);
+        const add = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); };
+        add('', ggl.t('picture.auto'));
+        const allowed = (ranges[g] || {})[k] || [];
+        allowed.forEach(v => add(String(v), optText(k, v)));
+        const cur = (vals[g] || {})[k];
+        // a value written into the file by hand that the window does not offer: shown as it is (Save refuses it)
+        if (cur != null && !allowed.some(v => String(v) === String(cur))) add(String(cur), ggl.t('picture.man_by_hand', {value: optText(k, cur)}));
+        sel.value = cur == null ? '' : String(cur);
+        const hint = document.createElement('span');
+        hint.className = 'hint';
+        hint.textContent = (MAN_HINT[g] || {})[k] ? ggl.t(MAN_HINT[g][k]) : '';
+        box.append(lab, sel, hint);
+      });
+    });
+  }
+  function manualPicked(){
+    const out = {};
+    Object.keys(MAN_FIELDS).forEach(g => {
+      out[g] = {};
+      MAN_FIELDS[g].forEach(k => {
+        const el = $('pic-man-' + g + '-' + k), v = el ? el.value : '';
+        out[g][k] = v === '' ? null : (k === 'encoder' || k === 'capture') ? v : Number(v);
+      });
+    });
+    return out;
+  }
+  // the "Manual settings on" mark: this screen's note and Home's line (local 'manual' event)
+  function manualMark(){
+    const on = !!(manual && manual.on);
+    $('pic-plan-manual').hidden = !on;
+    ggl.emit('manual', {on: on});
+  }
+  function manualAnswer(r, okKey){
+    const msg = $('pic-man-msg');
+    if (r && r.ok !== false && r.manual) {
+      manual = Object.assign({}, manual, r.manual);
+      msg.textContent = ggl.t(okKey);
+      manualForm(); manualMark(); load();
+    } else {
+      msg.textContent = (r && r.error && r.error.text) || ggl.t('picture.man_not_saved');
+    }
+    msg.hidden = !msg.textContent;
+  }
+  $('pic-man-save').addEventListener('click', ev => {
+    const picked = manualPicked();
+    ggl.act(ev.currentTarget, () => ggl.ready.then(api => api.home.set_settings({manual: picked})))
+      .then(r => manualAnswer(r, 'picture.man_saved')).catch(() => {});
+  });
+  $('pic-man-reset').addEventListener('click', ev => {
+    ggl.act(ev.currentTarget, () => ggl.ready.then(api => api.home.set_settings({manual: null})))
+      .then(r => manualAnswer(r, 'picture.man_reset_done')).catch(() => {});
+  });
   function load(){
     ggl.ready.then(api => api.home.quality_plan(ggl.prefs.preset || ''))
-      .then(r => { if (r && r.ok) { plan = r; render(); } }).catch(() => {});
+      .then(r => {
+        if (!(r && r.ok)) return;
+        plan = r;
+        if (r.manual) { manual = r.manual; manualForm(); manualMark(); }
+        render();
+      }).catch(() => {});
   }
   ggl.on('settings', p => { now = p || null; showNow(); }, true);
   ggl.on('state', ev => { if (ev && ev.state === 'starting') now = null; showNow(); }, true);
   ggl.on('screen', id => { if (id === 'picture') load(); });
-  // m3 (review 29): goggles plugged in or out while the screen is open: the rows follow the device's path
+  const shownNow = () => { const s = document.querySelector('section.screen[data-screen="picture"]'); return !!(s && s.classList.contains('on')); };
+  // m3 (review 29): goggles plugged in or out while the screen is open: the rows follow the device's path. r2-m1:
+  // only while the screen is shown (no plan read for rows nobody sees); a hidden screen reloads on its next visit
   ggl.on('status', p => {
-    if (!plan || !p) return;
+    if (!plan || !p || !shownNow()) return;
     const want = p.path === 'bridge' ? 'bridge' : (p.state === 'ready' || p.state === 'nogoggles') ? 'receiver' : null;
     if (want && want !== plan.path) load();
   });
-  ggl.on('lang', () => { render(); showNow(); });
+  ggl.on('lang', () => { render(); showNow(); manualForm(manual && manual.ranges ? manualPicked() : null); });
   // the saved choice, once the shell read it (home.get_settings)
   ggl.on('prefs', () => { mark(ggl.prefs.preset); render(); }, true);
   load();

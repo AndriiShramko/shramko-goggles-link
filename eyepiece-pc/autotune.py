@@ -11,6 +11,7 @@ WIDTH, HEIGHT = 1920, 1080
 MAX_FPS = 100
 MAX_MBIT = 60
 MAX_IDR_BYTES = 1 << 20
+MAX_KEYFRAME_S = 3          # u161-quality B2: 1 runs every day, 2-3 allowed (not measured); more is cut to this
 ALLOWED_FPS = (50, 100)
 
 # preset: fps, Mbit/s, VBV in frames, IDR period in seconds, Mbit/s cap of the preset
@@ -85,9 +86,21 @@ def limits(options, hybrid=False):
     if options.capture:
         notes.append('Capture %s chosen by hand; the automatic plan is not used for it.' % options.capture)
 
-    return replace(options, preset=name, fps=fps, mbit=mbit,
-                   vbv_frames=options.vbv_frames or p['vbv_frames'],
-                   keyframe_s=options.keyframe_s or p['keyframe_s'], notes=notes)
+    # u161-quality B2 (stage A section 4): settings.json takes any buffer or keyframe period > 0 (a hand-edited file).
+    # Mbit/s x buffer / fps over 1 MiB makes keyframes the goggles drop (worst case 50 fps: x264 and the step-down run
+    # there); after a start or a lost picture the goggles wait for a keyframe, so a long period leaves them black.
+    vbv = options.vbv_frames or p['vbv_frames']
+    most = max(1, int(MAX_IDR_BYTES * 8 * min(fps, 50) // (mbit * 1_000_000)))
+    if vbv > most:
+        notes.append('A picture buffer of %d at %g Mbit/s is over 1 MiB a picture; using %d.' % (vbv, mbit, most))
+        vbv = most
+    keyframe = options.keyframe_s or p['keyframe_s']
+    if keyframe > MAX_KEYFRAME_S:
+        notes.append('A keyframe every %d s leaves the goggles black that long after a lost picture; using %d s.'
+                     % (keyframe, MAX_KEYFRAME_S))
+        keyframe = MAX_KEYFRAME_S
+
+    return replace(options, preset=name, fps=fps, mbit=mbit, vbv_frames=vbv, keyframe_s=keyframe, notes=notes)
 
 
 def fit_start_bitrate(mbit, largest_idr_bytes_at, max_steps=20):

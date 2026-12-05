@@ -34,6 +34,12 @@
   #scr-home .upd.bad{border-color:var(--bad)}
   @media(max-width:720px){#scr-home .stats{grid-template-columns:repeat(2,1fr)}}
 </style>
+<!-- u161-quality B2: a visible mark while any manual setting is set (the Quality screen's 'manual' event), in every
+     state, with the way to the Quality screen where Back to defaults is. -->
+<div class="card upd" id="home-manual" data-when="checking nogoggles ready starting waiting picture stopping ended error" hidden>
+  <div class="line"><svg class="i lg warn" aria-hidden="true"><use href="icons.svg#settings"/></svg><strong data-i18n="home.manual_on">Manual settings on</strong></div>
+  <div class="muted"><span data-i18n="home.manual_where">Change them or go back to the defaults on the Quality screen.</span></div>
+</div>
 <!-- Update banner (lane gui-andrey): one line only when update.state() says a newer version exists (U2: nothing
      when up to date); idle states only, never over the picture. -->
 <div class="card upd" id="home-update" data-when="checking nogoggles ready ended error" hidden>
@@ -213,6 +219,8 @@
     }
   }
   ggl.on('settings', p => { sets = p || null; showSettings(); }, true);
+  // u161-quality B2: "Manual settings on" while any is set (picture.html reads it with the plan and after a save)
+  ggl.on('manual', m => { $('home-manual').hidden = !(m && m.on); }, true);
   ggl.on('lang', showSettings);
   ggl.on('state', showState, true);
   ggl.on('stats', showStats, true);
