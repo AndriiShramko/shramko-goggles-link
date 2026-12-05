@@ -115,3 +115,72 @@ def test_m4_the_session_device_is_marked_even_when_the_choice_differs(monkeypatc
     session.last_options = ['--experimental-bridge', '--goggles', INTEGRA_BUS]
     _refuse(bus)
     assert gapi._marks.covers(INTEGRA_BUS) and not gapi._marks.covers('e3t-OTHERINTEGRA01')
+
+
+# ---- A1: the bar's Stop never turns into a Start a press was not aimed at ------------------------------------------
+EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+FAKE = (Path(__file__).resolve().parent / 'u161_fix1_fake_api.js')
+
+
+@pytest.fixture(scope='module')
+def shell_server():
+    if not os.path.exists(EDGE):
+        pytest.skip('Edge not on this PC')
+    tmp = Path(tempfile.mkdtemp(prefix='ggl-fix1-'))
+    ui = tmp / 'ui'
+    shutil.copytree(UI, ui)
+    shutil.copy(FAKE, ui / 'fake.js')
+    shell = (ui / 'shell.html').read_text(encoding='utf-8')
+    assert '<script>\n(function(){' in shell
+    (ui / 'shell.html').write_text(shell.replace('<script>\n(function(){', '<script src="fake.js"></script>\n<script>\n'
+                                                 '(function(){', 1), encoding='utf-8')
+    handler = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), lambda *a, **k: handler(*a, directory=str(ui), **k))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield tmp, srv.server_address[1]
+    srv.shutdown()
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run_shell(server, scen, delay):
+    tmp, port = server
+    url = 'http://127.0.0.1:%d/shell.html?scen=%s&delay=%d' % (port, scen, delay)
+    r = subprocess.run([EDGE, '--headless=new', '--disable-gpu', '--user-data-dir=' + str(tmp / ('edge-' + scen)),
+                        '--virtual-time-budget=%d' % (6000 + delay), '--dump-dom', url],
+                       capture_output=True, timeout=120, text=True, encoding='utf-8', errors='replace')
+    m = re.search(r'<pre id="adv-out">(.*?)</pre>', r.stdout, re.S)
+    assert m, 'no harness output: ' + r.stdout[-500:] + r.stderr[-500:]
+    return json.loads(m.group(1).replace('&quot;', '"').replace('&amp;', '&'))
+
+
+def test_a1_control_the_harness_drives_the_bar(shell_server):
+    """Control: 3 s after a session ended by itself, a press on the bar is a real Start (the harness works)."""
+    out = run_shell(shell_server, 'self_end', 3000)
+    assert out['seen'][0] == 'stop:Stop:false', out           # streaming: the bar shows an enabled red Stop
+    assert out['calls'] == ['start'], out
+
+
+def test_a1_a_press_aimed_at_stop_never_starts_after_the_session_ended_by_itself(shell_server):
+    """Adversary A1: the session ended by itself; 300 ms later the press aimed at Stop lands on the same button."""
+    out = run_shell(shell_server, 'self_end', 300)
+    assert out['seen'][0] == 'stop:Stop:false', out
+    assert 'start' not in out['calls'], out
+
+
+def test_a1_a_double_click_on_stop_never_starts_a_new_stream(shell_server):
+    """Adversary A1: a double-click on Stop while the stop is quick never yields stop + start."""
+    out = run_shell(shell_server, 'double', 250)
+    assert out['calls'][:1] == ['stop'], out
+    assert 'start' not in out['calls'], out
+
+
+def test_a1_the_guard_is_at_least_600_ms_and_restarts_on_every_change():
+    """Brief rule 2, source pin: the guard length and its restart on each state change; a click is handled by the
+    action the button showed."""
+    src = (UI / 'shell.html').read_text(encoding='utf-8')
+    ms = int(re.search(r'const GUARD_MS = (\d+);', src).group(1))
+    assert ms >= 600
+    fn = src.split('function runButton(s){', 1)[1].split('\n  }\n', 1)[0]
+    assert 'if (shownState !== null && s !== shownState) {' in fn and 'guardUntil = Date.now() + GUARD_MS;' in fn
+    assert "Date.now() < guardUntil" in fn
+    assert 'if (stop !== (RUNNING.indexOf(ggl.state) >= 0)) { runButton(ggl.state); return; }' in src

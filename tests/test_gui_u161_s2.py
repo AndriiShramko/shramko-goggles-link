@@ -48,7 +48,8 @@ def test_the_bar_start_stop_follows_the_session_and_uses_homes_one_path():
     # Start when idle, Stop when running, disabled with a spinner while starting / stopping
     assert "b.dataset.run = running ? 'stop' : 'start';" in src
     assert "const wait = s === 'checking' || s === 'starting' || s === 'stopping';" in src
-    assert "b.disabled = pending || wait || s === 'nogoggles';" in src
+    # u161-ux S2 r1 (review 28 A1): plus the guard after every state change
+    assert "b.disabled = pending || wait || s === 'nogoggles' || Date.now() < guardUntil;" in src
     assert 'runButton(s);' in src.split('function setState', 1)[1].split('ggl.emit(', 1)[0]
     # one press = one call: the pending guard, then ggl.start / ggl.stop, which are Home's start and stop
     click = src.split("$('bar-run').addEventListener('click'", 1)[1].split('});', 1)[0]
