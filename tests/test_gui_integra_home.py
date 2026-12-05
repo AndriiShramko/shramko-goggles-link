@@ -129,11 +129,12 @@ def test_console_refusal_of_a_bridge_device_says_virtual_flight():
 def test_home_html_shows_the_hint_and_the_goggles_button_for_a_bridge_device():
     html = HOME_HTML.read_text(encoding='utf-8')
     assert 'id="home-goggles" type="button" data-nav="goggles" hidden' in html
-    assert '<span>Open the Goggles screen</span>' in html
+    assert '<span data-i18n="home.open_the_goggles_screen">Open the Goggles screen</span>' in html   # u161-i18n
     assert 'id="home-hint" hidden' in html
     assert "const bridge = p.path === 'bridge', boxed = bridge && p.risk !== false;" in html
     assert "$('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;" in html
     # u161-ux S2 item 8: Home's Start is the shell's ggl.start (the bar's too): it opens the Goggles screen, Home says why
     shell = (ROOT / 'gui' / 'ui' / 'shell.html').read_text(encoding='utf-8')
     assert "if (r && !r.ok && r.error && r.error.code === 'bridge') ggl.go(r.screen || 'goggles');" in shell
-    assert "ggl.start(btn).then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not start.'); }," in html
+    assert ("ggl.start(btn).then(r => { if (r && !r.ok) say((r.error && r.error.text) || ggl.t('home.could_not_start')); },"
+            in html)   # u161-i18n: keyed

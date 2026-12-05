@@ -109,7 +109,7 @@ def test_m4_a_session_that_ended_before_the_switch_starts_nothing():
     class Ended(FakeSession):
         def clean_stop(self, reason):
             self.calls.append(('clean_stop', reason))
-            return {'ok': True, 'clean': True, 'text': 'Nothing is running.'}   # = gui.stream.NOTHING_RUNS
+            return {'ok': True, 'clean': True, 'code': 'nothing_runs', 'text': 'Nothing is running.'}  # = stream's
     api, s = make_api(two_devices(), session=Ended(busy=False), count=lambda v: None)
     api.select(G3_BUS)               # u161-ux S2 r1 (review 28 A3): the choice is made before Start, while idle
     s._busy = True
@@ -117,6 +117,29 @@ def test_m4_a_session_that_ended_before_the_switch_starts_nothing():
     r = api.watch_web360('deovr', None)
     assert r['ok'] and r['stopped'] is True and r['note'] == goggles.STOPPED_TEXT
     assert [c[0] for c in s.calls] == ['clean_stop']
+
+
+def test_m4_in_polish_a_360_click_after_the_persons_stop_starts_nothing(monkeypatch):
+    """Review 28 R1-1: the real clean_stop answers in the window's language (pl.json); the switch decides by the
+    answer's code, so a session the person already stopped is not followed by a web360 start on the goggles."""
+    from gui import i18n, stream
+    monkeypatch.setattr(stream, '_language', lambda: 'pl')
+    real = stream.Session(object(), emit=lambda *a: None)          # no session runs
+    said = real.clean_stop('button')
+    assert said['text'] == i18n.table('pl')['py.stream.nothing_runs'] != stream.NOTHING_RUNS, said
+    assert said['code'] == stream.NOTHING_RUNS_CODE
+
+    class Ended(FakeSession):
+        def clean_stop(self, reason):
+            self.calls.append(('clean_stop', reason))
+            return real.clean_stop(reason)
+    api, s = make_api(two_devices(), session=Ended(busy=False), count=lambda v: None)
+    api.select(G3_BUS)
+    s._busy = True
+    api._bus.emit('status', {'state': 'picture', 'kind': 'picture', 'text': ''})
+    r = api.watch_web360('deovr', None)
+    assert [c[0] for c in s.calls] == ['clean_stop'], s.calls     # a 'web360' here = a start after the Stop
+    assert r['ok'] and r['stopped'] is True, r
 
 
 # ---- m5: the bridge session's first line ---------------------------------------------------------------------

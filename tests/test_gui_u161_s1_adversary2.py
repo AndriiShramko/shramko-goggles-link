@@ -7,7 +7,8 @@ import sys
 import threading
 import time
 
-LANE = os.environ.get('GGL_LANE', 'C:/dev/ggl-wt/u161-ux')
+# this worktree unless GGL_LANE says otherwise (a fixed other worktree here put its modules ahead of ours)
+LANE = os.environ.get('GGL_LANE') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for sub in ('', 'tests', 'orchestrator', 'eyepiece-pc'):
     p = os.path.join(LANE, sub) if sub else LANE
     if p not in sys.path:

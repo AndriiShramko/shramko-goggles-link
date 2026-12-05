@@ -28,6 +28,7 @@ import threading
 import time
 import traceback
 
+from gui import i18n
 from gui import jsapi as js
 
 try:            # gui/texts.py comes with lane u161-ux (train 1.6.1); this branch alone does not have it yet
@@ -46,12 +47,16 @@ START_WAIT_S = 15.0           # run_session waits this long for the launcher's o
 REQUEST_BUDGET_S = 2.7        # = deadman.EXIT_BUDGET_S - 0.3: the dead-man request is given as long as there
 REQUEST_TIMEOUT_S = 2.5       # = deadman.REQUEST_TIMEOUT_S: the one adb command
 
+PROBLEM_TEXT = 'The session stopped with a problem.'
+NOT_STARTED_TEXT = 'Nothing was started.'
 BUSY_TEXT = 'A session is already running. Stop it first.'
 STOPPING_BUSY_TEXT = 'The previous session is still stopping. Wait a moment and start again.'
 STARTING_TEXT = 'Starting...'
 STOPPING_TEXT = 'Stopping: the goggles go back to their own state...'
 STOPPED_TEXT = 'Stopped. The goggles are back to their own state.'
 NOTHING_RUNS = 'Nothing is running.'
+# review 28 R1-1: the answer's `text` is shown (translated); code decides on this code, never on the text
+NOTHING_RUNS_CODE = 'nothing_runs'
 STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their own state by themselves within '
                   'about 20 s; switch them off and on if the picture stays.')
 ENDED_TEXT = 'The session ended.'
@@ -143,6 +148,50 @@ BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (lea
     ('Stopped. Nothing more is sent to the goggles', 'receiver'),   # STOP_TEXT (the run ended)
     ('Stopped after ', 'receiver'),                      # SECONDS_STOP_TEXT
 )
+# Train 1.6.1 lane u161-i18n 1c: the sentences the window SHOWS, each with its key in gui/ui/i18n/en.json (test (b) checks
+# them). Only the shown fields go through shown(); log lines, step ids and the text the launcher matches stay English.
+_KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT: 'starting', STOPPING_TEXT: 'stopping',
+          STOPPED_TEXT: 'stopped', NOTHING_RUNS: 'nothing_runs', STOP_LATE_TEXT: 'stop_late', ENDED_TEXT: 'ended',
+          CLOSING_TEXT: 'closing', EXIT_WAIT_TEXT: 'exit_wait', WAITING_TEXT: 'waiting', PICTURE_TEXT: 'picture',
+          FIRST_START_HINT: 'first_start', STOP_HINT: 'stop_hint', STEP_HINT['looking']: 'looking_hint',
+          BRIDGE_WAIT_HINT: 'bridge_wait', BRIDGE_SENDING_TEXT: 'sending', BRIDGE_CHECK_HINT: 'check',
+          BRIDGE_STEP_TEXT['sending_check']: 'sending_check', PROBLEM_TEXT: 'problem',
+          NOT_STARTED_TEXT: 'nothing_started'}
+for _pre, _tbl in (('step.g3.', STEPS), ('step.br.', BRIDGE_STEPS)):
+    for _sid, _row in _tbl.items():
+        _KNOWN.setdefault(_row[3], _pre + _sid)
+_KNOWN = {_k: 'py.stream.' + _v for _k, _v in _KNOWN.items()}
+
+
+_LANG = [0.0, 'en']        # [when read, language]: the language is looked up at most twice a second (disk), not per text
+LANG_TTL_S = 0.5
+
+
+def _language():
+    now = time.monotonic()
+    if now - _LANG[0] > LANG_TTL_S or _LANG[0] == 0.0:
+        _LANG[1], _LANG[0] = i18n.current(), now
+    return _LANG[1]
+
+
+def shown(text):
+    """A fixed sentence of this file in the window's language; any other text (launcher lines, errors) comes back
+    unchanged. Called only where the text leaves for the page, never on what the code matches."""
+    key = _KNOWN.get(text) if isinstance(text, str) else None
+    if key:
+        return i18n.tr(key, text, lang=_language())
+    return texts.localize(text) if hasattr(texts, 'localize') else text
+
+
+def shown_pair(text):
+    """{'text': the shown sentence} plus 'text_en': the English, only when the two differ. The page keeps text_en for
+    the report prefill (the report payload stays English: review 28 R1-7)."""
+    out = {'text': shown(text)}
+    if isinstance(text, str) and out['text'] != text:
+        out['text_en'] = text
+    return out
+
+
 BRIDGE_READY = 'READY: the first frame was sent to the goggles'     # bridge_goggles2.READY_TEXT
 BRIDGE_SENT = re.compile(r'\[bridge\] sent (\d+(?:\.\d+)?) fps\b')  # Reporter.on_stats, logged every 6th stats row
 BRIDGE_PLAN = re.compile(r': picture at (\d+) fps, \d+ Mbps, (\w+) \+ (\w+)\.')   # the plan line before the run
@@ -246,11 +295,11 @@ class Events:
             self._gen += 1
             gen = self._gen
             self.step_id, self.since = step_id, round(time.monotonic(), 3)
-            payload = {'state': state, 'kind': self.kind, 'text': self._texts.get(step_id) or STATE_TEXT[state],
-                       'step': words,
+            payload = {'state': state, 'kind': self.kind, 'step': shown(words),
+                       **shown_pair(self._texts.get(step_id) or STATE_TEXT[state]),
                        'step_id': step_id, 'step_n': n, 'steps_total': total, 'since': self.since, 'now': self.since}
             if hint or step_id in self._hints:
-                payload['hint'] = hint or self._hints[step_id]
+                payload['hint'] = shown(hint or self._hints[step_id])
             if step_id in self._usual:
                 payload['usual_s'] = self._usual[step_id]
             self._emit('status', payload)
@@ -399,9 +448,9 @@ class Session(js.Session):
             return js.fail('refused', '--gui and --cli are not session options: nothing was started')
         with self._lock:
             if self._closing:
-                return js.fail('closing', CLOSING_TEXT)
+                return js.fail('closing', shown(CLOSING_TEXT))
             if self._thread is not None:
-                return js.fail('busy', STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT)
+                return js.fail('busy', shown(STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT))
             events = Events(self, kind)
             self.last_options = list(opts)
             th = threading.Thread(target=self._worker, args=(kind, opts, events), name='ggl-session', daemon=True)
@@ -416,14 +465,14 @@ class Session(js.Session):
             waited += 0.05
         if done.is_set() and not events.checked.is_set():
             code, text = self._end or (1, '')
-            return js.fail('refused', text or 'Nothing was started.')
+            return js.fail('refused', shown(text or NOT_STARTED_TEXT))
         return js.ok(kind=kind)
 
     def clean_stop(self, reason):
         with self._lock:
             th, kind = self._thread, self._kind
             if th is None:
-                return js.ok(clean=True, text=NOTHING_RUNS)
+                return js.ok(clean=True, code=NOTHING_RUNS_CODE, text=shown(NOTHING_RUNS))
             if self._stop_evt is not None:
                 evt, owner = self._stop_evt, False
             else:
@@ -432,8 +481,8 @@ class Session(js.Session):
                 self._stop_evt = evt
         if not owner:
             evt.wait(self._join_s + REQUEST_BUDGET_S + 5)
-            return evt.result or js.ok(clean=False, text=STOP_LATE_TEXT)
-        result = js.ok(clean=False, text=STOP_LATE_TEXT)
+            return evt.result or js.ok(clean=False, text=shown(STOP_LATE_TEXT))
+        result = js.ok(clean=False, text=shown(STOP_LATE_TEXT))
         try:
             result = self._stop(th, kind, reason)
         finally:
@@ -465,8 +514,8 @@ class Session(js.Session):
                 return told
             if not told:
                 told = True
-                self._emit('status', {'state': 'stopping', 'kind': kind, 'text': EXIT_WAIT_TEXT,
-                                      'step': EXIT_WAIT_TEXT})
+                self._emit('status', {'state': 'stopping', 'kind': kind, 'text': shown(EXIT_WAIT_TEXT),
+                                      'step': shown(EXIT_WAIT_TEXT)})
             th.join(slice_s)
 
     # -- internals ------------------------------------------------------------------------------------------
@@ -482,7 +531,7 @@ class Session(js.Session):
         if ev is not None:
             ev.status('request')                        # U4 stop step 1
         else:
-            self._emit('status', {'state': 'stopping', 'kind': kind, 'text': STOPPING_TEXT})
+            self._emit('status', {'state': 'stopping', 'kind': kind, 'text': shown(STOPPING_TEXT)})
         begin = getattr(self._core, 'begin_stop', None)
         if begin is not None:
             self._call(begin)                           # 0. no new round, no adb query after a lost connection
@@ -502,10 +551,10 @@ class Session(js.Session):
         if ev is not None:
             ev.close()                                  # nothing of this session follows its end (review 28 R1)
         extra = end_extra(ev, out)
-        self._emit('session_end', dict({'kind': kind, 'reason': str(reason), 'clean': clean, 'text': out}, **extra))
+        self._emit('session_end', dict({'kind': kind, 'reason': str(reason), 'clean': clean, **shown_pair(out)}, **extra))
         # 'ended' (not 'idle'): the result stays on Home until the next Start (home.IDLE_STATES; G8 A, lead 26)
-        self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, 'text': out}, **extra))
-        return js.ok(clean=clean, text=out)
+        self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, **shown_pair(out)}, **extra))
+        return js.ok(clean=clean, text=shown(out))
 
     def _worker(self, kind, options, events):
         code, text = 1, ''
@@ -536,10 +585,10 @@ class Session(js.Session):
             if events is not None:
                 events.close()           # its pending 5-s check never follows this end (review 28 R1)
             clean = not code
-            out = text or (ENDED_TEXT if clean else 'The session stopped with a problem.')
+            out = text or (ENDED_TEXT if clean else PROBLEM_TEXT)
             extra = end_extra(events, out)
-            self._emit('session_end', dict({'kind': kind, 'reason': 'ended', 'clean': clean, 'text': out}, **extra))
-            self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, 'text': out}, **extra))
+            self._emit('session_end', dict({'kind': kind, 'reason': 'ended', 'clean': clean, **shown_pair(out)}, **extra))
+            self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, **shown_pair(out)}, **extra))
 
 
 # -- the real core: the launcher in this process ------------------------------------------------------------

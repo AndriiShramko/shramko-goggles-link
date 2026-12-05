@@ -40,13 +40,13 @@
      else the snapshot bundled in this version). Links never navigate the window: each is a button that asks
      community.open(url), which opens only links of the data shown or the fixed GitHub links. Avatars are initials
      (no remote image). Shown in every state: nothing here depends on the goggles. -->
-<h1>Community</h1>
+<h1 data-i18n="community.community">Community</h1>
 
 <div class="card author">
   <img class="photo" src="community/andrii-shramko.webp" alt="Andrii Shramko" width="96" height="96">
   <div>
     <b id="c-aname">Andrii Shramko</b>
-    <div class="note" id="c-aabout">Author of Shramko Goggles Link and ShramkoGSFPV</div>
+    <div class="note" id="c-aabout" data-i18n="community.author_of_shramko_goggles_link_and">Author of Shramko Goggles Link and ShramkoGSFPV</div>
     <div class="bar">
       <button class="btn" type="button" id="c-author" data-link="author" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>GitHub</span></button>
     </div>
@@ -57,31 +57,31 @@
 <div class="msg" id="c-msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#error"/></svg><span></span></div>
 
 <div class="card">
-  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span>Honor board of the week</span></h3>
+  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span data-i18n="community.honor_board_of_the_week">Honor board of the week</span></h3>
   <ol class="rows" id="c-board"></ol>
-  <div class="note" id="c-board-empty" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Nobody yet this week: be the first.</span></div>
+  <div class="note" id="c-board-empty" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="community.nobody_yet_this_week_be_the">Nobody yet this week: be the first.</span></div>
 </div>
 
 <div class="card">
-  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span>Everyone who helped</span></h3>
+  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="community.everyone_who_helped">Everyone who helped</span></h3>
   <ul class="rows" id="c-all"></ul>
-  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Steps by your own count: 1 Supporter, 3 Contributor, 10 Core. Nobody is ranked.</span></div>
+  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="community.steps_by_your_own_count_1">Steps by your own count: 1 Supporter, 3 Contributor, 10 Core. Nobody is ranked.</span></div>
 </div>
 
 <div class="card">
-  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg><span>Join us &mdash; no programming needed</span></h3>
+  <h3><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg><span data-i18n="community.join_us_no_programming_needed">Join us &mdash; no programming needed</span></h3>
   <ul class="rows" id="c-join"></ul>
-  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span>Anything that helps puts you on the board.</span></div>
-  <p class="share" id="c-share">Like it? Tell your friends who fly with DJI goggles.</p>
+  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span data-i18n="community.anything_that_helps_puts_you_on">Anything that helps puts you on the board.</span></div>
+  <p class="share" id="c-share" data-i18n="community.like_it_tell_your_friends_who">Like it? Tell your friends who fly with DJI goggles.</p>
   <div class="bar">
-    <button class="btn" type="button" id="c-contrib" data-link="contributing" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>How to contribute</span></button>
-    <button class="btn" type="button" id="c-good" data-link="good_first" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Good first issues</span></button>
-    <button class="btn" type="button" id="c-disc" data-link="discussions" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Discussions</span></button>
+    <button class="btn" type="button" id="c-contrib" data-link="contributing" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.how_to_contribute">How to contribute</span></button>
+    <button class="btn" type="button" id="c-good" data-link="good_first" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.good_first_issues">Good first issues</span></button>
+    <button class="btn" type="button" id="c-disc" data-link="discussions" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.discussions">Discussions</span></button>
   </div>
   <div class="note" id="c-src"></div>
-  <p class="forgot" id="c-forgot">Did I forget someone? I&#39;m sorry in advance &mdash; please tell me and I&#39;ll add you.
-  <button type="button" id="c-author-li" data-link="author_linkedin" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Write to Andrii on LinkedIn</span></button>
-  <button type="button" id="c-disc2" data-link="discussions" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>GitHub Discussions</span></button></p>
+  <p class="forgot" id="c-forgot"><span data-i18n="community.did_i_forget_someone_i_m">Did I forget someone? I&#39;m sorry in advance &mdash; please tell me and I&#39;ll add you.</span>
+  <button type="button" id="c-author-li" data-link="author_linkedin" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.write_to_andrii_on_linkedin">Write to Andrii on LinkedIn</span></button>
+  <button type="button" id="c-disc2" data-link="discussions" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.github_discussions">GitHub Discussions</span></button></p>
 </div>
 <span id="c-icon" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg></span>
 <script>
@@ -90,12 +90,12 @@
   const $ = id => document.getElementById(id);
   // every icon this script sets (tests check the names against icons.svg)
   const IC = {no: 'error', link: 'external', report: 'report', people: 'people'};
-  const KIND = {code: ['Code', 'settings'], goggles_test: ['Tested on goggles', 'goggles'],
-                translation: ['Translation', 'refresh'], bug_report: ['Bug report with logs', 'logs'],
-                review: ['Review or video', 'video360'],
-                idea: ['Idea', 'auto'], help: ['Helped people', 'help']};
-  const SRC = {published: '', cache: 'Shown from the last download.',
-               snapshot: 'Shown from the list in this version.', none: 'The list could not be loaded.'};
+  const KIND = {code: [ggl.t('community.code'), 'settings'], goggles_test: [ggl.t('community.tested_on_goggles'), 'goggles'],
+                translation: [ggl.t('community.translation'), 'refresh'], bug_report: [ggl.t('community.bug_report_with_logs'), 'logs'],
+                review: [ggl.t('community.review_or_video'), 'video360'],
+                idea: [ggl.t('community.idea'), 'auto'], help: [ggl.t('community.helped_people'), 'help']};
+  const SRC = {published: '', cache: ggl.t('community.shown_from_the_last_download'),
+               snapshot: ggl.t('community.shown_from_the_list_in_this'), none: ggl.t('community.the_list_could_not_be_loaded')};
   let links = {}, loading = false, loaded = false;
 
   function say(text){ const m = $('c-msg'); m.hidden = !text; m.classList.toggle('bad', !!text); m.lastElementChild.textContent = text || ''; }
@@ -107,8 +107,8 @@
   function open(btn, url){
     say('');
     ggl.ready.then(api => ggl.act(btn, () => api.community.open(url)))
-      .then(r => { if (r && r.ok === false) say((r.error && r.error.text) || 'Could not open the link.'); },
-            e => say('Could not open the link: ' + (e && e.message || e)));
+      .then(r => { if (r && r.ok === false) say((r.error && r.error.text) || ggl.t('community.could_not_open_the_link')); },
+            e => say(ggl.t('community.could_not_open_the_link_error', {error: e && e.message || e})));
   }
   function linkBtn(url, label, iconOnly){
     const b = el('button', 'btn' + (iconOnly ? ' icon' : '')); b.type = 'button';
@@ -144,7 +144,7 @@
         const row = el('div', 'item'); row.appendChild(badge(e.kind));
         row.appendChild(el('span', 'what', e.what));
         if (e.date !== p.date) row.appendChild(el('span', 'date', e.date));
-        if (e.link) row.appendChild(linkBtn(e.link, 'Open: ' + e.what, true));
+        if (e.link) row.appendChild(linkBtn(e.link, ggl.t('community.open_what', {what: e.what}), true));
         body.appendChild(row);
       });
       li.appendChild(body); board.appendChild(li);
@@ -158,7 +158,7 @@
       if (p.step) body.appendChild(el('span', 'step', p.step));
       const row = el('div'); (p.badges || []).forEach(b => row.appendChild(badge(b.kind, b.n))); body.appendChild(row);
       li.appendChild(body);
-      if (p.url) li.appendChild(linkBtn(p.url, 'Open ' + p.name + ' on GitHub', true));
+      if (p.url) li.appendChild(linkBtn(p.url, ggl.t('community.open_on_github', {name: p.name}), true));
       all.appendChild(li);
     });
 
@@ -168,11 +168,11 @@
       body.appendChild(el('div', 'what', j.how)); li.appendChild(body);
       if (j.screen === 'report') {
         const b = el('button', 'btn'); b.type = 'button'; b.dataset.nav = 'report';
-        b.appendChild(icon(IC.report)); b.appendChild(el('span', null, 'Report a problem')); li.appendChild(b);
+        b.appendChild(icon(IC.report)); b.appendChild(el('span', null, ggl.t('community.report_a_problem'))); li.appendChild(b);
       } else if (j.screen === 'build') {       // u161-ux S2 item 9.4: the Build it with us panel
         const b = el('button', 'btn'); b.type = 'button'; b.dataset.build = '';
-        b.appendChild(icon(IC.people)); b.appendChild(el('span', null, 'Build it with us')); li.appendChild(b);
-      } else if (j.link) li.appendChild(linkBtn(j.link, 'Open'));
+        b.appendChild(icon(IC.people)); b.appendChild(el('span', null, ggl.t('community.build_it_with_us'))); li.appendChild(b);
+      } else if (j.link) li.appendChild(linkBtn(j.link, ggl.t('community.open')));
       join.appendChild(li);
     });
     $('c-src').textContent = (SRC[r.source] || '') + (r.generated ? ' Updated ' + r.generated + '.' : '');
@@ -184,10 +184,10 @@
     if (loading || loaded) return;
     loading = true; say('');
     const prog = ggl.progress($('c-prog'));
-    const t = setTimeout(() => prog.show({text: 'Loading the community board'}), 500);
+    const t = setTimeout(() => prog.show({text: ggl.t('community.loading_the_community_board')}), 500);
     ggl.ready.then(api => api.community.feed())
-      .then(r => { if (r && r.ok) { render(r); loaded = true; } else say((r && r.error && r.error.text) || 'Could not load the board.'); },
-            e => say('Could not load the board: ' + (e && e.message || e)))
+      .then(r => { if (r && r.ok) { render(r); loaded = true; } else say((r && r.error && r.error.text) || ggl.t('community.could_not_load_the_board')); },
+            e => say(ggl.t('community.could_not_load_the_board_error', {error: e && e.message || e})))
       .finally(() => { clearTimeout(t); prog.hide(); loading = false; });
   }
   document.querySelectorAll('#scr-community [data-link]').forEach(b => b.addEventListener('click', () => {

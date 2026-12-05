@@ -21,6 +21,7 @@ import urllib.parse
 import webbrowser
 
 from gui import jsapi as js
+from gui.i18n import tr
 
 COUNT_HOST = 'drony-bydgoszcz.flyreelstudio.eu'
 COUNT_TIMEOUT_S = 3.0
@@ -410,51 +411,52 @@ class GogglesApi(js.GogglesApi):
             if state == 'picture':
                 opened = self._open_flat(url)
                 if opened is False:
-                    return js.fail('no_browser', 'Could not open the browser. Open %s in Chrome or Edge.' % url)
-                return js.ok(kind='flat', url=url, note=FLAT_TEXT, opened=True)
+                    return js.fail('no_browser', tr('py.goggles.no_browser', 'Could not open the browser. Open {url} in Chrome or Edge.', url=url))
+                return js.ok(kind='flat', url=url, note=tr('py.goggles.flat', FLAT_TEXT), opened=True)
             if state in ('starting', 'waiting') and st.get('kind') == 'bridge':
                 self._open_when_picture(url, st)
-                return js.ok(kind='flat', url=url, note=FLAT_TEXT, opened=False)
-            return js.fail('busy', 'A session is already running. Stop it first.')
+                return js.ok(kind='flat', url=url, note=tr('py.goggles.flat', FLAT_TEXT), opened=False)
+            return js.fail('busy', tr('py.goggles.busy', 'A session is already running. Stop it first.'))
         if row['risk']:
-            return dict(js.fail('bridge', RISK_FIRST_TEXT), screen='goggles')
+            return dict(js.fail('bridge', tr('py.goggles.risk_first', RISK_FIRST_TEXT)), screen='goggles')
         res = self.start_bridge(False)
         if not (isinstance(res, dict) and res.get('ok')):
             return res
         self._open_when_picture(url, self._status())
-        return js.ok(kind='flat', url=url, note=FLAT_TEXT, opened=False)
+        return js.ok(kind='flat', url=url, note=tr('py.goggles.flat', FLAT_TEXT), opened=False)
 
     def _switch_to_360(self, was_busy, st):
         """S1 item 2, Goggles 3: a running picture (or 360) session ends through the one stop path (clean_stop, as
         the Stop button), then the 360 session starts. Never a kill: a stop that did not end clean starts nothing.
         `was_busy`/`st` are read at the click, before the USB list (m4): a session that was busy then and ended
         without this switch stopping it (the person's Stop came first: clean_stop answers NOTHING_RUNS) starts
-        nothing and the answer is STOPPED_TEXT. None = go on with the start; a dict = the answer to return."""
+        nothing and the answer is STOPPED_TEXT. None = go on with the start; a dict = the answer to return.
+        Review 28 R1-1: decided by clean_stop's `code`, never by its `text` (shown in the window's language)."""
         if not was_busy:
             return None
-        from gui.stream import NOTHING_RUNS
+        from gui.stream import NOTHING_RUNS_CODE
         if st.get('state') in ('starting', 'waiting', 'picture') and st.get('kind') in SWITCH_KINDS:
             # R2-1: the person's Stop may have begun during the USB read: then it is their stop, not this switch's,
             # and nothing starts after it
             if self._status().get('state') not in ('starting', 'waiting', 'picture'):
                 _log('360 click after a Stop: ' + STOPPED_TEXT)
-                return js.ok(kind=None, stopped=True, note=STOPPED_TEXT)
+                return js.ok(kind=None, stopped=True, note=tr('py.goggles.stopped', STOPPED_TEXT))
             res = self._session.clean_stop(SWITCH_REASON)
             if not (isinstance(res, dict) and res.get('ok') and res.get('clean')):
-                return js.fail('busy', SWITCH_LATE_TEXT)
-            if res.get('text') != NOTHING_RUNS:
+                return js.fail('busy', tr('py.goggles.switch_late', SWITCH_LATE_TEXT))
+            if res.get('code') != NOTHING_RUNS_CODE:
                 return None           # this switch stopped it: the 360 session starts
         elif self._session.busy():
             return None               # run_session answers 'busy' as before (a stop, uninstall, report...)
         _log('360 click after a Stop: ' + STOPPED_TEXT)
-        return js.ok(kind=None, stopped=True, note=STOPPED_TEXT)
+        return js.ok(kind=None, stopped=True, note=tr('py.goggles.stopped', STOPPED_TEXT))
 
     # -- the contract --------------------------------------------------------------------------------------
     def devices(self):
         try:
             rows = self._rows()
         except Exception as e:  # noqa: BLE001
-            return js.fail('failed', 'The USB list could not be read: %s' % e)
+            return js.fail('failed', tr('py.goggles.usb_failed', 'The USB list could not be read: {error}', error=e))
         notes = {}
         try:
             import bridge_goggles2 as bridge
@@ -471,7 +473,7 @@ class GogglesApi(js.GogglesApi):
     def select(self, bus_name):
         # review 28 A3: the table the window shows locked is locked here too while a session runs
         if self._session.busy():
-            return js.fail('busy', SELECT_BUSY_TEXT)
+            return js.fail('busy', tr('py.goggles.select_busy', SELECT_BUSY_TEXT))
         if bus_name in (None, ''):
             self._selected = None
             return js.ok(bus_name=None)
@@ -479,9 +481,9 @@ class GogglesApi(js.GogglesApi):
         try:
             names = [r['bus_name'] for r in device_rows(self._devices())]
         except Exception as e:  # noqa: BLE001
-            return js.fail('failed', 'The USB list could not be read: %s' % e)
+            return js.fail('failed', tr('py.goggles.usb_failed', 'The USB list could not be read: {error}', error=e))
         if name not in names:
-            return js.fail('unknown', 'No DJI device named %r is on USB now.' % name)
+            return js.fail('unknown', tr('py.goggles.unknown_device', 'No DJI device named {name} is on USB now.', name=repr(name)))
         self._selected = name
         return js.ok(bus_name=name)
 
@@ -501,7 +503,7 @@ class GogglesApi(js.GogglesApi):
         if row is not None:
             return self._watch_flat(flat, row, was_busy, st)
         if self._ambiguous_with_bridge(_rows):
-            return js.fail('choose', CHOOSE_360_TEXT)   # review 27 round 2: never the 360 session on a guess
+            return js.fail('choose', tr('py.goggles.choose_360', CHOOSE_360_TEXT))   # review 27 round 2: never the 360 session on a guess
         # review 28 A3: the switch restarts on the goggles of the session it stops, never on a newer table choice
         running = goggles_option(getattr(self._session, 'last_options', None)) if was_busy else ''
         late = self._switch_to_360(was_busy, st)
@@ -516,7 +518,7 @@ class GogglesApi(js.GogglesApi):
     def play360(self, path):
         p = str(path or '').strip().strip('"').strip()
         if not p:
-            return js.fail('invalid', 'Choose a 360 video file first. Nothing was started.')
+            return js.fail('invalid', tr('py.goggles.choose_file', 'Choose a 360 video file first. Nothing was started.'))
         # M2 (review 27): the own video is the Goggles 3 360 session (head tracking). On goggles without it (the
         # chosen or only bridge row, or a running bridge stream) a refusal, logged: a 360 file played flat in a
         # browser shows the stretched whole sphere, while the person's own player on the streamed screen plays it.
@@ -524,14 +526,14 @@ class GogglesApi(js.GogglesApi):
         rows, row = self._bridge_row()
         if busy_bridge or row is not None:
             _log(PLAY360_FLAT_TEXT)
-            return js.fail('no_head_tracking', PLAY360_FLAT_TEXT)
+            return js.fail('no_head_tracking', tr('py.goggles.play360_flat', PLAY360_FLAT_TEXT))
         if self._ambiguous_with_bridge(rows):
-            return js.fail('choose', CHOOSE_360_TEXT)
+            return js.fail('choose', tr('py.goggles.choose_360', CHOOSE_360_TEXT))
         return self._session.run_session('play360', self._with_goggles(['--play360=' + p]))
 
     def pose(self):
         if not self._session.busy():
-            return js.fail('no_pose', NO_POSE_TEXT)
+            return js.fail('no_pose', tr('py.goggles.no_pose', NO_POSE_TEXT))
         p = None
         try:
             p = self._live_pose()
@@ -540,14 +542,14 @@ class GogglesApi(js.GogglesApi):
         if p is None and self._bus is not None:
             p = (getattr(self._bus, 'last', None) or {}).get('pose')
         if not p:
-            return js.fail('no_pose', NO_POSE_TEXT)
+            return js.fail('no_pose', tr('py.goggles.no_pose', NO_POSE_TEXT))
         try:
             age = p.get('age_ms')
             return js.ok(yaw=round(float(p['yaw']), 1), pitch=round(float(p['pitch']), 1),
                          roll=round(float(p.get('roll') or 0.0), 1),
                          age_ms=None if age is None else round(float(age), 1))
         except (KeyError, TypeError, ValueError):
-            return js.fail('no_pose', NO_POSE_TEXT)
+            return js.fail('no_pose', tr('py.goggles.no_pose', NO_POSE_TEXT))
 
     def start_bridge(self, risk_ack):
         import device_profiles as dp
@@ -558,13 +560,13 @@ class GogglesApi(js.GogglesApi):
             cands = [r for r in rows if r['path'] == 'bridge' and r['bus_name']]
             row = cands[0] if len(cands) == 1 else None      # the one the start below would take
         if risk_ack is not True and (row is None or row['risk']):
-            return js.fail('risk_not_accepted', RISK_TEXT)
+            return js.fail('risk_not_accepted', tr('py.goggles.risk', RISK_TEXT))
         target = self._selected
         if not target:
             if len(rows) > 1:
                 cands = [r['bus_name'] for r in rows if r['path'] == 'bridge' and r['bus_name']]
                 if len(cands) != 1:
-                    return js.fail('choose', CHOOSE_TEXT)
+                    return js.fail('choose', tr('py.goggles.choose', CHOOSE_TEXT))
                 target = cands[0]
         # contract C1 (M1, review 27): the consent only from this ticked start on a Goggles 2 row or goggles the USB
         # list cannot name; Home, the Simulator tab and the 360 flat start (start_bridge(False)) never add it
@@ -574,5 +576,5 @@ class GogglesApi(js.GogglesApi):
 
     def n3_report(self, risk_ack):
         if risk_ack is not True:
-            return js.fail('risk_not_accepted', RISK_TEXT)
+            return js.fail('risk_not_accepted', tr('py.goggles.risk', RISK_TEXT))
         return self._session.run_session('n3_report', [_launcher().N3_REPORT_FLAG])

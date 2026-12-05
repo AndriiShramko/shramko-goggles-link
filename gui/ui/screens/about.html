@@ -14,16 +14,16 @@
   #scr-about .btn:hover{border-color:var(--accent)}
 </style>
 <!-- About (lane A, minimal): home.about() = notices.ABOUT and the contributors, shown as plain text. -->
-<h1>About</h1>
+<h1 data-i18n="about.about">About</h1>
 <div class="card">
   <div class="top">
     <img id="ab-logo" src="shramko-goggles-link.png" alt="" width="48" height="48">
-    <div><b>Shramko Goggles Link</b><span class="muted" id="ab-team">by Shramko Team: Andrii Shramko and the community</span><span class="muted" id="ab-ver"></span></div>
+    <div><b>Shramko Goggles Link</b><span class="muted" id="ab-team" data-i18n="about.by_shramko_team_andrii_shramko_and">by Shramko Team: Andrii Shramko and the community</span><span class="muted" id="ab-ver"></span></div>
   </div>
   <div class="upd" id="ab-update" hidden>
     <svg class="i good" id="ab-update-ok" aria-hidden="true"><use href="icons.svg#check"/></svg><svg class="i good" id="ab-update-new" aria-hidden="true" hidden><use href="icons.svg#refresh"/></svg><svg class="i bad" id="ab-update-safety" aria-hidden="true" hidden><use href="icons.svg#error"/></svg>
     <span id="ab-update-text"></span>
-    <button class="btn" id="ab-update-get" type="button" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Download</span></button>
+    <button class="btn" id="ab-update-get" type="button" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="about.download">Download</span></button>
   </div>
   <div id="ab-progress" hidden></div>
   <p class="text" id="ab-text"></p>
@@ -49,7 +49,7 @@
   ggl.ready.then(api => {
     $('ab-update-get').addEventListener('click', e => {
       ggl.act(e.currentTarget, () => api.update.open('about')).then(r => {
-        if (r && !r.ok) $('ab-update-text').textContent = (r.error && r.error.text) || 'Could not open the download page.';
+        if (r && !r.ok) $('ab-update-text').textContent = (r.error && r.error.text) || ggl.t('about.could_not_open_the_download_page');
       }, () => {});
     });
     ggl.on('screen', id => {
@@ -58,13 +58,13 @@
       if (loaded) return;
       loaded = true;
       const pr = ggl.progress($('ab-progress'));
-      const slow = setTimeout(() => pr.show({text: 'Loading'}), 500);
+      const slow = setTimeout(() => pr.show({text: ggl.t('about.loading')}), 500);
       Promise.resolve(api.home.about()).then(r => {
         if (!r || !r.ok) { $('ab-text').textContent = (r && r.error && r.error.text) || ''; return; }
-        $('ab-ver').textContent = r.version ? 'Version ' + r.version : '';
+        $('ab-ver').textContent = r.version ? ggl.t('about.version', {version: r.version}) : '';
         $('ab-text').textContent = r.text || '';
         const people = Array.isArray(r.contributors) ? r.contributors.filter(Boolean) : [];
-        $('ab-people').textContent = people.length ? 'Contributors: ' + people.join(', ') : '';
+        $('ab-people').textContent = people.length ? ggl.t('about.contributors', {names: people.join(', ')}) : '';
         $('ab-people').hidden = !people.length;
       }, () => { loaded = false; }).finally(() => { clearTimeout(slow); pr.hide(); });
     }, true);

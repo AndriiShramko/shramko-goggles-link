@@ -35,73 +35,73 @@
 <div class="card upd" id="home-update" data-when="checking nogoggles ready ended error" hidden>
   <div class="row">
     <div class="line"><svg class="i lg good" id="home-update-new" aria-hidden="true"><use href="icons.svg#refresh"/></svg><svg class="i lg bad" id="home-update-safety" aria-hidden="true" hidden><use href="icons.svg#error"/></svg><span id="home-update-text"></span></div>
-    <button class="btn" id="home-update-get" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>Download</span></button>
+    <button class="btn" id="home-update-get" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="home.download">Download</span></button>
   </div>
 </div>
 
 <!-- Home (lane A). One block per window state (plan section 13 U3): body[data-state] + data-when show only the
      block that is usable now. The progress block is filled by the shell from the 'status' event (U4). -->
 <div class="card" data-when="checking">
-  <div class="line"><span class="spin lg"></span><b>Looking for the goggles...</b></div>
+  <div class="line"><span class="spin lg"></span><b data-i18n="home.looking_for_the_goggles">Looking for the goggles...</b></div>
 </div>
 
 <div class="card" data-when="nogoggles">
-  <div class="line"><svg class="i lg warn" aria-hidden="true"><use href="icons.svg#usb"/></svg><b>Plug the DJI Goggles 3 into this PC and turn them on.</b></div>
-  <div class="muted"><span class="spin"></span><span>Looking for them...</span></div>
+  <div class="line"><svg class="i lg warn" aria-hidden="true"><use href="icons.svg#usb"/></svg><b data-i18n="home.plug_the_dji_goggles_3_into">Plug the DJI Goggles 3 into this PC and turn them on.</b></div>
+  <div class="muted"><span class="spin"></span><span data-i18n="home.looking_for_them">Looking for them...</span></div>
 </div>
 
 <div class="card" data-when="ready">
-  <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-device">Ready.</b></div>
+  <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-device" data-i18n="home.ready">Ready.</b></div>
   <!-- U5: a Goggles 2 / Integra (status path 'bridge') gets what to do on the goggles and the way to the Goggles
        screen (its Start is there, behind the risk box); Home's own Start is hidden for it. -->
   <div class="muted" id="home-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-hint-text"></span></div>
-  <button class="go big" id="home-start" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start</span></button>
-  <button class="go big" id="home-goggles" type="button" data-nav="goggles" hidden><svg class="i lg" aria-hidden="true"><use href="icons.svg#goggles"/></svg><span>Open the Goggles screen</span></button>
+  <button class="go big" id="home-start" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="home.start">Start</span></button>
+  <button class="go big" id="home-goggles" type="button" data-nav="goggles" hidden><svg class="i lg" aria-hidden="true"><use href="icons.svg#goggles"/></svg><span data-i18n="home.open_the_goggles_screen">Open the Goggles screen</span></button>
 </div>
 
 <div class="card" data-when="starting waiting stopping">
   <div data-progress="status"></div>
   <div class="acts" data-when="starting waiting">
-    <button class="btn" id="home-cancel" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg><span>Cancel</span></button>
+    <button class="btn" id="home-cancel" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg><span data-i18n="home.cancel">Cancel</span></button>
   </div>
 </div>
 
 <div class="card" data-when="picture">
   <div class="row">
-    <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-pic-title">Showing your screen</b></div>
-    <button class="go stop" id="home-stop" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#stop"/></svg><span>Stop</span></button>
+    <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-pic-title" data-i18n="home.showing_your_screen">Showing your screen</b></div>
+    <button class="go stop" id="home-stop" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#stop"/></svg><span data-i18n="home.stop">Stop</span></button>
   </div>
-  <div class="muted" id="home-pic-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>If the goggles still show the Virtual Flight screen, press Stop and Start again.</span></div>
+  <div class="muted" id="home-pic-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="home.if_the_goggles_still_show_the">If the goggles still show the Virtual Flight screen, press Stop and Start again.</span></div>
   <div class="stats">
-    <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg>fps</div></div>
-    <div class="stat"><div class="v" id="hs-lat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg>latency p95</div></div>
-    <div class="stat"><div class="v" id="hs-dropped">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#dropped"/></svg>dropped</div></div>
+    <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg><span data-i18n="home.fps">fps</span></div></div>
+    <div class="stat"><div class="v" id="hs-lat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg><span data-i18n="home.latency_p95">latency p95</span></div></div>
+    <div class="stat"><div class="v" id="hs-dropped">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#dropped"/></svg><span data-i18n="home.dropped">dropped</span></div></div>
   </div>
   <details>
-    <summary><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Details</span></summary>
+    <summary><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="home.details">Details</span></summary>
     <div class="muted" id="home-pic-line"></div>
     <div class="stats">
-      <div class="stat"><div class="v" id="hs-shown">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg>frames shown</div></div>
-      <div class="stat"><div class="v" id="hs-dec">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg>decode</div></div>
-      <div class="stat" id="ht-temp" hidden><div class="v" id="hs-temp">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#temp"/></svg>goggles temp</div></div>
-      <div class="stat" id="ht-bat" hidden><div class="v" id="hs-bat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#battery"/></svg>battery</div></div>
+      <div class="stat"><div class="v" id="hs-shown">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg><span data-i18n="home.frames_shown">frames shown</span></div></div>
+      <div class="stat"><div class="v" id="hs-dec">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg><span data-i18n="home.decode">decode</span></div></div>
+      <div class="stat" id="ht-temp" hidden><div class="v" id="hs-temp">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#temp"/></svg><span data-i18n="home.goggles_temp">goggles temp</span></div></div>
+      <div class="stat" id="ht-bat" hidden><div class="v" id="hs-bat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#battery"/></svg><span data-i18n="home.battery">battery</span></div></div>
     </div>
   </details>
 </div>
 
 <div class="card" data-when="ended">
-  <div class="line"><svg class="i lg good" id="home-end-ok" aria-hidden="true"><use href="icons.svg#check"/></svg><svg class="i lg warn" id="home-end-warn" aria-hidden="true" hidden><use href="icons.svg#warn"/></svg><b id="home-end-text">Stopped.</b></div>
+  <div class="line"><svg class="i lg good" id="home-end-ok" aria-hidden="true"><use href="icons.svg#check"/></svg><svg class="i lg warn" id="home-end-warn" aria-hidden="true" hidden><use href="icons.svg#warn"/></svg><b id="home-end-text" data-i18n="home.stopped">Stopped.</b></div>
   <div class="acts">
-    <button class="go" id="home-again" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start again</span></button>
-    <button class="btn" id="home-end-report" type="button" data-nav="report" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>See the report</span></button>
+    <button class="go" id="home-again" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="home.start_again">Start again</span></button>
+    <button class="btn" id="home-end-report" type="button" data-nav="report" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span data-i18n="home.see_the_report">See the report</span></button>
   </div>
 </div>
 
 <div class="card" data-when="error">
-  <div class="line"><svg class="i lg bad" aria-hidden="true"><use href="icons.svg#error"/></svg><b id="home-err-text">Something went wrong.</b></div>
+  <div class="line"><svg class="i lg bad" aria-hidden="true"><use href="icons.svg#error"/></svg><b id="home-err-text" data-i18n="home.something_went_wrong">Something went wrong.</b></div>
   <div class="acts">
-    <button class="btn" id="home-err-report" type="button" data-nav="report"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>See the report</span></button>
-    <button class="btn" id="home-retry" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Start again</span></button>
+    <button class="btn" id="home-err-report" type="button" data-nav="report"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span data-i18n="home.see_the_report">See the report</span></button>
+    <button class="btn" id="home-retry" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="home.start_again">Start again</span></button>
   </div>
 </div>
 
@@ -143,7 +143,7 @@
     const s = ev.state, p = ev.status || {};
     if (s === 'ready') {
       const d = Array.isArray(p.devices) && p.devices[0];
-      $('home-device').textContent = p.device || p.model || (d && (d.model || d.bus_name)) || p.text || 'Ready.';
+      $('home-device').textContent = p.device || p.model || (d && (d.model || d.bus_name)) || p.text || ggl.t('home.ready');
       // U5: a Goggles 2 (risk box) gets the instruction and the Goggles screen, no Start here. S1 (u161-ux): an
       // Integra (risk false) starts here; Virtual Flight is a short "before Start" line, not a refusal.
       const bridge = p.path === 'bridge', boxed = bridge && p.risk !== false;
@@ -153,17 +153,17 @@
       $('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;
     }
     if (s === 'starting') { end = null; say(''); clearNumbers(); }
-    if (s === 'picture') $('home-pic-title').textContent = p.text || 'Showing your screen';
+    if (s === 'picture') $('home-pic-title').textContent = p.text || ggl.t('home.showing_your_screen');
     // item 4: on the Integra / Goggles 2 picture, until the goggles themselves say they show it (F1 workaround)
     if (s === 'picture') $('home-pic-hint').hidden = p.kind !== 'bridge';
     if (s === 'stopping' || s === 'ended' || s === 'error') clearNumbers();
     const unclean = !!(end && end.clean === false);
     if (s === 'ended') {
       // one sentence: a clean end says the status text once; an unclean one says what went wrong
-      $('home-end-text').textContent = (unclean ? (end.text || p.text) : (p.text || (end && end.text))) || 'Stopped.';
+      $('home-end-text').textContent = (unclean ? (end.text || p.text) : (p.text || (end && end.text))) || ggl.t('home.stopped');
       $('home-end-ok').hidden = unclean; $('home-end-warn').hidden = !unclean; $('home-end-report').hidden = !unclean;
     }
-    if (s === 'error') $('home-err-text').textContent = p.text || (end && end.text) || 'Something went wrong.';
+    if (s === 'error') $('home-err-text').textContent = p.text || (end && end.text) || ggl.t('home.something_went_wrong');
   }
   ggl.on('state', showState, true);
   ggl.on('stats', showStats, true);
@@ -183,11 +183,11 @@
     // device chosen in the Goggles table, the Quality preset, a Goggles 2 goes to the Goggles screen).
     function start(btn){
       say('');
-      ggl.start(btn).then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not start.'); },
-                          e => say('Could not start: ' + (e && e.message || e)));
+      ggl.start(btn).then(r => { if (r && !r.ok) say((r.error && r.error.text) || ggl.t('home.could_not_start')); },
+                          e => say(ggl.t('home.could_not_start_error', {error: e && e.message || e})));
     }
     function stop(btn){
-      ggl.stop(btn).then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not stop.'); }, () => {});
+      ggl.stop(btn).then(r => { if (r && !r.ok) say((r.error && r.error.text) || ggl.t('home.could_not_stop')); }, () => {});
     }
     $('home-start').addEventListener('click', e => start(e.currentTarget));
     $('home-again').addEventListener('click', e => start(e.currentTarget));
@@ -215,8 +215,8 @@
     $('home-update-get').addEventListener('click', e => {
       say('');
       ggl.act(e.currentTarget, () => api.update.open('banner'))
-        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not open the download page.'); },
-              () => say('Could not open the download page.'));
+        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || ggl.t('home.could_not_open_the_download_page')); },
+              () => say(ggl.t('home.could_not_open_the_download_page')));
     });
   });
 })();
