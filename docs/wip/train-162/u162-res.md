@@ -33,7 +33,7 @@ R3 of `00-plan.md`: Start/Stop and window close on the 4K monitor, CPU per pictu
 test harness that holds `DisplayHold` without goggles, then the next start restores (never kill a run with goggles).
 
 ## Status
-- [ ] A sender + launcher, tests, NEG
+- [x] A sender + launcher, tests (tests/test_u162_match_display.py, 13 pass), NEG OK. Bridge: primary monitor held in bridge_path (bridge capture output not verified = primary). Note: old tests t3a_B_adversary_r2 and t3a_review_b_adversary_r1 pin C:/dev/ggl-wt/t3-a-fixb and pollute later tests in one pytest process (not mine).
 - [ ] B window line + toggle, i18n, tests, NEG
 
 ## Cost notes
