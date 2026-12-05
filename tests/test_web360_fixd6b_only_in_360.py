@@ -8,13 +8,13 @@ does for the sender. No goggles, no adb, no window."""
 import ast
 import os
 import re
-import subprocess
 import sys
 import threading
 import time
 import types
 
 import pytest
+from released_source import released_source
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (os.path.join(ROOT, 'orchestrator'), os.path.join(ROOT, 'eyepiece-pc')):
@@ -31,7 +31,7 @@ class Parked(BaseException):
 
 @pytest.fixture(scope='module')
 def dm140():
-    text = subprocess.check_output(['git', '-C', ROOT, 'show', 'v1.4.0:orchestrator/deadman.py'])
+    text = released_source('v1.4.0', 'orchestrator/deadman.py')
     mod = types.ModuleType('deadman140_released')
     mod.__file__ = os.path.join(ROOT, 'orchestrator', 'deadman140_released.py')
     exec(compile(text, mod.__file__, 'exec'), mod.__dict__)
