@@ -303,4 +303,6 @@ def test_the_progress_component_answers_a_click_at_once_and_counts_seconds():
     # every action button of lane A's screens goes through ggl.act
     for path in LANE_A[1:]:
         s = scripts(path)
-        assert s.count('ggl.act(') >= s.count("api.home.") - s.count('api.home.about()'), path.name
+        # data reads on load are not buttons: about(), and u161-quality's quality_plan (the Quality screen's numbers)
+        assert s.count('ggl.act(') >= (s.count("api.home.") - s.count('api.home.about()')
+                                       - s.count('api.home.quality_plan(')), path.name

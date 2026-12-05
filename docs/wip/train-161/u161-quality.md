@@ -41,7 +41,7 @@ their tests. `gui/jsapi.py` contract: add the new method/event and say so in Sta
 Senders (`orchestrator/**`) only if §4 requires a range check there.
 
 ## Status
-- [ ] B1  - [ ] B1 review + adversary  - [ ] B2  - [ ] B2 review + adversary  - [ ] live window check
+- [x] B1  - [ ] B1 review + adversary  - [ ] B2  - [ ] B2 review + adversary  - [ ] live window check
 
 B1 progress (worker 1 stopped at a clean point, ~45 replies):
 - [x] item 3: `gui/home.py` `BRIDGE_CHIPS` = latency (100 fps, 32), fps/Smooth (100, 24), quality/Sharpest (60, 24);
@@ -79,9 +79,22 @@ B1 progress (worker 1 stopped at a clean point, ~45 replies):
   Start, click saves, click before the answer wins; item 1 rows/diff/led/rule on the receiver and the bridge; item 5;
   item 2). Plan data in the page test comes from the real `home.receiver_plan` (desktop fixture). NEG item 4 page
   (picture.html + shell.html vs train-161): 3 failed on assertions, NEG OK; NEG items 1/2 page (vs 993aea7): NEG OK.
-- [ ] final run of new tests + `tests/test_gui_*.py` to a log; `ruff check .`.
+- [x] final run (worker 2): `tests/test_gui_*.py` 609 passed, 0 failed (82 s); `ruff check .` clean. The first run
+  had 1 failure caused by this lane (NEG BAD on train-161 = ours): `test_gui_ui_rules.py` "every action button of lane
+  A goes through ggl.act" counted the chip's `set_settings` (item 4, since 2959db1) and `quality_plan`. Fix: the chip's
+  save now runs through `ggl.act(chip, ...)`; the rule test excludes `api.home.quality_plan(` like `about()` (a data
+  read on load, not a button) — **lead: a one-line change in a rule test, please confirm at review.**
+- Not verified: the real window (pywebview) and a live Goggles 3 / Integra run (no goggles in this stage: the
+  `settings` event was checked on the sender's own line formats, pinned against `eyepiece_pc.py` /
+  `bridge_goggles2.py` source); `quality_plan` against this PC's real `autotune.analyse()` was not called (tests use
+  the desktop/laptop fixtures).
+- [ ] B1 review + adversary (lead).
 
 ## Cost notes
 - worker 1 (B1 items 3-4): most turns went to reading the stream/bridge/autotune plumbing (where the plan, step and
   prewarm lines are made and whether they reach `Events.line`); a §3 table in stage-a with the exact log-line formats
   and the call that carries them to the window would have saved ~8 turns.
+- worker 2 (B1 items 1, 2, 5 + page test): ~30 replies; most went to reading the page plumbing (shell ggl.on/emit,
+  i18n literal rules in test_gui_i18n, the ggl.act counting rule in test_gui_ui_rules found only by the full run);
+  a "page rules a screen script must meet" list in docs/agent-map.md (keyed literals, explicit key maps, ggl.act per
+  api.home call) would have saved ~4 turns and the second full run.

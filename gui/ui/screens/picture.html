@@ -56,8 +56,10 @@
     mark(ggl.prefs.preset);
     diffFrom = before;              // item 1: the difference to the chip before this click
     render();
-    // u161-quality B1 item 4: the choice is kept for the next start of the program (home.set_settings)
-    ggl.ready.then(api => api.home.set_settings({preset: ggl.prefs.preset || ''})).catch(() => {});
+    // u161-quality B1 item 4: the choice is kept for the next start of the program (home.set_settings); the click
+    // answers at once (ggl.act: pressed until saved)
+    const preset = ggl.prefs.preset || '';
+    ggl.act(b, () => ggl.ready.then(api => api.home.set_settings({preset: preset}))).catch(() => {});
   }));
 
   // ---- item 1: what every chip sets (home.quality_plan: data only, the words are ggl.t keys) ----
