@@ -55,6 +55,8 @@ STARTING_TEXT = 'Starting...'
 STOPPING_TEXT = 'Stopping: the goggles go back to their own state...'
 STOPPED_TEXT = 'Stopped. The goggles are back to their own state.'
 NOTHING_RUNS = 'Nothing is running.'
+# review 28 R1-1: the answer's `text` is shown (translated); code decides on this code, never on the text
+NOTHING_RUNS_CODE = 'nothing_runs'
 STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their own state by themselves within '
                   'about 20 s; switch them off and on if the picture stays.')
 ENDED_TEXT = 'The session ended.'
@@ -461,7 +463,7 @@ class Session(js.Session):
         with self._lock:
             th, kind = self._thread, self._kind
             if th is None:
-                return js.ok(clean=True, text=shown(NOTHING_RUNS))
+                return js.ok(clean=True, code=NOTHING_RUNS_CODE, text=shown(NOTHING_RUNS))
             if self._stop_evt is not None:
                 evt, owner = self._stop_evt, False
             else:

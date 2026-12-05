@@ -430,10 +430,11 @@ class GogglesApi(js.GogglesApi):
         the Stop button), then the 360 session starts. Never a kill: a stop that did not end clean starts nothing.
         `was_busy`/`st` are read at the click, before the USB list (m4): a session that was busy then and ended
         without this switch stopping it (the person's Stop came first: clean_stop answers NOTHING_RUNS) starts
-        nothing and the answer is STOPPED_TEXT. None = go on with the start; a dict = the answer to return."""
+        nothing and the answer is STOPPED_TEXT. None = go on with the start; a dict = the answer to return.
+        Review 28 R1-1: decided by clean_stop's `code`, never by its `text` (shown in the window's language)."""
         if not was_busy:
             return None
-        from gui.stream import NOTHING_RUNS
+        from gui.stream import NOTHING_RUNS_CODE
         if st.get('state') in ('starting', 'waiting', 'picture') and st.get('kind') in SWITCH_KINDS:
             # R2-1: the person's Stop may have begun during the USB read: then it is their stop, not this switch's,
             # and nothing starts after it
@@ -443,7 +444,7 @@ class GogglesApi(js.GogglesApi):
             res = self._session.clean_stop(SWITCH_REASON)
             if not (isinstance(res, dict) and res.get('ok') and res.get('clean')):
                 return js.fail('busy', tr('py.goggles.switch_late', SWITCH_LATE_TEXT))
-            if res.get('text') != NOTHING_RUNS:
+            if res.get('code') != NOTHING_RUNS_CODE:
                 return None           # this switch stopped it: the 360 session starts
         elif self._session.busy():
             return None               # run_session answers 'busy' as before (a stop, uninstall, report...)

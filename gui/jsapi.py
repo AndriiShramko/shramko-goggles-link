@@ -85,7 +85,8 @@ class Session:
     def clean_stop(self, reason):
         """S1: the console's Ctrl+C stop for `reason` (STOP_REASONS). Idempotent; safe with no session. Returns
         ok(clean=bool, text=str) only after the goggles were asked to stop, stop_once() ran, the web360 browser was
-        closed and the thread joined (bounded by the deadman timeouts)."""
+        closed and the thread joined (bounded by the deadman timeouts). With no session: ok(clean=True,
+        code='nothing_runs', text=...). `text` is shown in the window's language: code decides on `code`, never on it."""
         raise NotImplementedError
 
     def busy(self):
