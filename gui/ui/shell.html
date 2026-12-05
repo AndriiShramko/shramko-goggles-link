@@ -430,7 +430,7 @@
     $('statuspill').classList.toggle('clickable', bad);
     if (bad) { $('statuspill').setAttribute('tabindex', '0'); $('statuspill').title = ggl.t('shell.report_this_problem'); }
     else { $('statuspill').removeAttribute('tabindex'); $('statuspill').removeAttribute('title'); }
-    if (s === 'error') lastError = p.text || lastError;
+    if (s === 'error') lastError = p.text_en || p.text || lastError;
     runButton(s);
     locks(s);
     document.querySelectorAll('[data-progress="status"]').forEach(el => {
@@ -511,7 +511,7 @@
   ggl.on('state', ev => { if (ev.state === 'starting') { barMsg(''); lastError = ''; } });
 
   // ---- item 1: Report a problem from any screen: the report opens with this screen and the last error filled in
-  ggl.on('session_end', p => { if (p && p.clean === false && p.text) lastError = p.text; });
+  ggl.on('session_end', p => { if (p && p.clean === false && (p.text_en || p.text)) lastError = p.text_en || p.text; });
   ggl.report = function(){
     const ctx = {screen: labels[screenNow] || screenNow, error: lastError};
     ggl.go('report');

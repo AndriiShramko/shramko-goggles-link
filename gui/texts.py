@@ -112,15 +112,20 @@ def window_payload(name, payload):
         if name not in TEXT_EVENTS or not isinstance(payload, dict):
             return payload
         out = dict(payload)
-        for k in TEXT_KEYS:
+        for k in TEXT_KEYS + ('text_en',):
             if isinstance(out.get(k), str):
                 out[k] = window_text(out[k])
         if name in ('status', 'session_end') and needs_consent(payload):
             out['code'] = CONSENT_CODE
             out['text'] = CONSENT_TEXT
+            out['text_en'] = CONSENT_TEXT
+        if isinstance(out.get('text'), str):
+            out.setdefault('text_en', out['text'])       # the English for the report prefill (review 28 R1-7)
         for k in TEXT_KEYS:
             if isinstance(out.get(k), str):
                 out[k] = localize(out[k])
+        if out.get('text_en') == out.get('text'):
+            out.pop('text_en', None)                      # nothing differs: English payloads stay as they were
         return out
     except Exception:  # noqa: BLE001 - a text rule never stops an event
         return payload

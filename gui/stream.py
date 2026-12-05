@@ -183,6 +183,15 @@ def shown(text):
     return texts.localize(text) if hasattr(texts, 'localize') else text
 
 
+def shown_pair(text):
+    """{'text': the shown sentence} plus 'text_en': the English, only when the two differ. The page keeps text_en for
+    the report prefill (the report payload stays English: review 28 R1-7)."""
+    out = {'text': shown(text)}
+    if isinstance(text, str) and out['text'] != text:
+        out['text_en'] = text
+    return out
+
+
 BRIDGE_READY = 'READY: the first frame was sent to the goggles'     # bridge_goggles2.READY_TEXT
 BRIDGE_SENT = re.compile(r'\[bridge\] sent (\d+(?:\.\d+)?) fps\b')  # Reporter.on_stats, logged every 6th stats row
 BRIDGE_PLAN = re.compile(r': picture at (\d+) fps, \d+ Mbps, (\w+) \+ (\w+)\.')   # the plan line before the run
@@ -286,8 +295,8 @@ class Events:
             self._gen += 1
             gen = self._gen
             self.step_id, self.since = step_id, round(time.monotonic(), 3)
-            payload = {'state': state, 'kind': self.kind, 'text': shown(self._texts.get(step_id) or STATE_TEXT[state]),
-                       'step': shown(words),
+            payload = {'state': state, 'kind': self.kind, 'step': shown(words),
+                       **shown_pair(self._texts.get(step_id) or STATE_TEXT[state]),
                        'step_id': step_id, 'step_n': n, 'steps_total': total, 'since': self.since, 'now': self.since}
             if hint or step_id in self._hints:
                 payload['hint'] = shown(hint or self._hints[step_id])
@@ -542,9 +551,9 @@ class Session(js.Session):
         if ev is not None:
             ev.close()                                  # nothing of this session follows its end (review 28 R1)
         extra = end_extra(ev, out)
-        self._emit('session_end', dict({'kind': kind, 'reason': str(reason), 'clean': clean, 'text': shown(out)}, **extra))
+        self._emit('session_end', dict({'kind': kind, 'reason': str(reason), 'clean': clean, **shown_pair(out)}, **extra))
         # 'ended' (not 'idle'): the result stays on Home until the next Start (home.IDLE_STATES; G8 A, lead 26)
-        self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, 'text': shown(out)}, **extra))
+        self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, **shown_pair(out)}, **extra))
         return js.ok(clean=clean, text=shown(out))
 
     def _worker(self, kind, options, events):
@@ -578,8 +587,8 @@ class Session(js.Session):
             clean = not code
             out = text or (ENDED_TEXT if clean else PROBLEM_TEXT)
             extra = end_extra(events, out)
-            self._emit('session_end', dict({'kind': kind, 'reason': 'ended', 'clean': clean, 'text': shown(out)}, **extra))
-            self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, 'text': shown(out)}, **extra))
+            self._emit('session_end', dict({'kind': kind, 'reason': 'ended', 'clean': clean, **shown_pair(out)}, **extra))
+            self._emit('status', dict({'state': 'ended' if clean else 'error', 'kind': None, **shown_pair(out)}, **extra))
 
 
 # -- the real core: the launcher in this process ------------------------------------------------------------

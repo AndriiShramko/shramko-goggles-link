@@ -397,3 +397,21 @@ def test_inline_english_table_equals_en_json():
     inline = json.loads(m.group(1))
     assert inline == json.loads((UI / 'i18n' / 'en.json').read_text(encoding='utf-8')),         'run python scripts/sync_shell_i18n.py'
     assert '<' not in m.group(1)
+
+
+def test_r17_report_prefill_stays_english_in_polish(monkeypatch):
+    """R1-7: a Polish window shows the translated error, but the payload also carries the English (text_en) the
+    report prefill uses; an English window's payload is unchanged (no text_en)."""
+    from gui import stream, texts
+    monkeypatch.setattr(stream, '_language', lambda: 'pl')
+    pair = stream.shown_pair(stream.STOP_LATE_TEXT)
+    assert pair['text'] != stream.STOP_LATE_TEXT and pair['text_en'] == stream.STOP_LATE_TEXT, pair
+    got = texts.window_payload('session_end', dict(pair, clean=False, kind='picture'))
+    assert got['text'] == pair['text'] and got['text_en'] == stream.STOP_LATE_TEXT, got
+    # a launcher line stays as it is: no text_en
+    assert 'text_en' not in texts.window_payload('status', {'state': 'error', 'text': 'a launcher line'})
+    monkeypatch.setattr(stream, '_language', lambda: 'en')
+    assert stream.shown_pair(stream.STOP_LATE_TEXT) == {'text': stream.STOP_LATE_TEXT}
+    assert 'text_en' not in texts.window_payload('status', {'state': 'error', 'text': stream.STOP_LATE_TEXT})
+    src = (UI / 'shell.html').read_text(encoding='utf-8')
+    assert "lastError = p.text_en || p.text || lastError" in src and "lastError = p.text_en || p.text; });" in src

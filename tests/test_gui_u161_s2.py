@@ -82,7 +82,7 @@ def test_report_opens_with_the_current_screen_and_the_last_error():
     rep = src.split('ggl.report = function(){', 1)[1].split('\n  };', 1)[0]
     assert 'screen: labels[screenNow] || screenNow, error: lastError' in rep
     assert rep.index("ggl.go('report')") < rep.index("ggl.emit('report_open', ctx)")
-    assert "if (s === 'error') lastError = p.text || lastError;" in src
+    assert "if (s === 'error') lastError = p.text_en || p.text || lastError;" in src
     page = scripts(SCREENS / 'report.html')
     on = page.split("ggl.on('report_open'", 1)[1].split('});', 1)[0]
     assert "'On the ' + (ctx.screen || 'Home') + ' screen.'" in on and "' Last error: ' + ctx.error" in on
