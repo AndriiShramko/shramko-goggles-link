@@ -137,7 +137,12 @@ class HomeApi:
         raise NotImplementedError
 
     def set_settings(self, values):
-        """Validate and store `values` (only known keys); ok(settings=...) | fail('invalid', ...)."""
+        """Validate and store `values` (only known keys); ok(settings=...) | fail('invalid', ...).
+        u161-quality B2 (lead to approve): {'manual': {'receiver': {fps, mbit, vbv_frames, keyframe_s, encoder,
+        capture}, 'bridge': {fps, mbit, encoder, capture}}} (a group left out stays; None = Auto; only the values of
+        gui/home.MANUAL_FIELDS) -> ok(manual={'values': {...}, 'on': bool}) | fail('invalid'|'busy'|'not_saved', text);
+        {'manual': None} = Back to defaults (every autotune option None, no bridge value). Nothing is written when a
+        value is refused."""
         raise NotImplementedError
 
     def quality_plan(self, preset):
@@ -151,8 +156,11 @@ class HomeApi:
         eyepiece_pc.encoder_words),
         auto={'preset', 'why': 'option'|'settings'|'hybrid'|'one_gpu'|'default'} | None,
         bridge={'' | preset: {'fps', 'mbit', 'tries': [[fps, mbit], ...]}}, step={'fps', 'hot_c'} | None,
-        screen={'width', 'height', 'refresh_hz', 'fit': ['shrink'] ['bars']} | None) | fail('invalid', ...).
-        Never a delay number: none was measured per choice."""
+        screen={'width', 'height', 'refresh_hz', 'fit': ['shrink'] ['bars']} | None,
+        named=bool | None (r2-m2: False = the bridge device has no USB name, no chip or manual flag reaches it; None on
+        the receiver path), manual={'values': {'receiver': {...}, 'bridge': {...}}, 'on': bool, 'ranges': {'receiver':
+        {field: [values]}, 'bridge': {...}}} (B2; the bridge rows already include the manual bridge values))
+        | fail('invalid', ...). Never a delay number: none was measured per choice."""
         raise NotImplementedError
 
     def about(self):

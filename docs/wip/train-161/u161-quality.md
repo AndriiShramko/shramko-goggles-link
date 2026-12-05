@@ -42,12 +42,49 @@ Senders (`orchestrator/**`) only if §4 requires a range check there.
 
 ## Status
 - [x] B1  - [x] B1 fix r1 (review 29)  - [x] B1 re-review (SHIP: `C:/dev/ggl-wt/review-29/quality/b1-r2.md`)
-  - [ ] B2  - [ ] B2 review + adversary  - [ ] live window check
+  - [x] B2  - [ ] B2 review + adversary  - [ ] live window check
 
-B2 progress (stage B2 worker):
+B2 progress (stage B2 worker; commits 90b45e0, 5febb9c, 281d4e4, + fixture/status commits):
 - [x] (1) round-2 guards copied: `tests/test_gui_u161_quality_r2.py` (names kept; ROOT = this checkout, `GGL_LANE`
-  still overrides): 11 passed.
-- [ ] (2) r2 minors 1 and 2  - [ ] (3) B2 manual settings
+  still overrides): 11 passed. **Lead, confirm:** `test_r2_m1_sender_diff_touches_only_encoder_words_and_encoder_args`
+  now also allows `eyepiece-pc/autotune.py`, only inside `limits` and the new `MAX_KEYFRAME_S` line (B2's range check).
+- [x] (2) r2-m1: `picture.html` reloads the plan on a `status` path flip only while the Quality screen is shown (a
+  hidden screen reloads on its next visit, the existing `screen` listener); the `replug` page scenario now opens the
+  screen first. r2-m2: `home.UNPINNED_LOG` + `home.log_unpinned()` (run log via `log_only`) when a chip / manual flag
+  is dropped for a bridge row without a USB name (Goggles screen and Home); `quality_plan.named` False -> note
+  `#pic-plan-noname` on the Quality screen. r2-m3: recorded below as a finding for a later train (launcher-owned).
+- [x] (3) B2: `gui/home.py` `MANUAL_FIELDS` (section 4 only: Goggles 3 fps 50/100, Mbit/s 20-60 (20, 22.5, 25 ... 60),
+  buffer 1-2, keyframe 1-3 s, encoder of this PC (`pc_encoders` = autotune.candidates), capture ddagrab/gdigrab;
+  bridge fps 60/100, Mbit/s = BITRATE_CHOICES, encoder nvenc/amf of this PC, capture ddagrab/gfxcapture). Not offered:
+  the bridge's 56,000-byte frame cap / VBV, size, B-frames, refs, profile, x264 threads, flv, IDR cap, NVENC presets;
+  monitor (a saved number goes stale with the screens and the sender then stops; Home passes it per start).
+  `validate_manual` before any write (free text, out-of-range, unknown field, encoder not on this PC, x264 + 100 fps,
+  buffer over 1 MiB a picture, bridge Mbit/s above 24 without a manual 100 fps -> fail 'invalid', file unchanged).
+  Goggles 3 values -> the autotune `options` block; bridge values -> the window block (`bridge_fps` ...), passed as
+  `--fps= --bridge-bitrate-mbps= --encoder= --capture=` under rule A (pin only). Back to defaults: every option None
+  (also preset/monitor by hand), no bridge value. Which wins (said in the window, `picture.manual_wins` + a note on the
+  plan card while on): the manual value; Auto fields follow the chip; command-line options beat both. Bridge: a chip
+  Mbit/s the manual fps cannot carry gives way to the bridge's own default at that fps (`bridge_numbers`); the plan
+  rows show the effective numbers. Page: `<details id="pic-manual">` (selects only, warning, Save, Back to defaults,
+  locked while streaming); Home `#home-manual` "Manual settings on" in every state (local `manual` event from the
+  Quality screen's plan read / save). Sender (section 4 says nothing checks a hand-edited buffer / keyframe):
+  `autotune.limits()` cuts the buffer to Mbit/s x buffer / 50 fps <= 1 MiB and the keyframe period to 3 s, one note
+  each. 36 i18n keys en/ru/uk/pl (shell synced).
+- **Contract (lead to approve), `gui/jsapi.py` docs updated:** `set_settings({'manual': {...}|None})` ->
+  ok(manual={values, on}) | fail('invalid'|'busy'|'not_saved'); `quality_plan` answer gains `manual` {values, on,
+  ranges} and `named`; bridge rows include the manual bridge values. Local page event `manual` {on} (not in EVENTS).
+- Tests: `tests/test_gui_u161_quality_b2.py` (33), page `tests/test_gui_u161_quality_page.py` (+7: r2m1, r2m2, 5 x
+  B2; fake scenarios `hidden noname manual manualfail manualon manualreset`). NEG vs 90b45e0 (pre-B2) per item: r2-m2
+  Python NEG OK; B2 Python 29 failed / 1 passed (the busy refusal: the old code refused every setting while busy too)
+  NEG OK; sender limits NEG OK; texts NEG OK; r2-m1 page NEG OK; r2-m2 page NEG OK; B2 page 5 failed NEG OK.
+- `tests/test_gui_*.py`: **720 passed, 1 failed (94 s)**: `test_gui_host.py::test_wrong_token_on_the_api_is_403`,
+  passes alone; not this lane (host untouched): it makes the wrong token as 'x' + token[1:], equal to the real
+  `secrets.token_urlsafe` token whenever that starts with 'x' (1 in 64): flaky, for the lead. `ruff check .`: All
+  checks passed.
+- Not verified: the real pywebview window and any live Goggles 3 / Integra run (rule: no goggles, no launcher); that
+  the sender really streams with a manual encoder / capture from the file (checked through `autotune.limits` /
+  `options_from_settings` and `receiver_plan`, i.e. `autotune.plan`, not a sender run); `pc_encoders` on this PC's
+  real `analyse()` (tests fake it).
 - Finding for a later train (r2-m3, launcher-owned, older than this lane, not fixed here): a model-less Integra
   (`e3t-...`) caught half-enumerated by the launcher's `pick_device` classifies as `(None, 'unknown')` -> path
   `receiver`, so `main()` hands a pinned start's `--fps` to the 1.3.1 path (`_tie_to_bus_name` + the identity gate
@@ -156,3 +193,7 @@ B1 fix r1 (review 29: `review-29/quality/b1-review-r1.md` M1 M2 m1-m5 n1 n2, `b1
   parser, start_bridge rows, picture.html) before the first edit; the reviewers' failing tests plus file:line made it
   cheap. Batching the NEG runs in one shell loop saved ~8 turns; a shared fake-api scenario list in the page harness
   (instead of each reviewer patching the JS by string replace) would save another 2.
+- worker 4 (B2 + r2 minors): ~55 replies; most went to the UI rule tests found only after the first run (Home blocks
+  need data-when, exactly-these-buttons per state, one `<b>` per result, icons on buttons/summary) and to a NEG that
+  failed in the fixture instead of the tests (monkeypatch of a new attribute: use raising=False); a "Home/page rules"
+  list in docs/agent-map.md would have saved ~5 turns.
