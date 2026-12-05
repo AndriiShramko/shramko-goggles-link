@@ -60,7 +60,9 @@ def test_no_or_wrong_token_is_403(srv, path):
 
 
 def test_wrong_token_on_the_api_is_403(srv):
-    assert req(srv, 'POST', '/x%s/api/home/status' % srv.token[1:], {'args': []})[0] == 403
+    wrong = ('y' if srv.token[0] == 'x' else 'x') + srv.token[1:]     # never the real token (was 'x' + rest: 1 in 64)
+    assert wrong != srv.token
+    assert req(srv, 'POST', '/%s/api/home/status' % wrong, {'args': []})[0] == 403
 
 
 def test_foreign_host_header_is_403(srv):
