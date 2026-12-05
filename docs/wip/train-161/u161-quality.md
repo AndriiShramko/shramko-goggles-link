@@ -70,11 +70,15 @@ B1 progress (worker 1 stopped at a clean point, ~45 replies):
   encoder_preset of the encoder that opened). A new "Automatic tuning:" line (new round) clears `change`. No chain.
 - [x] i18n keys for items 1, 2, 5 added in en/ru/uk/pl (46 keys, `keys_b1_items125.json` in the scratchpad), shell synced.
 - [x] NEG item 1 (gui/home.py vs train-161: 3 failed, NEG OK), NEG item 2 (gui/stream.py: 2 failed, NEG OK).
-- [ ] page, item 1: `picture.html` card "What each choice sets on this PC" (one line per chip, Auto line with why, diff
-  + §5 sentences on a click, step rule / bridge tries, no-delay line), from `home.quality_plan`.
-- [ ] page, item 2: `home.html` Details "Current settings" table + last change; `picture.html` "Now:" line.
-- [ ] page, item 5: `picture.html` screen line from `quality_plan.screen.fit`.
-- [ ] headless-Edge test (item 4 save on click + restore on start; item 1 diff text; item 5 line), NEG for item 4 page.
+- [x] page, item 1: `picture.html` card `#pic-plan` "What each choice sets on this PC" (one line per chip, the Auto line
+  with its why, the diff + §5 sentences on a click, step rule (receiver) / bridge encoder-test order, the no-delay
+  line), from `home.quality_plan` on load and on every visit of the screen.
+- [x] page, item 2: `home.html` Details `#home-sets` "Current settings" (dl) + last change; `picture.html` `#pic-now`.
+- [x] page, item 5: `picture.html` `#pic-screen` from `quality_plan.screen.fit` (shrink / bars / both).
+- [x] headless-Edge `tests/test_gui_u161_quality_page.py` + `tests/u161_quality_fake_api.js` (6: item 4 restore ->
+  Start, click saves, click before the answer wins; item 1 rows/diff/led/rule on the receiver and the bridge; item 5;
+  item 2). Plan data in the page test comes from the real `home.receiver_plan` (desktop fixture). NEG item 4 page
+  (picture.html + shell.html vs train-161): 3 failed on assertions, NEG OK; NEG items 1/2 page (vs 993aea7): NEG OK.
 - [ ] final run of new tests + `tests/test_gui_*.py` to a log; `ruff check .`.
 
 ## Cost notes

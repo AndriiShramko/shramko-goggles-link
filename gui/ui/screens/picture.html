@@ -7,6 +7,11 @@
   #scr-picture .chip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
   #scr-picture .chip:disabled{cursor:default}
   #scr-picture .note{color:var(--muted);font-size:13px;margin:12px 0 0;display:flex;align-items:center;gap:8px}
+  #scr-picture h2{font-size:15px;margin:0 0 10px}
+  #scr-picture ul.plan{margin:0;padding-left:18px;font-size:13px;line-height:1.7;color:var(--muted)}
+  #scr-picture ul.plan li.on{color:inherit;font-weight:600}
+  #scr-picture .diff{font-weight:600;font-size:13px;margin:12px 0 4px}
+  #scr-picture .now{font-size:13px;margin:12px 0 0}
 </style>
 <!-- Quality (lane A; u161-ux S2 item 6, owner 05.12: "Picture" was unclear, the screen is "Quality"; the screen id
      stays 'picture'). The preset for the next Start. Item 7: while a stream runs the choices stay visible and
@@ -24,19 +29,144 @@
     <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="picture.stop_the_stream_to_change_these">Stop the stream to change these.</span></p>
   </fieldset>
 </div>
+<!-- u161-quality B1 (owner 05.12: "I click Auto and it is unclear what changed"): item 1 every chip's numbers on this
+     PC from home.quality_plan (the sender's own plan; the bridge's own numbers), the difference on a click and what
+     it leads to (stage A section 5); item 2 the running session's settings ('settings' event); item 5 the screen size.
+     Never a delay number: none was measured per choice. -->
+<div class="card" id="pic-plan">
+  <h2 data-i18n="picture.what_changes">What each choice sets on this PC</h2>
+  <ul class="plan" id="pic-plan-rows"></ul>
+  <p class="diff" id="pic-plan-diff" hidden></p>
+  <ul class="plan" id="pic-plan-led"></ul>
+  <p class="note" id="pic-plan-rule" hidden></p>
+  <p class="note" id="pic-plan-problem" hidden></p>
+  <p class="note"><span data-i18n="picture.no_delay_number">No delay number was measured for any of these choices.</span></p>
+  <p class="note" id="pic-screen" hidden></p>
+  <p class="now" id="pic-now" hidden></p>
+</div>
 <script>
 (function(){
   'use strict';
   const chips = document.querySelectorAll('#pic-presets [data-preset]');
   const mark = p => chips.forEach(x => { const on = (x.dataset.preset || '') === (p || ''); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   chips.forEach(b => b.addEventListener('click', () => {
+    const before = ggl.prefs.preset || '';
     ggl.prefs.preset = b.dataset.preset || null;
     ggl.prefs.touched = true;
     mark(ggl.prefs.preset);
+    diffFrom = before;              // item 1: the difference to the chip before this click
+    render();
     // u161-quality B1 item 4: the choice is kept for the next start of the program (home.set_settings)
     ggl.ready.then(api => api.home.set_settings({preset: ggl.prefs.preset || ''})).catch(() => {});
   }));
+
+  // ---- item 1: what every chip sets (home.quality_plan: data only, the words are ggl.t keys) ----
+  const $ = id => document.getElementById(id);
+  const NAME = {'': 'picture.auto', latency: 'picture.lowest_latency', fps: 'picture.smooth', quality: 'picture.sharpest'};
+  const WHY = {option: 'picture.why_option', settings: 'picture.why_settings', hybrid: 'picture.why_hybrid',
+               one_gpu: 'picture.why_one_gpu', default: 'picture.why_default'};
+  const ENC = {h264_nvenc: 'NVENC', h264_amf: 'AMF', h264_qsv: 'QSV', libx264: 'x264', nvenc: 'NVENC', amf: 'AMF'};
+  const CHANGE = {step_down: 'picture.change_step_down', step_up: 'picture.change_step_up', idr_cap: 'picture.change_idr_cap',
+                  bridge_fallback: 'picture.change_bridge_fallback', bridge_slow: 'picture.change_bridge_slow'};
+  const ORDER = ['', 'quality', 'fps', 'latency'];
+  let plan = null, diffFrom = null, now = null;
+  const num = v => String(Math.round(Number(v) * 10) / 10);
+  const name = p => ggl.t(NAME[p || ''] || NAME['']);
+  // encoder_preset: '' = the encoder's defaults, null/undefined = not known (the bridge's)
+  const enc = (e, pre) => !e ? '' : (ENC[e] || e) + (pre == null ? '' : ' ' + (pre || '(' + ggl.t('picture.enc_standard') + ')'));
+  function row(r){
+    const parts = [];
+    if (r && r.fps) parts.push(ggl.t('picture.part_fps', {n: r.fps}));
+    if (r && r.mbit) parts.push(ggl.t('picture.part_mbit', {n: num(r.mbit)}));
+    if (r && r.vbv_frames) parts.push(ggl.t('picture.part_buffer', {n: r.vbv_frames}));
+    if (r && r.encoder) parts.push(ggl.t('picture.part_encoder', {name: enc(r.encoder, r.encoder_preset)}));
+    return parts.join(', ');
+  }
+  const bridge = () => !!(plan && plan.path === 'bridge');
+  const rows = () => plan ? (bridge() ? plan.bridge : plan.receiver) : null;
+  const item = text => { const li = document.createElement('li'); li.textContent = text; return li; };
+  function render(){
+    const list = $('pic-plan-rows'), rs = rows(), chosen = ggl.prefs.preset || '';
+    list.replaceChildren();
+    $('pic-plan-problem').textContent = (plan && !bridge() && plan.problem) || '';
+    $('pic-plan-problem').hidden = !$('pic-plan-problem').textContent;
+    if (rs) ORDER.forEach(p => {
+      const r = rs[p];
+      if (!r) return;
+      const auto = plan.auto || {};
+      const li = item(p !== '' ? ggl.t('picture.row', {name: name(p), row: row(r)})
+        : bridge() ? ggl.t('picture.auto_bridge', {row: row(r)})
+        : ggl.t('picture.auto_is', {preset: name(auto.preset), why: ggl.t(WHY[auto.why] || WHY.default), row: row(r)}));
+      li.classList.toggle('on', p === chosen);
+      li.dataset.preset = p;
+      list.appendChild(li);
+    });
+    const cur = rs && rs[chosen];
+    let rule = '';
+    if (cur && bridge()) {
+      const tries = (cur.tries || []).slice(1).map(t => row({fps: t[0], mbit: t[1]}));
+      if (tries.length) rule = ggl.t('picture.bridge_tries', {tries: tries.join('; ')});
+    } else if (cur && plan.step) {
+      rule = ggl.t('picture.step_rule', {hot: plan.step.hot_c, low: plan.step.fps});
+      if (cur.may_step) rule += ' ' + ggl.t('picture.led_may_step', {fps: cur.fps, low: plan.step.fps});
+    }
+    $('pic-plan-rule').textContent = rule; $('pic-plan-rule').hidden = !rule;
+    diff(rs, chosen);
+    screen();
+  }
+  // on a click: "Lowest latency → Sharpest: 30 → 50 Mbit/s, ..." and what that leads to (stage A section 5)
+  function diff(rs, to){
+    const el = $('pic-plan-diff'), led = $('pic-plan-led');
+    led.replaceChildren(); el.hidden = true;
+    const a = rs && diffFrom !== null && rs[diffFrom], b = rs && rs[to];
+    if (!a || !b || diffFrom === to) return;
+    const what = [], says = [];
+    if (a.fps !== b.fps) {
+      what.push(ggl.t('picture.diff_fps', {a: a.fps, b: b.fps}));
+      says.push(ggl.t(b.fps < a.fps ? 'picture.led_fps_down' : 'picture.led_fps_up', {a: num(1000 / a.fps), b: num(1000 / b.fps)}));
+    }
+    if (a.mbit !== b.mbit) {
+      what.push(ggl.t('picture.diff_mbit', {a: num(a.mbit), b: num(b.mbit)}));
+      says.push(ggl.t(b.mbit > a.mbit ? 'picture.led_mbit_up' : 'picture.led_mbit_down'));
+    }
+    if (a.vbv_frames && b.vbv_frames && a.vbv_frames !== b.vbv_frames) {
+      what.push(ggl.t('picture.diff_buffer', {a: a.vbv_frames, b: b.vbv_frames}));
+      says.push(ggl.t(b.vbv_frames > a.vbv_frames ? 'picture.led_buffer_up' : 'picture.led_buffer_down'));
+    }
+    const ea = enc(a.encoder, a.encoder_preset), eb = enc(b.encoder, b.encoder_preset);
+    if (ea && eb && ea !== eb) what.push(ggl.t('picture.diff_encoder', {a: ea, b: eb}));
+    el.textContent = what.length ? ggl.t('picture.diff', {from: name(diffFrom), to: name(to), what: what.join(', ')})
+                                 : ggl.t('picture.diff_same', {from: name(diffFrom), to: name(to)});
+    el.hidden = false;
+    says.forEach(s => led.appendChild(item(s)));
+  }
+  // item 5: the screen against the goggles' 1920x1080 (codes from Python: 'shrink', 'bars')
+  function screen(){
+    const s = plan && plan.screen, fit = s && Array.isArray(s.fit) ? s.fit : [];
+    const k = fit.length > 1 ? 'picture.screen_shrink_bars' : fit[0] === 'shrink' ? 'picture.screen_shrink'
+      : fit[0] === 'bars' ? 'picture.screen_bars' : '';
+    $('pic-screen').textContent = k ? ggl.t(k, {w: s.width, h: s.height}) : '';
+    $('pic-screen').hidden = !k;
+  }
+  // item 2: the running session's settings and its last change ('settings' event), only while the picture runs
+  function showNow(){
+    const on = !!(now && ggl.state === 'picture');
+    let text = on ? ggl.t('picture.now', {row: row(now)}) : '';
+    if (on && now.change && CHANGE[now.change.why]) {
+      text += ' ' + ggl.t(CHANGE[now.change.why], {from: row(now.change.from), to: row(now.change.to)});
+    }
+    $('pic-now').textContent = text; $('pic-now').hidden = !on;
+  }
+  function load(){
+    ggl.ready.then(api => api.home.quality_plan(ggl.prefs.preset || ''))
+      .then(r => { if (r && r.ok) { plan = r; render(); } }).catch(() => {});
+  }
+  ggl.on('settings', p => { now = p || null; showNow(); }, true);
+  ggl.on('state', ev => { if (ev && ev.state === 'starting') now = null; showNow(); }, true);
+  ggl.on('screen', id => { if (id === 'picture') load(); });
+  ggl.on('lang', () => { render(); showNow(); });
   // the saved choice, once the shell read it (home.get_settings)
-  ggl.on('prefs', () => mark(ggl.prefs.preset), true);
+  ggl.on('prefs', () => { mark(ggl.prefs.preset); render(); }, true);
+  load();
 })();
 </script>
