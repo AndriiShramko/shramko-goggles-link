@@ -386,6 +386,10 @@ def validate_manual(manual, encoders=None):
             raise ValueError(i18n.tr('py.home.manual_vbv', 'This picture buffer is over 1 MiB a picture at this '
                                                            'bitrate: the goggles would drop keyframes.'))
     br = out.get('bridge')
+    if br and br['encoder'] is not None and encoders is not None:
+        have = encoders()
+        if have is not None and 'h264_' + br['encoder'] not in have:
+            raise ValueError(i18n.tr('py.home.manual_no_encoder', 'This PC has no {name} encoder.', name=br['encoder']))
     if br and br['mbit'] is not None and br['mbit'] > bridge_cap(br['fps'] or BRIDGE_FALLBACK_FPS):
         raise ValueError(i18n.tr('py.home.manual_bridge_mbit', 'Above {cap} Mbit/s DJI Goggles 2 / Integra need '
                                                                '100 fps chosen here.',
@@ -677,12 +681,16 @@ class HomeApi(js.HomeApi):
             if self._session.busy():
                 return js.fail('busy', i18n.tr('py.home.settings_busy', 'Settings cannot change while a session runs. Press Stop first.'))
             try:
+                clean = None if values['manual'] is None else validate_manual(values['manual'], pc_encoders)
+            except ValueError as e:
+                return js.fail('invalid', str(e))          # only a refused value is 'invalid'
+            except Exception as e:  # noqa: BLE001
+                return js.fail('not_saved', i18n.tr('py.home.manual_not_saved', 'The manual settings could not be saved: {error}', error=e))
+            try:
                 if values['manual'] is None:
                     reset_manual()
                 else:
-                    save_manual(validate_manual(values['manual'], pc_encoders))
-            except ValueError as e:
-                return js.fail('invalid', str(e))
+                    save_manual(clean)
             except Exception as e:  # noqa: BLE001 - an answer, never an exception out of the API
                 return js.fail('not_saved', i18n.tr('py.home.manual_not_saved', 'The manual settings could not be saved: {error}', error=e))
             try:

@@ -181,6 +181,20 @@ B1 fix r1 (review 29: `review-29/quality/b1-review-r1.md` M1 M2 m1-m5 n1 n2, `b1
   m5 with a real `--tune-full` cache (the test fakes a 'cache' plan and checks the ffmpeg passed); a launcher run with
   the new `--goggles` pin on one Integra (project rule: no launcher runs outside a live task).
 
+
+B2 fix r1 (reviews `C:/dev/ggl-wt/review-29/quality/b2-review-r1.md`, `b2-adv-r1.md`; both SHIP, minors fixed):
+- [x] R1 = A1 (+A2): `eyepiece-pc/settings.py` `_clean_option` skips non-finite floats (one condition + `import math`); Back to
+  defaults then always clears and writes. Sender unchanged: old (3ba5b90) vs new `_clean_option` on 26 values x 8 keys and
+  3,000 generated files through `load`: 3,208 compared, 0 differ; only NaN/inf/1e309 now read as absent.
+- [x] home: `validate_manual` in its own `try` (only a refused value is `invalid`; any other error `not_saved`).
+- [x] R2 = A3: bridge encoder checked against this PC (`'h264_' + enc in encoders()`, same text key).
+- [x] A2: `gui/host.py:479` `allow_nan=False` (lead-approved one line); test in `tests/test_gui_host.py`.
+- [x] R3: r2 sender guard compares `ast.dump` of every top-level node of autotune.py outside `limits` / `MAX_KEYFRAME_S`
+  (old vs HEAD via `git show`); the reviewer's test adapted to fake `git show`.
+- [x] N2: `picture.manual_wins` scoped to "For DJI Goggles 3" (en/ru/uk/pl, picture.html, shell.html). N4: docstring.
+- Left: N1 (the 1 MiB window check stays as a defence, unreachable with offered values), N3 (the mark counts form fields only).
+- Tests moved to tests/: `test_b2_review_r1.py`, `test_u161_quality_b2_adversary_r1.py`; NEG OK per fix (settings, home, host, r2 guard).
+
 ## Cost notes
 - worker 1 (B1 items 3-4): most turns went to reading the stream/bridge/autotune plumbing (where the plan, step and
   prewarm lines are made and whether they reach `Events.line`); a §3 table in stage-a with the exact log-line formats
@@ -197,3 +211,4 @@ B1 fix r1 (review 29: `review-29/quality/b1-review-r1.md` M1 M2 m1-m5 n1 n2, `b1
   need data-when, exactly-these-buttons per state, one `<b>` per result, icons on buttons/summary) and to a NEG that
   failed in the fixture instead of the tests (monkeypatch of a new attribute: use raising=False); a "Home/page rules"
   list in docs/agent-map.md would have saved ~5 turns.
+- B2 fix r1: most turns went to heredoc quoting breaking Python/Edit text (backslash-n); a Write-tool patch from the start would have saved ~4.

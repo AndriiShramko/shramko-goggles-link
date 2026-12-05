@@ -435,7 +435,7 @@
  "picture.bridge_no_name": "Te gogle nie podają nazwy USB: wybór jakości i ręczne ustawienia do nich nie docierają, most startuje z własnymi liczbami.",
  "picture.manual": "Ręczne ustawienia",
  "picture.manual_warning": "Jeśli wartość jest zła, gogle mogą nic nie pokazać. „Domyślne” przywraca ustawienia automatyczne.",
- "picture.manual_wins": "Wartości ręczne mają pierwszeństwo przed wyborem jakości; to, co zostawisz na Auto, idzie za wyborem jakości. Opcje z wiersza poleceń mają pierwszeństwo przed jednym i drugim.",
+ "picture.manual_wins": "Wartości ręczne mają pierwszeństwo przed wyborem jakości; to, co zostawisz na Auto, idzie za wyborem jakości. Dla DJI Goggles 3 opcje z wiersza poleceń mają pierwszeństwo przed jednym i drugim.",
  "picture.manual_g3": "DJI Goggles 3",
  "picture.manual_bridge": "DJI Goggles 2 / Integra",
  "picture.manual_kept": "Zapisane na tym komputerze. Wartości dla Goggles 3 działają też, gdy program działa bez tego okna.",

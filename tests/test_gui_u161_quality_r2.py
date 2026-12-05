@@ -142,16 +142,13 @@ def test_r2_m1_sender_diff_touches_only_encoder_words_and_encoder_args():
     # change only inside `limits` and its MAX_KEYFRAME_S constant
     assert [n for n in names if n != 'eyepiece-pc/autotune.py'] == ['eyepiece-pc/eyepiece_pc.py'], names
     if 'eyepiece-pc/autotune.py' in names:
-        at = ast.parse((ROOT / 'eyepiece-pc' / 'autotune.py').read_text(encoding='utf-8'))
-        ok_spans = [(n.lineno, n.end_lineno) for n in at.body
-                    if (isinstance(n, ast.FunctionDef) and n.name == 'limits')
-                    or (isinstance(n, ast.Assign) and [getattr(t, 'id', '') for t in n.targets] == ['MAX_KEYFRAME_S'])]
-        assert len(ok_spans) == 2, ok_spans
-        adiff = _git('diff', '-U0', OLD, head, '--', 'eyepiece-pc/autotune.py').decode('utf-8')
-        for m in re.finditer(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@', adiff, re.M):
-            start, count = int(m.group(1)), int(m.group(2) or 1)
-            last = start + max(count, 1) - 1
-            assert any(lo <= start and last <= hi + 1 for lo, hi in ok_spans), (m.group(0), ok_spans)
+        # by structure, not by line ranges: every top-level node outside `limits` and MAX_KEYFRAME_S is equal
+        def rest(rev):
+            src = _git('show', '%s:eyepiece-pc/autotune.py' % rev).decode('utf-8')
+            return [ast.dump(n) for n in ast.parse(src).body
+                    if not (isinstance(n, ast.FunctionDef) and n.name == 'limits')
+                    and not (isinstance(n, ast.Assign) and [getattr(t, 'id', '') for t in n.targets] == ['MAX_KEYFRAME_S'])]
+        assert rest(OLD) == rest(head)
     tree = ast.parse((ROOT / 'eyepiece-pc' / 'eyepiece_pc.py').read_text(encoding='utf-8'))
     spans = [(f.lineno, f.end_lineno) for f in tree.body
              if isinstance(f, ast.FunctionDef) and f.name in ('encoder_words', '_encoder_args')]

@@ -435,7 +435,7 @@
  "picture.bridge_no_name": "These goggles give no USB name: the Quality choice and the manual settings do not reach them, the bridge starts with its own numbers.",
  "picture.manual": "Manual settings",
  "picture.manual_warning": "If a value is wrong the goggles may show nothing. Back to defaults returns the automatic settings.",
- "picture.manual_wins": "Manual values win over the Quality choice; what you leave on Auto follows the Quality choice. Options given on the command line win over both.",
+ "picture.manual_wins": "Manual values win over the Quality choice; what you leave on Auto follows the Quality choice. For DJI Goggles 3, options given on the command line win over both.",
  "picture.manual_g3": "DJI Goggles 3",
  "picture.manual_bridge": "DJI Goggles 2 / Integra",
  "picture.manual_kept": "Kept on this PC. The Goggles 3 values also apply when the program runs without this window.",

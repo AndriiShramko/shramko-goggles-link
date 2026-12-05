@@ -104,3 +104,13 @@ def test_closed_page_ends_in_the_window_close_path(srv, monkeypatch):
     while not srv.gone_calls and time.monotonic() < deadline:
         time.sleep(0.02)
     assert srv.gone_calls == ['the page was closed']
+
+
+def test_u161_quality_b2_answers_are_strict_json_never_nan(srv, monkeypatch):
+    """r1 A2: a NaN / Infinity in an answer must not reach the page (its r.json() rejects it, the screen goes blank)."""
+    monkeypatch.setattr(srv, 'call', lambda *a, **k: {'value': {'mbit': float('nan'), 'x': float('inf')}})
+    try:
+        code, body = req(srv, 'POST', '/%s/api/home/status' % srv.token, {'args': []})
+    except Exception:  # noqa: BLE001 - the connection is dropped: nothing parseable-but-wrong was sent
+        return
+    assert not (code == 200 and (b'NaN' in body or b'Infinity' in body)), body

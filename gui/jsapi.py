@@ -139,7 +139,7 @@ class HomeApi:
     def set_settings(self, values):
         """Validate and store `values` (only known keys); ok(settings=...) | fail('invalid', ...).
         u161-quality B2 (lead to approve): {'manual': {'receiver': {fps, mbit, vbv_frames, keyframe_s, encoder,
-        capture}, 'bridge': {fps, mbit, encoder, capture}}} (a group left out stays; None = Auto; only the values of
+        capture}, 'bridge': {fps, mbit, encoder, capture}}} (a group left out stays; a field left out of a sent group becomes Auto; None = Auto; only the values of
         gui/home.MANUAL_FIELDS) -> ok(manual={'values': {...}, 'on': bool}) | fail('invalid'|'busy'|'not_saved', text);
         {'manual': None} = Back to defaults (every autotune option None, no bridge value). Nothing is written when a
         value is refused."""
