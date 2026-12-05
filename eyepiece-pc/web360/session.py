@@ -112,6 +112,47 @@ addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey)return;const t=
  if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')))return;const k=K[e.code];if(!k)return;
  e.preventDefault();e.stopImmediatePropagation();try{window.__gglKey(k)}catch(_){}},true);return 1})()"""
 
+class DeoVRTime:
+    """Seconds of one 360 session for the DeoVR count (owner 05.12.2026: "Было бы хорошо узнать, сколько они там времени
+    проводят"); gui/goggles.deovr_watch sends them once, after the session ended. `open`: from the start of the session
+    to its end; `track`: while a DeoVR player was engaged with the head turning the view (the 'track' state on a DeoVR
+    page), never more than `open`. Only numbers: no address, no video, no page."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.t0 = self.t1 = self.track_t0 = None
+        self.track_s = 0.0
+
+    def start(self):
+        if self.t0 is None:
+            self.t0 = self.clock()
+
+    def track_on(self, site):
+        if site == 'deovr' and self.track_t0 is None and self.t0 is not None and self.t1 is None:
+            self.track_t0 = self.clock()
+
+    def track_off(self):
+        t = self.track_t0
+        if t is not None:
+            self.track_t0 = None
+            self.track_s += max(0.0, self.clock() - t)
+
+    def end(self):
+        self.track_off()
+        if self.t0 is not None and self.t1 is None:
+            self.t1 = self.clock()
+
+    def seconds(self):
+        """(open, track) in whole seconds so far; (0, 0) before the start."""
+        if self.t0 is None:
+            return 0, 0
+        now = self.clock()
+        open_s = max(0.0, (self.t1 if self.t1 is not None else now) - self.t0)
+        t = self.track_t0
+        track = self.track_s + (max(0.0, now - t) if t is not None else 0.0)
+        return int(open_s), int(min(track, open_s))
+
+
 def start_url(target):
     """'deovr' | 'youtube' | URL -> the URL the browser opens."""
     t = (target or 'deovr').strip()
@@ -228,6 +269,7 @@ class Web360Session:
         self.browser = self.cdp = self.adapter = None
         self.state = 'off'
         self.site = self.quality = ''
+        self.deovr_time = DeoVRTime()   # the DeoVR count's seconds (gui/goggles.deovr_watch)
         self.view_shown = None
         self.pose_map = sites.PoseMap()
         self.draw_ms = collections.deque(maxlen=3000)
@@ -285,6 +327,7 @@ class Web360Session:
             self.say('web360: Google Chrome or Microsoft Edge is needed for 360 sites; install Chrome and start again.')
             return False
         self._alive = True
+        self.deovr_time.start()
         self._thread = threading.Thread(target=self._run, name='web360', daemon=True)
         self._thread.start()
         return True
@@ -387,6 +430,7 @@ class Web360Session:
             if not self._stop.is_set():
                 self.say('web360: stopped (%s)' % str(e)[:200])
         finally:
+            self.deovr_time.end()       # before `alive` goes False: a watcher that sees the end reads final seconds
             self._alive = False
             self._shutdown()
 
@@ -665,6 +709,7 @@ class Web360Session:
         self._last_pose = None
         self.draw_ms.clear()
         self.state = 'track'
+        self.deovr_time.track_on(self.site)
         again, self._ad_url = _same_page(url, self._ad_url), None
         if again:
             self.say(AD_AGAIN_LINE)
@@ -688,6 +733,7 @@ class Web360Session:
 
     def _disengage(self):
         a, self.adapter = self.adapter, None
+        self.deovr_time.track_off()
         self.state = 'search'           # the pump stops before the adapter closes
         if a:
             try:

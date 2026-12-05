@@ -64,6 +64,9 @@ REPORT_TRIGGERS = ('user', 'error', 'trouble', 'unclean')   # = orchestrator/fee
 REPORT_GROUPS = (1, 2, 3, 4, 5)                # = feedback.GROUPS; default ticked 1, 2, 3 (feedback.DEFAULT_TICKED)
 SETTINGS_FILE = 'settings.json'                # eyepiece-pc/settings.py: %APPDATA%\ShramkoGogglesLink\settings.json (Windows); the window's choices: block `window`
 DEOVR_COUNT_PATH = '/go/deovr?from=goggles-app&v={version}'   # lead 24 decision 1: one GET, not followed
+# one GET after a DeoVR 360 session ended: its seconds (web360.session.DeoVRTime), owner 05.12.2026; &t=1 from a PC with
+# SHRAMKO_GOGGLES_LINK_TEST_PC=1 (ours: the site keeps it apart from the people we bring to DeoVR), on both paths
+DEOVR_TIME_PATH = '/go/deovr-time?from=goggles-app&v={version}&open={open}&track={track}'
 SIM_LINK_KINDS = ('fly', 'more', 'sound')      # = gui/sim.LINKS keys (lane D); the page passes a kind, never a URL
 COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'idea', 'help')   # no 'recommendation' (owner 04.12)
 UPDATE_WHERE = ('banner', 'about')             # the Download buttons of the update notice (= utm_content)
