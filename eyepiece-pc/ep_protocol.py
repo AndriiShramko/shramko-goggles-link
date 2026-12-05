@@ -18,12 +18,16 @@ EP_VIDEO = 0x01   # ep_video_t + Annex-B access unit; flags bit0 = keyframe
 EP_PING = 0x02    # u64 t_pc_us
 EP_CTRL = 0x03    # u8 op
 EP_STREAM = 0x04  # ep_stream_t: width,height,codec,fps (before any video)
+EP_VIEW = 0x05    # ep_view_t: head pose the next EP_VIDEO (same pts) was made for (bridge -X)
 # goggles -> PC
 EP_POSE = 0x81    # ep_pose_t
 EP_PONG = 0x82    # u64 t_pc_us, u64 t_dev_us
 EP_LOG = 0x83     # UTF-8 text
 EP_FRAME = 0x84   # ep_frame_t
 EP_INFO = 0x85    # ep_info_t
+EP_LATCH = 0x86   # ep_latch_t[n]: frames the display latched (after EP_OP_LATCH)
+EP_CREDIT = 0x87  # ep_credit_t: receive window (after EP_OP_PACING)
+EP_NEEDKEY = 0x88  # no payload: the receiver lost the reference chain and waits for an IDR
 
 EP_FLAG_KEY = 0x01
 
@@ -33,6 +37,17 @@ EP_CODEC_HEVC = 1
 EP_OP_RECENTER = 1
 EP_OP_QUIT = 2
 EP_OP_HEADTRACK = 3
+EP_OP_LATCH = 4       # + u8 on: EP_LATCH reports (measurement only)
+EP_OP_PACING = 5      # + u8 window: newest-wins receive queue and EP_CREDIT (0 = off)
+
+# ep_info_t.features (the old rsv field; 0 from bridges that predate them)
+EP_FEAT_LATCH = 0x0001
+EP_FEAT_PACING = 0x0002
+EP_FEAT_NEWEST = 0x0004
+EP_FEAT_WINDOW = 0x0008
+
+# ep_latch_t.flags
+EP_LATCH_REPUSH = 0x1   # bridge -Y: the same picture again with a newer scan-out window
 
 _HDR = struct.Struct('<BBBBI')          # magic0, magic1, type, flags, len
 HDR_SIZE = _HDR.size                     # 8
@@ -41,7 +56,10 @@ _STREAM = struct.Struct('<HHBBH')        # width, height, codec, fps, rsv
 _POSE = struct.Struct('<QfffBBH')        # t_dev_us, yaw, pitch, roll, active, source, rsv
 _FRAME = struct.Struct('<QQQIIII')       # pts, t_recv, t_shown, decode_us, convert_us, queue_depth, dropped
 _PONG = struct.Struct('<QQ')            # t_pc_us (echo of EP_PING), t_dev_us
-_INFO = struct.Struct('<IHHBBH')        # version, fb_w, fb_h, decoder, headtrack, rsv
+_INFO = struct.Struct('<IHHBBH')        # version, fb_w, fb_h, decoder, headtrack, features
+_LATCH = struct.Struct('<QQQII')         # pts, t_push, t_latch, seq, flags
+_CREDIT = struct.Struct('<IIII')         # consumed, window, skipped, rsv
+_VIEW = struct.Struct('<Qffff')          # pts, yaw, pitch, px_per_deg_x, px_per_deg_y
 
 
 def header(msg_type, length, flags=0):
@@ -63,6 +81,12 @@ def video_msg(access_unit, pts_us, keyframe, codec=EP_CODEC_H264):
 def ping_msg(t_pc_us):
     body = struct.pack('<Q', t_pc_us & 0xFFFFFFFFFFFFFFFF)
     return header(EP_PING, len(body)) + body
+
+
+def view_msg(pts_us, yaw_deg, pitch_deg, px_per_deg_x, px_per_deg_y):
+    """EP_VIEW: the head pose the picture with this pts was made for (the bridge's -X window)."""
+    body = _VIEW.pack(pts_us & 0xFFFFFFFFFFFFFFFF, yaw_deg, pitch_deg, px_per_deg_x, px_per_deg_y)
+    return header(EP_VIEW, len(body)) + body
 
 
 def ctrl_msg(op, arg=None):
@@ -116,6 +140,21 @@ def parse_frame(payload):
 
 
 def parse_info(payload):
-    version, fb_w, fb_h, decoder, headtrack, _ = _INFO.unpack(payload)
+    version, fb_w, fb_h, decoder, headtrack, features = _INFO.unpack(payload)
     return dict(version=version, fb_w=fb_w, fb_h=fb_h, decoder=decoder,
-                headtrack=headtrack)
+                headtrack=headtrack, features=features)
+
+
+def parse_latches(payload):
+    """EP_LATCH: a list of dicts (pts, t_push, t_latch, seq, flags); t_* on the goggles clock (us)."""
+    n = len(payload) // _LATCH.size
+    out = []
+    for i in range(n):
+        pts, t_push, t_latch, seq, flags = _LATCH.unpack_from(payload, i * _LATCH.size)
+        out.append(dict(pts=pts, t_push=t_push, t_latch=t_latch, seq=seq, flags=flags))
+    return out
+
+
+def parse_credit(payload):
+    consumed, window, skipped, _ = _CREDIT.unpack_from(payload, 0)
+    return dict(consumed=consumed, window=window, skipped=skipped)
