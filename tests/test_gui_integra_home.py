@@ -8,7 +8,7 @@ from pathlib import Path
 
 import gui.jsapi as js
 import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
-from gui import home, host, stream
+from gui import home, host, stream, texts
 
 import device_profiles  # noqa: E402,I001
 import winpnp  # noqa: E402
@@ -36,12 +36,15 @@ def test_texts_are_the_u5_texts():
 def test_integra_on_usb_is_named_and_told_what_to_do(monkeypatch):
     monkeypatch.setattr(winpnp, 'list_goggles', lambda: INTEGRA)
     # u161-ux S1: the Integra (e3t-<serial>, the bridge layout) is supported: its name, Start here, a before-Start line
+    # u161-ux S2 r1 (review 28 M1): the bridge result also carries the device's full USB name (Goggles 2 marks)
     assert home.goggles_on_usb() == ('ready', 'DJI Goggles Integra connected.', home.INTEGRA_DEVICE, 'bridge',
-                                     {'risk': False, 'before': home.BEFORE_START_VF})
+                                     {'risk': False, 'bus_name': 'e3t-5VPDKCA00399NQ', 'before': home.BEFORE_START_VF})
     monkeypatch.setattr(winpnp, 'list_goggles', lambda: [{'mi': None, 'bus_name': 'DJI Goggles Integra-1A2B3C'}])
-    assert home.goggles_on_usb()[3:] == ('bridge', {'risk': False, 'before': home.BEFORE_START_VF})
+    assert home.goggles_on_usb()[3:] == ('bridge', {'risk': False, 'bus_name': 'DJI Goggles Integra-1A2B3C',
+                                                    'before': home.BEFORE_START_VF})
     monkeypatch.setattr(winpnp, 'list_goggles', lambda: [{'mi': None, 'bus_name': 'DJI Goggles 2-6F5E4D'}])
-    assert home.goggles_on_usb() == ('ready', HINT, home.BRIDGE_DEVICE, 'bridge', {'risk': True})
+    assert home.goggles_on_usb() == ('ready', HINT, home.BRIDGE_DEVICE, 'bridge',
+                                     {'risk': True, 'bus_name': 'DJI Goggles 2-6F5E4D'})
 
 
 def test_goggles3_and_n3_are_unchanged(monkeypatch):
@@ -88,7 +91,8 @@ def test_home_start_does_not_run_the_goggles3_session_for_a_bridge_device():
     api._devices = Watch({'state': 'ready', 'path': 'bridge'})
     r = api.start({})
     assert s.runs == []                                                         # nothing started, no service mode
-    assert r['ok'] is False and r['error'] == {'code': 'bridge', 'text': HINT} and r['screen'] == 'goggles'
+    # u161-ux S2 r1 (review 28 M1): the answer names the button to press on the Goggles screen
+    assert r['ok'] is False and r['error'] == {'code': 'bridge', 'text': texts.BOX_START_TEXT} and r['screen'] == 'goggles'
     api._devices = Watch({'state': 'ready', 'device': 'DJI Goggles 3'})
     assert api.start({})['ok'] and s.runs == [('picture', [])]                  # Goggles 3: unchanged
     api._devices = None

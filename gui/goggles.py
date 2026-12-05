@@ -66,6 +66,55 @@ def bridge_risk(code):
     return code in RISK_CODES
 
 
+class Goggles2Marks:
+    """Review 28 (M1, A2, m4): the devices the bridge refused as a Goggles 2 (its consent refusal), by their USB bus
+    name. ANY_BRIDGE only when the refused device had no name, and only while a bridge device stays on USB. One object
+    per window, kept on the Bus (marks_for): the Goggles table (risk box, consent at its Start) and Home's Start (the
+    bar, Home, the Simulator tab: gui/home.with_marks) read the same marks, so such a device starts only through the
+    ticked risk box. A mark goes when its device leaves the USB list."""
+
+    def __init__(self):
+        self._names = set()
+        self._lock = threading.Lock()
+
+    def add(self, bus_name):
+        with self._lock:
+            self._names.add(str(bus_name or ANY_BRIDGE).lower())
+
+    def names(self):
+        with self._lock:
+            return frozenset(self._names)
+
+    def covers(self, bus_name):
+        names = self.names()
+        return bool(names) and ((str(bus_name or '').lower() in names) or ANY_BRIDGE in names)
+
+    def keep(self, rows):
+        """Drop the marks of devices no longer in `rows` (device_rows of a fresh USB list)."""
+        present = {(r.get('bus_name') or '').lower() for r in rows or ()}
+        bridge = any(r.get('path') == 'bridge' for r in rows or ())
+        with self._lock:
+            self._names = {n for n in self._names if (bridge if n == ANY_BRIDGE else n in present)}
+
+
+_MARKS_LOCK = threading.Lock()
+
+
+def marks_for(bus):
+    """The window's one Goggles2Marks, kept on the Bus (a fresh one when there is no bus)."""
+    if bus is None:
+        return Goggles2Marks()
+    with _MARKS_LOCK:
+        marks = getattr(bus, 'g2_marks', None)
+        if not isinstance(marks, Goggles2Marks):
+            marks = Goggles2Marks()
+            try:
+                bus.g2_marks = marks
+            except Exception:  # noqa: BLE001 - a bus without attributes: this api keeps its own
+                pass
+        return marks
+
+
 def flat_url(target):
     """The address the PC browser opens on goggles without head tracking: DeoVR (with the app's UTM, as the 360
     session marks it), YouTube, or a pasted http(s) address as it is. Anything else raises ValueError."""
@@ -153,7 +202,7 @@ def device_rows(devs, selected=None, answered_g2=()):
         # u161-ux S2 item 10: a bridge device whose identity answered Goggles 2 (the bridge's consent refusal; its USB
         # name, e.g. e3t-<serial>, did not say so) gets the Goggles 2 row, its risk box and the consent at Start
         answered = path == 'bridge' and not risk and bool(answered_g2) and (
-            (d.get('bus_name') or '') in answered_g2 or ANY_BRIDGE in answered_g2)
+            bus.lower() in answered_g2 or ANY_BRIDGE in answered_g2)
         if answered:
             risk, model = True, ANSWERED_G2_MODEL
         rows.append({'bus_name': bus, 'model': model, 'code': code, 'path': path,
@@ -162,6 +211,17 @@ def device_rows(devs, selected=None, answered_g2=()):
                      'experimental': risk, 'risk': risk, 'state': device_state(d), 'kind': d.get('kind') or '',
                      'port': d.get('port') or '', 'selected': bool(selected) and bus == selected})
     return rows
+
+
+def goggles_option(options):
+    """The value of `--goggles <name>` / `--goggles=<name>` in launcher options, or ''."""
+    opts = [str(a) for a in options or ()]
+    for i, a in enumerate(opts):
+        if a == '--goggles' and i + 1 < len(opts):
+            return opts[i + 1]
+        if a.startswith('--goggles='):
+            return a.split('=', 1)[1]
+    return ''
 
 
 def web360_options(target, fov):
@@ -240,22 +300,41 @@ class GogglesApi(js.GogglesApi):
         self._open_flat = opener or open_flat
         self._flat_wait_s = flat_wait_s
         self._flat_thread = None      # the waiter that opens the page once a just-started picture shows (tests join)
-        self._answered_g2 = set()     # item 10: bus names (or ANY_BRIDGE) the bridge refused as a Goggles 2
+        self._marks = marks_for(self._bus)   # item 10 / review 28 M1: devices that answered as a Goggles 2
         sinks = getattr(self._bus, 'sinks', None)
         if isinstance(sinks, list):
             sinks.append(self._on_event)
 
     def _on_event(self, name, payload):
-        """u161-ux S2 item 10: the bridge's consent refusal (gui/texts.needs_consent) marks the device it was about:
-        the chosen one, else ANY_BRIDGE (the only bridge device on USB). Never raises."""
+        """u161-ux S2 item 10: the bridge's consent refusal (gui/texts.needs_consent) marks the device it was about
+        (review 28 m4: that device, not the run): the session's `--goggles`, else the chosen one, else the only bridge
+        device on USB, else ANY_BRIDGE (until no bridge device is on USB). Never raises."""
         try:
             from gui import texts
             if name in ('status', 'session_end') and texts.needs_consent(payload):
-                self._answered_g2.add(self._selected or ANY_BRIDGE)
+                name = self._refused_name()
+                self._marks.add(name)
                 _log('Goggles 2 consent refusal: the Goggles screen shows the risk box for %s'
-                     % (self._selected or 'the bridge device'))
+                     % (name or 'the bridge device'))
         except Exception:  # noqa: BLE001
             pass
+
+    def _refused_name(self):
+        opts = [str(a) for a in getattr(self._session, 'last_options', None) or ()]
+        name = goggles_option(opts)
+        if name or self._selected:
+            return name or self._selected
+        try:
+            bridge = [r['bus_name'] for r in device_rows(self._devices()) if r['path'] == 'bridge']
+        except Exception:  # noqa: BLE001
+            bridge = []
+        return bridge[0] if len(bridge) == 1 and bridge[0] else ANY_BRIDGE
+
+    def _rows(self):
+        """device_rows of a fresh USB list with the marks applied; marks of devices that left are dropped."""
+        rows = device_rows(self._devices(), self._selected, self._marks.names())
+        self._marks.keep(rows)
+        return rows
 
     # -- helpers -------------------------------------------------------------------------------------------
     def _devices(self):
@@ -282,7 +361,7 @@ class GogglesApi(js.GogglesApi):
         """(rows read, the bridge row this click is about or None): the chosen row, else the only goggles row. Rows
         None when the USB list could not be read (then the launcher's own gates decide, as before)."""
         try:
-            rows = [r for r in device_rows(self._devices(), self._selected, self._answered_g2) if r['kind'] != 'other']
+            rows = [r for r in self._rows() if r['kind'] != 'other']
         except Exception:  # noqa: BLE001
             return None, None
         pick = [r for r in rows if r['bus_name'] == self._selected] if self._selected else rows
@@ -372,7 +451,7 @@ class GogglesApi(js.GogglesApi):
     # -- the contract --------------------------------------------------------------------------------------
     def devices(self):
         try:
-            rows = device_rows(self._devices(), self._selected, self._answered_g2)
+            rows = self._rows()
         except Exception as e:  # noqa: BLE001
             return js.fail('failed', 'The USB list could not be read: %s' % e)
         notes = {}

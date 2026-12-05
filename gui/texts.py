@@ -35,6 +35,10 @@ CONSENT_TEXT = ('These goggles answered as DJI Goggles 2 (experimental). Read th
                 'continue.')
 # the refusal sentence of u161-f1's spec ("... open the Goggles screen and confirm the risk box first.")
 CONSENT_SENTENCE = re.compile(r'(?i)DJI Goggles 2 \(experimental\):? open the Goggles screen and confirm the risk box')
+# review 28 M1/A2: a Goggles 2 (by its USB name, or one that answered as a Goggles 2) starts only behind the Goggles
+# screen's risk box; every other Start (the bar, Home, the Simulator tab) says so and starts nothing
+BOX_START_TEXT = ('DJI Goggles 2 start only on the Goggles screen: read the risk box there, tick it and press '
+                  '"Start Goggles 2". Nothing was started.')
 
 # item 4: before Start, per detected model (diag-a.md section 9, "Minimal steps that really matter")
 BEFORE_START_G3 = 'Before Start: switch the goggles on (screen lit) and connect the cable.'
