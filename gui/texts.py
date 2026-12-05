@@ -15,6 +15,8 @@ moment" hints need gui/stream.py (lane u161-f1) to map the launcher's log lines 
 """
 import re
 
+from gui import i18n
+
 KEY = re.compile(r'(?<![\w-])--[a-z][a-z0-9-]*(?:=\S+)?')
 GENERIC = 'The program stopped here. The run log has the details: Report a problem attaches it.'
 RULES = (
@@ -27,7 +29,7 @@ RULES = (
      r'Unknown monitor \1: nothing was started.'),
     (re.compile(r'\s*\([^()]*--[a-z][^()]*\)'), ''),          # a bracket that names a key goes
 )
-TEXT_KEYS = ('text', 'hint', 'step')
+TEXT_KEYS = ('text', 'hint', 'step', 'before')
 TEXT_EVENTS = ('status', 'session_end', 'report_offer')
 
 CONSENT_CODE = 'goggles2_needs_consent'
@@ -51,6 +53,18 @@ AT_THE_MOMENT = (
     ('The goggles are connected but not answering yet', SWITCH_ON_HINT),      # Goggles 3, shramko_goggles_link.py
     ('Control handshake timed out', SWITCH_ON_HINT),                         # Integra / Goggles 2, bridge engine
 )
+
+# the fixed sentences above that reach the page, each with its key in gui/ui/i18n/en.json (test (b) checks them)
+_KNOWN = {GENERIC: 'py.texts.generic', CONSENT_TEXT: 'py.texts.consent', BOX_START_TEXT: 'py.texts.box_start',
+          BEFORE_START_G3: 'py.texts.before_g3', BEFORE_START_BRIDGE: 'py.texts.before_bridge',
+          SWITCH_ON_HINT: 'py.texts.switch_on', BRIDGE_PICTURE_HINT: 'py.texts.bridge_picture'}
+
+
+def localize(text):
+    """A fixed window sentence of this file in the window's language; any other text comes back unchanged (launcher
+    log lines and report payloads stay English). Called where the sentence leaves for the page."""
+    key = _KNOWN.get(text) if isinstance(text, str) else None
+    return i18n.tr(key, text) if key else text
 
 
 def window_text(text):
@@ -104,6 +118,9 @@ def window_payload(name, payload):
         if name in ('status', 'session_end') and needs_consent(payload):
             out['code'] = CONSENT_CODE
             out['text'] = CONSENT_TEXT
+        for k in TEXT_KEYS:
+            if isinstance(out.get(k), str):
+                out[k] = localize(out[k])
         return out
     except Exception:  # noqa: BLE001 - a text rule never stops an event
         return payload

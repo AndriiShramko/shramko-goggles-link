@@ -11,6 +11,7 @@ report_build() as its explicit `argv` (lane A's launcher hook; `sys.argv` is nev
 import threading
 
 import gui.jsapi as js
+from gui.i18n import tr
 
 ISSUES = 'https://github.com/AndriiShramko/shramko-goggles-link/issues'
 OFFER_TEXT = {
@@ -65,31 +66,31 @@ class ReportApi(js.ReportApi):
     # -- the contract ---------------------------------------------------------------------------------------
     def build(self, trigger):
         if trigger not in js.REPORT_TRIGGERS:
-            return js.fail('bad_trigger', 'Unknown report kind %r.' % (trigger,))
+            return js.fail('bad_trigger', tr('py.report.bad_kind', 'Unknown report kind {kind}.', kind=repr(trigger)))
         try:
             with self._lock:
                 self._rep = self._build_with(trigger)
                 return self._state()
         except Exception as e:  # noqa: BLE001 - the window shows text, never a trace
-            return js.fail('build_failed', 'The report could not be prepared (%s).' % type(e).__name__)
+            return js.fail('build_failed', tr('py.report.build_failed', 'The report could not be prepared ({error}).', error=type(e).__name__))
 
     def toggle(self, group):
         with self._lock:
             if self._rep is None:
-                return js.fail('no_report', 'Open the report first.')
+                return js.fail('no_report', tr('py.report.open_first', 'Open the report first.'))
             try:
                 group = int(group)
             except (TypeError, ValueError):
-                return js.fail('bad_group', 'Groups are 1 to 5.')
+                return js.fail('bad_group', tr('py.report.groups', 'Groups are 1 to 5.'))
             if group not in js.REPORT_GROUPS:
-                return js.fail('bad_group', 'Groups are 1 to 5.')
+                return js.fail('bad_group', tr('py.report.groups', 'Groups are 1 to 5.'))
             self._rep.toggle(group)
             return self._state()
 
     def set_note(self, text, contact):
         with self._lock:
             if self._rep is None:
-                return js.fail('no_report', 'Open the report first.')
+                return js.fail('no_report', tr('py.report.open_first', 'Open the report first.'))
             self._rep.set_note(str(text or ''), str(contact or ''))
             return self._state()
 
@@ -97,7 +98,7 @@ class ReportApi(js.ReportApi):
         with self._lock:
             rep = self._rep
             if rep is None or not rep.last_path:
-                return js.fail('no_report', 'Open the report first.')
+                return js.fail('no_report', tr('py.report.open_first', 'Open the report first.'))
             import feedback
             data = rep.last_path.read_bytes()
             return js.ok(preview=data.decode('utf-8'), sha256=feedback.sha256(data), path=str(rep.last_path))
@@ -106,11 +107,11 @@ class ReportApi(js.ReportApi):
         with self._lock:
             rep = self._rep
             if rep is None or not rep.last_path:
-                return js.fail('no_report', 'Open the report first.')
+                return js.fail('no_report', tr('py.report.open_first', 'Open the report first.'))
             try:
                 res = self._sl_mod().report_send(rep)
             except Exception as e:  # noqa: BLE001
-                return js.fail('send_failed', 'The report could not be sent (%s).' % type(e).__name__)
+                return js.fail('send_failed', tr('py.report.send_failed', 'The report could not be sent ({error}).', error=type(e).__name__))
             status = res.status
             if status in ('sent', 'queued', 'busy'):
                 self._rep = None if status == 'sent' else rep
@@ -150,10 +151,10 @@ class ReportApi(js.ReportApi):
         if name != 'session_end':
             return
         if not (payload or {}).get('clean', True):
-            self._emit('report_offer', {'trigger': 'error', 'text': OFFER_TEXT['error']})
+            self._emit('report_offer', {'trigger': 'error', 'text': tr('py.report.offer_error', OFFER_TEXT['error'])})
             return
         path = sl.LOG.get('path')
         if path and sl.FB.get('state') is not None:
             reasons = sl.trouble_reasons(path)
             if reasons:
-                self._emit('report_offer', {'trigger': 'trouble', 'text': OFFER_TEXT['trouble'] % ', '.join(reasons)})
+                self._emit('report_offer', {'trigger': 'trouble', 'text': tr('py.report.offer_trouble', OFFER_TEXT['trouble'].replace('%s', '{reasons}'), reasons=', '.join(reasons))})

@@ -20,6 +20,7 @@ import webbrowser
 from pathlib import Path
 
 from gui import jsapi as js
+from gui.i18n import tr
 from gui import links as utm
 
 TIMEOUT_S = 3.0                       # per source
@@ -407,12 +408,12 @@ class CommunityApi(js.CommunityApi):
         with self._lock:
             button = self._allowed.get(url) if isinstance(url, str) else None
         if button is None:
-            return js.fail('unknown', UNKNOWN_TEXT)
+            return js.fail('unknown', tr('py.link.unknown', UNKNOWN_TEXT))
         url = utm.tag(url, CAMPAIGN, button)
         try:
             opened = self._open(url)
         except Exception:  # noqa: BLE001
             opened = False
         if opened is False:
-            return js.fail('no_browser', NO_BROWSER_TEXT.format(url=url))
+            return js.fail('no_browser', tr('py.community.no_browser', NO_BROWSER_TEXT, url=url))
         return js.ok(url=url)

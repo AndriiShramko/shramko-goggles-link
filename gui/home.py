@@ -55,9 +55,9 @@ def goggles_on_usb(bus_name=None):
     try:
         nodes = winpnp.list_goggles(bus_name=bus_name) if bus_name else winpnp.list_goggles()
     except device_profiles.TwoGoggles:
-        return 'ready', TWO_TEXT, None
+        return 'ready', i18n.tr('py.home.two', TWO_TEXT), None
     if not nodes:
-        return 'nogoggles', NOGOGGLES_TEXT, None
+        return 'nogoggles', i18n.tr('py.home.nogoggles', NOGOGGLES_TEXT), None
     bus = winpnp.goggles_name(nodes)
     layout = {n['mi']: winpnp.iface_tag(n) for n in nodes if n.get('mi') is not None}
     code, verdict = device_profiles.classify_usb(bus, layout) if (bus or layout) else (None, 'unknown')
@@ -66,11 +66,11 @@ def goggles_on_usb(bus_name=None):
         # review 28 M1: the full USB name (with the serial) names THIS device for the Goggles 2 marks (with_marks)
         full = next((n.get('bus_name') for n in nodes if n.get('mi') is None and n.get('bus_name')), '') or ''
         if bridge_risk(code):
-            return 'ready', BRIDGE_HINT, BRIDGE_DEVICE, 'bridge', {'risk': True, 'bus_name': full}
-        return 'ready', READY_TEXT % INTEGRA_DEVICE, INTEGRA_DEVICE, 'bridge', {'risk': False, 'bus_name': full,
-                                                                               'before': BEFORE_START_VF}
+            return 'ready', i18n.tr('py.home.bridge_hint', BRIDGE_HINT), BRIDGE_DEVICE, 'bridge', {'risk': True, 'bus_name': full}
+        return 'ready', i18n.tr('py.home.ready', READY_TEXT.replace('%s', '{name}'), name=INTEGRA_DEVICE), INTEGRA_DEVICE, 'bridge', {'risk': False, 'bus_name': full,
+                                                                               'before': texts.localize(BEFORE_START_VF)}
     name =device_profiles.lookup(code).name if code else (bus or 'DJI goggles')   # the model name ('DJI Goggles 3')
-    return 'ready', READY_TEXT % name, name
+    return 'ready', i18n.tr('py.home.ready', READY_TEXT.replace('%s', '{name}'), name=name), name
 
 
 def listing_payload(result):
@@ -83,7 +83,7 @@ def listing_payload(result):
         if len(path) > 1 and isinstance(path[1], dict):
             payload.update(path[1])   # S1: 'risk' (Goggles 2: the Goggles screen's box), 'before' (Integra)
     elif state == 'ready' and device:
-        payload['before'] = BEFORE_START_G3   # u161-ux S2 item 4: one named Goggles 3 (or receiver) device
+        payload['before'] = texts.localize(BEFORE_START_G3)   # u161-ux S2 item 4: one named Goggles 3 (or receiver) device
     return payload
 
 
@@ -97,7 +97,7 @@ def with_marks(bus, payload):
     if not marks_for(bus).covers(payload.get('bus_name')):
         return payload
     out = {k: v for k, v in payload.items() if k != 'before'}
-    out.update(risk=True, device=ANSWERED_G2_MODEL, text=texts.CONSENT_TEXT)
+    out.update(risk=True, device=ANSWERED_G2_MODEL, text=texts.localize(texts.CONSENT_TEXT))
     return out
 
 
@@ -255,7 +255,7 @@ class HomeApi(js.HomeApi):
                 # U5: a Goggles 2 (or a bridge device of unknown risk, or one that answered as a Goggles 2: review 28
                 # M1/A2) starts on the Goggles screen, behind its risk box (start_bridge(risk_ack)). Nothing is
                 # started here; the answer names the button to press there.
-                return dict(js.fail('bridge', texts.BOX_START_TEXT), screen=BRIDGE_SCREEN)
+                return dict(js.fail('bridge', texts.localize(texts.BOX_START_TEXT)), screen=BRIDGE_SCREEN)
             # S1 item 1: an Integra starts here, the same session as the Goggles screen's start_bridge: only the
             # bridge flag and the table's choice (A1: Home's base options never reach the bridge)
             import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
@@ -282,10 +282,10 @@ class HomeApi(js.HomeApi):
             import shramko_goggles_link as sl
             return js.ok(text=sl.environment_report())
         except Exception as e:  # noqa: BLE001
-            return js.fail('failed', 'The diagnostics could not be read: %s' % e)
+            return js.fail('failed', i18n.tr('py.home.diag_failed', 'The diagnostics could not be read: {error}', error=e))
 
     def monitors(self):
-        return js.fail('not_ready', NOT_READY)
+        return js.fail('not_ready', i18n.tr('py.home.not_ready', NOT_READY))
 
     def get_settings(self):
         # u161-i18n: the one setting so far is the window's language; `language` = the one in use (the saved
@@ -301,15 +301,15 @@ class HomeApi(js.HomeApi):
         if isinstance(values, dict) and values and set(values) == {'language'}:
             code = values.get('language')
             if not (code == '' or (isinstance(code, str) and code in i18n.codes())):
-                return js.fail('invalid', 'This language is not in this version.')
+                return js.fail('invalid', i18n.tr('py.home.lang_unknown', 'This language is not in this version.'))
             try:
                 i18n.save(code)
             except (OSError, ValueError) as e:
-                return js.fail('not_saved', 'The language could not be saved: %s' % e)
+                return js.fail('not_saved', i18n.tr('py.home.lang_not_saved', 'The language could not be saved: {error}', error=e))
             return self.get_settings()
         if self._session.busy():   # review 28 A3: a setting the window shows locked is refused here too
-            return js.fail('busy', 'Settings cannot change while a session runs. Press Stop first.')
-        return js.fail('not_ready', NOT_READY)
+            return js.fail('busy', i18n.tr('py.home.settings_busy', 'Settings cannot change while a session runs. Press Stop first.'))
+        return js.fail('not_ready', i18n.tr('py.home.not_ready', NOT_READY))
 
     def about(self):
         try:
@@ -336,4 +336,4 @@ class HomeApi(js.HomeApi):
                 subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', folder])
             return js.ok(path=folder)
         except Exception as e:  # noqa: BLE001
-            return js.fail('failed', 'The log folder could not be opened: %s' % e)
+            return js.fail('failed', i18n.tr('py.home.log_folder_failed', 'The log folder could not be opened: {error}', error=e))

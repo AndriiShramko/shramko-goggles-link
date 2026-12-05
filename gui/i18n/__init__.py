@@ -133,3 +133,20 @@ def t(key, lang=None, lang_dir=None, **values):
     if not text:
         text = table(SOURCE, lang_dir).get(key, '')
     return PLACEHOLDER.sub(lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), text)
+
+
+def current():
+    """The language the window is in now: the saved choice, else Windows, else English."""
+    try:
+        return resolve(saved())
+    except Exception:  # noqa: BLE001 - a settings problem never stops a message: English
+        return SOURCE
+
+
+def tr(key, english, lang=None, lang_dir=None, **values):
+    """A message the Python side sends to the window. `english` is the source text kept in the code (word for word, the
+    same as en.json's `key`; tests/test_gui_i18n.py checks it); another language's table may replace it. Placeholders
+    are `{name}`; the values come as already formatted text."""
+    lang = lang or current()
+    text = table(lang, lang_dir).get(key) if lang != SOURCE else None
+    return PLACEHOLDER.sub(lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), text or english)

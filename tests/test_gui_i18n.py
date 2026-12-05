@@ -127,6 +127,56 @@ def test_b_every_key_the_pages_use_is_in_en_json():
     assert not missing, missing
 
 
+# ---- (b) for Python: every message gui/*.py sends to the window is keyed and its English is en.json's ----------------
+def py_messages():
+    """{key: english} of every `tr('py.x', ENGLISH, ...)` in gui/*.py (not stream.py: lane 1c) and texts._KNOWN."""
+    import ast
+    import importlib
+    found = {}
+    for path in sorted((REPO / 'gui').glob('*.py')):
+        if path.name in ('stream.py', '__init__.py'):
+            continue
+        mod = importlib.import_module('gui.' + path.stem)
+        for n in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+            f = n.func if isinstance(n, ast.Call) else None
+            if not (isinstance(f, (ast.Name, ast.Attribute)) and getattr(f, 'id', getattr(f, 'attr', '')) == 'tr'):
+                continue
+            if not (n.args and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)):
+                continue          # texts.localize passes the key it looked up
+            key = n.args[0].value
+            english = eval(compile(ast.Expression(n.args[1]), path.name, 'eval'), vars(mod))
+            assert found.setdefault(key, english) == english, 'key %s has two English texts' % key
+    from gui import texts
+    for english, key in texts._KNOWN.items():
+        assert found.setdefault(key, english) == english, key
+    return found
+
+
+def test_b_every_python_message_is_keyed_with_the_same_english():
+    msgs = py_messages()
+    assert len(msgs) >= 40, len(msgs)
+    bad = {k: (v, EN.get(k)) for k, v in msgs.items() if EN.get(k) != v}
+    assert not bad, bad
+    assert not [k for k in EN if k.startswith('py.') and k not in msgs], 'en.json has py keys nobody uses'
+
+
+def test_b_python_messages_follow_the_language(tmp_path, monkeypatch):
+    from gui import texts
+    (tmp_path / 'xx.json').write_text(json.dumps({'language.name': 'Xx', 'py.home.two': 'XX two',
+                                                   'py.home.ready': '{name} xx-ok',
+                                                   'py.texts.generic': 'XX generic'}), encoding='utf-8')
+    assert i18n.tr('py.home.two', 'Two.', lang='xx', lang_dir=tmp_path) == 'XX two'
+    assert i18n.tr('py.home.ready', '{name} connected.', lang='xx', lang_dir=tmp_path, name='G3') == 'G3 xx-ok'
+    assert i18n.tr('py.home.nogoggles', 'English stays.', lang='xx', lang_dir=tmp_path) == 'English stays.'
+    monkeypatch.setattr(i18n, 'LANG_DIR', tmp_path)
+    monkeypatch.setattr(i18n, 'current', lambda: 'xx')
+    assert texts.localize(texts.GENERIC) == 'XX generic'
+    assert texts.localize('a launcher line') == 'a launcher line'
+    assert home_mod.TWO_TEXT and i18n.tr('py.home.two', home_mod.TWO_TEXT) == 'XX two'
+    monkeypatch.setattr(i18n, 'current', lambda: 'en')
+    assert texts.localize(texts.GENERIC) == texts.GENERIC
+
+
 # ---- (c) language files ---------------------------------------------------------------------------------------------
 def table_problems(code, data, en=EN):
     """Problems of one language table against English (empty list = fine)."""

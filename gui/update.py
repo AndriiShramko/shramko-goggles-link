@@ -16,6 +16,7 @@ import threading
 import webbrowser
 
 from gui import jsapi as js
+from gui.i18n import tr
 from gui import links as utm
 
 CAMPAIGN = 'update'
@@ -112,9 +113,10 @@ class UpdateApi(js.UpdateApi):
             if un.is_newer(latest, self._version):
                 if st.get('bucket', 99) < feed['rollout_percent']:    # the console's staged rollout (decide)
                     out.update(newer=True, safety=bool(feed['safety']),
-                               text=(SAFETY_TEXT if feed['safety'] else AVAILABLE_TEXT).format(latest=latest))
+                               text=(tr('py.update.safety', SAFETY_TEXT, latest=latest) if feed['safety']
+                                    else tr('py.update.available', AVAILABLE_TEXT, latest=latest)))
             else:
-                out['text'] = LATEST_TEXT
+                out['text'] = tr('py.update.latest', LATEST_TEXT)
         except Exception as e:  # noqa: BLE001
             try:
                 self._log('update check: window state failed: %s' % type(e).__name__)
@@ -125,12 +127,12 @@ class UpdateApi(js.UpdateApi):
 
     def open(self, where):
         if not isinstance(where, str) or where not in js.UPDATE_WHERE or not self._page:
-            return js.fail('unknown', UNKNOWN_TEXT)
+            return js.fail('unknown', tr('py.link.unknown', UNKNOWN_TEXT))
         url = utm.tag(self._page, CAMPAIGN, where, version=self._version)
         try:
             opened = self._open(url)
         except Exception:  # noqa: BLE001
             opened = False
         if opened is False:
-            return js.fail('no_browser', NO_BROWSER_TEXT.format(url=url))
+            return js.fail('no_browser', tr('py.update.no_browser', NO_BROWSER_TEXT, url=url))
         return js.ok(url=url)
