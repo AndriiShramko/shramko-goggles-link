@@ -243,6 +243,19 @@ def api_methods():
     return out
 
 
+GONE_ERRORS = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
+
+
+class QuietHTTPServer(http.server.ThreadingHTTPServer):
+    """FA3-3 (G8 A3, lead 26): a closed tab aborts its long event poll mid-answer; that is the page leaving, not a
+    fault, so no traceback goes to the run log. Any other handler error keeps the standard report."""
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], GONE_ERRORS):
+            return
+        super().handle_error(request, client_address)
+
+
 class UiServer:
     """gui/ui over http on 127.0.0.1 only, under a random per-run token. api=None: files only (the window, whose
     API pywebview injects); api=Desktop: also /api/, /events and /bye (the browser fallback)."""
@@ -263,7 +276,7 @@ class UiServer:
         self.click_token = secrets.token_urlsafe(16)    # FA2-2b: one start per token
         self._calls = collections.OrderedDict()         # FA2-2b: call id -> answer (None while it runs)
         self._calls_lock = threading.Lock()
-        self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), self._handler())
+        self.httpd = QuietHTTPServer(('127.0.0.1', 0), self._handler())
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
 
@@ -653,7 +666,8 @@ def run_window(program, server):
 
 def run_browser(program, server):
     program.bus.sinks.append(server.events)
-    print('The program window opens in your browser: %s' % server.url)
+    # FA3-2 (G8 A3): flushed, so the windowed build's block-buffered stdout shows the URL now, not at the exit
+    print('The program window opens in your browser: %s' % server.url, flush=True)
     try:
         webbrowser.open(server.url)
     except Exception:  # noqa: BLE001
