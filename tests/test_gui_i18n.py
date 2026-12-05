@@ -56,7 +56,7 @@ class Page(html.parser.HTMLParser):
         if tag == 'head':
             self.head = True
         if tag in ('script', 'style'):
-            self.raw = tag
+            self.raw = tag if a.get('type') != 'application/json' else 'data'
         for k, v in a.items():
             if k in ATTRS and v and v.strip() and not self.head:
                 self.attrs.append((k, v, a.get('data-i18n-' + k)))
@@ -70,7 +70,7 @@ class Page(html.parser.HTMLParser):
         self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
-        if tag == self.raw:
+        if tag in ('script', 'style'):
             self.raw = None
         if tag == 'head':
             self.head = False
@@ -368,3 +368,13 @@ def test_b_stream_texts_follow_the_language(monkeypatch):
     assert stream.shown(stream.BUSY_TEXT) == 'XX busy'
     assert stream.shown('a launcher line') == 'a launcher line'
     assert stream.shown(stream.STOPPED_TEXT) == stream.STOPPED_TEXT       # key missing in the language: English
+
+
+def test_inline_english_table_equals_en_json():
+    """R1-4: shell.html carries en.json inline (the words that need no fetch); scripts/sync_shell_i18n.py writes it."""
+    src = (UI / 'shell.html').read_text(encoding='utf-8')
+    m = re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', src, re.S)
+    assert m, 'no inline English table in shell.html'
+    inline = json.loads(m.group(1))
+    assert inline == json.loads((UI / 'i18n' / 'en.json').read_text(encoding='utf-8')),         'run python scripts/sync_shell_i18n.py'
+    assert '<' not in m.group(1)
