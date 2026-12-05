@@ -191,6 +191,8 @@ WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook',
 FLAGS.add(WEB360_FLAGS[0])
 N3_REPORT_FLAG = '--experimental-n3-report'     # lane n3-a: read-only N3 readiness report over an open adb
 FLAGS.add(N3_REPORT_FLAG)
+N3_ADB_FLAG = '--experimental-n3-adb'           # lane n3-b: open the N3 command channel over DUML, switch the USB gadget to adb
+FLAGS.add(N3_ADB_FLAG)
 STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
 VALUE_FLAGS |= set(WEB360_FLAGS[1:])
 STREAM_PREFIXES += WEB360_FLAGS
@@ -566,6 +568,8 @@ def usage():
             '  --web360-display=keep     360 site: never change the monitor mode\n'
             '  --web360-predict-ms=0     360 site: send the raw head pose (no prediction)\n'
             '  --gui                     open the program window (the same as no options on Windows)\n'
+            '  --experimental-n3-adb     N3: open the command channel over USB and switch the goggles to the\n'
+            '                            USB composition that answers adb; --stop closes the channel again\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -1636,6 +1640,8 @@ def main(argv=None, hooks=None):
         if hooks is None:
             raise SystemExit(n3_report_mode())
         raise SystemExit(n3_report_mode(ask=hooks.ask, offer=False))   # the window: its consent, no console offer
+    if N3_ADB_FLAG in argv:              # lane n3-b: no video, no bridge; opens the DUML port, wakes the command channel, switches the gadget to adb
+        raise SystemExit(n3_adb_mode(argv))
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
@@ -2272,6 +2278,14 @@ def n3_report_mode(ask=None, offer=True):
     if offer and path and LOG['path'] and _stdin_is_console():
         report_offer('user', N3_OFFER, 'n3 report')
     return rc
+
+
+def n3_adb_mode(argv):
+    """--experimental-n3-adb (lane n3-b): open the N3 log-export port over libusb, ask the log service
+    for a command channel, push the three readable scripts and switch the USB gadget to the composition
+    that answers adb. No video, no bridge, nothing written on the goggles outside /data/local/tmp."""
+    import n3_adb
+    return n3_adb.run(log=say, stop='--stop' in argv)
 
 
 def run():
