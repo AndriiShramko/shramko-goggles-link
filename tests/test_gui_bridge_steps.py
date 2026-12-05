@@ -72,7 +72,7 @@ def test_recorded_bridge_run_reaches_the_picture_with_numbers():
         ev.line(line)
     steps = [(p['state'], p['step_id']) for p in rec.of('status')]
     assert steps == [('starting', 'starting'), ('waiting', 'looking'), ('waiting', 'answered'),
-                     ('picture', 'confirmed')]
+                     ('picture', 'sending')]             # 1.6.1 (u161-f1): sent, never "confirmed"
     assert [p['step_n'] for p in rec.of('status')] == [0, 1, 2, 3]
     assert not any(p.get('hint') == stream.STEP_HINT['looking'] for p in rec.of('status'))
     # review 26 R3: the bridge counts no shown frames, so Details shows a dash, never "0 frames shown"
