@@ -11,7 +11,8 @@ import device_profiles
 import duml
 import goggles_usb
 import pytest
-from test_mac_debug_usb import BULK_ONLY, HANDSHAKE, N3_LAYOUT, SCRIPT, FakeDevice, USBError, USBTimeoutError
+from test_mac_debug_usb import (BULK_ONLY, HANDSHAKE, N3_LAYOUT, SCRIPT, FakeDevice, USBError, USBTimeoutError,
+                                fake_libusb1_backend)
 
 IDENTITY = duml.identity_pkt()
 
@@ -52,6 +53,7 @@ def _run(monkeypatch, lists, env=None):
     usb.core, usb.util = core, util
     for name, module in (('usb', usb), ('usb.core', core), ('usb.util', util)):
         monkeypatch.setitem(sys.modules, name, module)
+    fake_libusb1_backend(monkeypatch, usb)
     if env is None:
         monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
     else:

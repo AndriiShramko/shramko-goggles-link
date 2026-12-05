@@ -213,5 +213,28 @@ workflows, tester gate / "checked on goggles by <login>" mark, consent + stop ho
 (stage 2), USB identity by bus/port (2b), libusb pin, `.app` bundle + Screen Recording text, RC rules (5),
 README "Install the package" (6).
 
+### Stage D (lead 29, 2026-12-05): candidate from main + signing fix (issue #153)
+
+Brief: `C:/dev/ggl-wt/review-29/brief-mac-candidate.md`. Cause (#153, Zeyphers; jonkers71 in Discussion #10):
+PyInstaller signs `Python.framework/Versions/3.13/Python` as a bundle in its cache and copies only the binary,
+so the zip had no `_CodeSignature/CodeResources`; CI verified only the main program.
+
+- [x] D-a merge `origin/main` (`8a0c620`, #64 SCK sender) into `m-a-build-ci`: merge `689b4c6`, no conflicts.
+  `--capture sck` needs `macos-native/sgl-capture`, which the package does not bundle (opt-in only; default capture
+  stays avfoundation): not built here.
+- [x] D-b `packaging/macos/codesign_tree.py`: `sign` = ad hoc, inside-out (loose Mach-O deepest first, each
+  framework `Versions/<v>` deepest first, main program last; no `--deep`; symlinks untouched); `verify` =
+  `codesign --verify --strict --verbose=2` on every Mach-O, every framework version and framework folder, main;
+  exit 1 on any failure, on an empty folder or a missing `--require Python.framework`. `macos.yml`: records verify
+  on the raw PyInstaller output (not gating), re-signs before `ditto`, verifies the unzipped package (gating), and
+  a negative-control step removes the framework `_CodeSignature` from a copy and requires verify exit 1 naming
+  Python.framework.
+- [x] D-c local (venv313, Windows): `tests/test_mac_package.py tests/test_mac_codesign.py tests/test_mac_debug_usb.py
+  tests/test_mac_debug_usb_adv.py` 55 passed; ruff clean. NEG OK twice (codesign_tree + workflow vs `ab43b86`; workflow
+  alone, `-k workflow`). Main's `tests/test_mac_debug_usb*.py` failed alone after 740c3b6 (17 failed: the fake `usb`
+  had no `usb.backend.libusb1`); test-only fix `fake_libusb1_backend` in the fakes, mac code untouched.
+- [ ] D-d push `m-a-build-ci`, `macos.yml` run green (both arches)
+- [ ] D-e artifact name, size, SHA-256, step tails
+
 ## Cost notes
 - 2026-12-04 lead 22 stage A+C: most turns went to locating pinnable macOS ffmpeg/adb builds and their SHA-256 (3 calls); a prepared deps list (URL + SHA) in the brief would save them. Stage A guard check was cheap via docs/agent-map.md entries.
