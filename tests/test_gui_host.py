@@ -106,3 +106,13 @@ def test_closed_page_ends_in_the_window_close_path(srv, monkeypatch):
     while not srv.gone_calls and time.monotonic() < deadline:
         time.sleep(0.02)
     assert srv.gone_calls == ['the page was closed']
+
+
+def test_u161_quality_b2_answers_are_strict_json_never_nan(srv, monkeypatch):
+    """r1 A2: a NaN / Infinity in an answer must not reach the page (its r.json() rejects it, the screen goes blank)."""
+    monkeypatch.setattr(srv, 'call', lambda *a, **k: {'value': {'mbit': float('nan'), 'x': float('inf')}})
+    code, body = req(srv, 'POST', '/%s/api/home/status' % srv.token, {'args': []})
+    assert code == 200 and b'NaN' not in body and b'Infinity' not in body, body
+    # lead 29: a strict-JSON failure the page can show, never a dropped link (that reads as "the program is gone")
+    assert json.loads(body) == {'ok': False, 'error': {'code': 'not_json',
+                                                      'text': 'The answer had a number that is not a number.'}}

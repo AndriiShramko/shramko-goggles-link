@@ -46,6 +46,15 @@ EVENTS = {
     'health':      "{'temp_c': float|None, 'battery_pct': int|None, 'state': 'ok'|'warn'|'stop'|'unknown', 'why': str}",
     'report_offer': "{'trigger': 'error'|'trouble'|'unclean', 'text': str}  (where the console prints OFFER_*)",
     'session_end': "{'kind': str, 'reason': str, 'clean': bool, 'text': str}",
+    # u161-quality B1 item 2 (lead 28): the settings the session runs with, from its own run-log lines and plan
+    'settings':    "{'path': 'receiver'|'bridge', 'preset': str|None, 'fps': int|None, 'mbit': float|None, "
+                   "'vbv_frames': int|None, 'encoder': str|None, 'encoder_preset': str|None, 'capture': str|None, "
+                   "'chain': 'gpu'|'copy'|None, "
+                   "'change': None | {'why': 'step_down'|'step_up'|'idr_cap'|'bridge_fallback'|'bridge_slow', "
+                   "'from': {'fps', 'mbit'}, 'to': {'fps', 'mbit'}}}  (gui/stream.Events.settings_line). "
+                   "encoder_preset = the words the sender passes to the encoder (eyepiece_pc.encoder_words, review 29 "
+                   "M1: 'p1 ull', 'veryfast low_delay_brc'), never the plan's raw words; preset on the bridge = the chip "
+                   "its start passed ('' = Auto); chain = the picture stays on the screen's GPU or is copied",
 }
 
 SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report')
@@ -128,7 +137,30 @@ class HomeApi:
         raise NotImplementedError
 
     def set_settings(self, values):
-        """Validate and store `values` (only known keys); ok(settings=...) | fail('invalid', ...)."""
+        """Validate and store `values` (only known keys); ok(settings=...) | fail('invalid', ...).
+        u161-quality B2 (lead to approve): {'manual': {'receiver': {fps, mbit, vbv_frames, keyframe_s, encoder,
+        capture}, 'bridge': {fps, mbit, encoder, capture}}} (a group left out stays; a field left out of a sent group becomes Auto; None = Auto; only the values of
+        gui/home.MANUAL_FIELDS) -> ok(manual={'values': {...}, 'on': bool}) | fail('invalid'|'busy'|'not_saved', text);
+        {'manual': None} = Back to defaults (every autotune option None, no bridge value). Nothing is written when a
+        value is refused."""
+        raise NotImplementedError
+
+    def quality_plan(self, preset):
+        """u161-quality B1 item 1 (lead 28): what every Quality chip sets on this PC, data only (the page words it).
+        `preset` = the chip shown as chosen ('' | None = Auto). Reads no goggles (Home's last listing gives the path);
+        autotune.analyse() reads this PC's graphics cards and monitors on every call.
+        ok(chosen=str, path='receiver'|'bridge', problem=str ('' or why the Goggles 3 plan could not be read),
+        receiver={'' (Auto) | preset: {'preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset',
+        'may_step': bool, 'measured': bool}} | None  (autotune.plan with the sender's ffmpeg, as the sender's start;
+        measured = from this PC's `--tune-full` cache; encoder_preset = the words the sender passes to the encoder,
+        eyepiece_pc.encoder_words),
+        auto={'preset', 'why': 'option'|'settings'|'hybrid'|'one_gpu'|'default'} | None,
+        bridge={'' | preset: {'fps', 'mbit', 'tries': [[fps, mbit], ...]}}, step={'fps', 'hot_c'} | None,
+        screen={'width', 'height', 'refresh_hz', 'fit': ['shrink'] ['bars']} | None,
+        named=bool | None (r2-m2: False = the bridge device has no USB name, no chip or manual flag reaches it; None on
+        the receiver path), manual={'values': {'receiver': {...}, 'bridge': {...}}, 'on': bool, 'ranges': {'receiver':
+        {field: [values]}, 'bridge': {...}}} (B2; the bridge rows already include the manual bridge values))
+        | fail('invalid', ...). Never a delay number: none was measured per choice."""
         raise NotImplementedError
 
     def about(self):

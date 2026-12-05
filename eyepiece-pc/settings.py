@@ -16,6 +16,7 @@ never raised; values of the wrong type are dropped one by one (a stale `preset` 
 command-line options beat the file (`merge_options`). No network, no device, no admin: plain file I/O.
 """
 import json
+import math
 import os
 import sys
 import tempfile
@@ -52,7 +53,7 @@ def _clean_option(key, value):
     if key == 'preset':
         return value if value in PRESETS else None
     if key in _NUMBERS:
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0 or (isinstance(value, float) and not math.isfinite(value)):
             return None
         return _NUMBERS[key](value)
     if key == 'monitor' and isinstance(value, int) and not isinstance(value, bool):

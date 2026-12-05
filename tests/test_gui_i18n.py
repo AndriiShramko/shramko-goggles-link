@@ -297,9 +297,9 @@ def test_d_the_choice_is_saved_and_may_change_during_a_stream(tmp_path, monkeypa
     monkeypatch.setenv('APPDATA', str(tmp_path))      # R1-9: the program's settings file (eyepiece-pc/settings.py)
     api = home_mod.HomeApi(_Session(), host.Bus())
     r = api.get_settings()
-    assert r['ok'] and r['settings'] == {'language': ''} and {'code': 'en', 'name': 'English'} in r['languages']
+    assert r['ok'] and r['settings'] == {'language': '', 'preset': ''} and {'code': 'en', 'name': 'English'} in r['languages']
     r = api.set_settings({'language': 'en'})                  # a session runs: the language may still change
-    assert r['ok'] and r['settings'] == {'language': 'en'} and r['language'] == 'en'
+    assert r['ok'] and r['settings'] == {'language': 'en', 'preset': ''} and r['language'] == 'en'
     saved = json.loads((tmp_path / 'ShramkoGogglesLink' / 'settings.json').read_text(encoding='utf-8'))
     assert saved['window'] == {'language': 'en'} and saved['schema'] == 1, saved
     assert not (tmp_path / 'settings.json').exists()

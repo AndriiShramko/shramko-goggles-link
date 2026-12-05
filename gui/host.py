@@ -476,7 +476,11 @@ class UiServer:
                 cid = body.get('id')
                 cid = cid if isinstance(cid, str) and 0 < len(cid) <= 100 else None
                 out = srv.call(parts[1], parts[2], args, call_id=cid, tok=body.get('tok'))
-                self._send(200, json.dumps(out).encode(), 'application/json')
+                try:
+                    data = json.dumps(out, allow_nan=False)
+                except ValueError:      # a NaN/Infinity somewhere: answer a strict-JSON failure, never drop the link
+                    data = json.dumps(js.fail('not_json', 'The answer had a number that is not a number.'))
+                self._send(200, data.encode(), 'application/json')
 
         return H
 
