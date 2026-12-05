@@ -43,16 +43,10 @@ class NoDevice(Exception):
 
 
 def usb_backend():
-    """libusb-1.0 for PyUSB: the system copy first, else the libusb-package wheel. None when neither loads."""
-    import usb.backend.libusb1 as libusb1
-    backend = libusb1.get_backend()
-    if backend is None:
-        try:
-            import libusb_package
-        except ImportError:
-            return None
-        backend = libusb1.get_backend(find_library=libusb_package.find_library)
-    return backend
+    """libusb-1.0 for PyUSB: the product's own loader (goggles_usb.libusb1_backend: the system copy first, else
+    the libusb-package wheel). None when neither loads."""
+    import goggles_usb
+    return goggles_usb.libusb1_backend()
 
 
 def location(dev):
