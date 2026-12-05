@@ -32,3 +32,10 @@ Windows 11, Intel UHD + RTX 3070 Laptop).
 tab on every goggles we have: Home Start/Stop/Start; 360 tab (DeoVR, YouTube) while streaming and while stopped;
 Simulator Start; Report button from each screen (report reaches the hub inbox, marked test); camera judges every
 "showing" claim. Goggles 3 here; Integra when the owner plugs it in.
+
+## Contracts between lanes (lead 27)
+- C1 Goggles 2 consent: the launcher option `--goggles2-consent` (added by `u161-ux` in `shramko_goggles_link.py`,
+  passed ONLY by the window's `start_bridge(True)` after the risk box on the Goggles screen) is handed to the bridge as
+  `goggles2_consent=True`; `u161-f1` makes `orchestrator/bridge_goggles2.py` refuse a device whose identity answer says
+  Goggles 2 when it is False, with "These are DJI Goggles 2 (experimental): open the Goggles screen and confirm the
+  risk box first." Integra never needs it.
