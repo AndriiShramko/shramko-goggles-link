@@ -36,7 +36,9 @@ def shell():
     tmp = Path(tempfile.mkdtemp(prefix='ggl-quality-'))
     with mock.patch.dict(os.environ, {'APPDATA': str(tmp / 'appdata')}):   # the autotune's settings.json: none
         plan = dict(home.receiver_plan((), analysis=_analysis('desktop')), path='receiver', problem='',
-                    bridge=home.bridge_plan())
+                    bridge=home.bridge_plan(), named=None)
+        # B2: the manual block as home.quality_plan gives it (values and 'on' come from the fake's file)
+        plan['manual'] = {'ranges': home.manual_ranges(plan.pop('encoders'))}
     ui = tmp / 'ui'
     shutil.copytree(UI, ui)
     shutil.copy(FAKE, ui / 'fake.js')
@@ -160,3 +162,83 @@ def test_item2_the_running_settings_and_the_last_change(shell):
     assert out['sets'] == ['Quality choice', 'Lowest latency', 'Frames per second', '50', 'Bitrate', '30 Mbit/s',
                            'Picture buffer', '1', 'Encoder', 'NVENC p1 ull', 'Capture', chain], out
     assert out['sets_change'] == change, out
+
+
+# -- round 2 minors (review 29) -----------------------------------------------------------------------------------------
+
+def test_r2m1_a_plug_while_the_screen_is_hidden_reads_no_plan_until_the_next_visit(shell):
+    out = run(shell, 'hidden')
+    names = [c[0] if c[0] != 'mark' else c[1] for c in out['calls']]
+    i, j = names.index('plugged'), names.index('visit')
+    assert 'quality_plan' not in names[i:j], names           # Home shown: nothing reads GPUs and monitors
+    assert 'quality_plan' in names[j:], names               # the visit reads the plan for the new device
+    assert out['heading'] == 'What each choice sets on this PC (DJI Goggles 2 / Integra)', out
+
+
+def test_r2m2_a_bridge_device_without_a_usb_name_is_said_on_the_quality_screen(shell):
+    out = run(shell, 'noname')
+    assert out['noname'] == ('These goggles give no USB name: the Quality choice and the manual settings do not reach '
+                             'them, the bridge starts with its own numbers.'), out
+    assert run(shell, 'bridge')['noname'] is None
+
+
+# -- B2: manual settings --------------------------------------------------------------------------------------------------
+
+def test_b2_manual_settings_offer_only_the_ranges_warn_and_say_which_wins(shell):
+    out = run(shell, 'click')
+    man = out['man']
+    assert sorted(man) == sorted(['pic-man-receiver-' + k for k in ('fps', 'mbit', 'vbv_frames', 'keyframe_s',
+                                                                   'encoder', 'capture')]
+                                 + ['pic-man-bridge-' + k for k in ('fps', 'mbit', 'encoder', 'capture')])
+    assert man['pic-man-receiver-mbit']['options'] == ['Auto', '20', '22.5', '25', '30', '35', '40', '45', '50', '55',
+                                                       '60']
+    assert man['pic-man-receiver-encoder']['options'] == ['Auto', 'NVENC', 'x264']       # this PC's encoders only
+    assert man['pic-man-bridge-mbit']['options'] == ['Auto', '8', '10', '12', '16', '20', '24', '30', '32', '40']
+    assert man['pic-man-bridge-encoder']['options'] == ['Auto', 'NVENC']
+    assert man['pic-man-bridge-capture']['options'] == ['Auto', 'ddagrab', 'gfxcapture']
+    assert all(m['value'] == '' for m in man.values()), man                               # all Auto
+    assert man['pic-man-receiver-keyframe_s']['label'] == 'Keyframe every, seconds'
+    assert 'If a value is wrong the goggles may show nothing. Back to defaults returns the automatic settings.' in \
+        out['man_text']
+    assert 'Manual values win over the Quality choice; what you leave on Auto follows the Quality choice.' in \
+        out['man_text']
+    assert not re.search(r'56[,.]?000|frame cap|VBV', out['man_text']), out['man_text']
+    assert (out['plan_manual'], out['home_manual']) == (None, None)
+    assert '<input' not in (UI / 'screens' / 'picture.html').read_text(encoding='utf-8')     # no free text
+
+
+def test_b2_save_sends_the_picked_values_and_home_marks_manual_settings_on(shell):
+    out = run(shell, 'manual')
+    sent = [c[1] for c in out['calls'] if c[0] == 'set_settings']
+    assert sent == [{'manual': {'receiver': {'fps': None, 'mbit': 22.5, 'vbv_frames': None, 'keyframe_s': 2,
+                                             'encoder': None, 'capture': None},
+                                'bridge': {'fps': 100, 'mbit': 40, 'encoder': None, 'capture': None}}}], sent
+    assert out['man_msg'] == 'Saved. Used at the next Start.', out
+    assert out['home_manual'] and 'Manual settings on' in out['home_manual'], out
+    assert out['plan_manual'] == ('Manual settings are on: they win over these choices, and the numbers above include '
+                                  'them.'), out
+    names = [c[0] for c in out['calls']]
+    assert 'quality_plan' in names[names.index('set_settings'):], names                  # the rows are read again
+
+
+def test_b2_a_refused_value_shows_the_reason_and_no_mark(shell):
+    out = run(shell, 'manualfail')
+    assert out['man_msg'] == 'This value is not one the window offers: 70.', out
+    assert out['home_manual'] is None, out
+
+
+def test_b2_values_set_by_hand_show_as_they_are_and_home_shows_the_mark_at_the_start(shell):
+    out = run(shell, 'manualon')                    # the file holds 30 Mbit/s and a keyframe every 10 s (by hand)
+    assert out['home_manual'] and 'Manual settings on' in out['home_manual'], out     # Home, Quality never visited
+    assert out['man']['pic-man-receiver-mbit']['value'] == '30', out['man']
+    kf = out['man']['pic-man-receiver-keyframe_s']
+    assert kf['value'] == '10' and kf['options'][-1] == '10 (written into the file by hand)', kf
+    assert out['plan_manual'], out
+
+
+def test_b2_back_to_defaults_sends_null_and_the_mark_goes(shell):
+    out = run(shell, 'manualreset')
+    assert ['set_settings', {'manual': None}] in out['calls'], out['calls']
+    assert out['man_msg'] == 'Back to the automatic settings. Used at the next Start.', out
+    assert (out['home_manual'], out['plan_manual']) == (None, None), out
+    assert all(m['value'] == '' for m in out['man'].values()), out['man']
