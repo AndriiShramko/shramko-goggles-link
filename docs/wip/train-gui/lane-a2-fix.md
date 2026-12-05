@@ -18,7 +18,19 @@ No push, no merge; tests only (no launcher, no window, no goggles, no adb).
   Test `tests/test_gui_exit_waits.py` (StuckCore blocks inside a start step, 5 exits x {deploy step, before checks}
   + start-after-exit + a quick-stop control): 12 passed; NEG vs 11e8eda (`gui/stream.py gui/host.py`): `NEG OK`
   (11 failed, 1 passed = the control).
-- [ ] FA2-2b (who started the second session): next.
+- [x] FA2-2b (who started the second session). Origin NOT proven from the evidence. Read: the page JS calls a start
+  only from click handlers through `ggl.act` (home.html 183/194-196, sim.html 102, goggles.html 232/234,
+  video360.html 174/217); no timer, retry or programmatic `.click()`; `ggl.act` never retries; the DeviceWatch never
+  starts; `run_session` is reached only from the API. The driver (`g8a2/tools/g8.py` session(), 15 s ended loop)
+  only reads the page then. The fallback's `UiServer` (`gui/host.py` do_POST/call, BASE 396-420 / 314-322) ran
+  every POST that reached it with no check that it was a new call of the page: any replay or re-send of
+  `api/home/start` (e.g. of the `busy` urllib POST or of a page fetch) started a session. Fix: the shim sends a
+  per-page per-call `id` and, for a start (`START_METHODS`: home.start/uninstall/restore_usb, goggles.watch_web360/
+  play360/start_bridge/n3_report), the page's one-use click token; the server never delivers an id twice (cached
+  answer) and runs a start only with the current token, then rotates it (`fail('stale', STALE_START_TEXT)` + the
+  current token otherwise, so a second tab's next click works). The window (pywebview) has no HTTP API (api=None).
+  Test `tests/test_gui_start_once.py`: 5 passed; NEG vs 11e8eda (`gui/host.py`): `NEG OK` (5 failed).
+  NOTE for the lead's G8 driver: step 3b's scripted POST `api/home/start` (no token) now answers `stale`, not `busy`.
 - [ ] FA2-1 (second copy lives > 5 min): cause found, not fixed yet: `gui/__init__.py` `launch()` -> `message()`
   -> `MessageBoxW` (modal, no timeout) in the windowed build with no console; plan: `MessageBoxTimeoutW` ~10 s.
 - [ ] FA2-3 (options line in the run log): the console has no options line either (grep of the launcher and of
