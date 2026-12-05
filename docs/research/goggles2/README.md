@@ -35,7 +35,7 @@ a probe built on `main`'s own templates and guard. Integra and Windows were not 
 
 ## Identity without a heartbeat (2026-12-05)
 
-`scripts/probe_goggles2_mac.py` (branch `goggles2-mac-identity-probe`, built on `main` `4ed26c8`) writes
+`scripts/probe_goggles2_mac.py` (in this repository; the runs below used its first version, on `main` `4ed26c8`) writes
 `main`'s identity template through `main`'s `GuardedTransport` in stage 1 (nothing else can go out) and
 judges the reply with `probe_identity`. The device is chosen by its USB location and checked again on
 every open; more than one `2ca3:0020` device is refused.
@@ -47,7 +47,7 @@ every open; more than one `2ca3:0020` device is refused.
 
 ## Frame sizes on macOS (2026-12-05)
 
-`scripts/mac_frame_sizes.py`, same branch: a screenshot of the main display scrolled as a 6 s 1080p60
+`scripts/mac_frame_sizes.py` (in this repository): a screenshot of the main display scrolled as a 6 s 1080p60
 clip (text-heavy, the hard case for keyframes), keyframe every 1 s, no B-frames, 1 reference. Offline:
 nothing is sent to any device.
 
