@@ -1,0 +1,364 @@
+"""Lane n3-b: wake the N3 up over USB and switch it to the USB composition
+that answers adb, so the PC can push video to the goggles.
+
+The N3 answers the DUML port but refuses the bridge (`device_profiles.py`
+keeps it `refused` until this lane has been measured on real hardware). It
+does expose a command channel: the log-export service runs a shell command
+that arrives in a `0x19/0x31` packet, so this module
+
+  1. opens the DUML port through libusb (any driver),
+  2. starts a command listener on 192.168.60.2:4444,
+  3. pushes three readable .sh files and runs one of them detached,
+  4. checks that the goggles answer adb afterwards.
+
+Everything it changes is temporary: `stock_usb.sh` puts the stock USB
+composition back, and a reboot does the same by itself (the boot script
+writes the composition at start). Nothing is written outside /data.
+"""
+import base64
+import os
+import socket
+import sys
+import time
+
+import duml
+
+
+SHELL_HOST = '192.168.60.2'
+SHELL_PORT = 4444
+DUML_EPS = (0x04, 0x85)          # the log-export port of the N3
+TMP = '/data/local/tmp'
+
+# The stock N3 boot script sets this composition; stock_usb.sh restores it.
+USB_NO_ADB = 'rndis,mass_storage,bulk,acm'
+USB_ADB = USB_NO_ADB + ',adb'
+
+REACH_S = 20.0        # wait for the command port to answer
+ADB_S = 45.0          # wait for the gadget to come back with adb
+CHUNK = 700           # base64 bytes per command; the listener line-buffers
+
+USB_ADB_SH = """#!/system/bin/sh
+# Switch the USB gadget to the composition that carries adb, check that the
+# adb daemon came up, and go back to the stock composition if it did not.
+# Started detached:  setsid sh %(here)s/usb_adb.sh >%(here)s/usb_adb.out 2>&1 &
+# A reboot reverts too: the boot script writes the stock composition.
+LOG=%(here)s/usb_adb.log
+USBADB=%(adb)s
+USBNOADB=%(noadb)s
+
+echo "=== $(date) usb_adb start ===" >> "$LOG"
+
+# The daemon must not be started while an adb client server holds 5037.
+/system/bin/adb kill-server 2>/dev/null
+for p in $(ps -A | grep -E ' adb$' | tr -s ' ' | cut -d' ' -f2); do
+    kill -9 "$p" 2>/dev/null
+done
+sleep 1
+
+# Unbind the gadget, then bind it again with adb in the composition.
+setprop sys.usb.config none
+sleep 2
+setprop sys.usb.config "$USBADB"
+
+i=0
+ok=0
+while [ "$i" -lt 25 ]; do
+    sleep 1
+    st=$(getprop init.svc.adbd)
+    us=$(getprop sys.usb.state)
+    if [ "$st" = "running" ] && [ "$us" = "$USBADB" ] && [ -e /dev/usb-ffs/adb/ep2 ]; then
+        ok=1
+        break
+    fi
+    i=$((i + 1))
+done
+
+echo "adbd=$st usb_state=$us ok=$ok waited=${i}s" >> "$LOG"
+
+if [ "$ok" != "1" ]; then
+    echo "adb composition failed; reverting to $USBNOADB" >> "$LOG"
+    setprop sys.usb.config none
+    sleep 2
+    setprop sys.usb.config "$USBNOADB"
+    sleep 2
+    echo "revert state=$(getprop sys.usb.state) adbd=$(getprop init.svc.adbd)" >> "$LOG"
+fi
+
+echo "=== $(date) usb_adb end ===" >> "$LOG"
+""" % {'here': TMP, 'adb': USB_ADB, 'noadb': USB_NO_ADB}
+
+STOCK_USB_SH = """#!/system/bin/sh
+# Put the stock USB composition back: the DUML ports return, adb stops.
+setprop sys.usb.config none
+sleep 2
+setprop sys.usb.config %s
+""" % USB_NO_ADB
+
+STOP_ROOT_SH = """#!/system/bin/sh
+# Close the command listener: kill whatever holds TCP 4444, then itself.
+i=0
+while [ "$i" -lt 5 ]; do
+    for p in $(netstat -tlnp 2>/dev/null | grep ':4444' | tr -s ' ' | cut -d' ' -f7 | cut -d/ -f1); do
+        kill -9 "$p" 2>/dev/null
+    done
+    sleep 0.4
+    i=$((i + 1))
+done
+rm -f %s/stop_root.sh
+""" % TMP
+
+SCRIPTS = (('usb_adb.sh', USB_ADB_SH), ('stock_usb.sh', STOCK_USB_SH),
+           ('stop_root.sh', STOP_ROOT_SH))
+
+
+class ActivationError(RuntimeError):
+    pass
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def push_script(name, text, log=say, one_shot=None):
+    """Write a script into TMP with base64 (no quoting hazards, no dd)."""
+    shot = one_shot or (lambda c: globals()['one_shot'](c))
+    raw = '%s/%s.b64' % (TMP, name)
+    dst = '%s/%s' % (TMP, name)
+    shot('rm -f %s %s' % (dst, raw))
+    b64 = base64.b64encode(text.encode('utf-8')).decode('ascii')
+    for i in range(0, len(b64), CHUNK):
+        shot("printf '%s' '%s' >> %s" % ('%s', b64[i:i + CHUNK], raw))
+    out = shot('base64 -d %s > %s && chmod 755 %s && wc -c < %s'
+               % (raw, dst, dst, dst))
+    want = len(text.encode('utf-8'))
+    got = ''
+    for line in out.splitlines():
+        line = line.strip()
+        if line.isdigit():
+            got = line
+    if not got or int(got) != want:
+        log('[n3] %s: expected %d bytes, the goggles wrote %r'
+            % (name, want, got or '?'))
+        return None
+    log('[n3] %s: %d bytes -> %s' % (name, want, dst))
+    return dst
+
+
+def spawn_shell(link, log=say, drain_ms=250, wait_ms=2500, sleeper=time.sleep):
+    """Ask the log-export service for a command listener on TCP 4444.
+
+    Sends the stop command first so two listener loops never compete for the
+    same port, exactly like the reference tools do.
+    """
+    buf = b''
+    for size in range(64):
+        chunk = link.read(65536, drain_ms)
+        if not chunk:
+            break
+        buf += chunk
+        if size == 63:
+            break
+
+    def reply_after(ms):
+        rest = buf
+        deadline = time.monotonic() + ms / 1000.0
+        acks = []
+        while time.monotonic() < deadline:
+            chunk = link.read(65536, 250)
+            if not chunk:
+                continue
+            rest += chunk
+            payload = duml.reassemble(rest)
+            if payload:
+                acks.append(payload)
+                rest = b''
+        return acks
+
+    link.write(duml.n3_cmd_pkt(duml.N3_STOP_CMD), timeout_ms=1500)
+    stopped = reply_after(wait_ms)
+    log('[n3] stop command: %s' % ('ack %d' % len(stopped) if stopped else 'no reply'))
+    sleeper(0.6)
+    link.write(duml.n3_cmd_pkt(duml.N3_SHELL_CMD), timeout_ms=1500)
+    spawned = reply_after(wait_ms)
+    log('[n3] listener command: %s'
+        % ('ack %d' % len(spawned) if spawned else 'no reply (still listening?)'))
+    return bool(spawned)
+
+
+def one_shot(cmd, host=SHELL_HOST, port=SHELL_PORT, timeout=8.0, connector=None):
+    """Run one command on the command listener, return what it printed."""
+    open_it = connector or (lambda a, timeout: socket.create_connection(a, timeout=timeout))
+    conn = open_it((host, port), timeout=timeout)
+    marker = '__GGL_DONE_%d_' % (int(time.time() * 1000) % 100000000)
+    want = marker.encode('utf-8')
+    buf = b''
+    try:
+        conn.sendall(('%s\necho %s\n' % (cmd, marker)).encode('utf-8'))
+        deadline = time.monotonic() + timeout
+        while want not in buf:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            try:
+                conn.settimeout(left)
+                chunk = conn.recv(4096)
+            except (socket.timeout, OSError):
+                break
+            if not chunk:
+                break
+            buf += chunk
+    finally:
+        try:
+            conn.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        conn.close()
+    return buf.decode('utf-8', 'replace').split(marker)[0].strip()
+
+
+def wait_for_shell(host=SHELL_HOST, timeout=REACH_S, connector=None, log=say):
+    """Wait until the command listener accepts a connection."""
+    open_it = connector or (lambda a, timeout: socket.create_connection(a, timeout=timeout))
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            conn = open_it((host, SHELL_PORT), timeout=4)
+            conn.close()
+            return True
+        except OSError:
+            time.sleep(1.0)
+    log('[n3] %s:%d did not answer in %d s' % (host, SHELL_PORT, int(timeout)))
+    return False
+
+
+def run_detached(path, log=say, one_shot=None):
+    """Start a script so it survives the connection closing."""
+    shot = one_shot or globals()['one_shot']
+    out = shot('setsid sh %s >%s.out 2>&1 < /dev/null & sleep 1; echo started' % (path, path))
+    log('[n3] %s: %s' % (path, out or 'no reply'))
+    return 'started' in out
+
+
+def verify_adb(timeout=ADB_S, log=say, one_shot=None, sleeper=time.sleep, deadline=None):
+    """After the gadget came back, check that the goggles answer adb."""
+    shot = one_shot or globals()['one_shot']
+    when = deadline if deadline is not None else time.monotonic() + timeout
+    last = ''
+    while time.monotonic() < when:
+        try:
+            last = shot('getprop init.svc.adbd; getprop sys.usb.state; '
+                        'ls /dev/usb-ffs/adb/ep2 2>/dev/null')
+        except OSError:
+            last = ''
+        rows = [line.strip() for line in last.splitlines() if line.strip()]
+        if 'running' in rows and USB_ADB in rows:
+            log('[n3] adbd=running, usb_state=%s' % USB_ADB)
+            return True
+        log('[n3] waiting for adb: %s' % (' '.join(rows) or 'the port is closed yet'))
+        sleeper(2.0)
+    log('[n3] adb did not come up: %s' % (last or 'no answer'))
+    return False
+
+
+def activate(link, log=say, connector=None, one_shot=None, sleeper=time.sleep):
+    """Full sequence on a link the caller opened: listener -> scripts -> adb."""
+    spawn_shell(link, log=log, sleeper=sleeper)
+    try:
+        link.close()
+    except Exception:
+        pass
+    if not wait_for_shell(connector=connector, log=log):
+        log('[n3] the command port never answered. Is the PC on 192.168.60.1?')
+        return 1
+    shot = one_shot or (lambda c: globals()['one_shot'](c, connector=connector))
+    who = shot('id')
+    log('[n3] command channel: %s' % (who.splitlines()[0] if who else 'no reply'))
+    for name, text in SCRIPTS:
+        if push_script(name, text, log=log, one_shot=shot) is None:
+            return 1
+    run_detached('%s/usb_adb.sh' % TMP, log=log, one_shot=shot)
+    # The gadget unbinds while switching, so the command port drops with it.
+    return 0 if verify_adb(log=log, one_shot=shot, sleeper=sleeper) else 1
+
+
+def revert(log=say, connector=None, one_shot=None):
+    """Put the stock USB composition back over the command channel."""
+    shot = one_shot or (lambda c: globals()['one_shot'](c, connector=connector))
+    push_script('stock_usb.sh', STOCK_USB_SH, log=log, one_shot=shot)
+    run_detached('%s/stock_usb.sh' % TMP, log=log, one_shot=shot)
+    return 0
+
+
+def stop_listener(log=say, connector=None, one_shot=None):
+    shot = one_shot or (lambda c: globals()['one_shot'](c, connector=connector))
+    push_script('stop_root.sh', STOP_ROOT_SH, log=log, one_shot=shot)
+    run_detached('%s/stop_root.sh' % TMP, log=log, one_shot=shot)
+    return 0
+
+
+def open_link(log=say):
+    """Open the N3 log-export port on Windows, whatever driver it has.
+
+    `Goggles.open()` refuses the N3 on purpose (the bridge is not verified
+    there), so this lane picks the port out of libusb itself: every libusb0
+    driver DLL that is installed gets a look, and the interface with
+    endpoints 0x04/0x85 is the one we need.
+    """
+    if sys.platform != 'win32':
+        raise ActivationError('запускать на Windows: там стоит драйвер N3 от libusb')
+    import goggles_usb
+    wanted = {DUML_EPS}
+    dlls = []
+    try:
+        import winpnp
+        node = winpnp.pick_device(winpnp.usb_nodes())
+        service = (node.get('service') or '').lower()
+        found = goggles_usb._system32(service + '.dll') if service else ''
+        if found:
+            dlls.append(found)
+    except Exception as exc:
+        log('[n3] драйвер ищем сами: %s' % exc)
+    for path in goggles_usb.libusb0_dlls():
+        if os.path.basename(path).lower() not in [os.path.basename(d).lower() for d in dlls]:
+            dlls.append(path)
+    for dll in dlls:
+        try:
+            links, _summary, adb_links, _count, _layout = goggles_usb._libusb0_links(dll, wanted)
+        except Exception as exc:
+            log('[n3] %s: %s' % (os.path.basename(dll), type(exc).__name__))
+            continue
+        if adb_links:
+            raise ActivationError(
+                'очки уже в составе USB с adb — команда не нужна; см. python orchestrator/status.py')
+        for link in links:
+            log('[n3] порт %s' % link.label)
+            link.open()
+            return link
+    raise ActivationError(
+        'N3 не отвечает по DUML. Проверь кабель и драйвер (Zadig → libusb0), '
+        'затем повтори. Очки должны быть включены.')
+
+
+def run(log=say, stop=False):
+    """Entry point for --experimental-n3-adb."""
+    log('[n3] wake-up: %s -> %s' % (duml.VID, duml.PID))
+    try:
+        link = open_link(log)
+    except ActivationError as exc:
+        log('[n3] %s' % exc)
+        return 1
+    except Exception as exc:
+        log('[n3] %s: %s' % (type(exc).__name__, exc))
+        return 1
+    try:
+        if stop:
+            return stop_listener(log)
+        return activate(link, log=log)
+    except OSError as exc:
+        log('[n3] связь потеряна: %s' % exc)
+        return 1
+    finally:
+        try:
+            link.close()
+        except Exception:
+            pass
