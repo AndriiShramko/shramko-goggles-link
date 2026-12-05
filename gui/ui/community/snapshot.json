@@ -5,7 +5,7 @@
   "name": "Andrii Shramko",
   "url": "https://github.com/AndriiShramko"
  },
- "generated": "2026-12-04",
+ "generated": "2026-12-05",
  "join": [
   {
    "action": "Test on your goggles",
@@ -144,6 +144,28 @@
    "login": "deanpayne-rgb",
    "name": "deanpayne-rgb",
    "url": "https://github.com/deanpayne-rgb"
+  },
+  {
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-05",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/143",
+     "what": "DJI Goggles 2 on macOS"
+    }
+   ],
+   "login": "devilcg",
+   "name": "devilcg",
+   "url": "https://github.com/devilcg"
   },
   {
    "kinds": {
@@ -302,7 +324,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 4,
+    "code": 5,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -310,6 +332,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-05",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/151",
+     "what": "Frames timestamped at arrival in the macOS native helper, the benchmark tool's process groups kept during launch cancellation, validator tests for the adjacent…"
+    },
     {
      "date": "2026-12-04",
      "kind": "code",
@@ -498,6 +526,28 @@
    "login": "Timon-sys",
    "name": "Timon-sys",
    "url": "https://github.com/Timon-sys"
+  },
+  {
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-05",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/158",
+     "what": "A Windows font file for the pause picture's text, so it no longer depends on fontconfig"
+    }
+   ],
+   "login": "TN000",
+   "name": "TN000",
+   "url": "https://github.com/TN000"
   },
   {
    "kinds": {

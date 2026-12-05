@@ -155,7 +155,7 @@ def test_bytes_that_are_not_v1_packets_never_go_out():
 
 # ---- the guard: frame size ---------------------------------------------------------------------
 
-def video_write(frame_bytes):
+def video_write(frame_bytes, key=False):
     """A video frame of frame_bytes on the wire, as 978-byte chunks in 1023-byte V1 packets to 28/1 with ack 0;
     byte 2 of the 32-byte video header is 1 on the last packet."""
     out = b''
@@ -164,7 +164,8 @@ def video_write(frame_bytes):
         chunk = min(bridge.V1_CHUNK, frame_bytes - k)
         header = [0] * 32
         header[bridge.VIDEO_LAST] = 1 if k + chunk == frame_bytes else 0
-        out += duml.make_pkt(bridge.GOGGLES_1, 0x0B, 0x53, header + [0] * chunk, 0x00, k)
+        body = ([0, 0, 0, 1, 0x65] + [0] * (chunk - 5)) if key and k == 0 else [0] * chunk     # IDR slice first
+        out += duml.make_pkt(bridge.GOGGLES_1, 0x0B, 0x53, header + body, 0x00, k)
         k += chunk
     assert len(out) == bridge.wire_limit(frame_bytes)
     return out
@@ -176,16 +177,20 @@ def test_frame_limit_is_56000_and_never_raised():
     assert bridge.wire_limit(56_000) == 58_610
 
 
-def test_frame_guard_stops_at_the_first_larger_frame():
+def test_frame_guard_drops_a_larger_frame_and_stops_after_three():
     events = []
     inner = Recorder()
-    g = bridge.GuardedTransport(inner, on_event=lambda e, **f: events.append((e, f)), stage=2)
+    g = bridge.GuardedTransport(inner, on_event=lambda e, **f: events.append((e, f)), stage=2, clock=lambda: 0.0)
     g.write(video_write(56_000))                    # exactly the limit: sent
     g.write(video_write(56_000))                    # the next frame starts from zero
     assert len(inner.writes) == 2
+    g.write(video_write(56_001, key=True))          # one byte over: not sent, the stream goes on
+    assert events[-1][0] == 'frame_dropped' and events[-1][1]['frame_bytes'] == 56_001
+    g.write(video_write(100))                       # no keyframe yet: dropped too, not counted
+    g.write(video_write(56_001, key=True))          # a keyframe, also too large: second drop
     with pytest.raises(bridge.FrameTooLarge):
-        g.write(video_write(56_001))                # one byte over: not sent, the stream stops
-    assert events[-1][0] == 'frame_guard' and events[-1][1]['frame_bytes'] == 56_001
+        g.write(video_write(56_001, key=True))      # the third within 10 s: the stream stops
+    assert events[-1][0] == 'frame_guard'
     with pytest.raises(bridge.FrameTooLarge):
         g.write(video_write(100))                   # nothing more after the stop
     assert len(inner.writes) == 2
