@@ -12,7 +12,7 @@ Each test here FAILS on 3ba5b90 and names one finding of b2-review-r1.md:
 
 Fakes only (a temp settings file, a fake session). No launcher run, no adb, no USB, no goggles.
 
-  set GGL_LANE=C:/dev/ggl-wt/u161-quality   (the default)
+  set GGL_LANE=<another checkout>   (default: this checkout)
   C:/dev/ggl-wt/venv313/Scripts/python.exe -X utf8 -m pytest -q -p no:cacheprovider \
       C:/dev/ggl-wt/review-29/quality/test_b2_review_r1.py --rootdir C:/dev/ggl-wt/u161-quality
 """
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(os.environ.get('GGL_LANE', 'C:/dev/ggl-wt/u161-quality'))
+ROOT = Path(os.environ.get('GGL_LANE') or Path(__file__).resolve().parents[1])   # this checkout (lead 29)
 sys.path[:0] = [str(ROOT), str(ROOT / 'orchestrator'), str(ROOT / 'eyepiece-pc'), str(ROOT / 'tests')]
 
 import shramko_goggles_link  # noqa: E402,F401  (import only: puts orchestrator/ and eyepiece-pc/ on sys.path)

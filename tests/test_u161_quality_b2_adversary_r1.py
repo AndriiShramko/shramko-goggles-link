@@ -9,7 +9,7 @@ file (raw JSON text where a corrupt number is needed: Python's json reads NaN, I
 autotune.limits(). No launcher run, no goggles, no adb, no USB, no headless page.
 
 Run from anywhere:
-  set GGL_LANE=C:/dev/ggl-wt/u161-quality   (the default)
+  set GGL_LANE=<another checkout>   (default: this checkout)
   C:/dev/ggl-wt/venv313/Scripts/python.exe -X utf8 -m pytest -q -p no:cacheprovider \
       C:/dev/ggl-wt/review-29/quality/test_u161_quality_b2_adversary_r1.py --rootdir C:/dev/ggl-wt/u161-quality
 """
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(os.environ.get('GGL_LANE', 'C:/dev/ggl-wt/u161-quality'))
+ROOT = Path(os.environ.get('GGL_LANE') or Path(__file__).resolve().parents[1])   # this checkout (lead 29)
 sys.path[:0] = [str(ROOT), str(ROOT / 'orchestrator'), str(ROOT / 'eyepiece-pc'), str(ROOT / 'tests')]
 
 import shramko_goggles_link as sl  # noqa: E402,F401  (import only: puts orchestrator/ and eyepiece-pc/ on sys.path)
