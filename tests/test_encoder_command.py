@@ -244,6 +244,20 @@ def test_qsv_low_power_on_the_copy_paths_only_where_the_probe_opened_it(monkeypa
     assert '-low_power' not in _cmd(encoder='h264_qsv')                    # the answer is per ffmpeg
 
 
+def test_owner_scale_probe_takes_no_low_power_from_the_copy_path(monkeypatch):
+    """probe_owner_scale has no low_power answer of its own: the copy path's answer must not reach it."""
+    import subprocess
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {'ffmpeg': True})
+    seen = []
+
+    def run(cmd, **k):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, b'', b'')
+    monkeypatch.setattr(ep_pc.subprocess, 'run', run)
+    assert ep_pc.probe_owner_scale('ffmpeg', 'h264_qsv', 'intel', 100, 0) == (True, '')
+    assert len(seen) == 1 and '-low_power' not in seen[0], seen
+
+
 def test_gpu_probe_keeps_the_line_that_says_why(monkeypatch):
     """A failed scale_d3d11 says why only in "Could not create the texture (80070057)": neither "error" nor
     "fail" is in it, and the probe used to drop it (RTX 5060 Ti, driver 621.47, FFmpeg 8.1.1)."""
@@ -272,7 +286,8 @@ def test_qsv_probe_tries_low_power_first(monkeypatch):
     for first, second, want_ok, want_lp, want_runs in (
             ('ok', None, True, True, [True]),
             ('fail', 'ok', True, False, [True, False]),
-            ('timeout', None, False, False, [True])):         # no frames at all: no second 25 s probe
+            ('timeout', 'ok', True, False, [True, False]),    # a hung VDEnc init: the plain encoder still works
+            ('timeout', 'timeout', False, False, [True, False])):   # no frames either way: QSV given up
         runs.clear()
         outcomes = iter([first, second])
         monkeypatch.setattr(ep_pc.subprocess, 'run', lambda cmd, **k: run(cmd, next(outcomes)))

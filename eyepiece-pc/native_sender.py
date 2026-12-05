@@ -126,28 +126,37 @@ class NativeControl:
 
     def _send(self, line):
         with self.lock:
-            if not self.alive:
-                return False
-            try:
-                self.stdin.write(line.encode('ascii') + b'\n')
-                self.stdin.flush()
-            except (OSError, ValueError):
-                self.alive = False
-                return False
-            self.sent.append(line)
-            del self.sent[:-32]
-            return True
+            return self._write(line)
+
+    def _write(self, line):
+        """The caller holds self.lock."""
+        if not self.alive:
+            return False
+        try:
+            self.stdin.write(line.encode('ascii') + b'\n')
+            self.stdin.flush()
+        except (OSError, ValueError):
+            self.alive = False
+            return False
+        self.sent.append(line)
+        del self.sent[:-32]
+        return True
 
     def idr(self):
         return self._send('idr')
 
     def budget(self, n):
-        """Pictures the helper may have written in total (None = no limit). Sent only when it changes."""
+        """Pictures the helper may have written in total (None = no limit). Sent only when it changes.
+
+        The check and the write are one step under the lock: two threads setting the budget can no longer
+        leave the helper with the older number while last_budget holds the newer one (then never sent)."""
         with self.lock:
             if n == self.last_budget:
                 return True
-            self.last_budget = n
-        return self._send('budget off' if n is None else 'budget %d' % max(0, int(n)))
+            ok = self._write('budget off' if n is None else 'budget %d' % max(0, int(n)))
+            if ok:
+                self.last_budget = n
+            return ok
 
     def fps(self, fps):
         return self._send('fps %d' % int(fps))

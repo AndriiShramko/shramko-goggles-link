@@ -1,9 +1,11 @@
 """Stage 7 health pause and stage 9 stop hook."""
+import shutil
+import subprocess
 import types
 
 import eyepiece_pc
 import pytest
-from health import UNKNOWN_BANNER, HealthMonitor, make_pause_frame, pause_frame_command
+from health import UNKNOWN_BANNER, HealthMonitor, drawtext_font, make_pause_frame, pause_frame_command
 
 
 def scripted(states):
@@ -141,3 +143,34 @@ def test_stop_hook_called_once_on_return(monkeypatch):
     args = types.SimpleNamespace(on_stop=lambda: count.append(1))
     assert eyepiece_pc.run(args, log=lambda s: None) == 'done'
     assert count == [1]
+
+
+def test_drawtext_font_names_a_windows_font_file(tmp_path):
+    seg = tmp_path / 'segoeui.ttf'
+    seg.write_bytes(b'')
+    want = "fontfile='%s':" % str(seg).replace('\\', '/').replace(':', '\\:')
+    assert drawtext_font(str(tmp_path)) == want
+    assert '\\' not in want.replace('\\:', '')            # only the colons are escaped
+    (tmp_path / 'arial.ttf').write_bytes(b'')
+    assert drawtext_font(str(tmp_path)).endswith("arial.ttf':")
+    assert drawtext_font(str(tmp_path / 'none')) == ''     # no font file: fontconfig as before
+    assert drawtext_font(nt=False) == ''                   # not Windows: fontconfig as before
+
+
+def test_pause_frame_command_uses_the_font_file():
+    vf = pause_frame_command('ffmpeg')[pause_frame_command('ffmpeg').index('-vf') + 1]
+    assert vf.startswith('drawtext=' + drawtext_font() + "text='Paused\\: goggles")
+
+
+def test_real_ffmpeg_draws_the_pause_text():
+    """The pause picture keeps its text with a real ffmpeg. Without a font file the gyan.dev Windows
+    build of FFmpeg 8.1.1 crashes in drawtext (fontconfig without fonts.conf), and only the fallback
+    without text was left."""
+    ff = shutil.which('ffmpeg')
+    if ff is None:
+        pytest.skip('no ffmpeg')
+    if ' drawtext ' not in subprocess.run([ff, '-hide_banner', '-filters'], capture_output=True, text=True,
+                                          timeout=20).stdout:
+        pytest.skip('this ffmpeg has no drawtext')
+    r = subprocess.run(pause_frame_command(ff, width=320, height=240), capture_output=True, timeout=60)
+    assert r.returncode == 0 and r.stdout.startswith(b'\x00\x00\x00\x01'), (r.returncode, r.stderr[-300:])

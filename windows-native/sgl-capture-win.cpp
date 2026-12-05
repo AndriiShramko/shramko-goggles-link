@@ -374,10 +374,11 @@ protected:
 class NvencEncoder : public Encoder {
 public:
     bool open(ID3D11Device *dev, int w, int h, int fps, int bitrate, int vbv_frames) {
-        HMODULE m = LoadLibraryW(L"nvEncodeAPI64.dll");
-        if (!m) { logf("nvenc: nvEncodeAPI64.dll not found (no NVIDIA driver)"); return false; }
-        auto get_max = (NVENCSTATUS(NVENCAPI *)(uint32_t *))GetProcAddress(m, "NvEncodeAPIGetMaxSupportedVersion");
-        auto create = (NVENCSTATUS(NVENCAPI *)(NV_ENCODE_API_FUNCTION_LIST *))GetProcAddress(m, "NvEncodeAPICreateInstance");
+        // only the driver's copy in System32: never one from the application or current folder or PATH
+        lib_ = LoadLibraryExW(L"nvEncodeAPI64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!lib_) { logf("nvenc: nvEncodeAPI64.dll not in System32 (no NVIDIA driver)"); return false; }
+        auto get_max = (NVENCSTATUS(NVENCAPI *)(uint32_t *))GetProcAddress(lib_, "NvEncodeAPIGetMaxSupportedVersion");
+        auto create = (NVENCSTATUS(NVENCAPI *)(NV_ENCODE_API_FUNCTION_LIST *))GetProcAddress(lib_, "NvEncodeAPICreateInstance");
         if (!get_max || !create) { logf("nvenc: entry points missing"); return false; }
         uint32_t maxv = 0;
         get_max(&maxv);
@@ -444,10 +445,12 @@ public:
         return true;
     }
     ~NvencEncoder() override {
-        if (!enc_) return;
-        for (auto &r : regs_) nv_.nvEncUnregisterResource(enc_, r.second);
-        if (bs_) nv_.nvEncDestroyBitstreamBuffer(enc_, bs_);
-        nv_.nvEncDestroyEncoder(enc_);
+        if (enc_) {
+            for (auto &r : regs_) nv_.nvEncUnregisterResource(enc_, r.second);
+            if (bs_) nv_.nvEncDestroyBitstreamBuffer(enc_, bs_);
+            nv_.nvEncDestroyEncoder(enc_);
+        }
+        if (lib_) FreeLibrary(lib_);     // last: nv_ points into it; also after a failed open (Media Foundation then)
     }
     const char *name() const override { return "nvenc"; }
     bool supports_nonref() const override { return true; }
@@ -534,6 +537,7 @@ private:
         cfg_.rcParams.vbvInitialDelay = vbv;
         cfg_.rcParams.zeroReorderDelay = 1;
     }
+    HMODULE lib_ = nullptr;              // nvEncodeAPI64.dll, freed by the destructor
     NV_ENCODE_API_FUNCTION_LIST nv_ = {};
     void *enc_ = nullptr;
     NV_ENC_OUTPUT_PTR bs_ = nullptr;

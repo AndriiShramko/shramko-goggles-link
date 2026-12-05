@@ -25,7 +25,8 @@ def name_and_place(dev):
                             '.'.join(str(p) for p in (dev.port_numbers or ())))
 
 
-devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID) or [])
+devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID,
+                            backend=goggles_usb.libusb1_backend()) or [])
 if not devices:
     sys.exit('goggles not on USB')
 for dev in devices:
