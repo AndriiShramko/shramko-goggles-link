@@ -322,7 +322,7 @@
     Object.assign(I18N.en, fetched);
     let r = null;
     try {
-      r = await Promise.race([ggl.ready.then(api => api.home.get_settings()), new Promise(res => setTimeout(res, 1500))]);
+      r = await ggl.ready.then(api => api.home.get_settings());   // whenever it answers: the screens never wait for it
     } catch (e) { r = null; }
     r = r && r.ok ? r : {};
     const pick = $('lang-pick'), list = Array.isArray(r.languages) ? r.languages : [];
@@ -330,7 +330,7 @@
       const o = document.createElement('option'); o.value = l.code; o.textContent = l.name || l.code; return o;
     }));
     await useLang(r.language || 'en');
-    pick.value = I18N.code; pick.hidden = !pick.options.length;
+    pick.value = I18N.code; pick.hidden = pick.options.length < 2;   // one language: nothing to pick
   }
   // the choice is saved in the program's settings (home.set_settings) and applies at once
   $('lang-pick').addEventListener('change', e => {
@@ -576,9 +576,11 @@
 
   // ---- screen loader: each fragment from manifest.json goes into its section (parsed, then moved node by node);
   // its <script> elements are re-created so they run. A missing fragment leaves a calm line.
+  let langDone = Promise.resolve();
   async function loadScreens(){
     let manifest;
-    await initLang();       // u161-i18n: the tables come first, so every screen's script finds its words
+    // u161-i18n: English is inline, so the screens start at once; the saved language applies when Python answers
+    langDone = initLang();
     try { manifest = await (await fetch('manifest.json')).json(); } catch (e) { manifest = {screens: []}; }
     for (const s of manifest.screens) {
       labels[s.id] = s.label;
@@ -604,8 +606,10 @@
   }
   // The first state comes from Python's last status (only if no status event arrived meanwhile); no answer = idle.
   const first = r => { if (!Object.prototype.hasOwnProperty.call(last, 'status')) ggl.emit('status', r && r.ok ? r : {state: 'idle'}); };
-  ggl.ready.then(api => api.home.status()).then(first, () => first(null));
+  // the first status after the language step, so its lines are drawn in the language
+  const firstStatus = () => ggl.ready.then(api => api.home.status()).then(first, () => first(null));
   loadScreens().then(() => ggl.go('home'));
+  langDone.then(firstStatus, firstStatus);
 })();
 </script>
 </body>

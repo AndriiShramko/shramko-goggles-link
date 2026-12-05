@@ -319,6 +319,20 @@ EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 
 
 def test_window_language_fallback_and_switch(tmp_path):
+    _window_run(tmp_path, 0)
+
+
+def test_r15_a_late_api_still_applies_the_language(tmp_path):
+    """R1-5: the API comes after 1.8 s (the old 1.5 s race lost the language for the session): same result."""
+    _window_run(tmp_path, 1800)
+
+
+def test_r16_one_language_shows_no_picker(tmp_path):
+    out = _window_run(tmp_path, 0, one_lang=True)
+    assert out['a']['pickHidden'] is True, out['a']
+
+
+def _window_run(tmp_path, late_ms, one_lang=False):
     if not os.path.exists(EDGE):
         pytest.skip('Edge not on this PC')
     ui = tmp_path / 'ui'
@@ -332,8 +346,9 @@ def test_window_language_fallback_and_switch(tmp_path):
                                          encoding='utf-8')
     shell = (ui / 'shell.html').read_text(encoding='utf-8')
     assert '<script>\n(function(){' in shell
-    (ui / 'shell.html').write_text(shell.replace('<script>\n(function(){', '<script src="fake.js"></script>\n<script>\n'
-                                                 '(function(){', 1), encoding='utf-8')
+    (ui / 'shell.html').write_text(shell.replace('<script>\n(function(){', '<script>window.LATE_MS = %d; window.ONE_LANG = %d;</script>'
+                                                 '<script src="fake.js"></script>\n<script>\n'
+                                                 '(function(){' % (late_ms, one_lang), 1), encoding='utf-8')
     handler = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), lambda *a, **k: handler(*a, directory=str(ui), **k))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -348,6 +363,9 @@ def test_window_language_fallback_and_switch(tmp_path):
     assert m, 'no harness output: ' + r.stdout[-400:] + r.stderr[-400:]
     out = json.loads(m.group(1).replace('&quot;', '"').replace('&amp;', '&'))
     a, b = out['a'], out['b']
+    if one_lang:
+        return out
+    assert a['pickHidden'] is False, a
     assert (a['home'], a['faq'], a['pill'], a['lang']) == ('XHOME', 'XQ', 'XREADY', 'xx'), a
     assert (a['goggles'], a['close']) == ('Goggles', 'Close'), a           # missing in xx: English, not the key
     assert (a['tLost'], a['tFits']) == ('Could not start: E1', 'XSTOP E2'), a   # R1-3: placeholders as English
@@ -355,6 +373,7 @@ def test_window_language_fallback_and_switch(tmp_path):
     assert a['keysShown'] == [] and b['keysShown'] == [], out
     assert (b['home'], b['faq'], b['pill'], b['lang'], b['pick']) == ('Home', 'Which goggles work?', 'Ready', 'en', 'en'), b
     assert out['saved'] == [{'language': 'en'}], out
+    return out
 
 
 def test_b_stream_texts_follow_the_language(monkeypatch):
