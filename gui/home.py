@@ -147,6 +147,8 @@ def set_option(options, flag, value):
 # the bridge (only the Goggles screen's start_bridge(risk_ack=True) does), so the bridge's own options leave Home's base.
 BRIDGE_ONLY = ('--experimental-bridge', '--bridge-probe')          # = device_profiles.BRIDGE_FLAG, BRIDGE_ONLY_FLAGS
 BRIDGE_ONLY_VALUES = ('--bridge-bitrate-mbps', '--bridge-seconds')  # bridge_goggles2.VALUE_OPTIONS named for it
+# contract C1: the Goggles 2 consent comes only from the Goggles screen's start_bridge(True), never from Home's base
+GOGGLES2_CONSENT = '--goggles2-consent'                             # = shramko_goggles_link.GOGGLES2_CONSENT_FLAG
 
 
 def home_base(options):
@@ -155,7 +157,7 @@ def home_base(options):
     while i < len(opts):
         a = opts[i]
         name = a.split('=', 1)[0]
-        if name in BRIDGE_ONLY or name in BRIDGE_ONLY_VALUES:
+        if name in BRIDGE_ONLY or name in BRIDGE_ONLY_VALUES or name == GOGGLES2_CONSENT:
             i += 2 if (a == name and name in BRIDGE_ONLY_VALUES) else 1
             continue
         out.append(a)
