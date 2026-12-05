@@ -21,9 +21,17 @@ def _hidden(node):
     return any('hidden' in n.attrs for n in node.chain())
 
 
+def _locked(n, state):
+    """u161-ux S2 item 7 (owner 05.12): a control in fieldset[data-lock] stays visible while a session runs, but the
+    shell disables the fieldset then: shown, not usable."""
+    return state in ('starting', 'waiting', 'picture', 'stopping') and any(
+        a.tag == 'fieldset' and 'data-lock' in a.attrs for a in n.chain())
+
+
 def _buttons(root, state, with_script=False):
     return sorted(n.attrs.get('id') for n in root.iter()
-                  if n.tag == 'button' and shown_in(n, state) and (with_script or not _hidden(n)))
+                  if n.tag == 'button' and shown_in(n, state) and (with_script or not _hidden(n))
+                  and not _locked(n, state))
 
 
 def _by_id(root, ident):
@@ -71,6 +79,8 @@ def test_every_block_has_data_when_with_known_states_only(path):
     blocks = [c for c in root.children if c.tag == 'div']
     assert len(blocks) >= 4
     for b in blocks:
+        if 'data-lock' in ' '.join(' '.join(x.attrs) for x in b.iter()):
+            continue     # u161-ux S2 item 7: a block with locked settings shows in every state (disabled while running)
         assert b.attrs.get('data-when'), (path.name, b.attrs)
     for n in root.iter():
         if 'data-when' in n.attrs:
@@ -95,9 +105,14 @@ def test_goggles_screen_shows_per_state_only_what_can_be_used():
     assert _buttons(root, 'stopping', with_script=True) == []
     # the risk box with its Start, the N3 box, the Goggles 3 pointer: hidden until their row is the row in use,
     # never in checking or while a session runs
-    for box in ('gg-bridgebox', 'gg-n3box', 'gg-g3box', 'gg-nobox'):
+    for box in ('gg-g3box', 'gg-nobox'):
         n = _by_id(root, box)
         assert 'hidden' in n.attrs and n.attrs['data-when'] == 'nogoggles ready ended error', box
+    # u161-ux S2 item 7: the risk box and the N3 box stay visible (locked) while a session runs
+    for box in ('gg-bridgebox', 'gg-n3box'):
+        n = _by_id(root, box)
+        assert 'hidden' in n.attrs and 'data-when' not in n.attrs, box
+        assert all(_locked(b, 'picture') for b in n.iter() if b.tag == 'button'), box
     assert 'gg-bridge' in {b.attrs.get('id') for b in _by_id(root, 'gg-bridgebox').iter()}
     assert 'gg-risk' in {b.attrs.get('id') for b in _by_id(root, 'gg-bridgebox').iter()}
     assert 'gg-n3' in {b.attrs.get('id') for b in _by_id(root, 'gg-n3box').iter()}

@@ -6,7 +6,7 @@ having touched nothing (no instance guard, no USB, no adb, no goggles).
 """
 
 WINDOW_MISSING = ('The program window is not in this build yet. Nothing was started.\n'
-                  '  Start without --gui for the console version.')
+                  '  Use the console version of the program instead.')   # review 28 m5: no command-line key
 
 
 _NO_WINDOW_MARK = '_ggl_no_child_console'
@@ -62,8 +62,7 @@ SECOND_COPY_BOX_S = 10    # FA2-1 (G8 A2, lead 26): the second copy's box closes
 ALREADY_RUNNING = ('Shramko Goggles Link is already running on this PC. Look for its window or its icon in the '
                    'taskbar. Only one copy can drive the goggles at a time.')
 START_ERROR = ('The program window could not start: %s\n\nThe goggles were not touched. The log folder is '
-               '%%LOCALAPPDATA%%\\ShramkoGogglesLink\\logs. The console version still works: start the program '
-               'with --cli.')
+               '%%LOCALAPPDATA%%\\ShramkoGogglesLink\\logs. The console version of the program still works.')
 
 
 def _second_copy_rc():

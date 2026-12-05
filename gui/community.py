@@ -34,10 +34,32 @@ AUTHOR = {'name': 'Andrii Shramko', 'login': 'AndriiShramko', 'url': 'https://gi
 LINKS = {                             # fixed GitHub links of the Join block and the author card
     'author': AUTHOR['url'],
     'contributing': REPO + '/blob/main/CONTRIBUTING.md',
-    'good_first': REPO + '/issues?q=is%3Aopen+label%3A%22level%3A+20%24-chat%22',
+    'good_first': REPO + '/issues?q=is%3Aopen+label%3A%22good+first+issue%22',   # review 28 m6: what the door says
     'discussions': REPO + '/discussions',
     'author_linkedin': 'https://www.linkedin.com/in/andrii-shramko/',
+    # u161-ux S2 item 9 (owner 05.12): the doors of the Build it with us panel (checked 05.12: D#18 "Roadmap: what
+    # you can take next", D#55 "Start here: help with your AI agent, even if you are not a programmer", category Ideas)
+    'roadmap': REPO + '/discussions/18',
+    'start_here': REPO + '/discussions/55',
+    'ideas': REPO + '/discussions/categories/ideas',
 }
+BUILD_DOORS = ('contributing', 'good_first', 'roadmap', 'start_here', 'ideas')   # the panel's buttons, in order
+PROMPT = ("Help me improve the open-source program Shramko Goggles Link:\n{repo} . I am not a programmer. First read "
+          "AGENTS.md (section 'Helping a first-time contributor') and follow it. My program version: {version}. What "
+          "I want to fix or add: {problem}. Explain every step in plain words, never touch my goggles, and help me "
+          "open a pull request.")
+NO_PROBLEM = 'describe it here'
+PROBLEM_MAX = 300
+# the problem line is the person's own words or a window error: nothing personal leaves in a copied prompt
+_SCRUB = ((re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+'), '[e-mail]'),
+          (re.compile(r'''(?i)\b[a-z]:[\\/][^\s"'<>|]*'''), '[path]'),
+          (re.compile(r'''\\\\[^\s"'<>|]+'''), '[path]'),
+          (re.compile(r'''(?<![\w.])/(?:home|Users|root|tmp|var|mnt|media|private|run)/[^\s"'<>|]*'''), '[path]'),
+          (re.compile(r'(?i)\bhttps?://\S+'), '[link]'),
+          (re.compile(r'\b(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9-]{10,}\b'), '[serial]'))
+# u161-ux S2 item 9.4: the Join list always has this item (it opens the Build it with us panel)
+AI_JOIN = {'action': 'Fix it with your AI', 'how': 'Saw a bug or have an idea? Fix it with your own AI assistant, '
+           'no coding needed: Build it with us shows how.', 'link': '', 'screen': 'build'}
 KNOWN_REVIEW_HOSTS = ('dev.to', 'facebook.com', 'flyreelstudio.eu', 'habr.com', 'instagram.com', 'linkedin.com',
                       'medium.com', 'news.ycombinator.com', 'reddit.com', 'tiktok.com', 'vimeo.com', 'x.com',
                       'youtu.be', 'youtube.com')
@@ -47,7 +69,7 @@ MAX_PEOPLE, MAX_LATEST, MAX_JOIN, MAX_HOSTS, MAX_COUNT = 1000, 20, 12, 50, 10000
 BOARD_SIZE = 8                        # people on the honor board of the week
 BOARD_ITEMS = 3                       # that week's contributions shown per person, newest first
 WEEK_DAYS = 7                         # the board's week: these days ending at the feed's `generated` date
-JOIN_SCREENS = ('report',)            # a Join item may point to this tab of the window
+JOIN_SCREENS = ('report', 'build')   # a Join item may point to this tab of the window or the Build it with us panel
 CAMPAIGN = 'community'                # utm_campaign of a link to our own sites opened from this tab (gui/links.py)
 UNKNOWN_TEXT = 'This link is not offered here.'
 NO_BROWSER_TEXT = 'Could not open the browser. Open {url} yourself.'
@@ -231,7 +253,25 @@ def view(data):
     everyone.sort(key=lambda p: (p['name'].casefold(), p['login'].casefold()))
     board.sort(key=lambda b: (b['name'].casefold(), b['login'].casefold()))
     board.sort(key=lambda b: b['date'], reverse=True)          # stable: newest first, same day alphabetical
-    return data['author'], board[:BOARD_SIZE], everyone, data['join']
+    join = list(data['join'])
+    if not any(j.get('screen') == 'build' for j in join):
+        join.insert(min(1, len(join)), dict(AI_JOIN))
+    return data['author'], board[:BOARD_SIZE], everyone, join
+
+
+def scrub_problem(text):
+    """The problem line for the prompt: no e-mail, paths, links or serial-like ids, one line, PROBLEM_MAX chars."""
+    t = _CTRL.sub(' ', str(text or ''))
+    for rx, rep in _SCRUB:
+        t = rx.sub(rep, t)
+    t = ' '.join(t.split())[:PROBLEM_MAX].strip()
+    return t or NO_PROBLEM
+
+
+def build_prompt(version, problem=''):
+    """The ready prompt of the Build it with us panel: the repository, AGENTS.md, the version, the problem."""
+    return PROMPT.format(repo=REPO, version=_CTRL.sub('', str(version or 'unknown'))[:40] or 'unknown',
+                         problem=scrub_problem(problem))
 
 
 # ---- the network read -------------------------------------------------------------------------------------------
@@ -358,6 +398,10 @@ class CommunityApi(js.CommunityApi):
             self._allowed = allowed
         return js.ok(source=source, generated=(data or {}).get('generated', ''), author=author, board=board,
                      everyone=everyone, join=join, links=dict(LINKS))
+
+    def build_with_us(self, problem):
+        return js.ok(links={k: LINKS[k] for k in BUILD_DOORS},
+                     prompt=build_prompt(utm.program_version(), problem), version=utm.program_version())
 
     def open(self, url):
         with self._lock:

@@ -12,6 +12,7 @@ import threading
 import time
 
 from gui import jsapi as js
+from gui import texts
 
 PRESETS = ('latency', 'fps', 'quality')
 VALUE_OPTIONS = {'preset': '--preset', 'monitor': '--monitor', 'goggles': '--goggles'}
@@ -36,7 +37,9 @@ BRIDGE_SCREEN = 'goggles'
 # "before Start" line, not a refusal (only the bridge's own "no answer to the simulator-mode request" says it is
 # closed). A Goggles 2 keeps the Goggles screen with its risk box (gui/goggles.RISK_CODES).
 INTEGRA_DEVICE = 'DJI Goggles Integra'
-BEFORE_START_VF = 'Before Start: on the goggles open More > DJI Virtual Flight.'
+# u161-ux S2 item 4: only the steps that really matter, per detected model (gui/texts.py, diag-a.md section 9)
+from gui.texts import BEFORE_START_BRIDGE as BEFORE_START_VF  # noqa: E402
+from gui.texts import BEFORE_START_G3  # noqa: E402
 STEP_KEYS = ('step', 'step_id', 'step_n', 'steps_total', 'since', 'device', 'path')
 
 
@@ -59,9 +62,11 @@ def goggles_on_usb(bus_name=None):
     code, verdict = device_profiles.classify_usb(bus, layout) if (bus or layout) else (None, 'unknown')
     if device_profiles.dispatch(code, verdict, experimental=True) == 'bridge':
         from gui.goggles import bridge_risk
+        # review 28 M1: the full USB name (with the serial) names THIS device for the Goggles 2 marks (with_marks)
+        full = next((n.get('bus_name') for n in nodes if n.get('mi') is None and n.get('bus_name')), '') or ''
         if bridge_risk(code):
-            return 'ready', BRIDGE_HINT, BRIDGE_DEVICE, 'bridge', {'risk': True}
-        return 'ready', READY_TEXT % INTEGRA_DEVICE, INTEGRA_DEVICE, 'bridge', {'risk': False,
+            return 'ready', BRIDGE_HINT, BRIDGE_DEVICE, 'bridge', {'risk': True, 'bus_name': full}
+        return 'ready', READY_TEXT % INTEGRA_DEVICE, INTEGRA_DEVICE, 'bridge', {'risk': False, 'bus_name': full,
                                                                                'before': BEFORE_START_VF}
     name =device_profiles.lookup(code).name if code else (bus or 'DJI goggles')   # the model name ('DJI Goggles 3')
     return 'ready', READY_TEXT % name, name
@@ -76,7 +81,23 @@ def listing_payload(result):
         payload['path'] = path[0]
         if len(path) > 1 and isinstance(path[1], dict):
             payload.update(path[1])   # S1: 'risk' (Goggles 2: the Goggles screen's box), 'before' (Integra)
+    elif state == 'ready' and device:
+        payload['before'] = BEFORE_START_G3   # u161-ux S2 item 4: one named Goggles 3 (or receiver) device
     return payload
+
+
+def with_marks(bus, payload):
+    """Review 28 M1/A2: the one decision for every Start but the Goggles screen's own: a bridge device the window
+    knows answered as a Goggles 2 (gui/goggles.Goggles2Marks, by its USB name) is a Goggles 2 here too: Home shows
+    the way to the risk box instead of Start, and HomeApi.start (the bar, Home, the Simulator tab) starts nothing."""
+    if not isinstance(payload, dict) or payload.get('path') != 'bridge' or payload.get('risk') is not False:
+        return payload
+    from gui.goggles import ANSWERED_G2_MODEL, marks_for
+    if not marks_for(bus).covers(payload.get('bus_name')):
+        return payload
+    out = {k: v for k, v in payload.items() if k != 'before'}
+    out.update(risk=True, device=ANSWERED_G2_MODEL, text=texts.CONSENT_TEXT)
+    return out
 
 
 class DeviceWatch:
@@ -104,6 +125,9 @@ class DeviceWatch:
         except Exception:  # noqa: BLE001 - no listing here: Home keeps its state
             return None
         self.seen = payload
+        if payload.get('state') == 'nogoggles':
+            from gui.goggles import marks_for
+            marks_for(self.bus).keep(())   # review 28 m4: nothing on USB, so no device keeps a Goggles 2 mark
         if result:
             return None               # R1: the device is known again, the result sentence stays until the next Start
         if all(last.get(k) == v for k, v in payload.items()) and last.get('path') == payload.get('path'):
@@ -112,7 +136,7 @@ class DeviceWatch:
 
     def read(self):
         """One fresh listing as a status payload (HomeApi.start reads it too, R1)."""
-        return listing_payload(self.lister())
+        return with_marks(self.bus, listing_payload(self.lister()))
 
     def run(self):
         self.check()
@@ -211,7 +235,7 @@ class HomeApi(js.HomeApi):
             else:
                 read = getattr(watch, 'read', None)
                 payload = read() if read is not None else getattr(watch, 'seen', None)
-            return payload or {}
+            return with_marks(self._bus, payload or {})
         except Exception:  # noqa: BLE001 - no listing here: the launcher's own gate decides, as before
             return {}
 
@@ -227,9 +251,10 @@ class HomeApi(js.HomeApi):
         payload = self._start_payload(opts)
         if payload.get('path') == 'bridge':
             if payload.get('risk') is not False:
-                # U5: a Goggles 2 (or a bridge device of unknown risk) starts on the Goggles screen, behind its
-                # risk box (start_bridge(risk_ack)). Nothing is started here.
-                return dict(js.fail('bridge', BRIDGE_HINT), screen=BRIDGE_SCREEN)
+                # U5: a Goggles 2 (or a bridge device of unknown risk, or one that answered as a Goggles 2: review 28
+                # M1/A2) starts on the Goggles screen, behind its risk box (start_bridge(risk_ack)). Nothing is
+                # started here; the answer names the button to press there.
+                return dict(js.fail('bridge', texts.BOX_START_TEXT), screen=BRIDGE_SCREEN)
             # S1 item 1: an Integra starts here, the same session as the Goggles screen's start_bridge: only the
             # bridge flag and the table's choice (A1: Home's base options never reach the bridge)
             import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
@@ -265,6 +290,8 @@ class HomeApi(js.HomeApi):
         return js.fail('not_ready', NOT_READY)
 
     def set_settings(self, values):
+        if self._session.busy():   # review 28 A3: a setting the window shows locked is refused here too
+            return js.fail('busy', 'Settings cannot change while a session runs. Press Stop first.')
         return js.fail('not_ready', NOT_READY)
 
     def about(self):

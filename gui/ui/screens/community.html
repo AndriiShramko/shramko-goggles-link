@@ -89,7 +89,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   // every icon this script sets (tests check the names against icons.svg)
-  const IC = {no: 'error', link: 'external', report: 'report'};
+  const IC = {no: 'error', link: 'external', report: 'report', people: 'people'};
   const KIND = {code: ['Code', 'settings'], goggles_test: ['Tested on goggles', 'goggles'],
                 translation: ['Translation', 'refresh'], bug_report: ['Bug report with logs', 'logs'],
                 review: ['Review or video', 'video360'],
@@ -169,6 +169,9 @@
       if (j.screen === 'report') {
         const b = el('button', 'btn'); b.type = 'button'; b.dataset.nav = 'report';
         b.appendChild(icon(IC.report)); b.appendChild(el('span', null, 'Report a problem')); li.appendChild(b);
+      } else if (j.screen === 'build') {       // u161-ux S2 item 9.4: the Build it with us panel
+        const b = el('button', 'btn'); b.type = 'button'; b.dataset.build = '';
+        b.appendChild(icon(IC.people)); b.appendChild(el('span', null, 'Build it with us')); li.appendChild(b);
       } else if (j.link) li.appendChild(linkBtn(j.link, 'Open'));
       join.appendChild(li);
     });

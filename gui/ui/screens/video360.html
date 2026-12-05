@@ -105,12 +105,18 @@
   <div class="msg" id="v-msg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
 </div>
 
-<div class="card" data-when="ready ended error">
+<!-- u161-ux S2 item 3: the own-video player is a test function (it works with small files); item 7: visible and
+     disabled while a session runs -->
+<div class="card" data-when="ready starting waiting picture stopping ended error">
   <h3><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg><span>Your own 360 file</span></h3>
-  <div class="chips" style="margin-top:0">
+  <div class="note" id="v-testfn"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Test function: works with small files</span></div>
+  <fieldset class="lock" data-lock>
+  <div class="chips lockable" style="margin-top:0">
     <input type="text" id="v-path" placeholder="Path of an equirectangular .mp4" aria-label="360 file path">
     <button class="btn" type="button" id="v-play"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Play</span></button>
   </div>
+  <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Stop the stream to change these.</span></p>
+  </fieldset>
   <div class="prog" id="v-playprog" hidden></div>
   <div class="msg" id="v-playmsg" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
 </div>

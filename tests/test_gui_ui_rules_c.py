@@ -100,7 +100,8 @@ def test_send_ends_in_one_sentence_and_the_fallback_only_after_a_failed_send():
     done = [n for n in root.iter() if n.attrs.get('data-stage') == 'done']
     assert len(done) == 1
     assert [n.attrs.get('id') for n in done[0].iter() if n.tag == 'b'] == ['rp-donetext']
-    assert [n.attrs.get('id') for n in done[0].iter() if n.tag == 'button'] == ['rp-again']
+    # u161-ux S2 item 9.3: Build it with us (the problem line in the prompt), then Build a new report
+    assert [n.attrs.get('id') for n in done[0].iter() if n.tag == 'button'] == ['rp-build-us', 'rp-again']
     fb = _by_id(root, 'rp-fallback')
     assert 'hidden' in fb.attrs and _stage_of(fb) == {'built'}
     assert sorted(n.attrs.get('id') for n in fb.iter() if n.tag == 'button') == ['rp-copy', 'rp-issue']

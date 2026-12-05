@@ -71,6 +71,7 @@
     <div class="line"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#goggles"/></svg><b id="home-pic-title">Showing your screen</b></div>
     <button class="go stop" id="home-stop" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#stop"/></svg><span>Stop</span></button>
   </div>
+  <div class="muted" id="home-pic-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>If the goggles still show the Virtual Flight screen, press Stop and Start again.</span></div>
   <div class="stats">
     <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg>fps</div></div>
     <div class="stat"><div class="v" id="hs-lat">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg>latency p95</div></div>
@@ -146,12 +147,15 @@
       // U5: a Goggles 2 (risk box) gets the instruction and the Goggles screen, no Start here. S1 (u161-ux): an
       // Integra (risk false) starts here; Virtual Flight is a short "before Start" line, not a refusal.
       const bridge = p.path === 'bridge', boxed = bridge && p.risk !== false;
-      const hint = boxed ? (p.text || '') : (bridge ? (p.before || '') : '');
+      // u161-ux S2 item 4: the "before Start" steps of the detected model (Goggles 3 too), from home.listing_payload
+      const hint = boxed ? (p.text || '') : (p.before || '');
       $('home-hint-text').textContent = hint;
       $('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;
     }
     if (s === 'starting') { end = null; say(''); clearNumbers(); }
     if (s === 'picture') $('home-pic-title').textContent = p.text || 'Showing your screen';
+    // item 4: on the Integra / Goggles 2 picture, until the goggles themselves say they show it (F1 workaround)
+    if (s === 'picture') $('home-pic-hint').hidden = p.kind !== 'bridge';
     if (s === 'stopping' || s === 'ended' || s === 'error') clearNumbers();
     const unclean = !!(end && end.clean === false);
     if (s === 'ended') {
@@ -175,24 +179,15 @@
   });
 
   ggl.ready.then(api => {
-    // Start uses the device chosen in the Goggles table (goggles.devices().selected), as --goggles does.
-    function chosen(){
-      try {
-        return Promise.resolve(api.goggles.devices()).then(r => (r && r.ok && r.selected) || null, () => null);
-      } catch (e) { return Promise.resolve(null); }
-    }
+    // u161-ux S2 item 8: Home's buttons and the bar's Start/Stop are one path (shell ggl.start / ggl.stop: the
+    // device chosen in the Goggles table, the Quality preset, a Goggles 2 goes to the Goggles screen).
     function start(btn){
       say('');
-      ggl.act(btn, () => chosen().then(g => api.home.start({preset: ggl.prefs.preset || null, goggles: g})))
-        .then(r => {
-          if (r && !r.ok && r.error && r.error.code === 'bridge') { say(r.error.text); ggl.go(r.screen || 'goggles'); return; }
-          if (r && !r.ok) say((r.error && r.error.text) || 'Could not start.');
-        },
-              e => say('Could not start: ' + (e && e.message || e)));
+      ggl.start(btn).then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not start.'); },
+                          e => say('Could not start: ' + (e && e.message || e)));
     }
     function stop(btn){
-      ggl.act(btn, () => api.home.stop())
-        .then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not stop.'); }, () => {});
+      ggl.stop(btn).then(r => { if (r && !r.ok) say((r.error && r.error.text) || 'Could not stop.'); }, () => {});
     }
     $('home-start').addEventListener('click', e => start(e.currentTarget));
     $('home-again').addEventListener('click', e => start(e.currentTarget));

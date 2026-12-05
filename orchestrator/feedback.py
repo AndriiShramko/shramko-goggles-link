@@ -308,6 +308,42 @@ _EVENT = re.compile(r'(?i)restart|step(?:ping)?[- ]down|connection (?:lost|to th
 _PROBLEM = re.compile(r'^\s*Problem:\s*(.*)$')
 _FIRMWARE = re.compile(r'firmware (\d{2}\.\d{2}\.\d{4})')
 _MODEL = re.compile(r'\b(DJI Goggles \w+|e3t_zv\d+|zv\d{3})\b')
+# u161-ux S2 item 5 (report A-20261205-0005: an Integra reported as "DJI Goggles 3"): the model is the DETECTED one.
+# First the goggles' own identity answer (the bridge's "E3T ZV901" / "e3t_zv901"), then the bridge path's start line
+# (no identity yet), and only without either the last model name in the log (the Goggles 3 path).
+_IDENTITY = re.compile(r'\bE3T[ _](ZV9\d\d)\b', re.I)
+_BRIDGE_PATH = re.compile(r'DJI Goggles Integra / Goggles 2 path')
+IDENTITY_MODELS = {'ZV900': 'DJI Goggles 2', 'ZV901': 'DJI Goggles Integra', 'ZV902': 'DJI Goggles 3'}
+BRIDGE_UNIDENTIFIED = 'DJI Goggles Integra / Goggles 2 (not identified)'
+# review 28 m1: the identity is read only from the goggles' own answer: the 'identity' value of the bridge's
+# "[bridge] {...}" row, or its refusal's quoted 'answered the identity request as "<text>"'; never from a sentence
+# that lists the supported codes. An answer that names no known model is reported as that answer.
+_ANSWER = (re.compile(r"\[bridge\].*?['\"]identity['\"]\s*:\s*['\"]([^'\"]*)['\"]"),
+           re.compile(r'answered the identity request as "([^"]*)"'))
+IDENTITY_UNKNOWN = 'Not identified (the goggles answered "%s")'
+
+
+def _answered_model(answer):
+    code = _IDENTITY.search(answer)
+    model = IDENTITY_MODELS.get(code.group(1).upper()) if code else None
+    return model or (IDENTITY_UNKNOWN % answer.strip()[:40] if answer.strip() else BRIDGE_UNIDENTIFIED)
+
+
+def detected_model(lines) -> str:
+    """The goggles model this run detected (see above), or '' when the log names none."""
+    ident, bridge, named = '', False, ''
+    for ln in lines:
+        for rx in _ANSWER:
+            m = rx.search(ln)
+            if m:
+                ident = _answered_model(m.group(1))
+                break
+        if _BRIDGE_PATH.search(ln):
+            bridge = True
+        found = _MODEL.findall(ln)
+        if found:
+            named = found[-1]
+    return ident or (BRIDGE_UNIDENTIFIED if bridge else named)
 _PC_LINE = re.compile(r'^(Windows|Processor|Graphics|Memory|Power|Monitor[s]?|Encoder|Streaming with)\b[^\n]*', re.I)
 _USB_LINE = re.compile(r'^(DJI USB libraries|DJI Assistant running|Goggles on USB|Other DJI devices|USB link|'
                        r'Goggles seen on this PC before)\b|^\s+(MI_\d\d|parent)\s+driver=')
@@ -462,8 +498,7 @@ def collect(log_path, trigger: str, *, release: str, run_state: RunState | None 
     usb_lines = [ln for ln in s_lines if _USB_LINE.match(ln)][:100]
     joined = '\n'.join(s_lines)
     fw = _FIRMWARE.findall(joined)
-    model = _MODEL.findall(joined)
-    g_info = {'model': model[-1] if model else '', 'firmware': fw[-1] if fw else ''}
+    g_info = {'model': detected_model(s_lines), 'firmware': fw[-1] if fw else ''}
     g_info.update(_san_dict(goggles, ctx))
     fg = []
     for s in foreground or ():

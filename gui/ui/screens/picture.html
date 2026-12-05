@@ -5,21 +5,24 @@
   #scr-picture .chip{display:inline-flex;align-items:center;gap:6px;background:var(--chip);border:1px solid var(--line);
     border-radius:999px;padding:7px 14px;cursor:pointer;font-size:13px;color:var(--muted)}
   #scr-picture .chip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
+  #scr-picture .chip:disabled{cursor:default}
   #scr-picture .note{color:var(--muted);font-size:13px;margin:12px 0 0;display:flex;align-items:center;gap:8px}
 </style>
-<!-- Picture (lane A, minimal): the preset for the next Start. Monitor cards and linked sliders come with A4. -->
-<h1>Picture</h1>
-<div class="card" data-when="checking nogoggles ready ended error">
-  <div class="chips" id="pic-presets">
-    <button class="chip on" type="button" data-preset=""><svg class="i" aria-hidden="true"><use href="icons.svg#auto"/></svg><span>Auto</span></button>
-    <button class="chip" type="button" data-preset="quality"><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg><span>Quality</span></button>
-    <button class="chip" type="button" data-preset="fps"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg><span>Smooth</span></button>
-    <button class="chip" type="button" data-preset="latency"><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg><span>Lowest latency</span></button>
-  </div>
-  <p class="note">Used at the next Start.</p>
-</div>
-<div class="card" data-when="starting waiting picture stopping">
-  <p class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Stop the picture to change it.</span></p>
+<!-- Quality (lane A; u161-ux S2 item 6, owner 05.12: "Picture" was unclear, the screen is "Quality"; the screen id
+     stays 'picture'). The preset for the next Start. Item 7: while a stream runs the choices stay visible and
+     disabled (the shell disables fieldset[data-lock]) with one calm line; nothing is hidden. -->
+<h1>Quality</h1>
+<div class="card">
+  <fieldset class="lock" data-lock>
+    <div class="chips lockable" id="pic-presets">
+      <button class="chip on" type="button" data-preset=""><svg class="i" aria-hidden="true"><use href="icons.svg#auto"/></svg><span>Auto</span></button>
+      <button class="chip" type="button" data-preset="quality"><svg class="i" aria-hidden="true"><use href="icons.svg#monitor"/></svg><span>Sharpest</span></button>
+      <button class="chip" type="button" data-preset="fps"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg><span>Smooth</span></button>
+      <button class="chip" type="button" data-preset="latency"><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg><span>Lowest latency</span></button>
+    </div>
+    <p class="note lockable"><span>Used at the next Start.</span></p>
+    <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span>Stop the stream to change these.</span></p>
+  </fieldset>
 </div>
 <script>
 (function(){

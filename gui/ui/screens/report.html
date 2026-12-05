@@ -81,6 +81,9 @@
 
 <div class="card" data-stage="done" hidden>
   <div class="line"><svg class="i lg good" id="rp-doneicon" aria-hidden="true"><use href="icons.svg#check"/></svg><b id="rp-donetext">Sent.</b></div>
+  <!-- u161-ux S2 item 9.3: the same Build it with us panel, its prompt with this report's problem line -->
+  <div class="msg" id="rp-buildline"><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span>Want to fix it yourself with your AI?</span>
+    <button class="btn small" id="rp-build-us" type="button" data-build><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span>Build it with us</span></button></div>
   <div class="bar">
     <button class="btn small" id="rp-again" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span>Build a new report</span></button>
   </div>
@@ -148,6 +151,7 @@
     const r = await api.report.send();
     if (!r || !r.ok) { res(r && r.error && r.error.text || 'Not sent.', 'bad'); return; }
     if (r.sent || r.queued) {
+      $('rp-build-us').dataset.problem = $('rp-text').value.trim();
       $('rp-donetext').textContent = r.text || (r.sent ? 'Sent.' : 'Saved in the queue.');
       setIcon($('rp-doneicon'), r.sent ? IC.ok : IC.saved);
       $('rp-doneicon').classList.toggle('good', !!r.sent); $('rp-doneicon').classList.toggle('warn', !r.sent);
@@ -175,6 +179,14 @@
     $('rp-offer-text').textContent = p.text || '';
     $('rp-offer').hidden = false;
   }, true);
+  // u161-ux S2 item 1: the bar's Report a problem (and the red status line) open the report at once, the note
+  // filled with the screen the person was on and the last error; they read and change it before Send
+  ggl.on('report_open', ctx => {
+    ctx = ctx || {};
+    const t = $('rp-text');
+    if (!t.value.trim()) t.value = 'On the ' + (ctx.screen || 'Home') + ' screen.' + (ctx.error ? ' Last error: ' + ctx.error : '');
+    ggl.ready.then(() => build($('rp-build'), ctx.error ? 'error' : 'user'));
+  });
   ggl.ready.then(a => {
     api = a;
     $('rp-build').addEventListener('click', e => build(e.currentTarget, 'user'));
