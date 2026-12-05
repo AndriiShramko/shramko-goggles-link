@@ -19,7 +19,7 @@ Full list: [release notes](releases/1.6.0.md). A double-click opens a program wi
 
 ## What 1.5.1 changes
 
-Full list: [release notes](releases/1.5.1.md). The receiver install no longer fails on goggles where `/data/local/tmp` is closed to root while SELinux is enforcing (issues #131, #136, #85, #76, #128, #71, #79, #87, #122); `--uninstall` works on those goggles too; the folder's mode is put back at stop; the refusal report reads two more read-only facts. **Pending live check:** not yet confirmed on the goggles.
+Full list: [release notes](releases/1.5.1.md). The receiver install no longer fails on goggles where `/data/local/tmp` is closed to root while SELinux is enforcing (issues #131, #136, #85, #76, #128, #71, #79, #87, #122); `--uninstall` works on those goggles too; the folder's mode is put back at stop; the refusal report reads two more read-only facts. **Live check (2026-12-04):** on our Goggles 3 (firmware 01.00.1400) with `/data/local/tmp` in its stock state, the released 1.5.0 stopped at the first copy as in the reports; the 1.5.1 installer then ran four sessions and two `--uninstall` runs in one power cycle, with SELinux enforcing and `/vendor` read-only after every stop. Other firmware not checked live by us.
 
 ## What 1.5.0 changes
 
