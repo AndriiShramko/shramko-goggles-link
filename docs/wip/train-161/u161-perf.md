@@ -29,6 +29,15 @@ GPU, encoding on NVIDIA), goggles = DJI Integra (bridge path: 100 fps, 32 Mbps, 
    risk, which lane/PR carries it), what needs a hybrid laptop to confirm (the owner's laptop session).
 
 ## Status
-- [ ] A measure + choose  - [ ] B code  - [ ] review + adversary  - [ ] live (Goggles 3 here; owner's laptop)
+- [x] A measure + choose (`C:/dev/ggl-wt/review-27/perf/stage-a.md`; evidence `U:/Temp/goggles-video/perf/`)  - [ ] B code  - [ ] review + adversary  - [ ] live (Goggles 3 here; owner's laptop)
+- Stage A result: the Integra bridge's `-f lavfi -i ddagrab` + hwdownload + CPU scale (B0) loses the most video frames
+  under a playing video (17 vs 2 in ~13 s, 4 gaps >50 ms vs 0, 2.18 vs 1.72 cores). B stage, in order:
+  (1) a one-graph `-filter_complex` ddagrab for the bridge, through u161-f1's command wrapper;
+  (2) gfxcapture on the RTX device (0.10 cores, no repeats) behind a test switch, with a ddagrab fallback;
+  then the hybrid laptop session (stage-a §5).
+  #159/#160 are Goggles 3 only. #160 is not built here (no cl.exe).
 
 ## Cost notes
+- Stage A (opus, ~31 replies): most turns went to the bench (Edge --kiosk opened behind the foreground window, a wasted
+  run; my `edge-prof` process kill matched my own bash line). Cheaper next time: start from ffplay `-fs -alwaysontop`,
+  and kill only by PID.
