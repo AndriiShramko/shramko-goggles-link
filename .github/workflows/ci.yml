@@ -42,13 +42,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # A fork made on GitHub may hold no tags, and the tests that compare today's code with a release read it
-      # from git (tests/released_source.py, which fails in CI on a missing tag). Bring the release tags from the
-      # main repo when they are missing; nothing to do on the main repo.
+      # Release tags for the tests that compare today's code with a release (tests/released_source.py fails in CI
+      # on a missing tag). A fork made on GitHub may hold none: fetch them read-only from the main repo over public
+      # HTTPS, no token. On the main repo the tag is there and nothing runs. '+' lets our tags replace a fork's own
+      # tag of the same name (otherwise the fetch refuses and this step fails).
       - name: Release tags (a fork may have none)
         run: |
           if ! git rev-parse -q --verify 'refs/tags/v1.4.0^{commit}' >/dev/null; then
-            git fetch --quiet --no-tags https://github.com/AndriiShramko/shramko-goggles-link 'refs/tags/v*:refs/tags/v*'
+            git fetch --quiet --no-tags https://github.com/AndriiShramko/shramko-goggles-link '+refs/tags/v*:refs/tags/v*'
           fi
           git rev-parse -q --verify 'refs/tags/v1.4.0^{commit}' >/dev/null
       - uses: actions/setup-python@v5
