@@ -170,7 +170,8 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--goggles-buttons',             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
          '--experimental-bridge',         # t4-a: Goggles 2 / Integra path (orchestrator/bridge_goggles2.py), off by default
          '--list-monitors', '--tune-full', '--tuning-json',   # T2 contract 9: passed on to the sender as they are
-         '--gui', '--cli'}                # train GUI: no options or --gui = the window (Windows), --cli = the console
+         '--gui', '--cli',                # train GUI: no options or --gui = the window (Windows), --cli = the console
+         '--sim-cap'}                     # sims capped at the stream's fps while the picture is up (simcaps.py)
 GUI_FLAG, CLI_FLAG = '--gui', '--cli'
 BUTTONS_FLAG = '--goggles-buttons'
 BRIDGE_FLAG = '--experimental-bridge'    # = device_profiles.BRIDGE_FLAG
@@ -529,6 +530,8 @@ def usage():
             '  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
             '                            more is faster on a weak PC but may break the picture\n'
             '  --no-update-check         do not look for a newer version on GitHub\n'
+            '  --sim-cap                 while streaming, cap the sims at the stream rate (NVIDIA Max\n'
+            '                            Frame Rate + the sims\' own settings); your values come back\n'
             '  --goggles-buttons         experimental: during the picture the receiver on the goggles\n'
             '                            takes their buttons, Back on the goggles stops the picture\n'
             '  --idle-minutes=<m>       dim the picture after it has not changed for m minutes\n'
@@ -1699,6 +1702,9 @@ def main(argv=None, hooks=None):
         say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
+        if SIM_CAP_FLAG in argv and not state.get('sim_cap') and os.name == 'nt':
+            state['sim_cap'] = True
+            sim_cap_start(fps, say, log_only)
         if probe and not state.get('probe_clock'):
             # contract 14: N s of picture from here; the sender's loop then ends with 'probe done' and returns
             # normally, so its on_stop and this main()'s finally do the same checked stop as Ctrl+C
@@ -1729,9 +1735,37 @@ def main(argv=None, hooks=None):
             hooks.stream(argv, adb, args, deploy, eyepiece_pc)   # the window: same rounds, its pushes chained
     finally:
         stop_once()
+        if state.get('sim_cap'):
+            sim_cap_stop(log_only)
         sampler_stop()                   # d1.3: after the stop, never before it
         # web360: the browser never outlives the program (a fatal error, --once or Back after a lost connection)
         eyepiece_pc.web360_stop(args)
+
+
+SIM_CAP_FLAG = '--sim-cap'
+
+
+def sim_cap_start(fps, say, log_only):
+    """--sim-cap: the sims run at the stream's rate while the picture is up (an even step for every frame,
+    #77). Their own values come back in main()'s finally and, when the window is closed, through deadman.
+    Never raises: a failed cap leaves the stream as it was."""
+    try:
+        import simcaps
+        simcaps.apply(log=say, fps=int(fps or simcaps.GOGGLES_FPS))
+        import deadman
+        dm = deadman.current()
+        if dm is not None:
+            dm.add_before_exit(lambda: simcaps.restore(log=log_only))
+    except Exception as e:  # noqa: BLE001
+        log_only('sim frame cap not set: %s' % e)
+
+
+def sim_cap_stop(log_only):
+    try:
+        import simcaps
+        simcaps.restore(log=log_only)
+    except Exception as e:  # noqa: BLE001
+        log_only('sim frame cap not put back: %s' % e)
 
 
 TMP_REFUSED_LATER = ('  An earlier round of this run installed the receiver and changed SELinux; this round '
