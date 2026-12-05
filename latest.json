@@ -1,7 +1,7 @@
-{"schema": 1, "serial": 5, "latest": "1.5.1", "date": "2026-12-04", "safety": false,
- "fixed": ["The setup works on goggles where /data/local/tmp is closed to root",
-           "A second run or --uninstall works without switching the goggles off",
-           "360 video from a website in the goggles: the key --web360",
-           "Report a problem from the program: press R or answer after an error",
-           "A stopped picture in the goggles is noticed and said"],
+{"schema": 1, "serial": 6, "latest": "1.6.0", "date": "2026-12-05", "safety": false,
+ "fixed": ["A program window: start and stop with one click, progress while it connects",
+           "DJI Integra and Goggles 2 from the window (experimental), with the steps to take",
+           "Watch DeoVR 360 and Report a problem right from the window",
+           "Simulator and Community tabs",
+           "The receiver install fix of 1.5.1 is inside"],
  "rollout_percent": 100}
