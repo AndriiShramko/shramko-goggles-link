@@ -41,6 +41,7 @@ Lead 28's folder (briefs, findings, build/run logs): `C:/dev/ggl-wt/review-28/`.
   comment, live G8 on Goggles 3 (scenarios `review-27/intake/adv-tn000.md`), merge.
 - UPDATE (lead 28, after the handoff): `u161-quality` stage B1 DONE (`993aea7`, `ef9a850`, `e864289` on top of `2959db1`): `quality_plan`, `settings` event, screen-size line, 46 keys en/ru/uk/pl, 609 GUI tests pass, ruff clean, NEG OK; one rule test in `tests/test_gui_ui_rules.py` changed by one line (`quality_plan` is a data read like `about()`) — the B1 review must confirm it. Next: B1 review + goggles adversary.
 
+- UPDATE (lead 28): PR #159 fixes pushed to TN000's branch `lowlat-a-sender-fixes` (`512441f`, all gates PASS incl. G3 rerun, G4 2790 passed) and commented. Left: live G8 on Goggles 3 (scenarios `review-27/intake/adv-tn000.md`, scenario 4 should now pass), then merge.
 ## Next, in order
 1. Owner's laptop A/B result -> if 3/3 picture: the Integra first-start fix holds; remove `SHRAMKO_BRIDGE_F1=restart`
    (test-only) in the release; tell him in one line. Any "VF": his laptop logs (Drive folder named on the board) +
