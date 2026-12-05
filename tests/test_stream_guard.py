@@ -2,6 +2,9 @@
 
 Virtual clock, fake AU source: 100 fps, IDR every 100 frames, 5 ms encode delay.
 """
+import threading
+import time
+
 import eyepiece_pc as ep_pc
 
 FPS = 100
@@ -104,3 +107,27 @@ def test_ffmpeg_does_not_duplicate_frames():
     k = cmd.index('-fps_mode')
     assert cmd[k + 1] == 'vfr'      # no duplicates; passthrough flooded stderr (train-1 D1)
     assert any('ddagrab=' in c and 'framerate=100' in c for c in cmd)
+
+
+def test_fresh_queue_get_times_out_while_pictures_keep_coming_but_cannot_go_out():
+    """get(timeout) returns None in time even while new pictures keep arriving that cannot go out
+    (waiting for an IDR, or paused): the timeout counts from the call (it used to restart with every put).
+    The feeder stops by itself after 3 s, so the old get() fails the test (returns after ~3.3 s) instead of
+    blocking the run."""
+    q = ep_pc.FreshQueue(100, 1)
+    q.need_idr, q.idr_wait_since = True, time.monotonic()        # waiting for an IDR (or paused)
+    done = threading.Event()
+
+    def feed():
+        for n in range(300):                                     # 3 s at most
+            if done.is_set():
+                return
+            q.put(('p', n), False)
+            time.sleep(0.01)
+    threading.Thread(target=feed, daemon=True).start()
+    t0 = time.monotonic()
+    try:
+        assert q.get(0.3) is None
+    finally:
+        done.set()
+    assert time.monotonic() - t0 < 1.0                            # the timeout counts from the call

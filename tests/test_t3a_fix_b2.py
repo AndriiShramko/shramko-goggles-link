@@ -26,10 +26,11 @@ MON = ep_pc.DdaOutput(0, name=D1)
 
 class FakeFfmpeg:
     """subprocess.run stand-in: the worst case for N1 (a card where scale_d3d11 with the right option names
-    opens), 1.4.0's option name `w=` refused as ffmpeg 9.1 does, every other command encodes its 6 frames."""
+    opens), 1.4.0's option name `w=` refused as ffmpeg 9.1 does, every other command encodes its 6 frames.
+    vdenc=False: an Intel iGPU without VDEnc, every `-low_power 1` command fails."""
 
-    def __init__(self, screen=(3840, 2160)):
-        self.screen, self.cmds = screen, []
+    def __init__(self, screen=(3840, 2160), vdenc=True):
+        self.screen, self.vdenc, self.cmds = screen, vdenc, []
 
     def __call__(self, cmd, **kw):
         line = ' '.join(str(c) for c in cmd)
@@ -37,6 +38,9 @@ class FakeFfmpeg:
         err = 'Opened dxgi output 0 with dimensions %dx%d\n' % self.screen
         if 'scale_d3d11=w=' in line:
             return SimpleNamespace(returncode=1, stdout=b'', stderr=(err + "Option 'w' not found\n").encode())
+        if not self.vdenc and ' -low_power 1 ' in line:
+            return SimpleNamespace(returncode=1, stdout=b'', stderr=(err + 'Error initializing an internal MFX '
+                                                                     'session: unsupported (-3)\n').encode())
         return SimpleNamespace(returncode=0, stdout=b'', stderr=err.encode())
 
 
@@ -104,12 +108,26 @@ PCS = {'NVIDIA': ['NVIDIA GeForce RTX 4090'], 'Intel': ['Intel(R) UHD Graphics 7
        'AMD': ['AMD Radeon RX 7800 XT']}
 
 
+def _with_vdenc(args):
+    """The one change #159 (low latency 1/3) makes to a 1.4.0 command: h264_qsv off the zero-copy path gets
+    `-low_power 1` (VDEnc) right before -flush_packets; a command that has it already (the zero-copy path, as in
+    1.4.0) or another encoder is left as it is."""
+    args = list(args)
+    if ('-c:v', 'h264_qsv') not in zip(args, args[1:]) or '-low_power' in args:
+        return args
+    assert args.count('-flush_packets') == 1, args
+    i = args.index('-flush_packets')
+    return args[:i] + ['-low_power', '1'] + args[i:]
+
+
+@pytest.mark.parametrize('vdenc', [True, False], ids=['vdenc', 'no-vdenc'])
 @pytest.mark.parametrize('pc', sorted(PCS))
-def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypatch, ep140, pc):
+def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypatch, ep140, pc, vdenc):
     monkeypatch.setattr(ep_pc, '_WEB360_RUN', [False])
+    monkeypatch.setattr(ep_pc, 'QSV_LOW_POWER', {}, raising=False)  # no probe answer left by an earlier test
     walks = {}
     for name, mod in (('1.4.0', ep140), ('now', ep_pc)):
-        fake = FakeFfmpeg(screen=(2560, 1440))
+        fake = FakeFfmpeg(screen=(2560, 1440), vdenc=vdenc)
         monkeypatch.setattr(subprocess, 'run', fake)
         monkeypatch.setattr(mod, '_adapter_names', lambda: PCS[pc])
         gpu_paths = set()
@@ -124,10 +142,22 @@ def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypat
     assert old[0] and old[3] and (pc == 'Intel' or sys.platform != 'win32'
                                   or any('scale_d3d11=w=' in c for c in old[2]))
     assert now[0] == old[0] and now[1] == old[1]                   # same pipelines, same GPU paths
-    assert now[3] == old[3]                                        # same session commands, byte for byte
+    # same session commands, byte for byte, except the one intended change of #159: h264_qsv on a copy path gets
+    # `-low_power 1` where the probe opened it (Linux x11grab; on Windows the Intel ladder takes the zero-copy
+    # path, which had it in 1.4.0 already, so there nothing differs at all)
+    want = [_with_vdenc(c) for c in old[3]] if vdenc else old[3]
+    assert sys.platform != 'win32' or want == old[3]
+    assert now[3] == want
     # the probes: 1.4.0 also ran the nvenc/amf scale_d3d11 probe, which always failed on the option name `w=`;
-    # that one is not run any more; every other probe command is the same, in the same order
-    assert now[2] == [c for c in old[2] if 'scale_d3d11=w=' not in c]
+    # that one is not run any more; a copy-path h264_qsv probe is first tried with `-low_power 1` and, where that
+    # fails, run as in 1.4.0 right after it; every other probe command is the same, in the same order
+    probes = []
+    for c in old[2]:
+        if 'scale_d3d11=w=' in c:
+            continue
+        lp = ' '.join(_with_vdenc(c.split(' ')))
+        probes += [lp] if lp == c or vdenc else [lp, c]
+    assert now[2] == probes
 
 
 def _quick_fail_walk(mod, monkeypatch, encoder, web360):
