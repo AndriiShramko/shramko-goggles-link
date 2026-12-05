@@ -259,12 +259,33 @@ def option_value(options, flag):
     return out
 
 
+def encoder_words(encoder, plan_words):
+    """M1 (review 29): the words the sender really passes to `encoder` for the plan's `encoder_preset` entry
+    (eyepiece_pc.encoder_words, the helper its `_encoder_args` uses), never the plan's raw words."""
+    import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+    import eyepiece_pc
+    return eyepiece_pc.encoder_words(encoder, plan_words or '')
+
+
 def plan_row(plan, hybrid_note=False):
-    """One chip's row from an autotune Plan: the numbers the sender starts with (first encoder of its order)."""
+    """One chip's row from an autotune Plan: the numbers the sender starts with (first encoder of its order).
+    `measured`: the plan comes from this PC's tuning cache (`--tune-full`), not the fixed table (m5)."""
     enc = plan.pipelines[0].encoder if plan.pipelines else None
     return {'preset': plan.preset, 'fps': int(plan.fps), 'mbit': plan.mbit, 'vbv_frames': int(plan.vbv_frames),
-            'encoder': enc, 'encoder_preset': (plan.encoder_preset or {}).get(enc, '') if enc else '',
-            'may_step': bool(hybrid_note)}
+            'encoder': enc,
+            'encoder_preset': encoder_words(enc, (plan.encoder_preset or {}).get(enc, '')) if enc else '',
+            'may_step': bool(hybrid_note), 'measured': getattr(plan, 'source', 'static') == 'cache'}
+
+
+def sender_ffmpeg():
+    """m5 (review 29): the ffmpeg the sender resolves (eyepiece_pc.find_ffmpeg, the bundled one first), so the plan
+    shown here reads the same tuning-cache entry the sender reads. None when there is none."""
+    try:
+        import shramko_goggles_link  # noqa: F401 - puts eyepiece-pc/ on sys.path
+        import eyepiece_pc
+        return eyepiece_pc.find_ffmpeg(None)
+    except (SystemExit, Exception):  # noqa: BLE001 - no ffmpeg: autotune.plan's own lookup, as the sender's
+        return None
 
 
 def screen_fit(width, height):
@@ -305,9 +326,11 @@ def receiver_plan(base=(), analysis=None, autotune=None):
                 continue             # the sender refuses a bad --fps itself
     t = autotune.topology(analysis, kw.get('monitor'))
     owner_enc = autotune.ENCODER_OF.get((t['owner'] or {}).get('vendor'))
+    ffmpeg = sender_ffmpeg()
+    fkw = {'ffmpeg': ffmpeg} if ffmpeg else {}      # = eyepiece_pc.load_plan's call: the same cache key
     rows = {}
     for preset in ('',) + PRESETS:
-        p = autotune.plan(analysis, autotune.Options(preset=preset or option_value(base, '--preset'), **kw))
+        p = autotune.plan(analysis, autotune.Options(preset=preset or option_value(base, '--preset'), **kw), **fkw)
         enc = p.pipelines[0].encoder if p.pipelines else None
         # the plan's own note (autotune.plan, "Quality encodes on a GPU without a monitor"): may step to 50 fps
         rows[preset] = plan_row(p, p.preset == 'quality' and p.source == 'static' and t['hybrid'] and enc is not None
@@ -402,9 +425,16 @@ class HomeApi(js.HomeApi):
             import shramko_goggles_link  # noqa: F401 - puts orchestrator/ on sys.path
             import device_profiles
             chosen =str((opts or {}).get('goggles') or '').strip()
+            # B1 item 3 + A (review 29, lead): the chip's flags only together with `--goggles <bus name>` of this
+            # bridge device (the table's choice, else the bus name the fresh listing gave it); no name, no chip
+            # flags, so a device the launcher finds at launch (a Goggles 3) never gets the chip's --fps
+            chips = bridge_flags((opts or {}).get('preset'))
+            pin = chosen or str(payload.get('bus_name') or '').strip()
+            if not pin:
+                chips = []
+            name = chosen or (pin if chips else '')
             return self._session.run_session('bridge', [device_profiles.BRIDGE_FLAG]
-                                             + (['--goggles', chosen] if chosen else [])
-                                             + bridge_flags((opts or {}).get('preset')))   # B1 item 3
+                                             + (['--goggles', name] if name else []) + chips)
         return self._session.run_session('picture', options)
 
     def stop(self):
@@ -470,8 +500,9 @@ class HomeApi(js.HomeApi):
         return js.fail('not_ready', i18n.tr('py.home.not_ready', NOT_READY))
 
     def quality_plan(self, preset):
-        """B1 item 1 (gui/jsapi.HomeApi.quality_plan): every chip's numbers on this PC, data only; reads no device
-        (the path comes from the DeviceWatch's last listing, no new one)."""
+        """B1 item 1 (gui/jsapi.HomeApi.quality_plan): every chip's numbers on this PC, data only. Reads no goggles
+        (the path comes from the DeviceWatch's last listing, no new one); autotune.analyse() reads this PC's graphics
+        cards and monitors on every call (n2)."""
         if preset is None:
             preset = ''
         if preset not in ('',) + PRESETS:

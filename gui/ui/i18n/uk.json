@@ -411,5 +411,17 @@
  "home.set_bitrate": "Бітрейт",
  "home.set_buffer": "Буфер кадрів",
  "home.set_encoder": "Кодер",
- "py.home.plan_failed": "Не вдалося прочитати налаштування цього ПК: {error}"
+ "py.home.plan_failed": "Не вдалося прочитати налаштування цього ПК: {error}",
+ "picture.for_g3": "(DJI Goggles 3)",
+ "picture.for_bridge": "(DJI Goggles 2 / Integra)",
+ "picture.measured": "Ці числа виміряно на цьому ПК попереднім повним прогоном налаштування (--tune-full).",
+ "picture.led_frame_time": "Новий кадр кожні {b} мс замість {a} мс.",
+ "picture.led_bits_up": "Більше даних на кожен кадр: кадри чіткіші.",
+ "picture.led_bits_down": "Менше даних на кожен кадр: кадри менш чіткі.",
+ "picture.led_usb_up": "Більше даних по USB щосекунди.",
+ "picture.led_usb_down": "Менше даних по USB щосекунди.",
+ "picture.part_capture": "захоплення {how}",
+ "picture.chain_gpu": "{capture} на відеокарті екрана, без копіювання",
+ "picture.chain_copy": "{capture}, кадр копіюється в кодер",
+ "home.set_capture": "Захоплення"
 }

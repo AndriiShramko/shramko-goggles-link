@@ -16,7 +16,7 @@ import shramko_goggles_link as sl
 import winpnp
 from gui import home
 from gui import goggles as gg
-from test_gui_goggles import G3_BUS, Bus, FakeSession, integra_nodes, make_api, two_devices
+from test_gui_goggles import G3_BUS, INTEGRA_BUS, Bus, FakeSession, integra_nodes, make_api, two_devices
 
 UI = Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'screens'
 G2_BUS = 'DJI Goggles 2-6F5E4D'
@@ -47,7 +47,9 @@ def test_home_start_on_an_integra_runs_the_bridge_session(monkeypatch):
     r = api.start({'preset': 'fps'})
     assert r['ok'] is True, r
     # the Goggles screen's own session; u161-quality B1 item 3: the chip as the bridge's own fps and Mbit/s
-    assert s.calls == [('bridge', ['--experimental-bridge', '--fps=100', '--bridge-bitrate-mbps=24'])]
+    # u161-quality r1 (review 29 A): the chip only with the Integra's own bus name
+    assert s.calls == [('bridge', ['--experimental-bridge', '--goggles', INTEGRA_BUS, '--fps=100',
+                                   '--bridge-bitrate-mbps=24'])]
 
 
 def test_home_start_on_a_goggles2_still_goes_to_the_risk_box(monkeypatch):

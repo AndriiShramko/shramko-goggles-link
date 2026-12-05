@@ -207,7 +207,10 @@ PREWARM_TEXTS = {   # = bridge_goggles2.PREWARM_FALLBACK_TEXT, PREWARM_SLOW_TEXT
     'bridge_fallback': 'The encoder could not run at %d fps, %d Mbps on this PC; using %d fps, %d Mbps.',
     'bridge_slow': 'The encoder test at %d fps, %d Mbps did not finish in time on this PC; using %d fps, %d Mbps.'}
 PREWARM_LINES = {why: re.compile(re.escape(t).replace('%d', r'(\d+)')) for why, t in PREWARM_TEXTS.items()}
-SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset', 'capture')
+# m4 (review 29): the sender's chain line (eyepiece_pc._stream_one): the capture and whether the picture stays on the
+# screen's GPU ('gpu') or is copied to the encoder ('copy')
+CHAIN_LINE = re.compile(r"Streaming with .+ \((\w+)(, on the screen's GPU, no copy)?\), \d+ frames per second\.")
+SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset', 'capture', 'chain')
 
 STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
 POSE_EVERY_S = 0.2            # the 'pose' event: at most this often, only when the sender read a new head pose
@@ -338,7 +341,10 @@ class Events:
             s = str(text).strip()
             if texts.CONSENT_CODE in s:
                 self.end_code = texts.CONSENT_CODE     # the bridge's refused row (C1): the end carries the code
-            self.settings_line(s)                      # u161-quality: numbers only, no step or text changes here
+            try:                                       # u161-quality: numbers only, no step or text changes here;
+                self.settings_line(s)                  # B (review 29): its failure never skips the line's own step
+            except Exception:  # noqa: BLE001
+                pass
             if self._steps is BRIDGE_STEPS and self._bridge_line(s):
                 return
             for part, hint in texts.AT_THE_MOMENT:      # anywhere in the line: the engine's row carries it inside
@@ -392,7 +398,28 @@ class Events:
     def settings_line(self, s):
         """u161-quality B1 item 2: a run-log line that names the session's numbers -> one 'settings' event. The plan
         line (a new round starts from it: the last change is cleared), a plan step or the 1 MiB picture cap (with
-        its reason), the bridge's plan line (with Mbps) and its encoder-test fallback. True when it was one."""
+        its reason), the bridge's plan line (with Mbps) and its encoder-test fallback, the sender's chain line. True
+        when it was one; never raises (B, review 29: False on a number it cannot read)."""
+        try:
+            return self._settings_line(s)
+        except Exception:  # noqa: BLE001
+            return False
+
+    def bridge_chip(self, opts):
+        """m4 (review 29): the Quality chip a bridge start passed (gui/home.bridge_flags in its options), '' = Auto
+        (none passed: the bridge's own numbers). Shown with the bridge's 'settings' event; never raises."""
+        try:
+            from gui.home import BRIDGE_CHIPS, bridge_flags
+            opts = [str(o) for o in opts or ()]
+            self._now['preset'] = next((p for p in BRIDGE_CHIPS if all(f in opts for f in bridge_flags(p))), '')
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _settings_line(self, s):
+        m = CHAIN_LINE.search(s)
+        if m:
+            self._settings(capture=m.group(1), chain='gpu' if m.group(2) else 'copy')
+            return True
         m = TUNING_LINE.search(s)
         if m:
             self._settings(None, preset=m.group(1), fps=int(m.group(2)), mbit=float(m.group(3)), encoder=m.group(4))
@@ -424,19 +451,25 @@ class Events:
                 return True
         return False
 
-    def plan_settings(self, plan, capture, encoder, fps):
+    def plan_settings(self, plan, capture, encoder, fps, mbit=None):
         """The first picture (Goggles 3): the encoder that opened and the plan's buffer and encoder preset for it
-        (eyepiece_pc.plan_encoder_numbers: `plan.encoder_preset[encoder]`, `plan.vbv_frames`). Never raises."""
+        (eyepiece_pc.plan_encoder_numbers: `plan.encoder_preset[encoder]`, `plan.vbv_frames`). `encoder_preset` is
+        what the sender really passes (eyepiece_pc.encoder_words, M1); `mbit` the encoder's own (`args.mbit`, m1:
+        after the sender's 1 MiB cap step it is lower than the plan's), else the plan's. Never raises."""
         try:
             values = {'capture': str(capture), 'encoder': str(encoder)}
             if fps:
                 values['fps'] = int(fps)
             if plan is not None:
+                from gui.home import encoder_words
                 values.update(preset=getattr(plan, 'preset', None) or self._now.get('preset'),
                               vbv_frames=int(getattr(plan, 'vbv_frames', 0) or 0) or None,
-                              encoder_preset=str((getattr(plan, 'encoder_preset', None) or {}).get(encoder) or ''))
+                              encoder_preset=encoder_words(str(encoder), str(
+                                  (getattr(plan, 'encoder_preset', None) or {}).get(encoder) or '')))
                 if getattr(plan, 'mbit', None):
                     values['mbit'] = float(plan.mbit)
+            if isinstance(mbit, (int, float)) and not isinstance(mbit, bool) and mbit > 0:
+                values['mbit'] = float(mbit)
             self._settings(**values)
         except Exception:  # noqa: BLE001 - the window never breaks the stream
             pass
@@ -526,6 +559,8 @@ class Session(js.Session):
             if self._thread is not None:
                 return js.fail('busy', shown(STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT))
             events = Events(self, kind)
+            if kind == 'bridge':
+                events.bridge_chip(opts)   # m4 (review 29): the bridge's 'settings' event names the chip it started
             self.last_options = list(opts)
             th = threading.Thread(target=self._worker, args=(kind, opts, events), name='ggl-session', daemon=True)
             self._thread, self._kind, self._events, self._stop_evt, self._end = th, kind, events, None, None
@@ -813,7 +848,8 @@ class LauncherCore:
                 events.picture(capture, encoder, fps, stats)
             except Exception:  # noqa: BLE001
                 pass
-            events.plan_settings(getattr(args, 'plan', None), capture, encoder, fps)   # u161-quality B1 item 2
+            events.plan_settings(getattr(args, 'plan', None), capture, encoder, fps,   # u161-quality B1 item 2
+                                 getattr(args, 'mbit', None))                         # m1: the encoder's own
             if not held.get('pump'):
                 held['pump'] = True
                 threading.Thread(target=self._pose_pump, args=(held, events), name='ggl-pose', daemon=True).start()

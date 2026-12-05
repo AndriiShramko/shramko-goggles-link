@@ -49,8 +49,12 @@ EVENTS = {
     # u161-quality B1 item 2 (lead 28): the settings the session runs with, from its own run-log lines and plan
     'settings':    "{'path': 'receiver'|'bridge', 'preset': str|None, 'fps': int|None, 'mbit': float|None, "
                    "'vbv_frames': int|None, 'encoder': str|None, 'encoder_preset': str|None, 'capture': str|None, "
+                   "'chain': 'gpu'|'copy'|None, "
                    "'change': None | {'why': 'step_down'|'step_up'|'idr_cap'|'bridge_fallback'|'bridge_slow', "
-                   "'from': {'fps', 'mbit'}, 'to': {'fps', 'mbit'}}}  (gui/stream.Events.settings_line)",
+                   "'from': {'fps', 'mbit'}, 'to': {'fps', 'mbit'}}}  (gui/stream.Events.settings_line). "
+                   "encoder_preset = the words the sender passes to the encoder (eyepiece_pc.encoder_words, review 29 "
+                   "M1: 'p1 ull', 'veryfast low_delay_brc'), never the plan's raw words; preset on the bridge = the chip "
+                   "its start passed ('' = Auto); chain = the picture stays on the screen's GPU or is copied",
 }
 
 SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report')
@@ -138,10 +142,13 @@ class HomeApi:
 
     def quality_plan(self, preset):
         """u161-quality B1 item 1 (lead 28): what every Quality chip sets on this PC, data only (the page words it).
-        `preset` = the chip shown as chosen ('' | None = Auto). Reads no device (Home's last listing gives the path).
+        `preset` = the chip shown as chosen ('' | None = Auto). Reads no goggles (Home's last listing gives the path);
+        autotune.analyse() reads this PC's graphics cards and monitors on every call.
         ok(chosen=str, path='receiver'|'bridge', problem=str ('' or why the Goggles 3 plan could not be read),
         receiver={'' (Auto) | preset: {'preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset',
-        'may_step': bool}} | None  (autotune.plan, as the sender's start),
+        'may_step': bool, 'measured': bool}} | None  (autotune.plan with the sender's ffmpeg, as the sender's start;
+        measured = from this PC's `--tune-full` cache; encoder_preset = the words the sender passes to the encoder,
+        eyepiece_pc.encoder_words),
         auto={'preset', 'why': 'option'|'settings'|'hybrid'|'one_gpu'|'default'} | None,
         bridge={'' | preset: {'fps', 'mbit', 'tries': [[fps, mbit], ...]}}, step={'fps', 'hot_c'} | None,
         screen={'width', 'height', 'refresh_hz', 'fit': ['shrink'] ['bars']} | None) | fail('invalid', ...).

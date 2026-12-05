@@ -26,6 +26,7 @@
       <button class="chip" type="button" data-preset="latency"><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg><span data-i18n="picture.lowest_latency">Lowest latency</span></button>
     </div>
     <p class="note lockable"><span data-i18n="picture.used_at_the_next_start">Used at the next Start.</span></p>
+    <p class="note" id="pic-save-err" role="alert" hidden></p>
     <p class="locknote"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="picture.stop_the_stream_to_change_these">Stop the stream to change these.</span></p>
   </fieldset>
 </div>
@@ -34,8 +35,9 @@
      it leads to (stage A section 5); item 2 the running session's settings ('settings' event); item 5 the screen size.
      Never a delay number: none was measured per choice. -->
 <div class="card" id="pic-plan">
-  <h2 data-i18n="picture.what_changes">What each choice sets on this PC</h2>
+  <h2><span data-i18n="picture.what_changes">What each choice sets on this PC</span> <span id="pic-plan-for"></span></h2>
   <ul class="plan" id="pic-plan-rows"></ul>
+  <p class="note" id="pic-plan-measured" hidden></p>
   <p class="diff" id="pic-plan-diff" hidden></p>
   <ul class="plan" id="pic-plan-led"></ul>
   <p class="note" id="pic-plan-rule" hidden></p>
@@ -59,7 +61,23 @@
     // u161-quality B1 item 4: the choice is kept for the next start of the program (home.set_settings); the click
     // answers at once (ggl.act: pressed until saved)
     const preset = ggl.prefs.preset || '';
-    ggl.act(b, () => ggl.ready.then(api => api.home.set_settings({preset: preset}))).catch(() => {});
+    // m2 (review 29): one save at a time (the other chips wait); a refused save puts back the chip the file still
+    // holds (Home's Start and the Goggles screen then start with the same chip) and says why under the chips
+    const others = Array.from(chips).filter(x => x !== b);
+    others.forEach(x => { x.disabled = true; });
+    $('pic-save-err').hidden = true;
+    ggl.act(b, () => ggl.ready.then(api => api.home.set_settings({preset: preset})))
+      .then(r => {
+        if (!r || r.ok !== false) return;
+        ggl.prefs.preset = before || null;
+        mark(before);
+        diffFrom = null;
+        render();
+        $('pic-save-err').textContent = (r.error && r.error.text) || '';
+        $('pic-save-err').hidden = !$('pic-save-err').textContent;
+      })
+      .catch(() => {})
+      .finally(() => others.forEach(x => { x.disabled = false; }));
   }));
 
   // ---- item 1: what every chip sets (home.quality_plan: data only, the words are ggl.t keys) ----
@@ -82,14 +100,22 @@
     if (r && r.mbit) parts.push(ggl.t('picture.part_mbit', {n: num(r.mbit)}));
     if (r && r.vbv_frames) parts.push(ggl.t('picture.part_buffer', {n: r.vbv_frames}));
     if (r && r.encoder) parts.push(ggl.t('picture.part_encoder', {name: enc(r.encoder, r.encoder_preset)}));
+    if (r && r.chain) parts.push(ggl.t('picture.part_capture', {how: chain(r)}));   // m4: the running chain
     return parts.join(', ');
   }
+  const chain = r => ggl.t(r.chain === 'gpu' ? 'picture.chain_gpu' : 'picture.chain_copy', {capture: r.capture || ''});
   const bridge = () => !!(plan && plan.path === 'bridge');
   const rows = () => plan ? (bridge() ? plan.bridge : plan.receiver) : null;
   const item = text => { const li = document.createElement('li'); li.textContent = text; return li; };
   function render(){
     const list = $('pic-plan-rows'), rs = rows(), chosen = ggl.prefs.preset || '';
     list.replaceChildren();
+    // m3 (review 29): which goggles these numbers are for (nothing plugged in: the Goggles 3 sender's)
+    $('pic-plan-for').textContent = plan ? ggl.t(bridge() ? 'picture.for_bridge' : 'picture.for_g3') : '';
+    // m5: numbers from this PC's full tuning run (--tune-full), not the fixed table
+    const measured = !!(rs && !bridge() && Object.keys(rs).some(k => rs[k] && rs[k].measured));
+    $('pic-plan-measured').textContent = measured ? ggl.t('picture.measured') : '';
+    $('pic-plan-measured').hidden = !measured;
     $('pic-plan-problem').textContent = (plan && !bridge() && plan.problem) || '';
     $('pic-plan-problem').hidden = !$('pic-plan-problem').textContent;
     if (rs) ORDER.forEach(p => {
@@ -122,14 +148,20 @@
     led.replaceChildren(); el.hidden = true;
     const a = rs && diffFrom !== null && rs[diffFrom], b = rs && rs[to];
     if (!a || !b || diffFrom === to) return;
-    const what = [], says = [];
-    if (a.fps !== b.fps) {
-      what.push(ggl.t('picture.diff_fps', {a: a.fps, b: b.fps}));
-      says.push(ggl.t(b.fps < a.fps ? 'picture.led_fps_down' : 'picture.led_fps_up', {a: num(1000 / a.fps), b: num(1000 / b.fps)}));
-    }
-    if (a.mbit !== b.mbit) {
-      what.push(ggl.t('picture.diff_mbit', {a: num(a.mbit), b: num(b.mbit)}));
+    const what = [], says = [], fps = a.fps !== b.fps, mbit = a.mbit !== b.mbit;
+    const ms = {a: num(1000 / a.fps), b: num(1000 / b.fps)};
+    if (fps) what.push(ggl.t('picture.diff_fps', {a: a.fps, b: b.fps}));
+    if (mbit) what.push(ggl.t('picture.diff_mbit', {a: num(a.mbit), b: num(b.mbit)}));
+    // M2 (review 29): sharpness is data per picture (Mbit/s / fps), never Mbit/s alone when the rate changes too
+    if (fps && !mbit) {
+      says.push(ggl.t(b.fps < a.fps ? 'picture.led_fps_down' : 'picture.led_fps_up', ms));
+    } else if (mbit && !fps) {
       says.push(ggl.t(b.mbit > a.mbit ? 'picture.led_mbit_up' : 'picture.led_mbit_down'));
+    } else if (fps && mbit) {
+      says.push(ggl.t('picture.led_frame_time', ms));
+      const pa = a.mbit / a.fps, pb = b.mbit / b.fps;
+      if (Math.abs(pa - pb) > 1e-9) says.push(ggl.t(pb > pa ? 'picture.led_bits_up' : 'picture.led_bits_down'));
+      says.push(ggl.t(b.mbit > a.mbit ? 'picture.led_usb_up' : 'picture.led_usb_down'));
     }
     if (a.vbv_frames && b.vbv_frames && a.vbv_frames !== b.vbv_frames) {
       what.push(ggl.t('picture.diff_buffer', {a: a.vbv_frames, b: b.vbv_frames}));
@@ -166,6 +198,12 @@
   ggl.on('settings', p => { now = p || null; showNow(); }, true);
   ggl.on('state', ev => { if (ev && ev.state === 'starting') now = null; showNow(); }, true);
   ggl.on('screen', id => { if (id === 'picture') load(); });
+  // m3 (review 29): goggles plugged in or out while the screen is open: the rows follow the device's path
+  ggl.on('status', p => {
+    if (!plan || !p) return;
+    const want = p.path === 'bridge' ? 'bridge' : (p.state === 'ready' || p.state === 'nogoggles') ? 'receiver' : null;
+    if (want && want !== plan.path) load();
+  });
   ggl.on('lang', () => { render(); showNow(); });
   // the saved choice, once the shell read it (home.get_settings)
   ggl.on('prefs', () => { mark(ggl.prefs.preset); render(); }, true);

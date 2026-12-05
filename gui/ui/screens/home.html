@@ -178,7 +178,8 @@
     showSettings();
   }
   // u161-quality B1 item 2: Details > Current settings, from the session's own lines (codes -> words here)
-  const SET_NAME = {latency: 'picture.lowest_latency', fps: 'picture.smooth', quality: 'picture.sharpest'};
+  // '' = Auto: only a bridge start says it (m4: the chip its start passed); a Goggles 3 names the preset it resolved
+  const SET_NAME = {'': 'picture.auto', latency: 'picture.lowest_latency', fps: 'picture.smooth', quality: 'picture.sharpest'};
   const SET_ENC = {h264_nvenc: 'NVENC', h264_amf: 'AMF', h264_qsv: 'QSV', libx264: 'x264', nvenc: 'NVENC', amf: 'AMF'};
   const SET_CHANGE = {step_down: 'picture.change_step_down', step_up: 'picture.change_step_up',
                       idr_cap: 'picture.change_idr_cap', bridge_fallback: 'picture.change_bridge_fallback',
@@ -202,6 +203,7 @@
       const pre = s.encoder_preset == null ? '' : ' ' + (s.encoder_preset || '(' + ggl.t('picture.enc_standard') + ')');
       lines.push(['home.set_encoder', (SET_ENC[s.encoder] || s.encoder) + pre]);
     }
+    if (s.chain) lines.push(['home.set_capture', ggl.t(s.chain === 'gpu' ? 'picture.chain_gpu' : 'picture.chain_copy', {capture: s.capture || ''})]);
     lines.forEach(([k, v]) => {
       const dt = document.createElement('dt'), dd = document.createElement('dd');
       dt.textContent = ggl.t(k); dd.textContent = v; dl.append(dt, dd);

@@ -411,5 +411,17 @@
  "home.set_bitrate": "Bitrate",
  "home.set_buffer": "Picture buffer",
  "home.set_encoder": "Encoder",
- "py.home.plan_failed": "The settings of this PC could not be read: {error}"
+ "py.home.plan_failed": "The settings of this PC could not be read: {error}",
+ "picture.for_g3": "(DJI Goggles 3)",
+ "picture.for_bridge": "(DJI Goggles 2 / Integra)",
+ "picture.measured": "These numbers were measured on this PC by an earlier full tuning run (--tune-full).",
+ "picture.led_frame_time": "A new picture every {b} ms instead of {a} ms.",
+ "picture.led_bits_up": "More data for each picture: sharper pictures.",
+ "picture.led_bits_down": "Less data for each picture: less sharp pictures.",
+ "picture.led_usb_up": "More data over USB each second.",
+ "picture.led_usb_down": "Less data over USB each second.",
+ "picture.part_capture": "capture {how}",
+ "picture.chain_gpu": "{capture} on the screen's graphics card, no copy",
+ "picture.chain_copy": "{capture}, the picture is copied to the encoder",
+ "home.set_capture": "Capture"
 }

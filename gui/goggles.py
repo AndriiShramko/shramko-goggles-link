@@ -581,8 +581,16 @@ class GogglesApi(js.GogglesApi):
         # contract C1 (M1, review 27): the consent only from this ticked start on a Goggles 2 row or goggles the USB
         # list cannot name; Home, the Simulator tab and the 360 flat start (start_bridge(False)) never add it
         consent = [CONSENT_FLAG] if risk_ack is True and (row is None or row['risk']) else []
-        return self._session.run_session('bridge', [dp.BRIDGE_FLAG] + (['--goggles', target] if target else [])
-                                         + consent + chip_flags())
+        # B1 item 3 + A (review 29, lead): the saved chip's flags only together with `--goggles <bus name>` of a
+        # Goggles 2 / Integra row the USB list names (the chosen one, else the only row). Nothing named, a Goggles 3
+        # or an unreadable list: no chip flags, so a device the launcher finds at launch never gets the chip's --fps.
+        chips = chip_flags()
+        pin = target or (row['bus_name'] if row is not None and len(rows) == 1 else None)
+        if not (pin and any(r['path'] == 'bridge' and r['bus_name'] == pin for r in rows)):
+            chips = []
+        name = target or (pin if chips else None)
+        return self._session.run_session('bridge', [dp.BRIDGE_FLAG] + (['--goggles', name] if name else [])
+                                         + consent + chips)
 
     def n3_report(self, risk_ack):
         if risk_ack is not True:

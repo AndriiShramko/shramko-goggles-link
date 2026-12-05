@@ -156,6 +156,23 @@ def find_ffmpeg(explicit=None):
     raise SystemExit('ffmpeg not found; set SHRAMKO_FFMPEG')
 
 
+def encoder_words(encoder, preset=''):
+    """The encoder's speed/latency words `_encoder_args` really passes for the plan's `preset` (u161-quality M1, lead
+    29: the window shows these, never the plan's raw words). h264_nvenc 'PRESET TUNE' ('' -> 'p1 ull', 'p4' ->
+    'p4 ull'), h264_qsv 'PRESET low_delay_brc' ('' -> 'veryfast low_delay_brc'), h264_amf 'ultralowlatency speed'
+    (usage, quality), libx264 'ultrafast zerolatency'; '' for an encoder without such words."""
+    words = str(preset or '').split()
+    if encoder == 'h264_nvenc':
+        return '%s %s' % (words[0] if words else 'p1', words[1] if len(words) > 1 else 'ull')
+    if encoder == 'h264_qsv':
+        return '%s low_delay_brc' % next((w for w in words if w != 'low_delay_brc'), 'veryfast')
+    if encoder == 'h264_amf':
+        return 'ultralowlatency speed'
+    if encoder == 'libx264':
+        return 'ultrafast zerolatency'
+    return ''
+
+
 def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0):
     """Encoder settings the goggles' hardware decoder accepts.
 
@@ -172,20 +189,18 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
     period = fps * keyframe_s
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv)]
     gop = ['-g', str(period), '-force_key_frames', 'expr:not(mod(n,%d))' % period]
-    words = str(preset or '').split()
+    words = encoder_words(encoder, preset).split()      # M1: the one source of these words (the window shows them)
     if encoder == 'h264_nvenc':
-        nv_preset = words[0] if words else 'p1'
-        nv_tune = words[1] if len(words) > 1 else 'ull'
+        nv_preset, nv_tune = words
         return (['-c:v', 'h264_nvenc', '-preset', nv_preset, '-tune', nv_tune, '-rc', 'cbr', '-zerolatency', '1',
                  '-delay', '0', '-profile:v', 'high', '-level:v', '5.1'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced-idr', '1', '-aud', '1'] + gop)
     if encoder == 'h264_amf':
-        return (['-c:v', 'h264_amf', '-usage', 'ultralowlatency', '-quality', 'speed', '-rc', 'cbr',
+        return (['-c:v', 'h264_amf', '-usage', words[0], '-quality', words[1], '-rc', 'cbr',
                  '-latency', '1', '-profile:v', 'high', '-level', '5.1'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-header_spacing', str(period)] + gop)
     if encoder == 'h264_qsv':
-        qsv_preset = next((w for w in words if w != 'low_delay_brc'), 'veryfast')
-        return (['-c:v', 'h264_qsv', '-preset', qsv_preset, '-async_depth', '1', '-look_ahead', '0',
+        return (['-c:v', 'h264_qsv', '-preset', words[0], '-async_depth', '1', '-look_ahead', '0',
                  '-low_delay_brc', '1', '-profile:v', 'high'] + rate +
                 ['-bf', '0', '-refs', '1', '-forced_idr', '1', '-aud', '1', '-idr_interval', '0'] + gop)
     if encoder == 'h264_vaapi':
@@ -216,7 +231,7 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
         # tags: the hardware branches send none either (the grab is converted with swscale defaults).
         x264 = ('aud=1:keyint=%d:min-keyint=%d:scenecut=0:ref=1:bframes=0:nal-hrd=cbr:force-cfr=1:'
                 'repeat-headers=1:threads=%d:8x8dct=1' % (period, period, max(1, int(x264_threads))))
-        return (['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',
+        return (['-c:v', 'libx264', '-preset', words[0], '-tune', words[1], '-pix_fmt', 'yuv420p',
                  '-profile:v', 'high', '-level:v', '5.1'] + rate + ['-x264-params', x264] + gop)
     raise ValueError('unknown encoder %r' % encoder)
 

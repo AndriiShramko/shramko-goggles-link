@@ -11,7 +11,7 @@ import pytest
 
 import bridge_goggles2 as bridge
 from gui import home
-from test_gui_goggles import make_api
+from test_gui_goggles import INTEGRA_BUS, make_api
 from test_gui_goggles import integra_nodes
 from test_gui_u161_integra import _home
 
@@ -60,7 +60,9 @@ def test_home_start_on_an_integra_passes_the_chip(monkeypatch):
     api, s = _home(monkeypatch, integra_nodes())
     assert api.start({'preset': 'quality'})['ok'] is True
     assert api.start({'preset': ''})['ok'] is True
-    assert s.calls == [('bridge', ['--experimental-bridge', '--fps=60', '--bridge-bitrate-mbps=24']),
+    # review 29 A: the chip only with the Integra's own bus name (the launcher then takes only that device)
+    assert s.calls == [('bridge', ['--experimental-bridge', '--goggles', INTEGRA_BUS, '--fps=60',
+                                   '--bridge-bitrate-mbps=24']),
                        ('bridge', ['--experimental-bridge'])]
 
 
@@ -68,7 +70,8 @@ def test_goggles_screen_start_takes_the_saved_chip():
     home.save_preset('fps')
     api, s = make_api(integra_nodes())
     assert api.start_bridge(False)['ok'] is True
-    assert s.calls == [('bridge', ['--experimental-bridge', '--fps=100', '--bridge-bitrate-mbps=24'])]
+    assert s.calls == [('bridge', ['--experimental-bridge', '--goggles', INTEGRA_BUS, '--fps=100',
+                                   '--bridge-bitrate-mbps=24'])]
     home.save_preset('')
     api, s = make_api(integra_nodes())
     assert api.start_bridge(False)['ok'] is True and s.calls == [('bridge', ['--experimental-bridge'])]
@@ -106,8 +109,10 @@ def test_chip_is_saved_in_the_window_block_and_read_back(tmp_path, monkeypatch):
 # -- item 1: what every chip sets (the sender's own plan) ---------------------------------------------------------------
 
 def _row(plan):
+    import eyepiece_pc
     enc = plan.pipelines[0].encoder
-    return (plan.preset, plan.fps, plan.mbit, plan.vbv_frames, enc, plan.encoder_preset.get(enc, ''))
+    return (plan.preset, plan.fps, plan.mbit, plan.vbv_frames, enc,
+            eyepiece_pc.encoder_words(enc, plan.encoder_preset.get(enc, '')))   # review 29 M1: the sender's words
 
 
 def _shown(row):
@@ -123,8 +128,8 @@ def test_quality_plan_rows_are_the_senders_own_plan(tmp_path, monkeypatch):
     for preset in home.PRESETS:
         assert _shown(out['receiver'][preset]) == _row(autotune.plan(a, autotune.Options(preset=preset))), preset
     assert _shown(out['receiver']['latency']) == ('latency', 100, 30, 1, 'h264_nvenc', 'p1 ull')
-    assert _shown(out['receiver']['fps']) == ('fps', 100, 30, 2, 'h264_nvenc', '')
-    assert _shown(out['receiver']['quality']) == ('quality', 100, 50, 2, 'h264_nvenc', 'p4')
+    assert _shown(out['receiver']['fps']) == ('fps', 100, 30, 2, 'h264_nvenc', 'p1 ull')
+    assert _shown(out['receiver']['quality']) == ('quality', 100, 50, 2, 'h264_nvenc', 'p4 ull')
     assert _shown(out['receiver']['']) == _shown(out['receiver']['latency'])
     assert out['auto'] == {'preset': 'latency', 'why': 'one_gpu'}
     assert out['step'] == {'fps': autotune.STEP_LOW_FPS, 'hot_c': autotune.STEP_HOT_C} == {'fps': 50, 'hot_c': 87}
@@ -200,7 +205,8 @@ def test_settings_event_follows_the_plan_and_its_steps(tmp_path, monkeypatch):
     core._chain(args, ev)
     args.on_picture('ddagrab', 'h264_nvenc', 100, {'shown': 1})
     s = _settings(got)[-1]
-    assert (s['vbv_frames'], s['encoder_preset'], s['capture'], s['fps'], s['mbit']) == (2, 'p4', 'ddagrab', 100, 50.0)
+    assert (s['vbv_frames'], s['encoder_preset'], s['capture'], s['fps'], s['mbit']) == (2, 'p4 ull', 'ddagrab', 100,
+                                                                                          50.0)
     # the sender's step lines (formats: eyepiece_pc.py session(), checked against its source below)
     src = (Path(home.__file__).resolve().parents[1] / 'eyepiece-pc' / 'eyepiece_pc.py').read_text(encoding='utf-8')
     assert "'%s: %d fps %s Mbit/s -> %d fps %s Mbit/s, restarting the encoder in the same '" in src

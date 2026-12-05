@@ -411,5 +411,17 @@
  "home.set_bitrate": "Bitrate",
  "home.set_buffer": "Bufor klatek",
  "home.set_encoder": "Koder",
- "py.home.plan_failed": "Nie udało się odczytać ustawień tego PC: {error}"
+ "py.home.plan_failed": "Nie udało się odczytać ustawień tego PC: {error}",
+ "picture.for_g3": "(DJI Goggles 3)",
+ "picture.for_bridge": "(DJI Goggles 2 / Integra)",
+ "picture.measured": "Te liczby zmierzono na tym PC wcześniejszym pełnym strojeniem (--tune-full).",
+ "picture.led_frame_time": "Nowa klatka co {b} ms zamiast co {a} ms.",
+ "picture.led_bits_up": "Więcej danych na każdą klatkę: ostrzejsze klatki.",
+ "picture.led_bits_down": "Mniej danych na każdą klatkę: mniej ostre klatki.",
+ "picture.led_usb_up": "Więcej danych przez USB co sekundę.",
+ "picture.led_usb_down": "Mniej danych przez USB co sekundę.",
+ "picture.part_capture": "przechwytywanie {how}",
+ "picture.chain_gpu": "{capture} na karcie graficznej ekranu, bez kopiowania",
+ "picture.chain_copy": "{capture}, klatka jest kopiowana do kodera",
+ "home.set_capture": "Przechwytywanie"
 }

@@ -93,11 +93,12 @@ def test_item1_every_chip_line_and_the_difference_on_a_click(shell):
     assert out['rows'] == [
         'Auto = Lowest latency on this PC (one graphics card draws the screen and runs games): 100 fps, 30 Mbit/s, '
         'picture buffer: 1, encoder NVENC p1 ull.',
-        'Sharpest: 100 fps, 50 Mbit/s, picture buffer: 2, encoder NVENC p4',
-        'Smooth: 100 fps, 30 Mbit/s, picture buffer: 2, encoder NVENC (standard settings)',
+        'Sharpest: 100 fps, 50 Mbit/s, picture buffer: 2, encoder NVENC p4 ull',     # review 29 M1: the sender's words
+        'Smooth: 100 fps, 30 Mbit/s, picture buffer: 2, encoder NVENC p1 ull',
         'Lowest latency: 100 fps, 30 Mbit/s, picture buffer: 1, encoder NVENC p1 ull'], out['rows']
     assert out['on_row'].startswith('Sharpest:'), out
-    assert out['diff'] == ('Auto → Sharpest: 30 → 50 Mbit/s, picture buffer 1 → 2, encoder NVENC p1 ull → NVENC p4.'), out
+    assert out['heading'] == 'What each choice sets on this PC (DJI Goggles 3)', out     # m3: the device is named
+    assert out['diff'] == ('Auto → Sharpest: 30 → 50 Mbit/s, picture buffer 1 → 2, encoder NVENC p1 ull → NVENC p4 ull.'), out
     assert out['led'] == ['Sharper on motion; more data over USB and more work for the encoder.',
                           'Bigger pictures are allowed: steadier quality on motion. What this does to the delay was '
                           'not measured.'], out['led']
@@ -116,6 +117,35 @@ def test_item1_on_the_bridge_the_bridges_own_numbers(shell):
     assert out['on_row'] == 'Sharpest: 60 fps, 24 Mbit/s', out
     assert out['rule'] == ('If this PC\'s encoder cannot start with these numbers, the bridge tries 60 fps, 16 Mbit/s '
                            'before it sends anything to the goggles.'), out
+    assert out['heading'] == 'What each choice sets on this PC (DJI Goggles 2 / Integra)', out
+
+
+# review 29 M2: on the bridge Sharpest has fewer pictures with more data each (400,000 vs 320,000 bits): never "less sharp"
+def test_r1_M2_bridge_sharpest_is_not_described_as_less_sharp(shell):
+    out = run(shell, 'bridgeclick')                 # saved Lowest latency on an Integra, click Sharpest
+    assert out['on_row'] == 'Sharpest: 60 fps, 24 Mbit/s', out
+    assert out['diff'] and '100 → 60 fps' in out['diff'] and '32 → 24 Mbit/s' in out['diff'], out
+    assert not any('less sharp' in s for s in out['led']), out['led']
+    assert out['led'] == ['A new picture every 16.7 ms instead of 10 ms.',
+                          'More data for each picture: sharper pictures.', 'Less data over USB each second.'], out['led']
+
+
+# review 29 m2: a refused save puts back the chip the file holds and says why
+def test_r1_m2_a_refused_save_shows_why_and_keeps_the_saved_chip(shell):
+    out = run(shell, 'savefail')                    # saved Smooth; click Sharpest; the file cannot be written
+    assert ['set_settings', {'preset': 'quality'}] in out['calls'], out['calls']
+    assert out['save_err'] == 'The quality choice could not be saved: the file is locked', out
+    assert (out['chip'], out['prefs']) == ('fps', 'fps'), out
+    assert out['on_row'].startswith('Smooth:'), out
+
+
+# review 29 m3: goggles plugged in while the screen is open: the rows switch to that device's numbers
+def test_r1_m3_rows_follow_the_device_plugged_in_while_the_screen_is_open(shell):
+    out = run(shell, 'replug')
+    assert out['rows'] == ["Auto = the bridge's own numbers: 100 fps, 32 Mbit/s.", 'Sharpest: 60 fps, 24 Mbit/s',
+                           'Smooth: 100 fps, 24 Mbit/s', 'Lowest latency: 100 fps, 32 Mbit/s'], out['rows']
+    assert out['heading'] == 'What each choice sets on this PC (DJI Goggles 2 / Integra)', out
+    assert len([c for c in out['calls'] if c[0] == 'quality_plan']) >= 2, out['calls']
 
 
 # -- item 2 -----------------------------------------------------------------------------------------------------------
@@ -124,7 +154,9 @@ def test_item2_the_running_settings_and_the_last_change(shell):
     out = run(shell, 'stream')
     change = ('Last change: 100 fps, 30 Mbit/s → 50 fps, 30 Mbit/s: the program stepped down (the PC could not keep '
               'the frame rate, or the graphics card got too hot).')
-    assert out['now'] == 'Now: 50 fps, 30 Mbit/s, picture buffer: 1, encoder NVENC p1 ull. ' + change, out
+    chain = "ddagrab on the screen's graphics card, no copy"          # review 29 m4: the chain is shown too
+    assert out['now'] == 'Now: 50 fps, 30 Mbit/s, picture buffer: 1, encoder NVENC p1 ull, capture %s. %s' % (
+        chain, change), out
     assert out['sets'] == ['Quality choice', 'Lowest latency', 'Frames per second', '50', 'Bitrate', '30 Mbit/s',
-                           'Picture buffer', '1', 'Encoder', 'NVENC p1 ull'], out
+                           'Picture buffer', '1', 'Encoder', 'NVENC p1 ull', 'Capture', chain], out
     assert out['sets_change'] == change, out

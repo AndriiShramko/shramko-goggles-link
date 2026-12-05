@@ -306,3 +306,9 @@ def test_the_progress_component_answers_a_click_at_once_and_counts_seconds():
         # data reads on load are not buttons: about(), and u161-quality's quality_plan (the Quality screen's numbers)
         assert s.count('ggl.act(') >= (s.count("api.home.") - s.count('api.home.about()')
                                        - s.count('api.home.quality_plan(')), path.name
+        # n1 (review 29): quality_plan is a data read only while it stays inside the Quality screen's load()
+        if s.count('api.home.quality_plan('):
+            load = s[s.index('function load(){'):]
+            load = load[:load.index('\n  }\n')]
+            assert path.name == 'picture.html' and load.count('api.home.quality_plan(') == s.count(
+                'api.home.quality_plan('), path.name

@@ -90,6 +90,14 @@ B1 progress (worker 1 stopped at a clean point, ~45 replies):
   the desktop/laptop fixtures).
 - [ ] B1 review + adversary (lead).
 
+B1 fix r1 (review 29: `review-29/quality/b1-review-r1.md` M1 M2 m1-m5 n1 n2, `b1-adv-r1.md` A B; brief
+`brief-b1-fix-r1.md`):
+- [x] code + tests (commit 1). Tests: `tests/test_gui_u161_quality_r1.py` (the reviewers' failing tests with their
+  names + the adversary's guards + one test per other finding), page tests M2/m2/m3 in `test_gui_u161_quality_page.py`
+  (new fake scenarios `bridgeclick`, `savefail`, `replug`), pins updated in `test_gui_u161_quality.py`,
+  `test_gui_u161_integra.py:51`, n1 in `test_gui_ui_rules.py`.
+- [ ] NEG per fix vs e864289, `tests/test_gui_*.py` once, ruff.
+
 ## Cost notes
 - worker 1 (B1 items 3-4): most turns went to reading the stream/bridge/autotune plumbing (where the plan, step and
   prewarm lines are made and whether they reach `Events.line`); a §3 table in stage-a with the exact log-line formats
