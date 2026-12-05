@@ -6,7 +6,7 @@ Goggles 2 consent (contract C1). Fakes only: no USB, no goggles, no launcher, no
   1.6.0 command unchanged; the engine's process_factory runs the edited command (what was checked is what runs);
 - SHRAMKO_BRIDGE_ENC / SHRAMKO_BRIDGE_F1: defaults new / off, a wrong value stops before anything is opened;
 - F1 restart: the first streaming session ends once 3 s after its first frame (the engine's retried USB error);
-  settle: the encoder starts 1 s after the session answer, not on a capture restart;
+  settle was removed in stage C (tests/test_bridge_161_f1c.py: a 'settle' value stops the run);
 - C1: an identity "E3T ZV900" without the consent is refused after the identity request alone, with the code
   goggles2_needs_consent (event + run-log line); ZV901 (Integra) never needs it.
 """
@@ -94,7 +94,6 @@ def test_switch_values_default_and_refuse():
     assert bridge.enc_mode({}) == 'new' and bridge.f1_modes({}) == frozenset()
     assert bridge.enc_mode({'SHRAMKO_BRIDGE_ENC': '160'}) == '160'
     assert bridge.f1_modes({'SHRAMKO_BRIDGE_F1': 'restart'}) == {'restart'}
-    assert bridge.f1_modes({'SHRAMKO_BRIDGE_F1': 'settle,restart'}) == {'settle', 'restart'}
     for env in ({'SHRAMKO_BRIDGE_ENC': 'fast'}, ):
         with pytest.raises(bridge.BridgeError):
             bridge.enc_mode(env)
@@ -263,20 +262,10 @@ def test_restart_needs_reconnect_and_is_off_by_default():
         assert not f1.restart_due()
 
 
-def test_settle_waits_after_the_session_answer_not_on_a_capture_restart():
-    slept, started = [], []
-    f1 = bridge.F1Switch({'settle'}, Retry, lambda t: None, sleep=slept.append)
-    start = f1.process_factory(lambda cmd, **kw: started.append(cmd))
-    f1.on_event({'event': 'ready'})
-    start(['a'])
-    start(['b'])                                        # capture / encoder restart in the same session
-    f1.on_event({'event': 'ready'})                     # a new session
-    start(['c'])
-    assert slept == [1.0, 1.0] and started == [['a'], ['b'], ['c']]
-    off = bridge.F1Switch(frozenset(), Retry, lambda t: None, sleep=slept.append)
-    off.on_event({'event': 'ready'})
-    off.process_factory(lambda cmd, **kw: None)(['d'])
-    assert slept == [1.0, 1.0]
+def test_settle_is_gone_stage_c():
+    """Stage C removed settle (a sleep after the goggles' answer); the stage-C file tests the run refusing it."""
+    assert bridge.F1_MODES == ('restart',)
+    assert not hasattr(bridge.F1Switch, 'process_factory') and not hasattr(bridge, 'F1_SETTLE_S')
 
 
 def test_reporter_says_the_test_restart_and_counts_no_lost_link():

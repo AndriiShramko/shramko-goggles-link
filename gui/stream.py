@@ -114,6 +114,7 @@ BRIDGE_CHECK_HINT = 'If the goggles still show the Virtual Flight screen, press 
 BRIDGE_CHECK_S = 5.0
 BRIDGE_STEPS = {
     'starting': ('starting', 0, 3, 'Starting'),
+    'encoder_test': ('starting', 0, 3, 'Testing the video encoder on this PC'),   # stage C prewarm, before USB
     'looking': ('waiting', 1, 3, 'Waiting for DJI Virtual Flight on the goggles'),
     'usb': ('waiting', 1, 3, 'Waiting for the goggles on USB'),
     'answered': ('waiting', 2, 3, 'Starting the picture'),
@@ -129,6 +130,7 @@ BRIDGE_STEP_HINT = {'looking': BRIDGE_WAIT_HINT, 'usb': STEP_HINT['looking'], 's
 BRIDGE_USUAL_S = {'looking': 1,   # what to do now, not a "taking long" line: shown after 1 s, not 20 s
                   'sending': int(BRIDGE_CHECK_S), 'sending_check': int(BRIDGE_CHECK_S), 'switch_on': 1}
 BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (leading spaces stripped)
+    ('Testing the video encoder on this PC', 'encoder_test'),   # bridge_goggles2.PREWARM_TEXT (stage C)
     ('Waiting for the goggles on USB', 'usb'),           # wait_for_device, Reporter.on_waiting before the 1st session
     ('Still waiting for the goggles on USB', 'usb'),
     ('The goggles left USB', 'usb'),                     # LOST_TEXT
