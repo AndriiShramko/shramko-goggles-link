@@ -278,9 +278,15 @@ def validate_stream(args, stream):
                           stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True) as proc:
         check(proc.stderr, args.frames, args.allow_adjacent_idr)
         require(proc.wait() == 0, 'FFmpeg header parsing failed')
-    decoded = subprocess.check_output(
-        [args.ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-c:v', 'h264', '-i', str(stream),
-         '-map', '0:v:0', '-f', 'framehash', '-'], text=True)
+    try:
+        decoded = subprocess.check_output(
+            [args.ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-c:v', 'h264', '-i', str(stream),
+             '-map', '0:v:0', '-f', 'framehash', '-'], text=True)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode < 0:
+            raise SystemExit(f'FFmpeg was stopped by signal {-exc.returncode} during the software decode') from None
+        raise SystemExit(f'software decoder rejected the stream (FFmpeg exit status {exc.returncode}; '
+                         'its messages are above)') from None
     require(f'#dimensions 0: {args.size}' in decoded, 'unexpected decoded dimensions')
     pictures = [line for line in decoded.splitlines() if line and not line.startswith('#')]
     require(len(pictures) == args.frames, 'software decoder frame count mismatch')

@@ -12,7 +12,7 @@ import pytest
 
 import eyepiece_pc
 from annexb import AccessUnitSplitter, is_idr, strip_filler
-from health import THUMB_H, THUMB_W, IdleWatch
+from health import THUMB_H, THUMB_W, IdleWatch, drawtext_font
 
 N = THUMB_W * THUMB_H
 
@@ -123,12 +123,15 @@ def _thumbs_of(lavfi):
     return got
 
 
+DESKTOP_TEXT = 'drawtext=%stext=Desktop:fontsize=80:x=200:y=200' % drawtext_font()
+
+
 @pytest.mark.parametrize('lavfi, dims', [
-    ('color=c=0x3060a0:s=1920x1080:r=100,drawtext=text=Desktop:fontsize=80:x=200:y=200', True),
+    ('color=c=0x3060a0:s=1920x1080:r=100,' + DESKTOP_TEXT, True),
     ('testsrc2=s=1920x1080:r=10', False),
 ])
 def test_real_decoder_static_dims_moving_does_not(lavfi, dims):
-    thumbs = _thumbs_of(lavfi.replace(',drawtext=text=Desktop:fontsize=80:x=200:y=200', '')
+    thumbs = _thumbs_of(lavfi.replace(',' + DESKTOP_TEXT, '')
                         if 'drawtext' in lavfi and not _has_drawtext() else lavfi)
     w = IdleWatch(2 / 60.0, log=lambda s: None)     # 2 s
     changes = []

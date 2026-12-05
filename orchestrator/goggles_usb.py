@@ -274,6 +274,21 @@ def _node_bus_name(dev, bus_name, deadline=None):
     return False if readable else None
 
 
+def libusb1_backend():
+    """PyUSB's libusb-1.0 backend on macOS / Linux: the system library first (Homebrew, apt), else the one in
+    the libusb-package wheel (`python3 -m pip install libusb-package`), so a Mac without Homebrew works with no
+    DYLD_LIBRARY_PATH. None when neither loads: usb.core.find then raises its own NoBackendError, as before."""
+    import usb.backend.libusb1 as libusb1
+    backend = libusb1.get_backend()
+    if backend is not None:
+        return backend
+    try:
+        import libusb_package
+    except ImportError:
+        return None
+    return libusb1.get_backend(find_library=libusb_package.find_library)
+
+
 def _desc_tag(intf):
     """Interface tag (as winpnp.iface_tag) from a USB interface descriptor."""
     triple = (intf.bInterfaceClass, intf.bInterfaceSubClass, intf.bInterfaceProtocol)
@@ -523,7 +538,8 @@ class Goggles:
         classes) before any DUML packet, like pick_device does from PnP data on Windows."""
         import usb.core
         import usb.util
-        devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID) or [])
+        devices = list(usb.core.find(find_all=True, idVendor=duml.VID, idProduct=duml.PID,
+                                     backend=libusb1_backend()) or [])
         if not devices:
             raise NotConnected('goggles not found (VID 0x2CA3 PID 0x0020) - plugged in?')
 

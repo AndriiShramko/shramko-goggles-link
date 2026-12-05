@@ -6,10 +6,12 @@ Run: python -X utf8 -m pytest tests/test_validate_stream.py   (or python -X utf8
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'macos-native'))
@@ -118,6 +120,11 @@ class AdjacentIdr(unittest.TestCase):
             validate.validate_trace_default(stream(4, frame_bits=8, aud=False, gop=1), 4, True)
             validate.validate_trace(stream(4, gop=1), 4, True)
 
+    def test_late_adjacent_pair_reports_picture_indices(self):
+        for check in (validate.validate_trace_default, validate.validate_trace):
+            with self.subTest(path=check.__name__), self.assertRaisesRegex(SystemExit, r'pictures 2 and 3'):
+                run(check, stream(3, gop=2) + stream(1), 4)
+
 
 START = b'\0\0\0\1'
 AUD = START + b'\x09\xf0'
@@ -197,12 +204,22 @@ class SglfRecords(unittest.TestCase):
 class SglfCommandLine(unittest.TestCase):
     """Exercise --sglf through argument parsing, with the downstream checks stubbed."""
 
-    def run_sglf(self, data, frames):
+    def run_sglf(self, data, frames, *options):
         with TemporaryDirectory() as folder:
             path = Path(folder) / 'input.sglf'
             path.write_bytes(data)
-            with patch.object(sys, 'argv', ['validate.py', str(path), str(frames), '--sglf']):
+            with patch.object(sys, 'argv', ['validate.py', str(path), str(frames), '--sglf', *options]):
                 validate.main()
+
+    def test_adjacent_idr_opt_out_reaches_downstream(self):
+        data = sglf(KEY_AU, 1) + sglf(KEY_AU, 1)
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(validate, 'validate_stream') as downstream:
+            with self.assertRaisesRegex(SystemExit, r'two keyframes in a row'):
+                self.run_sglf(data, 2)
+            downstream.assert_not_called()
+            self.run_sglf(data, 2, '--allow-adjacent-idr')
+        downstream.assert_called_once()
+        self.assertTrue(downstream.call_args.args[0].allow_adjacent_idr)
 
     def test_record_count_mismatch_stops_before_stream_validation(self):
         data = sglf(KEY_AU, 1) + sglf(P_AU, 0)
@@ -231,6 +248,42 @@ class SglfCommandLine(unittest.TestCase):
         downstream.assert_called_once()
         self.assertIn('1 equal and 1 backward steps', output.getvalue())
         self.assertIn('first backward step at record 3', output.getvalue())
+
+
+class SoftwareDecode(unittest.TestCase):
+    def setUp(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / 'input.h264'
+        path.write_bytes(KEY_AU + P_AU)
+        self.path = path
+        self.args = SimpleNamespace(ffmpeg='ffmpeg', frames=2, size='1920x1080',
+                                    rewritten=False, allow_adjacent_idr=False)
+        self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        trace = self.enterContext(patch.object(validate.subprocess, 'Popen')).return_value.__enter__.return_value
+        trace.stderr = stream(2)
+        trace.wait.return_value = 0
+        self.decode = self.enterContext(patch.object(validate.subprocess, 'check_output'))
+
+    def test_decoder_rejection_leaves_ffmpeg_stderr_visible(self):
+        self.decode.side_effect = subprocess.CalledProcessError(7, ['ffmpeg'])
+        with self.assertRaises(SystemExit) as raised:
+            validate.validate_stream(self.args, self.path)
+        self.assertEqual(raised.exception.code,
+                         'software decoder rejected the stream (FFmpeg exit status 7; its messages are above)')
+        self.assertIsNone(self.decode.call_args.kwargs.get('stderr'))
+        self.assertNotIn('"decoded"', self.output.getvalue())
+
+    def test_signal_termination_is_reported_separately(self):
+        self.decode.side_effect = subprocess.CalledProcessError(-9, ['ffmpeg'])
+        with self.assertRaises(SystemExit) as raised:
+            validate.validate_stream(self.args, self.path)
+        self.assertEqual(raised.exception.code, 'FFmpeg was stopped by signal 9 during the software decode')
+        self.assertNotIn('"decoded"', self.output.getvalue())
+
+    def test_success_still_reports_decoded_and_distinct_frames(self):
+        self.decode.return_value = '#dimensions 0: 1920x1080\n0, hash-a\n1, hash-b\n'
+        validate.validate_stream(self.args, self.path)
+        self.assertEqual(self.output.getvalue().splitlines()[-1], '{"decoded": 2, "distinct": 2}')
+        self.assertIsNone(self.decode.call_args.kwargs.get('stderr'))
 
 
 if __name__ == '__main__':
