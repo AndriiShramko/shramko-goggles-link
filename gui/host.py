@@ -664,14 +664,20 @@ def run_window(program, server):
     webview.start(private_mode=True, icon=str(icon) if icon else None)   # U1: title bar + taskbar (WinForms)
 
 
+def _open_browser(url):
+    try:
+        webbrowser.open(url)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def run_browser(program, server):
     program.bus.sinks.append(server.events)
     # FA3-2 (G8 A3): flushed, so the windowed build's block-buffered stdout shows the URL now, not at the exit
     print('The program window opens in your browser: %s' % server.url, flush=True)
-    try:
-        webbrowser.open(server.url)
-    except Exception:  # noqa: BLE001
-        pass
+    # FA3-2: on its own thread. webbrowser.open waits for a BROWSER command to end (GenericBrowser p.wait(); G8 A3's
+    # stand-in was cmd.exe), and a main thread held there never reaches the loop below, so no exit ends the process
+    threading.Thread(target=_open_browser, args=(server.url,), name='ggl-open-browser', daemon=True).start()
     while not program.done.wait(0.5):
         pass
 

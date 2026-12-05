@@ -28,8 +28,14 @@ Task: `C:/dev/ggl-wt/review-26/fix-stop-at-selinux.md`. Branch `fix-stop-at-seli
   NEG vs 70e0bda (`orchestrator/deploy_goggles3.py gui/stream.py`): `NEG OK` (8 failed: 3x "the stop tore the
   SELinux write", console: line absent).
 - [ ] Gate for item 1: `pytest tests/test_gui_*.py` + deploy tests touched, ruff.
-- [ ] FA3-3: swallow `ConnectionAbortedError` of a closed tab quietly (UiServer handle_error).
-- [ ] FA3-2: flush the fallback URL line; the no-page exit after FIRST_POLL_S (cause not found yet: the evidence
-  says `_watch` never fired `gone`, since the later tab close still exited in 7 s).
+- [x] FA3-3: `gui/host.py` `QuietHTTPServer.handle_error` drops ConnectionAborted/Reset/BrokenPipe (a closed tab's
+  long poll) silently, other errors keep the standard traceback. FA3-2a: the URL line `print(..., flush=True)`.
+  Test `tests/test_gui_fallback_quiet.py` (2 tests): NEG vs 70e0bda (`gui/host.py`): `NEG OK` (2 failed). Commit 6a487e7.
+- [x] FA3-2b (no exit with no page): probable cause, NOT proven from the evidence: G8's `BROWSER` stand-in is
+  `C:/Windows/System32/cmd.exe` (g8a3/tools/g8.py:33); `webbrowser.open` -> `GenericBrowser` -> `Popen` + `p.wait()`,
+  so `run_browser`'s main thread waited for an interactive cmd.exe and never reached its `done` loop: no exit could
+  end the process. (The user's default browser goes through `os.startfile`, which returns at once.) Fix: the opener
+  runs on a daemon thread. Test `test_an_opener_that_never_returns_does_not_hold_the_exit`: NEG vs 6a487e7
+  (`gui/host.py`): `NEG OK`. Not explained: what let that copy exit 7 s after the later tab close.
 
 ## Cost notes

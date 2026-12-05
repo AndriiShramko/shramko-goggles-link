@@ -59,3 +59,23 @@ def test_the_fallback_url_line_is_flushed_at_once(monkeypatch):
         server.close()
     url_at = next(i for i, op in enumerate(out.ops) if op[0] == 'write' and server.url in op[1])
     assert ('flush',) in out.ops[url_at:], out.ops
+
+
+def test_an_opener_that_never_returns_does_not_hold_the_exit(monkeypatch):
+    """FA3-2: BROWSER=cmd.exe (G8 A3's stand-in) makes webbrowser.open wait for that process; the copy then stayed
+    alive at 'ready' although the no-page exit had come: the main thread never got back to its done loop."""
+    opener = threading.Event()
+    monkeypatch.setattr(sys, 'stdout', RecOut())
+    monkeypatch.setattr(host.webbrowser, 'open', lambda url: opener.wait(30))
+    server = host.UiServer(api=None)
+    program = host.Program(session=None, desktop=None, bus=host.Bus())
+    program.done = threading.Event()
+    th = threading.Thread(target=host.run_browser, args=(program, server), daemon=True)
+    try:
+        th.start()
+        program.done.set()                  # the exit (the no-page close, a tab close, a signal) has finished
+        th.join(3)
+        assert not th.is_alive(), 'run_browser still waits for the browser opener'
+    finally:
+        opener.set()
+        server.close()
