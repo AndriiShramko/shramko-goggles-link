@@ -1,6 +1,6 @@
 # Shramko Goggles Link
 
-> Free, open-source (AGPL-3.0) Windows tool by Andrii Shramko that mirrors a PC screen or FPV simulator into DJI Goggles 3 over the USB cable, with head tracking (1080p, ~100 fps). No HDMI input and no capture card: the screen is hardware-encoded to H.264 on an NVIDIA GPU (NVENC) and sent over USB to a receiver running in the goggles. Verified live on DJI Goggles 3 only; the DJI Goggles Integra / Goggles 2 path exists since 1.5.0 only as an experiment behind `--experimental-bridge` (run by three people on two models on earlier code, not confirmed on the code as released).
+> Free, open-source (AGPL-3.0) Windows tool by Andrii Shramko that mirrors a PC screen or FPV simulator into DJI Goggles 3 over the USB cable, with head tracking (1080p, ~100 fps). No HDMI input and no capture card: the screen is hardware-encoded to H.264 on an NVIDIA GPU (NVENC) and sent over USB to a receiver running in the goggles. Since 1.6.0 a double-click opens a program window. Verified live on DJI Goggles 3 only (built 1.6.0 installer, firmware 01.00.1400); the DJI Goggles Integra / Goggles 2 path exists since 1.5.0 only as an experiment behind `--experimental-bridge` (run by three people on two models on earlier code, not confirmed on the code as released).
 
 ## Key facts
 - [Verified on DJI Goggles 3](https://github.com/AndriiShramko/shramko-goggles-link#readme): PC monitor shown in the goggles over USB, ~100 fps, 1080p, 100 Hz head tracking (2026-11-28). Integra / Goggles 2 = experimental since 1.5.0, not verified like Goggles 3.

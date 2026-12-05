@@ -1,10 +1,10 @@
 # Status
 
-Updated with version 1.6.0 (candidate, not released). Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated with version 1.6.0 (candidate; live check of the built installer 2026-12-05, see below). Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
-**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (installer of 1.4.0, `ShramkoGogglesLink-Setup-1.4.0.exe`, live on 2026-12-03: 99.1 sent on average at the end of a 60 s run; with a simulator in front the goggles received 40 to 50 per second), with head tracking forwarded to opentrack. That was run with the installer of 1.4.0 (`ShramkoGogglesLink-Setup-1.4.0.exe`); the installer of 1.5.0 has not yet been run on the goggles (see "Not verified"). Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them (the experimental flag `--experimental-bridge` for Goggles 2 and Integra, new in 1.5.0, is the one exception).
+**Works today on DJI Goggles 3:** the PC screen shows inside the goggles over the USB cable, 1080p, 50 or 100 frames per second (installer of 1.4.0, `ShramkoGogglesLink-Setup-1.4.0.exe`, live on 2026-12-03: 99.1 sent on average at the end of a 60 s run; with a simulator in front the goggles received 40 to 50 per second), with head tracking forwarded to opentrack. That was run with the installer of 1.4.0 (`ShramkoGogglesLink-Setup-1.4.0.exe`); the built installers of 1.5.0 and 1.6.0 were run on the goggles (see "What 1.6.0 changes" and "What 1.5.0 changes"). Since 1.3.0 the program works only with Goggles 3: other models are refused before any command is sent to them (the experimental flag `--experimental-bridge` for Goggles 2 and Integra, new in 1.5.0, is the one exception).
 
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
@@ -13,11 +13,13 @@ Updated with version 1.6.0 (candidate, not released). Version 1.5.1 released 202
 
 ## What 1.6.0 changes
 
-Full list: [release notes](releases/1.6.0.md). A double-click opens a program window with Home (only what can be used now, progress with the current step, three numbers while the picture runs), a Goggles screen, a 360 video screen and "Report a problem"; command-line use is unchanged with any option or `--cli`; includes the 1.5.1 fix below. **Pending live check:** the window and the installer are not yet confirmed on the goggles or on other PCs.
+Full list: [release notes](releases/1.6.0.md). A double-click opens a program window with Home (only what can be used now, progress with the current step, three numbers while the picture runs), a Goggles screen, a 360 video screen and "Report a problem"; command-line use is unchanged with any option or `--cli`; includes the 1.5.1 fix below. Also the Simulator and Community screens, the header "by Shramko Team", a once-a-day new-version notice, and campaign tags on links to our own sites. Goggles 2 and Integra (experimental) start only from the Goggles screen after a risk box is ticked.
+
+**Live check of the built installer, 2026-12-05, our Goggles 3 (firmware 01.00.1400):** from zero after a power cycle the window was ready in 3.8 s, Start to picture 29 s, Stop 4.3 s; a series in one power cycle (Start/Stop twice, window close, `--uninstall`, Start/Stop, window close) with SELinux enforcing and `/vendor` read-only after every stop; two 5-minute sessions ended by Stop and by closing the window; Watch DeoVR 360 shows the 360 page in the goggles; Report a problem sends a report. On a real Integra (2026-12-04/05): picture 54-77 fps; delay goggles vs the PC monitor p50 84-88 ms, p95 about 105 ms (2 of 3 camera runs accepted). Table: [docs/wip/train-gui/g8.md](wip/train-gui/g8.md). **Not verified:** other firmware than 01.00.1400, Goggles 2, N3 (not supported), macOS (separate package), AMD and Intel graphics, head turn in DeoVR in this check (goggles on a stand), the browser fallback page for PCs without WebView2. **Known open:** on the Goggles screen the Integra picture card shows no fps number (Home shows it).
 
 ## What 1.5.1 changes
 
-Full list: [release notes](releases/1.5.1.md). The receiver install no longer fails on goggles where `/data/local/tmp` is closed to root while SELinux is enforcing (issues #131, #136, #85, #76, #128, #71, #79, #87, #122); `--uninstall` works on those goggles too; the folder's mode is put back at stop; the refusal report reads two more read-only facts. **Pending live check:** not yet confirmed on the goggles.
+Full list: [release notes](releases/1.5.1.md). The receiver install no longer fails on goggles where `/data/local/tmp` is closed to root while SELinux is enforcing (issues #131, #136, #85, #76, #128, #71, #79, #87, #122); `--uninstall` works on those goggles too; the folder's mode is put back at stop; the refusal report reads two more read-only facts. **Live check (2026-12-04):** on our Goggles 3 (firmware 01.00.1400) with `/data/local/tmp` in its stock state, the released 1.5.0 stopped at the first copy as in the reports; the 1.5.1 installer then ran four sessions and two `--uninstall` runs in one power cycle, with SELinux enforcing and `/vendor` read-only after every stop. Other firmware not checked live by us.
 
 ## What 1.5.0 changes
 
