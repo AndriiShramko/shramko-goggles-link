@@ -257,6 +257,22 @@ def test_d_a_missing_key_shows_english_never_the_key(langs):
     assert i18n.t('nope', 'pl', langs) == ''
 
 
+def test_d_tests_stay_english_on_a_polish_windows(monkeypatch):
+    """Lead (review 28 r1): tests do not depend on the PC's Windows language. A Polish Windows is faked at the API the
+    loader reads (GetUserDefaultUILanguage = 0x0415); with conftest's pin an English-pinned check still passes, and
+    the same fake without the pin gives Polish (the fake works)."""
+    import ctypes
+    import types
+    from gui import goggles, stream
+    k32 = types.SimpleNamespace(GetUserDefaultUILanguage=lambda: 0x0415)
+    monkeypatch.setattr(ctypes, 'windll', types.SimpleNamespace(kernel32=k32), raising=False)
+    assert i18n.current() == 'en'
+    assert stream.shown(stream.STOPPED_TEXT) == stream.STOPPED_TEXT
+    assert i18n.tr('py.goggles.stopped', goggles.STOPPED_TEXT) == goggles.STOPPED_TEXT
+    monkeypatch.setattr(i18n, '_system', None)          # unpinned: the loader reads the (fake) Windows language
+    assert i18n.windows_ui_language() == 'pl_PL' and i18n.current() == 'pl'
+
+
 def test_d_windows_ui_language_is_read_once():
     first = i18n.windows_ui_language()
     assert isinstance(first, str) and i18n.windows_ui_language() is first

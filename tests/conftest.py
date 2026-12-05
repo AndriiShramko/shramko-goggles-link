@@ -143,6 +143,32 @@ def _no_real_usb_bus_read():
 
 
 @pytest.fixture(autouse=True)
+def _window_language_is_english(monkeypatch, tmp_path):
+    """u161-i18n (review 28 R1-8, lead): the window's language in tests is English, whatever this PC's Windows UI
+    language is and whatever the owner picked in his installed window. The loader's two sources are pinned: the
+    Windows UI language reads as unknown and the saved choice comes from a temp folder (a test that sets
+    %LOCALAPPDATA% itself keeps its own folder). A test that wants another language sets it itself (monkeypatch of
+    `i18n.current`, `i18n._system`, `stream._language`, or a `lang=` argument)."""
+    try:
+        from gui import i18n
+    except Exception:  # noqa: BLE001 - a test run without the window's package
+        yield
+        return
+    monkeypatch.setattr(i18n, '_system', '')                       # = no Windows language known: English
+    real_path, real_env = i18n.settings_path, os.environ.get('LOCALAPPDATA')
+
+    def settings_path(base=None):
+        if base is None and os.environ.get('LOCALAPPDATA') == real_env:
+            base = tmp_path / 'ggl-settings'                        # never the owner's settings.json
+        return real_path(base)
+    monkeypatch.setattr(i18n, 'settings_path', settings_path)
+    stream = sys.modules.get('gui.stream')
+    if stream is not None and hasattr(stream, '_LANG'):
+        monkeypatch.setattr(stream, '_LANG', [0.0, 'en'])           # no language cached from another test
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _one_copy_guard_freed_after_each_test():
     """The launcher keeps its one-copy guard (orchestrator/instance_guard.py) for the life of the process; the
     kernel frees it when the process ends. Tests start the launcher many times inside one pytest process. On
