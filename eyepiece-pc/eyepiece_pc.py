@@ -730,7 +730,7 @@ def _is_error_line(line):
 def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
     """Encode a few frames with the owner-scale path. Returns (ok, why not); 16:9 screens only."""
     cmd = encoder_command(ffmpeg, 'desktop', fps, 20, display, 1, frames=6, encoder=encoder, capture='ddagrab',
-                          out='null', owner_scale=owner)
+                          out='null', owner_scale=owner, qsv_low_power=False)   # no probe answer of its own
     cmd[cmd.index('-loglevel') + 1] = 'verbose'
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
