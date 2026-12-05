@@ -1,0 +1,24 @@
+<style>
+  #scr-faq h1{font-size:22px;margin:0 0 16px}
+  #scr-faq .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:8px 20px;margin-bottom:var(--gap)}
+  #scr-faq .q{border-bottom:1px solid var(--line);padding:14px 0}
+  #scr-faq .q:last-child{border-bottom:0}
+  #scr-faq .q b{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+  #scr-faq .q p{margin:0;color:var(--muted);font-size:14px}
+  #scr-faq .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel2);
+    border-radius:11px;padding:9px 14px;font-size:14px;font-weight:600;cursor:pointer;margin-top:10px}
+  #scr-faq .btn:hover{border-color:var(--accent)}
+</style>
+<!-- FAQ (lane A, minimal, offline). Plain answers, no numbers that were not measured. -->
+<h1>FAQ</h1>
+<div class="card">
+  <div class="q"><b><svg class="i" aria-hidden="true"><use href="icons.svg#goggles"/></svg>Which goggles work?</b>
+    <p>DJI Goggles 3. Goggles 2 and Integra: an experimental bridge on the Goggles page. N3: not supported.</p></div>
+  <div class="q"><b><svg class="i" aria-hidden="true"><use href="icons.svg#usb"/></svg>The goggles are not found.</b>
+    <p>Use a USB port of the PC itself, not a hub, and close DJI Assistant.</p></div>
+  <div class="q"><b><svg class="i" aria-hidden="true"><use href="icons.svg#latency"/></svg>How much delay?</b>
+    <p>While the picture runs, Home shows the delay measured right now (latency p95).</p></div>
+  <div class="q"><b><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg>Something does not work.</b>
+    <p>Send a report to the developer. You see the text before it is sent.</p>
+    <button class="btn" type="button" data-nav="report"><svg class="i" aria-hidden="true"><use href="icons.svg#report"/></svg><span>Report a problem</span></button></div>
+</div>

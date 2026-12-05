@@ -378,5 +378,22 @@ def test_spawn_gives_the_launcher_its_own_console(monkeypatch, tmp_path):
         assert seen['creationflags'] != 0
 
 
+def _probe_threads():
+    """Running threads whose target is run_goggles code (the watch thread, the child waiter).
+
+    Only these: an absolute threading.active_count() bound also counted the threads other test files
+    leave behind (the window's update check, opener, device watch) and broke at 20 on CI."""
+    own = []
+    for t in threading.enumerate():
+        fn = getattr(t, '_target', None)   # CPython drops _target when run() returns
+        fn = getattr(fn, '__func__', fn)
+        if getattr(fn, '__module__', None) == run_goggles.__name__:
+            own.append(t)
+    return own
+
+
 def test_threads_do_not_leak():
-    assert threading.active_count() < 20
+    deadline = time.monotonic() + 5.0
+    while _probe_threads() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _probe_threads() == []

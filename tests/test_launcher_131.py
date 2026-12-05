@@ -43,6 +43,7 @@ def _forbidden_input(*a, **k):
 def rig(monkeypatch, tmp_path):
     import deploy_goggles3 as deploy
     calls, out, guard_calls = [], [], []
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no options = the window on Windows
     monkeypatch.setenv('APPDATA', str(tmp_path))
     monkeypatch.setattr(builtins, 'input', _forbidden_input)
     monkeypatch.setattr(sl, 'start_log', lambda: None)
@@ -73,6 +74,9 @@ def rig(monkeypatch, tmp_path):
     deadman = types.ModuleType('deadman')
     deadman.install = rec('deadman.install')
     deadman.session_active = lambda *a: False
+    deadman.reset_stats_progress = lambda: None          # t3-d d0 (R-b1 part 2): called before every sender run
+    deadman.in_picture_retry = lambda: False
+    deadman.stats_progress = lambda line: True
     monkeypatch.setitem(sys.modules, 'deadman', deadman)
 
     answers = []                           # what acquire() returns, in order; empty = another copy (None)
