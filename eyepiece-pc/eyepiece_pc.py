@@ -1376,8 +1376,10 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
     flvdemux.CaptureClock): that time is the pts and sets the AU's age in ``fq``, so a picture that
     sat in ffmpeg is old even when the queue is empty. Anything else is raw Annex-B (``--framing
     annexb``): split at the next AUD, pts and age from the read time, as before."""
+    # adversary of #64, minor-2: the native helper is a separate process, so no picture leaves before its first
+    # keyframe (ffmpeg's first AU is an IDR; the helper's first record is not trusted to be one)
     state = {'demux': NativeDemuxer() if native else None, 'head': b'', 'over_cap': False, 'closed': False,
-             'trips': 0}
+             'trips': 0, 'await_key': bool(native)}
     skip = getattr(pts_clock, 'skip', None)    # RenderPts: a dropped AU still used its frame (t5a-s5 m2)
 
     def queue(units):
@@ -1417,6 +1419,13 @@ def encoder_reader(stdout, fq, guard, stats, pts_clock, clock=time.monotonic, on
                         skip()
                     continue
                 state['over_cap'] = False
+            if state['await_key']:
+                if not key:
+                    stats['before_first_key_dropped'] = stats.get('before_first_key_dropped', 0) + 1
+                    if skip is not None:
+                        skip()
+                    continue
+                state['await_key'] = False
             if key and on_key is not None:
                 on_key(au)
             if ts is None:
