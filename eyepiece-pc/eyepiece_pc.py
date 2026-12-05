@@ -520,8 +520,9 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     # ddagrab graph; with `-f lavfi -i ddagrab` ffmpeg ignores -filter_hw_device (request 2)
     dda_device = list(getattr(display, 'device_args', None) or ())
     if capture == PIPE360 and pipe_input:
-        # contract 15: the 360 player writes NV12 1920x1080 frames on stdin; no grabber, no fit, no stamp
-        cmd += list(pipe_input)
+        # contract 15: the 360 player writes NV12 1920x1080 frames on stdin; no grabber, no fit, no stamp.
+        # --world with FLV: stamp the wall clock on arrival, so the reader judges each picture's real age
+        cmd += list(pipe_input) + (['-vf', stamp.rstrip(',')] if stamp else [])
     elif source == 'test':
         cmd += ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=%dx%d:rate=%d' % (WIDTH, HEIGHT, fps),
                 '-vf', stamp + 'format=nv12' + upload]
@@ -2031,6 +2032,16 @@ def send_video(sock, au, pts, key, log=None, kind='capture'):
     goggles_send(sock, message)
 
 
+def new_world_source(args, fps, stats, ffmpeg):
+    """--world: the fixed-in-space screen is the frame source (contract 15, like the 360 player). It grabs the
+    screen itself (`args.capture`, else this system's first grabber) and draws it from the head pose."""
+    import world_screen
+    world_screen.start_keys(args.world_screen, args.on_stats)
+    grab = world_screen.grab_command(ffmpeg, args.source, args.capture or CAPTURES[0], args.display, fps)
+    return world_screen.WorldSource(args.world_screen, grab, fps, lambda: stats.get('pose'), log=args.on_stats,
+                                    creationflags=NO_WINDOW)
+
+
 def session(args, ffmpeg, capture, encoder, fps):
     """One connection to the goggles with one grabber + encoder.
 
@@ -2051,8 +2062,9 @@ def session(args, ffmpeg, capture, encoder, fps):
 
     native_sck = args.source == 'desktop' and capture == 'sck'
     play360 = capture == PIPE360
+    world = play360 and getattr(args, 'world_screen', None) is not None    # --world rides the same path
     holder = {'player': None}            # contract 15: the 360 player of the running encoder
-    framing = 'annexb' if play360 else getattr(args, 'framing', None) or DEFAULT_FRAMING
+    framing = 'annexb' if play360 and not world else getattr(args, 'framing', None) or DEFAULT_FRAMING
     # lane L2b: hand each raw picture on when its last byte is in (packet sizes from ffmpeg); else the next-AUD cut
     sized, hand_over = sized_cut_possible(args, ffmpeg, encoder, framing)
     sized_ok = sized       # lead 20 item 6: per start, only where sized_cut_applies (see start_pipeline)
@@ -2083,12 +2095,15 @@ def session(args, ffmpeg, capture, encoder, fps):
     def start_pipeline(fps):
         """Spawn ffmpeg and its stderr drain, queue and reader; returns (proc, err_tail, fq)."""
         try:
-            player = new_player360(args, fps, stats, ffmpeg) if play360 else None
+            player = ((new_world_source if world else new_player360)(args, fps, stats, ffmpeg)
+                      if play360 else None)
         except Exception as e:     # decode.Refused (not a 360 video) or a broken file: one line
             raise StreamError(str(e).splitlines()[0] if str(e) else repr(e)) from e
         nonlocal sized
         sized = sized_ok and sized_cut_applies(args, capture, display, fps)
         cmd = command(fps, player.input_args() if player is not None else ())
+        if world and encoder == 'libx264' and getattr(args, 'x264_threads', 1) > 1:
+            cmd[cmd.index('ultrafast')] = 'superfast'   # --world: sliced threads leave time for it (see parse_args)
         capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                              stdin=subprocess.PIPE if player is not None else None, creationflags=NO_WINDOW)
@@ -2836,16 +2851,20 @@ def _run(args, log=print):
     # web360: the browser window goes on the streamed monitor
     if getattr(args, 'web360', None):
         args.web360_monitor = web360_monitor_rect(args, analysis)
-    if getattr(args, 'play360', None):
-        # contract 15: the 360 player feeds the encoder; encoders are probed on ffmpeg's test picture
-        args.headtrack, args.framing = True, 'annexb'
+    if getattr(args, 'play360', None) or getattr(args, 'world_screen', None) is not None:
+        # contract 15: the 360 player (or --world) feeds the encoder; encoders are probed on ffmpeg's test picture
+        args.headtrack = True
+        if getattr(args, 'play360', None):
+            args.framing = 'annexb'
         pipelines = working_pipelines(ffmpeg, 'test', args.display, args.encoder, None, log=log,
                                       failed=None, gpu_paths=None, backend=Pipe360Backend())
     else:
         pipelines = working_pipelines(ffmpeg, args.source, args.display, args.encoder, args.capture, log=log,
                                       failed=failed, gpu_paths=args.gpu_paths)
-    # contract 8 (t2-a stage 7): candidate order and encoder numbers
-    args.plan = load_plan(args, log, ffmpeg=ffmpeg, analysis=analysis)
+    # contract 8 (t2-a stage 7): candidate order and encoder numbers. --world keeps its own numbers (set in
+    # parse_args for head-motion delay); the plan's bitrate, preset and fps steps would replace them.
+    args.plan = None if getattr(args, 'world_screen', None) is not None else load_plan(args, log, ffmpeg=ffmpeg,
+                                                                                         analysis=analysis)
     if args.plan is not None:
         args.user_fps = args.fps or 0       # the ceiling of an in-session step-up (request 6)
         args.fps = apply_plan(args, args.plan, args.fps, user_fps=args.fps)
@@ -3142,6 +3161,13 @@ def parse_args(argv=None):
                    help='the streamed monitor runs 1920x1080 (the goggles size) at its best refresh of 60 Hz or '
                         'more while streaming, so the PC does not shrink the picture; your mode comes back at the '
                         'end (off by default; with --web360 the 360 rules apply)')
+    p.add_argument('--world', action='store_true',
+                   help='fixed-in-space screen: the picture stays put as you turn your head (needs numpy and '
+                        'opencv-python). In a terminal: m mirror / fixed, r recenter, + - size, ] [ curve')
+    p.add_argument('--world-size', type=float, default=52.0, help='--world: screen width in degrees (default 52)')
+    p.add_argument('--world-curve', type=float, default=0.1, help='--world: 0 flat .. 1 a cylinder around you (default 0.1)')
+    p.add_argument('--world-predict-ms', type=float, default=25.0,
+                   help='--world: draw the head pose this far ahead to hide the delay (default 25)')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     p.add_argument('--log-frames', action='store_true',
@@ -3152,6 +3178,27 @@ def parse_args(argv=None):
         p.error('unsupported SHRAMKO_CAPTURE value %r; choose from %s' % (args.capture, ', '.join(captures)))
     if args.capture == 'sck' and args.source != 'test' and args.encoder not in (None, 'h264_videotoolbox'):
         p.error('--capture sck requires --encoder h264_videotoolbox')
+    args.world_screen = None
+    if args.world:
+        if args.pan or args.play360 or args.web360 or args.capture == 'sck':
+            p.error('--world cannot be used with --pan, --play360, --web360 or --capture sck')
+        try:
+            import world_screen
+        except ImportError:
+            p.error('--world needs the Python packages numpy and opencv-python (pip install numpy opencv-python-headless)')
+        args.world_screen = world_screen.WorldScreen(size=args.world_size, curve=args.world_curve,
+                                                     predict_ms=args.world_predict_ms)
+        if IS_MAC and args.encoder is None:
+            # Head motion goes through the encoder. VideoToolbox via ffmpeg holds about 11 frames
+            # (112 ms at 100 fps, 223 ms at 50, measured on an M1 Max); x264 at 100 fps about 18 ms.
+            # The turning picture changes every pixel each frame: at 40 Mbit and one slice, ultrafast
+            # lost thin low-contrast lines (they stuck to the view). Superfast in 6 slices at 80 Mbit:
+            # +5 dB, half the line error, 134 fps encode (several slices decode fine on the goggles).
+            # FLV: each picture leaves when encoded instead of at the next AUD (pose -> AU p50 36 -> 21 ms).
+            args.encoder, args.fps = 'libx264', args.fps or 100
+            args.x264_threads = 6 if args.x264_threads == 1 else args.x264_threads
+            args.mbit = 80 if args.mbit == 40 else args.mbit
+            args.framing = 'flv' if args.framing == DEFAULT_FRAMING else args.framing
     if args.play360 is not None and not args.play360.strip():
         p.error('--play360 needs a video file')
     # web360: a wrong start, --play360 with it, or no Chrome/Edge: one line before any step toward the goggles
