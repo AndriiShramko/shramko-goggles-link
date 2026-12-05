@@ -290,6 +290,8 @@ class HomeApi(js.HomeApi):
         return js.fail('not_ready', NOT_READY)
 
     def set_settings(self, values):
+        if self._session.busy():   # review 28 A3: a setting the window shows locked is refused here too
+            return js.fail('busy', 'Settings cannot change while a session runs. Press Stop first.')
         return js.fail('not_ready', NOT_READY)
 
     def about(self):

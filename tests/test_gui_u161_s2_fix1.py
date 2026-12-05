@@ -184,3 +184,41 @@ def test_a1_the_guard_is_at_least_600_ms_and_restarts_on_every_change():
     assert 'if (shownState !== null && s !== shownState) {' in fn and 'guardUntil = Date.now() + GUARD_MS;' in fn
     assert "Date.now() < guardUntil" in fn
     assert 'if (stop !== (RUNNING.indexOf(ggl.state) >= 0)) { runButton(ggl.state); return; }' in src
+
+
+# ---- A3: what the window shows locked is refused by the API while a session runs -----------------------------------
+G3A, G3B = 'Goggles3-AAAAAAAAAA01', 'Goggles3-BBBBBBBBBB02'
+
+
+def _two_g3(busy):
+    return make_api(stock_mode('AAAAAAAAAA01', G3A, 'a1') + stock_mode('BBBBBBBBBB02', G3B, 'b1'),
+                    session=FakeSession(busy=busy), count=lambda v: None)
+
+
+def test_a3_the_choice_is_refused_by_the_api_while_a_session_runs():
+    """Adversary A3 (adapted)."""
+    api, s = _two_g3(busy=True)
+    api._selected = G3A
+    api._bus.emit('status', PICTURE)
+    r = api.select(G3B)
+    assert r['ok'] is False and r['error']['code'] == 'busy', r
+    assert api.select('')['ok'] is False and api._selected == G3A
+    s._busy = False
+    assert api.select(G3B)['ok'] and api._selected == G3B                 # idle: the choice works as before
+
+
+def test_a3_the_360_switch_starts_on_the_streaming_goggles_not_a_choice_made_mid_stream():
+    """Adversary A3 (adapted): even with a newer choice in the api, the switch takes the stopped session's goggles."""
+    api, s = _two_g3(busy=True)
+    api._selected = G3B                                                     # a choice that is not the streaming one
+    s.last_options = ['--goggles', G3A]
+    api._bus.emit('status', PICTURE)
+    api.watch_web360('deovr', None)
+    web = [c for c in s.calls if c[0] == 'web360']
+    assert web and web[0][1][-2:] == ['--goggles', G3A], s.calls
+
+
+def test_a3_settings_are_refused_while_a_session_runs():
+    session = FakeSession(busy=True)
+    r = home.HomeApi(session, host.Bus()).set_settings({'preset': 'sharp'})
+    assert r['ok'] is False and r['error']['code'] == 'busy'

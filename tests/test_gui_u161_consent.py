@@ -110,8 +110,9 @@ def test_m4_a_session_that_ended_before_the_switch_starts_nothing():
         def clean_stop(self, reason):
             self.calls.append(('clean_stop', reason))
             return {'ok': True, 'clean': True, 'text': 'Nothing is running.'}   # = gui.stream.NOTHING_RUNS
-    api, s = make_api(two_devices(), session=Ended(busy=True), count=lambda v: None)
-    api.select(G3_BUS)
+    api, s = make_api(two_devices(), session=Ended(busy=False), count=lambda v: None)
+    api.select(G3_BUS)               # u161-ux S2 r1 (review 28 A3): the choice is made before Start, while idle
+    s._busy = True
     api._bus.emit('status', {'state': 'picture', 'kind': 'picture', 'text': ''})
     r = api.watch_web360('deovr', None)
     assert r['ok'] and r['stopped'] is True and r['note'] == goggles.STOPPED_TEXT

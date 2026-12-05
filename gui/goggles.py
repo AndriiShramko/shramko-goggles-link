@@ -57,6 +57,7 @@ ANSWERED_G2_MODEL = 'DJI Goggles 2 (answered as)'     # item 10: the row of a de
 PLAY360_FLAT_TEXT = ('Your own 360 video needs the head tracking of DJI Goggles 3. On these goggles, open the file in '
                      'your video player on the streamed screen. Nothing was started.')
 STOPPED_TEXT = 'Stopped.'
+SELECT_BUSY_TEXT = 'The goggles cannot be changed while a session runs. Press Stop first.'
 CHOOSE_360_TEXT = ('Several goggles are on USB. Click the ones you are using in the table on the Goggles screen first. '
                    'Nothing was started.')
 
@@ -468,6 +469,9 @@ class GogglesApi(js.GogglesApi):
         return js.ok(devices=rows, selected=self._selected, **notes)
 
     def select(self, bus_name):
+        # review 28 A3: the table the window shows locked is locked here too while a session runs
+        if self._session.busy():
+            return js.fail('busy', SELECT_BUSY_TEXT)
         if bus_name in (None, ''):
             self._selected = None
             return js.ok(bus_name=None)
@@ -498,10 +502,13 @@ class GogglesApi(js.GogglesApi):
             return self._watch_flat(flat, row, was_busy, st)
         if self._ambiguous_with_bridge(_rows):
             return js.fail('choose', CHOOSE_360_TEXT)   # review 27 round 2: never the 360 session on a guess
+        # review 28 A3: the switch restarts on the goggles of the session it stops, never on a newer table choice
+        running = goggles_option(getattr(self._session, 'last_options', None)) if was_busy else ''
         late = self._switch_to_360(was_busy, st)
         if late is not None:
             return late
-        res = self._session.run_session('web360', self._with_goggles(options))
+        res = self._session.run_session('web360', options + ['--goggles', running] if running
+                                        else self._with_goggles(options))
         if isinstance(res, dict) and res.get('ok') and options[0] == '--web360=deovr':
             self._count(self._version_text())
         return res

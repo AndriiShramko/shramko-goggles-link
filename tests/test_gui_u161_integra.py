@@ -75,7 +75,9 @@ def _g3_api(state, busy=True, clean=True):
     if not clean:
         session.clean_stop = lambda reason: session.calls.append(('clean_stop', reason)) or {'ok': True, 'clean': False}
     api, session = make_api(two_devices(), session=session, count=lambda v: None)
+    session._busy = False            # u161-ux S2 r1 (review 28 A3): the choice is made before Start, while idle
     api.select(G3_BUS)
+    session._busy = busy
     api._bus.emit('status', state)
     return api, session
 
