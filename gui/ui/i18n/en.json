@@ -379,6 +379,8 @@
  "picture.part_fps": "{n} fps",
  "picture.part_mbit": "{n} Mbit/s",
  "picture.part_buffer": "picture buffer: {n}",
+ "picture.part_buffer_ms": "picture buffer: {n} ms",
+ "picture.part_ms": "{n} ms",
  "picture.part_encoder": "encoder {name}",
  "picture.enc_standard": "standard settings",
  "picture.row": "{name}: {row}",

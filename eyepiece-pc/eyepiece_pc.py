@@ -1857,6 +1857,15 @@ def plan_encoder_numbers(plan, encoder):
     return str(preset or ''), max(vbv, 0)
 
 
+def buffer_ms_in_use(plan, encoder):
+    """m (review 34): the milliseconds of the bitrate the encoder really gets as its buffer when the user chose no
+    pictures (VBV_DEFAULT_MS), else None: the window shows this instead of the preset's own picture count, which
+    the sender does not use. None too for the encoders that keep the 1.6.3 buffer and for vaapi (no buffer)."""
+    if encoder in VBV_LEGACY_ENCODERS or encoder == 'h264_vaapi' or not encoder:
+        return None
+    return None if plan_encoder_numbers(plan, encoder)[1] else VBV_DEFAULT_MS
+
+
 def tester_encoder_line(args, fps, encoder=''):
     """u164-q Q3c: one log line naming the tester's `--keyframe-interval` / `--vbv-ms` as they reach the encoder,
     None without them. The buffer itself (cut to the goggles' 1 MiB rule) is `encoder_buffer_line`, said at every

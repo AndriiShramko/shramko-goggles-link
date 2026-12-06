@@ -378,6 +378,8 @@
  "picture.part_fps": "{n} fps",
  "picture.part_mbit": "{n} Mbit/sn",
  "picture.part_buffer": "Görüntü arabelleği: {n}",
+ "picture.part_buffer_ms": "Kodlayıcı arabelleği: {n} ms",
+ "picture.part_ms": "{n} ms",
  "picture.part_encoder": "{name} kodlayıcısı",
  "picture.enc_standard": "standart ayarlar",
  "picture.row": "{name}: {row}",

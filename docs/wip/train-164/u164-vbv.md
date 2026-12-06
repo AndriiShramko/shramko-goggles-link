@@ -89,7 +89,7 @@ First merge the adversary's tests: `git merge --no-ff u164-vbv-adv` (551e2cf, `t
   (`-bufsize` use unverified, no Mac) keep the 1.6.3 buffer exactly (byte-identical command vs 7a8552b for them —
   test). The cap applies to all as now. One line in Status: QSV keyframe size at 30 and 50 Mbit is measured on the
   laptop with candidate 3 (selftest, no goggles).
-- [ ] m GUI: the window must not show the preset's "buffer N pictures" when the encoder uses the ms default
+- [x] m GUI (`eyepiece_pc.buffer_ms_in_use`, `vbv_ms` in `plan_row` and the settings event; home.html/picture.html show "250 ms", the chip diff drops the buffer; keys picture.part_buffer_ms/part_ms x5 + sync_shell_i18n; tests/test_u164_vbv_gui.py) GUI: the window must not show the preset's "buffer N pictures" when the encoder uses the ms default
   (`gui/stream.py` plan_settings, `gui/home.py` ~496, `gui/ui/screens/picture.html` ~215-216 chip "picture buffer 1 -> 2"):
   show what the encoder really uses (e.g. "250 ms") or drop the buffer item from the chip; i18n in en/pl/ru/tr/uk via
   the repo's sync script; tests.

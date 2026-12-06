@@ -94,16 +94,14 @@ def test_item1_every_chip_line_and_the_difference_on_a_click(shell):
     out = run(shell, 'click')
     assert out['rows'] == [
         'Auto = Lowest latency on this PC (one graphics card draws the screen and runs games): 100 fps, 30 Mbit/s, '
-        'picture buffer: 1, encoder NVENC p1 ull.',
-        'Sharpest: 100 fps, 50 Mbit/s, picture buffer: 2, encoder NVENC p4 ull',     # review 29 M1: the sender's words
-        'Smooth: 100 fps, 30 Mbit/s, picture buffer: 2, encoder NVENC p1 ull',
-        'Lowest latency: 100 fps, 30 Mbit/s, picture buffer: 1, encoder NVENC p1 ull'], out['rows']
+        'picture buffer: 250 ms, encoder NVENC p1 ull.',
+        'Sharpest: 100 fps, 50 Mbit/s, picture buffer: 250 ms, encoder NVENC p4 ull',     # review 29 M1: the sender's words
+        'Smooth: 100 fps, 30 Mbit/s, picture buffer: 250 ms, encoder NVENC p1 ull',
+        'Lowest latency: 100 fps, 30 Mbit/s, picture buffer: 250 ms, encoder NVENC p1 ull'], out['rows']
     assert out['on_row'].startswith('Sharpest:'), out
     assert out['heading'] == 'What each choice sets on this PC (DJI Goggles 3)', out     # m3: the device is named
-    assert out['diff'] == ('Auto → Sharpest: 30 → 50 Mbit/s, picture buffer 1 → 2, encoder NVENC p1 ull → NVENC p4 ull.'), out
-    assert out['led'] == ['Sharper on motion; more data over USB and more work for the encoder.',
-                          'Bigger pictures are allowed: steadier quality on motion. What this does to the delay was '
-                          'not measured.'], out['led']
+    assert out['diff'] == ('Auto → Sharpest: 30 → 50 Mbit/s, encoder NVENC p1 ull → NVENC p4 ull.'), out
+    assert out['led'] == ['Sharper on motion; more data over USB and more work for the encoder.'], out['led']   # u164-vbv: both 250 ms
     assert out['rule'] == ('While streaming, if this PC cannot keep the frame rate or the graphics card reaches 87 °C, '
                            'the program steps down to 50 fps by itself.'), out
     assert out['screen'] == ('Your screen is 5120x1440; the goggles show 1920x1080; the PC shrinks every picture and '

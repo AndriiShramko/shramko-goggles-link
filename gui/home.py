@@ -489,11 +489,17 @@ def encoder_words(encoder, plan_words):
     return eyepiece_pc.encoder_words(encoder, plan_words or '')
 
 
+def _buffer_ms(plan, encoder):
+    import eyepiece_pc
+    return eyepiece_pc.buffer_ms_in_use(plan, encoder)
+
+
 def plan_row(plan, hybrid_note=False):
     """One chip's row from an autotune Plan: the numbers the sender starts with (first encoder of its order).
     `measured`: the plan comes from this PC's tuning cache (`--tune-full`), not the fixed table (m5)."""
     enc = plan.pipelines[0].encoder if plan.pipelines else None
     return {'preset': plan.preset, 'fps': int(plan.fps), 'mbit': plan.mbit, 'vbv_frames': int(plan.vbv_frames),
+            'vbv_ms': _buffer_ms(plan, enc),     # m: what the encoder really uses; the window shows it, not the pictures
             'encoder': enc,
             'encoder_preset': encoder_words(enc, (plan.encoder_preset or {}).get(enc, '')) if enc else '',
             'may_step': bool(hybrid_note), 'measured': getattr(plan, 'source', 'static') == 'cache'}
