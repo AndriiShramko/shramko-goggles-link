@@ -52,9 +52,15 @@ def test_clamps():
     assert abs(wrap180(out[0] - p._last[0])) <= 300.0 * 0.12 + 1e-6
     q = PosePredictor()
     assert q.predict(50) is None
+    # u164-flip: the goggles never send |pitch| > 90; the lead stops at 90 (inputs 75..90 rising, lead past 90)
     for i in range(6):
-        q.push(i * 10000, 0.0, 80.0 + i * 3.0, 0.0)
-    assert q.predict(120)[1] <= 90.0
+        q.push(i * 10000, 0.0, 75.0 + i * 3.0, 0.0)
+    assert q.predict(120)[1] == 90.0
+    # ... and a pitch already past the pole (`PoleSafe`) is left to the consumer's clamp after its pitch zero
+    e = PosePredictor()
+    for i in range(6):
+        e.push(i * 10000, 0.0, -100.0 - i * 0.5, 0.0)
+    assert e.predict(120)[1] <= -102.5
 
 
 def test_gap_restarts_history():

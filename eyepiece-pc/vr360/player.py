@@ -125,6 +125,7 @@ class Player360:
         self._pose_rx = deque(maxlen=400)
         self._predictor = PosePredictor()
         self._recenter = vm.Recenter()
+        self._pole = vm.PoleSafe()     # u164-flip: angles that stay continuous through straight down
         self._last_pose = None        # (yaw, pitch, roll) raw from the goggles
         self._last_pose_t = None      # monotonic time of that pose
         self._view = (0.0, 0.0, 0.0)  # pose of the last rendered view
@@ -323,7 +324,7 @@ class Player360:
         return self._recenter.apply(*p)
 
     def _take_pose(self, pose, pose_t, mono):
-        yaw, pitch, roll = float(pose['yaw']), float(pose['pitch']), float(pose['roll'])
+        yaw, pitch, roll = self._pole.feed(float(pose['yaw']), float(pose['pitch']), float(pose['roll']))
         self._predictor.push(int(pose.get('t_dev_us', mono * 1e6)), yaw, pitch, roll)
         self._last_pose = (yaw, pitch, roll)
         self._last_pose_t = pose_t

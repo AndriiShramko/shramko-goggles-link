@@ -32,8 +32,31 @@ Never run the program/launcher against goggles or USB; tests only. Python: `C:/d
 Live check afterwards (not this lane): the laptop camera on DeoVR 360 while the goggles look down on the stand mount.
 
 ## Status
-- [ ] F1
-- [ ] F2
+- [x] F1 where. The goggles send Euler angles (`ep_protocol.py:41,100`, pitch = asin, +-90); the receiver is a binary,
+  not changed here. On the S1o CSV the angles are one continuous rotation in exactly the consumers' convention
+  R = Ry*Rx*Rz (`vr360/view_math.py:29`): only one pose step > 10 deg, i=3721 after a 449.9 ms hole in the poses;
+  other axis orders break (relabellings aside). So it is the Euler branch flip at the pole: the goggles' forward axis
+  passed straight down (beside it by ~1.7 deg at i~3700..3720 and 0.56 deg at i=4063, pitch min -89.44). The
+  look-down phase (169, -70, 177) is the same rotation as (-11, -110, -3): the goggles 20 deg past straight down,
+  face direction -11..-17 = the level yaw. The rotation was never broken; the per-angle math on the PC made the jump:
+  (a) the R pitch zero `pitch - pitch0` (`web360/sites.py:82` PoseMap.site, `view_math.py:124` Recenter.apply) is
+  right only on the branch with |roll| < 90; on the flipped one it turns the view the wrong way: 13.91 deg excess
+  view step at i=4063 with pitch0 -10; (b) the prediction leads yaw from its rate (`web360/predict.py` HeadAhead.lead,
+  Predict.pose; `vr360/pose_predict.py:85`): 14.17 deg at 50 ms (i=4066, pitch0 0); (c) both predictors clamp pitch
+  to +-90 before the pitch zero. Old chain with pitch0 0 and no prediction: excess 0.00 (DeoVR's own camera function
+  composes the angles as a rotation; not checked in a browser). Fixed on the PC side, the receiver untouched.
+- [x] F2 fix. `vr360/view_math.py` `PoleSafe` at the pose entry of web360 (`session._send`, reset with the
+  predictor in the pump) and vr360 (`player._take_pose`): |pitch| < 60 passes unchanged; near the pole the yaw is the
+  branch of the face direction (`face_off_yaw`, hysteresis 20; past straight down: yaw + 180, pitch beyond -90),
+  slews at most 10 + 2 x head rotation per pose, pitch and roll refitted (`angles_with_yaw`); a hold worth > 5 deg
+  of view goes to the exact yaw at once. Predictors: yaw (and vr360 roll) lead x `pole_fade` (1 below 60 deg, 0 at
+  the pole); pitch lead through `lead_pitch` (a pitch past the pole is clamped by the consumer after its pitch zero).
+  S1o CSV (scratch scripts, not in the repo): |pitch| < 60, 5492 poses: max difference 0 deg; output vs goggles'
+  rotation max 2.92 deg (i=3720, the hold near the pole; > 1 deg on 3 poses); view through PoseMap, excess over the
+  head's own step, old -> new: pitch0 0/-10/+5 no prediction 0.00/13.91/0.02 -> 0.32/1.89/0.02; 50 ms prediction
+  14.17/14.08/14.14 -> 2.28/2.77/2.28 (2.28 at i=148, the goggles being put on, same before). Test
+  `test_vr360_predict.py::test_clamps` fed pitch 95 (never sent by the goggles): now 75..90 for the lead clamp,
+  plus a past-the-pole pitch that is not clamped.
 - [ ] F3
 - [ ] F4
 

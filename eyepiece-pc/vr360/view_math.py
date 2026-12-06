@@ -124,6 +124,100 @@ class Recenter:
         return wrap180(yaw - self.offset), max(-90.0, min(90.0, pitch - self.pitch0)), roll
 
 
+POLE_ZONE = 60.0      # |pitch| from here to the pole (straight down or up): yaw is ill-conditioned there
+POLE_YAW_STEP = 10.0  # deg per pose: the most the yaw moves near the pole while the head is slow ...
+POLE_YAW_K = 2.0      # ... plus this many times the head's own rotation in that pose (a fast head is not held back)
+POLE_HYST = 20.0      # deg: the face direction must pass 90 + this before the yaw changes branch (no chatter)
+POLE_MAX_ERR = 5.0    # deg: a yaw held back further than this view error goes straight to the exact yaw
+
+
+def rotation_angle(a, b):
+    """Angle in degrees of the rotation between two rotation matrices."""
+    tr = sum(a[k][i] * b[k][i] for i in range(3) for k in range(3))
+    return math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1.0) / 2.0))))
+
+
+def angles_with_yaw(rot, yaw):
+    """(pitch, roll) that, with this yaw, give the rotation nearest to `rot`. Exact when `yaw` is the yaw of `rot`
+    or that yaw + 180 (then the pitch is beyond +-90: the head past the pole); near the pole the error is about
+    cos(pitch) * sin(yaw difference). Pitch in (-180, 180]."""
+    m = _mul(rotation_matrix(-yaw, 0.0, 0.0), rot)
+    p = math.degrees(math.atan2(m[1][2], m[2][2])) * SIGN_PITCH
+    n = _mul(rotation_matrix(0.0, -p, 0.0), m)
+    r = math.degrees(math.atan2(n[0][1] - n[1][0], n[0][0] + n[1][1])) * SIGN_ROLL
+    return p, r
+
+
+def pole_fade(pitch):
+    """1 below POLE_ZONE of |pitch|, then down to 0 at the pole (and past it): the share of a predicted yaw or roll
+    lead that is kept. Near the pole yaw and roll swing together (and `PoleSafe` holds the yaw back), so a lead
+    from their rates alone would turn the view the wrong way (u164-flip: 29 deg at 50 ms on the S1o poses)."""
+    return max(0.0, min(1.0, math.cos(math.radians(pitch)) / math.cos(math.radians(POLE_ZONE))))
+
+
+def lead_pitch(pitch, lead):
+    """pitch + lead within +-90; a pitch already past the pole (`PoleSafe`) is not clamped here but by the consumer
+    after its pitch zero, else the pitch zero would turn the view back from straight down (u164-flip)."""
+    return max(min(-90.0, pitch), min(max(90.0, pitch), pitch + lead))
+
+
+def face_off_yaw(pitch, roll):
+    """Degrees (0..180) between the pose's yaw and the face direction: the horizontal part of
+    forward * cos(pitch) - up * sin(pitch), i.e. the forward direction at the horizon and the top of the head when
+    looking straight down (the back of it straight up). Over 90: the head is past the pole and its yaw is the other
+    branch (yaw + 180, pitch beyond +-90, roll + 180)."""
+    p = math.radians(SIGN_PITCH * pitch)
+    r = math.radians(SIGN_ROLL * roll)
+    sp, cp = math.sin(p), math.cos(p)
+    return abs(math.degrees(math.atan2(-sp * math.sin(r), cp * cp + sp * sp * math.cos(r))))
+
+
+class PoleSafe:
+    """Goggles pose -> the same head rotation as angles that stay continuous when the head looks straight down or up
+    (u164-flip, S1o: looking far down, the goggles' yaw and roll jumped by about 180 and swung fast; the rotation
+    itself was continuous, the angles were not, and the pitch zero of R and the prediction work on the angles).
+    |pitch| below POLE_ZONE: the pose passes unchanged. Near the pole the yaw is the branch of the face direction
+    (`face_off_yaw`: yaw + 180 with pitch beyond +-90 when the head is past straight down, so that the pitch zero
+    still turns the view the right way), moves at most POLE_YAW_STEP + POLE_YAW_K * the head's rotation a pose, and
+    pitch and roll are refitted to the head's rotation (`angles_with_yaw`; exact while the yaw is not held back).
+    The consumers clamp pitch to +-90: past straight down or up the view stays there."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self._yaw = None
+        self._rot = None
+        self._past = False      # the yaw is on the other branch (the head past the pole)
+
+    def feed(self, yaw, pitch, roll):
+        if not all(map(math.isfinite, (yaw, pitch, roll))):
+            return yaw, pitch, roll         # a broken sample: the callers' own handling, the state stays
+        rot = rotation_matrix(yaw, pitch, roll)
+        prev, prev_rot = self._yaw, self._rot
+        self._rot = rot
+        if prev is None or abs(pitch) < POLE_ZONE:
+            self._yaw, self._past = yaw, False
+            return yaw, pitch, roll
+        off = face_off_yaw(pitch, roll)
+        if off > 90.0 + POLE_HYST:
+            self._past = True
+        elif off < 90.0 - POLE_HYST:
+            self._past = False
+        target = yaw + 180.0 if self._past else yaw
+        lim = POLE_YAW_STEP + POLE_YAW_K * rotation_angle(prev_rot, rot)
+        d = wrap180(target - prev)
+        out = wrap180(prev + max(-lim, min(lim, d)))
+        # the view error of a held-back yaw is about cos(pitch) * sin(yaw difference): far from the pole (or after a
+        # hole in the poses) it is not worth it, the exact yaw goes at once
+        held = math.cos(math.radians(pitch)) * abs(math.sin(math.radians(target - out)))
+        if held > math.sin(math.radians(POLE_MAX_ERR)):
+            out = wrap180(target)
+        self._yaw = out
+        p, r = angles_with_yaw(rot, out)
+        return out, p, r
+
+
 def sample_uv(px, py, width, height, fov_deg, pose, mode=MODE_360, stereo=STEREO_NONE):
     """Source-frame (u, v) for an output pixel, or None (black). pose = (yaw, pitch, roll) degrees."""
     rot = rotation_matrix(*pose)
