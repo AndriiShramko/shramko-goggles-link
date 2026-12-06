@@ -219,7 +219,8 @@ def test_selftest_malformed_access_units():
     assert selftest.malformed(b'', False)
 
 
-def test_selftest_checks_aud_and_one_reference_frame():
+def test_selftest_checks_aud_and_one_reference_frame(monkeypatch):
+    monkeypatch.setattr(selftest, 'REFS_CHECK', True)
     bad_au = dict(_rx(50), malformed=2)
     assert not selftest.checks(bad_au, PROBE, {'sent': 300, 'fps': 50}, 300)[
         'every picture starts with an AUD, keyframes carry SPS']
@@ -237,3 +238,10 @@ def test_stream_reports_the_fps_it_sent(monkeypatch):
 
 if __name__ == '__main__':
     sys.exit(pytest.main([__file__, '-q']))
+
+
+def test_selftest_reference_frame_check_is_macos_only(monkeypatch):
+    """NVENC on Windows writes refs > 1 and works on the goggles: the #12 check must not fail it there."""
+    monkeypatch.setattr(selftest, 'REFS_CHECK', False)
+    out = selftest.checks(_rx(50), dict(PROBE, refs=3), {'sent': 300, 'fps': 50}, 300)
+    assert 'one reference frame' not in out and all(out.values())

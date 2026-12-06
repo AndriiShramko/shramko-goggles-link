@@ -95,6 +95,12 @@ def probe(ffmpeg, path):
     return dict(decode_returncode=r.returncode, decode_errors=r.stderr.strip()[-500:])
 
 
+# 'one reference frame' (#12, JF-Belanger) holds for the macOS VideoToolbox path it came from. Windows hardware
+# encoders (NVENC measured 06.12) write more reference frames and the goggles show them fine, so on other systems
+# the check would fail a working sender: it runs on macOS only (lead 32).
+REFS_CHECK = sys.platform == 'darwin'
+
+
 def checks(r, pr, stats, frames, want_fps=0):
     """Named PASS/FAIL checks of one run.
 
@@ -117,9 +123,10 @@ def checks(r, pr, stats, frames, want_fps=0):
         'keyframe flag == IDR': r['key_mismatch'] == 0,
         'every picture starts with an AUD, keyframes carry SPS': r['malformed'] == 0,
         'decodes as 1920x1080': pr.get('width') == 1920 and pr.get('height') == 1080,
-        'one reference frame': str(pr.get('refs')) == '1',
         'no B-frames': str(pr.get('has_b_frames', '0')) == '0',
     })
+    if REFS_CHECK:
+        out['one reference frame'] = str(pr.get('refs')) == '1'
     return out
 
 
