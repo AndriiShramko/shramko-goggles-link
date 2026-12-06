@@ -59,7 +59,9 @@ shows the received pose) -> toggle off -> no turning -> Stop / window close -> g
   page = same page; `_same_page` treats the simulator page as one page whatever its query; NEG OK). m1-m4 + n2 done
   (round then +0.0; `_send` skips a non-finite pose, returns False; `Sim.set` wrapped in `SIM_GUARD`; SIM_DETECT
   needs a visible canvas, `_fullscreen`/`_park_pointer` skip a None rect; NEG OK vs 6cf35a8: 8 failed, 2 positive
-  guard cases pass). Left: m5 no Chrome/Edge.
+  guard cases pass). m5 done: `_open_head_tracked` calls `flat()` (default browser + `py.sim.no_headtrack`) when
+  `web360.browser.find_browser()` finds no Chrome/Edge (the 360 tab has no GUI check: its launcher `web360_check`
+  refuses and the session ends in error); NEG OK vs 57a425d (2 failed). Left: the full web360/gui run.
 - Superseded by C:  jsapi.SimApi docstring still says "never starts a session itself" (lead's frozen
   file); the session's page keys Z/X/G/B/P are captured on the simulator page too (the simulator uses KeyZ in its
   course editor, KeyP in its summary: they do not reach it inside the head-tracking session).

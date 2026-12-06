@@ -135,6 +135,16 @@ def flat_url(target):
         return url
 
 
+def _chrome_or_edge():
+    """True/False: Chrome or Edge is on this PC (the head-tracking session's browser; the launcher's `web360_check`
+    refuses without one). None when that cannot be read here (the launcher's gate decides, as before)."""
+    try:
+        from web360.browser import find_browser
+        return bool(find_browser())
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def open_flat(url):
     """Open `url` full screen in Chrome / Edge (a new window of the person's own browser), else the default
     browser. Never raises; False when nothing could be opened."""
@@ -509,7 +519,10 @@ class GogglesApi(js.GogglesApi):
         """u163-simpose stage B (the Simulator tab): `url` in the Goggles 3 head-tracking session, routed exactly as
         watch_web360 routes a site (the same refusals, the switch of a running Goggles 3 session through clean_stop,
         the launcher's own web360 gates, monitor switch and restores). A bridge stream or bridge goggles, or no
-        Goggles 3 running or on USB: `flat()` answers (the page in the person's browser)."""
+        Goggles 3 running or on USB: `flat()` answers (the page in the person's browser). No Chrome or Edge on this
+        PC (review 31 m5): the launcher's web360 gate would refuse the session, so `flat()` answers at once."""
+        if _chrome_or_edge() is False:
+            return flat()
         return self._route_360(['--web360=' + str(url)], lambda row, was_busy, st: flat(), need_g3=True)
 
     def _goggles3_here(self, rows, was_busy, st):

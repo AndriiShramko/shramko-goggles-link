@@ -18,6 +18,13 @@ FLY = sim.LINKS['fly']
 WEB360_FLY = ('web360', ['--web360=' + FLY])
 
 
+@pytest.fixture(autouse=True)
+def chrome_here(monkeypatch):
+    """Chrome or Edge on this PC (the head-tracking session's browser) unless a test takes it away."""
+    import web360.browser
+    monkeypatch.setattr(web360.browser, 'find_browser', lambda: 'C:/fake/chrome.exe')
+
+
 def g3_nodes():
     return stock_mode('753XN9N702FSPF', G3_BUS, 'a1')
 
@@ -85,6 +92,17 @@ def test_without_goggles3_the_page_opens_as_before_with_the_line(case):
                                   select=INTEGRA_BUS if case == 'integra_chosen' else None)
     assert r == {'ok': True, 'kind': 'fly', 'url': FLY, 'note': sim.NO_HEADTRACK_TEXT}, r
     assert opened == [FLY] and calls == []
+
+
+@pytest.mark.parametrize('busy', [False, True])
+def test_a_goggles3_pc_without_chrome_or_edge_opens_the_page_with_the_line(monkeypatch, busy):
+    """Review 31 m5: the launcher refuses the web360 session without Chrome or Edge (`web360_check`), so the click
+    would show nothing on this tab: the page opens in the default browser, as before this lane, with the line."""
+    import web360.browser
+    monkeypatch.setattr(web360.browser, 'find_browser', lambda: None)
+    r, calls, opened = routed(g3_nodes(), busy=busy, status={'state': 'picture', 'kind': 'picture'} if busy else None)
+    assert r == {'ok': True, 'kind': 'fly', 'url': FLY, 'note': sim.NO_HEADTRACK_TEXT}, r
+    assert opened == [FLY] and calls == []          # no session started, a running one not stopped
 
 
 def test_the_routing_failing_still_opens_the_page_with_the_line():
