@@ -140,6 +140,23 @@ HIGH_GPU_SWITCH = '--force_high_performance_gpu'
 # the underscore one on Chrome 140. Both go to our browser: a switch Chromium does not know is ignored.
 HIGH_GPU_SWITCH_FLAGS = '--force-high-performance-gpu'
 
+# Tester switches (lead 33, 06.12): the laptop tester measured DeoVR 8K HEVC decoded in hardware on the RTX but shown
+# 49.9 of 60 per second, unevenly (16/31 ms), the same in plain Chrome: Chrome's output to a screen on the Intel GPU.
+# `--disable-gpu-vsync --disable-frame-rate-limit` gave 59.9/s, even. Before that becomes a default it is measured on
+# the goggles with the camera, so testers turn it on with SHRAMKO_BROWSER_SWITCHES (space or comma separated). Only
+# the switches below are taken; anything else is ignored and named in the log. Default: nothing added.
+TESTER_SWITCHES_ENV = 'SHRAMKO_BROWSER_SWITCHES'
+TESTER_SWITCHES = ('--disable-gpu-vsync', '--disable-frame-rate-limit')
+
+
+def tester_switches(environ=None):
+    """(taken, ignored) from SHRAMKO_BROWSER_SWITCHES: taken = allowed switches in TESTER_SWITCHES order, no repeats."""
+    raw = (os.environ if environ is None else environ).get(TESTER_SWITCHES_ENV, '') or ''
+    words = [w for w in raw.replace(',', ' ').split() if w]
+    taken = [s for s in TESTER_SWITCHES if s in words]
+    ignored = [w for w in words if w not in TESTER_SWITCHES]
+    return taken, ignored
+
 # u164-q Q1b: which GPU the page really draws on, one log line per browser start (CDP SystemInfo.getInfo on the browser
 # target). devices[0] is Chromium's primary GPU, not always the one that draws (an Optimus laptop lists Intel and
 # NVIDIA); the drawing adapter is named in auxAttributes.glRenderer ("ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x...)
@@ -255,6 +272,8 @@ class Browser:
             args.append('--headless=new')
         if window_size:
             args.append('--window-size=%d,%d' % window_size)
+        switches, ignored = tester_switches()
+        args += switches
         args += list(extra_args)
         args.append(url)
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -262,6 +281,7 @@ class Browser:
         b = cls(proc, profile_dir, None, exe, False)
         b.left_ended = left
         b.profile_note = profile_note
+        b.tester_switches, b.tester_ignored = switches, ignored
         try:
             b.port = b._wait_port(port_file, start_timeout, stop)
         except BaseException:

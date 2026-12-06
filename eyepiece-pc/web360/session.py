@@ -414,6 +414,11 @@ class Web360Session:
         if self.browser.profile_note:
             self.say('web360: could not mark the last browser exit clean (%s); Chrome may offer to restore pages, '
                      'close that box with its X.' % self.browser.profile_note)
+        taken, ignored = getattr(self.browser, 'tester_switches', []), getattr(self.browser, 'tester_ignored', [])
+        if taken or ignored:
+            self.say('web360: tester browser switches from %s: %s%s' % (
+                wb.TESTER_SWITCHES_ENV, ' '.join(taken) or 'none',
+                ('; ignored (not allowed): ' + ' '.join(ignored)) if ignored else ''))
         self._connect()
         self.cdp.send('Page.navigate', {'url': self.url}, timeout=10.0)
         self._focus_page()
