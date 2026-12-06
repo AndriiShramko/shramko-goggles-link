@@ -23,11 +23,11 @@ import sys
 
 try:
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import wrap180
+    from vr360.view_math import PoleSafe, lead_pitch, pole_fade, wrap180  # noqa: F401 (PoleSafe: session)
 except ImportError:     # flat import path (tools/latprobe adds eyepiece-pc/)
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import wrap180
+    from vr360.view_math import PoleSafe, lead_pitch, pole_fade, wrap180  # noqa: F401 (PoleSafe: session)
 
 # The one place of the default (lead's decision, chat 20): 'auto'. If the live judgement finds the prediction worse
 # than the raw pose, set this to '0' (the launcher's and the sender's default follow it).
@@ -159,14 +159,14 @@ class HeadAhead(PosePredictor):
                     dd = vn * h + 0.5 * ai * h * h if h < t_stop else 0.5 * vn * t_stop
                 d = w * dd + (1.0 - w) * d
             out.append(gain * d)
-        return out[0], out[1]
+        return out[0] * pole_fade(self._a[1][-1]), out[1]    # u164-flip: no yaw lead near straight down or up
 
     def predict(self, horizon_ms):
         if self._last is None:
             return None
         yaw, pitch, roll = self._last
         ly, lp = self.lead(horizon_ms)
-        return wrap180(yaw + ly), max(-90.0, min(90.0, pitch + lp)), roll
+        return wrap180(yaw + ly), lead_pitch(pitch, lp), roll
 
 
 class Predict:
@@ -239,4 +239,4 @@ class Predict:
         if self._ramp_t0 is None:
             self._ramp_t0 = t
         k = min(1.0, max(0.0, (t - self._ramp_t0) / RAMP_US))
-        return yaw + k * ly, max(-90.0, min(90.0, pitch + k * lp)), roll
+        return yaw + k * ly, lead_pitch(pitch, k * lp), roll
