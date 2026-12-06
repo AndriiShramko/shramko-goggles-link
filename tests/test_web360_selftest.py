@@ -90,8 +90,10 @@ def test_fail_youtube_like_page_with_the_driver_broken(stand):
 
 def test_pass_deovr_like_page_direct_hook(stand):
     code, r = _run(stand, 'deovr', 'index.html?mode=deovr')
-    assert code == 0 and r['status'] == 'pass', r
-    assert r['adapter'] == 'deovr-direct' and r['direct_hook']['used'] and r['notice'] is None
+    # u164-fix: the short cause first (a long dict is cut by pytest; CI 06.12 kept only "self-check: 5...")
+    assert code == 0 and r['status'] == 'pass', (r.get('reason'), r.get('direct_hook'), r)
+    assert r['adapter'] == 'deovr-direct' and r['direct_hook']['used'] and r['notice'] is None, r['direct_hook']
+    assert [t['found'] for t in r['direct_hook']['tries']] == [True] and r['direct_hook']['tries'][0]['hits'], r
     assert r['quality'] == '3840p' and r['neg']['deg'] <= 0.001
 
 

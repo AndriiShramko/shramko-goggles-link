@@ -180,6 +180,16 @@ def _delay(c, adapter, n=DELAY_POSES):
             'frame_ms': round(r.get('fi') or 0, 2), 'offset_rtt_ms': round(t1 - t0, 1)}
 
 
+def _try(t):
+    """One direct-hook attempt of `sites.open_adapter` in short: which step gave way when the hook is not used
+    (found, ms until the hook ran, the self-check's measured turn and band change, hook runs, canvas settle, frames
+    drawn in 0.5 s). u164-fix: a hosted CI run fell back with only "self-check: 5..." left in the log."""
+    chk, cv, pl = t.get('check') or {}, t.get('canvas') or {}, t.get('player') or {}
+    return {'found': t.get('found'), 'hook_wait_ms': t.get('hook_wait_ms'), 'meas_deg': chk.get('meas_deg'),
+            'band_diff': chk.get('band_diff'), 'hits': t.get('hits'), 'canvas_stable_ms': cv.get('stable_ms'),
+            'raf_500ms': pl.get('raf_500ms'), 'hits_500ms': pl.get('hits_500ms'), 'reason': t.get('reason')}
+
+
 def _measure(c, setter, rect, hfov, settle):
     g = proof.Grabber(c, rect)
     band = g.grab('x')['x']
@@ -234,7 +244,8 @@ def check_site(kind, url, exe=None, reach_s=REACH_S, break_driver=False, root=No
         d = info.get('direct')
         if d is not None:
             out['direct_hook'] = {'used': isinstance(adapter, sites.DeoVRDirect), 'reason': d.get('reason'),
-                                  'self_check': info.get('self_check'), 'attempts': len(d.get('attempts') or ())}
+                                  'self_check': info.get('self_check'), 'attempts': len(d.get('attempts') or ()),
+                                  'tries': [_try(t) for t in d.get('attempts') or ()]}
         rect = proof.canvas_rect(c)
         if kind == 'youtube':
             out['fullscreen'] = _fullscreen(c, kind, adapter)

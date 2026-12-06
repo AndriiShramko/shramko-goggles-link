@@ -28,7 +28,24 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
    negative control against the old code.
 
 ## Status
-- [ ] F1a
+- [ ] F1a STOPPED before product code (lead decides the owner). Finding: the CI job of 06.12 (run 47605130772
+  attempt 1, job 145941898979, windows-2022, Chrome 158.0.8127.89) did FIND the hook: its line ends
+  "DeoVR direct hook not used (self-check: 5" (the rest cut in the log), i.e. the last attempt located the hook and
+  `proof.self_check` (5 deg yaw) measured outside 15 %; the gyro fallback then measured fine (worst 0.0176, driver
+  off 0.0, frame 16.7 ms). Every fixed time on that path is product code in `eyepiece-pc/web360/`:
+  `sites.open_adapter` -> `DeoVRDirect.locate(settle=0.4)`, `wait_hook_runs(timeout=4.0)`,
+  `wait_canvas_stable(timeout=3.0)`, `proof.self_check(settle=0.2)` + `wait_frames(3)`, `DIRECT_RETRY_S=1.0` with 2
+  attempts. The harness (`check_site`) only calls `open_adapter` after the player is reached and playing and the
+  full-screen tries (>= 6 s). Not reproduced here: local page, headless, SwiftShader (ANGLE Vulkan) and CPU throttle
+  x1/x4/x10, 4 runs each: all pass, hook found at the first attempt, hook ran after 94-141 ms, self-check 5.0144
+  deg, 13-14 frames per 0.5 s (script `U:/Temp/goggles-video/web360-selftest/u164/hook_diag.py`, rows
+  `hook-diag.jsonl`). Done on the harness side (owned files) so the next CI failure names the step:
+  `out['direct_hook']['tries']` = per attempt found / hook_wait_ms / self-check meas_deg / band_diff / hook hits /
+  canvas stable_ms / frames and hook runs in 0.5 s / reason (`_try()`); the test's assertion message puts reason and
+  direct_hook first (pytest cut the dict), and the pass test asserts one attempt found with hook hits.
+  Proposed product change (owner to pick): make `self_check` retry-on-wait by page state (hook hits grew since the
+  pose was set AND two grabs of the target pose agree) up to ~3 s instead of the fixed 0.2 s; the normal case does
+  not slow down because it returns at the first agreeing grab.
 - [x] F1b "driver off" = `proof.negative_control`: after the steps and pose 0, nothing is sent; two grabs of both
   bands 0.5 s apart (+3 frames each), the image shift between them in degrees (it proves the measured turns come from
   the driver, not from the page moving by itself). Spread, real deovr.com, headless, 12 runs in a row 2026-12-06
