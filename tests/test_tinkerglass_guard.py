@@ -38,7 +38,7 @@ class Adb:
 
 def test_the_install_path_stops_before_adb_on_tinkerglass_goggles(monkeypatch):
     monkeypatch.setattr(sl, 'log_only', lambda text='', mark=True: None)
-    monkeypatch.setattr(tgg, 'present', lambda: True)
+    monkeypatch.setattr(tgg, 'present', lambda *a, **k: True)
     adb = Adb()
     with pytest.raises(sl.Fatal) as e:
         sl.reach_service_mode(adb)
@@ -49,7 +49,7 @@ def test_the_install_path_stops_before_adb_on_tinkerglass_goggles(monkeypatch):
 
 
 def test_stock_goggles_go_on_as_before(monkeypatch):
-    monkeypatch.setattr(tgg, 'present', lambda: False)
+    monkeypatch.setattr(tgg, 'present', lambda *a, **k: False)
     adb = Adb()
     sl.reach_service_mode(adb)                                 # adb sees the goggles: service mode reached
     assert adb.calls == ['find_goggles']
@@ -70,12 +70,12 @@ def test_the_linux_and_mac_launchers_stop_before_adb(monkeypatch, path):
                               enable=lambda log=None: pytest.fail('DUML enable after the guard'))
     monkeypatch.setattr(mod, 'wait_for_goggles', lambda *a, **k: goggles)
     monkeypatch.setattr(mod, 'say', lambda msg: None)
-    monkeypatch.setattr(tgg, 'present', lambda: True)
+    monkeypatch.setattr(tgg, 'present', lambda *a, **k: True)
     adb = Adb()
     with pytest.raises(SystemExit) as e:
         mod.reach_service_mode(adb)
     assert str(e.value) == tgg.GUARD_TEXT and adb.calls == []
-    monkeypatch.setattr(tgg, 'present', lambda: False)
+    monkeypatch.setattr(tgg, 'present', lambda *a, **k: False)
     mod.reach_service_mode(adb)                                # stock goggles: adb is asked, as before
     assert adb.calls == ['online']
 

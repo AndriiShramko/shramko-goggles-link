@@ -56,7 +56,7 @@ def wait_for_goggles(timeout_s=120):
 
 def reach_service_mode(adb):
     g = wait_for_goggles()
-    if tinkerglass_guard.present():   # read-only; before any adb query or DUML packet (orchestrator/tinkerglass_guard.py)
+    if tinkerglass_guard.present(g, log=say):   # read-only; before any adb query or DUML packet (tinkerglass_guard.py)
         raise SystemExit(tinkerglass_guard.GUARD_TEXT)
     say('Goggles found (%s).' % (g.driver or 'libusb-1.0'))
     if g.adb_mode or adb.online():

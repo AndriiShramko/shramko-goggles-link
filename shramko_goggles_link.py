@@ -1225,7 +1225,7 @@ def reach_service_mode(adb, first=True):
         # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
         # switch; the thread waits for dead-man's exit. Without --web360 STOPPING is never set: a no-op.
         park_if_deadman_stopping()
-        if tinkerglass_guard.present():  # read-only; before every adb query and DUML packet of this round
+        if tinkerglass_guard.present(log=log_only):  # read-only; before every adb query and DUML packet of this round
             log_only('tinkerglass guard: the goggles are in its USB mode; nothing was sent and nothing installed')
             raise Fatal(tinkerglass_guard.GUARD_TEXT)
         try:

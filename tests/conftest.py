@@ -198,7 +198,9 @@ def _no_tinkerglass_goggles_by_default(monkeypatch):
     except Exception:  # noqa: BLE001 - a test without orchestrator/ imports
         yield
         return
-    monkeypatch.setattr(tinkerglass_guard, 'present', lambda: False)
+    monkeypatch.setattr(tinkerglass_guard, 'present', lambda *a, **k: False)
+    # its driver-independent Windows check reads winpnp.usb_nodes (the real bus): none by default either
+    monkeypatch.setattr(tinkerglass_guard, '_hardware_ids', lambda: [], raising=False)
     yield
 
 

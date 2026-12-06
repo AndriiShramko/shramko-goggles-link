@@ -10,9 +10,15 @@ same goggles, so the install path stops before its first adb query or DUML packe
 
 present() says, read-only, whether such goggles are on USB:
 - Windows: SetupAPI lists the present device interfaces under tinkerglass' GUID. Nothing is opened.
-- elsewhere: PyUSB's device list, a 2CA3:0020 device whose device descriptor has bcdDevice 0x0540. Nothing is
-  claimed.
-It never raises: a USB stack that cannot be read gives False, and the path goes on as it did before this guard.
+  And, driver-independent (integration M2): a present USB node whose PnP hardware ID is
+  USB\\VID_2CA3&PID_0020&REV_0540 (winpnp.usb_nodes), so goggles whose WinUSB binding is missing, still installing
+  or replaced are stopped too. Either check hitting is a hit.
+- elsewhere: the bcdDevice of the goggles the launcher already opened (PyUSB's cached device descriptor, no transfer;
+  integration M1). Only when that cannot be read: PyUSB's device list through the launcher's own libusb-1.0 backend
+  (goggles_usb.libusb1_backend, so a Mac without Homebrew is read too), a 2CA3:0020 device with bcdDevice 0x0540.
+  Nothing is claimed.
+It never raises. A check that cannot read says so in one log line and the other check decides; when no check can
+read, one log line says so and the path goes on as it did before this guard ("could not look" is never silent).
 
 The values are tinkerglass' contract (contract/device.json `usb` in its repository). Measured live 2026-12-05 on a
 Goggles 3 with firmware 01.00.1600 and tinkerglass 0.1.1: the three interfaces were listed under this GUID.
@@ -79,22 +85,81 @@ def _windows_paths(guid=TG_GUID):
     return paths
 
 
+def _hardware_ids():
+    """PnP hardware IDs of the present USB nodes, whatever driver they have or lack (winpnp.usb_nodes, the one
+    SetupAPI enumeration the program already uses; read-only, no admin, nothing opened)."""
+    import winpnp
+    return [hw for n in winpnp.usb_nodes() for hw in (n.get('hwids') or ())]
+
+
 def _pyusb_devices():
+    """2CA3:0020 devices through the launcher's own libusb-1.0 backend (system library, else the libusb-package
+    wheel), so this list sees what Goggles.open() sees (integration M1)."""
     import usb.core
-    return list(usb.core.find(find_all=True, idVendor=VID, idProduct=PID) or [])
+    import goggles_usb
+    return list(usb.core.find(find_all=True, idVendor=VID, idProduct=PID,
+                              backend=goggles_usb.libusb1_backend()) or [])
 
 
-def detect(platform=None, windows_paths=None, devices=None):
-    """True when goggles in tinkerglass' USB mode are on USB. May raise; present() is the caller's function."""
-    if (platform or sys.platform) == 'win32':
-        want = 'vid_%04x&pid_%04x' % (VID, PID)
-        return any(want in p.lower() for p in (windows_paths or _windows_paths)())
-    return any(getattr(d, 'bcdDevice', None) == MODE_BCD for d in (devices or _pyusb_devices)())
+def _opened_bcd(goggles):
+    """bcdDevice of the goggles the launcher opened: PyUSB keeps the device descriptor, so this is no transfer."""
+    for link in getattr(goggles, 'links', None) or ():
+        dev = getattr(link, 'dev', None)
+        if dev is not None:
+            return dev.bcdDevice
+    raise LookupError('the opened goggles carry no USB device')
 
 
-def present():
-    """Read-only, never raises: False when the USB state cannot be read (the path then goes on as before)."""
+_told = set()                       # log lines already given: a check that keeps failing is said once per run
+
+
+def _note(log, text):
+    if log is not None and text not in _told:
+        _told.add(text)
+        log(text)
+
+
+def detect(platform=None, windows_paths=None, devices=None, hardware_ids=None, goggles=None, log=None):
+    """True when goggles in tinkerglass' USB mode are on USB. Every check is read-only; any hit is a hit.
+
+    Windows runs both checks (interfaces under tinkerglass' GUID, then the driver-independent hardware ID).
+    Elsewhere the opened goggles decide; the device list is asked only when they cannot be read. A check that
+    cannot read is said in one log line and the next check decides. Raises only when no check could read;
+    present() is the caller's function."""
+    win = (platform or sys.platform) == 'win32'
+    if win:
+        guid_want = 'vid_%04x&pid_%04x' % (VID, PID)
+        rev_want = 'vid_%04x&pid_%04x&rev_%04x' % (VID, PID, MODE_BCD)
+        checks = [("interfaces under tinkerglass' GUID",
+                   lambda: any(guid_want in p.lower() for p in (windows_paths or _windows_paths)())),
+                  ('PnP hardware ID REV_%04X' % MODE_BCD,
+                   lambda: any(rev_want in h.lower() for h in (hardware_ids or _hardware_ids)()))]
+    else:
+        checks = [('USB device list',
+                   lambda: any(getattr(d, 'bcdDevice', None) == MODE_BCD for d in (devices or _pyusb_devices)()))]
+        if goggles is not None:
+            checks.insert(0, ('bcdDevice of the opened goggles', lambda: _opened_bcd(goggles) == MODE_BCD))
+    failed, hit = [], False
+    for name, check in checks:
+        try:
+            hit = bool(check())
+        except Exception as e:  # noqa: BLE001 - said in the log below; the next check decides
+            failed.append('%s (%s: %s)' % (name, type(e).__name__, e))
+            continue
+        if hit or not win:
+            break                   # a hit; or elsewhere the opened goggles (or the list) answered
+    if failed and len(failed) == len(checks):
+        raise LookupError('; '.join(failed))
+    if failed:
+        _note(log, 'tinkerglass guard: could not read %s; decided by the other check' % '; '.join(failed))
+    return hit
+
+
+def present(goggles=None, log=None):
+    """Read-only, never raises. When no check can read the USB state: one log line, then False (the path goes on
+    as before this guard). `goggles`: what the Linux/macOS launcher opened; `log`: the launcher's one-line log."""
     try:
-        return bool(detect())
-    except Exception:  # noqa: BLE001 - a broken USB stack is not a reason to stop: the old path decides
+        return bool(detect(goggles=goggles, log=log))
+    except Exception as e:  # noqa: BLE001 - a broken USB stack is not a reason to stop, but it is said
+        _note(log, 'tinkerglass guard: could not read the USB state (%s); going on without the guard' % e)
         return False
