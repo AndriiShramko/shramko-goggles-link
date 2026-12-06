@@ -43,9 +43,11 @@ The sender looks for the helper in this order:
 3. `windows-native\sgl-capture-win.exe` in the repository.
 
 Before the session starts, the sender probes the helper on the chosen display: 10 pictures with `--probe`. With `--control`, the helper also takes commands from the sender:
-- an IDR when the queue breaks or the goggles send EP_NEEDKEY, so the pipeline isn't restarted;
+- an IDR when the queue breaks, when the goggles send EP_NEEDKEY, when the receiver says it dropped pictures (its `dropped` counter rises, or its log says "waiting for next keyframe") and when it confirms no shown picture for 0.3 s while pictures go out; at most one request a second, so the pipeline isn't restarted;
 - a picture budget derived from EP_CREDIT;
 - the head pose in pan mode.
+
+The sender starts the helper with `--keyint 0 --key-ms 60000`: no key picture every second, one on request (above) and one a minute. With the latency plan (a one-picture VBV) it also passes `--key-bytes`: 450000 at 50 fps, 225000 at 100 fps. A picture that is late goes out all the same when nothing newer is queued, and "late" counts with the screen's refresh rate when that is below the stream's rate.
 
 The helper exits when its stdin closes, so it never outlives the sender.
 
@@ -54,7 +56,7 @@ The helper exits when its stdin closes, so it never outlives the sender.
 The helper makes a picture when the desktop changes, at most `--fps` a second. On a still desktop it repeats the last picture every 100 ms. So the send rate of a native session follows the screen: about 10 a second on a still desktop, and the screen's rate of change (under the cap) otherwise. The ffmpeg pipelines grab on a fixed clock, so their rate does not depend on the screen. The two rates do not measure the same thing.
 
 The session log has the helper's own lines:
-- **Its start line,** once for each helper start (an autotune step starts a new helper): `sgl-capture-win: capture output 0 of <adapter>, 3840x2160 -> 1920x1080, nvenc, 100 fps cap, 30.0 Mbit/s, keyint 100, ref every 1`.
+- **Its start line,** once for each helper start (an autotune step starts a new helper): `sgl-capture-win: capture output 0 of <adapter>, 3840x2160 -> 1920x1080, nvenc, 100 fps cap, 30.0 Mbit/s, keyint 0, ref every 1, screen 60 Hz` (`screen 0 Hz` = the refresh rate is not known or `--no-screen-rate`).
 - **Its RESULT line** when it stops (below). The sender tells the helper to quit and waits up to 1 s for the line before it kills the process. `screen` near 0 with `repeats` near 10 means that the desktop it captured did not change.
 - **Its last counters,** if it stopped without a RESULT line: `sgl-capture-win: no RESULT line; last counters, ...`.
 
@@ -73,12 +75,15 @@ python macos-native\validate.py out.sglf 400 --sglf --ffmpeg <path\ffmpeg.exe>
 
 | Option | Meaning |
 |---|---|
-| `--fps N` | Picture rate cap. A picture is made only when the desktop changed, a repeat is due, the pan pose moved or an IDR is wanted. |
+| `--fps N` | Picture rate cap, on a fixed time grid (a late wake-up does not delay the pictures after it). A picture is made only when the desktop changed, a repeat is due, the pan pose moved or an IDR is wanted. |
 | `--bitrate BPS` | Average bit rate (capped VBR). |
 | `--vbv-frames N` | VBV size in average frames, 1–30 (default 2). Bounds the largest picture, and so the time it takes on the link. |
 | `--adapter N --output N` | DXGI adapter and output, numbered as ffmpeg's ddagrab counts them. |
 | `--width W --height H` | Encoded size (default 1920x1080). The desktop is scaled and letterboxed into it. |
 | `--keyint N` | An IDR every N pictures (0 = only on request). |
+| `--key-ms MS` | An IDR when MS have passed since the last one (0 = never by time, the default). With `--keyint 0` the stream has IDRs on request and this one by time; the sender uses 60000. |
+| `--key-bytes N` | NVENC with `--vbv-frames 1`: a key picture may take up to about N bytes, 0–1048576 (0 = as any picture, the default). Without it NVENC's ultra-low-latency tuning gives a key picture the bytes of one ordinary picture, and on a still screen each key picture looks coarser than the pictures before it. The other pictures keep the one-frame VBV. It is a ratio the rate control aims at, not a hard limit: about 300 KB was seen with 225000. Not used by the Media Foundation encoder. |
+| `--no-screen-rate` | Switches off what the helper does when the screen's refresh rate is below `--fps`: the rate control counts with the screen's rate (a picture gets the bytes of the rate the screen can give), and at most one picture goes out per refresh of the screen: a change that comes sooner than 0.9 refresh periods after the last picture goes out with the next change, or one period after the last picture. Windows reports more changes than the screen shows (pointer moves, overlay planes: 69–79 a second on a 60 Hz screen with a game and a video), at uneven times. Not in pan mode. |
 | `--ref-every N` | One reference picture in N, 1–16. The others are non-reference pictures that the goggles may drop without breaking the stream. NVENC only; see the note on POC type 2 below. |
 | `--repeat-ms MS` / `--no-repeat` | Re-send the last picture after MS without a change (default 100). |
 | `--encoder auto\|nvenc\|mf` | `auto` tries NVENC first (in a build with `-Headers`), then a Media Foundation hardware encoder on the same adapter. |

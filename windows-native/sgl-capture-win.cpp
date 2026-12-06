@@ -22,6 +22,7 @@
 //                        [--encoder auto|nvenc|mf] [--ref-every N] [--repeat-ms MS] [--vbv-frames N]
 //                        [--control] [--pan PPD --margin WxH [--pan-invert-yaw] [--pan-invert-pitch]
 //                         [--pan-shear-ms MS]] [--stats-ms MS] [--check-options]
+//                        [--key-bytes N] [--key-ms MS] [--no-screen-rate]
 //
 // --control: commands on stdin, one per line:
 //   idr | bitrate BPS | fps N | budget N | budget off | pose YAW PITCH | recenter | quit
@@ -35,6 +36,14 @@
 //   spent making pictures, from the start of a compose to its records written (US = microseconds).
 //   busy / t near 1 means the helper cannot make more pictures than it does. A quiet screen keeps it
 //   low, whatever `out` is.
+// --key-bytes N (NVENC with --vbv-frames 1): a key picture may take up to N bytes (lowDelayKeyFrameScale);
+//   every other picture keeps the one-frame VBV. 0 = a key picture is as small as any picture.
+// --key-ms MS: an IDR when MS have passed since the last one (with --keyint 0: IDRs on request and this
+//   safety one). 0 = never by time.
+// --no-screen-rate: switches this off: when the screen's refresh rate is below --fps, the rate control
+//   counts with the screen's rate, and at most one picture goes out per refresh of the screen (a change
+//   that comes sooner than 0.9 refresh periods after the last picture goes out with the next change, or
+//   one period after the last picture).
 //
 // Part of Shramko Goggles Link (AGPL-3.0-or-later).
 // NVENC is compiled in only with SGL_NVENC=1 (build.ps1 -Headers <folder with nvEncodeAPI.h>): nvEncodeAPI.h
@@ -86,6 +95,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "oleaut32.lib")
 #pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "user32.lib")   // EnumDisplaySettingsW (the screen's refresh rate)
 
 // ------------------------------------------------------------------------------------------ utils
 template <class T> struct Com {          // minimal COM pointer
@@ -139,6 +149,7 @@ struct Options {
     int bitrate = 40000000;
     int adapter = 0, output = 0;
     int keyint = 0;                  // frames between IDRs (0 = only on request / at start)
+    int key_ms = 0;                  // an IDR when this long has passed since the last one (0 = never by time)
     int width = 1920, height = 1080;
     int frames = 0;
     double seconds = 0;
@@ -147,6 +158,8 @@ struct Options {
     int ref_every = 1;               // 1 = every picture is a reference; N = one in N, the rest disposable
     int repeat_ms = 100;             // re-send the last picture when nothing changed for this long (0 = never)
     int vbv_frames = 2;              // VBV size in frames of the average size (bounds the largest picture)
+    int key_bytes = 0;               // NVENC, VBV of 1 frame: a key picture may take up to this many bytes (0 = as any)
+    int screen_rate = 1;             // 1 = at most one picture per refresh of the screen; the rate control counts with it
     double pan_ppd = 0;              // pan mode: screen pixels per degree of head movement (0 = off)
     int margin_w = 0, margin_h = 0;  // pan mode: picture larger than the window (goggles -X)
     bool pan_invert_yaw = false, pan_invert_pitch = false;
@@ -160,6 +173,7 @@ static void usage() {
             "usage: sgl-capture-win --fps 100 --bitrate 40000000 --adapter 0 --output 0 --keyint 100\n"
             "       [--width 1920 --height 1080] [--frames N] [--seconds S] [--probe]\n"
             "       [--encoder auto|nvenc|mf] [--ref-every N] [--repeat-ms MS] [--vbv-frames N]\n"
+            "       [--key-bytes N] [--key-ms MS] [--no-screen-rate]\n"
             "       [--control] [--pan PPD [--margin WxH] [--pan-invert-yaw] [--pan-invert-pitch]\n"
             "        [--pan-shear-ms MS]] [--stats-ms MS] [--check-options] [--label TEXT]\n");
 }
@@ -183,6 +197,7 @@ static bool parse_options(int argc, char **argv, Options &o) {
         else if (a == "--adapter" && (v = next("--adapter"))) o.adapter = atoi(v);
         else if ((a == "--output" || a == "--display") && (v = next("--output"))) o.output = atoi(v);
         else if (a == "--keyint" && (v = next("--keyint"))) o.keyint = atoi(v);
+        else if (a == "--key-ms" && (v = next("--key-ms"))) o.key_ms = atoi(v);
         else if (a == "--width" && (v = next("--width"))) o.width = atoi(v);
         else if (a == "--height" && (v = next("--height"))) o.height = atoi(v);
         else if (a == "--frames" && (v = next("--frames"))) o.frames = atoi(v);
@@ -191,6 +206,8 @@ static bool parse_options(int argc, char **argv, Options &o) {
         else if (a == "--ref-every" && (v = next("--ref-every"))) o.ref_every = atoi(v);
         else if (a == "--repeat-ms" && (v = next("--repeat-ms"))) o.repeat_ms = atoi(v);
         else if (a == "--vbv-frames" && (v = next("--vbv-frames"))) o.vbv_frames = atoi(v);
+        else if (a == "--key-bytes" && (v = next("--key-bytes"))) o.key_bytes = atoi(v);
+        else if (a == "--no-screen-rate") o.screen_rate = 0;
         else if (a == "--pan" && (v = next("--pan"))) o.pan_ppd = atof(v);
         else if (a == "--margin" && (v = next("--margin"))) {
             if (sscanf(v, "%dx%d", &o.margin_w, &o.margin_h) != 2) { logf("--margin wants WxH"); return false; }
@@ -208,6 +225,7 @@ static bool parse_options(int argc, char **argv, Options &o) {
     if (o.width < 64 || o.height < 64 || (o.width & 1) || (o.height & 1)) { logf("bad --width/--height"); ok = false; }
     if (o.ref_every < 1 || o.ref_every > 16) { logf("--ref-every must be 1..16"); ok = false; }
     if (o.vbv_frames < 1 || o.vbv_frames > 30) { logf("--vbv-frames must be 1..30"); ok = false; }
+    if (o.key_bytes < 0 || o.key_bytes > (1 << 20)) { logf("--key-bytes must be 0..1048576"); ok = false; }
     if (o.encoder != "auto" && o.encoder != "nvenc" && o.encoder != "mf") { logf("--encoder auto|nvenc|mf"); ok = false; }
     if (o.margin_w || o.margin_h) {
         if (o.pan_ppd <= 0) { logf("--margin needs --pan"); ok = false; }
@@ -216,7 +234,7 @@ static bool parse_options(int argc, char **argv, Options &o) {
         }
     }
     if (o.pan_ppd < 0 || o.pan_ppd > 500) { logf("--pan PPD must be 0..500"); ok = false; }
-    if (o.frames < 0 || o.keyint < 0 || o.repeat_ms < 0) { logf("negative counts"); ok = false; }
+    if (o.frames < 0 || o.keyint < 0 || o.repeat_ms < 0 || o.key_ms < 0) { logf("negative counts"); ok = false; }
     if (o.stats_ms && (o.stats_ms < 100 || o.stats_ms > 60000)) { logf("--stats-ms must be 0 or 100..60000"); ok = false; }
     if (o.probe && !o.frames) o.frames = 10;
     return ok;
@@ -392,7 +410,8 @@ protected:
 // NvEncEncodePicture). One reference frame, one slice, no B-frames, no reordering.
 class NvencEncoder : public Encoder {
 public:
-    bool open(ID3D11Device *dev, int w, int h, int fps, int bitrate, int vbv_frames) {
+    bool open(ID3D11Device *dev, int w, int h, int fps, int bitrate, int vbv_frames, int key_bytes = 0) {
+        key_bytes_ = key_bytes;
         // only the driver's copy in System32: never one from the application or current folder or PATH
         lib_ = LoadLibraryExW(L"nvEncodeAPI64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!lib_) { logf("nvenc: nvEncodeAPI64.dll not in System32 (no NVIDIA driver)"); return false; }
@@ -555,6 +574,16 @@ private:
         cfg_.rcParams.vbvBufferSize = vbv;
         cfg_.rcParams.vbvInitialDelay = vbv;
         cfg_.rcParams.zeroReorderDelay = 1;
+        // The key picture budget. lowDelayKeyFrameScale is the ratio of a key picture's bytes to an
+        // ordinary picture's with a one-picture VBV; the driver ignores a ratio above 15 (measured with ffmpeg's
+        // -ldkfs: 16 had no effect). Without it a key picture is as small as any picture and looks coarser
+        // than the pictures before it on a still screen.
+        if (key_bytes_ > 0 && vbv_frames == 1) {
+            double pic = (double)bitrate / 8.0 / fps;
+            int scale = (int)(key_bytes_ / pic + 0.5);
+            key_scale_ = std::max(1, std::min(15, scale));
+            cfg_.rcParams.lowDelayKeyFrameScale = (uint8_t)key_scale_;
+        }
     }
     HMODULE lib_ = nullptr;              // nvEncodeAPI64.dll, freed by the destructor
     NV_ENCODE_API_FUNCTION_LIST nv_ = {};
@@ -564,6 +593,7 @@ private:
     NV_ENC_INITIALIZE_PARAMS ip_ = {};
     std::vector<std::pair<ID3D11Texture2D *, NV_ENC_REGISTERED_PTR>> regs_;
     int w_ = 0, h_ = 0, vbv_frames_ = 2;
+    int key_bytes_ = 0, key_scale_ = 1;
     uint32_t poc_ = 0, errors_ = 0;
     uint64_t frame_ = 0;
 };
@@ -1241,6 +1271,19 @@ int main(int argc, char **argv) {
     if (FAILED(adapter->EnumOutputs((UINT)o.output, out0.put()))) die("no such --output on this adapter");
     Com<IDXGIOutput1> out1;
     CHECK(out0->QueryInterface(IID_PPV_ARGS(out1.put())), "IDXGIOutput1");
+    // The refresh rate of the captured screen (0 = unknown). The screen cannot give more desktop pictures
+    // a second than this; what comes on top are pointer moves between two desktop pictures.
+    int screen_hz = 0;
+    if (o.screen_rate) {
+        DXGI_OUTPUT_DESC od = {};
+        DEVMODEW dm = {};
+        dm.dmSize = sizeof(dm);
+        if (SUCCEEDED(out0->GetDesc(&od)) && EnumDisplaySettingsW(od.DeviceName, ENUM_CURRENT_SETTINGS, &dm) &&
+            dm.dmDisplayFrequency >= 20 && dm.dmDisplayFrequency <= 1000)
+            screen_hz = (int)dm.dmDisplayFrequency;
+    }
+    // the rate the rate control counts with: a picture gets the bytes of the rate the screen can really give
+    auto rc_fps = [&](int want) { return (screen_hz && screen_hz < want) ? screen_hz : want; };
 
     Com<ID3D11Device> dev;
     Com<ID3D11DeviceContext> ctx;
@@ -1307,14 +1350,14 @@ int main(int argc, char **argv) {
     if (o.encoder == "auto" || o.encoder == "nvenc") {
 #if SGL_NVENC
         auto e = std::make_unique<NvencEncoder>();
-        if (e->open(dev, pic_w, pic_h, o.fps, o.bitrate, o.vbv_frames)) enc = std::move(e);
+        if (e->open(dev, pic_w, pic_h, rc_fps(o.fps), o.bitrate, o.vbv_frames, o.key_bytes)) enc = std::move(e);
 #else
         logf("nvenc: not in this build (build.ps1 without -Headers)");
 #endif
     }
     if (!enc && (o.encoder == "auto" || o.encoder == "mf")) {
         auto e = std::make_unique<MfEncoder>();
-        if (e->open(dev, adapter, pic_w, pic_h, o.fps, o.bitrate, o.vbv_frames)) enc = std::move(e);
+        if (e->open(dev, adapter, pic_w, pic_h, rc_fps(o.fps), o.bitrate, o.vbv_frames)) enc = std::move(e);
     }
     if (!enc) die("no hardware H.264 encoder on this adapter (leave out --capture native to use ffmpeg)");
     int ref_every = o.ref_every;
@@ -1322,9 +1365,9 @@ int main(int argc, char **argv) {
         logf("%s cannot make non-reference pictures: --ref-every %d ignored", enc->name(), ref_every);
         ref_every = 1;
     }
-    logf("%s%scapture output %d of %s, %dx%d -> %dx%d%s, %s, %d fps cap, %.1f Mbit/s, keyint %d, ref every %d",
+    logf("%s%scapture output %d of %s, %dx%d -> %dx%d%s, %s, %d fps cap, %.1f Mbit/s, keyint %d, ref every %d, screen %d Hz",
          o.label.c_str(), o.label.empty() ? "" : ": ", o.output, aname, dw, dh, pic_w, pic_h,
-         pan ? " (pan)" : "", enc->name(), o.fps, o.bitrate / 1e6, o.keyint, ref_every);
+         pan ? " (pan)" : "", enc->name(), o.fps, o.bitrate / 1e6, o.keyint, ref_every, screen_hz);
 
     Control &control = *new Control;         // never freed: its stdin reader thread outlives main()
     if (o.control) control.start();
@@ -1337,9 +1380,12 @@ int main(int argc, char **argv) {
     bool have_desk = false, dirty = false, want_idr = true;
     uint64_t t_content = 0;                  // capture time of the newest desktop content (QPC us)
     uint64_t last_emit = 0, emitted = 0, captured = 0, skipped_credit = 0, repeats = 0, encoded = 0;
+    uint64_t due_at = 0;                     // when the next picture may go (0 = no grid yet)
+    uint64_t t_change = 0;                   // when the newest change of the screen or pointer came in
     uint64_t budget = UINT64_MAX;            // --control budget N (credit flow control)
     int fps = o.fps, bitrate = o.bitrate;
     uint64_t since_idr = 0;                  // pictures since the last IDR (the IDR counts as 1)
+    uint64_t t_idr = 0;                      // when the last IDR was made (for --key-ms)
     double enc_ms_sum = 0, lat_ms_sum = 0, lat_ms_max = 0;   // compose+encode; capture time -> record out
     uint64_t last_t_cap = 0;
     uint64_t t_start = now_us();
@@ -1362,8 +1408,8 @@ int main(int argc, char **argv) {
         else if (c == "quit") g_stop = true;
         else if (c == "budget" && line.find("off") != std::string::npos) budget = UINT64_MAX;
         else if (c == "budget" && n >= 2 && a >= 0 && a < 1.8e19) budget = (uint64_t)a;
-        else if (c == "bitrate" && n >= 2 && a >= 100000 && a <= 2e9) { bitrate = (int)a; enc->reconfigure(fps, bitrate); }
-        else if (c == "fps" && n >= 2 && a >= 1 && a <= 500) { fps = (int)a; enc->reconfigure(fps, bitrate); }
+        else if (c == "bitrate" && n >= 2 && a >= 100000 && a <= 2e9) { bitrate = (int)a; enc->reconfigure(rc_fps(fps), bitrate); }
+        else if (c == "fps" && n >= 2 && a >= 1 && a <= 500) { fps = (int)a; enc->reconfigure(rc_fps(fps), bitrate); }
         else if (c == "pose" && n >= 3 && std::isfinite(a) && std::isfinite(b)) {
             uint64_t t = now_us();
             if (pn.have_pose && t > pn.t_pose) {
@@ -1393,7 +1439,23 @@ int main(int argc, char **argv) {
             if (next_stat <= now) next_stat = now + (uint64_t)o.stats_ms * 1000;   // after a long picture: no burst
         }
         uint64_t interval = 1000000ull / (uint64_t)fps;
-        uint64_t next = last_emit + interval - std::min<uint64_t>(interval / 20, 500);   // fps cap (wake-up slack)
+        // The fps cap on a fixed grid: `due_at` moves by whole intervals, so a late wake-up
+        // does not delay every picture after it. Counted from the last picture's own start the cap gave 49.3
+        // pictures a second at --fps 50 on a 60 Hz screen (measured 2026-12-06).
+        uint64_t next = (due_at ? due_at : last_emit + interval) - std::min<uint64_t>(interval / 20, 500);   // wake-up slack
+        // One picture per screen refresh. Windows reports more changes a second than the screen shows
+        // (pointer moves, overlay planes: 79 a second on a 60 Hz screen with a game and a video, measured
+        // 2026-12-06), at uneven times. A change that comes sooner than 0.9 screen periods after the last
+        // picture waits; it goes out with the next change that comes after that, or one full period after the
+        // last picture. So the pictures follow the screen's own rhythm and the goggles never get two pictures
+        // inside one of their refreshes. Not with --pan (its pictures follow the head) or --no-screen-rate.
+        bool screen_rule = screen_hz && screen_hz < fps && !pan;
+        if (screen_rule) {
+            uint64_t period = 1000000ull / (uint64_t)screen_hz;
+            uint64_t gap_min = period * 9 / 10;
+            bool late_change = dirty && t_change >= last_emit + gap_min;
+            next = last_emit + ((late_change || want_idr) ? gap_min : period - std::min<uint64_t>(period / 20, 500));   // wake-up slack
+        }
         bool credit = emitted < budget;
         bool due = now >= next;
         bool repeat_due = have_desk && o.repeat_ms && now >= last_emit + (uint64_t)o.repeat_ms * 1000;
@@ -1433,13 +1495,15 @@ int main(int argc, char **argv) {
             nv_i ^= 1;
             if (!cvt.convert(target)) die("video processor blt failed");
             // ---- encode
-            bool idr = want_idr || (o.keyint > 0 && since_idr >= (uint64_t)o.keyint);
+            bool idr = want_idr || (o.keyint > 0 && since_idr >= (uint64_t)o.keyint) ||
+                       (o.key_ms > 0 && t_idr && t0 - t_idr >= (uint64_t)o.key_ms * 1000);
             bool ref = idr || ref_every <= 1 || (since_idr % (uint64_t)ref_every) == 0;
             pending.push_back(meta);
             outs.clear();
             bool ok = enc->encode(target, idr, ref, outs);
             uint64_t t1 = now_us();
-            last_emit = t0;                            // the fps cap counts from picture start to start
+            last_emit = t0;                            // the repeat timer counts from picture start to start
+            due_at = (due_at && t0 < due_at + interval) ? due_at + interval : t0 + interval;
             if (!dirty) repeats++;
             dirty = false;
             if (!ok) {
@@ -1454,7 +1518,7 @@ int main(int argc, char **argv) {
             fails = 0;
             encoded++;
             enc_ms_sum += (t1 - t0) / 1000.0;
-            if (idr) { since_idr = 1; want_idr = false; } else since_idr++;
+            if (idr) { since_idr = 1; want_idr = false; t_idr = t0; } else since_idr++;
             bool write_failed = false;
             for (auto &a : outs) {
                 PicMeta m;
@@ -1527,6 +1591,7 @@ int main(int argc, char **argv) {
                 if (have_desk && dirty) skipped_credit += !credit;
                 have_desk = true;
                 dirty = true;
+                t_change = now_us();
                 captured++;
                 t_content = fi.LastPresentTime.QuadPart ? qpc_us(fi.LastPresentTime.QuadPart) : now_us();
             }
@@ -1536,7 +1601,7 @@ int main(int argc, char **argv) {
             int px = fi.PointerPosition.Position.x, py = fi.PointerPosition.Position.y;
             if (vis != cur.visible || (vis && (px != cur.x || py != cur.y))) {
                 cur.visible = vis; cur.x = px; cur.y = py;
-                if (have_desk) { dirty = true; t_content = std::max(t_content, qpc_us(fi.LastMouseUpdateTime.QuadPart)); }
+                if (have_desk) { dirty = true; t_change = now_us(); t_content = std::max(t_content, qpc_us(fi.LastMouseUpdateTime.QuadPart)); }
             }
         }
         if (fi.PointerShapeBufferSize) {
@@ -1544,7 +1609,7 @@ int main(int argc, char **argv) {
             UINT need = 0;
             if (SUCCEEDED(dup->GetFramePointerShape((UINT)shape_buf.size(), shape_buf.data(), &need, &shape_info))) {
                 cur.set_shape(dev, shape_info, shape_buf);
-                if (have_desk) dirty = true;
+                if (have_desk) { dirty = true; t_change = now_us(); }
             }
         }
         dup->ReleaseFrame();
