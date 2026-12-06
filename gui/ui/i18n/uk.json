@@ -380,6 +380,8 @@
  "picture.part_mbit": "{n} Мбіт/с",
  "picture.part_buffer": "буфер кадрів: {n}",
  "picture.part_buffer_ms": "буфер кодера: {n} мс",
+ "picture.part_buffer_ms_cut": "буфер кодера: {n} мс (урізано до межі окулярів 1 МіБ)",
+ "picture.part_ms_cut": "{n} мс (урізано до межі окулярів 1 МіБ)",
  "picture.part_ms": "{n} мс",
  "picture.part_encoder": "кодер {name}",
  "picture.enc_standard": "стандартні налаштування",

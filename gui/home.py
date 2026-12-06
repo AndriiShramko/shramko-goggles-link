@@ -489,17 +489,23 @@ def encoder_words(encoder, plan_words):
     return eyepiece_pc.encoder_words(encoder, plan_words or '')
 
 
-def _buffer_ms(plan, encoder):
+def _buffer_ms(plan, encoder, mbit=None):
+    return _buffer(plan, encoder, mbit)[0]
+
+
+def _buffer(plan, encoder, mbit=None, cap_steps=0):
+    """(ms, cut) of the buffer the encoder really uses (eyepiece_pc.buffer_in_use, the sender's `vbv_size`)."""
     import eyepiece_pc
-    return eyepiece_pc.buffer_ms_in_use(plan, encoder)
+    return eyepiece_pc.buffer_in_use(plan, encoder, mbit, cap_steps)
 
 
 def plan_row(plan, hybrid_note=False):
     """One chip's row from an autotune Plan: the numbers the sender starts with (first encoder of its order).
     `measured`: the plan comes from this PC's tuning cache (`--tune-full`), not the fixed table (m5)."""
     enc = plan.pipelines[0].encoder if plan.pipelines else None
+    ms, cut = _buffer(plan, enc)         # m: what the encoder really uses; the window shows it, not the pictures
     return {'preset': plan.preset, 'fps': int(plan.fps), 'mbit': plan.mbit, 'vbv_frames': int(plan.vbv_frames),
-            'vbv_ms': _buffer_ms(plan, enc),     # m: what the encoder really uses; the window shows it, not the pictures
+            'vbv_ms': ms, 'vbv_cut': cut,     # u164-hz F2: after the goggles' 1 MiB cut (50 Mbit/s: ~151 ms)
             'encoder': enc,
             'encoder_preset': encoder_words(enc, (plan.encoder_preset or {}).get(enc, '')) if enc else '',
             'may_step': bool(hybrid_note), 'measured': getattr(plan, 'source', 'static') == 'cache'}

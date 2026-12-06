@@ -446,10 +446,16 @@ def session_gpu_chain(encoder, display, gpu_paths):
 # asked for 100 at a 30 Hz desktop repeats pictures on its own timer and delivered ~65/s at 4K; asked for 30 or
 # 60 it delivers exactly 30.0 / 60.0, stage L0). Internal switch, default off until the lead flips it at the
 # merge with L2b (the plan: "capture stays 100 until L2b is in").
-# Lead 20 (decision 4b + live run 2): on, but ONLY inside a --web360 session and ONLY at a refresh rate proven on
-# real goggles (R4 30 Hz 4K, R2/R3/R5 60 Hz: late-dropped 0); any other rate and every other user: the 1.4.0 rates.
+# Lead 20 (decision 4b + live run 2): on, but ONLY at a refresh rate proven on real goggles (R4 30 Hz 4K, R2/R3/R5
+# 60 Hz: late-dropped 0); any other rate: the 1.4.0 rates. Lead 20 had it inside --web360 sessions only; lane u164-hz
+# (lead 34, G8 desktop of 1.6.4 candidate 3): since 1.6.4 switches a desktop to 1920x1080 at its best refresh (60 Hz
+# there), a desktop stream asked 100 at 60 Hz swung 100 <-> 50 with 7-9 encoder restarts in 5 minutes, while the 360
+# sessions on the same screen captured at 60 and dropped 0: every ddagrab desktop session follows the same rule now.
 CAPTURE_AT_REFRESH = True
 PROVEN_RATES = (30, 50, 60, 100)
+# review 34 M2 (lead): the plain desktop lowers only to 50/60 Hz; at 30 Hz each picture would wait for the next AUD
+# (no sized hand-over there), never measured on the desktop path. --web360 keeps PROVEN_RATES.
+DESKTOP_PROVEN_RATES = (50, 60)
 
 
 def refresh_hz(hz):
@@ -459,10 +465,12 @@ def refresh_hz(hz):
 
 def capture_rate(args, capture, display, fps, log=print):
     """The rate to capture, encode and announce: `fps`, or the desktop's refresh rate when CAPTURE_AT_REFRESH
-    is on, the run is a --web360 session, the grabber is ddagrab, the refresh is in PROVEN_RATES and lower
-    than `fps`. The plan's fps is lowered with it (dataclasses.replace keeps its step policy), so the autotune
-    judges the rate that really runs. A rate lowered here is re-read from the requested one at the next start
-    (review B r1 R4): a desktop that got faster gets its rate back."""
+    is on, the grabber is ddagrab (a --web360 session or the plain desktop, lane u164-hz; never the test picture,
+    the 360 player's pipe360, gdigrab or another OS's grabber), the refresh is in PROVEN_RATES and lower than
+    `fps`. The plan's fps is lowered with it (dataclasses.replace keeps its step policy), so the autotune judges
+    the rate that really runs. A rate lowered here is re-read from the requested one at the next start (review B
+    r1 R4): a desktop that got faster gets its rate back. The mode is read now, in `session()`: `_run` switches
+    the monitor (`web360_display_switch`, `match_display_switch`) before any session starts."""
     asked = getattr(args, 'refresh_lowered', None)        # (requested, given) of the last lowering
     if asked and fps == asked[1]:
         fps = asked[0]
@@ -470,15 +478,16 @@ def capture_rate(args, capture, display, fps, log=print):
         if plan is not None and dataclasses.is_dataclass(plan) and int(getattr(plan, 'fps', 0) or 0) == asked[1]:
             args.plan = dataclasses.replace(plan, fps=asked[0])
     args.refresh_lowered = None
-    if (not CAPTURE_AT_REFRESH or not getattr(args, 'web360', None) or capture != 'ddagrab'
-            or getattr(args, 'source', 'desktop') == 'test'):
+    if not CAPTURE_AT_REFRESH or capture != 'ddagrab' or getattr(args, 'source', 'desktop') == 'test':
         return fps
     mode = display_mode(display)
     hz = refresh_hz(mode[2] if mode else 0)
-    if hz not in PROVEN_RATES or hz >= fps:
+    if hz not in (PROVEN_RATES if getattr(args, 'web360', None) else DESKTOP_PROVEN_RATES) or hz >= fps:
         return fps
     plan = getattr(args, 'plan', None)
     if plan is not None and dataclasses.is_dataclass(plan) and int(getattr(plan, 'fps', 0) or 0) > hz:
+        if hasattr(plan, '_policy'):
+            plan._policy()      # review 34 M1: the ladder's top is the REQUESTED rate (shared by the lowered copy)
         args.plan = dataclasses.replace(plan, fps=hz)
     args.refresh_lowered = (fps, hz)
     # live run 2: the latency probe still counted repeated and skipped captures at the desktop's rate (R2: 1259 /
@@ -1857,13 +1866,28 @@ def plan_encoder_numbers(plan, encoder):
     return str(preset or ''), max(vbv, 0)
 
 
-def buffer_ms_in_use(plan, encoder):
-    """m (review 34): the milliseconds of the bitrate the encoder really gets as its buffer when the user chose no
-    pictures (VBV_DEFAULT_MS), else None: the window shows this instead of the preset's own picture count, which
-    the sender does not use. None too for the encoders that keep the 1.6.3 buffer and for vaapi (no buffer)."""
+def buffer_in_use(plan, encoder, mbit=None, cap_steps=0):
+    """(ms, cut) of the encoder buffer the window shows when the user chose no pictures: the milliseconds of the
+    bitrate `vbv_size` really gives the encoder at `mbit` (the plan's when not given), cut = True when the goggles'
+    1 MiB rule cut it (lane u164-hz F2: 50 Mbit/s gets ~151 ms, not VBV_DEFAULT_MS). (None, False) when the user
+    chose pictures (the window shows those), for the encoders that keep the 1.6.3 buffer and for vaapi (no buffer)."""
     if encoder in VBV_LEGACY_ENCODERS or encoder == 'h264_vaapi' or not encoder:
-        return None
-    return None if plan_encoder_numbers(plan, encoder)[1] else VBV_DEFAULT_MS
+        return None, False
+    if plan_encoder_numbers(plan, encoder)[1]:
+        return None, False
+    try:
+        mbit = float(mbit or getattr(plan, 'mbit', 0) or 0)
+    except (TypeError, ValueError):
+        mbit = 0.0
+    if mbit <= 0:
+        return VBV_DEFAULT_MS, False
+    bits, _source, cut = vbv_size(mbit, int(getattr(plan, 'fps', 0) or 0) or 100, encoder=encoder, cap_steps=cap_steps)
+    return round(bits * 1000.0 / (mbit * 1_000_000), 1), bool(cut)
+
+
+def buffer_ms_in_use(plan, encoder, mbit=None):
+    """m (review 34): the milliseconds of `buffer_in_use` (None = the window shows pictures or nothing)."""
+    return buffer_in_use(plan, encoder, mbit)[0]
 
 
 def tester_encoder_line(args, fps, encoder=''):
@@ -2190,9 +2214,6 @@ def session(args, ffmpeg, capture, encoder, fps):
     sized_ok = sized       # lead 20 item 6: per start, only where sized_cut_applies (see start_pipeline)
     if hand_over and not getattr(args, 'quiet', False):
         print(hand_over)
-    tester = tester_encoder_line(args, fps, encoder)
-    if tester:
-        args.on_stats(tester)
     buffer_said = [None]
 
     def command(fps, pipe_input=()):
@@ -2295,6 +2316,9 @@ def session(args, ffmpeg, capture, encoder, fps):
     pan = None
     # stage L6: one rate for the grabber, the encoder's GOP/VBV, FreshQueue's age limit, EP_STREAM and the plan
     fps = capture_rate(args, capture, display, fps, args.on_stats)
+    tester = tester_encoder_line(args, fps, encoder)       # review 34 m: the rate the encoder gets
+    if tester:
+        args.on_stats(tester)
     # stage L5: under --web360 a later mode change (by anybody) restarts the capture once with the new size/rate
     mode_watch = None
     if getattr(args, 'web360', None) and capture == 'ddagrab' and getattr(display, 'name', ''):

@@ -380,6 +380,8 @@
  "picture.part_mbit": "{n} Mbit/s",
  "picture.part_buffer": "picture buffer: {n}",
  "picture.part_buffer_ms": "picture buffer: {n} ms",
+ "picture.part_buffer_ms_cut": "picture buffer: {n} ms (cut to the goggles' 1 MiB limit)",
+ "picture.part_ms_cut": "{n} ms (cut to the goggles' 1 MiB limit)",
  "picture.part_ms": "{n} ms",
  "picture.part_encoder": "encoder {name}",
  "picture.enc_standard": "standard settings",

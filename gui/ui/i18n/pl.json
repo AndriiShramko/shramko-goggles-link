@@ -380,6 +380,8 @@
  "picture.part_mbit": "{n} Mb/s",
  "picture.part_buffer": "bufor klatek: {n}",
  "picture.part_buffer_ms": "bufor kodera: {n} ms",
+ "picture.part_buffer_ms_cut": "bufor kodera: {n} ms (przycięty do limitu gogli 1 MiB)",
+ "picture.part_ms_cut": "{n} ms (przycięty do limitu gogli 1 MiB)",
  "picture.part_ms": "{n} ms",
  "picture.part_encoder": "koder {name}",
  "picture.enc_standard": "ustawienia standardowe",
