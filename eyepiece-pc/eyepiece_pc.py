@@ -173,7 +173,7 @@ def encoder_words(encoder, preset=''):
     return ''
 
 
-def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0):
+def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0, vbv_ms=0):
     """Encoder settings the goggles' hardware decoder accepts.
 
     1 reference frame, no B-frames, real IDRs on a fixed period (the receiver waits for an IDR
@@ -182,11 +182,16 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
     `preset` is the plan's `encoder_preset[encoder]` (request 5): for h264_nvenc 'PRESET [TUNE]'
     ('p1 ull' latency, 'p4' quality; no tune keeps ull), for h264_qsv its words ('low_delay_brc' is
     always on; another word is the qsv -preset). '' = the defaults below. `vbv_frames` (plan) sizes the
-    VBV buffer as vbv_frames x bitrate / fps; 0 = 2 frames.
+    VBV buffer as vbv_frames x bitrate / fps; 0 = 2 frames. `vbv_ms` (u164-q Q3c, the tester's `--vbv-ms`)
+    sizes it as vbv_ms milliseconds of the bitrate instead; 0 = the plan's frames. `keyframe_s` may be a
+    float (the tester's `--keyframe-interval=0.5`): the GOP is fps x keyframe_s pictures, rounded, at least 1.
     """
     bitrate = int(mbit * 1_000_000)
-    vbv = max(bitrate * (int(vbv_frames) or 2) // fps, 200_000)
-    period = fps * keyframe_s
+    if vbv_ms:
+        vbv = max(int(bitrate * float(vbv_ms) / 1000), 200_000)
+    else:
+        vbv = max(bitrate * (int(vbv_frames) or 2) // fps, 200_000)
+    period = max(1, int(round(fps * keyframe_s)))
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv)]
     gop = ['-g', str(period), '-force_key_frames', 'expr:not(mod(n,%d))' % period]
     words = encoder_words(encoder, preset).split()      # M1: the one source of these words (the window shows them)
@@ -478,13 +483,14 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
                     encoder_preset='', vbv_frames=0, pipe_input=(), native=False, size_lines=False,
-                    qsv_low_power=None):
+                    qsv_low_power=None, vbv_ms=0):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
     qsv_low_power (h264_qsv off the zero-copy path): add `-low_power 1` (VDEnc). None = what probe()
     found for this ffmpeg (QSV_LOW_POWER); the zero-copy path always has it.
 
-    encoder_preset / vbv_frames: the plan's numbers for this encoder (see `_encoder_args`).
+    encoder_preset / vbv_frames: the plan's numbers for this encoder (see `_encoder_args`); vbv_ms: the
+    tester's `--vbv-ms` (0 = not given), wins over vbv_frames.
 
     framing='flv' (t2-a stage 5): write FLV instead (one tag = one access unit, read by
     flvdemux.FlvDemuxer), with `-copyts` and each picture stamped with the wall clock right after the
@@ -591,7 +597,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         if qsv_low_power:
             extra = ['-low_power', '1']     # VDEnc on the copy paths too, only where probe() opened it
     cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads,
-                                                       preset=encoder_preset, vbv_frames=vbv_frames)
+                                                       preset=encoder_preset, vbv_frames=vbv_frames, vbv_ms=vbv_ms)
     cmd += extra
     cmd += ['-flush_packets', '1']
     if frames:
@@ -621,8 +627,8 @@ def native_command(fps, mbit, display, keyframe_s, frames=0, zoom=1.0, encoder='
     if not helper.is_file() or not os.access(helper, os.X_OK):
         raise StreamError('Native helper missing: build macos-native/sgl-capture or set SHRAMKO_SCK.')
     return [str(helper), '--fps', str(fps), '--bitrate', str(round(mbit * 1_000_000)),
-            '--display', str(display), '--keyint', str(fps * keyframe_s), '--frames', str(frames),
-            *(['--lowlatency'] if low_latency else [])]
+            '--display', str(display), '--keyint', str(max(1, int(round(fps * keyframe_s)))),
+            '--frames', str(frames), *(['--lowlatency'] if low_latency else [])]
 
 
 def native_units(demuxer, data):
@@ -1095,6 +1101,8 @@ PICTURE_BACK = 'picture back'            # t3-b r2: stats line start: the retry 
 # t3-b r2: the run's picture state, total['picture_state'] (lane file, "state machine")
 PICTURE_NORMAL, PICTURE_RETRY, PICTURE_RECOVERED = 'normal', 'retry', 'recovered'
 IDR_CAP_BYTES = 1 << 20    # goggles limit: an AU above 1 MiB is never sent (R22)
+KEYFRAME_INTERVAL_RANGE = (0.5, 10.0)   # u164-q Q3c: --keyframe-interval=SECONDS (testers; not given = the plan's)
+VBV_MS_RANGE = (10.0, 1000.0)           # u164-q Q3c: --vbv-ms=MS (testers; not given = the plan's 2 pictures)
 STEP_DOWN = 0.9            # bitrate factor after an AU over the cap (sender's own step without autotune)
 PING_S = 1.0               # EP_PING period (contract 10): PONGs feed latency.ClockFit
 PLAN_CHECK_S = 1.0         # how often the session asks the plan (contract 8) whether to step down
@@ -1780,7 +1788,9 @@ def apply_plan(args, plan, fps, user_fps=0):
     args.plan = plan
     if getattr(plan, 'mbit', None):
         args.mbit = plan.mbit
-    if getattr(plan, 'keyframe_s', None):
+    if getattr(args, 'keyframe_interval', None) is not None:
+        args.keyframe_seconds = args.keyframe_interval      # u164-q Q3c: the tester's option wins over the plan
+    elif getattr(plan, 'keyframe_s', None):
         args.keyframe_seconds = plan.keyframe_s
     if user_fps:
         return int(user_fps)
@@ -1796,6 +1806,26 @@ def plan_encoder_numbers(plan, encoder):
     except (TypeError, ValueError):
         vbv = 0
     return str(preset or ''), max(vbv, 0)
+
+
+def tester_encoder_line(args, fps, encoder=''):
+    """u164-q Q3c: one log line naming the tester's `--keyframe-interval` / `--vbv-ms` as they reach the encoder,
+    None without them. A buffer over the goggles' 1 MiB a picture is said: an IDR that big is never sent (R22)."""
+    kf, ms = getattr(args, 'keyframe_interval', None), getattr(args, 'vbv_ms', None)
+    if kf is None and not ms:
+        return None
+    parts = []
+    if kf is not None:
+        parts.append('a keyframe every %g s (every %d pictures at %d fps; after a late picture the goggles wait up '
+                     'to that long for the next one)' % (kf, max(1, int(round(fps * kf))), fps))
+    if ms and encoder == 'h264_vaapi':
+        parts.append('--vbv-ms does not apply to h264_vaapi (constant quality)')
+    elif ms:
+        bits = max(int(args.mbit * 1_000_000 * ms / 1000), 200_000)
+        parts.append('encoder buffer %g ms = %d bits at %g Mbit/s%s'
+                     % (ms, bits, args.mbit, ' (over the goggles\' 1 MiB a picture: a keyframe that big is not sent)'
+                        if bits // 8 > IDR_CAP_BYTES else ''))
+    return 'tester options: ' + '; '.join(parts)
 
 
 def ask_step_down(plan, stats, log):
@@ -2090,6 +2120,9 @@ def session(args, ffmpeg, capture, encoder, fps):
     sized_ok = sized       # lead 20 item 6: per start, only where sized_cut_applies (see start_pipeline)
     if hand_over and not getattr(args, 'quiet', False):
         print(hand_over)
+    tester = tester_encoder_line(args, fps, encoder)
+    if tester:
+        args.on_stats(tester)
 
     def command(fps, pipe_input=()):
         if native_sck:
@@ -2105,6 +2138,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                           'size)' % (WIDTH, HEIGHT, encoder))
         return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
                                encoder_preset=preset, vbv_frames=vbv_frames,
+                               vbv_ms=getattr(args, 'vbv_ms', None) or 0,
                                frames=args.frames, encoder=encoder, capture=capture,
                                zoom=getattr(args, 'zoom', 1.0),
                                x264_threads=getattr(args, 'x264_threads', 1),
@@ -2631,7 +2665,8 @@ class Web360Link:
                     view_deg=getattr(a, 'web360_fov', WEB360_VIEW_DEFAULT), say=self.log,
                     direct=getattr(a, 'web360_hook', 'on') != 'off', pose_event=self.pose_event,
                     pose_meta=self.pose_meta, lat_meta=self.lat_meta, run_dir=getattr(a, 'latprobe_dir', None),
-                    predict_ms=getattr(a, 'web360_predict_ms', None))
+                    predict_ms=getattr(a, 'web360_predict_ms', None), stream_stats=lambda: self.stats,
+                    refresh_hz=lambda: display_refresh_hz(a))
         except Exception as e:  # noqa: BLE001 - the screen stream must go on
             self.ended = True
             self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)
@@ -2725,6 +2760,18 @@ def _display_backend():
         return None
     from web360.display import Win32Display
     return Win32Display(DISPLAY_USER32)
+
+
+def display_refresh_hz(args):
+    """u164-q Q2b: the refresh rate (Hz) the captured monitor runs at now (EnumDisplaySettingsW current mode), None =
+    unknown (other OS, no monitor name, unreadable). Read only, never changes the mode."""
+    try:
+        name = getattr(getattr(args, 'display', None), 'name', '')
+        backend = _display_backend() if name else None
+        cur = backend.current(name) if backend is not None else None
+        return int(cur.hz) if cur is not None and cur.hz else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def display_startup(log=print):
@@ -3155,6 +3202,14 @@ def parse_args(argv=None):
                         'More threads are faster on a weak processor but make x264 cut each frame into '
                         'as many slices as threads; the goggles may then show nothing or a broken picture')
     p.add_argument('--keyframe-seconds', type=int, default=1)
+    # u164-q Q3c: tester options, defaults unchanged (not given = the plan's keyframe period and buffer)
+    p.add_argument('--keyframe-interval', type=float, default=None, dest='keyframe_interval', metavar='SECONDS',
+                   help='testers: a keyframe every SECONDS, %g to %g (default: the plan\'s, 1 s); after a late '
+                        'picture the goggles wait up to that long for the next keyframe'
+                        % KEYFRAME_INTERVAL_RANGE)
+    p.add_argument('--vbv-ms', type=float, default=None, dest='vbv_ms', metavar='MS',
+                   help='testers: the encoder\'s rate buffer (VBV) as MS milliseconds of the bitrate, %g to %g '
+                        '(default: the plan\'s, 2 pictures)' % VBV_MS_RANGE)
     p.add_argument('--frames', type=int, default=0, help='stop after N frames (testing)')
     p.add_argument('--headtrack', action='store_true', help='ask goggles for head pose')
     p.add_argument('--idle-minutes', type=float, default=10.0,
@@ -3236,6 +3291,13 @@ def parse_args(argv=None):
     # web360: a wrong start, --play360 with it, or no Chrome/Edge: one line before any step toward the goggles
     if args.web360 is not None:
         web360_check(args, p.error)
+    # u164-q Q3c: a value out of range (or nan) stops here; the launcher runs this parse before anything starts
+    if args.keyframe_interval is not None:
+        if not KEYFRAME_INTERVAL_RANGE[0] <= args.keyframe_interval <= KEYFRAME_INTERVAL_RANGE[1]:
+            p.error('--keyframe-interval must be %g to %g seconds' % KEYFRAME_INTERVAL_RANGE)
+        args.keyframe_seconds = args.keyframe_interval
+    if args.vbv_ms is not None and not VBV_MS_RANGE[0] <= args.vbv_ms <= VBV_MS_RANGE[1]:
+        p.error('--vbv-ms must be %g to %g milliseconds' % VBV_MS_RANGE)
     if not FOV360_MIN <= args.fov360 <= FOV360_MAX:
         p.error('--fov360 must be between %g and %g degrees' % (FOV360_MIN, FOV360_MAX))
     if args.predict360_ms != 'auto':

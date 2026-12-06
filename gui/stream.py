@@ -210,6 +210,12 @@ PREWARM_LINES = {why: re.compile(re.escape(t).replace('%d', r'(\d+)')) for why, 
 # m4 (review 29): the sender's chain line (eyepiece_pc._stream_one): the capture and whether the picture stays on the
 # screen's GPU ('gpu') or is copied to the encoder ('copy')
 CHAIN_LINE = re.compile(r"Streaming with .+ \((\w+)(, on the screen's GPU, no copy)?\), \d+ frames per second\.")
+# u164-q Q2: the web360 session's slow-draw line (web360.session.SLOW_DRAW_LINE) -> ONE 'notice' event per session
+# {kind, id 'slow_draw', n, gpu (None = unknown), text (English)}; the 360 screen words it in the window's language
+# (video360.slow_draw / video360.slow_draw_nogpu). Not a dialog, not a status: the picture state stays as it is.
+SLOW_REFRESH = re.compile(r"web360: this screen runs at (\d+) Hz, so the 360 page")     # Q2b: the refresh is the limit
+SLOW_DRAW = re.compile(r"web360: the 360 page draws only (\d+) pictures per second on (.+?), so the picture")
+SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
 SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset', 'capture', 'chain')
 
 STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
@@ -278,6 +284,7 @@ class Events:
         self._plan = None            # bridge: (capture, encoder, fps) from its plan line, for the 'picture' event
         self._now = dict.fromkeys(SETTINGS_KEYS)   # u161-quality B1 item 2: the 'settings' event's numbers
         self._change = None
+        self._slow_said = False      # u164-q Q2: the slow-draw notice went out (once per session)
 
     def _emit(self, name, payload):
         try:
@@ -345,6 +352,8 @@ class Events:
                 self.settings_line(s)                  # B (review 29): its failure never skips the line's own step
             except Exception:  # noqa: BLE001
                 pass
+            if self.slow_draw_line(s):
+                return
             if self._steps is BRIDGE_STEPS and self._bridge_line(s):
                 return
             for part, hint in texts.AT_THE_MOMENT:      # anywhere in the line: the engine's row carries it inside
@@ -357,6 +366,30 @@ class Events:
                     return
         except Exception:  # noqa: BLE001
             pass
+
+    def slow_draw_line(self, s):
+        """u164-q Q2: True for the session's slow-draw line; the first one while the session runs becomes the
+        'notice' event. Never raises."""
+        try:
+            m = SLOW_DRAW.search(s)
+            r = None if m else SLOW_REFRESH.search(s)
+            if not m and not r:
+                return False
+            with self._slock:
+                if self._closed or self._slow_said:
+                    return True
+                self._slow_said = True
+            if r:
+                self._emit('notice', {'kind': self.kind, 'id': 'slow_refresh', 'n': int(r.group(1)), 'gpu': None,
+                                      'text': s[r.start():].split(': ', 1)[1]})
+                return True
+            gpu = m.group(2).strip()
+            self._emit('notice', {'kind': self.kind, 'id': 'slow_draw', 'n': int(m.group(1)),
+                                  'gpu': None if gpu == SLOW_GPU_UNKNOWN else gpu,
+                                  'text': s[m.start():].split(': ', 1)[1]})
+            return True
+        except Exception:  # noqa: BLE001
+            return False
 
     def close(self):
         """The session's end is about to be shown: from here no status of this session reaches the window."""
