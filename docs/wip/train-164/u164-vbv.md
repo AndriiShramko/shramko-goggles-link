@@ -34,8 +34,17 @@ NVENC `--vbv-ms=250` 39.6/61.0. Same latency, half the pulse. Owner: latency fir
 Python: `C:/dev/ggl-wt/venv313/Scripts/python.exe`. Never run the program/launcher against goggles or USB.
 
 ## Status
-- [ ] V1
-- [ ] V2
+- [x] V1 (one commit with V2: a 250 ms default without the cap is 1.56 MB at 50 Mbit, an unsafe state). `vbv_size()`
+  in `eyepiece_pc.py` is the one sizing rule, called by `_encoder_args` on every encoder start (steps re-size it).
+  Default 250 ms (`VBV_DEFAULT_MS`) for nvenc, qsv, amf, x264, videotoolbox (vaapi has no buffer: CQP). The preset's
+  `vbv_frames` (1/2 pictures) no longer sizes the buffer; pictures only when the user chose them: new
+  `autotune.Plan.vbv_frames_set` (= `bool(o.vbv_frames)` after settings.json merge), read by `plan_encoder_numbers`.
+  Follow-up (gui lane, not done here): the window in Auto still shows the preset's "buffer N pictures"
+  (`gui/stream.py` `plan_settings`, `gui/home.py` 496) while the encoder uses 250 ms.
+- [x] V2 cap = `vbv_cap_bytes()` = `IDR_CAP_BYTES` (eyepiece_pc.py, R22 guard, == `autotune.MAX_IDR_BYTES`) x
+  `VBV_CAP_SHARE` 0.9 = 943718 bytes; applies to default, `--vbv-ms` and pictures. 0.9 not the lead's "~140 ms at 50":
+  that needs 0.83 and cuts 30 Mbit to 233 ms, against test (a) and the measured 250 ms. Now 50 Mbit -> 151 ms,
+  60 -> 126 ms, 120 -> 63 ms. `autotune.limits()` (pictures at 50 fps, no margin) left as is.
 - [ ] V3
 - [ ] V4 tests + NEG
 - [ ] V5 encoder self-test

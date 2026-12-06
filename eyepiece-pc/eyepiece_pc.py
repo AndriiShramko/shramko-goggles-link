@@ -173,6 +173,38 @@ def encoder_words(encoder, preset=''):
     return ''
 
 
+# Lane u164-vbv (lead 34, 06.12), measured by camera on the owner's hybrid laptop (vault b98bec3): an encoder buffer of
+# 250 ms of the bitrate keeps the latency (QSV p50 44.2 -> 44.6 ms, NVENC 45.0 -> 39.6 ms) and halves the keyframe
+# pulse once a second (QSV 16 -> 7 dips a second) against the old 2 pictures. The default of every encoder with a buffer.
+VBV_DEFAULT_MS = 250.0
+# The goggles drop a picture over IDR_CAP_BYTES (1 MiB, R22; autotune.MAX_IDR_BYTES is the same number) and a keyframe
+# may fill the whole buffer, so no buffer is bigger than this share of it: 0.9 keeps the measured 250 ms at 30 Mbit/s
+# (937500 bytes) and leaves ~100 KB for the headers and the encoder's overshoot. 50 Mbit/s -> 151 ms, 60 -> 126 ms.
+VBV_CAP_SHARE = 0.9
+VBV_FLOOR_BITS = 200_000
+
+
+def vbv_cap_bytes():
+    """The largest encoder buffer in bytes: VBV_CAP_SHARE of the goggles' 1 MiB a picture (IDR_CAP_BYTES)."""
+    return int(IDR_CAP_BYTES * VBV_CAP_SHARE)
+
+
+def vbv_size(mbit, fps, vbv_frames=0, vbv_ms=0):
+    """The one rule for the encoder buffer: (bits, source, cut). The tester's `vbv_ms` milliseconds of the bitrate,
+    else `vbv_frames` pictures at `fps` (the user's own choice), else VBV_DEFAULT_MS of the bitrate; then never over
+    vbv_cap_bytes() (cut = True when that cut it) and never under VBV_FLOOR_BITS. Called on every encoder start, so
+    a step to another bitrate sizes it again. source: '--vbv-ms', 'N pictures' or 'default'."""
+    bitrate = int(mbit * 1_000_000)
+    if vbv_ms:
+        want, source = int(bitrate * float(vbv_ms) / 1000), '--vbv-ms'
+    elif vbv_frames:
+        want, source = bitrate * int(vbv_frames) // max(int(fps), 1), '%d pictures' % int(vbv_frames)
+    else:
+        want, source = int(bitrate * VBV_DEFAULT_MS / 1000), 'default'
+    cap = vbv_cap_bytes() * 8
+    return max(min(want, cap), VBV_FLOOR_BITS), source, want > cap
+
+
 def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0, vbv_ms=0):
     """Encoder settings the goggles' hardware decoder accepts.
 
@@ -181,16 +213,14 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
 
     `preset` is the plan's `encoder_preset[encoder]` (request 5): for h264_nvenc 'PRESET [TUNE]'
     ('p1 ull' latency, 'p4' quality; no tune keeps ull), for h264_qsv its words ('low_delay_brc' is
-    always on; another word is the qsv -preset). '' = the defaults below. `vbv_frames` (plan) sizes the
-    VBV buffer as vbv_frames x bitrate / fps; 0 = 2 frames. `vbv_ms` (u164-q Q3c, the tester's `--vbv-ms`)
-    sizes it as vbv_ms milliseconds of the bitrate instead; 0 = the plan's frames. `keyframe_s` may be a
+    always on; another word is the qsv -preset). '' = the defaults below. The VBV buffer is `vbv_size`:
+    `vbv_ms` (u164-q Q3c, the tester's `--vbv-ms`) milliseconds of the bitrate, else `vbv_frames` (pictures the
+    user chose, `plan_encoder_numbers`) x bitrate / fps, else (0, 0) VBV_DEFAULT_MS of the bitrate; never over
+    the goggles' 1 MiB rule (`vbv_cap_bytes`). `keyframe_s` may be a
     float (the tester's `--keyframe-interval=0.5`): the GOP is fps x keyframe_s pictures, rounded, at least 1.
     """
     bitrate = int(mbit * 1_000_000)
-    if vbv_ms:
-        vbv = max(int(bitrate * float(vbv_ms) / 1000), 200_000)
-    else:
-        vbv = max(bitrate * (int(vbv_frames) or 2) // fps, 200_000)
+    vbv = vbv_size(mbit, fps, vbv_frames, vbv_ms)[0]
     period = max(1, int(round(fps * keyframe_s)))
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv)]
     gop = ['-g', str(period), '-force_key_frames', 'expr:not(mod(n,%d))' % period]
@@ -489,8 +519,9 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     qsv_low_power (h264_qsv off the zero-copy path): add `-low_power 1` (VDEnc). None = what probe()
     found for this ffmpeg (QSV_LOW_POWER); the zero-copy path always has it.
 
-    encoder_preset / vbv_frames: the plan's numbers for this encoder (see `_encoder_args`); vbv_ms: the
-    tester's `--vbv-ms` (0 = not given), wins over vbv_frames.
+    encoder_preset / vbv_frames: the plan's numbers for this encoder (see `_encoder_args`; vbv_frames 0 = the
+    default buffer, VBV_DEFAULT_MS of the bitrate); vbv_ms: the tester's `--vbv-ms` (0 = not given), wins over
+    vbv_frames. Every buffer is cut to the goggles' 1 MiB rule (`vbv_size`).
 
     framing='flv' (t2-a stage 5): write FLV instead (one tag = one access unit, read by
     flvdemux.FlvDemuxer), with `-copyts` and each picture stamped with the wall clock right after the
@@ -1102,7 +1133,7 @@ PICTURE_BACK = 'picture back'            # t3-b r2: stats line start: the retry 
 PICTURE_NORMAL, PICTURE_RETRY, PICTURE_RECOVERED = 'normal', 'retry', 'recovered'
 IDR_CAP_BYTES = 1 << 20    # goggles limit: an AU above 1 MiB is never sent (R22)
 KEYFRAME_INTERVAL_RANGE = (0.5, 10.0)   # u164-q Q3c: --keyframe-interval=SECONDS (testers; not given = the plan's)
-VBV_MS_RANGE = (10.0, 1000.0)           # u164-q Q3c: --vbv-ms=MS (testers; not given = the plan's 2 pictures)
+VBV_MS_RANGE = (10.0, 1000.0)           # u164-q Q3c: --vbv-ms=MS (testers; not given = VBV_DEFAULT_MS); vbv_size cuts it
 STEP_DOWN = 0.9            # bitrate factor after an AU over the cap (sender's own step without autotune)
 PING_S = 1.0               # EP_PING period (contract 10): PONGs feed latency.ClockFit
 PLAN_CHECK_S = 1.0         # how often the session asks the plan (contract 8) whether to step down
@@ -1798,11 +1829,14 @@ def apply_plan(args, plan, fps, user_fps=0):
 
 
 def plan_encoder_numbers(plan, encoder):
-    """(`plan.encoder_preset[encoder]` or '', `plan.vbv_frames` or 0) of a plan, (``, 0) without one."""
+    """(`plan.encoder_preset[encoder]` or '', `plan.vbv_frames` or 0) of a plan, (``, 0) without one.
+
+    Lane u164-vbv: the pictures only when the user chose them (`plan.vbv_frames_set`: settings.json, the window's
+    manual buffer); a preset's own number gives 0 = the encoder's default buffer, VBV_DEFAULT_MS of the bitrate."""
     presets = getattr(plan, 'encoder_preset', None)
     preset = presets.get(encoder, '') if isinstance(presets, dict) else ''
     try:
-        vbv = int(getattr(plan, 'vbv_frames', 0) or 0)
+        vbv = int(getattr(plan, 'vbv_frames', 0) or 0) if getattr(plan, 'vbv_frames_set', False) is True else 0
     except (TypeError, ValueError):
         vbv = 0
     return str(preset or ''), max(vbv, 0)
