@@ -46,6 +46,8 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
   Proposed product change (owner to pick): make `self_check` retry-on-wait by page state (hook hits grew since the
   pose was set AND two grabs of the target pose agree) up to ~3 s instead of the fixed 0.2 s; the normal case does
   not slow down because it returns at the first agreeing grab.
+- Checks at 13fb63b (venv313): `tests/test_web360_selftest.py` 9 passed in 273.7 s (log
+  `U:/Temp/goggles-video/web360-selftest/u164/pytest-selftest.log`); hook diagnosis 12 of 12 pass. Full gates: lead.
 - [x] F1b "driver off" = `proof.negative_control`: after the steps and pose 0, nothing is sent; two grabs of both
   bands 0.5 s apart (+3 frames each), the image shift between them in degrees (it proves the measured turns come from
   the driver, not from the page moving by itself). Spread, real deovr.com, headless, 12 runs in a row 2026-12-06
@@ -73,3 +75,7 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
   109 passed. ruff clean.
 
 ## Cost notes
+- u164-fix worker 06.12: most turns went to waiting on headless batches (12 live DeoVR runs ~20 min, 12 diag runs,
+  the 4.5 min browser test file) through 3-minute foreground polls, and to finding the CI cause (log fetch needs
+  `gh api --allow-escape-sequences .../jobs/<id>/logs`; the selftest line was cut there). Cheaper: the plan should
+  carry the CI job id and the full failing line, and long batches should be one background chain started first.
