@@ -4,10 +4,11 @@ Laptop run 3a: DeoVR at 3840p updated only ~15 times a second already on the lap
 quality at the maximum ("DeoVR quality must be the maximum; find other ways to make it play smoothly"), so the
 session measures and logs, it changes nothing on the page:
 
-  VQ1   a page-side probe of the playing <video> over a window of about WINDOW_S: frames shown per second (the
-        video's requestVideoFrameCallback, one call per new frame), the film's own frame interval (the smallest
-        `mediaTime` step seen at least twice), getVideoPlaybackQuality deltas (decoded, dropped), and that playback
-        advanced (not paused, not buffering, no seek). No requestVideoFrameCallback: the decoder counters only.
+  VQ1   a page-side window over the playing <video> of about WINDOW_S, from the decoder counters only
+        (getVideoPlaybackQuality): the film's frame rate (frames per media second), decoded per media second,
+        the dropped share, and that playback advanced (not paused, not buffering, no seek). No
+        requestVideoFrameCallback of ours: a frame callback on the site's off-DOM video can change how Chromium
+        paces it, and a log line must never change playback. Nothing of ours keeps running in the page.
         One page call starts a window, one page call reads it (`START_JS`, `READ_JS`); `parse()` is pure Python.
   VQ1b  the decoder: the CDP Media domain of the page (`MediaFacts.feed` gets Media.* events: kVideoDecoderName,
         kIsPlatformVideoDecoder, kVideoTracks codec, kResolution, kFramerate) and the MIME type the page gave
@@ -28,49 +29,46 @@ EVERY_S = 60.0          # a reading every minute while the video plays
 RETRY_S = 2.0           # an invalid window is tried again this soon
 TRIES = 3               # invalid windows in a row before the one `not measured` line
 MIN_WINDOW_S = 1.0      # a shorter window gives no reading
-MIN_STEP_MS = 1000.0 / 250      # mediaTime steps below this are timestamp jitter, never a film frame
-SAME_STEP = 0.03        # two steps within 3 % are the same interval
 ADVANCE_MIN = 0.7       # playback advanced at least this share of the window (else buffering)
-SMOOTH_SHOWN = 0.9      # smooth: shown >= 0.9 x film fps ...
+SMOOTH_DECODED = 0.9    # smooth: decoded >= 0.9 x film fps ...
 SMOOTH_DROPPED = 0.05   # ... and at most 5 % of the decoded frames dropped
 MAX_PLAYERS = 32        # Media domain players remembered (old documents' players drop out first)
 
 # Starts one window on the playing video (the largest playing one: DeoVR's video is not in the DOM, the session's
-# page script collects every played media element in window.__gglVids). Returns {w, h, rv} or null (no video).
-START_JS = r"""(()=>{const o=window.__gglVq;if(o)o.off=1;window.__gglVq=null;
+# page script collects every played media element in window.__gglVids). Returns {w, h} or null (no video). Nothing
+# of ours keeps running in the page: it only remembers the starting counters (no requestVideoFrameCallback: a frame
+# callback on the site's own video can change how Chromium paces it, a log line must never change playback).
+START_JS = r"""(()=>{window.__gglVq=null;
 const vs=[...new Set([...document.querySelectorAll('video'),...(window.__gglVids||[])])].filter(v=>v.videoWidth>0)
  .sort((a,b)=>(a.paused-b.paused)||(b.videoWidth*b.videoHeight-a.videoWidth*a.videoHeight));
 const v=vs[0];if(!v)return null;const q=v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():null;
-const P={v,off:0,n:0,m:null,ta:0,tb:0,st:[],t0:performance.now(),c0:v.currentTime,
- q0:q?[q.totalVideoFrames,q.droppedVideoFrames]:null,rv:typeof v.requestVideoFrameCallback==='function'};
-window.__gglVq=P;
-if(P.rv){const f=(now,md)=>{if(P.off)return;const mt=md.mediaTime;
- if(mt!==P.m){if(P.m!==null&&P.st.length<2000)P.st.push(Math.round((mt-P.m)*1e5)/100);
-  if(!P.n)P.ta=now;P.tb=now;P.n++;P.m=mt}
- v.requestVideoFrameCallback(f)};v.requestVideoFrameCallback(f)}
-return {w:v.videoWidth,h:v.videoHeight,rv:P.rv}})()"""
+window.__gglVq={v,t0:performance.now(),c0:v.currentTime,q0:q?[q.totalVideoFrames,q.droppedVideoFrames]:null};
+return {w:v.videoWidth,h:v.videoHeight}})()"""
 
-# Reads and ends the window (null: no window on this page, e.g. a new document). Steps `st` in ms; no address leaves
-# the page, only 'blob' (MediaSource) or the file extension.
-READ_JS = r"""(()=>{const P=window.__gglVq;if(!P)return null;P.off=1;window.__gglVq=null;const v=P.v;
+# Ends the window without a reading (disengage): the page forgets the video.
+STOP_JS = "window.__gglVq=null"
+
+# Reads and ends the window (null: no window on this page, e.g. a new document). No address leaves the page, only
+# 'blob' (MediaSource) or the file extension.
+READ_JS = r"""(()=>{const P=window.__gglVq;if(!P)return null;window.__gglVq=null;const v=P.v;
 const q=v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():null;
 const M=(window.__gglMime||[]).filter(s=>/^video\//i.test(s)),s=String(v.currentSrc||'');
 return {dt:(performance.now()-P.t0)/1000,c0:P.c0,c1:v.currentTime,q0:P.q0,
- q1:q?[q.totalVideoFrames,q.droppedVideoFrames]:null,rv:P.rv,n:P.n,span:(P.tb-P.ta)/1000,st:P.st,
+ q1:q?[q.totalVideoFrames,q.droppedVideoFrames]:null,
  paused:v.paused,ended:v.ended,seeking:v.seeking,ready:v.readyState,rate:v.playbackRate,
  w:v.videoWidth,h:v.videoHeight,mime:M.length?M[M.length-1]:'',
  src:s.startsWith('blob:')?'blob':((/\.(\w{2,5})(?:[?#]|$)/.exec(s)||['',''])[1]).toLowerCase()}})()"""
 
 # Part of the session's page script (runs before the site's own): the MIME types the page gives MediaSource, the
 # last 8 (YouTube and DeoVR's adaptive streams; a plain file has its extension instead). No '%' (format string).
-MIME_JS = (r"""const AS=window.MediaSource&&MediaSource.prototype.addSourceBuffer;"""
+# Its own try: whatever happens here never reaches the player or the rest of the page script.
+MIME_JS = (r"""try{const AS=window.MediaSource&&MediaSource.prototype.addSourceBuffer;"""
            r"""if(AS)MediaSource.prototype.addSourceBuffer=function(t){try{const M=window.__gglMime||"""
            r"""(window.__gglMime=[]);M.push(String(t).slice(0,120));if(M.length>8)M.shift()}catch(_){}"""
-           r"""return AS.apply(this,arguments)};""")
+           r"""return AS.apply(this,arguments)}}catch(_){}""" + "\n")
 
-LINE = 'web360 video: %s film %s/s shown %s/s dropped %s decoder %s hw=%s codec %s%s'
+LINE = 'web360 video: %s film %s/s decoded %s/s dropped %s decoder %s hw=%s codec %s'
 NOT_LINE = 'web360 video: %s not measured (%s); decoder %s hw=%s codec %s'
-COUNTERS_ONLY = ' (no frame callbacks: decoder counters)'
 HW = {True: 'yes', False: 'no', None: '?'}
 CODECS = (('avc1', 'h264'), ('avc3', 'h264'), ('vp09', 'vp9'), ('vp9', 'vp9'), ('vp8', 'vp8'), ('av01', 'av1'),
           ('hev1', 'hevc'), ('hvc1', 'hevc'))
@@ -88,16 +86,6 @@ def _pair(v):
     return None
 
 
-def film_interval_ms(steps):
-    """The film's frame interval in ms: the smallest step (at least MIN_STEP_MS) that occurs at least twice (within
-    SAME_STEP). None: no such step (too few frames, or every step different)."""
-    xs = sorted(s for s in (_num(x) for x in steps or ()) if s is not None and s >= MIN_STEP_MS)
-    for a, b in zip(xs, xs[1:]):
-        if b <= a * (1.0 + SAME_STEP):
-            return a
-    return None
-
-
 def codec_from_mime(mime):
     """'video/mp4; codecs="avc1.640033"' -> 'h264'; '' when the MIME names no known codec."""
     m = re.search(r'codecs\s*=\s*"?([\w]+)', str(mime or ''), re.I)
@@ -106,10 +94,11 @@ def codec_from_mime(mime):
 
 
 def parse(r):
-    """One window as the page gave it (READ_JS) -> {ok, why, w, h, film, shown, dropped, decoded, rvfc, smooth,
-    mime}. ok False with `why` when playback did not run through the window or nothing was counted."""
-    out = {'ok': False, 'why': None, 'w': 0, 'h': 0, 'film': None, 'shown': None, 'dropped': None, 'decoded': None,
-           'rvfc': False, 'smooth': None, 'mime': ''}
+    """One window as the page gave it (READ_JS) -> {ok, why, w, h, film, decoded, dropped, smooth, mime}. ok False
+    with `why` when playback did not run through the window or nothing was counted. Decoder counters only: film
+    fps = frames per media second, decoded = (frames - dropped) per media second."""
+    out = {'ok': False, 'why': None, 'w': 0, 'h': 0, 'film': None, 'decoded': None, 'dropped': None,
+           'smooth': None, 'mime': ''}
     if not isinstance(r, dict):
         out['why'] = 'no video'
         return out
@@ -124,6 +113,8 @@ def parse(r):
         why = 'window too short'
     if why is None and q0 and q1 and (q1[0] < q0[0] or q1[1] < q0[1]):
         why = 'video reloaded'      # the counters start again: a new source in the same element
+    if why is None and q0 and q1 and q1[1] - q0[1] > q1[0] - q0[0]:
+        why = 'counters reset'      # more dropped than total: never a negative number
     if why is None:
         media, expect = c1 - c0, dt * rate
         if media < 0 or media > expect * 1.5 + 0.5:
@@ -134,36 +125,21 @@ def parse(r):
         out['why'] = why
         return out
     media = c1 - c0
-    film = []
-    n, span = int(_num(r.get('n')) or 0), _num(r.get('span')) or 0.0
-    if r.get('rv') and n >= 2 and span >= MIN_WINDOW_S:
-        out['rvfc'] = True
-        out['shown'] = (n - 1) / span
-        iv = film_interval_ms(r.get('st'))
-        if iv:
-            film.append(1000.0 / iv)
-    if q0 and q1:
+    if q0 and q1 and media > 0.5 and q1[0] - q0[0] > 0:
         total, dropped = q1[0] - q0[0], q1[1] - q0[1]
-        if total > 0:
-            out['dropped'] = min(1.0, dropped / total)
-            out['decoded'] = (total - dropped) / dt
-            if media > 0.5:
-                film.append(total / media)      # every film frame passes the decoder (decoded or dropped)
-            if out['shown'] is None:
-                out['shown'] = out['decoded']
-    out['film'] = max(film) if film else None
-    if out['shown'] is None:
+        out['film'] = total / media         # every film frame passes the decoder (decoded or dropped)
+        out['dropped'] = dropped / total
+        out['decoded'] = (total - dropped) / media
+    if out['decoded'] is None:
         out['why'] = 'no frame counters'
         return out
     out['ok'] = True
-    if out['film']:
-        out['smooth'] = (out['shown'] >= SMOOTH_SHOWN * out['film']
-                         and (out['dropped'] is None or out['dropped'] <= SMOOTH_DROPPED))
+    out['smooth'] = out['decoded'] >= SMOOTH_DECODED * out['film'] and out['dropped'] <= SMOOTH_DROPPED
     return out
 
 
 def _n(v):
-    return '%d' % round(v) if v else '?'
+    return '%d' % round(v) if v is not None else '?'
 
 
 def line(rd, facts=None, label=''):
@@ -176,14 +152,16 @@ def line(rd, facts=None, label=''):
     if not rd.get('ok'):
         return NOT_LINE % (lab, rd.get('why') or '?', dec, hw, codec)
     d = rd.get('dropped')
-    return LINE % (lab, _n(rd.get('film') or f.get('fps')), _n(rd.get('shown')),
-                   '?' if d is None else '%d %%' % round(d * 100), dec, hw, codec, '' if rd.get('rvfc') else COUNTERS_ONLY)
+    film = rd.get('film') if rd.get('film') is not None else f.get('fps')
+    return LINE % (lab, _n(film), _n(rd.get('decoded')), '?' if d is None else '%d %%' % round(d * 100), dec, hw,
+                   codec)
 
 
 # ---- VQ1b: the decoder from the CDP Media domain ----
 
 def _val(v):
-    """Media property values come JSON-encoded ('"D3D11VideoDecoder"', 'true', '{"width":..}'); else as they are."""
+    """Chromium sends string properties raw (`D3D11VideoDecoder`, `7680x3840`) and the rest as JSON text (`true`,
+    `59.94`, `[{"codec":"h264"}]`); older builds quoted strings too. JSON when it parses, else as it is."""
     if isinstance(v, str):
         try:
             return json.loads(v)

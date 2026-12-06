@@ -835,6 +835,11 @@ class Web360Session:
 
     def _disengage(self):
         a, self.adapter = self.adapter, None
+        if self._vq is not None and self.cdp is not None:
+            try:
+                self.cdp.send_nowait('Runtime.evaluate', {'expression': videoq.STOP_JS})   # the page forgets the video
+            except Exception:  # noqa: BLE001 - a dead page has nothing to forget
+                pass
         self._vq = None
         self.state = 'search'           # the pump stops before the adapter closes
         if a:
@@ -857,7 +862,16 @@ class Web360Session:
         except cdp_ws.CDPError:
             vq.failed(now)
             return
-        ln = vq.started(now, r) if step == 'start' else vq.read(now, r, self.media, self.quality)
+        except Exception as e:  # noqa: BLE001 - measuring never stops the 360 session
+            self._vq = None
+            self.say('web360 video: not measured (%s)' % str(e)[:80])
+            return
+        try:
+            ln = vq.started(now, r) if step == 'start' else vq.read(now, r, self.media, self.quality)
+        except Exception as e:  # noqa: BLE001 - a reading we cannot parse stops measuring this video, nothing else
+            self._vq = None
+            self.say('web360 video: not measured (%s)' % str(e)[:80])
+            return
         if ln:
             self.say(ln)
 
