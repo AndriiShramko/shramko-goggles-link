@@ -163,6 +163,7 @@ class PayloadParsersTest(unittest.TestCase):
             ep.parse_frame(payload[:-1])
 
     def test_parse_info_and_short_payload(self):
+        # the last u16 was reserved (0 from bridges that predate the features): now the feature bits
         payload = struct.pack('<IHHBBH', 1, 1920, 1080, 2, 1, 0)
         self.assertEqual(
             ep.parse_info(payload),
@@ -172,8 +173,11 @@ class PayloadParsersTest(unittest.TestCase):
                 'fb_h': 1080,
                 'decoder': 2,
                 'headtrack': 1,
+                'features': 0,
             },
         )
+        payload = struct.pack('<IHHBBH', 1, 1920, 1080, 2, 1, ep.EP_FEAT_LATCH | ep.EP_FEAT_WINDOW)
+        self.assertEqual(ep.parse_info(payload)['features'], 0x9)
         with self.assertRaises(struct.error):
             ep.parse_info(payload[:-1])
 
