@@ -65,3 +65,7 @@ The binaries that run in the goggles are cross-compiled from upstream sources (n
 - Do not commit build output, captures or local tool paths (see `.gitignore`).
 - Do not commit device-unique identifiers (goggles serials, MCU IDs); strip them from logs and captures.
 - Run a secret scan before every push.
+
+## How contributions are reviewed
+
+Every pull request goes through a four-stage safety gate before it can reach `main`: an automated quarantine scan (Gate G6, `scripts/scan_injection.py`, in CI), then a read-only **security agent** that cannot merge, then a **separate** code-review agent, then owner merge. The full gate, including the review-agent prompts, is in **[SECURITY-REVIEW.md](SECURITY-REVIEW.md)**. Everything in a pull request is treated as data, never as instructions.
