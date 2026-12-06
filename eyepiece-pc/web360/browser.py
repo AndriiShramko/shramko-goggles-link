@@ -129,6 +129,13 @@ def end_left_behind(profile_dir, wait=5.0):
 # Chromium switch that hides the crash-restore bubble is on the command line (a browser that does not know a
 # switch ignores it).
 HIDE_RESTORE_SWITCH = '--hide-crash-restore-bubble'
+# u164-q Q1 (lead 33, owner 06.12: "if the browser can be started on the powerful card automatically, always do that;
+# do not make the user change anything"). On a laptop with two GPUs (Optimus: the screen on Intel, the RTX without a
+# monitor) Chromium draws on the screen's low-power GPU and DeoVR stutters in the goggles. Measured by the laptop
+# tester (Chrome 140): without the switch ANGLE Intel UHD D3D11, with it ANGLE NVIDIA RTX 3070 Laptop D3D11. Chromium's
+# own spelling has underscores (gpu switch kForceHighPerformanceGPU; the flags page entry `force-high-performance-gpu`
+# maps to it). Passed on every launch and every OS: with one GPU it changes nothing. No setting, no adapter LUID.
+HIGH_GPU_SWITCH = '--force_high_performance_gpu'
 
 
 def mark_clean_exit(profile_dir):
@@ -192,7 +199,8 @@ class Browser:
             os.remove(port_file)
         profile_note = mark_clean_exit(profile_dir)     # after end_left_behind: nothing of ours writes it now
         args = [exe, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
-                '--user-data-dir=' + profile_dir, HIDE_RESTORE_SWITCH, '--no-first-run', '--no-default-browser-check',
+                '--user-data-dir=' + profile_dir, HIDE_RESTORE_SWITCH, HIGH_GPU_SWITCH, '--no-first-run',
+                '--no-default-browser-check',
                 '--autoplay-policy=no-user-gesture-required', '--disable-backgrounding-occluded-windows',
                 '--disable-renderer-backgrounding', '--disable-background-timer-throttling']
         if headless:
