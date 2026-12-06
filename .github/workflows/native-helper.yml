@@ -1,7 +1,8 @@
 # Build the optional native Windows capture helper (windows-native/, TN000's PR #160) on GitHub's windows-2022
 # runner, which has Visual Studio 2022 with the C++ tools. Lead 31 (06.12): the lead's PC has no MSVC toolset and its
-# install needs an administrator prompt; the program never runs a helper it did not build from reviewed source, so
-# this job is that build. Two artifacts, each with its SHA-256: Media Foundation only, and NVENC + Media Foundation
+# install needs an administrator prompt. Our rule: the helper we test and ship is built by us from reviewed source,
+# never taken from a PR or a person; this job is that build. (The program itself does not check the helper's hash:
+# `native_sender.helper_path()` uses the first sgl-capture-win.exe it finds; pinning it is a task for the release.) Two artifacts, each with its SHA-256: Media Foundation only, and NVENC + Media Foundation
 # (nvEncodeAPI.h from FFmpeg's nv-codec-headers n12.1.14.0, MIT, checked out at its tag's commit).
 # Nothing is published or released here; the lead downloads the artifact by run id and checks the SHA-256.
 name: native-helper
