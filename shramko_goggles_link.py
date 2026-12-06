@@ -171,10 +171,16 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--experimental-bridge',         # t4-a: Goggles 2 / Integra path (orchestrator/bridge_goggles2.py), off by default
          '--list-monitors', '--tune-full', '--tuning-json',   # T2 contract 9: passed on to the sender as they are
          '--match-display',               # train 1.6.2 (u162-res): the captured monitor runs 1920x1080 while streaming
+         '--no-match-display',            # 1.6.4 (u164-res): keep the monitor mode (the switch is on by default)
          '--gui', '--cli'}                # train GUI: no options or --gui = the window (Windows), --cli = the console
 GUI_FLAG, CLI_FLAG = '--gui', '--cli'
 BUTTONS_FLAG = '--goggles-buttons'
-MATCH_DISPLAY_FLAG = '--match-display'   # = eyepiece_pc's flag; off by default; with --web360 the 360 rules win
+MATCH_DISPLAY_FLAG = '--match-display'   # = eyepiece_pc's flag; with --web360 the 360 rules win
+NO_MATCH_DISPLAY_FLAG = '--no-match-display'
+# 1.6.4 (u164-res, owner 06.12: minimal latency): without either flag a stream gets this, so the sender switches a
+# monitor larger than 1920x1080 or not 16:9 (the Quality screen's condition) and a monitor already at 1920x1080 gets
+# the bare flag's no-resize chain (R5); not with --web360 or --play360
+MATCH_DISPLAY_AUTO = '--match-display=auto'
 BRIDGE_FLAG = '--experimental-bridge'    # = device_profiles.BRIDGE_FLAG
 TUNING_FLAGS = ('--list-monitors', '--tune-full', '--tuning-json')
 REPORT_FLAGS = ('--list-monitors', '--tuning-json')     # answer and exit: no goggles, no guard, no admin, no adb
@@ -340,9 +346,14 @@ def stream_options(argv):
                 raise SystemExit(f'{name} is given twice: nothing was started')
             seen.add(name)
             out.append(a)
-        elif a in TUNING_FLAGS or a == MATCH_DISPLAY_FLAG:
+        elif a in TUNING_FLAGS or a in (MATCH_DISPLAY_FLAG, NO_MATCH_DISPLAY_FLAG):
             out.append(a)
         k += 1
+    if MATCH_DISPLAY_FLAG in out and NO_MATCH_DISPLAY_FLAG in out:
+        raise SystemExit(f'{MATCH_DISPLAY_FLAG} and {NO_MATCH_DISPLAY_FLAG} cannot be combined: nothing was started')
+    if (MATCH_DISPLAY_FLAG not in out and NO_MATCH_DISPLAY_FLAG not in out
+            and not any(o.startswith((WEB360_FLAGS[0], '--play360')) for o in out)):
+        out.append(MATCH_DISPLAY_AUTO)      # u164-res: on by default (the sender applies the condition)
     # web360 (chat 21): the 360 site's options reach the sender only together with --web360
     alone = [n for n in (o.partition('=')[0] for o in out) if n in WEB360_FLAGS[1:]]
     if alone and WEB360_FLAGS[0] not in seen:
@@ -534,8 +545,11 @@ def usage():
             '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
             '  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
             '                            more is faster on a weak PC but may break the picture\n'
-            '  --match-display           the streamed monitor runs 1920x1080 while streaming (the goggles size),\n'
-            '                            your mode comes back at the end; off by default\n'
+            '  --no-match-display        keep the monitor mode while streaming; without it a monitor larger\n'
+            '                            than 1920x1080 or not 16:9 runs 1920x1080 (the goggles size) while\n'
+            '                            streaming and your mode comes back at the end, and a monitor already\n'
+            '                            at 1920x1080 sends its picture without resizing (Goggles 3, since 1.6.4)\n'
+            '  --match-display           the streamed monitor runs 1920x1080 while streaming, whatever its size\n'
             '  --no-update-check         do not look for a newer version on GitHub\n'
             '  --goggles-buttons         experimental: during the picture the receiver on the goggles\n'
             '                            takes their buttons, Back on the goggles stops the picture\n'

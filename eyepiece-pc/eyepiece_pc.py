@@ -2699,6 +2699,16 @@ def display_startup(log=print):
         log('Display mode check skipped (%s).' % e)
 
 
+MATCH_AUTO = 'auto'     # 1.6.4 (u164-res): `--match-display=auto`, the launcher's default for a Goggles 3 stream
+
+
+def _match_display_value(value):
+    """argparse type of `--match-display=VALUE`: only 'auto' (the bare flag is the 1.6.2 switch, True)."""
+    if value == MATCH_AUTO:
+        return MATCH_AUTO
+    raise argparse.ArgumentTypeError("only 'auto' (or the flag alone)")
+
+
 def _web360_predict_ms(value):
     """argparse type of --web360-predict-ms (stage L3): 'auto' or 0..80."""
     from web360.predict import parse_ms
@@ -2732,12 +2742,30 @@ def web360_display_switch(args, log=print):
 def match_display_switch(args, log=print):
     """Train 1.6.2 `--match-display` (not with --web360: the 360 rules win): the captured monitor goes to 1920x1080
     for the session through the 360 mode's DisplayHold. True = switched now (the caller reads the monitor list
-    again). `args.match_display_ok` = the monitor is at 1920x1080 for this run (switched, or already there)."""
-    if not getattr(args, 'match_display', False) or getattr(args, 'web360', None):
+    again). `args.match_display_ok` = the monitor is at 1920x1080 for this run (switched, or already there).
+    1.6.4 (u164-res): `match_display` 'auto' (the launcher's default) switches only a monitor larger than
+    1920x1080 or not 16:9 (the Quality screen's condition) and never for the 360 player (it does not capture the
+    monitor). R5 (lead 32, owner: minimal latency): a monitor already at 1920x1080 gets exactly what the bare flag
+    gives it (no switch, `match_display_ok`, so the no-resize chain of `native_chain_on`); a smaller 16:9 or an
+    unread monitor: exactly a run without the flag (no hold, the old chain)."""
+    mode = getattr(args, 'match_display', False)
+    if (mode is not True and mode != MATCH_AUTO) or getattr(args, 'web360', None):
+        return False
+    if mode == MATCH_AUTO and getattr(args, 'play360', None):
         return False
     hold = getattr(args, 'web360_display_hold', None)
     if hold is not None:
-        args.match_display_ok = bool(hold.active)       # a reconnect of the launcher: held already
+        # a reconnect of the launcher (goggles lost, dead-man round): held already, or (review 32 B1) the monitor
+        # was already at 1920x1080 ('same': the hold never became active) and still reads 1920x1080 now
+        ok = bool(hold.active)
+        if not ok:
+            try:
+                from web360.display import TARGET
+                cur = hold.backend.current(hold.name)
+                ok = cur is not None and (cur.width, cur.height) == TARGET
+            except Exception:  # noqa: BLE001 - unread now: the old chain, as a run without the flag
+                ok = False
+        args.match_display_ok = ok
         return False
     args.match_display_ok = False
     name = getattr(getattr(args, 'display', None), 'name', '')
@@ -2748,7 +2776,14 @@ def match_display_switch(args, log=print):
         backend = _display_backend()
         if backend is None:
             return False
-        from web360.display import DisplayHold, TARGET
+        from web360.display import TARGET, DisplayHold, match_wanted, text
+        if mode == MATCH_AUTO:
+            cur = backend.current(name)
+            at_target = cur is not None and (cur.width, cur.height) == TARGET     # R5: as the bare flag
+            if not at_target and not match_wanted(cur):
+                log('display: the monitor %s runs %s (smaller than 1920x1080, 16:9); the mode stays.'
+                    % (name, text(cur) if cur else 'an unknown mode'))
+                return False
         hold = DisplayHold(name, backend, say=log, path=DISPLAY_STATE_PATH,
                            kernel32=getattr(args, 'display_kernel32', None))
         args.web360_display_hold = hold
@@ -3130,10 +3165,15 @@ def parse_args(argv=None):
     p.add_argument('--web360-predict-ms', type=_web360_predict_ms, default=None, dest='web360_predict_ms',
                    metavar='auto|MS', help='360 site: send the head pose this far ahead of the delay, auto (default) '
                    '= the measured delay, 0 = the raw pose, at most 80; P in the browser switches it off and on')
-    p.add_argument('--match-display', action='store_true', dest='match_display',
+    p.add_argument('--match-display', nargs='?', const=True, default=False, type=_match_display_value,
+                   dest='match_display', metavar='auto',
                    help='the streamed monitor runs 1920x1080 (the goggles size) at its best refresh of 60 Hz or '
                         'more while streaming, so the PC does not shrink the picture; your mode comes back at the '
-                        'end (off by default; with --web360 the 360 rules apply)')
+                        'end; =auto switches only a monitor larger than 1920x1080 or not 16:9 and treats a '
+                        'monitor already at 1920x1080 as the flag alone does (the launcher\'s default for '
+                        'Goggles 3 since 1.6.4; off when the sender runs alone; with --web360 the 360 rules apply)')
+    p.add_argument('--no-match-display', action='store_false', dest='match_display',
+                   help='keep the monitor mode while streaming')
     p.add_argument('--ffmpeg')
     p.add_argument('--quiet', action='store_true')
     p.add_argument('--log-frames', action='store_true',

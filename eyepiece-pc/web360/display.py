@@ -112,6 +112,15 @@ def _devmode_class():
     return DEVMODEW
 
 
+def match_wanted(cur):
+    """1.6.4 default (`--match-display=auto`, lane u164-res): the Quality screen's condition for the 1920x1080
+    switch (gui/home.screen_fit): the monitor is larger than 1920x1080 or not 16:9. None (unread) = no."""
+    if cur is None:
+        return False
+    w, h = TARGET
+    return cur.width > w or cur.height > h or cur.width * h != cur.height * w
+
+
 def choose_match(cur, modes):
     """`--match-display` (train 1.6.2): (pick, why). pick = the 1920x1080 mode of the highest refresh >= 60 Hz the
     monitor offers, or None; why = 'same' (already 1920x1080, nothing to do), 'none' (no such mode), '' (switch)."""
@@ -389,7 +398,8 @@ class DisplayHold:
         if match:
             self.say('display: the monitor %s goes from %s to %s while streaming (the PC then does not shrink the '
                      'picture); your mode comes back when the stream ends; to get it back at once, close the '
-                     'program. To keep your mode, leave out --match-display.' % (self.name, text(cur), text(pick)))
+                     'program. To keep your mode: turn off "Switch to 1920x1080 while streaming" on the Quality '
+                     'screen, or start with --no-match-display.' % (self.name, text(cur), text(pick)))
         else:
             self.say('web360: the monitor %s goes from %s to %s for the 360 session (a smoother, quicker picture); '
                      'your mode comes back when the session ends; to get it back at once, close the program. To '
