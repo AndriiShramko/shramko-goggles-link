@@ -16,9 +16,9 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from unittest import mock
 
 import pytest
+from settings_guard import real_settings_untouched, real_settings_watch, temp_settings  # noqa: F401  (1.6.3 F5)
 
 from gui import home
 
@@ -34,7 +34,7 @@ def shell():
         pytest.skip('Edge not on this PC')
     from test_autotune_choice import _analysis
     tmp = Path(tempfile.mkdtemp(prefix='ggl-quality-'))
-    with mock.patch.dict(os.environ, {'APPDATA': str(tmp / 'appdata')}):   # the autotune's settings.json: none
+    with temp_settings(tmp / 'appdata'):           # the autotune's settings.json: none, in tmp on every OS (F5)
         plan = dict(home.receiver_plan((), analysis=_analysis('desktop')), path='receiver', problem='',
                     bridge=home.bridge_plan(), named=None)
         # B2: the manual block as home.quality_plan gives it (values and 'on' come from the fake's file)

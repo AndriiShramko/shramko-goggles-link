@@ -30,6 +30,7 @@ for p in (ROOT / 'orchestrator', ROOT / 'eyepiece-pc'):
 
 import goggles_usb  # noqa: E402
 import deploy_goggles3 as deploy  # noqa: E402
+import tinkerglass_guard  # noqa: E402
 
 
 def say(msg):
@@ -55,6 +56,8 @@ def wait_for_goggles(timeout_s=120):
 
 def reach_service_mode(adb):
     g = wait_for_goggles()
+    if tinkerglass_guard.present(g, log=say):   # read-only; before any adb query or DUML packet (tinkerglass_guard.py)
+        raise SystemExit(tinkerglass_guard.GUARD_TEXT)
     say('Goggles found (%s).' % (g.driver or 'libusb-1.0'))
     if g.adb_mode or adb.online():
         say('Already in service mode.')
