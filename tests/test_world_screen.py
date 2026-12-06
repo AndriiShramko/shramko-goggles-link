@@ -5,6 +5,7 @@ import io
 import math
 import shutil
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -159,6 +160,7 @@ def test_source_feeds_an_encoder_ffmpeg():
 
 
 @need_ffmpeg
+@pytest.mark.skipif(sys.platform == 'win32', reason='--world is refused on Windows')
 @pytest.mark.parametrize('extra', [[], ['--framing', 'flv', '--x264-threads', '6']], ids=['annexb', 'flv-sliced'])
 def test_loopback_stream_with_world(tmp_path, monkeypatch, extra):
     """The real sender with --world into selftest's fake receiver: frames arrive and decode as 1080p. The
