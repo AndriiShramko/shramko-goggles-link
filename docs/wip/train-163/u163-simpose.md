@@ -1,0 +1,41 @@
+# Lane u163-simpose: head pose into the ShramkoGSFPV simulator (Goggles 3)
+
+Worktree `C:/dev/ggl-wt/u163-simpose`, branch `u163-simpose` from `train-163`. Plan and the contract:
+`docs/wip/train-163/00-plan.md` (read it first; the event contract is fixed — do not change it).
+
+## Where things are (verify by reading, slices only)
+- Simulator tab: `gui/sim.py` `SimApi.open(kind)` opens a whitelisted ShramkoGSFPV URL with `webbrowser.open`
+  (UTM from `gui/links.py`); screen `gui/ui/screens/sim.html`.
+- 360 tab: `gui/goggles.py` (`web360_options`, `web360_live_pose`) and `gui/stream.py` route "open a site while
+  streaming" on Goggles 3 into the head-tracking session; launcher routing in `shramko_goggles_link.py` (the web360
+  refusal/routing, `--web360=<address>`); browser session `eyepiece-pc/web360/session.py` `Web360Session`; per-site
+  adapters `eyepiece-pc/web360/sites.py` (DeoVR has a hook and a `deviceorientation` fallback; YouTube; a generic
+  address).
+
+## Task
+- Stage A: adapter for host `gsfpv.flyreelstudio.eu` in `sites.py`: on every pose the session already computes,
+  dispatch the contract event in the page (degrees, the contract's signs; zero at session start; R re-zeros through
+  the session's existing recenter). No DeoVR or YouTube logic for this host. Prediction (`--web360-predict-ms`)
+  applies as for other sites. The address must be the whitelisted simulator URL (same whitelist as `gui/sim.py`);
+  nothing else gets this adapter. Tests: the JS the adapter evaluates (event name, field names, signs for a known
+  yaw/pitch/roll), zero and recenter, the adapter chosen only for that host.
+- Stage B: the Simulator tab. Goggles 3 streaming or startable: open the simulator in the head-tracking session the
+  same way the 360 tab opens a site (reuse its routing; same refusals, monitor switch rules and restores). Integra /
+  Goggles 2 / no goggles: open in the person's browser as today and show one line (en, ru, uk, pl; tr falls back):
+  "Head turning in the simulator needs DJI Goggles 3. The simulator has its own Goggles gyro switch." Tests: the
+  routing per model (fakes, no real browser start), the line, the plain open unchanged.
+- Negative control per stage (`neg_control.py` against `train-163`); `ruff check .`
+  (`C:/dev/ggl-wt/venv/Scripts/python.exe -m ruff`); the doc-reading tests if you touch docs. Never run
+  `scripts/gates.py`, `scripts/simulate_waiting.py`, the launcher with any key, adb, a real browser session or a real
+  display-mode change: the live check is the lead's G8.
+
+## Live (lead, G8)
+Goggles 3 on the cable, the simulator with its gyro toggle on (after the simulator session deploys it): the
+Simulator tab -> the simulator in the goggles -> head left/right/up turns the FPV view (the simulator's debug line
+shows the received pose) -> toggle off -> no turning -> Stop / window close -> goggles stock, monitor mode back.
+
+## Status
+- [ ] A adapter + tests + NEG
+- [ ] B Simulator tab routing + line + tests + NEG
+
+## Cost notes
