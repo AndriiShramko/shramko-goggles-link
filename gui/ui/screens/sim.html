@@ -100,6 +100,7 @@
                 // needs DJI Goggles 3); a Goggles 3 went to the head-tracking session (no line)
                 if (r && r.ok === false) say(msg, (r.error && r.error.text) || ggl.t('sim.could_not_open_the_browser'), true);
                 else if (r && r.note) say(msg, r.note, false, IC.info);
+                else if (r && r.ok && r.hint) say(msg, r.hint, false, IC.info);   // u164 F4: own browser, first time
               },
               e => say(msg, ggl.t('sim.could_not_open_the_browser_error', {error: e && e.message || e}), true));
     }

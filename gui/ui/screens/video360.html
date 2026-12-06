@@ -176,6 +176,7 @@
                    {progress: $(prog), text: text, keep: true})
       .then(r => {
         if (r && r.ok && r.note) { say(msg, r.note, false); return; }   // S1: no head tracking: the calm note
+        if (r && r.ok && r.hint) { say(msg, r.hint, false); return; }   // u164 F4: the program's own browser, first time
         if (r && !r.ok && r.error && r.error.code === 'bridge') { say(msg, r.error.text, false); ggl.go(r.screen || 'goggles'); return; }
         if (r && !r.ok) say(msg, (r.error && r.error.text) || ggl.t('video360.nothing_was_started'), true);
       },

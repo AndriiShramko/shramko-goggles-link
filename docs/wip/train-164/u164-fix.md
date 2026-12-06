@@ -126,6 +126,26 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
   TIME_WAIT/CLOSE_WAIT row of the previous session on the same power cycle while the new bridge did not start) now
   stops and restores at once instead of forwarding to nothing. For G8: from power-on, and a second start without a
   power cycle within 60 s of the first stop (TIME_WAIT lives 60 s): both must log "bridge listening on 42420".
+- [x] F4 own browser profile. (a) Proof from the code: nothing of the program deletes
+  `%LOCALAPPDATA%/ShramkoGogglesLink/web360-profile` or its cookies. `Browser.launch` removes only
+  `DevToolsActivePort` (and off Windows the `Singleton*` locks after ending a left-behind instance);
+  `mark_clean_exit` rewrites two keys of `Default/Preferences`; `close` = CDP `Browser.close` (clean quit), kill only
+  of what is left after 8 s; `end_now` (dead-man) and `end_left_behind` kill processes, delete nothing. The only
+  `rmtree` in product+scripts is the selftest's own temp profile (`scripts/web360_selftest.py:329`). GUI
+  "uninstall" = `--uninstall` on the goggles; the installer is a PyInstaller onefile (no data-folder step); the
+  folder is outside the program folder, so updates do not touch it. Nothing wiped logins: no product fix needed.
+  Limit (not changed): a forced end (dead-man, console closed) loses cookies Chromium had not written yet; session
+  cookies (no expiry) never outlive a browser start in any profile. (b) `browser.default_profile_dir()` (= the
+  session's default, test-checked) and `browser.profile_used()` (= `Default/Preferences` exists);
+  `gui/goggles.py` `_route_360` adds `hint` = `OWN_BROWSER_TEXT` (key `py.web360.own_browser`, en/ru/uk/pl/tr,
+  `shell.html` synced) to an ok web360 start (360 tab and Simulator) while the profile never ran; the 360 and Simulator
+  screens show it under the start. For the lead: `session.py:247` could use `wb.default_profile_dir()` (u164-pose
+  owns it; equal today). (c) `tests/test_web360_profile_kept.py` 6 passed: a real headless Chrome on a temp profile
+  keeps a login cookie through close -> restart -> `end_now` -> start; `profile_used`; default folder = session's;
+  the line for never-ran / ran-once (360 tab and Simulator path); no line on a failed start or the flat path. NEG
+  OK on acb45c2 (6 of 6 fail; the cookie test fails there only for the missing helper: the old code kept cookies
+  too). GUI/i18n/UI tests (`test_gui_i18n`, `_goggles`, `_sim`, `_sim_headtrack`, `_u161_consent`, `_contract`,
+  `_adversary`, `_u161_integra`, `_u161_s2b`, `_ui_rules`, `_ui_rules_b`): 187 passed, 1 skipped. ruff clean.
 
 ## Cost notes
 - u164-fix worker 06.12: most turns went to waiting on headless batches (12 live DeoVR runs ~20 min, 12 diag runs,

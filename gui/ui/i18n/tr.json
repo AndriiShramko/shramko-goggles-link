@@ -316,6 +316,7 @@
  "py.report.open_first": "Önce raporu açın.",
  "py.report.send_failed": "Rapor gönderilemedi ({error}).",
  "py.sim.no_browser": "Tarayıcı açılamadı. {url} adresini Chrome veya Edge’de açın.",
+ "py.web360.own_browser": "Bu, programın kendi tarayıcı penceresi: siteye burada bir kez giriş yapın, bir dahaki sefere sizi hatırlar.",
  "py.stream.busy": "Bir oturum zaten çalışıyor. Önce onu durdurun.",
  "py.stream.stopping_busy": "Önceki oturum hâlâ durduruluyor. Biraz bekleyip yeniden başlatın.",
  "py.stream.starting": "Başlatılıyor…",
