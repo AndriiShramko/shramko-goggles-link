@@ -1,0 +1,33 @@
+# Lane u163-fix: small fixes for 1.6.3 (lead 31, 06.12)
+
+Base `train-163` (ade4759). Owned files: `tests/test_gui_u162_res.py`, `tests/test_web360_fixd6_nothing_after_stop.py`
+(and, only if the failure is a product bug, the smallest product change it needs: write it in Status first),
+`tests/test_feedback_offer.py`, `orchestrator/bridge_goggles2.py` (encoder choice and its user message only) and new
+tests for it. Rules: `docs/wip/train-plan/00-common.md`; code map `docs/agent-map.md`.
+
+## Items
+1. F1 test isolation: `tests/test_gui_u162_res.py` writes the real `~/.config/shramko-goggles-link/settings.json` on
+   Linux, so a second run fails 4 tests (TN000, PR #160 thread, 06.12). Every settings path in the test goes to
+   `tmp_path` (monkeypatch the settings location the product uses); add a guard test that fails if any test in that
+   file touches the real user settings path. Check the same pattern in the other `tests/test_gui_*` files with a grep
+   and list (do not fix) other offenders in Status.
+2. F2 `tests/test_web360_fixd6_nothing_after_stop.py::test_without_web360_the_exit_comes_right_after_the_stop_request`
+   fails on main on this PC (3 of 3 on 06.12; passed in 1.6.2's G4 on 05.12 23:10): `after == []` — no "exit after
+   0.x s" row strictly after "stop request". Find the cause (timestamp resolution/equality, ordering, environment)
+   from the child's rows; fix the test if the product behaves as specified; if the product changed, say so and stop.
+3. F3 CI flake `tests/test_feedback_offer.py::test_queue_flush_does_not_delay_start`: 1.49 s vs a 1.0 s bound on
+   hosted Windows once (05.12); widen the bound only as much as the hosted runners need, keep the negative control
+   meaningful (a real delay must still fail).
+4. F4 bridge path (Goggles 2 / Integra, `orchestrator/bridge_goggles2.py`) on a PC without an NVIDIA or AMD hardware
+   encoder (report A-20261205-0014: Intel Arc B580 only, 1.6.0 picked ddagrab+nvenc, "Capture ended", 0 pictures):
+   read how 1.6.2 chooses and falls back (around ENCODERS, the NV_ENC_ERR_NO_ENCODE_DEVICE fallback); when neither
+   nvenc nor amf can open, end with one clear line naming the video card(s) found and that this path needs NVIDIA or
+   AMD today (the Goggles 3 path supports Intel), instead of a capture error. No change to what is sent to the goggles.
+
+## Status
+- [ ] F1
+- [ ] F2
+- [ ] F3
+- [ ] F4
+
+## Cost notes
