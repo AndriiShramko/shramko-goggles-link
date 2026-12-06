@@ -69,6 +69,11 @@ tests for it. Rules: `docs/wip/train-plan/00-common.md`; code map `docs/agent-ma
   commit e6283f8 (guard + the two old redirects): exactly those 2 tests ERROR. web360 change: no NEG (the old
   check fails only when a byte row shares the request's 0.1 ms stamp; not reproducible on demand).
 
+- [x] R review SHIP (review-31/review-u163-fix.md); minor 2 fixed by the lead: the guard's self-test shows the guard a
+  decoy as "the real file" (a broken guard writes the decoy, never the owner's settings.json); the guard keeps the
+  setup-time path for its mtime check. 49 passed; NEG by a plugin that breaks `is_real`: the self-test fails.
+  Minor 1 (bridge_goggles2.py:1943, message only) left as a note.
+
 ## Cost notes
 - u163-fix worker (06.12): ~30 replies. Most turns: F4 reading (upstream engine lives outside the worktree in
   `C:/dev/ggl-wt/integra-live/_upstream/`, found by ls) and F1's conftest autouse redirect that hid the guard; a line

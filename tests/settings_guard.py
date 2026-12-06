@@ -94,10 +94,11 @@ def real_settings_watch():
 @pytest.fixture(autouse=True)
 def real_settings_untouched(real_settings_watch):
     """Fails the test (or the module fixture set up for it) that used the real settings file."""
-    before = REAL.stat().st_mtime_ns if REAL.exists() else None
+    real = REAL                                   # the file at setup (a test may show the guard a decoy as REAL)
+    before = real.stat().st_mtime_ns if real.exists() else None
     yield real_settings_watch
     touched = list(real_settings_watch)
     real_settings_watch.clear()
-    after = REAL.stat().st_mtime_ns if REAL.exists() else None
+    after = real.stat().st_mtime_ns if real.exists() else None
     assert not touched, 'this test used the real user settings file: %s' % touched
-    assert after == before, 'the real user settings file %s changed during this test' % REAL
+    assert after == before, 'the real user settings file %s changed during this test' % real

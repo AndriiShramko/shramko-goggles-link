@@ -31,10 +31,17 @@ def appdata(tmp_path, monkeypatch):
     yield tmp_path
 
 
-def test_guard_catches_a_test_that_uses_the_real_settings(real_settings_untouched):  # noqa: F811
-    home.saved_match_display(base=REAL.parent)      # what a leaking test does: the product on the real file
+def test_guard_catches_a_test_that_uses_the_real_settings(real_settings_untouched, tmp_path, monkeypatch):  # noqa: F811
+    """Review minor 2 (lead 31): the guard is shown a decoy as "the real file", so a broken guard writes the decoy,
+    never the owner's settings.json."""
+    import settings_guard
+    decoy = tmp_path / 'decoy' / REAL.name
+    decoy.parent.mkdir()
+    monkeypatch.setattr(settings_guard, 'REAL', decoy)
+    home.saved_match_display(base=decoy.parent)     # what a leaking test does: the product on "the real file"
     with pytest.raises(OSError):
-        home.save_match_display(True, base=REAL.parent)     # the guard refuses the write
+        home.save_match_display(True, base=decoy.parent)    # the guard refuses the write
+    assert not decoy.exists()
     assert {k for k, _ in real_settings_untouched} == {'load', 'save'}, real_settings_untouched
     real_settings_untouched.clear()                 # caught on purpose: this test itself passes
 
