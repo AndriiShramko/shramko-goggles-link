@@ -46,3 +46,16 @@ before, why did it jump back?" -> u164-q items: (a) start the program's browser 
 that drives the streamed output (Chromium `--use-adapter-luid` or the per-app GPU preference with the person's
 consent: decide after the laptop's step 3c facts); (b) a window line when the page's draw rate is low (`web360 lat`
 draw fps/p95) with how to fix it; (c) why the person's setting did not hold (laptop step 3c).
+
+Owner 06.12 ~16:20: "if the browser can be started on the powerful card automatically, always do that; do not make
+the user change anything" and "why is the orientation always right in an Oculus Quest when you open a video? Think how
+it is done there and do the same so the 360 orientation is always correct." Lead 32 decisions:
+- u164-q: the program's browser is ALWAYS started on the high-performance GPU by the program itself (no setting for
+  the person to change); the window line only when even that gives a low draw rate. Method chosen from the laptop's
+  step 3c facts (Chromium adapter choice by LUID if it works there; else the per-app GPU preference written by the
+  program for its own browser start, restored after).
+- u164-pose P6: a Quest knows the fixed angle between its motion sensor and its screens (factory calibration) and
+  measures tilt against gravity, so a level head gives a level horizon; yaw "forward" is set where you look when the
+  video opens. We already do the yaw part; the pitch part needs Goggles 3's sensor-to-optics angle: measured once on
+  worn goggles looking at the horizon (laptop S1), then a per-model constant (Goggles 3 only; measured, not guessed),
+  applied at the source of the pose so every adapter gets it; R stays a manual fine adjustment.
