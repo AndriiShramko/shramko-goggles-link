@@ -53,7 +53,21 @@ SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'rece
            'wd_cgroup': None,   # 'outside'/'inside'/'unknown': the watchdog's cpuacct group, last read (D7)
            'wd_cgroup_warned': False}   # an 'inside' was seen and warned in this process: no wait, no warning again
 EP_PORT = 42420
-MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
+
+
+def bridge_listening(tcp, port=EP_PORT):
+    """True when the text of /proc/net/tcp has the bridge's socket 127.0.0.1:<port> in state LISTEN (st 0A).
+    u164-fix F3 (#154): the address alone is not enough; a closed connection of an earlier session (TIME_WAIT,
+    CLOSE_WAIT) or a client (ESTABLISHED) keeps it in the table while no bridge listens."""
+    want = '0100007F:%04X' % port
+    for line in (tcp or '').splitlines():
+        f = line.split()
+        if len(f) > 3 and f[1].upper() == want and f[3].upper() == '0A':
+            return True
+    return False
+
+
+MODS =['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
 
 
@@ -1042,7 +1056,7 @@ def deploy(adb, log=print, warn=None, buttons=False):
                   % (BRIDGE_REMOTE, ' -b' if buttons else '', metrics))
         # -b only with --goggles-buttons: the bridge holds the goggles buttons and ends on Back (lane p131-b2)
         time.sleep(3)
-        listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')
+        listening = bridge_listening(adb.shell('cat /proc/net/tcp'))
         if not listening:
             raise SystemExit('bridge not listening on %d; see adb shell cat /data/local/tmp/eyepiece.log' % EP_PORT)
         adb.forward(EP_PORT)

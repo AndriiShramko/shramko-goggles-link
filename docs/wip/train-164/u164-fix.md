@@ -99,6 +99,33 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
   exit 0xC0000135; dev tree / non-Windows old line; success order and choice, nothing printed). NEG OK: the 3
   failure tests fail on 8629eb2; the success test PASSES on 8629eb2 (order and choice unchanged). `test_deploy_guard.py`, `test_selfcheck_refused_model.py`, `test_n3_report.py`:
   109 passed. ruff clean.
+- [ ] F1a-product `proof.self_check` (6d07f4a): no fixed settle; each pose grabbed by `settled_grab()` = grabs 3
+  frames apart until two in a row agree within tol*deg/5 (0.15 deg) and, for the test pose, the picture is away
+  from pose 0 by more than that; at most `SETTLE_MAX_S = 3.0` s per pose. Result keys unchanged + `wait`
+  (grabs / ms / settled per pose). `DIRECT_RETRY_S`, `sites.open_adapter`, `measure_step` untouched. Tests
+  `tests/test_proof_self_check.py` 6 passed (late page, easing page, both; a page drawing at once = 2 grabs per
+  pose, no sleep; never-turning page fails within 3-4.5 s); NEG OK on acb45c2 (6 of 6 fail). Timing on the page:
+  pending (script `U:/Temp/goggles-video/web360-selftest/u164/selfcheck_time.py`).
+- [x] F3 bridge listen state: `already_deployed` exists only in the Mac/Linux launchers
+  (`mac/goggles_link_mac.py:126`, `linux/goggles_link_linux.py:127`: address-only, there it SKIPS the deploy and
+  adopts: the #154 case); NOT changed (item). They import `deploy_goggles3 as deploy`: the lead can switch both to
+  `deploy.bridge_listening(tcp)`. Windows has no skip; the same address-only form is the [6/6] check 3 s after the
+  bridge start (`deploy()`, was `'0100007F:A5B4' in cat /proc/net/tcp`), now `bridge_listening()`: a row whose local
+  address is 0100007F:A5B4 and st `0A`. `orchestrator/n3_report.py` `j_net_tcp` only quotes the table: unchanged.
+  Tests `tests/test_bridge_listen_state.py` 13 passed (kernel-format rows: LISTEN, LISTEN among others, TIME_WAIT,
+  CLOSE_WAIT, ESTABLISHED, stale only, other port, port as peer, header only, nothing read; deploy with only a stale
+  row stops + restores, no forward; LISTEN next to TIME_WAIT goes on and forwards). NEG OK on acb45c2 (8 fail; the
+  listening case passes on both). `test_deploy_guard`, `test_deploy_stale_bridge`, `test_fix_tmp_order`,
+  `test_find_adb`, `test_n3_report`: 152 passed. ruff clean.
+  Goggles safety: no device command added, removed or moved; the change is one read-only decision. What can go
+  wrong: (1) a working bridge judged "not listening": the run ends in the existing SystemExit + `stop_receiver`
+  (bridge, stock dji_glasses, enforcing), the path an empty read takes today (test_deploy_guard
+  `..._not_listening_stops_receiver_and_restores`). Why not: the kernel prints every listening socket with st 0A
+  (TCP_LISTEN = 10) and the old check already required 127.0.0.1 in `/proc/net/tcp` (no new case for 0.0.0.0 or
+  tcp6); the row is split on whitespace, field 1 local, 3 state (kernel format). (2) The old false "listening" (a
+  TIME_WAIT/CLOSE_WAIT row of the previous session on the same power cycle while the new bridge did not start) now
+  stops and restores at once instead of forwarding to nothing. For G8: from power-on, and a second start without a
+  power cycle within 60 s of the first stop (TIME_WAIT lives 60 s): both must log "bridge listening on 42420".
 
 ## Cost notes
 - u164-fix worker 06.12: most turns went to waiting on headless batches (12 live DeoVR runs ~20 min, 12 diag runs,
