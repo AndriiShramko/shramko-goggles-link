@@ -40,3 +40,4 @@ Python: `C:/dev/ggl-wt/venv313/Scripts/python.exe`. Never run the program, the l
 - [x] I4 (sim.html keeps bridgeBefore; hint on ready+ended; node test; NEG OK)
 
 ## Cost notes
+- Most turns: finding where bridge stop texts come from (STATE_TEXT fallback in Events); a heredoc python edit turned "\n" into a real newline (use Edit for backslashes).
