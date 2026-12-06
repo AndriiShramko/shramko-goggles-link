@@ -348,6 +348,7 @@ def self_check(cdp, setter, grabber, hfov_deg, deg=5.0, tol=0.15, timeout=SETTLE
             b, wb = settled_grab(cdp, grabber, 'x', f, since=a, agree_deg=agree, timeout=timeout)
             m = _check_row(a, b, f, deg, tol, px=wb['px'])
             m['wait'] = {'looks': 2, 'first_meas_deg': first, 'base': wa, 'pose': wb}
+            m['ok'] = m['ok'] and wa['settled'] and wb['settled']   # review 32: an unsettled look never passes
     finally:
         setter(0.0, 0.0, 0.0)
     return m
