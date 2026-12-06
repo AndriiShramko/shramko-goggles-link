@@ -90,6 +90,7 @@ Final check (HEAD after S4): `ls tests | grep -i "autotune\|display\|step"` (9 f
 122 passed; ruff clean on every changed .py. Not run: the program, the launcher, goggles, a real display switch.
 
 ## Cost notes
+- Fix stage: one read of autotune/display slices plus the review was enough; a single batched edit script saved turns.
 - u164-smooth (06.12, ~30 replies): most turns went to finding the session's event points (session start, confirmed
   picture, browser launch, full screen) across `session()` and `Web360Link`, and to one source-literal test
   (`test_gui_u161_quality` greps the step-line format string); an agent-map row "step policy: caller, events, the
@@ -107,4 +108,4 @@ Final check (HEAD after S4): `ls tests | grep -i "autotune\|display\|step"` (9 f
   forever); a test that the 1 MiB IDR rule still acts during the hold.
 
 ### Status fix stage
-- [ ] M1  - [ ] M2  - [ ] m
+- [x] M1  - [x] M2  - [x] m  (tests in test_u164_smooth.py; NEG OK vs 5d2083f: 4 of 6 fail on old code)

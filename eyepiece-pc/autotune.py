@@ -411,7 +411,7 @@ class Plan:
 
     def hold_steps(self, seconds=None):
         """Browser launch or full-screen change: windows of the next `seconds` (STEP_WARMUP_S) are not judged."""
-        self._policy().hold_for(STEP_WARMUP_S if seconds is None else seconds)
+        self._policy().hold_for(STEP_WARMUP_S if seconds is None else seconds, limited=True)
 
     def to_dict(self):
         from dataclasses import asdict
@@ -457,6 +457,7 @@ STEP_IDR_FLOOR = 0.5
 # - S3 bits before frames: a 360 session steps the bitrate x0.75 first, then 100 -> 50; step-up mirrors it.
 STEP_WARMUP_S = 15.0
 STEP_LOW_WINDOWS_360 = 4
+STEP_REARM_MIN_S = 60.0
 SMOOTH_KINDS = ('web360', 'play360')
 
 
@@ -491,6 +492,7 @@ class StepPolicy:
         self.kind = 'desktop'       # S1/S3: 'web360' | 'play360' = a 360 session (set by session_start)
         self.picture = True         # S1: False from session_start until picture_confirmed (no call = old rule)
         self.hold_until = None      # S1: a window that began before this clock time is not judged
+        self.rearmed_at = None      # m: clock time of the last limited re-arm
         self.low_rates = []         # S2: send fps of the current run of low windows
 
     @property
@@ -511,9 +513,15 @@ class StepPolicy:
             self.picture = True
             self.hold(self.clock() if now is None else now)
 
-    def hold_for(self, seconds=STEP_WARMUP_S, now=None):
-        """S1: `hold(now + seconds)` (browser launch, full-screen change)."""
-        self.hold((self.clock() if now is None else now) + float(seconds))
+    def hold_for(self, seconds=STEP_WARMUP_S, now=None, limited=False):
+        """S1: `hold(now + seconds)` (browser launch, full-screen change). `limited` (m): such a re-arm happens
+        at most once per STEP_REARM_MIN_S, so a flapping page cannot hold the fps rule for ever."""
+        now = self.clock() if now is None else now
+        if limited:
+            if self.rearmed_at is not None and now - self.rearmed_at < STEP_REARM_MIN_S:
+                return
+            self.rearmed_at = now
+        self.hold(now + float(seconds))
 
     def hold(self, until):
         """S1: a window that began before clock time `until` neither counts as low nor as stable; the run of
@@ -607,6 +615,7 @@ class StepPolicy:
         if self.level >= len(self.steps()) - 1 or not self._gap_ok():
             return None
         need = self.low_needed()
+        heat = False
         if self.low_windows >= need:
             rates = self.low_rates[-need:] or [0.0]
             # S2: the measured rate against the bar, the windows, the GPU when read (NVENC only)
@@ -616,10 +625,16 @@ class StepPolicy:
                 why += ', GPU %.0f C' % self.temp
         elif self.hot:
             why = 'temperature %.0f C (GPU, >= %d C)' % (self.temp, STEP_HOT_C)
+            heat = True
         else:
             return None
         of, om = self.numbers()
         self.level += 1
+        if heat:
+            # u164-smooth M1: heat is relieved by fewer frames, not by bitrate: the first level with a lower fps
+            steps = self.steps()
+            while self.level < len(steps) - 1 and steps[self.level][0] >= of:
+                self.level += 1
         self._changed()
         nf, nm = self.numbers()
         what = ('bitrate x%.2f' % STEP_MBIT_FACTOR) if nf == of else ('fps %d to %d' % (of, nf))

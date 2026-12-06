@@ -308,3 +308,38 @@ def test_s4_browser_window_follows_the_switched_mode(monkeypatch, state):  # noq
     assert seen['probe_mode'] == (1920, 1080, 165) and args.web360_monitor == (1920, 1080, 165)
     assert monitor_args((0, 0) + args.web360_monitor[:2])[1] == '--window-size=1920,1080'
     assert u.mon[D1]['cur'] == (2560, 1440, 165) and args.web360_display_hold.restores == 1
+
+
+# ---- fix stage (lead 33): M1 heat step, M2 refresh floor, m re-arm limit -------------------------------------------
+
+def test_m1_heat_step_lowers_fps_at_once_in_360_and_desktop_unchanged():
+    web = drive(80, lambda t, f: f, kind='web360', encoder='h264_nvenc', temp=88)[0]
+    assert _steps(web)[:1] == [(3, 50, 37.5)]
+    assert _steps(drive(80, lambda t, f: f, kind='desktop', encoder='h264_nvenc', temp=88)[0])[:1] == [(3, 50, 50)]
+
+
+@pytest.mark.parametrize('cur, modes, want', [
+    ((2560, 1440, 144), [(1920, 1080, 60)], None),
+    ((1920, 1200, 144), [(1920, 1080, 60), (1920, 1080, 144)], (1920, 1080, 144)),
+    ((2560, 1080, 144), [(1920, 1080, 60)], None),
+    ((2560, 1440, 165), LAPTOP, (1920, 1080, 165)),
+], ids=['1440p144-fhd60', '1200p144-fhd144', 'uw144-fhd60', 'laptop165'])
+def test_m2_refresh_floor(cur, modes, want):
+    u = FakeUser32(m=(cur, modes + [cur]))
+    b = d.Win32Display(u)
+    m = d.choose(b.current('m'), b.modes('m'))
+    assert (m and m[:3]) == want
+
+
+def test_m_fullscreen_rearm_limited_to_once_per_60_s_and_idr_rule_acts():
+    low = lambda t, f: 80.0
+    # a page flapping every 10 s: without the limit the fps rule would never act
+    changes, _ = drive(200, low, kind='web360', holds=tuple(range(20, 200, 10)))
+    assert changes and changes[0][0] < 100
+    # the 1 MiB rule acts during a hold
+    clock = Clock()
+    pol = autotune.StepPolicy(100, 50, clock=clock)
+    pol.session_start('web360')
+    pol.hold_for(15, limited=True)
+    r = pol.down({'sent_prev': 1, 'send_fps': 100.0, 'idr_over_cap': 1}, 100, 50)
+    assert r is not None and '1 MiB' in r[2]

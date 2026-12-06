@@ -88,7 +88,9 @@ def choose(cur, modes):
     if hz60(cur.hz) >= MIN_HZ:
         # u164-smooth S4: switched for its size or shape only: a smaller picture, never just another refresh
         # (a mode list without the current mode) and never a larger desktop on a small panel
-        ok = [m for m in ok if m.width * m.height < cur.width * cur.height]
+        # and (M2) never a lower refresh than min(current, 100): the stream rate follows the refresh
+        floor = min(hz60(cur.hz), 100)
+        ok = [m for m in ok if m.width * m.height < cur.width * cur.height and hz60(m.hz) >= floor]
     exact = [m for m in ok if (m.width, m.height) == TARGET]
     if exact:
         pick = max(exact, key=lambda m: m.hz)
