@@ -144,7 +144,9 @@ def already_deployed(adb):
         if not adb.online():
             return False
         tcp = adb.shell('cat /proc/net/tcp 2>/dev/null') or ''
-        return '0100007F:A5B4' in tcp        # bridge listening on 127.0.0.1:42420 (0xA5B4)
+        # u164-fix F3 (#154): the bridge's socket 127.0.0.1:42420 in state LISTEN, not just the address (a TIME_WAIT
+        # or CLOSE_WAIT of an earlier session keeps it in the table while no bridge listens)
+        return deploy.bridge_listening(tcp)
     except Exception:  # noqa: BLE001
         return False
 
