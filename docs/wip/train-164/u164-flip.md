@@ -87,3 +87,17 @@ Live check afterwards (not this lane): the laptop camera on DeoVR 360 while the 
   touched-module suite (one `timeout 600` run was cut at ~50 % with no summary; rerun per file). Cheaper: a plan that
   names the consumers' per-angle steps (pitch zero, prediction, clamps) up front, and running the web360 suite per
   file with a cap from the start.
+
+## Fix stage after review HOLD (lead 34, review `C:/dev/ggl-wt/review-34/review-u164-flip.md`)
+First merge the reviewer's regression tests: `git merge --no-ff u164-flip-rev` (667b564, `tests/test_u164_flip_rev.py`,
+3 fail on 81294c1, 3 pass on 9780ca8).
+- [ ] M1 (`vr360/view_math.py:199`): past ~30 deg beyond straight down the raw pitch rises above -60 and PoleSafe hands
+  the flipped raw angles back one pose after the consumer clamped to -90 -> 28.6-29.9 deg jump (38.6-39.9 with R at -10,
+  58.2 with 50 ms prediction); the same looking up past +120. Fix as the reviewer verified in a scratch copy: outside
+  the pole zone stay on the other branch while `_past` is set and |raw roll| >= 70, release only on an upright pose
+  (|raw roll| < 70 ... use the reviewer's exact rule from the review file). Required: the rev tests pass; bends to -125
+  and -140 give <= 1 deg excess; S1o outputs bit-identical to 81294c1 except where M1 changes them (say where).
+- [ ] m2 the first pose after `PoleSafe.reset()` must not go out raw near the pole (seed the branch from it).
+- [ ] m3 the pitch prediction fades near the pole like the yaw lead (`pole_fade`) — the ±115 roll case (goggles in the
+  hand) must not get worse than 9780ca8; if that needs more than a small change, write why in Status and leave it.
+- [ ] tests: lane tests + rev tests + every test of the touched modules, ruff, NEG for M1 and m2.
