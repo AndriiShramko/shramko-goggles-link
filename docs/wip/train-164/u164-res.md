@@ -23,6 +23,13 @@ turns that off).
    if one mentions it.
 4. R4 Tests: default resolution logic (new install, saved OFF, saved ON, Integra), restore paths; NEG against base.
 
+5. R5 (lead 32, 06.12, decision on R1's open point): REVERSED — a monitor already at 1920x1080 16:9 DOES get the
+   faster no-resize chain by default (`auto` there = what bare `--match-display` does on such a monitor: no mode
+   switch, the native chain). Reason: the owner asked for minimal latency, laptops usually have exactly such screens
+   (his complaint is on a laptop), and that chain ran live on Goggles 3 in 1.6.2's G8. Keep the other `auto` rules,
+   the saved OFF, `--no-match-display`, Integra/Goggles 2 untouched. Tests + NEG; say in Status what exactly differs in
+   the capture command line between the two chains on a 1920x1080 monitor (so the G8 check knows what to look for).
+
 ## Never
 Run the program or the launcher with any args, adb, USB. Change the display mode of this PC. No push, no PR, no stash.
 
