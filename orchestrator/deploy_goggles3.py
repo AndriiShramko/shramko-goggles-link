@@ -113,7 +113,8 @@ def _adb_fails(c):
         subprocess.run([c, 'version'], capture_output=True, check=True, env=ADB_ENV, creationflags=NO_WINDOW)
         return None
     except FileNotFoundError:
-        return 'file is missing' if os.path.dirname(c) else 'not on PATH'
+        # a Windows path is a path on every OS: posixpath.dirname of 'C:\\x\\adb.exe' is '' on Linux and macOS
+        return 'file is missing' if (os.path.dirname(c) or '\\' in c) else 'not on PATH'
     except subprocess.CalledProcessError as e:
         rc = e.returncode
         err = (e.stderr or b'')
