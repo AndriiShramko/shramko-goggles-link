@@ -93,4 +93,5 @@ First merge the adversary's tests: `git merge --no-ff u164-vbv-adv` (551e2cf, `t
   (`gui/stream.py` plan_settings, `gui/home.py` ~496, `gui/ui/screens/picture.html` ~215-216 chip "picture buffer 1 -> 2"):
   show what the encoder really uses (e.g. "250 ms") or drop the buffer item from the chip; i18n in en/pl/ru/tr/uk via
   the repo's sync script; tests.
-- [ ] tests: lane files + adversary file + GUI tests touched + every test reading these (git grep), ruff; NEG per fix.
+- [x] tests (1804 passed, 23 skipped; ruff clean; NEG OK for eyepiece_pc.py and for the GUI files vs a11322c) lane files + adversary file + GUI tests touched + every test reading these (git grep), ruff; NEG per fix.
+- u164-vbv fix worker (06.12): most turns went to the GUI tests that pin chip strings (3 rounds of one page test) and a 5 min run; grepping tests for 'picture buffer' before editing the UI would have saved ~3 turns.
