@@ -126,6 +126,17 @@ def test_no_browser_is_blocked_not_fail(tmp_path, monkeypatch):
     assert 'no Chrome or Edge' in res['sites']['youtube']['reason']
 
 
+def test_driver_off_bound_from_the_measured_spread():
+    """u164-fix F1b: the DeoVR driver-off bound covers the spread measured on the live site (12 headless runs
+    2026-12-06: largest 0.1252 deg; earlier 0.0503 and 0.347) and a real turn of the driver still fails it (smallest
+    measured 1 degree step: 0.975 deg). YouTube and unknown sites keep 0.05 (paused: 0 px)."""
+    for seen in (0.0016, 0.0503, 0.0533, 0.1252, 0.347):
+        assert st.neg_ok('deovr', seen), seen
+    for driver_on in (0.975, 0.994, 5.0):
+        assert not st.neg_ok('deovr', driver_on), driver_on
+    assert st.neg_ok('youtube', 0.0) and not st.neg_ok('youtube', 0.06) and not st.neg_ok('other', 0.06)
+
+
 def test_line_and_exit_code_rules(tmp_path, monkeypatch):
     seq = iter([{'site': 'youtube', 'status': 'blocked', 'reason': 'x'}, {'site': 'deovr', 'status': 'fail',
                                                                           'reason': 'y'}])

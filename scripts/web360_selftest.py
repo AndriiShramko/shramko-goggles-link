@@ -39,9 +39,18 @@ SITES = {'youtube': 'https://www.youtube.com/watch?v=tR8ZtyhSDYw', 'deovr': 'htt
 WINDOW = (1280, 720)
 STEPS = (('yaw', 1.0), ('yaw', 5.0), ('yaw', 10.0), ('yaw', -5.0), ('pitch', 1.0), ('pitch', 5.0), ('pitch', -5.0))
 TOL_DEG = 0.1           # plan stage 2: 1-10 degree steps measured within 0.1 degree
-# driver off: the picture holds. Local page and paused YouTube: 0 px; paused live DeoVR moved 0.34 px = 0.020 deg in
-# 0.5 s (2026-12-04, its fading bar over the band), so the bound is half the accuracy tolerance, not 0.
-NEG_TOL_DEG = 0.05
+# driver off: nothing is sent for 0.5 s and the picture must hold. Local page and paused YouTube: 0 px (bound 0.05,
+# unchanged). Paused live DeoVR is not still: 12 headless runs on 2026-12-06 (lane u164-fix,
+# U:/Temp/goggles-video/web360-selftest/u164/neg-spread.jsonl) moved 0.0016-0.1252 deg (mean 0.027, sd 0.033; 2 of 12
+# above the old 0.05), earlier runs 0.0503 (1.6.3 P0) and 0.347 (2026-12-04, passed on the re-run), while the
+# smallest real turn of the driver (the 1 degree step) measured 0.975-0.994 deg in the same 12 runs. DeoVR bound:
+# 0.5 deg = 1.4 x the largest ever seen, 4 x this lane's largest, half the smallest real turn.
+NEG_TOL_DEG = {'youtube': 0.05, 'deovr': 0.5}
+
+
+def neg_ok(kind, deg):
+    """The driver-off control holds for `kind` (bound per site; an unknown kind gets the strict 0.05)."""
+    return deg <= NEG_TOL_DEG.get(kind, 0.05)
 MIN_CONTRAST = 8        # luma range of the measuring band below this: no picture to measure (black canvas)
 DELAY_POSES = 300       # scripted poses at 100 Hz for the delay (3 s)
 REACH_S = 120.0
@@ -283,8 +292,9 @@ def check_site(kind, url, exe=None, reach_s=REACH_S, break_driver=False, root=No
             bad.append('measured turn off by %.3f deg (tolerance %.2f)' % (out['worst_err_deg'], TOL_DEG))
         if any(r['band_diff'] == 0 for r in rows):
             bad.append('a pose step did not change the picture')
-        if neg['deg'] > NEG_TOL_DEG:
-            bad.append('driver off, the picture moved %.3f deg' % neg['deg'])
+        if not neg_ok(kind, neg['deg']):
+            bad.append('driver off, the picture moved %.3f deg (bound %.2f)'
+                       % (neg['deg'], NEG_TOL_DEG.get(kind, 0.05)))
         out['status'] = 'fail' if bad else 'pass'
         out['reason'] = '; '.join(bad)
         return out

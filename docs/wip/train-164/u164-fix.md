@@ -29,7 +29,19 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
 
 ## Status
 - [ ] F1a
-- [ ] F1b
+- [x] F1b "driver off" = `proof.negative_control`: after the steps and pose 0, nothing is sent; two grabs of both
+  bands 0.5 s apart (+3 frames each), the image shift between them in degrees (it proves the measured turns come from
+  the driver, not from the page moving by itself). Spread, real deovr.com, headless, 12 runs in a row 2026-12-06
+  (script `U:/Temp/goggles-video/web360-selftest/u164/neg_spread.py`, rows `neg-spread.jsonl`, log
+  `neg-spread.log` there): 0.0016 0.0022 0.0035 0.0036 0.0056 0.014 0.0216 0.0262 0.027 0.0354 0.0533 0.1252 deg
+  (mean 0.0266, sd 0.0334; 2 of 12 failed the old 0.05: 0.053, 0.125; dx up to 2.21 px); all 12 paused, adapter
+  deovr-direct, worst step error 0.0614. Earlier records: 0.0503 (1.6.3 P0), 0.347 (t3-a 2026-12-04, passed on
+  re-run). Driver on: the smallest real turn (1 degree step) measured 0.9748 / 0.9931 / 0.9936 ... deg in those
+  runs. Bound now per site `NEG_TOL_DEG = {'youtube': 0.05, 'deovr': 0.5}` via `neg_ok()`: 1.4 x the largest
+  ever seen, 4 x this lane's largest, half the smallest real turn; YouTube and unknown sites keep 0.05 (paused
+  YouTube 0 px in every record). Reason text names the bound. Test `test_driver_off_bound_from_the_measured_spread`
+  (seen values pass, 0.975 / 0.994 / 5.0 fail, YouTube 0.06 fails): passed; NEG OK on 8629eb2. ruff clean.
+  Not done: the tail is heavy (0.347 once), a cause inside the page (bar fade over the vertical band) not proven.
 - [x] F2 `find_adb`: order and choice unchanged; per candidate `_adb_fails()` gives 'file is missing' / 'not on
   PATH' / 'did not start: <OS error>' / 'exited with code N (hex above 255)'. All fail: one block
   `adb lookup: no candidate answered "adb version":` + one row per candidate goes to `log` (default `print`: the
