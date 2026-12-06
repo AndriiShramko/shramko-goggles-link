@@ -40,6 +40,19 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
    goggles path (deploy or not): write a goggles-safety note in Status (what can go wrong, why not), the lead adds an
    adversary section to the review and a G8 check (start from power-on and a second start without power cycle).
 
+6. F4 (lead 32, 06.12, owner: "why does Chrome open some new page where I am not logged in? It must open the Chrome
+   where the user is logged in, otherwise cookies are lost and next time he is logged out again"). Facts: head
+   tracking needs the browser started by the program with a debugging port; Chrome 136+ refuses remote debugging on
+   the person's default profile (protection against cookie theft), so the program uses its own profile folder
+   `%LOCALAPPDATA%/ShramkoGogglesLink/web360-profile` (`session.py:247`). Do: (a) prove from the code whether that
+   folder and its cookies survive between sessions and program updates (anything that deletes/resets it: session end,
+   crash cleanup, installer, uninstall, "clean start" code) and fix anything that wipes logins; (b) one short line in
+   the window when the 360/Simulator browser opens: "This is the program's own browser window: sign in to the site
+   here once, it remembers you next time" (en/ru/uk/pl/tr keys), shown until the person has used it once; (c) tests
+   (profile kept after a session end and after a restart; the line's condition). Files: `eyepiece-pc/web360/browser.py`
+   (profile handling only), the GUI text/key for the line, tests. Not `session.py` (lane u164-pose owns it: if the
+   change must be there, write it in Status for the lead).
+
 ## Status
 - [ ] F1a STOPPED before product code (lead decides the owner). Finding: the CI job of 06.12 (run 47605130772
   attempt 1, job 145941898979, windows-2022, Chrome 158.0.8127.89) did FIND the hook: its line ends
