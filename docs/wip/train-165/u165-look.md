@@ -53,9 +53,51 @@ Files owned: `eyepiece-pc/vr360/view_math.py`, `eyepiece-pc/vr360/pose_predict.p
 Rule: never start the launcher or the program; no goggles, no USB, no adb.
 
 ## Status
-- [ ] A fixtures, convention check, harness, failing acceptance tests (NEG)
+- [x] A fixtures, convention check, harness, failing acceptance tests (NEG) (07.12, details below)
 - [ ] B implementation, tests green
 - [ ] C review + adversary
 - [ ] live worn check
 
+### Stage A result
+- Fixtures (`tests/data/`, text): `u165_lp4.csv` 246808 B (5994 poses, GO+40..+100 s; R pose in the header: yaw
+  -1.1807 pitch -6.0508 roll -10.8087, taken at GO+20.1 s), `u165_run2.csv` 117751 B (2853 poses, 3 segments with
+  |pitch| > 60 padded 1.5 s), `u165_s1o.csv` 65844 B (1578 poses, 3 segments). `u165_ref163.csv` 77058 B: 1.6.3's
+  views (4 paths) at every 4th pose with |raw pitch| < 60, 908 poses, written once on 56ac368 (never regenerate).
+- CONVENTION (stage B builds on it): the goggles' raw angles are intrinsic Tait-Bryan yaw -> pitch -> roll,
+  R = Ry(yaw) * Rx(pitch) * Rz(roll) exactly as `vr360/view_math.rotation_matrix` (camera -> world; x right, y up,
+  z forward; +yaw head right, +pitch head up, +roll right shoulder down); pitch = elevation of the forward vector,
+  always in [-90, 90]. At pitch -90 only yaw + roll is defined: the raw "flip" keeps yaw + roll (lp4: -33.49 -> -33.54
+  and -31.45 -> -31.52) while yaw and roll each turn by 151 / 109 deg. Proof on the fixtures: at lp4's 2 raw flips
+  (pitch -89.7 / -89.8) the head step in this convention is 0.60 / 0.29 deg, no larger than its neighbours'; read with
+  roll mirrored or roll applied first the same pairs are 58.0 / 142.2 deg apart. Every pose with |pitch| > 75 (gap
+  < 50 ms): max step 0.60 (lp4, 1758 poses), 1.28 (run2, 1332), 1.32 (s1o, 126); roll mirrored 142.2 / 27.1 / 176.8.
+  Full-log scan of 48 orders x signs (34603 + 11804 + 6324 poses): only this convention and its equivalents (an even
+  number of sign flips, the transposed order) keep the flip step at 0.60. run2 and S1o have no raw flip; their jumps
+  (1.6.3 S1o +41.14 s 88 deg; 017135e run2 7x) are fast yaw/roll swings of opposite sign at the degenerate pole.
+- Harness `tests/u165_replay.py` (from flip-replay/replay.py): the real `Web360Session._send` + `_key('recentre')`
+  (start: `pose_map.recentre(first yaw)` as the pump does at engage), the real `Player360` constructor (info given:
+  no probe, no GL) + `_take_pose` / `_view_pose` / `recenter()`. Head step = rotation angle in the convention (own
+  copy); page step = max(|d yaw| wrapped, |d pitch|, |d roll| wrapped), roll included because YouTube's direct hook and
+  the simulator take roll; player step = rotation angle of `view_math.rotation_matrix(view pose)`.
+- Tests `tests/test_u165_look.py` (28): acceptance 1 `test_no_view_jump_while_the_head_is_slow` (3 fixtures x web360
+  predict auto / raw, vr360 predict 50 ms / raw), acceptance 2 `test_away_from_the_poles_the_view_is_163s` (same 12,
+  against `u165_ref163.csv`, 0.5 deg) + `test_recentre_keys_and_lines_as_in_163`, acceptance 4 permanent control
+  `test_the_check_catches_163_on_lp4` (frozen 1.6.3 page formula: the 2 jumps at GO+48.2 / 73.6 s are found), the
+  convention test, fixture sanity. ruff clean.
+- NEG on main (stage A changes no product file, so the worktree run IS main; `neg_control.py --ref 56ac368` refuses:
+  "every named file equals its version"): 5 failed, 23 passed. Acceptance 1 fails lp4 web360 predict (4 jumps, max
+  151), lp4 web360 raw (3), lp4 vr360 predict (3: 32 / 31 at the flips and 23 at +6.58 s, raw roll crossing +-180 at
+  pitch -85: the vr360 predictor does not unwrap roll), s1o web360 predict and raw (3 each, max 88); passes lp4 vr360
+  raw, run2 x4, s1o vr360 x2. Stage B proves its own NEG with `neg_control.py --ref 56ac368 --files <B's files> -- <pytest ... -k lp4>`.
+- NEG on 017135e (the 5 pose files by `git show` into a temp tree with the same tests, not a checkout): 10 failed, 18
+  passed. Acceptance 1 fails lp4 web360 predict / raw (6 jumps each, max 180), lp4 vr360 predict / raw (1 each: 50 /
+  36 deg at raw pitch -60), run2 web360 predict / raw (7 each); acceptance 2 fails lp4 x4 (pose 3636 at raw pitch
+  -34: 180 deg from 1.6.3: the u164 branch stayed "past the pole").
+- For B: keep page roll continuous too (it is in the page step); fix the vr360 predictor's roll wrap (a non-pole jump);
+  the lp4 R zero is pitch -6.05, so acceptance 2 checks that R's pitch zero away from the poles still matches 1.6.3's
+  `pitch - pitch0` within 0.5 deg (a world-frame recentre rotation may not: not measured).
+
 ## Cost notes
+- Stage A (opus, ~25 replies): most turns went to finding which product entry points the tests must drive (session,
+  player constructor, keys) and to the 90 s full-log convention scan; a lane plan naming the test entry points and a
+  ready trimmed fixture would have saved about 6 replies.
