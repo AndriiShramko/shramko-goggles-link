@@ -182,6 +182,12 @@ VBV_DEFAULT_MS = 250.0
 # (937500 bytes) and leaves ~100 KB for the headers and the encoder's overshoot. 50 Mbit/s -> 151 ms, 60 -> 126 ms.
 VBV_CAP_SHARE = 0.9
 VBV_FLOOR_BITS = 200_000
+# M2 (review 34): the 250 ms default is measured only on h264_nvenc, h264_qsv (owner's laptop by camera) and libx264
+# (self-test). h264_amf (no -enforce_hrd, no AMD card here) and h264_videotoolbox (-bufsize use unverified, no Mac)
+# keep the 1.6.3 buffer exactly: the plan's pictures (1 or 2, else 2) of the bitrate.
+VBV_LEGACY_ENCODERS = ('h264_amf', 'h264_videotoolbox')
+# M1 (review 34): each keyframe over 1 MiB shrinks the cut by STEP_DOWN (the sender's step), never under this share
+VBV_CAP_FLOOR_SCALE = 0.5
 
 
 def vbv_cap_bytes():
@@ -189,23 +195,30 @@ def vbv_cap_bytes():
     return int(IDR_CAP_BYTES * VBV_CAP_SHARE)
 
 
-def vbv_size(mbit, fps, vbv_frames=0, vbv_ms=0):
+def vbv_size(mbit, fps, vbv_frames=0, vbv_ms=0, encoder='', cap_steps=0):
     """The one rule for the encoder buffer: (bits, source, cut). The tester's `vbv_ms` milliseconds of the bitrate,
     else `vbv_frames` pictures at `fps` (the user's own choice), else VBV_DEFAULT_MS of the bitrate; then never over
     vbv_cap_bytes() (cut = True when that cut it) and never under VBV_FLOOR_BITS. Called on every encoder start, so
-    a step to another bitrate sizes it again. source: '--vbv-ms', 'N pictures' or 'default'."""
+    a step to another bitrate sizes it again. source: '--vbv-ms', 'N pictures' or 'default'. `encoder` in
+    VBV_LEGACY_ENCODERS without a choice: the 1.6.3 buffer (source 'N pictures, 1.6.3'). `cap_steps` (M1): picture
+    over-cap events of this session; the cut shrinks by STEP_DOWN ** cap_steps (floor VBV_CAP_FLOOR_SCALE), so the
+    bitrate step after a big keyframe also shrinks the bound of the next keyframe."""
     bitrate = int(mbit * 1_000_000)
     if vbv_ms:
         want, source = int(bitrate * float(vbv_ms) / 1000), '--vbv-ms'
     elif vbv_frames:
         want, source = bitrate * int(vbv_frames) // max(int(fps), 1), '%d pictures' % int(vbv_frames)
+    elif encoder in VBV_LEGACY_ENCODERS:
+        want, source = bitrate * 2 // max(int(fps), 1), '2 pictures, 1.6.3'
     else:
         want, source = int(bitrate * VBV_DEFAULT_MS / 1000), 'default'
-    cap = vbv_cap_bytes() * 8
+    scale = max(STEP_DOWN ** max(int(cap_steps or 0), 0), VBV_CAP_FLOOR_SCALE)
+    cap = int(vbv_cap_bytes() * 8 * scale)
     return max(min(want, cap), VBV_FLOOR_BITS), source, want > cap
 
 
-def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0, vbv_ms=0):
+def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0, vbv_ms=0,
+                  cap_steps=0):
     """Encoder settings the goggles' hardware decoder accepts.
 
     1 reference frame, no B-frames, real IDRs on a fixed period (the receiver waits for an IDR
@@ -220,7 +233,7 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
     float (the tester's `--keyframe-interval=0.5`): the GOP is fps x keyframe_s pictures, rounded, at least 1.
     """
     bitrate = int(mbit * 1_000_000)
-    vbv = vbv_size(mbit, fps, vbv_frames, vbv_ms)[0]
+    vbv = vbv_size(mbit, fps, vbv_frames, vbv_ms, encoder, cap_steps)[0]
     period = max(1, int(round(fps * keyframe_s)))
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv)]
     gop = ['-g', str(period), '-force_key_frames', 'expr:not(mod(n,%d))' % period]
@@ -513,7 +526,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
                     encoder_preset='', vbv_frames=0, pipe_input=(), native=False, size_lines=False,
-                    qsv_low_power=None, vbv_ms=0):
+                    qsv_low_power=None, vbv_ms=0, cap_steps=0):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
     qsv_low_power (h264_qsv off the zero-copy path): add `-low_power 1` (VDEnc). None = what probe()
@@ -628,7 +641,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         if qsv_low_power:
             extra = ['-low_power', '1']     # VDEnc on the copy paths too, only where probe() opened it
     cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads,
-                                                       preset=encoder_preset, vbv_frames=vbv_frames, vbv_ms=vbv_ms)
+                                                       preset=encoder_preset, vbv_frames=vbv_frames, vbv_ms=vbv_ms,
+                                                       cap_steps=cap_steps)
     cmd += extra
     cmd += ['-flush_packets', '1']
     if frames:
@@ -1836,7 +1850,8 @@ def plan_encoder_numbers(plan, encoder):
     presets = getattr(plan, 'encoder_preset', None)
     preset = presets.get(encoder, '') if isinstance(presets, dict) else ''
     try:
-        vbv = int(getattr(plan, 'vbv_frames', 0) or 0) if getattr(plan, 'vbv_frames_set', False) is True else 0
+        chosen = getattr(plan, 'vbv_frames_set', False) is True or encoder in VBV_LEGACY_ENCODERS     # M2
+        vbv = int(getattr(plan, 'vbv_frames', 0) or 0) if chosen else 0
     except (TypeError, ValueError):
         vbv = 0
     return str(preset or ''), max(vbv, 0)
@@ -1860,16 +1875,16 @@ def tester_encoder_line(args, fps, encoder=''):
     return 'tester options: ' + '; '.join(parts)
 
 
-def encoder_buffer_line(mbit, fps, encoder, vbv_frames=0, vbv_ms=0):
+def encoder_buffer_line(mbit, fps, encoder, vbv_frames=0, vbv_ms=0, cap_steps=0):
     """Lane u164-vbv V3: the encoder buffer as it reaches ffmpeg (`vbv_size`), in ms and bytes, and where it comes
     from: (default), (--vbv-ms) or (N pictures chosen in the settings), + the cut to the goggles' 1 MiB rule.
     None for h264_vaapi (constant quality: no buffer)."""
     if encoder == 'h264_vaapi':
         return None
-    bits, source, cut = vbv_size(mbit, fps, vbv_frames, vbv_ms)
-    why = source if source in ('default', '--vbv-ms') else source + ' chosen in the settings'
+    bits, source, cut = vbv_size(mbit, fps, vbv_frames, vbv_ms, encoder, cap_steps)
+    why = source if source in ('default', '--vbv-ms') or source.endswith('1.6.3') else source + ' chosen in the settings'
     if cut:
-        why += ', cut to %d bytes: the goggles drop a picture over 1 MiB' % vbv_cap_bytes()
+        why += ', cut to %d bytes: the goggles drop a picture over 1 MiB' % (bits // 8)
     return ('encoder buffer %.0f ms = %d bytes (%d bits) at %g Mbit/s (%s)'
             % (bits * 1000.0 / max(mbit * 1_000_000, 1), bits // 8, bits, mbit, why))
 
@@ -2184,13 +2199,15 @@ def session(args, ffmpeg, capture, encoder, fps):
             args.on_stats('the screen is no longer %dx%d: %s goes on by the copy path (the chain probed for this '
                           'size)' % (WIDTH, HEIGHT, encoder))
         # u164-vbv V3: the buffer of this start (a step re-sizes it from the new bitrate), said when it changes
-        said = encoder_buffer_line(args.mbit, fps, encoder, vbv_frames, getattr(args, 'vbv_ms', None) or 0)
+        said = encoder_buffer_line(args.mbit, fps, encoder, vbv_frames, getattr(args, 'vbv_ms', None) or 0,
+                                   getattr(args, 'idr_cap_steps', 0))
         if said and said != buffer_said[0]:
             buffer_said[0] = said
             args.on_stats(said)
         return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
                                encoder_preset=preset, vbv_frames=vbv_frames,
                                vbv_ms=getattr(args, 'vbv_ms', None) or 0,
+                               cap_steps=getattr(args, 'idr_cap_steps', 0),
                                frames=args.frames, encoder=encoder, capture=capture,
                                zoom=getattr(args, 'zoom', 1.0),
                                x264_threads=getattr(args, 'x264_threads', 1),
@@ -2352,6 +2369,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                 result['reason'], result['err'] = 'restart', 'pile-up guard'
                 break
             over_cap = stats.pop('step_down', False)
+            if over_cap:
+                args.idr_cap_steps = getattr(args, 'idr_cap_steps', 0) + 1     # M1: the next buffer is smaller
             plan = getattr(args, 'plan', None)
             new_plan, step_word = None, 'autotune step-down'
             if plan is not None and (over_cap or time.monotonic() - last_plan_check >= PLAN_CHECK_S):

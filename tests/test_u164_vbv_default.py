@@ -14,7 +14,8 @@ import eyepiece_pc as e
 from test_step_down import FAKE, FakePlan, Receiver, fake_autotune
 
 BUFFERED = ('h264_nvenc', 'h264_qsv', 'h264_amf', 'libx264', 'h264_videotoolbox')
-WINDOWS = ('h264_nvenc', 'h264_qsv', 'h264_amf', 'libx264')
+WINDOWS = ('h264_nvenc', 'h264_qsv', 'libx264')
+MEASURED = WINDOWS           # M2 (review 34): AMF and VideoToolbox keep the 1.6.3 buffer, see test_u164_vbv_fix.py
 
 
 def _opt(cmd, name):
@@ -27,7 +28,7 @@ def _bufsize(encoder, fps, mbit, **kw):
 
 # ---- (a) the default -------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize('encoder', BUFFERED)
+@pytest.mark.parametrize('encoder', MEASURED)
 @pytest.mark.parametrize('fps', (50, 100))
 def test_default_is_250_ms_of_the_bitrate_at_30_mbit(encoder, fps):
     assert _bufsize(encoder, fps, 30) == 7_500_000           # 250 ms of 30 Mbit/s, whatever the frame rate

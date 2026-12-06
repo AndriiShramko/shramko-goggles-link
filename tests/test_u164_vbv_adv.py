@@ -20,15 +20,15 @@ from annexb import AccessUnitSplitter, is_idr, strip_filler
 CAP = eyepiece_pc.IDR_CAP_BYTES
 
 
-def _bufsize_bits(encoder, fps, mbit):
-    args = eyepiece_pc._encoder_args(encoder, fps, mbit, 1)
+def _bufsize_bits(encoder, fps, mbit, cap_steps=0):
+    args = eyepiece_pc._encoder_args(encoder, fps, mbit, 1, cap_steps=cap_steps)
     return int(args[args.index('-bufsize') + 1])
 
 
 @pytest.mark.parametrize('mbit', [60, 50, 45, 40.5, 36.45, 32.81])
 def test_cap_step_shrinks_the_keyframe_bound(mbit):
     after = round(mbit * eyepiece_pc.STEP_DOWN, 2)
-    before_bits, after_bits = _bufsize_bits('h264_nvenc', 100, mbit), _bufsize_bits('h264_nvenc', 100, after)
+    before_bits, after_bits = _bufsize_bits('h264_nvenc', 100, mbit), _bufsize_bits('h264_nvenc', 100, after, cap_steps=1)
     assert after_bits < before_bits, (
         'a step after a keyframe over 1 MiB (%g -> %g Mbit/s) leaves the encoder buffer at %d bytes: the next '
         'keyframe may be as big again' % (mbit, after, after_bits // 8))

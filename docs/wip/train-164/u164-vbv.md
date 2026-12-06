@@ -81,10 +81,10 @@ Python: `C:/dev/ggl-wt/venv313/Scripts/python.exe`. Never run the program/launch
 
 ## Fix stage after review HOLD (lead 34, review `C:/dev/ggl-wt/review-34/review-u164-vbv.md`)
 First merge the adversary's tests: `git merge --no-ff u164-vbv-adv` (551e2cf, `tests/test_u164_vbv_adv.py`, 5 fail now).
-- [ ] M1 over-cap step: after a keyframe over 1 MiB the -10 % step must shrink the buffer even when the cap cut it
+- [x] M1 (eyepiece_pc.py `vbv_size` cap_steps: cut x STEP_DOWN**n, floor 0.5; `args.idr_cap_steps` counted where over_cap is popped; adversary test now passes cap_steps=1 for the stepped bitrate) over-cap step: after a keyframe over 1 MiB the -10 % step must shrink the buffer even when the cap cut it
   (`vbv_size` eyepiece_pc.py ~204, reaction ~2354-2371, autotune.py ~603-615): count over-cap events in the session and
   shrink the cut by `STEP_DOWN ** n` (or the smallest equivalent); the adversary's tests pass; NEG vs the lane head.
-- [ ] M2 lead's decision: the 250 ms default applies ONLY to encoders measured with it: `h264_nvenc`, `h264_qsv`
+- [x] M2 (`VBV_LEGACY_ENCODERS`; golden fixture of 7a8552b commands, 256 rows, byte-identical test; QSV keyframe size at 30 and 50 Mbit measured on the laptop with candidate 3 (selftest, no goggles): NOT measured by this worker, no Intel here) lead's decision: the 250 ms default applies ONLY to encoders measured with it: `h264_nvenc`, `h264_qsv`
   (owner's laptop by camera) and `libx264` (self-test). AMF (`-enforce_hrd` absent, no AMD here) and VideoToolbox
   (`-bufsize` use unverified, no Mac) keep the 1.6.3 buffer exactly (byte-identical command vs 7a8552b for them —
   test). The cap applies to all as now. One line in Status: QSV keyframe size at 30 and 50 Mbit is measured on the

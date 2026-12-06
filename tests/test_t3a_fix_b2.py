@@ -124,7 +124,7 @@ def _with_vbv(args):
     """The one change lane u164-vbv makes to a 1.4.0 command: `-bufsize` is the default of `vbv_size` (250 ms of
     the `-b:v`, cut to the goggles' 1 MiB rule) instead of 2 pictures; everything else is left as it is."""
     args = list(args)
-    if '-bufsize' in args:
+    if '-bufsize' in args and args[args.index('-c:v') + 1] not in ep_pc.VBV_LEGACY_ENCODERS:   # M2: AMF = 1.6.3
         mbit = int(args[args.index('-b:v') + 1]) / 1_000_000
         args[args.index('-bufsize') + 1] = str(ep_pc.vbv_size(mbit, 100)[0])
     return args
