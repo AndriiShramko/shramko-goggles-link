@@ -81,9 +81,15 @@ def _could_be_goggles3(dev):
     return dev['verdict'] == 'zv902' or (dev['verdict'] == 'unknown' and dev['kind'] == 'goggles')
 
 
+# macOS only (PR #13, kot-ezhva): an app started from Finder gets a bare PATH without Homebrew.
+HOMEBREW_ADB = ('/opt/homebrew/bin/adb',      # Apple silicon
+                '/usr/local/bin/adb')         # Intel
+
+
 def find_adb(explicit=None):
+    mac = HOMEBREW_ADB if sys.platform == 'darwin' else ()
     for c in [explicit, os.environ.get('SHRAMKO_ADB'), bundled_exe('adb.exe'),
-              r'C:\dev\_tools\platform-tools\adb.exe', 'adb']:
+              r'C:\dev\_tools\platform-tools\adb.exe', *mac, 'adb']:
         if not c:
             continue
         try:

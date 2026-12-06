@@ -182,10 +182,10 @@ def test_run_streams_the_given_fps_when_the_plan_says_50(monkeypatch):
 
 def _rx(fps):
     return dict(first_type=selftest.ep.EP_STREAM, stream=dict(w=1920, h=1080, codec=0, fps=fps), video=300,
-                keys=6, key_mismatch=0, bytes=1)
+                keys=6, key_mismatch=0, malformed=0, bytes=1)
 
 
-PROBE = {'width': 1920, 'height': 1080, 'has_b_frames': 0}
+PROBE = {'width': 1920, 'height': 1080, 'refs': 1, 'has_b_frames': 0}
 
 
 def test_selftest_checks_header_fps_against_the_reported_fps():
@@ -205,6 +205,29 @@ def test_selftest_with_fps_checks_the_given_rate():
     assert selftest.checks(_rx(50), PROBE, {'sent': 300, 'fps': 50}, 300, want_fps=60)['STREAM fps equals --fps']
 
 
+# ---- #12 (JF-Belanger): AUD/SPS per picture and one reference frame -----------------------------------
+
+_AUD, _SPS, _PPS = b'\x00\x00\x00\x01\x09\xf0', b'\x00\x00\x00\x01\x67\x64', b'\x00\x00\x00\x01\x68\xee'
+_IDR, _P = b'\x00\x00\x00\x01\x65\x88', b'\x00\x00\x00\x01\x41\x9a'
+
+
+def test_selftest_malformed_access_units():
+    assert not selftest.malformed(_AUD + _SPS + _PPS + _IDR, True)
+    assert not selftest.malformed(_AUD + _P, False)
+    assert selftest.malformed(_SPS + _PPS + _IDR, True)          # no AUD first
+    assert selftest.malformed(_AUD + _IDR, True)                 # keyframe without SPS
+    assert selftest.malformed(b'', False)
+
+
+def test_selftest_checks_aud_and_one_reference_frame(monkeypatch):
+    monkeypatch.setattr(selftest, 'REFS_CHECK', True)
+    bad_au = dict(_rx(50), malformed=2)
+    assert not selftest.checks(bad_au, PROBE, {'sent': 300, 'fps': 50}, 300)[
+        'every picture starts with an AUD, keyframes carry SPS']
+    two_refs = dict(PROBE, refs=2)
+    assert not selftest.checks(_rx(50), two_refs, {'sent': 300, 'fps': 50}, 300)['one reference frame']
+
+
 def test_stream_reports_the_fps_it_sent(monkeypatch):
     monkeypatch.setattr(e, 'session', lambda *a: dict(reason='ended', sent=5, shown=5, fps=50, err=''))
     total = dict(sent=0, shown=0, sessions=0)
@@ -215,3 +238,17 @@ def test_stream_reports_the_fps_it_sent(monkeypatch):
 
 if __name__ == '__main__':
     sys.exit(pytest.main([__file__, '-q']))
+
+
+def test_selftest_reference_frame_check_is_macos_only(monkeypatch):
+    """NVENC on Windows writes refs > 1 and works on the goggles: the #12 check must not fail it there."""
+    monkeypatch.setattr(selftest, 'REFS_CHECK', False)
+    out = selftest.checks(_rx(50), dict(PROBE, refs=3), {'sent': 300, 'fps': 50}, 300)
+    assert 'one reference frame' not in out and all(out.values())
+
+def test_selftest_reference_frame_check_skipped_when_probe_has_no_refs(monkeypatch):
+    """The macOS package has ffmpeg without ffprobe: the fallback probe has no refs, so the check is not run."""
+    monkeypatch.setattr(selftest, 'REFS_CHECK', True)
+    probe = {k: v for k, v in PROBE.items() if k != 'refs'}
+    out = selftest.checks(_rx(50), probe, {'sent': 300, 'fps': 50}, 300)
+    assert 'one reference frame' not in out and all(out.values())
