@@ -1830,6 +1830,12 @@ def tinkerglass_rounds(argv, args, eyepiece_pc):
     import goggles_link
     import tg_usb
     import tinkerglass_mode
+    try:
+        tcp = tg_usb.tcp_override()          # host tests only: a bridge on 127.0.0.1, never another host
+    except tg_usb.TcpRefused as e:
+        raise Fatal(str(e)) from None
+    if tcp is not None:
+        say('TG_PIPE_TCP is set: streaming to the PC Display bridge at %s:%d on this PC, not to the goggles.' % tcp)
     args.transport = 'tinkerglass'
     args.on_link_log = log_only
     args.health_probe = tinkerglass_mode.Health(log=say)    # contract 2 over the control link

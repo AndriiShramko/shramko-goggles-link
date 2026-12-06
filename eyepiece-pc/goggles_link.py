@@ -367,10 +367,15 @@ def _handshake(pipe, codec, log):
 def open_tinkerglass(log=print, codec=tg.CODEC_H264):
     """Start PC Display's bridge on the goggles and return a configured TgLink.
 
-    TG_PIPE_TCP=host:port connects to a bridge on TCP instead (host tests: `pcdisplay_bridge -p`)."""
+    TG_PIPE_TCP=127.0.0.1:port connects to a bridge on this PC instead (host tests: `pcdisplay_bridge -p`); any
+    other host is refused for good."""
     _STATE['back'], _STATE['info'] = False, None
-    tcp = tg_usb.tcp_override()
+    try:
+        tcp = tg_usb.tcp_override()
+    except tg_usb.TcpRefused as e:
+        raise TinkerglassError(str(e), permanent=True) from None
     if tcp is not None:
+        log('tinkerglass: TG_PIPE_TCP is set: the PC Display bridge at %s:%d on this PC, not the goggles' % tcp)
         pipe = tg_usb.TcpPipe(*tcp)
         pipe.open()
     else:

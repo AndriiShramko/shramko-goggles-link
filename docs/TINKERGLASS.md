@@ -124,7 +124,8 @@ head tracking, latency from Pong/Frame, Quit at the end, Back on the goggles, re
 
 Against the real bridge built for the host (Linux): `mods/pcdisplay/bridge/build.sh host` in tinkerglass, run it
 with `-p 5555 -N` (null decoder), then `TG_PIPE_TCP=127.0.0.1:5555 python eyepiece-pc/eyepiece_pc.py
---transport tinkerglass --source test --frames 600`.
+--transport tinkerglass --source test --frames 600`. `TG_PIPE_TCP` takes 127.0.0.1 only: any other host is refused
+with one line and nothing is sent, so the variable can never send the picture off the PC.
 
 ## Status
 

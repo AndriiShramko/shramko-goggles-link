@@ -53,7 +53,8 @@ def wanted(argv):
 
 def present(log=None):
     """Goggles in tinkerglass' USB mode are on USB (read-only): the guard's own detection (tinkerglass_guard), or a
-    bridge on TCP for host tests (TG_PIPE_TCP)."""
+    bridge on this PC for host tests (TG_PIPE_TCP=127.0.0.1:port; another host counts as nothing here, and
+    tinkerglass_rounds refuses it at its start)."""
     try:
         return tg_usb.tcp_override() is not None or tinkerglass_guard.present(log=log)
     except Exception:  # noqa: BLE001 - never raises; the wait text says what to do

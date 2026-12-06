@@ -535,10 +535,26 @@ def open_interface(protocol, device=None, platform=None, nodes=None, devices=Non
     raise NotInTinkerglassMode('the goggles\' tinkerglass %s is not on USB' % what)
 
 
+TCP_HOST = '127.0.0.1'
+TCP_TEXT = ('TG_PIPE_TCP=%s is not used: it may only name a PC Display bridge on this PC, 127.0.0.1:<port> (host '
+            'tests, docs/TINKERGLASS.md).\n  Nothing was sent. Unset TG_PIPE_TCP to stream to the goggles.')
+
+
+class TcpRefused(ValueError):
+    """TG_PIPE_TCP names something else than 127.0.0.1:<port>."""
+
+
 def tcp_override():
-    """(host, port) from TG_PIPE_TCP, for tests against a fake or host-built bridge."""
+    """(host, port) from TG_PIPE_TCP, for tests against a fake or host-built bridge on this PC. Only 127.0.0.1:<port>
+    (or :<port>); anything else raises TcpRefused, so the variable can never send the picture off this PC."""
     v = os.environ.get('TG_PIPE_TCP', '').strip()
     if not v:
         return None
     host, _, port = v.rpartition(':')
-    return (host or '127.0.0.1', int(port))
+    try:
+        n = int(port)
+    except ValueError:
+        n = 0
+    if (host or TCP_HOST) != TCP_HOST or not 0 < n < 65536:
+        raise TcpRefused(TCP_TEXT % v)
+    return TCP_HOST, n
