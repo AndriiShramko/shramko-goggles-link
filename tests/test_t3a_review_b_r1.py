@@ -187,7 +187,8 @@ def test_refresh_capture_only_at_proven_rates(monkeypatch):
     assert _rate(monkeypatch, 60, web360=False)[0] == 60
     for hz, want in ((30, 30), (50, 50), (59, 60), (60, 60), (75, 100), (24, 100), (144, 100)):
         assert _rate(monkeypatch, hz)[0] == want, hz
-        assert _rate(monkeypatch, hz, web360=False)[0] == want, hz
+        # review 34 M2 (lead): the plain desktop lowers only to 50/60; a 30 Hz desktop keeps the requested rate
+        assert _rate(monkeypatch, hz, web360=False)[0] == (100 if hz == 30 else want), hz
 
 
 def test_refresh_line_does_not_promise_no_repeats(monkeypatch):
