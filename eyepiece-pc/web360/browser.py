@@ -47,6 +47,28 @@ def find_browser():
     return None
 
 
+# u164-fix F4 (owner 06.12: "why does Chrome open some new page where I am not logged in?"). Head tracking needs a
+# browser the program starts with a debugging port, and Chrome 136+ refuses that on the person's own profile, so the
+# program has its own profile folder. Nothing of the program deletes it or its cookies: `launch` removes only
+# DevToolsActivePort (and, off Windows, the Singleton* locks of an ended instance), `mark_clean_exit` edits two keys
+# of Preferences, `close` quits by CDP Browser.close (Chromium writes its cookie store on a clean quit). A forced end
+# (`end_now`, `end_left_behind`) loses at most what Chromium had not written yet; logins written before stay.
+PROFILE_DIR_NAME = 'web360-profile'
+
+
+def default_profile_dir():
+    """The program's own browser profile: %LOCALAPPDATA%/ShramkoGogglesLink/web360-profile (= web360.session's
+    default; the home folder when LOCALAPPDATA is not set)."""
+    return os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'ShramkoGogglesLink',
+                        PROFILE_DIR_NAME)
+
+
+def profile_used(profile_dir=None):
+    """True once the program's browser has run on this profile (Chromium wrote <profile>/Default/Preferences). The
+    window's line "sign in here once, it remembers you" is shown until then."""
+    return os.path.isfile(os.path.join(profile_dir or default_profile_dir(), 'Default', 'Preferences'))
+
+
 def cmdline_has_profile(cmdline, profile_dir):
     """True when the command line carries exactly `--user-data-dir=<profile_dir>` (optionally quoted), followed by
     a quote, a space or the end: `...-profile-old`, an editor or a backup tool with the path never match.

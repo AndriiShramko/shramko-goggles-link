@@ -317,6 +317,7 @@
  "py.report.send_failed": "The report could not be sent ({error}).",
  "py.sim.no_browser": "Could not open the browser. Open {url} in Chrome or Edge.",
  "py.sim.no_headtrack": "Head turning in the simulator needs DJI Goggles 3. The simulator has its own Goggles gyro switch.",
+ "py.web360.own_browser": "This is the program's own browser window: sign in to the site here once, it remembers you next time.",
  "py.stream.busy": "A session is already running. Stop it first.",
  "py.stream.stopping_busy": "The previous session is still stopping. Wait a moment and start again.",
  "py.stream.starting": "Starting...",
