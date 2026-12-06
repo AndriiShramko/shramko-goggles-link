@@ -15,8 +15,17 @@ import gui.sim as gsim
 SIM_URL = gsim.LINKS['fly']          # the address the Simulator tab opens (with the app's UTM)
 
 
+def _unguard(expr):
+    """What `Sim.set` sends inside its simulator-page guard (review 31 m3)."""
+    guard = 'if(%s){' % sites.SIM_GUARD
+    assert expr.startswith(guard) and expr.endswith('}'), expr
+    return expr[len(guard):-1]
+
+
 def _event(expr):
-    """The pose fields of one dispatched contract event, as numbers."""
+    """The pose fields of one dispatched contract event, as numbers (`Sim.set`'s page guard taken off)."""
+    if expr.startswith('if('):
+        expr = _unguard(expr)
     head = 'window.dispatchEvent(new CustomEvent("shramko-headpose",{detail:{'
     assert expr.startswith(head), expr
     body = expr[len(head):expr.index('}}))')]
@@ -92,15 +101,18 @@ def test_the_adapter_dispatches_the_contract_event_with_the_contract_signs():
     cdp = type('C', (), {'send_nowait': lambda self, m, p: sent.append(p['expression'])})()
     a = sites.Sim(cdp)
     a.set(*sites.PoseMap().site(10.0, -5.0, 2.0))       # head 10 right, 5 down, 2 to the right shoulder
-    assert sent[-1] == ('window.dispatchEvent(new CustomEvent("shramko-headpose",{detail:{yaw:10.0000,'
-                        'pitch:-5.0000,roll:2.0000,t:performance.now()}}))')
+    assert _unguard(sent[-1]) == ('window.dispatchEvent(new CustomEvent("shramko-headpose",{detail:{yaw:10.0000,'
+                                  'pitch:-5.0000,roll:2.0000,t:performance.now()}}))')
     for head, want in (((15.0, 0.0, 0.0), (15.0, 0.0, 0.0)), ((-15.0, 0.0, 0.0), (-15.0, 0.0, 0.0)),
                        ((0.0, 7.0, 0.0), (0.0, 7.0, 0.0)), ((0.0, 0.0, -3.0), (0.0, 0.0, -3.0))):
         a.set(*sites.PoseMap().site(*head), extra='X()')
-        assert sent[-1].endswith('}}));X()')
-        assert _event(sent[-1].rsplit(';', 1)[0]) == dict(zip(('yaw', 'pitch', 'roll'), want))
+        assert _unguard(sent[-1]).endswith('}}));X()')
+        assert _event(_unguard(sent[-1]).rsplit(';', 1)[0]) == dict(zip(('yaw', 'pitch', 'roll'), want))
     a.set(0.0, 0.0, 0.0)
     assert '-0.0000' not in sent[-1]
+    for tiny in (-1e-05, -4.9e-05, -0.0):                   # review 31 m1: rounded first, then no "-0"
+        a.set(tiny, tiny, tiny)
+        assert '-0.0000' not in sent[-1] and _event(sent[-1]) == {'yaw': 0.0, 'pitch': 0.0, 'roll': 0.0}, sent[-1]
     assert sites.SIM_EVENT == 'shramko-headpose'
 
 
@@ -137,7 +149,7 @@ def test_engaging_the_simulator_runs_no_deovr_or_youtube_step(monkeypatch):
     assert not any(m == 'Input.dispatchMouseEvent' and p.get('type') != 'mouseMoved' for m, p in cdp.sends)
     fs = [p for m, p in cdp.sends if m == 'Runtime.evaluate' and 'requestFullscreen' in p.get('expression', '')]
     assert len(fs) == 1 and fs[0]['userGesture'] is True and s.fs is True
-    cdp.fs = False                                                   # B in the browser: the page's own full screen
+    cdp.fs = False      # the session's full-screen step (B on the 360 sites; on this page B and F are the simulator's)
     s._key('fullscreen')
     assert s.fs is True and len([p for m, p in cdp.sends if 'requestFullscreen' in p.get('expression', '')]) == 2
 
@@ -325,3 +337,83 @@ def test_the_simulator_rewriting_its_own_address_is_the_same_page(monkeypatch):
     assert len(on) == 2 and _fs_calls(cdp) == 1, (on, _fs_calls(cdp))         # the reload: still no full screen
     assert session._same_page(page + '?scene=a', SIM_URL) and not session._same_page(page, 'https://example.com/')
     assert not session._same_page('https://deovr.com/a?x=1', 'https://deovr.com/a?x=2')     # 360 sites as before
+
+
+# ---- review 31 minors -----------------------------------------------------------------------------------------------
+
+def _node(js, *args):
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is not on PATH')
+    r = subprocess.run([node, '-e', js] + list(args), capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    import json
+    return json.loads(r.stdout)
+
+
+def test_a_pose_that_is_not_a_number_never_reaches_the_page(monkeypatch):
+    """m2: max(-90, min(90, nan)) is 90: a NaN pitch went out as head straight up. Now that pose is skipped (a gap =
+    no tracking by the contract) and the yaw zero keeps the last real head yaw."""
+    s, cdp, _ = _engaged(monkeypatch, head=(30.0, 0.0, 0.0))
+    _send(s, 45.0, 0.0, 0.0)                                        # the last real head pose
+    n = len(cdp.nowait)
+    for bad in ((40.0, float('nan'), 0.0), (float('nan'), 0.0, 0.0), (40.0, 0.0, float('inf')),
+                (float('-inf'), 0.0, 0.0)):
+        assert s._send(bad + ({'t_dev_us': 3},)) is False, bad
+    assert len(cdp.nowait) == n and s._head == (45.0, 0.0, 0.0)
+    s._key('recentre')                                              # R after the bad poses: the real head yaw
+    assert s.pose_map.yaw0 == 45.0
+    assert _event(_send(s, 50.0, 2.0, 0.0)) == {'yaw': 5.0, 'pitch': 2.0, 'roll': 0.0}
+
+
+GUARD_HARNESS = r"""
+const got=[];
+globalThis.CustomEvent=class{constructor(n,o){this.type=n;this.detail=o.detail}};
+globalThis.__gglLat={mark:t=>got.push('mark')};
+globalThis.window={dispatchEvent:e=>got.push(e.type),__gglLat};
+globalThis.location=new URL(process.argv[1]);
+eval(process.argv[2]);
+console.log(JSON.stringify(got));
+"""
+
+
+@pytest.mark.parametrize('href,want', [
+    (SIM_URL, ['shramko-headpose', 'mark']), (sites.SIM_PAGES[0] + '?scene=a#x', ['shramko-headpose', 'mark']),
+    ('https://example.com/en/fly/', []), ('https://gsfpv.flyreelstudio.eu/en/', []),
+    ('https://gsfpv.flyreelstudio.eu:8443/en/fly/', []), ('http://gsfpv.flyreelstudio.eu/en/fly/', [])])
+def test_a_pose_sent_while_the_window_leaves_the_simulator_reaches_no_other_page(monkeypatch, href, want):
+    """m3: the 100 Hz pump may send before the control thread sees Page.frameNavigated: the expression itself
+    checks the document it runs in (run under node with that document's location)."""
+    s, cdp, _ = _engaged(monkeypatch, head=(0.0, 0.0, 0.0))
+    expr = _send(s, 10.0, 0.0, 0.0)
+    assert _node(GUARD_HARNESS, href, expr) == want
+
+
+CANVAS_HARNESS = r"""
+const [href,w]=[process.argv[1],+process.argv[2]];
+globalThis.location=new URL(href);
+const cv={width:300,height:150,getBoundingClientRect:()=>({width:w,height:w?400:0,x:0,y:0})};
+globalThis.document={fullscreenElement:null,getElementById:()=>null,querySelectorAll:q=>q==='canvas'?[cv]:[],
+ scripts:[]};
+console.log(JSON.stringify(eval(process.argv[3])));
+"""
+
+
+def test_detect_takes_only_a_visible_canvas_on_the_simulator_page():
+    """m4: a hidden or zero-size canvas (300x150 by default) is not the simulator's drawn view."""
+    assert _node(CANVAS_HARNESS, SIM_URL, '800', sites.DETECT)['site'] == sites.SIM_SITE
+    assert _node(CANVAS_HARNESS, SIM_URL, '0', sites.DETECT)['site'] is None
+
+
+def test_no_visible_canvas_does_not_stop_the_session(monkeypatch):
+    """m4: proof.canvas_rect is None when no canvas is visible; full screen and the pointer step skip it (it was a
+    TypeError out of _engage, and the session stopped)."""
+    monkeypatch.setattr(proof, 'canvas_rect', lambda cdp: None)
+    s, cdp, lines = _engaged(monkeypatch, head=(0.0, 0.0, 0.0))
+    assert s.state == 'track' and isinstance(s.adapter, sites.Sim) and s.fs is True
+    assert not any(m == 'Input.dispatchMouseEvent' for m, p in cdp.sends)
+    cdp.fs = False
+    s._key('fullscreen')
+    assert s.fs is True and _fs_calls(cdp) == 2

@@ -82,7 +82,7 @@ SHIM = r"""(()=>{if(!window.__ggl)window.__ggl={n:0,apply:null,err:null,
 
 # The simulator's host is decided first and only by its whitelisted page with a drawn canvas: no YouTube or DeoVR
 # check ever runs there.
-SIM_DETECT = (" if(location.hostname===%s){const c=[...document.querySelectorAll('canvas')].some(e=>e.width*e.height>0);"
+SIM_DETECT = (" if(location.hostname===%s){const c=[...document.querySelectorAll('canvas')].some(e=>e.getBoundingClientRect().width>0);"
               "return {site:%s.includes(location.protocol+'//'+location.host+location.pathname)&&c?%s:null,fs};}\n"
               % (json.dumps(SIM_HOST), json.dumps(list(SIM_PAGES)), json.dumps(SIM_SITE)))
 DETECT = r"""(()=>{const fs=!!document.fullscreenElement,mp=document.getElementById('movie_player');
@@ -229,9 +229,15 @@ def sim_page(url):
 def sim_event_js(yaw, pitch, roll):
     """The contract event for one pose in SITE angles (what `PoseMap.site` gives): degrees in the contract's signs,
     `t` = the page's own performance.now() at dispatch."""
-    y, p, r = (s * a + 0.0 for s, a in zip(SITE_TO_CONTRACT, (yaw, pitch, roll)))      # + 0.0: no "-0.0000"
+    # rounded first, then + 0.0: -1e-05 and -0.0 both become 0.0 (no "-0.0000", which the page parses as -0)
+    y, p, r = (round(s * a, 4) + 0.0 for s, a in zip(SITE_TO_CONTRACT, (yaw, pitch, roll)))
     return ("window.dispatchEvent(new CustomEvent(%s,{detail:{yaw:%.4f,pitch:%.4f,roll:%.4f,t:performance.now()}}))"
             % (json.dumps(SIM_EVENT), y, p, r))
+
+
+# Review 31 m3: each pose checks, in the document it runs in, that this is still the simulator page: between a
+# cross-document navigation and the control thread seeing it, the 100 Hz pump never reaches another page.
+SIM_GUARD = '%s.includes(location.protocol+"//"+location.host+location.pathname)' % json.dumps(list(SIM_PAGES))
 
 
 class Sim(Adapter):
@@ -244,8 +250,8 @@ class Sim(Adapter):
         pass                # nothing on the page: each pose is one self-contained dispatch
 
     def set(self, yaw, pitch, roll=0.0, extra=''):
-        self.cdp.send_nowait('Runtime.evaluate', {'expression': sim_event_js(yaw, pitch, roll)
-                                                  + (';' + extra if extra else '')})
+        self.cdp.send_nowait('Runtime.evaluate', {'expression': 'if(%s){%s%s}' % (
+            SIM_GUARD, sim_event_js(yaw, pitch, roll), ';' + extra if extra else '')})
 
     def hfov(self, rect=None):
         return GOGGLES_HFOV_DEG

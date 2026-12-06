@@ -575,7 +575,9 @@ class Web360Session:
             if self.step is not None:   # TEST ONLY: the square wave goes instead of the head, on the pose's beat
                 p, edge = self.step.pose()
             try:
-                self._send(p, a, pt)
+                if self._send(p, a, pt) is False:
+                    self._last_pose = real[3]
+                    continue        # not a number: not sent (the page sees a gap)
             except Exception:
                 continue            # adapter closed under us (disengage, reconnect): the control thread decides
             last_send = time.perf_counter()
@@ -684,7 +686,7 @@ class Web360Session:
             self._disengage()
             return
         p = (0.0,) if self.step is not None else read_pose(self.pose_source)    # the step wave is centred on 0
-        if p:
+        if p and math.isfinite(p[0]):
             self.pose_map.recentre(p[0])
         self._engaged_url = url
         self._engaged_at = time.perf_counter()
@@ -744,14 +746,17 @@ class Web360Session:
             return True
         self._focus_page()          # the user may have clicked into the location bar since
         for gesture in (True, False):
-            rect = proof.canvas_rect(self.cdp)
-            self.cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2,
-                                                       'y': rect['y'] + rect['h'] / 2}, timeout=3.0)
-            time.sleep(0.3)
+            rect = proof.canvas_rect(self.cdp)      # None: no visible canvas (review 31 m4: no TypeError)
+            if rect:
+                self.cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2,
+                                                           'y': rect['y'] + rect['h'] / 2}, timeout=3.0)
+                time.sleep(0.3)
             if self.site in ('youtube', sites.SIM_SITE):
                 self.adapter.fullscreen(gesture)
-            else:
+            elif rect:
                 sites.deovr_fullscreen(self.cdp, rect, gesture)
+            else:
+                return False            # DeoVR's bar button is found from the canvas: nothing to press
             end = time.monotonic() + 3.0
             while time.monotonic() < end:
                 self.fs_check = self.cdp.evaluate(sites.FS_STATE, timeout=3.0) or {}
@@ -771,6 +776,8 @@ class Web360Session:
     def _park_pointer(self):
         """Our synthetic pointer goes to the middle of the picture and stays: the site hides its bar and pointer."""
         rect = proof.canvas_rect(self.cdp)
+        if not rect:
+            return                  # no visible canvas: nothing to park on (review 31 m4)
         self.cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2 + 1,
                                                    'y': rect['y'] + rect['h'] / 2}, timeout=3.0)
 
@@ -797,17 +804,25 @@ class Web360Session:
     # ---- pump ----
 
     def _send(self, p, adapter=None, pt=None):
+        """One pose to the page. False (nothing sent) for a pose that is not a number (review 31 m2: a NaN pitch
+        was clamped to +90, head straight up): the page sees a gap, which the simulator's contract reads as no
+        tracking; the yaw zero (R) keeps the last real head yaw."""
         yaw, pitch, roll, ident = p
         self._last_pose = ident
+        if not all(map(math.isfinite, (yaw, pitch, roll))):
+            return False
         self._head = (yaw, pitch, roll)
         if self.step is None and isinstance(ident, dict):     # the test-only step wave goes raw
             age = (time.perf_counter() - pt) * 1000.0 if pt is not None else None
             yaw, pitch, roll = self.predict.pose(yaw, pitch, roll, ident.get('t_dev_us'), age)
         sy, sp, sr = self.pose_map.site(yaw, pitch, roll)
+        if not all(map(math.isfinite, (sy, sp, sr))):
+            return False
         t = time.time() * 1000.0 + self._offset_ms     # page clock (epoch ms) for the page's draw log
         (adapter or self.adapter).set(sy, sp, sr, extra='window.__gglLat&&__gglLat.mark(%.3f)' % t)
         self.sent.append((t, sy, sp))
         self.sent_pt.append(time.perf_counter())
+        return True
 
     def _pull(self):
         """Drawn-frame times and the frame interval from the page; re-measures the page clock offset."""
