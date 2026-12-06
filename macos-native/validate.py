@@ -76,7 +76,7 @@ def read_sglf(data):
     return records, views
 
 
-def check_sglf(records, allow_adjacent_idr=False):
+def check_sglf(records, allow_adjacent_idr=False, win_helper=False):
     """Each record holds one access unit whose keyframe flag matches its IDR slices.
 
     The layout follows what sgl-capture writes and NativeDemuxer in eyepiece-pc/flvdemux.py reads: one AUD first,
@@ -98,8 +98,11 @@ def check_sglf(records, allow_adjacent_idr=False):
         require(not key or types[:3] == [9, 7, 8], f'{where}: keyframe must start with AUD, SPS, PPS')
         first_slice = next(nal for nal in nals if nal[0] & 0x1F in (1, 5))
         disposable = first_slice[0] & 0x1F == 1 and not first_slice[0] & 0x60
-        require(bool(flags & SGLF_NONREF) == disposable,
-                f'{where}: non-reference flag {bool(flags & SGLF_NONREF)} but the slice says {disposable}')
+        # PR #160 intake m4: only windows-native/sgl-capture-win writes bit1; macos-native/sgl-capture never
+        # does, so a non-reference picture without it fails only with win_helper (--win-helper)
+        nonref_flag = bool(flags & SGLF_NONREF)
+        require(nonref_flag == disposable or not (win_helper or nonref_flag),
+                f'{where}: non-reference flag {nonref_flag} but the slice says {disposable}')
         require(not (key and previous_key) or allow_adjacent_idr,
                 f'{where}: two keyframes in a row (records {index - 1} and {index}); '
                 'pass --allow-adjacent-idr if the stream is meant to be like that')
@@ -296,12 +299,17 @@ def main():
                              'then check the access units inside them like an Annex-B stream')
     parser.add_argument('--allow-adjacent-idr', action='store_true',
                         help='accept two IDR access units in a row (refused by default)')
+    parser.add_argument('--win-helper', action='store_true', dest='win_helper',
+                        help='with --sglf: the records come from windows-native/sgl-capture-win, so every '
+                             'non-reference picture must carry flag bit1 (macos-native/sgl-capture never sets it)')
     args = parser.parse_args()
+    if args.win_helper and not args.sglf:
+        parser.error('--win-helper needs --sglf')
     if not args.sglf:
         validate_stream(args, args.stream)
         return
     records, views = read_sglf(Path(args.stream).read_bytes())
-    check_sglf(records, args.allow_adjacent_idr)
+    check_sglf(records, args.allow_adjacent_idr, args.win_helper)
     if views:
         print(f'{views} SGLV view records')
     require(len(records) == args.frames, f'{len(records)} SGLF records, expected {args.frames}')

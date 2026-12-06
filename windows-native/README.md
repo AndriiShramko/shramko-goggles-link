@@ -53,7 +53,7 @@ The helper exits when its stdin closes, so it never outlives the sender.
 
 ```powershell
 sgl-capture-win --fps 100 --bitrate 40000000 --adapter 0 --output 0 --keyint 100 --seconds 5 > out.sglf
-python macos-native\validate.py out.sglf 400 --sglf --ffmpeg <path\ffmpeg.exe>
+python macos-native\validate.py out.sglf 400 --sglf --win-helper --ffmpeg <path\ffmpeg.exe>
 ```
 
 | Option | Meaning |
@@ -112,7 +112,8 @@ All integers are little-endian.
 - Each px/deg carries its sign (`sy * PPD`, `sp * PPD`). The sender sends it to the goggles as EP_VIEW.
 
 `eyepiece-pc/flvdemux.py` (`NativeDemuxer`) reads these records. `macos-native/validate.py --sglf` checks them independently:
-- flag bit 1 against the slice's `nal_ref_idc`;
+- flag bit 1 against the slice's `nal_ref_idc` (a non-reference picture without bit 1 fails only with
+  `--win-helper`, since `macos-native/sgl-capture` never sets the bit);
 - SGLV size and time;
 - POC type 2 order (see the note below);
 - FFmpeg decode.

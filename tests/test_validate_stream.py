@@ -159,10 +159,10 @@ def sglv(t_us, values=(10.0, -2.5, 44.0, 44.0)):
     return validate.SGLF.pack(b'SGLV', validate.SGLV.size, 0, t_us) + validate.SGLV.pack(*values)
 
 
-def check(data, allow=False):
+def check(data, allow=False, win=False):
     with contextlib.redirect_stdout(io.StringIO()):
         records, _ = validate.read_sglf(data)
-        validate.check_sglf(records, allow)
+        validate.check_sglf(records, allow, win)
         validate.report_sglf_times(records)
     return records
 
@@ -188,7 +188,6 @@ class SglfRecords(unittest.TestCase):
             'truncated access unit': good + sglf(P_AU, 0)[:-1],
             'unknown flag bits': good + sglf(P_AU, 4),
             'non-reference flag True but the slice says False': good + sglf(P_AU, 2),
-            'non-reference flag False but the slice says True': good + sglf(N_AU, 0),
             'keyframe flag is not set': good + sglf(KEY_AU, 0),
             'no IDR slice': good + sglf(P_AU, 1),
             'two keyframes in a row': good + sglf(KEY_AU, 1),
@@ -196,6 +195,15 @@ class SglfRecords(unittest.TestCase):
         for message, data in cases.items():
             with self.subTest(message), self.assertRaisesRegex(SystemExit, f'record 1 at byte {len(good)}.*{message}'):
                 check(data)
+
+    def test_unflagged_non_reference_picture_fails_only_for_the_windows_helper(self):
+        # PR #160 intake m4: macos-native/sgl-capture never sets bit1, so its stream keeps the old rule
+        good = sglf(KEY_AU, 1)
+        data = good + sglf(N_AU, 0)
+        self.assertEqual(len(check(data)), 2)
+        with self.assertRaisesRegex(SystemExit, f'record 1 at byte {len(good)}.*'
+                                    'non-reference flag False but the slice says True'):
+            check(data, win=True)
 
     def test_non_reference_flag_and_view_records_pass(self):
         # windows-native/sgl-capture-win: bit1 marks a non-reference picture; in pan mode an SGLV
@@ -268,6 +276,14 @@ class SglfCommandLine(unittest.TestCase):
             self.run_sglf(data, 2, '--allow-adjacent-idr')
         downstream.assert_called_once()
         self.assertTrue(downstream.call_args.args[0].allow_adjacent_idr)
+
+    def test_win_helper_option_reaches_the_record_check(self):
+        data = sglf(KEY_AU, 1) + sglf(N_AU, 0)
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(validate, 'validate_stream') as downstream:
+            self.run_sglf(data, 2)
+            with self.assertRaisesRegex(SystemExit, r'non-reference flag False but the slice says True'):
+                self.run_sglf(data, 2, '--win-helper')
+        downstream.assert_called_once()
 
     def test_record_count_mismatch_stops_before_stream_validation(self):
         data = sglf(KEY_AU, 1) + sglf(P_AU, 0)
