@@ -188,6 +188,23 @@ def program_settings_file(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_tinkerglass_goggles_by_default(monkeypatch):
+    """The tinkerglass guard (orchestrator/tinkerglass_guard.py) runs at the top of every reach_service_mode round and
+    would read this PC's real USB state (SetupAPI / PyUSB). As for the bus above, no test reads it: by default it says
+    "no goggles in tinkerglass' USB mode", so every test of the install path runs as before; the guard's own tests
+    set it."""
+    try:
+        import tinkerglass_guard
+    except Exception:  # noqa: BLE001 - a test without orchestrator/ imports
+        yield
+        return
+    monkeypatch.setattr(tinkerglass_guard, 'present', lambda *a, **k: False)
+    # its driver-independent Windows check reads winpnp.usb_nodes (the real bus): none by default either
+    monkeypatch.setattr(tinkerglass_guard, '_hardware_ids', lambda: [], raising=False)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _one_copy_guard_freed_after_each_test():
     """The launcher keeps its one-copy guard (orchestrator/instance_guard.py) for the life of the process; the
     kernel frees it when the process ends. Tests start the launcher many times inside one pytest process. On

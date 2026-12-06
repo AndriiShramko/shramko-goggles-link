@@ -1201,9 +1201,14 @@ def _bind_allowed(nodes):
 
 
 def reach_service_mode(adb, first=True):
-    """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in."""
+    """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in.
+
+    The tinkerglass guard: goggles in tinkerglass' USB mode end this with one Fatal text before any adb query or
+    DUML packet (orchestrator/tinkerglass_guard.py). It covers every caller: the picture, --uninstall, --scan-report,
+    the console and the window."""
     import device_profiles
     import goggles_usb
+    import tinkerglass_guard
     import winpnp
     wait = None
     seen = False               # the goggles were on USB at least once during this call
@@ -1220,6 +1225,9 @@ def reach_service_mode(adb, first=True):
         # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
         # switch; the thread waits for dead-man's exit. Without --web360 STOPPING is never set: a no-op.
         park_if_deadman_stopping()
+        if tinkerglass_guard.present(log=log_only):  # read-only; before every adb query and DUML packet of this round
+            log_only('tinkerglass guard: the goggles are in its USB mode; nothing was sent and nothing installed')
+            raise Fatal(tinkerglass_guard.GUARD_TEXT)
         try:
             if adb.find_goggles():      # only a serial whose getprop says e3t_zv902 (rule 2)
                 if wait is not None:
