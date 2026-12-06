@@ -17,7 +17,7 @@ else; the control thread does every call that waits for the page (detect, engage
 Navigation and reload (Page.frameNavigated, navigatedWithinDocument with a new URL) go back to search. The window
 closed (the page connection dies and no page is left) ends the session. Keys in the browser window (ours, captured
 before the site sees them, ignored while typing in a text field): Z narrower, X wider, G 1:1 with the goggles,
-R recentre yaw, B full screen again. The user leaving full screen (Esc) is not fought: one line, and full screen
+R recentre (yaw and pitch: the current head becomes straight ahead; roll stays from level), B full screen again. The user leaving full screen (Esc) is not fought: one line, and full screen
 comes back only on the next video or with B. Every wait has a deadline.
 
 Pose to drawn frame: the page records when the frame after the one that used a pose starts (requestAnimationFrame);
@@ -690,7 +690,7 @@ class Web360Session:
             return
         p = (0.0,) if self.step is not None else read_pose(self.pose_source)    # the step wave is centred on 0
         if p and math.isfinite(p[0]):
-            self.pose_map.recentre(p[0])
+            self.pose_map.recentre(p[0])        # yaw only: the goggles may still lie on the desk (pitch zero: R)
         self._engaged_url = url
         self._engaged_at = time.perf_counter()
         self._last_pose = None
@@ -855,9 +855,10 @@ class Web360Session:
             self._last_pose = None
             return
         if k == 'recentre':
-            self.pose_map.recentre(self._head[0])
+            # u164-pose: yaw AND pitch; the line keeps the head pitch from level (the goggles' offset, worn)
+            self.pose_map.recentre(self._head[0], self._head[1])
             self._last_pose = None
-            self.say('web360: centre reset')
+            self.say('web360: centre reset (yaw and pitch; head pitch from level %.1f deg)' % self._head[1])
             return
         if k == 'fullscreen':
             self._fs_declined = None
