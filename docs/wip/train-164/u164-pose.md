@@ -25,6 +25,12 @@ angle vs the wearer's straight-ahead), a sign/axis error, or the site adapters a
    tells it).
 4. P4 Tests: recentre of pitch, the offset/sign fix with real pose samples from P2, the 360 and simulator paths; NEG.
 
+5. P5 (lead 32, 06.12): decisions on stage 1: the contract line is ACCEPTED as proposed (page side unchanged); the
+   `PoseMap` edit in `sites.py` is APPROVED (no other train-164 lane touches `sites.py`). Do the same R/Shift+R
+   behaviour (yaw AND pitch to the current head, roll from level) in the local 360 player `eyepiece-pc/vr360/player.py`
+   (its recentre only), with a test and NEG; and put the accepted contract line into `docs/wip/train-164/00-plan.md`
+   is the lead's: write it in Status only.
+
 ## Never
 Run the program or the launcher with any args, adb, USB. No push, no PR, no stash.
 
