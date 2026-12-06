@@ -12,18 +12,64 @@ from unittest import mock
 import pytest
 from test_gui_u161_quality_page import run, shell  # noqa: F401  (the Edge fixture and runner)
 
-from gui import home
+from gui import home, i18n
 from gui import jsapi as js
 
 I18N = Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n'
 KEYS = ('picture.match_line', 'picture.match_toggle', 'picture.match_note', 'py.home.match_not_saved',
         'py.home.match_invalid', 'py.home.monitors_failed')
+SETTINGS = i18n._settings()                # eyepiece-pc/settings.py: the module the product reads and writes with
+REAL = SETTINGS.settings_path()            # the user's real settings file on this OS, taken before any test patches it
 
 
 @pytest.fixture
-def appdata(tmp_path):
-    with mock.patch.dict(os.environ, {'APPDATA': str(tmp_path)}):
-        yield tmp_path
+def appdata(tmp_path, monkeypatch):
+    """Every settings path of the product goes to tmp_path on every OS (1.6.3 F1: redirecting only APPDATA left
+    Linux writing the real ~/.config/shramko-goggles-link/settings.json, so a second run failed 4 tests)."""
+    monkeypatch.setattr(SETTINGS, 'settings_dir', lambda: tmp_path)
+    monkeypatch.setenv('APPDATA', str(tmp_path))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    yield tmp_path
+
+
+def _is_real(path):
+    p = Path(path) if path else SETTINGS.settings_path()
+    return os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(REAL))
+
+
+@pytest.fixture(autouse=True)
+def real_settings_untouched(monkeypatch):
+    """Guard: a test of this file that reads or writes the real user settings file fails. The guarded calls never
+    reach that file (a read gets the defaults, a write is refused)."""
+    touched = []
+    load, save = SETTINGS.load, SETTINGS.save
+    before = REAL.stat().st_mtime_ns if REAL.exists() else None
+
+    def guarded_load(path=None, log=None):
+        if _is_real(path):
+            touched.append(('load', str(REAL)))
+            return SETTINGS.defaults()
+        return load(path, log)
+
+    def guarded_save(data, path=None):
+        if _is_real(path):
+            touched.append(('save', str(REAL)))
+            return False
+        return save(data, path)
+    monkeypatch.setattr(SETTINGS, 'load', guarded_load)
+    monkeypatch.setattr(SETTINGS, 'save', guarded_save)
+    yield touched
+    after = REAL.stat().st_mtime_ns if REAL.exists() else None
+    assert not touched, 'this test used the real user settings file: %s' % touched
+    assert after == before, 'the real user settings file %s changed during this test' % REAL
+
+
+def test_guard_catches_a_test_that_uses_the_real_settings(real_settings_untouched):
+    home.saved_match_display(base=REAL.parent)      # what a leaking test does: the product on the real file
+    with pytest.raises(OSError):
+        home.save_match_display(True, base=REAL.parent)     # the guard refuses the write
+    assert {k for k, _ in real_settings_untouched} == {'load', 'save'}, real_settings_untouched
+    real_settings_untouched.clear()                 # caught on purpose: this test itself passes
 
 
 class _Session:

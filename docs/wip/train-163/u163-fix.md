@@ -25,7 +25,13 @@ tests for it. Rules: `docs/wip/train-plan/00-common.md`; code map `docs/agent-ma
    AMD today (the Goggles 3 path supports Intel), instead of a capture error. No change to what is sent to the goggles.
 
 ## Status
-- [ ] F1
+- [x] F1 `appdata` now patches `settings.settings_dir` (+ APPDATA, XDG_CONFIG_HOME) -> tmp_path on every OS; autouse
+  guard `real_settings_untouched` fails a test that loads/saves the real file (or changes its mtime), with its own
+  trip test; `tests/test_gui_u162_res_isolation.py` checks the fixture on linux/darwin/win32. 19 passed; NEG OK
+  (old fixture: linux, darwin fail). Other offenders (not fixed): `tests/test_gui_u161_quality.py:191` and
+  `tests/test_gui_u161_quality_page.py:37` set only APPDATA, while autotune (`eyepiece-pc/autotune.py:694-706`) reads
+  and writes the tuning cache in `settings.settings_path()`: on Linux/macOS that is the real file (conftest stops
+  redirecting once a test sets APPDATA itself). `test_gui_u161_quality_r1.py` is covered by its autouse `own_settings`.
 - [ ] F2
 - [ ] F3
 - [ ] F4
