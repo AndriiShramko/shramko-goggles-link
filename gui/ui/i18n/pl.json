@@ -316,6 +316,7 @@
  "py.report.open_first": "Najpierw otwórz raport.",
  "py.report.send_failed": "Nie udało się wysłać raportu ({error}).",
  "py.sim.no_browser": "Nie udało się otworzyć przeglądarki. Otwórz {url} w Chrome lub Edge.",
+ "py.sim.no_headtrack": "Obracanie widoku głową w symulatorze działa tylko z DJI Goggles 3. Sam symulator ma własny przełącznik żyroskopu gogli.",
  "py.stream.busy": "Sesja już trwa. Najpierw ją zatrzymaj.",
  "py.stream.stopping_busy": "Poprzednia sesja jeszcze się zatrzymuje. Poczekaj chwilę i uruchom ponownie.",
  "py.stream.starting": "Uruchamiam...",

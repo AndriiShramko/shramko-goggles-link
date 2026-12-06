@@ -197,7 +197,8 @@ def check_site(kind, url, exe=None, reach_s=REACH_S, break_driver=False, root=No
             out['browser'] = (c.send('Browser.getVersion', timeout=5.0) or {}).get('product')
             c.send('Page.enable', timeout=5.0)
             c.send('Runtime.enable', timeout=5.0)
-            js = session.PAGE_JS % (session.IDLE_S * 1000, '{}')
+            # no keys of ours here (both key maps empty, no simulator host); stage C made it 4 arguments
+            js = session.PAGE_JS % (session.IDLE_S * 1000, '{}', '{}', json.dumps(''))
             c.send('Page.addScriptToEvaluateOnNewDocument', {'source': js}, timeout=5.0)
             if kind == 'youtube' and url.startswith('https://www.youtube.com/'):
                 # harness: the answer "Reject all" stored the way the cookie question stores it (its click in a
