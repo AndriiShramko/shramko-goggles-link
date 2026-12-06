@@ -115,6 +115,15 @@ First merge the reviewer's regression tests: `git merge --no-ff u164-flip-rev` (
   web360 `_send` after the pump's reset); level first poses pass raw. NEG against 1a7dc84 (view_math.py): 5 failed
   (29.87 > 1 at 35 past; the 3 deg case fails on the spread: the old yaw slewed to the face branch), NEG OK. NEG of M1:
   rev tests against 81294c1 (view_math.py): 3 failed, NEG OK.
-- [ ] m3 the pitch prediction fades near the pole like the yaw lead (`pole_fade`) — the ±115 roll case (goggles in the
+- [x] m3 the pitch prediction fades near the pole like the yaw lead (`pole_fade`) — the ±115 roll case (goggles in the
   hand) must not get worse than 9780ca8; if that needs more than a small change, write why in Status and leave it.
+  LEFT, not committed. Tried (scratch, reverted): `k = pole_fade(last pitch)` on the pitch lead too (web360
+  `HeadAhead.lead` `out[1] * k`, vr360 `lead_pitch(pitch, k * rp * h)`). Harness (head at -82 rolling ±115, 2 cycles
+  of 4 s), view step beyond the head's, fade / lane now / 9780ca8: 50 ms web 11.85 / 22.17 / 0.98, vr 9.74 / 11.81 /
+  1.35; but no prediction 6.73 / 6.73 / 0.00 and R at -10 19.65 / 19.65 / 0.09 stay the same: the cause is the
+  branch switch (face direction past 110) plus the consumers' ±90 clamp and pitch zero, not the lead, so "not worse
+  than 9780ca8" needs another pole rule (more than a small change). On S1o 50 ms the fade changed 244 (web) / 182
+  (vr) zone poses by up to 4.4 deg: max view excess 8.28 -> 7.45, but the zone prediction error against the chain's
+  own 0 ms view 50 ms later rose from 0.87 to 1.03 deg mean (lag). Mixed on the real recording and it breaks the
+  S1o identity, so left out. ±40 roll at -82 is as good as or better than 9780ca8 (0.00-0.56 vs 0.00-0.94).
 - [ ] tests: lane tests + rev tests + every test of the touched modules, ruff, NEG for M1 and m2.
