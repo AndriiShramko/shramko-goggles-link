@@ -57,7 +57,14 @@ Live check afterwards (not this lane): the laptop camera on DeoVR 360 while the 
   14.17/14.08/14.14 -> 2.28/2.77/2.28 (2.28 at i=148, the goggles being put on, same before). Test
   `test_vr360_predict.py::test_clamps` fed pitch 95 (never sent by the goggles): now 75..90 for the lead clamp,
   plus a past-the-pole pitch that is not clamped.
-- [ ] F3
+- [x] F3 tests. Fixture `tests/data/u164_flip_s1o_lookdown.csv` (S1o rows 3594..4250, 657 poses, 25 KB: a second
+  level, the look-down with both passes beside the pole and the 450 ms hole, a second level). `tests/test_u164_flip.py`
+  (7 passed): fixture has the flip (raw slow-head yaw/roll steps > 80); PoleSafe output: slow-head (< 2 deg/pose)
+  yaw and roll steps <= 20, forward-vector step <= head step + 2, rotation error <= POLE_MAX_ERR, past the pole the
+  yaw stays -8..-21 (raw 166..172); |pitch| < 60 identical, a slow worn sweep to -85 and back within 0.01; real
+  `Web360Session._send` (prediction 50 ms and off, R at a level that reads -10) and `Player360._take_pose` /
+  `_view_pose` (50 ms, R at -10): view step beyond the head's step <= 5 deg. NEG against 7a8552b (the 5 source files
+  swapped): the 3 chain tests fail on the assertion (e.g. 17.27 > 5), `NEG OK`. Ruff on the touched files: clean.
 - [ ] F4
 
 ## Review (one agent, after F4): verdict first line SHIP/HOLD
