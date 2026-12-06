@@ -55,6 +55,16 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@Canaill51](https://github.com/Canaill51) — tested on an Integra, firmware 01.09.00.00, on a French Windows (comment on pull request #73): step-by-step results and logs; his run showed that the busy claim of DJI Assistant 2 was not recognised on a non-English Windows.
 - [@lawiz22](https://github.com/lawiz22) (`d19d55f`), [@Axelman8](https://github.com/Axelman8) (`d24b1e1`) and [@aaas72](https://github.com/aaas72) (`c6fdc23`, `43a412a`) — the README translations and the FAQ proofread listed under Translations below.
 
+## In the 1.6.4 release
+
+- [@K5ST3N](https://github.com/K5ST3N) - the macOS/Linux clean stop (#118), merged through #191.
+- [@kot-ezhva](https://github.com/kot-ezhva) - Homebrew adb lookup and the low-latency parts for macOS (#13), merged through #191.
+- [@JF-Belanger](https://github.com/JF-Belanger) - the USB timeout and the selftest checks (#12), merged through #191.
+- [@IIIEBA](https://github.com/IIIEBA) - the helper flags and the wait loop (#62), merged through #191.
+- [@TN000](https://github.com/TN000) - the goggles-mods build docs (#186).
+- [@jseiden12](https://github.com/jseiden12) - tests for the demuxer split (#187).
+- [@plisek98](https://github.com/plisek98) - the N3 report (#190).
+
 ## In the 1.6.3 release
 
 - [@TN000](https://github.com/TN000) — the README of the receiver fixes (PR #185), and the report that a settings test wrote the real user settings file on Linux (#160); the test now uses a temporary file.
