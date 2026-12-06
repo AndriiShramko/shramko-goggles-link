@@ -27,6 +27,19 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
    in the run log (the report carries the log). Tests: missing file, file present but failing, success path unchanged;
    negative control against the old code.
 
+4. F1a-product (lead 32, 06.12, decision): this lane owns `eyepiece-pc/web360/proof.py` `self_check` for this change
+   only: wait on the page's state (two screenshots agree) up to ~3 s instead of a fixed 0.2 s; returns as soon as
+   they agree (the normal case must not get slower: measure it, numbers in Status); `DIRECT_RETRY_S` and
+   `sites.open_adapter` unchanged unless the measurement shows they are the cause. Tests + NEG. The DeoVR "driver
+   off" bound 0.5 deg (F1b) is accepted: measured off <= 0.35, a real 1 deg turn 0.975.
+5. F3 (lead 32, 06.12, from #154 bstxzq): `already_deployed` (around `orchestrator/deploy_goggles3.py:1011`, and the
+   same form in the Mac/Linux launchers if this lane may touch them: list them, do not change them) decides "receiver
+   already running" from the address in `/proc/net/tcp` only, not the socket state. A stale entry (TIME_WAIT, CLOSE_WAIT)
+   would skip a needed deploy. Make it require state LISTEN (`0A`) for the receiver's port; tests with real
+   `/proc/net/tcp` lines (LISTEN, TIME_WAIT, ESTABLISHED, other port) + NEG. This changes what the program does on the
+   goggles path (deploy or not): write a goggles-safety note in Status (what can go wrong, why not), the lead adds an
+   adversary section to the review and a G8 check (start from power-on and a second start without power cycle).
+
 ## Status
 - [ ] F1a STOPPED before product code (lead decides the owner). Finding: the CI job of 06.12 (run 47605130772
   attempt 1, job 145941898979, windows-2022, Chrome 158.0.8127.89) did FIND the hook: its line ends
