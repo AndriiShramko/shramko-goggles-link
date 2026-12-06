@@ -94,3 +94,17 @@ Final check (HEAD after S4): `ls tests | grep -i "autotune\|display\|step"` (9 f
   picture, browser launch, full screen) across `session()` and `Web360Link`, and to one source-literal test
   (`test_gui_u161_quality` greps the step-line format string); an agent-map row "step policy: caller, events, the
   step line and who parses it" would have saved ~4 turns.
+
+## Fix stage (lead 33) after review HOLD (`C:/dev/ggl-wt/review-33/review-u164-smooth.md`)
+- **M1** A step caused by heat (87 C rule) goes straight to the first level with lower fps (in 360: (50, m x0.75)),
+  as before the lane; only the fps rule uses the 360 bits-first order. Test: fake clock web360 hot -> first step lowers
+  fps at once; desktop unchanged. NEG.
+- **M2** `choose()` for a size/shape-only switch keeps only modes with refresh >= min(current refresh, 100); if none,
+  no switch (and the existing "no mode" line only where it was before). Tests: 2560x1440@144 with 1080p only at 60 ->
+  no switch; 1920x1200@144 with 1080p@144 -> switch; 2560x1080@144 with 1080p@60 only -> no switch; laptop
+  2560x1440@165 -> 1080p@165 still. NEG.
+- **m (review)** a full-screen change re-arms the hold at most once per 60 s (a flapping page cannot hold the fps rule
+  forever); a test that the 1 MiB IDR rule still acts during the hold.
+
+### Status fix stage
+- [ ] M1  - [ ] M2  - [ ] m
