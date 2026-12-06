@@ -50,7 +50,27 @@ Run the program or the launcher with any args, adb, USB. No push, no PR, no stas
   mount offset and the resting angle, and 4 degrees alone does not explain "I look at the floor". No constant offset
   and no sign error proven -> P3(b) not applied (a guessed constant would be an unmeasured number). The offset is
   measured only worn: laptop S1/S2 (vault task, step 3b), pitch at "straight ahead".
-- [ ] P3
-- [ ] P4
+- [x] P3 (commit 887f5d7). (a) `sites.PoseMap` gets `pitch0`: `recentre(head_yaw, head_pitch=None)`; `site()` gives
+  pitch - pitch0 clamped to +-90; roll untouched (from level). `session._key('recentre')` (R on the 360 sites; R and
+  Shift+R on the simulator, `SIM_KEYS`) passes yaw and pitch of the current head; the line is now
+  `web360: centre reset (yaw and pitch; head pitch from level %.1f deg)`, so a worn R logs the goggles' offset. The
+  engage (start, a new page) still re-zeros yaw only (the goggles may lie on the desk then); the pitch zero of the last
+  R survives a new page. The status line keeps the absolute head pitch (what S1 reads). (b) not applied, see P2.
+  File note for the lead: `PoseMap` is in `sites.py` outside the simulator adapter (shared by all adapters); the plan
+  names the pose map as this lane's, and one place keeps every adapter on the same zero.
+  (c) Contract line, new text for the simulator side (replaces "pitch and roll are measured from level"): "pitch is
+  measured from level until the person presses R or Shift+R in the program; from then on from the head pitch at that
+  press (that head is straight ahead, pitch 0); the session start re-zeros yaw only; roll is always measured from
+  level." Nothing changes on the page side (same event, fields, signs, rate).
+- [x] P4 `tests/test_web360_pose_level.py` (3 tests: PoseMap with G8 samples desk -4.5136/-9.9013 and moved
+  -3.96/-11.08; simulator session R: worn pitch -14 -> 0, -4 -> +10, roll 1.5 kept; 360 path through the session to the
+  adapter: same numbers). NEG OK vs 65b9576 (3 failed on old `sites.py`, `session.py`). Exact R line asserted in
+  `test_web360_simpose.py` and `test_web360_session.py` (YouTube stand, local fixture: 1 passed). Run here
+  (venv313): pose_level + sites + simpose + predict + pump + lat + vr360_math 92 passed, 1 skipped; ruff on the 5 files
+  clean. Not run: full G4, G1-G3, G6, G8, laptop S1/S2 (worn numbers before/after: the lead and the laptop chat).
+- Not covered: the local 360 player (`vr360`, `eyepiece_pc.py:1615` recentre, not this lane's files) still re-zeros
+  yaw only.
 
 ## Cost notes
+- Lead plan named every file and the data folders; most turns went to finding the goggles-side pose code (natartos clone
+  outside the repo) and the G8 probe numbers. A line in `docs/agent-map.md` naming `C:/dev/_upstream/natartos/mods/eyepiece/bridge/headtrack.c` as the pose source would save two turns.
