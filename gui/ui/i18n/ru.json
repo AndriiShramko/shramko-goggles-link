@@ -379,6 +379,8 @@
  "picture.part_fps": "{n} кадр/с",
  "picture.part_mbit": "{n} Мбит/с",
  "picture.part_buffer": "буфер кадров: {n}",
+ "picture.part_buffer_ms": "буфер кодера: {n} мс",
+ "picture.part_ms": "{n} мс",
  "picture.part_encoder": "кодер {name}",
  "picture.enc_standard": "стандартные настройки",
  "picture.row": "{name}: {row}",

@@ -99,10 +99,11 @@ def test_tester_line():
     assert e.tester_encoder_line(a, 100) is None
     a.keyframe_interval, a.vbv_ms = 4.0, 250.0
     line = e.tester_encoder_line(a, 100, 'h264_qsv')
-    assert 'a keyframe every 4 s (every 400 pictures at 100 fps' in line and '7500000 bits' in line
-    assert '1 MiB' not in line                       # 937500 bytes fit
-    a.vbv_ms = 300.0
-    assert '1 MiB' in e.tester_encoder_line(a, 100, 'h264_qsv')   # 1125000 bytes do not
+    assert 'a keyframe every 4 s (every 400 pictures at 100 fps' in line and '--vbv-ms=250' in line
+    # u164-vbv V3: the size itself is the encoder buffer line, said at every encoder start
+    buf = e.encoder_buffer_line(a.mbit, 100, 'h264_qsv', vbv_ms=a.vbv_ms)
+    assert '7500000 bits' in buf and '1 MiB' not in buf                    # 937500 bytes fit
+    assert '1 MiB' in e.encoder_buffer_line(a.mbit, 100, 'h264_qsv', vbv_ms=300.0)   # 1125000 bytes are cut
 
 
 def _run_session(monkeypatch, **extra):

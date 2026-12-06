@@ -381,6 +381,9 @@ class Plan:
     cache_key: str = ''
     # runtime state of the stage 6 policy, shared by every plan stepped from this one (not plain data)
     policy: Optional['StepPolicy'] = field(default=None, repr=False, compare=False)
+    # lane u164-vbv: True = `vbv_frames` is the user's own (settings.json, the window's manual buffer) and sizes the
+    # encoder buffer; False = the preset's number, the sender uses its default (250 ms of the bitrate, under 1 MiB)
+    vbv_frames_set: bool = False
 
     def _policy(self):
         if self.policy is None:
@@ -958,4 +961,4 @@ def plan(analysis, options=None, probe=None, measure=None, cache=None, cache_fil
     return Plan(preset=preset, pipelines=ordered, fps=int(fps), mbit=round(mbit, 2), vbv_frames=lim.vbv_frames,
                 keyframe_s=lim.keyframe_s, messages=msgs,
                 encoder_preset=dict(ENCODER_PRESET.get(preset, {})), source=source, measurements=measured,
-                cache_key=key)
+                cache_key=key, vbv_frames_set=bool(o.vbv_frames))

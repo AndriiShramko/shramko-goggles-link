@@ -226,7 +226,7 @@ CHAIN_LINE = re.compile(r"Streaming with .+ \((\w+)(, on the screen's GPU, no co
 SLOW_REFRESH = re.compile(r"web360: this screen runs at (\d+) Hz, so the 360 page")     # Q2b: the refresh is the limit
 SLOW_DRAW = re.compile(r"web360: the 360 page draws only (\d+) pictures per second on (.+?), so the picture")
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
-SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset', 'capture', 'chain')
+SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'encoder', 'encoder_preset', 'capture', 'chain')
 
 STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
 POSE_EVERY_S = 0.2            # the 'pose' event: at most this often, only when the sender read a new head pose
@@ -505,7 +505,9 @@ class Events:
                 values['fps'] = int(fps)
             if plan is not None:
                 from gui.home import encoder_words
+                from gui.home import _buffer_ms
                 values.update(preset=getattr(plan, 'preset', None) or self._now.get('preset'),
+                              vbv_ms=_buffer_ms(plan, str(encoder)),
                               vbv_frames=int(getattr(plan, 'vbv_frames', 0) or 0) or None,
                               encoder_preset=encoder_words(str(encoder), str(
                                   (getattr(plan, 'encoder_preset', None) or {}).get(encoder) or '')))

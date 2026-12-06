@@ -379,6 +379,8 @@
  "picture.part_fps": "{n} kl./s",
  "picture.part_mbit": "{n} Mb/s",
  "picture.part_buffer": "bufor klatek: {n}",
+ "picture.part_buffer_ms": "bufor kodera: {n} ms",
+ "picture.part_ms": "{n} ms",
  "picture.part_encoder": "koder {name}",
  "picture.enc_standard": "ustawienia standardowe",
  "picture.row": "{name}: {row}",
