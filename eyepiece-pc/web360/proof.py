@@ -291,11 +291,46 @@ def negative_control(cdp, grabber, sec=0.5):
     return {'dx': round(dx, 4), 'dy': round(dy, 4)}
 
 
-def self_check(cdp, setter, grabber, hfov_deg, deg=5.0, settle=0.2, tol=0.15):
-    """A `deg` yaw test pose must move the picture right by f*tan(deg) within `tol` (relative). Restores pose 0."""
+# u164-fix F1a-product (lead 32, 06.12): the self-check waits on the page, not on a clock. CI 06.12 (hosted Windows,
+# software GPU) found the DeoVR hook and then measured the 5 degree test pose outside 15 % after the old fixed 0.2 s.
+SETTLE_MAX_S = 3.0      # upper bound of that wait; a page that draws at once is done at its second grab
+
+
+def settled_grab(cdp, grabber, band, f, since=None, agree_deg=0.15, timeout=SETTLE_MAX_S, frames=3):
+    """Grab `band` until two grabs in a row (`frames` animation frames apart) agree within `agree_deg` (the page
+    stopped moving) and, with `since`, the picture is away from `since` by more than `agree_deg` (the new pose was
+    drawn). Returns (profile, info); info['px'] is the shift from `since`. At `timeout` the last grab, settled False."""
+    t0 = time.monotonic()
+    wait_frames(cdp, frames)
+    prev = grabber.grab(band)[band]
+    n, px = 1, None
+    while True:
+        wait_frames(cdp, frames)
+        cur = grabber.grab(band)[band]
+        n += 1
+        ok = abs(px_to_deg(shift_1d(prev, cur), f)) <= agree_deg
+        if since is not None and (ok or time.monotonic() - t0 >= timeout):
+            px = shift_1d(since, cur)
+            ok = ok and abs(px_to_deg(px, f)) > agree_deg
+        if ok or time.monotonic() - t0 >= timeout:
+            return cur, {'grabs': n, 'ms': round((time.monotonic() - t0) * 1000), 'settled': ok, 'px': px}
+        prev = cur
+
+
+def self_check(cdp, setter, grabber, hfov_deg, deg=5.0, tol=0.15, timeout=SETTLE_MAX_S):
+    """A `deg` yaw test pose must move the picture right by f*tan(deg) within `tol` (relative). Restores pose 0.
+    Each pose is grabbed once the page holds it (`settled_grab`, at most `timeout` s each)."""
+    f = grabber.focal(hfov_deg)
+    agree = tol * deg / 5
     try:
-        m = measure_step(cdp, setter, grabber, hfov_deg, 'yaw', deg, settle)
+        setter(0.0, 0.0, 0.0)
+        a, wa = settled_grab(cdp, grabber, 'x', f, agree_deg=agree, timeout=timeout)
+        setter(deg, 0.0, 0.0)
+        b, wb = settled_grab(cdp, grabber, 'x', f, since=a, agree_deg=agree, timeout=timeout)
     finally:
         setter(0.0, 0.0, 0.0)
-    m['ok'] = abs(m['meas_deg'] - deg) <= tol * deg
-    return m
+    meas = px_to_deg(wb['px'], f)
+    diff = sum(abs(u - v) for u, v in zip(a, b)) / max(1, len(a))
+    return {'axis': 'yaw', 'cmd': deg, 'px': round(wb['px'], 3), 'meas_deg': round(meas, 4),
+            'err_deg': round(meas - deg, 4), 'band_diff': round(diff, 3), 'band_px': len(a),
+            'wait': {'base': wa, 'pose': wb}, 'ok': abs(meas - deg) <= tol * deg}
