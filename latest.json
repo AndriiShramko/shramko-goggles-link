@@ -1,7 +1,5 @@
-{"schema": 1, "serial": 7, "latest": "1.6.1", "date": "2026-12-05", "safety": false,
- "fixed": ["DJI Integra supported: Start from any screen, the encoder is warmed before the first Start",
-           "A Start/Stop bar on every screen, and the report names the screen it came from",
-           "The window in English, Russian, Ukrainian and Polish",
-           "Quality screen: what each choice sets, current settings, manual settings for advanced users",
-           "Sender fixes from TN000 (#159)"],
+{"schema": 1, "serial": 8, "latest": "1.6.2", "date": "2026-12-06", "safety": false,
+ "fixed": ["Goggles 3: receiver double free fixed by TN000 (#174); replaced at the next Start",
+           "Quality: optional PC screen at 1920x1080 while streaming (Goggles 3, off by default)",
+           "The window in Turkish (kutsaltotem, #180)"],
  "rollout_percent": 100}
