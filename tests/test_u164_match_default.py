@@ -206,6 +206,28 @@ def test_reconnect_round_keeps_the_mode_and_the_end_restores(monkeypatch, state)
     assert u.mon[D1]['cur'] == (3840, 2160, 30) and not os.path.exists(state)
 
 
+def test_reconnect_rounds_on_a_1080_monitor_keep_the_no_resize_chain(monkeypatch, state):  # noqa: F811
+    """Review 32 B1: on a monitor already at 1920x1080 the hold stays inactive ('same'); every next round of the
+    same session (goggles lost, dead-man round) keeps `match_display_ok`, and no display call is ever made."""
+    u = _fake(monkeypatch, (FHD, [FHD]))
+    monkeypatch.setattr(ep_pc, 'web360_prepare', lambda *x, **k: None)
+    rounds = []
+
+    def one_round(args, log=print):
+        ep_pc.match_display_switch(args, log)
+        rounds.append(args.match_display_ok)
+        if len(rounds) < 3:
+            raise ep_pc.GogglesLost('cable')         # lost goggles, then a dead-man round: the launcher starts again
+    monkeypatch.setattr(ep_pc, '_run', one_round)
+    a = _args(quiet=True)
+    for _ in range(2):
+        with pytest.raises(ep_pc.GogglesLost):
+            ep_pc.run(a, log=lambda *x: None)
+    ep_pc.run(a, log=lambda *x: None)
+    assert rounds == [True, True, True]
+    assert u.calls == [] and u.mon[D1]['cur'] == FHD and not os.path.exists(state)
+
+
 def test_second_start_after_stop_switches_and_restores_again(monkeypatch, state):  # noqa: F811
     u = _fake(monkeypatch, ((3840, 2160, 30), THIS_PC))
     for _ in range(2):                               # the window: Start, Stop, Start, Stop in one process

@@ -92,6 +92,19 @@ Run the program or the launcher with any args, adb, USB. Change the display mode
   Everything from `-map` on (encoder options, output) is identical. Intel QSV / AMD / libx264 chains: no change
   (`GPU_NATIVE` is NVENC only). Lead's STATUS line: add "a PC screen already at 1920x1080 sends its picture to an
   NVIDIA encoder without resizing by default".
+- [x] R6 (review 32 HOLD, B1): on a monitor already at 1920x1080 the 'same' hold never becomes active, so every next
+  round of the same session (goggles lost, dead-man round) lost R5's no-resize chain. `match_display_switch` reuse
+  branch now sets `match_display_ok` = `hold.active` or the held monitor reads 1920x1080 now
+  (`hold.backend.current(hold.name)`, unread -> False). Test `test_reconnect_rounds_on_a_1080_monitor_keep_the_no_resize_chain`
+  (FHD monitor, 3 rounds: lost, dead-man, last): [True, True, True], `u.calls == []`, no note. NEG against 20d6281
+  (eyepiece_pc.py): NEG OK, 1 failed. FAQ N1: "It is shown, and switches the mode, only when ... larger or not 16:9";
+  the 1080 sentence now says the option is not shown there and an off choice saved earlier keeps the earlier way.
+  Checks: test_u164_match_default + 3 test_u162* + test_web360_display + test_gui_clean_stop `-k "not page"` 90
+  passed; the 5 test files that read FAQ.md 71 passed; ruff on the 2 changed .py clean. Not run: full suite, page
+  tests, live.
+  Known, not changed (review 32 notes):
+  N2. The console (`--cli`) never reads the window's settings, so a window-saved OFF does not apply there (as 1.6.2).
+  N3. Saved ON = bare flag: it also switches a smaller 16:9 monitor that lists a 1080 mode (only after a monitor change).
 - Lead notes: (1) launcher live runs and `latprobe --target goggles` on this PC (3840x2160 at 30 Hz) now switch the
   monitor to 1920x1080 at 60 Hz by default; add `--no-match-display` to compare with 1.6.3 conditions. (2) The restore
   line of a match hold still starts with "web360:" (1.6.2 text in `DisplayHold.restore`, unchanged). (3) Merge watch:
@@ -104,3 +117,5 @@ Run the program or the launcher with any args, adb, USB. Change the display mode
 - u164-res worker 2 (R5): ~12 turns; most went to tracing how `_MATCH_RUN` reaches the NVENC command line
   (native_chain_on -> gpu_probe_encoders -> probe_gpu_path -> encoder_command); Status naming those 4 functions
   would have saved 2 reads.
+- u164-res worker 3 (R6): ~9 turns; one lost turn on paths (sources live under `eyepiece-pc/`, tests at the repo
+  root): naming full repo-relative paths in the review and the prompt would have saved it.

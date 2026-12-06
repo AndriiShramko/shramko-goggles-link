@@ -2755,7 +2755,17 @@ def match_display_switch(args, log=print):
         return False
     hold = getattr(args, 'web360_display_hold', None)
     if hold is not None:
-        args.match_display_ok = bool(hold.active)       # a reconnect of the launcher: held already
+        # a reconnect of the launcher (goggles lost, dead-man round): held already, or (review 32 B1) the monitor
+        # was already at 1920x1080 ('same': the hold never became active) and still reads 1920x1080 now
+        ok = bool(hold.active)
+        if not ok:
+            try:
+                from web360.display import TARGET
+                cur = hold.backend.current(hold.name)
+                ok = cur is not None and (cur.width, cur.height) == TARGET
+            except Exception:  # noqa: BLE001 - unread now: the old chain, as a run without the flag
+                ok = False
+        args.match_display_ok = ok
         return False
     args.match_display_ok = False
     name = getattr(getattr(args, 'display', None), 'name', '')
