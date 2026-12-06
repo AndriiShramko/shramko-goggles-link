@@ -32,7 +32,12 @@ tests for it. Rules: `docs/wip/train-plan/00-common.md`; code map `docs/agent-ma
   `tests/test_gui_u161_quality_page.py:37` set only APPDATA, while autotune (`eyepiece-pc/autotune.py:694-706`) reads
   and writes the tuning cache in `settings.settings_path()`: on Linux/macOS that is the real file (conftest stops
   redirecting once a test sets APPDATA itself). `test_gui_u161_quality_r1.py` is covered by its autouse `own_settings`.
-- [ ] F2
+- [x] F2 cause: timestamp resolution, product as specified. Child rows: `1238028.3590 stop request`, `1238028.3590
+  the window was closed: asked the goggles...`, `1238028.3590 exit after 0.3 s`: the exit came within 0.1 ms, same
+  `%.4f` stamp, so `t > t_stop` dropped it. The test now takes the rows after 'stop request' by file order (written
+  under one lock); the assertion (exactly one row, `exit after 0.[0-5] s`) is unchanged. 3 of 3 runs pass, file 4
+  passed; NEG OK (old test fails on the same product). Not fixed (out of scope): the web360 test's `late_bytes` uses
+  the same `t > t_stop`, so a byte row with the same stamp right after the request would slip through (false pass).
 - [ ] F3
 - [ ] F4
 

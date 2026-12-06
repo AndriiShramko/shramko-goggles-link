@@ -237,8 +237,9 @@ def test_without_web360_the_exit_comes_right_after_the_stop_request(tmp_path):
     rc, rows, err = _run_child(tmp_path, deadman.CTRL_CLOSE, 'plain')
     texts = [x for _, x in rows]
     assert rc == 130, (rc, texts[-12:], err)
-    t_stop = _at(rows, 'stop request')
-    after = [x for t, x in rows if t > t_stop and 'asked the goggles to return' not in x
-             and not x.startswith('rx bytes')]
+    # After = later in the file, not a later stamp: the child writes its rows in order under one lock, and the exit
+    # comes within 0.1 ms of the request on a fast PC, so both rows carry the same %.4f stamp (1.6.3 F2, 06.12).
+    i_stop = texts.index('stop request')
+    after = [x for x in texts[i_stop + 1:] if 'asked the goggles to return' not in x and not x.startswith('rx bytes')]
     assert len(after) == 1 and re.fullmatch(r'exit after 0\.[0-5] s', after[0]), after
     assert not any(x.startswith('mode ') for x in texts), texts
