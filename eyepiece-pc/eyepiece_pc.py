@@ -1824,6 +1824,38 @@ def ask_step_up(plan, stats, log, user_fps=0):
     return new
 
 
+def tell_plan(args, event, *a):
+    """u164-smooth S1: a session event for the step policy (`session_start(kind)`, `picture_confirmed()`,
+    `hold_steps()`); no plan, a plan without the event or an autotune error = nothing (the stream goes on)."""
+    fn = getattr(getattr(args, 'plan', None), event, None)
+    if fn is None:
+        return
+    try:
+        fn(*a)
+    except Exception:  # noqa: BLE001 - the step policy never stops the picture
+        pass
+
+
+def step_reason(plan):
+    """u164-smooth S2: why the policy made `plan` (`plan.messages[-1]` without 'step-down: ' and the numbers)."""
+    msgs = getattr(plan, 'messages', None) or ()
+    if not msgs:
+        return ''
+    m = str(msgs[-1])
+    head, _, tail = m.partition(': ')
+    if head in ('step-down', 'step-up'):
+        m = tail
+    return re.sub(r' -> \d+ fps [\d.]+ Mbit/s$', '', m)
+
+
+def step_line(word, old_fps, old_mbit, fps, mbit, plan):
+    """The session's line of a plan step (gui/stream.py STEP_LINE reads it up to 'restarting'), S2: + the reason."""
+    why = step_reason(plan)
+    # tests/test_gui_u161_quality.py checks this literal (split as it is) in the source
+    return ('%s: %d fps %s Mbit/s -> %d fps %s Mbit/s, restarting the encoder in the same '
+            'connection%s' % (word, old_fps, old_mbit, fps, mbit, ' (reason: %s)' % why if why else ''))
+
+
 def _field(x, *names):
     for n in names:
         v = x.get(n) if isinstance(x, dict) else getattr(x, n, None)
@@ -2172,6 +2204,8 @@ def session(args, ffmpeg, capture, encoder, fps):
             pan.start()
         last_plan_check = time.monotonic()
         t0 = time.monotonic()
+        tell_plan(args, 'session_start', 'web360' if getattr(args, 'web360', None) else
+                  'play360' if play360 else 'desktop')       # u164-smooth S1: warm-up of the fps rule
         last = t0
         if getattr(args, 'latprobe', 0) and getattr(args, 'latprobe_deadline', None) is None:
             args.latprobe_deadline = t0 + args.latprobe       # contract 14: the clock starts with the picture
@@ -2252,9 +2286,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                 # goggles get EP_STREAM again with the new rate before the first picture of the new encoder
                 old_fps, old_mbit = fps, args.mbit
                 fps = capture_rate(args, capture, display, apply_plan(args, new_plan, fps), args.on_stats)
-                args.on_stats('%s: %d fps %s Mbit/s -> %d fps %s Mbit/s, restarting the encoder in the same '
-                              'connection' % (cap_note if over_cap else step_word, old_fps, old_mbit,
-                                              fps, args.mbit))
+                args.on_stats(step_line(cap_note if over_cap else step_word, old_fps, old_mbit, fps, args.mbit,
+                                        new_plan))
                 stop_pipeline(proc, err_tail)
                 proc = None
                 goggles_send(sock, ep.stream_msg(WIDTH, HEIGHT, fps))
@@ -2309,6 +2342,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             now = time.monotonic()
             if not confirmed and stats['shown'] >= 30:
                 confirmed = True
+                tell_plan(args, 'picture_confirmed')
                 args.on_picture(capture, encoder, fps, stats)
             # t3-b (#76): the guard never runs while paused (health, idle, the 360 player's own pause)
             held = stats['paused'] or bool(getattr(holder['player'], 'paused', False))
@@ -2609,12 +2643,17 @@ class Web360Link:
         except Exception as e:  # noqa: BLE001
             ok = False
             self.log('web360: the browser did not start (%s); the goggles go on showing the screen.' % e)
+        tell_plan(a, 'hold_steps')      # u164-smooth S1: the launch windows are not judged
         if not ok:
             self.stop()
 
     def check(self):
         """The user closed the browser window: the stream goes on as an ordinary screen stream, one line."""
         s = self.session
+        fs = getattr(s, 'fs', None) if s is not None else None
+        if fs is not None and fs != getattr(self, 'fs_seen', False):
+            self.fs_seen = fs
+            tell_plan(self.args, 'hold_steps')      # u164-smooth S1: a full-screen change is not judged
         if s is not None and not s.alive:
             self.session, self.ended = None, True
             # called from the streaming loop: the join of the browser thread must not hold the picture
@@ -3160,7 +3199,7 @@ def parse_args(argv=None):
                    help='DeoVR: off = use the site\'s own gyroscope setting instead of setting the view directly')
     p.add_argument('--web360-display', choices=('auto', 'keep'), default='auto', dest='web360_display',
                    help='360 site: auto (default) = the streamed monitor runs 1920x1080 at 60 Hz or more during '
-                        'the session when it is slower than 60 Hz or larger than 2560x1440, and your mode comes '
+                        'the session when it is slower than 60 Hz, larger than 1920x1080 or not 16:9, and your mode comes '
                         'back at the end; keep = never change the monitor mode')
     p.add_argument('--web360-predict-ms', type=_web360_predict_ms, default=None, dest='web360_predict_ms',
                    metavar='auto|MS', help='360 site: send the head pose this far ahead of the delay, auto (default) '
