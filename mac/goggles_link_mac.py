@@ -129,7 +129,10 @@ def main():
         except KeyboardInterrupt:
             pass
     finally:
-        if not args.no_restore and not args.no_stream:
+        # Stop only when something of ours runs, as stop_once does in shramko_goggles_link.py: a run that
+        # never reached the goggles has nothing to give back and must not print the power-cycle line.
+        ours = adopted or any(deploy.SESSION.get(k) for k in ('receiver_started', 'selinux_wrote', 'unrestorable'))
+        if ours and not args.no_restore and not args.no_stream:
             deploy.stop_receiver(adb, log=say, warn=say)
 
 

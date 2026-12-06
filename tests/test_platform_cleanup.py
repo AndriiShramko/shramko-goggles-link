@@ -34,7 +34,11 @@ def _rig(monkeypatch, name, argv, stream=None):
 
     monkeypatch.setattr(module.deploy, 'Adb', Adb)
     monkeypatch.setattr(module.deploy, 'find_adb', lambda explicit=None: explicit or 'adb')
-    monkeypatch.setattr(module.deploy, 'deploy', lambda *args, **kwargs: calls.append(('deploy',)))
+    def fake_deploy(*args, **kwargs):
+        calls.append(('deploy',))
+        module.deploy.SESSION['receiver_started'] = True     # as the real deploy() marks a started receiver
+
+    monkeypatch.setattr(module.deploy, 'deploy', fake_deploy)
     def stop_receiver(*args, **kwargs):
         calls.append(('stop_receiver',))
         return 'finished'
@@ -144,3 +148,102 @@ def test_mac_gui_hard_stop_invokes_checked_launcher_cleanup():
     hard_stop = text[text.index('def _restore_goggles'):text.index('# ---- the flow')]
     assert "[PYTHON, LAUNCHER, '--stop-receiver']" in hard_stop
     assert "'touch /data/local/tmp/fb_stop'" in hard_stop
+
+
+# Review point 1 on #118: the finally stops only when something of ours runs (stop_once in
+# shramko_goggles_link.py), so a run that never reached the goggles prints no power-cycle line.
+@pytest.mark.parametrize('name', ['mac/goggles_link_mac.py', 'linux/goggles_link_linux.py'])
+def test_run_that_never_reached_the_goggles_does_not_stop(monkeypatch, name):
+    module, calls = _rig(monkeypatch, name, [])
+
+    def no_goggles(_adb):
+        raise SystemExit('no goggles')
+
+    monkeypatch.setattr(module, 'reach_service_mode', no_goggles)
+    with pytest.raises(SystemExit):
+        module.main()
+    assert ('stop_receiver',) not in calls
+
+
+@pytest.mark.parametrize('name', ['mac/goggles_link_mac.py', 'linux/goggles_link_linux.py'])
+def test_adopted_receiver_is_stopped_at_exit(monkeypatch, name):
+    module, calls = _rig(monkeypatch, name, [])
+    monkeypatch.setattr(module, 'already_deployed', lambda _adb: True)
+    module.main()
+    assert ('deploy',) not in calls
+    assert calls[-1] == ('stop_receiver',)
+
+
+@pytest.mark.parametrize('name', ['mac/goggles_link_mac.py', 'linux/goggles_link_linux.py'])
+@pytest.mark.parametrize('flag', ['selinux_wrote', 'unrestorable'])
+def test_half_done_deploy_is_stopped_at_exit(monkeypatch, name, flag):
+    module, calls = _rig(monkeypatch, name, [])
+
+    def half_way(*args, **kwargs):
+        module.deploy.SESSION[flag] = True
+        raise RuntimeError('deploy failed')
+
+    monkeypatch.setattr(module.deploy, 'deploy', half_way)
+    with pytest.raises(RuntimeError, match='deploy failed'):
+        module.main()
+    assert calls[-1] == ('stop_receiver',)
+
+
+# Review point 3 on #118: a failed --stop-receiver shows the user the tail of its output.
+def _menubar(monkeypatch, run):
+    import types
+    fake_objc = types.SimpleNamespace(python_method=lambda f: f)
+    appkit = types.SimpleNamespace(NSAlert=None, NSAlertFirstButtonReturn=1000, NSApplication=None,
+                                   NSApplicationActivationPolicyRegular=0)
+    foundation = types.SimpleNamespace(NSObject=type('NSObject', (), {}))
+    pyobjctools = types.SimpleNamespace(AppHelper=None)
+    for mod_name, mod in (('objc', fake_objc), ('AppKit', appkit), ('Foundation', foundation),
+                          ('PyObjCTools', pyobjctools)):
+        monkeypatch.setitem(sys.modules, mod_name, mod)
+    module = _load('mac/menubar_app.py')
+    monkeypatch.setattr(module.subprocess, 'run', run)
+    app = module.GogglesDelegate()
+    alerts = []
+    app._alert = lambda title, info, buttons: alerts.append((title, info, buttons))
+    return app, alerts
+
+
+def _finished(returncode, stdout='', stderr=''):
+    import types
+    return types.SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+def test_mac_gui_failed_cleanup_shows_the_recovery_tail(monkeypatch):
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if '--stop-receiver' in cmd:
+            return _finished(1, 'step one\nstep two\nPower the goggles off and on.\n',
+                             'receiver cleanup is incomplete (ended)\n')
+        return _finished(0)
+
+    app, alerts = _menubar(monkeypatch, run)
+    app._restore_goggles()
+    assert len(alerts) == 1
+    assert 'Power the goggles off and on.' in alerts[0][1]
+    assert 'receiver cleanup is incomplete (ended)' in alerts[0][1]
+    assert any('touch /data/local/tmp/fb_stop' in c for c in calls[1:])
+
+
+def test_mac_gui_cleanup_that_could_not_run_shows_an_alert(monkeypatch):
+    def run(cmd, **kwargs):
+        if '--stop-receiver' in cmd:
+            raise OSError('no python')
+        return _finished(0)
+
+    app, alerts = _menubar(monkeypatch, run)
+    app._restore_goggles()
+    assert len(alerts) == 1 and 'no python' in alerts[0][1]
+
+
+def test_mac_gui_finished_cleanup_shows_nothing(monkeypatch):
+    calls = []
+    app, alerts = _menubar(monkeypatch, lambda cmd, **kwargs: calls.append(cmd) or _finished(0))
+    app._restore_goggles()
+    assert alerts == [] and len(calls) == 1

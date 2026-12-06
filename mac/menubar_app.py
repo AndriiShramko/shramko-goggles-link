@@ -116,8 +116,10 @@ class GogglesDelegate(NSObject):
             result = subprocess.run(cmd, cwd=str(ROOT), timeout=60, capture_output=True, text=True)
             if result.returncode == 0:
                 return
-            _log('full goggles cleanup failed:', result.stderr or result.stdout)
+            output = (result.stdout or '') + (result.stderr or '')
+            _log('full goggles cleanup failed:', output)
         except Exception as e:  # noqa: BLE001
+            output = str(e)
             _log('full goggles cleanup could not run:', e)
 
         # Last resort for a disconnected or broken cleanup process.
@@ -130,6 +132,11 @@ class GogglesDelegate(NSObject):
                            timeout=8, capture_output=True)
         except Exception as e:  # noqa: BLE001
             _log('goggles repaint request could not run:', e)
+        # After `ended` or `left` the goggles can stay permissive until power-off: the user sees the
+        # tail of the cleanup output (its recovery line) in a dialog, not only in the log.
+        tail = '\n'.join(output.strip().splitlines()[-6:])
+        self._alert('Goggles cleanup did not finish',
+                    tail or 'Power the goggles off and on.', ['OK'])
 
     # ---- the flow -------------------------------------------------------
     @objc.python_method
