@@ -5,6 +5,7 @@ Fixture: tests/data/u164_flip_s1o_lookdown.csv, cut from the S1o web360 pose log
 phase with two passes beside the pole and a 450 ms hole, a second level)."""
 import math
 import os
+import re
 import threading
 import time
 
@@ -163,3 +164,80 @@ def test_vr360_view_does_not_jump_looking_down():
         p3._take_pose({'t_dev_us': t, 'yaw': y, 'pitch': p, 'roll': r}, mono, mono)
         views.append(vm.rotation_matrix(*p3._view_pose(mono)))
     assert _excess(views, range(len(POSES))) <= MAX_EXCESS
+
+
+# ---- F4: what the pages get from the fixed angles ----
+
+def _site_angles():
+    """Site angles of the fixed chain for the fixture (no prediction, R at a level that reads -10 deg)."""
+    pole, pm = vm.PoleSafe(), sites.PoseMap()
+    pm.recentre(RAW[0][0], -10.0)
+    return [pm.site(*pole.feed(*a)) for a in RAW]
+
+
+def _w3c(alpha, beta, gamma):
+    """W3C deviceorientation rotation Z-X'-Y'' (the DeoVR gyroscope fallback's convention)."""
+    def rx(t):
+        c, s = math.cos(t), math.sin(t)
+        return ((1, 0, 0), (0, c, -s), (0, s, c))
+
+    def ry(t):
+        c, s = math.cos(t), math.sin(t)
+        return ((c, 0, s), (0, 1, 0), (-s, 0, c))
+
+    def rz(t):
+        c, s = math.cos(t), math.sin(t)
+        return ((c, -s, 0), (s, c, 0), (0, 0, 1))
+    d = math.radians
+    return rz(d(alpha)), rx(d(beta)), ry(d(gamma))
+
+
+def _mul3(*ms):
+    out = ms[0]
+    for m in ms[1:]:
+        out = tuple(tuple(sum(out[i][k] * m[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+    return out
+
+
+def _to_euler(y, p, r):
+    """Python copy of `sites.DeoVRGyro.JS` g.toEuler (site angles -> alpha, beta, gamma)."""
+    rz, rx, ry = _w3c(y, p, r)
+    rx90 = _w3c(0, 90, 0)[1]
+    m = _mul3(rz, rx, ry, rx90)
+    b0 = math.degrees(math.asin(max(-1.0, min(1.0, m[2][1]))))
+    want = 90 + p
+    b = b0 if abs(b0 - want) <= abs(180 - b0 - want) else 180 - b0
+    cb = math.cos(math.radians(b))
+    if abs(cb) < 1e-6:
+        return None
+    a = math.degrees(math.atan2(-m[0][1] / cb, m[1][1] / cb))
+    gm = math.degrees(math.atan2(-m[2][0] / cb, m[2][2] / cb))
+    return a % 360.0, b - 360.0 if b > 180 else b, gm, m
+
+
+def test_sim_contract_and_deovr_get_the_view_of_the_fixed_angles():
+    site = _site_angles()
+    assert all(-180.0 <= y <= 180.0 and -90.0 <= p <= 90.0 and -180.0 <= r <= 180.0 for y, p, r in site)
+    # the simulator's contract event: head angles back from the site angles, the same rotation as view_math renders
+    sy, sp, sr = sites.HEAD_TO_SITE
+    worst = 0.0
+    for y, p, r in site:
+        js = sites.sim_event_js(y, p, r)
+        got = [float(x) for x in re.search(r'yaw:(\S+?),pitch:(\S+?),roll:(\S+?),', js).groups()]
+        worst = max(worst, _rot_angle(vm.rotation_matrix(*got), vm.rotation_matrix(sy * y, sp * p, sr * r)))
+    assert worst < 0.01
+    # DeoVR fallback (gyroscope): its alpha, beta, gamma compose back to the rotation it was given, on every pose
+    worst = 0.0
+    for y, p, r in site:
+        e = _to_euler(y, p, r)
+        if e is None:
+            continue
+        rz, rx, ry = _w3c(*e[:3])
+        worst = max(worst, _rot_angle(_mul3(rz, rx, ry), e[3]))
+    assert worst < 1e-4         # degrees (acos of the trace resolves ~1e-6)
+    # DeoVR direct: alpha = yaw, beta = 90 + pitch, gamma = roll, continuous at a slow head and beta within 0..180
+    direct = [(y % 360.0, 90.0 + p, r) for y, p, r in site]
+    assert all(0.0 <= b <= 180.0 for _, b, _ in direct)
+    worst = max(max(abs(vm.wrap180(direct[k][0] - direct[k - 1][0])), abs(vm.wrap180(direct[k][2] - direct[k - 1][2])))
+                for k in range(1, len(direct)) if HEAD_STEP[k] < SLOW)
+    assert worst <= MAX_STEP

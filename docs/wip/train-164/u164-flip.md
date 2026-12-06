@@ -65,7 +65,16 @@ Live check afterwards (not this lane): the laptop camera on DeoVR 360 while the 
   `Web360Session._send` (prediction 50 ms and off, R at a level that reads -10) and `Player360._take_pose` /
   `_view_pose` (50 ms, R at -10): view step beyond the head's step <= 5 deg. NEG against 7a8552b (the 5 source files
   swapped): the 3 chain tests fail on the assertion (e.g. 17.27 > 5), `NEG OK`. Ruff on the touched files: clean.
-- [ ] F4
+- [x] F4 consumers (`test_sim_contract_and_deovr_get_the_view_of_the_fixed_angles`, no browser): the fixed site
+  angles of the fixture stay in yaw +-180, pitch +-90, roll +-180 (the ranges the sites were measured with); the
+  simulator's contract event (`sim_event_js`, parsed back) is the same rotation as view_math renders (< 0.01 deg);
+  the DeoVR gyroscope fallback's `toEuler` (Python copy) composes back to the rotation it is given on every pose
+  (< 1e-4 deg); DeoVR direct gets alpha = yaw, beta = 90 + pitch in 0..180, gamma = roll, continuous at a slow head
+  (<= 20 deg). Not verified: DeoVR direct's own camera function is the page's minified code (only its yaw and pitch
+  signs are measured by the proof self-check); how it composes roll near straight down is for the live check.
+- Live check (not this lane): DeoVR 360 and the simulator page, goggles looking down slowly past straight down and
+  back, once with R pressed at level: the view must reach straight down and stay there, no turn of ~180 and no jump;
+  turning the head while looking straight down turns the picture smoothly. vr360 player the same.
 
 ## Review (one agent, after F4): verdict first line SHIP/HOLD
 ## Cost notes
