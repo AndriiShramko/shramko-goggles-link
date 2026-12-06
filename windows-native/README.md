@@ -99,6 +99,7 @@ python macos-native\validate.py out.sglf 400 --sglf --win-helper --ffmpeg <path\
 | `--label TEXT` | Prefix of the RESULT line. |
 | `--synthetic` | No screen capture: generated pictures on a fixed clock (see below). 1920x1080 only; not with `--control`, `--pan` or `--margin`. |
 | `--trace FILE` | With `--synthetic`: one JSON line per slot, and a summary. |
+| `--warmup-slots N` | With `--synthetic`: the trace names the first N slots as warm-up. The helper treats every slot the same; the check leaves the warm-up out of its times and bit rate. |
 
 Exit codes:
 
@@ -177,11 +178,11 @@ Also tried on the PC: a 1600x1080 and a 1280x720 stream from the 1920x1080 scree
 
 ## Synthetic input: checking the encoder's output
 
-`--synthetic` replaces the screen capture with generated pictures, so that a run can be repeated and checked picture by picture. Everything after the picture is the code a session runs: the same encoder set-up, the same access units, the same SGLF records.
+`--synthetic` replaces the screen capture with generated pictures, so that a run can be repeated and checked picture by picture. Everything after the picture is the code a session runs: the same encoder set-up, the same access units, the same SGLF records. Only the end differs: a synthetic run drains the encoder.
 
 ```powershell
-sgl-capture-win --synthetic --fps 60 --bitrate 40000000 --frames 1380 --trace run.jsonl > run.sglf
-python windows-native\synth_check.py run.sglf run.jsonl --warmup-slots 180 --ffmpeg <path\ffmpeg.exe>
+sgl-capture-win --synthetic --fps 60 --bitrate 40000000 --frames 1380 --warmup-slots 180 --trace run.jsonl > run.sglf
+python windows-native\synth_check.py run.sglf run.jsonl --ffmpeg <path\ffmpeg.exe>
 ```
 
 - **The pictures** are the `moving` workload of `macos-native/vtbench.swift`, written out again in the helper: the same seeded texture, pan, moving rectangle and slot marker (40 blocks of 32x32 luma at (0,16): `1010`, the slot as 32 bits, `0101`). They are made on the CPU as NV12 (BT.709, limited range) and copied to the encoder's input texture, so the video processor is not in the path.
@@ -193,17 +194,33 @@ python windows-native\synth_check.py run.sglf run.jsonl --warmup-slots 180 --ffm
   | NVENC (synchronous) | right before `nvEncEncodePicture` | `nvEncLockBitstream` returned |
   | Media Foundation (asynchronous MFT) | right before the `ProcessInput` call that was accepted | `ProcessOutput` returned the sample |
 
-  A Media Foundation encoder may hand a picture out later than the next input; an output is paired with its input by the sample time.
+  A Media Foundation encoder may hand a picture out later than the next input. An output is paired with its input by the sample time, and only by an exact match: nothing is guessed.
+- **The end of the run:** the helper tells the encoder that the input has ended and collects what it still holds.
+
+  | | drain | confirmed when |
+  |---|---|---|
+  | NVENC (synchronous) | the end-of-stream notice (`NV_ENC_PIC_FLAG_EOS`); every access unit was already locked in its own encode call | the encoder takes the notice |
+  | Media Foundation | `MFT_MESSAGE_COMMAND_DRAIN`, then every output | `METransformDrainComplete` (a synchronous MFT: `MF_E_TRANSFORM_NEED_MORE_INPUT`) |
+
+  Nothing is decided about a picture before that. Only a confirmed drain, with every access unit paired, lets the trace say of an accepted picture that it never came out. A run also ends when more than 256 accepted pictures wait for their access unit, so a run of any length uses the same memory.
 - **The records** are the usual SGLF records; a record's time is the picture's submit time. `validate.py --sglf` reads them as it reads a session's.
-- **The trace** (`--trace FILE`, JSON lines):
-  - the first line names the workload, the settings, the encoder, the adapter and the two endpoints;
-  - one line per slot: `slot`, `scheduled_us`, and then either `submit_us`, `ready_us`, `bytes`, `idr`, `nonref`, or `missed`, or `failed` (the encoder refused the picture), or `no_output` (it took the picture and had not given it back 256 pictures later, or by the end of the run);
-  - the last line is a summary: the counts, the bytes of all access units and their SHA-256.
+- **The trace** (`--trace FILE`, JSON lines, `sgl_synthetic_trace` 2):
+  - the first line names the workload, the settings, `warmup_slots`, `scheduled_slots` (the planned number of slots; `null` for a run until Ctrl+C), the encoder, the adapter, the two endpoints and the drain;
+  - one line per slot, with `slot`, `scheduled_us` and `accepted` (did the encoder's input call take the picture?), and then:
+    - its access unit was written: `au_index`, `submit_us`, `ready_us`, `bytes`, `idr`, `nonref`, `during_drain`;
+    - it was missed (never given to the encoder): `accepted` is false, and `missed`;
+    - the encoder refused it: `accepted` is false, and `failed`;
+    - it never came out, and the drain is confirmed: `encode_call_us` and `no_output`;
+    - it is undecided (the drain is not confirmed, or an access unit has no slot): `encode_call_us` only;
+  - the access unit lines are in the order the records were written. `au_index` counts them from 0 and is given after the whole record is written. `during_drain` is true for an access unit that came out in the drain. The lines of accepted pictures without an access unit come last;
+  - an access unit that could not be paired with its input is written all the same. Its line has `"slot": null` and no submit time, and its record carries the ready time;
+  - the last line is a summary: `scheduled` (the slots visited), `submitted` (accepted), `encoded`, `missed`, `failed`, `no_output`, `pending` (undecided), `unpaired`, `drain_complete`, `stop_reason` (`planned_end`, `interrupted`, `waiting_bound` or `write_error`), and the bytes of all access units and their SHA-256, in the order written. `scheduled` = `missed` + `failed` + `submitted`, and `submitted` = `encoded` + `no_output` + `pending`.
 
 `synth_check.py` then checks the run:
-1. every slot is in the trace once, and the records match the trace: number, order, length, flags, submit time, total length and SHA-256;
-2. FFmpeg decodes the access units, and the marker of every decoded picture gives the submitted slots in order. `[150, 150, 152]` for `[150, 151, 152]` fails although the counts agree;
-3. it prints the counts, the submit -> bitstream-ready times and the real bit rate of the slots after `--warmup-slots`, as one line or with `--json` as a whole result.
+1. every slot is in the trace once, every line is one of the kinds above, and the records match the access unit lines: number, order, length, flags, time, total length and SHA-256;
+2. FFmpeg decodes the access units, and the marker of every decoded picture gives the slot of its line, in order. `[150, 150, 152]` for `[150, 151, 152]` fails although the counts agree;
+3. the run is whole: the drain is confirmed, every access unit has its slot, no picture is undecided, and a run with `--frames` or `--seconds` reached its end;
+4. it prints the counts, the submit -> bitstream-ready times and the real bit rate of the slots after the warm-up, as one line or with `--json` as a whole result. An access unit counts in the part of its slot, also when it came out in the drain; the times of the paced output and of the drain output are also given apart.
 
 It exits with 1 and says the first difference when a check fails. Its marker reading is the one of `macos-native/bench-vt.py` (the same FFmpeg filter and threshold), so one shared check can replace it later.
 
@@ -273,8 +290,8 @@ No goggles were connected. The goggles' side was a test stand-in.
 | Pan: `pose` command -> SGLV record out, poses at 250 Hz, 100 fps cap | p50 5.4 ms, p95 8.1 ms. Includes the wait for the next 10 ms slot. |
 | Media Foundation path (NVIDIA MFT, async) | 2.6 ms compose + encode, 4.2 ms capture -> out average |
 | `validate.py --sglf` with FFmpeg decode | passed: NVENC with `--ref-every` 1 and 2, MF; the build without `-Headers` (MF only) too |
-| `--synthetic`, 60 fps, 40 Mbit/s asked, 180 warm-up + 1200 measured slots, `synth_check.py`: NVENC | two runs: 1200 of 1200 slots encoded in both, every decoded picture is its slot. Submit -> bitstream ready p50 3.4 and 3.3, p95 6.2 and 7.6, p99 8.1 and 10.4 ms. 19.2 Mbit/s real. The PC was in use; in other runs one long encode (20 to 85 ms) cost up to 4 slots, which the trace shows as missed. |
-| The same with the Media Foundation encoder (NVIDIA MFT) | two runs: 1200 and 1199 of 1200 slots encoded (1 missed after a 24 ms encode), every decoded picture is its slot. Submit -> bitstream ready p50 3.8 and 3.9, p95 7.9 and 9.1, p99 11.7 and 12.8 ms. 14.2 Mbit/s real. |
+| `--synthetic`, 60 fps, 40 Mbit/s asked, 180 warm-up + 1200 measured slots, `synth_check.py`: NVENC | two runs: 1200 of 1200 slots encoded in both, the drain confirmed, every decoded picture is its slot. Submit -> bitstream ready p50 4.3 and 4.4, p95 8.0 and 9.1, p99 10.4 and 11.6 ms. 19.2 Mbit/s real. The PC was in use; in other runs one long encode (20 to 85 ms) cost up to 4 slots, which the trace shows as missed. |
+| The same with the Media Foundation encoder (NVIDIA MFT) | two runs: 1196 and 1200 of 1200 slots encoded (in the first run four encodes of 25 to 40 ms cost one slot each, shown as missed), the drain confirmed by `METransformDrainComplete`, every decoded picture is its slot. Submit -> bitstream ready p50 4.9 and 4.3, p95 10.5 and 7.9, p99 15.6 and 10.0 ms. 14.2 Mbit/s real. |
 | Sender with `--capture native` against the test stand-in for the goggles | NEEDKEY -> IDR in the same 10 ms; with `--pacing 3`, at most 3 pictures in flight |
 | Step policy, 14 s session against the stand-in, mostly still desktop, target 100 fps and 30 Mbit/s | 12–14 pictures a second sent, helper busy 9 %: no step. The same session before the `busy` rule (15–17 a second): 100 -> 50 fps after two windows |
 
