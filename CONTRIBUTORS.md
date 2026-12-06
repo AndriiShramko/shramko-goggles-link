@@ -19,6 +19,12 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@venglov](https://github.com/venglov) — the model check in `mac/debug_usb.py` (PR #100): no handshake to a device that is not a DJI Goggles 3, every DJI device and the one `Goggles.open()` picked named in the output, with tests on a fake PyUSB; and the first reports from a real DJI Goggles N3 (firmware 01.00.04.00) on macOS and Windows in #7.
 - [@devilcg](https://github.com/devilcg) — DJI Goggles 2 on macOS: live test notes `docs/research/goggles2/` (PR #143), the identity probe and frame-size measurement scripts (PR #144), libusb-1.0 loaded from the `libusb-package` wheel on macOS and Linux (PR #147), and the bridge frame guard that drops an oversize frame and resumes at the next keyframe, with a 3-second bound (PR #148, `--experimental-bridge`).
 - [@TN000](https://github.com/TN000) — a Windows font file for the pause picture's text, so it no longer depends on fontconfig (PR #158).
+- [@TN000](https://github.com/TN000) — the receiver fixes README now builds through `build.sh` (PR #186).
+- [@jseiden12](https://github.com/jseiden12) — tests for every chunk split of `FlvDemuxer` and `NativeDemuxer` (PR #187).
+- [@K5ST3N](https://github.com/K5ST3N) — the checked receiver stop for macOS and Linux (PR #118): the launchers use the real `stop_receiver()` lifecycle, tested against a fake ADB; on top of it they stop only when something of ours runs, and the menu bar shows a failed cleanup.
+- [@kot-ezhva](https://github.com/kot-ezhva) — from PR #13: Goggles.app finds Homebrew's adb when started from Finder, and `--low-latency` for the macOS native helper.
+- [@JF-Belanger](https://github.com/JF-Belanger) — from PR #12: a USB write that timed out on a Mac (errno 60) no longer counts as service mode switched on; the sender self-test checks that every picture starts with an AUD, keyframes carry SPS, and the stream has one reference frame.
+- [@IIIEBA](https://github.com/IIIEBA) — from PR #62: `sgl-capture --list/--thumbs/--window/--zoom/--annexb` for a display and window picker, and the macOS launcher that waits for goggles still starting or held by another program.
 
 ## In the 1.3.0 safety release
 
