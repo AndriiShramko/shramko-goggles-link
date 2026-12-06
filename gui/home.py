@@ -269,11 +269,22 @@ def saved_preset(base=None):
 
 
 MATCH_FLAG = '--match-display'      # = shramko_goggles_link.MATCH_DISPLAY_FLAG (train 1.6.2, u162-res)
+NO_MATCH_FLAG = '--no-match-display'    # = shramko_goggles_link.NO_MATCH_DISPLAY_FLAG (1.6.4, u164-res)
+MATCH_DEFAULT = True                # 1.6.4 (u164-res): on by default; the launcher applies the screen condition
+
+
+def match_display_choice(base=None):
+    """The saved choice of the toggle: True / False as the person set it, None = never set (the default applies).
+    `save_match_display` is the only writer and writes only on a click, so a False is always somebody's OFF."""
+    v = i18n.read_settings(base).get('match_display')
+    return v if isinstance(v, bool) else None
 
 
 def saved_match_display(base=None):
-    """The Quality screen's toggle "Switch to 1920x1080 while streaming" (window block `match_display`), off by default."""
-    return i18n.read_settings(base).get('match_display') is True
+    """The Quality screen's toggle "Switch to 1920x1080 while streaming" (window block `match_display`) as shown:
+    the saved choice, else the default (on since 1.6.4)."""
+    v = match_display_choice(base)
+    return MATCH_DEFAULT if v is None else v
 
 
 def save_match_display(on, base=None):
@@ -656,8 +667,11 @@ class HomeApi(js.HomeApi):
             name = chosen or (pin if chips else '')
             return self._session.run_session('bridge', [device_profiles.BRIDGE_FLAG]
                                              + (['--goggles', name] if name else []) + chips)
-        if saved_match_display() and MATCH_FLAG not in options:       # u162-res: opt-in, off by default
-            options = options + [MATCH_FLAG]
+        # u164-res: a saved choice is passed as its flag; never set = no flag, so the launcher's default (on, only for
+        # a screen larger than 1920x1080 or not 16:9) applies, as in the console
+        choice = match_display_choice()
+        if choice is not None and MATCH_FLAG not in options and NO_MATCH_FLAG not in options:
+            options = options + [MATCH_FLAG if choice else NO_MATCH_FLAG]
         return self._session.run_session('picture', options)
 
     def stop(self):
@@ -698,7 +712,8 @@ class HomeApi(js.HomeApi):
                          language=i18n.resolve(chosen),
                          languages=i18n.languages())
         except Exception:  # noqa: BLE001 - the window then stays in English
-            return js.ok(settings={'language': '', 'preset': '', 'match_display': False}, language=i18n.SOURCE, languages=[])
+            return js.ok(settings={'language': '', 'preset': '', 'match_display': MATCH_DEFAULT}, language=i18n.SOURCE,
+                         languages=[])
 
     def set_settings(self, values):
         # B1 item 4: the Quality chip, only while no session runs (the chips are locked then: review 28 A3)

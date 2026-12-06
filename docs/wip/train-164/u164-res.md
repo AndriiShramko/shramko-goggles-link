@@ -27,9 +27,53 @@ turns that off).
 Run the program or the launcher with any args, adb, USB. Change the display mode of this PC. No push, no PR, no stash.
 
 ## Status
-- [ ] R1
-- [ ] R2
-- [ ] R3
-- [ ] R4
+- [x] R1 Default ON. Launcher `stream_options()`: neither flag -> appends `--match-display=auto` (not with `--web360`,
+  `--play360`); new console flag `--no-match-display` (no negative form existed); both flags -> refused, nothing started.
+  Sender: `--match-display` bare = True (1.6.2 switch, any monitor not at 1920x1080), `=auto` = only when
+  `web360/display.match_wanted()` (larger than 1920x1080 or not 16:9, = `gui/home.screen_fit`), never with the 360
+  player; otherwise exactly a run without the flag (no hold, old chain: a 1920x1080 monitor does NOT get the
+  native chain by default). The sender alone (`parse_args([])`, selftest, latprobe fake) stays off.
+  Settings: window block key `match_display` absent = never set; `save_match_display` is the only writer and writes
+  only on a click, so `False` is always a person's OFF. `home.match_display_choice()` = True/False/None;
+  `saved_match_display()` = shown value (None -> True). Window Start: None -> no flag (launcher default), True ->
+  `--match-display`, False -> `--no-match-display`. Integra / Goggles 2: the window's bridge start returns before
+  any flag; `bridge_path()` never reads the options (test of 1.6.2 kept).
+- [x] R2 Restore paths (all through the one `DisplayHold`, restore exactly once):
+  Stop / launcher end: `main()` finally -> `web360_stop` (test_u162 `test_switch_then_stop_restores_once`,
+  test_gui_clean_stop `test_each_exit_runs_the_one_clean_stop_once`). Window close: `Desktop.closing` -> clean stop
+  (test_gui_clean_stop `test_window_close_during_a_session_waits_for_clean_stop`). Ctrl+C / SystemExit: `run()`
+  finally (test_u162 `test_window_close_and_ctrl_c_restore`). Program error: (test_u162
+  `test_exception_in_the_run_restores`). Killed hard: note -> next start (test_u162
+  `test_stale_note_is_restored_at_the_next_start`). Console close / log-off / shutdown = dead-man's before-exit step:
+  NEW `test_dead_man_exit_step_restores_once`. Dead-man fired / goggles lost, then the next round of the same session:
+  NEW `test_reconnect_round_keeps_the_mode_and_the_end_restores` (360 twin: test_web360_display
+  `test_lost_connection_keeps_the_mode_reconnect_switches_no_second_time`). Second Start after Stop, same process:
+  NEW `test_second_start_after_stop_switches_and_restores_again`. Second Start while running: refused
+  (test_gui_clean_stop `test_second_start_is_refused_and_the_first_session_is_unharmed`); second program copy: a note of
+  a running copy is kept (test_web360_display `test_note_of_a_running_session_is_kept`). Windows that move: the
+  Quality screen line `picture.match_note` exists, kept.
+- [x] R3 Texts: `picture.match_note` "On by default since 1.6.4." in en, ru, uk, pl (+ picture.html fallback, shell.html
+  inline table synced); tr had no match keys at all: added the 6 (`picture.match_line/toggle/note`,
+  `py.home.match_not_saved/match_invalid/monitors_failed`). The switch line in the run log now says how to keep the
+  mode (Quality screen or `--no-match-display`). `--help` of the launcher. `docs/FAQ.md` answer. First-run notice:
+  `notices.py` does not mention it (nothing to change).
+  FOR THE LEAD, `docs/STATUS.md` line at release: "**On by default since 1.6.4:** "Switch to 1920x1080 while
+  streaming" for Goggles 3 when the PC screen is larger than 1920x1080 or not 16:9; a choice saved as off in 1.6.2 or
+  1.6.3 stays off; `--no-match-display` keeps the mode on the command line." README line 99 (1.6.2 "New, off by
+  default") is release text: lead's.
+- [x] R4 `tests/test_u164_match_default.py` 21 tests; NEG against 65b9576 (4 source files): NEG OK, 10 failed on the
+  old code (all R1 tests); the 11 that pass on old code are R2 coverage of existing paths and unchanged behaviour
+  (explicit flag, Integra, saved ON). Expected values flipped (never set = True): `tests/test_gui_i18n.py` (2),
+  `tests/test_gui_u161_quality.py` (1), `tests/test_gui_u162_res.py`.
+  Checks run: 22 affected test files `-k "not page"` 429 passed after the shell.html sync; ruff clean.
+  NOT run: the headless-Edge page tests (lead's browser regression; page JS unchanged, one fallback text line), the
+  full suite, G1-G3, live.
+- Lead notes: (1) launcher live runs and `latprobe --target goggles` on this PC (3840x2160 at 30 Hz) now switch the
+  monitor to 1920x1080 at 60 Hz by default; add `--no-match-display` to compare with 1.6.3 conditions. (2) The restore
+  line of a match hold still starts with "web360:" (1.6.2 text in `DisplayHold.restore`, unchanged). (3) Merge watch:
+  `tests/test_gui_i18n.py`, `tests/test_gui_u161_quality.py`, `gui/ui/shell.html` (generated inline table).
 
 ## Cost notes
+- u164-res worker 1: most turns went to locating the 1.6.2 pieces across launcher, sender, display, GUI and tests
+  (about 10 reads); an agent-map row for `--match-display` (files + test names) would have cut that to 3.
+  `scripts/sync_shell_i18n.py` needs Python 3.13 (venv313), not the 3.11 venv named in the prompt: one lost turn.

@@ -70,8 +70,9 @@ def _api(session=None):
     return home.HomeApi(session or _Session(), bus=mock.MagicMock(), base_options=())
 
 
-def test_off_by_default_and_saved_on_off(appdata):
-    assert home.saved_match_display() is False
+def test_on_by_default_and_saved_on_off(appdata):
+    # u164-res: on by default since 1.6.4 (was off in 1.6.2); a saved choice wins
+    assert home.saved_match_display() is True and home.match_display_choice() is None
     api = _api()
     r = api.set_settings({'match_display': True})
     assert r['ok'] and r['settings']['match_display'] is True and home.saved_match_display() is True
@@ -81,14 +82,14 @@ def test_off_by_default_and_saved_on_off(appdata):
 
 def test_only_a_real_boolean_is_saved(appdata):
     r = _api().set_settings({'match_display': 'yes'})
-    assert r['ok'] is False and r['error']['code'] == 'invalid' and home.saved_match_display() is False
+    assert r['ok'] is False and r['error']['code'] == 'invalid' and home.match_display_choice() is None
 
 
 def test_the_toggle_is_locked_while_a_session_runs(appdata):
     s = _Session()
     s.busy = lambda: True
     r = _api(s).set_settings({'match_display': True})
-    assert r['ok'] is False and r['error']['code'] == 'busy' and home.saved_match_display() is False
+    assert r['ok'] is False and r['error']['code'] == 'busy' and home.match_display_choice() is None
 
 
 def test_start_passes_the_flag_only_when_saved(appdata):
@@ -123,13 +124,14 @@ def test_monitors_failure_is_an_answer():
     assert r['ok'] is False and r['error']['code'] == 'failed' and 'no dxgi' in r['error']['text']
 
 
-@pytest.mark.parametrize('lang', ['en', 'ru', 'uk', 'pl'])
-def test_strings_in_four_languages(lang):
+@pytest.mark.parametrize('lang', ['en', 'ru', 'uk', 'pl', 'tr'])
+def test_strings_in_five_languages(lang):
     table = json.loads((I18N / ('%s.json' % lang)).read_text(encoding='utf-8'))
     for k in KEYS:
         assert table.get(k), (lang, k)
     assert '{w}' in table['picture.match_line'] and '{hz}' in table['picture.match_line']
-    assert '1920x1080' in table['picture.match_toggle']
+    assert '1920x1080' in table['picture.match_toggle'] or '1920×1080' in table['picture.match_toggle']
+    assert '1.6.4' in table['picture.match_note'], lang       # u164-res: "on by default since 1.6.4"
 
 
 # ---- the page ----------------------------------------------------------------------------------------------------
