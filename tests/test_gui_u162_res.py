@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from settings_guard import REAL, SETTINGS, real_settings_untouched, real_settings_watch  # noqa: F401  (the guard)
 from test_gui_u161_quality_page import run, shell  # noqa: F401  (the Edge fixture and runner)
 
 from gui import home, i18n
@@ -18,8 +19,6 @@ from gui import jsapi as js
 I18N = Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n'
 KEYS = ('picture.match_line', 'picture.match_toggle', 'picture.match_note', 'py.home.match_not_saved',
         'py.home.match_invalid', 'py.home.monitors_failed')
-SETTINGS = i18n._settings()                # eyepiece-pc/settings.py: the module the product reads and writes with
-REAL = SETTINGS.settings_path()            # the user's real settings file on this OS, taken before any test patches it
 
 
 @pytest.fixture
@@ -32,44 +31,20 @@ def appdata(tmp_path, monkeypatch):
     yield tmp_path
 
 
-def _is_real(path):
-    p = Path(path) if path else SETTINGS.settings_path()
-    return os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(REAL))
-
-
-@pytest.fixture(autouse=True)
-def real_settings_untouched(monkeypatch):
-    """Guard: a test of this file that reads or writes the real user settings file fails. The guarded calls never
-    reach that file (a read gets the defaults, a write is refused)."""
-    touched = []
-    load, save = SETTINGS.load, SETTINGS.save
-    before = REAL.stat().st_mtime_ns if REAL.exists() else None
-
-    def guarded_load(path=None, log=None):
-        if _is_real(path):
-            touched.append(('load', str(REAL)))
-            return SETTINGS.defaults()
-        return load(path, log)
-
-    def guarded_save(data, path=None):
-        if _is_real(path):
-            touched.append(('save', str(REAL)))
-            return False
-        return save(data, path)
-    monkeypatch.setattr(SETTINGS, 'load', guarded_load)
-    monkeypatch.setattr(SETTINGS, 'save', guarded_save)
-    yield touched
-    after = REAL.stat().st_mtime_ns if REAL.exists() else None
-    assert not touched, 'this test used the real user settings file: %s' % touched
-    assert after == before, 'the real user settings file %s changed during this test' % REAL
-
-
-def test_guard_catches_a_test_that_uses_the_real_settings(real_settings_untouched):
+def test_guard_catches_a_test_that_uses_the_real_settings(real_settings_untouched):  # noqa: F811
     home.saved_match_display(base=REAL.parent)      # what a leaking test does: the product on the real file
     with pytest.raises(OSError):
         home.save_match_display(True, base=REAL.parent)     # the guard refuses the write
     assert {k for k, _ in real_settings_untouched} == {'load', 'save'}, real_settings_untouched
     real_settings_untouched.clear()                 # caught on purpose: this test itself passes
+
+
+def test_guard_catches_a_redirect_of_appdata_alone(real_settings_untouched, tmp_path):  # noqa: F811
+    """The 1.6.2 leak on this PC whatever its OS: APPDATA alone keeps Windows in tmp, not Linux."""
+    with mock.patch.dict(os.environ, {'APPDATA': str(tmp_path)}):
+        i18n.settings_path()
+    assert [k for k, _ in real_settings_untouched] == ['default path, real on linux'], real_settings_untouched
+    real_settings_untouched.clear()
 
 
 class _Session:

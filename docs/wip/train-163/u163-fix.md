@@ -23,6 +23,10 @@ tests for it. Rules: `docs/wip/train-plan/00-common.md`; code map `docs/agent-ma
    read how 1.6.2 chooses and falls back (around ENCODERS, the NV_ENC_ERR_NO_ENCODE_DEVICE fallback); when neither
    nvenc nor amf can open, end with one clear line naming the video card(s) found and that this path needs NVIDIA or
    AMD today (the Goggles 3 path supports Intel), instead of a capture error. No change to what is sent to the goggles.
+5. F5 (lead, 06.12, added during the lane): fix the settings leak listed under F1 in `tests/test_gui_u161_quality.py:191`
+   and `tests/test_gui_u161_quality_page.py:37` (autotune reads/writes a temp settings file on Windows, Linux and
+   macOS), extend the guard so these files fail if they touch the real settings path; fix the same-timestamp check in
+   the web360 test of `tests/test_web360_fixd6_nothing_after_stop.py` (file order, assertion unchanged).
 
 ## Status
 - [x] F1 `appdata` now patches `settings.settings_dir` (+ APPDATA, XDG_CONFIG_HOME) -> tmp_path on every OS; autouse
@@ -55,6 +59,15 @@ tests for it. Rules: `docs/wip/train-plan/00-common.md`; code map `docs/agent-ma
   the old message). Bridge + gui_bridge tests 321 passed, 17 skipped; as an Intel-only PC with no DLL (pytest plugin
   in scratchpad) no other bridge test reaches the gate. Not verified: the real DXGI/ffmpeg strings on an Intel Arc PC
   (no such PC; device rule: the program is not run here).
+- [x] F5 guard moved to `tests/settings_guard.py` (module-scoped autouse watch + per-test check; import it into a
+  module): load/save of the real file, and every use of the default path checked under the Windows and Linux rules of
+  `settings.settings_dir` on any PC (macOS rule reads the home folder: not simulated on Windows; `temp_settings`
+  patches the folder itself). Used by `test_gui_u161_quality.py`, `test_gui_u161_quality_page.py`,
+  `test_gui_u162_res.py` (+ trip test for an APPDATA-only redirect). Fixes: :191 takes conftest
+  `program_settings_file`; the page's module `shell` fixture uses `temp_settings`. web360 test: `late_bytes` by
+  file order after 'stop request'. 111 passed (the 4 gui files, r1, fixd6), ruff clean. NEG OK against an off-branch
+  commit e6283f8 (guard + the two old redirects): exactly those 2 tests ERROR. web360 change: no NEG (the old
+  check fails only when a byte row shares the request's 0.1 ms stamp; not reproducible on demand).
 
 ## Cost notes
 - u163-fix worker (06.12): ~30 replies. Most turns: F4 reading (upstream engine lives outside the worktree in
