@@ -14,6 +14,8 @@
 // Usage:  sgl-capture --fps 100 --bitrate 40000000 --display 0 --keyint 100 [--frames N] [--probe]
 //         sgl-capture --list                 displays and windows that can be captured, as JSON on stdout
 //         sgl-capture --list --thumbs DIR    also a small picture of each one (JPEG in DIR; macOS 14+)
+//                                            the caller removes DIR when it quits: it holds a picture
+//                                            of every open window (#62: the app deletes it on quit)
 //         sgl-capture --window ID ...        one window (ID from --list) instead of a whole display
 //         sgl-capture --zoom 1.5 ...         the centre of the display, enlarged (displays only)
 //         sgl-capture --annexb ...           plain Annex-B on stdout, no SGLF record headers
