@@ -1,0 +1,45 @@
+# Build the optional native Windows capture helper (windows-native/, TN000's PR #160) on GitHub's windows-2022
+# runner, which has Visual Studio 2022 with the C++ tools. Lead 31 (06.12): the lead's PC has no MSVC toolset and its
+# install needs an administrator prompt; the program never runs a helper it did not build from reviewed source, so
+# this job is that build. Two artifacts, each with its SHA-256: Media Foundation only, and NVENC + Media Foundation
+# (nvEncodeAPI.h from FFmpeg's nv-codec-headers n12.1.14.0, MIT, checked out at its tag's commit).
+# Nothing is published or released here; the lead downloads the artifact by run id and checks the SHA-256.
+name: native-helper
+
+on:
+  push:
+    paths:
+      - 'windows-native/**'
+      - '.github/workflows/native-helper.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: nv-codec-headers n12.1.14.0 at its commit
+        shell: pwsh
+        run: |
+          git clone --quiet --branch n12.1.14.0 https://github.com/FFmpeg/nv-codec-headers "$env:RUNNER_TEMP\nvch"
+          $c = git -C "$env:RUNNER_TEMP\nvch" rev-parse HEAD
+          if ($c -ne '1889e62e2d35ff7aa9baca2bceb14f053785e6f1') { throw "nv-codec-headers n12.1.14.0 is $c, not the pinned commit" }
+      - name: build (Media Foundation only, then NVENC + Media Foundation)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          powershell -ExecutionPolicy Bypass -File windows-native\build.ps1 -Out out\sgl-capture-win.exe
+          powershell -ExecutionPolicy Bypass -File windows-native\build.ps1 -Headers "$env:RUNNER_TEMP\nvch\include\ffnvcodec" -Out out\sgl-capture-win-nvenc.exe
+          Get-ChildItem out\*.exe | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object out\SHA256SUMS.txt
+          "source commit $env:GITHUB_SHA" | Add-Content out\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sgl-capture-win-${{ github.sha }}
+          path: out/
+          retention-days: 30
