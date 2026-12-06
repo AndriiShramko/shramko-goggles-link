@@ -23,3 +23,18 @@ Base: `origin/main` 4267a0d (1.6.3). Branch `train-164`. Lead 32 (06.12). Device
 - Late-dropped during the head-tracking browser sessions: 1.6.3 G8 showed 54 (simulator) and 21 (DeoVR) while the
   browser renders on the same GPU. Compare with 1.6.2 on the same PC, same pages, one goggles power session.
 - The full G8 list of `00-common.md`, including the path from power-on.
+
+## Owner 06.12 ~15:00 (lead 32): the train's first priority (verbatim Russian in the vault brief)
+On the laptop with Goggles 3 (1.6.3): the picture "blinks every second as with bad compression"; DeoVR 360 is smooth
+on the PC screen but "jerks, mush, stutter" in the goggles; "do you lower the screen to Full HD before streaming? I
+need minimal latency"; wearing the goggles level, the simulator looks at the floor and 360 shows the lower part of
+objects; head tracking in the simulator lags 200-300 ms in the goggles, less on the PC screen. "Add it to the plan as
+soon as possible: this bug does not let anyone watch 360 video in DeoVR."
+
+Lead 32 decisions (order = priority):
+| Lane | What | Owns files | Checks |
+|---|---|---|---|
+| `u164-q` | laptop flicker every second (QSV IDR every 1 s through a ~2-frame CBR buffer, `review-30/laptop-g3-diag.md`) + DeoVR stutter on the laptop: data from the laptop chat (vault task «задание ноутбуку…(06.12)», steps 2-3b), then the fix | tbd after data | review + G8 on the laptop (laptop chat) and on the main PC |
+| `u164-res` | "Switch to 1920x1080 while streaming" ON by default for Goggles 3 when the PC screen is larger than 1920x1080 or not 16:9 (1.6.2 measured on our PC: 12 % vs 151 % of a core, 50-57 vs 30-37 pictures/s); the person can switch it off; web360 sessions keep their own switch (already on) | `gui/home.py` (the default of `match_display` only), settings default, Quality screen text (i18n 5 languages), `docs/FAQ.md`/STATUS lines, tests | review; G8 main PC (mode switches at Start, back at Stop/close/crash path) |
+| `u164-pose` | level head = level view in the simulator and DeoVR: find where pitch zero comes from (goggles' pose -> `session.py` pose map, `posestep.py`, the simulator contract `shramko-headpose`), fix the offset or sign; R (and Shift+R) recentre yaw AND pitch to the current head | `eyepiece-pc/web360/session.py` (pose map, recentre), `posestep.py`, `sites.py` (simulator adapter only), tests | review; laptop S1/S2 numbers before and after; G8 |
+| latency | measure the head-motion-to-picture delay in the goggles (laptop S1, main PC G9 with the GoPro when it is on); the structural fix (turning the picture on the goggles with their own IMU) is its own train behind a flag | — | — |
