@@ -489,6 +489,9 @@ class Web360Session:
                     self._fs_declined = self._engaged_url
                     self.say(SIM_FS_LEFT_LINE if self.site == sites.SIM_SITE else FS_LEFT_LINE)
                     self.say(self._fs_left_facts())
+                elif (self.state == 'track' and self.site == sites.SIM_SITE and not self.fs and info.get('fs')
+                      and not info.get('error')):
+                    self.fs = True              # the simulator's own F put it back in full screen (lead 31, G8)
                 if self.state == 'track':
                     self._pull()
             if self.state == 'track' and now >= next_status:
@@ -899,7 +902,8 @@ class Web360Session:
         return ('web360: %s %s | view %.0f | yaw %d pitch %d | pose %d Hz%s | draw p95 %s%s'
                 % (self.site, self.quality or '?', self.view_shown or self.view, round(rel), round(p), round(hz),
                    ' (age p95 %.1f ms, skipped %d)' % (age, self.skipped) if age is not None else '',
-                   '%.0f ms' % d if d is not None else '-', '' if self.fs else ' | B full screen'))
+                   '%.0f ms' % d if d is not None else '-',
+                   '' if self.fs else ' | F full screen' if self.site == sites.SIM_SITE else ' | B full screen'))
 
     # ---- latency stage L1: hop by hop, one clock (perf_counter); never a guessed number ----
 

@@ -78,6 +78,10 @@ shows the received pose) -> toggle off -> no turning -> Stop / window close -> g
   file); the session's page keys Z/X/G/B/P are captured on the simulator page too (the simulator uses KeyZ in its
   course editor, KeyP in its summary: they do not reach it inside the head-tracking session).
 
+- [x] E G8 note (lead 31): the status line on the simulator page names F (not B, its feedback form) and the session
+  notices the simulator's own F restoring full screen (`self.fs` back to True). Test
+  `test_the_status_line_names_f_and_follows_the_simulators_own_full_screen`, NEG OK; 39 passed.
+
 ## Cost notes
 - 06.12 worker: ~35 replies; most went to reading session.py/goggles.py by slices and two fix rounds (a public
   method broke the contract test, ruff F811 on a fixture import); cheaper: the agent-map naming the session's

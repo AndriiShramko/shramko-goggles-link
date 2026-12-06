@@ -417,3 +417,30 @@ def test_no_visible_canvas_does_not_stop_the_session(monkeypatch):
     cdp.fs = False
     s._key('fullscreen')
     assert s.fs is True and _fs_calls(cdp) == 2
+
+
+def test_the_status_line_names_f_and_follows_the_simulators_own_full_screen(monkeypatch):
+    """G8 (lead 31): after Esc the status line said "B full screen" (B = the simulator's feedback form) and kept
+    saying it after the simulator's own F restored full screen."""
+    for name in ('deovr_fullscreen', 'deovr_zoom_min', 'deovr_quality_top', 'deovr_bar'):
+        monkeypatch.setattr(sites, name, lambda *a, **k: pytest.fail('DeoVR step on the simulator page'))
+    monkeypatch.setattr(session, 'POLL_S', 0.02)
+    stats = {'pose_event': threading.Event(), 'pose': {'yaw': 0.0, 'pitch': 0.0, 'roll': 0.0, 't_dev_us': 1}}
+    lines, status = [], []
+    s = session.Web360Session(SIM_URL, stats, say=lines.append, status_every=1e9)
+    s.predict.pose = lambda y, p, r, *a: (y, p, r)
+
+    def esc():
+        s.cdp.fs = False                    # Esc: the simulator pauses and full screen closes
+
+    def f_key():
+        s.cdp.fs = True                     # the simulator's own F: full screen again
+
+    def note():
+        status.append(s.status_line())
+
+    s.cdp = LoopCDP(s, [lambda: None, esc, lambda: None, note, f_key, lambda: None, note])
+    s.state = 'search'
+    s._control()
+    assert 'F full screen' in status[0] and 'B full screen' not in status[0], status
+    assert 'full screen' not in status[1] and s.fs is True, status
