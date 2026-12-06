@@ -42,6 +42,19 @@ shows the received pose) -> toggle off -> no turning -> Stop / window close -> g
   own engage line `SIM_ON_LINE`. Zero: the session's existing recentre = yaw only; pitch/roll stay level-referenced
   as for the 360 sites (lead: say if the contract means start-pose pitch/roll). tests/test_web360_simpose.py 24
   passed; NEG OK (sites+session: collection error; session only: 2 failed); 12 web360 test files 118 passed; ruff ok.
-- [ ] B Simulator tab routing + line + tests + NEG
+- [x] B Simulator tab routing + line + tests + NEG: `GogglesApi._route_360` (watch_web360's routing, unchanged for
+  the 360 tab) + `_open_head_tracked(url, flat)` (private: no new JS-callable method) + `_goggles3_here`; SimApi
+  'fly' routes through the window's GogglesApi (found by its bus sink, so the table choice counts), 'more'/'sound'
+  as before; flat = default browser as before + `py.sim.no_headtrack` (en ru uk pl; tr falls back); sim.html shows
+  the note (info icon) and Start on a ready Goggles 3 (state ready, device, no path) opens 'fly' (Python routes);
+  shell.html inline table synced (scripts/sync_shell_i18n.py). tests/test_gui_sim_headtrack.py 15 + test_gui_sim
+  (fly now carries the note); 8 GUI/web360 files 174 passed; NEG OK (all B files: 33 failed; goggles.py only: 4
+  failed); ruff . ok.
+- Not done here (lead): G8 live; jsapi.SimApi docstring still says "never starts a session itself" (lead's frozen
+  file); the session's page keys Z/X/G/B/P are captured on the simulator page too (the simulator uses KeyZ in its
+  course editor, KeyP in its summary: they do not reach it inside the head-tracking session).
 
 ## Cost notes
+- 06.12 worker: ~35 replies; most went to reading session.py/goggles.py by slices and two fix rounds (a public
+  method broke the contract test, ruff F811 on a fixture import); cheaper: the agent-map naming the session's
+  engage/fullscreen/park-pointer steps and the "public methods = JS contract" rule up front.

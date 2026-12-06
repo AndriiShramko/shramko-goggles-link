@@ -502,18 +502,38 @@ class GogglesApi(js.GogglesApi):
             options = web360_options(target, fov)
         except ValueError as e:
             return js.fail('invalid', str(e))
+        flat = target if target is not None else 'deovr'
+        return self._route_360(options, lambda row, was_busy, st: self._watch_flat(flat, row, was_busy, st))
+
+    def _open_head_tracked(self, url, flat):
+        """u163-simpose stage B (the Simulator tab): `url` in the Goggles 3 head-tracking session, routed exactly as
+        watch_web360 routes a site (the same refusals, the switch of a running Goggles 3 session through clean_stop,
+        the launcher's own web360 gates, monitor switch and restores). A bridge stream or bridge goggles, or no
+        Goggles 3 running or on USB: `flat()` answers (the page in the person's browser)."""
+        return self._route_360(['--web360=' + str(url)], lambda row, was_busy, st: flat(), need_g3=True)
+
+    def _goggles3_here(self, rows, was_busy, st):
+        """A Goggles 3 session runs (a switchable kind; a bridge stream was routed before) or the chosen goggles,
+        else any goggles on USB, take the receiver path."""
+        if was_busy and st.get('kind') in SWITCH_KINDS:
+            return True
+        pick = [r for r in rows or () if r['bus_name'] == self._selected] if self._selected else list(rows or ())
+        return any(r.get('path') == 'receiver' for r in pick)
+
+    def _route_360(self, options, flat, need_g3=False):
         # m4: what runs is read at the click, before the USB list (a Stop pressed during that read wins)
         was_busy, st = self._session.busy(), self._status()
-        flat = target if target is not None else 'deovr'
         if was_busy and st.get('kind') == 'bridge':
-            return self._watch_flat(flat, None, was_busy, st)    # m3: a bridge stream runs: the site opens in it
+            return flat(None, was_busy, st)    # m3: a bridge stream runs: the site opens in it
         # S1 item 2: route by the goggles on USB, never the Goggles 3 360 session on a bridge device (it ended in
         # "not a Goggles 3" on an Integra, report A-20261205-0005)
         _rows, row = self._bridge_row()
         if row is not None:
-            return self._watch_flat(flat, row, was_busy, st)
+            return flat(row, was_busy, st)
         if self._ambiguous_with_bridge(_rows):
             return js.fail('choose', tr('py.goggles.choose_360', CHOOSE_360_TEXT))   # review 27 round 2: never the 360 session on a guess
+        if need_g3 and not self._goggles3_here(_rows, was_busy, st):
+            return flat(None, was_busy, st)
         # review 28 A3: the switch restarts on the goggles of the session it stops, never on a newer table choice
         running = goggles_option(getattr(self._session, 'last_options', None)) if was_busy else ''
         late = self._switch_to_360(was_busy, st)
