@@ -61,7 +61,7 @@ def _windows_paths(guid=TG_GUID):
     DIGCF_PRESENT, DIGCF_DEVICEINTERFACE = 0x02, 0x10
     devs = s.SetupDiGetClassDevsW(C.byref(g), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)
     if not devs or devs == C.c_void_p(-1).value:
-        return []
+        raise OSError('SetupDiGetClassDevsW failed (error %d)' % C.get_last_error())     # not "nothing found"
     paths = []
     try:
         i = 0
@@ -69,6 +69,9 @@ def _windows_paths(guid=TG_GUID):
             ifd = IFDATA()
             ifd.cbSize = C.sizeof(IFDATA)
             if not s.SetupDiEnumDeviceInterfaces(devs, None, C.byref(g), i, C.byref(ifd)):
+                err = C.get_last_error()
+                if err not in (0, 259):             # 259 = ERROR_NO_MORE_ITEMS: the end of the list
+                    raise OSError('SetupDiEnumDeviceInterfaces failed (error %d)' % err)
                 break
             i += 1
             need = W.DWORD(0)
@@ -89,7 +92,10 @@ def _hardware_ids():
     """PnP hardware IDs of the present USB nodes, whatever driver they have or lack (winpnp.usb_nodes, the one
     SetupAPI enumeration the program already uses; read-only, no admin, nothing opened)."""
     import winpnp
-    return [hw for n in winpnp.usb_nodes() for hw in (n.get('hwids') or ())]
+    nodes = winpnp.usb_nodes()
+    if not nodes:       # a PC always has USB root hubs: an empty list is a failed read (usb_nodes returns [] then)
+        raise LookupError('the PnP USB node list is empty (could not be read)')
+    return [hw for n in nodes for hw in (n.get('hwids') or ())]
 
 
 def _pyusb_devices():
@@ -116,7 +122,10 @@ _told = set()                       # log lines already given: a check that keep
 def _note(log, text):
     if log is not None and text not in _told:
         _told.add(text)
-        log(text)
+        try:
+            log(text)
+        except Exception:  # noqa: BLE001 - logging must never change the decision
+            pass
 
 
 def detect(platform=None, windows_paths=None, devices=None, hardware_ids=None, goggles=None, log=None):

@@ -159,3 +159,48 @@ def test_m2_winpnp_reads_the_whole_hardware_id_list():
                 buf[i] = ch
             return 1
     assert winpnp._prop_multi(SetupApi(), None, winpnp.SP_DEVINFO_DATA(), winpnp.SPDRP_HARDWAREID) == TG_HWIDS
+
+
+def test_f2_a_log_that_raises_never_turns_a_hit_into_no_hit(monkeypatch):
+    monkeypatch.setattr(tgg, '_told', set())
+
+    def broken_log(text):
+        raise UnicodeEncodeError('ascii', 'x', 0, 1, 'cannot print')
+
+    def broken():
+        raise OSError('SetupAPI failed')
+    assert tgg.detect('win32', windows_paths=broken, hardware_ids=lambda: TG_HWIDS, log=broken_log) is True
+    monkeypatch.setattr(tgg, '_told', set())
+    monkeypatch.setattr(tgg, 'detect', lambda **k: tgg._note(k['log'], 'x') or True)
+    assert REAL_PRESENT(log=broken_log) is True
+
+
+def test_f3_an_empty_pnp_node_list_is_a_failed_read_not_nothing_found(monkeypatch):
+    monkeypatch.setattr(tgg, '_told', set())
+    monkeypatch.setattr(winpnp, 'usb_nodes', lambda present=True: [])
+    with pytest.raises(LookupError):
+        REAL_HWIDS()
+    lines = []
+
+    def broken():
+        raise OSError('SetupAPI failed')
+    monkeypatch.setattr(tgg, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(tgg, '_windows_paths', broken)
+    monkeypatch.setattr(tgg, '_hardware_ids', REAL_HWIDS)
+    assert REAL_PRESENT(log=lines.append) is False
+    assert len(lines) == 1 and 'could not read the USB state' in lines[0]
+
+
+def test_f3_a_failed_class_devs_read_raises_instead_of_an_empty_list(monkeypatch):
+    import ctypes
+
+    class FakeSetupApi:
+        def __init__(self):
+            self.SetupDiGetClassDevsW = lambda *a: 0
+            for n in ('SetupDiEnumDeviceInterfaces', 'SetupDiGetDeviceInterfaceDetailW', 'SetupDiDestroyDeviceInfoList'):
+                setattr(self, n, lambda *a: 0)
+
+    monkeypatch.setattr(ctypes, 'WinDLL', lambda *a, **k: FakeSetupApi(), raising=False)
+    monkeypatch.setattr(ctypes, 'get_last_error', lambda: 5, raising=False)
+    with pytest.raises(OSError):
+        tgg._windows_paths()
