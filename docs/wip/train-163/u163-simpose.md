@@ -69,6 +69,11 @@ shows the received pose) -> toggle off -> no turning -> Stop / window close -> g
   also with the lane's files at 6e04afc (pre-existing, not this lane; not fixed).
   n1 (roll sign on goggles) is for the lead's G8: tilt the head to the right shoulder, the simulator's debug line must
   show roll > 0.
+- [x] G8 live (lead 31, 06.12 02:42-02:56, Goggles 3, live simulator ac84c462, program from this worktree at 79e07d1):
+  PASS with notes, report `docs/wip/train-163/g8-simpose.md`. S0-S7 pass; STOCK after Stop and after the window X;
+  P0 selftest DeoVR negative control flaky (0.0503 deg fail, re-run 0.0252 pass). Open for the lead: minor text
+  defect session.py:902 status line "B full screen" on the simulator page (should name F); Esc in full screen does
+  not reach the simulator; respawn on R, head-turn following and roll sign (n1) need a person wearing the goggles.
 - Superseded by C:  jsapi.SimApi docstring still says "never starts a session itself" (lead's frozen
   file); the session's page keys Z/X/G/B/P are captured on the simulator page too (the simulator uses KeyZ in its
   course editor, KeyP in its summary: they do not reach it inside the head-tracking session).
@@ -80,3 +85,6 @@ shows the received pose) -> toggle off -> no turning -> Stop / window close -> g
 - 06.12 fix-1 worker: ~40 replies; most went to waiting for the 13-minute web360/gui run in 180 s slices and to the
   control-loop test harness (`state` starts 'off'; `'readyState'` also appears inside DETECT); cheaper: a note in the
   plan that the full run takes ~13 min, and a ready "one control iteration" fake in the web360 tests.
+- 06.12 G8 worker: ~50 replies; most went to the simulator's first-run onboarding in the fresh session profile (FPV
+  question, scan list, controls, cookie: a DOM probe before each click) and to a camera crop that moved; cheaper: the
+  brief naming those screens (or a `?set.` link that skips them) and a camera re-aim before the series.
