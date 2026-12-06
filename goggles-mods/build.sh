@@ -5,7 +5,7 @@
 #   SRC  = optional: your own natartos source tree (built as is, no patches).
 #          Default: a clean copy of the pinned commit f51ba1d plus every
 #          patches/natartos-f51ba1d-fixes/*.patch, applied in name order.
-#   NDK  = Android NDK r26+ for Windows
+#   NDK  = Android NDK r26d for Windows (the committed dist/ is known for r26d only)
 # Part of Shramko Goggles Link (AGPL-3.0-or-later).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
