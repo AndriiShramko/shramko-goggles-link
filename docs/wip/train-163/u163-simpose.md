@@ -55,13 +55,20 @@ shows the received pose) -> toggle off -> no turning -> Stop / window close -> g
   page (R = back to the start, so the yaw zero and the start coincide), Shift+R recentres only (the simulator binds no
   Shift+R). Other sites unchanged. SIM_ON_LINE / SIM_FS_LEFT_LINE name F, not B. `gui/jsapi.py` SimApi docstring
   fixed. 4 new tests (2 run KEY_JS under node, skip without node); 28 passed; NEG OK (old session.py: 4 failed).
-- [ ] D review fixes (lead 31, review-31/review-simpose.md HOLD): M1 done (same-document navigation on the simulator
+- [x] D review fixes (lead 31, review-31/review-simpose.md HOLD): M1 done (same-document navigation on the simulator
   page = same page; `_same_page` treats the simulator page as one page whatever its query; NEG OK). m1-m4 + n2 done
   (round then +0.0; `_send` skips a non-finite pose, returns False; `Sim.set` wrapped in `SIM_GUARD`; SIM_DETECT
   needs a visible canvas, `_fullscreen`/`_park_pointer` skip a None rect; NEG OK vs 6cf35a8: 8 failed, 2 positive
   guard cases pass). m5 done: `_open_head_tracked` calls `flat()` (default browser + `py.sim.no_headtrack`) when
   `web360.browser.find_browser()` finds no Chrome/Edge (the 360 tab has no GUI check: its launcher `web360_check`
-  refuses and the session ends in error); NEG OK vs 57a425d (2 failed). Left: the full web360/gui run.
+  refuses and the session ends in error); NEG OK vs 57a425d (2 failed). Full run of all test_web360*/test_gui*
+  (87 files, U:/Temp/simpose-fix1.log): 1028 passed, 7 failed, 6 skipped. 6 failed = test_web360_selftest.py: stage C
+  gave `PAGE_JS` 4 format arguments, scripts/web360_selftest.py still passed 2 (TypeError) -> fixed (empty key maps,
+  no simulator host); format + `node --check` verified, the headless selftest not re-run. 1 failed =
+  test_web360_fixd6_nothing_after_stop.py::test_without_web360_the_exit_comes_right_after_the_stop_request: fails
+  also with the lane's files at 6e04afc (pre-existing, not this lane; not fixed).
+  n1 (roll sign on goggles) is for the lead's G8: tilt the head to the right shoulder, the simulator's debug line must
+  show roll > 0.
 - Superseded by C:  jsapi.SimApi docstring still says "never starts a session itself" (lead's frozen
   file); the session's page keys Z/X/G/B/P are captured on the simulator page too (the simulator uses KeyZ in its
   course editor, KeyP in its summary: they do not reach it inside the head-tracking session).
@@ -70,3 +77,6 @@ shows the received pose) -> toggle off -> no turning -> Stop / window close -> g
 - 06.12 worker: ~35 replies; most went to reading session.py/goggles.py by slices and two fix rounds (a public
   method broke the contract test, ruff F811 on a fixture import); cheaper: the agent-map naming the session's
   engage/fullscreen/park-pointer steps and the "public methods = JS contract" rule up front.
+- 06.12 fix-1 worker: ~40 replies; most went to waiting for the 13-minute web360/gui run in 180 s slices and to the
+  control-loop test harness (`state` starts 'off'; `'readyState'` also appears inside DETECT); cheaper: a note in the
+  plan that the full run takes ~13 min, and a ready "one control iteration" fake in the web360 tests.
