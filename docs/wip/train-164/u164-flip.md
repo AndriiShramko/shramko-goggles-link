@@ -126,4 +126,10 @@ First merge the reviewer's regression tests: `git merge --no-ff u164-flip-rev` (
   (vr) zone poses by up to 4.4 deg: max view excess 8.28 -> 7.45, but the zone prediction error against the chain's
   own 0 ms view 50 ms later rose from 0.87 to 1.03 deg mean (lag). Mixed on the real recording and it breaks the
   S1o identity, so left out. ±40 roll at -82 is as good as or better than 9780ca8 (0.00-0.56 vs 0.00-0.94).
-- [ ] tests: lane tests + rev tests + every test of the touched modules, ruff, NEG for M1 and m2.
+- [x] tests: lane tests + rev tests + every test of the touched modules, ruff, NEG for M1 and m2.
+  Only `vr360/view_math.py` changed (plus the new test file). Lane + rev + predict: 22 passed. Every test file that
+  imports view_math/PoleSafe, web360 session/predict/sites or vr360 player/pose_predict (34 files, without
+  test_vr360_gl.py and the two browser files), each alone with a 150 s cap: 337 passed, 7 skipped, 0 failed, none hit
+  the cap. Ruff on view_math.py and test_u164_flip_fix.py: clean. NEG for M1 and m2: see above, both NEG OK.
+  Per-pose cost (timeit, scratch): `feed` level pose 15.5-17.6 us vs 19.0 at 81294c1, near the pole 66-77 vs 82 (noise;
+  no new work in the normal range). Finding 4 (matrix for every pose) not in this spec, left.
