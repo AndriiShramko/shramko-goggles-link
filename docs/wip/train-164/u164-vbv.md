@@ -50,7 +50,19 @@ Python: `C:/dev/ggl-wt/venv313/Scripts/python.exe`. Never run the program/launch
   `session()` `command()` at every encoder start where it changed (a step logs the new size). The tester line no
   longer prints bits (points to this line). Mac: `native_sck` path returns before it (VideoToolbox native command
   takes no buffer, so no line); `macos-native/` left untouched as the plan says.
-- [ ] V4 tests + NEG
+- [x] V4 `tests/test_u164_vbv_default.py` 46 passed: (a) 250 ms at 30 Mbit for nvenc/qsv/amf/x264/videotoolbox at
+  50 and 100 fps + the ffmpeg line, preset pictures -> 0, `autotune.plan` marks only a chosen buffer (settings.json
+  too); (b) grid 5 encoders x 20 bitrates 5..120 x 8 fps 30..120 x 8 `--vbv-ms` (0 = not given) x 5 pictures: never
+  over `MAX_IDR_BYTES`, the cut reached; (c) `--vbv-ms` wins in range, over the rule cut; buffer line text;
+  (d) session with an autotune step 100 fps 30 Mbit -> 50 fps 20 Mbit: bufsize 7500000 -> 5000000, two lines.
+  NEG vs 7a8552b (eyepiece_pc.py + autotune.py) for (a)+(b): NEG OK, 15 failed on old, 15 passed on new.
+  Every test file with vbv/encoder_command/_encoder_args/plan_encoder_numbers/tester_encoder_line (git grep): first
+  run 688 passed, 11 failed, 13 skipped; the 11 were in 4 files, updated, re-run of those + new file 128 passed;
+  ruff clean. Updated where the default is what they test: `test_sender_wiring_w2.py` (plain bufsize 600000 ->
+  7500000; plan pictures reach the encoder only with `vbv_frames_set`), `test_t3a_fix_b2.py` (1.4.0 commands
+  compared with `_with_vbv`: bufsize = the new default), `test_native_sender.py` (without frame logging the one
+  stats line is the buffer line), `test_u164q_keyframe_vbv.py::test_tester_line` (size moved to the buffer line).
+  `test_defaults_unchanged` there passes `vbv_frames=2` explicitly: kept (chosen pictures).
 - [ ] V5 encoder self-test
 
 ## Review + goggles-safety adversary (one agent, after V5): verdict first line SHIP/HOLD
