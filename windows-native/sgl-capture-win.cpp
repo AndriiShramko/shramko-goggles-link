@@ -562,10 +562,24 @@ public:
     }
     bool begin() { return SUCCEEDED(gen_->BeginGetEvent(this, nullptr)); }
     void stop() { stopping_ = true; }
-    // take one NeedInput (or HaveOutput) event, waiting until the deadline (GetTickCount64 ms)
-    bool take_need(uint64_t deadline) { return take(need_, deadline); }
+    // take one HaveOutput event, waiting until the deadline (GetTickCount64 ms)
     bool take_have(uint64_t deadline) { return take(have_, deadline); }
     bool failed() { std::lock_guard<std::mutex> lk(mu_); return failed_; }
+    // Before an input: 2 = an output is ready (it is taken first), 1 = the encoder asks for input,
+    // 0 = neither by the deadline, or the encoder failed.
+    int take_have_or_need(uint64_t deadline) {
+        for (;;) {
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                if (have_ > 0) { have_--; return 2; }
+                if (need_ > 0) { need_--; return 1; }
+                if (failed_) return 0;
+            }
+            uint64_t now = GetTickCount64();
+            if (now >= deadline) return 0;
+            WaitForSingleObject(ev_, (DWORD)(deadline - now));
+        }
+    }
 
     STDMETHODIMP QueryInterface(REFIID iid, void **pv) override {
         if (iid == __uuidof(IUnknown) || iid == __uuidof(IMFAsyncCallback)) {
@@ -750,9 +764,16 @@ public:
         s->SetSampleDuration(period_100ns_);
         frame_++;
         uint64_t deadline = GetTickCount64() + 500;
-        if (async_ && !events_->take_need(deadline)) {
-            logf("mf: the encoder asked for no input within 500 ms%s", events_->failed() ? " (it failed)" : "");
-            return false;
+        // An output that came after its own call had returned (a picture that took longer than the wait
+        // below) is collected here, before the input: an encoder that takes one picture at a time asks
+        // for the next input only after its output was taken, and nothing else would take it.
+        for (int e = 0; async_ && e != 1;) {
+            e = events_->take_have_or_need(deadline);
+            if (e == 0) {
+                logf("mf: the encoder asked for no input within 500 ms%s", events_->failed() ? " (it failed)" : "");
+                return false;
+            }
+            if (e == 2 && pull(outs) < 0) return false;
         }
         HRESULT hr = mft_->ProcessInput(0, s, 0);
         if (hr == MF_E_NOTACCEPTING && !async_) {            // sync MFT: collect what it has, then retry
