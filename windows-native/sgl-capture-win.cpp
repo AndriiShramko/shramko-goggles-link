@@ -149,6 +149,7 @@ struct Options {
     std::string label;
     bool synthetic = false;          // generated pictures on a fixed clock instead of the screen
     std::string trace;               // --synthetic: JSON lines, one per slot, and a summary
+    int warmup_slots = 0;            // --synthetic: slots at the start that are not measured (the trace names it)
 };
 
 static void usage() {
@@ -159,7 +160,8 @@ static void usage() {
             "       [--control] [--pan PPD [--margin WxH] [--pan-invert-yaw] [--pan-invert-pitch]\n"
             "        [--pan-shear-ms MS]] [--check-options] [--label TEXT]\n"
             "       sgl-capture-win --synthetic --fps 60 --bitrate 40000000 [--frames N | --seconds S]\n"
-            "       [--trace FILE] [--encoder auto|nvenc|mf] [--keyint N] [--ref-every N] [--vbv-frames N]\n");
+            "       [--trace FILE] [--warmup-slots N] [--encoder auto|nvenc|mf] [--keyint N] [--ref-every N]\n"
+            "       [--vbv-frames N]\n");
 }
 
 static bool parse_options(int argc, char **argv, Options &o) {
@@ -178,6 +180,7 @@ static bool parse_options(int argc, char **argv, Options &o) {
         else if (a == "--no-repeat") o.repeat_ms = 0;
         else if (a == "--synthetic") o.synthetic = true;
         else if (a == "--trace" && (v = next("--trace"))) o.trace = v;
+        else if (a == "--warmup-slots" && (v = next("--warmup-slots"))) o.warmup_slots = atoi(v);
         else if (a == "--fps" && (v = next("--fps"))) o.fps = atoi(v);
         else if (a == "--bitrate" && (v = next("--bitrate"))) o.bitrate = atoi(v);
         else if (a == "--adapter" && (v = next("--adapter"))) o.adapter = atoi(v);
@@ -221,10 +224,16 @@ static bool parse_options(int argc, char **argv, Options &o) {
         if (o.control || o.pan_ppd > 0 || o.margin_w || o.margin_h) {
             logf("--synthetic takes no --control, --pan or --margin"); ok = false;
         }
-    } else if (!o.trace.empty()) {
-        logf("--trace needs --synthetic"); ok = false;
+    } else if (!o.trace.empty() || o.warmup_slots) {
+        logf("--trace and --warmup-slots need --synthetic"); ok = false;
     }
     if (o.probe && !o.frames) o.frames = 10;
+    if (o.synthetic && ok) {
+        const double planned = o.frames ? (double)o.frames : o.seconds > 0 ? ceil(o.seconds * o.fps) : 0;
+        if (o.warmup_slots < 0 || (planned > 0 && o.warmup_slots >= planned)) {
+            logf("--warmup-slots must be 0 or more, and less than the slots of the run"); ok = false;
+        }
+    }
     return ok;
 }
 
@@ -379,8 +388,9 @@ struct EncodedAU {
     std::vector<uint8_t> data;
     bool key = false, nonref = false;
     // For --synthetic's trace (the session does not read these). input: which encode() call of this
-    // encoder the picture came from, counted from 0 (-1 = not known). t_submit: QPC microseconds right
-    // before the picture was given to the encoder. t_ready: when its bitstream was in our hands.
+    // encoder the picture came from, counted from 0 (-1 = not known: t_submit is then not set).
+    // t_submit: QPC microseconds right before the picture was given to the encoder. t_ready: when its
+    // bitstream was in our hands.
     int64_t input = -1;
     uint64_t t_submit = 0, t_ready = 0;
 };
@@ -395,8 +405,16 @@ struct Encoder {
     virtual void reconfigure(int fps, int bitrate) = 0;
     virtual bool supports_nonref() const = 0;
     const std::vector<uint8_t> &params() const { return params_; }    // newest SPS + PPS (Annex-B)
+    // The two below are for --synthetic's trace; a session calls neither.
+    // Did the encoder's input call take the picture of the last encode()? Also true when that call then
+    // gave no access unit, or failed after it.
+    bool accepted() const { return accepted_; }
+    // The end of the input: appends the access units the encoder still holds. true = the encoder
+    // confirmed that it holds nothing more. No encode() after it.
+    virtual bool finish(std::vector<EncodedAU> &outs) = 0;
 protected:
     std::vector<uint8_t> params_;
+    bool accepted_ = false;
 };
 
 #if SGL_NVENC
@@ -490,6 +508,7 @@ public:
 
     bool encode(ID3D11Texture2D *tex, bool idr, bool ref, std::vector<EncodedAU> &outs) override {
         const int64_t input = inputs_++;                     // this call's index, also when it fails below
+        accepted_ = false;
         NV_ENC_REGISTERED_PTR reg = nullptr;
         for (auto &r : regs_) if (r.first == tex) reg = r.second;
         if (!reg) {
@@ -525,6 +544,10 @@ public:
         uint64_t t_submit = now_us();
         NVENCSTATUS st = nv_.nvEncEncodePicture(enc_, &pp);
         bool ok = false;
+        // NEED_MORE_INPUT: the picture was taken and is held back. This set-up (no B-frames, picture types
+        // from this helper) should never give it; such a picture is not collected, and finish() says so.
+        if (st == NV_ENC_ERR_NEED_MORE_INPUT) held_ = true;
+        accepted_ = st == NV_ENC_SUCCESS || st == NV_ENC_ERR_NEED_MORE_INPUT;
         if (st == NV_ENC_SUCCESS) {
             NV_ENC_LOCK_BITSTREAM lb = {};
             lb.version = NV_ENC_LOCK_BITSTREAM_VER;
@@ -544,6 +567,18 @@ public:
         }
         nv_.nvEncUnmapInputResource(enc_, mp.mappedResource);
         return ok;
+    }
+
+    // Synchronous encoding without B-frames: the bitstream of every picture was locked in that picture's
+    // own encode() call, so the end of the stream has nothing to hand out. The encoder confirms the end
+    // by taking the end-of-stream notice (nvEncodeAPI.h: NV_ENC_PIC_FLAG_EOS, all other members 0).
+    bool finish(std::vector<EncodedAU> &) override {
+        NV_ENC_PIC_PARAMS pp = {};
+        pp.version = NV_ENC_PIC_PARAMS_VER;
+        pp.encodePicFlags = NV_ENC_PIC_FLAG_EOS;
+        NVENCSTATUS st = nv_.nvEncEncodePicture(enc_, &pp);
+        if (st != NV_ENC_SUCCESS) logf("nvenc: end of stream: %d", (int)st);
+        return st == NV_ENC_SUCCESS && !held_;
     }
 
     void reconfigure(int fps, int bitrate) override {
@@ -586,6 +621,7 @@ private:
     uint32_t poc_ = 0, errors_ = 0;
     uint64_t frame_ = 0;
     int64_t inputs_ = 0;                 // encode() calls so far (EncodedAU::input)
+    bool held_ = false;                  // the encoder held a picture back once (see encode())
 };
 #endif  // SGL_NVENC
 
@@ -612,6 +648,22 @@ public:
                 std::lock_guard<std::mutex> lk(mu_);
                 if (have_ > 0) { have_--; return 2; }
                 if (need_ > 0) { need_--; return 1; }
+                if (failed_) return 0;
+            }
+            uint64_t now = GetTickCount64();
+            if (now >= deadline) return 0;
+            WaitForSingleObject(ev_, (DWORD)(deadline - now));
+        }
+    }
+    // After the drain command: 1 = an output is ready, 2 = the drain is complete, 0 = neither by the
+    // deadline, or the encoder failed. The events come one after the other, so every output before the
+    // end of the drain has been counted when 2 is returned.
+    int take_have_or_drained(uint64_t deadline) {
+        for (;;) {
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                if (have_ > 0) { have_--; return 1; }
+                if (drained_) return 2;
                 if (failed_) return 0;
             }
             uint64_t now = GetTickCount64();
@@ -648,6 +700,7 @@ public:
                 e->GetStatus(&st);
                 if (t == METransformNeedInput) need_++;
                 else if (t == METransformHaveOutput) have_++;
+                else if (t == METransformDrainComplete && SUCCEEDED(st)) drained_ = true;
                 else if (t == MEError || FAILED(st)) failed_ = true;
                 again = !stopping_;
             } else {
@@ -682,7 +735,7 @@ private:
     std::atomic<ULONG> refs_{ 1 };
     std::atomic<bool> stopping_{ false };
     int need_ = 0, have_ = 0;
-    bool failed_ = false;
+    bool failed_ = false, drained_ = false;
 };
 
 class MfEncoder : public Encoder {
@@ -794,6 +847,7 @@ public:
     bool encode(ID3D11Texture2D *tex, bool idr, bool ref, std::vector<EncodedAU> &outs) override {
         (void)ref;
         const int64_t input = inputs_++;                     // this call's index, also when it fails below
+        accepted_ = false;
         if (idr && codec_.p) set_codec(CODECAPI_AVEncVideoForceKeyFrame, VT_UI4, 1);
         Com<IMFMediaBuffer> buf;
         if (FAILED(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), tex, 0, FALSE, buf.put()))) return false;
@@ -824,8 +878,11 @@ public:
             hr = mft_->ProcessInput(0, s, 0);
         }
         if (FAILED(hr)) { if (errors_++ < 10) logf("mf: ProcessInput 0x%08lx", (unsigned long)hr); return false; }
+        accepted_ = true;
         submits_.push_back({ sample_time, input, t_submit });
-        while (submits_.size() > 64) submits_.pop_front();   // an encoder that swallows pictures
+        // A session never reads the list, so an encoder that swallows pictures must not make it grow
+        // without end. --synthetic stops its run at 256 waiting pictures, long before this.
+        while (submits_.size() > 1024) submits_.pop_front();
         if (!async_) return drain(outs);
         // Low-latency mode hands out one picture per input. An encoder that holds one back would
         // stall every picture here, so after the first such wait the picture is collected later.
@@ -842,6 +899,31 @@ public:
             logf("mf: %s holds back a picture: one picture of extra latency", name_);
         }
         return !events_->failed();
+    }
+
+    // The drain of an MFT: the end-of-stream notice and the drain command, then every output it still
+    // holds. An asynchronous MFT says METransformDrainComplete after its last output; a synchronous one
+    // answers MF_E_TRANSFORM_NEED_MORE_INPUT. An encoder that says neither leaves the drain unconfirmed.
+    bool finish(std::vector<EncodedAU> &outs) override {
+        mft_->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+        HRESULT hr = mft_->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
+        if (FAILED(hr)) { logf("mf: drain command 0x%08lx", (unsigned long)hr); return false; }
+        for (int i = 0; i < 4096; i++) {                     // far more outputs than an encoder can hold
+            if (async_) {
+                int e = events_->take_have_or_drained(GetTickCount64() + 2000);
+                if (e == 2) return true;
+                if (e == 0) {
+                    logf("mf: %s did not end its drain within 2 s%s", name_, events_->failed() ? " (it failed)" : "");
+                    return false;
+                }
+                if (pull(outs) < 0) return false;
+            } else {
+                bool need_more = false;
+                if (pull(outs, &need_more) < 0) return false;
+                if (need_more) return true;
+            }
+        }
+        return false;
     }
 
     void reconfigure(int fps, int bitrate) override {
@@ -885,8 +967,9 @@ private:
         }
         return true;
     }
-    // 1 = an access unit appended, 0 = nothing (more input needed), -1 = error
-    int pull(std::vector<EncodedAU> &outs) {
+    // 1 = an access unit appended, 0 = nothing (more input needed), -1 = error. need_more: set when the
+    // encoder said that it needs more input (0 is also returned after a change of the output type).
+    int pull(std::vector<EncodedAU> &outs, bool *need_more = nullptr) {
         MFT_OUTPUT_STREAM_INFO si = {};
         mft_->GetOutputStreamInfo(0, &si);
         MFT_OUTPUT_DATA_BUFFER ob = {};
@@ -903,7 +986,11 @@ private:
         if (ob.pEvents) ob.pEvents->Release();
         IMFSample *got = ob.pSample;
         bool theirs = got && got != own.p;                   // the MFT's own sample: ours to release
-        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) { if (theirs) got->Release(); return 0; }
+        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
+            if (theirs) got->Release();
+            if (need_more) *need_more = true;
+            return 0;
+        }
         if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
             if (theirs) got->Release();
             Com<IMFMediaType> t;
@@ -934,19 +1021,19 @@ private:
         if (theirs) got->Release();
         return r;
     }
-    // The input an output sample came from: the oldest waiting input with the sample's time (inputs
-    // before it never came out). An encoder that does not keep the time gets the oldest waiting input:
-    // it hands pictures out in order (no B-frames). No match leaves the access unit's input unknown.
+    // The input an output sample came from: the waiting input with exactly the sample's time. Only that
+    // one leaves the list: an older input may still come out later. A sample without a time, or with a
+    // time that no waiting input has, leaves the access unit's input unknown; nothing is guessed.
     void pair_submit(IMFSample *got, EncodedAU &au) {
         LONGLONG st = 0;
-        size_t at = 0;
-        if (SUCCEEDED(got->GetSampleTime(&st))) {
-            while (at < submits_.size() && submits_[at].sample_time != st) at++;
+        if (FAILED(got->GetSampleTime(&st))) return;
+        for (size_t at = 0; at < submits_.size(); at++) {
+            if (submits_[at].sample_time != st) continue;
+            au.input = submits_[at].input;
+            au.t_submit = submits_[at].t_submit;
+            submits_.erase(submits_.begin() + (std::ptrdiff_t)at);
+            return;
         }
-        if (at >= submits_.size()) return;
-        au.input = submits_[at].input;
-        au.t_submit = submits_[at].t_submit;
-        submits_.erase(submits_.begin(), submits_.begin() + (std::ptrdiff_t)at + 1);
     }
     struct Submit { LONGLONG sample_time; int64_t input; uint64_t t_submit; };
     std::deque<Submit> submits_;
@@ -1422,7 +1509,8 @@ struct SlotClock {
 // --synthetic: generated pictures on a fixed clock -> encoder -> SGLF records, and a trace line per slot.
 // Slot k is due at start + k / fps. Its picture is made ready before that time and given to the encoder
 // at it; a slot whose time has passed before that (the next slot is already due) is a miss: counted, not
-// encoded. The record's time is the picture's submit time.
+// encoded. The record's time is the picture's submit time. At the end of the input the encoder is drained
+// (Encoder::finish); only a confirmed drain says of a picture that it never came out.
 static int run_synthetic(const Options &o, ID3D11Device *dev, ID3D11DeviceContext *ctx, IDXGIAdapter1 *adapter,
                          const char *aname) {
     std::unique_ptr<Encoder> enc = open_encoder(o, dev, adapter, synth::W, synth::H);
@@ -1446,49 +1534,93 @@ static int run_synthetic(const Options &o, ID3D11Device *dev, ID3D11DeviceContex
     Com<ID3D11Texture2D> pic[2];                             // as the session: two inputs in turn
     for (auto &t : pic) CHECK(dev->CreateTexture2D(&td, nullptr, t.put()), "synthetic picture texture");
 
+    const uint64_t total = o.frames ? (uint64_t)o.frames : o.seconds > 0 ? (uint64_t)ceil(o.seconds * o.fps) : 0;
+    const uint64_t warmup = (uint64_t)o.warmup_slots;
     FILE *trace = nullptr;
     if (!o.trace.empty()) {
         trace = fopen(o.trace.c_str(), "wb");
         if (!trace) die("cannot write the --trace file");
-        fprintf(trace, "{\"sgl_synthetic_trace\":1,\"helper\":\"sgl-capture-win\",\"workload\":\"moving\","
+        char planned[32] = "null";                           // no planned end: the run goes on until Ctrl+C
+        if (total) snprintf(planned, sizeof(planned), "%llu", (unsigned long long)total);
+        fprintf(trace, "{\"sgl_synthetic_trace\":2,\"helper\":\"sgl-capture-win\",\"workload\":\"moving\","
                        "\"width\":%d,\"height\":%d,\"fps\":%d,\"bitrate\":%d,\"keyint\":%d,\"ref_every\":%d,"
-                       "\"vbv_frames\":%d,\"encoder\":\"%s\",\"adapter\":\"%s\","
-                       "\"clock\":\"QueryPerformanceCounter, microseconds\",\"submit\":\"%s\",\"ready\":\"%s\"}\n",
+                       "\"vbv_frames\":%d,\"warmup_slots\":%llu,\"scheduled_slots\":%s,"
+                       "\"encoder\":\"%s\",\"adapter\":\"%s\","
+                       "\"clock\":\"QueryPerformanceCounter, microseconds\",\"submit\":\"%s\",\"ready\":\"%s\","
+                       "\"drain\":\"%s\"}\n",
                 synth::W, synth::H, o.fps, o.bitrate, o.keyint, ref_every, o.vbv_frames,
-                json_text(enc->name()).c_str(), json_text(aname).c_str(),
+                (unsigned long long)warmup, planned, json_text(enc->name()).c_str(), json_text(aname).c_str(),
                 nvenc ? "right before nvEncEncodePicture" : "right before the ProcessInput call that was accepted",
-                nvenc ? "nvEncLockBitstream returned" : "ProcessOutput returned the sample");
+                nvenc ? "nvEncLockBitstream returned" : "ProcessOutput returned the sample",
+                nvenc ? "NV_ENC_PIC_FLAG_EOS was taken; synchronous encoding, so every access unit was locked in "
+                        "its own encode call"
+                      : "MFT_MESSAGE_COMMAND_DRAIN, then every output until METransformDrainComplete (a "
+                        "synchronous MFT: until MF_E_TRANSFORM_NEED_MORE_INPUT)");
     }
     logf("%s%ssynthetic moving %dx%d on %s, %s, slot clock %d fps, %.1f Mbit/s, keyint %d, ref every %d",
          o.label.c_str(), o.label.empty() ? "" : ": ", synth::W, synth::H, aname, enc->name(), o.fps,
          o.bitrate / 1e6, o.keyint, ref_every);
 
-    // The encode() calls from the oldest one that still waits for its access unit. A run may have any
-    // length: a call leaves the queue once it is accounted for, and the times go into a fixed histogram.
-    struct Call { uint64_t slot, due, t_call; bool out; };
-    std::deque<Call> calls;
-    uint64_t calls_base = 0;                                 // the encoder's input index of calls.front()
+    // The accepted pictures whose access unit is not written yet, oldest first. One leaves the list with
+    // its access unit, or at the end of the run: nothing is decided about it before that. The run stops
+    // when more than WAIT_BOUND of them wait, so a run of any length uses the same memory.
+    struct Waiting { int64_t input; uint64_t slot, due, t_call; };
+    std::deque<Waiting> waiting;
+    const size_t WAIT_BOUND = 256;
     std::vector<EncodedAU> outs;
     const size_t HIST_STEPS = 100000;                        // submit -> ready in 10 us steps; the last: 1 s and more
-    std::vector<uint32_t> hist(HIST_STEPS + 1, 0);
-    uint64_t lat_max_us = 0, no_output = 0;
+    std::vector<uint32_t> hist(HIST_STEPS + 1, 0);           // of the measured slots (those after the warm-up)
+    uint64_t hist_n = 0, lat_max_us = 0, measured_bytes = 0;
     Sha256 sha;
-    uint64_t total = o.frames ? (uint64_t)o.frames : o.seconds > 0 ? (uint64_t)ceil(o.seconds * o.fps) : 0;
-    uint64_t scheduled = 0, submitted = 0, encoded = 0, missed = 0, failed = 0, bytes = 0, since_idr = 0;
-    bool want_idr = true, write_failed = false, sps_checked = false;
+    uint64_t scheduled = 0, submitted = 0, encoded = 0, unpaired = 0, missed = 0, failed = 0, bytes = 0;
+    uint64_t since_idr = 0, au_index = 0;
+    int64_t calls = 0;                                       // encode() calls: the encoder counts them the same way
+    bool want_idr = true, write_failed = false, sps_checked = false, bound_hit = false;
     int fails = 0, nv_i = 0;
-    auto no_output_line = [&](const Call &c) {               // given to the encoder, never came out
-        no_output++;
-        if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"encode_call_us\":%llu,\"no_output\":true}\n",
-                           (unsigned long long)c.slot, (unsigned long long)c.due, (unsigned long long)c.t_call);
-    };
-    auto settle = [&]() {                                    // drop the calls that are accounted for
-        for (;;) {
-            while (!calls.empty() && calls.front().out) { calls.pop_front(); calls_base++; }
-            if (calls.size() <= 256) return;
-            no_output_line(calls.front());                   // 256 pictures later: the encoder swallowed it
-            calls.front().out = true;
+
+    // Writes the access units the encoder handed out, each with its trace line. An access unit belongs to
+    // the waiting picture that the encoder named (EncodedAU::input). One that it could not name is
+    // written too, without a slot: nothing is guessed. false = the reader closed the pipe.
+    auto write_units = [&](std::vector<EncodedAU> &units, bool during_drain) -> bool {
+        for (auto &a : units) {
+            size_t at = 0;
+            while (at < waiting.size() && waiting[at].input != a.input) at++;
+            const bool paired = at < waiting.size();
+            const uint8_t flags = (uint8_t)((a.key ? 1 : 0) | (a.nonref ? 2 : 0));
+            // the record's time: the picture's submit time; of an access unit without a slot, its ready time
+            if (!write_record("SGLF", flags, paired ? a.t_submit : a.t_ready, a.data.data(), (uint32_t)a.data.size()))
+                return false;
+            sha.update(a.data.data(), a.data.size());
+            bytes += a.data.size();
+            const uint64_t index = au_index++;               // counted after the whole record is written
+            if (!paired) {
+                unpaired++;
+                if (trace) fprintf(trace, "{\"slot\":null,\"au_index\":%llu,\"ready_us\":%llu,\"bytes\":%llu,"
+                                          "\"idr\":%s,\"nonref\":%s,\"during_drain\":%s}\n",
+                                   (unsigned long long)index, (unsigned long long)a.t_ready,
+                                   (unsigned long long)a.data.size(), a.key ? "true" : "false",
+                                   a.nonref ? "true" : "false", during_drain ? "true" : "false");
+                continue;
+            }
+            const Waiting w = waiting[at];
+            waiting.erase(waiting.begin() + (std::ptrdiff_t)at);
+            encoded++;
+            if (w.slot >= warmup) {
+                const uint64_t lat = a.t_ready > a.t_submit ? a.t_ready - a.t_submit : 0;
+                hist[(size_t)std::min<uint64_t>(lat / 10, HIST_STEPS)]++;
+                hist_n++;
+                lat_max_us = std::max(lat_max_us, lat);
+                measured_bytes += a.data.size();
+            }
+            if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"accepted\":true,\"au_index\":%llu,"
+                                      "\"submit_us\":%llu,\"ready_us\":%llu,\"bytes\":%llu,\"idr\":%s,\"nonref\":%s,"
+                                      "\"during_drain\":%s}\n",
+                               (unsigned long long)w.slot, (unsigned long long)w.due, (unsigned long long)index,
+                               (unsigned long long)a.t_submit, (unsigned long long)a.t_ready,
+                               (unsigned long long)a.data.size(), a.key ? "true" : "false",
+                               a.nonref ? "true" : "false", during_drain ? "true" : "false");
         }
+        return true;
     };
     SlotClock clock;
     const uint64_t t0 = now_us() + 50000;                    // slot 0: the first picture is ready by then
@@ -1517,20 +1649,35 @@ static int run_synthetic(const Options &o, ID3D11Device *dev, ID3D11DeviceContex
         scheduled++;
         if (miss) {
             missed++;
-            if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"missed\":true}\n",
+            if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"accepted\":false,\"missed\":true}\n",
                                (unsigned long long)slot, (unsigned long long)due);
             continue;
         }
         // ---- encode
         bool idr = want_idr || (o.keyint > 0 && since_idr >= (uint64_t)o.keyint);
         bool ref = idr || ref_every <= 1 || (since_idr % (uint64_t)ref_every) == 0;
-        calls.push_back({ slot, due, now_us(), false });
+        const int64_t input = calls++;
+        const uint64_t t_call = now_us();
         outs.clear();
-        if (!enc->encode(target, idr, ref, outs)) {
-            calls.back().out = true;                         // accounted for here, also when the run is being stopped
+        const bool ok = enc->encode(target, idr, ref, outs);
+        if (enc->accepted()) {                               // the encoder has the picture, whatever comes of it
+            submitted++;
+            waiting.push_back({ input, slot, due, t_call });
+        } else {
             failed++;
-            if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"failed\":true}\n",
+            if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"accepted\":false,\"failed\":true}\n",
                                (unsigned long long)slot, (unsigned long long)due);
+        }
+        // Also after a failed call: what the encoder handed out is in the stream and in the trace. (A
+        // session drops the access units of a failed call; here every one must be accounted for.)
+        if (!write_units(outs, false)) { write_failed = true; break; }
+        if (waiting.size() > WAIT_BOUND) {
+            bound_hit = true;
+            logf("more than %d pictures that %s accepted wait for their access unit: the run ends here",
+                 (int)WAIT_BOUND, enc->name());
+            break;
+        }
+        if (!ok) {
             if (g_stop) break;
             logf("%s produced no picture for slot %llu: the next one is an IDR", enc->name(), (unsigned long long)slot);
             want_idr = true;
@@ -1538,37 +1685,7 @@ static int run_synthetic(const Options &o, ID3D11Device *dev, ID3D11DeviceContex
             continue;
         }
         fails = 0;
-        submitted++;
         if (idr) { since_idr = 1; want_idr = false; } else since_idr++;
-        for (auto &a : outs) {
-            // calls[i] is encode() call calls_base + i, and the encoder counts its calls the same way
-            size_t at = calls.size();
-            if (a.input < 0) {                               // the encoder could not say: the oldest waiting call
-                at = 0;
-                while (at < calls.size() && calls[at].out) at++;
-            } else if ((uint64_t)a.input >= calls_base && (uint64_t)a.input - calls_base < calls.size()
-                       && !calls[(size_t)((uint64_t)a.input - calls_base)].out) {
-                at = (size_t)((uint64_t)a.input - calls_base);
-            }
-            if (at >= calls.size()) continue;                // not a picture that is still waited for
-            Call &c = calls[at];
-            c.out = true;
-            const uint64_t t_submit = a.t_submit ? a.t_submit : c.t_call;
-            const uint64_t t_ready = std::max(a.t_ready ? a.t_ready : now_us(), t_submit);
-            uint8_t flags = (uint8_t)((a.key ? 1 : 0) | (a.nonref ? 2 : 0));
-            if (!write_record("SGLF", flags, t_submit, a.data.data(), (uint32_t)a.data.size())) { write_failed = true; break; }
-            sha.update(a.data.data(), a.data.size());
-            bytes += a.data.size();
-            encoded++;
-            hist[(size_t)std::min<uint64_t>((t_ready - t_submit) / 10, HIST_STEPS)]++;
-            lat_max_us = std::max(lat_max_us, t_ready - t_submit);
-            if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"submit_us\":%llu,\"ready_us\":%llu,"
-                                      "\"bytes\":%llu,\"idr\":%s,\"nonref\":%s}\n",
-                               (unsigned long long)c.slot, (unsigned long long)c.due, (unsigned long long)t_submit,
-                               (unsigned long long)t_ready, (unsigned long long)a.data.size(),
-                               a.key ? "true" : "false", a.nonref ? "true" : "false");
-        }
-        settle();
         if (!sps_checked && !enc->params().empty()) {        // the session's rule for --ref-every above 2
             sps_checked = true;
             SpsInfo si = parse_sps(enc->params());
@@ -1578,32 +1695,54 @@ static int run_synthetic(const Options &o, ID3D11Device *dev, ID3D11DeviceContex
             }
         }
     }
+    const char *stop_reason = write_failed ? "write_error" : bound_hit ? "waiting_bound"
+                              : (total && scheduled >= total) ? "planned_end" : "interrupted";
 
-    for (auto &c : calls)
-        if (!c.out) no_output_line(c);                       // still inside the encoder at the end
+    // ---- the end of the input: the encoder hands out what it still holds
+    bool drain_complete = false;
+    if (!write_failed) {
+        outs.clear();
+        drain_complete = enc->finish(outs);
+        if (!write_units(outs, true)) { write_failed = true; drain_complete = false; }
+    }
+    // A picture that still waits never came out only when the drain is confirmed and every access unit
+    // was paired with its picture. Otherwise it stays undecided (pending).
+    const bool settled = drain_complete && unpaired == 0;
+    const uint64_t no_output = settled ? (uint64_t)waiting.size() : 0;
+    const uint64_t pending = settled ? 0 : (uint64_t)waiting.size();
     if (trace) {
+        for (const auto &w : waiting)
+            fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"accepted\":true,\"encode_call_us\":%llu%s}\n",
+                    (unsigned long long)w.slot, (unsigned long long)w.due, (unsigned long long)w.t_call,
+                    settled ? ",\"no_output\":true" : "");
         fprintf(trace, "{\"summary\":{\"scheduled\":%llu,\"submitted\":%llu,\"encoded\":%llu,\"missed\":%llu,"
-                       "\"failed\":%llu,\"no_output\":%llu,\"stream_bytes\":%llu,\"stream_sha256\":\"%s\"}}\n",
+                       "\"failed\":%llu,\"no_output\":%llu,\"pending\":%llu,\"unpaired\":%llu,"
+                       "\"drain_complete\":%s,\"stop_reason\":\"%s\",\"stream_bytes\":%llu,\"stream_sha256\":\"%s\"}}\n",
                 (unsigned long long)scheduled, (unsigned long long)submitted, (unsigned long long)encoded,
                 (unsigned long long)missed, (unsigned long long)failed, (unsigned long long)no_output,
-                (unsigned long long)bytes, sha.hex().c_str());
+                (unsigned long long)pending, (unsigned long long)unpaired, drain_complete ? "true" : "false",
+                stop_reason, (unsigned long long)bytes, sha.hex().c_str());
         if (fclose(trace) != 0) logf("the --trace file may be incomplete");
     }
     auto pct = [&](double q) -> double {                     // ms, from the histogram: to 0.01 ms
-        if (!encoded) return 0.0;
-        uint64_t rank = std::min<uint64_t>(encoded - 1, (uint64_t)(q * (double)encoded)), seen = 0;
+        if (!hist_n) return 0.0;
+        uint64_t rank = std::min<uint64_t>(hist_n - 1, (uint64_t)(q * (double)hist_n)), seen = 0;
         for (size_t i = 0; i <= HIST_STEPS; i++) {
             seen += hist[i];
             if (seen > rank) return (double)i / 100.0;
         }
         return (double)HIST_STEPS / 100.0;
     };
+    const uint64_t measured_slots = scheduled > warmup ? scheduled - warmup : 0;
     fprintf(stderr, "RESULT %s%ssynthetic slots %llu | submitted %llu | encoded %llu | missed %llu | failed %llu | "
-                    "no output %llu | submit->ready p50 %.2f p95 %.2f max %.2f ms | %.2f Mbit/s | encoder %s\n",
+                    "no output %llu | pending %llu | unpaired %llu | drain %s | end: %s | after %llu warm-up slots: "
+                    "submit->ready p50 %.2f p95 %.2f max %.2f ms | %.2f Mbit/s | encoder %s\n",
             o.label.c_str(), o.label.empty() ? "" : " ", (unsigned long long)scheduled, (unsigned long long)submitted,
             (unsigned long long)encoded, (unsigned long long)missed, (unsigned long long)failed,
-            (unsigned long long)no_output, pct(0.50), pct(0.95), (double)lat_max_us / 1000.0,
-            scheduled ? (double)bytes * 8.0 * o.fps / (double)scheduled / 1e6 : 0.0, enc->name());
+            (unsigned long long)no_output, (unsigned long long)pending, (unsigned long long)unpaired,
+            drain_complete ? "complete" : "not confirmed", stop_reason, (unsigned long long)warmup,
+            pct(0.50), pct(0.95), (double)lat_max_us / 1000.0,
+            measured_slots ? (double)measured_bytes * 8.0 * o.fps / (double)measured_slots / 1e6 : 0.0, enc->name());
     fflush(stderr);
     return encoded && !write_failed ? 0 : 1;
 }
