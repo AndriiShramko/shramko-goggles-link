@@ -300,7 +300,8 @@ class NativeSession(unittest.TestCase):
              mock.patch.object(sender, 'StderrTail', return_value=tail):
             result = sender.session(args, 'ffmpeg', 'sck', 'h264_videotoolbox', 100)
         self.assertEqual((result['reason'], result['err']), ('restart', 'encoder stalled'))
-        command.assert_called_once_with(100, 40, 0, 1, frames=0, encoder='h264_videotoolbox', zoom=1.0)
+        command.assert_called_once_with(100, 40, 0, 1, frames=0, encoder='h264_videotoolbox', zoom=1.0,
+                                        low_latency=False)
         feeder_call = [c for c in thread.call_args_list if c.kwargs['target'] is sender.encoder_reader][0]
         self.assertTrue(feeder_call.kwargs['kwargs']['native'])
         tail.start.assert_called_once()
