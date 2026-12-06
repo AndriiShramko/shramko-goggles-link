@@ -49,7 +49,8 @@ System Settings → Privacy & Security → Screen Recording → enable Terminal 
    - **Goggles connected** → choose **My screen** or **Test pattern**.
    - **No goggles detected** → plug in / power on, then **Check again**.
 4. While streaming, a dialog offers **Stop**, **Zoom** (whole screen / 1.5× / 2×) and
-   **Restart**. **Stop** returns the goggles to their normal view.
+   **Restart**. **Stop** runs the full receiver cleanup: bridge, stock UI, watchdog,
+   `/vendor` state and SELinux. Zoom and Restart use a soft stop to reconnect quickly.
 
 The first start of a session takes about 10 seconds to set the goggles up; after that,
 start/stop and zoom reconnect in a second or two.
@@ -61,6 +62,7 @@ To keep the app handy, drag `Goggles.app` to your Applications folder or Dock.
 ```
 .venv/bin/python mac/goggles_link_mac.py                  # stream your screen
 .venv/bin/python mac/goggles_link_mac.py --detect         # read-only check, changes nothing
+.venv/bin/python mac/goggles_link_mac.py --stop-receiver  # checked full cleanup without starting a stream
 .venv/bin/python mac/goggles_link_mac.py --source test --zoom 1.5
 ```
 
