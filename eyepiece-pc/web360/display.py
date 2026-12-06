@@ -112,6 +112,20 @@ def _devmode_class():
     return DEVMODEW
 
 
+def choose_match(cur, modes):
+    """`--match-display` (train 1.6.2): (pick, why). pick = the 1920x1080 mode of the highest refresh >= 60 Hz the
+    monitor offers, or None; why = 'same' (already 1920x1080, nothing to do), 'none' (no such mode), '' (switch)."""
+    if cur is None:
+        return None, 'none'
+    if (cur.width, cur.height) == TARGET:
+        return None, 'same'
+    ok = [m for m in modes if (m.width, m.height) == TARGET and hz60(m.hz) >= MIN_HZ
+          and (not cur.bpp or not m.bpp or m.bpp == cur.bpp)]
+    if not ok:
+        return None, 'none'
+    return max(ok, key=lambda m: m.hz), ''
+
+
 class Win32Display:
     """Read and set the mode of one GDI monitor (`\\\\.\\DISPLAY1`). `user32` None = the real one (Windows)."""
 
@@ -319,11 +333,11 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
                 say(DAMAGED_LINE % ('a mode the monitor does not offer',))
             return False        # never a mode the monitor does not list; the note goes (finally)
         now = _put_back(backend, name, before)
-        say('The monitor %s was left at %s by an earlier 360 session that did not end normally; it is back at %s '
+        say('The monitor %s was left at %s by an earlier session that did not end normally; it is back at %s '
             'now.' % (name, text(ours), text(now) if now else text(before)))
         return True
     except Exception as e:  # noqa: BLE001 - the start must go on
-        say('The monitor %s may still be at %s from an earlier 360 session (%s).' % (name, text(ours), e))
+        say('The monitor %s may still be at %s from an earlier session (%s).' % (name, text(ours), e))
         return False
     finally:
         _drop_state(path)
@@ -348,29 +362,43 @@ class DisplayHold:
         self.console_budget_s = CONSOLE_RESTORE_BUDGET_S
 
     def apply(self, policy='auto'):
-        """Switch when the choice says so; True = switched and verified. Never raises."""
-        if policy != 'auto':
+        """Switch when the choice says so; True = switched and verified. Never raises.
+        policy 'match' (`--match-display`): any monitor not at 1920x1080 goes to its best 1920x1080 mode."""
+        if policy not in ('auto', 'match'):
             return False
+        match = policy == 'match'
+        tag = 'display' if match else 'web360'
         try:
             cur = self.backend.current(self.name)
-            pick = choose(cur, self.backend.modes(self.name))
+            modes = self.backend.modes(self.name)
+            pick, why = choose_match(cur, modes) if match else (choose(cur, modes), '')
         except Exception as e:  # noqa: BLE001 - the picture goes on in the current mode
-            self.say('web360: the monitor mode could not be read (%s); the mode stays.' % e)
+            self.say('%s: the monitor mode could not be read (%s); the mode stays.' % (tag, e))
             return False
         if pick is None:
-            if needs_switch(cur):
+            if match and why == 'same':
+                self.say('display: the monitor %s already runs %s; the mode stays.' % (self.name, text(cur)))
+            elif match:
+                self.say('display: the monitor %s offers no 1920x1080 mode at %d Hz or more; the mode stays at %s.'
+                         % (self.name, MIN_HZ, text(cur) if cur else 'an unknown mode'))
+            elif needs_switch(cur):
                 self.say('web360: the monitor %s runs %s and offers no 1920x1080 or larger mode at %d Hz or more; '
                          'the mode stays.' % (self.name, text(cur), MIN_HZ))
             return False
         self.before, self.target = cur, pick
-        self.say('web360: the monitor %s goes from %s to %s for the 360 session (a smoother, quicker picture); '
-                 'your mode comes back when the session ends; to get it back at once, close the program. To keep '
-                 'your mode: --web360-display keep.' % (self.name, text(cur), text(pick)))
+        if match:
+            self.say('display: the monitor %s goes from %s to %s while streaming (the PC then does not shrink the '
+                     'picture); your mode comes back when the stream ends; to get it back at once, close the '
+                     'program. To keep your mode, leave out --match-display.' % (self.name, text(cur), text(pick)))
+        else:
+            self.say('web360: the monitor %s goes from %s to %s for the 360 session (a smoother, quicker picture); '
+                     'your mode comes back when the session ends; to get it back at once, close the program. To '
+                     'keep your mode: --web360-display keep.' % (self.name, text(cur), text(pick)))
         try:
             _write_state(self.path, dict(monitor=self.name, before=list(cur), set=list(pick), time=self.clock(),
                                          pid=os.getpid(), started=process_started(os.getpid())))
         except OSError as e:
-            self.say('web360: no switch: the note that brings your mode back could not be written (%s).' % e)
+            self.say('%s: no switch: the note that brings your mode back could not be written (%s).' % (tag, e))
             return False
         # review B r1 P1: armed BEFORE the switch, so Ctrl+C or an exception at any point of it still restores
         self.active = True
@@ -384,15 +412,15 @@ class DisplayHold:
                 self.active = False      # nothing changed: nothing to put back (the belts find it inactive)
             self._release_deadman()
             _drop_state(self.path)
-            self.say('web360: Windows did not switch the monitor (%s); the mode stays at %s.' % (code, text(cur)))
+            self.say('%s: Windows did not switch the monitor (%s); the mode stays at %s.' % (tag, code, text(cur)))
             return False
         try:
             now = self.backend.current(self.name)
         except Exception:  # noqa: BLE001 - "never raises": an unreadable mode is put back like a wrong one
             now = None
         if now is None or now[:3] != pick[:3]:
-            self.say('web360: the monitor did not take %s (it shows %s); your mode is put back.'
-                     % (text(pick), text(now) if now else 'nothing'))
+            self.say('%s: the monitor did not take %s (it shows %s); your mode is put back.'
+                     % (tag, text(pick), text(now) if now else 'nothing'))
             self.restore(quiet=True, force=True)
             return False
         # review B r3 N5: every deadman exit (close, log-off, shutdown, Ctrl+Break, SIGBREAK, SIGTERM) puts the mode

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(os.environ.get('GGL_WT', 'C:/dev/ggl-wt/t3-a'))
+ROOT = Path(os.environ.get('GGL_WT', os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 for p in (ROOT, ROOT / 'orchestrator', ROOT / 'eyepiece-pc'):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
