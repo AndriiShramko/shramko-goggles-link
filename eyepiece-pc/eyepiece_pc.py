@@ -2745,7 +2745,9 @@ def match_display_switch(args, log=print):
     again). `args.match_display_ok` = the monitor is at 1920x1080 for this run (switched, or already there).
     1.6.4 (u164-res): `match_display` 'auto' (the launcher's default) switches only a monitor larger than
     1920x1080 or not 16:9 (the Quality screen's condition) and never for the 360 player (it does not capture the
-    monitor); otherwise the run is exactly a run without the flag (no hold, the old chain)."""
+    monitor). R5 (lead 32, owner: minimal latency): a monitor already at 1920x1080 gets exactly what the bare flag
+    gives it (no switch, `match_display_ok`, so the no-resize chain of `native_chain_on`); a smaller 16:9 or an
+    unread monitor: exactly a run without the flag (no hold, the old chain)."""
     mode = getattr(args, 'match_display', False)
     if (mode is not True and mode != MATCH_AUTO) or getattr(args, 'web360', None):
         return False
@@ -2767,8 +2769,9 @@ def match_display_switch(args, log=print):
         from web360.display import TARGET, DisplayHold, match_wanted, text
         if mode == MATCH_AUTO:
             cur = backend.current(name)
-            if not match_wanted(cur):
-                log('display: the monitor %s runs %s (not larger than 1920x1080, 16:9); the mode stays.'
+            at_target = cur is not None and (cur.width, cur.height) == TARGET     # R5: as the bare flag
+            if not at_target and not match_wanted(cur):
+                log('display: the monitor %s runs %s (smaller than 1920x1080, 16:9); the mode stays.'
                     % (name, text(cur) if cur else 'an unknown mode'))
                 return False
         hold = DisplayHold(name, backend, say=log, path=DISPLAY_STATE_PATH,
@@ -3156,9 +3159,9 @@ def parse_args(argv=None):
                    dest='match_display', metavar='auto',
                    help='the streamed monitor runs 1920x1080 (the goggles size) at its best refresh of 60 Hz or '
                         'more while streaming, so the PC does not shrink the picture; your mode comes back at the '
-                        'end; =auto only when the monitor is larger than 1920x1080 or not 16:9 (the launcher\'s '
-                        'default for Goggles 3 since 1.6.4; off when the sender runs alone; with --web360 the '
-                        '360 rules apply)')
+                        'end; =auto switches only a monitor larger than 1920x1080 or not 16:9 and treats a '
+                        'monitor already at 1920x1080 as the flag alone does (the launcher\'s default for '
+                        'Goggles 3 since 1.6.4; off when the sender runs alone; with --web360 the 360 rules apply)')
     p.add_argument('--no-match-display', action='store_false', dest='match_display',
                    help='keep the monitor mode while streaming')
     p.add_argument('--ffmpeg')

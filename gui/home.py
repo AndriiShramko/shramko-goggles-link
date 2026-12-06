@@ -667,8 +667,8 @@ class HomeApi(js.HomeApi):
             name = chosen or (pin if chips else '')
             return self._session.run_session('bridge', [device_profiles.BRIDGE_FLAG]
                                              + (['--goggles', name] if name else []) + chips)
-        # u164-res: a saved choice is passed as its flag; never set = no flag, so the launcher's default (on, only for
-        # a screen larger than 1920x1080 or not 16:9) applies, as in the console
+        # u164-res: a saved choice is passed as its flag; never set = no flag, so the launcher's default (on: switches a
+        # screen larger than 1920x1080 or not 16:9, a 1920x1080 screen gets the no-resize chain) applies, as in the console
         choice = match_display_choice()
         if choice is not None and MATCH_FLAG not in options and NO_MATCH_FLAG not in options:
             options = options + [MATCH_FLAG if choice else NO_MATCH_FLAG]

@@ -75,6 +75,23 @@ Run the program or the launcher with any args, adb, USB. Change the display mode
   Checks run: 22 affected test files `-k "not page"` 429 passed after the shell.html sync; ruff clean.
   NOT run: the headless-Edge page tests (lead's browser regression; page JS unchanged, one fallback text line), the
   full suite, G1-G3, live.
+- [x] R5 (supersedes R1's "a 1920x1080 monitor does NOT get the native chain"): `match_display_switch` with `auto` on a
+  monitor at 1920x1080 (any refresh) takes the bare flag's path: a `DisplayHold`, `apply('match')` -> 'same', no
+  switch, no note, log "display: the monitor X already runs 1920x1080 at N Hz; the mode stays.",
+  `match_display_ok` True -> `_MATCH_RUN` -> `native_chain_on()`. Smaller 16:9 or unread: unchanged (log now says
+  "smaller than 1920x1080, 16:9"). Saved OFF / `--no-match-display` / 360 modes / Integra untouched. Texts: sender
+  and launcher `--help`, `docs/FAQ.md` one sentence, comments. Tests (`test_u164_match_default.py`, now 26): auto =
+  bare on 1080 at 60/30/144 Hz, NVENC probe + `native_fits` on 1080 vs not on 1600x900, the two command lines.
+  NEG against 8861fb8 (eyepiece_pc.py): NEG OK, 6 failed (the chain-docs test passes on old code by design).
+  Checks: 30 test files matching match/help `-k "not page"` 596 passed, 2 skipped; ruff clean.
+  WHAT DIFFERS for G8 on a 1920x1080 monitor, NVIDIA (h264_nvenc on the screen's own card): ladder line "ok (no
+  resize: the 1920x1080 screen goes to the encoder as it is)"; `-filter_complex
+  ddagrab=output_idx=N:framerate=F:draw_mouse=1,<stamp>null[v]` (D3D11 texture straight to NVENC; ffmpeg verbose
+  "Using input frames context (format d3d11) with h264_nvenc") instead of the 1.6.3 copy chain
+  `...,<stamp>hwdownload,format=bgra,scale=1920:1080:force_original_aspect_ratio=decrease:flags=bicubic,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=nv12[v]`.
+  Everything from `-map` on (encoder options, output) is identical. Intel QSV / AMD / libx264 chains: no change
+  (`GPU_NATIVE` is NVENC only). Lead's STATUS line: add "a PC screen already at 1920x1080 sends its picture to an
+  NVIDIA encoder without resizing by default".
 - Lead notes: (1) launcher live runs and `latprobe --target goggles` on this PC (3840x2160 at 30 Hz) now switch the
   monitor to 1920x1080 at 60 Hz by default; add `--no-match-display` to compare with 1.6.3 conditions. (2) The restore
   line of a match hold still starts with "web360:" (1.6.2 text in `DisplayHold.restore`, unchanged). (3) Merge watch:
@@ -84,3 +101,6 @@ Run the program or the launcher with any args, adb, USB. Change the display mode
 - u164-res worker 1: most turns went to locating the 1.6.2 pieces across launcher, sender, display, GUI and tests
   (about 10 reads); an agent-map row for `--match-display` (files + test names) would have cut that to 3.
   `scripts/sync_shell_i18n.py` needs Python 3.13 (venv313), not the 3.11 venv named in the prompt: one lost turn.
+- u164-res worker 2 (R5): ~12 turns; most went to tracing how `_MATCH_RUN` reaches the NVENC command line
+  (native_chain_on -> gpu_probe_encoders -> probe_gpu_path -> encoder_command); Status naming those 4 functions
+  would have saved 2 reads.

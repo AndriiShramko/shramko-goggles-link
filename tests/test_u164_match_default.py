@@ -99,13 +99,58 @@ def test_auto_switches_a_larger_or_not_169_monitor_and_stop_restores(monkeypatch
     assert u.mon[D1]['cur'] == mon[0] and u.calls[1:] == [(D1, 'registry', 0)] and not os.path.exists(state)
 
 
-@pytest.mark.parametrize('mon', [(FHD, [FHD]), SMALL_169])
-def test_auto_leaves_a_1080_or_smaller_169_monitor_as_without_the_flag(monkeypatch, state, mon):  # noqa: F811
+@pytest.mark.parametrize('mon', [SMALL_169, ((1280, 720, 60), [(1280, 720, 60)])])
+def test_auto_leaves_a_smaller_169_monitor_as_without_the_flag(monkeypatch, state, mon):  # noqa: F811
     u = _fake(monkeypatch, mon)
     lines, a = [], _args()
     assert ep_pc.match_display_switch(a, lines.append) is False
     assert u.calls == [] and a.match_display_ok is False and not hasattr(a, 'web360_display_hold')
-    assert 'the mode stays' in lines[0] and not os.path.exists(state)
+    assert 'smaller than 1920x1080' in lines[0] and 'the mode stays' in lines[0] and not os.path.exists(state)
+
+
+@pytest.mark.parametrize('hz', [60, 30, 144])
+def test_auto_on_a_1080_monitor_is_the_bare_flag(monkeypatch, state, hz):  # noqa: F811
+    """R5 (lead 32): a monitor already at 1920x1080 16:9 gets by default what the bare flag gives it: no mode
+    switch, no note, and the run counts as a 1920x1080 match run (the no-resize chain)."""
+    seen = []
+    for mode in (True, 'auto'):
+        u = _fake(monkeypatch, ((1920, 1080, hz), [(1920, 1080, hz), (1280, 720, 60)]))
+        lines, a = [], _args(mode=mode)
+        switched = ep_pc.match_display_switch(a, lines.append)
+        seen.append((switched, a.match_display_ok, u.calls, lines, u.mon[D1]['cur'], os.path.exists(state)))
+        ep_pc.web360_stop(a)
+        assert u.mon[D1]['cur'] == (1920, 1080, hz) and u.calls == []
+    assert seen[0] == seen[1]
+    assert seen[1][:2] == (False, True) and 'already runs 1920x1080' in seen[1][3][0]
+
+
+def test_auto_on_a_1080_monitor_opens_the_no_resize_chain(monkeypatch, state):  # noqa: F811
+    """R5: what the run sets from the switch (`_run`: `_MATCH_RUN[0] = match_display_ok`) lets NVENC probe and use
+    the no-resize chain on that monitor; a smaller 16:9 monitor keeps the 1.6.3 ladder (no NVENC zero-copy probe)."""
+    monkeypatch.setattr(ep_pc, 'display_mode', lambda display: (1920, 1080, 60))
+    for mon, native in (((FHD, [FHD]), True), (SMALL_169, False)):
+        _fake(monkeypatch, mon)
+        a = _args()
+        ep_pc.match_display_switch(a, lambda *x: None)
+        ep_pc._MATCH_RUN[0] = bool(getattr(a, 'match_display_ok', False))
+        assert ep_pc.native_chain_on() is native
+        assert ('h264_nvenc' in ep_pc.gpu_probe_encoders()) is native
+        assert ep_pc.native_fits('h264_nvenc', a.display) is native
+        ep_pc.web360_stop(a)
+
+
+def test_the_two_chains_on_a_1080_monitor():
+    """For the G8 check (R5): on a 1920x1080 monitor NVENC gets ddagrab's texture with only `null` after the grabber
+    (no hwdownload, no scale, no pad); the 1.6.3 default there was the copy chain."""
+    kw = dict(capture='ddagrab', encoder='h264_nvenc', out='-')
+    native = ep_pc.encoder_command('ffmpeg', 'desktop', 60, 20, 0, 1, gpu_path=True, native=True, **kw)
+    copy = ep_pc.encoder_command('ffmpeg', 'desktop', 60, 20, 0, 1, **kw)
+    graph = lambda cmd: cmd[cmd.index('-filter_complex') + 1]  # noqa: E731
+    assert graph(native).startswith('ddagrab=output_idx=0:framerate=60:draw_mouse=1,')
+    assert graph(native).endswith('null[v]') and 'hwdownload' not in graph(native) and 'scale' not in graph(native)
+    assert 'hwdownload,format=bgra,scale=1920:1080:' in graph(copy) and graph(copy).endswith('format=nv12[v]')
+    rest = lambda cmd: cmd[cmd.index('-map'):]  # noqa: E731
+    assert rest(native) == rest(copy)          # encoder options and output are the same
 
 
 def test_explicit_flag_keeps_the_162_switch(monkeypatch, state):  # noqa: F811

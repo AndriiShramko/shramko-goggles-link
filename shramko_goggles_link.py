@@ -178,7 +178,8 @@ BUTTONS_FLAG = '--goggles-buttons'
 MATCH_DISPLAY_FLAG = '--match-display'   # = eyepiece_pc's flag; with --web360 the 360 rules win
 NO_MATCH_DISPLAY_FLAG = '--no-match-display'
 # 1.6.4 (u164-res, owner 06.12: minimal latency): without either flag a stream gets this, so the sender switches a
-# monitor larger than 1920x1080 or not 16:9 (the Quality screen's condition); not with --web360 or --play360
+# monitor larger than 1920x1080 or not 16:9 (the Quality screen's condition) and a monitor already at 1920x1080 gets
+# the bare flag's no-resize chain (R5); not with --web360 or --play360
 MATCH_DISPLAY_AUTO = '--match-display=auto'
 BRIDGE_FLAG = '--experimental-bridge'    # = device_profiles.BRIDGE_FLAG
 TUNING_FLAGS = ('--list-monitors', '--tune-full', '--tuning-json')
@@ -546,7 +547,8 @@ def usage():
             '                            more is faster on a weak PC but may break the picture\n'
             '  --no-match-display        keep the monitor mode while streaming; without it a monitor larger\n'
             '                            than 1920x1080 or not 16:9 runs 1920x1080 (the goggles size) while\n'
-            '                            streaming and your mode comes back at the end (Goggles 3, since 1.6.4)\n'
+            '                            streaming and your mode comes back at the end, and a monitor already\n'
+            '                            at 1920x1080 sends its picture without resizing (Goggles 3, since 1.6.4)\n'
             '  --match-display           the streamed monitor runs 1920x1080 while streaming, whatever its size\n'
             '  --no-update-check         do not look for a newer version on GitHub\n'
             '  --goggles-buttons         experimental: during the picture the receiver on the goggles\n'
