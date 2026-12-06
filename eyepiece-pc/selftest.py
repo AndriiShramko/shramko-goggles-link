@@ -31,7 +31,9 @@ class FakeReceiver(threading.Thread):
         self.srv.listen(1)
         self.port = self.srv.getsockname()[1]
         self.out_path = out_path
-        self.result = dict(first_type=None, stream=None, video=0, keys=0, key_mismatch=0, bytes=0)
+        # key_at: the picture number of each keyframe; key_max: the largest keyframe in bytes (u164-q Q3c)
+        self.result = dict(first_type=None, stream=None, video=0, keys=0, key_mismatch=0, bytes=0,
+                           key_at=[], key_max=0)
 
     def run(self):
         conn, _ = self.srv.accept()
@@ -58,6 +60,9 @@ class FakeReceiver(threading.Thread):
                         key = bool(flags & ep.EP_FLAG_KEY)
                         self.result['video'] += 1
                         self.result['keys'] += key
+                        if key:
+                            self.result['key_at'].append(self.result['video'] - 1)
+                            self.result['key_max'] = max(self.result['key_max'], len(au))
                         self.result['key_mismatch'] += key != is_idr(au)
                         self.result['bytes'] += len(au)
                         out.write(au)
@@ -121,14 +126,23 @@ def main():
                    help='0 = the sender (autotune) chooses, as in a normal start; else this rate is checked')
     p.add_argument('--encoder', default=None, help='force one encoder (e.g. h264_videotoolbox, libx264)')
     p.add_argument('--capture', default=None, help='force one screen grabber (e.g. avfoundation)')
+    # u164-q Q3c: the sender's tester options, same ranges as eyepiece_pc's (not given = the plan's)
+    p.add_argument('--keyframe-interval', type=float, default=None, dest='keyframe_interval', metavar='SECONDS')
+    p.add_argument('--vbv-ms', type=float, default=None, dest='vbv_ms', metavar='MS')
     a = p.parse_args()
+    if a.keyframe_interval is not None and not (
+            eyepiece_pc.KEYFRAME_INTERVAL_RANGE[0] <= a.keyframe_interval <= eyepiece_pc.KEYFRAME_INTERVAL_RANGE[1]):
+        p.error('--keyframe-interval must be %g to %g seconds' % eyepiece_pc.KEYFRAME_INTERVAL_RANGE)
+    if a.vbv_ms is not None and not eyepiece_pc.VBV_MS_RANGE[0] <= a.vbv_ms <= eyepiece_pc.VBV_MS_RANGE[1]:
+        p.error('--vbv-ms must be %g to %g milliseconds' % eyepiece_pc.VBV_MS_RANGE)
     out = HERE.parent / 'work' / 'selftest.h264'
     out.parent.mkdir(parents=True, exist_ok=True)
     rx = FakeReceiver(out)
     rx.start()
     stats = eyepiece_pc.run(argparse.Namespace(
         host='127.0.0.1', port=rx.port, source=a.source, display=0, fps=a.fps, mbit=40,
-        keyframe_seconds=1, frames=a.frames, headtrack=False, opentrack_port=0,
+        keyframe_seconds=a.keyframe_interval or 1, keyframe_interval=a.keyframe_interval, vbv_ms=a.vbv_ms,
+        frames=a.frames, headtrack=False, opentrack_port=0,
         ffmpeg=None, quiet=True, encoder=a.encoder, capture=a.capture,
         blind_seconds=10.0, on_stats=lambda *_: None, on_goggles_log=None,
         on_picture=lambda *_: None))
@@ -136,7 +150,9 @@ def main():
     r = rx.result
     pr = probe(eyepiece_pc.find_ffmpeg(), out)
     result = checks(r, pr, stats, a.frames, a.fps)
-    print(json.dumps(dict(receiver=r, probe=pr, sender_fps=stats.get('fps')), indent=1))
+    keys = r.pop('key_at')
+    gaps = sorted({b - a_ for a_, b in zip(keys, keys[1:])})
+    print(json.dumps(dict(receiver=r, probe=pr, sender_fps=stats.get('fps'), key_gaps=gaps), indent=1))
     for k, v in result.items():
         print(('PASS ' if v else 'FAIL ') + k)
     sys.exit(0 if all(result.values()) else 1)

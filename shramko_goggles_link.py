@@ -185,14 +185,16 @@ BRIDGE_FLAG = '--experimental-bridge'    # = device_profiles.BRIDGE_FLAG
 TUNING_FLAGS = ('--list-monitors', '--tune-full', '--tuning-json')
 REPORT_FLAGS = ('--list-monitors', '--tuning-json')     # answer and exit: no goggles, no guard, no admin, no adb
 PLAY360_FLAGS = ('--play360', '--fov360', '--predict360-ms')   # contract 15 (t5-a stage 5): the 360 player
+# u164-q Q3c: tester options of the encoder (keyframe period, VBV buffer); defaults unchanged, Goggles 3 path only
+ENCODER_TEST_FLAGS = ('--keyframe-interval', '--vbv-ms')
 STREAM_VALUE_FLAGS = ('--preset', '--monitor', '--latprobe', '--latprobe-dir', '--framing',
-                      *PLAY360_FLAGS)   # also "--name value"
+                      *PLAY360_FLAGS, *ENCODER_TEST_FLAGS)   # also "--name value"
 VALUE_FLAGS = {'--goggles', *STREAM_VALUE_FLAGS}
 STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes',
                    '--x264-threads',      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
                    '--preset', '--monitor', '--framing',   # T2 contract 9 (t2-b stage 8); --framing: t2-a
                    '--latprobe', '--latprobe-dir',   # contract 14 probe mode
-                   *PLAY360_FLAGS)
+                   *PLAY360_FLAGS, *ENCODER_TEST_FLAGS)
 # web360: lane t3-a stage 4, a 360 video site in our own browser; bare `--web360` = deovr (stream_options)
 WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook',
                 '--web360-display', '--web360-predict-ms')   # stages L5 and L3 (chat 21)
@@ -209,7 +211,7 @@ BRIDGE_ONLY_FLAGS = {'--bridge-probe'}  # = bridge_goggles2.BRIDGE_FLAGS; accept
 # (argv, and goggles2_consent= once run_bridge declares it), where lane u161-f1 refuses a Goggles 2 without it.
 GOGGLES2_CONSENT_FLAG = '--goggles2-consent'
 # int pr73 (lead 22): the 360 player and the 360 site are Goggles 3 path features; with BRIDGE_FLAG they are refused
-NOT_WITH_BRIDGE = PLAY360_FLAGS + WEB360_FLAGS
+NOT_WITH_BRIDGE = PLAY360_FLAGS + WEB360_FLAGS + ENCODER_TEST_FLAGS   # u164-q: the bridge's encoder is not ours
 # t2-w r2 M1: the names are matched exactly (`--mon=X` or `--latprobe-d=X` would be argparse abbreviations in the
 # sender, a value the launcher never checked), and each is taken once: argparse keeps the LAST of a repeated key.
 
@@ -565,6 +567,9 @@ def usage():
             '  --preset latency|fps|quality   automatic tuning goal (default: fps on laptops with two\n'
             '                            graphics chips, latency elsewhere)\n'
             '  --monitor <n|name>        which monitor to show (default: the main one)\n'
+            '  --keyframe-interval=<s>   testers: a keyframe every s seconds, 0.5 to 10 (default 1)\n'
+            '  --vbv-ms=<ms>             testers: the encoder\'s rate buffer in ms of the bitrate, 10 to 1000\n'
+            '                            (default: 2 pictures)\n'
             '  --list-monitors           list the monitors and their graphics chip, then exit\n'
             '                            (no goggles needed, changes nothing)\n'
             '  --tuning-json             print the automatic tuning as JSON, then exit (no goggles needed)\n'
