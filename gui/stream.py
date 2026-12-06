@@ -129,7 +129,7 @@ BRIDGE_STEPS = {
     'request': ('stopping', 1, 2, 'Stopping the picture'),
     'receiver': ('stopping', 2, 2, 'Closing the link to the goggles'),
 }
-BRIDGE_STEP_TEXT = {'sending': BRIDGE_SENDING_TEXT, 'sending_check': BRIDGE_SENDING_TEXT + ' ' + BRIDGE_CHECK_HINT}
+BRIDGE_STEP_TEXT = {'sending': BRIDGE_SENDING_TEXT, 'sending_check': BRIDGE_SENDING_TEXT}   # the hint is shown once (u164 I1)
 BRIDGE_STEP_HINT = {'looking': BRIDGE_WAIT_HINT, 'usb': STEP_HINT['looking'], 'sending': BRIDGE_CHECK_HINT,
                     'sending_check': BRIDGE_CHECK_HINT, 'switch_on': texts.SWITCH_ON_HINT}
 BRIDGE_USUAL_S = {'looking': 1,   # what to do now, not a "taking long" line: shown after 1 s, not 20 s
@@ -155,7 +155,7 @@ _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT:
           CLOSING_TEXT: 'closing', EXIT_WAIT_TEXT: 'exit_wait', WAITING_TEXT: 'waiting', PICTURE_TEXT: 'picture',
           FIRST_START_HINT: 'first_start', STOP_HINT: 'stop_hint', STEP_HINT['looking']: 'looking_hint',
           BRIDGE_WAIT_HINT: 'bridge_wait', BRIDGE_SENDING_TEXT: 'sending', BRIDGE_CHECK_HINT: 'check',
-          BRIDGE_STEP_TEXT['sending_check']: 'sending_check', PROBLEM_TEXT: 'problem',
+          PROBLEM_TEXT: 'problem',
           NOT_STARTED_TEXT: 'nothing_started'}
 for _pre, _tbl in (('step.g3.', STEPS), ('step.br.', BRIDGE_STEPS)):
     for _sid, _row in _tbl.items():

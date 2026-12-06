@@ -65,7 +65,8 @@ def test_after_5_s_the_stop_start_hint_stays():
     timers.fire()
     last = rec.of('status')[-1]
     assert last['step_id'] == 'sending_check' and last['state'] == 'picture'
-    assert last['text'] == SENDING + ' ' + HINT and last['hint'] == HINT
+    assert last['text'] == SENDING and last['hint'] == HINT          # u164 I1: the hint once (Home's #home-pic-hint)
+    assert HINT not in last['text']
     ev.line('[bridge] sent 49.1 fps | largest frame 43 KB | oversize 0 | guard 0 | usb send p95 9.52 ms')
     assert rec.of('status')[-1]['step_id'] == 'sending_check'                # numbers do not take it back
     ev.line('The picture is back.')                     # a reconnect: sending again, the hint after 5 s again

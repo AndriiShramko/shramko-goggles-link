@@ -34,7 +34,7 @@ tests/`), ruff on touched files, negative control per step (`C:/Users/andri/.cla
 Python: `C:/dev/ggl-wt/venv313/Scripts/python.exe`. Never run the program, the launcher or anything on USB.
 
 ## Status
-- [ ] I1
+- [x] I1 (hint once: title = sending text only; key sending_check removed; NEG OK)
 - [ ] I2
 - [ ] I3
 - [ ] I4
