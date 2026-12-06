@@ -10,9 +10,10 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from settings_guard import REAL, SETTINGS, real_settings_untouched, real_settings_watch  # noqa: F401  (the guard)
 from test_gui_u161_quality_page import run, shell  # noqa: F401  (the Edge fixture and runner)
 
-from gui import home
+from gui import home, i18n
 from gui import jsapi as js
 
 I18N = Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n'
@@ -21,9 +22,36 @@ KEYS = ('picture.match_line', 'picture.match_toggle', 'picture.match_note', 'py.
 
 
 @pytest.fixture
-def appdata(tmp_path):
+def appdata(tmp_path, monkeypatch):
+    """Every settings path of the product goes to tmp_path on every OS (1.6.3 F1: redirecting only APPDATA left
+    Linux writing the real ~/.config/shramko-goggles-link/settings.json, so a second run failed 4 tests)."""
+    monkeypatch.setattr(SETTINGS, 'settings_dir', lambda: tmp_path)
+    monkeypatch.setenv('APPDATA', str(tmp_path))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    yield tmp_path
+
+
+def test_guard_catches_a_test_that_uses_the_real_settings(real_settings_untouched, tmp_path, monkeypatch):  # noqa: F811
+    """Review minor 2 (lead 31): the guard is shown a decoy as "the real file", so a broken guard writes the decoy,
+    never the owner's settings.json."""
+    import settings_guard
+    decoy = tmp_path / 'decoy' / REAL.name
+    decoy.parent.mkdir()
+    monkeypatch.setattr(settings_guard, 'REAL', decoy)
+    home.saved_match_display(base=decoy.parent)     # what a leaking test does: the product on "the real file"
+    with pytest.raises(OSError):
+        home.save_match_display(True, base=decoy.parent)    # the guard refuses the write
+    assert not decoy.exists()
+    assert {k for k, _ in real_settings_untouched} == {'load', 'save'}, real_settings_untouched
+    real_settings_untouched.clear()                 # caught on purpose: this test itself passes
+
+
+def test_guard_catches_a_redirect_of_appdata_alone(real_settings_untouched, tmp_path):  # noqa: F811
+    """The 1.6.2 leak on this PC whatever its OS: APPDATA alone keeps Windows in tmp, not Linux."""
     with mock.patch.dict(os.environ, {'APPDATA': str(tmp_path)}):
-        yield tmp_path
+        i18n.settings_path()
+    assert [k for k, _ in real_settings_untouched] == ['default path, real on linux'], real_settings_untouched
+    real_settings_untouched.clear()
 
 
 class _Session:

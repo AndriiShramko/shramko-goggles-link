@@ -245,8 +245,10 @@ class ReportApi:
 
 
 class SimApi:
-    """Lane D (gui/sim.py). Read-only: never touches the goggles, never starts a session itself (the screen's Start
-    is Home's `home.start`)."""
+    """Lane D (gui/sim.py). Never touches the goggles and never starts a picture itself (the screen's Start is Home's
+    `home.start`). u163-simpose: `open('fly')` while a Goggles 3 picture runs opens the simulator in the program's
+    head-tracking browser session (GogglesApi's private `_open_head_tracked`, the same route as the 360 tab); without
+    one, the default browser as before."""
 
     def links(self):
         """ok(links={'fly': url, 'more': url, 'sound': url}) — the whitelist (SIM_LINK_KINDS); each carries the app's

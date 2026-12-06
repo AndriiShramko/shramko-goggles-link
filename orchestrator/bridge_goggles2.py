@@ -1478,6 +1478,60 @@ def encoder_log_hint(log_text, capture):
     return HYBRID_GPU_TEXT % capture if any(m in head for m in NVENC_REFUSED) else ''
 
 
+# 1.6.3 F4 (report A-20261205-0014: Intel Arc B580 only; 1.6.0 picked ddagrab + nvenc and ended with "Capture ended",
+# 0 pictures). This path encodes only with NVENC or AMF; ffmpeg loads them from these DLLs by name (upstream's
+# default_windows_encoder looks for the same files, and picks nvenc when neither is there).
+ENCODER_DLLS = {'nvenc': 'nvEncodeAPI64.dll', 'amf': 'amfrt64.dll'}
+ENCODER_VENDORS = ('nvidia', 'amd')
+NO_NVIDIA_AMD_TEXT = ('This PC has no NVIDIA or AMD video card that can encode (video cards found: %s): the Goggles 2 / '
+                      'Integra path needs NVIDIA or AMD today; the Goggles 3 path also works with Intel.%s')
+
+
+def encoder_dlls(system_root=None):
+    """{'nvenc': bool, 'amf': bool}: is the encoder's DLL installed in System32."""
+    sys32 = Path(system_root or os.environ.get('SystemRoot', r'C:\Windows'), 'System32')
+    return {enc: (sys32 / name).is_file() for enc, name in ENCODER_DLLS.items()}
+
+
+def video_cards(analyze=None, names=None):
+    """[(name, vendor)] of this PC's graphics adapters. DXGI first (gpu_probe: the render-only NVIDIA card of a laptop
+    is listed too), without software adapters; else the display adapters' names with vendor 'unknown'; [] when
+    neither answers."""
+    try:
+        if analyze is None:
+            import gpu_probe
+            analyze = gpu_probe.analyze
+        cards = [(a.get('name') or '?', a.get('vendor') or 'unknown') for a in analyze().get('adapters') or []
+                 if not a.get('software') and a.get('vendor_id', 1)]
+        if cards:
+            return list(dict.fromkeys(cards))
+    except Exception:  # noqa: BLE001 - only the wording of a failure depends on it
+        pass
+    try:
+        if names is None:
+            import winpnp
+            names = winpnp.display_adapters
+        return list(dict.fromkeys((n, 'unknown') for n in names() if n))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def no_nvidia_amd(cards, dlls, tried=False):
+    """True when neither NVENC nor AMF can open on this PC: no NVIDIA or AMD card among `cards`, and either neither
+    encoder DLL is installed (ffmpeg cannot load them), or (`tried`: an encode on this PC already failed) every card's
+    vendor is known (a left-over NVIDIA driver after a card change keeps its DLL)."""
+    if any(vendor in ENCODER_VENDORS for _, vendor in cards):
+        return False
+    if not any(dlls.values()):
+        return True
+    return tried and bool(cards) and all(vendor != 'unknown' for _, vendor in cards)
+
+
+def no_nvidia_amd_text(cards, sent=False):
+    return NO_NVIDIA_AMD_TEXT % (', '.join(name for name, _ in cards) or 'none',
+                                 '' if sent else ' Nothing was sent to the goggles.')
+
+
 DJI_USB_ID = (0x2CA3, 0x0020)                     # the VID:PID upstream's backend enumerates
 CONTROL_INTERFACE = (4, 0xFF, 0x43, 0x01)         # MI_04: number, class, subclass, protocol
 
@@ -1691,7 +1745,7 @@ def install_console_close(on_close, log_only=lambda text: None):
 
 def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=None, pnp=None,
                remember_device=None, transport=None, process_factory=None, dll=None, up=None, console_close=None,
-               goggles2_consent=None, prewarm_run=None):
+               goggles2_consent=None, prewarm_run=None, hardware_check=None):
     """Stream to one PnP-chosen device on the bridge path until Ctrl+C, --bridge-seconds or a fatal error.
 
     `dev` is a winpnp.dji_devices() entry already dispatched to 'bridge'. With `transport` (dll -> a fake inner
@@ -1741,6 +1795,13 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         ffmpeg = ffmpeg or find_ffmpeg()
         if not ffmpeg:
             raise BridgeError('FFmpeg not found. Run "winget install Gyan.FFmpeg" (NVENC or AMF build), or set SHRAMKO_FFMPEG')
+    hardware_check = not simulated if hardware_check is None else hardware_check   # F4: simulated runs skip it
+    dlls = encoder_dlls() if hardware_check else {}
+    if hardware_check and not any(dlls.values()):   # neither encoder can load: no ffmpeg run is needed
+        cards = video_cards()
+        if no_nvidia_amd(cards, dlls):
+            log_only('bridge path: no nvEncodeAPI64.dll or amfrt64.dll; video cards %s' % (cards,))
+            raise BridgeError(no_nvidia_amd_text(cards))
     settings = make_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe')
     check_settings(up, settings, mode)
     reporter = Reporter(say, log_only, status, remember_device)
@@ -1830,8 +1891,15 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     remove_close = console_close(on_close)   # review 28 D1: before the first ffmpeg of the run (the encoder test)
     try:
         if prewarm and (prewarm_run is not None or not simulated):   # before the engine: nothing went to the goggles
-            settings, prewarm_row = choose_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe', mode,
-                                                    say, log_only, log_path, runner, stopped=stop.is_set)
+            try:
+                settings, prewarm_row = choose_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe',
+                                                        mode, say, log_only, log_path, runner, stopped=stop.is_set)
+            except BridgeError as e:      # F4: the encoder test failed on a PC with no NVIDIA or AMD card
+                cards = video_cards() if hardware_check and str(e) != PREWARM_STOPPED_TEXT else None
+                if cards is not None and no_nvidia_amd(cards, dlls, tried=True):
+                    log_only('bridge path: encoder test failed, video cards %s: %s' % (cards, e))
+                    raise BridgeError(no_nvidia_amd_text(cards)) from None
+                raise
         else:
             prewarm_row = dict(result='off' if not prewarm else 'skipped (simulated run)')
             if not prewarm:
@@ -1872,6 +1940,10 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     except RuntimeError as e:
         if 'exceed the size limit' in str(e):
             raise BridgeError('%s (--bridge-bitrate-mbps=16).' % e) from None
+        cards = video_cards() if hardware_check and str(e).startswith(CAPTURE_ENDED) else None
+        if cards is not None and no_nvidia_amd(cards, dlls, tried=True):   # F4: no test encode ran (switch off)
+            log_only('bridge path: %s; video cards %s' % (e, cards))
+            raise BridgeError(no_nvidia_amd_text(cards, sent=True)) from None
         hint = capture_ended_hint(str(e), getattr(settings, 'capture', None))
         raise BridgeError('%s\n  %s' % (e, hint) if hint else str(e)) from None
     finally:
