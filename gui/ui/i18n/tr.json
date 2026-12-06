@@ -168,6 +168,8 @@
  "video360.the_goggles_are_showing_your_screen": "Gözlük ekranınızı gösteriyor.",
  "video360.the_360_session_ended_with_a": "360° oturumu bir sorunla sona erdi.",
  "video360.opening_the_file": "Dosya açılıyor",
+ "video360.slow_draw": "360 sayfası {gpu} üzerinde saniyede yalnızca {n} kare çiziyor, bu yüzden gözlükteki görüntü takılıyor. Dizüstü bilgisayarda: şarj aletini takın ve Windows Ayarları > Sistem > Ekran > Grafik bölümünde Google Chrome (veya Microsoft Edge) için Yüksek performans seçin. Diğer ağır pencereleri kapatın.",
+ "video360.slow_draw_nogpu": "360 sayfası bu bilgisayarda saniyede yalnızca {n} kare çiziyor, bu yüzden gözlükteki görüntü takılıyor. Dizüstü bilgisayarda: şarj aletini takın ve Windows Ayarları > Sistem > Ekran > Grafik bölümünde Google Chrome (veya Microsoft Edge) için Yüksek performans seçin. Diğer ağır pencereleri kapatın.",
  "diagnostics.diagnostics": "Tanılama",
  "diagnostics.what_the_program_sees_on_this": "Uygulamanın bu bilgisayarda algıladıkları.",
  "diagnostics.check_again": "Yeniden kontrol et",

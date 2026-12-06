@@ -96,6 +96,49 @@ SIM_ON_LINE = ('web360: ShramkoGSFPV found; head pose goes to the simulator (it 
                "gyro switch is on%s). keys: R back to the start and centre, Shift+R centre only; every other key is "
                "the simulator's")
 IDLE_S = 3.0        # without mouse input: the pointer is hidden over the full-screen player
+# u164-q Q2 (lead 33, 06.12; laptop: the page on Intel UHD stuttered in the goggles). One line per session when the
+# page's draw rate (the page's requestAnimationFrame rate: median frame interval `fi` of the last 240 frames, read every
+# POLL_S while tracking) stays low while the stream sends. Nothing when the rate is fine. gui/stream.py shows the same
+# line in the window (SLOW_DRAW in gui/stream.py matches it: keep the words up to ", so the picture").
+SLOW_DRAW_HZ = 45.0     # estimate, to be checked on the laptop: below this a head turn stutters in the goggles
+SLOW_WARMUP_S = 10.0    # the first seconds of measuring (player loading, full screen opening) never count
+SLOW_FOR_S = 10.0       # the rate stays below SLOW_DRAW_HZ this long, every reading
+SLOW_GAP_S = 2.0        # no reading this long (search, advertisement, the page busy): the low run starts again
+SLOW_GPU_UNKNOWN = "this PC's graphics"     # the GPU line (Q1b) gave no name
+SLOW_DRAW_LINE = ('web360: the 360 page draws only %d pictures per second on %s, so the picture in the goggles '
+                  'stutters. On a laptop: plug in the charger and in Windows Settings > System > Display > Graphics set '
+                  'Google Chrome (or Microsoft Edge) to High performance; close other heavy windows.')
+
+
+class SlowDraw:
+    """Q2 rule on a clock the caller gives (tests: a fake one). `feed(now, hz, sending)` returns the median rate of the
+    low run once, when the rate stayed below SLOW_DRAW_HZ for SLOW_FOR_S after SLOW_WARMUP_S of measuring; else None.
+    `hz` None or 0 = no reading (counts as a gap, not as slow)."""
+
+    def __init__(self):
+        self.start = self.last = self.since = None
+        self.rates = []
+        self.fired = False
+
+    def feed(self, now, hz, sending=True):
+        if self.fired:
+            return None
+        if self.start is None:
+            self.start = now
+        if self.last is not None and now - self.last > SLOW_GAP_S:
+            self.since, self.rates = None, []
+        self.last = now
+        if not hz or not sending or hz >= SLOW_DRAW_HZ or now - self.start < SLOW_WARMUP_S:
+            self.since, self.rates = None, []
+            return None
+        if self.since is None:
+            self.since = now
+        self.rates.append(hz)
+        if now - self.since < SLOW_FOR_S:
+            return None
+        self.fired = True
+        r = sorted(self.rates)
+        return r[len(r) // 2]
 
 # Our keys in the page (formatted with KEYS, SIM_KEYS, the simulator host as JSON; tests run it under node).
 KEY_JS = r"""const K=%s,KS=%s,SH=%s;
@@ -227,9 +270,10 @@ class Web360Session:
 
     def __init__(self, target, pose, monitor=None, view_deg=DEFAULT_VIEW_DEG, say=print, *, headless=False,
                  profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S,
-                 pose_event=None, pose_meta=None, lat_meta=None, run_dir=None, predict_ms=None):
+                 pose_event=None, pose_meta=None, lat_meta=None, run_dir=None, predict_ms=None, stream_stats=None):
         self.url = start_url(target)
         self.pose_source = pose
+        self.stream_stats = stream_stats    # u164-q Q2: `stream_stats()` -> the sender's stats dict (send_fps, paused)
         # `lat_meta()` -> (latency.FrameJoin, its lock) of the stream, or None; a mapping source carries 'latency'
         self.lat_meta = lat_meta
         self.run_dir = run_dir
@@ -286,6 +330,7 @@ class Web360Session:
         self.predict = predict.Predict(predict.PREDICT_DEFAULT if predict_ms is None else predict_ms, say=self.say)
         self._honest_said = False
         self.gpu_name = None            # u164-q Q1b: the GPU the page draws on (browser.gpu_summary), None = unknown
+        self.slow = SlowDraw()          # u164-q Q2: once per session
 
     # ---- public ----
 
@@ -866,6 +911,29 @@ class Web360Session:
             if n:
                 self.say(n)
         self.frame_ms = r['fi'] or self.frame_ms
+        self._slow_check(r['fi'])
+
+    def _slow_check(self, fi, now=None):
+        """Q2: one line when the page keeps drawing below SLOW_DRAW_HZ while the stream sends."""
+        hz = 1000.0 / fi if fi and fi > 0 else None
+        n = self.slow.feed(time.perf_counter() if now is None else now, hz, self._stream_sending())
+        if n:
+            self.say(SLOW_DRAW_LINE % (round(n), self.gpu_name or SLOW_GPU_UNKNOWN))
+
+    def _stream_sending(self):
+        """The sender's stats (`stream_stats()`, else a mapping pose source): not paused and sending; none: True."""
+        src = self.pose_source
+        try:
+            if self.stream_stats is not None:
+                src = self.stream_stats()
+        except Exception:  # noqa: BLE001
+            src = None
+        if not isinstance(src, dict):
+            return True
+        if src.get('paused'):
+            return False
+        fps = src.get('send_fps')
+        return fps is None or fps > 0
 
     def _key(self, k):
         if k == 'predict':

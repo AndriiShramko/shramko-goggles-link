@@ -168,6 +168,8 @@
  "video360.the_goggles_are_showing_your_screen": "The goggles are showing your screen.",
  "video360.the_360_session_ended_with_a": "The 360 session ended with a problem.",
  "video360.opening_the_file": "Opening the file",
+ "video360.slow_draw": "The 360 page draws only {n} pictures per second on {gpu}, so the picture in the goggles stutters. On a laptop: plug in the charger and in Windows Settings > System > Display > Graphics set Google Chrome (or Microsoft Edge) to High performance. Close other heavy windows.",
+ "video360.slow_draw_nogpu": "The 360 page draws only {n} pictures per second on this PC, so the picture in the goggles stutters. On a laptop: plug in the charger and in Windows Settings > System > Display > Graphics set Google Chrome (or Microsoft Edge) to High performance. Close other heavy windows.",
  "diagnostics.diagnostics": "Diagnostics",
  "diagnostics.what_the_program_sees_on_this": "What the program sees on this PC.",
  "diagnostics.check_again": "Check again",

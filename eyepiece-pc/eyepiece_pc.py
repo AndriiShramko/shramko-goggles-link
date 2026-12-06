@@ -2594,7 +2594,7 @@ class Web360Link:
                     view_deg=getattr(a, 'web360_fov', WEB360_VIEW_DEFAULT), say=self.log,
                     direct=getattr(a, 'web360_hook', 'on') != 'off', pose_event=self.pose_event,
                     pose_meta=self.pose_meta, lat_meta=self.lat_meta, run_dir=getattr(a, 'latprobe_dir', None),
-                    predict_ms=getattr(a, 'web360_predict_ms', None))
+                    predict_ms=getattr(a, 'web360_predict_ms', None), stream_stats=lambda: self.stats)
         except Exception as e:  # noqa: BLE001 - the screen stream must go on
             self.ended = True
             self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)

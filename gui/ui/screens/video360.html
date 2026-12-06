@@ -62,6 +62,7 @@
 <div class="card" data-when="starting waiting picture stopping">
   <div data-progress="status" data-when="starting waiting stopping"></div>
   <div class="line" data-when="picture"><svg class="i lg good" aria-hidden="true"><use href="icons.svg#video360"/></svg><b id="v-pictext" data-i18n="video360.turn_your_head_the_video_turns">Turn your head: the video turns with you.</b></div>
+  <div class="msg" id="v-slowmsg" data-when="picture" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span></span></div>
   <div class="pose" id="v-posebox" data-when="picture" hidden>
     <div class="dial" title="Head direction" aria-label="Head direction" data-i18n-title="video360.head_direction" data-i18n-aria-label="video360.head_direction"><div class="needle" id="v-needle"></div><div class="dot" id="v-dot"></div></div>
     <div class="stats">
@@ -132,7 +133,7 @@
   // every icon this script sets (tests check the names against icons.svg)
   const IC = {ok: 'check', no: 'error', info: 'info'};
   const STARTS = {deovr: ['v-deovr', ggl.t('video360.opening_deovr_360')], youtube: ['v-yt', ggl.t('video360.opening_youtube_360')]};
-  let api = null, kind = null, fov = null, runFov, asking = false, busy = false, moves = 0, wake = null;
+  let api = null, kind = null, fov = null, runFov, asking = false, busy = false, moves = 0, wake = null, slow = null;
 
   function setIcon(svg, name){ svg.firstElementChild.setAttribute('href', 'icons.svg#' + name); }
   function say(id, text, bad){
@@ -196,7 +197,7 @@
 
   ggl.on('state', ev => {
     const s = ev.state, p = ev.status || {};
-    if (s === 'starting') { kind = p.kind || null; $('v-end').hidden = true; say('v-runmsg', ''); }
+    if (s === 'starting') { kind = p.kind || null; $('v-end').hidden = true; say('v-runmsg', ''); slow = null; say('v-slowmsg', ''); }
     else if (IDLE.indexOf(s) < 0 && p.kind) kind = p.kind;
     if (IDLE.indexOf(s) < 0) { moves++; if (wake) wake(); }
     const mine = MINE.indexOf(kind) >= 0;
@@ -209,6 +210,14 @@
     buttons();
   }, true);
   ggl.on('pose', showPose);
+  // u164-q Q2: one line while the 360 session runs when its page draws too slowly (gui/stream.py Events.slow_draw_line)
+  function showSlow(){
+    if (!slow) return;
+    say('v-slowmsg', slow.gpu ? ggl.t('video360.slow_draw', {n: slow.n, gpu: slow.gpu})
+                               : ggl.t('video360.slow_draw_nogpu', {n: slow.n}));
+  }
+  ggl.on('notice', p => { if (p && p.id === 'slow_draw' && MINE.indexOf(p.kind) >= 0) { slow = p; showSlow(); } });
+  ggl.on('lang', showSlow);
   // ended / error: one sentence from the session's own end text, the next action under it
   ggl.on('session_end', p => {
     runFov = undefined;
