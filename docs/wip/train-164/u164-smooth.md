@@ -37,9 +37,21 @@ Run the program or the launcher with any args, adb, USB, goggles. Change this PC
 stash. Do not edit the encoder-argument building or the launcher's option parser (lane u164-q Q3).
 
 ## Status
-- [ ] S1
-- [ ] S2
-- [ ] S3
+- [x] S1 `autotune.StepPolicy.session_start(kind)` / `picture_confirmed()` / `hold(until)` / `hold_for(s)`; constants
+  `STEP_WARMUP_S = 15`, `STEP_LOW_WINDOWS_360 = 4`, `SMOOTH_KINDS`. A window that began before the hold (or before the
+  confirmed picture) is neither low nor stable, like a paused one; the temperature and 1 MiB rules are not held. No
+  `session_start` call = the old rule (old tests, fake plans). Plan delegators `session_start`, `picture_confirmed`,
+  `hold_steps`. Sender: `tell_plan()` (never raises) at `session()` start (kind web360/play360/desktop), at the
+  confirmed picture, in `Web360Link.picture` after the browser start and in `Web360Link.check` on a full-screen change
+  (`Web360Session.fs`). Encoder-argument code untouched.
+- [x] S2 policy reason `low send fps X/Y over N windows of 3 s[, GPU N C]; fps 100 to 50 | bitrate x0.75`, hot rule
+  `temperature N C (GPU, >= 87 C)`; sender `step_line()` + `step_reason()` append ` (reason: ...)` after
+  "in the same connection" (gui `STEP_LINE` still matches, test checks it).
+- [x] S3 `StepPolicy.steps()` for web360/play360: (100, m), (100, m x0.75), (50, m x0.75); desktop unchanged; up mirrors.
+  Tests `tests/test_u164_smooth.py` (18, fake clock, run-2 W1 replay); NEG OK vs ab247fc (15 of 17 S1-S3 tests fail on
+  base; the 2 that pass guard the unchanged desktop/no-event rule); session wiring test NEG OK. Touched suites
+  (step_policy, step_down, autotune_messages, gui_u161_quality(+r1), web360_wiring, web360_lat, dim_after_step_down,
+  launcher_run_log): 143 passed. ruff clean.
 - [ ] S4
 
 ## Cost notes

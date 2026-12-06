@@ -401,6 +401,18 @@ class Plan:
         r = self._policy().up(stats, self.fps, self.mbit)
         return None if r is None else self._at(*r)
 
+    # lane u164-smooth S1: the sender's session events (the policy is shared by every plan stepped from this one)
+    def session_start(self, kind=None):
+        """A new session of the sender: no fps step before its picture is confirmed and STEP_WARMUP_S."""
+        self._policy().session_start(kind)
+
+    def picture_confirmed(self):
+        self._policy().picture_confirmed()
+
+    def hold_steps(self, seconds=None):
+        """Browser launch or full-screen change: windows of the next `seconds` (STEP_WARMUP_S) are not judged."""
+        self._policy().hold_for(STEP_WARMUP_S if seconds is None else seconds)
+
     def to_dict(self):
         from dataclasses import asdict
         d = asdict(replace(self, policy=None))
@@ -436,6 +448,16 @@ STEP_LOW_FPS = 50
 STEP_MBIT_FACTOR = 0.75
 STEP_IDR_FACTOR = 0.9
 STEP_IDR_FLOOR = 0.5
+# Lane u164-smooth (laptop run 2, 06.12: every 360 session stepped 100 -> 50 about 5 s after start, judged on
+# the two windows of the browser launch; W0 then held 100.2 fps, late 0).
+# - S1 warm-up: the fps rule ignores a window until the session's picture is confirmed (`picture_confirmed`) and
+#   any window that began before a hold: STEP_WARMUP_S after `session_start` and after each `hold_for` (browser
+#   launch, full-screen change). The temperature and the 1 MiB rules are not held.
+# - S1: a 360 session (kind in SMOOTH_KINDS) needs STEP_LOW_WINDOWS_360 low windows in a row for a down step.
+# - S3 bits before frames: a 360 session steps the bitrate x0.75 first, then 100 -> 50; step-up mirrors it.
+STEP_WARMUP_S = 15.0
+STEP_LOW_WINDOWS_360 = 4
+SMOOTH_KINDS = ('web360', 'play360')
 
 
 def _default_temps():
@@ -466,12 +488,55 @@ class StepPolicy:
         self.idr_seen = 0
         self.hot = False
         self.temp = None
+        self.kind = 'desktop'       # S1/S3: 'web360' | 'play360' = a 360 session (set by session_start)
+        self.picture = True         # S1: False from session_start until picture_confirmed (no call = old rule)
+        self.hold_until = None      # S1: a window that began before this clock time is not judged
+        self.low_rates = []         # S2: send fps of the current run of low windows
+
+    @property
+    def smooth360(self):
+        return self.kind in SMOOTH_KINDS
+
+    def session_start(self, kind=None, now=None):
+        """S1: a new streaming session (the sender's `session()`): windows are not judged until
+        `picture_confirmed()` nor during STEP_WARMUP_S. `kind` 'web360'/'play360' = a 360 session."""
+        if kind:
+            self.kind = str(kind)
+        self.picture = False
+        self.hold_for(STEP_WARMUP_S, now)
+
+    def picture_confirmed(self, now=None):
+        """S1: the goggles show the session's picture; a window that began before now is still not judged."""
+        if not self.picture:
+            self.picture = True
+            self.hold(self.clock() if now is None else now)
+
+    def hold_for(self, seconds=STEP_WARMUP_S, now=None):
+        """S1: `hold(now + seconds)` (browser launch, full-screen change)."""
+        self.hold((self.clock() if now is None else now) + float(seconds))
+
+    def hold(self, until):
+        """S1: a window that began before clock time `until` neither counts as low nor as stable; the run of
+        low windows starts again. A later hold wins, an earlier one changes nothing."""
+        if self.hold_until is None or until > self.hold_until:
+            self.hold_until = float(until)
+        self.low_windows, self.stable_since, self.low_rates = 0, None, []
+
+    def _held(self, now):
+        return not self.picture or (self.hold_until is not None and now - STEP_WINDOW_S < self.hold_until)
+
+    def low_needed(self):
+        return STEP_LOW_WINDOWS_360 if self.smooth360 else STEP_LOW_WINDOWS
 
     def steps(self):
-        """[(fps, mbit)] per level, before the IDR factor."""
+        """[(fps, mbit)] per level, before the IDR factor. Desktop: fps first, then bitrate; a 360 session
+        (S3): bitrate first, then fps."""
         out = [(self.base_fps, self.base_mbit)]
         if self.base_fps > STEP_LOW_FPS:
-            out.append((STEP_LOW_FPS, self.base_mbit))
+            if self.smooth360:
+                out.append((self.base_fps, self.base_mbit * STEP_MBIT_FACTOR))
+            else:
+                out.append((STEP_LOW_FPS, self.base_mbit))
         out.append((min(self.base_fps, STEP_LOW_FPS), self.base_mbit * STEP_MBIT_FACTOR))
         return out
 
@@ -504,11 +569,13 @@ class StepPolicy:
         self.temp = self._read_temp()
         self.hot = self.temp is not None and self.temp >= STEP_HOT_C
         good_temp = self.temp is None or self.temp <= STEP_COOL_C
-        if stats.get('paused'):
-            self.low_windows, self.stable_since = 0, None
+        if stats.get('paused') or self._held(now):
+            self.low_windows, self.stable_since, self.low_rates = 0, None, []
             return True
-        low = float(stats['send_fps']) < STEP_LOW_FRAC * fps
+        rate = float(stats['send_fps'])
+        low = rate < STEP_LOW_FRAC * fps
         self.low_windows = self.low_windows + 1 if low else 0
+        self.low_rates = (self.low_rates + [rate]) if low else []
         if low or not good_temp:
             self.stable_since = None
         elif self.stable_since is None:
@@ -539,17 +606,24 @@ class StepPolicy:
         self._observe(stats, fps)
         if self.level >= len(self.steps()) - 1 or not self._gap_ok():
             return None
-        if self.low_windows >= STEP_LOW_WINDOWS:
-            why = 'send rate under %.0f fps for %d windows of %.0f s' % (
-                STEP_LOW_FRAC * fps, STEP_LOW_WINDOWS, STEP_WINDOW_S)
+        need = self.low_needed()
+        if self.low_windows >= need:
+            rates = self.low_rates[-need:] or [0.0]
+            # S2: the measured rate against the bar, the windows, the GPU when read (NVENC only)
+            why = 'low send fps %.1f/%.0f over %d windows of %.0f s' % (
+                sum(rates) / len(rates), STEP_LOW_FRAC * fps, need, STEP_WINDOW_S)
+            if self.temp is not None:
+                why += ', GPU %.0f C' % self.temp
         elif self.hot:
-            why = 'GPU at %.0f C (>= %d C)' % (self.temp, STEP_HOT_C)
+            why = 'temperature %.0f C (GPU, >= %d C)' % (self.temp, STEP_HOT_C)
         else:
             return None
+        of, om = self.numbers()
         self.level += 1
         self._changed()
         nf, nm = self.numbers()
-        return nf, nm, 'step-down: %s -> %d fps %.1f Mbit/s' % (why, nf, nm)
+        what = ('bitrate x%.2f' % STEP_MBIT_FACTOR) if nf == of else ('fps %d to %d' % (of, nf))
+        return nf, nm, 'step-down: %s; %s -> %d fps %.1f Mbit/s' % (why, what, nf, nm)
 
     def up(self, stats, fps, mbit):
         """-> (fps, mbit, reason) or None."""
