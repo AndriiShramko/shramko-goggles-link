@@ -86,4 +86,11 @@ stash. Do not edit the encoder-argument building or the launcher's option parser
      `test_registry_mode_other_than_before_gets_the_mode_before`; reconnect keeps the mode, no second switch:
      `test_lost_connection_keeps_the_mode_reconnect_switches_no_second_time`.
 
+Final check (HEAD after S4): `ls tests | grep -i "autotune\|display\|step"` (9 files) + `test_u164_smooth.py`:
+122 passed; ruff clean on every changed .py. Not run: the program, the launcher, goggles, a real display switch.
+
 ## Cost notes
+- u164-smooth (06.12, ~30 replies): most turns went to finding the session's event points (session start, confirmed
+  picture, browser launch, full screen) across `session()` and `Web360Link`, and to one source-literal test
+  (`test_gui_u161_quality` greps the step-line format string); an agent-map row "step policy: caller, events, the
+  step line and who parses it" would have saved ~4 turns.
