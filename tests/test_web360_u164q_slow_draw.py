@@ -87,7 +87,7 @@ def test_a_gap_without_readings_starts_the_run_again():
     while sd.feed(t, 30.0) is None:
         t += STEP
         assert t < 60
-    assert t - first == ws.SLOW_FOR_S
+    assert t - first == ws.SLOW_WARMUP_S + ws.SLOW_FOR_S     # u164-q m1: the warm-up starts again after a gap
 
 
 def test_no_reading_is_not_slow():

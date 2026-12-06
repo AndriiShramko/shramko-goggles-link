@@ -148,6 +148,7 @@ class SlowDraw:
             self.start = now
         if self.last is not None and now - self.last > SLOW_GAP_S:
             self.since, self.rates = None, []
+            self.start = now        # u164-q m1: the page went away: a new document, the warm-up starts again
         self.last = now
         kind = self.classify(hz, refresh) if hz and sending else None
         if kind != self._run_kind:
@@ -193,15 +194,15 @@ let it=0;const idle=()=>{const f=document.fullscreenElement;if(!f)return;
 const wake=()=>{clearTimeout(it);document.documentElement.classList.remove('__gglIdle');
  const f=document.fullscreenElement;if(f&&f.__gglCur){f.style.removeProperty('cursor');f.__gglCur=0}it=setTimeout(idle,%d)};
 addEventListener('mousemove',wake,true);document.addEventListener('fullscreenchange',wake);
-const L={pend:null,used:null,d:[],fi:[],pg:[],last:0};L.mark=t=>{L.pend=t;
+const L={pend:null,used:null,d:[],fi:[],pg:[],last:0,n:0,tk:0};L.mark=t=>{L.pend=t;
  L.pg.push(performance.timeOrigin+performance.now()-t);if(L.pg.length>4000)L.pg.splice(0,2000)};
 const f=ts=>{const now=performance.timeOrigin+performance.now();
  if(L.used!==null){L.d.push(now-L.used);L.used=null;if(L.d.length>4000)L.d.splice(0,2000)}
  if(L.pend!==null){L.used=L.pend;L.pend=null}
- if(L.last){L.fi.push(ts-L.last);if(L.fi.length>240)L.fi.shift()}L.last=ts;requestAnimationFrame(f)};
+ if(L.last){L.fi.push(ts-L.last);if(L.fi.length>240)L.fi.shift()}L.last=ts;L.n++;requestAnimationFrame(f)};
 requestAnimationFrame(f);
-L.take=()=>{const d=L.d,pg=L.pg;L.d=[];L.pg=[];const s=L.fi.slice().sort((a,b)=>a-b);
- return {d,pg,fi:s.length?s[s.length>>1]:0,now:performance.timeOrigin+performance.now(),href:location.href}};
+L.take=()=>{const d=L.d,pg=L.pg,nf=L.n-L.tk;L.tk=L.n;L.d=[];L.pg=[];const s=L.fi.slice().sort((a,b)=>a-b);
+ return {d,pg,fi:s.length?s[s.length>>1]:0,n:nf,now:performance.timeOrigin+performance.now(),href:location.href}};
 window.__gglLat=L;""" + KEY_JS + "return 1})()"
 
 def start_url(target):
@@ -939,10 +940,14 @@ class Web360Session:
             if n:
                 self.say(n)
         self.frame_ms = r['fi'] or self.frame_ms
-        self._slow_check(r['fi'])
+        self._slow_check(r['fi'], fresh=r.get('n') != 0)     # u164-q m2: 0 new frames = no reading
 
-    def _slow_check(self, fi, now=None):
-        """Q2: one line when the page keeps drawing below SLOW_DRAW_HZ while the stream sends."""
+    def _slow_check(self, fi, now=None, fresh=True):
+        """Q2: one line when the page keeps drawing below SLOW_DRAW_HZ while the stream sends. `fresh` False: the page
+        drew no frame since the last reading (hidden, minimized): the median is stale, so there is no reading at all
+        (a long silence then counts as a gap)."""
+        if not fresh:
+            return
         hz = 1000.0 / fi if fi and fi > 0 else None
         n = self.slow.feed(time.perf_counter() if now is None else now, hz, self._stream_sending(), self._refresh())
         if n and self.slow.kind == 'refresh':

@@ -133,8 +133,8 @@ HIDE_RESTORE_SWITCH = '--hide-crash-restore-bubble'
 # do not make the user change anything"). On a laptop with two GPUs (Optimus: the screen on Intel, the RTX without a
 # monitor) Chromium draws on the screen's low-power GPU and DeoVR stutters in the goggles. Measured by the laptop
 # tester (Chrome 140): without the switch ANGLE Intel UHD D3D11, with it ANGLE NVIDIA RTX 3070 Laptop D3D11. Chromium's
-# own spelling has underscores (gpu switch kForceHighPerformanceGPU; the flags page entry `force-high-performance-gpu`
-# maps to it). Passed on every launch and every OS: with one GPU it changes nothing. No setting, no adapter LUID.
+# own switch kForceHighPerformanceGPU is spelled with hyphens (`force-high-performance-gpu`, what the flags page of
+# Chrome 158 sets, measured Q1c); the underscore spelling below is what the laptop tester measured on Chrome 140. Passed on every launch and every OS: with one GPU it changes nothing. No setting, no adapter LUID.
 HIGH_GPU_SWITCH = '--force_high_performance_gpu'
 # u164-q Q1d (lead 33): the flags page of Chrome 158 sets the hyphen spelling (measured, Q1c); the laptop tester measured
 # the underscore one on Chrome 140. Both go to our browser: a switch Chromium does not know is ignored.
@@ -162,8 +162,10 @@ def gpu_summary(info):
         active = next((d for d in devices if d.get('deviceString') and str(d['deviceString']).lower() in low), None)
         if active is None:
             active = next((d for d in devices if GPU_VENDORS.get(d.get('vendorId'), '?').lower() in low), None)
-        if active is None and devices:
-            active = devices[0]
+        if active is None and devices and not renderer:
+            active = devices[0]     # no renderer string: the primary device is the best guess
+        if active is None and devices:      # u164-q m4: the renderer names none (SwiftShader...): say it, no GPU name
+            return GPU_LINE % ('unknown (the browser draws on: %s)' % renderer), None
         if active is None:
             return GPU_LINE % ('unknown (no GPU in the browser reply%s)' % (': ' + renderer if renderer else '')), None
         vid = active.get('vendorId')
