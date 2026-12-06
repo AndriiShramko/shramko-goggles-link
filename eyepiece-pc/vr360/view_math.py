@@ -197,6 +197,16 @@ class PoleSafe:
         prev, prev_rot = self._yaw, self._rot
         self._rot = rot
         if prev is None or abs(pitch) < POLE_ZONE:
+            if prev is not None and self._past and abs(wrap180(roll)) >= 90.0 - POLE_HYST:
+                # review u164-flip M1: the head more than 30 deg past the pole leaves the zone on the goggles' flipped
+                # branch (yaw + 180, roll ~180); handing those raw angles back would jump the view by the distance
+                # past the pole minus 90 (the consumer clamped the pose before to the pole). The other branch stays
+                # until the raw pose is upright again (a plain latch is not enough: `face_off_yaw` is degenerate at
+                # raw |pitch| 45 with roll 180).
+                out = wrap180(yaw + 180.0)
+                self._yaw = out
+                p, r = angles_with_yaw(rot, out)
+                return out, p, r
             self._yaw, self._past = yaw, False
             return yaw, pitch, roll
         off = face_off_yaw(pitch, roll)

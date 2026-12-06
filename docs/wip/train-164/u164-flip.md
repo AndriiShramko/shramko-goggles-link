@@ -91,12 +91,20 @@ Live check afterwards (not this lane): the laptop camera on DeoVR 360 while the 
 ## Fix stage after review HOLD (lead 34, review `C:/dev/ggl-wt/review-34/review-u164-flip.md`)
 First merge the reviewer's regression tests: `git merge --no-ff u164-flip-rev` (667b564, `tests/test_u164_flip_rev.py`,
 3 fail on 81294c1, 3 pass on 9780ca8).
-- [ ] M1 (`vr360/view_math.py:199`): past ~30 deg beyond straight down the raw pitch rises above -60 and PoleSafe hands
+- [x] M1 (`vr360/view_math.py:199`): past ~30 deg beyond straight down the raw pitch rises above -60 and PoleSafe hands
   the flipped raw angles back one pose after the consumer clamped to -90 -> 28.6-29.9 deg jump (38.6-39.9 with R at -10,
   58.2 with 50 ms prediction); the same looking up past +120. Fix as the reviewer verified in a scratch copy: outside
   the pole zone stay on the other branch while `_past` is set and |raw roll| >= 70, release only on an upright pose
   (|raw roll| < 70 ... use the reviewer's exact rule from the review file). Required: the rev tests pass; bends to -125
   and -140 give <= 1 deg excess; S1o outputs bit-identical to 81294c1 except where M1 changes them (say where).
+  Done: `view_math.py:200-209` (outside the zone, `_past` and `abs(wrap180(roll)) >= 90 - POLE_HYST`: yaw
+  `wrap180(yaw + 180)`, pitch and roll from `angles_with_yaw`; `_past` drops only on an upright raw pose). Rev + flip +
+  predict tests 16 passed. Scratch harness (real web360 `_send` and vr360 `_take_pose`, bends -125/-140/+125/+140 at
+  6 s and at 300 deg/s peak, nod plane 1 deg off, jitter 0.02), largest view step beyond the head's, new / 81294c1 /
+  9780ca8: no R no prediction 0.35-0.46 / 29.4-29.9 / 0.00; R at -10 (down) 1.90-2.21 / 39.4-39.9 / 4.3-14.6; 50 ms
+  web 2.0-3.5 / 46.7-47.2 / 13.8-14.6; 50 ms vr 3.3-3.7 slow, 14.9-15.0 at 300 deg/s / 35.5-50.3 / the same 3.3-15.0
+  (the vr 14.95 is the old predictor's overshoot, not PoleSafe). S1o replay (R at pose 300; web 0/50, vr 0/50 ms):
+  6324 of 6324 poses bit-identical to 81294c1 in all four (S1o never goes 30 deg past the pole).
 - [ ] m2 the first pose after `PoleSafe.reset()` must not go out raw near the pole (seed the branch from it).
 - [ ] m3 the pitch prediction fades near the pole like the yaw lead (`pole_fade`) — the ±115 roll case (goggles in the
   hand) must not get worse than 9780ca8; if that needs more than a small change, write why in Status and leave it.
