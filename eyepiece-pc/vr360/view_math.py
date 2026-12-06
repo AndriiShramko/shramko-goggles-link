@@ -97,13 +97,18 @@ def source_to_uv(u, v, stereo=STEREO_NONE):
 
 
 class Recenter:
-    """Yaw offset so that the first pose (or the pose at the R key) is "front"."""
+    """Yaw offset so that the first pose (or the pose at the R key) is "front". The R key (`reset`) also makes the
+    head pitch of that moment pitch 0 (u164-pose: goggles worn level showed the floor); the first pose at the
+    start re-zeros yaw only, and until the first R the pitch is measured from level. Roll is never re-zeroed."""
 
     def __init__(self):
         self.offset = None
+        self.pitch0 = 0.0
+        self._take_pitch = False
 
     def reset(self):
         self.offset = None
+        self._take_pitch = True
 
     def set(self, yaw):
         self.offset = yaw
@@ -111,7 +116,10 @@ class Recenter:
     def apply(self, yaw, pitch, roll):
         if self.offset is None:
             self.offset = yaw
-        return wrap180(yaw - self.offset), pitch, roll
+        if self._take_pitch:
+            self._take_pitch = False
+            self.pitch0 = max(-90.0, min(90.0, pitch))
+        return wrap180(yaw - self.offset), max(-90.0, min(90.0, pitch - self.pitch0)), roll
 
 
 def sample_uv(px, py, width, height, fov_deg, pose, mode=MODE_360, stereo=STEREO_NONE):

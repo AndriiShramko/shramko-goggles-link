@@ -74,9 +74,11 @@ Run the program or the launcher with any args, adb, USB. No push, no PR, no stas
   `test_web360_simpose.py` and `test_web360_session.py` (YouTube stand, local fixture: 1 passed). Run here
   (venv313): pose_level + sites + simpose + predict + pump + lat + vr360_math 92 passed, 1 skipped; ruff on the 5 files
   clean. Not run: full G4, G1-G3, G6, G8, laptop S1/S2 (worn numbers before/after: the lead and the laptop chat).
-- Not covered: the local 360 player (`vr360`, `eyepiece_pc.py:1615` recentre, not this lane's files) still re-zeros
-  yaw only.
+- [x] P5 local 360 player: `vr360/view_math.Recenter` (used by `player.recenter`, R key) now also takes the head pitch at
+  R (pitch0, clamped +-90); the first pose at start re-zeros yaw only; roll untouched. Test `test_vr360_math.py::
+  test_recentre_key_rezeros_pitch_start_does_not`. Not run: the player itself (no program runs).
 
 ## Cost notes
 - Lead plan named every file and the data folders; most turns went to finding the goggles-side pose code (natartos clone
   outside the repo) and the G8 probe numbers. A line in `docs/agent-map.md` naming `C:/dev/_upstream/natartos/mods/eyepiece/bridge/headtrack.c` as the pose source would save two turns.
+- P5 was small: reading 887f5d7 and Recenter once was enough; no waste.

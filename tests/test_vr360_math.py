@@ -99,3 +99,12 @@ def test_directions_are_unit_and_fov_edge():
     assert abs(math.sqrt(sum(c * c for c in d)) - 1.0) < 1e-12
     d = vm.pixel_direction(0, H / 2, W, H, FOV, vm.rotation_matrix(0, 0, 0))
     assert abs(vm.direction_to_lonlat(d)[0] + FOV / 2) < 1e-9
+
+
+def test_recentre_key_rezeros_pitch_start_does_not():
+    rc = vm.Recenter()
+    assert rc.apply(10, -4.5, -10) == (0.0, -4.5, -10)     # start: yaw only, pitch from level
+    rc.reset()                                             # R worn: head at -14 is straight ahead
+    assert rc.apply(40, -14, 1.5) == (0.0, 0.0, 1.5)
+    assert abs(rc.apply(40, -4, 1.5)[1] - 10.0) < 1e-9
+    assert rc.apply(40, 80, 0)[1] == 90.0                  # clamped
