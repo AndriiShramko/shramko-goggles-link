@@ -196,17 +196,26 @@ class PoleSafe:
         rot = rotation_matrix(yaw, pitch, roll)
         prev, prev_rot = self._yaw, self._rot
         self._rot = rot
-        if prev is None or abs(pitch) < POLE_ZONE:
-            if prev is not None and self._past and abs(wrap180(roll)) >= 90.0 - POLE_HYST:
+        if prev is None:
+            # review u164-flip m2: the first pose (after `reset`: the web360 pump after every pause) takes its branch
+            # from the face direction, else a head past the pole went out raw and the next pose stepped to the
+            # other branch (the distance past the pole). Upright raw poses away from the pole pass as before. The
+            # threshold is the switch of the pole zone from the raw branch (90 + POLE_HYST): a face direction about 90
+            # off (goggles on their side, S1o pose 0) stays raw, whose view is exact, not clamped to the pole.
+            self._past = ((abs(pitch) >= POLE_ZONE or abs(wrap180(roll)) >= 90.0 - POLE_HYST)
+                          and face_off_yaw(pitch, roll) > 90.0 + POLE_HYST)
+            if not self._past:
+                self._yaw = yaw
+                return yaw, pitch, roll
+            return self._other_branch(rot, yaw)
+        if abs(pitch) < POLE_ZONE:
+            if self._past and abs(wrap180(roll)) >= 90.0 - POLE_HYST:
                 # review u164-flip M1: the head more than 30 deg past the pole leaves the zone on the goggles' flipped
                 # branch (yaw + 180, roll ~180); handing those raw angles back would jump the view by the distance
                 # past the pole minus 90 (the consumer clamped the pose before to the pole). The other branch stays
                 # until the raw pose is upright again (a plain latch is not enough: `face_off_yaw` is degenerate at
                 # raw |pitch| 45 with roll 180).
-                out = wrap180(yaw + 180.0)
-                self._yaw = out
-                p, r = angles_with_yaw(rot, out)
-                return out, p, r
+                return self._other_branch(rot, yaw)
             self._yaw, self._past = yaw, False
             return yaw, pitch, roll
         off = face_off_yaw(pitch, roll)
@@ -223,6 +232,13 @@ class PoleSafe:
         held = math.cos(math.radians(pitch)) * abs(math.sin(math.radians(target - out)))
         if held > math.sin(math.radians(POLE_MAX_ERR)):
             out = wrap180(target)
+        self._yaw = out
+        p, r = angles_with_yaw(rot, out)
+        return out, p, r
+
+    def _other_branch(self, rot, yaw):
+        """The head's exact rotation with yaw + 180 (pitch beyond +-90, roll ~0): the head past the pole."""
+        out = wrap180(yaw + 180.0)
         self._yaw = out
         p, r = angles_with_yaw(rot, out)
         return out, p, r

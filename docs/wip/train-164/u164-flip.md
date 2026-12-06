@@ -105,7 +105,16 @@ First merge the reviewer's regression tests: `git merge --no-ff u164-flip-rev` (
   web 2.0-3.5 / 46.7-47.2 / 13.8-14.6; 50 ms vr 3.3-3.7 slow, 14.9-15.0 at 300 deg/s / 35.5-50.3 / the same 3.3-15.0
   (the vr 14.95 is the old predictor's overshoot, not PoleSafe). S1o replay (R at pose 300; web 0/50, vr 0/50 ms):
   6324 of 6324 poses bit-identical to 81294c1 in all four (S1o never goes 30 deg past the pole).
-- [ ] m2 the first pose after `PoleSafe.reset()` must not go out raw near the pole (seed the branch from it).
+- [x] m2 the first pose after `PoleSafe.reset()` must not go out raw near the pole (seed the branch from it).
+  Done: `view_math.py:199-210`: at `prev is None` the pose takes the other branch when it is in the zone (or tilted,
+  |roll| >= 70, the M1 region) and `face_off_yaw > 90 + POLE_HYST` (the zone's own switch from the raw branch). A
+  first try with `> 90` put S1o pose 0 (goggles on their side, face off 90.45) on the past branch: 102-300 poses
+  differed, the view clamped 21 deg to straight down; with 110 S1o is again 6324/6324 bit-identical (web 0/50, vr
+  0/50). `tests/test_u164_flip_fix.py` (6 passed): reset with the head 3/20/35 deg past straight down, still 0.3 s,
+  then rising to level: view step beyond the head <= 1 deg and the still view spread <= 0.5 (PoleSafe and the real
+  web360 `_send` after the pump's reset); level first poses pass raw. NEG against 1a7dc84 (view_math.py): 5 failed
+  (29.87 > 1 at 35 past; the 3 deg case fails on the spread: the old yaw slewed to the face branch), NEG OK. NEG of M1:
+  rev tests against 81294c1 (view_math.py): 3 failed, NEG OK.
 - [ ] m3 the pitch prediction fades near the pole like the yaw lead (`pole_fade`) — the ±115 roll case (goggles in the
   hand) must not get worse than 9780ca8; if that needs more than a small change, write why in Status and leave it.
 - [ ] tests: lane tests + rev tests + every test of the touched modules, ruff, NEG for M1 and m2.
