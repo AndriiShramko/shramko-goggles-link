@@ -100,11 +100,11 @@ def _pick(cur, modes):
 @pytest.mark.parametrize('cur, modes, want', [
     ((3840, 2160, 30), THIS_PC, (1920, 1080, 60)),          # this PC
     ((3840, 2160, 60), UHD_60, (1920, 1080, 144)),          # 4K 60 Hz: larger than 1440p -> 1080p at its best rate
-    ((2560, 1440, 144), QHD_144, None),                     # 1440p 144 Hz: stays
+    ((2560, 1440, 144), QHD_144, (1920, 1080, 144)),        # 1440p 144 Hz: 1080p at its best rate (u164-smooth S4)
     ((1920, 1080, 60), FHD_60, None),                       # 1080p 60 Hz: stays
     ((2560, 1440, 30), [(1920, 1080, 30), (1920, 1200, 60), (2560, 1440, 60)], (1920, 1200, 60)),  # no 1080p60
     ((3840, 2160, 30), [(1920, 1080, 30), (3840, 2160, 30)], None),   # nothing at 60 Hz: no switch
-], ids=['this-pc', '4k60', '1440p144', '1080p60', 'smallest-at-least-1080p', 'none-offered'])
+], ids=['this-pc', '4k60', '1440p144-to-1080p', '1080p60', 'smallest-at-least-1080p', 'none-offered'])
 def test_choice(cur, modes, want):
     assert _pick(cur, modes + [cur]) == want
 

@@ -37,7 +37,9 @@ CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT = 2, 5, 6
 
 TARGET = (1920, 1080)         # the stream's size
 MIN_HZ = 60
-LARGEST_KEPT = (2560, 1440)   # a larger desktop is switched even at 60 Hz or more
+# Lane u164-smooth S4 (laptop run 2, 06.12): a monitor larger than 1920x1080 or not 16:9 (`match_wanted`, the same
+# test as `--match-display=auto`) is switched too, at its best refresh >= 60 Hz (laptop 2560x1440@165 ->
+# 1920x1080@165): ~45 % less cross-adapter copy and no scaling per captured picture. Before: kept up to 2560x1440.
 STATE_NAME = 'web360-display.json'
 # Console close without a deadman in the process (the sender alone): nothing else is sent, so the restore runs
 # inside this handler, bounded (Windows ends a console program about 5 s after a close event). With deadman (the
@@ -72,7 +74,7 @@ def hz60(hz):
 
 
 def needs_switch(cur):
-    return cur is not None and (hz60(cur.hz) < MIN_HZ or cur.width > LARGEST_KEPT[0] or cur.height > LARGEST_KEPT[1])
+    return cur is not None and (hz60(cur.hz) < MIN_HZ or match_wanted(cur))
 
 
 def choose(cur, modes):
@@ -83,6 +85,10 @@ def choose(cur, modes):
         return None
     ok = [m for m in modes if hz60(m.hz) >= MIN_HZ and m.width >= TARGET[0] and m.height >= TARGET[1]
           and (not cur.bpp or not m.bpp or m.bpp == cur.bpp)]
+    if hz60(cur.hz) >= MIN_HZ:
+        # u164-smooth S4: switched for its size or shape only: a smaller picture, never just another refresh
+        # (a mode list without the current mode) and never a larger desktop on a small panel
+        ok = [m for m in ok if m.width * m.height < cur.width * cur.height]
     exact = [m for m in ok if (m.width, m.height) == TARGET]
     if exact:
         pick = max(exact, key=lambda m: m.hz)
@@ -390,9 +396,12 @@ class DisplayHold:
             elif match:
                 self.say('display: the monitor %s offers no 1920x1080 mode at %d Hz or more; the mode stays at %s.'
                          % (self.name, MIN_HZ, text(cur) if cur else 'an unknown mode'))
-            elif needs_switch(cur):
+            elif needs_switch(cur) and hz60(cur.hz) < MIN_HZ:
                 self.say('web360: the monitor %s runs %s and offers no 1920x1080 or larger mode at %d Hz or more; '
                          'the mode stays.' % (self.name, text(cur), MIN_HZ))
+            elif needs_switch(cur) and (cur.width > TARGET[0] or cur.height > TARGET[1]):
+                self.say('web360: the monitor %s runs %s and offers no 1920x1080 mode at %d Hz or more; the mode '
+                         'stays.' % (self.name, text(cur), MIN_HZ))
             return False
         self.before, self.target = cur, pick
         if match:

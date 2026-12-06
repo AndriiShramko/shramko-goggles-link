@@ -3199,7 +3199,7 @@ def parse_args(argv=None):
                    help='DeoVR: off = use the site\'s own gyroscope setting instead of setting the view directly')
     p.add_argument('--web360-display', choices=('auto', 'keep'), default='auto', dest='web360_display',
                    help='360 site: auto (default) = the streamed monitor runs 1920x1080 at 60 Hz or more during '
-                        'the session when it is slower than 60 Hz or larger than 2560x1440, and your mode comes '
+                        'the session when it is slower than 60 Hz, larger than 1920x1080 or not 16:9, and your mode comes '
                         'back at the end; keep = never change the monitor mode')
     p.add_argument('--web360-predict-ms', type=_web360_predict_ms, default=None, dest='web360_predict_ms',
                    metavar='auto|MS', help='360 site: send the head pose this far ahead of the delay, auto (default) '

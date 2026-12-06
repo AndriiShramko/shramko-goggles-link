@@ -234,3 +234,77 @@ def test_s3_web360_down_bits_then_frames_and_up_mirrors_it():
 def test_s3_desktop_order_unchanged():
     changes, _ = drive(260, lambda t, f: 70.0 if f == 100 and t < 60 else f, kind='desktop')
     assert _steps(changes)[:2] == [(21, 50, 50), (84, 100, 50)]
+
+
+# ---- S4 the screen for 360 -------------------------------------------------------------------------------------------
+
+from test_web360_display import D1, FHD_60, THIS_PC, FakeKernel32, FakeUser32, _wire, state  # noqa: E402,F401
+from web360 import display as d  # noqa: E402
+
+LAPTOP = [(1280, 720, 60), (1920, 1080, 60), (1920, 1080, 165), (2560, 1440, 60), (2560, 1440, 165)]  # d9ee5db
+UW = [(1920, 1080, 60), (1920, 1080, 144), (2560, 1080, 60), (2560, 1080, 144)]
+
+
+@pytest.mark.parametrize('cur, modes, want', [
+    ((2560, 1440, 165), LAPTOP, (1920, 1080, 165)),         # the laptop of run 2: 1080p at its best refresh
+    ((3840, 2160, 30), THIS_PC, (1920, 1080, 60)),          # this PC: as before
+    ((1920, 1080, 60), FHD_60, None),                       # 1080p 60 Hz: stays
+    ((2560, 1080, 144), UW, (1920, 1080, 144)),             # not 16:9: 1080p at its best refresh
+    ((2560, 1440, 165), [(2560, 1440, 60)], None),          # no 1080p mode: stays, never only a lower refresh
+    ((1366, 768, 60), [(1280, 720, 60), (1920, 1080, 60)], None),   # small, not 16:9: never a larger desktop
+], ids=['laptop-1440p165', '4k30', '1080p60', 'ultrawide-144', 'no-1080p', 'small-not-16x9'])
+def test_s4_choice(cur, modes, want):
+    u = FakeUser32(m=(cur, modes + [cur]))
+    b = d.Win32Display(u)
+    m = d.choose(b.current('m'), b.modes('m'))
+    assert (m and m[:3]) == want
+
+
+def _sargs(**k):
+    a = SimpleNamespace(web360='deovr', web360_display='auto', display=ep.DdaOutput(0, name=D1),
+                        display_kernel32=FakeKernel32())
+    a.__dict__.update(k)
+    return a
+
+
+def test_s4_laptop_switches_to_1080p165_and_back_keep_keeps_it(monkeypatch, state):  # noqa: F811
+    u = FakeUser32(**{D1: ((2560, 1440, 165), LAPTOP)})
+    monkeypatch.setattr(ep, 'DISPLAY_USER32', u)
+    lines = []
+    assert ep.web360_display_switch(_sargs(web360_display='keep'), lines.append) is False
+    assert u.calls == [] and lines == []
+    a = _sargs()
+    assert ep.web360_display_switch(a, lines.append) is True
+    assert u.calls == [(D1, (1920, 1080, 165), d.CDS_FULLSCREEN)]
+    assert 'goes from 2560x1440 at 165 Hz to 1920x1080 at 165 Hz' in lines[0]
+    ep.web360_stop(a)
+    assert u.mon[D1]['cur'] == (2560, 1440, 165) and a.web360_display_hold.restores == 1
+
+
+def test_s4_no_1080p_mode_one_true_line(monkeypatch, state):  # noqa: F811
+    u = FakeUser32(**{D1: ((2560, 1440, 165), [(2560, 1440, 60)])})
+    monkeypatch.setattr(ep, 'DISPLAY_USER32', u)
+    lines = []
+    assert ep.web360_display_switch(_sargs(), lines.append) is False
+    assert u.calls == [] and lines == ['web360: the monitor %s runs 2560x1440 at 165 Hz and offers no 1920x1080 mode '
+                                       'at 60 Hz or more; the mode stays.' % D1]
+    u = FakeUser32(**{D1: ((1366, 768, 60), [(1280, 720, 60), (1920, 1080, 60)])})
+    monkeypatch.setattr(ep, 'DISPLAY_USER32', u)
+    assert ep.web360_display_switch(_sargs(), lines.append) is False
+    assert u.calls == [] and len(lines) == 1               # a small panel: silent, as before
+
+
+def test_s4_browser_window_follows_the_switched_mode(monkeypatch, state):  # noqa: F811
+    import web360.browser
+    from web360.session import monitor_args
+    monkeypatch.setattr(web360.browser, 'find_browser', lambda: 'C:/fake/chrome.exe')
+    u = FakeUser32(**{D1: ((2560, 1440, 165), LAPTOP)})
+    seen = _wire(monkeypatch, u, ep.StreamError('x'))
+    args = ep.parse_args(['--web360', '--quiet'])
+    args.display_kernel32 = FakeKernel32()
+    with pytest.raises(ep.StreamError):
+        ep.run(args, log=lambda line: None)
+    # probes and the browser's rectangle read the monitor list again after the switch
+    assert seen['probe_mode'] == (1920, 1080, 165) and args.web360_monitor == (1920, 1080, 165)
+    assert monitor_args((0, 0) + args.web360_monitor[:2])[1] == '--window-size=1920,1080'
+    assert u.mon[D1]['cur'] == (2560, 1440, 165) and args.web360_display_hold.restores == 1
