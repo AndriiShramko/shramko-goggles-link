@@ -427,8 +427,9 @@ class FrameDiagnosticSession(unittest.TestCase):
                     self.assertEqual(len(frames), 1)
                     self.assertIn('state=attempt', frames[0])
                     self.assertIn('kind=' + kind, frames[0])
-                else:
-                    log.assert_not_called()
+                else:   # u164-vbv V3: the encoder buffer line is the one stats line without frame logging
+                    self.assertEqual([c.args[0] for c in log.call_args_list
+                                      if not c.args[0].startswith('encoder buffer ')], [])
 
     def test_linux_pan_region_and_x264_thread_arguments_survive_merge(self):
         with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):

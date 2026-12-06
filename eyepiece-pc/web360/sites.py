@@ -61,18 +61,25 @@ def wrap180(a):
 
 
 class PoseMap:
-    """Head pose -> site angles, with yaw recentre (R key, and at start)."""
+    """Head pose -> site angles. Yaw zero: the head at the start and at R; pitch zero: level until the first R, then
+    the head pitch at R (u164-pose, lead 32: goggles worn level showed the floor; R makes the current head straight
+    ahead). Roll is never re-zeroed: a tilted horizon is worse than an offset."""
 
     def __init__(self, signs=HEAD_TO_SITE):
         self.signs = signs
         self.yaw0 = 0.0
+        self.pitch0 = 0.0
 
-    def recentre(self, head_yaw):
+    def recentre(self, head_yaw, head_pitch=None):
+        """Yaw zero = `head_yaw`; with `head_pitch` (the R and Shift+R keys) the pitch zero too. The session start
+        passes no pitch: the goggles may still lie on the desk then, so the pitch zero stays (level, or the last R)."""
         self.yaw0 = head_yaw
+        if head_pitch is not None and math.isfinite(head_pitch):
+            self.pitch0 = max(-90.0, min(90.0, head_pitch))
 
     def site(self, yaw, pitch, roll):
         sy, sp, sr = self.signs
-        return sy * wrap180(yaw - self.yaw0), sp * max(-90.0, min(90.0, pitch)), sr * roll
+        return sy * wrap180(yaw - self.yaw0), sp * max(-90.0, min(90.0, pitch - self.pitch0)), sr * roll
 
 
 # ---- page side ----

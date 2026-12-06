@@ -53,7 +53,21 @@ SESSION = {'selinux_addr': None, 'selinux_wrote': False, 'blocked': False, 'rece
            'wd_cgroup': None,   # 'outside'/'inside'/'unknown': the watchdog's cpuacct group, last read (D7)
            'wd_cgroup_warned': False}   # an 'inside' was seen and warned in this process: no wait, no warning again
 EP_PORT = 42420
-MODS = ['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
+
+
+def bridge_listening(tcp, port=EP_PORT):
+    """True when the text of /proc/net/tcp has the bridge's socket 127.0.0.1:<port> in state LISTEN (st 0A).
+    u164-fix F3 (#154): the address alone is not enough; a closed connection of an earlier session (TIME_WAIT,
+    CLOSE_WAIT) or a client (ESTABLISHED) keeps it in the table while no bridge listens."""
+    want = '0100007F:%04X' % port
+    for line in (tcp or '').splitlines():
+        f = line.split()
+        if len(f) > 3 and f[1].upper() == want and f[3].upper() == '0A':
+            return True
+    return False
+
+
+MODS =['hook_overlay.so', 'hook_menu.so', 'mod_zuim_eyepiece.so']
 BRIDGE_REMOTE = '/vendor/natartos/apps/eyepiece/eyepiece_bridge'
 
 
@@ -85,19 +99,53 @@ def _could_be_goggles3(dev):
 HOMEBREW_ADB = ('/opt/homebrew/bin/adb',      # Apple silicon
                 '/usr/local/bin/adb')         # Intel
 
+NO_ADB_TEXT ='adb not found; set SHRAMKO_ADB or install platform-tools'
+# The Windows installer puts adb.exe next to the program (packaging/ShramkoGogglesLink-Setup.spec); other systems
+# take adb from their own platform-tools, so a frozen build there names no bundled adb in its message.
+BUNDLES_ADB = os.name == 'nt'
+BUNDLED_ADB_TEXT = ('The adb.exe that came with the program could not run (%s): %s. Restore it from your antivirus '
+                    'quarantine or reinstall Shramko Goggles Link; the program folder may need an antivirus exception.')
 
-def find_adb(explicit=None):
-    mac = HOMEBREW_ADB if sys.platform == 'darwin' else ()
-    for c in [explicit, os.environ.get('SHRAMKO_ADB'), bundled_exe('adb.exe'),
-              r'C:\dev\_tools\platform-tools\adb.exe', *mac, 'adb']:
+
+def _adb_fails(c):
+    """Why candidate `c` cannot be used (missing file, OS error text, exit code); None: `adb version` exited 0."""
+    try:
+        subprocess.run([c, 'version'], capture_output=True, check=True, env=ADB_ENV, creationflags=NO_WINDOW)
+        return None
+    except FileNotFoundError:
+        # a Windows path is a path on every OS: posixpath.dirname of 'C:\\x\\adb.exe' is '' on Linux and macOS
+        return 'file is missing' if (os.path.dirname(c) or '\\' in c) else 'not on PATH'
+    except subprocess.CalledProcessError as e:
+        rc = e.returncode
+        err = (e.stderr or b'')
+        err = (err.decode('utf-8', 'replace') if isinstance(err, bytes) else str(err)).strip().splitlines()
+        return 'exited with code %s%s' % ('0x%08X' % (rc & 0xFFFFFFFF) if rc < 0 or rc > 255 else rc,
+                                          (': ' + err[0][:160]) if err else '')
+    except OSError as e:
+        return 'did not start: %s' % str(e)[:200]
+
+
+def find_adb(explicit=None, log=print):
+    """The first adb that answers `adb version`, in the order --adb, SHRAMKO_ADB, the bundled one (frozen build),
+    the dev tree's platform-tools, Homebrew (macOS only), PATH. None answers: the reason per candidate goes to `log`
+    (the run log through the launcher's Tee) and SystemExit ends with one line; when the bundled adb.exe was
+    expected, that line names its path, why it failed and what to do."""
+    bundled = bundled_exe('adb.exe')
+    tried = []
+    mac = [('Homebrew', c) for c in HOMEBREW_ADB] if sys.platform == 'darwin' else []
+    for label, c in [('--adb', explicit), ('SHRAMKO_ADB', os.environ.get('SHRAMKO_ADB')), ('bundled', bundled),
+                     ('platform-tools', r'C:\dev\_tools\platform-tools\adb.exe'), *mac, ('PATH', 'adb')]:
         if not c:
             continue
-        try:
-            subprocess.run([c, 'version'], capture_output=True, check=True, env=ADB_ENV, creationflags=NO_WINDOW)
+        why = _adb_fails(c)
+        if why is None:
             return c
-        except (OSError, subprocess.CalledProcessError):
-            continue
-    raise SystemExit('adb not found; set SHRAMKO_ADB or install platform-tools')
+        tried.append((label, c, why))
+    log('adb lookup: no candidate answered "adb version":\n' + '\n'.join('  %s %s: %s' % t for t in tried))
+    why = next((w for label, _c, w in tried if label == 'bundled'), None)
+    if BUNDLES_ADB and why is not None:
+        raise SystemExit(BUNDLED_ADB_TEXT % (why, bundled))
+    raise SystemExit(NO_ADB_TEXT)
 
 
 def _local_name(local):
@@ -1014,7 +1062,7 @@ def deploy(adb, log=print, warn=None, buttons=False):
                   % (BRIDGE_REMOTE, ' -b' if buttons else '', metrics))
         # -b only with --goggles-buttons: the bridge holds the goggles buttons and ends on Back (lane p131-b2)
         time.sleep(3)
-        listening = '0100007F:A5B4' in adb.shell('cat /proc/net/tcp')
+        listening = bridge_listening(adb.shell('cat /proc/net/tcp'))
         if not listening:
             raise SystemExit('bridge not listening on %d; see adb shell cat /data/local/tmp/eyepiece.log' % EP_PORT)
         adb.forward(EP_PORT)

@@ -100,6 +100,7 @@
                 // needs DJI Goggles 3); a Goggles 3 went to the head-tracking session (no line)
                 if (r && r.ok === false) say(msg, (r.error && r.error.text) || ggl.t('sim.could_not_open_the_browser'), true);
                 else if (r && r.note) say(msg, r.note, false, IC.info);
+                else if (r && r.ok && r.hint) say(msg, r.hint, false, IC.info);   // u164 F4: own browser, first time
               },
               e => say(msg, ggl.t('sim.could_not_open_the_browser_error', {error: e && e.message || e}), true));
     }
@@ -119,10 +120,13 @@
               err => say('sim-startmsg', ggl.t('sim.could_not_start_error', {error: err && err.message || err}), true));
     });
     // the "before Start" line of the connected goggles (Integra: Virtual Flight), from Home's device status
+    let bridgeBefore = '';
     ggl.on('state', ev => {
       const p = (ev && ev.status) || {};
       g3ready = !!(ev && ev.state === 'ready' && p.device && !p.path);
-      const hint = ev && ev.state === 'ready' && p.path === 'bridge' && p.risk === false ? (p.before || '') : '';
+      // u164 I4: after a Stop (state 'ended', no device in that status) the same Integra guidance stays for the 2nd Start
+      if (ev && ev.state === 'ready') bridgeBefore = p.path === 'bridge' && p.risk === false ? (p.before || '') : '';
+      const hint = ev && (ev.state === 'ready' || ev.state === 'ended') ? bridgeBefore : '';
       $('sim-hint-text').textContent = hint; $('sim-hint').hidden = !hint;
     }, true);
     $('sim-fly').addEventListener('click', e => open(e.currentTarget, 'fly', 'sim-msg',
