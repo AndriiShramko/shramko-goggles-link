@@ -37,8 +37,8 @@ def test_cap_step_shrinks_the_keyframe_bound(mbit):
 def _ffmpeg():
     try:
         return eyepiece_pc.find_ffmpeg()
-    except Exception:  # noqa: BLE001
-        pytest.skip('ffmpeg not found')
+    except (Exception, SystemExit):  # noqa: BLE001 - find_ffmpeg() ends with SystemExit when there is none
+        pytest.skip('ffmpeg not found (no SHRAMKO_FFMPEG, not on PATH)')
 
 
 def _largest_aus(data):
