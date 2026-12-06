@@ -1,6 +1,6 @@
 # Status
 
-Updated with version 1.6.2 (once released). Version 1.6.1 was checked live on our Goggles 3 only. Version 1.6.0 (live check of the built installer 2026-12-05, see below) is the last one whose installer had the full live series on Goggles 3; a 1.6.1 candidate passed the checks of the program window on the same Goggles 3. Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated with version 1.6.3 (once released). Version 1.6.2 added a receiver fix, an optional 1920x1080 switch and Turkish; its installer was run live on our Goggles 3 on 2026-12-05. Version 1.6.1 was checked live on our Goggles 3 only. Version 1.6.0 (live check of the built installer 2026-12-05, see below) is the last one whose installer had the full live series on Goggles 3; a 1.6.1 candidate passed the checks of the program window on the same Goggles 3. Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
@@ -10,6 +10,14 @@ Updated with version 1.6.2 (once released). Version 1.6.1 was checked live on ou
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
 **DJI Goggles Integra:** supported since 1.6.1. The built installer showed a picture at 54-77 fps on our own Integra (1.6.0, 2026-12-04/05); no head tracking; open More > DJI Virtual Flight on the goggles first. **Goggles 2:** experimental (the window starts it only from the Goggles screen after a risk box; we have not checked it ourselves). **N3:** not supported, nothing is opened on it; Mac, Linux, N3 and Goggles 2 are being built by the community and become official after a check.
+
+## What 1.6.3 changes
+
+Full list: [release notes](releases/1.6.3.md). **New, Goggles 3: head look in the simulator.** While a Goggles 3 picture runs, the Simulator tab opens ShramkoGSFPV in the program's head-tracking browser window (the one the 360 tab uses) and sends the goggles' head pose to the page, so the simulator turns the FPV view with your head. In the simulator: Settings -> Camera -> "Goggles gyro (look around with your head)", on by default. Keys on the simulator page: R = back to the start and centre the view, Shift+R = centre only; every other key is the simulator's own. Without a running Goggles 3 picture (or without Chrome or Edge) the tab opens the simulator in your default browser as before, with one line saying head look needs a running Goggles 3 picture. Integra and Goggles 2 have no head pose over USB in their mode, so no head look there. Live, on our Goggles 3 (2026-12-06, live simulator): the pose reached the page about 100 times a second, R, Shift+R, P, B and F did what is written above, a scene change kept the view centre, the gyro switch worked, DeoVR head tracking in the same window was unchanged, the goggles were in their own state after every stop. <!-- G8: worn head turns -->
+
+**Fixed (Goggles 2 / Integra path):** on a PC without an NVIDIA or AMD video card (for example only Intel Arc) the program says so in one line naming the cards it found, instead of "Capture ended" with no picture. That path still needs NVIDIA or AMD; Goggles 3 also works with Intel.
+
+**Not verified for 1.6.3:** the view following real head turns while the goggles are worn, other firmware than 01.00.1400, Goggles 2, AMD and Intel graphics, the new message on a real Intel-only PC, Integra changes of 1.6.1 on a real Integra (Discussion #113). **Coming next (no date):** a picture-quality fix for hybrid laptops (Intel + NVIDIA) after a measurement on such a laptop; TN000's native sender (#160) after its live run.
 
 ## What 1.6.2 changes
 
