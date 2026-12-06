@@ -63,7 +63,18 @@ Python: `C:/dev/ggl-wt/venv313/Scripts/python.exe`. Never run the program/launch
   compared with `_with_vbv`: bufsize = the new default), `test_native_sender.py` (without frame logging the one
   stats line is the buffer line), `test_u164q_keyframe_vbv.py::test_tester_line` (size moved to the buffer line).
   `test_defaults_unchanged` there passes `vbv_frames=2` explicitly: kept (chosen pictures).
-- [ ] V5 encoder self-test
+- [x] V5 the repo's sender self-test (`eyepiece-pc/selftest.py` FakeReceiver on 127.0.0.1, no USB/adb/goggles),
+  driven by a scratch copy of its `main()` that prints the largest IDR and the buffer line, sender module new vs
+  7a8552b; main PC (RTX 4090), autotune plan 30 Mbit, 300 pictures, all selftest checks PASS in every run.
+  Largest IDR bytes old -> new: nvenc test source 30255 -> 62392 (100 fps); x264 test source 67384 -> 129913
+  (50 fps); nvenc desktop source 45448 -> 578239 (all under the 937500-byte buffer and the 1 MiB rule). Stream
+  bytes, test source: nvenc 7006615 -> 11281644 (3 s; 30 Mbit = 11.25 MB), x264 15156492 -> 22832864 (6 s): the old
+  2-picture buffer under-filled the bitrate. QSV/AMF: unit tests only (no Intel/AMD encoder on this PC).
+  Not done here: the review + goggles-safety adversary below (the lead's agent).
 
 ## Review + goggles-safety adversary (one agent, after V5): verdict first line SHIP/HOLD
 ## Cost notes
+- u164-vbv worker (06.12): most turns went to tracing who else pins the old buffer (GUI shows plan pictures, 1.4.0
+  byte-for-byte test, native-sender "no stats line" test) and a 3.3 min run of every vbv-touching test file; a
+  list of "tests that pin encoder command bytes" in docs/agent-map.md, and running only failing files first, would
+  have saved ~4 turns. The old-module self-test needed orchestrator/ on sys.path (one wasted run).
