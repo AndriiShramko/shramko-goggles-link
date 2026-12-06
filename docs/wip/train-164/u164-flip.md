@@ -87,6 +87,9 @@ Live check afterwards (not this lane): the laptop camera on DeoVR 360 while the 
   touched-module suite (one `timeout 600` run was cut at ~50 % with no summary; rerun per file). Cheaper: a plan that
   names the consumers' per-angle steps (pitch zero, prediction, clamps) up front, and running the web360 suite per
   file with a cap from the start.
+- Fix worker 06.12: most turns went to the scratch harness (bends, roll case, S1o replay through `_send`/`_take_pose`
+  against exported 81294c1/9780ca8 trees) and the m3 trial; the m2 seed threshold needed one extra round (> 90 broke
+  S1o pose 0). Cheaper: the reviewer's replay harness committed in the repo (tools/ or tests/helpers), any ref.
 
 ## Fix stage after review HOLD (lead 34, review `C:/dev/ggl-wt/review-34/review-u164-flip.md`)
 First merge the reviewer's regression tests: `git merge --no-ff u164-flip-rev` (667b564, `tests/test_u164_flip_rev.py`,
@@ -130,6 +133,8 @@ First merge the reviewer's regression tests: `git merge --no-ff u164-flip-rev` (
   Only `vr360/view_math.py` changed (plus the new test file). Lane + rev + predict: 22 passed. Every test file that
   imports view_math/PoleSafe, web360 session/predict/sites or vr360 player/pose_predict (34 files, without
   test_vr360_gl.py and the two browser files), each alone with a 150 s cap: 337 passed, 7 skipped, 0 failed, none hit
-  the cap. Ruff on view_math.py and test_u164_flip_fix.py: clean. NEG for M1 and m2: see above, both NEG OK.
+  the cap. Browser files, 590 s cap each: test_web360_fixd8_restore_bubble.py 7 passed (160 s),
+  test_web360_selftest.py 9 passed (274 s). test_vr360_gl.py not run (OpenGL). Ruff on view_math.py and
+  test_u164_flip_fix.py: clean. NEG for M1 and m2: see above, both NEG OK.
   Per-pose cost (timeit, scratch): `feed` level pose 15.5-17.6 us vs 19.0 at 81294c1, near the pole 66-77 vs 82 (noise;
   no new work in the normal range). Finding 4 (matrix for every pose) not in this spec, left.
