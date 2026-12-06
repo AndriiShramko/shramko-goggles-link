@@ -95,7 +95,8 @@ def test_item1_every_chip_line_and_the_difference_on_a_click(shell):
     assert out['rows'] == [
         'Auto = Lowest latency on this PC (one graphics card draws the screen and runs games): 100 fps, 30 Mbit/s, '
         'picture buffer: 250 ms, encoder NVENC p1 ull.',
-        'Sharpest: 100 fps, 50 Mbit/s, picture buffer: 250 ms, encoder NVENC p4 ull',     # review 29 M1: the sender's words
+        # review 29 M1: the sender's words; u164-hz F2: 50 Mbit/s gets 151 ms under the 1 MiB rule, not 250
+        "Sharpest: 100 fps, 50 Mbit/s, picture buffer: 151 ms (cut to the goggles' 1 MiB limit), encoder NVENC p4 ull",
         'Smooth: 100 fps, 30 Mbit/s, picture buffer: 250 ms, encoder NVENC p1 ull',
         'Lowest latency: 100 fps, 30 Mbit/s, picture buffer: 250 ms, encoder NVENC p1 ull'], out['rows']
     assert out['on_row'].startswith('Sharpest:'), out
