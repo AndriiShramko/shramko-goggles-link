@@ -174,11 +174,8 @@ def grab_command(ffmpeg, source, capture, display, fps):
     elif capture == 'x11grab':
         cmd += ['-f', 'x11grab', '-draw_mouse', '1', '-framerate', str(fps), '-i', os.environ.get('DISPLAY', ':0'),
                 '-vf', tex]
-    elif capture == 'gdigrab':
-        cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', tex]
-    else:
-        cmd += ['-f', 'lavfi', '-i', 'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1' % (display, fps),
-                '-vf', 'hwdownload,format=bgra,' + tex]
+    else:       # Windows (ddagrab's device per adapter) is not wired yet: parse_args refuses --world there
+        raise ValueError('--world cannot grab with %s' % capture)
     return cmd + ['-fps_mode', 'vfr', '-an', '-pix_fmt', 'yuv420p', '-f', 'yuv4mpegpipe', 'pipe:1']
 
 
@@ -203,6 +200,8 @@ class WorldSource:
         self.quit_requested = threading.Event()   # contract 15; --world has no quit key of its own
         self.error = None
         self.info = None
+        self._err_tail = b''                  # the grab's last stderr bytes, drained while it runs
+        self._drainer = None
         self._times, self._n = {}, 0
 
     def input_args(self):
@@ -226,6 +225,8 @@ class WorldSource:
     def start(self, stdin, keys=False, pos_s=0.0):
         self.grab = subprocess.Popen(self.grab_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      creationflags=self.creationflags)
+        self._drainer = threading.Thread(target=self._drain, daemon=True)
+        self._drainer.start()
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._render, args=(stdin,), daemon=True).start()
 
@@ -234,8 +235,14 @@ class WorldSource:
         if self.grab is not None:
             try:
                 self.grab.kill()
-            except OSError:
+                self.grab.wait(timeout=2)
+            except (OSError, subprocess.TimeoutExpired):
                 pass
+
+    def _drain(self):
+        """Read the grab's stderr while it runs (a full pipe would block it), keeping the tail for `error`."""
+        for line in iter(self.grab.stderr.readline, b''):
+            self._err_tail = (self._err_tail + line)[-300:]
 
     def _read(self):
         f = self.grab.stdout
@@ -253,7 +260,9 @@ class WorldSource:
             pass
         finally:
             if not self.stop_ev.is_set():
-                err = (self.grab.stderr.read() or b'').decode('utf-8', 'replace').strip()
+                if self._drainer is not None:
+                    self._drainer.join(timeout=1)   # the grab's exit ends its stderr: the drain has the last lines
+                err = self._err_tail.decode('utf-8', 'replace').strip()
                 self.error = 'the screen grab stopped%s' % (': ' + err[-300:] if err else '')
             self.stop_ev.set()
 

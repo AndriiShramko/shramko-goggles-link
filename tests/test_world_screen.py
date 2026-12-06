@@ -94,15 +94,13 @@ def test_keys():
     assert not ws_mod.adjust(s, 'x')
 
 
-def test_world_option_is_off_by_default():
+def test_world_option_builds_the_screen():
+    """Off by default, the refusals and the macOS defaults: tests/test_world_args.py (no numpy needed)."""
     import eyepiece_pc
-    assert eyepiece_pc.parse_args([]).world_screen is None
+    if not (eyepiece_pc.IS_MAC or eyepiece_pc.IS_LINUX):
+        pytest.skip('--world is refused on Windows')
     a = eyepiece_pc.parse_args(['--world', '--world-size', '70', '--world-curve', '0'])
     assert a.world_screen.size == 70 and a.world_screen.curve == 0 and a.world_screen.mode == 'world'
-    if eyepiece_pc.IS_MAC:     # VideoToolbox's frame delay would lag the head: x264 at 100 unless chosen
-        assert (a.encoder, a.fps, a.x264_threads, a.mbit, a.framing) == ('libx264', 100, 6, 80, 'flv')
-        b = eyepiece_pc.parse_args(['--world', '--encoder', 'h264_videotoolbox', '--fps', '50'])
-        assert (b.encoder, b.fps, b.x264_threads, b.mbit) == ('h264_videotoolbox', 50, 1, 40)
 
 
 def test_render_rate_stays_at_fps_even_with_a_fresh_pose_every_check():
@@ -141,6 +139,7 @@ def test_source_keeps_capture_times_and_reports_a_stopped_grab():
     assert src.capture_time(0) <= src.capture_time(1) <= time.perf_counter() * 1e6
     src.stop_ev.clear()
     src.grab = SimpleNamespace(stdout=io.BytesIO(b''), stderr=io.BytesIO(b'gone'))
+    src._drain()
     src._read()
     assert src.error == 'the screen grab stopped: gone' and not src.alive
     assert src.status_line() == 'world: 52 deg, curve 0.10'

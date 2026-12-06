@@ -1992,6 +1992,7 @@ def player360_keys():
 
 
 PLAYER360_STOPPED = '360 player stopped'   # session err when the player died; _stream_one counts them
+WORLD_STOPPED = 'fixed-in-space screen stopped'   # the same for --world's frame source
 PLAYER360_MAX_DEATHS = 3                   # review t5a-s5 m6: player deaths in a row before the run ends
 PLAYER360_GOOD_RUN_S = 30.0                # review t5a-s6 m2: a stop after this long with pictures starts the count again
 
@@ -2235,7 +2236,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                     result['reason'] = 'player quit'
                     break
                 if player.error is not None or not player.alive:
-                    result['err'] = '%s: %s' % (PLAYER360_STOPPED, player.error or 'no reason given')
+                    result['err'] = '%s: %s' % (WORLD_STOPPED if world else PLAYER360_STOPPED, player.error or 'no reason given')
                     break
             if item is FreshQueue.END:
                 if stats.get('reader_err'):
@@ -3009,7 +3010,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                 continue
             if r['reason'] == 'lost':
                 raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'))
-            died = r['reason'] == 'ended' and (r.get('err') or '').startswith(PLAYER360_STOPPED)
+            died = r['reason'] == 'ended' and (r.get('err') or '').startswith((PLAYER360_STOPPED, WORLD_STOPPED))
             # review t5a-s5 m9: in a 360 run an encoder stall (the player hung or the encoder hung: only "no
             # picture from the encoder" is measured) counts like a death
             hung = bool(getattr(args, 'play360', None)) and r['reason'] == 'restart' and r.get('err') == 'encoder stalled'
@@ -3180,8 +3181,15 @@ def parse_args(argv=None):
         p.error('--capture sck requires --encoder h264_videotoolbox')
     args.world_screen = None
     if args.world:
-        if args.pan or args.play360 or args.web360 or args.capture == 'sck':
-            p.error('--world cannot be used with --pan, --play360, --web360 or --capture sck')
+        if not (IS_MAC or IS_LINUX):
+            p.error('--world is not available on Windows yet (macOS and Linux)')
+        for flag, used in (('--pan', args.pan), ('--play360', args.play360), ('--web360', args.web360),
+                           ('--capture sck', args.capture == 'sck'), ('--zoom', args.zoom != 1.0),
+                           ('--region', args.region)):
+            if used:
+                p.error('--world cannot be used with %s' % flag)
+        if args.match_display is not True:      # =auto: --world grabs the monitor at its own size
+            args.match_display = False
         try:
             import world_screen
         except ImportError:
@@ -3195,10 +3203,12 @@ def parse_args(argv=None):
             # lost thin low-contrast lines (they stuck to the view). Superfast in 6 slices at 80 Mbit:
             # +5 dB, half the line error, 134 fps encode (several slices decode fine on the goggles).
             # FLV: each picture leaves when encoded instead of at the next AUD (pose -> AU p50 36 -> 21 ms).
+            # only what was not given: an explicit value always wins, even one equal to the plain default
+            given = {a.split('=')[0] for a in (sys.argv[1:] if argv is None else argv)}
             args.encoder, args.fps = 'libx264', args.fps or 100
-            args.x264_threads = 6 if args.x264_threads == 1 else args.x264_threads
-            args.mbit = 80 if args.mbit == 40 else args.mbit
-            args.framing = 'flv' if args.framing == DEFAULT_FRAMING else args.framing
+            args.x264_threads = args.x264_threads if '--x264-threads' in given else 6
+            args.mbit = args.mbit if '--mbit' in given else 80
+            args.framing = args.framing if '--framing' in given else 'flv'
     if args.play360 is not None and not args.play360.strip():
         p.error('--play360 needs a video file')
     # web360: a wrong start, --play360 with it, or no Chrome/Edge: one line before any step toward the goggles
