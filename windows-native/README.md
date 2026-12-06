@@ -5,7 +5,8 @@
 ```
 DXGI Desktop Duplication (event driven, newest desktop wins, LastPresentTime = capture time)
   -> cursor drawn on a copy; in pan mode a crop window with margin (and optional shear)
-  -> D3D11 video processor: scale + letterbox, BGRA -> NV12, BT.709 limited range
+  -> D3D11 video processor: scale + letterbox (only when the sizes differ)
+  -> a shader writes NV12: BT.709 limited range, each colour sample taken from where the display draws it
   -> NVENC on the same D3D11 device (no copy to the CPU; only in a build with -Headers),
      else a Media Foundation hardware H.264 encoder
   -> stdout: one record per access unit
@@ -49,6 +50,8 @@ Before the session starts, the sender probes the helper on the chosen display: 1
 
 The helper exits when its stdin closes, so it never outlives the sender.
 
+The sender passes `--chroma-shift 2.25,0.5` to the helper: Goggles 3 draw the colour 2.25 px and 0.5 px away from the brightness (see [Colours](#colours)). `%SHRAMKO_NATIVE_CHROMA_SHIFT%` is a tester's switch: `off` for none, or other numbers as `X,Y`.
+
 ### The picture rate, the log and automatic tuning
 
 The helper makes a picture when the desktop changes, at most `--fps` a second. On a still desktop it repeats the last picture every 100 ms. So the send rate of a native session follows the screen: about 10 a second on a still desktop, and the screen's rate of change (under the cap) otherwise. The ffmpeg pipelines grab on a fixed clock, so their rate does not depend on the screen. The two rates do not measure the same thing.
@@ -82,6 +85,7 @@ python macos-native\validate.py out.sglf 400 --sglf --ffmpeg <path\ffmpeg.exe>
 | `--ref-every N` | One reference picture in N, 1–16. The others are non-reference pictures that the goggles may drop without breaking the stream. NVENC only; see the note on POC type 2 below. |
 | `--repeat-ms MS` / `--no-repeat` | Re-send the last picture after MS without a change (default 100). |
 | `--encoder auto\|nvenc\|mf` | `auto` tries NVENC first (in a build with `-Headers`), then a Media Foundation hardware encoder on the same adapter. |
+| `--chroma-shift X,Y` | For a display that draws the colour X px left and Y px up of the brightness: each colour sample is taken from where it will be drawn. Each number within -8 to 8, fractions allowed. Default `0,0`: the 4:2:0 position of H.264. See [Colours](#colours). |
 | `--frames N` / `--seconds S` | Stop after N pictures or S seconds. |
 | `--probe` | Encode 10 pictures, write nothing to stdout, exit 0 when it worked. |
 | `--control` | Commands on stdin (below). |
@@ -127,6 +131,45 @@ STAT t=3002892 out=48 screen=37 repeats=11 skipped=0 busy=110888
 | `busy` | Time spent making pictures. With `busy / t` near 1, the helper cannot make more pictures than it does. A still desktop keeps it low, whatever `out` is. |
 
 The sender asks for a line every second. The difference between two lines is one window (`native_sender.HelperLines`); the lines do not go to the session log.
+
+## Colours
+
+The helper converts the BGRA picture to NV12 itself, in a shader:
+- **Matrix and range:** BT.709, limited range, and the stream's VUI says so (1 / 1 / 1). Goggles 3 convert with BT.709 whatever the stream's tag says (sessions 1 to 6 below).
+- **Position of the colour samples:** H.264 puts colour sample (cx, cy) at x = 2cx + 0.5 and y = 2cy + 1 of the picture (on the left pixel, between the two rows; pixel n covers n to n+1). With `--chroma-shift X,Y` the sample is taken X px to the left and Y px above that point, with a 2 x 2 px footprint. A display that draws the colour X px left and Y px up then shows it in place.
+- **The video processor** only scales and letterboxes (BGRA to BGRA). When the screen has the stream's size it is not used.
+
+**On the PC** (the stream decoded to its planes; a green bar with the luma of its grey background, so it is in the colour planes only; its true centre is x = 506.00, y = 806.00):
+
+| Conversion | Centre of the bar in the Cb plane, x / y | Ramps of pure green, red and grey 185 to 255 |
+|---|---|---|
+| before: the video processor | 505.50 / 806.00 (half a pixel left: its colour sample is the mean of 2 x 2 px) | BT.709, exact to 1 of 255 |
+| the shader, `0,0` | 505.99 / 806.00 | BT.709, exact to 1 of 255 |
+| the shader, `3,0.5` | 509.01 / 806.49 | |
+| the shader, `2.5,0.5`, Media Foundation encoder | 508.50 / 806.49 | |
+
+Also tried on the PC: a 1600x1080 and a 1280x720 stream from the 1920x1080 screen (scaled, letterbox bars black), and the normal desktop with the mouse pointer moving (the pointer is drawn into the picture before the conversion).
+
+**On real Goggles 3** (firmware 01.00.1400, stock receiver of 1.6.3, RTX 5060 Ti, screen 1920x1080 at 60 Hz). The owner looked into the goggles; there was no camera. Each test picture gives a one-glance answer and was first decoded on the PC to know what each answer means.
+
+| Session | Stream | Test picture | Seen in the goggles |
+|---|---|---|---|
+| 1 | BT.709 pictures, tag BT.709 | green field (0,225,0) with a digit (0,255,0): a BT.601 display clips both to 255 | digit readable |
+| 2 | BT.709 pictures, tag forced to BT.601 (test build) | the same | digit readable: the tag is not read |
+| 3 | BT.601 pictures, tag BT.601 | the same | digit readable (as expected for either matrix) |
+| 4 | BT.709 pictures | field (0,236,0), digit (0,255,0) | digit readable |
+| 5 | BT.709 pictures written full range into the limited-range stream (test build) | the same: both overflow 255 | digit gone: the display clips, so 1, 2 and 4 exclude BT.601 |
+| 6 | 1.6.3 unchanged, `ddagrab` + `h264_nvenc` (BT.601 pictures) | the same | digit readable |
+| 7 | the video processor's conversion | white bar, under it a green bar (0,179,0) on grey (128,128,128), drawn K px to the right, K = -2 to 4 | straight at K = 3, at one place; up and down straight at K = 0 |
+| 9 | the same | K = 2, 3, 4 at nine places from corner to corner | K = 3 at all nine; the lying bars "half a pixel up" |
+| 10 | the shader, `2.5,0.5` | K = -1 to 1 in half pixels at five places; lying bars -0.5, 0, 0.5 | between K = -0.5 and 0 at all five; lying bars straight at 0 |
+| 11 | the shader, `2.25,0.5` | thin lines and small text, their colour moved against their brightness by -0.75 to 0.75 px in quarter pixels | cleanest at -0.25 and 0 |
+| own content | the shader, `2.25,0.5` | a game and the desktop, 58 pictures a second | "now it looks good" |
+
+- Sessions 7 and 9 read 3 px with a conversion that was itself half a pixel left, so 2.5 px; session 10 took a quarter off. The value in use is 2.25 px and 0.5 px. It is one person's reading, good to about a quarter pixel.
+- Before the shift, the owner saw a white stripe on the right edge of a green field on black (grey on a red one), thin coloured lines as double lines, and small coloured text hard to read, on every path including 1.6.3 unchanged. Session 8 (not in the table: the ffmpeg copy chain with BT.709 and the colour planes moved 3 px by `chromashift`) gave K = 0 straight and those marks "far less noticeable".
+- A red digit (255,0,0) on (236,0,0) was readable in no session, also not with the matching matrix: red is not part of the evidence.
+- Not known: other firmware, other goggles, and whether the shift comes from the goggles' display for every video or from how the receiver hands the pictures over.
 
 ## Records on stdout
 
