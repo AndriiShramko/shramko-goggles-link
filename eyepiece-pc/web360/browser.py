@@ -136,6 +136,9 @@ HIDE_RESTORE_SWITCH = '--hide-crash-restore-bubble'
 # own spelling has underscores (gpu switch kForceHighPerformanceGPU; the flags page entry `force-high-performance-gpu`
 # maps to it). Passed on every launch and every OS: with one GPU it changes nothing. No setting, no adapter LUID.
 HIGH_GPU_SWITCH = '--force_high_performance_gpu'
+# u164-q Q1d (lead 33): the flags page of Chrome 158 sets the hyphen spelling (measured, Q1c); the laptop tester measured
+# the underscore one on Chrome 140. Both go to our browser: a switch Chromium does not know is ignored.
+HIGH_GPU_SWITCH_FLAGS = '--force-high-performance-gpu'
 
 # u164-q Q1b: which GPU the page really draws on, one log line per browser start (CDP SystemInfo.getInfo on the browser
 # target). devices[0] is Chromium's primary GPU, not always the one that draws (an Optimus laptop lists Intel and
@@ -241,7 +244,8 @@ class Browser:
             os.remove(port_file)
         profile_note = mark_clean_exit(profile_dir)     # after end_left_behind: nothing of ours writes it now
         args = [exe, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
-                '--user-data-dir=' + profile_dir, HIDE_RESTORE_SWITCH, HIGH_GPU_SWITCH, '--no-first-run',
+                '--user-data-dir=' + profile_dir, HIDE_RESTORE_SWITCH, HIGH_GPU_SWITCH, HIGH_GPU_SWITCH_FLAGS,
+                '--no-first-run',
                 '--no-default-browser-check',
                 '--autoplay-policy=no-user-gesture-required', '--disable-backgrounding-occluded-windows',
                 '--disable-renderer-backgrounding', '--disable-background-timer-throttling']

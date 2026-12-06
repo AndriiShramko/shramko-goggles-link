@@ -2594,7 +2594,8 @@ class Web360Link:
                     view_deg=getattr(a, 'web360_fov', WEB360_VIEW_DEFAULT), say=self.log,
                     direct=getattr(a, 'web360_hook', 'on') != 'off', pose_event=self.pose_event,
                     pose_meta=self.pose_meta, lat_meta=self.lat_meta, run_dir=getattr(a, 'latprobe_dir', None),
-                    predict_ms=getattr(a, 'web360_predict_ms', None), stream_stats=lambda: self.stats)
+                    predict_ms=getattr(a, 'web360_predict_ms', None), stream_stats=lambda: self.stats,
+                    refresh_hz=lambda: display_refresh_hz(a))
         except Exception as e:  # noqa: BLE001 - the screen stream must go on
             self.ended = True
             self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)
@@ -2683,6 +2684,18 @@ def _display_backend():
         return None
     from web360.display import Win32Display
     return Win32Display(DISPLAY_USER32)
+
+
+def display_refresh_hz(args):
+    """u164-q Q2b: the refresh rate (Hz) the captured monitor runs at now (EnumDisplaySettingsW current mode), None =
+    unknown (other OS, no monitor name, unreadable). Read only, never changes the mode."""
+    try:
+        name = getattr(getattr(args, 'display', None), 'name', '')
+        backend = _display_backend() if name else None
+        cur = backend.current(name) if backend is not None else None
+        return int(cur.hz) if cur is not None and cur.hz else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def display_startup(log=print):

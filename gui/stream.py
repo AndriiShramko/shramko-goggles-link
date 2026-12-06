@@ -213,6 +213,7 @@ CHAIN_LINE = re.compile(r"Streaming with .+ \((\w+)(, on the screen's GPU, no co
 # u164-q Q2: the web360 session's slow-draw line (web360.session.SLOW_DRAW_LINE) -> ONE 'notice' event per session
 # {kind, id 'slow_draw', n, gpu (None = unknown), text (English)}; the 360 screen words it in the window's language
 # (video360.slow_draw / video360.slow_draw_nogpu). Not a dialog, not a status: the picture state stays as it is.
+SLOW_REFRESH = re.compile(r"web360: this screen runs at (\d+) Hz, so the 360 page")     # Q2b: the refresh is the limit
 SLOW_DRAW = re.compile(r"web360: the 360 page draws only (\d+) pictures per second on (.+?), so the picture")
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
 SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset', 'capture', 'chain')
@@ -371,12 +372,17 @@ class Events:
         'notice' event. Never raises."""
         try:
             m = SLOW_DRAW.search(s)
-            if not m:
+            r = None if m else SLOW_REFRESH.search(s)
+            if not m and not r:
                 return False
             with self._slock:
                 if self._closed or self._slow_said:
                     return True
                 self._slow_said = True
+            if r:
+                self._emit('notice', {'kind': self.kind, 'id': 'slow_refresh', 'n': int(r.group(1)), 'gpu': None,
+                                      'text': s[r.start():].split(': ', 1)[1]})
+                return True
             gpu = m.group(2).strip()
             self._emit('notice', {'kind': self.kind, 'id': 'slow_draw', 'n': int(m.group(1)),
                                   'gpu': None if gpu == SLOW_GPU_UNKNOWN else gpu,

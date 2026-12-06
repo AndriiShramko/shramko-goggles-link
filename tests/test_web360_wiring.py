@@ -136,6 +136,7 @@ def test_one_session_started_at_the_picture_and_stopped_on_each_end(monkeypatch,
     lat, run_dir = kw.pop('lat_meta'), kw.pop('run_dir')     # L1: the stream's FrameJoin, the latprobe run dir
     assert kw.pop('predict_ms') is None                         # L3: None = predict.PREDICT_DEFAULT
     assert kw.pop('stream_stats')() is seen[-1]                 # u164-q Q2: the newest stats (send_fps, paused)
+    kw.pop('refresh_hz')                                        # u164-q Q2b: reads the monitor's refresh (callable)
     assert lat()[0] is seen[-1].get('latency') and run_dir is None
     assert (s.target, s.monitor, s.view_deg, kw) == ('youtube', args.web360_monitor, 80.0, {'direct': False})
     assert hasattr(ev, 'wait') and seen[-1].get('pose_event') is ev and meta()[0] == seen[-1].get('pose_seq')
@@ -150,7 +151,7 @@ def test_hook_on_passes_direct():
     ep_pc.web360_prepare(args)
     args.on_picture('ddagrab', 'x', 100, {'shown': 40, 'pose': None})
     kw = {k: v for k, v in FakeSession.instances[0].kw.items()
-          if not k.startswith('pose_') and k not in ('lat_meta', 'run_dir', 'predict_ms', 'stream_stats')}
+          if not k.startswith('pose_') and k not in ('lat_meta', 'run_dir', 'predict_ms', 'stream_stats', 'refresh_hz')}
     assert kw == {'direct': True} and FakeSession.instances[0].target == 'deovr'
     ep_pc.web360_stop(args)
 

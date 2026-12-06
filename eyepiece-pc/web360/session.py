@@ -104,10 +104,18 @@ SLOW_DRAW_HZ = 45.0     # estimate, to be checked on the laptop: below this a he
 SLOW_WARMUP_S = 10.0    # the first seconds of measuring (player loading, full screen opening) never count
 SLOW_FOR_S = 10.0       # the rate stays below SLOW_DRAW_HZ this long, every reading
 SLOW_GAP_S = 2.0        # no reading this long (search, advertisement, the page busy): the low run starts again
+SLOW_REFRESH_FRAC = 0.75    # u164-q Q2b: the page cannot draw faster than the screen it is on: low = below 0.75 x refresh
+SLOW_REFRESH_LOW_HZ = 50    # a screen below this is the likely limit; a page drawing near its refresh gets the refresh line
+SLOW_NEAR_REFRESH = 0.8     # "near the refresh" = at least this share of it
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # the GPU line (Q1b) gave no name
 SLOW_DRAW_LINE = ('web360: the 360 page draws only %d pictures per second on %s, so the picture in the goggles '
                   'stutters. On a laptop: plug in the charger and in Windows Settings > System > Display > Graphics set '
                   'Google Chrome (or Microsoft Edge) to High performance; close other heavy windows.')
+
+
+SLOW_REFRESH_LINE = ('web360: this screen runs at %d Hz, so the 360 page cannot draw more than that and the picture in '
+                     'the goggles looks less smooth. Raise it in Windows Settings > System > Display > Advanced '
+                     'display > refresh rate (60 Hz or more), or use the 1920x1080 mode of the screen.')
 
 
 class SlowDraw:
@@ -119,8 +127,21 @@ class SlowDraw:
         self.start = self.last = self.since = None
         self.rates = []
         self.fired = False
+        self.kind = None        # Q2b: 'slow' (the slow-draw line) or 'refresh' (the screen's refresh is the limit)
+        self._run_kind = None
 
-    def feed(self, now, hz, sending=True):
+    @staticmethod
+    def classify(hz, refresh=None):
+        """Q2b: 'slow' when hz < min(SLOW_DRAW_HZ, 0.75 x refresh); 'refresh' when the screen is below
+        SLOW_REFRESH_LOW_HZ, the page is under SLOW_DRAW_HZ and near the refresh; else None. refresh None = unknown."""
+        lim = SLOW_DRAW_HZ if not refresh else min(SLOW_DRAW_HZ, SLOW_REFRESH_FRAC * refresh)
+        if hz < lim:
+            return 'slow'
+        if refresh and refresh < SLOW_REFRESH_LOW_HZ and hz < SLOW_DRAW_HZ and hz >= SLOW_NEAR_REFRESH * refresh:
+            return 'refresh'
+        return None
+
+    def feed(self, now, hz, sending=True, refresh=None):
         if self.fired:
             return None
         if self.start is None:
@@ -128,7 +149,11 @@ class SlowDraw:
         if self.last is not None and now - self.last > SLOW_GAP_S:
             self.since, self.rates = None, []
         self.last = now
-        if not hz or not sending or hz >= SLOW_DRAW_HZ or now - self.start < SLOW_WARMUP_S:
+        kind = self.classify(hz, refresh) if hz and sending else None
+        if kind != self._run_kind:
+            self.since, self.rates = None, []
+        self._run_kind = kind
+        if kind is None or now - self.start < SLOW_WARMUP_S:
             self.since, self.rates = None, []
             return None
         if self.since is None:
@@ -137,6 +162,7 @@ class SlowDraw:
         if now - self.since < SLOW_FOR_S:
             return None
         self.fired = True
+        self.kind = kind
         r = sorted(self.rates)
         return r[len(r) // 2]
 
@@ -270,9 +296,11 @@ class Web360Session:
 
     def __init__(self, target, pose, monitor=None, view_deg=DEFAULT_VIEW_DEG, say=print, *, headless=False,
                  profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S,
-                 pose_event=None, pose_meta=None, lat_meta=None, run_dir=None, predict_ms=None, stream_stats=None):
+                 pose_event=None, pose_meta=None, lat_meta=None, run_dir=None, predict_ms=None, stream_stats=None,
+                 refresh_hz=None):
         self.url = start_url(target)
         self.pose_source = pose
+        self.refresh_hz = refresh_hz        # u164-q Q2b: `refresh_hz()` -> the screen's refresh in Hz or None (unknown)
         self.stream_stats = stream_stats    # u164-q Q2: `stream_stats()` -> the sender's stats dict (send_fps, paused)
         # `lat_meta()` -> (latency.FrameJoin, its lock) of the stream, or None; a mapping source carries 'latency'
         self.lat_meta = lat_meta
@@ -916,9 +944,20 @@ class Web360Session:
     def _slow_check(self, fi, now=None):
         """Q2: one line when the page keeps drawing below SLOW_DRAW_HZ while the stream sends."""
         hz = 1000.0 / fi if fi and fi > 0 else None
-        n = self.slow.feed(time.perf_counter() if now is None else now, hz, self._stream_sending())
-        if n:
+        n = self.slow.feed(time.perf_counter() if now is None else now, hz, self._stream_sending(), self._refresh())
+        if n and self.slow.kind == 'refresh':
+            self.say(SLOW_REFRESH_LINE % round(self._refresh() or n))
+        elif n:
             self.say(SLOW_DRAW_LINE % (round(n), self.gpu_name or SLOW_GPU_UNKNOWN))
+
+    def _refresh(self):
+        """Q2b: the refresh rate of the screen the page is on (59..61 = 60); None = unknown or unreadable."""
+        try:
+            v = self.refresh_hz() if self.refresh_hz else None
+            v = float(v) if v else None
+        except Exception:  # noqa: BLE001
+            return None
+        return (60.0 if 59 <= v <= 61 else v) if v and v > 1 else None
 
     def _stream_sending(self):
         """The sender's stats (`stream_stats()`, else a mapping pose source): not paused and sending; none: True."""

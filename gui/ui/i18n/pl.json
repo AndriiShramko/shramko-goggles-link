@@ -170,6 +170,7 @@
  "video360.opening_the_file": "Otwieram plik",
  "video360.slow_draw": "Strona 360 rysuje tylko {n} klatek na sekundę na {gpu}, więc obraz w goglach się zacina. Na laptopie: podłącz ładowarkę i w Ustawieniach Windows > System > Ekran > Grafika ustaw dla Google Chrome (lub Microsoft Edge) „Wysoka wydajność”. Zamknij inne ciężkie okna.",
  "video360.slow_draw_nogpu": "Strona 360 rysuje tylko {n} klatek na sekundę na tym komputerze, więc obraz w goglach się zacina. Na laptopie: podłącz ładowarkę i w Ustawieniach Windows > System > Ekran > Grafika ustaw dla Google Chrome (lub Microsoft Edge) „Wysoka wydajność”. Zamknij inne ciężkie okna.",
+ "video360.slow_draw_refresh": "Ten ekran działa z częstotliwością {n} Hz, więc strona 360 nie narysuje więcej klatek i obraz w goglach wygląda mniej płynnie. Zwiększ częstotliwość odświeżania w Ustawieniach Windows > System > Ekran > Zaawansowane ustawienia ekranu (60 Hz lub więcej).",
  "diagnostics.diagnostics": "Diagnostyka",
  "diagnostics.what_the_program_sees_on_this": "Co program widzi na tym komputerze.",
  "diagnostics.check_again": "Sprawdź ponownie",

@@ -50,4 +50,4 @@ def test_every_launch_carries_the_high_performance_gpu_switch(monkeypatch, tmp_p
 
 def test_no_adapter_luid_and_no_other_gpu_choice(monkeypatch, tmp_path):
     args = _launch_args(monkeypatch, tmp_path)
-    assert not [a for a in args if a.startswith(('--use-adapter-luid', '--use-angle', '--force-high-performance-gpu'))]
+    assert not [a for a in args if a.startswith(('--use-adapter-luid', '--use-angle'))]

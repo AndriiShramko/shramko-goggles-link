@@ -213,10 +213,11 @@
   // u164-q Q2: one line while the 360 session runs when its page draws too slowly (gui/stream.py Events.slow_draw_line)
   function showSlow(){
     if (!slow) return;
+    if (slow.id === 'slow_refresh') { say('v-slowmsg', ggl.t('video360.slow_draw_refresh', {n: slow.n})); return; }
     say('v-slowmsg', slow.gpu ? ggl.t('video360.slow_draw', {n: slow.n, gpu: slow.gpu})
                                : ggl.t('video360.slow_draw_nogpu', {n: slow.n}));
   }
-  ggl.on('notice', p => { if (p && p.id === 'slow_draw' && MINE.indexOf(p.kind) >= 0) { slow = p; showSlow(); } });
+  ggl.on('notice', p => { if (p && (p.id === 'slow_draw' || p.id === 'slow_refresh') && MINE.indexOf(p.kind) >= 0) { slow = p; showSlow(); } });
   ggl.on('lang', showSlow);
   // ended / error: one sentence from the session's own end text, the next action under it
   ggl.on('session_end', p => {
