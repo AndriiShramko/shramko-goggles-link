@@ -251,3 +251,77 @@ def test_the_simulator_lines_name_its_keys_not_ours(monkeypatch):
     on = [ln for ln in lines if ln.startswith('web360: ShramkoGSFPV found')]
     assert on and 'Shift+R centre only' in on[0] and 'B full screen' not in on[0] and 'P raw pose' not in on[0]
     assert 'Esc also pauses the simulator' in session.SIM_FS_LEFT_LINE and 'B in' not in session.SIM_FS_LEFT_LINE
+
+
+# ---- review 31 M1: the simulator rewrites its own address (history.replaceState) --------------------------------
+
+class LoopCDP(PageCDP):
+    """PageCDP for the session's own control loop: at each poll the next scripted step runs first (a navigation,
+    the head turning, Esc), and what the loop had left is noted; no step left = the loop stops."""
+
+    def __init__(self, s, steps):
+        import queue
+        super().__init__()
+        self.events = queue.Queue()
+        self.s, self.steps, self.seen = s, list(steps), []
+
+    def evaluate(self, expr, timeout=30.0, **_k):
+        if expr.startswith("document.readyState==='complete'?"):        # the control loop's poll only
+            s = self.s
+            self.seen.append((s.state, s.adapter, s.pose_map.yaw0, s.fs))
+            if self.steps:
+                self.steps.pop(0)()
+            else:
+                s._stop.set()
+        return super().evaluate(expr, timeout, **_k)
+
+
+def _fs_calls(cdp):
+    return len([p for m, p in cdp.sends if m == 'Runtime.evaluate' and 'requestFullscreen' in p.get('expression', '')])
+
+
+def test_the_simulator_rewriting_its_own_address_is_the_same_page(monkeypatch):
+    """boot.ts scene open, course.ts ?course=, rooms.ts ?room= are Page.navigatedWithinDocument: the same page (no
+    re-engage, no new yaw zero, no full screen after the user's Esc, no second on-line); a reload re-engages."""
+    for name in ('deovr_fullscreen', 'deovr_zoom_min', 'deovr_quality_top', 'deovr_bar'):
+        monkeypatch.setattr(sites, name, lambda *a, **k: pytest.fail('DeoVR step on the simulator page'))
+    monkeypatch.setattr(session, 'POLL_S', 0.02)
+    stats = {'pose_event': threading.Event(), 'pose': {'yaw': 30.0, 'pitch': 0.0, 'roll': 0.0, 't_dev_us': 1}}
+    lines, got = [], []
+    s = session.Web360Session(SIM_URL, stats, say=lines.append, status_every=1e9)
+    s.predict.pose = lambda y, p, r, *a: (y, p, r)
+    page = sites.SIM_PAGES[0]
+
+    def nav(kind, query, head=None):
+        def step():
+            if head is not None:
+                stats['pose'] = dict(stats['pose'], yaw=head)
+            s.cdp.href = page + query
+            s._nav = (kind, page + query)
+        return step
+
+    def esc():
+        s.cdp.fs = False                    # Esc: the simulator pauses and full screen closes
+
+    def pose():
+        got.append(_event(_send(s, 70.0, 0.0, 0.0))['yaw'])
+
+    steps = [lambda: None,                                  # poll 1: the simulator found, engaged at head yaw 30
+             nav('same', '?scene=hall', head=70.0),         # a scene picked with the head turned 40 deg
+             nav('same', '?scene=hall&course=c1'), nav('same', '?scene=hall&room=r7'),
+             pose, esc, nav('same', '?scene=dock'),          # a scene picked in the pause menu after Esc
+             nav('new', '?scene=dock'), lambda: None]       # a reload: a new document
+    s.cdp = cdp = LoopCDP(s, steps)
+    s.state = 'search'                      # as after start(): the page is being looked for
+    s._control()
+    seen = cdp.seen
+    a = seen[1][1]
+    assert seen[1][:3] == ('track', a, 30.0) and isinstance(a, sites.Sim)
+    assert all(x[:3] == ('track', a, 30.0) for x in seen[1:8]), seen          # no gap, same adapter, same zero
+    assert got == [40.0]                                                      # no new zero without R
+    assert seen[7][3] is False and session.SIM_FS_LEFT_LINE in lines          # the user's Esc stands
+    on = [ln for ln in lines if ln.startswith('web360: ShramkoGSFPV found')]
+    assert seen[8][0] == 'search' and seen[-1][0] == 'track' and seen[-1][1] is not a and seen[-1][2] == 70.0
+    assert len(on) == 2 and _fs_calls(cdp) == 1, (on, _fs_calls(cdp))         # the reload: still no full screen
+    assert session._same_page(page + '?scene=a', SIM_URL) and not session._same_page(page, 'https://example.com/')
+    assert not session._same_page('https://deovr.com/a?x=1', 'https://deovr.com/a?x=2')     # 360 sites as before

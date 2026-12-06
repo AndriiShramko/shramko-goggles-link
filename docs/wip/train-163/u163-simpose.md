@@ -55,6 +55,9 @@ shows the received pose) -> toggle off -> no turning -> Stop / window close -> g
   page (R = back to the start, so the yaw zero and the start coincide), Shift+R recentres only (the simulator binds no
   Shift+R). Other sites unchanged. SIM_ON_LINE / SIM_FS_LEFT_LINE name F, not B. `gui/jsapi.py` SimApi docstring
   fixed. 4 new tests (2 run KEY_JS under node, skip without node); 28 passed; NEG OK (old session.py: 4 failed).
+- [ ] D review fixes (lead 31, review-31/review-simpose.md HOLD): M1 done (same-document navigation on the simulator
+  page = same page; `_same_page` treats the simulator page as one page whatever its query; NEG OK). Left: m1 -0,
+  m2 NaN, m3 page guard, m4 hidden canvas, m5 no Chrome/Edge, n2 comment.
 - Superseded by C:  jsapi.SimApi docstring still says "never starts a session itself" (lead's frozen
   file); the session's page keys Z/X/G/B/P are captured on the simulator page too (the simulator uses KeyZ in its
   course editor, KeyP in its summary: they do not reach it inside the head-tracking session).

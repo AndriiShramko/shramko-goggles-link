@@ -442,8 +442,11 @@ class Web360Session:
                 (kind, url), self._nav = self._nav, None
                 if kind == 'new':
                     err_said = False            # a reload or a new page: a new error is said again
-                if self.state == 'track' and kind == 'same' and _same_page(url, self._engaged_url):
-                    pass        # a hash change by the player itself
+                if self.state == 'track' and kind == 'same' and (
+                        _same_page(url, self._engaged_url) or self.site == sites.SIM_SITE and sites.sim_page(url)):
+                    # a hash change by the player itself; the simulator rewriting its own address (history.
+                    # replaceState for a scene, ?course=, ?room=) is the same page: no re-engage, no new yaw zero
+                    pass
                 elif self.state == 'track':
                     self._disengage()
                     next_poll = 0.0
@@ -1001,5 +1004,7 @@ def foreground_window():
 
 
 def _same_page(a, b):
-    """Same page for the session: equal URL up to the hash (own clicks may change only the hash)."""
-    return bool(a and b) and a.split('#')[0] == b.split('#')[0]
+    """Same page for the session: equal URL up to the hash (own clicks may change only the hash). The simulator's
+    whitelisted page is one page whatever its query: it rewrites ?scene= ?course= ?room= itself (so the full screen
+    the user left there stays left after a scene pick)."""
+    return bool(a and b) and (a.split('#')[0] == b.split('#')[0] or sites.sim_page(a) and sites.sim_page(b))
