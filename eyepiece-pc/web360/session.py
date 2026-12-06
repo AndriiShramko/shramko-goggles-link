@@ -34,7 +34,7 @@ import time
 import urllib.parse
 
 from . import browser as wb
-from . import cdp_ws, posestep, predict, proof, sites
+from . import cdp_ws, posestep, predict, proof, sites, videoq
 
 # Latency stage L1: the hops of the status line, in chain order (ms p95; draw also p50). `?` = not measured in this run.
 LAT_HOPS = ('pose->pc', 'pump', 'page', 'draw', 'cap->send', 'send->push')
@@ -118,6 +118,13 @@ SLOW_REFRESH_LINE = ('web360: this screen runs at %d Hz, so the 360 page cannot 
                      'display > refresh rate (60 Hz or more), or use the 1920x1080 mode of the screen.')
 
 
+# u164-vq (lead 33, 06.12; owner: "DeoVR quality must be the maximum; find other ways to make it play smoothly"): the
+# engaged 360 video is measured (videoq: shown film frames, film rate, dropped, the decoder) and logged as one line
+# `web360 video: ...` soon after engaging and every minute. Log only: no window text, nothing changed on the page.
+VIDEO_SITES = ('deovr', 'youtube')
+MEDIA_ENABLE_S = 3.0    # the CDP Media domain (decoder facts); no answer or an error = no facts, never a failure
+
+
 class SlowDraw:
     """Q2 rule on a clock the caller gives (tests: a fake one). `feed(now, hz, sending)` returns the median rate of the
     low run once, when the rate stayed below SLOW_DRAW_HZ for SLOW_FOR_S after SLOW_WARMUP_S of measuring; else None.
@@ -187,6 +194,7 @@ def key_js_args():
 PAGE_JS = r"""(()=>{if(window.__gglLat)return 1;
 const V=window.__gglVids=new Set(),P=HTMLMediaElement.prototype.play;
 HTMLMediaElement.prototype.play=function(){V.add(this);return P.apply(this,arguments)};
+""" + videoq.MIME_JS + r"""
 const st=document.createElement('style');st.textContent=':root.__gglIdle,:root.__gglIdle *{cursor:none!important}';
 let it=0;const idle=()=>{const f=document.fullscreenElement;if(!f)return;
  (document.head||document.documentElement).appendChild(st);document.documentElement.classList.add('__gglIdle');
@@ -360,6 +368,8 @@ class Web360Session:
         self._honest_said = False
         self.gpu_name = None            # u164-q Q1b: the GPU the page draws on (browser.gpu_summary), None = unknown
         self.slow = SlowDraw()          # u164-q Q2: once per session
+        self.media = videoq.MediaFacts()    # u164-vq VQ1b: decoder facts (CDP Media events, any thread)
+        self._vq = None                 # u164-vq VQ1: the measuring schedule of the engaged 360 video
 
     # ---- public ----
 
@@ -483,6 +493,11 @@ class Web360Session:
             c.evaluate(js, timeout=5.0)
         except cdp_ws.CDPError:
             pass
+        try:
+            c.send('Media.enable', timeout=MEDIA_ENABLE_S)
+            self.media.enabled = True
+        except Exception:  # noqa: BLE001 - u164-vq VQ1b: a browser without the Media domain gives no decoder facts
+            self.media.enabled = False
 
     def _on_event(self, m):
         meth = m.get('method')
@@ -492,6 +507,8 @@ class Web360Session:
             self._nav = ('new', m['params']['frame'].get('url', ''))      # new document (also a reload)
         elif meth == 'Page.navigatedWithinDocument':
             self._nav = ('same', m['params'].get('url', ''))
+        elif isinstance(meth, str) and meth.startswith('Media.'):
+            self.media.feed(meth, m.get('params'))
 
     def _run(self):
         try:
@@ -586,6 +603,7 @@ class Web360Session:
                     self.fs = True              # the simulator's own F put it back in full screen (lead 31, G8)
                 if self.state == 'track':
                     self._pull()
+                    self._video_tick(time.perf_counter())
             if self.state == 'track' and now >= next_status:
                 next_status = now + self.status_every
                 self.say(self.status_line())
@@ -788,6 +806,8 @@ class Web360Session:
         self._last_pose = None
         self.draw_ms.clear()
         self.state = 'track'
+        # u164-vq VQ1: every engage (a new video, back after an advertisement) measures again
+        self._vq = videoq.Measure(time.perf_counter()) if self.site in VIDEO_SITES else None
         again, self._ad_url = _same_page(url, self._ad_url), None
         if again:
             self.say(AD_AGAIN_LINE)
@@ -815,6 +835,7 @@ class Web360Session:
 
     def _disengage(self):
         a, self.adapter = self.adapter, None
+        self._vq = None
         self.state = 'search'           # the pump stops before the adapter closes
         if a:
             try:
@@ -822,6 +843,23 @@ class Web360Session:
             except Exception:
                 pass
         self.site = ''
+
+    def _video_tick(self, now):
+        """u164-vq VQ1: the next step of measuring the engaged video, at most one page call (start or read a
+        window); a reading -> one log line `web360 video: ...`. The pose pump is its own thread and never waits for
+        this; a page that does not answer is a failed try, never an error."""
+        vq = self._vq
+        step = vq.due(now) if vq is not None else None
+        if step is None:
+            return
+        try:
+            r = self.cdp.evaluate(videoq.START_JS if step == 'start' else videoq.READ_JS, timeout=3.0)
+        except cdp_ws.CDPError:
+            vq.failed(now)
+            return
+        ln = vq.started(now, r) if step == 'start' else vq.read(now, r, self.media, self.quality)
+        if ln:
+            self.say(ln)
 
     def _youtube_quality(self):
         try:

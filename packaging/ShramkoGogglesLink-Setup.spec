@@ -49,7 +49,7 @@ hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr3
                   'vr360.audio_win', 'vr360.pose_predict']
 # web360: lane t3-a stage 4; the sender imports web360.session and web360.browser with --web360
 hiddenimports += ['web360', 'web360.session', 'web360.sites', 'web360.proof', 'web360.browser', 'web360.cdp_ws',
-                  'web360.display', 'web360.posestep', 'web360.predict']
+                  'web360.display', 'web360.posestep', 'web360.predict', 'web360.videoq']
 # train GUI contract: the window package (gui/ at the repo root; --gui imports it lazily). Lane A adds its modules
 # here through a request to the lead (gui.host, gui.stream, gui.home, gui.settings; lane B gui.goggles; C gui.report).
 hiddenimports += ['gui', 'gui.jsapi']
