@@ -81,17 +81,51 @@ def _could_be_goggles3(dev):
     return dev['verdict'] == 'zv902' or (dev['verdict'] == 'unknown' and dev['kind'] == 'goggles')
 
 
-def find_adb(explicit=None):
-    for c in [explicit, os.environ.get('SHRAMKO_ADB'), bundled_exe('adb.exe'),
-              r'C:\dev\_tools\platform-tools\adb.exe', 'adb']:
+NO_ADB_TEXT = 'adb not found; set SHRAMKO_ADB or install platform-tools'
+# The Windows installer puts adb.exe next to the program (packaging/ShramkoGogglesLink-Setup.spec); other systems
+# take adb from their own platform-tools, so a frozen build there names no bundled adb in its message.
+BUNDLES_ADB = os.name == 'nt'
+BUNDLED_ADB_TEXT = ('The adb.exe that came with the program could not run (%s): %s. Restore it from your antivirus '
+                    'quarantine or reinstall Shramko Goggles Link; the program folder may need an antivirus exception.')
+
+
+def _adb_fails(c):
+    """Why candidate `c` cannot be used (missing file, OS error text, exit code); None: `adb version` exited 0."""
+    try:
+        subprocess.run([c, 'version'], capture_output=True, check=True, env=ADB_ENV, creationflags=NO_WINDOW)
+        return None
+    except FileNotFoundError:
+        return 'file is missing' if os.path.dirname(c) else 'not on PATH'
+    except subprocess.CalledProcessError as e:
+        rc = e.returncode
+        err = (e.stderr or b'')
+        err = (err.decode('utf-8', 'replace') if isinstance(err, bytes) else str(err)).strip().splitlines()
+        return 'exited with code %s%s' % ('0x%08X' % (rc & 0xFFFFFFFF) if rc < 0 or rc > 255 else rc,
+                                          (': ' + err[0][:160]) if err else '')
+    except OSError as e:
+        return 'did not start: %s' % str(e)[:200]
+
+
+def find_adb(explicit=None, log=print):
+    """The first adb that answers `adb version`, in the order --adb, SHRAMKO_ADB, the bundled one (frozen build),
+    the dev tree's platform-tools, PATH. None answers: the reason per candidate goes to `log` (the run log through
+    the launcher's Tee) and SystemExit ends with one line; when the bundled adb.exe was expected, that line names
+    its path, why it failed and what to do."""
+    bundled = bundled_exe('adb.exe')
+    tried = []
+    for label, c in (('--adb', explicit), ('SHRAMKO_ADB', os.environ.get('SHRAMKO_ADB')), ('bundled', bundled),
+                     ('platform-tools', r'C:\dev\_tools\platform-tools\adb.exe'), ('PATH', 'adb')):
         if not c:
             continue
-        try:
-            subprocess.run([c, 'version'], capture_output=True, check=True, env=ADB_ENV, creationflags=NO_WINDOW)
+        why = _adb_fails(c)
+        if why is None:
             return c
-        except (OSError, subprocess.CalledProcessError):
-            continue
-    raise SystemExit('adb not found; set SHRAMKO_ADB or install platform-tools')
+        tried.append((label, c, why))
+    log('adb lookup: no candidate answered "adb version":\n' + '\n'.join('  %s %s: %s' % t for t in tried))
+    why = next((w for label, _c, w in tried if label == 'bundled'), None)
+    if BUNDLES_ADB and why is not None:
+        raise SystemExit(BUNDLED_ADB_TEXT % (why, bundled))
+    raise SystemExit(NO_ADB_TEXT)
 
 
 def _local_name(local):

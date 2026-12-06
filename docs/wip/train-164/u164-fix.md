@@ -30,6 +30,17 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
 ## Status
 - [ ] F1a
 - [ ] F1b
-- [ ] F2
+- [x] F2 `find_adb`: order and choice unchanged; per candidate `_adb_fails()` gives 'file is missing' / 'not on
+  PATH' / 'did not start: <OS error>' / 'exited with code N (hex above 255)'. All fail: one block
+  `adb lookup: no candidate answered "adb version":` + one row per candidate goes to `log` (default `print`: the
+  launcher's Tee puts stdout in the run log, CLI and GUI), then SystemExit. Windows frozen build (bundled adb.exe
+  was a candidate): `BUNDLED_ADB_TEXT` = one line with the reason, the path, "restore it from your antivirus
+  quarantine or reinstall ...; the program folder may need an antivirus exception". Dev tree and non-Windows: the
+  old line `NO_ADB_TEXT` unchanged. Call sites untouched (`find_adb()` / `find_adb(args.adb)`). GUI does not map
+  this error (shows `str(e.code)` raw, `gui/stream.py` `except SystemExit`): no i18n keys exist or were added.
+  Tests `tests/test_find_adb.py` 5 passed (missing file: real path; present but not a program: real OS refusal;
+  exit 0xC0000135; dev tree / non-Windows old line; success order and choice, nothing printed). NEG OK: the 3
+  failure tests fail on 8629eb2; the success test PASSES on 8629eb2 (order and choice unchanged). `test_deploy_guard.py`, `test_selfcheck_refused_model.py`, `test_n3_report.py`:
+  109 passed. ruff clean.
 
 ## Cost notes
