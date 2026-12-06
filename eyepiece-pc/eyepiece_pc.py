@@ -176,6 +176,61 @@ def encoder_words(encoder, preset=''):
     return ''
 
 
+# Native helper (--capture native), key pictures. Tuned in live runs on DJI Goggles 3 (2026-12-06).
+# - The bytes a key picture may take (the helper's --key-bytes, NVENC with a one-picture VBV). Without it NVENC's
+#   ultra-low-latency tuning gives a key picture the bytes of one ordinary picture, and on a still screen every
+#   key picture is coarser than the pictures before it: a twitch in the goggles at each key picture. 450 KB at
+#   50 fps (key pictures of 410-560 KB went over the USB link with no late picture) and in proportion to the
+#   frame period at another rate.
+# - No key picture every second. The helper makes one when the sender asks (its own late drop, the end of a
+#   pause, EP_NEEDKEY, the receiver saying it dropped pictures, or no shown picture confirmed for KEY_SILENCE_S
+#   while pictures go out), at most one request in KEY_REQUEST_GAP_S, and one by time every NATIVE_KEY_SAFETY_MS.
+KEY_PICTURE_BYTES_AT_50 = 450_000
+NATIVE_KEY_SAFETY_MS = 60_000
+KEY_REQUEST_GAP_S = 1.0
+KEY_SILENCE_S = 0.3
+
+
+def key_picture_bytes(fps):
+    """The most bytes a key picture may take at this frame rate."""
+    return int(KEY_PICTURE_BYTES_AT_50 * 50.0 / fps)
+
+
+def native_fresh_fps(fps, mode):
+    """The picture rate the freshness limit counts with on the native path. `mode` = display_mode() of the
+    captured screen or None.
+
+    The helper makes at most one picture per refresh of the screen, so on a 60 Hz screen its pictures are
+    16.7 ms apart in a 100 fps stream too. "Older than 2 periods" has to count with that spacing: with 10 ms
+    periods a picture behind a large key picture was late (live run on Goggles 3: 11 late pictures in 100 s
+    at 59 pictures a second, 0 with the screen's rate)."""
+    hz = int(mode[2]) if mode and len(mode) > 2 and mode[2] else 0
+    return hz if 20 <= hz < fps else fps
+
+
+class KeyRequests:
+    """Asks the native helper for a key picture, at most once in KEY_REQUEST_GAP_S.
+
+    `control()` gives the running helper's NativeControl or None. One request a second: at the start the
+    receiver says "waiting for next keyframe" several times in a row, and four large key pictures one after
+    another made the pictures behind them late (live run: 9 key pictures and 12 late pictures in the first
+    28 s; 4 and 2 with the gap)."""
+
+    def __init__(self, control, stats, clock=time.monotonic):
+        self.control, self.stats, self.clock = control, stats, clock
+        self.last = None
+
+    def __call__(self):
+        control = self.control()
+        now = self.clock()
+        if control is None or (self.last is not None and now - self.last < KEY_REQUEST_GAP_S):
+            return False
+        self.last = now
+        self.stats['key_requests'] = self.stats.get('key_requests', 0) + 1
+        control.idr()
+        return True
+
+
 def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0):
     """Encoder settings the goggles' hardware decoder accepts.
 
@@ -500,8 +555,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     owner_scale='intel'|'nvidia'|'amd' (ddagrab only): the screen's owner scales, only 1080p nv12 is
     downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE)."""
     if capture == native_sender.NATIVE:
-        return native_sender.native_command(native_sender.helper_path(), display, fps, mbit, keyframe_s, frames=frames,
-                                     vbv_frames=vbv_frames or 2, **(native_opts or {}))
+        # keyframe_s 0: key pictures on request and one by time (NATIVE_KEY_SAFETY_MS), none every second
+        return native_sender.native_command(native_sender.helper_path(), display, fps, mbit, 0, frames=frames,
+                                            key_ms=NATIVE_KEY_SAFETY_MS, vbv_frames=vbv_frames or 2,
+                                            key_bytes=key_picture_bytes(fps) if (vbv_frames or 2) == 1 else 0,
+                                            **(native_opts or {}))
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
@@ -1286,6 +1344,10 @@ class FreshQueue:
         self.last_put = clock()
         self.on_drop = None          # called for each dropped AU (native helper: credit accounting)
         self.on_need_idr = None      # called when a drop breaks the chain (native helper: ask for an IDR)
+        # Native helper: a late picture still goes out when nothing newer is queued (as a late IDR does). It is
+        # the freshest picture there is; dropping it only breaks the chain and costs a key picture (live on
+        # Goggles 3: 11 late drops in 100 s, each followed by a key picture; 0 with this).
+        self.send_late_if_alone = False
 
     def put(self, item, key, t=None, disposable=False):
         """disposable: a non-reference picture (nal_ref_idc 0); dropping it leaves the chain whole."""
@@ -1317,7 +1379,7 @@ class FreshQueue:
             del self.items[0]
             # a late IDR still goes out when nothing newer is queued: it is the freshest picture
             # there is and it restores the reference chain
-            late = age > self.limit + 1e-9 and not (key and newer == 0)
+            late = age > self.limit + 1e-9 and not ((key or self.send_late_if_alone) and newer == 0)
             if late or (self.need_idr and not key):
                 if self.need_idr and self.wait_held:
                     self.held += 1
@@ -1748,7 +1810,10 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             elif mtype == ep.EP_FRAME:
                 fr = ep.parse_frame(payload)
                 stats['shown'] += 1
+                if fr['dropped'] > stats['dropped'] and stats.get('on_goggles_drop') is not None:
+                    stats['on_goggles_drop']()          # the receiver dropped pictures: it needs a key picture
                 stats['dropped'] = fr['dropped']
+                stats['frame_t'] = time.monotonic()     # the goggles confirmed a shown picture now
                 stats['decode_us'] = fr['decode_us']
                 stats['window'].add(time.monotonic(), fr['t_recv'], fr['t_shown'])
                 if join is not None:
@@ -1779,6 +1844,8 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             elif mtype == ep.EP_LOG:
                 line = payload.decode('utf-8', 'replace').rstrip()
                 stats['goggles_log'].append(line)
+                if 'waiting for next keyframe' in line and stats.get('on_goggles_drop') is not None:
+                    stats['on_goggles_drop']()          # the stock receiver says so only in its log
                 del stats['goggles_log'][:-200]
                 if on_log:
                     on_log(line)
@@ -2200,7 +2267,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             pts = RenderPts(player, pts)              # pts = the moment the view was rendered (contract 7)
             stats['capture_clock'] = RENDER_CLOCK
         stats['render_pts'] = pts if player is not None else None
-        q = FreshQueue(fps, args.keyframe_seconds)
+        q = FreshQueue(native_fresh_fps(fps, display_mode(display)) if is_native else fps, args.keyframe_seconds)
         if is_native:
             # the helper's stdin: an IDR when a drop broke the chain (no restart, no waiting for the
             # next keyframe), the picture budget from EP_CREDIT, the head pose in pan mode
@@ -2209,6 +2276,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             flow.new_helper(control)
             q.on_drop = flow.on_dropped
             q.on_need_idr = control.idr
+            q.send_late_if_alone = True
             stats['native_flow'] = flow
         threading.Thread(target=encoder_reader,
                          args=(p.stdout, q, PileUpGuard(), stats, pts),
@@ -2271,10 +2339,11 @@ def session(args, ffmpeg, capture, encoder, fps):
             if native_pan and control is not None:
                 control.pose(pose['yaw'], pose['pitch'])
 
+        request_key = KeyRequests(lambda: holder.get('control'), stats)
+
         def on_needkey():
-            control = holder.get('control')
-            if control is not None:
-                control.idr()
+            request_key()
+        stats['on_goggles_drop'] = request_key
         stats['on_pose'] = on_pose
         stats['on_needkey'] = on_needkey
         stats['on_credit'] = flow.on_credit
@@ -2484,6 +2553,9 @@ def session(args, ffmpeg, capture, encoder, fps):
                     stats['recorder'].sent(pts, t_send, len(au), key, au=au)
                 stats['sent'] += 1
                 stats['keys'] += key
+                if stats.get('on_goggles_drop') is not None and stats.get('frame_t') is not None \
+                        and time.monotonic() - stats['frame_t'] > KEY_SILENCE_S:
+                    stats['on_goggles_drop']()          # silence from the goggles while pictures go out
                 stats['bytes'] += len(au)
             stats['stale_dropped'] = fq.dropped
             stats['pause_held'] = fq.held

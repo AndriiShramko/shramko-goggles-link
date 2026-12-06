@@ -66,7 +66,7 @@ def display_target(display):
 def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920, height=1080,
                    vbv_frames=2, ref_every=1, control=False, pan_ppd=0.0, margin=None,
                    pan_invert_yaw=False, pan_invert_pitch=False, pan_shear_ms=0.0, encoder='auto',
-                   probe=False, label='', stats_ms=0):
+                   probe=False, label='', stats_ms=0, key_bytes=0, key_ms=0):
     """argv of the helper. mbit: Mbit/s; keyframe_s: seconds between IDRs (0 = only on request).
 
     margin: (w, h) of a picture larger than the panel for the goggles' window steering (bridge -X),
@@ -78,6 +78,10 @@ def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920,
            '--bitrate', str(int(round(float(mbit) * 1e6))), '--keyint', str(max(0, int(round(keyframe_s * fps)))),
            '--width', str(int(width)), '--height', str(int(height)), '--vbv-frames', str(int(vbv_frames)),
            '--ref-every', str(int(ref_every)), '--encoder', encoder]
+    if key_ms:                   # a key picture by time (with keyframe_s 0: on request and this one)
+        cmd += ['--key-ms', str(int(key_ms))]
+    if key_bytes:                # the most bytes of a key picture (NVENC with a one-picture VBV)
+        cmd += ['--key-bytes', str(int(key_bytes))]
     if frames:
         cmd += ['--frames', str(int(frames))]
     if probe:

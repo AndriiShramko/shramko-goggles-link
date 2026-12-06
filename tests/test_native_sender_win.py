@@ -76,7 +76,9 @@ def test_native_command():
     # encoder_command hands capture 'native' to it (one place for the session, probes and the backend)
     via = ep_pc.encoder_command('ffmpeg', 'desktop', 100, 40, 0, 1, capture=native.NATIVE,
                                 native_opts=dict(control=True, ref_every=2))
-    assert via[1:] == native.native_command(via[0], 0, 100, 40, 1, control=True, ref_every=2)[1:]
+    # key pictures on request and one by time instead of one every second (keyframe_s 0, --key-ms)
+    assert via[1:] == native.native_command(via[0], 0, 100, 40, 0, control=True, ref_every=2,
+                                            key_ms=ep_pc.NATIVE_KEY_SAFETY_MS)[1:]
 
 
 def test_probe_native():
