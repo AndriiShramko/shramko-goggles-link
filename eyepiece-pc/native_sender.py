@@ -5,7 +5,9 @@ encoder) in one process with no copy to the CPU, and writes one SGLF record per 
 capture time on the QueryPerformanceCounter clock (= time.perf_counter on Windows). See
 windows-native/README.md. This module builds its command line, probes it, and talks to it on stdin
 (`--control`): an IDR on request instead of a pipeline restart, a picture budget from the goggles'
-EP_CREDIT, and the head pose for pan mode.
+EP_CREDIT, and the head pose for pan mode. It also reads what the helper says on stderr (HelperLines):
+its start and RESULT lines for the session log, and its STAT counters, from which the step policy
+learns how busy the helper was.
 
 Nothing here runs unless the helper exists and `--capture native` asks for it; the ffmpeg pipelines
 stay as they are and stay the default.
@@ -17,6 +19,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 
 NATIVE = 'native'                     # Pipeline.capture / --capture value
 NATIVE_ENCODER = 'native'             # the helper picks NVENC, else a Media Foundation hardware encoder
@@ -65,12 +68,13 @@ def display_target(display):
 def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920, height=1080,
                    vbv_frames=2, ref_every=1, control=False, pan_ppd=0.0, margin=None,
                    pan_invert_yaw=False, pan_invert_pitch=False, pan_shear_ms=0.0, encoder='auto',
-                   probe=False, label=''):
+                   probe=False, label='', stats_ms=0):
     """argv of the helper. mbit: Mbit/s; keyframe_s: seconds between IDRs (0 = only on request).
 
     margin: (w, h) of a picture larger than the panel for the goggles' window steering (bridge -X),
     only with pan_ppd. ref_every N: one reference picture in N (the helper allows 2 at most when the
-    stream's pic_order_cnt_type is 2, as NVENC's is)."""
+    stream's pic_order_cnt_type is 2, as NVENC's is). stats_ms: a STAT line on the helper's stderr
+    this often (HelperLines reads them); 0 = none."""
     adapter, output = display_target(display)
     cmd = [helper, '--adapter', str(adapter), '--output', str(output), '--fps', str(int(fps)),
            '--bitrate', str(int(round(float(mbit) * 1e6))), '--keyint', str(max(0, int(round(keyframe_s * fps)))),
@@ -82,6 +86,8 @@ def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920,
         cmd += ['--probe']
     if control:
         cmd += ['--control']
+    if stats_ms:
+        cmd += ['--stats-ms', str(int(stats_ms))]
     if pan_ppd:
         cmd += ['--pan', '%g' % pan_ppd]
         if margin:
@@ -172,6 +178,10 @@ class NativeControl:
     def recenter(self):
         return self._send('recenter')
 
+    def quit(self):
+        """The helper leaves its loop, writes its RESULT line and exits."""
+        return self._send('quit')
+
     def close(self):
         with self.lock:
             self.alive = False
@@ -247,3 +257,115 @@ class CreditFlow:
             self.control = control
             self.written = self.done = 0
         self.update()
+
+
+LOG_PREFIX = 'sgl-capture-win: '      # what the helper puts before its own log lines
+STATS_MS = 1000                       # the sender asks the helper for a STAT line this often
+QUIT_WAIT_S = 1.0                     # a helper told to quit gets this long for its RESULT line; then the kill
+_STAT_LINE = re.compile(rb'^STAT((?: [a-z_]+=\d+)+)$')
+_START_LINE = re.compile(r'capture output \d+ of ')
+
+
+class HelperLines:
+    """What the helper says on its stderr, kept for the session. StderrTail gives every line to `line`.
+
+    - The start line ("... capture output 0 of <adapter>, 3840x2160 -> 1920x1080, nvenc, 100 fps cap, ..."):
+      the session logs it once for each helper start (`take_start`).
+    - The STAT lines (`--stats-ms`): counters since the helper started. `window()` turns them into what
+      happened since the previous call. They do not go to the stderr tail, which is kept for error messages.
+    - The RESULT line, which the helper writes when it is told to quit (`wait_result`, `stop_line`).
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.started = None                  # the start line, until the session took it
+        self.result = None
+        self.got_result = threading.Event()
+        self.stat = None                     # the newest STAT line: {name: int}
+        self.base = None                     # the STAT line the previous window ended with
+
+    def line(self, raw):
+        """One stderr line (bytes). True: a STAT or RESULT line, taken here and not kept in the tail."""
+        raw = raw.strip()
+        m = _STAT_LINE.match(raw)
+        if m:
+            stat = {}
+            for field in m.group(1).split():
+                name, _, value = field.partition(b'=')
+                stat[name.decode('ascii')] = int(value)
+            with self.lock:
+                self.stat = stat
+            return True
+        text = raw.decode('utf-8', 'replace')
+        if text.startswith('RESULT'):
+            with self.lock:
+                self.result = text
+            self.got_result.set()
+            return True
+        if _START_LINE.search(text):
+            with self.lock:
+                self.started = text
+        return False
+
+    def take_start(self):
+        """The start line, once; None when there is none to log."""
+        with self.lock:
+            text, self.started = self.started, None
+        return text
+
+    def window(self):
+        """What the helper did since the previous call (the first call: since it started), or None when no
+        STAT line came in between (a helper that has just started, or one built before `--stats-ms`).
+
+        {'busy': the share of that time it spent making pictures (0..1), 'out_fps', 'screen_fps',
+         'repeat_fps', 'skipped' (desktop frames replaced for want of credit), 'seconds'}"""
+        with self.lock:
+            cur, base = self.stat, self.base or {}
+            if cur is None:
+                return None
+            dt = cur.get('t', 0) - base.get('t', 0)
+            if dt <= 0:
+                return None
+            self.base = cur
+
+        def grew(name):
+            return max(cur.get(name, 0) - base.get(name, 0), 0)
+        s = dt / 1e6
+        return {'busy': min(grew('busy') / dt, 1.0), 'out_fps': grew('out') / s, 'screen_fps': grew('screen') / s,
+                'repeat_fps': grew('repeats') / s, 'skipped': grew('skipped'), 'seconds': s}
+
+    def wait_result(self, proc, timeout=None, clock=time.monotonic):
+        """Wait for the RESULT line of a helper that was told to quit, QUIT_WAIT_S at most: True when it
+        came. A helper that exits without one ends the wait early."""
+        end = clock() + (QUIT_WAIT_S if timeout is None else timeout)
+        while not self.got_result.wait(0.02):
+            if proc.poll() is not None:
+                return self.got_result.wait(0.2)     # it has exited: its last lines may still be on the way
+            if clock() >= end:
+                return False
+        return True
+
+    def stop_line(self):
+        """The line for the log when the helper has stopped: its RESULT line, or its last counters when it
+        wrote none (killed, crashed, hung). None when there is neither."""
+        with self.lock:
+            result, cur = self.result, self.stat
+        if result:
+            return result
+        if not cur or not cur.get('t'):
+            return None
+        s = cur['t'] / 1e6
+        return ('no RESULT line; last counters, %.1f s after the start: out %.1f fps | screen %.1f fps | '
+                'repeats %.1f fps | skipped for credit %d | busy %.0f %%'
+                % (s, cur.get('out', 0) / s, cur.get('screen', 0) / s, cur.get('repeats', 0) / s,
+                   cur.get('skipped', 0), 100.0 * min(cur.get('busy', 0) / cur['t'], 1.0)))
+
+
+def quit_helper(proc, control, lines, timeout=None):
+    """Tell a running helper to quit and wait for its RESULT line, QUIT_WAIT_S at most. The caller kills
+    the process after this in every case. The `quit` is written from a thread of its own: a helper that no
+    longer reads its stdin must not hold the session (the kill ends that write)."""
+    if control is None or lines is None or proc.poll() is not None:
+        return False
+    threading.Thread(target=control.quit, daemon=True).start()
+    return lines.wait_result(proc, timeout)

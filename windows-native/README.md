@@ -49,6 +49,21 @@ Before the session starts, the sender probes the helper on the chosen display: 1
 
 The helper exits when its stdin closes, so it never outlives the sender.
 
+### The picture rate, the log and automatic tuning
+
+The helper makes a picture when the desktop changes, at most `--fps` a second. On a still desktop it repeats the last picture every 100 ms. So the send rate of a native session follows the screen: about 10 a second on a still desktop, and the screen's rate of change (under the cap) otherwise. The ffmpeg pipelines grab on a fixed clock, so their rate does not depend on the screen. The two rates do not measure the same thing.
+
+The session log has the helper's own lines:
+- **Its start line,** once for each helper start (an autotune step starts a new helper): `sgl-capture-win: capture output 0 of <adapter>, 3840x2160 -> 1920x1080, nvenc, 100 fps cap, 30.0 Mbit/s, keyint 100, ref every 1`.
+- **Its RESULT line** when it stops (below). The sender tells the helper to quit and waits up to 1 s for the line before it kills the process. `screen` near 0 with `repeats` near 10 means that the desktop it captured did not change.
+- **Its last counters,** if it stopped without a RESULT line: `sgl-capture-win: no RESULT line; last counters, ...`.
+
+Automatic tuning reads a send rate under 95 % of the target as load, and steps down after two such windows (`autotune.StepPolicy`). For a native session the rate alone says nothing, so there a window is low only when both are true:
+- the send rate is under 95 % of the target;
+- the helper was busy: it spent 85 % or more of the window making pictures (`busy` in its STAT lines, below). Then it cannot make more pictures than it does, so the PC is the limit.
+
+A still desktop is not load, and it does not block a step back up. Without a reading (no STAT line in the window) a window is not low. The heat rule and the rule for pictures over 1 MiB are unchanged. A slow link is not in this signal: its pictures count as `late-dropped`, as before.
+
 ## Run it by hand
 
 ```powershell
@@ -70,6 +85,7 @@ python macos-native\validate.py out.sglf 400 --sglf --win-helper --ffmpeg <path\
 | `--frames N` / `--seconds S` | Stop after N pictures or S seconds. |
 | `--probe` | Encode 10 pictures, write nothing to stdout, exit 0 when it worked. |
 | `--control` | Commands on stdin (below). |
+| `--stats-ms MS` | A STAT line on stderr every MS, 100–60000 (0 = none, the default): the counters since the start, for the program that started the helper (below). |
 | `--pan PPD` | Pan mode: crop a window that follows the head pose, at PPD desktop pixels per degree. |
 | `--margin WxH` | Pan mode: encode a picture larger than the panel, so the goggles can steer the window themselves (bridge `-X`, EP_VIEW). |
 | `--pan-invert-yaw` / `--pan-invert-pitch` | Pan mode: flip the direction of an axis. |
@@ -89,8 +105,28 @@ Exit codes:
 The last line on stderr is a summary:
 
 ```
-RESULT out 95.1 fps | screen 11.9 fps | repeats 83.2 fps | compose+encode 2.52 ms | capture->out 3.44 ms (max 16.39) | 24 KB/frame | skipped for credit 0 | encoder nvenc
+RESULT out 15.7 fps | screen 11.2 fps | repeats 4.5 fps | compose+encode 2.39 ms | capture->out 3.42 ms (max 25.70) | 12 KB/frame | skipped for credit 0 | busy 4 % | encoder nvenc
 ```
+
+- `out`: pictures written a second. `screen`: new desktop frames taken a second. `repeats`: pictures made without a change of the desktop.
+- `busy`: the share of the run that the helper spent making pictures, from the start of a compose to its records written.
+
+With `--stats-ms MS`, the helper also writes its counters every MS. They are totals since the start, with the times in microseconds:
+
+```
+STAT t=3002892 out=48 screen=37 repeats=11 skipped=0 busy=110888
+```
+
+| Field | Meaning |
+|---|---|
+| `t` | Time since the start. |
+| `out` | Pictures written. |
+| `screen` | New desktop frames taken. |
+| `repeats` | Pictures made without a change of the desktop. |
+| `skipped` | Desktop frames that replaced an unsent one while there was no credit (`budget`). |
+| `busy` | Time spent making pictures. With `busy / t` near 1, the helper cannot make more pictures than it does. A still desktop keeps it low, whatever `out` is. |
+
+The sender asks for a line every second. The difference between two lines is one window (`native_sender.HelperLines`); the lines do not go to the session log.
 
 ## Records on stdout
 
@@ -157,6 +193,7 @@ No goggles were connected. The goggles' side was a test stand-in.
 | Media Foundation path (NVIDIA MFT, async) | 2.6 ms compose + encode, 4.2 ms capture -> out average |
 | `validate.py --sglf` with FFmpeg decode | passed: NVENC with `--ref-every` 1 and 2, MF; the build without `-Headers` (MF only) too |
 | Sender with `--capture native` against the test stand-in for the goggles | NEEDKEY -> IDR in the same 10 ms; with `--pacing 3`, at most 3 pictures in flight |
+| Step policy, 14 s session against the stand-in, mostly still desktop, target 100 fps and 30 Mbit/s | 12–14 pictures a second sent, helper busy 9 %: no step. The same session before the `busy` rule (15–17 a second): 100 -> 50 fps after two windows |
 
 The G9 command is `python -X utf8 tools/latprobe/latprobe.py --target fake --seconds 20 --capture native` (leave out `--capture native` for the ffmpeg pipeline). The PC monitor ran at 59 Hz, and the marker strip changed every 16.7 ms. On this screen both paths saw the counter go backwards between consecutive pictures now and then (ffmpeg 72–138 times per run, native 65–75). No capture path can cause that, so the strip is not reliable picture by picture here. The repeat and skip counts of these runs are therefore not compared: the native runs had about 550 repeats, with the counter mostly advancing two counts per new picture. Only A is compared, measured the same way for both paths.
 
@@ -169,6 +206,7 @@ Not measured: AMD and Intel Media Foundation encoders, hybrid laptops (the deskt
 - **Desktop size change:** the helper exits with code 3. Like any capture that stops by itself, the sender starts it again after a second.
 - **Lost duplication:** after a mode change, UAC or a full-screen switch, the helper duplicates the desktop again and sends an IDR.
 - **Secure desktop:** while the secure desktop (UAC, Ctrl+Alt+Del) is up, no pictures come. If it stays up for more than 5 s, the helper exits and the sender starts it again.
+- **Display off:** while the display is off or asleep, Windows presents nothing. Desktop Duplication then gives no new frame, and the helper only repeats the last picture: 10 a second, with `screen 0` in its STAT and RESULT lines. The sender keeps the display awake while it streams (`KeepAwake`), but that call does not switch on a display that is already off (tested on the PC of the section above: `SetThreadExecutionState` with `ES_DISPLAY_REQUIRED`, 3 s after `SC_MONITORPOWER` switched the display off, changed nothing in 8 s).
 - **One output per process.**
 
 ## License
