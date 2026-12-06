@@ -50,7 +50,12 @@ shows the received pose) -> toggle off -> no turning -> Stop / window close -> g
   shell.html inline table synced (scripts/sync_shell_i18n.py). tests/test_gui_sim_headtrack.py 15 + test_gui_sim
   (fly now carries the note); 8 GUI/web360 files 174 passed; NEG OK (all B files: 33 failed; goggles.py only: 4
   failed); ruff . ok.
-- Not done here (lead): G8 live; jsapi.SimApi docstring still says "never starts a session itself" (lead's frozen
+- [x] C keys on the simulator page (lead 31, 06.12): `session.KEY_JS` + `SIM_KEYS`: on `sites.SIM_HOST` every key
+  reaches the simulator (P pause, B feedback, Z/X course editor, F full screen, Esc); plain R recentres AND reaches the
+  page (R = back to the start, so the yaw zero and the start coincide), Shift+R recentres only (the simulator binds no
+  Shift+R). Other sites unchanged. SIM_ON_LINE / SIM_FS_LEFT_LINE name F, not B. `gui/jsapi.py` SimApi docstring
+  fixed. 4 new tests (2 run KEY_JS under node, skip without node); 28 passed; NEG OK (old session.py: 4 failed).
+- Superseded by C:  jsapi.SimApi docstring still says "never starts a session itself" (lead's frozen
   file); the session's page keys Z/X/G/B/P are captured on the simulator page too (the simulator uses KeyZ in its
   course editor, KeyP in its summary: they do not reach it inside the head-tracking session).
 

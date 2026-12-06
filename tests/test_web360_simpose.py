@@ -185,3 +185,69 @@ def test_open_adapter_checks_the_page_again_in_python():
     assert isinstance(a, sites.Sim) and notice is None and info['site'] == sites.SIM_SITE
     a, notice, info = sites.open_adapter(C('https://gsfpv.flyreelstudio.eu/en/sound/'))
     assert a is None and info['site'] is None
+
+
+# ---- keys on the simulator page (lead 31, 06.12) ------------------------------------------------------------------
+# The simulator binds P (pause), B (feedback), Z/X (course editor), G, F, Esc, R (back to the start) ...
+# (review-30/gsfpv-headtrack-result.md). On its page only R stays ours, and it still reaches the page.
+
+KEY_HARNESS = r"""
+let h=null;const got=[];
+globalThis.addEventListener=(t,f,c)=>{if(t==='keydown')h=f};
+globalThis.window={__gglKey:k=>got.push(k)};
+globalThis.location={hostname:process.argv[1]};
+%s
+const out={};
+for(const [code,shift] of JSON.parse(process.argv[2])){
+ let pd=0;const n=got.length;
+ h({code,shiftKey:shift,ctrlKey:false,altKey:false,metaKey:false,composedPath:()=>[{tagName:'CANVAS'}],
+    target:{tagName:'CANVAS'},preventDefault(){pd=1},stopImmediatePropagation(){}});
+ out[(shift?'Shift+':'')+code]={ours:got.length>n?got[got.length-1]:null,page:!pd};
+}
+console.log(JSON.stringify(out));
+"""
+PRESSES = [['KeyR', False], ['KeyR', True], ['KeyP', False], ['KeyB', False], ['KeyZ', False], ['KeyX', False],
+           ['KeyG', False], ['KeyF', False], ['Escape', False], ['KeyB', True], ['KeyW', False]]
+
+
+def _press(host):
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is not on PATH')
+    js = KEY_HARNESS % (session.KEY_JS % session.key_js_args())
+    r = subprocess.run([node, '-e', js, host, json.dumps(PRESSES)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_on_the_simulator_page_every_key_reaches_the_simulator_and_r_also_recentres():
+    got = _press(sites.SIM_HOST)
+    assert got['KeyR'] == {'ours': 'recentre', 'page': True}          # back to the start AND yaw zero
+    assert got['Shift+KeyR'] == {'ours': 'recentre', 'page': False}   # centre only (the simulator binds no Shift+R)
+    for k in ('KeyP', 'KeyB', 'KeyZ', 'KeyX', 'KeyG', 'KeyF', 'Escape', 'Shift+KeyB', 'KeyW'):
+        assert got[k] == {'ours': None, 'page': True}, k
+
+
+def test_the_360_sites_keep_their_keys():
+    got = _press('deovr.com')
+    for k, action in (('KeyR', 'recentre'), ('KeyP', 'predict'), ('KeyB', 'fullscreen'), ('KeyZ', 'narrow'),
+                      ('KeyX', 'wide'), ('KeyG', 'one'), ('Shift+KeyR', 'recentre'), ('Shift+KeyB', 'fullscreen')):
+        assert got[k] == {'ours': action, 'page': False}, k
+    for k in ('KeyF', 'Escape', 'KeyW'):
+        assert got[k] == {'ours': None, 'page': True}, k
+
+
+def test_the_page_script_formats_and_carries_both_key_maps():
+    js = session.PAGE_JS % ((session.IDLE_S * 1000,) + session.key_js_args())
+    assert '"Shift+KeyR": "recentre"' in js and '"KeyP": "predict"' in js and '"%s"' % sites.SIM_HOST in js
+    assert set(session.SIM_KEYS) == {'KeyR', 'Shift+KeyR'}
+
+
+def test_the_simulator_lines_name_its_keys_not_ours(monkeypatch):
+    s, cdp, lines = _engaged(monkeypatch, head=(0.0, 0.0, 0.0))
+    on = [ln for ln in lines if ln.startswith('web360: ShramkoGSFPV found')]
+    assert on and 'Shift+R centre only' in on[0] and 'B full screen' not in on[0] and 'P raw pose' not in on[0]
+    assert 'Esc also pauses the simulator' in session.SIM_FS_LEFT_LINE and 'B in' not in session.SIM_FS_LEFT_LINE

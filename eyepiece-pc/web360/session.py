@@ -24,6 +24,7 @@ Pose to drawn frame: the page records when the frame after the one that used a p
 the time from our send (page clock, offset measured each poll) to it is the `draw` number of the status line.
 """
 import collections
+import json
 import math
 import os
 import re
@@ -56,11 +57,18 @@ QUALITY_RETRY_S = 30.0
 START_URLS = {'deovr': 'https://deovr.com/', 'youtube': 'https://www.youtube.com/'}
 # Not used by either site (checked: tests/test_web360_session.py live scan of the sites' scripts, plan Status):
 KEYS = {'KeyZ': 'narrow', 'KeyX': 'wide', 'KeyG': 'one', 'KeyR': 'recentre', 'KeyB': 'fullscreen', 'KeyP': 'predict'}
+# u163-simpose (lead 31, 06.12): on the simulator page (sites.SIM_HOST) every key belongs to the simulator (P pause,
+# B feedback, Z/X its course editor, F full screen, Esc pause; its key list: review-30/gsfpv-headtrack-result.md).
+# Ours there only: plain R recentres AND still reaches the page (R = back to the start, so the yaw zero and the start
+# coincide); Shift+R recentres only (the simulator binds no Shift+R). A leading '+' = the key also goes to the page.
+SIM_KEYS = {'KeyR': '+recentre', 'Shift+KeyR': 'recentre'}
 AD_LINE = 'web360: advertisement, waiting'
 AD_AGAIN_LINE = 'web360: head tracking on again after the advertisement'
 CONSENT_LINE = 'web360: the site asks about cookies; answer it in the browser window, then the 360 video goes on'
 PLAY_LINE = 'web360: press play'
 FS_LEFT_LINE = 'web360: full screen closed; it stays off for this video (B in the browser: full screen again)'
+SIM_FS_LEFT_LINE = ("web360: full screen closed (Esc also pauses the simulator); F in the simulator: full screen "
+                    "again")
 # Fix D9 (live 21c: YouTube showed "Something went wrong" at ~141 s and the session said nothing). Said once per
 # episode; the program never clicks or reloads anything on the site. A reload by the user re-attaches by itself
 # (frameNavigated -> search -> the player found again -> "head tracking on").
@@ -85,8 +93,23 @@ HONEST_LINE = ('web360: the picture follows your head with a noticeable delay fo
 KEYS_LINE = 'keys in the browser: Z narrower, X wider, G 1:1, R centre, B full screen, P raw pose / ahead'
 # u163-simpose: the simulator page (sites.Sim) gets the head pose as the contract event; its view is its own.
 SIM_ON_LINE = ('web360: ShramkoGSFPV found; head pose goes to the simulator (it turns the FPV view while its Goggles '
-               'gyro switch is on%s). keys in the browser: R centre, B full screen, P raw pose / ahead')
+               "gyro switch is on%s). keys: R back to the start and centre, Shift+R centre only; every other key is "
+               "the simulator's")
 IDLE_S = 3.0        # without mouse input: the pointer is hidden over the full-screen player
+
+# Our keys in the page (formatted with KEYS, SIM_KEYS, the simulator host as JSON; tests run it under node).
+KEY_JS = r"""const K=%s,KS=%s,SH=%s;
+addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey)return;const t=e.composedPath()[0]||e.target;
+ if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')))return;
+ let k=location.hostname===SH?KS[(e.shiftKey?'Shift+':'')+e.code]:K[e.code];if(!k)return;
+ if(k[0]==='+')k=k.slice(1);else{e.preventDefault();e.stopImmediatePropagation()}
+ try{window.__gglKey(k)}catch(_){}},true);"""
+
+
+def key_js_args():
+    """The KEY_JS format arguments: our key maps and the simulator host, as JSON."""
+    return (json.dumps(KEYS), json.dumps(SIM_KEYS), json.dumps(sites.SIM_HOST))
+
 
 # The session's page script (before the site's own): drawn-frame log, our keys, every media element that plays
 # (DeoVR's video is not in the DOM), and the pointer hidden after IDLE_S without mouse input in full screen (the
@@ -110,10 +133,7 @@ const f=ts=>{const now=performance.timeOrigin+performance.now();
 requestAnimationFrame(f);
 L.take=()=>{const d=L.d,pg=L.pg;L.d=[];L.pg=[];const s=L.fi.slice().sort((a,b)=>a-b);
  return {d,pg,fi:s.length?s[s.length>>1]:0,now:performance.timeOrigin+performance.now(),href:location.href}};
-window.__gglLat=L;const K=%s;
-addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey)return;const t=e.composedPath()[0]||e.target;
- if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')))return;const k=K[e.code];if(!k)return;
- e.preventDefault();e.stopImmediatePropagation();try{window.__gglKey(k)}catch(_){}},true);return 1})()"""
+window.__gglLat=L;""" + KEY_JS + "return 1})()"
 
 def start_url(target):
     """'deovr' | 'youtube' | URL -> the URL the browser opens."""
@@ -365,7 +385,7 @@ class Web360Session:
         c.send('Page.enable', timeout=5.0)
         c.send('Runtime.enable', timeout=5.0)
         c.send('Runtime.addBinding', {'name': '__gglKey'}, timeout=5.0)
-        js = PAGE_JS % (IDLE_S * 1000, '{%s}' % ','.join('%s:%r' % kv for kv in KEYS.items()))
+        js = PAGE_JS % ((IDLE_S * 1000,) + key_js_args())
         c.send('Page.addScriptToEvaluateOnNewDocument', {'source': js}, timeout=5.0)
         try:
             c.evaluate(js, timeout=5.0)
@@ -464,7 +484,7 @@ class Web360Session:
                 elif self.state == 'track' and self.fs and not info.get('fs') and not info.get('error'):
                     self.fs = False             # the user left full screen (Esc): do not fight him
                     self._fs_declined = self._engaged_url
-                    self.say(FS_LEFT_LINE)
+                    self.say(SIM_FS_LEFT_LINE if self.site == sites.SIM_SITE else FS_LEFT_LINE)
                     self.say(self._fs_left_facts())
                 if self.state == 'track':
                     self._pull()
@@ -674,8 +694,9 @@ class Web360Session:
             return
         fs = ('' if self.fs else '; full screen off (B)' if declined
               else "; full screen did not open: press B or the player's full-screen button")
-        if self.site == sites.SIM_SITE:
-            self.say(SIM_ON_LINE % fs)
+        if self.site == sites.SIM_SITE:         # B is the simulator's feedback form there; F is its full screen
+            self.say(SIM_ON_LINE % ('' if self.fs else '; full screen off (F)' if declined
+                                    else "; full screen did not open: press F in the simulator"))
         else:
             self.say('web360: %s 360 player found; head tracking on (%s, view %d deg%s). %s'
                      % (self.site, self.quality or 'quality ?', round(self.view_shown), fs, KEYS_LINE))
