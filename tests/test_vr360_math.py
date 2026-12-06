@@ -108,3 +108,17 @@ def test_recentre_key_rezeros_pitch_start_does_not():
     assert rc.apply(40, -14, 1.5) == (0.0, 0.0, 1.5)
     assert abs(rc.apply(40, -4, 1.5)[1] - 10.0) < 1e-9
     assert rc.apply(40, 80, 0)[1] == 90.0                  # clamped
+
+
+def test_recentre_skips_a_nan_pitch_and_takes_the_next_real_one():
+    """Review m1 (lead 32): a NaN pitch right after R must not become the pitch zero (the view stuck looking down)."""
+    import math as _m
+    r = vm.Recenter()
+    r.apply(10.0, 0.0, 0.0)
+    r.reset()
+    _, p, _ = r.apply(10.0, float('nan'), 0.0)
+    assert _m.isnan(p)
+    _, p, _ = r.apply(10.0, -20.0, 0.0)
+    assert p == 0.0
+    _, p, _ = r.apply(10.0, -10.0, 0.0)
+    assert p == 10.0

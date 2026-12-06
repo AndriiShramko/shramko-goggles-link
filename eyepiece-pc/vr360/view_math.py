@@ -116,6 +116,8 @@ class Recenter:
     def apply(self, yaw, pitch, roll):
         if self.offset is None:
             self.offset = yaw
+        if not math.isfinite(pitch):     # a broken sample: keep the zero and wait for a real pitch (review m1)
+            return wrap180(yaw - self.offset), pitch, roll
         if self._take_pitch:
             self._take_pitch = False
             self.pitch0 = max(-90.0, min(90.0, pitch))
