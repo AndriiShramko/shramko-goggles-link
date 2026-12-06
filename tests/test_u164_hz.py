@@ -47,9 +47,16 @@ def test_desktop_at_60_hz_captures_at_60_and_the_plan_follows(monkeypatch):
     assert lines == ["capture at the desktop's 60 Hz instead of 100 fps (fewer repeated pictures)"]
 
 
-@pytest.mark.parametrize('hz,want', [(30, 30), (50, 50), (59, 60), (60, 60), (61, 60)])
+@pytest.mark.parametrize('hz,want', [(50, 50), (59, 60), (60, 60), (61, 60)])
 def test_desktop_at_a_proven_rate_below_the_target_is_lowered(monkeypatch, hz, want):
     assert _rate(monkeypatch, hz)[0] == want
+
+
+def test_desktop_at_30_hz_keeps_the_requested_rate_but_web360_lowers(monkeypatch):
+    """Review 34 M2 (lead): no next-AUD cut at 30 on the plain desktop; --web360 keeps 30/50/60/100."""
+    fps, args, lines = _rate(monkeypatch, 30)
+    assert fps == 100 and args.plan.fps == 100 and not lines and args.refresh_lowered is None
+    assert _rate(monkeypatch, 30, args=_desktop(100, web360=object()))[0] == 30
 
 
 @pytest.mark.parametrize('hz', [100, 120, 144, 165, 240])
@@ -143,7 +150,7 @@ def _windows(args, fps, clock, state, rates, log):
 
 def test_a_60_hz_capture_sending_60_never_steps_down(monkeypatch):
     args, fps, clock, state = _session(monkeypatch, 60)
-    assert fps == 60 and args.plan.policy.base_fps == 60
+    assert fps == 60 and args.plan.policy.base_fps == 100      # review 34 M1: the ladder's top is the requested rate
     lines = []
     fps, steps = _windows(args, fps, clock, state, [59.6, 60.0, 60.4] * 34, lines.append)    # ~5 minutes
     assert steps == [] and fps == 60, lines

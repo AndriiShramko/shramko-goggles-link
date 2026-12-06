@@ -434,10 +434,13 @@ class Events:
         return False
 
     def _settings(self, change=False, **values):
+        if isinstance(change, dict) and change.get('why') == 'idr_cap':
+            self._cap_steps = getattr(self, '_cap_steps', 0) + 1      # review 34 m2: the encoder's cut shrinks per event
         if self._buffer_for is not None and 'mbit' in values and 'vbv_ms' not in values:
             try:        # u164-hz F2: a step to another bitrate gets another buffer (the 1 MiB cut depends on it)
                 from gui.home import _buffer
-                values['vbv_ms'], values['vbv_cut'] = _buffer(*self._buffer_for, mbit=values['mbit'])
+                values['vbv_ms'], values['vbv_cut'] = _buffer(*self._buffer_for, mbit=values['mbit'],
+                                                                cap_steps=getattr(self, '_cap_steps', 0))
             except Exception:  # noqa: BLE001 - the window never breaks the stream
                 pass
         self._now.update(values)

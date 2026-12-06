@@ -493,10 +493,10 @@ def _buffer_ms(plan, encoder, mbit=None):
     return _buffer(plan, encoder, mbit)[0]
 
 
-def _buffer(plan, encoder, mbit=None):
+def _buffer(plan, encoder, mbit=None, cap_steps=0):
     """(ms, cut) of the buffer the encoder really uses (eyepiece_pc.buffer_in_use, the sender's `vbv_size`)."""
     import eyepiece_pc
-    return eyepiece_pc.buffer_in_use(plan, encoder, mbit)
+    return eyepiece_pc.buffer_in_use(plan, encoder, mbit, cap_steps)
 
 
 def plan_row(plan, hybrid_note=False):
