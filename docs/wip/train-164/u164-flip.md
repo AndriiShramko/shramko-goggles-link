@@ -72,9 +72,18 @@ Live check afterwards (not this lane): the laptop camera on DeoVR 360 while the 
   (< 1e-4 deg); DeoVR direct gets alpha = yaw, beta = 90 + pitch in 0..180, gamma = roll, continuous at a slow head
   (<= 20 deg). Not verified: DeoVR direct's own camera function is the page's minified code (only its yaw and pitch
   signs are measured by the proof self-check); how it composes roll near straight down is for the live check.
+- Touched-module tests (`git grep -l` on view_math, pose_predict, web360 predict/session, vr360 player, PoseMap;
+  60 files, without test_vr360_gl.py), each file alone with a 150 s cap: 585 passed, 7 skipped, 0 failed. Not
+  verified: `test_web360_fixd8_restore_bubble.py` and `test_web360_selftest.py` (they start a real browser) hit the
+  cap with no failure before it; no browser process was left. test_vr360_gl.py not run (OpenGL).
 - Live check (not this lane): DeoVR 360 and the simulator page, goggles looking down slowly past straight down and
   back, once with R pressed at level: the view must reach straight down and stay there, no turn of ~180 and no jump;
   turning the head while looking straight down turns the picture smoothly. vr360 player the same.
 
 ## Review (one agent, after F4): verdict first line SHIP/HOLD
 ## Cost notes
+- Worker 06.12: most turns went to designing the pole rule (three rounds on the CSV: branch by continuity, then by
+  the face direction, then the hold's error cap and the predictor's clamp before the pitch zero) and to the
+  touched-module suite (one `timeout 600` run was cut at ~50 % with no summary; rerun per file). Cheaper: a plan that
+  names the consumers' per-angle steps (pitch zero, prediction, clamps) up front, and running the web360 suite per
+  file with a cap from the start.
