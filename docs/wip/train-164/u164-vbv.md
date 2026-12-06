@@ -45,7 +45,11 @@ Python: `C:/dev/ggl-wt/venv313/Scripts/python.exe`. Never run the program/launch
   `VBV_CAP_SHARE` 0.9 = 943718 bytes; applies to default, `--vbv-ms` and pictures. 0.9 not the lead's "~140 ms at 50":
   that needs 0.83 and cuts 30 Mbit to 233 ms, against test (a) and the measured 250 ms. Now 50 Mbit -> 151 ms,
   60 -> 126 ms, 120 -> 63 ms. `autotune.limits()` (pictures at 50 fps, no margin) left as is.
-- [ ] V3
+- [x] V3 `encoder_buffer_line()`: "encoder buffer 250 ms = 937500 bytes (7500000 bits) at 30 Mbit/s (default)" /
+  "(--vbv-ms)" / "(N pictures chosen in the settings)" + ", cut to 943718 bytes: ..." when the rule cut it; said in
+  `session()` `command()` at every encoder start where it changed (a step logs the new size). The tester line no
+  longer prints bits (points to this line). Mac: `native_sck` path returns before it (VideoToolbox native command
+  takes no buffer, so no line); `macos-native/` left untouched as the plan says.
 - [ ] V4 tests + NEG
 - [ ] V5 encoder self-test
 

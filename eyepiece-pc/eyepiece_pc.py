@@ -1844,7 +1844,8 @@ def plan_encoder_numbers(plan, encoder):
 
 def tester_encoder_line(args, fps, encoder=''):
     """u164-q Q3c: one log line naming the tester's `--keyframe-interval` / `--vbv-ms` as they reach the encoder,
-    None without them. A buffer over the goggles' 1 MiB a picture is said: an IDR that big is never sent (R22)."""
+    None without them. The buffer itself (cut to the goggles' 1 MiB rule) is `encoder_buffer_line`, said at every
+    encoder start where it changed."""
     kf, ms = getattr(args, 'keyframe_interval', None), getattr(args, 'vbv_ms', None)
     if kf is None and not ms:
         return None
@@ -1855,11 +1856,22 @@ def tester_encoder_line(args, fps, encoder=''):
     if ms and encoder == 'h264_vaapi':
         parts.append('--vbv-ms does not apply to h264_vaapi (constant quality)')
     elif ms:
-        bits = max(int(args.mbit * 1_000_000 * ms / 1000), 200_000)
-        parts.append('encoder buffer %g ms = %d bits at %g Mbit/s%s'
-                     % (ms, bits, args.mbit, ' (over the goggles\' 1 MiB a picture: a keyframe that big is not sent)'
-                        if bits // 8 > IDR_CAP_BYTES else ''))
+        parts.append('--vbv-ms=%g (the encoder buffer line says what reaches the encoder)' % ms)
     return 'tester options: ' + '; '.join(parts)
+
+
+def encoder_buffer_line(mbit, fps, encoder, vbv_frames=0, vbv_ms=0):
+    """Lane u164-vbv V3: the encoder buffer as it reaches ffmpeg (`vbv_size`), in ms and bytes, and where it comes
+    from: (default), (--vbv-ms) or (N pictures chosen in the settings), + the cut to the goggles' 1 MiB rule.
+    None for h264_vaapi (constant quality: no buffer)."""
+    if encoder == 'h264_vaapi':
+        return None
+    bits, source, cut = vbv_size(mbit, fps, vbv_frames, vbv_ms)
+    why = source if source in ('default', '--vbv-ms') else source + ' chosen in the settings'
+    if cut:
+        why += ', cut to %d bytes: the goggles drop a picture over 1 MiB' % vbv_cap_bytes()
+    return ('encoder buffer %.0f ms = %d bytes (%d bits) at %g Mbit/s (%s)'
+            % (bits * 1000.0 / max(mbit * 1_000_000, 1), bits // 8, bits, mbit, why))
 
 
 def ask_step_down(plan, stats, log):
@@ -2157,6 +2169,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     tester = tester_encoder_line(args, fps, encoder)
     if tester:
         args.on_stats(tester)
+    buffer_said = [None]
 
     def command(fps, pipe_input=()):
         if native_sck:
@@ -2170,6 +2183,11 @@ def session(args, ffmpeg, capture, encoder, fps):
         if capture == 'ddagrab' and not gpu_path and encoder in (getattr(args, 'gpu_paths', None) or ()):
             args.on_stats('the screen is no longer %dx%d: %s goes on by the copy path (the chain probed for this '
                           'size)' % (WIDTH, HEIGHT, encoder))
+        # u164-vbv V3: the buffer of this start (a step re-sizes it from the new bitrate), said when it changes
+        said = encoder_buffer_line(args.mbit, fps, encoder, vbv_frames, getattr(args, 'vbv_ms', None) or 0)
+        if said and said != buffer_said[0]:
+            buffer_said[0] = said
+            args.on_stats(said)
         return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
                                encoder_preset=preset, vbv_frames=vbv_frames,
                                vbv_ms=getattr(args, 'vbv_ms', None) or 0,
