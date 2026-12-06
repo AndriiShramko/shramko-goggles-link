@@ -317,20 +317,37 @@ def settled_grab(cdp, grabber, band, f, since=None, agree_deg=0.15, timeout=SETT
         prev = cur
 
 
+def _check_row(a, b, f, deg, tol, px=None):
+    px = shift_1d(a, b) if px is None else px
+    meas = px_to_deg(px, f)
+    diff = sum(abs(u - v) for u, v in zip(a, b)) / max(1, len(a))
+    return {'axis': 'yaw', 'cmd': deg, 'px': round(px, 3), 'meas_deg': round(meas, 4), 'err_deg': round(meas - deg, 4),
+            'band_diff': round(diff, 3), 'band_px': len(a), 'ok': abs(meas - deg) <= tol * deg}
+
+
 def self_check(cdp, setter, grabber, hfov_deg, deg=5.0, tol=0.15, timeout=SETTLE_MAX_S):
     """A `deg` yaw test pose must move the picture right by f*tan(deg) within `tol` (relative). Restores pose 0.
-    Each pose is grabbed once the page holds it (`settled_grab`, at most `timeout` s each)."""
+    First look: each pose grabbed once, 3 frames after it was set (the old way less its fixed 0.2 s: a headless
+    grab alone takes ~0.2 s). When that misses, both poses again, each grabbed once the page holds it
+    (`settled_grab`, at most `timeout` s each), and that second look decides."""
     f = grabber.focal(hfov_deg)
-    agree = tol * deg / 5
     try:
         setter(0.0, 0.0, 0.0)
-        a, wa = settled_grab(cdp, grabber, 'x', f, agree_deg=agree, timeout=timeout)
+        wait_frames(cdp, 3)
+        a = grabber.grab('x')['x']
         setter(deg, 0.0, 0.0)
-        b, wb = settled_grab(cdp, grabber, 'x', f, since=a, agree_deg=agree, timeout=timeout)
+        wait_frames(cdp, 3)
+        m = _check_row(a, grabber.grab('x')['x'], f, deg, tol)
+        m['wait'] = {'looks': 1}
+        if not m['ok']:
+            first = m['meas_deg']
+            agree = tol * deg / 5
+            setter(0.0, 0.0, 0.0)
+            a, wa = settled_grab(cdp, grabber, 'x', f, agree_deg=agree, timeout=timeout)
+            setter(deg, 0.0, 0.0)
+            b, wb = settled_grab(cdp, grabber, 'x', f, since=a, agree_deg=agree, timeout=timeout)
+            m = _check_row(a, b, f, deg, tol, px=wb['px'])
+            m['wait'] = {'looks': 2, 'first_meas_deg': first, 'base': wa, 'pose': wb}
     finally:
         setter(0.0, 0.0, 0.0)
-    meas = px_to_deg(wb['px'], f)
-    diff = sum(abs(u - v) for u, v in zip(a, b)) / max(1, len(a))
-    return {'axis': 'yaw', 'cmd': deg, 'px': round(wb['px'], 3), 'meas_deg': round(meas, 4),
-            'err_deg': round(meas - deg, 4), 'band_diff': round(diff, 3), 'band_px': len(a),
-            'wait': {'base': wa, 'pose': wb}, 'ok': abs(meas - deg) <= tol * deg}
+    return m

@@ -1,6 +1,6 @@
 """u164-fix F1a-product (lead 32, 06.12): `proof.self_check` grabs each pose once the page holds it (two grabs in a
-row agree, and the test pose is away from pose 0), at most `SETTLE_MAX_S` per pose, instead of after a fixed 0.2 s.
-CI 06.12 (hosted Windows, software GPU) found the DeoVR hook and measured the 5 degree test pose outside 15 %.
+row agree, and the test pose is away from pose 0), at most `SETTLE_MAX_S` per pose, when the first look (each pose
+grabbed once, 3 frames after it was set, no fixed 0.2 s) misses. CI 06.12 (hosted Windows, software GPU) found the DeoVR hook and measured the 5 degree test pose outside 15 %.
 
 A stand-in page: its drawn yaw follows the set yaw after `lag` s, over `ramp` s; the stand-in grabber returns the
 band of a fixed texture shifted by f*tan(drawn yaw), so `shift_1d` measures what the page drew.
@@ -40,11 +40,12 @@ class Page:
         if not self.draws:
             return 0.0
         t = time.monotonic() - self.set_at - self.lag
+        ramp = self.ramp * abs(self.to - self.frm) / 5.0       # a constant turn speed: `ramp` s per 5 degrees
         if t < 0:
             return self.frm
-        if self.ramp <= 0 or t >= self.ramp:
+        if ramp <= 0 or t >= ramp:
             return self.to
-        return self.frm + (self.to - self.frm) * t / self.ramp
+        return self.frm + (self.to - self.frm) * t / ramp
 
     def evaluate(self, *a, **k):
         self.frames += 1
@@ -77,12 +78,13 @@ def test_a_slow_page_is_waited_for(lag, ramp):
     m, took = run(page)
     assert m['ok'], m
     assert abs(m['meas_deg'] - 5.0) < 0.1, m
+    assert m['wait']['looks'] == 2 and not abs(m['wait']['first_meas_deg'] - 5.0) < 0.75, m['wait']
     assert m['wait']['pose']['settled'] and m['wait']['pose']['ms'] >= (lag + ramp) * 1000 - 60, m
     assert took < 2 * proof.SETTLE_MAX_S
     assert page.calls[-1] == (0.0, 0.0, 0.0)
 
 
-def test_a_page_that_draws_at_once_costs_two_grabs_per_pose_and_no_fixed_wait(monkeypatch):
+def test_a_page_that_draws_at_once_costs_one_grab_per_pose_and_no_fixed_wait(monkeypatch):
     sleeps = []
     real_sleep = time.sleep
     monkeypatch.setattr(proof.time, 'sleep', lambda s: (sleeps.append(s), real_sleep(s)))
@@ -90,9 +92,10 @@ def test_a_page_that_draws_at_once_costs_two_grabs_per_pose_and_no_fixed_wait(mo
     g = Grab(page)
     m = proof.self_check(page, page.setter, g, HFOV)
     assert m['ok'] and abs(m['meas_deg'] - 5.0) < 0.1, m
-    assert g.n == 4 and page.frames == 4, (g.n, page.frames)      # two grabs per pose, 3 frames before each
-    assert sleeps == [0.05] * 4, sleeps                            # only the stand-in's frames: no fixed settle
-    assert m['wait']['base']['grabs'] == 2 and m['wait']['pose']['grabs'] == 2, m['wait']
+    assert g.n == 2 and page.frames == 2, (g.n, page.frames)      # one grab per pose, 3 frames before each
+    assert sleeps == [0.05] * 2, sleeps                            # only the stand-in's frames: no fixed settle
+    assert m['wait'] == {'looks': 1}, m['wait']
+    assert page.calls == [(0.0, 0.0, 0.0), (5.0, 0.0, 0.0), (0.0, 0.0, 0.0)]
 
 
 def test_a_page_that_never_turns_fails_within_the_bound():
