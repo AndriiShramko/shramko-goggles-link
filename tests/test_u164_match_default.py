@@ -150,7 +150,12 @@ def test_the_two_chains_on_a_1080_monitor():
     assert graph(native).endswith('null[v]') and 'hwdownload' not in graph(native) and 'scale' not in graph(native)
     assert 'hwdownload,format=bgra,scale=1920:1080:' in graph(copy) and graph(copy).endswith('format=nv12[v]')
     rest = lambda cmd: cmd[cmd.index('-map'):]  # noqa: E731
-    assert rest(native) == rest(copy)          # encoder options and output are the same
+    # encoder options and output are the same, but for the copy chain's BT.709 tags (#199: swscale converts there
+    # with BT.709; without a copy NVENC converts the BGRA texture itself)
+    tags = ep_pc.BT709_TAGS
+    k = rest(copy).index(tags[0])
+    assert rest(copy)[k:k + len(tags)] == tags and not set(tags[::2]) & set(rest(native))
+    assert rest(native) == rest(copy)[:k] + rest(copy)[k + len(tags):]
 
 
 def test_explicit_flag_keeps_the_162_switch(monkeypatch, state):  # noqa: F811
