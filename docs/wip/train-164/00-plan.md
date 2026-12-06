@@ -38,3 +38,11 @@ Lead 32 decisions (order = priority):
 | `u164-res` | "Switch to 1920x1080 while streaming" ON by default for Goggles 3 when the PC screen is larger than 1920x1080 or not 16:9 (1.6.2 measured on our PC: 12 % vs 151 % of a core, 50-57 vs 30-37 pictures/s); the person can switch it off; web360 sessions keep their own switch (already on) | `gui/home.py` (the default of `match_display` only), settings default, Quality screen text (i18n 5 languages), `docs/FAQ.md`/STATUS lines, tests | review; G8 main PC (mode switches at Start, back at Stop/close/crash path) |
 | `u164-pose` | level head = level view in the simulator and DeoVR: find where pitch zero comes from (goggles' pose -> `session.py` pose map, `posestep.py`, the simulator contract `shramko-headpose`), fix the offset or sign; R (and Shift+R) recentre yaw AND pitch to the current head | `eyepiece-pc/web360/session.py` (pose map, recentre), `posestep.py`, `sites.py` (simulator adapter only), tests | review; laptop S1/S2 numbers before and after; G8 |
 | latency | measure the head-motion-to-picture delay in the goggles (laptop S1, main PC G9 with the GoPro when it is on); the structural fix (turning the picture on the goggles with their own IMU) is its own train behind a flag | — | — |
+
+Owner 06.12 ~15:30 (to u164-q): the laptop stutter came from the browser drawing on the integrated GPU; switched to
+the discrete one it was much better; "it would be good if it worked on the integrated one too; if not, tell the user
+the frame rate is terrible now, so that you see it, and tell him how to switch to the proper card; I had changed it
+before, why did it jump back?" -> u164-q items: (a) start the program's browser on the high-performance GPU / the GPU
+that drives the streamed output (Chromium `--use-adapter-luid` or the per-app GPU preference with the person's
+consent: decide after the laptop's step 3c facts); (b) a window line when the page's draw rate is low (`web360 lat`
+draw fps/p95) with how to fix it; (c) why the person's setting did not hold (laptop step 3c).
