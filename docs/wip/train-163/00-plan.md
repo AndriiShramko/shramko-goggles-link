@@ -23,8 +23,8 @@ Base: `origin/main` 6e9967c (1.6.2). Branch `train-163`. Lead 30 (06.12). Device
 ## Contract with the simulator (fixed by the lead; both sides implement it)
 The program dispatches on the page's `window`, about 100 times a second:
 `window.dispatchEvent(new CustomEvent('shramko-headpose', {detail: {yaw, pitch, roll, t}}))`; degrees; yaw > 0 head
-turned right, pitch > 0 head up, roll > 0 tilt to the right shoulder; zero = the head pose at session start (the
-program's recenter key R re-zeros); `t` = the page's `performance.now()` in ms. No events for > 0.5 s = no tracking.
+turned right, pitch > 0 head up, roll > 0 tilt to the right shoulder; yaw zero = the head's direction at session start (the
+program's recenter key R re-zeros it); pitch and roll are measured from level (lead 30, 06.12, after stage A); `t` = the page's `performance.now()` in ms. No events for > 0.5 s = no tracking.
 
 ## Lanes
 | Lane | What | Owns files | Checks |
