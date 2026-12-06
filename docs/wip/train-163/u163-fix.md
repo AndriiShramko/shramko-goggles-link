@@ -38,7 +38,10 @@ tests for it. Rules: `docs/wip/train-plan/00-common.md`; code map `docs/agent-ma
   under one lock); the assertion (exactly one row, `exit after 0.[0-5] s`) is unchanged. 3 of 3 runs pass, file 4
   passed; NEG OK (old test fails on the same product). Not fixed (out of scope): the web360 test's `late_bytes` uses
   the same `t > t_stop`, so a byte row with the same stamp right after the request would slip through (false pass).
-- [ ] F3
+- [x] F3 bound 1.0 -> 2.0 s (`START_BOUND_S`; hosted max seen 1.49 s, the fake POST stays 3.0 s). Negative control in
+  the file: `test_queue_flush_bound_still_catches_a_flush_that_blocks_start` makes the flush join on the start path
+  and asserts start then takes >= the bound (passes, so a real delay still fails the main test). neg_control.py not
+  applicable: test-only change, product unchanged vs ade4759. File 24 passed, ruff clean.
 - [ ] F4
 
 ## Cost notes
