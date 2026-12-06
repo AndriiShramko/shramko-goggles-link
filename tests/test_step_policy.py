@@ -26,14 +26,17 @@ def make_plan(clock, temps, fps=100, mbit=50, encoder='h264_nvenc'):
 
 
 def run(seconds, fps_of, temp_of=lambda t, fps: None, encoder='h264_nvenc', fps=100, mbit=50,
-        paused_of=lambda t: False, idr_at=()):
+        paused_of=lambda t: False, idr_at=(), busy_of=None):
     """Session loop: one call a second, a stats window every 3 s. `fps_of(t, target)` is the send rate.
-    Returns (changes [(t, fps, mbit)], final plan)."""
+    `busy_of(t, target)`: a `--capture native` session, whose helper was busy that share of the window
+    (None = no reading). Returns (changes [(t, fps, mbit)], final plan)."""
     clock = Clock()
     state = {}
     temps = lambda: {} if state.get('temp') is None else {'NVIDIA GeForce RTX 3070 Laptop GPU': state['temp']}
     plan = make_plan(clock, temps, fps, mbit, encoder)
     stats = {'sent': 0, 'paused': False}
+    if busy_of is not None:
+        stats.update(capture_on_change=True, helper_busy=None)       # as eyepiece_pc.session sets them
     changes = []
     for s in range(1, seconds + 1):
         clock.t = float(s)
@@ -42,6 +45,8 @@ def run(seconds, fps_of, temp_of=lambda t, fps: None, encoder='h264_nvenc', fps=
             stats['sent_prev'] = s          # a new window, as `_run` sets it every 3 s
             stats['send_fps'] = fps_of(s, plan.fps)
             stats['paused'] = paused_of(s)
+            if busy_of is not None:
+                stats['helper_busy'] = busy_of(s, plan.fps)
         if s in idr_at:
             stats['idr_over_cap'] = stats.get('idr_over_cap', 0) + 1
         new = plan.step_down(stats) or plan.step_up(stats)
@@ -163,3 +168,62 @@ def test_shared_state_and_plain_dict():
     d = new.to_dict()
     assert 'policy' not in d and d['fps'] == 50
     json.dumps({k: v for k, v in d.items() if k != 'pipelines'})
+
+
+# --capture native (PR #160, after the first live run): the helper makes a picture when the screen changes, so
+# its rate follows the screen. A low send rate counts as load only when the helper was busy (`helper_busy`).
+def test_native_quiet_screen_makes_no_step():
+    # the live run: 10 pictures a second on a still desktop (the helper's 100 ms repeat), the helper busy 7 %
+    # of the time. Before: 100 -> 50 fps at 6 s and bitrate x0.75 at 36 s, whatever the PC could do.
+    assert run(300, lambda t, f: 10.2, busy_of=lambda t, f: 0.07)[0] == []
+    assert run(60, lambda t, f: 10.2)[0][0] == (6, 50, 50)        # the same rate from ffmpeg is load, as before
+
+
+def test_native_busy_helper_steps_down():
+    # a PC that cannot keep up: the helper makes pictures all the time and still gets 40 a second
+    changes, plan = run(200, lambda t, f: 40, busy_of=lambda t, f: 0.97)
+    assert changes[0] == (6, 50, 50)
+    assert changes[1][1:] == (50, 37.5) and changes[1][0] - changes[0][0] >= 30
+    assert len(changes) == 2
+    assert 'send rate under 48 fps with the capture helper busy (>= 85 % of the time) for 2 windows' in plan.messages[-1]
+
+
+def test_native_busy_share_is_judged_at_85_percent():
+    assert run(120, lambda t, f: 40, busy_of=lambda t, f: 0.84)[0] == []
+    assert run(120, lambda t, f: 40, busy_of=lambda t, f: 0.85)[0][0] == (6, 50, 50)
+
+
+def test_native_low_rate_without_a_busy_reading_is_not_load():
+    # a helper built before --stats-ms, or a window in which no STAT line came: no step (fail open)
+    assert run(120, lambda t, f: 10.2, busy_of=lambda t, f: None)[0] == []
+
+
+def test_native_busy_helper_at_the_target_rate_is_not_load():
+    # 99 % busy and the rate holds: the PC keeps up
+    assert run(120, lambda t, f: f, busy_of=lambda t, f: 0.99)[0] == []
+
+
+def test_native_two_busy_windows_must_follow_each_other():
+    # busy in every other window: a quiet window in between starts the count again
+    busy = lambda t, f: 0.97 if (t // 3) % 2 else 0.07
+    assert run(120, lambda t, f: 40, busy_of=busy)[0] == []
+
+
+def test_native_quiet_screen_does_not_block_the_step_up():
+    # hot for the first 20 s (one step down), then cool; the screen is still all along at 10 pictures a second.
+    # Before, that rate was a low window and the plan never went back up.
+    temp = lambda t, f: 89 if t < 20 else 75
+    changes, plan = run(200, lambda t, f: 10.2, temp, busy_of=lambda t, f: 0.07)
+    assert changes[0] == (3, 50, 50)
+    assert len(changes) == 2 and changes[1][1:] == (100, 50) and changes[1][0] >= 21 + 60
+    # the same without the helper's account (ffmpeg): the rate keeps it down, and steps the bitrate too
+    changes, _ = run(200, lambda t, f: 10.2, temp)
+    assert [c[1] for c in changes] == [50, 50]
+
+
+def test_native_heat_and_big_pictures_still_step():
+    # the other two rules do not look at the send rate: they hold for the helper as for ffmpeg
+    changes, _ = run(40, lambda t, f: 10.2, lambda t, f: 89, busy_of=lambda t, f: 0.07)
+    assert changes[0] == (3, 50, 50)
+    changes, plan = run(20, lambda t, f: 10.2, idr_at=(4,), busy_of=lambda t, f: 0.07)
+    assert changes == [(4, 100, 45.0)]

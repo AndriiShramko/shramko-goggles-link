@@ -7,6 +7,10 @@ of them a reference), each with the record time on the perf_counter clock as the
 in pan mode an SGLV record with the newest `pose` before each picture. Obeys `budget N` / `budget off`,
 `idr` (the next picture is an IDR) and `quit`; exits when stdin closes. Every command line it got goes
 to LOG, one per line, with the number of pictures written so far.
+
+On stderr, as the real helper: its start line ("sgl-capture-win: capture output 0 of ..."), with
+`--stats-ms MS` a STAT line every MS (busy = `--busy SHARE` of the time, default 0.05), and a RESULT line
+when it stops (not with `--no-result`). `--ignore-quit`: `quit` is logged and not obeyed.
 """
 import struct
 import sys
@@ -31,6 +35,9 @@ def main():
     keyint = opt('--keyint', 0)
     pan = opt('--pan', 0.0, float)
     control = '--control' in sys.argv
+    stats_ms = opt('--stats-ms', 0)
+    busy = opt('--busy', 0.05, float)
+    ignore_quit = '--ignore-quit' in sys.argv
     state = {'budget': None, 'idr': True, 'quit': False, 'pose': None, 'written': 0}
     lock = threading.Lock()
     log = open(log_path, 'a', buffering=1)
@@ -49,7 +56,7 @@ def main():
                     state['idr'] = True
                 elif parts[0] == 'pose':
                     state['pose'] = (float(parts[1]), float(parts[2]))
-                elif parts[0] == 'quit':
+                elif parts[0] == 'quit' and not ignore_quit:
                     state['quit'] = True
         with lock:
             state['quit'] = True
@@ -60,7 +67,17 @@ def main():
     n = 0
     period = 1.0 / fps
     t_next = time.perf_counter()
+    sys.stderr.write('sgl-capture-win: capture output 0 of Fake Adapter, 3840x2160 -> 1920x1080, fake, %d fps cap, '
+                     '40.0 Mbit/s, keyint %d, ref every %d\n' % (fps, keyint, ref_every))
+    sys.stderr.flush()
+    t_start = time.perf_counter()
+    next_stat = t_start + stats_ms / 1000.0
     while True:
+        if stats_ms and time.perf_counter() >= next_stat:
+            t_us = int((time.perf_counter() - t_start) * 1e6)
+            sys.stderr.write('STAT t=%d out=%d screen=%d repeats=0 skipped=0 busy=%d\n' % (t_us, n, n, int(t_us * busy)))
+            sys.stderr.flush()
+            next_stat += stats_ms / 1000.0
         with lock:
             if state['quit']:
                 break
@@ -93,7 +110,8 @@ def main():
             state['written'] += 1
             if idr:
                 state['idr'] = False
-    sys.stderr.write('RESULT out %d pictures\n' % n)
+    if '--no-result' not in sys.argv:
+        sys.stderr.write('RESULT out %d pictures\n' % n)
 
 
 if __name__ == '__main__':

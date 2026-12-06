@@ -21,13 +21,20 @@
 //                        [--width 1920 --height 1080] [--frames N] [--seconds S] [--probe]
 //                        [--encoder auto|nvenc|mf] [--ref-every N] [--repeat-ms MS] [--vbv-frames N]
 //                        [--control] [--pan PPD --margin WxH [--pan-invert-yaw] [--pan-invert-pitch]
-//                         [--pan-shear-ms MS]] [--check-options]
+//                         [--pan-shear-ms MS]] [--stats-ms MS] [--check-options]
 //
 // --control: commands on stdin, one per line:
 //   idr | bitrate BPS | fps N | budget N | budget off | pose YAW PITCH | recenter | quit
 //   budget N: the helper encodes a picture only while it has written fewer than N pictures in total
 //   (credit flow control, the caller adds the receiver's window to what it has consumed); a capture
 //   that has no credit is skipped, an encoded picture is never dropped here.
+// --stats-ms MS: every MS a line on stderr with the counters since the start, for the program that
+//   started the helper:  STAT t=US out=N screen=N repeats=N skipped=N busy=US
+//   t: time since the start; out: pictures written; screen: new desktop frames taken; repeats:
+//   pictures made without a change; skipped: desktop frames replaced for want of credit; busy: time
+//   spent making pictures, from the start of a compose to its records written (US = microseconds).
+//   busy / t near 1 means the helper cannot make more pictures than it does. A quiet screen keeps it
+//   low, whatever `out` is.
 //
 // Part of Shramko Goggles Link (AGPL-3.0-or-later).
 // NVENC is compiled in only with SGL_NVENC=1 (build.ps1 -Headers <folder with nvEncodeAPI.h>): nvEncodeAPI.h
@@ -105,6 +112,15 @@ static void logf(const char *fmt, ...) {
     va_end(ap);
 }
 
+// --stats-ms: the counters since the start (see the top of the file). No prefix: the reader looks for "STAT ".
+static void stat_line(uint64_t t_us, uint64_t out, uint64_t screen, uint64_t repeats, uint64_t skipped, uint64_t busy_us) {
+    std::lock_guard<std::mutex> lk(g_log_mu);
+    fprintf(stderr, "STAT t=%llu out=%llu screen=%llu repeats=%llu skipped=%llu busy=%llu\n",
+            (unsigned long long)t_us, (unsigned long long)out, (unsigned long long)screen,
+            (unsigned long long)repeats, (unsigned long long)skipped, (unsigned long long)busy_us);
+    fflush(stderr);
+}
+
 [[noreturn]] static void die(const char *what, HRESULT hr = S_OK) {
     if (hr != S_OK) logf("%s (0x%08lx)", what, (unsigned long)hr);
     else logf("%s", what);
@@ -135,6 +151,7 @@ struct Options {
     int margin_w = 0, margin_h = 0;  // pan mode: picture larger than the window (goggles -X)
     bool pan_invert_yaw = false, pan_invert_pitch = false;
     double pan_shear_ms = 0;         // pan mode: horizontal pre-shear for the rolling scan (0 = off)
+    int stats_ms = 0;                // a STAT line on stderr every this many ms (0 = none)
     std::string label;
 };
 
@@ -144,7 +161,7 @@ static void usage() {
             "       [--width 1920 --height 1080] [--frames N] [--seconds S] [--probe]\n"
             "       [--encoder auto|nvenc|mf] [--ref-every N] [--repeat-ms MS] [--vbv-frames N]\n"
             "       [--control] [--pan PPD [--margin WxH] [--pan-invert-yaw] [--pan-invert-pitch]\n"
-            "        [--pan-shear-ms MS]] [--check-options] [--label TEXT]\n");
+            "        [--pan-shear-ms MS]] [--stats-ms MS] [--check-options] [--label TEXT]\n");
 }
 
 static bool parse_options(int argc, char **argv, Options &o) {
@@ -179,6 +196,7 @@ static bool parse_options(int argc, char **argv, Options &o) {
             if (sscanf(v, "%dx%d", &o.margin_w, &o.margin_h) != 2) { logf("--margin wants WxH"); return false; }
         }
         else if (a == "--pan-shear-ms" && (v = next("--pan-shear-ms"))) o.pan_shear_ms = atof(v);
+        else if (a == "--stats-ms" && (v = next("--stats-ms"))) o.stats_ms = atoi(v);
         else if (a == "--label" && (v = next("--label"))) o.label = v;
         else if (a == "-h" || a == "--help") { usage(); exit(0); }
         else { logf("unknown option %s", a.c_str()); return false; }
@@ -199,6 +217,7 @@ static bool parse_options(int argc, char **argv, Options &o) {
     }
     if (o.pan_ppd < 0 || o.pan_ppd > 500) { logf("--pan PPD must be 0..500"); ok = false; }
     if (o.frames < 0 || o.keyint < 0 || o.repeat_ms < 0) { logf("negative counts"); ok = false; }
+    if (o.stats_ms && (o.stats_ms < 100 || o.stats_ms > 60000)) { logf("--stats-ms must be 0 or 100..60000"); ok = false; }
     if (o.probe && !o.frames) o.frames = 10;
     return ok;
 }
@@ -1325,6 +1344,8 @@ int main(int argc, char **argv) {
     uint64_t last_t_cap = 0;
     uint64_t t_start = now_us();
     uint64_t bytes = 0;
+    uint64_t busy_us = 0;                    // time spent making pictures: compose start -> records written
+    uint64_t next_stat = t_start + (uint64_t)o.stats_ms * 1000;      // --stats-ms
     std::vector<EncodedAU> outs;
     std::deque<PicMeta> pending;             // pictures given to the encoder, not yet out of it
     int nv_i = 0;
@@ -1366,6 +1387,11 @@ int main(int argc, char **argv) {
             if (control.eof) break;                    // the sender went away
         }
         uint64_t now = now_us();
+        if (o.stats_ms && now >= next_stat) {
+            stat_line(now - t_start, emitted, captured, repeats, skipped_credit, busy_us);
+            next_stat += (uint64_t)o.stats_ms * 1000;
+            if (next_stat <= now) next_stat = now + (uint64_t)o.stats_ms * 1000;   // after a long picture: no burst
+        }
         uint64_t interval = 1000000ull / (uint64_t)fps;
         uint64_t next = last_emit + interval - std::min<uint64_t>(interval / 20, 500);   // fps cap (wake-up slack)
         bool credit = emitted < budget;
@@ -1417,6 +1443,7 @@ int main(int argc, char **argv) {
             if (!dirty) repeats++;
             dirty = false;
             if (!ok) {
+                busy_us += t1 - t0;
                 if (g_stop) break;
                 logf("%s produced no picture: the next one is an IDR", enc->name());
                 pending.clear();
@@ -1442,6 +1469,7 @@ int main(int argc, char **argv) {
                 lat_ms_sum += lat;
                 lat_ms_max = std::max(lat_ms_max, lat);
             }
+            busy_us += now_us() - t0;                  // a reader that is slow to take the records counts too
             if (write_failed) break;                   // the reader closed the pipe
             if (!sps_checked && !enc->params().empty()) {
                 // With pic_order_cnt_type 2 the order count comes from frame_num, so two non-reference
@@ -1524,11 +1552,13 @@ int main(int argc, char **argv) {
 
     double secs = (now_us() - t_start) / 1e6;
     fprintf(stderr, "RESULT %s%sout %.1f fps | screen %.1f fps | repeats %.1f fps | compose+encode %.2f ms | "
-                    "capture->out %.2f ms (max %.2f) | %.0f KB/frame | skipped for credit %llu | encoder %s\n",
+                    "capture->out %.2f ms (max %.2f) | %.0f KB/frame | skipped for credit %llu | busy %.0f %% | "
+                    "encoder %s\n",
             o.label.c_str(), o.label.empty() ? "" : " ",
             emitted / std::max(secs, 1e-6), captured / std::max(secs, 1e-6), repeats / std::max(secs, 1e-6),
             encoded ? enc_ms_sum / encoded : 0.0, emitted ? lat_ms_sum / emitted : 0.0, lat_ms_max,
-            emitted ? bytes / 1024.0 / emitted : 0.0, (unsigned long long)skipped_credit, enc->name());
+            emitted ? bytes / 1024.0 / emitted : 0.0, (unsigned long long)skipped_credit,
+            100.0 * (double)busy_us / std::max(secs * 1e6, 1.0), enc->name());
     fflush(stderr);
     enc.reset();
     timeEndPeriod(1);

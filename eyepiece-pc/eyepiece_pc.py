@@ -1115,9 +1115,10 @@ def perf_us():
 class StderrTail:
     """Thread that keeps reading ffmpeg's stderr so the pipe never fills; keeps the last lines."""
 
-    def __init__(self, stream, keep=40, sizes=None):
+    def __init__(self, stream, keep=40, sizes=None, watch=None):
         self.stream = stream
         self.sizes = sizes          # annexb.SizeLines: packet-size lines go there, not into the tail
+        self.watch = watch          # native_sender.HelperLines: sees every line; its STAT and RESULT lines stay there
         self.lines = []
         self.keep = keep
         self.count = 0
@@ -1148,6 +1149,8 @@ class StderrTail:
 
     def _add(self, raw):
         if self.sizes is not None and self.sizes.line(raw):
+            return
+        if self.watch is not None and self.watch.line(raw):
             return
         ln = raw.decode('utf-8', 'replace').strip()
         if not ln:
@@ -2139,7 +2142,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             return None
         pacing = int(getattr(args, 'pacing', 0) or 0)
         ref_every = int(getattr(args, 'ref_every', 0) or 0) or (2 if pacing else 1)
-        o = dict(control=True, ref_every=ref_every)
+        o = dict(control=True, ref_every=ref_every, stats_ms=native_sender.STATS_MS)
         if native_pan:
             o.update(pan_ppd=args.pan_ppd, pan_invert_yaw=args.pan_invert_yaw,
                      pan_invert_pitch=args.pan_invert_pitch, margin=holder.get('margin'))
@@ -2181,7 +2184,9 @@ def session(args, ffmpeg, capture, encoder, fps):
                              creationflags=NO_WINDOW)
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
         sizes = SizeLines() if sized else None
-        tail = StderrTail(p.stderr, sizes=sizes)
+        # the native helper's start, STAT and RESULT lines: the log (log_helper) and the step policy's busy share
+        lines = holder['helper_lines'] = native_sender.HelperLines() if is_native else None
+        tail = StderrTail(p.stderr, sizes=sizes, watch=lines)
         tail.start()
         pts = PtsClock()
         if player is not None:
@@ -2219,10 +2224,25 @@ def session(args, ffmpeg, capture, encoder, fps):
             args.play360_pos = player.media_time()   # the next encoder goes on from here
             player.stop()
 
+    def log_helper(lines, stopped=False):
+        """The native helper's own lines in the session log: its start line once for each start and, when it
+        has stopped, its RESULT line (or its last counters when it wrote none). After the dead-man stop no
+        line (fix D6)."""
+        if lines is None or deadman_stopping():
+            return
+        started = lines.take_start()
+        if started:
+            args.on_stats(started)
+        last = lines.stop_line() if stopped else None
+        if last:
+            args.on_stats(native_sender.LOG_PREFIX + last)
+
     def stop_pipeline(p, tail):
         stop_player()
-        p.kill()
         control = holder.pop('control', None)
+        lines = holder.pop('helper_lines', None)
+        native_sender.quit_helper(p, control, lines)     # the native helper writes its RESULT line; then the kill
+        p.kill()
         if control is not None:
             control.close()                  # after the kill: a write blocked on a full pipe ends with it
         try:
@@ -2230,6 +2250,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         except subprocess.TimeoutExpired:
             pass
         tail.join(1.0)
+        log_helper(lines, stopped=True)
 
     park_if_stopping()
     try:
@@ -2257,6 +2278,10 @@ def session(args, ffmpeg, capture, encoder, fps):
         stats['on_pose'] = on_pose
         stats['on_needkey'] = on_needkey
         stats['on_credit'] = flow.on_credit
+        # the helper makes a picture when the screen changes, so the send rate follows the screen: the step
+        # policy (autotune.StepPolicy) counts a low rate as load only with `helper_busy`, set every window
+        stats['capture_on_change'] = True
+        stats['helper_busy'] = None
     last_ping = 0.0
     stop = threading.Event()
     result = dict(reason='ended', shown=0, sent=0, seconds=0.0, err='')
@@ -2332,6 +2357,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         while not stop.is_set():
             item = fq.get(0.5)
             park_if_stopping()           # fix D6: no restart reason, no line, no byte after dead-man
+            log_helper(holder.get('helper_lines'))
             if monitor is not None:
                 stats['health'] = monitor.health
             if idle is not None:
@@ -2512,6 +2538,10 @@ def session(args, ffmpeg, capture, encoder, fps):
                 stats.update(w)
                 stats['send_fps'] = (stats['sent'] - stats.get('sent_prev', 0)) / dt
                 stats['sent_prev'] = stats['sent']
+                if holder.get('helper_lines') is not None:
+                    # the native helper's own account of the window, from its STAT lines (None: none came)
+                    stats['helper_window'] = holder['helper_lines'].window()
+                    stats['helper_busy'] = (stats['helper_window'] or {}).get('busy')
                 with stats['lat_lock']:
                     lat = stats['latency'].stats()
                     lat_line = stats['latency'].line(lat)
@@ -2530,9 +2560,12 @@ def session(args, ffmpeg, capture, encoder, fps):
     finally:
         result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
         stop_player()
+        lines = None
         if proc is not None:
-            proc.kill()
             control = holder.pop('control', None)
+            lines = holder.pop('helper_lines', None)
+            native_sender.quit_helper(proc, control, lines)      # the native helper writes its RESULT line
+            proc.kill()
             if control is not None:
                 control.close()
             try:
@@ -2550,6 +2583,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             sock.close()
         except OSError:
             pass
+        log_helper(lines, stopped=True)      # last: everything above is done whatever the log does
     result['shown'], result['sent'] = stats['shown'], stats['sent']
     result['idr_over_cap'] = stats['idr_over_cap']
     result['fps'], result['step_downs'] = fps, stats.get('step_downs', 0)

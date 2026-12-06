@@ -355,9 +355,13 @@ def run_session(monkeypatch, tmp_path, life_s=3.0, **kw):
     def command(*a, **k):
         seen.update(k)
         opts = k.get('native_opts') or {}
-        cmd = [sys.executable, FAKE, str(log), '--fps', '100', '--ref-every', str(opts.get('ref_every', 1))]
+        cmd = [sys.executable, FAKE, str(log), '--fps', str(kw.get('helper_fps', 100)),
+               '--ref-every', str(opts.get('ref_every', 1))]
         if opts.get('control'):
             cmd.append('--control')
+        if opts.get('stats_ms'):
+            cmd += ['--stats-ms', str(opts['stats_ms'])]
+        cmd += list(kw.get('helper_args', ()))
         if opts.get('pan_ppd'):
             cmd += ['--pan', str(opts['pan_ppd'])]
         if kw.get('helper_keyint'):
@@ -374,6 +378,8 @@ def run_session(monkeypatch, tmp_path, life_s=3.0, **kw):
                            window_margin=kw.get('margin'), ref_every=0)
     if kw.get('idle') is not None:
         args.idle_watch = kw['idle']
+    if kw.get('plan') is not None:
+        args.plan = kw['plan']
     r = ep_pc.session(args, 'ffmpeg', native.NATIVE, native.NATIVE_ENCODER, 100)
     time.sleep(0.2)
     helper_lines = log.read_text().splitlines() if log.exists() else []
