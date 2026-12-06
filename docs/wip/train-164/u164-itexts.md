@@ -37,6 +37,6 @@ Python: `C:/dev/ggl-wt/venv313/Scripts/python.exe`. Never run the program, the l
 - [x] I1 (hint once: title = sending text only; key sending_check removed; NEG OK)
 - [x] I2 (bridge stop: "Stopping..."/"Stopped.", keys py.stream.stopping_bridge/stopped_bridge x5; NEG OK; STOP_LATE_TEXT/STOP_HINT still say goggles return by themselves - not in scope)
 - [x] I3 (goggles._log appends to sl.LOG[path] when no session runs; no run yet = no log, nothing written; NEG OK)
-- [ ] I4
+- [x] I4 (sim.html keeps bridgeBefore; hint on ready+ended; node test; NEG OK)
 
 ## Cost notes
