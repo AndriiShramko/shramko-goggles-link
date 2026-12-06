@@ -8,13 +8,13 @@ does for the sender. No goggles, no adb, no window."""
 import ast
 import os
 import re
-import subprocess
 import sys
 import threading
 import time
 import types
 
 import pytest
+from released_source import released_source
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (os.path.join(ROOT, 'orchestrator'), os.path.join(ROOT, 'eyepiece-pc')):
@@ -31,7 +31,7 @@ class Parked(BaseException):
 
 @pytest.fixture(scope='module')
 def dm140():
-    text = subprocess.check_output(['git', '-C', ROOT, 'show', 'v1.4.0:orchestrator/deadman.py'])
+    text = released_source('v1.4.0', 'orchestrator/deadman.py')
     mod = types.ModuleType('deadman140_released')
     mod.__file__ = os.path.join(ROOT, 'orchestrator', 'deadman140_released.py')
     exec(compile(text, mod.__file__, 'exec'), mod.__dict__)
@@ -183,7 +183,9 @@ def _fake_deploy(monkeypatch, fire_at=None, dm=None):
             word = ('remount,rw' if 'remount,rw' in cmd else 'mkdir' if 'mkdir' in cmd else
                     'inject' if 'inject.sh' in cmd else 'bridge' if 'eyepiece.log' in cmd else cmd.split()[0])
             step('adb ' + word)()
-            return 'loader=1 0100007F:A5B4'
+            # u164-fix F3: the bridge counts only in state LISTEN (st 0A) in /proc/net/tcp
+            return ('loader=1\n'
+                    '   0: 0100007F:A5B4 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1 1\n')
 
         def forward(self, port):
             step('adb forward')()

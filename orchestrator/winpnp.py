@@ -29,6 +29,7 @@ DIGCF_PRESENT = 0x02
 DIGCF_ALLCLASSES = 0x04
 DIGCF_DEVICEINTERFACE = 0x10
 SPDRP_DEVICEDESC = 0
+SPDRP_HARDWAREID = 1
 SPDRP_SERVICE = 4
 SPDRP_CLASS = 7
 SPDRP_FRIENDLYNAME = 12
@@ -162,6 +163,14 @@ def _prop(s, h, dd, prop):
     return ''
 
 
+def _prop_multi(s, h, dd, prop):
+    """A REG_MULTI_SZ property as a list, e.g. SPDRP_HARDWAREID: ['USB\\VID_2CA3&PID_0020&REV_0540', ...]."""
+    buf = C.create_unicode_buffer(2048)
+    if s.SetupDiGetDeviceRegistryPropertyW(h, C.byref(dd), prop, None, buf, C.sizeof(buf), None):
+        return [x for x in buf[:].split('\0') if x]
+    return []
+
+
 class DEVPROPKEY(C.Structure):
     _fields_ = [('fmtid', GUID), ('pid', W.ULONG)]
 
@@ -202,7 +211,8 @@ def _ids(inst):
 def usb_nodes(present=True):
     """Every node of the USB enumerator.
 
-    [{'id', 'vid', 'pid', 'mi', 'service', 'cls', 'name', 'bus_name', 'problem', 'parent'}]
+    [{'id', 'vid', 'pid', 'mi', 'service', 'cls', 'name', 'bus_name', 'problem', 'parent', 'location', 'hwids'}]
+    'hwids' is the PnP hardware ID list (USB\\VID_v&PID_p&REV_r first), read whatever driver the node has or lacks.
     'mi' is the interface number or None for a whole device; 'problem' is the Device Manager
     problem code (0 = working, 28 = no driver installed, 43 = the device failed to identify itself);
     'parent' is the instance id of the node above. With present=False devices that were connected
@@ -243,7 +253,8 @@ def usb_nodes(present=True):
                             cls=_prop(s, h, dd, SPDRP_CLASS),
                             name=_prop(s, h, dd, SPDRP_FRIENDLYNAME) or _prop(s, h, dd, SPDRP_DEVICEDESC),
                             bus_name=_bus_name(s, h, dd), problem=int(problem.value), parent=parent,
-                            location=_prop(s, h, dd, SPDRP_LOCATION_INFORMATION)))
+                            location=_prop(s, h, dd, SPDRP_LOCATION_INFORMATION),
+                            hwids=_prop_multi(s, h, dd, SPDRP_HARDWAREID)))
     finally:
         s.SetupDiDestroyDeviceInfoList(h)
     return out

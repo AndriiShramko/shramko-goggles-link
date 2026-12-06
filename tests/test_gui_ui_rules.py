@@ -171,7 +171,8 @@ def test_nav_shows_four_places_and_the_rest_under_more():
     top = [c.attrs['data-nav'] for c in side.children if 'data-nav' in c.attrs]
     group = next(c for c in side.children if 'data-moregroup' in c.attrs)
     more = [c.attrs['data-nav'] for c in group.children if 'data-nav' in c.attrs]
-    main = ['home', 'goggles', 'video360', 'report', 'sim', 'community']   # lane D (lead 25): Simulator, Community
+    # lane D (lead 25): Simulator, Community; u161-ux S2 item 1: Report a problem is the bar's button, not a menu item
+    main = ['home', 'goggles', 'video360', 'sim', 'community']
     assert top == main
     assert more == ['picture', 'diag', 'faq', 'about']
     assert 'hidden' in group.attrs
@@ -179,6 +180,7 @@ def test_nav_shows_four_places_and_the_rest_under_more():
     m = json.loads((UI / 'manifest.json').read_text(encoding='utf-8'))
     assert [s['id'] for s in m['screens'] if s['nav'] == 'main'] == main
     assert sorted(s['id'] for s in m['screens'] if s['nav'] == 'more') == sorted(more)
+    assert [s['id'] for s in m['screens'] if s['nav'] == 'bar'] == ['report']
 
 
 def test_every_home_block_has_data_when_with_known_states_only():
@@ -294,11 +296,19 @@ def test_the_progress_component_answers_a_click_at_once_and_counts_seconds():
     prog = js[js.index('ggl.progress = function'):js.index('ggl.act = function')]
     for key in ('d.step_n', 'd.steps_total', 'd.since', 'd.usual_s', 'd.hint'):
         assert key in prog, key
-    assert "'Step ' + c.n + ' of ' + c.total" in js and 'fmtSec(sec)' in js
+    assert "ggl.t('shell.step_of', {n: c.n, total: c.total})" in js and 'fmtSec(sec)' in js   # u161-i18n
     assert re.search(r"const HINT = '[^']+';", js)
     # the shell fills every status progress block from the 'status' event's step fields
     assert re.search(r"p\.step \|\| p\.text", js) and 'step_n: p.step_n' in js and 'since: p.since' in js
     # every action button of lane A's screens goes through ggl.act
     for path in LANE_A[1:]:
         s = scripts(path)
-        assert s.count('ggl.act(') >= s.count("api.home.") - s.count('api.home.about()'), path.name
+        # data reads on load are not buttons: about(), and u161-quality's quality_plan (the Quality screen's numbers)
+        assert s.count('ggl.act(') >= (s.count("api.home.") - s.count('api.home.about()')
+                                       - s.count('api.home.quality_plan(')), path.name
+        # n1 (review 29): quality_plan is a data read only while it stays inside the Quality screen's load()
+        if s.count('api.home.quality_plan('):
+            load = s[s.index('function load(){'):]
+            load = load[:load.index('\n  }\n')]
+            assert path.name == 'picture.html' and load.count('api.home.quality_plan(') == s.count(
+                'api.home.quality_plan('), path.name

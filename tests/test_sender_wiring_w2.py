@@ -43,13 +43,16 @@ def test_qsv_latency_keeps_low_delay_brc_and_defaults_stay():
     assert _opt(cmd, '-low_delay_brc') == '1' and _opt(cmd, '-preset') == 'veryfast'
     assert _opt(cmd, '-bufsize') == '300000'
     plain = e.encoder_command('ffmpeg', 'desktop', 100, 30, 0, 1, encoder='h264_nvenc')
-    assert _opt(plain, '-preset') == 'p1' and _opt(plain, '-bufsize') == '600000'
+    # u164-vbv: the default buffer is 250 ms of the bitrate (was 2 pictures, 600000)
+    assert _opt(plain, '-preset') == 'p1' and _opt(plain, '-bufsize') == '7500000'
 
 
 def test_plan_encoder_numbers():
-    plan = SimpleNamespace(encoder_preset={'h264_nvenc': 'p4'}, vbv_frames=1)
+    plan = SimpleNamespace(encoder_preset={'h264_nvenc': 'p4'}, vbv_frames=1, vbv_frames_set=True)
     assert e.plan_encoder_numbers(plan, 'h264_nvenc') == ('p4', 1)
     assert e.plan_encoder_numbers(plan, 'libx264') == ('', 1)
+    plan.vbv_frames_set = False          # u164-vbv: a preset's pictures -> 0, the encoder's 250 ms default
+    assert e.plan_encoder_numbers(plan, 'h264_nvenc') == ('p4', 0)
     assert e.plan_encoder_numbers(None, 'h264_nvenc') == ('', 0)
 
 
@@ -82,7 +85,7 @@ def run_session(monkeypatch, plan, pairs, life, fps=0):
 
 def test_session_command_takes_the_plans_preset_and_vbv(monkeypatch):
     plan = FakePlan(100, 30)
-    plan.encoder_preset, plan.vbv_frames = {'h264_nvenc': 'p1 ull'}, 1
+    plan.encoder_preset, plan.vbv_frames, plan.vbv_frames_set = {'h264_nvenc': 'p1 ull'}, 1, True
     _total, _rx, _args, _lines, calls = run_session(monkeypatch, plan, [('ddagrab', 'h264_nvenc')],
                                                     lambda f: 1.0)
     assert calls and calls[0]['encoder_preset'] == 'p1 ull' and calls[0]['vbv_frames'] == 1, calls

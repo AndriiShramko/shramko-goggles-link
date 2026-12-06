@@ -238,9 +238,10 @@ def test_youtube_page_ad_wait_fullscreen_latency_keys_recentre(stand):
             assert c.evaluate("document.getElementById('movie_player').getSphericalProperties().fov") == 70
             s.draw_ms.clear()
             c.evaluate('window.__fixtureDrawn.length=0,1')
-            n0 = len(s.sent)
+            n0, pt0 = len(s.sent), len(s.sent_pt)
             time.sleep(4.0)
             sent = list(s.sent)[n0:]
+            sent_pt = list(s.sent_pt)[pt0:]
             own = session.p95(list(s.draw_ms))
             ind, n_ind = _independent_p95(c, sent, s.frame_ms)
             limit = 2 * s.frame_ms + 2.0
@@ -252,12 +253,14 @@ def test_youtube_page_ad_wait_fullscreen_latency_keys_recentre(stand):
             assert 10.0 < s.frame_ms < 40.0
             assert own <= limit and ind <= limit and n_ind >= 100
             assert 150.0 <= rate <= session.POSE_HZ_MAX + 0.5      # a 500 Hz source: the 200 Hz guard holds
-            gaps = [b[0] - a[0] for a, b in zip(sent, sent[1:])]
-            # Hosted runners' timers jitter: min gap 3.0 and 3.8 ms on hosted Windows (CI 04.12, lead 26), 3.05 ms on
-            # hosted Ubuntu (CI 05.12, PR #158, lead 27), never on the lead's PC; the rate bounds above still hold the
-            # 200 Hz guard. 2.5 ms still refuses a burst (< 400 Hz).
-            tol = 2.5 if os.environ.get('GITHUB_ACTIONS') == 'true' else 1.0
-            assert min(gaps) >= 1000.0 / session.POSE_HZ_MAX - tol, min(gaps)
+            # The 200 Hz guard is checked on the clock it runs on: the pump sleeps on perf_counter until 5 ms after
+            # the last send returned, and `sent_pt` is that clock at each send. The page-clock stamps in `sent` add
+            # the page clock offset, which `_pull` re-measures on the control thread while poses go out (error up to
+            # half a round trip, a few ms on a loaded runner), so two stamps can sit closer than the pump sent them:
+            # 3.0 and 3.8 ms (hosted Windows, 04.12), 3.05 and 1.54 ms (hosted Ubuntu, 05.12, run 47547834254).
+            # 1 ms tolerance everywhere, as on the lead's PC before; the rate bounds above stay on the page clock.
+            gaps = [(b - a) * 1000.0 for a, b in zip(sent_pt, sent_pt[1:])]
+            assert len(gaps) >= 100 and min(gaps) >= 1000.0 / session.POSE_HZ_MAX - 1.0, (min(gaps), len(gaps))
             st_lines = [x for x in lines if x.startswith('web360: youtube') and 'pose' in x]
             assert st_lines and 'draw p95' in st_lines[-1], lines
             # view keys
@@ -273,7 +276,7 @@ def test_youtube_page_ad_wait_fullscreen_latency_keys_recentre(stand):
             assert _wait(lambda: abs(c.evaluate(yaw) - want) < 0.01, 3), (c.evaluate(yaw), want)
             _key(c, 'KeyR')
             assert _wait(lambda: abs((c.evaluate(yaw) + 180) % 360 - 180) < 0.01, 3), c.evaluate(yaw)
-            assert 'web360: centre reset' in lines
+            assert 'web360: centre reset (yaw and pitch; head pitch from level 0.0 deg)' in lines
             # mid-video advertisement: the pump stops; then a positive control that the counters count
             c.evaluate("document.getElementById('movie_player').classList.add('ad-showing'),1")
             assert _wait(lambda: s.state == 'search', 3)

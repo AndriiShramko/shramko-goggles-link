@@ -2,13 +2,33 @@
 # Build the goggles-side Eyepiece receiver from natartos PR #5 sources using the
 # Android NDK clang on Windows. Output: dist/ (loader + overlay hook + bridge).
 #
-#   SRC  = natartos checkout (eyepiece branch)
-#   NDK  = Android NDK r26+ for Windows
+#   SRC  = optional: your own natartos source tree (built as is, no patches).
+#          Default: a clean copy of the pinned commit f51ba1d plus every
+#          patches/natartos-f51ba1d-fixes/*.patch, applied in name order.
+#   NDK  = Android NDK r26d for Windows (the committed dist/ is known for r26d only)
 # Part of Shramko Goggles Link (AGPL-3.0-or-later).
 set -e
-SRC="${SRC:-/c/dev/_upstream/natartos}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+UPSTREAM="${UPSTREAM:-/c/dev/_upstream/natartos}"
+PIN=f51ba1de3c288e4bd931928750f281b464577c9e
+FIXES="$HERE/patches/natartos-f51ba1d-fixes"
+if [ -z "${SRC:-}" ]; then
+  [ "$(git -C "$UPSTREAM" rev-parse "$PIN^{commit}" 2>/dev/null)" = "$PIN" ] || { echo "build: $UPSTREAM has no commit $PIN (run scripts/fetch_upstreams.ps1)" >&2; exit 1; }
+  SRC="$(mktemp -d)"
+  trap 'rm -rf "$SRC"' EXIT
+  git init -q "$SRC"
+  git -c core.autocrlf=false -C "$UPSTREAM" archive --format=tar "$PIN" | tar -x -C "$SRC"
+  echo "== patches on clean $PIN =="
+  for p in "$FIXES"/*.patch; do
+    git -C "$SRC" apply --check "$p" || { echo "build: patch $(basename "$p") does not apply to $PIN; nothing built" >&2; exit 1; }
+    git -C "$SRC" apply "$p"
+    echo "applied $(basename "$p")"
+  done
+else
+  echo "== SRC override: $SRC (no patches applied) =="
+fi
 NDKBIN="${NDKBIN:-/c/dev/_tools/android-ndk-r26d/toolchains/llvm/prebuilt/windows-x86_64/bin}"
-OUT="${OUT:-$(cd "$(dirname "$0")" && pwd)/dist}"
+OUT="${OUT:-$HERE/dist}"
 CLANG="$NDKBIN/aarch64-linux-android28-clang.cmd"
 STRIP="$NDKBIN/llvm-strip.exe"
 mkdir -p "$OUT"
@@ -39,4 +59,4 @@ echo "== eyepiece_bridge =="
 
 echo "== dist =="
 ls -la "$OUT"
-cd "$OUT" && sha256sum * 2>/dev/null | tee SHA256SUMS.txt
+cd "$OUT" && ls | grep -v "^SHA256SUMS.txt$" | xargs sha256sum | tee SHA256SUMS.txt

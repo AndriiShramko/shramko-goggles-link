@@ -12,13 +12,13 @@
   #scr-diag .note{color:var(--muted);font-size:13px;margin-top:10px}
 </style>
 <!-- Diagnostics (lane A, minimal): environment_report() text, copy it, open the log folder. -->
-<h1>Diagnostics</h1>
-<p class="sub">What the program sees on this PC.</p>
+<h1 data-i18n="diagnostics.diagnostics">Diagnostics</h1>
+<p class="sub" data-i18n="diagnostics.what_the_program_sees_on_this">What the program sees on this PC.</p>
 <div class="card">
   <div class="acts">
-    <button class="btn" id="dg-refresh" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span>Check again</span></button>
-    <button class="btn" id="dg-copy" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span id="dg-copy-t">Copy</span></button>
-    <button class="btn" id="dg-logs" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#logs"/></svg><span>Open log folder</span></button>
+    <button class="btn" id="dg-refresh" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#refresh"/></svg><span data-i18n="diagnostics.check_again">Check again</span></button>
+    <button class="btn" id="dg-copy" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#copy"/></svg><span id="dg-copy-t" data-i18n="diagnostics.copy">Copy</span></button>
+    <button class="btn" id="dg-logs" type="button"><svg class="i" aria-hidden="true"><use href="icons.svg#logs"/></svg><span data-i18n="diagnostics.open_log_folder">Open log folder</span></button>
   </div>
   <div id="dg-progress" hidden></div>
   <pre class="pre" id="dg-text" hidden></pre>
@@ -33,9 +33,9 @@
   ggl.ready.then(api => {
     function load(btn){
       note('');
-      return ggl.act(btn, () => api.home.environment(), {progress: $('dg-progress'), text: 'Reading this PC'}).then(r => {
+      return ggl.act(btn, () => api.home.environment(), {progress: $('dg-progress'), text: ggl.t('diagnostics.reading_this_pc')}).then(r => {
         if (r && r.ok) { $('dg-text').textContent = r.text || ''; $('dg-text').hidden = false; loaded = true; }
-        else note((r && r.error && r.error.text) || 'Could not read it.');
+        else note((r && r.error && r.error.text) || ggl.t('diagnostics.could_not_read_it'));
       }, e => note(String(e && e.message || e)));
     }
     $('dg-refresh').addEventListener('click', e => load(e.currentTarget));
@@ -43,15 +43,15 @@
     $('dg-copy').addEventListener('click', e => {
       const t = $('dg-text').textContent;
       ggl.act(e.currentTarget, () => navigator.clipboard.writeText(t)).then(() => {
-        $('dg-copy-t').textContent = 'Copied'; setTimeout(() => { $('dg-copy-t').textContent = 'Copy'; }, 2000);
+        $('dg-copy-t').textContent = ggl.t('diagnostics.copied'); setTimeout(() => { $('dg-copy-t').textContent = ggl.t('diagnostics.copy'); }, 2000);
       }, () => {
         const s = window.getSelection(), rg = document.createRange();
-        rg.selectNodeContents($('dg-text')); s.removeAllRanges(); s.addRange(rg); note('Selected. Press Ctrl+C to copy.');
+        rg.selectNodeContents($('dg-text')); s.removeAllRanges(); s.addRange(rg); note(ggl.t('diagnostics.selected_press_ctrl_c_to_copy'));
       });
     });
     $('dg-logs').addEventListener('click', e => {
       ggl.act(e.currentTarget, () => api.home.open_logs()).then(r => {
-        if (r && !r.ok) note((r.error && r.error.text) || 'Could not open the folder.');
+        if (r && !r.ok) note((r.error && r.error.text) || ggl.t('diagnostics.could_not_open_the_folder'));
       }, e2 => note(String(e2 && e2.message || e2)));
     });
   });

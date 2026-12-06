@@ -32,6 +32,13 @@ class FakeBus:
         self.last[name] = payload
 
 
+class NoGoggles3:
+    """u163-simpose: the 360 tab's routing finds no Goggles 3 (tests/test_gui_sim_headtrack.py runs the real one)."""
+
+    def _open_head_tracked(self, url, flat):
+        return flat()
+
+
 def api(opened=True, busy=False, status=None):
     calls = []
 
@@ -40,7 +47,7 @@ def api(opened=True, busy=False, status=None):
         return opened
 
     bus = FakeBus(status)
-    return sim.SimApi(FakeSession(busy), bus.emit, opener=opener), calls
+    return sim.SimApi(FakeSession(busy), bus.emit, opener=opener, goggles=NoGoggles3()), calls
 
 
 # ---- the whitelist ------------------------------------------------------------------------------------------------
@@ -65,7 +72,8 @@ def test_links_are_exactly_the_three_pages_of_the_plan():
 def test_open_opens_only_the_whitelisted_page(kind):
     a, calls = api()
     r = a.open(kind)
-    assert r == js.ok(kind=kind, url=sim.LINKS[kind]) and calls == [sim.LINKS[kind]]
+    note = {'note': sim.NO_HEADTRACK_TEXT} if kind == 'fly' else {}    # u163-simpose: no Goggles 3 here
+    assert r == js.ok(kind=kind, url=sim.LINKS[kind], **note) and calls == [sim.LINKS[kind]]
 
 
 @pytest.mark.parametrize('bad', ['https://evil.example/', sim.LINKS['fly'], 'FLY', ' fly', 'file:///C:/x', '',
@@ -102,7 +110,7 @@ def test_the_host_builds_the_lane_handlers_and_the_fallback_exposes_them():
     bus = host.Bus()
     assert isinstance(host.lane_handler('sim', 'SimApi', FakeSession(), bus), sim.SimApi)
     methods = host.api_methods()
-    assert methods['sim'] == ['links', 'open', 'state'] and methods['community'] == ['feed', 'open']
+    assert methods['sim'] == ['links', 'open', 'state'] and methods['community'] == ['build_with_us', 'feed', 'open']   # u161-ux S2 item 9
     d = js.Desktop(js.HomeApi(), js.GogglesApi(), js.ReportApi(), FakeSession())
     assert type(d.sim) is js.SimApi and type(d.community) is js.CommunityApi          # missing lane = contract class
     src = (host.Path(host.__file__)).read_text(encoding='utf-8')

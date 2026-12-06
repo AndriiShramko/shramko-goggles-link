@@ -300,7 +300,8 @@ class NativeSession(unittest.TestCase):
              mock.patch.object(sender, 'StderrTail', return_value=tail):
             result = sender.session(args, 'ffmpeg', 'sck', 'h264_videotoolbox', 100)
         self.assertEqual((result['reason'], result['err']), ('restart', 'encoder stalled'))
-        command.assert_called_once_with(100, 40, 0, 1, frames=0, encoder='h264_videotoolbox', zoom=1.0)
+        command.assert_called_once_with(100, 40, 0, 1, frames=0, encoder='h264_videotoolbox', zoom=1.0,
+                                        low_latency=False)
         feeder_call = [c for c in thread.call_args_list if c.kwargs['target'] is sender.encoder_reader][0]
         self.assertTrue(feeder_call.kwargs['kwargs']['native'])
         tail.start.assert_called_once()
@@ -426,8 +427,9 @@ class FrameDiagnosticSession(unittest.TestCase):
                     self.assertEqual(len(frames), 1)
                     self.assertIn('state=attempt', frames[0])
                     self.assertIn('kind=' + kind, frames[0])
-                else:
-                    log.assert_not_called()
+                else:   # u164-vbv V3: the encoder buffer line is the one stats line without frame logging
+                    self.assertEqual([c.args[0] for c in log.call_args_list
+                                      if not c.args[0].startswith('encoder buffer ')], [])
 
     def test_linux_pan_region_and_x264_thread_arguments_survive_merge(self):
         with mock.patch.dict(sender.os.environ, {'SHRAMKO_CAPTURE': '', 'SHRAMKO_ENCODER': ''}):

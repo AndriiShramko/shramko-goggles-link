@@ -250,16 +250,38 @@ def test_unclean_previous_run_offered_once(env, monkeypatch):
     assert src.index('show_start_notice()') < src.index('feedback_start()')
 
 
-def test_queue_flush_does_not_delay_start(env, monkeypatch):
+FLUSH_POST_S = 3.0       # the queued report's POST takes this long in the two tests below
+START_BOUND_S = 2.0      # start must return sooner; 1.0 s failed once on a hosted Windows runner (1.49 s, 05.12)
+
+
+def _start_with_slow_flush(monkeypatch, synchronous=False):
     monkeypatch.setattr(sl, '_stdin_is_console', lambda: False)
     feedback._queue_add(b'{"page": "goggles-app"}', False, None, time.time())
-    monkeypatch.setattr(feedback, '_post', lambda *a, **k: time.sleep(3) or ANSWER)
+    monkeypatch.setattr(feedback, '_post', lambda *a, **k: time.sleep(FLUSH_POST_S) or ANSWER)
     threads, real = [], feedback.queue_flush_async
-    monkeypatch.setattr(feedback, 'queue_flush_async', lambda **k: threads.append(real(**k)))
+
+    def flush(**k):
+        threads.append(real(**k))
+        if synchronous:
+            threads[-1].join(10)                         # what a flush on the start path would cost
+    monkeypatch.setattr(feedback, 'queue_flush_async', flush)
     t0 = time.monotonic()
     sl.feedback_start()
-    assert time.monotonic() - t0 < 1.0 and len(threads) == 1
-    threads[0].join(10)                                  # no flush thread leaks into the next test
+    took = time.monotonic() - t0
+    for t in threads:
+        t.join(10)                                       # no flush thread leaks into the next test
+    return took, threads
+
+
+def test_queue_flush_does_not_delay_start(env, monkeypatch):
+    took, threads = _start_with_slow_flush(monkeypatch)
+    assert took < START_BOUND_S and len(threads) == 1, took
+
+
+def test_queue_flush_bound_still_catches_a_flush_that_blocks_start(env, monkeypatch):
+    """Control for the bound above: a flush that waited on the start path (the real delay) fails it."""
+    took, threads = _start_with_slow_flush(monkeypatch, synchronous=True)
+    assert len(threads) == 1 and took >= START_BOUND_S, took
 
 
 def test_mark_during_stream_sends_no_adb(env, monkeypatch):

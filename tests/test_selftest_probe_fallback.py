@@ -52,6 +52,6 @@ def test_a_failed_decode_does_not_pass_the_size_check(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, 'which', lambda name: None)
     pr = selftest.probe(str(ffmpeg), tmp_path / 'rx.h264')
     r = {'first_type': selftest.ep.EP_STREAM, 'stream': {'w': 1920, 'h': 1080, 'codec': 0, 'fps': 100},
-         'video': 300, 'keys': 3, 'key_mismatch': 0, 'bytes': 1}
+         'video': 300, 'keys': 3, 'key_mismatch': 0, 'malformed': 0, 'bytes': 1}
     out = selftest.checks(r, pr, {'fps': 100, 'sent': 300}, 300)
     assert out['decodes as 1920x1080'] is False

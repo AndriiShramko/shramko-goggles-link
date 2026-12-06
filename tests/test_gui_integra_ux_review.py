@@ -85,7 +85,9 @@ def test_r2_home_start_for_the_integra_chosen_in_the_table_is_not_the_goggles3_s
     # the Integra (the user clicked its row to start the bridge), home.html chosen() passes it as goggles.
     bus, s, w, api, now = _home(G3_LISTING)
     r = api.start({'goggles': INTEGRA_BUS})
-    assert s.runs == [], (s.runs, r)            # HEAD: the Goggles 3 session with --goggles e3t-... (launcher refuses)
+    # HEAD: the Goggles 3 session with --goggles e3t-... (launcher refuses). u161-ux S1: the Integra is supported, so
+    # Home starts the same bridge session as the Goggles screen, for the chosen Integra
+    assert s.runs == [('bridge', ['--experimental-bridge', '--goggles', INTEGRA_BUS])], (s.runs, r)
 
 
 # -- Adversary, minor A1: Home starts the bridge without the risk box when the window was opened with the flag -------

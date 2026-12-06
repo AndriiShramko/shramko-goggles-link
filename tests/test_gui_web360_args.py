@@ -15,6 +15,15 @@ from gui import jsapi as js
 from test_gui_goggles import G3_BUS, INTEGRA_BUS, Bus, FakeSession, make_api, two_devices
 
 
+@pytest.fixture(autouse=True)
+def _browser_already_used(monkeypatch):
+    """The "sign in here once" line (u164-fix F4) depends on this machine's browser profile: a fresh CI runner has
+    none. These tests are about options and counts, so the profile counts as used; tests/test_web360_profile_kept.py
+    checks the line itself."""
+    from gui import goggles
+    monkeypatch.setattr(goggles, '_browser_not_used_yet', lambda: False)
+
+
 class Conn:
     """A fake http.client connection: records the one request; the site answers 302 to deovr.com."""
     made = []
@@ -162,7 +171,9 @@ def test_no_combination_the_console_refuses_comes_out_of_the_window(monkeypatch)
     for kind_names in names:
         assert not ('--web360' in kind_names and '--play360' in kind_names)
         assert not (sl.BRIDGE_FLAG in kind_names and kind_names & set(sl.NOT_WITH_BRIDGE))
-    assert [k for k, _ in session.calls] == ['web360', 'web360', 'play360', 'bridge']
+    # u161-ux S1: the 360 site on the Integra (no head tracking) starts the bridge picture, never the web360 session;
+    # review 27 M2: the own video on the Integra is refused (no play360 session)
+    assert [k for k, _ in session.calls] == ['bridge', 'bridge', 'bridge']
     # and the console still refuses them, so even a list built elsewhere never reaches the goggles
     import eyepiece_pc
     with pytest.raises(SystemExit):

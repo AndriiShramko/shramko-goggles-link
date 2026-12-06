@@ -46,6 +46,18 @@ EVENTS = {
     'health':      "{'temp_c': float|None, 'battery_pct': int|None, 'state': 'ok'|'warn'|'stop'|'unknown', 'why': str}",
     'report_offer': "{'trigger': 'error'|'trouble'|'unclean', 'text': str}  (where the console prints OFFER_*)",
     'session_end': "{'kind': str, 'reason': str, 'clean': bool, 'text': str}",
+    # u164-q Q2 (lead 33): once per 360 session when its page keeps drawing slowly (gui/stream.Events.slow_draw_line)
+    'notice':      "{'kind': str, 'id': 'slow_draw'|'slow_refresh', 'n': int, 'gpu': str|None, 'text': str}  (English text; the "
+                   "360 screen shows video360.slow_draw / video360.slow_draw_nogpu)",
+    # u161-quality B1 item 2 (lead 28): the settings the session runs with, from its own run-log lines and plan
+    'settings':    "{'path': 'receiver'|'bridge', 'preset': str|None, 'fps': int|None, 'mbit': float|None, "
+                   "'vbv_frames': int|None, 'encoder': str|None, 'encoder_preset': str|None, 'capture': str|None, "
+                   "'chain': 'gpu'|'copy'|None, "
+                   "'change': None | {'why': 'step_down'|'step_up'|'idr_cap'|'bridge_fallback'|'bridge_slow', "
+                   "'from': {'fps', 'mbit'}, 'to': {'fps', 'mbit'}}}  (gui/stream.Events.settings_line). "
+                   "encoder_preset = the words the sender passes to the encoder (eyepiece_pc.encoder_words, review 29 "
+                   "M1: 'p1 ull', 'veryfast low_delay_brc'), never the plan's raw words; preset on the bridge = the chip "
+                   "its start passed ('' = Auto); chain = the picture stays on the screen's GPU or is copied",
 }
 
 SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report')
@@ -53,7 +65,7 @@ STOP_REASONS = ('button', 'window', 'exception', 'signal', 'exit', 'ended')
 WEB360_TARGETS = ('deovr', 'youtube')          # or an http(s) address, as `--web360=<address>`
 REPORT_TRIGGERS = ('user', 'error', 'trouble', 'unclean')   # = orchestrator/feedback.TRIGGERS
 REPORT_GROUPS = (1, 2, 3, 4, 5)                # = feedback.GROUPS; default ticked 1, 2, 3 (feedback.DEFAULT_TICKED)
-SETTINGS_FILE = 'settings.json'                # in feedback.base_dir() (%APPDATA%\ShramkoGogglesLink on Windows)
+SETTINGS_FILE = 'settings.json'                # eyepiece-pc/settings.py: %APPDATA%\ShramkoGogglesLink\settings.json (Windows); the window's choices: block `window`
 DEOVR_COUNT_PATH = '/go/deovr?from=goggles-app&v={version}'   # lead 24 decision 1: one GET, not followed
 SIM_LINK_KINDS = ('fly', 'more', 'sound')      # = gui/sim.LINKS keys (lane D); the page passes a kind, never a URL
 COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'idea', 'help')   # no 'recommendation' (owner 04.12)
@@ -85,7 +97,8 @@ class Session:
     def clean_stop(self, reason):
         """S1: the console's Ctrl+C stop for `reason` (STOP_REASONS). Idempotent; safe with no session. Returns
         ok(clean=bool, text=str) only after the goggles were asked to stop, stop_once() ran, the web360 browser was
-        closed and the thread joined (bounded by the deadman timeouts)."""
+        closed and the thread joined (bounded by the deadman timeouts). With no session: ok(clean=True,
+        code='nothing_runs', text=...). `text` is shown in the window's language: code decides on `code`, never on it."""
         raise NotImplementedError
 
     def busy(self):
@@ -127,7 +140,30 @@ class HomeApi:
         raise NotImplementedError
 
     def set_settings(self, values):
-        """Validate and store `values` (only known keys); ok(settings=...) | fail('invalid', ...)."""
+        """Validate and store `values` (only known keys); ok(settings=...) | fail('invalid', ...).
+        u161-quality B2 (lead to approve): {'manual': {'receiver': {fps, mbit, vbv_frames, keyframe_s, encoder,
+        capture}, 'bridge': {fps, mbit, encoder, capture}}} (a group left out stays; a field left out of a sent group becomes Auto; None = Auto; only the values of
+        gui/home.MANUAL_FIELDS) -> ok(manual={'values': {...}, 'on': bool}) | fail('invalid'|'busy'|'not_saved', text);
+        {'manual': None} = Back to defaults (every autotune option None, no bridge value). Nothing is written when a
+        value is refused."""
+        raise NotImplementedError
+
+    def quality_plan(self, preset):
+        """u161-quality B1 item 1 (lead 28): what every Quality chip sets on this PC, data only (the page words it).
+        `preset` = the chip shown as chosen ('' | None = Auto). Reads no goggles (Home's last listing gives the path);
+        autotune.analyse() reads this PC's graphics cards and monitors on every call.
+        ok(chosen=str, path='receiver'|'bridge', problem=str ('' or why the Goggles 3 plan could not be read),
+        receiver={'' (Auto) | preset: {'preset', 'fps', 'mbit', 'vbv_frames', 'encoder', 'encoder_preset',
+        'may_step': bool, 'measured': bool}} | None  (autotune.plan with the sender's ffmpeg, as the sender's start;
+        measured = from this PC's `--tune-full` cache; encoder_preset = the words the sender passes to the encoder,
+        eyepiece_pc.encoder_words),
+        auto={'preset', 'why': 'option'|'settings'|'hybrid'|'one_gpu'|'default'} | None,
+        bridge={'' | preset: {'fps', 'mbit', 'tries': [[fps, mbit], ...]}}, step={'fps', 'hot_c'} | None,
+        screen={'width', 'height', 'refresh_hz', 'fit': ['shrink'] ['bars']} | None,
+        named=bool | None (r2-m2: False = the bridge device has no USB name, no chip or manual flag reaches it; None on
+        the receiver path), manual={'values': {'receiver': {...}, 'bridge': {...}}, 'on': bool, 'ranges': {'receiver':
+        {field: [values]}, 'bridge': {...}}} (B2; the bridge rows already include the manual bridge values))
+        | fail('invalid', ...). Never a delay number: none was measured per choice."""
         raise NotImplementedError
 
     def about(self):
@@ -212,8 +248,10 @@ class ReportApi:
 
 
 class SimApi:
-    """Lane D (gui/sim.py). Read-only: never touches the goggles, never starts a session itself (the screen's Start
-    is Home's `home.start`)."""
+    """Lane D (gui/sim.py). Never touches the goggles and never starts a picture itself (the screen's Start is Home's
+    `home.start`). u163-simpose: `open('fly')` while a Goggles 3 picture runs opens the simulator in the program's
+    head-tracking browser session (GogglesApi's private `_open_head_tracked`, the same route as the 360 tab); without
+    one, the default browser as before."""
 
     def links(self):
         """ok(links={'fly': url, 'more': url, 'sound': url}) — the whitelist (SIM_LINK_KINDS); each carries the app's
@@ -250,6 +288,12 @@ class CommunityApi:
         """Open `url` in the default browser only if it is a link of the data last returned by feed() or one of the
         fixed GitHub links; anything else -> fail('unknown', ...). A link to our own sites opens with the app's UTM
         (gui/links.py, campaign 'community', content = the button). ok(url=<opened>) | fail('no_browser', ...)."""
+        raise NotImplementedError
+
+    def build_with_us(self, problem):
+        """u161-ux S2 item 9: the Build it with us panel. ok(links={contributing, good_first, roadmap, start_here,
+        ideas: url} (fixed GitHub links, opened through open()), prompt=str (the repository, AGENTS.md, the program
+        version and `problem` without e-mail, paths, links or serials), version=str). Opens and sends nothing."""
         raise NotImplementedError
 
 

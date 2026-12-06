@@ -90,8 +90,10 @@ def test_fail_youtube_like_page_with_the_driver_broken(stand):
 
 def test_pass_deovr_like_page_direct_hook(stand):
     code, r = _run(stand, 'deovr', 'index.html?mode=deovr')
-    assert code == 0 and r['status'] == 'pass', r
-    assert r['adapter'] == 'deovr-direct' and r['direct_hook']['used'] and r['notice'] is None
+    # u164-fix: the short cause first (a long dict is cut by pytest; CI 06.12 kept only "self-check: 5...")
+    assert code == 0 and r['status'] == 'pass', (r.get('reason'), r.get('direct_hook'), r)
+    assert r['adapter'] == 'deovr-direct' and r['direct_hook']['used'] and r['notice'] is None, r['direct_hook']
+    assert [t['found'] for t in r['direct_hook']['tries']] == [True] and r['direct_hook']['tries'][0]['hits'], r
     assert r['quality'] == '3840p' and r['neg']['deg'] <= 0.001
 
 
@@ -124,6 +126,17 @@ def test_no_browser_is_blocked_not_fail(tmp_path, monkeypatch):
     code, res = st.run([('youtube', 'http://127.0.0.1:9/')], str(tmp_path / 'r.json'), say=lambda s: None)
     assert code == 0 and res['sites']['youtube']['status'] == 'blocked'
     assert 'no Chrome or Edge' in res['sites']['youtube']['reason']
+
+
+def test_driver_off_bound_from_the_measured_spread():
+    """u164-fix F1b: the DeoVR driver-off bound covers the spread measured on the live site (12 headless runs
+    2026-12-06: largest 0.1252 deg; earlier 0.0503 and 0.347) and a real turn of the driver still fails it (smallest
+    measured 1 degree step: 0.975 deg). YouTube and unknown sites keep 0.05 (paused: 0 px)."""
+    for seen in (0.0016, 0.0503, 0.0533, 0.1252, 0.347):
+        assert st.neg_ok('deovr', seen), seen
+    for driver_on in (0.975, 0.994, 5.0):
+        assert not st.neg_ok('deovr', driver_on), driver_on
+    assert st.neg_ok('youtube', 0.0) and not st.neg_ok('youtube', 0.06) and not st.neg_ok('other', 0.06)
 
 
 def test_line_and_exit_code_rules(tmp_path, monkeypatch):

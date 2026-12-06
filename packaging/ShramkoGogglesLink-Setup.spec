@@ -43,12 +43,13 @@ hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggle
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
 hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a problem (orchestrator, eyepiece-pc)
+hiddenimports += ['tinkerglass_guard']   # the install path stops on goggles that run tinkerglass
 # t5-a's 360 player (contract 15): the sender imports vr360.backend; the player and its parts load with --play360
 hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr360.gl_view', 'vr360.view_math',
                   'vr360.audio_win', 'vr360.pose_predict']
 # web360: lane t3-a stage 4; the sender imports web360.session and web360.browser with --web360
 hiddenimports += ['web360', 'web360.session', 'web360.sites', 'web360.proof', 'web360.browser', 'web360.cdp_ws',
-                  'web360.display', 'web360.posestep', 'web360.predict']
+                  'web360.display', 'web360.posestep', 'web360.predict', 'web360.videoq']
 # train GUI contract: the window package (gui/ at the repo root; --gui imports it lazily). Lane A adds its modules
 # here through a request to the lead (gui.host, gui.stream, gui.home, gui.settings; lane B gui.goggles; C gui.report).
 hiddenimports += ['gui', 'gui.jsapi']
@@ -66,6 +67,8 @@ hiddenimports += ['gui.sim', 'gui.community']
 # answers with the contract class (34af1f2: `state NotImplementedError` from gui.update on every launch).
 # tests/test_gui_spec_lane_modules.py: every lane_handler module and every gui/*.py file is listed.
 hiddenimports += ['gui.report', 'gui.update', 'gui.links']
+hiddenimports += ['gui.texts']   # u161-ux S2: window words for the launcher's texts
+hiddenimports += ['gui.i18n']    # u161-i18n: the window's languages (a package; its tables are gui/ui/i18n/*.json)
 hiddenimports += collect_submodules('usb')
 # train GUI contract: pywebview (requirements-gui.txt) when the build Python has it; stage A0 measures what it adds.
 # Without it the build goes on and --gui says the window is not in this build.

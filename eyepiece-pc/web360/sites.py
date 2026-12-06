@@ -9,11 +9,16 @@
 - DeoVR fallback: the page's own gyroscope path (synthetic `deviceorientation`, Settings > Gyroscope on). The
   player eases it (about 2x slower) and ignores roll; used only when the direct hook is not found or fails.
 
-All angle conventions live in this file (`SITE_SIGN`, `HEAD_TO_SITE`, `PoseMap`).
+- ShramkoGSFPV (the author's FPV simulator, train 1.6.3): no player of ours; every pose goes to the page as the
+  event of the fixed contract (`Sim`, `sim_event_js`), only on the whitelisted simulator page (`SIM_PAGES`).
+
+All angle conventions live in this file (`SITE_SIGN`, `HEAD_TO_SITE`, `SITE_TO_CONTRACT`, `PoseMap`).
 """
+import json
 import math
 import re
 import time
+import urllib.parse
 
 from . import proof
 
@@ -25,6 +30,17 @@ SITE_SIGN = {'yaw': +1, 'pitch': +1}
 # To follow the head the view turns right (site yaw -), up (site pitch +). NOT confirmed on goggles: stage 3 maps
 # the reader's pose to this convention once on real goggles and changes only this tuple.
 HEAD_TO_SITE = (-1.0, +1.0, +1.0)
+# Site angles (the convention above, what `PoseMap.site` gives) back to the simulator contract's head angles
+# (docs/wip/train-163/00-plan.md: + yaw head turned right, + pitch head up, + roll tilt to the right shoulder). Fixed
+# by the site convention, not by the reader: a stage-3 change of HEAD_TO_SITE reaches the simulator as it reaches the
+# 360 sites.
+SITE_TO_CONTRACT = (-1.0, +1.0, +1.0)
+# The simulator page that gets the contract event: the 'fly' page of gui/sim.py's whitelist (PAGES['fly']), without
+# its query (the app's UTM) or fragment; tests/test_web360_simpose.py ties the two. No other page or host gets it.
+SIM_SITE = 'gsfpv'
+SIM_HOST = 'gsfpv.flyreelstudio.eu'
+SIM_PAGES = ('https://' + SIM_HOST + '/en/fly/',)
+SIM_EVENT = 'shramko-headpose'
 # DJI's published field of view of one Goggles 3 screen (DJI does not say along which side): the 1:1 view until the
 # lead measures it at the eyepiece; change only here. The default view of the session is wider (session.py).
 GOGGLES_HFOV_DEG = 44.0
@@ -45,18 +61,25 @@ def wrap180(a):
 
 
 class PoseMap:
-    """Head pose -> site angles, with yaw recentre (R key, and at start)."""
+    """Head pose -> site angles. Yaw zero: the head at the start and at R; pitch zero: level until the first R, then
+    the head pitch at R (u164-pose, lead 32: goggles worn level showed the floor; R makes the current head straight
+    ahead). Roll is never re-zeroed: a tilted horizon is worse than an offset."""
 
     def __init__(self, signs=HEAD_TO_SITE):
         self.signs = signs
         self.yaw0 = 0.0
+        self.pitch0 = 0.0
 
-    def recentre(self, head_yaw):
+    def recentre(self, head_yaw, head_pitch=None):
+        """Yaw zero = `head_yaw`; with `head_pitch` (the R and Shift+R keys) the pitch zero too. The session start
+        passes no pitch: the goggles may still lie on the desk then, so the pitch zero stays (level, or the last R)."""
         self.yaw0 = head_yaw
+        if head_pitch is not None and math.isfinite(head_pitch):
+            self.pitch0 = max(-90.0, min(90.0, head_pitch))
 
     def site(self, yaw, pitch, roll):
         sy, sp, sr = self.signs
-        return sy * wrap180(yaw - self.yaw0), sp * max(-90.0, min(90.0, pitch)), sr * roll
+        return sy * wrap180(yaw - self.yaw0), sp * max(-90.0, min(90.0, pitch - self.pitch0)), sr * roll
 
 
 # ---- page side ----
@@ -64,8 +87,13 @@ class PoseMap:
 SHIM = r"""(()=>{if(!window.__ggl)window.__ggl={n:0,apply:null,err:null,
  s(y,p,r){this.n++;try{this.apply&&this.apply(y,p,r)}catch(e){this.err=String(e)}}};return true})()"""
 
+# The simulator's host is decided first and only by its whitelisted page with a drawn canvas: no YouTube or DeoVR
+# check ever runs there.
+SIM_DETECT = (" if(location.hostname===%s){const c=[...document.querySelectorAll('canvas')].some(e=>e.getBoundingClientRect().width>0);"
+              "return {site:%s.includes(location.protocol+'//'+location.host+location.pathname)&&c?%s:null,fs};}\n"
+              % (json.dumps(SIM_HOST), json.dumps(list(SIM_PAGES)), json.dumps(SIM_SITE)))
 DETECT = r"""(()=>{const fs=!!document.fullscreenElement,mp=document.getElementById('movie_player');
- const vis=q=>[...document.querySelectorAll(q)].some(e=>!e.hidden&&e.getClientRects().length>0);
+""" + SIM_DETECT + r""" const vis=q=>[...document.querySelectorAll(q)].some(e=>!e.hidden&&e.getClientRects().length>0);
  if(/^consent\./.test(location.hostname)||vis('ytd-consent-bump-v2-lightbox'))return {site:'youtube',consent:true,fs};
  if(mp&&mp.classList.contains('ad-showing'))return {site:'youtube',ad:true,fs};
  if(mp&&(vis('#movie_player .ytp-error')||[...mp.querySelectorAll('video')].some(v=>v.error)))
@@ -191,6 +219,65 @@ class YouTube(Adapter):
             return False
         click(self.cdp, r['x'], r['y'])
         return True
+
+
+# ---- ShramkoGSFPV (the simulator: the contract event, nothing else) ----
+
+def sim_page(url):
+    """True only for the whitelisted simulator page (`SIM_PAGES`; any query or fragment, no other scheme, host, port
+    or path)."""
+    try:
+        p = urllib.parse.urlsplit(str(url or ''))
+    except ValueError:
+        return False
+    return '%s://%s%s' % (p.scheme.lower(), p.netloc.lower(), p.path) in SIM_PAGES
+
+
+def sim_event_js(yaw, pitch, roll):
+    """The contract event for one pose in SITE angles (what `PoseMap.site` gives): degrees in the contract's signs,
+    `t` = the page's own performance.now() at dispatch."""
+    # rounded first, then + 0.0: -1e-05 and -0.0 both become 0.0 (no "-0.0000", which the page parses as -0)
+    y, p, r = (round(s * a, 4) + 0.0 for s, a in zip(SITE_TO_CONTRACT, (yaw, pitch, roll)))
+    return ("window.dispatchEvent(new CustomEvent(%s,{detail:{yaw:%.4f,pitch:%.4f,roll:%.4f,t:performance.now()}}))"
+            % (json.dumps(SIM_EVENT), y, p, r))
+
+
+# Review 31 m3: each pose checks, in the document it runs in, that this is still the simulator page: between a
+# cross-document navigation and the control thread seeing it, the 100 Hz pump never reaches another page.
+SIM_GUARD = '%s.includes(location.protocol+"//"+location.host+location.pathname)' % json.dumps(list(SIM_PAGES))
+
+
+class Sim(Adapter):
+    """ShramkoGSFPV: every pose the session computes (recentred yaw, prediction, the 100 a second pump) is dispatched
+    on the page's `window` as the contract event; the simulator turns its own FPV view (its Goggles gyro switch). No
+    player, view angle or quality of ours; full screen is the page's own `requestFullscreen`."""
+    name = SIM_SITE
+
+    def install(self):
+        pass                # nothing on the page: each pose is one self-contained dispatch
+
+    def set(self, yaw, pitch, roll=0.0, extra=''):
+        self.cdp.send_nowait('Runtime.evaluate', {'expression': 'if(%s){%s%s}' % (
+            SIM_GUARD, sim_event_js(yaw, pitch, roll), ';' + extra if extra else '')})
+
+    def hfov(self, rect=None):
+        return GOGGLES_HFOV_DEG
+
+    def view_range(self, rect=None):
+        return (0.0, 360.0)         # the simulator's camera keeps its own field of view: nothing to clamp
+
+    def set_view(self, hfov_deg, rect=None):
+        return float(hfov_deg)      # not sent: the view angle is the simulator's
+
+    def quality_top(self):
+        return None
+
+    def fullscreen(self, gesture=True):
+        """The page's own full screen (Runtime.evaluate as a user gesture; same call without one)."""
+        r = self.cdp.send('Runtime.evaluate', {'expression': '(()=>{const e=document.documentElement;'
+                                               'if(!e.requestFullscreen)return false;e.requestFullscreen();return true})()',
+                                               'userGesture': True, 'returnByValue': True}, timeout=5.0)
+        return bool(r.get('result', {}).get('value'))
 
 
 # ---- DeoVR direct (CDP conditional breakpoint located by code shape) ----
@@ -501,6 +588,10 @@ def open_adapter(cdp, direct=True, say=None):
     where the direct hook reports a page pause it resumed (one line)."""
     info = detect(cdp)
     site = info.get('site')
+    if site == SIM_SITE:
+        if not sim_page(cdp.evaluate('location.href')):        # the page check again, in Python
+            return None, None, dict(info, site=None)
+        return Sim(cdp), None, info
     if site == 'youtube':
         a = YouTube(cdp)
         a.install()

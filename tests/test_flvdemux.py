@@ -48,6 +48,139 @@ def avc_picture(key, *nals):
     return flv_tag(bytes([0x17 if key else 0x27, 1, 0, 0, 0]) + avcc(*nals))
 
 
+def native_stream():
+    """Three SGLF records (key, delta, key) and what NativeDemuxer must return for them."""
+    key1 = AUD + START + SPS + START + PPS + START + IDR
+    delta = AUD + START + PSLICE
+    key2 = AUD + START + SPS + START + PPS + START + IDR + START + IDR  # a keyframe in two slices
+    data = sglf(key1, True, 1000) + sglf(delta, False, 11000) + sglf(key2, True, 21000)
+    return data, [(key1, True), (delta, False), (key2, True)]
+
+
+def flv_stream():
+    """File header, a script tag, the sequence header, then key, delta, key; and the expected output."""
+    # script tag (type 18) whose body is the AMF string "onMetaData": 0x02 = string, then u16 length 10
+    data = (flv_header() + flv_tag(b'\x02\x00\x0aonMetaData', ttype=18) + avc_config()
+            + avc_picture(True, AUD_NAL, IDR) + avc_picture(False, AUD_NAL, PSLICE)
+            + avc_picture(True, AUD_NAL, IDR, IDR))  # last keyframe in two slices
+    params = START + SPS + START + PPS
+    return data, [
+        (AUD + params + START + IDR, True),
+        (AUD + START + PSLICE, False),
+        (AUD + params + START + IDR + START + IDR, True),
+    ]
+
+
+def feed_all(demuxer, chunks):
+    """Feed the chunks one after another and collect everything that comes out."""
+    out = []
+    for chunk in chunks:
+        out += demuxer.feed(chunk)
+    return out
+
+
+class ChunkSplitTest(unittest.TestCase):
+    """The bytes come from a pipe, so a chunk may end anywhere. The output must not depend on it."""
+
+    STREAMS = ((NativeDemuxer, native_stream), (FlvDemuxer, flv_stream))
+
+    def test_several_records_in_one_chunk(self):
+        for cls, stream in self.STREAMS:
+            with self.subTest(demuxer=cls.__name__):
+                data, expected = stream()
+                d = cls()
+                self.assertEqual(d.feed(data), expected)
+                self.assertEqual(len(d.buf), 0)
+
+    def test_two_chunks_at_every_split_offset(self):
+        for cls, stream in self.STREAMS:
+            data, expected = stream()
+            for i in range(len(data) + 1):
+                with self.subTest(demuxer=cls.__name__, split=i):
+                    d = cls()
+                    self.assertEqual(feed_all(d, [data[:i], data[i:]]), expected)
+                    self.assertEqual(len(d.buf), 0)
+
+    def test_byte_by_byte(self):
+        for cls, stream in self.STREAMS:
+            with self.subTest(demuxer=cls.__name__):
+                data, expected = stream()
+                d = cls()
+                self.assertEqual(feed_all(d, [data[i:i + 1] for i in range(len(data))]), expected)
+                self.assertEqual(len(d.buf), 0)
+
+    def test_one_record_over_three_chunks(self):
+        au = AUD + START + PSLICE
+        cases = (
+            (NativeDemuxer, b'', sglf(au, False, 5)),
+            (FlvDemuxer, flv_header() + avc_config(), avc_picture(False, PSLICE)),
+        )
+        for cls, preamble, record in cases:
+            # every way to cut the record into three non-empty parts
+            for i in range(1, len(record) - 1):
+                for j in range(i + 1, len(record)):
+                    with self.subTest(demuxer=cls.__name__, cuts=(i, j)):
+                        d = cls()
+                        self.assertEqual(d.feed(preamble), [])
+                        self.assertEqual(d.feed(record[:i]), [])
+                        self.assertEqual(d.feed(record[i:j]), [])
+                        self.assertEqual(d.feed(record[j:]), [(au, False)])
+
+
+class BadInputTest(unittest.TestCase):
+    def test_truncated_last_record_is_held_back(self):
+        # The demuxers have no end-of-stream call: a cut-off record is never returned, its bytes stay
+        # in buf (that is what native_probe() in eyepiece_pc.py checks).
+        au = AUD + START + PSLICE
+        cases = (
+            (NativeDemuxer, b'', sglf(au, False, 5)),
+            (FlvDemuxer, flv_header() + avc_config(), avc_picture(False, PSLICE)),
+        )
+        for cls, preamble, record in cases:
+            for keep in range(1, len(record)):
+                with self.subTest(demuxer=cls.__name__, bytes_kept=keep):
+                    d = cls()
+                    self.assertEqual(d.feed(preamble + record + record[:keep]), [(au, False)])
+                    self.assertEqual(d.feed(b''), [])
+                    self.assertEqual(d.buf, record[:keep])
+
+    def test_native_wrong_magic_after_a_good_record(self):
+        d = NativeDemuxer()
+        good = sglf(AUD + START + PSLICE, False, 5)
+        self.assertEqual(len(d.feed(good)), 1)
+        with self.assertRaisesRegex(ValueError, 'bad frame record'):
+            d.feed(b'SGLX' + good[4:])
+
+    def test_flv_wrong_magic_at_every_split_offset(self):
+        data = b'FLX' + flv_stream()[0][3:]          # a valid stream except for the third letter
+        for i in range(len(data) + 1):
+            with self.subTest(split=i):
+                with self.assertRaisesRegex(ValueError, 'not an FLV stream'):
+                    feed_all(FlvDemuxer(), [data[:i], data[i:]])
+
+    def test_native_length_limit_is_checked_as_soon_as_the_header_is_complete(self):
+        # magic, u32 length, u8 flags, u64 time: no byte of the access unit has arrived yet
+        head = b'SGLF' + struct.pack('<IBQ', MAX_TAG + 1, 0, 0)
+        d = NativeDemuxer()
+        self.assertEqual(feed_all(d, [head[i:i + 1] for i in range(len(head) - 1)]), [])
+        with self.assertRaisesRegex(ValueError, 'bad frame record'):
+            d.feed(head[-1:])
+        # exactly MAX_TAG is allowed: wait for the data, no error
+        self.assertEqual(NativeDemuxer().feed(b'SGLF' + struct.pack('<IBQ', MAX_TAG, 0, 0)), [])
+
+    def test_flv_length_limit_is_checked_as_soon_as_the_tag_header_is_complete(self):
+        # tag header: u8 type, u24 length (big endian), then 7 bytes of timestamp and stream id
+        head = bytes([9]) + (MAX_TAG + 1).to_bytes(3, 'big') + b'\x00' * 7
+        d = FlvDemuxer()
+        d.feed(flv_header())
+        self.assertEqual(feed_all(d, [head[i:i + 1] for i in range(len(head) - 1)]), [])
+        with self.assertRaisesRegex(ValueError, 'FLV tag too large'):
+            d.feed(head[-1:])
+        # exactly MAX_TAG is allowed: wait for the data, no error
+        d = FlvDemuxer()
+        self.assertEqual(d.feed(flv_header() + bytes([9]) + MAX_TAG.to_bytes(3, 'big') + b'\x00' * 7), [])
+
+
 class NativeDemuxerTest(unittest.TestCase):
     def test_header_is_17_bytes_like_the_swift_writer(self):
         # sgl-capture.swift writes 4 + 4 + 1 + 8 bytes before the access unit.
@@ -89,6 +222,19 @@ class FlvDemuxerTest(unittest.TestCase):
             (AUD + START + SPS + START + PPS + START + IDR, True),
             (AUD + START + PSLICE, False),
         ])
+
+    def test_file_header_and_sequence_header_are_handled_once(self):
+        d = FlvDemuxer()
+        # neither of them produces a picture
+        self.assertEqual(d.feed(flv_header() + avc_config()), [])
+        self.assertTrue(d.header_done)
+        self.assertEqual(d.params, [SPS, PPS])
+        # later chunks are read as tags (no second file header expected), and every keyframe gets
+        # exactly one copy of SPS/PPS, also after the encoder repeats the sequence header
+        key_au = AUD + START + SPS + START + PPS + START + IDR
+        self.assertEqual(d.feed(avc_picture(True, IDR)), [(key_au, True)])
+        self.assertEqual(d.feed(avc_config() + avc_picture(True, IDR)), [(key_au, True)])
+        self.assertEqual(d.params, [SPS, PPS])
 
     def test_picture_released_without_waiting_for_the_next(self):
         d = FlvDemuxer()
