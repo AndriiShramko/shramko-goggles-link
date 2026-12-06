@@ -19,8 +19,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import ep_protocol as ep  # noqa: E402
-from annexb import is_idr  # noqa: E402
+from annexb import is_idr, nal_types  # noqa: E402
 import eyepiece_pc  # noqa: E402
+
+
+def malformed(au, key):
+    """Is this access unit not what the goggles' decoder takes? Every picture must start with an access
+    unit delimiter (NAL 9) and every keyframe must carry its SPS (NAL 7). (#12, JF-Belanger)"""
+    types = nal_types(au)
+    return not types or types[0] != 9 or (key and 7 not in types)
 
 
 class FakeReceiver(threading.Thread):
@@ -31,7 +38,7 @@ class FakeReceiver(threading.Thread):
         self.srv.listen(1)
         self.port = self.srv.getsockname()[1]
         self.out_path = out_path
-        self.result = dict(first_type=None, stream=None, video=0, keys=0, key_mismatch=0, bytes=0)
+        self.result = dict(first_type=None, stream=None, video=0, keys=0, key_mismatch=0, malformed=0, bytes=0)
 
     def run(self):
         conn, _ = self.srv.accept()
@@ -59,6 +66,7 @@ class FakeReceiver(threading.Thread):
                         self.result['video'] += 1
                         self.result['keys'] += key
                         self.result['key_mismatch'] += key != is_idr(au)
+                        self.result['malformed'] += bool(malformed(au, key))
                         self.result['bytes'] += len(au)
                         out.write(au)
                         # acknowledge display like the bridge (ep_frame_t)
@@ -87,6 +95,12 @@ def probe(ffmpeg, path):
     return dict(decode_returncode=r.returncode, decode_errors=r.stderr.strip()[-500:])
 
 
+# 'one reference frame' (#12, JF-Belanger) holds for the macOS VideoToolbox path it came from. Windows hardware
+# encoders (NVENC measured 06.12) write more reference frames and the goggles show them fine, so on other systems
+# the check would fail a working sender: it runs on macOS only (lead 32).
+REFS_CHECK = sys.platform == 'darwin'
+
+
 def checks(r, pr, stats, frames, want_fps=0):
     """Named PASS/FAIL checks of one run.
 
@@ -107,9 +121,14 @@ def checks(r, pr, stats, frames, want_fps=0):
         'all frames arrived': r['video'] == stats['sent'] and r['video'] >= frames * 0.95,
         'keyframes present': r['keys'] >= 1,
         'keyframe flag == IDR': r['key_mismatch'] == 0,
+        'every picture starts with an AUD, keyframes carry SPS': r['malformed'] == 0,
         'decodes as 1920x1080': pr.get('width') == 1920 and pr.get('height') == 1080,
         'no B-frames': str(pr.get('has_b_frames', '0')) == '0',
     })
+    # only when the probe knows the count: the macOS package carries ffmpeg alone (no ffprobe), and its fallback
+    # probe reads codec and size but not refs (macOS build 47651291239 failed on refs=None, lead 33)
+    if REFS_CHECK and pr.get('refs') is not None:
+        out['one reference frame'] = str(pr.get('refs')) == '1'
     return out
 
 

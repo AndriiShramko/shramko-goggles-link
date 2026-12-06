@@ -607,7 +607,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     return cmd + ['-f', 'h264', out]
 
 
-def native_command(fps, mbit, display, keyframe_s, frames=0, zoom=1.0, encoder='h264_videotoolbox'):
+def native_command(fps, mbit, display, keyframe_s, frames=0, zoom=1.0, encoder='h264_videotoolbox',
+                   low_latency=False):
     """Explicit opt-in only; the helper owns ScreenCaptureKit and VideoToolbox."""
     if not IS_MAC:
         raise StreamError('ScreenCaptureKit requires macOS.')
@@ -620,7 +621,8 @@ def native_command(fps, mbit, display, keyframe_s, frames=0, zoom=1.0, encoder='
     if not helper.is_file() or not os.access(helper, os.X_OK):
         raise StreamError('Native helper missing: build macos-native/sgl-capture or set SHRAMKO_SCK.')
     return [str(helper), '--fps', str(fps), '--bitrate', str(round(mbit * 1_000_000)),
-            '--display', str(display), '--keyint', str(fps * keyframe_s), '--frames', str(frames)]
+            '--display', str(display), '--keyint', str(fps * keyframe_s), '--frames', str(frames),
+            *(['--lowlatency'] if low_latency else [])]
 
 
 def native_units(demuxer, data):
@@ -2092,7 +2094,8 @@ def session(args, ffmpeg, capture, encoder, fps):
     def command(fps, pipe_input=()):
         if native_sck:
             return native_command(fps, args.mbit, display, args.keyframe_seconds,
-                                  frames=args.frames, encoder=encoder, zoom=getattr(args, 'zoom', 1.0))
+                                  frames=args.frames, encoder=encoder, zoom=getattr(args, 'zoom', 1.0),
+                                  low_latency=getattr(args, 'low_latency', False))
         # the current plan (a step changes it) gives this encoder's preset and the VBV size (request 5)
         preset, vbv_frames = plan_encoder_numbers(getattr(args, 'plan', None), encoder)
         gpu_path, native = session_gpu_chain(encoder, display, getattr(args, 'gpu_paths', None)) \
@@ -3163,6 +3166,11 @@ def parse_args(argv=None):
     captures = ALL_CAPTURES + (['sck'] if IS_MAC else [])
     p.add_argument('--capture', choices=captures, default=os.environ.get('SHRAMKO_CAPTURE') or None,
                    help='force one screen grabber')
+    if IS_MAC:      # PR #13 (kot-ezhva); the Windows parser stays as it was
+        p.add_argument('--low-latency', action='store_true',
+                       default=os.environ.get('SHRAMKO_LOW_LATENCY', '') not in ('', '0'),
+                       help='with --capture sck: VideoToolbox low-latency rate control in the helper (off by '
+                            'default: M-series Macs measured it both ways); also SHRAMKO_LOW_LATENCY=1')
     p.add_argument('--blind-seconds', type=float, default=10.0,
                    help='give up on an encoder when the goggles show nothing for this long')
     p.add_argument('--framing', choices=('flv', 'annexb'), default=DEFAULT_FRAMING,

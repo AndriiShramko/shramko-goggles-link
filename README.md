@@ -36,6 +36,8 @@ The program uses the goggles' own service mode and puts a small receiver on them
 >
 > **🤝 Help build it with your AI agent — no programming needed.** Every open issue has a level: [$20 chat plan](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+20%24-chat%22) (research, tests on your goggles, translations), [coding agent ~$100](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-100%22), [top-plan agent](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-200%22), [pro](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+pro%22). Every contributor is credited. Start here: **[the guide](https://github.com/AndriiShramko/shramko-goggles-link/discussions/55)** and [CONTRIBUTING.md](CONTRIBUTING.md#start-here-contribute-with-your-ai-agent).
 
+> **🆕 New sibling project — analog FPV on DJI Goggles 3.** Many pilots asked whether the goggles can also show plain **analog 5.8 GHz FPV**. There is now a parallel, **software-first** research project for exactly that: **[Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)**. It reuses this project's goggles work and has the same contributor-friendly, safety-first setup (every pull request goes through an automated quarantine scan and a two-stage review before it reaches `main`). It is early research and honest about what is and isn't possible — [read the feasibility first](https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/docs/FEASIBILITY.md), then help push it forward.
+
 ## Reviews by other pilots
 
 Independent videos and posts about Shramko Goggles Link, made by pilots on YouTube and Instagram:
@@ -210,6 +212,11 @@ Shramko Goggles Link is the companion to **ShramkoGSFPV**, our free, open-source
 
 - Simulator on GitHub: <https://github.com/AndriiShramko/ShramkoGSFPV>
 - Try the simulator: <https://gsfpv.flyreelstudio.eu>
+
+**Related open projects (the Shramko FPV family):**
+
+- **[Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)** — a sibling project researching how to view **analog 5.8 GHz FPV** video on DJI Goggles 3, software-first, with an honest map of what is and isn't possible. It reuses this project's goggles work; contributors welcome, no programming required.
+- **[ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV)** — the free, open-source browser FPV simulator you fly in your goggles.
 
 ## For developers and AI agents
 

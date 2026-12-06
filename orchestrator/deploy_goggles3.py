@@ -95,7 +95,11 @@ def _could_be_goggles3(dev):
     return dev['verdict'] == 'zv902' or (dev['verdict'] == 'unknown' and dev['kind'] == 'goggles')
 
 
-NO_ADB_TEXT = 'adb not found; set SHRAMKO_ADB or install platform-tools'
+# macOS only (PR #13, kot-ezhva): an app started from Finder gets a bare PATH without Homebrew.
+HOMEBREW_ADB = ('/opt/homebrew/bin/adb',      # Apple silicon
+                '/usr/local/bin/adb')         # Intel
+
+NO_ADB_TEXT ='adb not found; set SHRAMKO_ADB or install platform-tools'
 # The Windows installer puts adb.exe next to the program (packaging/ShramkoGogglesLink-Setup.spec); other systems
 # take adb from their own platform-tools, so a frozen build there names no bundled adb in its message.
 BUNDLES_ADB = os.name == 'nt'
@@ -122,13 +126,14 @@ def _adb_fails(c):
 
 def find_adb(explicit=None, log=print):
     """The first adb that answers `adb version`, in the order --adb, SHRAMKO_ADB, the bundled one (frozen build),
-    the dev tree's platform-tools, PATH. None answers: the reason per candidate goes to `log` (the run log through
-    the launcher's Tee) and SystemExit ends with one line; when the bundled adb.exe was expected, that line names
-    its path, why it failed and what to do."""
+    the dev tree's platform-tools, Homebrew (macOS only), PATH. None answers: the reason per candidate goes to `log`
+    (the run log through the launcher's Tee) and SystemExit ends with one line; when the bundled adb.exe was
+    expected, that line names its path, why it failed and what to do."""
     bundled = bundled_exe('adb.exe')
     tried = []
-    for label, c in (('--adb', explicit), ('SHRAMKO_ADB', os.environ.get('SHRAMKO_ADB')), ('bundled', bundled),
-                     ('platform-tools', r'C:\dev\_tools\platform-tools\adb.exe'), ('PATH', 'adb')):
+    mac = [('Homebrew', c) for c in HOMEBREW_ADB] if sys.platform == 'darwin' else []
+    for label, c in [('--adb', explicit), ('SHRAMKO_ADB', os.environ.get('SHRAMKO_ADB')), ('bundled', bundled),
+                     ('platform-tools', r'C:\dev\_tools\platform-tools\adb.exe'), *mac, ('PATH', 'adb')]:
         if not c:
             continue
         why = _adb_fails(c)

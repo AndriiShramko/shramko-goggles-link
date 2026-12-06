@@ -79,7 +79,10 @@ class GogglesDelegate(NSObject):
             cmd += ['--zoom', str(self.zoom)]
         _log('starting', source, 'zoom', self.zoom)
         self._ever_started = True
-        self.proc = subprocess.Popen(cmd, cwd=str(ROOT), start_new_session=True)
+        # apps launched from Finder get a bare PATH without Homebrew: add it for adb/ffmpeg
+        env = dict(os.environ)
+        env['PATH'] = '/opt/homebrew/bin:/usr/local/bin:' + env.get('PATH', '/usr/bin:/bin')
+        self.proc = subprocess.Popen(cmd, cwd=str(ROOT), start_new_session=True, env=env)
 
     @objc.python_method
     def _kill_sender(self):
@@ -109,7 +112,20 @@ class GogglesDelegate(NSObject):
 
     @objc.python_method
     def _restore_goggles(self):
-        # belt-and-braces: make sure the goggles drop the frozen frame and repaint normal UI
+        # The launcher runs with --no-restore so Zoom and Restart can reconnect quickly.
+        # A hard Stop uses a fresh launcher process for the same checked cleanup as a normal run.
+        cmd = [PYTHON, LAUNCHER, '--stop-receiver']
+        try:
+            result = subprocess.run(cmd, cwd=str(ROOT), timeout=60, capture_output=True, text=True)
+            if result.returncode == 0:
+                return
+            output = (result.stdout or '') + (result.stderr or '')
+            _log('full goggles cleanup failed:', output)
+        except Exception as e:  # noqa: BLE001
+            output = str(e)
+            _log('full goggles cleanup could not run:', e)
+
+        # Last resort for a disconnected or broken cleanup process.
         adb = '/opt/homebrew/bin/adb'
         if not os.path.exists(adb):
             import shutil
@@ -117,8 +133,13 @@ class GogglesDelegate(NSObject):
         try:
             subprocess.run([adb, 'shell', 'touch /data/local/tmp/fb_stop'],
                            timeout=8, capture_output=True)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            _log('goggles repaint request could not run:', e)
+        # After `ended` or `left` the goggles can stay permissive until power-off: the user sees the
+        # tail of the cleanup output (its recovery line) in a dialog, not only in the log.
+        tail = '\n'.join(output.strip().splitlines()[-6:])
+        self._alert('Goggles cleanup did not finish',
+                    tail or 'Power the goggles off and on.', ['OK'])
 
     # ---- the flow -------------------------------------------------------
     @objc.python_method

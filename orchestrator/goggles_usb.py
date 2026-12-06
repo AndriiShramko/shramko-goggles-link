@@ -68,6 +68,26 @@ class UsbGone(RuntimeError):
     """The device went away mid-transfer - what a successful enable looks like."""
 
 
+class UsbTimeout(RuntimeError):
+    """A libusb-1.0 write timed out: the packet did not go out. NOT a disconnect (#12, JF-Belanger).
+    Raised only by Libusb1Link (macOS / Linux); no Windows link raises it."""
+
+
+def _is_timeout(e):
+    """Is this PyUSB error a timeout? libusb-1.0 reports one as USBTimeoutError, backend code -7
+    (LIBUSB_ERROR_TIMEOUT), errno 60 on macOS / 110 on Linux, or the text "Operation timed out"."""
+    import usb.core
+    tt = getattr(usb.core, 'USBTimeoutError', None)
+    if tt is not None and isinstance(e, tt):
+        return True
+    if getattr(e, 'errno', None) in (110, 60):
+        return True
+    if getattr(e, 'backend_error_code', None) in (-116, -7):
+        return True
+    msg = str(e).lower()
+    return 'timeout' in msg or 'timed out' in msg
+
+
 # ---------------------------------------------------------------------------------------------
 # Link 1: libusb-win32 family (DJI's two forks and the stock one) through PyUSB's libusb0 backend
 # ---------------------------------------------------------------------------------------------
@@ -148,7 +168,7 @@ def _libusb0_backend(dll):
 
 class Libusb0Link:
     kind = 'libusb0'
-    # Is the link tied to the chosen device? True by default: a libusb-1.0 link (Link1 of
+    # Is the link tied to the chosen device? True by default: a libusb-1.0 link (Libusb1Link of
     # _open_libusb1) sits on the device chosen from its own descriptors. Only _libusb0_links (Windows,
     # one node per interface) sets it per node: False unless the node reported the chosen bus name, and
     # then the link never inherits the PnP 'zv902' mark (review F1, R2-1).
@@ -196,6 +216,22 @@ class Libusb0Link:
                     or 'timeout' in msg or 'timed out' in msg
                     or getattr(e, 'backend_error_code', None) in (-116, -7)):
                 return b''
+            raise UsbGone(str(e).strip())
+
+
+class Libusb1Link(Libusb0Link):
+    """macOS / Linux: one interface on PyUSB's libusb-1.0 backend, made only by Goggles._open_libusb1
+    (never on Windows). A write that timed out raises UsbTimeout, not UsbGone: on a Mac (errno 60, seen
+    live in #12) such a write was taken for the goggles leaving USB, i.e. for a successful enable."""
+    kind = 'libusb1'
+
+    def write(self, data, timeout_ms=500):
+        import usb.core
+        try:
+            self.dev.write(self.ep_out, data, timeout=timeout_ms)
+        except usb.core.USBError as e:
+            if _is_timeout(e):
+                raise UsbTimeout(str(e).strip()) from None
             raise UsbGone(str(e).strip())
 
 
@@ -444,7 +480,7 @@ class Goggles:
         """Put the PnP / descriptor classification on every link (read by _classify).
 
         'zv902' goes only to a link tied to the chosen device: a WinUSB link (no bus_proven attribute,
-        found by the instance id), a libusb-1.0 Link1 (class default bus_proven True, found by the
+        found by the instance id), a libusb-1.0 Libusb1Link (class default bus_proven True, found by the
         device's descriptors) or a libusb0 link whose node reported the bus name (bus_proven set by
         _libusb0_links). Any other link gets None = unknown: identity request first (review F1)."""
         if verdict == 'zv902':
@@ -543,9 +579,6 @@ class Goggles:
         if not devices:
             raise NotConnected('goggles not found (VID 0x2CA3 PID 0x0020) - plugged in?')
 
-        class Link1(Libusb0Link):
-            kind = 'libusb1'
-
         bus_name = bus_name or os.environ.get('SHRAMKO_GOGGLES')
         found = []
         for dev in devices:
@@ -579,7 +612,7 @@ class Goggles:
                     adb = True
                 for ep_out, ep_in in wanted:
                     if ep_out in addrs and ep_in in addrs:
-                        links.append(Link1(dev, intf.bInterfaceNumber, ep_out, ep_in, 'libusb-1.0'))
+                        links.append(Libusb1Link(dev, intf.bInterfaceNumber, ep_out, ep_in, 'libusb-1.0'))
         cls._mark(links, code, verdict, product)
         return cls(links, summary, adb_mode=adb, driver='libusb-1.0', n_devices=1)
 
@@ -594,7 +627,7 @@ class Goggles:
         for i, pkt in enumerate(plan['handshake']):
             try:
                 link.write(pkt)
-            except UsbGone:
+            except (UsbGone, UsbTimeout):
                 break
             time.sleep(0.05 if i < plan['init_count'] else 0.06)
             data = link.read(65536, HS_MS)
@@ -681,7 +714,7 @@ class Goggles:
                         refused = self._refused(link, code)
                     continue
                 blob = self._handshake(link, plan)
-            except UsbGone:
+            except (UsbGone, UsbTimeout):
                 continue
             dev_id, fw = duml.parse_version(blob)
             if dev_id or fw:
@@ -706,7 +739,7 @@ class Goggles:
                         ' - nothing sent but the identity request')
                     continue
                 blob = self._handshake(link, plan)
-            except UsbGone:
+            except (UsbGone, UsbTimeout):
                 continue
             if plan['expect'] not in blob:
                 log('%s: no answer to the handshake' % link.label)
@@ -736,6 +769,8 @@ class Goggles:
             cid = pkt[10]
             try:
                 link.write(pkt)
+            except UsbTimeout:
+                continue
             except UsbGone:
                 log('service mode enabled by cmd_id 0x%02x' % cid)
                 return True
@@ -755,6 +790,9 @@ class Goggles:
     def _send_and_wait(self, link, pkt, wait_ms, log):
         try:
             link.write(pkt)
+        except UsbTimeout:
+            log('cmd_id 0x%02x was not sent (USB write timed out)' % pkt[10])
+            return False
         except UsbGone:
             log('service mode enabled by cmd_id 0x%02x' % pkt[10])
             return True
