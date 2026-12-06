@@ -7,6 +7,7 @@ band of a fixed texture shifted by f*tan(drawn yaw), so `shift_1d` measures what
 """
 import math
 import random
+import threading
 import time
 
 import pytest
@@ -87,7 +88,9 @@ def test_a_slow_page_is_waited_for(lag, ramp):
 def test_a_page_that_draws_at_once_costs_one_grab_per_pose_and_no_fixed_wait(monkeypatch):
     sleeps = []
     real_sleep = time.sleep
-    monkeypatch.setattr(proof.time, 'sleep', lambda s: (sleeps.append(s), real_sleep(s)))
+    me = threading.current_thread()          # proof.time is the process-wide time module: other tests' threads
+    monkeypatch.setattr(proof.time, 'sleep',  # still sleeping under load must not count (gates 52c6b97, 017135e)
+                        lambda s: (sleeps.append(s) if threading.current_thread() is me else None, real_sleep(s)))
     page = Page()
     g = Grab(page)
     m = proof.self_check(page, page.setter, g, HFOV)
