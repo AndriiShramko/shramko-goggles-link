@@ -1,5 +1,6 @@
-{"schema": 1, "serial": 9, "latest": "1.6.3", "date": "2026-12-06", "safety": false,
- "fixed": ["Goggles 3: head look in the ShramkoGSFPV simulator (Simulator tab; switch in its Settings, Camera)",
-           "Goggles 2 / Integra: a clear line on a PC without an NVIDIA or AMD video card",
-           "The install path stops on goggles running tinkerglass (mulasnet, #170)"],
+{"schema": 1, "serial": 10, "latest": "1.6.4", "date": "2026-12-07", "safety": false,
+ "fixed": ["Steady 60 pictures per second on 60 Hz screens instead of swinging between 100 and 50",
+           "Encoder buffer of a quarter second by default: far fewer once-a-second pulses in the picture",
+           "Goggles 3: the screen switches to 1920x1080 while streaming by default; R centres turn and tilt",
+           "DJI Goggles Integra: honest window texts on Stop and in the Simulator tab"],
  "rollout_percent": 100}
