@@ -173,6 +173,27 @@ def encoder_words(encoder, preset=''):
     return ''
 
 
+# The bytes a key picture may take with h264_nvenc and a one-picture VBV (the latency plan).
+# NVENC's ultra-low-latency tuning sets lowDelayKeyFrameScale to 1: with a one-picture VBV a key picture gets
+# the bytes of one ordinary picture. On a still screen the pictures before it were refined over many pictures,
+# so every key picture looks coarser: a twitch in the goggles once per key picture (seen on Goggles 3,
+# 2026-12-06). ffmpeg's `-ldkfs N` lets the key picture take N ordinary pictures' worth; every other picture
+# keeps the one-picture VBV, and the encoder takes only what the picture needs (194-325 KB measured).
+# - KEY_PICTURE_BYTES_AT_50: key pictures of 410-560 KB went over the USB link at about 45 pictures a second
+#   with no late picture in a live run on Goggles 3; 450 KB at 50 fps, in proportion to the frame period at
+#   another rate (the sender drops a picture older than FRESH_PERIODS periods).
+# - NVENC_KEY_SCALE_MAX: the driver ignored a scale of 16 (the key picture was as small as with 1); 2..15 worked.
+KEY_PICTURE_BYTES_AT_50 = 450_000
+NVENC_KEY_SCALE_MAX = 15
+
+
+def nvenc_key_scale(fps, bitrate):
+    """`-ldkfs` for a one-picture VBV: how many ordinary pictures' worth of bytes a key picture may take."""
+    picture = max(bitrate / 8.0 / fps, 1.0)
+    budget = KEY_PICTURE_BYTES_AT_50 * 50.0 / fps
+    return max(1, min(NVENC_KEY_SCALE_MAX, int(budget / picture + 0.5)))
+
+
 def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0):
     """Encoder settings the goggles' hardware decoder accepts.
 
@@ -192,8 +213,10 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
     words = encoder_words(encoder, preset).split()      # M1: the one source of these words (the window shows them)
     if encoder == 'h264_nvenc':
         nv_preset, nv_tune = words
+        # a one-picture VBV only: with a larger VBV NVENC does not use the scale (measured with 2 pictures)
+        key = ['-ldkfs', str(nvenc_key_scale(fps, bitrate))] if (int(vbv_frames) or 2) == 1 else []
         return (['-c:v', 'h264_nvenc', '-preset', nv_preset, '-tune', nv_tune, '-rc', 'cbr', '-zerolatency', '1',
-                 '-delay', '0', '-profile:v', 'high', '-level:v', '5.1'] + rate +
+                 '-delay', '0', '-profile:v', 'high', '-level:v', '5.1'] + rate + key +
                 ['-bf', '0', '-refs', '1', '-forced-idr', '1', '-aud', '1'] + gop)
     if encoder == 'h264_amf':
         return (['-c:v', 'h264_amf', '-usage', words[0], '-quality', words[1], '-rc', 'cbr',
