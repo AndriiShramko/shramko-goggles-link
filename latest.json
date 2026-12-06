@@ -1,5 +1,5 @@
-{"schema": 1, "serial": 8, "latest": "1.6.2", "date": "2026-12-06", "safety": false,
- "fixed": ["Goggles 3: receiver double free fixed by TN000 (#174); replaced at the next Start",
-           "Quality: optional PC screen at 1920x1080 while streaming (Goggles 3, off by default)",
-           "The window in Turkish (kutsaltotem, #180)"],
+{"schema": 1, "serial": 9, "latest": "1.6.3", "date": "2026-12-06", "safety": false,
+ "fixed": ["Goggles 3: head look in the ShramkoGSFPV simulator (Simulator tab; switch in its Settings, Camera)",
+           "Goggles 2 / Integra: a clear line on a PC without an NVIDIA or AMD video card",
+           "The install path stops on goggles running tinkerglass (mulasnet, #170)"],
  "rollout_percent": 100}
