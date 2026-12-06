@@ -99,13 +99,22 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
   exit 0xC0000135; dev tree / non-Windows old line; success order and choice, nothing printed). NEG OK: the 3
   failure tests fail on 8629eb2; the success test PASSES on 8629eb2 (order and choice unchanged). `test_deploy_guard.py`, `test_selfcheck_refused_model.py`, `test_n3_report.py`:
   109 passed. ruff clean.
-- [ ] F1a-product `proof.self_check` (6d07f4a): no fixed settle; each pose grabbed by `settled_grab()` = grabs 3
-  frames apart until two in a row agree within tol*deg/5 (0.15 deg) and, for the test pose, the picture is away
-  from pose 0 by more than that; at most `SETTLE_MAX_S = 3.0` s per pose. Result keys unchanged + `wait`
-  (grabs / ms / settled per pose). `DIRECT_RETRY_S`, `sites.open_adapter`, `measure_step` untouched. Tests
-  `tests/test_proof_self_check.py` 6 passed (late page, easing page, both; a page drawing at once = 2 grabs per
-  pose, no sleep; never-turning page fails within 3-4.5 s); NEG OK on acb45c2 (6 of 6 fail). Timing on the page:
-  pending (script `U:/Temp/goggles-video/web360-selftest/u164/selfcheck_time.py`).
+- [x] F1a-product `proof.self_check` (b0ed33a). First look: pose 0 and the 5 deg pose each grabbed once, 3 frames
+  after the set (the old way less the fixed 0.2 s); passes there = done. A miss: both poses again through
+  `settled_grab()` (grabs 3 frames apart until two in a row agree within tol*deg/5 = 0.15 deg and the test pose
+  is away from pose 0 by more than that, at most `SETTLE_MAX_S = 3.0` s per pose); that second look decides.
+  Result keys unchanged + `wait` ({'looks': 1} or looks 2 with first_meas_deg and per-pose grabs/ms/settled).
+  `DIRECT_RETRY_S`, `sites.open_adapter`, `measure_step` untouched. Why not the plain "two grabs agree" form
+  (6d07f4a): measured SLOWER, a headless band grab costs ~0.2 s: old 1043-1086 ms median vs 1335-1357 ms (10+10
+  rounds each, local DeoVR-like page and live deovr.com, `selfcheck-time.jsonl`). Now, same script alternating old
+  and new on one open page (`U:/Temp/goggles-video/web360-selftest/u164/selfcheck_time.py`, rows
+  `selfcheck-time2.jsonl`): local old median 1082 ms (1012-1149), new 666 ms (633-725); live deovr.com old 1049 ms
+  (1022-1075), new 652 ms (627-668); all 40 ok, every new one at the first look, measured 4.97-5.01 deg; both
+  check_site runs pass deovr-direct. Tests `tests/test_proof_self_check.py` 6 passed (late page, easing page, both:
+  second look passes; a page drawing at once = 1 grab per pose, no sleep; never-turning page fails within 3-4.5 s);
+  NEG OK on acb45c2 (6 of 6 fail). Browser tests `-k "deovr_direct or direct_hook"` in `test_web360_sites.py` +
+  `test_web360_selftest.py`: 2 passed (log `pytest-f1a-product.log`). ruff clean. Not verified: the hosted
+  Windows CI runner (software GPU) itself; the CI run of this branch is the lead's.
 - [x] F3 bridge listen state: `already_deployed` exists only in the Mac/Linux launchers
   (`mac/goggles_link_mac.py:126`, `linux/goggles_link_linux.py:127`: address-only, there it SKIPS the deploy and
   adopts: the #154 case); NOT changed (item). They import `deploy_goggles3 as deploy`: the lead can switch both to
@@ -152,3 +161,8 @@ error if the GUI maps it (i18n en/ru/uk/pl/tr keys), new tests. Rules: `docs/wip
   the 4.5 min browser test file) through 3-minute foreground polls, and to finding the CI cause (log fetch needs
   `gh api --allow-escape-sequences .../jobs/<id>/logs`; the selftest line was cut there). Cheaper: the plan should
   carry the CI job id and the full failing line, and long batches should be one background chain started first.
+- u164-fix worker 2 (items 4-6) 06.12: most turns went to F4's GUI path (finding where a 360/Simulator start
+  reaches the window, the i18n rules, shell.html sync needing venv313) and to a redo of F1a after its timing showed
+  the literal "two grabs agree" form slower. Cheaper: measure the cost of one grab before designing a wait; the
+  plan could name the GUI entry (`gui/goggles.py _route_360`, screens video360/sim) and the item's real code site
+  (`already_deployed` is Mac/Linux only; Windows has the [6/6] check).
