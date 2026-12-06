@@ -33,16 +33,25 @@ def test_the_command_names_the_shift_only_when_given():
 def test_the_default_is_the_goggles3_shift_and_the_switch_changes_it():
     env = native.CHROMA_SHIFT_ENV
     assert GOGGLES3 == '2.25,0.5'
-    assert native.chroma_shift(env={}) == GOGGLES3
-    assert native.chroma_shift(env={env: ''}) == GOGGLES3
+    assert native.chroma_shift('goggles3', env={}) == GOGGLES3
+    assert native.chroma_shift('goggles3', env={env: ''}) == GOGGLES3
     for off in ('off', 'OFF', 'no', '0', '0,0', ' 0 , 0 '):
-        assert native.chroma_shift(env={env: off}) == '', off
-    assert native.chroma_shift(env={env: '3,0'}) == '3,0'
-    assert native.chroma_shift(env={env: ' 2.5 , 0.5 '}) == '2.5,0.5'
-    assert native.chroma_shift(env={env: '-1,0.25'}) == '-1,0.25'
+        assert native.chroma_shift('goggles3', env={env: off}) == '', off
+    assert native.chroma_shift('goggles3', env={env: '3,0'}) == '3,0'
+    assert native.chroma_shift('goggles3', env={env: ' 2.5 , 0.5 '}) == '2.5,0.5'
+    assert native.chroma_shift('goggles3', env={env: '-1,0.25'}) == '-1,0.25'
     # a typing mistake does not stop a session and is not passed on: the default stays
     for bad in ('abc', '1', '1,2,3', '9,0', '0,-8.5', 'nan,0', '2;0.5'):
-        assert native.chroma_shift(env={env: bad}) == GOGGLES3, bad
+        assert native.chroma_shift('goggles3', env={env: bad}) == GOGGLES3, bad
+
+
+def test_only_a_measured_model_gets_a_shift():
+    env = native.CHROMA_SHIFT_ENV
+    assert native.CHROMA_SHIFTS == {'goggles3': native.GOGGLES3_CHROMA_SHIFT}      # one pair, one firmware so far
+    for other in ('n3', 'goggles2', 'integra', ''):
+        assert native.chroma_shift(other, env={}) == '', other
+        assert native.chroma_shift(other, env={env: 'abc'}) == '', other           # a mistake gives its default: none
+        assert native.chroma_shift(other, env={env: '1.5,0'}) == '1.5,0', other    # a tester can still try numbers
 
 
 def test_the_helper_refuses_only_what_the_sender_never_sends():
@@ -94,8 +103,23 @@ def test_the_picture_is_bound_after_the_render_target():
     assert 'ctx->OMSetRenderTargets(1, &no_rt, nullptr);' in body       # the encoder reads the texture next
 
 
+def test_without_the_shader_the_video_processor_converts_as_before():
+    # an adapter that gives no views of the NV12 planes keeps the route of #160; --convert vp asks for it
+    assert 'if (o.convert != "auto" && o.convert != "shader" && o.convert != "vp")' in CPP
+    main = CPP[CPP.index('    bool shader = o.convert != "vp";'):]
+    main = main[:main.index('// ---- encoder')]
+    assert 'if (shader && !(cmp.views(nv12[0]) && cmp.views(nv12[1]))) {' in main
+    assert 'if (o.convert == "shader") die(' in main and 'shader = false;' in main
+    assert 'cvt.init(dev, ctx, comp, comp_w, comp_h, pic_w, pic_h, true);' in main        # NV12 out, BT.709
+    assert 'is not applied: the video processor cannot place a colour sample' in main
+    assert 'DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709' in CPP
+    loop = CPP[CPP.index('            if (!shader) {'):]
+    assert loop.index('if (!cvt.convert(target))') < loop.index('if (!cmp.nv12(target, pic_srv')
+
+
 def test_usage_and_readme_name_the_option_and_the_switch():
-    assert CPP.count('[--chroma-shift X,Y]') == 2                        # the header comment and usage()
+    assert CPP.count('[--chroma-shift X,Y] [--convert auto|shader|vp]') == 2   # the header comment and usage()
+    assert '| `--convert auto\\|shader\\|vp` |' in README
     assert '| `--chroma-shift X,Y` |' in README
     assert '%' + native.CHROMA_SHIFT_ENV + '%' in README
     assert GOGGLES3.replace(',', ' px and ') + ' px' in README           # "2.25 px and 0.5 px": one number, two places

@@ -50,7 +50,7 @@ Before the session starts, the sender probes the helper on the chosen display: 1
 
 The helper exits when its stdin closes, so it never outlives the sender.
 
-The sender passes `--chroma-shift 2.25,0.5` to the helper: Goggles 3 draw the colour 2.25 px and 0.5 px away from the brightness (see [Colours](#colours)). `%SHRAMKO_NATIVE_CHROMA_SHIFT%` is a tester's switch: `off` for none, or other numbers as `X,Y`.
+The sender passes `--chroma-shift 2.25,0.5` to the helper: Goggles 3 draw the colour 2.25 px and 0.5 px away from the brightness (see [Colours](#colours)). The numbers belong to Goggles 3 (`native_sender.CHROMA_SHIFTS`); a model that is not in that table gets no shift. `%SHRAMKO_NATIVE_CHROMA_SHIFT%` is a tester's switch: `off` for none, or other numbers as `X,Y`. The helper's start line in the session log ends with `, colour shift 2.25,0.5` when a shift is in use.
 
 ### The picture rate, the log and automatic tuning
 
@@ -86,6 +86,7 @@ python macos-native\validate.py out.sglf 400 --sglf --ffmpeg <path\ffmpeg.exe>
 | `--repeat-ms MS` / `--no-repeat` | Re-send the last picture after MS without a change (default 100). |
 | `--encoder auto\|nvenc\|mf` | `auto` tries NVENC first (in a build with `-Headers`), then a Media Foundation hardware encoder on the same adapter. |
 | `--chroma-shift X,Y` | For a display that draws the colour X px left and Y px up of the brightness: each colour sample is taken from where it will be drawn. Each number within -8 to 8, fractions allowed. Default `0,0`: the 4:2:0 position of H.264. See [Colours](#colours). |
+| `--convert auto\|shader\|vp` | Who writes NV12. `shader`: the helper's shader (needed for `--chroma-shift`). `vp`: the D3D11 video processor, as before the shader. `auto` (default): the shader, and the video processor on an adapter that gives no views of an NV12 picture's planes. |
 | `--frames N` / `--seconds S` | Stop after N pictures or S seconds. |
 | `--probe` | Encode 10 pictures, write nothing to stdout, exit 0 when it worked. |
 | `--control` | Commands on stdin (below). |
@@ -138,6 +139,7 @@ The helper converts the BGRA picture to NV12 itself, in a shader:
 - **Matrix and range:** BT.709, limited range, and the stream's VUI says so (1 / 1 / 1). Goggles 3 convert with BT.709 whatever the stream's tag says (sessions 1 to 6 below).
 - **Position of the colour samples:** H.264 puts colour sample (cx, cy) at x = 2cx + 0.5 and y = 2cy + 1 of the picture (on the left pixel, between the two rows; pixel n covers n to n+1). With `--chroma-shift X,Y` the sample is taken X px to the left and Y px above that point, with a 2 x 2 px footprint. A display that draws the colour X px left and Y px up then shows it in place.
 - **The video processor** only scales and letterboxes (BGRA to BGRA). When the screen has the stream's size it is not used.
+- **Without the shader:** the shader draws into views of the NV12 texture's two planes (R8 and R8G8). On an adapter that gives no such views, and with `--convert vp`, the video processor scales and writes NV12 itself, as it did before: BT.709 limited range, the colour sample is the mean of 2 x 2 px, and `--chroma-shift` is not applied (the helper says so). The start line then ends with `, colours by the video processor`.
 
 **On the PC** (the stream decoded to its planes; a green bar with the luma of its grey background, so it is in the colour planes only; its true centre is x = 506.00, y = 806.00):
 

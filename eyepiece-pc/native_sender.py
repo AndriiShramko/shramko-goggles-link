@@ -29,6 +29,8 @@ HELPER_ENV = 'SHRAMKO_NATIVE_HELPER'  # full path of the helper; '0' or 'off' tu
 # on firmware 01.00.1400 (windows-native/README.md, Colours). The helper takes each colour sample from where it
 # will be drawn (--chroma-shift X,Y). A tester's switch: 'off', or other numbers as 'X,Y'.
 GOGGLES3_CHROMA_SHIFT = (2.25, 0.5)
+# By goggles model: one pair's reading on one firmware. A model that is not here gets no shift until it is measured.
+CHROMA_SHIFTS = {'goggles3': GOGGLES3_CHROMA_SHIFT}
 CHROMA_SHIFT_ENV = 'SHRAMKO_NATIVE_CHROMA_SHIFT'
 CHROMA_SHIFT_MAX = 8.0                # the helper refuses more
 PROBE_TIMEOUT_S = 15
@@ -69,12 +71,13 @@ def display_target(display):
     return adapter, int(display or 0)
 
 
-def chroma_shift(env=None):
-    """The helper's --chroma-shift value for a Goggles 3 session ('X,Y'), or '' for none.
+def chroma_shift(goggles, env=None):
+    """The helper's --chroma-shift value ('X,Y') for a session with these goggles ('goggles3'), or '' for none.
 
-    $SHRAMKO_NATIVE_CHROMA_SHIFT: unset = GOGGLES3_CHROMA_SHIFT; 'off', '0' or '0,0' = none; 'X,Y' = those numbers.
+    The default is the model's entry in CHROMA_SHIFTS; a model without one gets none.
+    $SHRAMKO_NATIVE_CHROMA_SHIFT: unset = that default; 'off', '0' or '0,0' = none; 'X,Y' = those numbers.
     Anything else is not passed on (the default is used), so a typing mistake cannot stop a session."""
-    default = '%g,%g' % GOGGLES3_CHROMA_SHIFT
+    default = '%g,%g' % CHROMA_SHIFTS[goggles] if goggles in CHROMA_SHIFTS else ''
     value = ((os.environ if env is None else env).get(CHROMA_SHIFT_ENV) or '').strip().lower()
     if not value:
         return default

@@ -10,6 +10,8 @@
 //   -> a shader writes NV12, BT.709 limited range. --chroma-shift X,Y: for a display that draws the
 //      colour X pixels left and Y pixels up of the brightness, each colour sample is taken from
 //      where it will be drawn (0,0 = the 4:2:0 position of H.264: left, between the two rows)
+//      --convert vp, and --convert auto on an adapter that gives no views of an NV12 picture's planes:
+//      the video processor scales and writes NV12 itself (BT.709 limited range; no --chroma-shift)
 //   -> NVENC on the same D3D11 device (no copy to the CPU), or a Media Foundation hardware H.264 MFT
 //   -> stdout records, one per access unit:
 //        "SGLF"  u32 length (LE)  u8 flags (bit0 = keyframe, bit1 = non-reference picture)
@@ -23,7 +25,7 @@
 // Usage: sgl-capture-win --fps 100 --bitrate 40000000 --adapter 0 --output 0 --keyint 100
 //                        [--width 1920 --height 1080] [--frames N] [--seconds S] [--probe]
 //                        [--encoder auto|nvenc|mf] [--ref-every N] [--repeat-ms MS] [--vbv-frames N]
-//                        [--chroma-shift X,Y]
+//                        [--chroma-shift X,Y] [--convert auto|shader|vp]
 //                        [--control] [--pan PPD --margin WxH [--pan-invert-yaw] [--pan-invert-pitch]
 //                         [--pan-shear-ms MS]] [--stats-ms MS] [--check-options]
 //
@@ -149,6 +151,7 @@ struct Options {
     bool probe = false, control = false, check_only = false;
     std::string encoder = "auto";
     float chroma_dx = 0, chroma_dy = 0;   // --chroma-shift: the display draws colour this far left / up (pixels)
+    std::string convert = "auto";         // who writes NV12: the shader, the video processor, or the first that can
     int ref_every = 1;               // 1 = every picture is a reference; N = one in N, the rest disposable
     int repeat_ms = 100;             // re-send the last picture when nothing changed for this long (0 = never)
     int vbv_frames = 2;              // VBV size in frames of the average size (bounds the largest picture)
@@ -165,7 +168,7 @@ static void usage() {
             "usage: sgl-capture-win --fps 100 --bitrate 40000000 --adapter 0 --output 0 --keyint 100\n"
             "       [--width 1920 --height 1080] [--frames N] [--seconds S] [--probe]\n"
             "       [--encoder auto|nvenc|mf] [--ref-every N] [--repeat-ms MS] [--vbv-frames N]\n"
-            "       [--chroma-shift X,Y]\n"
+            "       [--chroma-shift X,Y] [--convert auto|shader|vp]\n"
             "       [--control] [--pan PPD [--margin WxH] [--pan-invert-yaw] [--pan-invert-pitch]\n"
             "        [--pan-shear-ms MS]] [--stats-ms MS] [--check-options] [--label TEXT]\n");
 }
@@ -194,6 +197,7 @@ static bool parse_options(int argc, char **argv, Options &o) {
         else if (a == "--frames" && (v = next("--frames"))) o.frames = atoi(v);
         else if (a == "--seconds" && (v = next("--seconds"))) o.seconds = atof(v);
         else if (a == "--encoder" && (v = next("--encoder"))) o.encoder = v;
+        else if (a == "--convert" && (v = next("--convert"))) o.convert = v;
         else if (a == "--chroma-shift" && (v = next("--chroma-shift"))) {
             if (sscanf(v, "%f,%f", &o.chroma_dx, &o.chroma_dy) != 2) { logf("--chroma-shift wants X,Y"); return false; }
         }
@@ -219,6 +223,7 @@ static bool parse_options(int argc, char **argv, Options &o) {
     if (o.vbv_frames < 1 || o.vbv_frames > 30) { logf("--vbv-frames must be 1..30"); ok = false; }
     if (o.encoder != "auto" && o.encoder != "nvenc" && o.encoder != "mf") { logf("--encoder auto|nvenc|mf"); ok = false; }
     if (!(fabs(o.chroma_dx) <= 8 && fabs(o.chroma_dy) <= 8)) { logf("--chroma-shift X,Y: each within -8..8 pixels"); ok = false; }
+    if (o.convert != "auto" && o.convert != "shader" && o.convert != "vp") { logf("--convert auto|shader|vp"); ok = false; }
     if (o.margin_w || o.margin_h) {
         if (o.pan_ppd <= 0) { logf("--margin needs --pan"); ok = false; }
         if (o.margin_w < o.width || o.margin_h < o.height || (o.margin_w & 1) || (o.margin_h & 1)) {
@@ -1063,20 +1068,24 @@ struct Compositor {
 
     // BGRA picture (w x h, the encoder's size) -> the NV12 texture: BT.709 limited range. dx, dy: the display
     // draws the colour that many pixels left and up of the brightness (0, 0 = the 4:2:0 position of H.264).
+    // The views of an NV12 picture's two planes, made once per picture. false: this adapter gives none.
+    bool views(ID3D11Texture2D *out) {
+        for (auto &q : planes) if (q.tex == out) return true;
+        Planes q = { out, nullptr, nullptr };
+        D3D11_RENDER_TARGET_VIEW_DESC rd = {};
+        rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+        rd.Format = DXGI_FORMAT_R8_UNORM;                        // the luma plane of an NV12 texture
+        if (FAILED(dev->CreateRenderTargetView(out, &rd, &q.y))) return false;
+        rd.Format = DXGI_FORMAT_R8G8_UNORM;                      // its colour plane, half the size
+        if (FAILED(dev->CreateRenderTargetView(out, &rd, &q.uv))) { q.y->Release(); return false; }
+        planes.push_back(q);
+        return true;
+    }
+
     bool nv12(ID3D11Texture2D *out, ID3D11ShaderResourceView *bgra, int w, int h, float dx, float dy) {
+        if (!views(out)) return false;
         Planes *pl = nullptr;
         for (auto &q : planes) if (q.tex == out) pl = &q;
-        if (!pl) {
-            Planes q = { out, nullptr, nullptr };
-            D3D11_RENDER_TARGET_VIEW_DESC rd = {};
-            rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-            rd.Format = DXGI_FORMAT_R8_UNORM;                    // the luma plane of an NV12 texture
-            if (FAILED(dev->CreateRenderTargetView(out, &rd, &q.y))) return false;
-            rd.Format = DXGI_FORMAT_R8G8_UNORM;                  // its colour plane, half the size
-            if (FAILED(dev->CreateRenderTargetView(out, &rd, &q.uv))) { q.y->Release(); return false; }
-            planes.push_back(q);
-            pl = &planes.back();
-        }
         float c[4] = { (float)w, (float)h, dx, dy };
         ctx->UpdateSubresource(cb_csc, 0, nullptr, c, 0, 0);
         ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
@@ -1115,7 +1124,8 @@ struct Compositor {
 };
 
 // ------------------------------------------------------------------------------- video processor
-struct Converter {             // BGRA (any size) -> BGRA (encoder size), letterboxed; the colours stay as they are
+struct Converter {             // BGRA (any size) -> encoder size, letterboxed. BGRA out: the colours stay as they
+                               // are (the shader converts). NV12 out: BT.709 limited range (without the shader)
     Com<ID3D11VideoDevice> vdev;
     Com<ID3D11VideoContext> vctx;
     Com<ID3D11VideoProcessorEnumerator> en;
@@ -1125,7 +1135,8 @@ struct Converter {             // BGRA (any size) -> BGRA (encoder size), letter
     int in_w = 0, in_h = 0, out_w = 0, out_h = 0;
     RECT dst = {};
 
-    void init(ID3D11Device *dev, ID3D11DeviceContext *ctx, ID3D11Texture2D *src, int iw, int ih, int ow, int oh) {
+    void init(ID3D11Device *dev, ID3D11DeviceContext *ctx, ID3D11Texture2D *src, int iw, int ih, int ow, int oh,
+              bool nv12_out) {
         CHECK(dev->QueryInterface(IID_PPV_ARGS(vdev.put())), "video device");
         CHECK(ctx->QueryInterface(IID_PPV_ARGS(vctx.put())), "video context");
         in_w = iw; in_h = ih; out_w = ow; out_h = oh;
@@ -1137,8 +1148,10 @@ struct Converter {             // BGRA (any size) -> BGRA (encoder size), letter
         cd.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
         CHECK(vdev->CreateVideoProcessorEnumerator(&cd, en.put()), "video processor enumerator");
         UINT f = 0;
-        if (FAILED(en->CheckVideoProcessorFormat(DXGI_FORMAT_B8G8R8A8_UNORM, &f)) || !(f & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT))
-            die("the video processor cannot write BGRA on this adapter");
+        DXGI_FORMAT out_fmt = nv12_out ? DXGI_FORMAT_NV12 : DXGI_FORMAT_B8G8R8A8_UNORM;
+        if (FAILED(en->CheckVideoProcessorFormat(out_fmt, &f)) || !(f & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT))
+            die(nv12_out ? "the video processor cannot write NV12 on this adapter"
+                         : "the video processor cannot write BGRA on this adapter");
         CHECK(vdev->CreateVideoProcessor(en, 0, vp.put()), "video processor");
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {};
         ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
@@ -1154,32 +1167,38 @@ struct Converter {             // BGRA (any size) -> BGRA (encoder size), letter
         RECT full = { 0, 0, ow, oh };
         vctx->VideoProcessorSetOutputTargetRect(vp, TRUE, &full);
         D3D11_VIDEO_COLOR bg = {};
-        bg.RGBA = { 0.f, 0.f, 0.f, 1.f };
-        vctx->VideoProcessorSetOutputBackgroundColor(vp, FALSE, &bg);
+        if (nv12_out) bg.YCbCr = { 16.f / 255, 128.f / 255, 128.f / 255, 1.f };
+        else bg.RGBA = { 0.f, 0.f, 0.f, 1.f };
+        vctx->VideoProcessorSetOutputBackgroundColor(vp, nv12_out ? TRUE : FALSE, &bg);
         vctx->VideoProcessorSetStreamAutoProcessingMode(vp, 0, FALSE);
         vctx->VideoProcessorSetStreamFrameFormat(vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
         Com<ID3D11VideoContext1> v1;
         if (SUCCEEDED(vctx->QueryInterface(IID_PPV_ARGS(v1.put())))) {
             v1->VideoProcessorSetStreamColorSpace1(vp, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
-            v1->VideoProcessorSetOutputColorSpace1(vp, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+            v1->VideoProcessorSetOutputColorSpace1(vp, nv12_out ? DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709
+                                                                : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
         } else {
             D3D11_VIDEO_PROCESSOR_COLOR_SPACE in_cs = {}, out_cs = {};
             in_cs.RGB_Range = 0;                                 // 0-255 in
-            out_cs.RGB_Range = 0;                                // and out
+            out_cs.RGB_Range = 0;                                // and out, when the output is BGRA
+            if (nv12_out) {
+                out_cs.YCbCr_Matrix = 1;                         // BT.709
+                out_cs.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+            }
             vctx->VideoProcessorSetStreamColorSpace(vp, 0, &in_cs);
             vctx->VideoProcessorSetOutputColorSpace(vp, &out_cs);
         }
     }
     ~Converter() { for (auto &o : outs) o.second->Release(); }
 
-    bool convert(ID3D11Texture2D *bgra) {
+    bool convert(ID3D11Texture2D *to) {
         ID3D11VideoProcessorOutputView *ov = nullptr;
-        for (auto &o : outs) if (o.first == bgra) ov = o.second;
+        for (auto &o : outs) if (o.first == to) ov = o.second;
         if (!ov) {
             D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC od = {};
             od.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-            if (FAILED(vdev->CreateVideoProcessorOutputView(bgra, en, &od, &ov))) return false;
-            outs.push_back({ bgra, ov });
+            if (FAILED(vdev->CreateVideoProcessorOutputView(to, en, &od, &ov))) return false;
+            outs.push_back({ to, ov });
         }
         D3D11_VIDEO_PROCESSOR_STREAM st = {};
         st.Enable = TRUE;
@@ -1375,15 +1394,29 @@ int main(int argc, char **argv) {
     CHECK(dev->CreateRenderTargetView(comp, nullptr, comp_rtv.put()), "compose view");
     Compositor cmp;
     cmp.init(dev, ctx);
-    // comp -> (video processor: scale and letterbox, only when the sizes differ) -> shader: NV12, BT.709
-    bool scale = comp_w != pic_w || comp_h != pic_h;
-    Converter cvt;
-    if (scale) {
-        make_tex(pic_w, pic_h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, fit.put());
-        cvt.init(dev, ctx, comp, comp_w, comp_h, pic_w, pic_h);
+    // comp -> (video processor: scale and letterbox, only when the sizes differ) -> shader: NV12, BT.709.
+    // Without the shader (--convert vp, or an adapter that gives no views of the NV12 planes): the route of
+    // before, comp -> video processor: scale, letterbox and NV12 in one step, BT.709, no --chroma-shift.
+    bool shader = o.convert != "vp";
+    if (shader && !(cmp.views(nv12[0]) && cmp.views(nv12[1]))) {
+        if (o.convert == "shader") die("this adapter gives no views of an NV12 picture's planes (--convert shader)");
+        logf("this adapter gives no views of an NV12 picture's planes: the video processor converts");
+        shader = false;
     }
+    if (!shader && (o.chroma_dx != 0 || o.chroma_dy != 0))
+        logf("--chroma-shift %g,%g is not applied: the video processor cannot place a colour sample", o.chroma_dx, o.chroma_dy);
+    bool scale = shader && (comp_w != pic_w || comp_h != pic_h);
+    Converter cvt;
     Com<ID3D11ShaderResourceView> pic_srv;           // the BGRA picture the shader reads
-    CHECK(dev->CreateShaderResourceView(scale ? fit : comp, nullptr, pic_srv.put()), "picture view");
+    if (!shader) {
+        cvt.init(dev, ctx, comp, comp_w, comp_h, pic_w, pic_h, true);
+    } else {
+        if (scale) {
+            make_tex(pic_w, pic_h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, fit.put());
+            cvt.init(dev, ctx, comp, comp_w, comp_h, pic_w, pic_h, false);
+        }
+        CHECK(dev->CreateShaderResourceView(scale ? fit : comp, nullptr, pic_srv.put()), "picture view");
+    }
 
     // ---- encoder
     std::unique_ptr<Encoder> enc;
@@ -1406,7 +1439,8 @@ int main(int argc, char **argv) {
         ref_every = 1;
     }
     char shift[48] = "";
-    if (o.chroma_dx != 0 || o.chroma_dy != 0) snprintf(shift, sizeof shift, ", colour shift %g,%g", o.chroma_dx, o.chroma_dy);
+    if (!shader) snprintf(shift, sizeof shift, ", colours by the video processor");
+    else if (o.chroma_dx != 0 || o.chroma_dy != 0) snprintf(shift, sizeof shift, ", colour shift %g,%g", o.chroma_dx, o.chroma_dy);
     logf("%s%scapture output %d of %s, %dx%d -> %dx%d%s, %s, %d fps cap, %.1f Mbit/s, keyint %d, ref every %d%s",
          o.label.c_str(), o.label.empty() ? "" : ": ", o.output, aname, dw, dh, pic_w, pic_h,
          pan ? " (pan)" : "", enc->name(), o.fps, o.bitrate / 1e6, o.keyint, ref_every, shift);
@@ -1516,8 +1550,12 @@ int main(int argc, char **argv) {
                 cmp.cursor(comp_rtv, comp_w, comp_h, cur.srv, cur.w, cur.h, (float)cur.x - ox, (float)cur.y - oy);
             ID3D11Texture2D *target = nv12[nv_i];
             nv_i ^= 1;
-            if (scale && !cvt.convert(fit)) die("video processor blt failed");
-            if (!cmp.nv12(target, pic_srv, pic_w, pic_h, o.chroma_dx, o.chroma_dy)) die("NV12 views of the picture");
+            if (!shader) {
+                if (!cvt.convert(target)) die("video processor blt failed");
+            } else {
+                if (scale && !cvt.convert(fit)) die("video processor blt failed");
+                if (!cmp.nv12(target, pic_srv, pic_w, pic_h, o.chroma_dx, o.chroma_dy)) die("NV12 views of the picture");
+            }
             // ---- encode
             bool idr = want_idr || (o.keyint > 0 && since_idr >= (uint64_t)o.keyint);
             bool ref = idr || ref_every <= 1 || (since_idr % (uint64_t)ref_every) == 0;
