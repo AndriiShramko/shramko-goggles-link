@@ -226,7 +226,8 @@ CHAIN_LINE = re.compile(r"Streaming with .+ \((\w+)(, on the screen's GPU, no co
 SLOW_REFRESH = re.compile(r"web360: this screen runs at (\d+) Hz, so the 360 page")     # Q2b: the refresh is the limit
 SLOW_DRAW = re.compile(r"web360: the 360 page draws only (\d+) pictures per second on (.+?), so the picture")
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
-SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'encoder', 'encoder_preset', 'capture', 'chain')
+SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'vbv_cut', 'encoder', 'encoder_preset', 'capture',
+                 'chain')
 
 STATS_KEYS = ('shown', 'dropped', 'decode_us', 'lat_p50_ms', 'lat_p95_ms', 'send_fps', 'paused', 'health')
 POSE_EVERY_S = 0.2            # the 'pose' event: at most this often, only when the sender read a new head pose
@@ -294,6 +295,7 @@ class Events:
         self._plan = None            # bridge: (capture, encoder, fps) from its plan line, for the 'picture' event
         self._now = dict.fromkeys(SETTINGS_KEYS)   # u161-quality B1 item 2: the 'settings' event's numbers
         self._change = None
+        self._buffer_for = None      # u164-hz F2: (plan, encoder) of the first picture: a bitrate step re-sizes the buffer
         self._slow_said = False      # u164-q Q2: the slow-draw notice went out (once per session)
 
     def _emit(self, name, payload):
@@ -432,6 +434,12 @@ class Events:
         return False
 
     def _settings(self, change=False, **values):
+        if self._buffer_for is not None and 'mbit' in values and 'vbv_ms' not in values:
+            try:        # u164-hz F2: a step to another bitrate gets another buffer (the 1 MiB cut depends on it)
+                from gui.home import _buffer
+                values['vbv_ms'], values['vbv_cut'] = _buffer(*self._buffer_for, mbit=values['mbit'])
+            except Exception:  # noqa: BLE001 - the window never breaks the stream
+                pass
         self._now.update(values)
         if change is not False:
             self._change = change
@@ -505,9 +513,8 @@ class Events:
                 values['fps'] = int(fps)
             if plan is not None:
                 from gui.home import encoder_words
-                from gui.home import _buffer_ms
+                self._buffer_for = (plan, str(encoder))     # _settings sizes the buffer at the final mbit
                 values.update(preset=getattr(plan, 'preset', None) or self._now.get('preset'),
-                              vbv_ms=_buffer_ms(plan, str(encoder)),
                               vbv_frames=int(getattr(plan, 'vbv_frames', 0) or 0) or None,
                               encoder_preset=encoder_words(str(encoder), str(
                                   (getattr(plan, 'encoder_preset', None) or {}).get(encoder) or '')))
@@ -515,6 +522,9 @@ class Events:
                     values['mbit'] = float(plan.mbit)
             if isinstance(mbit, (int, float)) and not isinstance(mbit, bool) and mbit > 0:
                 values['mbit'] = float(mbit)
+            if plan is not None:
+                from gui.home import _buffer
+                values['vbv_ms'], values['vbv_cut'] = _buffer(plan, str(encoder), values.get('mbit'))
             self._settings(**values)
         except Exception:  # noqa: BLE001 - the window never breaks the stream
             pass

@@ -1861,13 +1861,28 @@ def plan_encoder_numbers(plan, encoder):
     return str(preset or ''), max(vbv, 0)
 
 
-def buffer_ms_in_use(plan, encoder):
-    """m (review 34): the milliseconds of the bitrate the encoder really gets as its buffer when the user chose no
-    pictures (VBV_DEFAULT_MS), else None: the window shows this instead of the preset's own picture count, which
-    the sender does not use. None too for the encoders that keep the 1.6.3 buffer and for vaapi (no buffer)."""
+def buffer_in_use(plan, encoder, mbit=None):
+    """(ms, cut) of the encoder buffer the window shows when the user chose no pictures: the milliseconds of the
+    bitrate `vbv_size` really gives the encoder at `mbit` (the plan's when not given), cut = True when the goggles'
+    1 MiB rule cut it (lane u164-hz F2: 50 Mbit/s gets ~151 ms, not VBV_DEFAULT_MS). (None, False) when the user
+    chose pictures (the window shows those), for the encoders that keep the 1.6.3 buffer and for vaapi (no buffer)."""
     if encoder in VBV_LEGACY_ENCODERS or encoder == 'h264_vaapi' or not encoder:
-        return None
-    return None if plan_encoder_numbers(plan, encoder)[1] else VBV_DEFAULT_MS
+        return None, False
+    if plan_encoder_numbers(plan, encoder)[1]:
+        return None, False
+    try:
+        mbit = float(mbit or getattr(plan, 'mbit', 0) or 0)
+    except (TypeError, ValueError):
+        mbit = 0.0
+    if mbit <= 0:
+        return VBV_DEFAULT_MS, False
+    bits, _source, cut = vbv_size(mbit, int(getattr(plan, 'fps', 0) or 0) or 100, encoder=encoder)
+    return round(bits * 1000.0 / (mbit * 1_000_000), 1), bool(cut)
+
+
+def buffer_ms_in_use(plan, encoder, mbit=None):
+    """m (review 34): the milliseconds of `buffer_in_use` (None = the window shows pictures or nothing)."""
+    return buffer_in_use(plan, encoder, mbit)[0]
 
 
 def tester_encoder_line(args, fps, encoder=''):

@@ -145,7 +145,7 @@
     const parts = [];
     if (r && r.fps) parts.push(ggl.t('picture.part_fps', {n: r.fps}));
     if (r && r.mbit) parts.push(ggl.t('picture.part_mbit', {n: num(r.mbit)}));
-    if (r && r.vbv_ms) parts.push(ggl.t('picture.part_buffer_ms', {n: num(r.vbv_ms)}));
+    if (r && r.vbv_ms) parts.push(ggl.t(r.vbv_cut ? 'picture.part_buffer_ms_cut' : 'picture.part_buffer_ms', {n: num(r.vbv_ms)}));
     else if (r && r.vbv_frames) parts.push(ggl.t('picture.part_buffer', {n: r.vbv_frames}));
     if (r && r.encoder) parts.push(ggl.t('picture.part_encoder', {name: enc(r.encoder, r.encoder_preset)}));
     if (r && r.chain) parts.push(ggl.t('picture.part_capture', {how: chain(r)}));   // m4: the running chain
