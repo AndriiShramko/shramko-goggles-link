@@ -126,7 +126,7 @@ def test_the_simulator_page_gets_the_session_pose_zeroed_at_start_and_by_r(monke
     s._key('recentre')                                              # R in the browser
     assert _event(_send(s, 55.0, 0.0, 0.0))['yaw'] == 0.0
     assert _event(_send(s, 65.0, 0.0, 0.0))['yaw'] == 10.0
-    assert 'web360: centre reset' in lines
+    assert 'web360: centre reset (yaw and pitch; head pitch from level 0.0 deg)' in lines
     assert any(ln.startswith('web360: ShramkoGSFPV found; head pose goes to the simulator') for ln in lines)
 
 
