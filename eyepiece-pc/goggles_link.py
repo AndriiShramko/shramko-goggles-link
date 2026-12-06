@@ -47,7 +47,7 @@ class TinkerglassError(OSError):
         return self.args[0] if self.args else ''
 
 
-_STATE = {'back': False, 'info': None, 'welcome': None}
+_STATE = {'back': False, 'info': None, 'welcome': None, 'device': None}
 
 
 def back_pressed():
@@ -81,7 +81,7 @@ class ControlClient:
 
     def __init__(self, client=CLIENT_NAME, opener=None):
         self.client = client
-        self.opener = opener or (lambda: tg_usb.open_interface(tg_usb.PROTO_CONTROL1))
+        self.opener = opener or (lambda: tg_usb.open_interface(tg_usb.PROTO_CONTROL1, device=_STATE['device']))
         self.pipe = None
         self.reader = tg.FrameReader()
         self.queue = []
@@ -194,6 +194,17 @@ def close_control():
         c, _CONTROL['client'] = _CONTROL['client'], None
     if c is not None:
         c.close()
+
+
+def use_device(device):
+    """The goggles (tg_usb.TgDevice) that control 1 and the video interface are opened on from now on, as the
+    launcher chose them for this round. None: tg_usb.choose() decides at each open, by the same one-device rule.
+    Another device than before closes the control link, so nothing stays open on the previous one."""
+    with _CONTROL_LOCK:
+        changed = _STATE['device'] != device
+        _STATE['device'] = device
+    if changed:
+        close_control()
 
 
 def battery(status):
@@ -363,10 +374,13 @@ def open_tinkerglass(log=print, codec=tg.CODEC_H264):
         pipe = tg_usb.TcpPipe(*tcp)
         pipe.open()
     else:
-        r = control().launch(BRIDGE_ENTRY, ['-1'], replace=True)
-        log('tinkerglass: PC Display bridge started on the goggles (pid %s%s)'
-            % (r.get('pid') or '?', '' if r.get('ready') else ', not reported ready'))
-        pipe = tg_usb.open_interface(tg_usb.PROTO_VIDEO)
+        try:
+            r = control().launch(BRIDGE_ENTRY, ['-1'], replace=True)
+            log('tinkerglass: PC Display bridge started on the goggles (pid %s%s)'
+                % (r.get('pid') or '?', '' if r.get('ready') else ', not reported ready'))
+            pipe = tg_usb.open_interface(tg_usb.PROTO_VIDEO, device=_STATE['device'])
+        except tg_usb.TwoTinkerglass as e:      # one device only: never a guess, and a retry cannot change it
+            raise TinkerglassError(str(e), permanent=True) from None
     try:
         info, pending = _handshake(pipe, codec, log)
     except Exception:

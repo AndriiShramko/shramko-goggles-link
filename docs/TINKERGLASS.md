@@ -57,6 +57,11 @@ The mode is never chosen automatically. Without the switch the guard of #170 app
 window) stops before its first adb query or DUML packet when the goggles are in tinkerglass' USB mode, and its text
 says how to go on. An adb enable would switch that mode off, and the two receivers must never act on the same goggles.
 
+One device: the mode uses the one goggles in tinkerglass' USB mode on USB, or the one `--goggles <name>` names
+(Goggles 3 and Integra share 2CA3:0020 and one USB serial, so nothing is taken because it fits). With two of them
+and no name it stops with one line and opens nothing. Every interface it opens (control 1, video) belongs to that
+device; on Windows an interface counts only when its PnP parent is that device's node.
+
 On the goggles: **Back** ends PC Display (the program then ends too), **OK** recenters head tracking. On the PC:
 close the window or press Ctrl+C. Head tracking goes to opentrack on UDP 4242 as before.
 
@@ -82,7 +87,7 @@ PC                                                     Goggles (tinkerglass sess
 | File | Role |
 |---|---|
 | `eyepiece-pc/tg_wire.py` | the two wire formats, no protobuf runtime (checked against protoc in `tests/test_tg_wire.py`) |
-| `eyepiece-pc/tg_usb.py` | the interfaces by class/subclass/protocol: WinUSB through SetupAPI on Windows, PyUSB elsewhere, TCP for tests |
+| `eyepiece-pc/tg_usb.py` | one device (`choose()`), its interfaces by class/subclass/protocol: WinUSB through SetupAPI on Windows, PyUSB elsewhere, TCP for tests |
 | `eyepiece-pc/goggles_link.py` | control client, handshake, `TgLink` (socket-shaped), `TgProto` (ep_protocol's functions), `TgReader` |
 | `eyepiece-pc/eyepiece_pc.py` | `connect_goggles()`; `session()` and `reader_loop()` use whichever link it returns |
 | `orchestrator/tinkerglass_mode.py` | the switch, presence (`tinkerglass_guard`'s detection), the heat/battery probe over the control link, texts |

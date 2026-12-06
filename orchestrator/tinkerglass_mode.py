@@ -60,6 +60,14 @@ def present(log=None):
         return False
 
 
+def choose():
+    """The one goggles in tinkerglass' USB mode this round uses (tg_usb.choose: the one on USB, or the one
+    --goggles names; two raise tg_usb.TwoTinkerglass). None with a TCP bridge (tests)."""
+    if tg_usb.tcp_override() is not None:
+        return None
+    return tg_usb.choose()
+
+
 # ---------------------------------------------------------------------------------------------
 # heat / battery pause over the control link (contract 2, same limits as deploy_goggles3.parse_health)
 # ---------------------------------------------------------------------------------------------

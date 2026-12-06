@@ -1828,6 +1828,7 @@ def tinkerglass_rounds(argv, args, eyepiece_pc):
     ends it with Quit. Waits for the goggles in tinkerglass' USB mode, comes back after a pulled cable."""
     import deadman
     import goggles_link
+    import tg_usb
     import tinkerglass_mode
     args.transport = 'tinkerglass'
     args.on_link_log = log_only
@@ -1838,16 +1839,28 @@ def tinkerglass_rounds(argv, args, eyepiece_pc):
         while True:
             park_if_deadman_stopping()
             set_phase('setup')
-            if not tinkerglass_mode.present(log=log_only):
+            found, why = tinkerglass_mode.present(log=log_only), ''
+            if found:
+                try:            # one device only (rule 3): the one in tinkerglass' USB mode, or the one --goggles names
+                    device = tinkerglass_mode.choose()
+                except tg_usb.TwoTinkerglass as e:
+                    log_only('tinkerglass: %s' % e)
+                    raise Fatal(str(e)) from None
+                except OSError as e:          # the named goggles are not in that mode, or they just left
+                    found, why = False, str(e)
+            if not found:
                 now = time.monotonic()
                 if waiting_since is None:
                     waiting_since = now
                 if said_at is None or now - said_at >= tinkerglass_mode.WAIT_AGAIN_S:
-                    say(tinkerglass_mode.WAIT_TEXT)
+                    say(tinkerglass_mode.WAIT_TEXT + ('\n  (%s)' % why if why else ''))
                     said_at = now
                 _progress()
                 time.sleep(1.0)
                 continue
+            goggles_link.use_device(device)   # control 1 and video are opened on this device only
+            if device is not None:
+                log_only('tinkerglass: using %s (%s)' % (device.name, device.key))
             if waiting_since is not None:
                 say('The goggles are on USB in tinkerglass mode.')
             waiting_since = said_at = None

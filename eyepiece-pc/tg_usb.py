@@ -12,6 +12,11 @@ Windows binds WinUSB to them by itself (MS OS descriptor with the device interfa
 no driver step, no administrator prompt, no DJI software. An interface is chosen by its class,
 subclass and protocol, never by its number (tinkerglass' rule). Elsewhere PyUSB (libusb-1.0).
 
+One device, chosen by its name on the bus (the launcher's rule; Goggles 3 and Integra share 2CA3:0020 and one
+USB serial): choose() takes the one goggles in tinkerglass' USB mode, or the one `--goggles <name>` names
+(SHRAMKO_GOGGLES), and refuses two. open_interface() opens interfaces of that device only. Nothing here sends
+set_configuration() or any other request that changes the goggles' USB state.
+
 A pipe has send(bytes), recv(timeout_ms) -> bytes (b'' on timeout), close(); `UsbGone` when the
 device or the interface went away, `UsbBusy` when another program holds the interface.
 """
@@ -38,6 +43,35 @@ class UsbBusy(OSError):
 
 class NotInTinkerglassMode(OSError):
     """No tinkerglass interface is on USB: the goggles are off, stock, or tinkerglass is not running."""
+
+
+TWO_TEXT = ("Two or more goggles in tinkerglass' USB mode are on USB (%s). This program opens one device only and "
+            "opened none:\n  unplug the others, or run again with --goggles <name> to choose one.")
+
+
+class TwoTinkerglass(OSError):
+    """More than one goggles in tinkerglass' USB mode on USB, and none chosen with --goggles <name>."""
+
+    def __init__(self, names):
+        self.names = list(names)
+        super().__init__(TWO_TEXT % ', '.join(self.names))
+
+
+class TgDevice:
+    """The one goggles this program uses. `key` is the device on the bus (Windows: the PnP instance id of its
+    composite node; elsewhere bus and address), `name` its bus / product name for messages."""
+
+    def __init__(self, key, name, nodes=(), dev=None):
+        self.key, self.name, self.nodes, self.dev = key, name, list(nodes), dev
+
+    def __eq__(self, other):
+        return isinstance(other, TgDevice) and self.key == other.key
+
+    def __hash__(self):
+        return hash(self.key)
+
+    def __repr__(self):
+        return 'TgDevice(%r, %r)' % (self.key, self.name)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -351,49 +385,153 @@ class TcpPipe:
 # finding an interface
 # ---------------------------------------------------------------------------------------------
 
-def _pyusb_devices():
+def _wanted():
+    """The name `--goggles <name>` gave (the launcher puts it in SHRAMKO_GOGGLES), or ''."""
+    return (os.environ.get('SHRAMKO_GOGGLES') or '').strip()
+
+
+def _rev_tag():
+    return 'vid_%04x&pid_%04x&rev_%04x' % (VID, PID, MODE_BCD)
+
+
+def _windows_candidates(nodes):
+    """winpnp's DJI devices (grouped by physical device, from PnP data only) whose present nodes carry tinkerglass'
+    hardware id REV_0540, whatever driver they have."""
+    import winpnp
+    rev = _rev_tag()
+    return [d for d in winpnp.dji_devices(nodes) if d['kind'] != 'other'
+            and any(rev in hw.lower() for n in d['nodes'] for hw in (n.get('hwids') or ()))]
+
+
+def _choose_windows(nodes):
+    import winpnp
+    cands = _windows_candidates(nodes)
+    want = _wanted() or winpnp.SELECT['bus_name']
+    if want or winpnp.SELECT['port']:
+        # winpnp's own rule for --goggles (bus name or port), among the goggles in tinkerglass' USB mode only
+        d = winpnp.pick_device([n for c in cands for n in c['nodes']], want or None, winpnp.SELECT['port'])
+        if d is None:
+            raise NotInTinkerglassMode('the chosen goggles (%s) are not on USB in tinkerglass mode'
+                                       % (want or winpnp.SELECT['port']))
+    elif len(cands) > 1:
+        raise TwoTinkerglass(c['bus_name'] or c['instance_id'] for c in cands)
+    elif cands:
+        d = cands[0]
+    else:
+        raise NotInTinkerglassMode('no goggles in tinkerglass\' USB mode on USB')
+    return TgDevice(d['instance_id'].upper(), d['bus_name'] or d['instance_id'], d['nodes'])
+
+
+def _product(dev):
+    """The USB product string (a GET_DESCRIPTOR read, as the launcher's own device choice does), or ''."""
+    if not getattr(dev, 'iProduct', 0):
+        return ''
+    try:
+        import usb.util
+        return usb.util.get_string(dev, dev.iProduct) or ''
+    except Exception:  # noqa: BLE001 - a name only for messages and --goggles
+        return ''
+
+
+def _pyusb_candidates():
+    """PyUSB devices 2CA3:0020 with tinkerglass' bcdDevice 0x0540 (the cached device descriptor, no transfer),
+    through the launcher's libusb-1.0 backend when it is there."""
     import usb.core
-    return list(usb.core.find(find_all=True, idVendor=VID, idProduct=PID) or [])
+    backend = None
+    try:
+        import goggles_usb
+        backend = goggles_usb.libusb1_backend()
+    except Exception:  # noqa: BLE001 - the sender alone: PyUSB's default backend
+        backend = None
+    devs = usb.core.find(find_all=True, idVendor=VID, idProduct=PID, backend=backend) or []
+    return [d for d in devs if getattr(d, 'bcdDevice', None) == MODE_BCD]
 
 
-def open_interface(protocol):
-    """Open the tinkerglass interface with this protocol (PROTO_*). Raises NotInTinkerglassMode,
-    UsbBusy or UsbGone. With TG_PIPE_TCP=host:port (tests) a TCP pipe instead."""
+def _choose_pyusb(devices):
+    want = _wanted()
+    if want:
+        devices = [d for d in devices if want.lower() in _product(d).lower()]
+        if not devices:
+            raise NotInTinkerglassMode('the chosen goggles (%s) are not on USB in tinkerglass mode' % want)
+    elif len(devices) > 1:
+        raise TwoTinkerglass('%s at %s-%s' % (_product(d) or '2CA3:0020', d.bus, d.address) for d in devices)
+    if not devices:
+        raise NotInTinkerglassMode('no goggles in tinkerglass\' USB mode on USB')
+    d = devices[0]
+    return TgDevice(('usb', d.bus, d.address), _product(d) or 'bus %s address %s' % (d.bus, d.address), dev=d)
+
+
+def choose(platform=None, nodes=None, devices=None):
+    """The one goggles in tinkerglass' USB mode this program uses (read-only: nothing is opened or claimed).
+    Raises NotInTinkerglassMode (none, or not the named one) or TwoTinkerglass (two, none named).
+    `nodes` (Windows: winpnp.usb_nodes) and `devices` (elsewhere: PyUSB devices) are for tests."""
+    if (platform or sys.platform) == 'win32':
+        if nodes is None:
+            import winpnp
+            nodes = winpnp.usb_nodes()
+        return _choose_windows(nodes)
+    return _choose_pyusb(_pyusb_candidates() if devices is None else devices)
+
+
+def path_instance(path):
+    """PnP instance id of a device-interface path:
+    \\\\?\\usb#vid_2ca3&pid_0020&mi_01#7&2104c440&0&0001#{guid} -> USB\\VID_2CA3&PID_0020&MI_01\\7&2104C440&0&0001"""
+    p = path[4:] if path.startswith('\\\\?\\') else path
+    if p.endswith('}'):
+        p = p.rsplit('#', 1)[0]
+    return p.replace('#', '\\').upper()
+
+
+def device_paths(device, paths):
+    """The interface paths (under tinkerglass' GUID) of `device` only: an interface's node has that device's
+    composite node as its parent."""
+    children = {n['id'].upper() for n in device.nodes if (n.get('parent') or '').upper() == device.key}
+    return [p for p in paths if path_instance(p) in children]
+
+
+def open_interface(protocol, device=None, platform=None, nodes=None, devices=None, paths=None, pipe=None):
+    """Open the tinkerglass interface with this protocol (PROTO_*) on the chosen goggles only. With `device` (what
+    the launcher chose for this round) the goggles are chosen again and must be the same device. Raises
+    NotInTinkerglassMode, TwoTinkerglass, UsbBusy or UsbGone. The last four arguments are for tests."""
     what = NAMES.get(protocol, 'interface %d' % protocol)
-    if sys.platform == 'win32':
+    win = (platform or sys.platform) == 'win32'
+    chosen = choose(platform, nodes, devices)
+    if device is not None and chosen != device:
+        raise NotInTinkerglassMode('the chosen goggles (%s) are no longer on USB in tinkerglass mode' % device.name)
+    if win:
+        make = pipe or WinUsbPipe
         busy = None
-        for path in winusb_paths():
-            pipe = WinUsbPipe(path, what)
+        for path in device_paths(chosen, winusb_paths() if paths is None else paths):
+            p = make(path, what)
             try:
-                cls, sub, proto = pipe.open()
+                cls, sub, proto = p.open()
             except UsbBusy as e:
                 busy = e                       # can't tell its protocol; another interface may be ours
                 continue
             except UsbGone:
                 continue
             if (cls, sub, proto) == (TG_CLASS, TG_SUBCLASS, protocol):
-                if pipe.ep_in is None or pipe.ep_out is None:
-                    pipe.close()
+                if p.ep_in is None or p.ep_out is None:
+                    p.close()
                     raise UsbGone('the goggles\' %s has no bulk endpoint pair' % what)
-                return pipe
-            pipe.close()
+                return p
+            p.close()
         if busy is not None:
             raise UsbBusy('%s. Close the PC Display panel of the tinkerglass web app (or eyepiece-pc), then '
                           'try again.' % busy)
         raise NotInTinkerglassMode('the goggles\' tinkerglass %s is not on USB' % what)
-    devices = [d for d in _pyusb_devices() if d.bcdDevice == MODE_BCD]
-    for dev in devices:
-        try:
-            cfg = dev.get_active_configuration()
-        except Exception:  # noqa: BLE001
-            dev.set_configuration()
-            cfg = dev.get_active_configuration()
-        for intf in cfg:
-            if (intf.bInterfaceClass, intf.bInterfaceSubClass, intf.bInterfaceProtocol) == \
-                    (TG_CLASS, TG_SUBCLASS, protocol):
-                pipe = PyUsbPipe(dev, intf, what)
-                pipe.open()
-                return pipe
+    dev = chosen.dev
+    try:
+        cfg = dev.get_active_configuration()
+    except Exception as e:  # noqa: BLE001 - never set_configuration(): this program does not change the USB state
+        raise UsbGone('cannot read the active USB configuration of the goggles (%s); nothing was changed on '
+                      'them' % e) from e
+    for intf in cfg:
+        if (intf.bInterfaceClass, intf.bInterfaceSubClass, intf.bInterfaceProtocol) == \
+                (TG_CLASS, TG_SUBCLASS, protocol):
+            p = (pipe or PyUsbPipe)(dev, intf, what)
+            p.open()
+            return p
     raise NotInTinkerglassMode('the goggles\' tinkerglass %s is not on USB' % what)
 
 

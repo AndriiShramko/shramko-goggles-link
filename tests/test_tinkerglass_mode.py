@@ -161,6 +161,7 @@ def _rounds(monkeypatch, outcomes, argv=()):
     monkeypatch.setattr(sl, 'remember_device', lambda name: None)
     monkeypatch.setattr(sl.time, 'sleep', lambda s: None)
     monkeypatch.setattr(tm, 'present', lambda log=None: True)
+    monkeypatch.setattr(tm, 'choose', lambda: None)
     it = iter(outcomes)
 
     def run(args, log=print):
