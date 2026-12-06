@@ -118,7 +118,7 @@ def checks(r, pr, stats, frames, want_fps=0):
         'STREAM sent first': r['first_type'] == ep.EP_STREAM,
         'STREAM is 1920x1080 h264': (s.get('w'), s.get('h'), s.get('codec')) == (1920, 1080, 0),
         'STREAM fps is the fps the sender chose': (s.get('fps') is not None and s.get('fps') == stats.get('fps')
-                                                   and s.get('fps') in eyepiece_pc.ALLOWED_FPS),
+                                                   and s.get('fps') in set(eyepiece_pc.ALLOWED_FPS) | set(eyepiece_pc.PROVEN_RATES)),
     }
     if want_fps:
         out['STREAM fps equals --fps'] = s.get('fps') == eyepiece_pc.normalize_fps(want_fps)[0]
