@@ -42,6 +42,21 @@ tests for it. Rules: `docs/wip/train-plan/00-common.md`; code map `docs/agent-ma
   the file: `test_queue_flush_bound_still_catches_a_flush_that_blocks_start` makes the flush join on the start path
   and asserts start then takes >= the bound (passes, so a real delay still fails the main test). neg_control.py not
   applicable: test-only change, product unchanged vs ade4759. File 24 passed, ruff clean.
-- [ ] F4
+- [x] F4 1.6.2 choice: upstream `default_windows_encoder` = nvenc if `System32\nvEncodeAPI64.dll`, amf if
+  `amfrt64.dll`, else nvenc; the prewarm only varies fps/Mbps, never the encoder; the NO_ENCODE_DEVICE text
+  (HYBRID_GPU_TEXT) is only for captures other than ddagrab. So on an Intel-only PC 1.6.2 ends with "The video encoder
+  (NVIDIA NVENC) could not encode", 1.6.0 (no prewarm) with "Capture ended". Change (`orchestrator/bridge_goggles2.py`,
+  messages only, the encoder choice untouched): `encoder_dlls()`, `video_cards()` (gpu_probe DXGI, render-only laptop
+  cards included; fallback winpnp names, vendor unknown), `no_nvidia_amd()`, `NO_NVIDIA_AMD_TEXT`. run_bridge
+  `hardware_check` (default = not simulated): (1) neither DLL and no NVIDIA/AMD card -> the line before any ffmpeg;
+  (2) encoder test failed and every card known and none NVIDIA/AMD (left-over DLL) -> the line, 1.6.2 text to the log;
+  (3) same for "Capture ended" with prewarm off (line without "Nothing was sent"). Tests
+  `tests/test_bridge_163_f4_no_nvidia_amd.py` 16 passed; NEG OK (16 failed on ade4759: missing hook and functions,
+  the old message). Bridge + gui_bridge tests 321 passed, 17 skipped; as an Intel-only PC with no DLL (pytest plugin
+  in scratchpad) no other bridge test reaches the gate. Not verified: the real DXGI/ffmpeg strings on an Intel Arc PC
+  (no such PC; device rule: the program is not run here).
 
 ## Cost notes
+- u163-fix worker (06.12): ~30 replies. Most turns: F4 reading (upstream engine lives outside the worktree in
+  `C:/dev/ggl-wt/integra-live/_upstream/`, found by ls) and F1's conftest autouse redirect that hid the guard; a line
+  in `docs/agent-map.md` for "upstream goggles-bridge checkout + tests/conftest settings redirect" would save ~5.
