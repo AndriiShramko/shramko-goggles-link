@@ -138,6 +138,32 @@ def test_with_thermal_zones_the_eyepiece_limits_apply():
     assert h()['state'] == 'stop'
 
 
+def test_one_probe_in_flight_while_a_read_hangs(monkeypatch):
+    """A hung ReadFile holds the control link's lock: later calls wait on that same read, never a thread each."""
+    import threading
+    monkeypatch.setattr(tm, 'HEALTH_TIMEOUT_S', 0.02)
+    gate, started = threading.Event(), []
+    h = tm.Health(client=object())
+
+    def probe():
+        started.append(1)
+        gate.wait(5)
+        return {'state': 'ok', 'battery_pct': 50}
+    h.probe = probe
+    try:
+        first = h()
+        assert first['state'] == 'unknown' and 'timed out' in first['why']
+        for _ in range(4):
+            r = h()
+            assert r['state'] == 'unknown' and 'the earlier read is still running' in r['why']
+        assert len(started) == 1
+        assert sum(t.name == 'tg-health' for t in threading.enumerate()) == 1
+    finally:
+        gate.set()
+    h._worker.join(2)
+    assert h()['state'] == 'ok' and len(started) == 2           # the hung read ended: the next call probes again
+
+
 def test_battery_report_parser():
     b = tm.battery_report('x\n12-05 03:31:19.958  1204  1204 I DUSS7F  : 1,10,real_soc:51,bat_on_charge:1,'
                           'temperature:230,len:43\ny')

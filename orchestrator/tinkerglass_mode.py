@@ -133,6 +133,8 @@ class Health:
         self.zones = None              # [(zone dir, type, [trip strings])]
         self._noted = False
         self._last = None              # (the last report found, clock time it was found)
+        self._lock = threading.Lock()
+        self._worker = self._box = None   # the probe in flight (one at most) and where it puts its answer
 
     def _client(self):
         return self.client or goggles_link.control()
@@ -241,20 +243,28 @@ class Health:
             self.log(NO_TEMP_NOTE.format(battery=pack))
         return res
 
-    def __call__(self):
-        box = {}
+    def _work(self, box):
+        try:
+            box['res'] = self.probe()
+        except Exception as e:  # noqa: BLE001 - contract 2: any probe failure -> 'unknown'
+            box['err'] = '%s: %s' % (type(e).__name__, e)
 
-        def work():
-            try:
-                box['res'] = self.probe()
-            except Exception as e:  # noqa: BLE001 - contract 2: any probe failure -> 'unknown'
-                box['err'] = '%s: %s' % (type(e).__name__, e)
-        th = threading.Thread(target=work, name='tg-health', daemon=True)
-        th.start()
+    def __call__(self):
+        """At most one probe in flight. A hung ReadFile holds the control link's lock; while that read still runs,
+        a call waits on it again instead of starting another thread, so threads never pile up."""
+        with self._lock:
+            th, box = self._worker, self._box
+            earlier = th is not None and th.is_alive()
+            if not earlier:
+                box = {}
+                th = threading.Thread(target=self._work, args=(box,), name='tg-health', daemon=True)
+                self._worker, self._box = th, box
+                th.start()
         th.join(HEALTH_TIMEOUT_S if self.zones is not None else HEALTH_TIMEOUT_S * 3)   # the first walk is longer
         fail = {'temp_c': None, 'battery_pct': None, 'free_vendor_kb': None, 'state': 'unknown'}
         if th.is_alive():
-            return dict(fail, why='health read over the tinkerglass link timed out')
+            return dict(fail, why='health read over the tinkerglass link timed out'
+                        + (' (the earlier read is still running)' if earlier else ''))
         if 'err' in box:
             return dict(fail, why='health read over the tinkerglass link failed: ' + box['err'][:120])
         return box['res']
