@@ -285,6 +285,7 @@ class Web360Session:
         # stage L3: the pose ahead by the delay; None = predict.PREDICT_DEFAULT (the one place of the default)
         self.predict = predict.Predict(predict.PREDICT_DEFAULT if predict_ms is None else predict_ms, say=self.say)
         self._honest_said = False
+        self.gpu_name = None            # u164-q Q1b: the GPU the page draws on (browser.gpu_summary), None = unknown
 
     # ---- public ----
 
@@ -342,6 +343,23 @@ class Web360Session:
         self._connect()
         self.cdp.send('Page.navigate', {'url': self.url}, timeout=10.0)
         self._focus_page()
+        # u164-q Q1b: once per browser start, beside the start (the GPU info may take seconds; its own connection)
+        threading.Thread(target=self._log_gpu, args=(self.browser,), name='web360-gpu', daemon=True).start()
+
+    def _log_gpu(self, browser):
+        """One line `web360 gpu: <vendor> <device> <driver> (<renderer>)`; any failure is `web360 gpu: unknown
+        (<reason>)` and never touches the session. Nothing is said once the session stops."""
+        try:
+            fn = getattr(browser, 'system_info', None)
+            if fn is None:
+                line, name = wb.GPU_LINE % 'unknown (this browser object gives no GPU info)', None
+            else:
+                line, name = wb.gpu_summary(fn(timeout=wb.GPU_INFO_S))
+        except Exception as e:  # noqa: BLE001
+            line, name = wb.GPU_LINE % ('unknown (%s: %s)' % (type(e).__name__, str(e)[:80])), None
+        self.gpu_name = name
+        if not self._stop.is_set():
+            self.say(line)
 
     def _hand_browser_to_deadman(self):
         """Fix 21 D2: every dead-man exit (window close, Ctrl+Break, SIGTERM) ends our browser as its last step:
