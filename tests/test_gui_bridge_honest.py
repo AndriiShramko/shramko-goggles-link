@@ -193,3 +193,31 @@ def test_r1_check_belongs_to_the_sending_step_it_was_armed_for():
     assert rec.of('status')[-1]['step_id'] == 'sending'
     second()
     assert rec.of('status')[-1]['step_id'] == 'sending_check'
+
+
+# u164 I2: after an Integra Stop no text claims the goggles went back; the Goggles 3 path keeps its texts.
+BACK = 'back to their own state'
+
+
+def _stop_texts(kind, monkeypatch):
+    monkeypatch.setattr(stream.Events, 'timer', Timers())
+    seen = []
+    waiting = Core(TO_FIRST_FRAME, code=0, text='', wait=True)
+    session = stream.Session(waiting, emit=lambda n, p: seen.append((n, dict(p))), join_s=2.0)
+    session.run_session(kind, [])
+    time.sleep(0.1)
+    result = session.clean_stop('stop')
+    texts = [p.get('text', '') for _n, p in seen] + [result.get('text', '') if isinstance(result, dict) else '']
+    return seen, result, texts
+
+
+def test_i2_bridge_stop_never_says_the_goggles_went_back(monkeypatch):
+    seen, result, texts = _stop_texts('bridge', monkeypatch)
+    assert _statuses(seen)[-1]['state'] == 'ended' and _statuses(seen)[-1]['text'] == 'Stopped.'
+    assert not any(BACK in t for t in texts), texts
+    assert stream.stop_texts('bridge') == ('Stopping...', 'Stopped.')
+
+
+def test_i2_goggles3_stop_keeps_its_texts():
+    assert stream.stop_texts('goggles3') == (stream.STOPPING_TEXT, stream.STOPPED_TEXT)
+    assert BACK in stream.STOPPING_TEXT and BACK in stream.STOPPED_TEXT

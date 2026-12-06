@@ -54,6 +54,14 @@ STOPPING_BUSY_TEXT = 'The previous session is still stopping. Wait a moment and 
 STARTING_TEXT = 'Starting...'
 STOPPING_TEXT = 'Stopping: the goggles go back to their own state...'
 STOPPED_TEXT = 'Stopped. The goggles are back to their own state.'
+# u164 I2: the Goggles 2 / Integra path reads no goggles state, so its stop never claims the goggles went back.
+BRIDGE_STOPPING_TEXT = 'Stopping...'
+BRIDGE_STOPPED_TEXT = 'Stopped.'
+
+
+def stop_texts(kind):
+    """(stopping, stopped) for this kind of session."""
+    return (BRIDGE_STOPPING_TEXT, BRIDGE_STOPPED_TEXT) if kind == 'bridge' else (STOPPING_TEXT, STOPPED_TEXT)
 NOTHING_RUNS = 'Nothing is running.'
 # review 28 R1-1: the answer's `text` is shown (translated); code decides on this code, never on the text
 NOTHING_RUNS_CODE = 'nothing_runs'
@@ -129,7 +137,8 @@ BRIDGE_STEPS = {
     'request': ('stopping', 1, 2, 'Stopping the picture'),
     'receiver': ('stopping', 2, 2, 'Closing the link to the goggles'),
 }
-BRIDGE_STEP_TEXT = {'sending': BRIDGE_SENDING_TEXT, 'sending_check': BRIDGE_SENDING_TEXT}   # the hint is shown once (u164 I1)
+BRIDGE_STEP_TEXT = {'sending': BRIDGE_SENDING_TEXT, 'sending_check': BRIDGE_SENDING_TEXT,
+                    'request': BRIDGE_STOPPING_TEXT, 'receiver': BRIDGE_STOPPING_TEXT}   # the hint is shown once (u164 I1)
 BRIDGE_STEP_HINT = {'looking': BRIDGE_WAIT_HINT, 'usb': STEP_HINT['looking'], 'sending': BRIDGE_CHECK_HINT,
                     'sending_check': BRIDGE_CHECK_HINT, 'switch_on': texts.SWITCH_ON_HINT}
 BRIDGE_USUAL_S = {'looking': 1,   # what to do now, not a "taking long" line: shown after 1 s, not 20 s
@@ -151,7 +160,8 @@ BRIDGE_LINE_STEPS = (            # bridge_goggles2 say() / log_only() lines (lea
 # Train 1.6.1 lane u161-i18n 1c: the sentences the window SHOWS, each with its key in gui/ui/i18n/en.json (test (b) checks
 # them). Only the shown fields go through shown(); log lines, step ids and the text the launcher matches stay English.
 _KNOWN = {BUSY_TEXT: 'busy', STOPPING_BUSY_TEXT: 'stopping_busy', STARTING_TEXT: 'starting', STOPPING_TEXT: 'stopping',
-          STOPPED_TEXT: 'stopped', NOTHING_RUNS: 'nothing_runs', STOP_LATE_TEXT: 'stop_late', ENDED_TEXT: 'ended',
+          STOPPED_TEXT: 'stopped', BRIDGE_STOPPING_TEXT: 'stopping_bridge', BRIDGE_STOPPED_TEXT: 'stopped_bridge',
+          NOTHING_RUNS: 'nothing_runs', STOP_LATE_TEXT: 'stop_late', ENDED_TEXT: 'ended',
           CLOSING_TEXT: 'closing', EXIT_WAIT_TEXT: 'exit_wait', WAITING_TEXT: 'waiting', PICTURE_TEXT: 'picture',
           FIRST_START_HINT: 'first_start', STOP_HINT: 'stop_hint', STEP_HINT['looking']: 'looking_hint',
           BRIDGE_WAIT_HINT: 'bridge_wait', BRIDGE_SENDING_TEXT: 'sending', BRIDGE_CHECK_HINT: 'check',
@@ -673,7 +683,7 @@ class Session(js.Session):
         if ev is not None:
             ev.status('request')                        # U4 stop step 1
         else:
-            self._emit('status', {'state': 'stopping', 'kind': kind, 'text': shown(STOPPING_TEXT)})
+            self._emit('status', {'state': 'stopping', 'kind': kind, 'text': shown(stop_texts(kind)[0])})
         begin = getattr(self._core, 'begin_stop', None)
         if begin is not None:
             self._call(begin)                           # 0. no new round, no adb query after a lost connection
@@ -689,7 +699,7 @@ class Session(js.Session):
             self._call(self._core.web360_stop)
         code, text = self._end or (0, '')
         clean = joined and not code
-        out = STOPPED_TEXT if clean else (text or STOP_LATE_TEXT)
+        out = stop_texts(kind)[1] if clean else (text or STOP_LATE_TEXT)
         if ev is not None:
             ev.close()                                  # nothing of this session follows its end (review 28 R1)
         extra = end_extra(ev, out)
@@ -704,7 +714,7 @@ class Session(js.Session):
             try:
                 code, text = self._core.run(options, events)
             except KeyboardInterrupt:
-                code, text = 0, STOPPED_TEXT
+                code, text = 0, stop_texts(kind)[1]
             except Exception as e:  # noqa: BLE001 - a session never takes the window down
                 code, text = 1, 'Unexpected problem: %s' % (e,)
                 try:
@@ -712,7 +722,7 @@ class Session(js.Session):
                 except Exception:  # noqa: BLE001
                     pass
         except KeyboardInterrupt:      # the stop's Ctrl+C landed in a handler above
-            code, text = 0, STOPPED_TEXT
+            code, text = 0, stop_texts(kind)[1]
         finally:
             self._ended(kind, code, text, events)
 

@@ -326,6 +326,8 @@
  "py.stream.starting": "Uruchamiam...",
  "py.stream.stopping": "Zatrzymuję: gogle wracają do swojego stanu...",
  "py.stream.stopped": "Zatrzymano. Gogle wróciły do swojego stanu.",
+ "py.stream.stopping_bridge": "Zatrzymuję…",
+ "py.stream.stopped_bridge": "Zatrzymano.",
  "py.stream.nothing_runs": "Nic nie działa.",
  "py.stream.stop_late": "Zatrzymanie nie zakończyło się na czas. Gogle same wrócą do swojego stanu w ciągu około 20 s; jeśli obraz zostanie, wyłącz je i włącz.",
  "py.stream.ended": "Sesja zakończona.",

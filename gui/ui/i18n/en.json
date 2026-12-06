@@ -326,6 +326,8 @@
  "py.stream.starting": "Starting...",
  "py.stream.stopping": "Stopping: the goggles go back to their own state...",
  "py.stream.stopped": "Stopped. The goggles are back to their own state.",
+ "py.stream.stopping_bridge": "Stopping...",
+ "py.stream.stopped_bridge": "Stopped.",
  "py.stream.nothing_runs": "Nothing is running.",
  "py.stream.stop_late": "The stop did not finish in time. The goggles return to their own state by themselves within about 20 s; switch them off and on if the picture stays.",
  "py.stream.ended": "The session ended.",

@@ -325,6 +325,8 @@
  "py.stream.starting": "Başlatılıyor…",
  "py.stream.stopping": "Durduruluyor. Gözlük normal durumuna dönüyor…",
  "py.stream.stopped": "Durduruldu. Gözlük normal durumuna döndü.",
+ "py.stream.stopping_bridge": "Durduruluyor…",
+ "py.stream.stopped_bridge": "Durduruldu.",
  "py.stream.nothing_runs": "Çalışan oturum yok.",
  "py.stream.stop_late": "Durdurma zamanında tamamlanmadı. Gözlük yaklaşık 20 saniye içinde normal durumuna döner. Görüntü kalırsa gözlüğü kapatıp açın.",
  "py.stream.ended": "Oturum sona erdi.",
