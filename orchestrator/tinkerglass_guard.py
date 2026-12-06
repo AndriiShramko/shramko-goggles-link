@@ -29,11 +29,13 @@ VID, PID = 0x2CA3, 0x0020
 MODE_BCD = 0x0540
 TG_GUID = '{FB3E79DB-1002-4C4B-8308-ED6AE1D27E4A}'
 
-GUARD_TEXT = ('These goggles run tinkerglass (its USB mode is on). Nothing was sent to them and nothing was installed:\n'
-              '  this program\'s own receiver and tinkerglass must not act on the same goggles.\n'
-              '  To use this program: switch the goggles off, then on with Back held (tinkerglass\' boot bypass:\n'
-              '  they start stock), then run this program again. To show the PC screen through tinkerglass instead,\n'
-              '  use its own PC Display.')
+# Text (lead 31, 06.12): the author's proposal in #170, resting on tinkerglass' own web-app switch; the BACK boot
+# bypass (tgd session.c) is in tinkerglass' code but not tried on goggles by anyone, so it is not offered here.
+GUARD_TEXT = ('These goggles run tinkerglass (its USB mode is on), so this program stopped here:\n'
+              '  its own receiver and tinkerglass must not act on the same goggles.\n'
+              '  To use this program: in tinkerglass\' web app, turn off "Start automatically at power-on", then\n'
+              '  switch the goggles off and on again. To show the PC screen through tinkerglass instead, use its own\n'
+              '  PC Display.')
 
 
 def _windows_paths(guid=TG_GUID):

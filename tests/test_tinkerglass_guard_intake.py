@@ -131,7 +131,7 @@ def test_m2_windows_goggles_without_its_winusb_binding_stop_before_adb(monkeypat
     adb = Adb()                                                         # its ADB interface would answer
     with pytest.raises(sl.Fatal) as e:
         sl.reach_service_mode(adb)
-    assert adb.calls == [] and 'Nothing was sent' in str(e.value)
+    assert adb.calls == [] and 'stopped here' in str(e.value)
     assert any(t.startswith('tinkerglass guard:') for t in logged)
 
 
