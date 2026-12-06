@@ -78,3 +78,19 @@ Python: `C:/dev/ggl-wt/venv313/Scripts/python.exe`. Never run the program/launch
   byte-for-byte test, native-sender "no stats line" test) and a 3.3 min run of every vbv-touching test file; a
   list of "tests that pin encoder command bytes" in docs/agent-map.md, and running only failing files first, would
   have saved ~4 turns. The old-module self-test needed orchestrator/ on sys.path (one wasted run).
+
+## Fix stage after review HOLD (lead 34, review `C:/dev/ggl-wt/review-34/review-u164-vbv.md`)
+First merge the adversary's tests: `git merge --no-ff u164-vbv-adv` (551e2cf, `tests/test_u164_vbv_adv.py`, 5 fail now).
+- [ ] M1 over-cap step: after a keyframe over 1 MiB the -10 % step must shrink the buffer even when the cap cut it
+  (`vbv_size` eyepiece_pc.py ~204, reaction ~2354-2371, autotune.py ~603-615): count over-cap events in the session and
+  shrink the cut by `STEP_DOWN ** n` (or the smallest equivalent); the adversary's tests pass; NEG vs the lane head.
+- [ ] M2 lead's decision: the 250 ms default applies ONLY to encoders measured with it: `h264_nvenc`, `h264_qsv`
+  (owner's laptop by camera) and `libx264` (self-test). AMF (`-enforce_hrd` absent, no AMD here) and VideoToolbox
+  (`-bufsize` use unverified, no Mac) keep the 1.6.3 buffer exactly (byte-identical command vs 7a8552b for them —
+  test). The cap applies to all as now. One line in Status: QSV keyframe size at 30 and 50 Mbit is measured on the
+  laptop with candidate 3 (selftest, no goggles).
+- [ ] m GUI: the window must not show the preset's "buffer N pictures" when the encoder uses the ms default
+  (`gui/stream.py` plan_settings, `gui/home.py` ~496, `gui/ui/screens/picture.html` ~215-216 chip "picture buffer 1 -> 2"):
+  show what the encoder really uses (e.g. "250 ms") or drop the buffer item from the chip; i18n in en/pl/ru/tr/uk via
+  the repo's sync script; tests.
+- [ ] tests: lane files + adversary file + GUI tests touched + every test reading these (git grep), ruff; NEG per fix.
