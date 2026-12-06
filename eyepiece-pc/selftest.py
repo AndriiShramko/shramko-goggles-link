@@ -125,7 +125,9 @@ def checks(r, pr, stats, frames, want_fps=0):
         'decodes as 1920x1080': pr.get('width') == 1920 and pr.get('height') == 1080,
         'no B-frames': str(pr.get('has_b_frames', '0')) == '0',
     })
-    if REFS_CHECK:
+    # only when the probe knows the count: the macOS package carries ffmpeg alone (no ffprobe), and its fallback
+    # probe reads codec and size but not refs (macOS build 47651291239 failed on refs=None, lead 33)
+    if REFS_CHECK and pr.get('refs') is not None:
         out['one reference frame'] = str(pr.get('refs')) == '1'
     return out
 

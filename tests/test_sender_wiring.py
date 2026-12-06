@@ -245,3 +245,10 @@ def test_selftest_reference_frame_check_is_macos_only(monkeypatch):
     monkeypatch.setattr(selftest, 'REFS_CHECK', False)
     out = selftest.checks(_rx(50), dict(PROBE, refs=3), {'sent': 300, 'fps': 50}, 300)
     assert 'one reference frame' not in out and all(out.values())
+
+def test_selftest_reference_frame_check_skipped_when_probe_has_no_refs(monkeypatch):
+    """The macOS package has ffmpeg without ffprobe: the fallback probe has no refs, so the check is not run."""
+    monkeypatch.setattr(selftest, 'REFS_CHECK', True)
+    probe = {k: v for k, v in PROBE.items() if k != 'refs'}
+    out = selftest.checks(_rx(50), probe, {'sent': 300, 'fps': 50}, 300)
+    assert 'one reference frame' not in out and all(out.values())
