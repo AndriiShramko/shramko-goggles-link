@@ -13,6 +13,7 @@ followed (http.client never follows a redirect), bounded by COUNT_TIMEOUT_S; any
 the session. It runs after `run_session` returned, so it cannot delay or block the start.
 """
 import http.client
+from pathlib import Path
 import subprocess
 import sys
 import threading
@@ -197,7 +198,16 @@ def _launcher():
 def _log(text):
     """One line of the 360 tab in the run log (as the launcher's own lines); never raises."""
     try:
-        _launcher().log_only('360 tab: ' + text)
+        sl = _launcher()
+        line = '360 tab: ' + text
+        path = None if sl.LOG.get('fh') else sl.LOG.get('path')
+        if path is not None and Path(path).is_file():
+            # u164 I3: no session runs, so log_only() writes nothing; the report reads sl.LOG['path'] (it stays after a
+            # run), so the window-level line goes to the end of that last run log. No run yet = no log to carry it.
+            with open(path, 'a', encoding='utf-8') as fh:
+                fh.write(line + '\n')
+        else:
+            sl.log_only(line)
     except Exception:  # noqa: BLE001
         pass
 

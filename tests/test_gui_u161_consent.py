@@ -149,3 +149,16 @@ def test_m5_bridge_session_does_not_call_the_integra_experimental(path_rig):  # 
     first = path_rig['said'][0]
     assert first == sl.BRIDGE_START_TEXT and 'Integra' in first
     assert not first.lower().startswith('experimental') and '(Goggles 2: experimental)' in first
+
+
+def test_u164_i3_refusal_with_no_session_reaches_the_last_run_log(monkeypatch, tmp_path):
+    """No session runs (LOG['fh'] is None): log_only writes nothing, so the line goes to the end of the last run log
+    (sl.LOG['path']), the file a report of the window reads."""
+    log = tmp_path / 'run.log'
+    log.write_text('Starting\n', encoding='utf-8')
+    monkeypatch.setitem(sl.LOG, 'fh', None)
+    monkeypatch.setitem(sl.LOG, 'path', log)
+    api, s = make_api(integra_nodes())
+    r = api.play360('C:/v.mp4')
+    assert r['error']['code'] == 'no_head_tracking' and s.calls == []
+    assert log.read_text(encoding='utf-8').splitlines()[-1] == '360 tab: ' + goggles.PLAY360_FLAT_TEXT
