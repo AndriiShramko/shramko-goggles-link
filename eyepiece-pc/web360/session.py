@@ -83,6 +83,9 @@ HONEST_LINE = ('web360: the picture follows your head with a noticeable delay fo
                'better not to try it yet. This part is still in development and may get much better after the next '
                'tests or with your help: https://github.com/AndriiShramko/shramko-goggles-link/issues')
 KEYS_LINE = 'keys in the browser: Z narrower, X wider, G 1:1, R centre, B full screen, P raw pose / ahead'
+# u163-simpose: the simulator page (sites.Sim) gets the head pose as the contract event; its view is its own.
+SIM_ON_LINE = ('web360: ShramkoGSFPV found; head pose goes to the simulator (it turns the FPV view while its Goggles '
+               'gyro switch is on%s). keys in the browser: R centre, B full screen, P raw pose / ahead')
 IDLE_S = 3.0        # without mouse input: the pointer is hidden over the full-screen player
 
 # The session's page script (before the site's own): drawn-frame log, our keys, every media element that plays
@@ -645,9 +648,9 @@ class Web360Session:
         try:
             if self.site == 'deovr':
                 self.quality = sites.deovr_quality_top(self.cdp, proof.canvas_rect(self.cdp)) or ''
-            else:
+            elif self.site == 'youtube':
                 self._youtube_quality()
-            if self.site == 'youtube' and not declined:
+            if self.site in ('youtube', sites.SIM_SITE) and not declined:
                 self.fs = self._fullscreen()
             elif self.site == 'deovr' and not declined:
                 self.fs = self._fs_state_ok()
@@ -671,8 +674,11 @@ class Web360Session:
             return
         fs = ('' if self.fs else '; full screen off (B)' if declined
               else "; full screen did not open: press B or the player's full-screen button")
-        self.say('web360: %s 360 player found; head tracking on (%s, view %d deg%s). %s'
-                 % (self.site, self.quality or 'quality ?', round(self.view_shown), fs, KEYS_LINE))
+        if self.site == sites.SIM_SITE:
+            self.say(SIM_ON_LINE % fs)
+        else:
+            self.say('web360: %s 360 player found; head tracking on (%s, view %d deg%s). %s'
+                     % (self.site, self.quality or 'quality ?', round(self.view_shown), fs, KEYS_LINE))
         if HONEST_NOTICE and not self._honest_said:
             self._honest_said = True
             self.say(HONEST_LINE)
@@ -718,7 +724,7 @@ class Web360Session:
             self.cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2,
                                                        'y': rect['y'] + rect['h'] / 2}, timeout=3.0)
             time.sleep(0.3)
-            if self.site == 'youtube':
+            if self.site in ('youtube', sites.SIM_SITE):
                 self.adapter.fullscreen(gesture)
             else:
                 sites.deovr_fullscreen(self.cdp, rect, gesture)

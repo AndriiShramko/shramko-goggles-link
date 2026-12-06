@@ -35,7 +35,13 @@ Simulator tab -> the simulator in the goggles -> head left/right/up turns the FP
 shows the received pose) -> toggle off -> no turning -> Stop / window close -> goggles stock, monitor mode back.
 
 ## Status
-- [ ] A adapter + tests + NEG
+- [x] A adapter + tests + NEG: `sites.Sim`, `sim_event_js`, `sim_page`, `SIM_DETECT` (first in `DETECT`, whitelisted
+  page with a canvas), `SITE_TO_CONTRACT`; `open_adapter` re-checks `location.href` in Python. session.py (not in
+  the owned list, 3 small edits, needed for "no DeoVR/YouTube logic on this host"): no `_youtube_quality` for
+  gsfpv, full screen through the adapter's `requestFullscreen` (engage and B; before: B ran `deovr_fullscreen`),
+  own engage line `SIM_ON_LINE`. Zero: the session's existing recentre = yaw only; pitch/roll stay level-referenced
+  as for the 360 sites (lead: say if the contract means start-pose pitch/roll). tests/test_web360_simpose.py 24
+  passed; NEG OK (sites+session: collection error; session only: 2 failed); 12 web360 test files 118 passed; ruff ok.
 - [ ] B Simulator tab routing + line + tests + NEG
 
 ## Cost notes

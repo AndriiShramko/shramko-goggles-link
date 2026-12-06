@@ -1,0 +1,187 @@
+"""u163-simpose stage A: the head pose into ShramkoGSFPV by the fixed contract (docs/wip/train-163/00-plan.md).
+
+`window.dispatchEvent(new CustomEvent('shramko-headpose', {detail: {yaw, pitch, roll, t}}))`, degrees, + yaw head
+right, + pitch head up, + roll tilt to the right shoulder, zero at session start, R re-zeros. Fakes only: no browser,
+no page, no goggles."""
+import threading
+import urllib.parse
+
+import pytest
+
+from web360 import proof, session, sites
+
+import gui.sim as gsim
+
+SIM_URL = gsim.LINKS['fly']          # the address the Simulator tab opens (with the app's UTM)
+
+
+def _event(expr):
+    """The pose fields of one dispatched contract event, as numbers."""
+    head = 'window.dispatchEvent(new CustomEvent("shramko-headpose",{detail:{'
+    assert expr.startswith(head), expr
+    body = expr[len(head):expr.index('}}))')]
+    out = {}
+    for part in body.split(','):
+        k, v = part.split(':', 1)
+        out[k] = v
+    assert list(out) == ['yaw', 'pitch', 'roll', 't'], out
+    assert out['t'] == 'performance.now()'
+    return {k: float(v) for k, v in out.items() if k != 't'}
+
+
+class PageCDP:
+    """The simulator page as the session sees it: detect says gsfpv, a canvas fills the screen, full screen opens
+    after the page's own requestFullscreen."""
+    dead = False
+
+    def __init__(self, href=SIM_URL):
+        self.href = href
+        self.evals, self.sends, self.nowait = [], [], []
+        self.fs = False
+
+    def evaluate(self, expr, timeout=30.0, **_k):
+        self.evals.append(expr)
+        if expr == 'location.href':
+            return self.href
+        if expr == sites.DETECT or 'readyState' in expr:
+            return {'site': sites.SIM_SITE, 'fs': self.fs}
+        if expr == sites.FS_STATE:
+            return {'ok': self.fs, 'fs': self.fs}
+        if expr == proof.JS_CANVAS_RECT:
+            return {'x': 0, 'y': 0, 'w': 1920, 'h': 1080}
+        return None
+
+    def send(self, method, params=None, timeout=None):
+        self.sends.append((method, params or {}))
+        if method == 'Runtime.evaluate' and 'requestFullscreen' in (params or {}).get('expression', ''):
+            self.fs = True
+            return {'result': {'value': True}}
+        return {}
+
+    def send_nowait(self, method, params):
+        self.nowait.append((method, params))
+
+
+def _engaged(monkeypatch, head=(30.0, 4.0, 1.0)):
+    """A session engaged on the simulator page with the head at `head` when it engaged."""
+    for name in ('deovr_fullscreen', 'deovr_zoom_min', 'deovr_quality_top', 'deovr_bar'):
+        monkeypatch.setattr(sites, name, lambda *a, **k: pytest.fail('DeoVR step on the simulator page'))
+    monkeypatch.setattr(sites.YouTube, '__init__', lambda *a, **k: pytest.fail('YouTube adapter on the simulator'))
+    stats = {'pose_event': threading.Event(),
+             'pose': {'yaw': head[0], 'pitch': head[1], 'roll': head[2], 't_dev_us': 1}}
+    lines = []
+    s = session.Web360Session(SIM_URL, stats, say=lines.append, status_every=1e9)
+    cdp = PageCDP()
+    s.cdp = cdp
+    s.predict.pose = lambda y, p, r, *a: (y, p, r)        # raw pose: exact numbers below
+    s._engage(sites.SIM_SITE)
+    return s, cdp, lines
+
+
+def _send(s, yaw, pitch, roll):
+    s._send((yaw, pitch, roll, {'t_dev_us': 2, 'yaw': yaw, 'pitch': pitch, 'roll': roll}))
+    method, params = s.cdp.nowait[-1]
+    assert method == 'Runtime.evaluate'
+    return params['expression']
+
+
+# ---- the event and its signs ------------------------------------------------------------------------------------
+
+def test_the_adapter_dispatches_the_contract_event_with_the_contract_signs():
+    sent = []
+    cdp = type('C', (), {'send_nowait': lambda self, m, p: sent.append(p['expression'])})()
+    a = sites.Sim(cdp)
+    a.set(*sites.PoseMap().site(10.0, -5.0, 2.0))       # head 10 right, 5 down, 2 to the right shoulder
+    assert sent[-1] == ('window.dispatchEvent(new CustomEvent("shramko-headpose",{detail:{yaw:10.0000,'
+                        'pitch:-5.0000,roll:2.0000,t:performance.now()}}))')
+    for head, want in (((15.0, 0.0, 0.0), (15.0, 0.0, 0.0)), ((-15.0, 0.0, 0.0), (-15.0, 0.0, 0.0)),
+                       ((0.0, 7.0, 0.0), (0.0, 7.0, 0.0)), ((0.0, 0.0, -3.0), (0.0, 0.0, -3.0))):
+        a.set(*sites.PoseMap().site(*head), extra='X()')
+        assert sent[-1].endswith('}}));X()')
+        assert _event(sent[-1].rsplit(';', 1)[0]) == dict(zip(('yaw', 'pitch', 'roll'), want))
+    a.set(0.0, 0.0, 0.0)
+    assert '-0.0000' not in sent[-1]
+    assert sites.SIM_EVENT == 'shramko-headpose'
+
+
+def test_the_simulator_page_gets_the_session_pose_zeroed_at_start_and_by_r(monkeypatch):
+    s, cdp, lines = _engaged(monkeypatch, head=(30.0, 4.0, 1.0))
+    assert isinstance(s.adapter, sites.Sim) and s.state == 'track' and s.site == sites.SIM_SITE
+    assert _event(_send(s, 30.0, 0.0, 0.0))['yaw'] == 0.0           # zero = the head yaw at the start
+    assert _event(_send(s, 40.0, -5.0, 2.0)) == {'yaw': 10.0, 'pitch': -5.0, 'roll': 2.0}
+    assert _event(_send(s, 20.0, 0.0, 0.0))['yaw'] == -10.0
+    _send(s, 55.0, 0.0, 0.0)
+    s._key('recentre')                                              # R in the browser
+    assert _event(_send(s, 55.0, 0.0, 0.0))['yaw'] == 0.0
+    assert _event(_send(s, 65.0, 0.0, 0.0))['yaw'] == 10.0
+    assert 'web360: centre reset' in lines
+    assert any(ln.startswith('web360: ShramkoGSFPV found; head pose goes to the simulator') for ln in lines)
+
+
+def test_prediction_applies_to_the_simulator_as_to_the_360_sites(monkeypatch):
+    s, cdp, _ = _engaged(monkeypatch, head=(0.0, 0.0, 0.0))
+    calls = []
+
+    def ahead(y, p, r, t_dev_us, age):
+        calls.append(t_dev_us)
+        return y + 1.0, p, r
+    s.predict.pose = ahead
+    assert _event(_send(s, 10.0, 0.0, 0.0))['yaw'] == 11.0 and calls == [2]
+
+
+def test_engaging_the_simulator_runs_no_deovr_or_youtube_step(monkeypatch):
+    s, cdp, _ = _engaged(monkeypatch)
+    own = [e for e in cdp.evals if e != sites.DETECT and 'readyState' not in e]
+    for e in own:
+        assert 'movie_player' not in e and 'sharedCanvas' not in e and '__ggl.s' not in e, e
+    assert not any(m == 'Input.dispatchMouseEvent' and p.get('type') != 'mouseMoved' for m, p in cdp.sends)
+    fs = [p for m, p in cdp.sends if m == 'Runtime.evaluate' and 'requestFullscreen' in p.get('expression', '')]
+    assert len(fs) == 1 and fs[0]['userGesture'] is True and s.fs is True
+    cdp.fs = False                                                   # B in the browser: the page's own full screen
+    s._key('fullscreen')
+    assert s.fs is True and len([p for m, p in cdp.sends if 'requestFullscreen' in p.get('expression', '')]) == 2
+
+
+# ---- only the whitelisted simulator page --------------------------------------------------------------------------
+
+@pytest.mark.parametrize('url', [SIM_URL, sites.SIM_PAGES[0], sites.SIM_PAGES[0] + '?x=1#scene',
+                                 'HTTPS://GSFPV.flyreelstudio.eu/en/fly/'])
+def test_the_simulator_page_is_recognised(url):
+    assert sites.sim_page(url)
+
+
+@pytest.mark.parametrize('url', ['http://gsfpv.flyreelstudio.eu/en/fly/', 'https://gsfpv.flyreelstudio.eu/en/',
+                                 'https://gsfpv.flyreelstudio.eu/en/sound/', 'https://gsfpv.flyreelstudio.eu/en/fly/x',
+                                 'https://gsfpv.flyreelstudio.eu:8443/en/fly/', 'https://a@gsfpv.flyreelstudio.eu/en/fly/',
+                                 'https://gsfpv.flyreelstudio.eu.evil.example/en/fly/',
+                                 'https://flyreelstudio.eu/en/fly/', 'https://deovr.com/', 'https://www.youtube.com/',
+                                 '', None, 'about:blank'])
+def test_no_other_address_gets_the_simulator_adapter(url):
+    assert not sites.sim_page(url)
+
+
+def test_the_whitelist_is_the_simulator_tabs_fly_page():
+    p = urllib.parse.urlsplit(gsim.PAGES['fly'])
+    assert sites.SIM_PAGES == ('%s://%s%s' % (p.scheme, p.netloc, p.path),)
+    assert urllib.parse.urlsplit(SIM_URL).netloc == sites.SIM_HOST
+
+
+def test_detect_decides_the_simulator_host_first_and_only_by_its_page():
+    d = sites.DETECT
+    assert sites.SIM_DETECT in d
+    assert d.index(sites.SIM_DETECT) < d.index('ytd-consent') < d.index('sharedCanvas')
+    assert '"%s"' % sites.SIM_HOST in sites.SIM_DETECT and '["%s"]' % sites.SIM_PAGES[0] in sites.SIM_DETECT
+    assert 'site:' in sites.SIM_DETECT and ':null,fs}' in sites.SIM_DETECT   # the host, other page: no site at all
+
+
+def test_open_adapter_checks_the_page_again_in_python():
+    class C:
+        def __init__(self, href):
+            self.href = href
+
+        def evaluate(self, expr, timeout=30.0, **_k):
+            return self.href if expr == 'location.href' else {'site': sites.SIM_SITE, 'fs': False}
+    a, notice, info = sites.open_adapter(C(SIM_URL))
+    assert isinstance(a, sites.Sim) and notice is None and info['site'] == sites.SIM_SITE
+    a, notice, info = sites.open_adapter(C('https://gsfpv.flyreelstudio.eu/en/sound/'))
+    assert a is None and info['site'] is None
