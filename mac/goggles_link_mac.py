@@ -181,12 +181,26 @@ def main():
             deadman.run_stream(eyepiece_pc, ['--source', args.source, '--headtrack', *rest])
         except KeyboardInterrupt:
             pass
+        except eyepiece_pc.GogglesLost as e:
+            # #153: the Windows launcher's line (stream_rounds); this launcher has no reconnect round, so the run
+            # ends here with exit 0 like the Windows `--once` run, and the finally below gives the goggles back
+            say('')
+            say(LOST_TEXT % lost_cause(e))
     finally:
         # Stop only when something of ours runs, as stop_once does in shramko_goggles_link.py: a run that
         # never reached the goggles has nothing to give back and must not print the power-cycle line.
         ours = adopted or any(deploy.SESSION.get(k) for k in ('receiver_started', 'selinux_wrote', 'unrestorable'))
         if ours and not args.no_restore and not args.no_stream:
             deploy.stop_receiver(adb, log=say, warn=say)
+
+
+LOST_TEXT = ('The connection to the goggles ended (%s).\n'
+             'For the picture again: connect the goggles, switch them on and start this program again.')
+
+
+def lost_cause(e):
+    """#153: the connection's own reason (eyepiece_pc.GogglesLost.cause), not ffmpeg's last stderr line."""
+    return getattr(e, 'cause', None) or str(e) or 'connection closed'
 
 
 def already_deployed(adb):

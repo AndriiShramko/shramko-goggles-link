@@ -105,7 +105,14 @@ class StreamError(RuntimeError):
 
 
 class GogglesLost(RuntimeError):
-    """The connection to the goggles ended (unplugged, switched off)."""
+    """The connection to the goggles ended (unplugged, switched off).
+
+    `cause` (#153): what the connection itself reported, or None. The message keeps its old text (the Windows
+    launcher prints it); it may end with ffmpeg's last stderr lines, which say nothing about the goggles."""
+
+    def __init__(self, *a, cause=None):
+        super().__init__(*a)
+        self.cause = cause
 
 
 # Fix D6 (live run 21b): after a dead-man event the process sends the goggles the stop request and NOTHING after
@@ -2546,7 +2553,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 last = now
     except OSError as e:
         stats['lost'] = True
-        result['err'] = str(e)
+        result['err'] = result['lost_cause'] = str(e)      # #153: lost_cause without the ffmpeg tail added below
     finally:
         result['seconds'] = time.monotonic() - (locals().get('t0') or time.monotonic())
         stop_player()
@@ -3214,7 +3221,8 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                 time.sleep(0.2)
                 continue
             if r['reason'] == 'lost':
-                raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'))
+                raise GogglesLost('the goggles stopped answering (%s)' % (r['err'][:200] or 'connection closed'),
+                                  cause=r.get('lost_cause') or 'connection closed')
             died = r['reason'] == 'ended' and (r.get('err') or '').startswith(PLAYER360_STOPPED)
             # review t5a-s5 m9: in a 360 run an encoder stall (the player hung or the encoder hung: only "no
             # picture from the encoder" is measured) counts like a death
