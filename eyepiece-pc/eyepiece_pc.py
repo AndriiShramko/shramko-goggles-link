@@ -2588,7 +2588,7 @@ def session(args, ffmpeg, capture, encoder, fps):
         t.start()
         stream_w, stream_h = WIDTH, HEIGHT
         margin = getattr(args, 'window_margin', None) if native_pan else None
-        pacing = min(int(getattr(args, 'pacing', 0) or 0), 30) if is_native else 0
+        pacing = min(int(getattr(args, 'pacing', 0) or 0), native_sender.PACING_MAX) if is_native else 0
         if margin or pacing or getattr(args, 'latch', False):
             # opt-in requests go only to a bridge that says it has them (EP_INFO, sent on connect;
             # bridges that predate them say 0), and before the first picture when it is there in time
@@ -3830,6 +3830,17 @@ def parse_args(argv=None):
             args.x264_threads = args.x264_threads if '--x264-threads' in given else 6
             args.mbit = args.mbit if '--mbit' in given else 80
             args.framing = args.framing if '--framing' in given else 'flv'
+    # PR #160 intake m1, m2: the native helper's options, range-checked and refused without it, before any start
+    if not 0 <= args.pacing <= native_sender.PACING_MAX:
+        p.error('--pacing must be 0 to %d' % native_sender.PACING_MAX)
+    if not 0 <= args.ref_every <= native_sender.REF_EVERY_MAX:
+        p.error('--ref-every must be 0 to %d' % native_sender.REF_EVERY_MAX)
+    for flag, used in (('--pacing', args.pacing), ('--ref-every', args.ref_every),
+                       ('--window-margin', args.window_margin)):
+        if used and args.capture != native_sender.NATIVE:
+            p.error('%s needs --capture native' % flag)
+    if args.window_margin and not args.pan:
+        p.error('--window-margin needs --pan')
     if args.play360 is not None and not args.play360.strip():
         p.error('--play360 needs a video file')
     # web360: a wrong start, --play360 with it, or no Chrome/Edge: one line before any step toward the goggles
