@@ -205,6 +205,7 @@ Not measured: AMD and Intel Media Foundation encoders, hybrid laptops (the deskt
 - **Desktop size change:** the helper exits with code 3. Like any capture that stops by itself, the sender starts it again after a second.
 - **Lost duplication:** after a mode change, UAC or a full-screen switch, the helper duplicates the desktop again and sends an IDR.
 - **Secure desktop:** while the secure desktop (UAC, Ctrl+Alt+Del) is up, no pictures come. If it stays up for more than 5 s, the helper exits and the sender starts it again.
+- **Display off:** while the display is off or asleep, Windows presents nothing. Desktop Duplication then gives no new frame, and the helper only repeats the last picture: 10 a second, with `screen 0` in its STAT and RESULT lines. The sender keeps the display awake while it streams (`KeepAwake`), but that call does not switch on a display that is already off (tested on the PC of the section above: `SetThreadExecutionState` with `ES_DISPLAY_REQUIRED`, 3 s after `SC_MONITORPOWER` switched the display off, changed nothing in 8 s).
 - **One output per process.**
 
 ## License
