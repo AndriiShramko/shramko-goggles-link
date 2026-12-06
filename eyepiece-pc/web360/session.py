@@ -353,7 +353,6 @@ class Web360Session:
         self._offset_ms = 0.0
         self._last_pose = None
         self._head = (0.0, 0.0, 0.0)
-        self.pole = predict.PoleSafe()     # u164-flip: angles that stay continuous through straight down
         self._engaged_at = 0.0
         self._engaged_url = None
         self.fs = False                 # the player is full screen (checked: page state and canvas == screen)
@@ -670,7 +669,6 @@ class Web360Session:
             if self.state != 'track' or a is None:
                 last_seq = None
                 self.predict.reset()        # no prediction from the poses before a pause (lost page, advert)
-                self.pole.reset()
                 continue
             try:
                 n, oldest = a.cdp.inflight() if hasattr(a.cdp, 'inflight') else (0, 0.0)
@@ -965,8 +963,6 @@ class Web360Session:
         self._last_pose = ident
         if not all(map(math.isfinite, (yaw, pitch, roll))):
             return False
-        if self.step is None:      # u164-flip: no 180 jump of yaw and roll near straight down (step wave raw)
-            yaw, pitch, roll = self.pole.feed(yaw, pitch, roll)
         self._head = (yaw, pitch, roll)
         if self.step is None and isinstance(ident, dict):     # the test-only step wave goes raw
             age = (time.perf_counter() - pt) * 1000.0 if pt is not None else None

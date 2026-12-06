@@ -4,7 +4,7 @@ Rate per axis = least-squares slope over the last 5 poses (device time t_dev_us)
 removes sensor noise at rest; horizon is clamped to 120 ms and the rate to 300 deg/s; yaw is unwrapped
 for the rate and wrapped to +-180 in the result.
 """
-from .view_math import lead_pitch, pole_fade, wrap180
+from .view_math import wrap180
 
 HISTORY = 5
 MAX_HORIZON_MS = 120.0
@@ -82,5 +82,4 @@ class PosePredictor:
         h = max(0.0, min(MAX_HORIZON_MS, float(horizon_ms))) / 1000.0
         ry, rp, rr = self.rate()
         yaw, pitch, roll = self._last
-        k = pole_fade(pitch)     # u164-flip: near straight down or up yaw and roll swing together, no lead
-        return (wrap180(yaw + k * ry * h), lead_pitch(pitch, rp * h), roll + k * rr * h)
+        return (wrap180(yaw + ry * h), max(-90.0, min(90.0, pitch + rp * h)), roll + rr * h)

@@ -138,3 +138,6 @@ First merge the reviewer's regression tests: `git merge --no-ff u164-flip-rev` (
   test_u164_flip_fix.py: clean. NEG for M1 and m2: see above, both NEG OK.
   Per-pose cost (timeit, scratch): `feed` level pose 15.5-17.6 us vs 19.0 at 81294c1, near the pole 66-77 vs 82 (noise;
   no new work in the normal range). Finding 4 (matrix for every pose) not in this spec, left.
+
+## Reverted from train-164 (lead 35, 06.12 ~22:40)
+The owner's worn look-down R5 on candidate 4 (C:/dev/ggl-wt/review-35/r5-lookdown.md) FAILED: 6 view jumps of 145-180 deg. Replay on his live logs (review-35/flip-replay.md): PoleSafe is WORSE than 1.6.3 (lp4: 6 vs 2 jumps > 45 deg; run 2: 7 vs 0), better only on S1o. Code files back to 017135e^1, the three flip test files removed; S1o fixture and this file kept for the next lane (rotation-based, fixtures S1o + R5 logs, worn recheck), 1.6.5.
