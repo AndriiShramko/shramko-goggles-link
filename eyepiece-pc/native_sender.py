@@ -23,6 +23,8 @@ NATIVE_ENCODER = 'native'             # the helper picks NVENC, else a Media Fou
 HELPER_NAME = 'sgl-capture-win.exe'
 HELPER_ENV = 'SHRAMKO_NATIVE_HELPER'  # full path of the helper; '0' or 'off' turns the native path off
 PROBE_TIMEOUT_S = 15
+PACING_MAX = 30                       # --pacing: access units in flight asked of the bridge (0 = off)
+REF_EVERY_MAX = 16                    # --ref-every: the helper accepts 1..16 (sgl-capture-win.cpp); 0 = auto
 _DDA_DEVICE = re.compile(r'd3d11va=dda:(\d+)')
 
 

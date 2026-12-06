@@ -576,3 +576,26 @@ def test_pan_on_windows_only_with_the_native_helper(monkeypatch, capsys):
     a = ep_pc.parse_args(['--capture', 'native', '--pan'])
     assert a.capture == 'native' and a.pan
     assert '--pan is only available on Linux' in _refused(['--pan'], capsys)      # ddagrab has no pan
+
+
+def test_native_options_range_checked_and_refused_without_native(monkeypatch, capsys):
+    """PR #160 intake m1, m2: a negative --pacing raised in the session, --ref-every out of 1..16 made the
+    helper exit 2 on every start, and all three options were silently ignored without --capture native."""
+    monkeypatch.delenv('SHRAMKO_CAPTURE', raising=False)
+    monkeypatch.setattr(ep_pc, 'IS_WINDOWS', True)
+    monkeypatch.setattr(ep_pc, 'IS_MAC', False)
+    monkeypatch.setattr(ep_pc, 'IS_LINUX', False)
+    nat = ['--capture', 'native']
+    for argv, message in ((['--pacing', '-1'], '--pacing must be 0 to 30'),
+                          (['--pacing', '31'], '--pacing must be 0 to 30'),
+                          (['--ref-every', '-1'], '--ref-every must be 0 to 16'),
+                          (['--ref-every', '17'], '--ref-every must be 0 to 16')):
+        assert message in _refused(nat + argv, capsys)
+    for argv, flag in ((['--pacing', '3'], '--pacing'), (['--ref-every', '2'], '--ref-every'),
+                       (['--window-margin', '2304x1296', '--pan'], '--window-margin')):
+        assert '%s needs --capture native' % flag in _refused(argv, capsys)
+    assert '--window-margin needs --pan' in _refused(nat + ['--window-margin', '2304x1296'], capsys)
+    a = ep_pc.parse_args(nat + ['--pacing', '30', '--ref-every', '16', '--pan', '--window-margin', '2304x1296'])
+    assert (a.pacing, a.ref_every, a.window_margin) == (30, 16, (2304, 1296))
+    a = ep_pc.parse_args([])
+    assert (a.pacing, a.ref_every, a.window_margin) == (0, 0, None)
