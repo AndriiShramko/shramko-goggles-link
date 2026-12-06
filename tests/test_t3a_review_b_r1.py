@@ -182,10 +182,12 @@ def _rate(monkeypatch, hz, web360=True, fps=100, args=None):
     return ep_pc.capture_rate(args, 'ddagrab', MON, fps, log=lines.append), args, lines
 
 
-def test_refresh_capture_only_in_web360_and_only_at_proven_rates(monkeypatch):
-    assert _rate(monkeypatch, 60, web360=False)[0] == 100
+def test_refresh_capture_only_at_proven_rates(monkeypatch):
+    # lane u164-hz: the desktop (no --web360) follows the same rule now (tests/test_u164_hz.py)
+    assert _rate(monkeypatch, 60, web360=False)[0] == 60
     for hz, want in ((30, 30), (50, 50), (59, 60), (60, 60), (75, 100), (24, 100), (144, 100)):
         assert _rate(monkeypatch, hz)[0] == want, hz
+        assert _rate(monkeypatch, hz, web360=False)[0] == want, hz
 
 
 def test_refresh_line_does_not_promise_no_repeats(monkeypatch):

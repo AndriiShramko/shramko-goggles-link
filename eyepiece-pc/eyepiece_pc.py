@@ -446,8 +446,11 @@ def session_gpu_chain(encoder, display, gpu_paths):
 # asked for 100 at a 30 Hz desktop repeats pictures on its own timer and delivered ~65/s at 4K; asked for 30 or
 # 60 it delivers exactly 30.0 / 60.0, stage L0). Internal switch, default off until the lead flips it at the
 # merge with L2b (the plan: "capture stays 100 until L2b is in").
-# Lead 20 (decision 4b + live run 2): on, but ONLY inside a --web360 session and ONLY at a refresh rate proven on
-# real goggles (R4 30 Hz 4K, R2/R3/R5 60 Hz: late-dropped 0); any other rate and every other user: the 1.4.0 rates.
+# Lead 20 (decision 4b + live run 2): on, but ONLY at a refresh rate proven on real goggles (R4 30 Hz 4K, R2/R3/R5
+# 60 Hz: late-dropped 0); any other rate: the 1.4.0 rates. Lead 20 had it inside --web360 sessions only; lane u164-hz
+# (lead 34, G8 desktop of 1.6.4 candidate 3): since 1.6.4 switches a desktop to 1920x1080 at its best refresh (60 Hz
+# there), a desktop stream asked 100 at 60 Hz swung 100 <-> 50 with 7-9 encoder restarts in 5 minutes, while the 360
+# sessions on the same screen captured at 60 and dropped 0: every ddagrab desktop session follows the same rule now.
 CAPTURE_AT_REFRESH = True
 PROVEN_RATES = (30, 50, 60, 100)
 
@@ -459,10 +462,12 @@ def refresh_hz(hz):
 
 def capture_rate(args, capture, display, fps, log=print):
     """The rate to capture, encode and announce: `fps`, or the desktop's refresh rate when CAPTURE_AT_REFRESH
-    is on, the run is a --web360 session, the grabber is ddagrab, the refresh is in PROVEN_RATES and lower
-    than `fps`. The plan's fps is lowered with it (dataclasses.replace keeps its step policy), so the autotune
-    judges the rate that really runs. A rate lowered here is re-read from the requested one at the next start
-    (review B r1 R4): a desktop that got faster gets its rate back."""
+    is on, the grabber is ddagrab (a --web360 session or the plain desktop, lane u164-hz; never the test picture,
+    the 360 player's pipe360, gdigrab or another OS's grabber), the refresh is in PROVEN_RATES and lower than
+    `fps`. The plan's fps is lowered with it (dataclasses.replace keeps its step policy), so the autotune judges
+    the rate that really runs. A rate lowered here is re-read from the requested one at the next start (review B
+    r1 R4): a desktop that got faster gets its rate back. The mode is read now, in `session()`: `_run` switches
+    the monitor (`web360_display_switch`, `match_display_switch`) before any session starts."""
     asked = getattr(args, 'refresh_lowered', None)        # (requested, given) of the last lowering
     if asked and fps == asked[1]:
         fps = asked[0]
@@ -470,8 +475,7 @@ def capture_rate(args, capture, display, fps, log=print):
         if plan is not None and dataclasses.is_dataclass(plan) and int(getattr(plan, 'fps', 0) or 0) == asked[1]:
             args.plan = dataclasses.replace(plan, fps=asked[0])
     args.refresh_lowered = None
-    if (not CAPTURE_AT_REFRESH or not getattr(args, 'web360', None) or capture != 'ddagrab'
-            or getattr(args, 'source', 'desktop') == 'test'):
+    if not CAPTURE_AT_REFRESH or capture != 'ddagrab' or getattr(args, 'source', 'desktop') == 'test':
         return fps
     mode = display_mode(display)
     hz = refresh_hz(mode[2] if mode else 0)
