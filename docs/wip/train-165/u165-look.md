@@ -122,7 +122,13 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   deovr predict@60 0 jumps, level |page pitch - head pitch| median 1.3 max 11.3 (= B6). Texts in the product: player.py
   keys docstring and session docstring say R is optional (goggles not on the head as the film started); `KEYS_LINE`
   already says "optional", unchanged. Pushed u165-look 59785cf.
-- [ ] B7 step 3b: merge into u165-texts after its gates run, README / STATUS / releases 1.6.5 sentence, doc tests, push
+- [x] B7 step 3b (07.12): u165-texts merge bcd577b (after its gates run on 238ec44 ended: `gates: 7 run, 1 failed
+  (G5)`, G4 4185 passed 57 skipped; G5 = ruff F401 unused `threading` in `docs/wip/train-166/yt60_probe.py`, the yt60
+  lane's file, not fixed here). One conflict in `session._engage` (u166's `deovr_time.track_on` + B7's `_ad_url =
+  None`: both kept). README:92, STATUS:16, releases/1.6.5.md:20-25: "nothing needs pressing" removed; "R is optional:
+  press it if the film's front is not where you want it, for example when the goggles were not on your head as the
+  film started." FAQ has no such sentence. Doc-reading tests (9 files) + test_start_notice + B6 + B7: 143 passed;
+  test_web360_simpose + test_u166*: 39 passed; ruff clean on touched files.
 - [ ] live worn check
 
 ### Stage A result
@@ -452,6 +458,10 @@ Andrey 07.12: «…чтобы не нужно было пользователя 
   front not where you want it, e.g. the goggles were not on the head as the film started.
 
 ## Cost notes
+- Stage B7 (opus, ~40 replies): most turns went to waiting (13-min module run, then the u165-texts gates run's 36-min
+  G4 before the merge was allowed: ~12 polls of 175 s); the code fixes took 3 and the measure 3. Giving the worker
+  the gates' expected end time, or letting the lead merge texts after the gates, would have saved ~10 replies; the
+  venv313 has no numpy (measure scripts need C:/Python313/python.exe), one reply.
 - Stage B6 (opus, ~40 replies): most turns went to the ripple through old tests and the harness (lp4's R pitch,
   S1o's start at pitch -69 hitting the new deferral in the player); a list of every test that touches `recentre` /
   `pitch0` / `head_after_r` in the brief (one grep) would have saved ~4 replies. The tester's level set
