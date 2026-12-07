@@ -338,6 +338,22 @@ Commits e71311a (step 1), this one (step 2). Tool `docs/wip/train-165/u165b4b_re
   but a fast pitch (200 deg/s, 12 deg lead) loses the whole lead within 5 deg = 25 ms, the picture runs back ~5 deg a
   sample; 60-70 halves that. Start 60 = POLE_FROM: below it the prediction is the lane's / 1.6.3's (acceptance 2).
   vr360 player (60 / 50 ms): lp4 4.06 / 3.39 at raw pitch 60 (below the band, unchanged by it), run2 2.47, S1o 2.51.
+- Error to the real head a horizon later (u165b_truth rule; scratch `b5truth.py`, log
+  `U:/Temp/goggles-video/train-165/b5/b5-truth.log`; mean / p95 deg, lp4 / run2 / S1o). Away from the poles
+  (acceptance-2 rows): lane = 1.6.3 within 0.01 on every predicted path at 50 and 60 ms, e.g. DeoVR direct 60 ms
+  0.64/1.36 vs 0.63/1.37, 1.25/2.52 vs 1.26/2.57, 1.35/2.18 vs 1.35/2.18; vr360 60 ms 0.58/1.18, 1.30/3.49, 1.49/2.26
+  (1.6.3 the same); largest view difference to 1.6.3 there 0.80 (web 60 ms), 0.01 (vr360). Near the poles (|raw pitch|
+  >= 60, fade vs no fade, 60 ms): DeoVR direct 1.39/3.52 vs 2.03/7.46, 1.67/4.22 vs 1.61/4.82, 1.29/6.18 vs 1.34/7.73;
+  vr360 1.28/2.96 vs 1.36/3.56, 1.66/4.15 vs 1.56/4.59, 1.29/6.18 vs 1.12/6.27; yaw / pitch pages 2.39/10.36 vs
+  2.20/10.36, 1.32/3.68 vs 0.71/2.21, 1.55/6.25 vs 1.08/5.24 (their numbers move by the pole blend, which the predictor
+  followed; the price of no snap on the rotation pages, the same horizon is used for all pages).
+- m3: acceptance 1 and 2 also at 60 ms (`rp.LIVE_PATHS`, 24 cases), 1.6.3 reference `tests/data/u165_ref163_60.csv`
+  (git archive 02d7928 = 56ac368's eyepiece-pc; the same code reproduces `u165_ref163.csv` bit for bit, 909 rows).
+- m4: `rp.SITE_TO_HEAD` literal (-1, +1, +1) in `page_matrix`; `test_a_joint_wrong_site_sign_change_fails_the_picture_check`
+  (both tables' yaw flipped: picture error > 30 deg on DeoVR and YouTube). m5: `Player360._take_pose` drops a non-number
+  sample (holds the view). m2 kept, pinned by `test_r_past_the_flip_looking_down_then_level_is_163` (after R (180, -4, 0);
+  level = 1.6.3 (180, 88, 0), web DeoVR and vr360).
+- m1 (lead 36): numbers pages 11.7 deg at GO+90.96 accepted: under 20, physically limited for yaw / pitch-only pages.
 
 ## Cost notes
 - Stage B4b (opus, ~30 replies): most turns went to waiting for the 13-min module run (foreground waits are moved to
