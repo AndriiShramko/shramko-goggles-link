@@ -182,6 +182,13 @@ def test_window_starts_the_watch_only_for_a_started_deovr_session():
     assert len(watched) == 1                            # refused: no watch
 
 
+@pytest.fixture(autouse=True)
+def _browser_already_used(monkeypatch):
+    """The first-browser hint depends on this machine's profile (a fresh CI runner has none); these tests are about the time watch."""
+    from gui import goggles
+    monkeypatch.setattr(goggles, '_browser_not_used_yet', lambda: False)
+
+
 def test_a_failing_watch_start_never_stops_the_session():
     def boom(v, before):
         raise RuntimeError('no thread')
