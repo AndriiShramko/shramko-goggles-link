@@ -149,6 +149,28 @@ def test_low_after_heat_is_not_the_same_reason():
     assert ups >= 2, [c[:2] for c in changes]
 
 
+def test_failure_window_is_60_s_not_30():
+    # review 36 m3: after the up at 84 s, 100 holds until 120 s, then drops (windows 120, 123 s): the down at 123 s
+    # (39 s after the up, inside 60 s, past the 30 s gap) is a failed up. A 30 s window would call it ordinary.
+    changes, _ = run(300, lambda t, f: (99.5 if t < 120 else 89.0) if f == 100 and t > 60 else
+                     89.0 if f == 100 else 50.0)
+    assert [c[:2] for c in changes][:3] == [(21, 50), (84, 100), (123, 50)], changes
+    assert 'next try in 5 min' in changes[2][3], changes[2][3]
+    # the other edge: a drop 66 s after the up (down at 150 s) held past the window: an ordinary down
+    changes, _ = run(300, lambda t, f: (99.5 if t < 147 else 89.0) if f == 100 and t > 60 else
+                     89.0 if f == 100 else 50.0)
+    assert [c[:2] for c in changes][:3] == [(21, 50), (84, 100), (150, 50)], changes
+    assert 'did not hold' not in changes[2][3], changes[2][3]
+
+
+def test_late_try_is_300_s_after_the_failed_down():
+    # review 36 m3: 50 fps is stable all the time after the failed down at 114 s; the next up comes at 414 s, not at
+    # 174 s (60 s stable) nor any time between
+    changes, _ = run(500, mac_rate)
+    ups = [c[0] for c in changes if c[3].startswith('step-up')]
+    assert ups == [84, 414] and 414 - 114 == autotune.STEP_RETRY_S == 300, changes
+
+
 def restart(at):
     """A capture-pipeline restart inside the same connection: `_stream_one` re-enters `session()` (reason
     'restart'), which calls `session_start` on the SAME plan, then the picture comes back."""
