@@ -125,6 +125,7 @@ class Player360:
         self._pose_rx = deque(maxlen=400)
         self._predictor = PosePredictor()      # fed the head's continuous angles (head_pose): used near the poles
         self._predictor_raw = PosePredictor()  # fed the goggles' own numbers (1.6.3): used away from the poles
+        self._raw_last = None         # the goggles' own numbers of the last pose (their flip at the pole restarts it)
         self._recenter = vm.Recenter()
         self._last_pose = None        # (yaw, pitch, roll) of the goggles, continuous through the poles (head_pose)
         self._residual = None         # head_pose's residual of that pose (None away from the poles)
@@ -336,7 +337,14 @@ class Player360:
         self._zero_shift = 0.0 if self._residual is None else vm.wrap180(raw_yaw - yaw)
         t_dev = int(pose.get('t_dev_us', mono * 1e6))
         self._predictor.push(t_dev, yaw, pitch, roll)
-        self._predictor_raw.push(t_dev, raw_yaw, float(pose['pitch']), float(pose['roll']))
+        raw = (raw_yaw, float(pose['pitch']), float(pose['roll']))
+        last = self._raw_last
+        if last is not None and abs(vm.wrap180(raw[0] - last[0])) > 90.0 and abs(vm.wrap180(raw[2] - last[2])) > 90.0:
+            # review 35 m3: the goggles' own flip at the pole (yaw and roll each turn ~150 deg in one sample) is no
+            # head turn; its rate must not ride into the view after the head comes back from the pole
+            self._predictor_raw.reset()
+        self._raw_last = raw
+        self._predictor_raw.push(t_dev, *raw)
         self._last_pose = (yaw, pitch, roll)
         self._last_pose_t = pose_t
         self._pose_rx.append(time.monotonic())

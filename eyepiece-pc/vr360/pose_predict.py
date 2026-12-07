@@ -2,8 +2,10 @@
 
 Rate per axis = least-squares slope over the last 5 poses (device time t_dev_us), low-passed, a dead band
 removes sensor noise at rest; horizon is clamped to 120 ms and the rate to 300 deg/s; yaw and roll are
-unwrapped for the rate, yaw is wrapped to +-180 in the result. The poses pushed are the head's continuous angles
-(`view_math.head_pose`), so no rate is ever taken across the goggles' own flip at the pole (u165-look).
+unwrapped for the rate, yaw is wrapped to +-180 in the result. u165-look: the 360 player keeps two. One is fed the
+head's continuous angles (`view_math.head_pose`, used near the poles): no rate across the goggles' own flip at the pole.
+The other is fed the goggles' own numbers (used away from the poles, 1.6.3's prediction); the player restarts it at
+each such flip (`Player360._take_pose`, review 35 m3), so no rate across the flip reaches the view either.
 """
 from .view_math import wrap180
 
