@@ -970,7 +970,8 @@ class Web360Session:
         adapter = adapter or self.adapter
         if self.step is None and isinstance(ident, dict):     # the test-only step wave goes raw
             age = (time.perf_counter() - pt) * 1000.0 if pt is not None else None
-            yaw, pitch, roll = self.predict.pose(yaw, pitch, roll, ident.get('t_dev_us'), age, fade)
+            ahead = self.predict.pose(yaw, pitch, roll, ident.get('t_dev_us'), age)
+            yaw, pitch, roll = predict.faded((yaw, pitch, roll), ahead, fade)
         if residual is not None and getattr(adapter, 'rotation', False):
             sy, sp, sr = self.pose_map.site(yaw, pitch, roll, residual)
         else:

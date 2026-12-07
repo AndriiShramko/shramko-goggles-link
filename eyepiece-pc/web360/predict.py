@@ -170,6 +170,16 @@ class HeadAhead(PosePredictor):
         return wrap180(yaw + ly), max(-90.0, min(90.0, pitch + lp)), roll
 
 
+def faded(raw, ahead, fade):
+    """Review 36 M1: the pose ahead (`Predict.pose`) taken back toward the raw pose by `fade` (0..1,
+    `view_math.predict_fade` of the head: 0 near straight down or up, where the continuous yaw turns by the pole blend
+    and not by the head): `ahead` itself at 1, the raw pose at 0, that share of the lead between (yaw the short way)."""
+    if fade >= 1.0:
+        return ahead
+    f = max(0.0, fade)
+    return (raw[0] + f * wrap180(ahead[0] - raw[0]), raw[1] + f * (ahead[1] - raw[1]), raw[2] + f * (ahead[2] - raw[2]))
+
+
 class Predict:
     """The session's side: mode (`auto` or fixed ms), P toggle, horizon lines, staleness. Not thread-bound: the
     pump calls `pose()`, the control thread `update()` and `toggle()` (plain attribute writes)."""
@@ -216,10 +226,8 @@ class Predict:
     def reset(self):
         self.ahead.reset()
 
-    def pose(self, yaw, pitch, roll, t_dev_us=None, age_ms=None, fade=1.0):
-        """The pose to send: ahead by the horizon, or raw (off, no goggles time, stale, first poses). fade (0..1,
-        `view_math.predict_fade` of the head): the share of the horizon used, 0 near straight down or up (review 36
-        M1)."""
+    def pose(self, yaw, pitch, roll, t_dev_us=None, age_ms=None):
+        """The pose to send: ahead by the horizon, or raw (off, no goggles time, stale, first poses)."""
         if t_dev_us is None:
             self.raw += 1
             return yaw, pitch, roll
@@ -235,7 +243,7 @@ class Predict:
             self._ramp_t0 = None
             return yaw, pitch, roll
         self.used += 1
-        ly, lp = self.ahead.lead(self.horizon * max(0.0, min(1.0, fade)))
+        ly, lp = self.ahead.lead(self.horizon)
         # review A r2 "Predictor restart": after a restart of the history (session start, a hole over MAX_GAP_US, the
         # goggles' time going back) the first pose ahead jumped by the whole lead (7 deg at 100 deg/s, 60 ms). The
         # lead now comes in linearly over RAMP_US of pose time from the first pose ahead; after it, as before.

@@ -41,12 +41,21 @@ def test_prediction_fade_is_smooth_and_on_the_forward_vector():
 
 
 def test_fade_leaves_the_prediction_alone_away_from_the_poles():
-    """Below the band the session's prediction is the one without the fade, to the bit (acceptance 2 unchanged)."""
+    """Below the band the session's prediction is the one without the fade, to the bit (acceptance 2 unchanged); in
+    the band the share of the lead, beyond it the raw pose."""
     from web360 import predict
-    a, b = predict.Predict('60', say=lambda *_: None), predict.Predict('60', say=lambda *_: None)
+    a = predict.Predict('60', say=lambda *_: None)
+    lead = 0.0
     for k in range(40):
-        t, y, p = 1000000 + 10000 * k, 3.0 * k, -50.0 + 0.2 * k
-        assert a.pose(y, p, 4.0, t, 5.0) == b.pose(y, p, 4.0, t, 5.0, predict.predict_fade(y, p, 4.0))
+        t, y, p = 1000000 + 10000 * k, 179.0 + 3.0 * k, -50.0 + 0.2 * k
+        ahead = a.pose(y, p, 4.0, t, 5.0)
+        assert predict.faded((y, p, 4.0), ahead, predict.predict_fade(y, p, 4.0)) == ahead
+        lead = max(lead, abs(predict.wrap180(ahead[0] - y)))
+    assert lead > 5.0                       # the prediction was on
+    raw, ahead = (179.0, -65.0, 4.0), (-178.0, -66.0, 4.0)     # 3 deg ahead across +-180
+    assert predict.faded(raw, ahead, 0.0) == raw
+    half = predict.faded(raw, ahead, 0.5)
+    assert predict.wrap180(half[0]) == pytest.approx(-179.5) and half[1] == pytest.approx(-65.5)
 
 
 # ---- m4: the picture model does not move with the product's sign tables ----
