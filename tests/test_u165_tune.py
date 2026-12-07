@@ -149,13 +149,27 @@ def test_low_after_heat_is_not_the_same_reason():
     assert ups >= 2, [c[:2] for c in changes]
 
 
-def test_warmup_unchanged_and_new_connection_gets_a_new_try():
-    # the first down still waits for the 15 s warm-up (21 s = first two judged windows); after the failed up a new
-    # connection (`session_start`) may try 100 once more, and that try is judged the same way
-    changes, plan = run(900, mac_rate, events={400: lambda p: p.session_start('desktop'),
-                                               402: lambda p: p.picture_confirmed()})
+def restart(at):
+    """A capture-pipeline restart inside the same connection: `_stream_one` re-enters `session()` (reason
+    'restart'), which calls `session_start` on the SAME plan, then the picture comes back."""
+    return {at: lambda p: p.session_start('desktop'), at + 2: lambda p: p.picture_confirmed()}
+
+
+def test_pipeline_restart_keeps_the_late_try_time_and_the_pinned_level():
+    # review 36 m2: a restart at 200 s (between the first failure and the late try) does not bring the try forward
+    # (stable again from 219 s, so 279 s without the count); a restart at 600 s (after the pin) brings no new up.
+    # The first down still waits for the 15 s warm-up (21 s = first two judged windows).
+    changes, plan = run(1200, mac_rate, events={**restart(200), **restart(600)})
     ts = [c[:2] for c in changes]
-    assert ts[:3] == [(21, 50), (84, 100), (114, 50)], ts
-    # warm-up 400-415 s, first judged window 420 s (stable from there), up at 480 s, down 30 s later, then steady
-    assert ts[3:] == [(480, 100), (510, 50), (810, 100), (840, 50)], ts
-    assert 'did not hold twice' in changes[-1][3]
+    assert ts == [(21, 50), (84, 100), (114, 50), (414, 100), (444, 50)], ts
+    assert 'staying at 50 fps for this connection' in changes[-1][3] and plan.fps == 50
+
+
+def test_reconnect_is_a_new_plan_and_starts_fresh():
+    # review 36 m2: a reconnect re-runs `_run`, which builds a new plan (`load_plan`) with a new StepPolicy: the
+    # count of the old connection is gone, its first failed up is a first failure again ("next try")
+    old, old_plan = run(900, mac_rate)
+    assert 'did not hold twice' in old[-1][3] and old_plan.fps == 50
+    new, plan = run(300, mac_rate)
+    assert [c[:2] for c in new] == [(21, 50), (84, 100), (114, 50)], new
+    assert 'next try in 5 min' in new[-1][3] and plan.policy is not old_plan.policy

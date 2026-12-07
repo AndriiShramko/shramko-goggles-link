@@ -526,7 +526,8 @@ class StepPolicy:
         if kind:
             self.kind = str(kind)
         self.picture = False
-        self.last_up, self.up_fails, self.retry_at = None, {}, {}      # u165-tune: a new connection, a new try
+        # u165-tune m2: the failed-up count stays: in-process `session()` re-entries are capture-pipeline restarts of
+        # the same connection (eyepiece_pc `_stream_one`, reason 'restart'); a reconnect builds a new plan and policy
         self.hold_for(STEP_WARMUP_S, now)
 
     def picture_confirmed(self, now=None):

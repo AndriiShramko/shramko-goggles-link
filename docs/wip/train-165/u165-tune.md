@@ -24,8 +24,10 @@ Files owned: `eyepiece-pc/autotune.py`, `tests/test_u165_tune.py`, this file.
     for the connection (`STEP_UP_TRIES` = 2, `up_fails`/`retry_at` per level); an up that held (no failing down within
     60 s) clears its count. Lines: first failure `100 fps did not hold; next try in 5 min`, second `100 fps did not
     hold twice, staying at 50 fps for this connection`. Tests: dip case, held-up reset.
-  - [ ] m2: the block survives a capture-pipeline restart (`session_start` no longer clears it); a reconnect = a
-    new plan. One test per case.
+  - [x] m2: the count survives a capture-pipeline restart (`session_start` no longer clears it; restarts re-enter
+    `session()` on the same plan); a reconnect = a new plan and policy. Tests `test_pipeline_restart_keeps_the_late_
+    try_time_and_the_pinned_level` (restarts at 200 s and 600 s), `test_reconnect_is_a_new_plan_and_starts_fresh`;
+    the old test that called a restart "a new connection" is gone.
   - [ ] m3: tests that pin the 60 s window and the 5 min retry.
 
 ### Rule chosen and why
