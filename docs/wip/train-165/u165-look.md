@@ -65,6 +65,12 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
 - [x] B4a live conventions (07.12, tool commits a1a2b20 01c80b9, results in this commit): DeoVR direct = Ry Rx Rz(-roll)
   = the head (residual 0.000 over 192, pair 0.00); YouTube = Ry Rx Rz(+roll): roll mirrored (lp4 as YouTube 142 deg
   steps). Fix: YouTube sends -roll. See "Stage B4a".
+- [x] B4b step 1 (07.12): YouTube sends -roll (`sites.PAGE_ROLL_SIGN`, applied in `Adapter.set`); harness drives the
+  real adapters on a fake wire and builds each page by its measured camera (DeoVR Rz(-r), YouTube Rz(+r)); fixture page
+  `ypr` = Rz(-roll), its YouTube calls ypr(-roll). Lane tests 70 of 70; NEG b535bff (sites.py) and 02d7928 (6 files):
+  NEG OK, 15 YouTube tests fail on each. ruff clean.
+- [ ] B4b step 2: 1.6.3 DeoVR replay (R zeros / predictor one at a time) + run2 / S1o single steps
+- [ ] B4b step 3: module run
 - [ ] live worn check
 
 ### Stage A result

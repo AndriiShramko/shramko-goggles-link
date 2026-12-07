@@ -162,19 +162,22 @@ def _p95(v):
 
 # ---- B3 (lead 35 after review HOLD): picture level ----
 
-@pytest.mark.parametrize('name', rp.FIXTURES)
-def test_whole_rotation_pages_show_the_head(name):
-    """YouTube and DeoVR direct rebuild the whole rotation (yaw * pitch * roll, `sites.Adapter.rotation`): they get the
-    recentred head exactly, the same rotation as the 360 player, on every pose (the numbers may flip at the pole, the
-    picture does not). Against the head after R as 1.6.3 defines it (`rp.head_after_r`): 0.00 deg on run2 and S1o (no
-    R). lp4 has R at pitch -6.05: its pitch zero is a tilt about the horizontal axis square to the heading, and past
-    straight down (lp4 goes 26 deg past) the head's continuous heading (the top of the head) and the forward vector's
-    heading point opposite ways: the picture is 2 x 6.05 = 12.1 deg from 1.6.3's tilt there (the player as well)."""
+@pytest.mark.parametrize('name,page', [(f, p) for f in rp.FIXTURES for p in rp.ROT_PAGES])
+def test_whole_rotation_pages_show_the_head(name, page):
+    """YouTube and DeoVR direct rebuild the whole rotation (yaw * pitch * roll, `sites.Adapter.rotation`), each by its
+    own camera as measured live (B4a: DeoVR Rz(-roll), YouTube Rz(+roll) of what it gets, `rp.PAGE_CAMERA_ROLL`): both
+    show the recentred head exactly, the same rotation as the 360 player, on every pose (the numbers may flip at the
+    pole, the picture does not; on YouTube 1.6.3 and b535bff showed the head's roll mirrored). Against the head after R
+    as 1.6.3 defines it (`rp.head_after_r`): 0.00 deg on run2 and S1o (no R). lp4 has R at pitch -6.05: its pitch zero
+    is a tilt about the horizontal axis square to the heading, and past straight down (lp4 goes 26 deg past) the
+    head's continuous heading (the top of the head) and the forward vector's heading point opposite ways: the picture
+    is 2 x 6.05 = 12.1 deg from 1.6.3's tilt there (the player as well)."""
     fx = _fx(name)
-    web, vr = rp.views(fx, 'web360 rot raw'), rp.views(fx, 'vr360 raw')
+    path = 'web360 %s raw' % page
+    web, vr = rp.views(fx, path), rp.views(fx, 'vr360 raw')
     same = max(rp.rot_angle(rp.page_matrix(a), rp.page_matrix(b, web=False)) for a, b in zip(web, vr))
-    assert same < 0.01, '%s: the page and the 360 player differ by %.3f deg' % (name, same)
-    err = max(e[0] for e in rp.picture_errors(fx, 'web360 rot raw', out=web))
+    assert same < 0.01, '%s %s: the page and the 360 player differ by %.3f deg' % (name, page, same)
+    err = max(e[0] for e in rp.picture_errors(fx, path, out=web))
     limit = 2.0 * abs(fx.recentre[1]) + 0.1 if fx.recentre else 0.01
     assert err <= limit, '%s: picture %.2f deg from the head after R (limit %.2f)' % (name, err, limit)
 

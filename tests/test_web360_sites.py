@@ -238,7 +238,8 @@ def test_youtube_adapter_on_local_page(stand):
     a.set(370.0, -12.5, 3.0)
     proof.wait_frames(c, 3)
     rb = a.read()
-    assert (rb['yaw'], rb['pitch'], rb['roll'], rb['fov']) == (pytest.approx(10.0), -12.5, 3.0, 44.0)
+    # roll in YouTube's own sign: the mirror of the head's (sites.PAGE_ROLL_SIGN, measured live 07.12)
+    assert (rb['yaw'], rb['pitch'], rb['roll'], rb['fov']) == (pytest.approx(10.0), -12.5, -3.0, 44.0)
     _drift(c, a, g, a.hfov(), _drift_sec(), 0.1)
 
 

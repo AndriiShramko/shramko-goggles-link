@@ -73,11 +73,11 @@ if __name__ == '__main__':
                 print(line(fx, path))
     if 'synthetic' in args:
         for fx in synthetic():
-            for path in ('web360 raw', 'web360 rot raw', 'vr360 raw', 'vr360 predict'):
+            for path in ('web360 raw', 'web360 deovr raw', 'web360 youtube raw', 'vr360 raw', 'vr360 predict'):
                 print(line(fx, path, pole=0.0))
     if 'worn' in args:
         for fx in worn():
-            for path in ('web360 raw', 'web360 predict', 'web360 rot predict', 'vr360 predict'):
+            for path in ('web360 raw', 'web360 predict', 'web360 deovr predict', 'web360 youtube predict', 'vr360 predict'):
                 found = rp.jumps(fx, path)
                 print('%-9s %-19s jumps %d %s' % (fx.name, path, len(found),
                                                   adv._report(fx, found) if found else ''))

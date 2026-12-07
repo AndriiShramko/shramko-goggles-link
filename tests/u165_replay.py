@@ -15,6 +15,7 @@ move with the product code. Stage A checked it on these fixtures (lane file Stat
 """
 import math
 import os
+import re
 import threading
 import time
 
@@ -27,9 +28,18 @@ WEB_PREDICT = ('auto', '0')          # the session's default (on) and off
 VR_PREDICT = (50.0, 0.0)             # the player's default (PREDICT360_DEFAULT_MS) and off
 PATHS = ('web360 predict', 'web360 raw', 'vr360 predict', 'vr360 raw')
 # u165-look B3: 'web360 X' = a page that takes yaw / pitch (/ clamped roll) as numbers (DeoVR gyroscope, the simulator):
-# its numbers are measured. 'web360 rot X' = a page that rebuilds the whole rotation from them (YouTube, DeoVR direct,
-# `sites.Adapter.rotation`): the rotation it rebuilds (the picture) is measured. 1.6.3 had one web path for both.
-ROT_PATHS = ('web360 rot predict', 'web360 rot raw')
+# its numbers are measured. 'web360 deovr X' / 'web360 youtube X' = a page that rebuilds the whole rotation from them
+# (DeoVR direct, YouTube, `sites.Adapter.rotation`): the rotation it rebuilds (the picture) is measured, each page by
+# its own camera as measured live (B4a, `PAGE_CAMERA_ROLL`). 1.6.3 had one web path for all.
+ROT_PATHS = ('web360 deovr predict', 'web360 deovr raw', 'web360 youtube predict', 'web360 youtube raw')
+ROT_PAGES = {'deovr': 'DeoVRDirect', 'youtube': 'YouTube'}
+# u165-look B4a, measured live 07.12 (docs/wip/train-165/u165b4_live.py): the camera each page builds from the numbers
+# its adapter puts on the wire (`__ggl.s(y, p, r)`), in the page's frame: DeoVR direct Ry(alpha) Rx(beta - 90)
+# Rz(-gamma) of its JS's alpha = y, beta = 90 + p, gamma = r, i.e. Ry(y) Rx(p) Rz(-r) (residual 0.000 over 192
+# poses); YouTube setSphericalProperties Ry(y) Rx(p) Rz(+r). The roll sign of each, and the JS that passes the wire
+# numbers on as modelled (checked on every replay, so a sign moved into the JS cannot hide from the model).
+PAGE_CAMERA_ROLL = {'DeoVRDirect': -1.0, 'YouTube': +1.0}
+PAGE_JS = {'DeoVRDirect': '90+p,r,0]', 'YouTube': 'pitch:p,roll:r,'}
 ALL_PATHS = PATHS + ROT_PATHS
 R_GAP_US = 2000000   # the R pose goes this much goggles time before the fixture: a fresh prediction history
 
@@ -99,13 +109,48 @@ class _Page:
         self.got.append((yaw, pitch, roll))
 
 
-def web360_views(fx, predict_ms, lines=None, rotation=False):
-    """The page's (yaw, pitch, roll) for every fixture pose, through the session's own `_send`."""
+class _Wire:
+    """A CDP stand-in for a real adapter: keeps the numbers its `set` puts on the wire (`__ggl.s(y, p, r)`)."""
+    NUM = re.compile(r'__ggl\.s\((-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)')
+
+    def __init__(self):
+        self.got = []
+
+    def send_nowait(self, method, params):
+        m = self.NUM.search(params.get('expression', ''))
+        if m:
+            self.got.append(tuple(float(v) for v in m.groups()))
+
+
+class _RealPage:
+    """The product's own adapter class (`sites.DeoVRDirect` / `sites.YouTube`) on a `_Wire`. `got` = the numbers in the
+    head's roll sign: the picture its page builds from the wire numbers (`PAGE_CAMERA_ROLL`) is the picture DeoVR
+    builds from these, and DeoVR's picture of site angles is `page_matrix` (= the head, B4a)."""
+
+    def __init__(self, cls_name):
+        from web360 import sites
+        self.wire = _Wire()
+        self.adapter = getattr(sites, cls_name)(self.wire)
+        assert PAGE_JS[cls_name] in self.adapter.JS, '%s: the page JS no longer passes y, p, r as modelled' % cls_name
+        self.k = PAGE_CAMERA_ROLL[cls_name]
+        self.rotation = getattr(self.adapter, 'rotation', False)
+
+    def set(self, yaw, pitch, roll=0.0, extra=''):
+        self.adapter.set(yaw, pitch, roll, extra=extra)
+
+    @property
+    def got(self):
+        return [(y, p, -self.k * r) for y, p, r in self.wire.got]
+
+
+def web360_views(fx, predict_ms, lines=None, page=None):
+    """The page's (yaw, pitch, roll) for every fixture pose, through the session's own `_send`. `page` None = a yaw /
+    pitch page (its numbers); 'deovr' / 'youtube' = that whole-rotation page through the product's adapter."""
     from web360 import session
     say = lines.append if lines is not None else (lambda *_: None)
     s = session.Web360Session('https://deovr.com/00ypyv', {'pose_event': threading.Event(), 'pose': None},
                               say=say, status_every=1e9, predict_ms=predict_ms)
-    page = _Page(rotation)
+    page = _RealPage(ROT_PAGES[page]) if page else _Page(False)
     t0 = fx.rows[0][0]
     if fx.recentre:
         y, p, r = fx.recentre
@@ -114,7 +159,7 @@ def web360_views(fx, predict_ms, lines=None, rotation=False):
         s._key('recentre')
     else:
         s.pose_map.recentre(fx.rows[0][2])
-    page.got.clear()
+    getattr(page, 'wire', page).got.clear()
     for t, age, y, p, r in fx.rows:
         assert s._send((y, p, r, {'t_dev_us': t}), adapter=page, pt=time.perf_counter() - age / 1000.0)
     assert len(page.got) == len(fx.rows)
@@ -151,10 +196,9 @@ def views(fx, path):
         return web360_views(fx, WEB_PREDICT[0])
     if path == 'web360 raw':
         return web360_views(fx, WEB_PREDICT[1])
-    if path == 'web360 rot predict':
-        return web360_views(fx, WEB_PREDICT[0], rotation=True)
-    if path == 'web360 rot raw':
-        return web360_views(fx, WEB_PREDICT[1], rotation=True)
+    if path in ROT_PATHS:
+        _, page, kind = path.split()
+        return web360_views(fx, WEB_PREDICT[kind == 'raw'], page=page)
     if path == 'vr360 predict':
         return vr360_views(fx, VR_PREDICT[0])
     if path == 'vr360 raw':
@@ -184,8 +228,10 @@ def step_fn(path):
 
 
 def ref_path(path):
-    """The 1.6.3 reference path of `path` (1.6.3 had one web path: the numbers are compared)."""
-    return path.replace(' rot', '')
+    """The 1.6.3 reference path of `path` (1.6.3 had one web path: the numbers are compared). A whole-rotation page's
+    numbers are in the head's roll sign (`_RealPage.got`): 1.6.3's numbers as the head, the picture 1.6.3 meant (on
+    YouTube 1.6.3 showed its mirror; that difference is the fix, not a change for people)."""
+    return 'web360 ' + path.split()[-1] if path in ROT_PATHS else path
 
 
 def page_matrix(view, web=True):

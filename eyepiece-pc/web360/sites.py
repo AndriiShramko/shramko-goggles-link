@@ -12,7 +12,7 @@
 - ShramkoGSFPV (the author's FPV simulator, train 1.6.3): no player of ours; every pose goes to the page as the
   event of the fixed contract (`Sim`, `sim_event_js`), only on the whitelisted simulator page (`SIM_PAGES`).
 
-All angle conventions live in this file (`SITE_SIGN`, `HEAD_TO_SITE`, `SITE_TO_CONTRACT`, `PoseMap`).
+All angle conventions live in this file (`SITE_SIGN`, `HEAD_TO_SITE`, `SITE_TO_CONTRACT`, `PAGE_ROLL_SIGN`, `PoseMap`).
 """
 import json
 import math
@@ -36,6 +36,13 @@ HEAD_TO_SITE = (-1.0, +1.0, +1.0)
 # by the site convention, not by the reader: a stage-3 change of HEAD_TO_SITE reaches the simulator as it reaches the
 # 360 sites.
 SITE_TO_CONTRACT = (-1.0, +1.0, +1.0)
+# Roll as each whole-rotation page's camera takes it, measured live 2026-12-07 (u165-look B4a,
+# docs/wip/train-165/u165b4_live.py): DeoVR's desktop camera function builds Ry(alpha) Rx(beta - 90) Rz(-gamma) from
+# alpha = yaw, beta = 90 + pitch, gamma = roll (`DeoVRDirect.JS`): the head itself (residual 0.000 over 192 poses).
+# YouTube's setSphericalProperties builds Ry(yaw) Rx(pitch) Rz(+roll): the mirror (roll +30 turns the picture
+# clockwise; 1.6.3 tilted the horizon the wrong way and spun the view near straight down). `Adapter.set` multiplies
+# the roll it sends by this sign; a page not listed takes our roll as it is.
+PAGE_ROLL_SIGN = {'youtube': -1.0}
 # The simulator page that gets the contract event: the 'fly' page of gui/sim.py's whitelist (PAGES['fly']), without
 # its query (the app's UTM) or fragment; tests/test_web360_simpose.py ties the two. No other page or host gets it.
 SIM_SITE = 'gsfpv'
@@ -181,7 +188,9 @@ class Adapter:
         self.cdp.evaluate(self.JS)
 
     def set(self, yaw, pitch, roll=0.0, extra=''):
-        """Send one pose in site angles (fire and forget, about 1 ms). `extra`: JS run right after it."""
+        """Send one pose in site angles (fire and forget, about 1 ms). `extra`: JS run right after it. The roll goes
+        in the page's own sign (`PAGE_ROLL_SIGN`)."""
+        roll *= PAGE_ROLL_SIGN.get(self.name, 1.0)
         expr = 'window.__ggl&&__ggl.s(%.4f,%.4f,%.4f)' % (yaw, pitch, roll)
         self.cdp.send_nowait('Runtime.evaluate', {'expression': expr + (';' + extra if extra else '')})
 
@@ -205,6 +214,7 @@ class Adapter:
 class YouTube(Adapter):
     name = 'youtube'
     rotation = True     # u165-look: rebuilds the whole rotation (Ry yaw * Rx pitch * Rz roll): gets the exact head
+    # (its roll is the mirror of the head's: `set` sends -roll, PAGE_ROLL_SIGN)
 
     def __init__(self, cdp, fov=YOUTUBE_FOV):
         super().__init__(cdp)
