@@ -103,6 +103,14 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   without `test_web360_selftest.py`, venv313, 784 s, log `U:/Temp/goggles-video/train-165/b6/b6-module.log`): 431
   passed, 14 skipped, 0 failed. Then a docstring-only edit of `vr360/player.py` (its keys line: R turn only, never
   needed). Open: the lead's review, live worn check (no R in the script; a held straight-ahead phase for the offset).
+- [x] B7 step 1 (07.12, opus, brief `C:/dev/ggl-wt/review-36/brief-u165-b7-front.md`, review 3
+  `C:/dev/ggl-wt/review-36/review3-b6-yt60.md`): M1 `_engage` computes `again` (same page after a mid-roll ad) first
+  and then takes no front; m1 `session.FRONT_POSE_AGE_S` 0.5: a pose older than that (`_pose_meta` pt) leaves the
+  front due, at engage and in `_send`; m6 `FRONT_PITCH_MAX` only in `vr360.view_math`, `web360.sites` imports it via
+  `predict`. New `tests/test_u165_look_b7.py` 5 (+ B6 17: 22 passed); NEG `--ref c17ec41` (session, sites, predict):
+  NEG OK, 4 of 5 fail (mid-roll, stale, fresh's constant, m6; pre-roll passes on both, as it should). ruff clean.
+- [ ] B7 step 2: m2 desk vs worn measure, decision on item 4
+- [ ] B7 step 3: texts (help line, docstrings), merge into u165-texts, doc tests, module run, L36-4 replay, push
 - [ ] live worn check
 
 ### Stage A result
