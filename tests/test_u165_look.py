@@ -20,7 +20,7 @@ import pytest
 
 import u165_replay as rp
 
-CASES = [(f, p) for f in rp.FIXTURES for p in rp.PATHS]
+CASES = [(f, p) for f in rp.FIXTURES for p in rp.ALL_PATHS]
 IDS = ['%s-%s' % (f, p.replace(' ', '-')) for f, p in CASES]
 SAME_DEG = 0.5      # acceptance 2: away from the poles the view may move this much from 1.6.3's
 TRUTH_AHEAD_US = 50000   # acceptance 2, predicted paths: the real head this much later is what the guess aims at
@@ -117,7 +117,7 @@ def _ref():
 @pytest.mark.parametrize('name,path', CASES, ids=IDS)
 def test_away_from_the_poles_the_view_is_163s(name, path):
     fx = _fx(name)
-    ref = _ref()[(name, path)]
+    ref = _ref()[(name, rp.ref_path(path))]     # 1.6.3 sent the same numbers to every page
     assert sorted(ref) == rp.ref163_rows(fx)
     out = rp.views(fx, path)
     worst = (0.0, None)
@@ -137,7 +137,7 @@ def test_away_from_the_poles_the_view_is_163s(name, path):
     # A predicted view is a guess of where the head will be (lead 35, 07.12): where it moved over 0.5 deg from 1.6.3's,
     # it passes only if it is not farther from the real head 50 ms later than 1.6.3's guess (mean and p95, + 0.05 deg).
     # The real head = this output's raw path (no prediction) at the first pose >= t + 50 ms.
-    f = rp.step_fn(path)
+    f = rp.page_step if path.startswith('web360') else rp.player_step
     truth = rp.views(fx, path.replace('predict', 'raw'))
     ts = [r[0] for r in fx.rows]
     e_old, e_new = [], []
@@ -158,6 +158,45 @@ def test_away_from_the_poles_the_view_is_163s(name, path):
 def _p95(v):
     s = sorted(v)
     return s[min(len(s) - 1, int(round(0.95 * (len(s) - 1))))]
+
+
+# ---- B3 (lead 35 after review HOLD): picture level ----
+
+@pytest.mark.parametrize('name', rp.FIXTURES)
+def test_whole_rotation_pages_show_the_head(name):
+    """YouTube and DeoVR direct rebuild the whole rotation (yaw * pitch * roll, `sites.Adapter.rotation`): they get the
+    recentred head exactly, the same rotation as the 360 player, on every pose (the numbers may flip at the pole, the
+    picture does not). Against the head after R as 1.6.3 defines it (`rp.head_after_r`): 0.00 deg on run2 and S1o (no
+    R). lp4 has R at pitch -6.05: its pitch zero is a tilt about the horizontal axis square to the heading, and past
+    straight down (lp4 goes 26 deg past) the head's continuous heading (the top of the head) and the forward vector's
+    heading point opposite ways: the picture is 2 x 6.05 = 12.1 deg from 1.6.3's tilt there (the player as well)."""
+    fx = _fx(name)
+    web, vr = rp.views(fx, 'web360 rot raw'), rp.views(fx, 'vr360 raw')
+    same = max(rp.rot_angle(rp.page_matrix(a), rp.page_matrix(b, web=False)) for a, b in zip(web, vr))
+    assert same < 0.01, '%s: the page and the 360 player differ by %.3f deg' % (name, same)
+    err = max(e[0] for e in rp.picture_errors(fx, 'web360 rot raw', out=web))
+    limit = 2.0 * abs(fx.recentre[1]) + 0.1 if fx.recentre else 0.01
+    assert err <= limit, '%s: picture %.2f deg from the head after R (limit %.2f)' % (name, err, limit)
+
+
+# Review 35 M1, measured on B3 (07.12): where a yaw / pitch page (DeoVR gyroscope fallback, the simulator) looks, against
+# where the head looks (after R), over |raw pitch| > 60: max 64.5 / 53.7 / 42.9, p95 46.6 / 43.9 / 42.4 deg (lp4 / run2
+# / S1o; e5287dd: 64.5 / 53.6 / 42.9). Unavoidable for a page that takes angles only and must not jump: past straight
+# down its yaw turns from the top of the head's heading back to the goggles' own (the topology of the angles). Where
+# |raw pitch| <= 60 and the head is not bent past the pole: 0 (1.6.3's numbers). Bounds = these numbers + 1 deg.
+M1_FORWARD_MAX = {'lp4': 65.5, 'run2': 54.7, 's1o': 43.9}
+M1_FORWARD_P95 = {'lp4': 47.6, 'run2': 44.9, 's1o': 43.4}
+
+
+@pytest.mark.parametrize('name', rp.FIXTURES)
+def test_yaw_pitch_page_looks_where_the_head_looks_as_measured(name):
+    fx = _fx(name)
+    err = rp.picture_errors(fx, 'web360 raw')
+    far = sorted(e[1] for e, row in zip(err, fx.rows) if abs(row[3]) > 60.0)
+    near = [e[1] for e, row in zip(err, fx.rows) if abs(row[3]) <= 30.0]
+    assert max(near) < 0.01, name
+    assert far[-1] <= M1_FORWARD_MAX[name] and _p95(far) <= M1_FORWARD_P95[name], (
+        '%s: forward max %.1f p95 %.1f' % (name, far[-1], _p95(far)))
 
 
 class _Page:
