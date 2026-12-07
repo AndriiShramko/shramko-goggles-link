@@ -123,7 +123,8 @@ class Player360:
         self._render_ms = deque(maxlen=300)
         self.budget_ms = deque(maxlen=3000)   # pose arrival -> frame written to the encoder, new poses only
         self._pose_rx = deque(maxlen=400)
-        self._predictor = PosePredictor()
+        self._predictor = PosePredictor()      # fed the head's continuous angles (head_pose): used near the poles
+        self._predictor_raw = PosePredictor()  # fed the goggles' own numbers (1.6.3): used away from the poles
         self._recenter = vm.Recenter()
         self._last_pose = None        # (yaw, pitch, roll) of the goggles, continuous through the poles (head_pose)
         self._residual = None         # head_pose's residual of that pose (None away from the poles)
@@ -320,8 +321,11 @@ class Player360:
         p = self._last_pose
         age_ms = (mono - self._last_pose_t) * 1000.0
         if self.predict_ms > 0 and age_ms <= STALE_POSE_MS:
-            # a stale pose is not extrapolated: the view stays where the head was last seen
-            p = self._predictor.predict(self.predict_ms + age_ms) or p
+            # a stale pose is not extrapolated: the view stays where the head was last seen.
+            # u165-look: away from the poles the rate is the goggles' own (1.6.3): the continuous yaw's pole blend is
+            # not a head turn, and a rate memory of it after the head came back put the view off the head
+            pred = self._predictor if self._residual is not None else self._predictor_raw
+            p = pred.predict(self.predict_ms + age_ms) or p
         return self._recenter.apply(*p, residual=self._residual, zero_shift=self._zero_shift)
 
     def _take_pose(self, pose, pose_t, mono):
@@ -330,7 +334,9 @@ class Player360:
         raw_yaw = float(pose['yaw'])
         (yaw, pitch, roll), self._residual = vm.head_pose(raw_yaw, float(pose['pitch']), float(pose['roll']))
         self._zero_shift = 0.0 if self._residual is None else vm.wrap180(raw_yaw - yaw)
-        self._predictor.push(int(pose.get('t_dev_us', mono * 1e6)), yaw, pitch, roll)
+        t_dev = int(pose.get('t_dev_us', mono * 1e6))
+        self._predictor.push(t_dev, yaw, pitch, roll)
+        self._predictor_raw.push(t_dev, raw_yaw, float(pose['pitch']), float(pose['roll']))
         self._last_pose = (yaw, pitch, roll)
         self._last_pose_t = pose_t
         self._pose_rx.append(time.monotonic())

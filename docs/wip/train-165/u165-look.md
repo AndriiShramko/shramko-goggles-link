@@ -54,7 +54,7 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
 
 ## Status
 - [x] A fixtures, convention check, harness, failing acceptance tests (NEG) (07.12, details below)
-- [ ] B implementation, tests green (worker 1: design in, 23/28 green, acceptance 2 predict paths red; see Stage B)
+- [ ] B implementation, tests green (worker 1: design in; worker 2: vr360 predictor fixed, steps 2-4 below)
 - [ ] C review + adversary
 - [ ] live worn check
 
@@ -140,6 +140,24 @@ Left for the next worker:
 3. Then: tests/test_vr360_*.py, tests/test_web360_*.py (not the slow browser selftests), ruff (clean now on the 6
    files), NEG `neg_control.py --ref 02d7928 --files <the 6 files> -- pytest tests/test_u165_look.py -k lp4`.
 Not verified: touched-module tests, NEG (not run yet).
+
+### Stage B (worker 2, 07.12): finishing by the lead 35 decision
+- [x] 1. vr360 predictor fix. `player.py`: two `PosePredictor`s, `_predictor` fed the continuous angles (head_pose),
+  `_predictor_raw` fed the goggles' own numbers; `_view_pose` predicts with the raw one while the last pose is in
+  the pass-through zone (residual None, |pitch| <= 60: there continuous == raw, so the view is 1.6.3's prediction)
+  and with the continuous one only near the poles. The pole blend's rate memory no longer leaks past the exit.
+  `u165b_truth.py` (now also all-pose error and the step at predictor switches), error to the head 50 ms later over
+  all 1.6.3 reference poses, 1.6.3 vs new: lp4 vr360 mean 0.48/0.48 p95 0.98/0.99; run2 1.10/1.10, 2.95/2.95; S1o
+  1.34/1.34, 1.80/1.80. Poses over 0.5 deg from 1.6.3 on vr360 predict: 0 on all three (were 5/5/2). Web predict
+  unchanged (lp4 1 pose, run2 1 pose; error equal to 1.6.3's: 1.90 / 2.59). Acceptance 1: 0 jumps (26 of 28 green,
+  the 2 red are web predict acceptance 2 under the old 0.5 rule -> step 2). Cost of the instant switch: view step at
+  a switch (|pitch| crossing 60) max 3.10 deg lp4 (head 0.63 there; slow-head max elsewhere 1.55), run2 2.14 (1.87),
+  S1o 2.16 (2.31): the dropped blend-drift error, well under 20. Not covered by a fixture: past the pole in the
+  60..64 band the continuous predictor's yaw rate can carry the 180 deg turn (up to the 300 deg/s clamp, 15 deg at
+  50 ms) and snap back at the exit (stage C to judge).
+- [ ] 2. acceptance 2 for predicted paths by the lead's rule
+- [ ] 3. touched-module tests + ruff
+- [ ] 4. NEG against 02d7928
 
 ## Cost notes
 - Stage B worker 1 (opus, ~31 replies): most turns went to the past-the-pole singularity (found only by running the
