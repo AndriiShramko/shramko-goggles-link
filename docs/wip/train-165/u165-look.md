@@ -54,7 +54,8 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
 
 ## Status
 - [x] A fixtures, convention check, harness, failing acceptance tests (NEG) (07.12, details below)
-- [ ] B implementation, tests green (worker 1: design in; worker 2: vr360 predictor fixed, steps 2-4 below)
+- [x] B implementation, tests green (worker 1: design; worker 2: vr360 predictor fix, lead's acceptance-2 rule,
+  module tests, NEG; 07.12, see Stage B worker 2)
 - [ ] C review + adversary
 - [ ] live worn check
 
@@ -164,9 +165,16 @@ Not verified: touched-module tests, NEG (not run yet).
 - [x] 3. touched-module tests: `tests/test_vr360_*.py` + `tests/test_web360_*.py` without `test_web360_selftest.py`
   (venv 3.11): 431 passed, 14 skipped, 0 failed, 721 s (the browser-session files take ~35 s per test: a run
   under `timeout 580` is cut, budget 13 min). ruff clean on the 6 product files, the tests, the helper, the 2 tools.
-- [ ] 4. NEG against 02d7928
+- [x] 4. NEG: `neg_control.py --ref 02d7928 --files <the 6 product files> -- pytest tests/test_u165_look.py`:
+  NEG OK, 5 failed 23 passed on the old files (acceptance 1: lp4 web360 predict / raw, lp4 vr360 predict, s1o web360
+  predict / raw: the same 5 as stage A on main); files restored, tree clean. With the new files: 28 of 28.
+Stage B done: next is C (review + adversary). Open for C: the predictor switch step (3.1 deg max on the fixtures)
+and the uncovered past-the-pole 60..64 band (above).
 
 ## Cost notes
+- Stage B worker 2 (opus, ~22 replies): most turns went to waiting for the vr360 + web360 module run (12 min; my
+  first try under `timeout 580` with a rerun fallback was cut twice and wasted ~20 min); a line in ENV.md "module
+  tests take 12 min, run them in background with -v to a log" would have saved ~6 replies. The fix itself took 2.
 - Stage B worker 1 (opus, ~31 replies): most turns went to the past-the-pole singularity (found only by running the
   tests) and to the acceptance-2 predict-path deviations; a lane plan saying "past straight down exists in all three
   fixtures (goggles' roll ~180 at pitch -60..-90)" and a ready scan / truth-check script would have saved ~8 replies.
