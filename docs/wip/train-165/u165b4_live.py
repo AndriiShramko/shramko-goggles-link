@@ -591,7 +591,27 @@ def run_youtube(res, headless=True):
         say('youtube: browser closed, processes left %s' % out.get('left_processes'))
 
 
+def goggles_roll_sign():
+    """Which page roll sign is the head: consecutive-sample rotation steps of the owner's worn fixtures built as the
+    DeoVR page (Ry(-y)Rx(p)Rz(-r), 1.6.3 signs) and as the YouTube page (Ry(-y)Rx(p)Rz(+r)). A head at 100 Hz never
+    turns 20 deg in one sample: the right convention has no such steps (the goggles' yaw / roll swing near the pole)."""
+    import csv
+    for name in ('u165_lp4', 'u165_run2', 'u165_s1o'):
+        path = os.path.join(_REPO, 'tests', 'data', name + '.csv')
+        rows = [r for r in csv.reader(line for line in open(path, encoding='utf-8') if not line.startswith('#'))][1:]
+        poses = [tuple(float(v) for v in r[2:5]) for r in rows]
+        for label, s in (('DeoVR page Rz(-r)', -1), ('YouTube page Rz(+r)', 1)):
+            qs = [q_seq('yxz', (-y, p, s * r)) for y, p, r in poses]
+            st_ = sorted(qang(a, b) for a, b in zip(qs, qs[1:]))
+            big = sum(1 for v in st_ if v > 20.0)
+            say('%s %-20s samples %d: steps > 20 deg %d, max %.2f, p99.9 %.2f'
+                % (name, label, len(qs), big, st_[-1], st_[int(0.999 * (len(st_) - 1))]))
+
+
 def main(argv):
+    if argv[:1] == ['conv']:
+        goggles_roll_sign()
+        return 0
     if argv[:1] == ['fit']:
         d = json.load(open(argv[1], encoding='utf-8'))
         report_fit(d.get('deovr', d))

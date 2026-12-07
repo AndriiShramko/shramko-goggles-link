@@ -62,6 +62,9 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   70.8 (1.6.3: 0). Fix direction (prototype green 37/37): blend start 60 -> 30 as c goes -0.5 -> -1.
 - [x] B3 (07.12, lead 35 after HOLD): steps 1, 2, adversary 9/9, M1 test, m1-m4; see "Stage B3" below. Module run:
   see there.
+- [x] B4a live conventions (07.12, tool commits a1a2b20 01c80b9, results in this commit): DeoVR direct = Ry Rx Rz(-roll)
+  = the head (residual 0.000 over 192, pair 0.00); YouTube = Ry Rx Rz(+roll): roll mirrored (lp4 as YouTube 142 deg
+  steps). Fix: YouTube sends -roll. See "Stage B4a".
 - [ ] live worn check
 
 ### Stage A result
@@ -228,7 +231,59 @@ Commits fe16eaf (steps 1+2), 21db1dd (tests), fff210c (m3). Tool `docs/wip/train
   adapter ran in lp4 (not found in r5-c4/lp4), the roll sign on youtube.com / deovr.com. The live check must tilt the
   head at level (horizon direction) and look far down and turn on YouTube, DeoVR and the simulator.
 
+### Stage B4a (live conventions, 07.12)
+Tool `docs/wip/train-165/u165b4_live.py [deovr] [youtube] | fit FILE | conv` (headless Chrome, temporary profile,
+the product adapters; 0 browser processes left). Evidence: `U:/Temp/goggles-video/train-165/b4/`
+`u165b4_live-deovr-20261207-093957.json`, `u165b4_live-youtube-20261207-093957.json`, `u165b4_live.log`.
+- DeoVR (deovr.com/00ypyv, direct hook armed by `sites.open_adapter`, self-check passed). Hook names `Mf` (camera),
+  `Ot` (copy), `wf` (eased), `Cf` (target), `J` (camera object: NOT three.js, quaternion and matrixWorld are plain
+  arrays). `Mf(isGyro, t)` with t = [alpha, beta, gamma, orient], degrees to radians; the desktop branch (isGyro false,
+  our call) sets Euler x = beta - 90, y = alpha, z = -gamma and builds the target quaternion `Cf` with order `YXZ`;
+  the phone branches (iOS / Android) use other forms. So camera = Ry(alpha) Rx(beta - 90) Rz(-gamma); our numbers
+  alpha = yaw, beta = 90 + pitch, gamma = roll give Ry(yaw) Rx(pitch) Rz(-roll).
+- Grid 4 yaw x 8 pitch (-89..80) x 6 roll (0..180) = 192 of 192 read back (camera quaternion after the copy, and
+  matrixWorld). Max residual deg (raw / constant left offset / right offset), same on the quaternion and on matrixWorld:
+  A+ Ry Rx Rz(+r) (the fixture page) 180 / 180 / 180; **A- Ry Rx Rz(-r) 0.000 / 0.000 / 0.000**; B+ Ry Rx Ry(+r)
+  180; B- 180; C three.js DeviceOrientationControls (Ry Rx(90+p) Rz(-r) Rx(-90)) 180; generic search over 576 axis
+  orders / signs / offsets: only A- and its exact equivalents reach 0.
+- Pair test (head yaw 30, both Euler forms as `PoseMap` page numbers): pitch -95 / -100 / -110 / -120 with roll
+  0 / 10 / 30: 0.00 deg in all 12; the goggles' own flip pair at -89.9 (0.2 deg apart as a head): 0.20 in all 3.
+- Pictures (prediction from the measured camera): roll +10 at pitch 0: predicted 10 ccw, measured rotation +10.0
+  (NCC 0.97, 0.48 unrotated); pitch +5: predicted 5 down, measured 4.96 down; yaw +5: predicted 5 right, measured 4.99;
+  roll +10 at pitch -60: measured +10.0 (0.96); the pair (head 30, -100, 10) in both forms: the same picture
+  (rotation 0.0, NCC 1.00, shift 0.0).
+- YouTube (tR8ZtyhSDYw, `setSphericalProperties`, held at 480p, paused, `getSphericalProperties` reads back exactly
+  what was set, no clamp at roll +-30, pitch +-60 / +-89 / +-90, fov 100). Roll is a rotation about the view centre with
+  the OPPOSITE sign: roll +30 turns the picture 30 clockwise, -30 counter-clockwise (pitch 0: NCC 0.998; pitch +60:
+  0.996). Camera = Ry(yaw) Rx(pitch) Rz(+roll) = the fixture page's form. Pair: at pitch +90 (30, 90, 10) and
+  (210, 90, -170) give the same picture (rotation 0.0, NCC 1.00); at +89 they are ~2 deg apart (shift -1.4 / 1.9 deg),
+  as that formula says. Looking down could not be measured: this video is black below about -47 (luma 0..0 at pitch
+  -60 / -89 / -90, also after a replay); straight up used instead. Player script: base.js (3.35 MB) has roll next to
+  pitch only in a spherical-metadata parser; the camera build was not found by name (one search, stopped there).
+- Which sign is the head (`conv`, the owner's fixtures built as each page): DeoVR form Ry(-y) Rx(p) Rz(-r): lp4 0
+  steps > 20 deg in one sample, max 0.76; YouTube form Rz(+r): lp4 5 steps, max 142.19 (run2 5 / max 27.09 vs 1 / 25.44;
+  S1o 9 / 176.75 vs 1 / 65.45; the single DeoVR-form steps in run2 / S1o not looked at, maybe log gaps). The head is
+  DeoVR's form; YouTube mirrors roll.
+- Meaning for 1.6.3: DeoVR direct gets the head exactly (PoseMap's -yaw, pitch, +roll into Ry Rx Rz(-r)): continuous
+  through the flip by construction, B3's finding holds there, so the owner's DeoVR jumps in R5 do NOT come from the page
+  convention (next suspects: 1.6.3's predictor extrapolating raw Euler numbers across the flip, or the hook lost to the
+  yaw/pitch gyroscope path during the run; neither checked here: lp4 logs no page numbers). YouTube in 1.6.3: the horizon
+  tilts the wrong way at level, and near straight down the view spins with the goggles' yaw / roll swing (lp4 max 142).
+- Meaning for the B3 code: `Adapter.rotation = True` + `exact_view` is right for DeoVR as it is. For YouTube it sends
+  the same head numbers with roll +1: still mirrored, so the B3 build still spins near the pole wherever the residual
+  roll is large, and the picture tests (which model a rotation page as `view_math.rotation_matrix`, the head) do not see
+  it. `tests/web360_fixture/sharedCanvas-fixture.js` models YouTube's Rz(+roll), not DeoVR's.
+- Recommended fix: (1) YouTube sends `roll: -r` (adapter JS, one place; or a per-adapter roll sign used by
+  `PoseMap.site`): then YouTube = DeoVR = the head, both whole-rotation pages continuous by construction, horizon right.
+  (2) DeoVR direct: no change (no quaternion route needed: residual 0.000 over the grid incl. pitch +-89, roll 180).
+  (3) Tests: build each page with its measured formula from the numbers its adapter sends (DeoVR Rz(-sent roll),
+  YouTube Rz(+sent roll)); lp4 0 steps > 20 on both; NEG: 1.6.3's YouTube numbers fail (5 steps, max 142). The fixture
+  page gets Rz(-roll) (DeoVR) with the YouTube sign as an option.
+
 ## Cost notes
+- Stage B4a (opus, ~25 replies): most turns went to the DeoVR camera not being three.js (first run read 0 of 192: the
+  condition threw on `.toArray()`) and YouTube's black nadir and quality switch; a line in sites.py "J.object.quaternion
+  / matrixWorld are plain arrays; the test video is black below -47" would have saved ~5 replies.
 - Stage B3 (opus, ~38 replies): most turns went to finding what each page builds its camera from (sites.py, the
   fixture page's `ypr`, the simulator in gsfpv-v03) and to the measure tool; a table "page -> camera formula, file:line"
   in the lane plan would have saved ~5 replies. The fixes themselves took 4.
