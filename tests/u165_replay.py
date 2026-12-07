@@ -40,7 +40,17 @@ ROT_PAGES = {'deovr': 'DeoVRDirect', 'youtube': 'YouTube'}
 # numbers on as modelled (checked on every replay, so a sign moved into the JS cannot hide from the model).
 PAGE_CAMERA_ROLL = {'DeoVRDirect': -1.0, 'YouTube': +1.0}
 PAGE_JS = {'DeoVRDirect': '90+p,r,0]', 'YouTube': 'pitch:p,roll:r,'}
-ALL_PATHS = PATHS + ROT_PATHS
+# Review 36 m4: the site angles (what an adapter gets) back to the head, as measured on the sites 2026-12-03 (recon 24
+# of 24: + site yaw moves the picture right = the view turns left, + site pitch = the view turns up) and with the head
+# on 07.12 (B4a: DeoVR direct = the head with these signs). The model's own literal, NOT `sites.SITE_TO_CONTRACT`:
+# a joint wrong change of `HEAD_TO_SITE` and `SITE_TO_CONTRACT` must fail the picture tests.
+SITE_TO_HEAD = (-1.0, +1.0, +1.0)
+# Review 36 m3: the predicted paths also at the live horizon, `web360.predict.AUTO_CAP_MS` (R5 lp4 ran at it: "head
+# pose 60 ms ahead"); 'auto' in a replay is the conservative 50. 'X@60' = path X with the prediction 60 ms ahead.
+LIVE_MS = 60
+LIVE_PATHS = ('web360 predict@60', 'web360 deovr predict@60', 'web360 youtube predict@60', 'vr360 predict@60')
+REF163_LIVE = os.path.join(DATA, 'u165_ref163_60.csv')     # 1.6.3 at 60 ms, made like REF163 (stage B5)
+ALL_PATHS = PATHS + ROT_PATHS + LIVE_PATHS
 R_GAP_US = 2000000   # the R pose goes this much goggles time before the fixture: a fresh prediction history
 
 
@@ -191,7 +201,12 @@ def vr360_views(fx, predict_ms):
 
 
 def views(fx, path):
-    """One of PATHS for the fixture."""
+    """One of ALL_PATHS for the fixture."""
+    if '@' in path:
+        base, ms = path.split('@')
+        if base.startswith('vr360'):
+            return vr360_views(fx, float(ms))
+        return web360_views(fx, ms, page=base.split()[1] if base in ROT_PATHS else None)
     if path == 'web360 predict':
         return web360_views(fx, WEB_PREDICT[0])
     if path == 'web360 raw':
@@ -221,8 +236,13 @@ def picture_step(a, b):
     return rot_angle(page_matrix(a), page_matrix(b))
 
 
+def horizon_us(path):
+    """A predicted path's horizon in goggles time (us): 'X@ms' or the replay's 50 ms ('auto' / the player's 50)."""
+    return int(float(path.split('@')[1]) * 1000) if '@' in path else 50000
+
+
 def step_fn(path):
-    if path in ROT_PATHS:
+    if path.split('@')[0] in ROT_PATHS:
         return picture_step
     return page_step if path.startswith('web360') else player_step
 
@@ -231,16 +251,16 @@ def ref_path(path):
     """The 1.6.3 reference path of `path` (1.6.3 had one web path: the numbers are compared). A whole-rotation page's
     numbers are in the head's roll sign (`_RealPage.got`): 1.6.3's numbers as the head, the picture 1.6.3 meant (on
     YouTube 1.6.3 showed its mirror; that difference is the fix, not a change for people)."""
-    return 'web360 ' + path.split()[-1] if path in ROT_PATHS else path
+    base, at, ms = path.partition('@')
+    return ('web360 ' + base.split()[-1] if base in ROT_PATHS else base) + at + ms
 
 
 def page_matrix(view, web=True):
     """The head-frame rotation a page rebuilds from its angles: the site angles back to the head's convention
-    (`sites.SITE_TO_CONTRACT`, the convention the simulator contract and 1.6.3 define), then yaw * pitch * roll."""
+    (`SITE_TO_HEAD`, as measured on the sites; review 36 m4), then yaw * pitch * roll."""
     if not web:
         return head_matrix(*view)
-    from web360 import sites
-    return head_matrix(*(s * a for s, a in zip(sites.SITE_TO_CONTRACT, view)))
+    return head_matrix(*(s * a for s, a in zip(SITE_TO_HEAD, view)))
 
 
 def head_after_r(fx):
@@ -290,28 +310,35 @@ def ref163_rows(fx):
 
 
 def load_ref163():
-    """{(fixture, path): {k: (yaw, pitch, roll)}} from tests/data/u165_ref163.csv (made on 1.6.3's pose path)."""
+    """{(fixture, path): {k: (yaw, pitch, roll)}} from tests/data/u165_ref163.csv and u165_ref163_60.csv (made on
+    1.6.3's pose path); the paths are read from each file's header."""
     out = {}
-    with open(REF163, encoding='utf-8') as f:
-        for line in f:
-            if line.startswith('#') or line.startswith('fixture'):
-                continue
-            w = line.strip().split(',')
-            name, k, vals = w[0], int(w[1]), [float(x) for x in w[2:]]
-            for j, path in enumerate(PATHS):
-                out.setdefault((name, path), {})[k] = tuple(vals[3 * j:3 * j + 3])
+    for fn in (REF163, REF163_LIVE):
+        with open(fn, encoding='utf-8') as f:
+            paths = None
+            for line in f:
+                if line.startswith('#'):
+                    continue
+                w = line.strip().split(',')
+                if line.startswith('fixture'):
+                    paths = [c.rsplit(' ', 1)[0] for c in w[2::3]]
+                    continue
+                name, k, vals = w[0], int(w[1]), [float(x) for x in w[2:]]
+                for j, path in enumerate(paths):
+                    out.setdefault((name, path), {})[k] = tuple(vals[3 * j:3 * j + 3])
     return out
 
 
-def write_ref163(path=REF163, note=''):
-    """Made once on 1.6.3's pose path (main 56ac368, stage A of u165-look); never regenerate on changed code."""
+def write_ref163(path=REF163, note='', paths=PATHS):
+    """Made once on 1.6.3's pose path (main 56ac368, stage A of u165-look; the 60 ms file: git archive 02d7928, the
+    same eyepiece-pc, stage B5); never regenerate on changed code."""
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
         f.write('# u165-look: the 1.6.3 pose path (%s) on the u165 fixtures, every 4th pose with |raw pitch| < 60;\n'
                 % note)
         f.write('# per path the view (yaw, pitch, roll): web360 = the page angles, vr360 = the player view pose\n')
-        f.write('fixture,k,' + ','.join('%s %s' % (p, a) for p in PATHS for a in ('yaw', 'pitch', 'roll')) + '\n')
+        f.write('fixture,k,' + ','.join('%s %s' % (p, a) for p in paths for a in ('yaw', 'pitch', 'roll')) + '\n')
         for name in FIXTURES:
             fx = load(name)
-            outs = [views(fx, p) for p in PATHS]
+            outs = [views(fx, p) for p in paths]
             for k in ref163_rows(fx):
                 f.write('%s,%d,%s\n' % (name, k, ','.join('%.2f' % v for o in outs for v in o[k])))

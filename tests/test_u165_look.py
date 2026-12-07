@@ -23,7 +23,6 @@ import u165_replay as rp
 CASES = [(f, p) for f in rp.FIXTURES for p in rp.ALL_PATHS]
 IDS = ['%s-%s' % (f, p.replace(' ', '-')) for f, p in CASES]
 SAME_DEG = 0.5      # acceptance 2: away from the poles the view may move this much from 1.6.3's
-TRUTH_AHEAD_US = 50000   # acceptance 2, predicted paths: the real head this much later is what the guess aims at
 TRUTH_SLACK_DEG = 0.05   # ... and the new guess may be this much farther from it than 1.6.3's (mean and p95)
 _FX = {}
 
@@ -131,27 +130,28 @@ def test_away_from_the_poles_the_view_is_163s(name, path):
             worst = (d, k)
     msg = 'pose %s: %.2f deg from 1.6.3 (raw %s)' % (
         worst[1], worst[0], fx.rows[worst[1]][2:] if worst[1] is not None else None)
-    if worst[0] <= SAME_DEG or not path.endswith('predict'):
+    if worst[0] <= SAME_DEG or not path.split('@')[0].endswith('predict'):
         assert worst[0] <= SAME_DEG, msg
         return
     # A predicted view is a guess of where the head will be (lead 35, 07.12): where it moved over 0.5 deg from 1.6.3's,
     # it passes only if it is not farther from the real head 50 ms later than 1.6.3's guess (mean and p95, + 0.05 deg).
-    # The real head = this output's raw path (no prediction) at the first pose >= t + 50 ms.
+    # The real head = this output's raw path (no prediction) at the first pose >= t + the horizon (50 ms; the live
+    # paths 'X@60': 60 ms, review 36 m3).
     f = rp.page_step if path.startswith('web360') else rp.player_step
-    truth = rp.views(fx, path.replace('predict', 'raw'))
+    truth = rp.views(fx, path.split('@')[0].replace('predict', 'raw'))
     ts = [r[0] for r in fx.rows]
     e_old, e_new = [], []
     for k, old in sorted(ref.items()):
         if f(old, out[k]) <= SAME_DEG:
             continue
-        j = bisect.bisect_left(ts, ts[k] + TRUTH_AHEAD_US)
-        assert j < len(ts), msg + '; no head pose 50 ms later to judge it by'
+        j = bisect.bisect_left(ts, ts[k] + rp.horizon_us(path))
+        assert j < len(ts), msg + '; no head pose a horizon later to judge it by'
         e_old.append(f(old, truth[j]))
         e_new.append(f(out[k], truth[j]))
     old_m, new_m = sum(e_old) / len(e_old), sum(e_new) / len(e_new)
     old_p, new_p = _p95(e_old), _p95(e_new)
     assert new_m <= old_m + TRUTH_SLACK_DEG and new_p <= old_p + TRUTH_SLACK_DEG, (
-        '%s; %d poses over %.1f deg: error to the head 50 ms later mean %.2f p95 %.2f, 1.6.3 mean %.2f p95 %.2f' % (
+        '%s; %d poses over %.1f deg: error to the head a horizon later mean %.2f p95 %.2f, 1.6.3 mean %.2f p95 %.2f' % (
             msg, len(e_new), SAME_DEG, new_m, new_p, old_m, old_p))
 
 

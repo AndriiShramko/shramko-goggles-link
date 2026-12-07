@@ -79,7 +79,11 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
 - [x] B5 step 1 (07.12, lead 36 M1): prediction fades out near the poles (`view_math.predict_fade`, forward vector
   elevation, full below 60, none above 70, smoothstep), web360 `Predict.pose(fade)` and vr360 `_view_pose`; rev2 test
   6 of 6, lane 76 of 76, NEG `--ref 81db12f` (4 files): NEG OK, lp4 deovr / youtube fail. See "Stage B5".
-- [ ] B5 step 2: m3 (acceptance at 60 ms), m4 (own literal conventions + NEG), m5 (vr360 NaN), m2 (R past the flip)
+- [x] B5 step 2 (07.12): m3 acceptance 1 + 2 also at 60 ms (`rp.LIVE_PATHS` 'X@60', 1.6.3 reference
+  `tests/data/u165_ref163_60.csv` from git archive 02d7928, which reproduces u165_ref163.csv bit for bit; truth a
+  horizon later); m4 `rp.SITE_TO_HEAD` literal; m5 player NaN guard (in step 1's player.py); m2 pinned. New
+  `tests/test_u165_look_b5.py` 6; lane 106 of 106. NEG OK: m4 joint sign change vs 81db12f u165_replay.py; m5 vs
+  81db12f player.py; m2 vs 02d7928 (6 product files).
 - [ ] B5 step 3: module run, ruff, lane file numbers
 - [ ] live worn check
 
