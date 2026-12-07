@@ -55,6 +55,16 @@ class FakeDevice:
         raise USBTimeoutError('timed out')
 
 
+def fake_libusb1_backend(monkeypatch, usb):
+    """The fake `usb` is a plain module, so goggles_usb.libusb1_backend()'s `import usb.backend.libusb1` needs
+    these two as well (else the test passes only when an earlier test imported the real pyusb backend)."""
+    backend, libusb1 = types.ModuleType('usb.backend'), types.ModuleType('usb.backend.libusb1')
+    libusb1.get_backend = lambda find_library=None: None
+    usb.backend, backend.libusb1 = backend, libusb1
+    for name, module in (('usb.backend', backend), ('usb.backend.libusb1', libusb1)):
+        monkeypatch.setitem(sys.modules, name, module)
+
+
 def _run(monkeypatch, *devices):
     """Run the script with these fake devices on USB, in this order; return every packet written."""
     usb, core, util = (types.ModuleType(n) for n in ('usb', 'usb.core', 'usb.util'))
@@ -65,6 +75,7 @@ def _run(monkeypatch, *devices):
     usb.core, usb.util = core, util
     for name, module in (('usb', usb), ('usb.core', core), ('usb.util', util)):
         monkeypatch.setitem(sys.modules, name, module)
+    fake_libusb1_backend(monkeypatch, usb)
     monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
     monkeypatch.setattr(sys, 'path', list(sys.path))        # the script adds orchestrator/ to it
     wanted = {(p.ep_out, p.ep_in | 0x80) for p in duml.enable_plan()['ports']}

@@ -27,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = '1.6.1'
+__version__ = '1.6.4'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -170,21 +170,31 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--goggles-buttons',             # 1.3.1 lane b2: experimental button grab (bridge -b), off by default
          '--experimental-bridge',         # t4-a: Goggles 2 / Integra path (orchestrator/bridge_goggles2.py), off by default
          '--list-monitors', '--tune-full', '--tuning-json',   # T2 contract 9: passed on to the sender as they are
+         '--match-display',               # train 1.6.2 (u162-res): the captured monitor runs 1920x1080 while streaming
+         '--no-match-display',            # 1.6.4 (u164-res): keep the monitor mode (the switch is on by default)
          '--gui', '--cli'}                # train GUI: no options or --gui = the window (Windows), --cli = the console
 GUI_FLAG, CLI_FLAG = '--gui', '--cli'
 BUTTONS_FLAG = '--goggles-buttons'
+MATCH_DISPLAY_FLAG = '--match-display'   # = eyepiece_pc's flag; with --web360 the 360 rules win
+NO_MATCH_DISPLAY_FLAG = '--no-match-display'
+# 1.6.4 (u164-res, owner 06.12: minimal latency): without either flag a stream gets this, so the sender switches a
+# monitor larger than 1920x1080 or not 16:9 (the Quality screen's condition) and a monitor already at 1920x1080 gets
+# the bare flag's no-resize chain (R5); not with --web360 or --play360
+MATCH_DISPLAY_AUTO = '--match-display=auto'
 BRIDGE_FLAG = '--experimental-bridge'    # = device_profiles.BRIDGE_FLAG
 TUNING_FLAGS = ('--list-monitors', '--tune-full', '--tuning-json')
 REPORT_FLAGS = ('--list-monitors', '--tuning-json')     # answer and exit: no goggles, no guard, no admin, no adb
 PLAY360_FLAGS = ('--play360', '--fov360', '--predict360-ms')   # contract 15 (t5-a stage 5): the 360 player
+# u164-q Q3c: tester options of the encoder (keyframe period, VBV buffer); defaults unchanged, Goggles 3 path only
+ENCODER_TEST_FLAGS = ('--keyframe-interval', '--vbv-ms')
 STREAM_VALUE_FLAGS = ('--preset', '--monitor', '--latprobe', '--latprobe-dir', '--framing',
-                      *PLAY360_FLAGS)   # also "--name value"
+                      *PLAY360_FLAGS, *ENCODER_TEST_FLAGS)   # also "--name value"
 VALUE_FLAGS = {'--goggles', *STREAM_VALUE_FLAGS}
 STREAM_PREFIXES = ('--encoder', '--capture', '--fps', '--frames', '--idle-minutes',
                    '--x264-threads',      # passed on as --name=value; --x264-threads: 1.3.1 contract 3 (lane c)
                    '--preset', '--monitor', '--framing',   # T2 contract 9 (t2-b stage 8); --framing: t2-a
                    '--latprobe', '--latprobe-dir',   # contract 14 probe mode
-                   *PLAY360_FLAGS)
+                   *PLAY360_FLAGS, *ENCODER_TEST_FLAGS)
 # web360: lane t3-a stage 4, a 360 video site in our own browser; bare `--web360` = deovr (stream_options)
 WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook',
                 '--web360-display', '--web360-predict-ms')   # stages L5 and L3 (chat 21)
@@ -201,7 +211,7 @@ BRIDGE_ONLY_FLAGS = {'--bridge-probe'}  # = bridge_goggles2.BRIDGE_FLAGS; accept
 # (argv, and goggles2_consent= once run_bridge declares it), where lane u161-f1 refuses a Goggles 2 without it.
 GOGGLES2_CONSENT_FLAG = '--goggles2-consent'
 # int pr73 (lead 22): the 360 player and the 360 site are Goggles 3 path features; with BRIDGE_FLAG they are refused
-NOT_WITH_BRIDGE = PLAY360_FLAGS + WEB360_FLAGS
+NOT_WITH_BRIDGE = PLAY360_FLAGS + WEB360_FLAGS + ENCODER_TEST_FLAGS   # u164-q: the bridge's encoder is not ours
 # t2-w r2 M1: the names are matched exactly (`--mon=X` or `--latprobe-d=X` would be argparse abbreviations in the
 # sender, a value the launcher never checked), and each is taken once: argparse keeps the LAST of a repeated key.
 
@@ -338,9 +348,14 @@ def stream_options(argv):
                 raise SystemExit(f'{name} is given twice: nothing was started')
             seen.add(name)
             out.append(a)
-        elif a in TUNING_FLAGS:
+        elif a in TUNING_FLAGS or a in (MATCH_DISPLAY_FLAG, NO_MATCH_DISPLAY_FLAG):
             out.append(a)
         k += 1
+    if MATCH_DISPLAY_FLAG in out and NO_MATCH_DISPLAY_FLAG in out:
+        raise SystemExit(f'{MATCH_DISPLAY_FLAG} and {NO_MATCH_DISPLAY_FLAG} cannot be combined: nothing was started')
+    if (MATCH_DISPLAY_FLAG not in out and NO_MATCH_DISPLAY_FLAG not in out
+            and not any(o.startswith((WEB360_FLAGS[0], '--play360')) for o in out)):
+        out.append(MATCH_DISPLAY_AUTO)      # u164-res: on by default (the sender applies the condition)
     # web360 (chat 21): the 360 site's options reach the sender only together with --web360
     alone = [n for n in (o.partition('=')[0] for o in out) if n in WEB360_FLAGS[1:]]
     if alone and WEB360_FLAGS[0] not in seen:
@@ -532,6 +547,11 @@ def usage():
             '  --encoder=, --capture=, --fps=, --frames=   stream options\n'
             '  --x264-threads=<n>        processor encoder only: 1 (default) = one slice per frame;\n'
             '                            more is faster on a weak PC but may break the picture\n'
+            '  --no-match-display        keep the monitor mode while streaming; without it a monitor larger\n'
+            '                            than 1920x1080 or not 16:9 runs 1920x1080 (the goggles size) while\n'
+            '                            streaming and your mode comes back at the end, and a monitor already\n'
+            '                            at 1920x1080 sends its picture without resizing (Goggles 3, since 1.6.4)\n'
+            '  --match-display           the streamed monitor runs 1920x1080 while streaming, whatever its size\n'
             '  --no-update-check         do not look for a newer version on GitHub\n'
             '  --goggles-buttons         experimental: during the picture the receiver on the goggles\n'
             '                            takes their buttons, Back on the goggles stops the picture\n'
@@ -547,6 +567,9 @@ def usage():
             '  --preset latency|fps|quality   automatic tuning goal (default: fps on laptops with two\n'
             '                            graphics chips, latency elsewhere)\n'
             '  --monitor <n|name>        which monitor to show (default: the main one)\n'
+            '  --keyframe-interval=<s>   testers: a keyframe every s seconds, 0.5 to 10 (default 1)\n'
+            '  --vbv-ms=<ms>             testers: the encoder\'s rate buffer in ms of the bitrate, 10 to 1000\n'
+            '                            (default: 2 pictures)\n'
             '  --list-monitors           list the monitors and their graphics chip, then exit\n'
             '                            (no goggles needed, changes nothing)\n'
             '  --tuning-json             print the automatic tuning as JSON, then exit (no goggles needed)\n'
@@ -1197,9 +1220,14 @@ def _bind_allowed(nodes):
 
 
 def reach_service_mode(adb, first=True):
-    """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in."""
+    """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in.
+
+    The tinkerglass guard: goggles in tinkerglass' USB mode end this with one Fatal text before any adb query or
+    DUML packet (orchestrator/tinkerglass_guard.py). It covers every caller: the picture, --uninstall, --scan-report,
+    the console and the window."""
     import device_profiles
     import goggles_usb
+    import tinkerglass_guard
     import winpnp
     wait = None
     seen = False               # the goggles were on USB at least once during this call
@@ -1216,6 +1244,9 @@ def reach_service_mode(adb, first=True):
         # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
         # switch; the thread waits for dead-man's exit. Without --web360 STOPPING is never set: a no-op.
         park_if_deadman_stopping()
+        if tinkerglass_guard.present(log=log_only):  # read-only; before every adb query and DUML packet of this round
+            log_only('tinkerglass guard: the goggles are in its USB mode; nothing was sent and nothing installed')
+            raise Fatal(tinkerglass_guard.GUARD_TEXT)
         try:
             if adb.find_goggles():      # only a serial whose getprop says e3t_zv902 (rule 2)
                 if wait is not None:

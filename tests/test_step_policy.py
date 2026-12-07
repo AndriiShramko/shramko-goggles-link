@@ -185,7 +185,9 @@ def test_native_busy_helper_steps_down():
     assert changes[0] == (6, 50, 50)
     assert changes[1][1:] == (50, 37.5) and changes[1][0] - changes[0][0] >= 30
     assert len(changes) == 2
-    assert 'send rate under 48 fps with the capture helper busy (>= 85 % of the time) for 2 windows' in plan.messages[-1]
+    # 1.6.4's wording of the reason (S2), with the helper's part after it
+    want = 'low send fps 40.0/48 over 2 windows of 3 s, the capture helper busy (>= 85 % of the time)'
+    assert want in plan.messages[-1], plan.messages
 
 
 def test_native_busy_share_is_judged_at_85_percent():

@@ -236,6 +236,11 @@ def real_plan(fps=100, mbit=40):
     plan = autotune.Plan(preset='quality', pipelines=[Pipeline('ddagrab', encoder='h264_nvenc')], fps=fps,
                          mbit=mbit, vbv_frames=2, keyframe_s=1)
     plan.policy = autotune.StepPolicy(fps, mbit, encoder='h264_nvenc', temps=lambda: {})
+    # 1.6.4 (u164-smooth S1) judges no window before the goggles confirm the picture and 15 s have passed;
+    # the stand-in goggles of these tests report no shown pictures, and these tests are about the rule for
+    # the helper, so the session events are left out (the stage 6 rule, as for a caller without them)
+    plan.session_start = lambda *a, **k: None
+    plan.picture_confirmed = lambda *a, **k: None
     return plan
 
 

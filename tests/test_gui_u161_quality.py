@@ -8,6 +8,7 @@ import json
 import types
 
 import pytest
+from settings_guard import real_settings_untouched, real_settings_watch  # noqa: F401  (1.6.3 F5: never the real file)
 
 import bridge_goggles2 as bridge
 from gui import home
@@ -93,7 +94,7 @@ def test_chip_is_saved_in_the_window_block_and_read_back(program_settings_file):
     assert api.get_settings()['settings']['preset'] == ''
     api.set_settings({'language': 'en'})
     r = api.set_settings({'preset': 'quality'})
-    assert r['ok'] and r['settings'] == {'language': 'en', 'preset': 'quality'}, r
+    assert r['ok'] and r['settings'] == {'language': 'en', 'preset': 'quality', 'match_display': True}, r
     saved = json.loads(program_settings_file.read_text(encoding='utf-8'))
     assert saved['window'] == {'language': 'en', 'preset': 'quality'}
     assert (saved.get('options') or {}).get('preset') is None   # the autotune's own block is not touched
@@ -183,12 +184,11 @@ def _settings(got):
     return [p for n, p in got if n == 'settings']
 
 
-def test_settings_event_follows_the_plan_and_its_steps(tmp_path, monkeypatch):
+def test_settings_event_follows_the_plan_and_its_steps(program_settings_file):   # F5: autotune's file in tmp, every OS
     import autotune
     from pathlib import Path
     from gui import stream
     from test_autotune_choice import _analysis
-    monkeypatch.setenv('APPDATA', str(tmp_path))
     plan = autotune.plan(_analysis('desktop'), autotune.Options(preset='quality'))
     tuning = [m for m in plan.messages if m.startswith('Automatic tuning:')]
     assert len(tuning) == 1

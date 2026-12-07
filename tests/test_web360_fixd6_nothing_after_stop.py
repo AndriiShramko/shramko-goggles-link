@@ -189,7 +189,9 @@ def test_after_the_stop_request_the_goggles_see_no_connection_and_no_byte(tmp_pa
     conns = [(t, x) for t, x in rows if x.startswith('rx conn')]
     late_conn = [x for t, x in conns if t >= t_fire]
     assert late_conn == [], 'new connection to the goggles after dead-man fired: %r' % (late_conn,)
-    late_bytes = [x for t, x in rows if x.startswith('rx bytes') and t > t_stop]
+    # after = later in the file (rows written in order under one lock): a byte row with the same %.4f stamp as the
+    # request is after it too (1.6.3 F5; `t > t_stop` let such a row pass)
+    late_bytes = [x for x in texts[texts.index('stop request') + 1:] if x.startswith('rx bytes')]
     assert late_bytes == [], '%d stream writes reached the goggles after the stop request (first %r)' % (
         len(late_bytes), late_bytes[:2])
     starts = [t for t, x in rows if x == 'ffmpeg start']
@@ -237,8 +239,9 @@ def test_without_web360_the_exit_comes_right_after_the_stop_request(tmp_path):
     rc, rows, err = _run_child(tmp_path, deadman.CTRL_CLOSE, 'plain')
     texts = [x for _, x in rows]
     assert rc == 130, (rc, texts[-12:], err)
-    t_stop = _at(rows, 'stop request')
-    after = [x for t, x in rows if t > t_stop and 'asked the goggles to return' not in x
-             and not x.startswith('rx bytes')]
+    # After = later in the file, not a later stamp: the child writes its rows in order under one lock, and the exit
+    # comes within 0.1 ms of the request on a fast PC, so both rows carry the same %.4f stamp (1.6.3 F2, 06.12).
+    i_stop = texts.index('stop request')
+    after = [x for x in texts[i_stop + 1:] if 'asked the goggles to return' not in x and not x.startswith('rx bytes')]
     assert len(after) == 1 and re.fullmatch(r'exit after 0\.[0-5] s', after[0]), after
     assert not any(x.startswith('mode ') for x in texts), texts

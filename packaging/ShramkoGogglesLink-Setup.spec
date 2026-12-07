@@ -43,12 +43,13 @@ hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggle
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
 hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a problem (orchestrator, eyepiece-pc)
+hiddenimports += ['tinkerglass_guard']   # the install path stops on goggles that run tinkerglass
 # t5-a's 360 player (contract 15): the sender imports vr360.backend; the player and its parts load with --play360
 hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr360.gl_view', 'vr360.view_math',
                   'vr360.audio_win', 'vr360.pose_predict']
 # web360: lane t3-a stage 4; the sender imports web360.session and web360.browser with --web360
 hiddenimports += ['web360', 'web360.session', 'web360.sites', 'web360.proof', 'web360.browser', 'web360.cdp_ws',
-                  'web360.display', 'web360.posestep', 'web360.predict']
+                  'web360.display', 'web360.posestep', 'web360.predict', 'web360.videoq']
 # train GUI contract: the window package (gui/ at the repo root; --gui imports it lazily). Lane A adds its modules
 # here through a request to the lead (gui.host, gui.stream, gui.home, gui.settings; lane B gui.goggles; C gui.report).
 hiddenimports += ['gui', 'gui.jsapi']

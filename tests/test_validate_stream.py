@@ -1,11 +1,14 @@
 """Tests for macos-native/validate.py (stream validator from PR #11 by jonkers71).
 
-Pure Python, no Mac and no ffmpeg: FFmpeg trace_headers lines are built here as text.
+Most tests are pure Python. Decoded identity integration tests use FFmpeg and libx264.
 Run: python -X utf8 -m pytest tests/test_validate_stream.py   (or python -X utf8 tests/test_validate_stream.py)
 """
 import contextlib
 import io
+import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -332,6 +335,189 @@ class SoftwareDecode(unittest.TestCase):
         validate.validate_stream(self.args, self.path)
         self.assertEqual(self.output.getvalue().splitlines()[-1], '{"decoded": 2, "distinct": 2}')
         self.assertIsNone(self.decode.call_args.kwargs.get('stderr'))
+
+
+def marker_row(identity, low=16, high=235):
+    return bytes(high if bit == '1' else low for bit in f'1010{identity:032b}0101')
+
+
+class DecodedIdentity(unittest.TestCase):
+    def test_threshold_guards_and_uint32_boundary(self):
+        clean = marker_row(0, low=125, high=126) + marker_row(0xffffffff, low=125, high=126)
+        validate.check_markers(clean, [0, 0xffffffff])
+        for offset, sample in ((0, 125), (1, 126), (36, 126), (37, 125)):
+            with self.subTest(offset=offset, sample=sample):
+                bad = bytearray(clean)
+                bad[offset] = sample
+                with self.assertRaisesRegex(SystemExit, 'unreadable marker in decoded picture 0'):
+                    validate.check_markers(bad, [0, 0xffffffff])
+
+    def test_identity_order_and_counts(self):
+        expected = [4, 9, 16, 25]
+        cases = [
+            ([4, 9, 16], '3 pictures, expected 4'),
+            ([4, 9, 16, 25, 36], '5 pictures, expected 4'),
+            ([4, 9, 16, 16], 'picture 3 has identity 16, expected 25'),
+            ([4, 9, 30, 25], 'picture 2 has identity 30, expected 16'),
+            ([4, 25, 16, 9], 'picture 1 has identity 25, expected 9'),
+            ([4, 16, 25, 9], 'picture 1 has identity 16, expected 9'),
+        ]
+        for actual, message in cases:
+            with self.subTest(actual=actual), self.assertRaisesRegex(SystemExit, message):
+                validate.check_markers(b''.join(map(marker_row, actual)), expected)
+        with self.assertRaisesRegex(SystemExit, 'incomplete decoded marker row'):
+            validate.check_markers(marker_row(4)[:-1], [4])
+
+    def test_invalid_expected_id_files_are_cli_errors(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / 'expected.json'
+        argv = ['validate.py', 'unused.h264', '2', '--expect-ids', str(path)]
+        cases = [
+            (None, 'cannot read expected identities'),
+            (bytes([255]), 'cannot read expected identities'),
+            (b'[1,', 'cannot read expected identities'),
+            (b'{"ids":[1,2]}', 'JSON array'),
+            (b'[]', 'expected 2 identities'),
+            (b'[1]', 'expected 2 identities'),
+            (b'[1,2,3]', 'expected 2 identities'),
+            *[(f'[1,{value}]'.encode(), 'identity at index 1') for value in
+              ('null', 'true', 'false', '"2"', '2.0', '2.5', '-1', '4294967296', 'NaN', 'Infinity', '[]', '{}')],
+        ]
+        for content, message in cases:
+            if content is not None:
+                path.write_bytes(content)
+            with (
+                self.subTest(content=content),
+                patch.object(sys, 'argv', argv),
+                patch.object(validate, 'validate_stream') as validate_stream,
+                contextlib.redirect_stderr(io.StringIO()) as errors,
+                self.assertRaises(SystemExit) as raised,
+            ):
+                validate.main()
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn(message, errors.getvalue())
+            validate_stream.assert_not_called()
+
+    def test_identity_mode_cannot_succeed_after_framehash_alone(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / 'input.h264'
+        path.write_bytes(KEY_AU + P_AU)
+        args = SimpleNamespace(ffmpeg='ffmpeg', frames=2, size='1280x48',
+                               rewritten=False, allow_adjacent_idr=False, expect_ids=[1, 2])
+        framehash = '#dimensions 0: 1280x48\n0, hash-a\n1, hash-b\n'
+        trace = self.enterContext(patch.object(validate.subprocess, 'Popen')).return_value.__enter__.return_value
+        trace.stderr = stream(2)
+        trace.wait.return_value = 0
+        with (
+            patch.object(validate.subprocess, 'check_output', side_effect=[framehash, marker_row(1)]) as decode,
+            contextlib.redirect_stdout(io.StringIO()) as output,
+            self.assertRaisesRegex(SystemExit, 'marker decoder returned 1 pictures, expected 2'),
+        ):
+            validate.validate_stream(args, path)
+        self.assertEqual(decode.call_count, 2)
+        command = decode.call_args.args[0]
+        self.assertIn('-xerror', command)
+        self.assertEqual(command[command.index('-err_detect') + 1], 'explode')
+        self.assertEqual(command[command.index('-fps_mode') + 1], 'passthrough')
+        self.assertNotIn('verified_identities', output.getvalue())
+
+
+class SoftwareDecodedIdentity(unittest.TestCase):
+    SIZE = '1280x48'
+    EXPECTED = (4094, 4095, 4096, 4097, 0xffffffff)
+
+    @classmethod
+    def setUpClass(cls):
+        configured = os.environ.get('SHRAMKO_FFMPEG')
+        cls.ffmpeg = shutil.which(configured if configured is not None else 'ffmpeg')
+        if not cls.ffmpeg:
+            if configured is not None:
+                raise RuntimeError(f'SHRAMKO_FFMPEG is not executable: {configured!r}')
+            raise unittest.SkipTest('FFmpeg unavailable on PATH and SHRAMKO_FFMPEG is unset')
+        encoders = subprocess.check_output(
+            [cls.ffmpeg, '-nostdin', '-hide_banner', '-encoders'], text=True, timeout=15,
+        )
+        if not re.search(r'^\s*V\S*\s+libx264\s', encoders, re.MULTILINE):
+            if configured is not None:
+                raise RuntimeError('SHRAMKO_FFMPEG lacks the required libx264 encoder')
+            raise unittest.SkipTest('FFmpeg on PATH does not provide the libx264 encoder')
+        cls.script = Path(validate.__file__).resolve()
+
+    @classmethod
+    def encode(cls, identities):
+        def frame(identity):
+            row = marker_row(identity) if identity is not None else bytes([110]) * 40
+            stripe = b''.join(bytes([sample]) * 32 for sample in row)
+            return bytes([110]) * (1280 * 16) + stripe * 32 + bytes([128]) * (1280 * 48 // 2)
+
+        result = subprocess.run(
+            [cls.ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-f', 'rawvideo',
+             '-pixel_format', 'yuv420p', '-video_size', cls.SIZE, '-framerate', '60', '-i', 'pipe:0',
+             '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '24',
+             '-x264-params', 'aud=1:bframes=0:ref=1:keyint=60:min-keyint=60:scenecut=0:threads=1',
+             '-f', 'h264', 'pipe:1'],
+            input=b''.join(map(frame, identities)), capture_output=True, check=True, timeout=30,
+        )
+        return re.sub(rb'\x00\x00(?:\x00)?\x01', lambda _: validate.START, result.stdout)
+
+    @staticmethod
+    def wrap_sglf(data):
+        units = re.split(rb'(?=\x00\x00\x00\x01\x09)', data)[1:]
+        return b''.join(sglf(au, int(i == 0), i * 16667) for i, au in enumerate(units))
+
+    def run_validator(self, data, *, wrapped=False, identities=True):
+        with TemporaryDirectory() as folder:
+            stream_path = Path(folder) / 'stream'
+            stream_path.write_bytes(data)
+            args = [sys.executable, str(self.script), str(stream_path), str(len(self.EXPECTED)),
+                    '--ffmpeg', self.ffmpeg, '--size', self.SIZE]
+            if wrapped:
+                args.append('--sglf')
+            if identities:
+                expected_path = Path(folder) / 'expected.json'
+                expected_path.write_text(json.dumps(self.EXPECTED), encoding='utf-8')
+                args += ['--expect-ids', str(expected_path)]
+            return subprocess.run(args, capture_output=True, text=True, timeout=30)
+
+    def test_clean_annexb_and_sglf(self):
+        data = self.encode(self.EXPECTED)
+        for wrapped, payload in ((False, data), (True, self.wrap_sglf(data))):
+            with self.subTest(wrapped=wrapped):
+                result = self.run_validator(payload, wrapped=wrapped)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout.splitlines()[-1])['verified_identities'], len(self.EXPECTED))
+
+    def test_equal_count_mutations_pass_default_and_fail_identity(self):
+        a, b, c, d, e = self.EXPECTED
+        cases = {
+            'duplicate': (a, b, b, d, e),
+            'replacement': (a, 70, c, d, e),
+            'non-adjacent swap': (a, d, c, b, e),
+            'three-cycle': (a, c, d, b, e),
+            'unreadable marker': (a, b, None, d, e),
+        }
+        for label, actual in cases.items():
+            with self.subTest(label=label):
+                data = self.encode(actual)
+                default = self.run_validator(data, identities=False)
+                self.assertEqual(default.returncode, 0, default.stderr)
+                self.assertEqual(json.loads(default.stdout.splitlines()[-1])['decoded'], len(self.EXPECTED))
+                strict = self.run_validator(data)
+                self.assertEqual(strict.returncode, 1, strict.stderr)
+                diagnostic = 'unreadable marker' if label == 'unreadable marker' else 'has identity'
+                self.assertIn(diagnostic, strict.stderr)
+                self.assertNotIn('verified_identities', strict.stdout)
+
+    def test_missing_picture_and_truncated_final_au(self):
+        missing = self.run_validator(self.encode(self.EXPECTED[:-1]))
+        self.assertEqual(missing.returncode, 1, missing.stderr)
+        self.assertIn('incomplete stream', missing.stderr)
+        data = self.encode(self.EXPECTED)
+        last_au = data.rindex(validate.START + b'\x09')
+        raw = self.run_validator(data[:last_au + 11])
+        self.assertEqual(raw.returncode, 1, raw.stderr)
+        self.assertNotIn('verified_identities', raw.stdout)
+        wrapped = self.run_validator(self.wrap_sglf(data)[:-1], wrapped=True)
+        self.assertEqual(wrapped.returncode, 1, wrapped.stderr)
+        self.assertIn('truncated access unit', wrapped.stderr)
 
 
 if __name__ == '__main__':

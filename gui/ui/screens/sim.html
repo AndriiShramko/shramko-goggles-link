@@ -77,11 +77,11 @@
   'use strict';
   const $ = id => document.getElementById(id);
   // every icon this script sets (tests check the names against icons.svg)
-  const IC = {ok: 'check', no: 'error'};
+  const IC = {ok: 'check', no: 'error', info: 'info'};
 
-  function say(id, text, bad){
+  function say(id, text, bad, icon){
     const m = $(id); m.hidden = !text; m.classList.toggle('bad', !!bad);
-    m.firstElementChild.firstElementChild.setAttribute('href', 'icons.svg#' + (bad ? IC.no : IC.ok));
+    m.firstElementChild.firstElementChild.setAttribute('href', 'icons.svg#' + (icon || (bad ? IC.no : IC.ok)));
     m.lastElementChild.textContent = text || '';
   }
 
@@ -95,11 +95,22 @@
     function open(btn, kind, msg, opts){
       say(msg, '');
       return ggl.act(btn, () => api.sim.open(kind), opts)
-        .then(r => { if (r && r.ok === false) say(msg, (r.error && r.error.text) || ggl.t('sim.could_not_open_the_browser'), true); },
+        .then(r => {
+                // u163-simpose: an Integra / Goggles 2 / no goggles: the page opened plus one line (head turning
+                // needs DJI Goggles 3); a Goggles 3 went to the head-tracking session (no line)
+                if (r && r.ok === false) say(msg, (r.error && r.error.text) || ggl.t('sim.could_not_open_the_browser'), true);
+                else if (r && r.note) say(msg, r.note, false, IC.info);
+                else if (r && r.ok && r.hint) say(msg, r.hint, false, IC.info);   // u164 F4: own browser, first time
+              },
               e => say(msg, ggl.t('sim.could_not_open_the_browser_error', {error: e && e.message || e}), true));
     }
+    // u163-simpose: a Goggles 3 ready to start (Home's status: a named device, no bridge path) starts the simulator
+    // in the head-tracking session at once (Python routes it as the 360 tab); anything else starts the picture
+    let g3ready = false;
     $('sim-start').addEventListener('click', e => {
       say('sim-startmsg', '');
+      const btn = e.currentTarget;
+      if (g3ready) { open(btn, 'fly', 'sim-startmsg'); return; }
       ggl.act(e.currentTarget, () => chosen().then(g => api.home.start({preset: ggl.prefs.preset || null, goggles: g})))
         .then(r => {
           // S1 (u161-ux): as Home: an Integra starts here; a Goggles 2 goes to the Goggles screen (its risk box)
@@ -109,9 +120,13 @@
               err => say('sim-startmsg', ggl.t('sim.could_not_start_error', {error: err && err.message || err}), true));
     });
     // the "before Start" line of the connected goggles (Integra: Virtual Flight), from Home's device status
+    let bridgeBefore = '';
     ggl.on('state', ev => {
       const p = (ev && ev.status) || {};
-      const hint = ev && ev.state === 'ready' && p.path === 'bridge' && p.risk === false ? (p.before || '') : '';
+      g3ready = !!(ev && ev.state === 'ready' && p.device && !p.path);
+      // u164 I4: after a Stop (state 'ended', no device in that status) the same Integra guidance stays for the 2nd Start
+      if (ev && ev.state === 'ready') bridgeBefore = p.path === 'bridge' && p.risk === false ? (p.before || '') : '';
+      const hint = ev && (ev.state === 'ready' || ev.state === 'ended') ? bridgeBefore : '';
       $('sim-hint-text').textContent = hint; $('sim-hint').hidden = !hint;
     }, true);
     $('sim-fly').addEventListener('click', e => open(e.currentTarget, 'fly', 'sim-msg',

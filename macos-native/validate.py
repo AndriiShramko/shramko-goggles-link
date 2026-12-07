@@ -3,6 +3,9 @@
 With --sglf the input is the record stream that macos-native/sgl-capture or
 windows-native/sgl-capture-win writes to stdout. The records are checked here, then their access
 units go through the same Annex-B and FFmpeg checks.
+With --expect-ids, also compare the decoded synthetic markers with a JSON array of uint32 identities
+in expected emitted-picture order (one per FRAMES). The list is supplied by the caller. This checks
+picture identity and order against that list. Submitted-slot accounting requires separate evidence.
 """
 import argparse
 import json
@@ -282,6 +285,57 @@ def validate_trace_default(lines, expected, allow_adjacent_idr=False):
     print(f'{frames} access units, {keys} IDRs (default path, no rewrite)')
 
 
+def read_expected_ids(path, frames):
+    """Read a nonempty JSON array of exactly one uint32 identity per expected picture."""
+    try:
+        identities = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f'cannot read expected identities: {exc}') from None
+    if not isinstance(identities, list):
+        raise ValueError('expected identities must be a JSON array')
+    if frames < 1 or len(identities) != frames:
+        raise ValueError(f'expected {frames} identities (FRAMES must be positive), got {len(identities)}')
+    for index, identity in enumerate(identities):
+        if type(identity) is not int or not 0 <= identity <= 0xffffffff:
+            raise ValueError(f'identity at index {index} must be an integer from 0 through 4294967295')
+    return identities
+
+
+def check_markers(pixels, expected_ids):
+    """Check the #119 luma marker shared with TN000's #182 synthetic checker."""
+    width = 40
+    require(len(pixels) % width == 0, 'incomplete decoded marker row')
+    count = len(pixels) // width
+    require(count == len(expected_ids), f'marker decoder returned {count} pictures, expected {len(expected_ids)}')
+    for index, expected in enumerate(expected_ids):
+        row = pixels[index * width:(index + 1) * width]
+        bits = ''.join('1' if sample >= 126 else '0' for sample in row)
+        require(bits[:4] == '1010' and bits[-4:] == '0101', f'unreadable marker in decoded picture {index}')
+        actual = int(bits[4:-4], 2)
+        require(actual == expected, f'decoded picture {index} has identity {actual}, expected {expected}')
+
+
+def decode_markers(ffmpeg, stream):
+    # Require the full marker extent before applying the shared crop. FFmpeg otherwise clamps
+    # the crop offset on a short frame. Both crops apply again if the decoder changes dimensions.
+    marker_filter = 'crop=1280:48:0:0,crop=1280:32:0:16,scale=40:1:flags=area,format=gray'
+    command = [
+        ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-err_detect', 'explode',
+        '-threads', '1', '-c:v', 'h264', '-f', 'h264', '-i', str(stream), '-map', '0:v:0',
+        '-fps_mode', 'passthrough', '-filter_threads', '1', '-vf', marker_filter,
+        '-f', 'rawvideo', '-threads', '1', '-',
+    ]
+    try:
+        return subprocess.check_output(command)
+    except OSError as exc:
+        raise SystemExit(f'cannot run marker decoder: {exc}') from None
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode < 0:
+            raise SystemExit(f'marker decoder stopped by signal {-exc.returncode}') from None
+        raise SystemExit(f'strict marker decode failed (FFmpeg exit status {exc.returncode}; '
+                         'its messages are above)') from None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('stream')
@@ -296,19 +350,34 @@ def main():
                              'then check the access units inside them like an Annex-B stream')
     parser.add_argument('--allow-adjacent-idr', action='store_true',
                         help='accept two IDR access units in a row (refused by default)')
+    parser.add_argument('--expect-ids', metavar='PATH',
+                        help='require exact decoded synthetic identities from a JSON array of uint32 values '
+                             'in expected emitted-picture order (one per FRAMES)')
     args = parser.parse_args()
-    if not args.sglf:
+    if args.expect_ids is not None:
+        try:
+            args.expect_ids = read_expected_ids(args.expect_ids, args.frames)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if not re.fullmatch(r'[1-9][0-9]*x[1-9][0-9]*', args.size):
+            parser.error('--size needs positive dimensions in WxH form')
+    if not args.sglf and args.expect_ids is None:
         validate_stream(args, args.stream)
         return
-    records, views = read_sglf(Path(args.stream).read_bytes())
-    check_sglf(records, args.allow_adjacent_idr)
-    if views:
-        print(f'{views} SGLV view records')
-    require(len(records) == args.frames, f'{len(records)} SGLF records, expected {args.frames}')
-    report_sglf_times(records)
+    if args.sglf:
+        records, views = read_sglf(Path(args.stream).read_bytes())
+        check_sglf(records, args.allow_adjacent_idr)
+        if views:
+            print(f'{views} SGLV view records')
+        require(len(records) == args.frames, f'{len(records)} SGLF records, expected {args.frames}')
+        report_sglf_times(records)
+        data = b''.join(au for _, _, _, au in records)
+    else:
+        # All three passes must inspect the same captured bytes.
+        data = Path(args.stream).read_bytes()
     with tempfile.TemporaryDirectory() as folder:
         stream = Path(folder) / 'access-units.h264'
-        stream.write_bytes(b''.join(au for _, _, _, au in records))
+        stream.write_bytes(data)
         validate_stream(args, stream)
 
 
@@ -332,7 +401,15 @@ def validate_stream(args, stream):
     require(f'#dimensions 0: {args.size}' in decoded, 'unexpected decoded dimensions')
     pictures = [line for line in decoded.splitlines() if line and not line.startswith('#')]
     require(len(pictures) == args.frames, 'software decoder frame count mismatch')
-    print(json.dumps(dict(decoded=len(pictures), distinct=len({line.rsplit(',', 1)[-1] for line in pictures}))))
+    result = dict(decoded=len(pictures), distinct=len({line.rsplit(',', 1)[-1] for line in pictures}))
+    expected_ids = getattr(args, 'expect_ids', None)
+    if expected_ids is not None:
+        require(len(expected_ids) == args.frames and args.frames > 0, 'invalid expected identity count')
+        width, height = map(int, args.size.split('x'))
+        require(width >= 1280 and height >= 48, 'decoded dimensions are too small for the 1280x48 marker extent')
+        check_markers(decode_markers(args.ffmpeg, stream), expected_ids)
+        result['verified_identities'] = len(expected_ids)
+    print(json.dumps(result))
 
 
 if __name__ == '__main__':

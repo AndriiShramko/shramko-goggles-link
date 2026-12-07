@@ -16,9 +16,9 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from unittest import mock
 
 import pytest
+from settings_guard import real_settings_untouched, real_settings_watch, temp_settings  # noqa: F401  (1.6.3 F5)
 
 from gui import home
 
@@ -34,7 +34,7 @@ def shell():
         pytest.skip('Edge not on this PC')
     from test_autotune_choice import _analysis
     tmp = Path(tempfile.mkdtemp(prefix='ggl-quality-'))
-    with mock.patch.dict(os.environ, {'APPDATA': str(tmp / 'appdata')}):   # the autotune's settings.json: none
+    with temp_settings(tmp / 'appdata'):           # the autotune's settings.json: none, in tmp on every OS (F5)
         plan = dict(home.receiver_plan((), analysis=_analysis('desktop')), path='receiver', problem='',
                     bridge=home.bridge_plan(), named=None)
         # B2: the manual block as home.quality_plan gives it (values and 'on' come from the fake's file)
@@ -94,16 +94,15 @@ def test_item1_every_chip_line_and_the_difference_on_a_click(shell):
     out = run(shell, 'click')
     assert out['rows'] == [
         'Auto = Lowest latency on this PC (one graphics card draws the screen and runs games): 100 fps, 30 Mbit/s, '
-        'picture buffer: 1, encoder NVENC p1 ull.',
-        'Sharpest: 100 fps, 50 Mbit/s, picture buffer: 2, encoder NVENC p4 ull',     # review 29 M1: the sender's words
-        'Smooth: 100 fps, 30 Mbit/s, picture buffer: 2, encoder NVENC p1 ull',
-        'Lowest latency: 100 fps, 30 Mbit/s, picture buffer: 1, encoder NVENC p1 ull'], out['rows']
+        'picture buffer: 250 ms, encoder NVENC p1 ull.',
+        # review 29 M1: the sender's words; u164-hz F2: 50 Mbit/s gets 151 ms under the 1 MiB rule, not 250
+        "Sharpest: 100 fps, 50 Mbit/s, picture buffer: 151 ms (cut to the goggles' 1 MiB limit), encoder NVENC p4 ull",
+        'Smooth: 100 fps, 30 Mbit/s, picture buffer: 250 ms, encoder NVENC p1 ull',
+        'Lowest latency: 100 fps, 30 Mbit/s, picture buffer: 250 ms, encoder NVENC p1 ull'], out['rows']
     assert out['on_row'].startswith('Sharpest:'), out
     assert out['heading'] == 'What each choice sets on this PC (DJI Goggles 3)', out     # m3: the device is named
-    assert out['diff'] == ('Auto → Sharpest: 30 → 50 Mbit/s, picture buffer 1 → 2, encoder NVENC p1 ull → NVENC p4 ull.'), out
-    assert out['led'] == ['Sharper on motion; more data over USB and more work for the encoder.',
-                          'Bigger pictures are allowed: steadier quality on motion. What this does to the delay was '
-                          'not measured.'], out['led']
+    assert out['diff'] == ('Auto → Sharpest: 30 → 50 Mbit/s, encoder NVENC p1 ull → NVENC p4 ull.'), out
+    assert out['led'] == ['Sharper on motion; more data over USB and more work for the encoder.'], out['led']   # u164-vbv: both 250 ms
     assert out['rule'] == ('While streaming, if this PC cannot keep the frame rate or the graphics card reaches 87 °C, '
                            'the program steps down to 50 fps by itself.'), out
     assert out['screen'] == ('Your screen is 5120x1440; the goggles show 1920x1080; the PC shrinks every picture and '
@@ -204,7 +203,9 @@ def test_b2_manual_settings_offer_only_the_ranges_warn_and_say_which_wins(shell)
         out['man_text']
     assert not re.search(r'56[,.]?000|frame cap|VBV', out['man_text']), out['man_text']
     assert (out['plan_manual'], out['home_manual']) == (None, None)
-    assert '<input' not in (UI / 'screens' / 'picture.html').read_text(encoding='utf-8')     # no free text
+    # no free text (u162-res: the one checkbox of the 1920x1080 toggle is a choice, not text)
+    inputs = re.findall(r'<input[^>]*>', (UI / 'screens' / 'picture.html').read_text(encoding='utf-8'))
+    assert all('type="checkbox"' in i for i in inputs), inputs
 
 
 def test_b2_save_sends_the_picked_values_and_home_marks_manual_settings_on(shell):
