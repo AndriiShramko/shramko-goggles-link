@@ -115,7 +115,14 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   4 fixtures, 2877 windows) min 0.434, p1 0.879, p5 3.946 deg. Ratio worn min / desk max 0.10 (axis ranges: 0.585 /
   4.474). NOT clear (needs >= 3): item 4 NOT implemented; texts say R is optional for a front not where you want it.
   See "Stage B7".
-- [ ] B7 step 3: texts (help line, docstrings), merge into u165-texts, doc tests, module run, L36-4 replay, push
+- [x] B7 step 3a (07.12): module run on 59785cf (`tests/test_vr360_*.py` + `tests/test_web360_*.py` without selftest,
+  venv313, 819 s, log `U:/Temp/goggles-video/train-165/b7/b7-module.log`): 427 passed, 13 skipped, 0 failed. 440
+  collected (B6's log: ~445); `--collect-only` with c17ec41's 4 product files swapped in also gives 440, so the 5 are
+  not this change (cause not chased). L36-4 replay `u165b6_l364.py --cut 20 85` (log `b7/l364-replay.log`): web360
+  deovr predict@60 0 jumps, level |page pitch - head pitch| median 1.3 max 11.3 (= B6). Texts in the product: player.py
+  keys docstring and session docstring say R is optional (goggles not on the head as the film started); `KEYS_LINE`
+  already says "optional", unchanged. Pushed u165-look 59785cf.
+- [ ] B7 step 3b: merge into u165-texts after its gates run, README / STATUS / releases 1.6.5 sentence, doc tests, push
 - [ ] live worn check
 
 ### Stage A result
