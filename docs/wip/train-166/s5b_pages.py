@@ -30,17 +30,14 @@ class Session(yp.ProbeSession):
 
 
 def drawn(png_path, rect):
-    """Spread of the canvas area in the screenshot: (min, max) luma of a 16x16 grid; None without PIL."""
-    try:
-        from PIL import Image
-    except ImportError:
-        return None
-    im = Image.open(png_path).convert('L')
+    """Spread of the canvas area in the screenshot: [min, max, distinct] luma of a 16x16 grid (`proof.png_decode`)."""
+    with open(png_path, 'rb') as f:
+        iw, ih, rows = proof.png_decode(f.read())
     x0, y0 = int(rect['x']), int(rect['y'])
     w, h = max(1, int(rect['w'])), max(1, int(rect['h']))
-    vals = [im.getpixel((min(im.width - 1, x0 + w * (i + 0.5) / 16), min(im.height - 1, y0 + h * (j + 0.5) / 16)))
+    vals = [rows[min(ih - 1, int(y0 + h * (j + 0.5) / 16))][min(iw - 1, int(x0 + w * (i + 0.5) / 16))]
             for i in range(16) for j in range(16)]
-    return [min(vals), max(vals)]
+    return [min(vals), max(vals), len(set(vals))]
 
 
 def main(argv=None):
