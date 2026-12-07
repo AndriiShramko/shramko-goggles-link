@@ -40,10 +40,13 @@ def run_main_until_service_mode(monkeypatch, tmp_path, argv=()):
     out = []
     monkeypatch.setenv('APPDATA', str(tmp_path))
     monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', *argv])
+    monkeypatch.setattr(sl, 'window_default', lambda: False)   # lead 25: no options = the window on Windows
     monkeypatch.setattr(builtins, 'input', _forbidden_input)
     monkeypatch.setattr(sys, 'stdin', NoStdin())
     monkeypatch.setattr(sl, 'start_log', lambda: None)
     monkeypatch.setattr(sl, 'environment_report', lambda: '')
+    # lead 22: the real update check thread used the owner's %LOCALAPPDATA% and GETs the feed after the test
+    monkeypatch.setattr(sl, 'update_check_at_start', lambda argv: None)
     monkeypatch.setattr(sl, 'say', lambda text='': out.append(text))
     calls = []
 

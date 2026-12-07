@@ -330,7 +330,8 @@ def start_notice():
     old.parent.mkdir(parents=True)
     old.write_text('{"accepted": true, "text_sha256": "from-1.2.x"}', encoding='utf-8')
     saved = (os.environ.get('APPDATA'), sys.argv, app.reach_service_mode, app.start_log,
-             app.environment_report, deploy.Adb, deploy.find_adb, builtins.input, app.say)
+             app.environment_report, deploy.Adb, deploy.find_adb, builtins.input, app.say,
+             app.window_default, app.cli_console)
     calls, asked, shown = [], [], []
 
     def reach(adb, first=True):
@@ -360,13 +361,16 @@ def start_notice():
     app.reach_service_mode, app.start_log, app.environment_report = reach, lambda: None, lambda: ''
     deploy.Adb, deploy.find_adb = (lambda path: object()), (lambda explicit=None: 'adb-simulated')
     builtins.input, app.say = ask, say
+    # train GUI stage 4 (lead 25): a start with no options opens the program window on Windows; this scene checks
+    # the console's start notice, so it takes the console path and never allocates a console of its own.
+    app.window_default, app.cli_console = (lambda: False), (lambda: 'had')
     print('\n' + '=' * 30 + ' scene: start_notice ' + '=' * 30, flush=True)
     try:
         r1 = run()
         r2 = run()
     finally:
         (appdata, sys.argv, app.reach_service_mode, app.start_log, app.environment_report, deploy.Adb,
-         deploy.find_adb, builtins.input, app.say) = saved
+         deploy.find_adb, builtins.input, app.say, app.window_default, app.cli_console) = saved
         if appdata is None:
             os.environ.pop('APPDATA', None)
         else:

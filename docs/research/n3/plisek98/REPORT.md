@@ -52,3 +52,12 @@ Preserved the strict session-only safety model: no persistent root, no boot-chai
 
 
 
+## Open points (for the author)
+
+Four questions from the maintainers. The answers would let other N3 owners check their goggles and let us review the after-adb part.
+
+1. Which exact commit of E420Z's DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP did you build on (commit hash)? 1.4.1
+2. Which files does your tool put on the goggles, with their full paths (for example in `/vendor` and `/data/local/tmp`)? Not sure yet, must check this.
+3. What stays on the goggles after a power cycle, and how does an owner remove it to get back to stock? Not sure yet, however by checking the logs, nothing should be left on them. All files moved, should go to /tmp
+4. What did you actually see on firmware 01.00.0600: picture (resolution and quality), frame rate, and latency (and how you measured them)? 1080p version of the chosen display. The application allows to change the resolution to match the goggles or scale it, so display can show full screen.
+It uses H.264 or H.265 codec up to 40 Mbps bitrate.

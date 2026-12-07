@@ -30,8 +30,13 @@
 # Each keep-alive also resets the no-client, first-client and stall counters, so encoder probes without a
 # client (up to 25 s each) and pauses that send nothing never trip those rules while the program is there.
 # A keep-alive after a gap of 15 s or more is logged once ("keep-alive back after N s"): the margin.
-# The WD_* variables exist for the test harness only; deploy starts the script without them.
+# The WD_* variables exist for the test harness only; deploy starts the script without them, except two
+# (fix-tmp-order): WD_CLOSED=deploy|uninstall on goggles whose /data/local/tmp the root shell cannot even
+# stat while SELinux is enforcing (deploy switched SELinux first there), and WD_TMPMODE=<octal> when deploy's
+# chmod 777 changed that folder's mode. Both come from the start command, never from a file.
 T=${WD_TMP:-/data/local/tmp}
+CLOSED=${WD_CLOSED:-}
+TMPMODE=${WD_TMPMODE:-}
 PROC=${WD_PROC:-/proc}
 KILL=${WD_KILL:-kill}
 NOCLIENT=${WD_NOCLIENT:-20}
@@ -187,6 +192,21 @@ restore_selinux() {
     return 1
 }
 
+# the mode deploy's chmod 777 replaced (WD_TMPMODE), set back once; nothing when it was 777 or unknown
+restore_tmpmode() {
+    [ -n "$TMPMODE" ] || return 0
+    case "$TMPMODE" in
+        [0-7][0-7][0-7]|[0-7][0-7][0-7][0-7]) ;;
+        *) log "folder mode not valid ($TMPMODE): $T not changed"; return 1;;
+    esac
+    if chmod "$TMPMODE" "$T" 2>/dev/null; then
+        log "$T has its own mode $TMPMODE again"
+    else
+        log "WARNING: the mode of $T could not be set back to $TMPMODE"
+    fi
+    TMPMODE=
+}
+
 act() {
     # 'blocked' (an SELinux write did not read back; the PC's own or ours below) stays until a restart
     end=done
@@ -207,6 +227,26 @@ act() {
     log "receiver stopped"
     restore_stock_ui
     vendor_readonly
+    restore_tmpmode
+    if [ -n "$CLOSED" ]; then
+        # fix-tmp-order A2: once enforcing is back the root shell may not even stat this folder, so every
+        # write here comes before the SELinux step; the PC's decisive check is its own devmem read.
+        # Round 2 (F1): the state file keeps 'acting' through the SELinux write (never 'done' before it), so
+        # the PC's WD_STOP, which waits while it reads 'acting', cannot kill this script before its write;
+        # under enforcing that read is refused and the wait ends by itself.
+        rm -f "$STOPF" "$PIDF" "$ALIVEF"
+        if [ "$CLOSED" = uninstall ] && [ "$end" = done ]; then
+            log "$end: the goggles are back in their own state; SELinux next, this watchdog's files removed"
+            rm -f "$STATEF" "$LOG" "$T/natartos_watchdog.sh"
+            LOG=/dev/null
+        else
+            log "$end: the goggles are back in their own state; SELinux next (this folder closes with it)"
+        fi
+        restore_selinux
+        # a write that did not read back left the goggles permissive, so this write still lands (rule B)
+        [ "$end" = blocked ] && echo blocked > "$STATEF"
+        return 0
+    fi
     restore_selinux
     rm -f "$STOPF" "$PIDF" "$ALIVEF"
     echo $end > "$STATEF"
@@ -222,6 +262,89 @@ if [ -f "$PIDF" ]; then
     fi
 fi
 echo $$ > "$PIDF"
+
+# -- leave adbd's service group (release 1.3.2, rule-1 exception of the lead, decisions D1-D3) -----------
+# Started from `adb shell`, this shell sits in adbd's cpuacct group /uid_0/pid_<adbd>; when adbd is stopped
+# (the goggles leave service mode), init kills that whole group, this watchdog included, exactly when it is
+# needed. The one write allowed: our own pid ($$) into exactly ${WD_CGROOT}/acct/cgroup.procs, only when
+# /proc/mounts shows /acct as a `cgroup` mount with the whole option `cpuacct`, our own cpuacct line starts
+# /uid_, and that file already exists as a regular file (never created). The value is a process attribute
+# kept by the kernel: nothing is stored, it ends with the process and at power-off. Under enforcing the
+# file is not even visible to the root shell (live read, fw 01.00.1400) and deploy makes SELinux permissive
+# only after this watchdog started, so the attempt is repeated once per tick while watching, at most
+# CG_TICKS ticks. The proof is a read-back of our own line, never the exit status of echo. Our cgroup file
+# is read by redirection, so it is the shell's own (a `cat` would show cat's).
+CGROOT=${WD_CGROOT:-}
+CG_TARGET=$CGROOT/acct/cgroup.procs
+CG_TICKS=${WD_CG_TICKS:-120}
+cg=no                                       # no / trying / left / gave_up
+cg_n=0                                      # attempts made
+cg_tick=0                                   # loop ticks spent trying
+cg_why=
+cg_path=
+cg_wrote=0                                  # 1: the last attempt wrote, its read-back is checked once more
+cg_said=0                                   # 1: the first failure is in the log
+
+# our own cpuacct path into cg_now (empty when there is no cpuacct line)
+cg_read() {
+    cg_now=
+    [ -r "$PROC/self/cgroup" ] || return 0
+    while IFS=: read -r cg_num cg_ctl cg_p; do
+        case ",$cg_ctl," in *,cpuacct,*) cg_now=$cg_p;; esac
+    done < "$PROC/self/cgroup"
+}
+
+# /acct mounted as cgroup v1 with the whole option cpuacct
+cg_mount_ok() {
+    [ -r "$PROC/mounts" ] || return 1
+    cg_m=1
+    while read -r cg_dev cg_mnt cg_type cg_opt cg_rest; do
+        [ "$cg_mnt" = /acct ] && [ "$cg_type" = cgroup ] || continue
+        case ",$cg_opt," in *,cpuacct,*) cg_m=0;; esac
+    done < "$PROC/mounts"
+    return $cg_m
+}
+
+# one attempt: our line already out = the previous write took; else check D2, one write, read back
+cg_try() {
+    cg_read
+    case "$cg_now" in
+        /uid_*) ;;
+        "") cg_why="no cpuacct line in our cgroup file any more"; return 1;;
+        *) cg=left; log "cgroup: left /acct$cg_path (attempt $cg_n)"; return 0;;
+    esac
+    # a write that did not show at once and still does not show one tick later: now it is a failure
+    if [ "$cg_wrote" = 1 ] && [ "$cg_said" = 0 ]; then
+        cg_said=1
+        log "cgroup: not yet out of /acct$cg_path ($cg_why), trying again"
+    fi
+    cg_wrote=0
+    [ "$1" = check ] && return 1
+    cg_n=$((cg_n + 1))
+    if ! cg_mount_ok; then
+        cg_why="/acct is not a cgroup mount with cpuacct"
+    elif [ ! -f "$CG_TARGET" ]; then
+        cg_why="/acct/cgroup.procs is not visible as a file"
+    elif ! echo $$ 2>/dev/null > "$CG_TARGET"; then
+        cg_why="the write of our pid was refused"
+    else
+        cg_read
+        case "$cg_now" in
+            /uid_*) cg_why="still there after the write"; cg_wrote=1; return 1;;
+            "") cg_why="no cpuacct line in our cgroup file after the write";;
+            *) cg=left; log "cgroup: left /acct$cg_path (attempt $cg_n)"; return 0;;
+        esac
+    fi
+    if [ "$cg_said" = 0 ]; then cg_said=1; log "cgroup: not yet out of /acct$cg_path ($cg_why), trying again"; fi
+    return 1
+}
+
+cg_read
+case "$cg_now" in
+    /uid_*) if cg_mount_ok; then cg=trying; cg_path=$cg_now; cg_try; fi;;
+esac
+[ $cg = no ] && log "cgroup: not in a known service group"
+
 echo watching > "$STATEF"
 log "watching (pid $$): no keep-alive ${ALIVE_LOST} s (${GRACE} s before the first), no client ${NOCLIENT} s, first client ${GRACE} s, stall ${STALL} s"
 
@@ -240,6 +363,15 @@ while :; do
     if [ "$(cat "$PIDF" 2>/dev/null)" != "$$" ]; then
         log "the pid file is not ours any more (a new session): exit without acting"
         exit 0
+    fi
+    if [ $cg = trying ]; then              # leave adbd's group: one attempt per tick, at most CG_TICKS ticks
+        cg_tick=$((cg_tick + 1))
+        if [ $cg_tick -le "$CG_TICKS" ]; then
+            cg_try
+        elif ! cg_try check; then
+            cg=gave_up
+            log "cgroup: could not leave /acct$cg_path ($cg_why); if the goggles leave service mode, this watchdog ends with it"
+        fi
     fi
     c=$(clients)
     now=$(rx)

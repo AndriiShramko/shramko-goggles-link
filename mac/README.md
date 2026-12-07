@@ -33,6 +33,10 @@ bash mac/setup.sh
 environments: **`.venv`** runs the streamer, **`.venv-gui`** runs the app's dialogs (it must be
 a Homebrew framework Python, which the script handles).
 
+The launcher's FFmpeg VideoToolbox encoder needs FFmpeg 6.1 or newer for `-max_ref_frames`.
+With an older FFmpeg, leave encoder selection automatic for the x264 fallback, or update FFmpeg
+before forcing `--encoder h264_videotoolbox`.
+
 The first time you stream your actual desktop, grant **Screen Recording** permission:
 System Settings → Privacy & Security → Screen Recording → enable Terminal (or Goggles).
 
@@ -45,7 +49,8 @@ System Settings → Privacy & Security → Screen Recording → enable Terminal 
    - **Goggles connected** → choose **My screen** or **Test pattern**.
    - **No goggles detected** → plug in / power on, then **Check again**.
 4. While streaming, a dialog offers **Stop**, **Zoom** (whole screen / 1.5× / 2×) and
-   **Restart**. **Stop** returns the goggles to their normal view.
+   **Restart**. **Stop** runs the full receiver cleanup: bridge, stock UI, watchdog,
+   `/vendor` state and SELinux. Zoom and Restart use a soft stop to reconnect quickly.
 
 The first start of a session takes about 10 seconds to set the goggles up; after that,
 start/stop and zoom reconnect in a second or two.
@@ -57,6 +62,7 @@ To keep the app handy, drag `Goggles.app` to your Applications folder or Dock.
 ```
 .venv/bin/python mac/goggles_link_mac.py                  # stream your screen
 .venv/bin/python mac/goggles_link_mac.py --detect         # read-only check, changes nothing
+.venv/bin/python mac/goggles_link_mac.py --stop-receiver  # checked full cleanup without starting a stream
 .venv/bin/python mac/goggles_link_mac.py --source test --zoom 1.5
 ```
 
