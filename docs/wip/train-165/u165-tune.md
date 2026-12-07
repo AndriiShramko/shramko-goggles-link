@@ -1,0 +1,57 @@
+# Lane u165-tune: the automatic quality must not cycle 100 -> 50 -> 100
+
+Brief: `C:/dev/ggl-wt/review-36/brief-u165-tune.md` (lead). Branch `u165-tune` from origin/main bada7e7.
+Files owned: `eyepiece-pc/autotune.py`, `tests/test_u165_tune.py`, this file.
+
+## Status
+
+- [x] 1. Rule in `StepPolicy` (`autotune.py`: `STEP_UP_HOLD_S`, `entered_by`, `last_up`, `up_failed`; `down()`,
+  `up()`, `session_start()`).
+- [x] 2. Replay test `tests/test_u165_tune.py` (6 tests, the `tests/test_step_policy.py` style: fake clock, a stats
+  window every 3 s, `session_start` at 0 s, `picture_confirmed` at 2 s). NEG OK on origin/main (3 of 6 fail).
+- [x] 3. Touched tests green: the new file 6 passed; step-policy family (`test_step_policy`, `test_step_down`,
+  `test_u164_smooth`, `test_autotune_choice`, `test_autotune_messages`, `test_dim_after_step_down`, `test_u164_hz`,
+  `test_u164_hz_adversary`, `test_feedback_r20`) 123 passed. ruff on both files: all checks passed.
+- [ ] 4. `scripts/gates.py` G1-G6 once, log `U:/Temp/goggles-video/train-165/tune/gates.log`.
+
+### Rule chosen and why
+- Failed step up = the next step down returns to the level the up left, within `STEP_UP_HOLD_S` = 60 s of the up,
+  for low send fps, and that level had been entered for low send fps too (the same reason twice). The 30 s gap
+  (`STEP_MIN_GAP_S`) makes the earliest such down come 30 s after the up, so the window must be longer; 60 s is as
+  long as the lower level had to prove itself (`STEP_STABLE_S`). A rate that held a full minute and then dropped is a
+  new load: an ordinary down, ups stay allowed.
+- After one failed up no step up returns to that level in this session (no 5-min retry ladder): the first down plus
+  the failed up are already two proofs that the machine cannot hold the rate (Mac avfoundation: 89.5 every time);
+  each retry costs an encoder restart (a visible hitch, 381 ms freeze once on the hybrid laptop) and 30 s below the
+  target. A new connection (`session_start`) clears it: one more try per connection, judged the same way.
+- Heat steps are not counted (87/80 C hysteresis kept, brief: heat behaves as now); a low-fps down after a heat
+  entry is a different reason and does not block. Warm-up, IDR cap steps, 360 order: untouched.
+- The line: the step-down's reason, e.g. `autotune step-down: 100 fps 30.0 Mbit/s -> 50 fps 30.0 Mbit/s, restarting
+  the encoder in the same connection (reason: low send fps 90.0/95 over 2 windows of 3 s; fps 100 to 50; 100 fps did
+  not hold twice, staying at 50 fps for this session)`. A bitrate level says it in Mbit/s. GUI `STEP_LINE` reads only
+  up to `restarting`, unchanged.
+
+### Replay numbers (printed by a scratch script over `run()` of the test, origin/main swapped in by neg_control)
+| Case | main 300 s | main 900 s | lane 300 s | lane 900 s |
+|---|---|---|---|---|
+| Mac #153 (avfoundation 88.5-90.5 at 100, 50 at 50) | 4 downs, 3 ups | 10 downs, 9 ups | 2 downs, 1 up | 2 downs, 1 up, then 50 steady |
+| Windows hybrid NVENC 50 Mbit (87 at 100, GPU 70 C) | 4 downs, 3 ups | 10 downs, 9 ups | 2 downs, 1 up | 2 downs, 1 up |
+
+### Mac 89.5 at 100 asked (report only, Mac capture code not changed)
+- u164-hz `capture_rate` does not apply on the Mac: it returns the asked fps unless `capture == 'ddagrab'`
+  (`eyepiece_pc.py` ~488). avfoundation is opened with `-framerate <fps>` (~600) as asked.
+- Not the refresh: the M1 13" (60 Hz) and the M1 Max (120 Hz ProMotion) both send ~89.5, so a 60 Hz screen gets
+  repeated pictures and a 120 Hz one still misses 100. Most likely avfoundation's own delivery ceiling at 1080p
+  scale-down plus `h264_videotoolbox` (not verified: no Mac here). `--capture sck` (ScreenCaptureKit) was not tried by
+  the testers; a Mac author could measure it or ask 90 fps on avfoundation.
+
+### Requests for files not owned
+- none.
+
+### Not verified
+- No live run (no goggles, no Mac, the program not started by brief); the replay is a model of the testers' logs.
+
+## Cost notes
+- u165-tune (opus, 2026-12-07, ~20 replies): most turns went to reading the step flow across `autotune.py` and the
+  sender's session loop, and one wrong hand-computed window time in a test (418 vs 420 s); cheaper: the brief naming
+  the session loop lines (~2427-2460) and a printed timeline helper in the test file from the start.

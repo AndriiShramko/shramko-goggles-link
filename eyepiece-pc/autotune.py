@@ -462,6 +462,16 @@ STEP_WARMUP_S = 15.0
 STEP_LOW_WINDOWS_360 = 4
 STEP_REARM_MIN_S = 60.0
 SMOOTH_KINDS = ('web360', 'play360')
+# Lane u165-tune (Mac 1.6.4 testers in #153, 07.12: avfoundation sends a steady 89.5 at 100 asked, so 100 -> 50,
+# 60 s later 50 -> 100, 30 s later down again: 3 downs and 2 ups in 5 min, each one an encoder restart).
+# - A step up has failed when the next step down returns to the level it left within STEP_UP_HOLD_S, for low send
+#   fps, and that level had been entered for low send fps as well (the same reason twice). Heat steps never count:
+#   they keep their own 87/80 C hysteresis. The 30 s gap makes the earliest such down come 30 s after the up, so
+#   the window is longer than that; 60 s = as long as the lower level had to prove itself (STEP_STABLE_S). A rate
+#   that held a full minute and then dropped is a new load: that down is an ordinary one.
+# - After a failed step up, no step up returns to that level again in this session (`session_start` = a new
+#   connection clears it). The step-down's reason says so in one line.
+STEP_UP_HOLD_S = 60.0
 
 
 def _default_temps():
@@ -497,6 +507,9 @@ class StepPolicy:
         self.hold_until = None      # S1: a window that began before this clock time is not judged
         self.rearmed_at = None      # m: clock time of the last limited re-arm
         self.low_rates = []         # S2: send fps of the current run of low windows
+        self.entered_by = {}        # u165-tune: level -> 'low' | 'heat', why the last step down reached it
+        self.last_up = None         # u165-tune: (clock time, level it left) of the last step up
+        self.up_failed = set()      # u165-tune: levels no step up returns to in this session
 
     @property
     def smooth360(self):
@@ -508,6 +521,7 @@ class StepPolicy:
         if kind:
             self.kind = str(kind)
         self.picture = False
+        self.last_up, self.up_failed = None, set()      # u165-tune: a new connection gets a new try
         self.hold_for(STEP_WARMUP_S, now)
 
     def picture_confirmed(self, now=None):
@@ -632,15 +646,26 @@ class StepPolicy:
         else:
             return None
         of, om = self.numbers()
+        left = self.level
         self.level += 1
         if heat:
             # u164-smooth M1: heat is relieved by fewer frames, not by bitrate: the first level with a lower fps
             steps = self.steps()
             while self.level < len(steps) - 1 and steps[self.level][0] >= of:
                 self.level += 1
+        # u165-tune: the last step up came back to `left` and it did not hold for the same reason
+        failed = (not heat and self.last_up is not None and self.last_up[1] == self.level
+                  and self.clock() - self.last_up[0] <= STEP_UP_HOLD_S and self.entered_by.get(self.level) == 'low')
+        self.entered_by[self.level] = 'heat' if heat else 'low'
+        self.last_up = None
+        if failed:
+            self.up_failed.add(left)
         self._changed()
         nf, nm = self.numbers()
         what = ('bitrate x%.2f' % STEP_MBIT_FACTOR) if nf == of else ('fps %d to %d' % (of, nf))
+        if failed:
+            what += ('; %d fps did not hold twice, staying at %d fps for this session' % (of, nf) if nf != of else
+                     '; %.1f Mbit/s did not hold twice, staying at %.1f Mbit/s for this session' % (om, nm))
         return nf, nm, 'step-down: %s; %s -> %d fps %.1f Mbit/s' % (why, what, nf, nm)
 
     def up(self, stats, fps, mbit):
@@ -648,10 +673,14 @@ class StepPolicy:
         self._observe(stats, fps)
         if self.level == 0 or not self._gap_ok() or self.stable_since is None:
             return None
+        if self.level - 1 in self.up_failed:        # u165-tune: that level did not hold twice in this session
+            return None
         if self.clock() - self.stable_since < STEP_STABLE_S:
             return None
+        left = self.level
         self.level -= 1
         self._changed()
+        self.last_up = (self.clock(), left)
         nf, nm = self.numbers()
         return nf, nm, 'step-up: %.0f s stable, GPU %s -> %d fps %.1f Mbit/s' % (
             STEP_STABLE_S, 'no reading' if self.temp is None else '%.0f C' % self.temp, nf, nm)
