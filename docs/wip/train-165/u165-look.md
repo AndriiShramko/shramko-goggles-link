@@ -216,6 +216,11 @@ Commits fe16eaf (steps 1+2), 21db1dd (tests), fff210c (m3). Tool `docs/wip/train
   clean on the 6 product files, tests, harness, tool. NEG `neg_control.py --ref 02d7928 --files <6 product files>`:
   NEG OK, 11 failed 44 passed (acceptance 1 x5 as stage A + adversary 6). NEG `--ref e5287dd`: NEG OK, 11 failed
   (picture test x3 + adversary 8).
+- Module tests (`tests/test_vr360_*.py` + `tests/test_web360_*.py` without `test_web360_selftest.py`, venv 3.11,
+  725 s): 424 passed, 14 skipped, 7 failed: `test_web360_pump.py` x3 and `test_web360_lat.py` x4 replace
+  `pose_map.site` by a 3-argument lambda. Fixed in `session._send` (the residual goes only to a whole-rotation page
+  near a pole; else `site(y, p, r)` as before); then those two files 13 of 13 and the lane files 55 of 55. The full
+  module run was not repeated after that one-call change.
 - Finding for the lead: in this page model 1.6.3's numbers on a whole-rotation page are already continuous as a
   picture (the rot paths pass on 02d7928). The owner saw DeoVR jump, so his DeoVR page did not rebuild Ry Rx Rz with
   this roll sign: the gyroscope fallback, or a mirrored roll (reading the fixture's `ypr` in three.js axes, camera

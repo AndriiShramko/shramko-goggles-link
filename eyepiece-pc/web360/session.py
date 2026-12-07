@@ -970,7 +970,10 @@ class Web360Session:
         if self.step is None and isinstance(ident, dict):     # the test-only step wave goes raw
             age = (time.perf_counter() - pt) * 1000.0 if pt is not None else None
             yaw, pitch, roll = self.predict.pose(yaw, pitch, roll, ident.get('t_dev_us'), age)
-        sy, sp, sr = self.pose_map.site(yaw, pitch, roll, residual if getattr(adapter, 'rotation', False) else None)
+        if residual is not None and getattr(adapter, 'rotation', False):
+            sy, sp, sr = self.pose_map.site(yaw, pitch, roll, residual)
+        else:
+            sy, sp, sr = self.pose_map.site(yaw, pitch, roll)
         if not all(map(math.isfinite, (sy, sp, sr))):
             return False
         t = time.time() * 1000.0 + self._offset_ms     # page clock (epoch ms) for the page's draw log
