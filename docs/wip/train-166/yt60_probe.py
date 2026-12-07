@@ -58,11 +58,15 @@ return {t:v?+v.currentTime.toFixed(2):null,be:be==null?null:+be.toFixed(2),p:v?v
 CONSENT_FN = r"""(want=>{const R=want==='accept'?/accept|zaakcept|akceptuj|приня|akzept/i:/reject|odrzu|отклон|ablehn|refus|rechaz/i;
 const all=(root,acc=[])=>{for(const e of root.querySelectorAll('*')){if(e.matches('button,[role=button],input[type=submit]'))acc.push(e);
  if(e.shadowRoot)all(e.shadowRoot,acc)}return acc};
-const b=all(document).find(e=>{const r=e.getBoundingClientRect(),t=(e.getAttribute('aria-label')||e.innerText||e.value||'').trim();
- return r.width>0&&r.height>0&&t.length<60&&R.test(t)});
+const txt=e=>(e.innerText||e.value||'').trim(),lab=e=>(e.getAttribute('aria-label')||'').trim();
+const ok=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
+const B=all(document).filter(ok);
+const b=B.find(e=>txt(e).length<40&&R.test(txt(e)))||B.find(e=>lab(e).length<160&&R.test(lab(e)));
 if(!b)return null;b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();
 return {x:r.x+r.width/2,y:r.y+r.height/2,t:(b.getAttribute('aria-label')||b.innerText||b.value||'').trim().slice(0,40)}})"""
 
+WEBDRIVER_JS = ("Object.defineProperty(Navigator.prototype,'webdriver',{get(){return false},"
+                "configurable:true,enumerable:true})")
 LOG = None
 
 
@@ -87,6 +91,10 @@ def prepare_profile(src, dst):
     return 'copy of ' + ('the program profile' if src == 'program' else os.path.basename(os.path.dirname(path)))
 
 
+EXTRA = []
+PRODUCT = [False]
+
+
 def launch(profile, exe, headless, url='about:blank'):
     """browser.Browser.launch, replicated: the same switches; the window off-screen, not activated, muted."""
     exe = exe or wb.find_browser()
@@ -104,6 +112,7 @@ def launch(profile, exe, headless, url='about:blank'):
         args.append('--headless=new')
     else:
         args += OFFSCREEN
+    args += EXTRA
     args.append(url)
     si = subprocess.STARTUPINFO()
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -124,7 +133,24 @@ class ProbeSession(ws.Web360Session):
     exe_headless = False
 
     def _launch(self):
-        self.browser = launch(self.profile_dir, self.exe, self.headless)
+        if PRODUCT[0]:      # the product's own Browser.launch; only the window show state differs (no activation)
+            real = wb.subprocess.Popen
+
+            def popen(args, *a, **k):
+                si = subprocess.STARTUPINFO()
+                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                si.wShowWindow = 4
+                k['startupinfo'] = si
+                return real(args, *a, **k)
+            wb.subprocess.Popen = popen
+            try:
+                self.browser = wb.Browser.launch(
+                    self.profile_dir, url='about:blank', headless=self.headless, exe=self.exe,
+                    extra_args=([] if self.headless else OFFSCREEN) + ['--mute-audio'] + EXTRA, stop=self._stop)
+            finally:
+                wb.subprocess.Popen = real
+        else:
+            self.browser = launch(self.profile_dir, self.exe, self.headless)
         self._connect()
         self.cdp.send('Page.navigate', {'url': self.url}, timeout=10.0)
 
@@ -172,9 +198,13 @@ def main(argv=None):
     ap.add_argument('--attach-at', type=float, default=0.0)
     ap.add_argument('--secs', type=float, default=150.0)
     ap.add_argument('--wall', type=float, default=165.0)
-    for w in ('page-enable', 'runtime-enable', 'binding', 'page-js', 'media', 'quality', 'poses'):
+    ap.add_argument('--product-launch', action='store_true', help="program mode: web360.browser.Browser.launch's own switches")
+    ap.add_argument('--extra', action='append', default=[], help='one more browser switch (repeatable)')
+    for w in ('no-webdriver', 'webdriver-js', 'page-enable', 'runtime-enable', 'binding', 'page-js', 'media', 'quality', 'poses'):
         ap.add_argument('--with-' + w, action='store_true')
     a = ap.parse_args(argv)
+    EXTRA[:] = a.extra
+    PRODUCT[0] = a.product_launch
     run = os.path.join(OUT, a.name)
     os.makedirs(run, exist_ok=True)
     LOG = os.path.join(run, 'run.log')
@@ -200,9 +230,14 @@ def main(argv=None):
                 time.sleep(0.1)
             t0 = time.monotonic()
             c = s.cdp
+            extra['browser_args'] = [x for x in s.browser.proc.args if x.startswith('--') and 'user-data' not in x]
         else:
             b = launch(profile, exe, a.headless)
             c = b.connect_page()
+            if a.with_no_webdriver:
+                c.send('Emulation.setAutomationOverride', {'enabled': False}, timeout=5.0)
+            if a.with_webdriver_js:
+                c.send('Page.addScriptToEvaluateOnNewDocument', {'source': WEBDRIVER_JS}, timeout=5.0)
             if a.with_page_enable:
                 c.send('Page.enable', timeout=5.0)
             if a.with_runtime_enable:
