@@ -100,6 +100,8 @@ class ControlClient:
     def _connect(self):
         if self.pipe is not None:
             return
+        if getattr(self, 'retired', False):   # adversary A4: close_control() ended this client for good
+            raise TinkerglassError('the control link was closed')
         self.pipe = self.opener()
         self.reader, self.queue = tg.FrameReader(), []
         try:
@@ -193,6 +195,7 @@ def close_control():
     with _CONTROL_LOCK:
         c, _CONTROL['client'] = _CONTROL['client'], None
     if c is not None:
+        c.retired = True
         c.close()
 
 
@@ -380,10 +383,14 @@ def open_tinkerglass(log=print, codec=tg.CODEC_H264):
         pipe.open()
     else:
         try:
-            r = control().launch(BRIDGE_ENTRY, ['-1'], replace=True)
+            pipe = tg_usb.open_interface(tg_usb.PROTO_VIDEO, device=_STATE['device'])   # busy: nothing launched
+            try:
+                r = control().launch(BRIDGE_ENTRY, ['-1'], replace=True)
+            except Exception:
+                pipe.close()
+                raise
             log('tinkerglass: PC Display bridge started on the goggles (pid %s%s)'
                 % (r.get('pid') or '?', '' if r.get('ready') else ', not reported ready'))
-            pipe = tg_usb.open_interface(tg_usb.PROTO_VIDEO, device=_STATE['device'])
         except tg_usb.TwoTinkerglass as e:      # one device only: never a guess, and a retry cannot change it
             raise TinkerglassError(str(e), permanent=True) from None
     try:

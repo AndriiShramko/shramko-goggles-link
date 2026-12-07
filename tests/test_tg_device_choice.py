@@ -158,7 +158,11 @@ def test_two_goggles_are_a_permanent_refusal_for_the_sender(monkeypatch):
     class C:
         def launch(self, *a, **k):
             raise tg_usb.TwoTinkerglass(['Goggles3-AAA', 'Goggles3-BBB'])
+
+    def two(*a, **k):        # adversary A3 fix: the video interface is opened (and chosen) before the Launch
+        raise tg_usb.TwoTinkerglass(['Goggles3-AAA', 'Goggles3-BBB'])
     monkeypatch.setattr(gl, 'control', lambda: C())
+    monkeypatch.setattr(tg_usb, 'open_interface', two)
     with pytest.raises(gl.TinkerglassError) as e:
         gl.open_tinkerglass(log=lambda *a: None)
     assert e.value.permanent and 'Goggles3-BBB' in str(e.value)
