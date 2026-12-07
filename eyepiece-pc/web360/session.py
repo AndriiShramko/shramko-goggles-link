@@ -21,8 +21,10 @@ R front (optional, turn only: the film's front turns to where the head faces now
 full screen (Esc) is not fought: one line, and full screen comes back only on the next video or with B. Every wait has a
 deadline.
 
-As Oculus Quest (u165-look B6, the owner 07.12: «Никаких центрирований не надо там нажимать»): nobody needs to press
-anything. Up/down and tilt always follow gravity, never re-zeroed. The front (yaw zero) comes by itself each time head
+As Oculus Quest (u165-look B6, the owner 07.12: «Никаких центрирований не надо там нажимать»): with the goggles on the
+head as the film starts, nobody presses anything. Up/down and tilt always follow gravity, never re-zeroed. Goggles
+still on the desk as the film starts give the desk's heading as the front: R fixes that (B7: 1.5 s of poses do not
+tell goggles lying still from a still worn head, lane u165-look "Stage B7"). The front (yaw zero) comes by itself each time head
 tracking comes on for a film (engage: a new film or page, a reload after a player error): where the head faces
 then, or, with the head near straight down or up, at its first pose under `sites.FRONT_PITCH_MAX`; only from a pose
 younger than `FRONT_POSE_AGE_S` (a stalled stream leaves it due). Back on the same page after a mid-roll

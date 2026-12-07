@@ -109,7 +109,12 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   front due, at engage and in `_send`; m6 `FRONT_PITCH_MAX` only in `vr360.view_math`, `web360.sites` imports it via
   `predict`. New `tests/test_u165_look_b7.py` 5 (+ B6 17: 22 passed); NEG `--ref c17ec41` (session, sites, predict):
   NEG OK, 4 of 5 fail (mid-roll, stale, fresh's constant, m6; pre-roll passes on both, as it should). ruff clean.
-- [ ] B7 step 2: m2 desk vs worn measure, decision on item 4
+- [x] B7 step 2 (07.12): m2 desk vs worn, `docs/wip/train-165/u165b7_still.py` (output
+  `U:/Temp/goggles-video/train-165/b7/still-1.5.txt`): 1.5 s windows, spread = largest rotation from the window's
+  first pose. Desk (run1 stand, 5638 windows) max 4.249, p99 0.750, p95 0.032, p50 0.012 deg; worn (run2 after GO +
+  4 fixtures, 2877 windows) min 0.434, p1 0.879, p5 3.946 deg. Ratio worn min / desk max 0.10 (axis ranges: 0.585 /
+  4.474). NOT clear (needs >= 3): item 4 NOT implemented; texts say R is optional for a front not where you want it.
+  See "Stage B7".
 - [ ] B7 step 3: texts (help line, docstrings), merge into u165-texts, doc tests, module run, L36-4 replay, push
 - [ ] live worn check
 
@@ -422,6 +427,22 @@ the page ~87 deg higher. Andrey: «Нахрена какие-то центрир
   pinned (180, 88, 0) = the L36-4 failure). Harness `u165_replay.py`: `head_after_r` without pitch zero;
   `load_ref163` gives 1.6.3's R pitch zero back (lp4 + p0) so acceptance 2 still means "nothing else changed";
   `vr360_views` pins a no-R fixture's front to the first pose's yaw like the web replay (S1o starts at pitch -69).
+
+### Stage B7 (07.12, opus): the front after an ad, a stale pose, goggles on the desk
+Andrey 07.12: «…чтобы не нужно было пользователя заставлять еще что-то нажимать, чтобы видео корректно открывали.»
+- M1: `_engage` computes `again = _same_page(url, self._ad_url)` before the front; `again` takes none (the same film
+  after a mid-roll ad keeps its front); `_ad_url` cleared where it was. Pre-roll: `_ad_url` is set only from track,
+  so a pre-roll ad's film takes its front (tested). m1: `_pose_fresh(pt)`, `FRONT_POSE_AGE_S` 0.5 (pt = the PC's
+  receive time, `_pose_meta`), checked at engage and in `_send`; unknown age (no meta) counts as fresh.
+- m2 measure (`u165b7_still.py`): desk = run1 stand (56 432 rows, 565.3 s; the brief's 54 037 = the tester's count
+  at 14:02:16). Desk windows > 0.1 deg: 92 of 5638, in five events; all but one <= 0.159 deg; the one at 95.4-103.0 s
+  after tracking on (~13:54:50) reaches 4.249 deg and moves pitch -3.84 -> -2.25 for good (a touch or the stand
+  settling; the journal polled once a minute and does not record it). Without that event desk max 0.159: worn min
+  0.434 / 0.159 = 2.7, still under 3. Worn min is run2 GO+108..113 s (pitch -79, roll -60: looking down, still); the
+  fixtures' minima 1.4-6.3 (they are cut around |pitch| > 60). Run2 has no desk -> pick-up: before GO (2.6 s) the
+  goggles moved 1-7 deg/s at pitch -32 (in the hand or on the head), so no pick-up to tune a settle rule on.
+  Decision: not implemented (brief: only if worn min >= 3x desk max). R stays: the texts say it is optional, for a
+  front not where you want it, e.g. the goggles were not on the head as the film started.
 
 ## Cost notes
 - Stage B6 (opus, ~40 replies): most turns went to the ripple through old tests and the harness (lp4's R pitch,
