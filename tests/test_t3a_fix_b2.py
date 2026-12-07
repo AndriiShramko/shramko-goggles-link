@@ -120,6 +120,16 @@ def _with_vdenc(args):
     return args[:i] + ['-low_power', '1'] + args[i:]
 
 
+def _with_vbv(args):
+    """The one change lane u164-vbv makes to a 1.4.0 command: `-bufsize` is the default of `vbv_size` (250 ms of
+    the `-b:v`, cut to the goggles' 1 MiB rule) instead of 2 pictures; everything else is left as it is."""
+    args = list(args)
+    if '-bufsize' in args and args[args.index('-c:v') + 1] not in ep_pc.VBV_LEGACY_ENCODERS:   # M2: AMF = 1.6.3
+        mbit = int(args[args.index('-b:v') + 1]) / 1_000_000
+        args[args.index('-bufsize') + 1] = str(ep_pc.vbv_size(mbit, 100)[0])
+    return args
+
+
 @pytest.mark.parametrize('vdenc', [True, False], ids=['vdenc', 'no-vdenc'])
 @pytest.mark.parametrize('pc', sorted(PCS))
 def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypatch, ep140, pc, vdenc):
@@ -145,8 +155,10 @@ def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypat
     # same session commands, byte for byte, except the one intended change of #159: h264_qsv on a copy path gets
     # `-low_power 1` where the probe opened it (Linux x11grab; on Windows the Intel ladder takes the zero-copy
     # path, which had it in 1.4.0 already, so there nothing differs at all)
-    want = [_with_vdenc(c) for c in old[3]] if vdenc else old[3]
-    assert sys.platform != 'win32' or want == old[3]
+    # u164-vbv: and the buffer is the new default (`_with_vbv`)
+    base = [_with_vbv(c) for c in old[3]]
+    want = [_with_vdenc(c) for c in base] if vdenc else base
+    assert sys.platform != 'win32' or want == base
     assert now[3] == want
     # the probes: 1.4.0 also ran the nvenc/amf scale_d3d11 probe, which always failed on the option name `w=`;
     # that one is not run any more; a copy-path h264_qsv probe is first tried with `-low_power 1` and, where that
@@ -155,6 +167,7 @@ def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypat
     for c in old[2]:
         if 'scale_d3d11=w=' in c:
             continue
+        c = ' '.join(_with_vbv(c.split(' ')))
         lp = ' '.join(_with_vdenc(c.split(' ')))
         probes += [lp] if lp == c or vdenc else [lp, c]
     assert now[2] == probes

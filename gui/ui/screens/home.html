@@ -204,7 +204,8 @@
     if (SET_NAME[s.preset]) lines.push(['home.set_quality', ggl.t(SET_NAME[s.preset])]);
     if (s.fps) lines.push(['home.set_fps', String(s.fps)]);
     if (s.mbit) lines.push(['home.set_bitrate', ggl.t('picture.part_mbit', {n: num(s.mbit)})]);
-    if (s.vbv_frames) lines.push(['home.set_buffer', String(s.vbv_frames)]);
+    if (s.vbv_ms) lines.push(['home.set_buffer', ggl.t(s.vbv_cut ? 'picture.part_ms_cut' : 'picture.part_ms', {n: num(s.vbv_ms)})]);
+    else if (s.vbv_frames) lines.push(['home.set_buffer', String(s.vbv_frames)]);
     if (s.encoder) {
       const pre = s.encoder_preset == null ? '' : ' ' + (s.encoder_preset || '(' + ggl.t('picture.enc_standard') + ')');
       lines.push(['home.set_encoder', (SET_ENC[s.encoder] || s.encoder) + pre]);

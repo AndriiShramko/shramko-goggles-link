@@ -192,8 +192,10 @@ def test_selftest_checks_header_fps_against_the_reported_fps():
     assert all(selftest.checks(_rx(50), PROBE, {'sent': 300, 'fps': 50}, 300).values())
     bad = selftest.checks(_rx(50), PROBE, {'sent': 300, 'fps': 100}, 300)
     assert not bad['STREAM fps is the fps the sender chose']
-    odd = selftest.checks(_rx(60), PROBE, {'sent': 300, 'fps': 60}, 300)     # not a panel rate
+    odd = selftest.checks(_rx(75), PROBE, {'sent': 300, 'fps': 75}, 300)     # not a panel rate
     assert not odd['STREAM fps is the fps the sender chose']
+    # u164-hz A3: 60 is a proven rate (a 60 Hz desktop captures at 60; the panel took it in live runs)
+    assert selftest.checks(_rx(60), PROBE, {'sent': 300, 'fps': 60}, 300)['STREAM fps is the fps the sender chose']
     none = selftest.checks(_rx(50), PROBE, {'sent': 300}, 300)                # sender reported nothing
     assert not none['STREAM fps is the fps the sender chose']
 

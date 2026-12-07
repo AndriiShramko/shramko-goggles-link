@@ -15,6 +15,15 @@ from gui import jsapi as js
 from test_gui_goggles import G3_BUS, INTEGRA_BUS, Bus, FakeSession, make_api, two_devices
 
 
+@pytest.fixture(autouse=True)
+def _browser_already_used(monkeypatch):
+    """The "sign in here once" line (u164-fix F4) depends on this machine's browser profile: a fresh CI runner has
+    none. These tests are about options and counts, so the profile counts as used; tests/test_web360_profile_kept.py
+    checks the line itself."""
+    from gui import goggles
+    monkeypatch.setattr(goggles, '_browser_not_used_yet', lambda: False)
+
+
 class Conn:
     """A fake http.client connection: records the one request; the site answers 302 to deovr.com."""
     made = []

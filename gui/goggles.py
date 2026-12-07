@@ -13,6 +13,7 @@ followed (http.client never follows a redirect), bounded by COUNT_TIMEOUT_S; any
 the session. It runs after `run_session` returned, so it cannot delay or block the start.
 """
 import http.client
+from pathlib import Path
 import subprocess
 import sys
 import threading
@@ -58,6 +59,10 @@ ANSWERED_G2_MODEL = 'DJI Goggles 2 (answered as)'     # item 10: the row of a de
 PLAY360_FLAT_TEXT = ('Your own 360 video needs the head tracking of DJI Goggles 3. On these goggles, open the file in '
                      'your video player on the streamed screen. Nothing was started.')
 STOPPED_TEXT = 'Stopped.'
+# u164-fix F4 (owner 06.12): the head-tracking session opens the program's own browser (its own profile folder, it
+# keeps logins: web360/browser.py); one line under the start until that browser has run once (`profile_used`)
+OWN_BROWSER_TEXT = ("This is the program's own browser window: sign in to the site here once, it remembers you next "
+                    "time.")
 SELECT_BUSY_TEXT = 'The goggles cannot be changed while a session runs. Press Stop first.'
 CHOOSE_360_TEXT = ('Several goggles are on USB. Click the ones you are using in the table on the Goggles screen first. '
                    'Nothing was started.')
@@ -145,6 +150,15 @@ def _chrome_or_edge():
         return None
 
 
+def _browser_not_used_yet():
+    """True while the program's own browser profile has never run (u164-fix F4: the "sign in here once" line)."""
+    try:
+        from web360.browser import profile_used
+        return not profile_used()
+    except Exception:  # noqa: BLE001 - no sender module here: no line
+        return False
+
+
 def open_flat(url):
     """Open `url` full screen in Chrome / Edge (a new window of the person's own browser), else the default
     browser. Never raises; False when nothing could be opened."""
@@ -184,7 +198,16 @@ def _launcher():
 def _log(text):
     """One line of the 360 tab in the run log (as the launcher's own lines); never raises."""
     try:
-        _launcher().log_only('360 tab: ' + text)
+        sl = _launcher()
+        line = '360 tab: ' + text
+        path = None if sl.LOG.get('fh') else sl.LOG.get('path')
+        if path is not None and Path(path).is_file():
+            # u164 I3: no session runs, so log_only() writes nothing; the report reads sl.LOG['path'] (it stays after a
+            # run), so the window-level line goes to the end of that last run log. No run yet = no log to carry it.
+            with open(path, 'a', encoding='utf-8') as fh:
+                fh.write(line + '\n')
+        else:
+            sl.log_only(line)
     except Exception:  # noqa: BLE001
         pass
 
@@ -552,10 +575,13 @@ class GogglesApi(js.GogglesApi):
         late = self._switch_to_360(was_busy, st)
         if late is not None:
             return late
+        first = _browser_not_used_yet()
         res = self._session.run_session('web360', options + ['--goggles', running] if running
                                         else self._with_goggles(options))
         if isinstance(res, dict) and res.get('ok') and options[0] == '--web360=deovr':
             self._count(self._version_text())
+        if isinstance(res, dict) and res.get('ok') and first:
+            res = dict(res, hint=tr('py.web360.own_browser', OWN_BROWSER_TEXT))
         return res
 
     def play360(self, path):
