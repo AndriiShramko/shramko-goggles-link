@@ -10,7 +10,8 @@ the felt delay up to the horizon; the opposite sickness is guarded by these rule
   never goes past the point where the head will stand (v^2 / 2a);
 - no prediction from stale data: a hole in the poses (lost goggles, a stuck page) restarts the history, the first
   poses after it go raw, a pose older than STALE_MS on the PC goes raw;
-- yaw is unwrapped for the rate and wrapped to +-180 in the result; pitch stays within +-90;
+- yaw is unwrapped for the rate and wrapped to +-180 in the result; pitch stays within +-90; the poses are the
+  head's continuous angles (`PoseMap.head`, u165-look), never the goggles' own numbers across their flip at the pole;
 - roll is left raw: a predicted roll that overshoots tilts the horizon, the artefact that makes people sick
   soonest, and roll is small and slow in viewing; DeoVR's fallback path ignores roll anyway.
 
@@ -23,11 +24,11 @@ import sys
 
 try:
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import wrap180
+    from vr360.view_math import exact_view, head_angles, head_pose, predict_fade, wrap180    # noqa: F401 - for sites.PoseMap
 except ImportError:     # flat import path (tools/latprobe adds eyepiece-pc/)
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import wrap180
+    from vr360.view_math import exact_view, head_angles, head_pose, predict_fade, wrap180    # noqa: F401
 
 # The one place of the default (lead's decision, chat 20): 'auto'. If the live judgement finds the prediction worse
 # than the raw pose, set this to '0' (the launcher's and the sender's default follow it).
@@ -167,6 +168,16 @@ class HeadAhead(PosePredictor):
         yaw, pitch, roll = self._last
         ly, lp = self.lead(horizon_ms)
         return wrap180(yaw + ly), max(-90.0, min(90.0, pitch + lp)), roll
+
+
+def faded(raw, ahead, fade):
+    """Review 36 M1: the pose ahead (`Predict.pose`) taken back toward the raw pose by `fade` (0..1,
+    `view_math.predict_fade` of the head: 0 near straight down or up, where the continuous yaw turns by the pole blend
+    and not by the head): `ahead` itself at 1, the raw pose at 0, that share of the lead between (yaw the short way)."""
+    if fade >= 1.0:
+        return ahead
+    f = max(0.0, fade)
+    return (raw[0] + f * wrap180(ahead[0] - raw[0]), raw[1] + f * (ahead[1] - raw[1]), raw[2] + f * (ahead[2] - raw[2]))
 
 
 class Predict:

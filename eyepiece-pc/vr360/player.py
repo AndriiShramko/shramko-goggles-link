@@ -13,6 +13,7 @@ The head pose comes from `pose_fn() -> (pose dict | None, monotonic time)`, the 
 `stats['pose']` / `stats['pose_t']`. No pose yet: the front view. No new pose for NO_POSE_S: the status line says
 so and the view stays where it was.
 """
+import math
 import os
 import shutil
 import threading
@@ -123,9 +124,14 @@ class Player360:
         self._render_ms = deque(maxlen=300)
         self.budget_ms = deque(maxlen=3000)   # pose arrival -> frame written to the encoder, new poses only
         self._pose_rx = deque(maxlen=400)
-        self._predictor = PosePredictor()
+        self._predictor = PosePredictor()      # fed the head's continuous angles (head_pose): used near the poles
+        self._predictor_raw = PosePredictor()  # fed the goggles' own numbers (1.6.3): used away from the poles
+        self._raw_last = None         # the goggles' own numbers of the last pose (their flip at the pole restarts it)
         self._recenter = vm.Recenter()
-        self._last_pose = None        # (yaw, pitch, roll) raw from the goggles
+        self._last_pose = None        # (yaw, pitch, roll) of the goggles, continuous through the poles (head_pose)
+        self._residual = None         # head_pose's residual of that pose (None away from the poles)
+        self._zero_shift = 0.0        # the goggles' yaw minus the continuous yaw of that pose (R zero as 1.6.3)
+        self._fade = 1.0              # share of the prediction for that pose (view_math.predict_fade)
         self._last_pose_t = None      # monotonic time of that pose
         self._view = (0.0, 0.0, 0.0)  # pose of the last rendered view
         self._media_t = 0.0
@@ -318,13 +324,35 @@ class Player360:
         p = self._last_pose
         age_ms = (mono - self._last_pose_t) * 1000.0
         if self.predict_ms > 0 and age_ms <= STALE_POSE_MS:
-            # a stale pose is not extrapolated: the view stays where the head was last seen
-            p = self._predictor.predict(self.predict_ms + age_ms) or p
-        return self._recenter.apply(*p)
+            # a stale pose is not extrapolated: the view stays where the head was last seen.
+            # u165-look: away from the poles the rate is the goggles' own (1.6.3): the continuous yaw's pole blend is
+            # not a head turn, and a rate memory of it after the head came back put the view off the head
+            pred = self._predictor if self._residual is not None else self._predictor_raw
+            # review 36 M1: the horizon fades to 0 near straight down / up (view_math.predict_fade)
+            p = pred.predict((self.predict_ms + age_ms) * self._fade) or p
+        return self._recenter.apply(*p, residual=self._residual, zero_shift=self._zero_shift)
 
     def _take_pose(self, pose, pose_t, mono):
-        yaw, pitch, roll = float(pose['yaw']), float(pose['pitch']), float(pose['roll'])
-        self._predictor.push(int(pose.get('t_dev_us', mono * 1e6)), yaw, pitch, roll)
+        # u165-look: the goggles' angles as one rotation, read back continuous through the poles (their own yaw and
+        # roll swing by ~150 deg at straight down); the residual puts the exact head back into the view
+        raw_yaw = float(pose['yaw'])
+        if not all(map(math.isfinite, (raw_yaw, float(pose['pitch']), float(pose['roll'])))):
+            # review 36 m5: a sample that is not a number holds the previous view (Recenter.apply's guard; the
+            # predictor clamped a NaN pitch to 90: the view looked straight up for a frame)
+            return
+        self._fade = vm.predict_fade(raw_yaw, float(pose['pitch']), float(pose['roll']))
+        (yaw, pitch, roll), self._residual = vm.head_pose(raw_yaw, float(pose['pitch']), float(pose['roll']))
+        self._zero_shift = 0.0 if self._residual is None else vm.wrap180(raw_yaw - yaw)
+        t_dev = int(pose.get('t_dev_us', mono * 1e6))
+        self._predictor.push(t_dev, yaw, pitch, roll)
+        raw = (raw_yaw, float(pose['pitch']), float(pose['roll']))
+        last = self._raw_last
+        if last is not None and abs(vm.wrap180(raw[0] - last[0])) > 90.0 and abs(vm.wrap180(raw[2] - last[2])) > 90.0:
+            # review 35 m3: the goggles' own flip at the pole (yaw and roll each turn ~150 deg in one sample) is no
+            # head turn; its rate must not ride into the view after the head comes back from the pole
+            self._predictor_raw.reset()
+        self._raw_last = raw
+        self._predictor_raw.push(t_dev, *raw)
         self._last_pose = (yaw, pitch, roll)
         self._last_pose_t = pose_t
         self._pose_rx.append(time.monotonic())
