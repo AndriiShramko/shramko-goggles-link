@@ -89,6 +89,10 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   passed, 14 skipped, 0 failed (the first run, `b5-module.log`, failed 1: simpose's stub of `Predict.pose` vs the 6th
   argument; fixed by the blend in 8709718). ruff clean on the 7 touched files. Numbers: "Stage B5". Open: third review
   read, live worn check.
+- [x] B5 review-2 minor (07.12, test only): `tests/test_u165_look_player_fade.py::test_player_fades_the_prediction_near_the_poles`
+  [up, down] drives the real `Player360._take_pose` / `_view_pose` (50 ms vs 0 ms player, pitch 100 deg/s, yaw 40
+  deg/s): lead > 3 deg at |pitch| 10-50, < 0.01 at >= 70, falling through 60-70. NEG OK vs a temp commit 8eebb0f
+  (player.py without `* self._fade`: lead 5.38 deg at 70-84). Lane 108 of 108, ruff clean. Product code unchanged.
 - [ ] live worn check
 
 ### Stage A result
@@ -363,6 +367,8 @@ Commits e71311a (step 1), this one (step 2). Tool `docs/wip/train-165/u165b4b_re
 - m1 (lead 36): numbers pages 11.7 deg at GO+90.96 accepted: under 20, physically limited for yaw / pitch-only pages.
 
 ## Cost notes
+- B5 review-2 minor (opus, ~10 replies): most turns went to building a NEG ref for a patch that is not in any commit
+  (temp blob + `GIT_INDEX_FILE` + `commit-tree`); a `--patch` option in neg_control.py would have saved ~2 replies.
 - Stage B5 (opus, ~38 replies): most turns went to the two 13-min module runs (polls of 170 s; the second because a
   signature change broke a stub in a test file outside the lane) and to a shell-built edit that turned the newline escapes of a test helper into
   line breaks;
