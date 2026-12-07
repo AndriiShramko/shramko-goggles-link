@@ -59,20 +59,22 @@ def counts(changes, until=None):
     return (sum(1 for c in ch if c[3].startswith('step-down')), sum(1 for c in ch if c[3].startswith('step-up')))
 
 
-def test_mac_replay_one_failed_up_then_steady_50():
+def test_mac_replay_one_failed_up_one_late_try_then_steady_50():
     changes, plan = run(900, mac_rate)
     downs5, ups5 = counts(changes, until=300)
-    # main: 4 downs and 3 ups in the first 300 s (21, 84, 114, 177, 207, 270, 300)
+    # main: 4 downs and 3 ups in the first 300 s (21, 84, 114, 177, 207, 270, 300), 10 and 9 in 900 s
     assert downs5 <= 2 and ups5 <= 1, 'downs=%d ups=%d in 300 s: %s' % (downs5, ups5, [c[:2] for c in changes])
     downs, ups = counts(changes)
-    assert (downs, ups) == (2, 1), 'downs=%d ups=%d in 900 s: %s' % (downs, ups, [c[:2] for c in changes])
-    assert [c[:2] for c in changes] == [(21, 50), (84, 100), (114, 50)], changes
+    assert (downs, ups) == (3, 2), 'downs=%d ups=%d in 900 s: %s' % (downs, ups, [c[:2] for c in changes])
+    # m1: the late try comes 300 s after the failed down (114 + 300), then 50 fps for the connection
+    assert [c[:2] for c in changes] == [(21, 50), (84, 100), (114, 50), (414, 100), (444, 50)], changes
     assert plan.fps == 50 and plan.mbit == 30
     assert 'did not hold' not in changes[0][3]
+    assert changes[2][3].endswith('fps 100 to 50; 100 fps did not hold; next try in 5 min -> 50 fps 30.0 Mbit/s'), \
+        changes[2][3]
     last = changes[-1][3]
-    assert '100 fps did not hold twice, staying at 50 fps for this session' in last, last
     assert last.startswith('step-down: low send fps ') and '/95 over 2 windows' in last, last
-    assert last.endswith('fps 100 to 50; 100 fps did not hold twice, staying at 50 fps for this session '
+    assert last.endswith('fps 100 to 50; 100 fps did not hold twice, staying at 50 fps for this connection '
                          '-> 50 fps 30.0 Mbit/s'), last
 
 
@@ -81,8 +83,35 @@ def test_windows_hybrid_nvenc_quality_same_rule():
     changes, plan = run(900, lambda t, f: 87.0 if f == 100 else 50.0, temp_of=lambda t, f: 70,
                         encoder='h264_nvenc', mbit=50)
     downs, ups = counts(changes)
-    assert (downs, ups) == (2, 1) and plan.fps == 50, [c[:2] for c in changes]
+    assert (downs, ups) == (3, 2) and plan.fps == 50, [c[:2] for c in changes]
     assert 'GPU 70 C' in changes[-1][3] and 'did not hold twice' in changes[-1][3]
+
+
+def test_single_dip_after_a_good_up_gets_100_back():
+    # review 36 m1: a game start (89 for the first minute), 100 holds after the up, then ONE short dip (windows at
+    # 111 and 114 s): counted as a failed up, but the late try at 414 s brings 100 back and it holds to 900 s
+    def rate(t, f):
+        if f != 100:
+            return 50.0
+        return 89.0 if t < 60 or 110 <= t <= 114 else 99.5
+    changes, plan = run(900, rate)
+    assert [c[:2] for c in changes] == [(21, 50), (84, 100), (114, 50), (414, 100)], [c[:2] for c in changes]
+    assert 'next try in 5 min' in changes[2][3] and plan.fps == 100
+
+
+def test_an_up_that_held_resets_the_count():
+    # a failed up (114 s), the late try holds (414 s), a long load much later (600-660 s): an ordinary down; the
+    # next up then fails once more: the first failure of a new count ("next try"), not "twice"
+    def rate(t, f):
+        if f != 100:
+            return 50.0
+        return 89.0 if t < 60 or 110 <= t <= 114 or t >= 600 else 99.5
+    changes, plan = run(1300, rate)
+    ts = [c[:2] for c in changes]
+    assert ts[:5] == [(21, 50), (84, 100), (114, 50), (414, 100), (603, 50)], ts
+    assert 'did not hold' not in changes[4][3]
+    assert ts[5:7] == [(666, 100), (696, 50)] and 'next try in 5 min' in changes[6][3], ts
+    assert ts[7:] == [(996, 100), (1026, 50)] and 'did not hold twice' in changes[8][3], ts
 
 
 def test_step_up_that_holds_stays_up_and_a_later_load_steps_as_before():
@@ -128,5 +157,5 @@ def test_warmup_unchanged_and_new_connection_gets_a_new_try():
     ts = [c[:2] for c in changes]
     assert ts[:3] == [(21, 50), (84, 100), (114, 50)], ts
     # warm-up 400-415 s, first judged window 420 s (stable from there), up at 480 s, down 30 s later, then steady
-    assert ts[3:] == [(480, 100), (510, 50)], ts
+    assert ts[3:] == [(480, 100), (510, 50), (810, 100), (840, 50)], ts
     assert 'did not hold twice' in changes[-1][3]

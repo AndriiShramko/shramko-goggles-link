@@ -19,6 +19,14 @@ Files owned: `eyepiece-pc/autotune.py`, `tests/test_u165_tune.py`, this file.
   skipped in 2068 s. The failure `tests/test_web360_fixd9_player_error.py::test_page_that_stops_answering_said_once`
   (waits 16 s for a stall line; the file does not touch autotune) passed alone right after (3 runs, 3 passed each):
   a timing test under the load of two parallel suites, not this change.
+- Review 36 (`C:/dev/ggl-wt/review-36/review-u165-tune.md`, SHIP, 3 minors), lead decisions, one commit each:
+  - [x] m1: one late try `STEP_RETRY_S` = 300 s after the first failed down; the second failed up pins the level
+    for the connection (`STEP_UP_TRIES` = 2, `up_fails`/`retry_at` per level); an up that held (no failing down within
+    60 s) clears its count. Lines: first failure `100 fps did not hold; next try in 5 min`, second `100 fps did not
+    hold twice, staying at 50 fps for this connection`. Tests: dip case, held-up reset.
+  - [ ] m2: the block survives a capture-pipeline restart (`session_start` no longer clears it); a reconnect = a
+    new plan. One test per case.
+  - [ ] m3: tests that pin the 60 s window and the 5 min retry.
 
 ### Rule chosen and why
 - Failed step up = the next step down returns to the level the up left, within `STEP_UP_HOLD_S` = 60 s of the up,
