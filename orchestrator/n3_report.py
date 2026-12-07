@@ -226,7 +226,7 @@ def j_context(out, c):
     m = re.search(r'\bcontext=(\S+)', v)
     if not m:
         return UNKNOWN, v[:200]
-    return (SAME if m.group(1) == 'u:r:su:s0' else DIFFERS), 'context=' + m.group(1)
+    return (SAME if m.group(1) == 'u:r:su:s0' else DIFFERS), ('context=' + m.group(1))[:200]
 
 
 def _each_path(out, paths):
