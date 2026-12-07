@@ -24,11 +24,11 @@ import sys
 
 try:
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import head_angles, wrap180    # noqa: F401 - head_angles: for sites.PoseMap.head
+    from vr360.view_math import exact_view, head_angles, head_pose, wrap180    # noqa: F401 - for sites.PoseMap
 except ImportError:     # flat import path (tools/latprobe adds eyepiece-pc/)
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import head_angles, wrap180    # noqa: F401
+    from vr360.view_math import exact_view, head_angles, head_pose, wrap180    # noqa: F401
 
 # The one place of the default (lead's decision, chat 20): 'auto'. If the live judgement finds the prediction worse
 # than the raw pose, set this to '0' (the launcher's and the sender's default follow it).

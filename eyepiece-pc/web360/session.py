@@ -964,15 +964,17 @@ class Web360Session:
         if not all(map(math.isfinite, (yaw, pitch, roll))):
             return False
         self._head = (yaw, pitch, roll)     # the goggles' own numbers: R takes its zeros from them, as 1.6.3
-        yaw, pitch, roll = self.pose_map.head(yaw, pitch, roll)     # u165-look: continuous through the poles
+        # u165-look: continuous through the poles; a page that rebuilds the whole rotation gets the residual back in
+        (yaw, pitch, roll), residual = self.pose_map.head_pose(yaw, pitch, roll)
+        adapter = adapter or self.adapter
         if self.step is None and isinstance(ident, dict):     # the test-only step wave goes raw
             age = (time.perf_counter() - pt) * 1000.0 if pt is not None else None
             yaw, pitch, roll = self.predict.pose(yaw, pitch, roll, ident.get('t_dev_us'), age)
-        sy, sp, sr = self.pose_map.site(yaw, pitch, roll)
+        sy, sp, sr = self.pose_map.site(yaw, pitch, roll, residual if getattr(adapter, 'rotation', False) else None)
         if not all(map(math.isfinite, (sy, sp, sr))):
             return False
         t = time.time() * 1000.0 + self._offset_ms     # page clock (epoch ms) for the page's draw log
-        (adapter or self.adapter).set(sy, sp, sr, extra='window.__gglLat&&__gglLat.mark(%.3f)' % t)
+        adapter.set(sy, sp, sr, extra='window.__gglLat&&__gglLat.mark(%.3f)' % t)
         self.sent.append((t, sy, sp))
         self.sent_pt.append(time.perf_counter())
         return True

@@ -26,6 +26,11 @@ JUMP_DEG = 20.0      # a view step larger than this while the head is slow is a 
 WEB_PREDICT = ('auto', '0')          # the session's default (on) and off
 VR_PREDICT = (50.0, 0.0)             # the player's default (PREDICT360_DEFAULT_MS) and off
 PATHS = ('web360 predict', 'web360 raw', 'vr360 predict', 'vr360 raw')
+# u165-look B3: 'web360 X' = a page that takes yaw / pitch (/ clamped roll) as numbers (DeoVR gyroscope, the simulator):
+# its numbers are measured. 'web360 rot X' = a page that rebuilds the whole rotation from them (YouTube, DeoVR direct,
+# `sites.Adapter.rotation`): the rotation it rebuilds (the picture) is measured. 1.6.3 had one web path for both.
+ROT_PATHS = ('web360 rot predict', 'web360 rot raw')
+ALL_PATHS = PATHS + ROT_PATHS
 R_GAP_US = 2000000   # the R pose goes this much goggles time before the fixture: a fresh prediction history
 
 
@@ -86,20 +91,21 @@ def raw_flips(rows):
 
 
 class _Page:
-    def __init__(self):
+    def __init__(self, rotation=False):
         self.got = []
+        self.rotation = rotation
 
     def set(self, yaw, pitch, roll=0.0, extra=''):
         self.got.append((yaw, pitch, roll))
 
 
-def web360_views(fx, predict_ms, lines=None):
+def web360_views(fx, predict_ms, lines=None, rotation=False):
     """The page's (yaw, pitch, roll) for every fixture pose, through the session's own `_send`."""
     from web360 import session
     say = lines.append if lines is not None else (lambda *_: None)
     s = session.Web360Session('https://deovr.com/00ypyv', {'pose_event': threading.Event(), 'pose': None},
                               say=say, status_every=1e9, predict_ms=predict_ms)
-    page = _Page()
+    page = _Page(rotation)
     t0 = fx.rows[0][0]
     if fx.recentre:
         y, p, r = fx.recentre
@@ -145,6 +151,10 @@ def views(fx, path):
         return web360_views(fx, WEB_PREDICT[0])
     if path == 'web360 raw':
         return web360_views(fx, WEB_PREDICT[1])
+    if path == 'web360 rot predict':
+        return web360_views(fx, WEB_PREDICT[0], rotation=True)
+    if path == 'web360 rot raw':
+        return web360_views(fx, WEB_PREDICT[1], rotation=True)
     if path == 'vr360 predict':
         return vr360_views(fx, VR_PREDICT[0])
     if path == 'vr360 raw':
@@ -162,8 +172,55 @@ def player_step(a, b):
     return rot_angle(vm.rotation_matrix(*a), vm.rotation_matrix(*b))
 
 
+def picture_step(a, b):
+    """A whole-rotation page: the angle between the two rotations it rebuilds (`page_matrix`)."""
+    return rot_angle(page_matrix(a), page_matrix(b))
+
+
 def step_fn(path):
+    if path in ROT_PATHS:
+        return picture_step
     return page_step if path.startswith('web360') else player_step
+
+
+def ref_path(path):
+    """The 1.6.3 reference path of `path` (1.6.3 had one web path: the numbers are compared)."""
+    return path.replace(' rot', '')
+
+
+def page_matrix(view, web=True):
+    """The head-frame rotation a page rebuilds from its angles: the site angles back to the head's convention
+    (`sites.SITE_TO_CONTRACT`, the convention the simulator contract and 1.6.3 define), then yaw * pitch * roll."""
+    if not web:
+        return head_matrix(*view)
+    from web360 import sites
+    return head_matrix(*(s * a for s, a in zip(sites.SITE_TO_CONTRACT, view)))
+
+
+def head_after_r(fx):
+    """The head's rotation after the zeros, as 1.6.3 defines them on the goggles' numbers: yaw zero = the first
+    pose's yaw (or the R pose's), pitch zero = 0 (or the R pose's), the pitch zero a tilt about the horizontal axis
+    square to the head's heading: head_matrix(yaw - yaw0, pitch - pitch0, roll) (no clamp)."""
+    y0, p0 = (fx.recentre[0], fx.recentre[1]) if fx.recentre else (fx.rows[0][2], 0.0)
+    return [head_matrix(y - y0, p - p0, r) for _, _, y, p, r in fx.rows]
+
+
+def _fwd(m):
+    return (m[0][2], m[1][2], m[2][2])
+
+
+def picture_errors(fx, path, out=None):
+    """Per pose (whole angle, forward angle) in degrees between the picture and the head after R: the whole
+    rotation (`rot_angle`) and the view direction only (review 35 M1: where a yaw / pitch page looks vs the head)."""
+    out = views(fx, path) if out is None else out
+    web = path.startswith('web360')
+    res = []
+    for m, v in zip(head_after_r(fx), out):
+        pm = page_matrix(v, web)
+        a, b = _fwd(m), _fwd(pm)
+        dot = max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b))))
+        res.append((rot_angle(m, pm), math.degrees(math.acos(dot))))
+    return res
 
 
 def jumps(fx, path, out=None, steps=None):

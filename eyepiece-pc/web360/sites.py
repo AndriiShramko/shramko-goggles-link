@@ -21,7 +21,7 @@ import time
 import urllib.parse
 
 from . import proof
-from .predict import head_angles
+from .predict import exact_view, head_angles, head_pose
 
 # ---- conventions: the ONE place ----
 # Both sites, measured 2026-12-03 (recon, 24 of 24 steps): + yaw moves the picture right (the view turns left),
@@ -70,6 +70,7 @@ class PoseMap:
         self.signs = signs
         self.yaw0 = 0.0
         self.pitch0 = 0.0
+        self._prev = None       # the last view angles sent (exact_view keeps its yaw at the pole itself)
 
     def recentre(self, head_yaw, head_pitch=None):
         """Yaw zero = `head_yaw`; with `head_pitch` (the R and Shift+R keys) the pitch zero too. The session start
@@ -86,9 +87,20 @@ class PoseMap:
         Everything after it (prediction, the zeros, `site`) works on these."""
         return head_angles(yaw, pitch, roll)
 
-    def site(self, yaw, pitch, roll):
+    @staticmethod
+    def head_pose(yaw, pitch, roll):
+        """`head` with the residual (`vr360.view_math.head_pose`): None away from the poles."""
+        return head_pose(yaw, pitch, roll)
+
+    def site(self, yaw, pitch, roll, residual=None):
+        """Site angles of the head's (continuous) angles after the zeros. With `residual` (a whole-rotation page near a
+        pole, `Adapter.rotation`) the residual goes back in and the page shows the recentred head exactly, as the 360
+        player does (`view_math.exact_view`: the numbers may flip there, the rotation the page rebuilds never does)."""
         sy, sp, sr = self.signs
-        return sy * wrap180(yaw - self.yaw0), sp * max(-90.0, min(90.0, pitch - self.pitch0)), sr * roll
+        view = (wrap180(yaw - self.yaw0), max(-90.0, min(90.0, pitch - self.pitch0)), roll)
+        view = exact_view(view, residual, self._prev)
+        self._prev = view
+        return sy * view[0], sp * view[1], sr * view[2]
 
 
 # ---- page side ----
@@ -154,6 +166,11 @@ class Adapter:
     name = ''
     eased = False       # True: the site smooths our pose (slower, needs settle time)
     roll = True
+    # u165-look: True = the page rebuilds its camera from yaw, pitch AND roll as one rotation in the head's order
+    # (yaw, then pitch, then roll about the view axis), with no clamp short of pitch +-90: it gets the exact head
+    # (`view_math.exact_view`). False = yaw / pitch pages (DeoVR gyroscope ignores roll; the simulator clamps yaw
+    # +-90, pitch +-60, roll +-45): they get the continuous angles of `view_math.head_pose`.
+    rotation = False
     JS = ''
 
     def __init__(self, cdp):
@@ -187,6 +204,7 @@ class Adapter:
 
 class YouTube(Adapter):
     name = 'youtube'
+    rotation = True     # u165-look: rebuilds the whole rotation (Ry yaw * Rx pitch * Rz roll): gets the exact head
 
     def __init__(self, cdp, fov=YOUTUBE_FOV):
         super().__init__(cdp)
@@ -342,6 +360,7 @@ class _DeoVRView:
 
 class DeoVRDirect(_DeoVRView, Adapter):
     name = 'deovr-direct'
+    rotation = True     # u165-look: rebuilds the whole rotation (Ry yaw * Rx pitch * Rz roll): gets the exact head
     # alpha = yaw, beta = 90 + pitch, gamma = roll: the desktop branch of the player's camera function
     JS = ("(()=>{const g=window.__ggl;g.apply=function(y,p,r){window.__gglTp=[((y%360)+360)%360,90+p,r,0]};"
           "return 1})()")
