@@ -283,7 +283,7 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
         # threads=1: with -tune zerolatency x264 uses sliced threads, one slice per thread, and the
         # goggles' decoder wants one slice per frame. 8x8dct=1: ultrafast switches it off, which
         # drops the stream to Constrained Baseline; the hardware encoders send High. No colour
-        # tags: the hardware branches send none either (the grab is converted with swscale defaults).
+        # tags here: encoder_command adds BT709_TAGS on the chains that convert with BT.709.
         x264 = ('aud=1:keyint=%d:min-keyint=%d:scenecut=0:ref=1:bframes=0:nal-hrd=cbr:force-cfr=1:'
                 'repeat-headers=1:threads=%d:8x8dct=1' % (period, period, max(1, int(x264_threads))))
         return (['-c:v', 'libx264', '-preset', words[0], '-tune', words[1], '-pix_fmt', 'yuv420p',
@@ -533,6 +533,12 @@ def screen_is_16_9(w, h):
 
 
 STAMPED_ENCODERS = ('h264_nvenc', 'libx264')     # FLV framing stamps the capture time (t2-a stage 5)
+# The Windows copy chains (ddagrab with hwdownload, gdigrab) hand RGB to swscale, which converts to 4:2:0 with
+# BT.601 unless told otherwise. Goggles 3 convert every stream with BT.709, whatever its tag says (issue #199:
+# BT.601 pictures came out with green 0.845 times and red 1.086 times, red above 235 clipped). So these chains
+# convert with BT.709, limited range, and tag the stream with it.
+SWS_BT709 = ':out_color_matrix=bt709:out_range=limited'
+BT709_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
 # Default framing: annexb. Stage 5d (G9 fake, test laptop, NVENC copy path, idle, 3 runs each): FLV with the
 # wall-clock stamp gave A p95 131.7-133.8 ms against Annex-B 49.5-54.5 ms, so FLV stays opt-in (--framing flv).
 DEFAULT_FRAMING = 'annexb'
@@ -572,6 +578,10 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                % (pan_port, WIDTH, HEIGHT))
     upload = ',hwupload' if encoder == 'h264_vaapi' else ''
     fit += upload
+    # the same fit for a grabber that hands over RGB on Windows: swscale is told the matrix (see SWS_BT709)
+    fit_bt709 = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic%s,'
+                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, SWS_BT709, WIDTH, HEIGHT))
+    colour = []                  # BT709_TAGS on the chains that convert with BT.709
     flv = framing == 'flv'
     # wall-clock stamp as the first filter after the grabber (ms in the FLV tag); 7.1's ddagrab
     # rebases its own QPC frame time to 0 even with -copyts (measured 2026-12-03). Minus an epoch:
@@ -612,7 +622,9 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
             src += '+%s,%s' % m.group(3, 4)
         cmd += ['-f', 'x11grab', '-draw_mouse', '1', '-framerate', str(fps)] + grab + ['-i', src, '-vf', stamp + fit]
     elif capture == 'gdigrab':
-        cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop', '-vf', stamp + fit]
+        cmd += ['-f', 'gdigrab', '-framerate', str(fps), '-draw_mouse', '1', '-i', 'desktop',
+                '-vf', stamp + fit_bt709]
+        colour = BT709_TAGS
     elif gpu_path and native and encoder in GPU_NATIVE and zoom <= 1.0:
         # stage L0b: the screen already has the stream's size (see GPU_NATIVE): no filter after the grabber
         # but the stamp; the D3D11 texture goes to the encoder as it is (no hwdownload, no scale)
@@ -644,7 +656,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         # of 69 frames/s, A p95 91-105 ms).
         cmd += dda_device + ['-filter_complex',
                              'ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,%shwdownload,format=bgra,%s[v]'
-                             % (display, fps, stamp, fit), '-map', '[v]']
+                             % (display, fps, stamp, fit_bt709), '-map', '[v]']
+        colour = BT709_TAGS
     # vfr, not cfr: when capture falls behind (GPU load) cfr inserted duplicates for the
     # missed time and the encoder drained that backlog later (35 s lag in the recon). The grabber
     # already runs at the target rate, so each captured picture is sent once (no -r: ffmpeg
@@ -660,6 +673,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads,
                                                        preset=encoder_preset, vbv_frames=vbv_frames, vbv_ms=vbv_ms,
                                                        cap_steps=cap_steps)
+    cmd += colour
     cmd += extra
     cmd += ['-flush_packets', '1']
     if frames:
