@@ -7,7 +7,10 @@ segments with |pitch| > 60), u165_s1o.csv (S1o, the same cut); the replay harnes
 
 Acceptance (plan): 1 no view step > 20 deg while the head turns < 2 deg between two poses, every fixture, the page
 angles (prediction on and off) and the 360 player's view; 2 where |raw pitch| < 60 the view is 1.6.3's within 0.5 deg
-(tests/data/u165_ref163.csv, written once on main 56ac368), R and Shift+R as in 1.6.3; 4 the check catches 1.6.3."""
+(tests/data/u165_ref163.csv, written once on main 56ac368; a predicted path may differ more only where its guess is
+not farther from the real head 50 ms later than 1.6.3's, mean and p95 + 0.05 deg: lead 35, 07.12), R and Shift+R as
+in 1.6.3; 4 the check catches 1.6.3."""
+import bisect
 import math
 import os
 import threading
@@ -20,6 +23,8 @@ import u165_replay as rp
 CASES = [(f, p) for f in rp.FIXTURES for p in rp.PATHS]
 IDS = ['%s-%s' % (f, p.replace(' ', '-')) for f, p in CASES]
 SAME_DEG = 0.5      # acceptance 2: away from the poles the view may move this much from 1.6.3's
+TRUTH_AHEAD_US = 50000   # acceptance 2, predicted paths: the real head this much later is what the guess aims at
+TRUTH_SLACK_DEG = 0.05   # ... and the new guess may be this much farther from it than 1.6.3's (mean and p95)
 _FX = {}
 
 
@@ -124,8 +129,35 @@ def test_away_from_the_poles_the_view_is_163s(name, path):
             d = rp.player_step(old, new)
         if d > worst[0]:
             worst = (d, k)
-    assert worst[0] <= SAME_DEG, 'pose %s: %.2f deg from 1.6.3 (raw %s)' % (
+    msg = 'pose %s: %.2f deg from 1.6.3 (raw %s)' % (
         worst[1], worst[0], fx.rows[worst[1]][2:] if worst[1] is not None else None)
+    if worst[0] <= SAME_DEG or not path.endswith('predict'):
+        assert worst[0] <= SAME_DEG, msg
+        return
+    # A predicted view is a guess of where the head will be (lead 35, 07.12): where it moved over 0.5 deg from 1.6.3's,
+    # it passes only if it is not farther from the real head 50 ms later than 1.6.3's guess (mean and p95, + 0.05 deg).
+    # The real head = this output's raw path (no prediction) at the first pose >= t + 50 ms.
+    f = rp.step_fn(path)
+    truth = rp.views(fx, path.replace('predict', 'raw'))
+    ts = [r[0] for r in fx.rows]
+    e_old, e_new = [], []
+    for k, old in sorted(ref.items()):
+        if f(old, out[k]) <= SAME_DEG:
+            continue
+        j = bisect.bisect_left(ts, ts[k] + TRUTH_AHEAD_US)
+        assert j < len(ts), msg + '; no head pose 50 ms later to judge it by'
+        e_old.append(f(old, truth[j]))
+        e_new.append(f(out[k], truth[j]))
+    old_m, new_m = sum(e_old) / len(e_old), sum(e_new) / len(e_new)
+    old_p, new_p = _p95(e_old), _p95(e_new)
+    assert new_m <= old_m + TRUTH_SLACK_DEG and new_p <= old_p + TRUTH_SLACK_DEG, (
+        '%s; %d poses over %.1f deg: error to the head 50 ms later mean %.2f p95 %.2f, 1.6.3 mean %.2f p95 %.2f' % (
+            msg, len(e_new), SAME_DEG, new_m, new_p, old_m, old_p))
+
+
+def _p95(v):
+    s = sorted(v)
+    return s[min(len(s) - 1, int(round(0.95 * (len(s) - 1))))]
 
 
 class _Page:

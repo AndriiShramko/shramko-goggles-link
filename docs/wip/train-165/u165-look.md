@@ -155,7 +155,12 @@ Not verified: touched-module tests, NEG (not run yet).
   S1o 2.16 (2.31): the dropped blend-drift error, well under 20. Not covered by a fixture: past the pole in the
   60..64 band the continuous predictor's yaw rate can carry the 180 deg turn (up to the 300 deg/s clamp, 15 deg at
   50 ms) and snap back at the exit (stage C to judge).
-- [ ] 2. acceptance 2 for predicted paths by the lead's rule
+- [x] 2. acceptance 2 for predicted paths by the lead's rule (`test_away_from_the_poles_the_view_is_163s`): raw
+  paths <= 0.5 deg as before; a predict path passes at <= 0.5, else over its poses > 0.5 the error to the real head
+  50 ms later (this output's raw path at the first pose >= t + 50 ms) must be <= 1.6.3's + 0.05 deg in mean and p95
+  (`TRUTH_AHEAD_US`, `TRUTH_SLACK_DEG`). 28 of 28 green; ruff clean. The rule's own NEG: on the pre-fix player
+  (1ae6142, `neg_control.py --files eyepiece-pc/vr360/player.py`, `-k "away and vr360-predict"`) lp4 and run2 fail
+  (run2 mean 1.88 p95 3.22 vs 1.6.3 1.64 / 2.83), S1o passes (new was nearer): NEG OK.
 - [ ] 3. touched-module tests + ruff
 - [ ] 4. NEG against 02d7928
 
