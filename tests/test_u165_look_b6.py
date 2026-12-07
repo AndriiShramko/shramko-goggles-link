@@ -2,7 +2,7 @@
 
 - Up/down and tilt always follow gravity: no pitch zero anywhere (R, Shift+R, the start, a new film, the simulator).
 - The front (yaw zero) comes by itself whenever head tracking comes on for a film (`Web360Session._engage`: a new film
-  or page, back after an advertisement, a reload after a player error), taken in the head's continuous yaw
+  or page, a reload after a player error; B7: not back on the same page after a mid-roll advertisement), taken in the head's continuous yaw
   (`sites.PoseMap.head`); with the head near straight down or up then (|pitch| >= 60) it is provisional and the first
   pose under 60 takes it again.
 - R is optional and turns the front only, as Quest's recentre; the simulator's R / Shift+R the same; the 360 player's R
@@ -90,8 +90,8 @@ def test_r_near_straight_down_takes_the_heading_of_the_continuous_head(monkeypat
 # ---- the front by itself ----
 
 def _again(s, head):
-    """Head tracking comes on again for the next film (a new film or page, back after an advertisement, a reload
-    after a player error: every one is `_disengage` then `_engage`)."""
+    """Head tracking comes on again for the next film (a new film or page, a reload after a player error: every one
+    is `_disengage` then `_engage`; the same page after a mid-roll advertisement keeps its front: test_u165_look_b7)."""
     s.pose_source['pose'] = {'yaw': head[0], 'pitch': head[1], 'roll': head[2], 't_dev_us': 5}
     s._disengage()
     s._engage(sites.SIM_SITE)

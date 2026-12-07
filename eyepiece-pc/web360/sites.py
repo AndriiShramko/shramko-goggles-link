@@ -21,7 +21,7 @@ import time
 import urllib.parse
 
 from . import proof
-from .predict import exact_view, head_angles, head_pose
+from .predict import FRONT_PITCH_MAX, exact_view, head_angles, head_pose   # FRONT_PITCH_MAX: vr360.view_math's
 
 # ---- conventions: the ONE place ----
 # Both sites, measured 2026-12-03 (recon, 24 of 24 steps): + yaw moves the picture right (the view turns left),
@@ -67,8 +67,6 @@ def vfov_from_hfov(hfov_deg, width, height):
 def wrap180(a):
     return (a + 180.0) % 360.0 - 180.0
 
-
-FRONT_PITCH_MAX = 60.0      # the front is taken from a head nearer to level than this (B6)
 
 
 class PoseMap:

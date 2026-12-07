@@ -21,11 +21,14 @@ R front (optional, turn only: the film's front turns to where the head faces now
 full screen (Esc) is not fought: one line, and full screen comes back only on the next video or with B. Every wait has a
 deadline.
 
-As Oculus Quest (u165-look B6, the owner 07.12: «Никаких центрирований не надо там нажимать»): nobody needs to press
-anything. Up/down and tilt always follow gravity, never re-zeroed. The front (yaw zero) comes by itself each time head
-tracking comes on for a film (engage: a new film or page, back after an advertisement, a reload after a player
-error): where the head faces then, or, with the head near straight down or up, at its first pose under
-`sites.FRONT_PITCH_MAX`.
+As Oculus Quest (u165-look B6, the owner 07.12: «Никаких центрирований не надо там нажимать»): with the goggles on the
+head as the film starts, nobody presses anything. Up/down and tilt always follow gravity, never re-zeroed. Goggles
+still on the desk as the film starts give the desk's heading as the front: R fixes that (B7: 1.5 s of poses do not
+tell goggles lying still from a still worn head, lane u165-look "Stage B7"). The front (yaw zero) comes by itself each time head
+tracking comes on for a film (engage: a new film or page, a reload after a player error): where the head faces
+then, or, with the head near straight down or up, at its first pose under `sites.FRONT_PITCH_MAX`; only from a pose
+younger than `FRONT_POSE_AGE_S` (a stalled stream leaves it due). Back on the same page after a mid-roll
+advertisement is the same film: its front stays (B7, review 3 M1).
 
 Pose to drawn frame: the page records when the frame after the one that used a pose starts (requestAnimationFrame);
 the time from our send (page clock, offset measured each poll) to it is the `draw` number of the status line.
@@ -54,6 +57,7 @@ VIEW_LIMITS = (20.0, 120.0)
 POSE_HZ_MAX = 200.0     # only a guard against a runaway source; the goggles send 100 a second, all of them pass
 PUMP_WAIT_S = 0.05      # the pump wakes on the pose event; this only bounds a missed or absent event
 PUMP_POLL_S = 0.001     # a pose source without an event (tests, other callers) is polled this often
+FRONT_POSE_AGE_S = 0.5  # review 3 m1: an older pose (the stream stalled) does not set the front; 50 poses missed
 MAX_INFLIGHT = 2        # unanswered pose sends before the pump holds the next one (the newest wins)
 STUCK_S = 1.0           # an answer older than this is not waited for any more (counted)
 POLL_S = 0.5
@@ -683,6 +687,13 @@ class Web360Session:
         else:
             time.sleep(PUMP_POLL_S)
 
+    @staticmethod
+    def _pose_fresh(pt):
+        """Review 3 m1 (B7): a pose may set the front only while fresh. `pt` = the PC's receive time of the pose
+        (`_pose_meta`, perf_counter); older than FRONT_POSE_AGE_S (a stalled stream: goggles asleep or reconnecting)
+        leaves the front due for the next fresh pose. Unknown age (a source without meta): fresh."""
+        return pt is None or time.perf_counter() - pt <= FRONT_POSE_AGE_S
+
     def _pose_meta(self):
         try:
             if self.pose_meta is not None:
@@ -857,12 +868,16 @@ class Web360Session:
             self.say('web360: setting up the player failed (%s); trying again' % str(e)[:120])
             self._disengage()
             return
+        # review 3 M1 (B7): back on the same page after a mid-roll advertisement is the same film: its front stays
+        # (a pre-roll advertisement is waited out in search, `_ad_url` is set only from track: that film's front is
+        # taken here as for any new film)
+        again = _same_page(url, self._ad_url)
         if self.step is not None:
             self.pose_map.recentre(0.0)         # the step wave is centred on 0
-        else:   # B6: the front = where the head faces now (near a pole: provisional, `_send` takes it again < 60)
+        elif not again:     # B6: the front = where the head faces now (near a pole: provisional, `_send` takes it < 60)
             self.pose_map.front_due()
             p = read_pose(self.pose_source)
-            if p and all(map(math.isfinite, p[:3])):
+            if p and all(map(math.isfinite, p[:3])) and self._pose_fresh(self._pose_meta()[1]):
                 self.pose_map.follow_front(*self.pose_map.head(*p[:3])[:2])
         self._engaged_url = url
         self._engaged_at = time.perf_counter()
@@ -872,7 +887,7 @@ class Web360Session:
         # u164-vq VQ1: every engage (a new video, back after an advertisement) measures again
         self._vq = videoq.Measure(time.perf_counter()) if self.site in VIDEO_SITES else None
         self.deovr_time.track_on(self.site)
-        again, self._ad_url = _same_page(url, self._ad_url), None
+        self._ad_url = None
         if again:
             self.say(AD_AGAIN_LINE)
             return
@@ -1027,7 +1042,8 @@ class Web360Session:
         # u165-look: continuous through the poles; a page that rebuilds the whole rotation gets the residual back in
         fade = predict.predict_fade(yaw, pitch, roll)      # review 36 M1: no prediction near straight down / up
         (yaw, pitch, roll), residual = self.pose_map.head_pose(yaw, pitch, roll)
-        self.pose_map.follow_front(yaw, pitch)         # B6: a front still due or provisional (no-op otherwise)
+        if self._pose_fresh(pt):
+            self.pose_map.follow_front(yaw, pitch)     # B6: a front still due or provisional (no-op otherwise)
         adapter = adapter or self.adapter
         if self.step is None and isinstance(ident, dict):     # the test-only step wave goes raw
             age = (time.perf_counter() - pt) * 1000.0 if pt is not None else None
