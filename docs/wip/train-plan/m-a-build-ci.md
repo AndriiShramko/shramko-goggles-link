@@ -149,4 +149,106 @@ release candidate commit, with the job summary and manifest attached to the m-c 
 ## Status
 - [ ] 1 workflow + CODEOWNERS  - [ ] 2 one entry point  - [ ] 2b macOS USB identity  - [ ] 3 package  - [ ] 4 self-check  - [ ] 5 RC artifact  - [ ] 6 user text
 
+### Lead 22, 2026-12-04: owner's decision (beta package today) replaces "no publication without a tester's report"
+
+Re-check of "What exists" against `origin/main` = `82e70b0` (1.4.0 + merged PRs up to #126):
+- `mac/`: same files as on 2026-12-01 (`goggles_link_mac.py` 150 lines, `menubar_app.py`, `setup.sh`,
+  `Goggles.app`, `selftest_mac.sh`, `debug_usb.py`, README, HANDOFF). Since then only `debug_usb.py`
+  changed (9efdd99, 5235413, e370c31: no handshake to non-Goggles 3, names every DJI device).
+- `macos-native/`: as listed, plus `vtbench.swift`, `bench-vt.py`, `BENCHMARK.md` (4e3686f). The plan's line
+  "the PR #13 integration adds `sck`" did NOT land: `eyepiece_pc.CAPTURES` on darwin is `['avfoundation']`
+  only, nothing calls `sgl-capture`. So the package needs no Swift build; capture is ffmpeg avfoundation.
+- `packaging/`: Windows spec only, no `packaging/macos/`. `.github/workflows/`: `ci.yml` only (actions by tag,
+  not SHA). No CODEOWNERS.
+- Open PR #118 (K5ST3N, `stop_receiver` lifecycle on macOS/Linux hard exits) touches `orchestrator/` stop
+  path and the mac entry's exit; this lane does not edit `orchestrator/` or `mac/`, so no textual overlap.
+  When #118 lands the package picks it up at the next build.
+
+Stage A (answers by reading code on `82e70b0`):
+1. What people run today: `bash mac/setup.sh` (Homebrew libusb, ffmpeg, android-platform-tools; `.venv`
+   with pyusb; `.venv-gui` with pyobjc), then either `mac/Goggles.app` (shell script -> `.venv-gui` python
+   -> `mac/menubar_app.py`, which spawns `.venv/bin/python mac/goggles_link_mac.py --source <s> --no-restore
+   [--zoom z]`) or the CLI `.venv/bin/python mac/goggles_link_mac.py [--detect | --source test --zoom 1.5]`
+   (mac/README.md 29-60). The real work is always `mac/goggles_link_mac.py main()`.
+2. Model refusal: still NOT through the launcher (no consent, no start notice, no stop hook), but the
+   Goggles-3-only guards are in the shared layers it calls, before anything that changes the device:
+   `goggles_usb.Goggles.enable()` sends the enable plan only on a link classified `zv902` (others get the
+   identity request only) and re-checks the handshake id with `device_profiles...service_mode_allowed`;
+   `deploy_goggles3.Adb.find_goggles()` binds only a serial whose `getprop ro.product.device` is `e3t_zv902`
+   (so `already_deployed`/`online()` never adopt another model); `deploy_goggles3.deploy()` calls
+   `model_gate(adb)` as its first device command (VendorRefused for anything but `e3t_zv902`, before
+   SELinux or `/vendor`). Verdict: the owner's hard condition holds on main; stage 2 skipped (see B).
+   Weak spots, no device-changing write: `menubar_app.py` Stop runs `adb shell touch
+   /data/local/tmp/fb_stop` without a serial (not in the beta package, which is CLI only); `goggles_link_mac`
+   lacks first-run consent and the launcher's stop hook (open, stage 2 later).
+3. Clean-Mac contents: Python runtime + pyusb (PyInstaller, pinned `pyinstaller==6.22.3`, `pyusb==1.2.1`);
+   libusb dylib (Homebrew bottle on the runner, version and SHA-256 printed, NOT pinned: open); ffmpeg 9.1
+   static GPL build by martin-riedl.de (libx264, videotoolbox, avfoundation) and adb from Google
+   platform-tools r37.0.1 darwin, both downloaded with URL + SHA-256 in `packaging/macos/deps.lock`
+   (SHA-256 equal to the publisher's `.sha256` files, checked 2026-12-04); receiver files from
+   `goggles-mods/dist` (repo-built, checked against SHA256SUMS.txt by `verify_dist()` in `--selfcheck`).
+   `sgl-capture` not needed (not wired).
+
+B. Skipped: the guard is there (A2). The beta entry `packaging/macos/entry.py` delegates to
+   `mac/goggles_link_mac.main()` unchanged (the code people confirmed) and only adds `--version`/`--selfcheck`.
+C. See checklist line "C" below.
+
+- [x] C beta: `.github/workflows/macos.yml` (push to `m-a-build-ci` + `workflow_dispatch`; arm64 on `macos-15`,
+  x86_64 on `macos-15-intel` (label from GitHub docs, not seen run yet); actions pinned by SHA; contents: read),
+  `packaging/macos/` (`entry.py`, `pkgmeta.py`, `fetch_deps.py`, `deps.lock`, `ShramkoGogglesLink-mac.spec`),
+  `tests/test_mac_package.py` (31 tests; with the two mac debug_usb files 45 passed on Windows; NEG OK by import
+  failure on origin/main; ruff clean). The job runs the BUILT file unzipped from the zip: `--version`
+  (line must match), `--selfcheck` (must exit 3: ffmpeg encoders libx264 + h264_videotoolbox + avfoundation,
+  `adb version`, receiver SHA256SUMS, libusb loads, DJI device list empty), `codesign --verify`, `lipo` arch,
+  sender self-test with the bundled ffmpeg (libx264 must pass; videotoolbox line only), mac unit tests, size +
+  SHA-256 into the job summary, artifact 30 days. Package = onedir CLI folder `ShramkoGogglesLink/`
+  (`shramko-goggles-link`), not an `.app`; version = core version (1.4.0).
+  `git diff origin/main --stat -- orchestrator eyepiece-pc shramko_goggles_link.py`: empty.
+  When this lands on main, the trigger `branches: [m-a-build-ci]` (pinned by the test) must change.
+  Pushed head sha: `a583e4a8b7dd28d6f82aef17aa59c0abb58af545` (CI run of `macos.yml` on it not yet seen). This
+  status commit is local only (pushing it would start a second macOS run for a text change).
+
+Open for later stages (not built now): CODEOWNERS, `scan_injection` rule on `packaging/macos/**` and
+workflows, tester gate / "checked on goggles by <login>" mark, consent + stop hook through the launcher
+(stage 2), USB identity by bus/port (2b), libusb pin, `.app` bundle + Screen Recording text, RC rules (5),
+README "Install the package" (6).
+
+### Stage D (lead 29, 2026-12-05): candidate from main + signing fix (issue #153)
+
+Brief: `C:/dev/ggl-wt/review-29/brief-mac-candidate.md`. Cause (#153, Zeyphers; jonkers71 in Discussion #10):
+PyInstaller signs `Python.framework/Versions/3.13/Python` as a bundle in its cache and copies only the binary,
+so the zip had no `_CodeSignature/CodeResources`; CI verified only the main program.
+
+- [x] D-a merge `origin/main` (`8a0c620`, #64 SCK sender) into `m-a-build-ci`: merge `689b4c6`, no conflicts.
+  `--capture sck` needs `macos-native/sgl-capture`, which the package does not bundle (opt-in only; default capture
+  stays avfoundation): not built here.
+- [x] D-b `packaging/macos/codesign_tree.py`: `sign` = ad hoc, inside-out (loose Mach-O deepest first, each
+  framework `Versions/<v>` deepest first, main program last; no `--deep`; symlinks untouched); `verify` =
+  `codesign --verify --strict --verbose=2` on every Mach-O, every framework version and framework folder, main;
+  exit 1 on any failure, on an empty folder or a missing `--require Python.framework`. `macos.yml`: records verify
+  on the raw PyInstaller output (not gating), re-signs before `ditto`, verifies the unzipped package (gating), and
+  a negative-control step removes the framework `_CodeSignature` from a copy and requires verify exit 1 naming
+  Python.framework.
+- [x] D-c local (venv313, Windows): `tests/test_mac_package.py tests/test_mac_codesign.py tests/test_mac_debug_usb.py
+  tests/test_mac_debug_usb_adv.py` 55 passed; ruff clean. NEG OK twice (codesign_tree + workflow vs `ab43b86`; workflow
+  alone, `-k workflow`). Main's `tests/test_mac_debug_usb*.py` failed alone after 740c3b6 (17 failed: the fake `usb`
+  had no `usb.backend.libusb1`); test-only fix `fake_libusb1_backend` in the fakes, mac code untouched.
+- [x] D-d pushed `f924a55`; `macos.yml` run https://github.com/AndriiShramko/shramko-goggles-link/actions/runs/47536740467
+  success, both jobs (arm64 `macos-15`, x86_64 `macos-15-intel`), first try.
+- [x] D-e both arches: raw PyInstaller output verify exit 1 (`_internal/Python.framework` and `Versions/3.13`: "code has
+  no resources but signature indicates they must be present", the #153 message); sign 51 items inside-out; verify of
+  the unzipped package 52 checked, 0 failed, `Versions/3.13/_CodeSignature/CodeResources` present; NEG step "NEG OK:
+  1 framework seal(s) removed; the verify failed (exit 1)" ("invalid resource directory"); `--version` = `Shramko
+  Goggles Link macOS 1.6.0 (core 1.6.0, f924a55)`; `--selfcheck` exit 3 (ffmpeg 9.1, adb 1.0.41, 7 receiver files
+  match, libusb loads); mac unit tests 55 passed; videotoolbox self-test passed on arm64, not available on x86_64.
+  Zips (CI's `shasum`): `ShramkoGogglesLink-macOS-1.6.0-arm64.zip` 42473817 bytes
+  `b88aff027efaa7a0db7634d4c204f7c31ba3cdc0c58e95a3e1b4948ed04ade2b`; `ShramkoGogglesLink-macOS-1.6.0-x86_64.zip`
+  47980123 bytes `7de336620485afe26b9d079097795e2aeaae2bedae109511ddb6dd1669bb7e3d`. Artifacts 30 days.
+  Downloaded both artifacts on this PC (`gh run download`): sizes and `sha256sum` equal the CI lines above; the
+  arm64 zip holds `ShramkoGogglesLink/_internal/Python.framework/Versions/3.13/_CodeSignature/CodeResources`.
+  Not verified: Gatekeeper first open of the quarantined download on a real Mac and the goggles run (testers);
+  the download page keeps the `xattr` workaround until a tester confirms. Nothing posted to #153 / Discussion #10.
+
 ## Cost notes
+- 2026-12-04 lead 22 stage A+C: most turns went to locating pinnable macOS ffmpeg/adb builds and their SHA-256 (3 calls); a prepared deps list (URL + SHA) in the brief would save them. Stage A guard check was cheap via docs/agent-map.md entries.
+- 2026-12-05 lead 29 stage D: most turns went to main's `tests/test_mac_debug_usb*.py` failing alone after the merge (fake `usb` without `usb.backend`, 3 bisect calls) and to a YAML step name cut at ` #153` (a plain-scalar comment); running the CI's own test file list right after a merge and never putting ` #` in a step name would save them.
