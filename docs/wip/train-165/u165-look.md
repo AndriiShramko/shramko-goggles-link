@@ -69,7 +69,9 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   real adapters on a fake wire and builds each page by its measured camera (DeoVR Rz(-r), YouTube Rz(+r)); fixture page
   `ypr` = Rz(-roll), its YouTube calls ypr(-roll). Lane tests 70 of 70; NEG b535bff (sites.py) and 02d7928 (6 files):
   NEG OK, 15 YouTube tests fail on each. ruff clean.
-- [ ] B4b step 2: 1.6.3 DeoVR replay (R zeros / predictor one at a time) + run2 / S1o single steps
+- [x] B4b step 2 (07.12): 1.6.3 DeoVR direct into the measured camera: lp4 0 steps > 20 deg in all variants; the
+  owner's two flips (GO+48.2, +73.6) snap the picture 18.1 deg in one sample (predictor at R5's 60 ms; R pitch zero
+  alone 12.3; both off 0.76). Cause of "перескакивал" on DeoVR: NOT a > 20 deg jump in this model; see "Stage B4b".
 - [ ] B4b step 3: module run
 - [ ] live worn check
 
@@ -285,6 +287,36 @@ the product adapters; 0 browser processes left). Evidence: `U:/Temp/goggles-vide
   (3) Tests: build each page with its measured formula from the numbers its adapter sends (DeoVR Rz(-sent roll),
   YouTube Rz(+sent roll)); lp4 0 steps > 20 on both; NEG: 1.6.3's YouTube numbers fail (5 steps, max 142). The fixture
   page gets Rz(-roll) (DeoVR) with the YouTube sign as an option.
+
+### Stage B4b (07.12, opus): YouTube roll, pages as measured, 1.6.3 DeoVR replay
+Commits e71311a (step 1), this one (step 2). Tool `docs/wip/train-165/u165b4b_replay.py CODE_DIR LABEL | steps`, log
+`U:/Temp/goggles-video/train-165/b4/b4b-replay.log`.
+- Fix: `sites.PAGE_ROLL_SIGN = {'youtube': -1.0}` in the conventions block, applied in `Adapter.set` (the one place
+  every pose goes through); DeoVR unchanged. Test harness: `_RealPage` drives the product's own `DeoVRDirect` /
+  `YouTube` adapter on a fake CDP wire, parses `__ggl.s(y, p, r)` and builds each page by its measured camera
+  (`PAGE_CAMERA_ROLL` DeoVR -1, YouTube +1; `PAGE_JS` asserts the adapter JS still passes y, p, r as modelled). Paths
+  `web360 deovr / youtube predict / raw` replace `web360 rot *`; acceptance 1, 2 and the picture test run over both
+  pages (YouTube's acceptance 2 compares with 1.6.3's numbers as the head: 1.6.3 showed YouTube mirrored). Fixture page
+  `ypr` = Rz(-roll) (DeoVR), its YouTube player calls `ypr(-roll)`; `test_web360_sites` YouTube read-back roll = -3.0.
+- Tests: lane files 70 of 70 (55 + 15 YouTube). NEG `--ref b535bff --files sites.py -k youtube`: NEG OK, 15 failed;
+  `--ref 02d7928 --files <6 product files> -k youtube`: NEG OK, 15 failed. ruff clean on touched files.
+- 1.6.3 DeoVR replay (git archive 02d7928, its own `Web360Session._send` + `sites.DeoVRDirect.set` on the wire, into
+  Ry Rx Rz(-gamma)); max picture step while the head < 2 deg, all three fixtures 0 steps > 20 deg in every variant:
+  lp4 R on: predictor 50 ms 15.13, 60 ms (R5's live horizon, console "head pose 60 ms ahead") 18.14, raw 12.31; R off:
+  15.14 / 18.15 / 0.76. The big ones sit exactly at the owner's two raw flips: GO+48.21 18.1 (+48.17 14.4), GO+73.67
+  18.0 (60 ms); raw with R GO+48.18 12.3, +73.64 10.1. So both parts make a snap at the flip (predictor up to 18 deg,
+  the R pitch zero on Euler numbers 12 deg = 2 x 6.05), together not more than the predictor alone; with both off the
+  goggles' flip is invisible on DeoVR (0.76). run2 / S1o: predictor 60 ms 17.05 / 18.07, raw 1.28 / 1.35.
+  Plainly: in the measured DeoVR model 1.6.3 shows NO jump over 20 deg on lp4; what it shows at the owner's two flip
+  moments is an 18 deg snap within 10-40 ms. Whether that snap is what he called "перескакивал" (he reported a jump
+  "на какой-то угол") cannot be settled offline; the lane removes it (lane lp4 raw 1.19, no step > 10 near the flips).
+- Lane on the same replay: lp4 R on predictor 50 / 60 ms 13.08 / 16.08, raw 1.19; run2 4.10 / 4.92 / 1.28; S1o 3.65 /
+  4.66 / 1.35. lp4's 16.1 is at GO+89.74 and +90.99 (raw pitch +64..67, roll -128 / +124: bent past straight up),
+  the rotation-page predictor on Euler rates near a pole = m2 (open, lead 36: not in this stage); at 60 ms it is 16.1,
+  not the 13.1 B3 measured at the replay's 50 ms.
+- Decision 4: run2's 25.44 and S1o's 65.45 single steps are segment joins of the trimmed fixtures, not the head: the
+  head step at the same sample is the same (25.44 at run2 k 1770, 65.45 at S1o k 269) with dt 22600 ms / 23280 ms
+  (median 10 ms); the next step 0.01 / 0.34.
 
 ## Cost notes
 - Stage B4a (opus, ~25 replies): most turns went to the DeoVR camera not being three.js (first run read 0 of 192: the
