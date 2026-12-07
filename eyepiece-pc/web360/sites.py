@@ -21,6 +21,7 @@ import time
 import urllib.parse
 
 from . import proof
+from .predict import head_angles
 
 # ---- conventions: the ONE place ----
 # Both sites, measured 2026-12-03 (recon, 24 of 24 steps): + yaw moves the picture right (the view turns left),
@@ -76,6 +77,14 @@ class PoseMap:
         self.yaw0 = head_yaw
         if head_pitch is not None and math.isfinite(head_pitch):
             self.pitch0 = max(-90.0, min(90.0, head_pitch))
+
+    @staticmethod
+    def head(yaw, pitch, roll):
+        """u165-look: the goggles' angles -> the head's angles continuous through the poles
+        (`vr360.view_math.head_angles`): unchanged while |pitch| <= 60; nearer to straight down or up the yaw turns
+        smoothly to the heading of the head's up vector, so the goggles' own flip there never reaches the page.
+        Everything after it (prediction, the zeros, `site`) works on these."""
+        return head_angles(yaw, pitch, roll)
 
     def site(self, yaw, pitch, roll):
         sy, sp, sr = self.signs

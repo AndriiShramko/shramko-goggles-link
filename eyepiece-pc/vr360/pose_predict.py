@@ -1,8 +1,9 @@
 """Head pose prediction by angular rate (pure Python).
 
 Rate per axis = least-squares slope over the last 5 poses (device time t_dev_us), low-passed, a dead band
-removes sensor noise at rest; horizon is clamped to 120 ms and the rate to 300 deg/s; yaw is unwrapped
-for the rate and wrapped to +-180 in the result.
+removes sensor noise at rest; horizon is clamped to 120 ms and the rate to 300 deg/s; yaw and roll are
+unwrapped for the rate, yaw is wrapped to +-180 in the result. The poses pushed are the head's continuous angles
+(`view_math.head_pose`), so no rate is ever taken across the goggles' own flip at the pole (u165-look).
 """
 from .view_math import wrap180
 
@@ -37,8 +38,9 @@ class PosePredictor:
                 self.reset()
         vals = [yaw, pitch, roll]
         if self._t:
-            prev = self._a[0][-1]
-            vals[0] = prev + wrap180(yaw - prev)  # unwrap yaw
+            for i in (0, 2):        # unwrap yaw and roll (u165-look: a roll across +-180 made a 23 deg view jump)
+                prev = self._a[i][-1]
+                vals[i] = prev + wrap180(vals[i] - prev)
         self._t.append(t)
         for i in range(3):
             self._a[i].append(vals[i])

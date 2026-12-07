@@ -10,7 +10,8 @@ the felt delay up to the horizon; the opposite sickness is guarded by these rule
   never goes past the point where the head will stand (v^2 / 2a);
 - no prediction from stale data: a hole in the poses (lost goggles, a stuck page) restarts the history, the first
   poses after it go raw, a pose older than STALE_MS on the PC goes raw;
-- yaw is unwrapped for the rate and wrapped to +-180 in the result; pitch stays within +-90;
+- yaw is unwrapped for the rate and wrapped to +-180 in the result; pitch stays within +-90; the poses are the
+  head's continuous angles (`PoseMap.head`, u165-look), never the goggles' own numbers across their flip at the pole;
 - roll is left raw: a predicted roll that overshoots tilts the horizon, the artefact that makes people sick
   soonest, and roll is small and slow in viewing; DeoVR's fallback path ignores roll anyway.
 
@@ -23,11 +24,11 @@ import sys
 
 try:
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import wrap180
+    from vr360.view_math import head_angles, wrap180    # noqa: F401 - head_angles: for sites.PoseMap.head
 except ImportError:     # flat import path (tools/latprobe adds eyepiece-pc/)
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import wrap180
+    from vr360.view_math import head_angles, wrap180    # noqa: F401
 
 # The one place of the default (lead's decision, chat 20): 'auto'. If the live judgement finds the prediction worse
 # than the raw pose, set this to '0' (the launcher's and the sender's default follow it).

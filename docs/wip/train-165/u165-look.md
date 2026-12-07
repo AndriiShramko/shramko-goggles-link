@@ -54,7 +54,7 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
 
 ## Status
 - [x] A fixtures, convention check, harness, failing acceptance tests (NEG) (07.12, details below)
-- [ ] B implementation, tests green
+- [ ] B implementation, tests green (worker 1: design in, 23/28 green, acceptance 2 predict paths red; see Stage B)
 - [ ] C review + adversary
 - [ ] live worn check
 
@@ -97,7 +97,54 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   the lp4 R zero is pitch -6.05, so acceptance 2 checks that R's pitch zero away from the poles still matches 1.6.3's
   `pitch - pitch0` within 0.5 deg (a world-frame recentre rotation may not: not measured).
 
+### Stage B (worker 1, 07.12, NOT finished: 23 of 28 green; the 5 red are acceptance 2 on the predict paths)
+Design in the product files (uncommitted parts: none):
+- `vr360/view_math.py`: `head_pose(yaw, pitch, roll)` -> (continuous yaw, pitch, roll), residual. |pitch| <= 60
+  (`POLE_FROM`): the goggles' numbers unchanged, residual None (so 1.6.3 exactly). Beyond: H = rotation_matrix(raw);
+  pitch = forward elevation; yaw = heading of `(1-w)*forward_h + w*s*up_h` (s = -forward.y: top of the head when
+  looking down, back of it looking up); roll = the z-rotation of `(Ry(yaw)Rx(pitch))^T H`; residual E with
+  rotation_matrix(angles)*E == H. Weight `pole_weight(pitch, c)`: smoothstep from 60 to an end that is 90 when the
+  forward and up headings agree (c = +1, upright) and `POLE_TO_PAST` 64 when they are opposite (c = -1, head bent
+  PAST straight down: goggles' roll near 180), end = 90 - 26*((1-c)/2)^2. Why: past the pole the yaw MUST turn 180 deg
+  between the pole (up heading) and pitch 60 (goggles' yaw, acceptance 2); a gentle 60..90 weight put that turn's
+  singular point at pitch ~70 roll 180, where run2 (+10.14 s, pitch -70 roll -171) and S1o (+40.76 s, -70 / 178)
+  are: 8 and 3 jumps of 24..51 deg. With the end at 64 the turn sits at |pitch| ~61.6, roll 180 (no fixture pose).
+  Topology: no continuous yaw exists on all rotations; with acceptance 2 the singular point is forced into the band
+  pitch 60..90 on the past-the-pole side; this places it at its edge. `rotation_angles(rot)`: exact inverse of
+  rotation_matrix (pole included). `Recenter.apply(..., residual, zero_shift)`: view = 1.6.3's numbers on the
+  continuous pose; with a residual: rotation_angles(rotation_matrix(view) * E) = the recentred head exactly (the pitch
+  zero is a tilt about the horizontal axis square to the continuous heading: identical to 1.6.3's `pitch - pitch0`
+  away from the poles). zero_shift: the yaw zero is taken in the GOGGLES' yaw as 1.6.3 (S1o starts at pitch -69 roll
+  99: a zero from the continuous yaw put the whole S1o vr360 run 39 deg off 1.6.3).
+- `vr360/pose_predict.py`: roll unwrapped like yaw. `vr360/player.py` `_take_pose`: head_pose, push the continuous
+  angles, keep residual and zero_shift; `_view_pose` passes them to Recenter.
+- web360: `sites.PoseMap.head` (= view_math.head_angles, re-exported by predict.py); `session._send`: `_head` stays
+  the goggles' numbers (R zeros as 1.6.3: yaw and pitch from the raw pose), then PoseMap.head, then predict, then
+  `site`. Engage zero unchanged (raw yaw).
+Measured (`docs/wip/train-165/u165b_scan.py 90,64,2`, all 12 paths; head step < 2 deg): jumps 0 everywhere; max view step lp4 web 8 deg, run2
+web 2, S1o web 4, every vr360 path <= 2. Acceptance 2: raw paths 0.00 / 0.01 deg. RED: predict paths right after a
+pole exit (10..160 ms after |pitch| was >= 60): lp4 web predict 0.59 (pose 5112, pitch 59.0 roll 116), run2 web predict
+0.61 (pose 2100), vr360 predict lp4 1.21, run2 1.44, S1o 1.46. Checked against the head 50 ms later (the prediction's
+target): web the same error as 1.6.3 (1.90 / 2.59 both); vr360 the new one is NOT nearer (lp4 0/5 nearer, 1.6.3 mean
+0.38 vs new 0.78; run2 1/5; S1o 2/2 nearer). So it is not only 1.6.3's pole garbage: the vr360 predictor's low-pass
+rate memory (SMOOTH 0.2) keeps the continuous yaw's blend drift (w changing, not a head turn) after the exit.
+Left for the next worker:
+1. vr360 predict at pole exits: try (a) predicting the head as a rotation delta in the head frame H * A^T * A_pred
+   instead of A_pred * A^T * H, (b) feeding the predictor the goggles' raw numbers while |pitch| <= 60 for all poses
+   in its history and the continuous ones otherwise is NOT allowed (raw flips), (c) a gentler upright end (the scan:
+   gentle 60..90 gave lp4 vr predict 0.71, run2 1.44, S1o 1.44: the run2/S1o part is in every config). Measure with
+   `docs/wip/train-165/u165b_truth.py` (error to the head 50 ms later), not only against 1.6.3.
+2. web predict 0.59 / 0.61 are identical in every weight config incl. a gentle one and equal 1.6.3's error to the
+   truth: likely the roll unwrap or HeadAhead history across the 60 line; find the cause before asking the lead to
+   accept them.
+3. Then: tests/test_vr360_*.py, tests/test_web360_*.py (not the slow browser selftests), ruff (clean now on the 6
+   files), NEG `neg_control.py --ref 02d7928 --files <the 6 files> -- pytest tests/test_u165_look.py -k lp4`.
+Not verified: touched-module tests, NEG (not run yet).
+
 ## Cost notes
+- Stage B worker 1 (opus, ~31 replies): most turns went to the past-the-pole singularity (found only by running the
+  tests) and to the acceptance-2 predict-path deviations; a lane plan saying "past straight down exists in all three
+  fixtures (goggles' roll ~180 at pitch -60..-90)" and a ready scan / truth-check script would have saved ~8 replies.
 - Stage A (opus, ~25 replies): most turns went to finding which product entry points the tests must drive (session,
   player constructor, keys) and to the 90 s full-log convention scan; a lane plan naming the test entry points and a
   ready trimmed fixture would have saved about 6 replies.

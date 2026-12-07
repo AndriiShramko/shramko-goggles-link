@@ -47,6 +47,87 @@ def _mul(a, b):
     return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
 
 
+def _tmul(a, b):
+    """a transposed times b."""
+    return tuple(tuple(sum(a[k][i] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+
+
+def rotation_angles(rot):
+    """(yaw, pitch, roll) with rotation_matrix(yaw, pitch, roll) == rot: the inverse of rotation_matrix, exact also
+    at pitch +-90 (there any yaw serves: the roll is taken against the yaw chosen). Pitch in [-90, 90]."""
+    fx, fy, fz = rot[0][2], rot[1][2], rot[2][2]
+    y = math.atan2(fx, fz)
+    p = math.atan2(fy, math.hypot(fx, fz))
+    cy, sy, cp, sp = math.cos(y), math.sin(y), math.cos(p), math.sin(p)
+    m = _tmul(((cy, -sy * sp, sy * cp), (0.0, cp, sp), (-sy, -cy * sp, cy * cp)), rot)   # Ry(y) * Rx(p), then F^T rot
+    r = math.atan2(m[0][1] - m[1][0], m[0][0] + m[1][1])
+    return (SIGN_YAW * math.degrees(y), SIGN_PITCH * math.degrees(p), SIGN_ROLL * math.degrees(r))
+
+
+# ---- u165-look: the goggles' angles through the poles ----
+# The goggles' yaw, pitch, roll are ONE rotation, R = Ryaw * Rpitch * Rroll as rotation_matrix (checked on the owner's
+# head logs, lane file docs/wip/train-165/u165-look.md). Near pitch -90 (looking straight down) only yaw + roll is
+# defined: the goggles' own numbers swing (yaw and roll each by ~150 deg in one sample) while the head barely moves,
+# and an Euler pose taken from them jumps the view. `head_angles` reads the rotation instead: pitch = the forward
+# vector's elevation; yaw = the heading of the forward vector, turned smoothly (weight 0 at |pitch| POLE_FROM, 1 at 90,
+# smoothstep) toward the heading of the head's up vector (the top of the head points where the wearer faces when he
+# looks down; the back of the head when he looks up), so it is continuous straight through the pole; roll = the
+# rest of the rotation against that yaw and pitch. No state, no branch: a function of the rotation alone.
+POLE_FROM = 60.0     # |pitch| up to here: the goggles' own numbers, unchanged (1.6.3 exactly)
+POLE_TO = 90.0       # head upright (up heading = forward heading): the weight reaches 1 here
+POLE_TO_PAST = 64.0  # head bent past straight down (up heading opposite the forward heading): already here
+POLE_K = 2.0         # how fast the end moves from POLE_TO to POLE_TO_PAST as the two headings part
+
+
+def _smoothstep(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3.0 - 2.0 * x)
+
+
+def pole_weight(pitch, c=1.0):
+    """Weight of the up-vector heading in the yaw: 0 for |pitch| <= POLE_FROM, 1 at +-90, smoothstep between.
+    c = cosine of the angle between the forward and the up heading (1 upright, -1 bent past the pole: the goggles'
+    roll near 180). Past the pole the two headings point opposite ways and the yaw has to turn 180 deg between the
+    pole (up heading) and POLE_FROM (the goggles' yaw, 1.6.3); a gentle weight would turn it where people's heads
+    are (R5 run 2, S1o at pitch -70), so there the weight rises at once, the turn sits at |pitch| ~61."""
+    end = POLE_TO - (POLE_TO - POLE_TO_PAST) * ((1.0 - c) / 2.0) ** POLE_K
+    return _smoothstep((abs(pitch) - POLE_FROM) / (end - POLE_FROM))
+
+
+def head_pose(yaw, pitch, roll):
+    """The goggles' (yaw, pitch, roll) -> ((yaw, pitch, roll) continuous through the poles, residual).
+
+    residual: None where the numbers pass unchanged (|pitch| <= POLE_FROM, or a sample that is not a number); else
+    the rotation E with rotation_matrix(*angles) * E == the head's rotation (near the pole the continuous yaw is not
+    the forward vector's heading, so the Euler pose alone points a little off; the player multiplies E back in and
+    shows the head exactly, a page that takes angles only cannot)."""
+    if not (math.isfinite(yaw) and math.isfinite(pitch) and math.isfinite(roll)):
+        return (yaw, pitch, roll), None
+    if abs(pitch) <= POLE_FROM:
+        return (yaw, pitch, roll), None
+    h = rotation_matrix(yaw, pitch, roll)
+    f = (h[0][2], h[1][2], h[2][2])         # forward
+    s = -f[1]                               # looking down: the top of the head faces ahead; looking up: the back
+    u = (s * h[0][1], s * h[2][1])          # that heading (horizontal part of the up vector, signed)
+    nf, nu = math.hypot(f[0], f[2]), math.hypot(u[0], u[1])
+    c = (f[0] * u[0] + f[2] * u[1]) / (nf * nu) if nf * nu > 1e-12 else 1.0
+    w = pole_weight(pitch, c)
+    y = math.atan2((1.0 - w) * f[0] + w * u[0], (1.0 - w) * f[2] + w * u[1])
+    p = math.atan2(f[1], math.hypot(f[0], f[2]))
+    cy, sy, cp, sp = math.cos(y), math.sin(y), math.cos(p), math.sin(p)
+    m = _tmul(((cy, -sy * sp, sy * cp), (0.0, cp, sp), (-sy, -cy * sp, cy * cp)), h)
+    r = math.atan2(m[0][1] - m[1][0], m[0][0] + m[1][1])
+    cr, sr = math.cos(r), math.sin(r)
+    e = _tmul(((cr, sr, 0.0), (-sr, cr, 0.0), (0.0, 0.0, 1.0)), m)
+    return (SIGN_YAW * math.degrees(y), SIGN_PITCH * math.degrees(p), SIGN_ROLL * math.degrees(r)), e
+
+
+def head_angles(yaw, pitch, roll):
+    """The goggles' (yaw, pitch, roll) -> (yaw, pitch, roll) continuous through the poles (`head_pose` without the
+    residual): what the web360 page gets. Unchanged while |pitch| <= POLE_FROM."""
+    return head_pose(yaw, pitch, roll)[0]
+
+
 def pixel_direction(px, py, width, height, fov_deg, rot):
     """World unit direction of output pixel (px, py) (pixel centre = +0.5). fov_deg is horizontal."""
     t = math.tan(math.radians(fov_deg) / 2.0)
@@ -113,15 +194,23 @@ class Recenter:
     def set(self, yaw):
         self.offset = yaw
 
-    def apply(self, yaw, pitch, roll):
+    def apply(self, yaw, pitch, roll, residual=None, zero_shift=0.0):
+        """View pose from the head's (continuous, `head_pose`) angles. The zeros as rotations: yaw zero = a turn
+        about the vertical, pitch zero = a tilt about the horizontal axis square to the head's (continuous) heading;
+        with the residual of `head_pose` (near a pole) the view is that recentred head exactly, else these numbers
+        are 1.6.3's (`yaw - offset`, `pitch - pitch0`). zero_shift = the goggles' own yaw minus the continuous one
+        (0 away from the poles): the yaw zero is taken in the goggles' yaw, as 1.6.3 took it."""
         if self.offset is None:
-            self.offset = yaw
+            self.offset = yaw + zero_shift
         if not math.isfinite(pitch):     # a broken sample: keep the zero and wait for a real pitch (review m1)
             return wrap180(yaw - self.offset), pitch, roll
         if self._take_pitch:
             self._take_pitch = False
             self.pitch0 = max(-90.0, min(90.0, pitch))
-        return wrap180(yaw - self.offset), max(-90.0, min(90.0, pitch - self.pitch0)), roll
+        view = wrap180(yaw - self.offset), max(-90.0, min(90.0, pitch - self.pitch0)), roll
+        if residual is None:
+            return view
+        return rotation_angles(_mul(rotation_matrix(*view), residual))
 
 
 def sample_uv(px, py, width, height, fov_deg, pose, mode=MODE_360, stereo=STEREO_NONE):
