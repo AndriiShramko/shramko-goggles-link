@@ -112,6 +112,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@wolfik958](https://github.com/wolfik958) — Goggles 3 firmware 01.00.1300 works (1.2.0 on Windows, AMD GPU).
 - [@MrPepon](https://github.com/MrPepon) — N3 logs (#2) that showed 1.2.0 tries the Goggles 3 command on other models; this is why 1.3.0 checks the model first.
 - [@zoladkow](https://github.com/zoladkow) — N3 log on firmware 01.00.1100 (#7).
+- [@koderkolyok](https://github.com/koderkolyok) — the first `--experimental-n3-report` run on a real N3, firmware 01.00.09.00, with two parsing bugs of the report that are now fixed (#7, `docs/research/n3/N3_0900_READINESS_REPORT.md`), and a static read of the files the N3 tool from #80 leaves on the goggles.
 - [@Timon-sys](https://github.com/Timon-sys) — N3 on firmware 01.00.0500: the ADB command scan changes nothing, the USB Client mode tip (#7).
 - [@joeman2116](https://github.com/joeman2116), [@NayHead](https://github.com/NayHead), [@enriquetosabioiii](https://github.com/enriquetosabioiii), [@VoltagoSG](https://github.com/VoltagoSG), [@mromero-convoso](https://github.com/mromero-convoso) — reports from the first days.
 

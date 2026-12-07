@@ -79,6 +79,7 @@ does not retroactively turn an earlier hypothesis into a live result.
 | Authorization decoding feasibility and SELinux policies | [Authorization/policy](N3_0600_AUTHORIZATION_POLICY.md) | [Index](n3-0600-authorization-policy-evidence.json) |
 | Firmware version matrix 0112–1300 | [Version matrix](N3_VERSION_MATRIX.md) | Contributor measurements (community, not reproduced here) |
 | Published decoding candidates and player-client contract | [Decoding/player](N3_0600_DECODING_PLAYER.md) | [Index](n3-0600-decoding-player-evidence.json) |
+| Readiness report on a real N3, firmware 01.00.09.00 | [0900 readiness report](N3_0900_READINESS_REPORT.md) | Contributor run (community, not reproduced here) |
 
 ## Read-only boundary
 
