@@ -12,7 +12,10 @@ Files owned: `eyepiece-pc/autotune.py`, `tests/test_u165_tune.py`, this file.
 - [x] 3. Touched tests green: the new file 6 passed; step-policy family (`test_step_policy`, `test_step_down`,
   `test_u164_smooth`, `test_autotune_choice`, `test_autotune_messages`, `test_dim_after_step_down`, `test_u164_hz`,
   `test_u164_hz_adversary`, `test_feedback_r20`) 123 passed. ruff on both files: all checks passed.
-- [ ] 4. `scripts/gates.py` G1-G6 once, log `U:/Temp/goggles-video/train-165/tune/gates.log`.
+- [ ] 4. `scripts/gates.py` G1-G6 once, log `U:/Temp/goggles-video/train-165/tune/gates.log`: G1 G2 G3 G5 G6
+  LINKS PASS; G4 FAIL rc=124 = the gate's 900 s time limit (last test started `tests/test_watchdog_sh.py::
+  test_keepalives_arriving_never_act_whatever_the_counter_does`, another lane's G4 ran at the same time). Re-run:
+  plain pytest without a limit, log `U:/Temp/goggles-video/train-165/tune/g4.log`.
 
 ### Rule chosen and why
 - Failed step up = the next step down returns to the level the up left, within `STEP_UP_HOLD_S` = 60 s of the up,
