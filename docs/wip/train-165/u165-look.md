@@ -161,7 +161,9 @@ Not verified: touched-module tests, NEG (not run yet).
   (`TRUTH_AHEAD_US`, `TRUTH_SLACK_DEG`). 28 of 28 green; ruff clean. The rule's own NEG: on the pre-fix player
   (1ae6142, `neg_control.py --files eyepiece-pc/vr360/player.py`, `-k "away and vr360-predict"`) lp4 and run2 fail
   (run2 mean 1.88 p95 3.22 vs 1.6.3 1.64 / 2.83), S1o passes (new was nearer): NEG OK.
-- [ ] 3. touched-module tests + ruff
+- [x] 3. touched-module tests: `tests/test_vr360_*.py` + `tests/test_web360_*.py` without `test_web360_selftest.py`
+  (venv 3.11): 431 passed, 14 skipped, 0 failed, 721 s (the browser-session files take ~35 s per test: a run
+  under `timeout 580` is cut, budget 13 min). ruff clean on the 6 product files, the tests, the helper, the 2 tools.
 - [ ] 4. NEG against 02d7928
 
 ## Cost notes
