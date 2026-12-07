@@ -20,8 +20,8 @@ import eyepiece_pc as ep_pc  # noqa: E402
 MATRIX = ':out_color_matrix=bt709:out_range=limited'
 TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
 FIT = ('scale=1920:1080:force_original_aspect_ratio=decrease:flags=bicubic' + MATRIX +
-       ',pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=nv12')
-OLD_FIT = FIT.replace(MATRIX, '')
+       ',pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=nv12,setparams=color_primaries=bt709:color_trc=bt709')
+OLD_FIT = FIT.replace(MATRIX, '').replace(',setparams=color_primaries=bt709:color_trc=bt709', '')
 
 
 def _cmd(**kw):
@@ -83,7 +83,7 @@ def test_every_other_chain_is_as_it_was(kw):
     args.update(kw)
     cmd = ep_pc.encoder_command('ffmpeg', source, 100, 40, 0, 1, **args)
     text = ' '.join(cmd)
-    assert 'out_color_matrix' not in text and 'out_range' not in text, cmd
+    assert 'out_color_matrix' not in text and 'out_range' not in text and 'setparams' not in text, cmd
     assert not set(TAGS[::2]) & set(cmd), cmd
 
 

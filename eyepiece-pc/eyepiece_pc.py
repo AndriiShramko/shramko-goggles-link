@@ -539,6 +539,10 @@ STAMPED_ENCODERS = ('h264_nvenc', 'libx264')     # FLV framing stamps the captur
 # convert with BT.709, limited range, and tag the stream with it.
 SWS_BT709 = ':out_color_matrix=bt709:out_range=limited'
 BT709_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
+# The bundled ffmpeg 9.1 takes the encoder's primaries and transfer from the frames, not from BT709_TAGS: swscale
+# marks only the matrix and the range, so the SPS said primaries and transfer "unspecified" (intake of #202,
+# libx264 and NVENC; the 2024 build N-113238 took the tags). setparams marks the frames; nothing is converted.
+FRAME_BT709 = ',setparams=color_primaries=bt709:color_trc=bt709'
 # Default framing: annexb. Stage 5d (G9 fake, test laptop, NVENC copy path, idle, 3 runs each): FLV with the
 # wall-clock stamp gave A p95 131.7-133.8 ms against Annex-B 49.5-54.5 ms, so FLV stays opt-in (--framing flv).
 DEFAULT_FRAMING = 'annexb'
@@ -580,7 +584,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     fit += upload
     # the same fit for a grabber that hands over RGB on Windows: swscale is told the matrix (see SWS_BT709)
     fit_bt709 = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic%s,'
-                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, SWS_BT709, WIDTH, HEIGHT))
+                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12%s' % (WIDTH, HEIGHT, SWS_BT709, WIDTH, HEIGHT,
+                                                                   FRAME_BT709))
     colour = []                  # BT709_TAGS on the chains that convert with BT.709
     flv = framing == 'flv'
     # wall-clock stamp as the first filter after the grabber (ms in the FLV tag); 7.1's ddagrab

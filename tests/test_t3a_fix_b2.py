@@ -141,7 +141,10 @@ def _with_bt709(args):
     if not fits:
         return args
     assert len(fits) == 1, args
-    args[fits[0]] = args[fits[0]].replace(':flags=bicubic,pad=', ':flags=bicubic' + ep_pc.SWS_BT709 + ',pad=')
+    fit = args[fits[0]].replace(':flags=bicubic,pad=', ':flags=bicubic' + ep_pc.SWS_BT709 + ',pad=')
+    # and the frames are marked BT.709 right after the conversion (FRAME_BT709, intake of #202)
+    fit = fit[:-3] + ep_pc.FRAME_BT709 + '[v]' if fit.endswith('format=nv12[v]') else fit + ep_pc.FRAME_BT709
+    args[fits[0]] = fit
     i = args.index('-low_power') if '-low_power' in args else args.index('-flush_packets')
     return args[:i] + ep_pc.BT709_TAGS + args[i:]
 
