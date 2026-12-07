@@ -965,11 +965,12 @@ class Web360Session:
             return False
         self._head = (yaw, pitch, roll)     # the goggles' own numbers: R takes its zeros from them, as 1.6.3
         # u165-look: continuous through the poles; a page that rebuilds the whole rotation gets the residual back in
+        fade = predict.predict_fade(yaw, pitch, roll)      # review 36 M1: no prediction near straight down / up
         (yaw, pitch, roll), residual = self.pose_map.head_pose(yaw, pitch, roll)
         adapter = adapter or self.adapter
         if self.step is None and isinstance(ident, dict):     # the test-only step wave goes raw
             age = (time.perf_counter() - pt) * 1000.0 if pt is not None else None
-            yaw, pitch, roll = self.predict.pose(yaw, pitch, roll, ident.get('t_dev_us'), age)
+            yaw, pitch, roll = self.predict.pose(yaw, pitch, roll, ident.get('t_dev_us'), age, fade)
         if residual is not None and getattr(adapter, 'rotation', False):
             sy, sp, sr = self.pose_map.site(yaw, pitch, roll, residual)
         else:

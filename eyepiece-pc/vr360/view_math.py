@@ -158,6 +158,24 @@ def exact_view(view, residual, prev=None):
     return rotation_angles(_mul(rotation_matrix(*view), residual), prev[0] if prev else None)
 
 
+# Review 36 M1 (lead 36, stage B5): near straight down or up the continuous yaw turns by the pole blend, not by the
+# head, and a predictor that extrapolates its rate snaps the picture (lp4 at 60 ms: 16 deg while the head moved 0.4).
+# The prediction fades out there: full below |elevation| PREDICT_FADE_FROM, none above PREDICT_FADE_TO, smoothstep
+# between, on the elevation of the head's forward vector (the rotation, whatever Euler form the goggles send).
+PREDICT_FADE_FROM = 60.0    # = POLE_FROM: away from the poles the prediction is 1.6.3's (acceptance 2)
+PREDICT_FADE_TO = 70.0      # stage B5 numbers in docs/wip/train-165/u165-look.md
+
+
+def predict_fade(yaw, pitch, roll):
+    """Share of the prediction to use for the head (yaw, pitch, roll): 1 while the forward vector is within
+    PREDICT_FADE_FROM of the horizon, 0 beyond PREDICT_FADE_TO, smooth between; 0 for a pose that is not a number."""
+    if not (math.isfinite(yaw) and math.isfinite(pitch) and math.isfinite(roll)):
+        return 0.0
+    fy = max(-1.0, min(1.0, rotation_matrix(yaw, pitch, roll)[1][2]))
+    elev = abs(math.degrees(math.asin(fy)))
+    return 1.0 - _smoothstep((elev - PREDICT_FADE_FROM) / (PREDICT_FADE_TO - PREDICT_FADE_FROM))
+
+
 def pixel_direction(px, py, width, height, fov_deg, rot):
     """World unit direction of output pixel (px, py) (pixel centre = +0.5). fov_deg is horizontal."""
     t = math.tan(math.radians(fov_deg) / 2.0)

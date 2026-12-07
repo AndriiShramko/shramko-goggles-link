@@ -13,6 +13,7 @@ The head pose comes from `pose_fn() -> (pose dict | None, monotonic time)`, the 
 `stats['pose']` / `stats['pose_t']`. No pose yet: the front view. No new pose for NO_POSE_S: the status line says
 so and the view stays where it was.
 """
+import math
 import os
 import shutil
 import threading
@@ -130,6 +131,7 @@ class Player360:
         self._last_pose = None        # (yaw, pitch, roll) of the goggles, continuous through the poles (head_pose)
         self._residual = None         # head_pose's residual of that pose (None away from the poles)
         self._zero_shift = 0.0        # the goggles' yaw minus the continuous yaw of that pose (R zero as 1.6.3)
+        self._fade = 1.0              # share of the prediction for that pose (view_math.predict_fade)
         self._last_pose_t = None      # monotonic time of that pose
         self._view = (0.0, 0.0, 0.0)  # pose of the last rendered view
         self._media_t = 0.0
@@ -326,13 +328,19 @@ class Player360:
             # u165-look: away from the poles the rate is the goggles' own (1.6.3): the continuous yaw's pole blend is
             # not a head turn, and a rate memory of it after the head came back put the view off the head
             pred = self._predictor if self._residual is not None else self._predictor_raw
-            p = pred.predict(self.predict_ms + age_ms) or p
+            # review 36 M1: the horizon fades to 0 near straight down / up (view_math.predict_fade)
+            p = pred.predict((self.predict_ms + age_ms) * self._fade) or p
         return self._recenter.apply(*p, residual=self._residual, zero_shift=self._zero_shift)
 
     def _take_pose(self, pose, pose_t, mono):
         # u165-look: the goggles' angles as one rotation, read back continuous through the poles (their own yaw and
         # roll swing by ~150 deg at straight down); the residual puts the exact head back into the view
         raw_yaw = float(pose['yaw'])
+        if not all(map(math.isfinite, (raw_yaw, float(pose['pitch']), float(pose['roll'])))):
+            # review 36 m5: a sample that is not a number holds the previous view (Recenter.apply's guard; the
+            # predictor clamped a NaN pitch to 90: the view looked straight up for a frame)
+            return
+        self._fade = vm.predict_fade(raw_yaw, float(pose['pitch']), float(pose['roll']))
         (yaw, pitch, roll), self._residual = vm.head_pose(raw_yaw, float(pose['pitch']), float(pose['roll']))
         self._zero_shift = 0.0 if self._residual is None else vm.wrap180(raw_yaw - yaw)
         t_dev = int(pose.get('t_dev_us', mono * 1e6))

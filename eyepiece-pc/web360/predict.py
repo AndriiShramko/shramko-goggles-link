@@ -24,11 +24,11 @@ import sys
 
 try:
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import exact_view, head_angles, head_pose, wrap180    # noqa: F401 - for sites.PoseMap
+    from vr360.view_math import exact_view, head_angles, head_pose, predict_fade, wrap180    # noqa: F401 - for sites.PoseMap
 except ImportError:     # flat import path (tools/latprobe adds eyepiece-pc/)
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from vr360.pose_predict import PosePredictor
-    from vr360.view_math import exact_view, head_angles, head_pose, wrap180    # noqa: F401
+    from vr360.view_math import exact_view, head_angles, head_pose, predict_fade, wrap180    # noqa: F401
 
 # The one place of the default (lead's decision, chat 20): 'auto'. If the live judgement finds the prediction worse
 # than the raw pose, set this to '0' (the launcher's and the sender's default follow it).
@@ -216,8 +216,10 @@ class Predict:
     def reset(self):
         self.ahead.reset()
 
-    def pose(self, yaw, pitch, roll, t_dev_us=None, age_ms=None):
-        """The pose to send: ahead by the horizon, or raw (off, no goggles time, stale, first poses)."""
+    def pose(self, yaw, pitch, roll, t_dev_us=None, age_ms=None, fade=1.0):
+        """The pose to send: ahead by the horizon, or raw (off, no goggles time, stale, first poses). fade (0..1,
+        `view_math.predict_fade` of the head): the share of the horizon used, 0 near straight down or up (review 36
+        M1)."""
         if t_dev_us is None:
             self.raw += 1
             return yaw, pitch, roll
@@ -233,7 +235,7 @@ class Predict:
             self._ramp_t0 = None
             return yaw, pitch, roll
         self.used += 1
-        ly, lp = self.ahead.lead(self.horizon)
+        ly, lp = self.ahead.lead(self.horizon * max(0.0, min(1.0, fade)))
         # review A r2 "Predictor restart": after a restart of the history (session start, a hole over MAX_GAP_US, the
         # goggles' time going back) the first pose ahead jumped by the whole lead (7 deg at 100 deg/s, 60 ms). The
         # lead now comes in linearly over RAMP_US of pose time from the first pose ahead; after it, as before.

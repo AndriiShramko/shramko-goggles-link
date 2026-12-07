@@ -76,6 +76,11 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   selftest, venv313, 787 s, log `U:/Temp/goggles-video/train-165/b4/b4b-module.log`): 431 passed, 14 skipped, 0 failed;
   `test_web360_sites.py -k "yt or youtube"` 10 passed (YouTube read-back -3.0 ran in Chrome), 1 skipped (live opt-in).
   Open: m2 (rotation-page predictor near a pole: lp4 16.1 deg at 60 ms), second review read, worn check.
+- [x] B5 step 1 (07.12, lead 36 M1): prediction fades out near the poles (`view_math.predict_fade`, forward vector
+  elevation, full below 60, none above 70, smoothstep), web360 `Predict.pose(fade)` and vr360 `_view_pose`; rev2 test
+  6 of 6, lane 76 of 76, NEG `--ref 81db12f` (4 files): NEG OK, lp4 deovr / youtube fail. See "Stage B5".
+- [ ] B5 step 2: m3 (acceptance at 60 ms), m4 (own literal conventions + NEG), m5 (vr360 NaN), m2 (R past the flip)
+- [ ] B5 step 3: module run, ruff, lane file numbers
 - [ ] live worn check
 
 ### Stage A result
@@ -320,6 +325,15 @@ Commits e71311a (step 1), this one (step 2). Tool `docs/wip/train-165/u165b4b_re
 - Decision 4: run2's 25.44 and S1o's 65.45 single steps are segment joins of the trimmed fixtures, not the head: the
   head step at the same sample is the same (25.44 at run2 k 1770, 65.45 at S1o k 269) with dt 22600 ms / 23280 ms
   (median 10 ms); the next step 0.01 / 0.34.
+
+### Stage B5 (07.12, opus): review 36 M1 + m2-m5
+- M1 fade band (scratch `b5band.py`: max picture step while the head moves < 2 deg; DeoVR direct = YouTube by
+  construction): no fade lp4 / run2 / S1o at 60 ms 16.08 / 4.92 / 4.66 (50 ms 13.08 / 4.10 / 3.65). Band 60-80: lp4
+  11.89 at 60 ms (over the rev2 bar 10: lp4's snap sits at raw pitch 64-67 bent past straight up, where 60-80 still
+  keeps 75 % of the lead). 60-70 (chosen): 6.64 / 2.54 / 3.31 (50 ms 5.02 / 2.07 / 2.77). 60-65: 1.46 / 2.54 / 3.31
+  but a fast pitch (200 deg/s, 12 deg lead) loses the whole lead within 5 deg = 25 ms, the picture runs back ~5 deg a
+  sample; 60-70 halves that. Start 60 = POLE_FROM: below it the prediction is the lane's / 1.6.3's (acceptance 2).
+  vr360 player (60 / 50 ms): lp4 4.06 / 3.39 at raw pitch 60 (below the band, unchanged by it), run2 2.47, S1o 2.51.
 
 ## Cost notes
 - Stage B4b (opus, ~30 replies): most turns went to waiting for the 13-min module run (foreground waits are moved to
