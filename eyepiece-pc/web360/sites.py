@@ -68,23 +68,44 @@ def wrap180(a):
     return (a + 180.0) % 360.0 - 180.0
 
 
+FRONT_PITCH_MAX = 60.0      # the front is taken from a head nearer to level than this (B6)
+
+
 class PoseMap:
-    """Head pose -> site angles. Yaw zero: the head at the start and at R; pitch zero: level until the first R, then
-    the head pitch at R (u164-pose, lead 32: goggles worn level showed the floor; R makes the current head straight
-    ahead). Roll is never re-zeroed: a tilted horizon is worse than an offset."""
+    """Head pose -> site angles, as Oculus Quest (u165-look B6, lead 36 after the worn check L36-4 and the owner's
+    words of 07.12: «Никаких центрирований не надо там нажимать»): up/down and tilt always follow gravity and are
+    never re-zeroed (no pitch zero: R at the nadir made the level head see the page 87 deg higher). Only the front
+    (yaw zero) moves, turn only: by itself whenever head tracking comes on for a film (`front_due`, `follow_front`)
+    and at the optional R (`recentre`). All in the head's continuous yaw (`head`)."""
 
     def __init__(self, signs=HEAD_TO_SITE):
         self.signs = signs
         self.yaw0 = 0.0
-        self.pitch0 = 0.0
+        self.front = 'set'      # 'due': take the next pose's yaw; 'provisional': taken near a pole, take again < 60
         self._prev = None       # the last view angles sent (exact_view keeps its yaw at the pole itself)
 
-    def recentre(self, head_yaw, head_pitch=None):
-        """Yaw zero = `head_yaw`; with `head_pitch` (the R and Shift+R keys) the pitch zero too. The session start
-        passes no pitch: the goggles may still lie on the desk then, so the pitch zero stays (level, or the last R)."""
-        self.yaw0 = head_yaw
-        if head_pitch is not None and math.isfinite(head_pitch):
-            self.pitch0 = max(-90.0, min(90.0, head_pitch))
+    def recentre(self, head_yaw):
+        """The R key (turn only): the front = `head_yaw` (the continuous head's, `head`) at once, even near a pole."""
+        if math.isfinite(head_yaw):
+            self.yaw0 = head_yaw
+            self.front = 'set'
+
+    def front_due(self):
+        """Head tracking comes on for a film: the next pose's heading becomes the front."""
+        self.front = 'due'
+
+    def follow_front(self, yaw, pitch):
+        """Every pose (the continuous head's yaw and pitch): takes the front when one is due. With the head near
+        straight down or up (|pitch| >= FRONT_PITCH_MAX) the heading is the top of the head's: the front taken there
+        is provisional and the first pose under FRONT_PITCH_MAX takes it again. True when the front moved."""
+        if self.front == 'set' or not (math.isfinite(yaw) and math.isfinite(pitch)):
+            return False
+        level = abs(pitch) < FRONT_PITCH_MAX
+        if self.front == 'provisional' and not level:
+            return False
+        self.yaw0 = yaw
+        self.front = 'set' if level else 'provisional'
+        return True
 
     @staticmethod
     def head(yaw, pitch, roll):
@@ -104,7 +125,7 @@ class PoseMap:
         pole, `Adapter.rotation`) the residual goes back in and the page shows the recentred head exactly, as the 360
         player does (`view_math.exact_view`: the numbers may flip there, the rotation the page rebuilds never does)."""
         sy, sp, sr = self.signs
-        view = (wrap180(yaw - self.yaw0), max(-90.0, min(90.0, pitch - self.pitch0)), roll)
+        view = (wrap180(yaw - self.yaw0), max(-90.0, min(90.0, pitch)), roll)
         view = exact_view(view, residual, self._prev)
         self._prev = view
         return sy * view[0], sp * view[1], sr * view[2]

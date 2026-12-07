@@ -3,8 +3,8 @@ poses (tests/data/u165_*.csv) through the program's own pose paths, pose by pose
 them.
 
 - web360: `Web360Session._send` (pose -> prediction -> PoseMap -> the page's yaw, pitch, roll). Start as the pump
-  engages: `pose_map.recentre(first yaw)` (yaw zero, pitch zero = level). A fixture with a recentre line gets the R
-  key instead: that pose sent, then `_key('recentre')`.
+  engages: `pose_map.recentre(first yaw)` (the front; B6: no pitch zero anywhere, up/down follows gravity). A fixture
+  with a recentre line gets the R key instead: that pose sent, then `_key('recentre')` (B6: the front only).
 - vr360: `Player360._take_pose` then `_view_pose` (prediction -> Recenter), R = `recenter()`. The player is built by
   its own constructor (no file probe, no GL, nothing started).
 
@@ -192,6 +192,9 @@ def vr360_views(fx, predict_ms):
         p3._view_pose(8.0)
         p3.recenter()
         p3._view_pose(8.0)
+    else:   # B6: a fixture is a cut, not a film start (S1o starts at pitch -69, where the player's own start front is
+        # provisional): its front = the first pose's yaw, the same as the web360 replay's `recentre` and 1.6.3's
+        p3._recenter.set(fx.rows[0][2])
     out = []
     for t, _, y, p, r in fx.rows:
         mono = (t - t0) / 1e6 + 10.0
@@ -264,11 +267,11 @@ def page_matrix(view, web=True):
 
 
 def head_after_r(fx):
-    """The head's rotation after the zeros, as 1.6.3 defines them on the goggles' numbers: yaw zero = the first
-    pose's yaw (or the R pose's), pitch zero = 0 (or the R pose's), the pitch zero a tilt about the horizontal axis
-    square to the head's heading: head_matrix(yaw - yaw0, pitch - pitch0, roll) (no clamp)."""
-    y0, p0 = (fx.recentre[0], fx.recentre[1]) if fx.recentre else (fx.rows[0][2], 0.0)
-    return [head_matrix(y - y0, p - p0, r) for _, _, y, p, r in fx.rows]
+    """The head's rotation after the front, on the goggles' numbers: yaw zero = the first pose's yaw (or the R
+    pose's); B6 (lead 36 after L36-4, the owner's words 07.12): no pitch zero, up/down and tilt follow gravity (1.6.3
+    and u164-pose zeroed the pitch at R): head_matrix(yaw - yaw0, pitch, roll)."""
+    y0 = fx.recentre[0] if fx.recentre else fx.rows[0][2]
+    return [head_matrix(y - y0, p, r) for _, _, y, p, r in fx.rows]
 
 
 def _fwd(m):
@@ -311,7 +314,10 @@ def ref163_rows(fx):
 
 def load_ref163():
     """{(fixture, path): {k: (yaw, pitch, roll)}} from tests/data/u165_ref163.csv and u165_ref163_60.csv (made on
-    1.6.3's pose path); the paths are read from each file's header."""
+    1.6.3's pose path); the paths are read from each file's header. B6: 1.6.3 zeroed the pitch at R (lp4: -6.05 deg);
+    the program never does now (Quest behaviour, the owner 07.12): each reference gets that zero back (+ p0 on the
+    pitch, in the site sign for web360), so the comparison still means "nothing else changed"."""
+    p0s = {name: (load(name).recentre or (0.0, 0.0))[1] for name in FIXTURES}
     out = {}
     for fn in (REF163, REF163_LIVE):
         with open(fn, encoding='utf-8') as f:
@@ -325,7 +331,9 @@ def load_ref163():
                     continue
                 name, k, vals = w[0], int(w[1]), [float(x) for x in w[2:]]
                 for j, path in enumerate(paths):
-                    out.setdefault((name, path), {})[k] = tuple(vals[3 * j:3 * j + 3])
+                    y, p, r = vals[3 * j:3 * j + 3]
+                    p += (SITE_TO_HEAD[1] if path.startswith('web360') else 1.0) * p0s[name]
+                    out.setdefault((name, path), {})[k] = (y, p, r)
     return out
 
 

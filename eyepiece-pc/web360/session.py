@@ -8,7 +8,7 @@ else; the control thread does every call that waits for the page (detect, engage
   search  every 0.5 s `sites.detect`; an advertisement or the site's cookie question is waited out (one line,
           nothing touched); DeoVR waits until its video plays (one line, "press play"); a 360 player ->
   engage  adapter + self-check (sites.open_adapter), top quality, the player's own full screen, the view angle,
-          the synthetic pointer parked in the middle (the bar and the pointer hide by themselves), yaw recentred ->
+          the synthetic pointer parked in the middle (the bar and the pointer hide by themselves), the front due ->
   track   pose pump: every new pose (100 a second from the goggles), the newest only, at most `POSE_HZ_MAX` a
           second; while the page has `MAX_INFLIGHT` poses unanswered (slow or stuck browser) nothing queues: older
           unsent poses are dropped and counted, the newest goes when the page answers. Every 0.5 s detect again
@@ -17,8 +17,15 @@ else; the control thread does every call that waits for the page (detect, engage
 Navigation and reload (Page.frameNavigated, navigatedWithinDocument with a new URL) go back to search. The window
 closed (the page connection dies and no page is left) ends the session. Keys in the browser window (ours, captured
 before the site sees them, ignored while typing in a text field): Z narrower, X wider, G 1:1 with the goggles,
-R recentre (yaw and pitch: the current head becomes straight ahead; roll stays from level), B full screen again. The user leaving full screen (Esc) is not fought: one line, and full screen
-comes back only on the next video or with B. Every wait has a deadline.
+R front (optional, turn only: the film's front turns to where the head faces now), B full screen again. The user leaving
+full screen (Esc) is not fought: one line, and full screen comes back only on the next video or with B. Every wait has a
+deadline.
+
+As Oculus Quest (u165-look B6, the owner 07.12: «Никаких центрирований не надо там нажимать»): nobody needs to press
+anything. Up/down and tilt always follow gravity, never re-zeroed. The front (yaw zero) comes by itself each time head
+tracking comes on for a film (engage: a new film or page, back after an advertisement, a reload after a player
+error): where the head faces then, or, with the head near straight down or up, at its first pose under
+`sites.FRONT_PITCH_MAX`.
 
 Pose to drawn frame: the page records when the frame after the one that used a pose starts (requestAnimationFrame);
 the time from our send (page clock, offset measured each poll) to it is the `draw` number of the status line.
@@ -59,8 +66,9 @@ START_URLS = {'deovr': 'https://deovr.com/', 'youtube': 'https://www.youtube.com
 KEYS = {'KeyZ': 'narrow', 'KeyX': 'wide', 'KeyG': 'one', 'KeyR': 'recentre', 'KeyB': 'fullscreen', 'KeyP': 'predict'}
 # u163-simpose (lead 31, 06.12): on the simulator page (sites.SIM_HOST) every key belongs to the simulator (P pause,
 # B feedback, Z/X its course editor, F full screen, Esc pause; its key list: review-30/gsfpv-headtrack-result.md).
-# Ours there only: plain R recentres AND still reaches the page (R = back to the start, so the yaw zero and the start
-# coincide); Shift+R recentres only (the simulator binds no Shift+R). A leading '+' = the key also goes to the page.
+# Ours there only: plain R turns the front AND still reaches the page (R = back to the start, so the front and the start
+# coincide); Shift+R turns the front only (the simulator binds no Shift+R). A leading '+' = the key also goes to the
+# page. Both are the same yaw-only `_key('recentre')` as the 360 sites' R (B6: never a pitch zero).
 SIM_KEYS = {'KeyR': '+recentre', 'Shift+KeyR': 'recentre'}
 AD_LINE = 'web360: advertisement, waiting'
 AD_AGAIN_LINE = 'web360: head tracking on again after the advertisement'
@@ -90,11 +98,13 @@ HONEST_NOTICE = True
 HONEST_LINE = ('web360: the picture follows your head with a noticeable delay for now. If you easily get motion sick, '
                'better not to try it yet. This part is still in development and may get much better after the next '
                'tests or with your help: https://github.com/AndriiShramko/shramko-goggles-link/issues')
-KEYS_LINE = 'keys in the browser: Z narrower, X wider, G 1:1, R centre, B full screen, P raw pose / ahead'
+KEYS_LINE = ('keys in the browser: Z narrower, X wider, G 1:1, R front = where you look now (turn only; optional), '
+             'B full screen, P raw pose / ahead')
+FRONT_LINE = 'web360: front reset (turn only; up/down and tilt follow gravity)'
 # u163-simpose: the simulator page (sites.Sim) gets the head pose as the contract event; its view is its own.
 SIM_ON_LINE = ('web360: ShramkoGSFPV found; head pose goes to the simulator (it turns the FPV view while its Goggles '
-               "gyro switch is on%s). keys: R back to the start and centre, Shift+R centre only; every other key is "
-               "the simulator's")
+               "gyro switch is on%s). keys: R back to the start and the front to where you look, Shift+R front only "
+               "(turn only); every other key is the simulator's")
 IDLE_S = 3.0        # without mouse input: the pointer is hidden over the full-screen player
 # u164-q Q2 (lead 33, 06.12; laptop: the page on Intel UHD stuttered in the goggles). One line per session when the
 # page's draw rate (the page's requestAnimationFrame rate: median frame interval `fi` of the last 240 frames, read every
@@ -803,9 +813,13 @@ class Web360Session:
             self.say('web360: setting up the player failed (%s); trying again' % str(e)[:120])
             self._disengage()
             return
-        p = (0.0,) if self.step is not None else read_pose(self.pose_source)    # the step wave is centred on 0
-        if p and math.isfinite(p[0]):
-            self.pose_map.recentre(p[0])        # yaw only: the goggles may still lie on the desk (pitch zero: R)
+        if self.step is not None:
+            self.pose_map.recentre(0.0)         # the step wave is centred on 0
+        else:   # B6: the front = where the head faces now (near a pole: provisional, `_send` takes it again < 60)
+            self.pose_map.front_due()
+            p = read_pose(self.pose_source)
+            if p and all(map(math.isfinite, p[:3])):
+                self.pose_map.follow_front(*self.pose_map.head(*p[:3])[:2])
         self._engaged_url = url
         self._engaged_at = time.perf_counter()
         self._last_pose = None
@@ -963,10 +977,11 @@ class Web360Session:
         self._last_pose = ident
         if not all(map(math.isfinite, (yaw, pitch, roll))):
             return False
-        self._head = (yaw, pitch, roll)     # the goggles' own numbers: R takes its zeros from them, as 1.6.3
+        self._head = (yaw, pitch, roll)     # the goggles' own numbers (R: the continuous head's yaw of them)
         # u165-look: continuous through the poles; a page that rebuilds the whole rotation gets the residual back in
         fade = predict.predict_fade(yaw, pitch, roll)      # review 36 M1: no prediction near straight down / up
         (yaw, pitch, roll), residual = self.pose_map.head_pose(yaw, pitch, roll)
+        self.pose_map.follow_front(yaw, pitch)         # B6: a front still due or provisional (no-op otherwise)
         adapter = adapter or self.adapter
         if self.step is None and isinstance(ident, dict):     # the test-only step wave goes raw
             age = (time.perf_counter() - pt) * 1000.0 if pt is not None else None
@@ -1050,10 +1065,11 @@ class Web360Session:
             self._last_pose = None
             return
         if k == 'recentre':
-            # u164-pose: yaw AND pitch; the line keeps the head pitch from level (the goggles' offset, worn)
-            self.pose_map.recentre(self._head[0], self._head[1])
+            # B6 (L36-4, the owner 07.12): turn only, as Quest's recentre; the front = the continuous head's heading
+            # (`PoseMap.head`: near straight down the top of the head's); up/down and tilt are never re-zeroed
+            self.pose_map.recentre(self.pose_map.head(*self._head)[0])
             self._last_pose = None
-            self.say('web360: centre reset (yaw and pitch; head pitch from level %.1f deg)' % self._head[1])
+            self.say(FRONT_LINE)
             return
         if k == 'fullscreen':
             self._fs_declined = None
