@@ -126,7 +126,7 @@ def test_the_simulator_page_gets_the_session_pose_zeroed_at_start_and_by_r(monke
     s._key('recentre')                                              # R in the browser
     assert _event(_send(s, 55.0, 0.0, 0.0))['yaw'] == 0.0
     assert _event(_send(s, 65.0, 0.0, 0.0))['yaw'] == 10.0
-    assert 'web360: centre reset (yaw and pitch; head pitch from level 0.0 deg)' in lines
+    assert session.FRONT_LINE in lines                             # B6: turn only (was 'yaw and pitch')
     assert any(ln.startswith('web360: ShramkoGSFPV found; head pose goes to the simulator') for ln in lines)
 
 
@@ -261,7 +261,7 @@ def test_the_page_script_formats_and_carries_both_key_maps():
 def test_the_simulator_lines_name_its_keys_not_ours(monkeypatch):
     s, cdp, lines = _engaged(monkeypatch, head=(0.0, 0.0, 0.0))
     on = [ln for ln in lines if ln.startswith('web360: ShramkoGSFPV found')]
-    assert on and 'Shift+R centre only' in on[0] and 'B full screen' not in on[0] and 'P raw pose' not in on[0]
+    assert on and 'Shift+R front only' in on[0] and 'B full screen' not in on[0] and 'P raw pose' not in on[0]
     assert 'Esc also pauses the simulator' in session.SIM_FS_LEFT_LINE and 'B in' not in session.SIM_FS_LEFT_LINE
 
 

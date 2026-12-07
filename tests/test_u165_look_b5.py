@@ -133,14 +133,17 @@ def _vr(rows, r_at):
     return out
 
 
-def test_r_past_the_flip_looking_down_then_level_is_163():
-    """Lead 36 (m2): kept as the lane has it. Right after R past the flip the view is the head's direction behind,
-    upright (yaw 180, pitch -4: the sensible "level" view; 1.6.3 showed ahead upside-down, (0, 0, 180)); lifted to
-    level the view is 1.6.3's: yaw zero 210, pitch zero -88 taken from the goggles' numbers -> (180, 88, 0)."""
+def test_r_past_the_flip_looking_down_then_level_turns_the_front_only():
+    """B6 (lead 36 after L36-4; was m2 "kept as the lane has it": the R pitch zero -88 made the level head look at the
+    sky behind, (180, 88, 0), the L36-4 failure). R past the flip looking down turns the front only, to the continuous
+    head's heading (30: the top of the head): right after R the picture is the head turned by -30 (still looking
+    down), and lifted to level it is level and straight ahead."""
+    from web360 import sites
     rows, r_at = _down_and_up()
-    y0, p0 = rows[r_at][0], rows[r_at][1]
-    want163 = rp.head_matrix(rp.wrap180(rows[-1][0] - y0), rows[-1][1] - p0, rows[-1][2])
+    y0 = sites.PoseMap.head(*rows[r_at])[0]
+    assert abs(rp.wrap180(y0 - 30.0)) < 0.01, y0
+    y, p, r = rows[r_at + 1]
     for name, out, web in (('web deovr', _web(rows, r_at), True), ('vr360', _vr(rows, r_at), False)):
         after_r = rp.page_matrix(out[r_at + 1], web)
-        assert rp.rot_angle(after_r, rp.head_matrix(180.0, -4.0, 0.0)) < 1.5, (name, out[r_at + 1])
-        assert rp.rot_angle(rp.page_matrix(out[-1], web), want163) < 0.5, (name, out[-1])
+        assert rp.rot_angle(after_r, rp.head_matrix(rp.wrap180(y - y0), p, r)) < 0.5, (name, out[r_at + 1])
+        assert rp.rot_angle(rp.page_matrix(out[-1], web), rp.head_matrix(0.0, 0.0, 0.0)) < 0.5, (name, out[-1])
