@@ -205,6 +205,10 @@ def snap(c, rect, px=160):
     return [r[:n] for r in rows[:n]]
 
 
+def lum(A):
+    return min(min(r) for r in A), max(max(r) for r in A)
+
+
 def rot_ncc(A, B, th):
     """NCC of B against A rotated counter-clockwise ON SCREEN by `th` degrees about the centre (central disc)."""
     n = len(A)
@@ -339,10 +343,10 @@ class Page:
 # ---- DeoVR ----
 
 EXT = ('(window.__gglHits=(window.__gglHits|0)+1,window.__gglTp&&({cam}(!1,window.__gglTp),{cp}({eased},{target}),'
-       '{cp}({obj}.object.quaternion,{eased}),window.__gglB4={{u:window.__gglTp.slice(),'
-       'q:{obj}.object.quaternion.toArray(),t:({target}&&{target}.toArray)?{target}.toArray():null,'
-       'm:{obj}.object.matrixWorld.elements.slice(),o:{obj}.object.rotation.order,'
-       'pm:{obj}.object.parent?{obj}.object.parent.matrixWorld.elements.slice():null,n:window.__gglHits}}),false)')
+       '{cp}({obj}.object.quaternion,{eased}),(()=>{{try{{window.__gglB4={{u:window.__gglTp.slice(),'
+       'q:Array.from({obj}.object.quaternion),t:Array.from({target}),m:Array.from({obj}.object.matrixWorld),'
+       'n:window.__gglHits}}}}catch(e){{window.__gglB4e=String(e)}}}})()),false)')
+# the player's camera is not a three.js object (2026-12-07): quaternion and matrixWorld are plain arrays
 
 GRID_YAW = (0.0, 30.0, 120.0, -150.0)
 GRID_PITCH = (-89.0, -80.0, -60.0, -30.0, 0.0, 30.0, 60.0, 80.0)
@@ -363,10 +367,13 @@ def read_cam(c, y, p, r, tries=6):
         proof.wait_frames(c, 3)
         v = c.evaluate('window.__gglB4||null', timeout=5.0)
         if v and v.get('u') and all(abs(a - b) < 1e-3 for a, b in zip(v['u'][:3], want)):
-            qw, det = q_from_matrix(v['m'])
-            v['qw'] = list(qw)
-            v['det'] = det
+            if len(v.get('m') or ()) == 16:
+                qw, det = q_from_matrix(v['m'])
+                v['qw'] = list(qw)
+                v['det'] = det
             return v
+    read_cam.last = {'v': v, 'err': c.evaluate('window.__gglB4e||null', timeout=5.0), 'hits':
+                     c.evaluate('window.__gglHits|0', timeout=5.0), 'want': want}
     return None
 
 
@@ -421,7 +428,11 @@ def run_deovr(res, headless=True):
                     grid.append({'s': [y, p, rl], 'q': v['q'], 'qw': v['qw'], 'det': v['det'], 't': v.get('t'),
                                  'o': v.get('o'), 'pm': v.get('pm')})
         out['grid_missed'] = miss
-        say('deovr: grid %d points, %d missed' % (len(grid), miss))
+        out['last_miss'] = getattr(read_cam, 'last', None)
+        say('deovr: grid %d points, %d missed%s' % (len(grid), miss, (' last miss %s' % str(out['last_miss'])[:300])
+                                                     if miss else ''))
+        if not grid:
+            raise RuntimeError('no camera read back')
         out['fit'] = report_fit(out)
         # pair test: both Euler forms of one head rotation past straight down, as page numbers
         sy, sp, sr = sites.HEAD_TO_SITE
@@ -452,8 +463,11 @@ def run_deovr(res, headless=True):
         gr = proof.Grabber(c, rect)
         f = gr.focal(a.hfov(rect))
         pics = out['pictures'] = []
-        for s0, s1 in (((0.0, 0.0, 0.0), (0.0, 0.0, 10.0)), ((0.0, 0.0, 0.0), (0.0, 10.0, 0.0)),
-                       ((0.0, -60.0, 0.0), (0.0, -60.0, 10.0)), ((0.0, 0.0, 0.0), (0.0, 0.0, -10.0))):
+        # last row: the pair (head 30, -100, 10) as page numbers in both Euler forms: the same picture or not
+        pa = (sy * 30.0, sp * -100.0, sr * 10.0)
+        pb = (sy * sites.wrap180(210.0), sp * -80.0, sr * sites.wrap180(190.0))
+        for s0, s1 in (((0.0, 0.0, 0.0), (0.0, 0.0, 10.0)), ((0.0, 0.0, 0.0), (0.0, 5.0, 0.0)),
+                       ((0.0, 0.0, 0.0), (5.0, 0.0, 0.0)), ((0.0, -60.0, 0.0), (0.0, -60.0, 10.0)), (pa, pb)):
             a.set(*s0)
             v0 = read_cam(c, *s0)
             time.sleep(0.3)
@@ -463,7 +477,8 @@ def run_deovr(res, headless=True):
             time.sleep(0.3)
             B, bb = snap(c, rect), gr.grab()
             row = {'from': s0, 'to': s1, 'pred_world': predicted(tuple(v0['qw']), tuple(v1['qw'])) if v0 and v1
-                   else None, 'shift_deg': shifts(gr, ba, bb, f), 'rot': rot_est(A, B)}
+                   else None, 'shift_deg': shifts(gr, ba, bb, f),
+                   'rot': rot_est(A, B) if s0 != pa else rot_est(A, B, -180.0, 178.0, 3.0), 'luma': (lum(A), lum(B))}
             pics.append(row)
             say('deovr picture %s -> %s: predicted (right, down, ccw) %s; measured shift %s, rotation ccw %s'
                 % (s0, s1, row['pred_world'], row['shift_deg'], row['rot']))
@@ -484,9 +499,12 @@ def run_deovr(res, headless=True):
 
 YT_SEARCH = r"""(async()=>{const u=[...document.scripts].map(s=>s.src).filter(s=>/base\.js/.test(s))[0];
  if(!u)return null;const t=await (await fetch(u)).text();const out=[];const re=/roll/g;let m,last=-1e9;
- while((m=re.exec(t))&&out.length<14){if(m.index-last<700)continue;const s=t.slice(Math.max(0,m.index-450),m.index+450);
-  if(/pitch/.test(s)&&/yaw/.test(s)&&/(Math\.(sin|cos|atan2)|[Qq]uat|setFromEuler|rotat|Matrix)/.test(s)){out.push([m.index,s]);last=m.index}}
+ while((m=re.exec(t))&&out.length<10){if(m.index-last<600)continue;const s=t.slice(Math.max(0,m.index-300),m.index+300);
+  if(/pitch/.test(s)){out.push([m.index,s]);last=m.index}}
  return {u,n:t.length,out}})()"""
+# the first run (09:34) drew uniform pictures after the first rolls (quality switched up while paused): hold 480p
+YT_QUALITY = ("(()=>{const mp=document.getElementById('movie_player');if(mp&&mp.setPlaybackQualityRange)"
+              "mp.setPlaybackQualityRange('large','large');return mp&&mp.getPlaybackQuality?mp.getPlaybackQuality():null})()")
 
 
 def run_youtube(res, headless=True):
@@ -495,6 +513,9 @@ def run_youtube(res, headless=True):
     try:
         a = pg.open()
         c = pg.c
+        out['quality_asked'] = c.evaluate(YT_QUALITY)
+        time.sleep(4.0)
+        out['quality'] = c.evaluate(YT_QUALITY)
         pg.pause()
 
         def setter(y, p, r=0.0):
@@ -505,35 +526,52 @@ def run_youtube(res, headless=True):
 
         rect = proof.canvas_rect(c)
         gr = proof.Grabber(c, rect)
-        f = gr.focal(a.hfov())
+
+        def shot():
+            A = snap(c, rect)
+            if lum(A)[1] - lum(A)[0] >= 8:
+                return A, gr.grab(), False
+            c.evaluate(st.PLAY_ALL)             # not drawn: a short play, pause, redraw (the frame moves ~0.4 s)
+            time.sleep(0.4)
+            c.evaluate(st.PAUSE_ALL)
+            c.evaluate(st.REDRAW)
+            time.sleep(0.8)
+            proof.wait_frames(c, 3)
+            return snap(c, rect), gr.grab(), True
+
         rolls = out['roll'] = []
-        for p in (0.0, -60.0):
+        for p in (0.0, -60.0, 60.0):
+            f = gr.focal(a.hfov())
             back0 = setter(0.0, p, 0.0)
-            A, ba = snap(c, rect), gr.grab()
+            A, ba, re0 = shot()
             for rl in (30.0, -30.0):
                 back = setter(0.0, p, rl)
-                B, bb = snap(c, rect), gr.grab()
+                B, bb, re1 = shot()
                 row = {'from': (0.0, p, 0.0), 'to': (0.0, p, rl), 'back0': back0, 'back': back,
-                       'shift_deg': shifts(gr, ba, bb, f), 'rot': rot_est(A, B)}
+                       'shift_deg': shifts(gr, ba, bb, f), 'rot': rot_est(A, B), 'luma': (lum(A), lum(B)),
+                       'replayed': (re0, re1)}
                 rolls.append(row)
-                say('youtube roll pitch %.0f roll %+.0f: read back %s; shift %s, rotation ccw %s'
-                    % (p, rl, back, row['shift_deg'], row['rot']))
+                say('youtube roll pitch %.0f roll %+.0f: read back %s; shift %s, rotation ccw %s, luma %s replayed %s'
+                    % (p, rl, back, row['shift_deg'], row['rot'], row['luma'], row['replayed']))
+        a.set_view(100.0)
+        f = gr.focal(a.hfov())
         pairs = out['pairs'] = []
-        for p in (-89.0, -90.0):
+        for p in (-89.0, -90.0, 89.0, 90.0):
             fa, fb = (30.0, p, 10.0), (210.0, p, -170.0)
             ra = setter(*fa)
-            A, ba = snap(c, rect), gr.grab()
+            A, ba, re0 = shot()
             setter(0.0, 0.0, 0.0)
             ra2 = setter(*fa)
-            A2 = snap(c, rect)
+            A2, _, re1 = shot()
             rb = setter(*fb)
-            B, bb = snap(c, rect), gr.grab()
-            row = {'a': fa, 'b': fb, 'back_a': ra, 'back_a2': ra2, 'back_b': rb,
+            B, bb, re2 = shot()
+            row = {'a': fa, 'b': fb, 'back_a': ra, 'back_a2': ra2, 'back_b': rb, 'fov': a.hfov(),
                    'same_a_again_rot': rot_est(A, A2, -10, 10, 1.0), 'rot_a_b': rot_est(A, B, -180.0, 178.0, 3.0),
-                   'shift_a_b': shifts(gr, ba, bb, f)}
+                   'shift_a_b': shifts(gr, ba, bb, f), 'luma': (lum(A), lum(A2), lum(B)), 'replayed': (re0, re1, re2)}
             pairs.append(row)
-            say('youtube pair %s vs %s: back %s / %s; a vs a again %s; a vs b rotation ccw %s, shift %s'
-                % (fa, fb, ra, rb, row['same_a_again_rot'], row['rot_a_b'], row['shift_a_b']))
+            say('youtube pair %s vs %s: back %s / %s; a vs a again %s; a vs b rotation ccw %s, shift %s, luma %s, '
+                'replayed %s' % (fa, fb, ra, rb, row['same_a_again_rot'], row['rot_a_b'], row['shift_a_b'],
+                                 row['luma'], row['replayed']))
         try:
             out['player_js'] = c.evaluate(YT_SEARCH, await_promise=True, timeout=60.0)
             pj = out['player_js'] or {}
