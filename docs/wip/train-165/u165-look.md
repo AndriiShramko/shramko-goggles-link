@@ -56,7 +56,10 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
 - [x] A fixtures, convention check, harness, failing acceptance tests (NEG) (07.12, details below)
 - [x] B implementation, tests green (worker 1: design; worker 2: vr360 predictor fix, lead's acceptance-2 rule,
   module tests, NEG; 07.12, see Stage B worker 2)
-- [ ] C review + adversary
+- [x] C review + adversary (07.12): HOLD, `C:/dev/ggl-wt/review-35/review-u165-look.md`; adversary
+  `tests/test_u165_look_adv.py` on branch u165-look-adv (8 of 9 fail on e5287dd). B1: web360 jump circle at |pitch|
+  61.7 roll 180 (28.3 deg past the pole), owner's heads reach 26.3 / 27.0 past; run2 worn 2 deg lower: 5 jumps max
+  70.8 (1.6.3: 0). Fix direction (prototype green 37/37): blend start 60 -> 30 as c goes -0.5 -> -1.
 - [ ] live worn check
 
 ### Stage A result
@@ -172,6 +175,8 @@ Stage B done: next is C (review + adversary). Open for C: the predictor switch s
 and the uncovered past-the-pole 60..64 band (above).
 
 ## Cost notes
+- Stage C (opus, ~30 replies): most turns went to the synthetic-path and worn-offset replays (5 scratch scripts); a
+  helper in `tests/u165_replay.py` that replays a list of rotations and perturbs a fixture would have saved ~4.
 - Stage B worker 2 (opus, ~22 replies): most turns went to waiting for the vr360 + web360 module run (12 min; my
   first try under `timeout 580` with a rerun fallback was cut twice and wasted ~20 min); a line in ENV.md "module
   tests take 12 min, run them in background with -v to a log" would have saved ~6 replies. The fix itself took 2.
