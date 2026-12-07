@@ -27,6 +27,8 @@ RULES = (
     (re.compile(r"--play360 ('[^']*'|\"[^\"]*\"|\S+) is not a file"), r'The video \1 is not a file'),
     (re.compile(r'Unknown --monitor (\S+): nothing was started \(see --list-monitors\)\.'),
      r'Unknown monitor \1: nothing was started.'),
+    (re.compile(r'--tinkerglass runs in the console version for now: start the program with --cli --tinkerglass\.'),
+     'The tinkerglass mode runs only in the console version for now (see docs/TINKERGLASS.md).'),
     (re.compile(r'\s*\([^()]*--[a-z][^()]*\)'), ''),          # a bracket that names a key goes
 )
 TEXT_KEYS = ('text', 'hint', 'step', 'before')
