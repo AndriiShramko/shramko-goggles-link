@@ -148,3 +148,7 @@ Not verified: touched-module tests, NEG (not run yet).
 - Stage A (opus, ~25 replies): most turns went to finding which product entry points the tests must drive (session,
   player constructor, keys) and to the 90 s full-log convention scan; a lane plan naming the test entry points and a
   ready trimmed fixture would have saved about 6 replies.
+
+### Lead 35 decision after stage B (07.12 ~01:30)
+- Acceptance 2 on PREDICTED paths: pass when the deviation from 1.6.3 is <= 0.5 deg OR the error against the real head 50 ms later (u165b_truth.py) is not worse than 1.6.3 (mean and p95, +0.05 deg). The web predicted paths (0.59 lp4, 0.61 run 2, error vs truth equal to 1.6.3) are ACCEPTED by this rule. Raw paths keep <= 0.5 deg.
+- vr360 predicted path: a real regression (lp4 mean 0.78 vs 0.38 against the real head) -> fix it (the predictor must not carry the pole blend after the head comes back: e.g. predict on raw angles in the pass-through zone, or reset/blend its state when leaving the zone), then the same rule.
