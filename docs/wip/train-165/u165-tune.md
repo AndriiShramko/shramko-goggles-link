@@ -17,7 +17,7 @@ Files owned: `eyepiece-pc/autotune.py`, `tests/test_u165_tune.py`, this file.
   test_keepalives_arriving_never_act_whatever_the_counter_does`, another lane's G4 ran at the same time). Re-run:
   plain pytest without a limit, log `U:/Temp/goggles-video/train-165/tune/g4.log`: 1 failed, 3987 passed, 55
   skipped in 2068 s. The failure `tests/test_web360_fixd9_player_error.py::test_page_that_stops_answering_said_once`
-  (waits 16 s for a stall line; the file does not touch autotune) passed alone right after (1 passed of 1 run):
+  (waits 16 s for a stall line; the file does not touch autotune) passed alone right after (3 runs, 3 passed each):
   a timing test under the load of two parallel suites, not this change.
 
 ### Rule chosen and why
