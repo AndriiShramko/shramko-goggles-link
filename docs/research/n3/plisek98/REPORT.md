@@ -1,6 +1,6 @@
 > Report by @plisek98 (PR #80), N3 firmware 01.00.0600. Not reproduced by us; N3 support in Shramko Goggles Link is community work, official only after a check.
 >
-> The scripts and modules named below are in the author's PR #80 and repository; they are not part of this repository. The unlocking step was removed from this copy.
+> The scripts and modules named below are in the author's PR #80 and repository; they are not part of this repository. The unlocking step was removed from this copy. The author's answers to the open points came with PR #206; its scripts and prebuilt `.so` files stay in his repository too.
 
 VibeCoded using original Shramko Goggles Link by @AndriiShramko and DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP by @E420Z
 This has been tested on Windows 11, N3 FW 01.00.06.00.
@@ -60,3 +60,19 @@ Four questions from the maintainers. The answers would let other N3 owners check
 2. Which files does your tool put on the goggles, with their full paths (for example in `/vendor` and `/data/local/tmp`)?
 3. What stays on the goggles after a power cycle, and how does an owner remove it to get back to stock?
 4. What did you actually see on firmware 01.00.0600: picture (resolution and quality), frame rate, and latency (and how you measured them)?
+
+### The author's answers (PR #206)
+
+1. 1.4.1
+2. Not sure yet, must check this.
+3. Not sure yet, however by checking the logs, nothing should be left on them. All files moved, should go to /tmp
+4. 1080p version of the chosen display. The application allows to change the resolution to match the goggles or scale it, so display can show full screen. It uses H.264 or H.265 codec up to 40 Mbps bitrate.
+
+### A static read of the tool by @koderkolyok ([#80 comment](https://github.com/AndriiShramko/shramko-goggles-link/pull/80#issuecomment-7493094579))
+
+He read the author's branch (`8d822da`) and E420Z's repository without running anything. His reading, not checked by us:
+
+- E420Z v1.4.1 is commit `f06f5015709ba34372bd63a30005c8ecbd39a3c8`; E420Z's `main` has since been relicensed to AGPL-3.0.
+- Contrary to answer 3 and to the "fully stock state" line above, `/vendor/n3mods.so`, `/vendor/n3h264live.so`, `/vendor/hook_overlay.so` and `/vendor/n3mods.log` stay on `/vendor` after a power cycle; only the `/tmp` files go. Revert Stock in the tool does not remove `n3h264live.so` and `hook_overlay.so`. His comment lists the files and the removal.
+- The three `.so` files in the author's branch differ in size and hash from the ones in E420Z's `main`; their sources are not in the author's branch.
+- Not answered yet: frame rate and latency on 01.00.0600, and how they were measured.
