@@ -22,6 +22,9 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@TN000](https://github.com/TN000) — a Windows font file for the pause picture's text, so it no longer depends on fontconfig (PR #158).
 - [@TN000](https://github.com/TN000) — the receiver fixes README now builds through `build.sh` (PR #186).
 - [@jseiden12](https://github.com/jseiden12) — tests for every chunk split of `FlvDemuxer` and `NativeDemuxer` (PR #187).
+- [@crosisca](https://github.com/crosisca) — on macOS and Linux the DUML links are tried in the plan's order, so the start no longer waits through the goggles' silent data interface first (his timed cold start: model read 19 s -> 2 s, handshake 19 s -> 2 s; PR #197); and the ScreenCaptureKit helper `sgl-capture` keeps its capture object alive, so frames arrive (PR #198).
+- [@jonkers71](https://github.com/jonkers71) — `--expect-ids` in `macos-native/validate.py`: every decoded synthetic picture is checked against the expected frame identities, as asked in Discussion #179 (PR #193).
+- [@TN000](https://github.com/TN000) — the receiver fixes README names NDK r26d and what `SHA256SUMS.txt` lists with `OUT=` (PR #196).
 - [@K5ST3N](https://github.com/K5ST3N) — the checked receiver stop for macOS and Linux (PR #118): the launchers use the real `stop_receiver()` lifecycle, tested against a fake ADB; on top of it they stop only when something of ours runs, and the menu bar shows a failed cleanup.
 - [@kot-ezhva](https://github.com/kot-ezhva) — from PR #13: Goggles.app finds Homebrew's adb when started from Finder, and `--low-latency` for the macOS native helper.
 - [@JF-Belanger](https://github.com/JF-Belanger) — from PR #12: a USB write that timed out on a Mac (errno 60) no longer counts as service mode switched on; the sender self-test checks that every picture starts with an AUD, keyframes carry SPS, and the stream has one reference frame.
