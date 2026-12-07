@@ -99,7 +99,10 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   the player's R: front only, `session.FRONT_LINE`. L36-4 replay fixture `tests/data/u165_l364.csv`, new
   `tests/test_u165_look_b6.py` 17; touched files 179 of 179; NEG OK vs b66eff5 (4 product files): 7 of 7 nadir cases
   fail (17 jumps). Old tests changed: see "Stage B6". Worn pitch: see there.
-- [ ] B6 step 2: web360 + vr360 module run (background, log `U:/Temp/goggles-video/train-165/b6/b6-module.log`)
+- [x] B6 step 2 (07.12): module run on dde1de7's product code (`tests/test_vr360_*.py` + `tests/test_web360_*.py`
+  without `test_web360_selftest.py`, venv313, 784 s, log `U:/Temp/goggles-video/train-165/b6/b6-module.log`): 431
+  passed, 14 skipped, 0 failed. Then a docstring-only edit of `vr360/player.py` (its keys line: R turn only, never
+  needed). Open: the lead's review, live worn check (no R in the script; a held straight-ahead phase for the offset).
 - [ ] live worn check
 
 ### Stage A result
@@ -413,6 +416,10 @@ the page ~87 deg higher. Andrey: «Нахрена какие-то центрир
   `vr360_views` pins a no-R fixture's front to the first pose's yaw like the web replay (S1o starts at pitch -69).
 
 ## Cost notes
+- Stage B6 (opus, ~40 replies): most turns went to the ripple through old tests and the harness (lp4's R pitch,
+  S1o's start at pitch -69 hitting the new deferral in the player); a list of every test that touches `recentre` /
+  `pitch0` / `head_after_r` in the brief (one grep) would have saved ~4 replies. The tester's level set
+  (|pitch| <= 15) was not written in analysis-run2.txt: one more reply to find it.
 - B5 review-2 minor (opus, ~10 replies): most turns went to building a NEG ref for a patch that is not in any commit
   (temp blob + `GIT_INDEX_FILE` + `commit-tree`); a `--patch` option in neg_control.py would have saved ~2 replies.
 - Stage B5 (opus, ~38 replies): most turns went to the two 13-min module runs (polls of 170 s; the second because a

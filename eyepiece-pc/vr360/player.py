@@ -7,7 +7,8 @@ rawvideo input that replaces the screen grabber). Threads:
     GPU, reads it back and writes it to the encoder. Never more than `fps` frames per second.
   - decode (vr360/decode.py): paced by the media clock, keeps the newest frame.
   - audio (vr360/audio_win.py): plays the sound on the PC; its position is the media clock. No sound: PerfClock.
-  - keys (optional, msvcrt): Space, arrows, R, + / -, Esc / Q in the console.
+  - keys (optional, msvcrt): Space, arrows, R (front = where the head faces now, turn only; never needed: the front
+    comes by itself at the start, up/down and tilt follow gravity), + / -, Esc / Q in the console.
 
 The head pose comes from `pose_fn() -> (pose dict | None, monotonic time)`, the same values `reader_loop` keeps in
 `stats['pose']` / `stats['pose_t']`. No pose yet: the front view. No new pose for NO_POSE_S: the status line says
