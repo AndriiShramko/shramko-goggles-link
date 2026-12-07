@@ -60,6 +60,8 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   `tests/test_u165_look_adv.py` on branch u165-look-adv (8 of 9 fail on e5287dd). B1: web360 jump circle at |pitch|
   61.7 roll 180 (28.3 deg past the pole), owner's heads reach 26.3 / 27.0 past; run2 worn 2 deg lower: 5 jumps max
   70.8 (1.6.3: 0). Fix direction (prototype green 37/37): blend start 60 -> 30 as c goes -0.5 -> -1.
+- [x] B3 (07.12, lead 35 after HOLD): steps 1, 2, adversary 9/9, M1 test, m1-m4; see "Stage B3" below. Module run:
+  see there.
 - [ ] live worn check
 
 ### Stage A result
@@ -112,7 +114,8 @@ Design in the product files (uncommitted parts: none):
   PAST straight down: goggles' roll near 180), end = 90 - 26*((1-c)/2)^2. Why: past the pole the yaw MUST turn 180 deg
   between the pole (up heading) and pitch 60 (goggles' yaw, acceptance 2); a gentle 60..90 weight put that turn's
   singular point at pitch ~70 roll 180, where run2 (+10.14 s, pitch -70 roll -171) and S1o (+40.76 s, -70 / 178)
-  are: 8 and 3 jumps of 24..51 deg. With the end at 64 the turn sits at |pitch| ~61.6, roll 180 (no fixture pose).
+  are: 8 and 3 jumps of 24..51 deg. With the end at 64 the turn sits at |pitch| ~61.6, roll 180 (no fixture pose, but
+  review 35 m4: the owner's nearest poses were 3.9 / 4.3 deg from it, lp4 / run2; moved to raw 48.1 by B3, below).
   Topology: no continuous yaw exists on all rotations; with acceptance 2 the singular point is forced into the band
   pitch 60..90 on the past-the-pole side; this places it at its edge. `rotation_angles(rot)`: exact inverse of
   rotation_matrix (pole included). `Recenter.apply(..., residual, zero_shift)`: view = 1.6.3's numbers on the
@@ -174,7 +177,56 @@ Not verified: touched-module tests, NEG (not run yet).
 Stage B done: next is C (review + adversary). Open for C: the predictor switch step (3.1 deg max on the fixtures)
 and the uncovered past-the-pole 60..64 band (above).
 
+### Stage B3 (07.12, opus): lead 35 decision after HOLD
+Commits fe16eaf (steps 1+2), 21db1dd (tests), fff210c (m3). Tool `docs/wip/train-165/u165b3_measure.py [fixtures]
+[synthetic] [worn] [old]` prints every number below.
+- Step 1, what each page builds its camera from (the repo's models; the live pages are not reachable here):
+  YouTube `setSphericalProperties({yaw, pitch, roll})` and DeoVR direct (the player's own camera function on
+  [yaw, 90 + pitch, roll]) both rebuild camera = Ry(yaw) Rx(pitch) Rz(roll) (`tests/web360_fixture/sharedCanvas-fixture.js`
+  `ypr`, YouTube clamps pitch to +-90) -> `Adapter.rotation = True`: they get the recentred head exactly
+  (`view_math.exact_view`: head_pose angles after the zeros with the residual back in, the Euler form with pitch in
+  [-90, 90], at the pole itself the previous yaw kept), the same rotation as the 360 player. DeoVR gyroscope fallback
+  (eased, ignores roll) and the simulator (gsfpv-v03 `apps/fly/src/play/head-look.ts` at ac84c462: body * Ry(-yaw) *
+  Rx(clamp(uptilt + pitch, +-89)) * Rz(-roll), yaw clamped +-90, pitch +-60, roll +-45) take numbers only ->
+  `rotation = False`: the continuous angles (step 2).
+- Step 2: `view_math.pole_start(c)`: blend start 60 for c >= -0.5, smoothstep down to 30 at c = -1; pass-through
+  (residual None) while the weight is 0. The circle (roll 180) moved from raw 61.7 (28.3 deg past) to raw 48.1
+  (41.9 deg past): 15 deg beyond the owner's 26-27.
+- Fixtures, 0 jumps on all 18 cases. Max view step while the head < 2 deg (lp4 / run2 / S1o): web360 raw (yaw/pitch
+  page) 11.74 / 1.19 / 2.03 (e5287dd 8.48 / 1.19 / 2.03); web360 predict 11.74 / 2.40 / 3.88; web360 rot raw 1.19 / 1.28
+  / 1.35; web360 rot predict 13.08 / 4.10 / 3.65; vr360 raw 1.19 / 1.28 / 1.35; vr360 predict 3.39 / 2.14 / 2.31.
+- Picture vs head after R (1.6.3's zeros, `rp.head_after_r`), |raw pitch| > 60, max (p95): web360 rot raw and vr360
+  raw 12.10 (12.01) / 0.00 / 0.00; rot predict 18.49 (12.34) / 5.76 (3.21) / 8.59 (4.99); vr360 predict 13.10 / 5.53 /
+  5.38. lp4's 12.1 = 2 x its R pitch zero 6.05: past straight down the tilt axis follows the top of the head's
+  heading, 1.6.3's the forward vector's (opposite there). M1 (forward of the yaw/pitch page vs the head): max 64.3 /
+  53.7 / 42.9, p95 46.4 / 43.9 / 42.4 (e5287dd 64.3 / 53.6 / 42.9): unavoidable for a numbers-only page that must not
+  jump; test `test_yaw_pitch_page_looks_where_the_head_looks_as_measured` holds these + 1 deg.
+- Synthetic: slow nod 30 deg past straight down, roll 0 / 5 / 20, web360 raw: max step 0.20 / 0.20 / 0.31 (e5287dd 180
+  / 112 / 30); lying back 30 past up 0.20 (180); R at -20 then the nod, vr360 raw 0.20 (40.2); spin at -89 and roll at
+  -80: 0 jumps. Physically unavoidable for a yaw/pitch page: a nod 45 deg past straight down crosses the circle: web360
+  raw one 180 deg step (no test asks it; rot and vr360 raw 0.20). Goggles worn +-2 / 4 / 6 deg pitched on the face:
+  72 of 72 runs 0 jumps (3 fixtures x 6 offsets x web360 raw / predict, rot predict, vr360 predict).
+- Minors: m3 the player restarts its goggles'-numbers predictor at the goggles' own flip, doc fixed: fast exit 150
+  deg/s roll 0, vr360 predict step 5.86 -> 3.56. m1 same exit with roll 30: 9.28 -> 7.71 (the rest is the two
+  predictors' rate memories at the switch). m2 NOT fixed: at the new circle (nod 45 past, head 0.2) vr360 predict
+  10.92, web rot predict 15.16 (Euler rates of the blend's yaw swing); fix = predict the rotation's angular velocity
+  near the poles (left to the lead: 15 deg beyond the owner's reach, under 20). m4 lane text fixed.
+- Tests: `test_u165_look.py` + `test_u165_look_adv.py` 55 of 55 (acceptance 1 and 2 over 6 paths, picture test,
+  M1 test, adversary 9 of 9: no xfail). Truth check unchanged (lp4 vr360 mean 0.48 / 0.48, p95 0.98 / 0.99). ruff
+  clean on the 6 product files, tests, harness, tool. NEG `neg_control.py --ref 02d7928 --files <6 product files>`:
+  NEG OK, 11 failed 44 passed (acceptance 1 x5 as stage A + adversary 6). NEG `--ref e5287dd`: NEG OK, 11 failed
+  (picture test x3 + adversary 8).
+- Finding for the lead: in this page model 1.6.3's numbers on a whole-rotation page are already continuous as a
+  picture (the rot paths pass on 02d7928). The owner saw DeoVR jump, so his DeoVR page did not rebuild Ry Rx Rz with
+  this roll sign: the gyroscope fallback, or a mirrored roll (reading the fixture's `ypr` in three.js axes, camera
+  along -z, gives Rz(+roll) = the head's roll mirrored; `SITE_SIGN` measured yaw and pitch only). Not verified: which
+  adapter ran in lp4 (not found in r5-c4/lp4), the roll sign on youtube.com / deovr.com. The live check must tilt the
+  head at level (horizon direction) and look far down and turn on YouTube, DeoVR and the simulator.
+
 ## Cost notes
+- Stage B3 (opus, ~38 replies): most turns went to finding what each page builds its camera from (sites.py, the
+  fixture page's `ypr`, the simulator in gsfpv-v03) and to the measure tool; a table "page -> camera formula, file:line"
+  in the lane plan would have saved ~5 replies. The fixes themselves took 4.
 - Stage C (opus, ~30 replies): most turns went to the synthetic-path and worn-offset replays (5 scratch scripts); a
   helper in `tests/u165_replay.py` that replays a list of rotations and perturbs a fixture would have saved ~4.
 - Stage B worker 2 (opus, ~22 replies): most turns went to waiting for the vr360 + web360 module run (12 min; my
