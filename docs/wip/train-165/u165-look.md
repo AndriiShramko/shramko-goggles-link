@@ -84,7 +84,11 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   horizon later); m4 `rp.SITE_TO_HEAD` literal; m5 player NaN guard (in step 1's player.py); m2 pinned. New
   `tests/test_u165_look_b5.py` 6; lane 106 of 106. NEG OK: m4 joint sign change vs 81db12f u165_replay.py; m5 vs
   81db12f player.py; m2 vs 02d7928 (6 product files).
-- [ ] B5 step 3: module run, ruff, lane file numbers
+- [x] B5 step 3 (07.12): module run on 3a47d25's product code (`tests/test_vr360_*.py` + `tests/test_web360_*.py`
+  without `test_web360_selftest.py`, venv313, 778 s, log `U:/Temp/goggles-video/train-165/b5/b5-module2.log`): 431
+  passed, 14 skipped, 0 failed (the first run, `b5-module.log`, failed 1: simpose's stub of `Predict.pose` vs the 6th
+  argument; fixed by the blend in 8709718). ruff clean on the 7 touched files. Numbers: "Stage B5". Open: third review
+  read, live worn check.
 - [ ] live worn check
 
 ### Stage A result
@@ -359,6 +363,11 @@ Commits e71311a (step 1), this one (step 2). Tool `docs/wip/train-165/u165b4b_re
 - m1 (lead 36): numbers pages 11.7 deg at GO+90.96 accepted: under 20, physically limited for yaw / pitch-only pages.
 
 ## Cost notes
+- Stage B5 (opus, ~38 replies): most turns went to the two 13-min module runs (polls of 170 s; the second because a
+  signature change broke a stub in a test file outside the lane) and to a shell-built edit that turned the newline escapes of a test helper into
+  line breaks;
+  running `grep -rn "predict.pose\|\.pose = " tests/` before changing a product signature, and a lane note "module
+  run = 5 polls of 170 s", would have saved ~8 replies.
 - Stage B4b (opus, ~30 replies): most turns went to waiting for the 13-min module run (foreground waits are moved to
   the background after 180 s, so 3 polls of 170 s) and to re-running the replay tool to add the 60 ms horizon and
   step locations; the R5 live horizon (60 ms) written in the lane plan, and a harness helper that replays at a named
