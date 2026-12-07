@@ -117,12 +117,17 @@ SHIM = r"""(()=>{if(!window.__ggl)window.__ggl={n:0,apply:null,err:null,
 
 # The simulator's host is decided first and only by its whitelisted page with a drawn canvas: no YouTube or DeoVR
 # check ever runs there.
+# YouTube's cookie question counts while something inside its lightbox has a box: the host is an inline 0x0 element
+# with one client rect both while the dialog is shown and after "Reject all" (then the dialog child is display:none),
+# measured 07.12 (u166-yt60 S5a); the host's own client rects kept head tracking off until a reload.
 SIM_DETECT = (" if(location.hostname===%s){const c=[...document.querySelectorAll('canvas')].some(e=>e.getBoundingClientRect().width>0);"
               "return {site:%s.includes(location.protocol+'//'+location.host+location.pathname)&&c?%s:null,fs};}\n"
               % (json.dumps(SIM_HOST), json.dumps(list(SIM_PAGES)), json.dumps(SIM_SITE)))
 DETECT = r"""(()=>{const fs=!!document.fullscreenElement,mp=document.getElementById('movie_player');
 """ + SIM_DETECT + r""" const vis=q=>[...document.querySelectorAll(q)].some(e=>!e.hidden&&e.getClientRects().length>0);
- if(/^consent\./.test(location.hostname)||vis('ytd-consent-bump-v2-lightbox'))return {site:'youtube',consent:true,fs};
+ const shown=q=>[...document.querySelectorAll(q)].some(h=>!h.hidden&&[h,...h.querySelectorAll('*')].some(e=>{
+  const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'}));
+ if(/^consent\./.test(location.hostname)||shown('ytd-consent-bump-v2-lightbox'))return {site:'youtube',consent:true,fs};
  if(mp&&mp.classList.contains('ad-showing'))return {site:'youtube',ad:true,fs};
  if(mp&&(vis('#movie_player .ytp-error')||[...mp.querySelectorAll('video')].some(v=>v.error)))
   return {site:null,player_error:'youtube',fs};
