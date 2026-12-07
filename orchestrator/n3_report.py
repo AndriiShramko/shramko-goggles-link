@@ -111,10 +111,13 @@ def _lines(out):
     return [ln.rstrip() for ln in (out or '').splitlines() if ln.strip()]
 
 
-def _first(out, rx=None):
+def _first(out, rx=None, limit=200):
+    """First non-empty line (matching rx), cut to `limit` characters for the report; limit=None keeps it whole.
+    A judge that parses the line passes limit=None: on an N3 (01.00.09.00, #7) `id` is longer than 200 characters
+    and the cut fell inside `context=u:r:su:s0`."""
     for ln in _lines(out):
         if rx is None or re.search(rx, ln):
-            return ln.strip()[:200]
+            return ln.strip() if limit is None else ln.strip()[:limit]
     return '(no answer)'
 
 
@@ -166,7 +169,11 @@ def j_uname(out, c):
 
 
 def j_cpuinfo(out, c):
-    v = _first(out, r'(?i)^(CPU architecture|Processor|Hardware|model name)\s*:')
+    # The "CPU architecture" line wins wherever it is: newer kernels (N3 01.00.09.00, #7) list "processor : 0" per
+    # core first. Without it, a Processor line with a name (not a core number), Hardware or model name is shown.
+    v = _first(out, r'(?i)^CPU architecture\s*:')
+    if v == '(no answer)':
+        v = _first(out, r'(?i)^(Processor\s*:\s*[^\s\d]|Hardware\s*:|model name\s*:)')
     if re.search(r'(?i)CPU architecture\s*:\s*8|AArch64', v) and c.get('arch') == 'aarch64':
         return SAME, v
     return UNKNOWN, v
@@ -215,11 +222,11 @@ def j_root(out, c):
 
 
 def j_context(out, c):
-    v = _first(out)
+    v = _first(out, limit=None)
     m = re.search(r'\bcontext=(\S+)', v)
     if not m:
-        return UNKNOWN, v
-    return (SAME if m.group(1) == 'u:r:su:s0' else DIFFERS), 'context=' + m.group(1)
+        return UNKNOWN, v[:200]
+    return (SAME if m.group(1) == 'u:r:su:s0' else DIFFERS), ('context=' + m.group(1))[:200]
 
 
 def _each_path(out, paths):
