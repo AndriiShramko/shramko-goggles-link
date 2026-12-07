@@ -72,7 +72,10 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
 - [x] B4b step 2 (07.12): 1.6.3 DeoVR direct into the measured camera: lp4 0 steps > 20 deg in all variants; the
   owner's two flips (GO+48.2, +73.6) snap the picture 18.1 deg in one sample (predictor at R5's 60 ms; R pitch zero
   alone 12.3; both off 0.76). Cause of "перескакивал" on DeoVR: NOT a > 20 deg jump in this model; see "Stage B4b".
-- [ ] B4b step 3: module run
+- [x] B4b step 3: module run on e71311a's product code (`tests/test_vr360_*.py` + `tests/test_web360_*.py` without
+  selftest, venv313, 787 s, log `U:/Temp/goggles-video/train-165/b4/b4b-module.log`): 431 passed, 14 skipped, 0 failed;
+  `test_web360_sites.py -k "yt or youtube"` 10 passed (YouTube read-back -3.0 ran in Chrome), 1 skipped (live opt-in).
+  Open: m2 (rotation-page predictor near a pole: lp4 16.1 deg at 60 ms), second review read, worn check.
 - [ ] live worn check
 
 ### Stage A result
@@ -319,6 +322,10 @@ Commits e71311a (step 1), this one (step 2). Tool `docs/wip/train-165/u165b4b_re
   (median 10 ms); the next step 0.01 / 0.34.
 
 ## Cost notes
+- Stage B4b (opus, ~30 replies): most turns went to waiting for the 13-min module run (foreground waits are moved to
+  the background after 180 s, so 3 polls of 170 s) and to re-running the replay tool to add the 60 ms horizon and
+  step locations; the R5 live horizon (60 ms) written in the lane plan, and a harness helper that replays at a named
+  horizon and prints the top steps with GO times, would have saved ~4 replies.
 - Stage B4a (opus, ~25 replies): most turns went to the DeoVR camera not being three.js (first run read 0 of 192: the
   condition threw on `.toArray()`) and YouTube's black nadir and quality switch; a line in sites.py "J.object.quaternion
   / matrixWorld are plain arrays; the test video is black below -47" would have saved ~5 replies.
