@@ -205,6 +205,19 @@ The launcher detects the goggles, enables the USB-debug path, installs the recei
 
 **Reset:** power-cycle the goggles to end the root session; close the program, then run `python shramko_goggles_link.py --uninstall` to remove the files the program put on the goggles. Details and the recovery order: [docs/warnings.md](docs/warnings.md#what-stays-and-how-to-remove-it) and [SECURITY.md](SECURITY.md).
 
+## With tinkerglass (no service mode; this program writes nothing to the goggles)
+
+Two things first, plainly:
+
+- **Firmware 01.00.1600 only.** tinkerglass is validated on that firmware only; on others it warns before it changes anything.
+- **You install tinkerglass yourself, and it stays on the goggles.** It comes from its own web app (<https://tinkerglass-org.github.io/tinkerglass/app/>, with its **PC Display** mod) and stays installed on the goggles until you remove it from that web app.
+
+On such goggles, start the console version with `--tinkerglass`. The program then uses tinkerglass' PC Display as the receiver: no service mode, no adb, no SELinux change, and nothing written to the goggles by this program. The capture, the encoders, the automatic tuning, head tracking to opentrack and the 360 modes are the same.
+
+The mode is never chosen automatically. Without the switch, the program's own path stops before its first adb or DUML step on goggles that run tinkerglass, and says how to go on.
+
+Setup, use, status and the live checklist are in [docs/TINKERGLASS.md](docs/TINKERGLASS.md). Run live on one Goggles 3 (firmware 01.00.1600, tinkerglass 0.1.1); waiting for this project's goggles-safety review and more live reports.
+
 ## The window says "Waiting for the goggles"
 
 Then Windows does not see the goggles on USB at all, and no program can change that from the PC side. After 12 seconds the window says what it sees (a DJI device that is not goggles, a device Windows could not identify, whether these goggles worked on this PC before) and what to do. The causes we found on real DJI Goggles 3, most frequent first:
