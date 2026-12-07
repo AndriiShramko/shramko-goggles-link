@@ -77,7 +77,7 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   `test_web360_sites.py -k "yt or youtube"` 10 passed (YouTube read-back -3.0 ran in Chrome), 1 skipped (live opt-in).
   Open: m2 (rotation-page predictor near a pole: lp4 16.1 deg at 60 ms), second review read, worn check.
 - [x] B5 step 1 (07.12, lead 36 M1): prediction fades out near the poles (`view_math.predict_fade`, forward vector
-  elevation, full below 60, none above 70, smoothstep), web360 `Predict.pose(fade)` and vr360 `_view_pose`; rev2 test
+  elevation, full below 60, none above 70, smoothstep), web360 `predict.faded` and vr360 `_view_pose`; rev2 test
   6 of 6, lane 76 of 76, NEG `--ref 81db12f` (4 files): NEG OK, lp4 deovr / youtube fail. See "Stage B5".
 - [x] B5 step 2 (07.12): m3 acceptance 1 + 2 also at 60 ms (`rp.LIVE_PATHS` 'X@60', 1.6.3 reference
   `tests/data/u165_ref163_60.csv` from git archive 02d7928, which reproduces u165_ref163.csv bit for bit; truth a
@@ -332,9 +332,12 @@ Commits e71311a (step 1), this one (step 2). Tool `docs/wip/train-165/u165b4b_re
 
 ### Stage B5 (07.12, opus): review 36 M1 + m2-m5
 - M1 fade band (scratch `b5band.py`: max picture step while the head moves < 2 deg; DeoVR direct = YouTube by
-  construction): no fade lp4 / run2 / S1o at 60 ms 16.08 / 4.92 / 4.66 (50 ms 13.08 / 4.10 / 3.65). Band 60-80: lp4
-  11.89 at 60 ms (over the rev2 bar 10: lp4's snap sits at raw pitch 64-67 bent past straight up, where 60-80 still
-  keeps 75 % of the lead). 60-70 (chosen): 6.64 / 2.54 / 3.31 (50 ms 5.02 / 2.07 / 2.77). 60-65: 1.46 / 2.54 / 3.31
+  construction): no fade lp4 / run2 / S1o at 60 ms 16.08 / 4.92 / 4.66 (50 ms 13.08 / 4.10 / 3.65). Web: the pose
+  ahead blended back to the raw one (`predict.faded`, after `Predict.pose`, whose API stays: the first module run
+  failed `test_web360_simpose` on a 6th argument with the horizon scaled inside it); vr360: the horizon scaled (linear
+  predictor: the same thing). Band 60-80: lp4 12.40 at 60 ms (over the rev2 bar 10: lp4's snap sits at raw pitch
+  64-67 bent past straight up, where 60-80 still keeps 75 % of the lead). 60-70 (chosen): 8.19 / 2.54 / 3.31 (50 ms
+  6.40 / 2.04 / 2.77; scaling the web horizon instead gave 6.64 at 60 ms). 60-65 (horizon scaled): 1.46 / 2.54 / 3.31,
   but a fast pitch (200 deg/s, 12 deg lead) loses the whole lead within 5 deg = 25 ms, the picture runs back ~5 deg a
   sample; 60-70 halves that. Start 60 = POLE_FROM: below it the prediction is the lane's / 1.6.3's (acceptance 2).
   vr360 player (60 / 50 ms): lp4 4.06 / 3.39 at raw pitch 60 (below the band, unchanged by it), run2 2.47, S1o 2.51.
@@ -343,9 +346,9 @@ Commits e71311a (step 1), this one (step 2). Tool `docs/wip/train-165/u165b4b_re
   (acceptance-2 rows): lane = 1.6.3 within 0.01 on every predicted path at 50 and 60 ms, e.g. DeoVR direct 60 ms
   0.64/1.36 vs 0.63/1.37, 1.25/2.52 vs 1.26/2.57, 1.35/2.18 vs 1.35/2.18; vr360 60 ms 0.58/1.18, 1.30/3.49, 1.49/2.26
   (1.6.3 the same); largest view difference to 1.6.3 there 0.80 (web 60 ms), 0.01 (vr360). Near the poles (|raw pitch|
-  >= 60, fade vs no fade, 60 ms): DeoVR direct 1.39/3.52 vs 2.03/7.46, 1.67/4.22 vs 1.61/4.82, 1.29/6.18 vs 1.34/7.73;
+  >= 60, fade vs no fade, 60 ms): DeoVR direct 1.39/3.46 vs 2.03/7.46, 1.67/4.24 vs 1.61/4.82, 1.29/6.18 vs 1.34/7.73;
   vr360 1.28/2.96 vs 1.36/3.56, 1.66/4.15 vs 1.56/4.59, 1.29/6.18 vs 1.12/6.27; yaw / pitch pages 2.39/10.36 vs
-  2.20/10.36, 1.32/3.68 vs 0.71/2.21, 1.55/6.25 vs 1.08/5.24 (their numbers move by the pole blend, which the predictor
+  2.20/10.36, 1.32/3.69 vs 0.71/2.21, 1.55/6.25 vs 1.08/5.24 (their numbers move by the pole blend, which the predictor
   followed; the price of no snap on the rotation pages, the same horizon is used for all pages).
 - m3: acceptance 1 and 2 also at 60 ms (`rp.LIVE_PATHS`, 24 cases), 1.6.3 reference `tests/data/u165_ref163_60.csv`
   (git archive 02d7928 = 56ac368's eyepiece-pc; the same code reproduces `u165_ref163.csv` bit for bit, 909 rows).
