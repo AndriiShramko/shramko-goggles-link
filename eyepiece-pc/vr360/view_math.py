@@ -225,37 +225,41 @@ def source_to_uv(u, v, stereo=STEREO_NONE):
     return u, v
 
 
+FRONT_PITCH_MAX = 60.0      # the front is taken from a head nearer to level than this (web360.sites, B6)
+
+
 class Recenter:
-    """Yaw offset so that the first pose (or the pose at the R key) is "front". The R key (`reset`) also makes the
-    head pitch of that moment pitch 0 (u164-pose: goggles worn level showed the floor); the first pose at the
-    start re-zeros yaw only, and until the first R the pitch is measured from level. Roll is never re-zeroed."""
+    """Yaw offset so that the film's front is where the head faces at the start (the first pose) or at the optional R
+    key (`reset`): turn only, as Oculus Quest (u165-look B6, the owner 07.12). Up/down and tilt always follow gravity,
+    never re-zeroed. The front is taken in the head's continuous yaw (`head_pose`). A start with the head near straight
+    down or up (|pitch| >= FRONT_PITCH_MAX) takes a provisional front there and the first pose under it takes it again;
+    R takes it at once."""
 
     def __init__(self):
         self.offset = None
-        self.pitch0 = 0.0
-        self._take_pitch = False
+        self._provisional = False
+        self._key = False
 
     def reset(self):
         self.offset = None
-        self._take_pitch = True
+        self._key = True
 
     def set(self, yaw):
         self.offset = yaw
+        self._provisional = False
 
-    def apply(self, yaw, pitch, roll, residual=None, zero_shift=0.0):
-        """View pose from the head's (continuous, `head_pose`) angles. The zeros as rotations: yaw zero = a turn
-        about the vertical, pitch zero = a tilt about the horizontal axis square to the head's (continuous) heading;
-        with the residual of `head_pose` (near a pole) the view is that recentred head exactly, else these numbers
-        are 1.6.3's (`yaw - offset`, `pitch - pitch0`). zero_shift = the goggles' own yaw minus the continuous one
-        (0 away from the poles): the yaw zero is taken in the goggles' yaw, as 1.6.3 took it."""
-        if self.offset is None:
-            self.offset = yaw + zero_shift
-        if not math.isfinite(pitch):     # a broken sample: keep the zero and wait for a real pitch (review m1)
+    def apply(self, yaw, pitch, roll, residual=None):
+        """View pose from the head's (continuous, `head_pose`) angles: the front a turn about the vertical; with the
+        residual of `head_pose` (near a pole) the view is that turned head exactly, else these numbers are
+        (`yaw - offset`, `pitch`, `roll`)."""
+        level = math.isfinite(pitch) and abs(pitch) < FRONT_PITCH_MAX
+        if self.offset is None or (self._provisional and level):
+            self.offset = yaw
+            self._provisional = not (level or self._key)
+            self._key = False
+        if not math.isfinite(pitch):     # a broken sample: keep the front and wait for a real pitch (review m1)
             return wrap180(yaw - self.offset), pitch, roll
-        if self._take_pitch:
-            self._take_pitch = False
-            self.pitch0 = max(-90.0, min(90.0, pitch))
-        view = wrap180(yaw - self.offset), max(-90.0, min(90.0, pitch - self.pitch0)), roll
+        view = wrap180(yaw - self.offset), max(-90.0, min(90.0, pitch)), roll
         if residual is None:
             return view
         return rotation_angles(_mul(rotation_matrix(*view), residual))

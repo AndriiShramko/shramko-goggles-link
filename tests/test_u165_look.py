@@ -167,19 +167,16 @@ def test_whole_rotation_pages_show_the_head(name, page):
     """YouTube and DeoVR direct rebuild the whole rotation (yaw * pitch * roll, `sites.Adapter.rotation`), each by its
     own camera as measured live (B4a: DeoVR Rz(-roll), YouTube Rz(+roll) of what it gets, `rp.PAGE_CAMERA_ROLL`): both
     show the recentred head exactly, the same rotation as the 360 player, on every pose (the numbers may flip at the
-    pole, the picture does not; on YouTube 1.6.3 and b535bff showed the head's roll mirrored). Against the head after R
-    as 1.6.3 defines it (`rp.head_after_r`): 0.00 deg on run2 and S1o (no R). lp4 has R at pitch -6.05: its pitch zero
-    is a tilt about the horizontal axis square to the heading, and past straight down (lp4 goes 26 deg past) the
-    head's continuous heading (the top of the head) and the forward vector's heading point opposite ways: the picture
-    is 2 x 6.05 = 12.1 deg from 1.6.3's tilt there (the player as well)."""
+    pole, the picture does not; on YouTube 1.6.3 and b535bff showed the head's roll mirrored). Against the head after
+    the front (`rp.head_after_r`): 0.00 deg on every fixture. B6: no pitch zero any more (lp4's R at pitch -6.05 turns
+    the front only); B3-B5 allowed lp4 2 x 6.05 + 0.1 deg here for the tilt that R pitch zero made past the pole."""
     fx = _fx(name)
     path = 'web360 %s raw' % page
     web, vr = rp.views(fx, path), rp.views(fx, 'vr360 raw')
     same = max(rp.rot_angle(rp.page_matrix(a), rp.page_matrix(b, web=False)) for a, b in zip(web, vr))
     assert same < 0.01, '%s %s: the page and the 360 player differ by %.3f deg' % (name, page, same)
     err = max(e[0] for e in rp.picture_errors(fx, path, out=web))
-    limit = 2.0 * abs(fx.recentre[1]) + 0.1 if fx.recentre else 0.01
-    assert err <= limit, '%s: picture %.2f deg from the head after R (limit %.2f)' % (name, err, limit)
+    assert err <= 0.01, '%s: picture %.2f deg from the head after the front' % (name, err)
 
 
 # Review 35 M1, measured on B3 (07.12): where a yaw / pitch page (DeoVR gyroscope fallback, the simulator) looks, against
@@ -187,8 +184,9 @@ def test_whole_rotation_pages_show_the_head(name, page):
 # / S1o; e5287dd: 64.5 / 53.6 / 42.9). Unavoidable for a page that takes angles only and must not jump: past straight
 # down its yaw turns from the top of the head's heading back to the goggles' own (the topology of the angles). Where
 # |raw pitch| <= 60 and the head is not bent past the pole: 0 (1.6.3's numbers). Bounds = these numbers + 1 deg.
-M1_FORWARD_MAX = {'lp4': 65.5, 'run2': 54.7, 's1o': 43.9}
-M1_FORWARD_P95 = {'lp4': 47.6, 'run2': 44.9, 's1o': 43.4}
+# B6 (no pitch zero; lp4's R turns the front only), measured 07.12: lp4 max 52.3 p95 40.4; run2 and S1o unchanged.
+M1_FORWARD_MAX = {'lp4': 53.3, 'run2': 54.7, 's1o': 43.9}
+M1_FORWARD_P95 = {'lp4': 41.4, 'run2': 44.9, 's1o': 43.4}
 
 
 @pytest.mark.parametrize('name', rp.FIXTURES)
@@ -210,7 +208,8 @@ class _Page:
         self.got.append((yaw, pitch, roll))
 
 
-def test_recentre_keys_and_lines_as_in_163():
+def test_recentre_keys_and_lines():
+    """The keys as in 1.6.3; B6: R turns the front only (1.6.3 and u164-pose also zeroed the pitch: -6.0 here)."""
     from web360 import session, sites
     assert session.KEYS['KeyR'] == 'recentre'
     assert session.SIM_KEYS == {'KeyR': '+recentre', 'Shift+KeyR': 'recentre'}
@@ -220,20 +219,20 @@ def test_recentre_keys_and_lines_as_in_163():
     s.pose_map.recentre(10.0)
     assert s._send((10.0, -6.0, 3.0, {'t_dev_us': 1000000}), adapter=page, pt=time.perf_counter())
     s._key('recentre')
-    assert lines[-1] == 'web360: centre reset (yaw and pitch; head pitch from level -6.0 deg)'
+    assert lines[-1] == session.FRONT_LINE
     sy, sp, sr = sites.HEAD_TO_SITE
-    for t, head, want in ((1010000, (10.0, -6.0, 3.0), (0.0, 0.0, 3.0)),
-                          (1020000, (40.0, 4.0, 3.0), (30.0, 10.0, 3.0)),
-                          (1030000, (-20.0, -36.0, -5.0), (-30.0, -30.0, -5.0))):
+    for t, head, want in ((1010000, (10.0, -6.0, 3.0), (0.0, -6.0, 3.0)),
+                          (1020000, (40.0, 4.0, 3.0), (30.0, 4.0, 3.0)),
+                          (1030000, (-20.0, -36.0, -5.0), (-30.0, -36.0, -5.0))):
         assert s._send(head + ({'t_dev_us': t},), adapter=page, pt=time.perf_counter())
         assert rp.page_step(page.got[-1], (sy * want[0], sp * want[1], sr * want[2])) <= SAME_DEG, (head, page.got[-1])
     p3 = rp.new_player(0.0)
     p3._take_pose({'t_dev_us': 1000000, 'yaw': 10.0, 'pitch': -6.0, 'roll': 3.0}, 1.0, 1.0)
-    assert p3._view_pose(1.0) == pytest.approx((0.0, -6.0, 3.0))       # start: yaw zero only, pitch from level
+    assert p3._view_pose(1.0) == pytest.approx((0.0, -6.0, 3.0))       # start: the front only, pitch from level
     assert p3.handle_key('r') is not False
-    for t, head, want in ((1010000, (10.0, -6.0, 3.0), (0.0, 0.0, 3.0)),
-                          (1020000, (40.0, 4.0, 3.0), (30.0, 10.0, 3.0)),
-                          (1030000, (-20.0, -36.0, -5.0), (-30.0, -30.0, -5.0))):
+    for t, head, want in ((1010000, (10.0, -6.0, 3.0), (0.0, -6.0, 3.0)),
+                          (1020000, (40.0, 4.0, 3.0), (30.0, 4.0, 3.0)),
+                          (1030000, (-20.0, -36.0, -5.0), (-30.0, -36.0, -5.0))):
         p3._take_pose({'t_dev_us': t, 'yaw': head[0], 'pitch': head[1], 'roll': head[2]}, 2.0, 2.0)
         assert rp.player_step(p3._view_pose(2.0), want) <= SAME_DEG, head
 

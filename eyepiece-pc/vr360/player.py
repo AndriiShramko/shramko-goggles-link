@@ -7,7 +7,9 @@ rawvideo input that replaces the screen grabber). Threads:
     GPU, reads it back and writes it to the encoder. Never more than `fps` frames per second.
   - decode (vr360/decode.py): paced by the media clock, keeps the newest frame.
   - audio (vr360/audio_win.py): plays the sound on the PC; its position is the media clock. No sound: PerfClock.
-  - keys (optional, msvcrt): Space, arrows, R, + / -, Esc / Q in the console.
+  - keys (optional, msvcrt): Space, arrows, R (front = where the head faces now, turn only; optional: the front comes
+    by itself at the start and up/down and tilt follow gravity; R is for a front not where the user wants it, e.g.
+    the goggles were not on the head as the film started: B7), + / -, Esc / Q in the console.
 
 The head pose comes from `pose_fn() -> (pose dict | None, monotonic time)`, the same values `reader_loop` keeps in
 `stats['pose']` / `stats['pose_t']`. No pose yet: the front view. No new pose for NO_POSE_S: the status line says
@@ -130,7 +132,6 @@ class Player360:
         self._recenter = vm.Recenter()
         self._last_pose = None        # (yaw, pitch, roll) of the goggles, continuous through the poles (head_pose)
         self._residual = None         # head_pose's residual of that pose (None away from the poles)
-        self._zero_shift = 0.0        # the goggles' yaw minus the continuous yaw of that pose (R zero as 1.6.3)
         self._fade = 1.0              # share of the prediction for that pose (view_math.predict_fade)
         self._last_pose_t = None      # monotonic time of that pose
         self._view = (0.0, 0.0, 0.0)  # pose of the last rendered view
@@ -297,7 +298,8 @@ class Player360:
                 self._clock.pause()
 
     def recenter(self):
-        """The current head direction becomes "front" (PC-side yaw offset)."""
+        """R (optional): the film's front turns to where the head faces now; turn only, up/down and tilt follow
+        gravity (B6, as Oculus Quest; `view_math.Recenter`)."""
         self._recenter.reset()
 
     def _key_loop(self):
@@ -330,7 +332,7 @@ class Player360:
             pred = self._predictor if self._residual is not None else self._predictor_raw
             # review 36 M1: the horizon fades to 0 near straight down / up (view_math.predict_fade)
             p = pred.predict((self.predict_ms + age_ms) * self._fade) or p
-        return self._recenter.apply(*p, residual=self._residual, zero_shift=self._zero_shift)
+        return self._recenter.apply(*p, residual=self._residual)
 
     def _take_pose(self, pose, pose_t, mono):
         # u165-look: the goggles' angles as one rotation, read back continuous through the poles (their own yaw and
@@ -342,7 +344,6 @@ class Player360:
             return
         self._fade = vm.predict_fade(raw_yaw, float(pose['pitch']), float(pose['roll']))
         (yaw, pitch, roll), self._residual = vm.head_pose(raw_yaw, float(pose['pitch']), float(pose['roll']))
-        self._zero_shift = 0.0 if self._residual is None else vm.wrap180(raw_yaw - yaw)
         t_dev = int(pose.get('t_dev_us', mono * 1e6))
         self._predictor.push(t_dev, yaw, pitch, roll)
         raw = (raw_yaw, float(pose['pitch']), float(pose['roll']))

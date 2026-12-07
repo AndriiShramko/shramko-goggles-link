@@ -89,6 +89,46 @@ Rule: never start the launcher or the program; no goggles, no USB, no adb.
   passed, 14 skipped, 0 failed (the first run, `b5-module.log`, failed 1: simpose's stub of `Predict.pose` vs the 6th
   argument; fixed by the blend in 8709718). ruff clean on the 7 touched files. Numbers: "Stage B5". Open: third review
   read, live worn check.
+- [x] B5 review-2 minor (07.12, test only): `tests/test_u165_look_player_fade.py::test_player_fades_the_prediction_near_the_poles`
+  [up, down] drives the real `Player360._take_pose` / `_view_pose` (50 ms vs 0 ms player, pitch 100 deg/s, yaw 40
+  deg/s): lead > 3 deg at |pitch| 10-50, < 0.01 at >= 70, falling through 60-70. NEG OK vs a temp commit 8eebb0f
+  (player.py without `* self._fade`: lead 5.38 deg at 70-84). Lane 108 of 108, ruff clean. Product code unchanged.
+- [x] B6 step 1 (07.12, opus, brief `C:/dev/ggl-wt/review-36/brief-u165-b6-quest.md`; L36-4 FAIL, Quest behaviour):
+  no pitch zero anywhere (`sites.PoseMap`, `vr360.view_math.Recenter`); the front (yaw zero) by itself at every
+  `_engage` (continuous head yaw; provisional at |pitch| >= 60, taken again under 60); R / Shift+R / the simulator's R /
+  the player's R: front only, `session.FRONT_LINE`. L36-4 replay fixture `tests/data/u165_l364.csv`, new
+  `tests/test_u165_look_b6.py` 17; touched files 179 of 179; NEG OK vs b66eff5 (4 product files): 7 of 7 nadir cases
+  fail (17 jumps). Old tests changed: see "Stage B6". Worn pitch: see there.
+- [x] B6 step 2 (07.12): module run on dde1de7's product code (`tests/test_vr360_*.py` + `tests/test_web360_*.py`
+  without `test_web360_selftest.py`, venv313, 784 s, log `U:/Temp/goggles-video/train-165/b6/b6-module.log`): 431
+  passed, 14 skipped, 0 failed. Then a docstring-only edit of `vr360/player.py` (its keys line: R turn only, never
+  needed). Open: the lead's review, live worn check (no R in the script; a held straight-ahead phase for the offset).
+- [x] B7 step 1 (07.12, opus, brief `C:/dev/ggl-wt/review-36/brief-u165-b7-front.md`, review 3
+  `C:/dev/ggl-wt/review-36/review3-b6-yt60.md`): M1 `_engage` computes `again` (same page after a mid-roll ad) first
+  and then takes no front; m1 `session.FRONT_POSE_AGE_S` 0.5: a pose older than that (`_pose_meta` pt) leaves the
+  front due, at engage and in `_send`; m6 `FRONT_PITCH_MAX` only in `vr360.view_math`, `web360.sites` imports it via
+  `predict`. New `tests/test_u165_look_b7.py` 5 (+ B6 17: 22 passed); NEG `--ref c17ec41` (session, sites, predict):
+  NEG OK, 4 of 5 fail (mid-roll, stale, fresh's constant, m6; pre-roll passes on both, as it should). ruff clean.
+- [x] B7 step 2 (07.12): m2 desk vs worn, `docs/wip/train-165/u165b7_still.py` (output
+  `U:/Temp/goggles-video/train-165/b7/still-1.5.txt`): 1.5 s windows, spread = largest rotation from the window's
+  first pose. Desk (run1 stand, 5638 windows) max 4.249, p99 0.750, p95 0.032, p50 0.012 deg; worn (run2 after GO +
+  4 fixtures, 2877 windows) min 0.434, p1 0.879, p5 3.946 deg. Ratio worn min / desk max 0.10 (axis ranges: 0.585 /
+  4.474). NOT clear (needs >= 3): item 4 NOT implemented; texts say R is optional for a front not where you want it.
+  See "Stage B7".
+- [x] B7 step 3a (07.12): module run on 59785cf (`tests/test_vr360_*.py` + `tests/test_web360_*.py` without selftest,
+  venv313, 819 s, log `U:/Temp/goggles-video/train-165/b7/b7-module.log`): 427 passed, 13 skipped, 0 failed. 440
+  collected (B6's log: ~445); `--collect-only` with c17ec41's 4 product files swapped in also gives 440, so the 5 are
+  not this change (cause not chased). L36-4 replay `u165b6_l364.py --cut 20 85` (log `b7/l364-replay.log`): web360
+  deovr predict@60 0 jumps, level |page pitch - head pitch| median 1.3 max 11.3 (= B6). Texts in the product: player.py
+  keys docstring and session docstring say R is optional (goggles not on the head as the film started); `KEYS_LINE`
+  already says "optional", unchanged. Pushed u165-look 59785cf.
+- [x] B7 step 3b (07.12): u165-texts merge bcd577b (after its gates run on 238ec44 ended: `gates: 7 run, 1 failed
+  (G5)`, G4 4185 passed 57 skipped; G5 = ruff F401 unused `threading` in `docs/wip/train-166/yt60_probe.py`, the yt60
+  lane's file, not fixed here). One conflict in `session._engage` (u166's `deovr_time.track_on` + B7's `_ad_url =
+  None`: both kept). README:92, STATUS:16, releases/1.6.5.md:20-25: "nothing needs pressing" removed; "R is optional:
+  press it if the film's front is not where you want it, for example when the goggles were not on your head as the
+  film started." FAQ has no such sentence. Doc-reading tests (9 files) + test_start_notice + B6 + B7: 143 passed;
+  test_web360_simpose + test_u166*: 39 passed; ruff clean on touched files.
 - [ ] live worn check
 
 ### Stage A result
@@ -362,7 +402,72 @@ Commits e71311a (step 1), this one (step 2). Tool `docs/wip/train-165/u165b4b_re
   level = 1.6.3 (180, 88, 0), web DeoVR and vr360).
 - m1 (lead 36): numbers pages 11.7 deg at GO+90.96 accepted: under 20, physically limited for yaw / pitch-only pages.
 
+### Stage B6 (07.12, opus): Quest behaviour after L36-4
+Why: L36-4 run 2 (Andrey wearing Goggles 3, DeoVR, candidate 1.6.5 no. 1 = b66eff5's pose path): the tester pressed R
+at GO+20 s with the head at pitch -87.6 (roll 110); `_key('recentre')` took it as the pitch zero and the level head saw
+the page ~87 deg higher. Andrey: «Нахрена какие-то центрирования нажимать? Я знаю, что в Oculus Quest всегда видео
+работает корректно. Никаких центрирований не надо там нажимать.» Evidence copied to `U:/Temp/goggles-video/train-165/b6/`.
+- Product: `sites.PoseMap` has no `pitch0`; `recentre(head_yaw)` = R, final at once; `front_due()` at every `_engage`
+  (all of: a new film or page, back after an advertisement, a reload after a player error go `_disengage` -> search ->
+  `_engage`), `follow_front(yaw, pitch)` on every pose in `_send` on the continuous head (`PoseMap.head`): takes a due
+  front; at |pitch| >= `FRONT_PITCH_MAX` 60 the front is provisional (the top of the head's heading) and the first pose
+  under 60 takes it again (one step of the heading change while the head was down). The step wave keeps front 0. R:
+  `recentre(PoseMap.head(*raw)[0])`, line `FRONT_LINE` 'web360: front reset (turn only; up/down and tilt follow
+  gravity)'; `KEYS_LINE`, `SIM_ON_LINE`, module docstring say it. vr360 `Recenter`: no pitch zero, front in the
+  continuous yaw (the 1.6.3 `zero_shift` raw-yaw zero removed from `Player360`), start near a pole provisional, R final.
+- Replay `docs/wip/train-165/u165b6_l364.py --cut 20 85 --write` (fixture = 6496 rows 20..85 s after the R, the R pose
+  in the header; the tester's head-level set |pitch| <= 15 = 1276 rows, his numbers reproduced): `web360 deovr
+  predict@60` b66eff5 17 jumps, level |page pitch - head pitch| median 86.7 max 98.9 -> B6 0 jumps, median 1.3 max 11.3
+  (= the tester's "no R"). deovr raw / youtube@60 / vr360@60 / vr360 raw: 0 jumps, median 0.0-1.4.
+- Found, not R's: the yaw / pitch NUMBERS pages (`web360 raw`, `web360 predict@60`: DeoVR gyroscope fallback, the
+  simulator) have 15 jumps on this fixture on both b66eff5 and B6, at raw pitch -48 roll -178 (the head ~130 deg below
+  level, bent far past the nadir): review 35 M1's topology limit; pinned as a bound of 15 in `YAW_PITCH_JUMPS`. The
+  live DeoVR path (direct) has 0. Lead decides.
+- Worn pitch (goal 4), from `web360-pose-run2.csv` (GO row 256 14:21:05.73, R row 2279 GO+20.26 s): Andrey did not hold
+  "straight" for 30 s (the lookdown started early): GO+0..3 s pitch median -16.4 (p10 -30.2, p90 -5.7, max -5.2);
+  GO+0..5 s -14.2; GO+0..20 s -27.5 (p10 -75.0, p90 -10.5). Still (turned < 5 deg in 1 s) and level (|pitch| < 25)
+  phases in the whole run: two, GO+2.0 s 1 s at -6.1 (-6.8..-5.2) and GO+8.5 s 1 s at -21.0; together median -13.8,
+  IQR -21.0..-6.1. No still straight-ahead phase after GO+8.5 s. The offset cannot be separated from where he chose
+  to look: the one still second nearest level reads -6.1 (about the 5 deg line); one second is not a measure, so no
+  fixed correction added (brief); a worn check with a held straight-ahead phase would settle it.
+- Old tests changed (they pinned u164-pose's R pitch zero, which Andrey's words now overrule):
+  `test_web360_pose_level.py` 3 tests rewritten (R turns the front only; pitch from gravity); `test_web360_simpose.py`
+  R line and 'Shift+R front only'; `test_web360_session.py` live R line; `test_vr360_math.py`
+  `test_recentre_key_turns_the_front_only` and the NaN one (no pitch zero to protect); `test_u165_look.py`
+  `test_recentre_keys_and_lines` (R wants keep the pitch), `test_whole_rotation_pages_show_the_head` limit 0.01 for
+  lp4 too (was 2 x 6.05 + 0.1 for the R pitch zero), M1 bounds lp4 53.3 / 41.4 (measured 52.3 / 40.4; was 65.5 /
+  47.6); `test_u165_look_b5.py` m2 -> `test_r_past_the_flip_looking_down_then_level_turns_the_front_only` (was the
+  pinned (180, 88, 0) = the L36-4 failure). Harness `u165_replay.py`: `head_after_r` without pitch zero;
+  `load_ref163` gives 1.6.3's R pitch zero back (lp4 + p0) so acceptance 2 still means "nothing else changed";
+  `vr360_views` pins a no-R fixture's front to the first pose's yaw like the web replay (S1o starts at pitch -69).
+
+### Stage B7 (07.12, opus): the front after an ad, a stale pose, goggles on the desk
+Andrey 07.12: «…чтобы не нужно было пользователя заставлять еще что-то нажимать, чтобы видео корректно открывали.»
+- M1: `_engage` computes `again = _same_page(url, self._ad_url)` before the front; `again` takes none (the same film
+  after a mid-roll ad keeps its front); `_ad_url` cleared where it was. Pre-roll: `_ad_url` is set only from track,
+  so a pre-roll ad's film takes its front (tested). m1: `_pose_fresh(pt)`, `FRONT_POSE_AGE_S` 0.5 (pt = the PC's
+  receive time, `_pose_meta`), checked at engage and in `_send`; unknown age (no meta) counts as fresh.
+- m2 measure (`u165b7_still.py`): desk = run1 stand (56 432 rows, 565.3 s; the brief's 54 037 = the tester's count
+  at 14:02:16). Desk windows > 0.1 deg: 92 of 5638, in five events; all but one <= 0.159 deg; the one at 95.4-103.0 s
+  after tracking on (~13:54:50) reaches 4.249 deg and moves pitch -3.84 -> -2.25 for good (a touch or the stand
+  settling; the journal polled once a minute and does not record it). Without that event desk max 0.159: worn min
+  0.434 / 0.159 = 2.7, still under 3. Worn min is run2 GO+108..113 s (pitch -79, roll -60: looking down, still); the
+  fixtures' minima 1.4-6.3 (they are cut around |pitch| > 60). Run2 has no desk -> pick-up: before GO (2.6 s) the
+  goggles moved 1-7 deg/s at pitch -32 (in the hand or on the head), so no pick-up to tune a settle rule on.
+  Decision: not implemented (brief: only if worn min >= 3x desk max). R stays: the texts say it is optional, for a
+  front not where you want it, e.g. the goggles were not on the head as the film started.
+
 ## Cost notes
+- Stage B7 (opus, ~40 replies): most turns went to waiting (13-min module run, then the u165-texts gates run's 36-min
+  G4 before the merge was allowed: ~12 polls of 175 s); the code fixes took 3 and the measure 3. Giving the worker
+  the gates' expected end time, or letting the lead merge texts after the gates, would have saved ~10 replies; the
+  venv313 has no numpy (measure scripts need C:/Python313/python.exe), one reply.
+- Stage B6 (opus, ~40 replies): most turns went to the ripple through old tests and the harness (lp4's R pitch,
+  S1o's start at pitch -69 hitting the new deferral in the player); a list of every test that touches `recentre` /
+  `pitch0` / `head_after_r` in the brief (one grep) would have saved ~4 replies. The tester's level set
+  (|pitch| <= 15) was not written in analysis-run2.txt: one more reply to find it.
+- B5 review-2 minor (opus, ~10 replies): most turns went to building a NEG ref for a patch that is not in any commit
+  (temp blob + `GIT_INDEX_FILE` + `commit-tree`); a `--patch` option in neg_control.py would have saved ~2 replies.
 - Stage B5 (opus, ~38 replies): most turns went to the two 13-min module runs (polls of 170 s; the second because a
   signature change broke a stub in a test file outside the lane) and to a shell-built edit that turned the newline escapes of a test helper into
   line breaks;

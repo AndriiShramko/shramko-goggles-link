@@ -101,24 +101,24 @@ def test_directions_are_unit_and_fov_edge():
     assert abs(vm.direction_to_lonlat(d)[0] + FOV / 2) < 1e-9
 
 
-def test_recentre_key_rezeros_pitch_start_does_not():
+def test_recentre_key_turns_the_front_only():
+    """B6 (lead 36 after L36-4, overrules u164-pose's R pitch zero): start and R take the front only; the pitch is
+    always the head's from level."""
     rc = vm.Recenter()
-    assert rc.apply(10, -4.5, -10) == (0.0, -4.5, -10)     # start: yaw only, pitch from level
-    rc.reset()                                             # R worn: head at -14 is straight ahead
-    assert rc.apply(40, -14, 1.5) == (0.0, 0.0, 1.5)
-    assert abs(rc.apply(40, -4, 1.5)[1] - 10.0) < 1e-9
-    assert rc.apply(40, 80, 0)[1] == 90.0                  # clamped
+    assert rc.apply(10, -4.5, -10) == (0.0, -4.5, -10)     # start: the front, pitch from level
+    rc.reset()                                             # R with the head 14 down
+    assert rc.apply(40, -14, 1.5) == (0.0, -14, 1.5)
+    assert abs(rc.apply(40, -4, 1.5)[1] + 4.0) < 1e-9
+    assert rc.apply(40, 95, 0)[1] == 90.0                  # clamped
 
 
-def test_recentre_skips_a_nan_pitch_and_takes_the_next_real_one():
-    """Review m1 (lead 32): a NaN pitch right after R must not become the pitch zero (the view stuck looking down)."""
+def test_recentre_with_a_nan_pitch_keeps_the_front_and_the_next_pitch_is_real():
+    """Review m1 (lead 32): a NaN pitch right after R reaches no zero (B6: there is no pitch zero at all)."""
     import math as _m
     r = vm.Recenter()
     r.apply(10.0, 0.0, 0.0)
     r.reset()
-    _, p, _ = r.apply(10.0, float('nan'), 0.0)
-    assert _m.isnan(p)
-    _, p, _ = r.apply(10.0, -20.0, 0.0)
-    assert p == 0.0
-    _, p, _ = r.apply(10.0, -10.0, 0.0)
-    assert p == 10.0
+    y, p, _ = r.apply(20.0, float('nan'), 0.0)
+    assert _m.isnan(p) and y == 0.0
+    assert r.apply(20.0, -20.0, 0.0) == (0.0, -20.0, 0.0)
+    assert r.apply(25.0, -10.0, 0.0) == (5.0, -10.0, 0.0)

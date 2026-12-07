@@ -140,6 +140,19 @@ HIGH_GPU_SWITCH = '--force_high_performance_gpu'
 # the underscore one on Chrome 140. Both go to our browser: a switch Chromium does not know is ignored.
 HIGH_GPU_SWITCH_FLAGS = '--force-high-performance-gpu'
 
+# u166-yt60 (laptop tester L36-3 C4, reproduced on Chrome 158 here, 07.12): a Chrome started with a debugging port
+# tells every page `navigator.webdriver === true`, even while no CDP client is attached; YouTube then gives a visitor
+# who is not signed in only the first 60 s of a film and shows "Something went wrong. Refresh or try again later." at
+# 0:59 (every run here: as the program, with Runtime.evaluate only, with CDP attached only at 70 s). With this switch
+# it is false and the film played to 150 s (Chrome and Edge). The per-page CDP override
+# (Emulation.setAutomationOverride enabled=false) and a page script did not change it (measured).
+NOT_AUTOMATED_SWITCH = '--disable-blink-features=AutomationControlled'
+# For the switch above Chrome shows its bar "You are using an unsupported command-line flag ... Stability and security
+# will suffer." over the page (measured: the page 84 px shorter at 150 % scale). `--test-type` turns off Chrome's
+# start-up info bars (this one, the default-browser and the missing-API-key bars) in our own browser only; measured
+# with both: the page at full height, webdriver false, the film to 150 s.
+NO_STARTUP_BARS_SWITCH = '--test-type'
+
 # Tester switches (lead 33, 06.12): the laptop tester measured DeoVR 8K HEVC decoded in hardware on the RTX but shown
 # 49.9 of 60 per second, unevenly (16/31 ms), the same in plain Chrome: Chrome's output to a screen on the Intel GPU.
 # `--disable-gpu-vsync --disable-frame-rate-limit` gave 59.9/s, even. Before that becomes a default it is measured on
@@ -264,7 +277,7 @@ class Browser:
         profile_note = mark_clean_exit(profile_dir)     # after end_left_behind: nothing of ours writes it now
         args = [exe, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
                 '--user-data-dir=' + profile_dir, HIDE_RESTORE_SWITCH, HIGH_GPU_SWITCH, HIGH_GPU_SWITCH_FLAGS,
-                '--no-first-run',
+                NOT_AUTOMATED_SWITCH, NO_STARTUP_BARS_SWITCH, '--no-first-run',
                 '--no-default-browser-check',
                 '--autoplay-policy=no-user-gesture-required', '--disable-backgrounding-occluded-windows',
                 '--disable-renderer-backgrounding', '--disable-background-timer-throttling']

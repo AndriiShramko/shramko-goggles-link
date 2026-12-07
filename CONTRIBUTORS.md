@@ -58,6 +58,12 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@Canaill51](https://github.com/Canaill51) — tested on an Integra, firmware 01.09.00.00, on a French Windows (comment on pull request #73): step-by-step results and logs; his run showed that the busy claim of DJI Assistant 2 was not recognised on a non-English Windows.
 - [@lawiz22](https://github.com/lawiz22) (`d19d55f`), [@Axelman8](https://github.com/Axelman8) (`d24b1e1`) and [@aaas72](https://github.com/aaas72) (`c6fdc23`, `43a412a`) — the README translations and the FAQ proofread listed under Translations below.
 
+## In the 1.6.5 release
+
+- [@TN000](https://github.com/TN000) - the Goggles 3 colour fix: BT.709 conversion and tag on the Windows copy chains (#202, #201), and the measurements of issue #199.
+- [@Zeyphers](https://github.com/Zeyphers) and [@jonkers71](https://github.com/jonkers71) - checked the Mac package 1.6.4 on goggles (#153).
+- [@crosisca](https://github.com/crosisca) - the Mac and Linux fixes (#197, #198).
+
 ## In the 1.6.4 release
 
 - [@K5ST3N](https://github.com/K5ST3N) - the macOS/Linux clean stop (#118), merged through #191.
