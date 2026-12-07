@@ -1,6 +1,6 @@
-{"schema": 1, "serial": 10, "latest": "1.6.4", "date": "2026-12-07", "safety": false,
- "fixed": ["Steady 60 pictures per second on 60 Hz screens instead of swinging between 100 and 50",
-           "Encoder buffer of a quarter second by default: far fewer once-a-second pulses in the picture",
-           "Goggles 3: the screen switches to 1920x1080 while streaming by default; R centres turn and tilt",
-           "DJI Goggles Integra: honest window texts on Stop and in the Simulator tab"],
+{"schema": 1, "serial": 11, "latest": "1.6.5", "date": "2026-12-07", "safety": false,
+ "fixed": ["YouTube 360 plays whole films (it stopped after the first minute)",
+           "Goggles 3 head tracking: up/down follows gravity, the front of each film sets itself, R is optional",
+           "Goggles 3: looking far down no longer flips the view (checked on recorded head movements)",
+           "Goggles 3 colours as the goggles expect (BT.709); automatic quality without the 100/50 swing"],
  "rollout_percent": 100}
