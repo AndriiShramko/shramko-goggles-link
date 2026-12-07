@@ -276,7 +276,7 @@ def test_youtube_page_ad_wait_fullscreen_latency_keys_recentre(stand):
             assert _wait(lambda: abs(c.evaluate(yaw) - want) < 0.01, 3), (c.evaluate(yaw), want)
             _key(c, 'KeyR')
             assert _wait(lambda: abs((c.evaluate(yaw) + 180) % 360 - 180) < 0.01, 3), c.evaluate(yaw)
-            assert 'web360: centre reset (yaw and pitch; head pitch from level 0.0 deg)' in lines
+            assert session.FRONT_LINE in lines         # B6: turn only
             # mid-video advertisement: the pump stops; then a positive control that the counters count
             c.evaluate("document.getElementById('movie_player').classList.add('ad-showing'),1")
             assert _wait(lambda: s.state == 'search', 3)

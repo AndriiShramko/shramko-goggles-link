@@ -47,7 +47,9 @@ def test_stream_command_is_one_source_filter_graph():
     _assert_one_graph_no_demuxer(cmd)
     g = _graph(cmd)
     assert ',hwdownload,format=bgra,scale=1920:1080:' in g, g
-    assert g.index('hwdownload') < g.index('scale=') < g.index('pad=1920:1080') < g.index('format=nv12[v]')
+    # the converted frames are marked BT.709 last (#202, FRAME_BT709)
+    tail = 'format=nv12' + ep_pc.FRAME_BT709 + '[v]'
+    assert g.index('hwdownload') < g.index('scale=') < g.index('pad=1920:1080') < g.index(tail) and g.endswith(tail)
     # train-1 rules stay: vfr (not passthrough), raw H.264 on stdout, packets flushed
     assert cmd[cmd.index('-fps_mode') + 1] == 'vfr'
     assert cmd[-3:] == ['-f', 'h264', 'pipe:1'] and '-flush_packets' in cmd

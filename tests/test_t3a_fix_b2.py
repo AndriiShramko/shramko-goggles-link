@@ -130,6 +130,25 @@ def _with_vbv(args):
     return args
 
 
+def _with_bt709(args):
+    """The one change issue #199 makes to a 1.4.0 command: a Windows copy chain (ddagrab with hwdownload, or
+    gdigrab) tells swscale to convert with BT.709, limited range, and the stream is tagged with it right after
+    the encoder's own arguments (before `-low_power` and `-flush_packets`). Every other command is left as it is:
+    the zero-copy chains, x11grab, avfoundation."""
+    args = list(args)
+    fits = [i for i, a in enumerate(args) if ':flags=bicubic,pad=' in a and
+            ('hwdownload,format=bgra,' in a or args[args.index('-f') + 1] == 'gdigrab')]
+    if not fits:
+        return args
+    assert len(fits) == 1, args
+    fit = args[fits[0]].replace(':flags=bicubic,pad=', ':flags=bicubic' + ep_pc.SWS_BT709 + ',pad=')
+    # and the frames are marked BT.709 right after the conversion (FRAME_BT709, intake of #202)
+    fit = fit[:-3] + ep_pc.FRAME_BT709 + '[v]' if fit.endswith('format=nv12[v]') else fit + ep_pc.FRAME_BT709
+    args[fits[0]] = fit
+    i = args.index('-low_power') if '-low_power' in args else args.index('-flush_packets')
+    return args[:i] + ep_pc.BT709_TAGS + args[i:]
+
+
 @pytest.mark.parametrize('vdenc', [True, False], ids=['vdenc', 'no-vdenc'])
 @pytest.mark.parametrize('pc', sorted(PCS))
 def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypatch, ep140, pc, vdenc):
@@ -152,17 +171,21 @@ def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypat
     assert old[0] and old[3] and (pc == 'Intel' or sys.platform != 'win32'
                                   or any('scale_d3d11=w=' in c for c in old[2]))
     assert now[0] == old[0] and now[1] == old[1]                   # same pipelines, same GPU paths
-    # same session commands, byte for byte, except the one intended change of #159: h264_qsv on a copy path gets
+    # same session commands, byte for byte, except three intended changes. #159: h264_qsv on a copy path gets
     # `-low_power 1` where the probe opened it (Linux x11grab; on Windows the Intel ladder takes the zero-copy
-    # path, which had it in 1.4.0 already, so there nothing differs at all)
-    # u164-vbv: and the buffer is the new default (`_with_vbv`)
+    # path, which had it in 1.4.0 already, so there that changes nothing). u164-vbv: the buffer is the new
+    # default (`_with_vbv`). Issue #199: the Windows copy chains convert with BT.709 and tag the stream
+    # (nothing changes on Linux and macOS, or on a zero-copy chain)
     base = [_with_vbv(c) for c in old[3]]
     want = [_with_vdenc(c) for c in base] if vdenc else base
     assert sys.platform != 'win32' or want == base
+    want = [_with_bt709(c) for c in want]
+    assert sys.platform == 'win32' or want == ([_with_vdenc(c) for c in base] if vdenc else base)
     assert now[3] == want
     # the probes: 1.4.0 also ran the nvenc/amf scale_d3d11 probe, which always failed on the option name `w=`;
     # that one is not run any more; a copy-path h264_qsv probe is first tried with `-low_power 1` and, where that
     # fails, run as in 1.4.0 right after it; every other probe command is the same, in the same order
+    # (and a probe of a Windows copy chain has the BT.709 arguments of its session: what is probed is what runs)
     probes = []
     for c in old[2]:
         if 'scale_d3d11=w=' in c:
@@ -170,7 +193,7 @@ def test_without_web360_the_ladder_and_its_commands_are_those_of_1_4_0(monkeypat
         c = ' '.join(_with_vbv(c.split(' ')))
         lp = ' '.join(_with_vdenc(c.split(' ')))
         probes += [lp] if lp == c or vdenc else [lp, c]
-    assert now[2] == probes
+    assert now[2] == [' '.join(_with_bt709(c.split(' '))) for c in probes]
 
 
 def _quick_fail_walk(mod, monkeypatch, encoder, web360):

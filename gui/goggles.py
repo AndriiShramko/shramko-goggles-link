@@ -10,10 +10,15 @@ only (`winpnp.dji_devices`): nothing is opened and nothing is sent.
 
 Watch DeoVR 360 (lead 24 decision 1): after the session started, one GET to `DEOVR_COUNT_PATH` on the site, not
 followed (http.client never follows a redirect), bounded by COUNT_TIMEOUT_S; any failure is ignored and never stops
-the session. It runs after `run_session` returned, so it cannot delay or block the start.
+the session. It runs after `run_session` returned, so it cannot delay or block the start. Then a watcher thread
+(`deovr_watch`) waits for that 360 session to end and sends its seconds in one GET to `DEOVR_TIME_PATH` (how long the
+browser was open, how long a DeoVR video played with the head turning the view); a session ended by closing the program
+may end before that GET goes. On a PC with SHRAMKO_GOGGLES_LINK_TEST_PC=1 (ours) both carry &t=1: the site keeps them
+apart from the people the program brings to DeoVR.
 """
 import http.client
 from pathlib import Path
+import os
 import subprocess
 import sys
 import threading
@@ -26,6 +31,9 @@ from gui.i18n import tr
 
 COUNT_HOST = 'drony-bydgoszcz.flyreelstudio.eu'
 COUNT_TIMEOUT_S = 3.0
+TEST_PC_ENV = 'SHRAMKO_GOGGLES_LINK_TEST_PC'   # '1' on our own PCs: counts carry &t=1 and are kept apart on the site
+WATCH_POLL_S = 0.5      # the DeoVR time watcher looks at the session this often
+WATCH_APPEAR_S = 120.0  # the 360 browser opens at the first picture; no session by then: nothing is sent
 # u161-ux S1 item 3 (owner 05.12: "Integra is not experimental: we have it and it works. Goggles 2 stays experimental"):
 # a bridge device named Goggles 2 (zv900) keeps the experimental label and the risk box; the Integra (zv901 by name, or
 # the Goggles 2 / Integra USB layout with no model in its name: the owner's Integra shows as e3t-<serial>) is supported.
@@ -290,17 +298,31 @@ def web360_options(target, fov):
     return out
 
 
+def own_pc():
+    return os.environ.get(TEST_PC_ENV, '').strip() == '1'
+
+
+def _test_mark():
+    return '&t=1' if own_pc() else ''
+
+
 def count_path(version):
-    return js.DEOVR_COUNT_PATH.format(version=urllib.parse.quote(str(version or ''), safe=''))
+    return js.DEOVR_COUNT_PATH.format(version=urllib.parse.quote(str(version or ''), safe='')) + _test_mark()
 
 
-def send_count(version, connect=None, timeout=COUNT_TIMEOUT_S):
-    """The one DeoVR click count: GET https://COUNT_HOST + count_path(version). Not followed (a 302 is the answer),
-    the body is not read, every failure is swallowed. Returns the HTTP status or None."""
+def time_path(version, open_s, track_s):
+    """The DeoVR time GET: whole seconds (the site rounds them to 10 s and caps them at 12 h)."""
+    return js.DEOVR_TIME_PATH.format(version=urllib.parse.quote(str(version or ''), safe=''), open=max(0, int(open_s)),
+                                     track=max(0, min(int(track_s), int(open_s)))) + _test_mark()
+
+
+def send_count(version, connect=None, timeout=COUNT_TIMEOUT_S, path=None):
+    """The one DeoVR click count: GET https://COUNT_HOST + count_path(version) (or `path`: the time GET). Not followed
+    (a 302 is the answer), the body is not read, every failure is swallowed. Returns the HTTP status or None."""
     conn = None
     try:
         conn = (connect or http.client.HTTPSConnection)(COUNT_HOST, timeout=timeout)
-        conn.request('GET', count_path(version),
+        conn.request('GET', path or count_path(version),
                      headers={'User-Agent': 'ShramkoGogglesLink/%s' % (version or ''), 'Connection': 'close'})
         return conn.getresponse().status
     except Exception:  # noqa: BLE001 - the count never stops or slows a session beyond the timeout
@@ -311,6 +333,43 @@ def send_count(version, connect=None, timeout=COUNT_TIMEOUT_S):
                 conn.close()
             except Exception:  # noqa: BLE001
                 pass
+
+
+def web360_sessions():
+    """The 360 browser sessions of this process that are not stopped yet (eyepiece_pc keeps them in `_WEB360_OPEN`)."""
+    ep = sys.modules.get('eyepiece_pc')
+    return list(getattr(ep, '_WEB360_OPEN', None) or ())
+
+
+def deovr_watch(version, before=(), sessions=web360_sessions, send=None, poll_s=WATCH_POLL_S, appear_s=WATCH_APPEAR_S,
+                clock=time.monotonic, sleep=time.sleep):
+    """The DeoVR time of the 360 session one Watch DeoVR 360 click started: the first session in `sessions()` whose
+    id is not in `before` (the ones open at the click), waited for up to `appear_s`; then looked at every `poll_s`
+    until it ended (not alive, or gone from the list); its `deovr_time.seconds()` go in ONE GET (time_path). Returns
+    (open, track) as sent, or None when no session came. Never raises."""
+    try:
+        send = send or (lambda path: send_count(version, path=path))
+        deadline = clock() + appear_s
+        s = None
+        while s is None:
+            s = next((x for x in sessions() if id(x) not in before and getattr(x, 'deovr_time', None) is not None), None)
+            if s is None:
+                if clock() >= deadline:
+                    return None
+                sleep(poll_s)
+        while getattr(s, 'alive', False) and any(x is s for x in sessions()):
+            sleep(poll_s)
+        open_s, track = s.deovr_time.seconds()
+        send(time_path(version, open_s, track))
+        return open_s, track
+    except Exception:  # noqa: BLE001 - the count never touches the session
+        return None
+
+
+def start_deovr_watch(version, before):
+    t = threading.Thread(target=deovr_watch, args=(version, before), name='deovr-time', daemon=True)
+    t.start()
+    return t
 
 
 def web360_live_pose():
@@ -334,11 +393,13 @@ def web360_live_pose():
 class GogglesApi(js.GogglesApi):
 
     def __init__(self, session, emit, pnp=None, count=None, version=None, live_pose=None, opener=None,
-                 flat_wait_s=FLAT_WAIT_S):
+                 flat_wait_s=FLAT_WAIT_S, time_watch=None):
         self._session, self._emit = session, emit
         self._bus = getattr(emit, '__self__', None)        # host.Bus (lane A docs): its last 'pose' event
         self._pnp = pnp
         self._count = count or send_count
+        # an injected `count` (tests) never starts the real time watcher: it could send a real GET to the site
+        self._time_watch = time_watch or (start_deovr_watch if count is None else (lambda version, before: None))
         self._version = version
         self._live_pose = live_pose or web360_live_pose
         self._selected = None
@@ -576,10 +637,15 @@ class GogglesApi(js.GogglesApi):
         if late is not None:
             return late
         first = _browser_not_used_yet()
+        before = {id(x) for x in web360_sessions()}     # the DeoVR time is of the session THIS click starts
         res = self._session.run_session('web360', options + ['--goggles', running] if running
                                         else self._with_goggles(options))
         if isinstance(res, dict) and res.get('ok') and options[0] == '--web360=deovr':
             self._count(self._version_text())
+            try:
+                self._time_watch(self._version_text(), before)
+            except Exception:  # noqa: BLE001 - the count never stops the session
+                pass
         if isinstance(res, dict) and res.get('ok') and first:
             res = dict(res, hint=tr('py.web360.own_browser', OWN_BROWSER_TEXT))
         return res
