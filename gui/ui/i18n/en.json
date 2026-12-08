@@ -516,7 +516,7 @@
  "shell.recv_badge": "research",
  "shell.recv_status": "Research",
  "shell.recv_title": "Goggles to PC / phone",
- "shell.recv_lead": "Nothing in this program receives video from the goggles yet. This tab shows where the research stands. It promises nothing and gives no dates.",
+ "shell.recv_lead": "Nothing in this program receives video from the goggles yet. This tab shows where the research stands. It promises nothing and gives no dates. The Start button at the top still sends this PC to the goggles.",
  "shell.recv_known": "What is known",
  "shell.recv_k1": "Goggles 3: public tools take DJI's liveview over USB. It is H.264, 1080p, about 30 fps.",
  "shell.recv_k2": "The stream from the drone itself (up to 1080p100 and up to 60 Mbps with the O4 Air Unit Pro) is being studied.",
