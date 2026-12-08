@@ -1798,9 +1798,9 @@ def main(argv=None, hooks=None):
             hooks.stream(argv, adb, args, deploy, eyepiece_pc)   # the window: same rounds, its pushes chained
     finally:
         stop_once()
+        sampler_stop()                   # d1.3: after the stop, never before it
         if state.get('sim_cap'):
             sim_cap_stop(log_only)
-        sampler_stop()                   # d1.3: after the stop, never before it
         # web360: the browser never outlives the program (a fatal error, --once or Back after a lost connection)
         eyepiece_pc.web360_stop(args)
 
