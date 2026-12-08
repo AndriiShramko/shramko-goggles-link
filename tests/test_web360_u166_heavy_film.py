@@ -225,6 +225,32 @@ def test_refused_refresh_keeps_the_mode_and_drops_the_note(monkeypatch, state):
     assert 'did not change the refresh' in lines[-1]
 
 
+class LandsAt120(FakeUser32):
+    """Windows says yes to 60 Hz, the screen shows 120 Hz (the reported mode differs from the one picked)."""
+
+    def ChangeDisplaySettingsExW(self, name, ref, hwnd, flags, lparam):
+        code = super().ChangeDisplaySettingsExW(name, ref, hwnd, flags, lparam)
+        if self.mon['cur'] == (1920, 1080, 60):
+            self.mon['cur'] = (1920, 1080, 120)
+        return code
+
+
+def test_m1_refresh_not_taken_on_top_of_the_size_switch_keeps_the_size_switch(monkeypatch, state):
+    u = LandsAt120((2560, 1440, 165), LAPTOP_1440)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    lines = []
+    a = _args()
+    assert ep_pc.web360_display_switch(a, lines.append) is True
+    assert ep_pc.web360_heavy_film(a, 60, 0.34, lines.append) is False
+    hold = a.web360_display_hold
+    assert u.mon['cur'] == (1920, 1080, 165) and hold.active and hold.target[:3] == (1920, 1080, 165)
+    note = json.load(open(state, encoding='utf-8'))
+    assert note['before'][:3] == [2560, 1440, 165] and note['set'][:3] == [1920, 1080, 165]
+    assert 'the refresh is back at 1920x1080 at 165 Hz' in lines[-1]
+    ep_pc.web360_stop(a)
+    assert u.mon['cur'] == (2560, 1440, 165) and not os.path.exists(state)
+
+
 @pytest.mark.parametrize('choice', [dict(web360_display='keep'), dict(web360_display='size'),
                                     dict(match_display=True), dict(display_kept=True)],
                          ids=['keep', 'size', 'match-display', 'no-match-display'])

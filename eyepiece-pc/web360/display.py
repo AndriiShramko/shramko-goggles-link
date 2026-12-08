@@ -552,11 +552,37 @@ class DisplayHold:
         except Exception:  # noqa: BLE001
             now = None
         if now is None or now[:3] != pick[:3]:
+            if held and self._film_back(before, old_target, now):
+                self.say('web360: the monitor did not take %s (it shows %s); the refresh is back at %s.'
+                         % (text(pick), text(now) if now else 'nothing', text(old_target)))
+                return False
             self.say('web360: the monitor did not take %s (it shows %s); your mode is put back.'
                      % (text(pick), text(now) if now else 'nothing'))
             self.restore(quiet=True, force=True)
             return False
         self._hand_to_deadman()
+        return True
+
+    def _film_back(self, before, old_target, now):
+        """Review u166-8k m1: on top of the size switch a refresh the screen did not take goes back alone; the size
+        switch stays for the session (the browser was placed for it). True = the screen shows `old_target` again
+        and the hold and the note name it; False = the caller puts the owner's whole mode back."""
+        try:
+            if now is None or now[:3] != old_target[:3]:
+                if self.backend.set(self.name, old_target) != DISP_CHANGE_SUCCESSFUL:
+                    return False
+                now = self.backend.current(self.name)
+                if now is None or now[:3] != old_target[:3]:
+                    return False
+        except Exception:  # noqa: BLE001 - the whole restore follows
+            return False
+        with self._lock:
+            self.target = old_target
+        try:
+            _write_state(self.path, dict(monitor=self.name, before=list(before), set=list(old_target),
+                                         time=self.clock(), pid=os.getpid(), started=process_started(os.getpid())))
+        except OSError:
+            pass                 # the old note names `pick`: restore_stale leaves the screen, as before this fix
         return True
 
     def _hand_to_deadman(self):
