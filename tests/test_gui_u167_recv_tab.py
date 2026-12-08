@@ -22,7 +22,7 @@ FAKE = Path(__file__).resolve().parent / 'u167_recv_fake_api.js'
 REPO = 'https://github.com/AndriiShramko/shramko-goggles-link'
 WANT = {'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',
         'recv_prompt': REPO + '/blob/main/docs/goggles-to-device/AGENT_PROMPT.md',
-        'recv_issue': REPO + '/issues?q=is%3Aissue+is%3Aopen+label%3Aresearch'}
+        'recv_issue': REPO + '/issues/229'}
 RECV_KEYS = [k for k in EN if k.startswith('shell.recv_')]
 # wording that would say the direction works or is supported, or promise a time
 CLAIMS = re.compile(r'(?i)\b(?:works?|working|supports?|supported|soon|coming|shortly|upcoming|ready|released?|launch(?:es|ed)?'

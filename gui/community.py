@@ -53,10 +53,10 @@ LINKS = {                             # fixed GitHub links of the Join block and
     'analog_issues': ANALOG_REPO + '/issues',
     'analog_join': ANALOG_REPO + '/issues/2',
     # u167-recv-tab (owner 08.12): the doors of the Goggles to PC / phone tab (research): the plan and the prompt on main,
-    # and the research issues of this repository (the list filtered by label `research`)
+    # and the research issue for this direction (#229: Goggles → PC, Android, iPhone)
     'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',
     'recv_prompt': REPO + '/blob/main/docs/goggles-to-device/AGENT_PROMPT.md',
-    'recv_issue': REPO + '/issues?q=is%3Aissue+is%3Aopen+label%3Aresearch',
+    'recv_issue': REPO + '/issues/229',
 }
 BUILD_DOORS = ('contributing', 'good_first', 'roadmap', 'start_here', 'ideas')   # the panel's buttons, in order
 ANALOG_DOORS = ('analog_repo', 'analog_contributing', 'analog_roadmap', 'analog_issues', 'analog_join')
