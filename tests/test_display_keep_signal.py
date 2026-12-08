@@ -342,6 +342,18 @@ def test_the_owners_mode_comes_back_as_a_mode_not_as_a_scaled_desktop(tmp_path):
     assert u.mon[D1]['cur'] == u.mon[D1]['sig'] == (2560, 1440, 60)
 
 
+def test_a_heavy_film_refresh_on_top_of_the_kept_desktop_is_put_back_too(tmp_path):
+    # u166-8k: the 360 session lowers the refresh for a heavy film after the size switch; the restore owns that mode
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 60), UHD)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('auto') is True and u.mon[D1]['sig'] == (3840, 2160, 60)
+    assert hold.lower_for_film(30, 0.3) is True
+    assert u.mon[D1]['cur'] == (1920, 1080, 50)            # a new signal (ChangeDisplaySettingsExW), as on main
+    assert hold.restore() is True
+    assert u.mon[D1]['cur'] == u.mon[D1]['sig'] == (3840, 2160, 60)
+    assert not any('changed by something else' in s for s in said), said
+
+
 def test_at_most_four_mode_changes_when_each_signal_is_a_tv_timing(tmp_path):
     # a 4K TV at 30 Hz: its own 4K at 60 and 59 Hz are TV timings too
     modes = [(1920, 1080, 59), (1920, 1080, 60), (3840, 2160, 30), (3840, 2160, 59), (3840, 2160, 60)]

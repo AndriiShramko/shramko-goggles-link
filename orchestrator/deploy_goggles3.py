@@ -99,12 +99,22 @@ def _could_be_goggles3(dev):
 HOMEBREW_ADB = ('/opt/homebrew/bin/adb',      # Apple silicon
                 '/usr/local/bin/adb')         # Intel
 
-NO_ADB_TEXT ='adb not found; set SHRAMKO_ADB or install platform-tools'
+PLATFORM_TOOLS_URL = 'https://developer.android.com/tools/releases/platform-tools'
+NO_ADB_TEXT = ('adb was not found. A run from source needs Android platform-tools (%s): put adb.exe on PATH or set '
+               'SHRAMKO_ADB to it; or use the ready installer from the project page, %s.')
+
+def _site():
+    try:
+        from feedback import SITE      # the one project-site URL the program already prints at start
+    except Exception:  # noqa: BLE001 - the refusal text must never turn into an import error
+        SITE = 'https://drony-bydgoszcz.flyreelstudio.eu'
+    return SITE
 # The Windows installer puts adb.exe next to the program (packaging/ShramkoGogglesLink-Setup.spec); other systems
 # take adb from their own platform-tools, so a frozen build there names no bundled adb in its message.
 BUNDLES_ADB = os.name == 'nt'
 BUNDLED_ADB_TEXT = ('The adb.exe that came with the program could not run (%s): %s. Restore it from your antivirus '
-                    'quarantine or reinstall Shramko Goggles Link; the program folder may need an antivirus exception.')
+                    'quarantine or reinstall Shramko Goggles Link from the project page, %s; the program folder may need an antivirus '
+                    'exception.')
 
 
 def _adb_fails(c):
@@ -144,8 +154,8 @@ def find_adb(explicit=None, log=print):
     log('adb lookup: no candidate answered "adb version":\n' + '\n'.join('  %s %s: %s' % t for t in tried))
     why = next((w for label, _c, w in tried if label == 'bundled'), None)
     if BUNDLES_ADB and why is not None:
-        raise SystemExit(BUNDLED_ADB_TEXT % (why, bundled))
-    raise SystemExit(NO_ADB_TEXT)
+        raise SystemExit(BUNDLED_ADB_TEXT % (why, bundled, _site()))
+    raise SystemExit(NO_ADB_TEXT % (PLATFORM_TOOLS_URL, _site()))
 
 
 def _local_name(local):
