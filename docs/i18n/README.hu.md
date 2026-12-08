@@ -42,7 +42,7 @@ A program a szemüveg saját szervizmódját használja, és egy kis vevőprogra
 - **Kell videó-befogókártya vagy HDMI-port a szemüvegre?** Nem. A DJI Goggles 3-on nincs HDMI-bemenet; a program hardveresen tömörített H.264 videót küld közvetlenül az USB-kábelen.
 - **Átvihető a DJI Goggles 3 fejmozgás-követése PC-s játékba vagy szimulátorba?** Igen — a szemüveg tájolása (yaw/pitch/roll, 100 Hz) az opentrack programba megy (UDP 4242), így körülnézhetsz.
 - **Mi kell a futtatásához?** 64 bites Windows 10/11 és USB-C kábellel csatlakoztatott DJI Goggles 3. Semmi más: nem kell DJI Assistant 2 és nem kell meghatározott videókártya. A program első indításkor magától beállítja a Windows USB-drivert (egyetlen Windows jóváhagyással).
-- **Működik DJI Goggles Integrával vagy Goggles 2-vel?** **Integra:** igen, 1.6.1 óta támogatott; saját Integrán futtattuk (nyisd meg előbb a szemüvegen a *More > DJI Virtual Flight* menüt; Integrán nincs fejmozgás-követés). Ha az első Indítás nem ad képet, nyomj Leállítást és indítsd el újra. **Goggles 2:** csak kísérletként (az ablak a Szemüveg képernyőről, a kockázati jelölőnégyzet bepipálása után indítja), saját eszközön még nem ellenőriztük; lásd [alább](#goggles-integra-és-goggles-2-új-az-150-ben-az-integra-támogatott-az-161-óta). Az **N3** nem támogatott.
+- **Működik DJI Goggles Integrával vagy Goggles 2-vel?** **Integra:** igen, 1.6.1 óta támogatott; saját Integrán futtattuk (nyisd meg előbb a szemüvegen a *More > DJI Virtual Flight* menüt; Integrán nincs fejmozgás-követés). Ha az első Indítás nem ad képet, nyomj Leállítást és indítsd el újra; az 1.6.1-nek ritkábbá kellene tennie ezt, de ez még nincs bizonyítva. **Goggles 2:** csak kísérletként (az ablak a Szemüveg képernyőről, a kockázati jelölőnégyzet bepipálása után indítja), saját eszközön még nem ellenőriztük; lásd [alább](#goggles-integra-és-goggles-2-új-az-150-ben-az-integra-támogatott-az-161-óta). Az **N3** nem támogatott.
 - **Miért nem látja egyáltalán a PC a DJI Goggles 3-at USB-n?** Általában a szemüveg alszik, ki van kapcsolva, vagy a kábel bedugása **előtt** lett bekapcsolva — lásd alább: [Az ablak azt írja: „Waiting for the goggles”](#az-ablak-azt-írja-waiting-for-the-goggles).
 
 ## Mit csinál a program
@@ -70,7 +70,8 @@ A `--web360` (vagy az ablak 360° videó lapja) megnyit egy 360°-os videóoldal
 - **Indítás:** `--web360` (DeoVR), `--web360=youtube` vagy `--web360=<cím>`. Chrome vagy Edge szükséges a PC-n; a program külön böngészőprofilt használ (nem a tiédet). Böngésző nélkül az indítás elutasításra kerül és semmi nem indul el.
 - **Te indítod el a lejátszást.** A reklámok és süti-kérdések az oldalhoz tartoznak: a program megvárja a reklám végét, majd jelzi, mikor aktív újra a fejmozgás-követés. A DeoVR csak teljes képernyőn forog a fejjel (nyomj `B`-t a böngészőben).
 - **Billentyűk a böngészőablakban:** `Z` szűkebb látószög, `X` szélesebb, `G` 1:1, `R` középre igazítás, `B` teljes képernyő, `P` nyers fejmozgás vagy előrejelzés. Az ablak bezárása befejezi a módot.
-- **Késleltetés:** a fejfordítástól a képig tartó késleltetés érezhető; ha könnyen leszel rosszul VR-ban, érdemes óvatosan kipróbálni. Részletek: [docs/STATUS.md](../../docs/STATUS.md) és [docs/releases/1.6.5.md](../../docs/releases/1.6.5.md).
+- **Késleltetés:** a fejfordítástól a képig tartó késleltetés becslés — kamerával még nem mérték, és érezhető. A PC-n mért és a nem mérhető részek a [docs/STATUS.md](../../docs/STATUS.md) fájlban és a [kiadási megjegyzésekben](../../docs/releases/1.5.0.md) találhatók. A fejmozgás-előrejelzés alapból be van kapcsolva; a böngészőben a `P` billentyűvel kapcsolható. Ha könnyen leszel rosszul mozgástól, jobb, ha még nem próbálod ki ezt a módot.
+- **Mi van megerősítve:** a saját Goggles 3 szemüvegen a **DeoVR** megerősítve működik (három futáson beállította az 1920×1080 60 Hz módot, majd visszaállította, a fejmozgás-követés elindult és másodpercenként 100 adat érkezett; egy további futáson az ablak bezárása tisztán lezárta a munkamenetet). **A YouTube kísérleti.** Ezeknél a futásoknál senki nem viselte a szemüveget: a lencsén látható kép és a fejmozgással forduló nézet még nincs megerősítve, és a kiadás éles sorozatában kamerával sem ellenőrizték. Ami nem szerepel a [docs/STATUS.md](../../docs/STATUS.md) fájlban, az még nincs megerősítve a szemüvegen.
 
 ## Hiba jelentése a programból (új az 1.5.0-ban)
 
@@ -84,6 +85,7 @@ Az `--experimental-bridge` (vagy az ablakban az Indítás Integránál, illetve 
 
 - **Szükséges hozzá:** Windows, a DJI saját USB-drivere (a DJI Assistant 2 – Consumer Drones Series csomaggal jön; a program nem módosít drivert), futás közben bezárt DJI Assistant 2, és egyetlen DJI eszköz USB-n.
 - **Nem tudja:** fejmozgás-követés; a 360° módok (`--play360`, `--web360`) nem használhatók ezzel a kapcsolóval.
+- **Ki futtatta:** itamarbeer Goggles 2-n (01.13.00.00 firmware) és Canaill51 Integrán (01.09.00.00 firmware), korábbi kódon. A lefordított 1.6.0 telepítőt saját Integrán futtattuk (54–77 fps kép), ezért az Integra támogatott. A Goggles 2 kísérleti marad: a kiadott kód és telepítő még nem futott rajta. Más firmware-re nincs állítás.
 - **DJI Goggles N3 (`--experimental-n3-report`):** az N3 **nem támogatott** — a program semmit nem nyit meg és semmit nem ír az N3-ra. Ha a tulajdonos saját maga már megnyitott ADB-t az N3-on, ez a mód engedélyt kér, majd kizárólag olvas, és kiírja, a Goggles 3 telepítésének mely lépései lennének lehetségesek.
 
 ## Követelmények
@@ -95,7 +97,7 @@ Az `--experimental-bridge` (vagy az ablakban az Indítás Integránál, illetve 
 | DJI Assistant 2 | Nem | működik a régi driverével (`libusb0_dji`), az újabbal (`libusb0_device`, 2023. aug. utáni Assistant) és nélküle is: ekkor az első futáskor a Windows saját WinUSB drivere kapcsolódik a szemüveghez. A megnyitott DJI Assistant 2-t automatikusan bezárja, mert az lefoglalja a szemüveget |
 | **DJI Goggles 3** | **Ellenőrizve** | ma a legteljesebben tesztelt, fejmozgás-követéssel működő szemüveg |
 | DJI Goggles Integra | **Támogatott** (1.6.1) | saját Integrán futtatva a kész telepítővel; nincs fejmozgás-követés; nyisd meg előbb a szemüvegen a *More > DJI Virtual Flight* menüt |
-| DJI Goggles 2 | Kísérleti | csak a Szemüveg képernyőről, a kockázati jelölőnégyzet bepipálása után (vagy `--experimental-bridge`-dzsel) indul; a kiadott kódon a szerzők még nem ellenőrizték |
+| DJI Goggles 2 | Kísérleti | csak a Szemüveg képernyőről, a kockázati jelölőnégyzet bepipálása után (vagy `--experimental-bridge`-dzsel) indul; a kiadott kódon a szerzők még nem ellenőrizték; a 01.13.00.00 firmware-t látták, más firmware-re nincs állítás |
 | Android NDK r26+ | Csak fordításhoz | csak akkor kell, ha forráskódból fordítod a szemüveg-oldali vevőt (lásd Gyors kezdés) |
 
 ## Gyors kezdés
