@@ -45,6 +45,9 @@
     // the slide-in runs on the real clock; headless virtual time holds it at its start, so finish it to measure
     const anims = panel.getAnimations();
     out.slide = anims.map(x => x.animationName);
+    // what the stylesheet asks for: the slide, or none when the PC asks for less motion (CI runners do)
+    out.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    out.slideCss = getComputedStyle(panel).animationName;
     anims.forEach(x => x.finish());
     const r = panel.getBoundingClientRect();
     out.open1 = !$('analog').hidden && shown(panel);

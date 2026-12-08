@@ -184,7 +184,10 @@ def test_in_the_window_the_button_shows_everywhere_and_the_drawer_opens_closes_a
     manifest = json.loads((UI / 'manifest.json').read_text(encoding='utf-8'))
     assert set(out['screens']) == {s['id'] for s in manifest['screens']} and all(out['screens'].values()), out['screens']
     assert set(out['states']) == set(STATES) and all(out['states'].values()), out['states']
-    assert out['open1'] and out['focusClose'] and out['insideKeepsOpen'] and out['slide'] == ['ggl-slide'], out
+    assert out['open1'] and out['focusClose'] and out['insideKeepsOpen'], out
+    # the drawer slides in, except on a PC that asks for less motion (GitHub's Windows runners do): then it just appears
+    assert out['slideCss'] == ('none' if out['reduced'] else 'ggl-slide'), out
+    assert out['slide'] in ([], ['ggl-slide']) and (out['slide'] == [] or not out['reduced']), out
     rect = out['rect']
     assert rect['right'] == rect['w'] and rect['top'] == 0 and rect['bottom'] == rect['h'], rect   # docked right
     assert rect['left'] > rect['w'] / 2, rect
