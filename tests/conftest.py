@@ -83,6 +83,13 @@ def _no_window_update_check(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_wayland_session(monkeypatch):
+    """L5: on Linux the sender stops a Wayland session that would grab the desktop with x11grab (a black picture).
+    Tests run as on the CI's Ubuntu without a desktop: no XDG_SESSION_TYPE; tests of that stop set it themselves."""
+    monkeypatch.delenv('XDG_SESSION_TYPE', raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _no_deadman_left_from_another_test():
     """deadman.current() is the last Deadman made in the process; a test sees only the one it makes itself."""
     dm = sys.modules.get('deadman')
