@@ -530,8 +530,10 @@ class DisplayHold:
         if closed:
             self.say('web360: the session is ending; the refresh stays.')
             return False
-        if other:
-            return False     # somebody else changed the mode during the session: it is not ours to lower
+        if other:            # review u166-8k m7: said, so a tester sees why no switch came
+            self.say('web360: the monitor mode was changed by something else during the session (now %s); the '
+                     'refresh is left as it is.' % text(cur))
+            return False
         if err is not None:
             self.say('web360: no refresh change: the note that brings your mode back could not be written (%s).'
                      % err)

@@ -293,6 +293,18 @@ def test_m3_exit_restore_during_the_switch_the_owners_mode_wins(monkeypatch, sta
     assert u.mon['cur'] == start
 
 
+def test_m7_a_mode_changed_by_somebody_else_is_said_and_left(monkeypatch, state):
+    u = FakeUser32((2560, 1440, 165), LAPTOP_1440)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    lines = []
+    a = _args()
+    assert ep_pc.web360_display_switch(a, lines.append) is True
+    u.mon['cur'] = (1920, 1080, 120)                         # another program changed the refresh
+    assert ep_pc.web360_heavy_film(a, 60, 0.36, lines.append) is False
+    assert u.calls == [(1920, 1080, 165)] and u.mon['cur'] == (1920, 1080, 120)
+    assert 'changed by something else during the session (now 1920x1080 at 120 Hz)' in lines[-1]
+
+
 @pytest.mark.parametrize('choice', [dict(web360_display='keep'), dict(web360_display='size'),
                                     dict(match_display=True), dict(display_kept=True)],
                          ids=['keep', 'size', 'match-display', 'no-match-display'])
