@@ -251,6 +251,48 @@ def test_m1_refresh_not_taken_on_top_of_the_size_switch_keeps_the_size_switch(mo
     assert u.mon['cur'] == (2560, 1440, 165) and not os.path.exists(state)
 
 
+class ExitDuringSwitch(FakeUser32):
+    """The exit restore (web360_stop / atexit / deadman, another thread) runs while Windows changes the refresh."""
+    hold = None
+    landed_first = False
+
+    def ChangeDisplaySettingsExW(self, name, ref, hwnd, flags, lparam):
+        film = ref is not None and ref._obj.dmDisplayFrequency == 60
+        if film and not self.landed_first:
+            self.hold.restore()
+        code = super().ChangeDisplaySettingsExW(name, ref, hwnd, flags, lparam)
+        if film and self.landed_first:
+            self.hold.restore()
+        return code
+
+
+def test_m3_no_film_switch_after_the_exit_restore(monkeypatch, state):
+    u = FakeUser32((1920, 1080, 165), LAPTOP_1080)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    a = _args()
+    assert ep_pc.web360_display_switch(a, lambda line: None) is False      # 1080p 165: the hold exists, not held
+    ep_pc.web360_stop(a)                                                     # the run ends (a no-op restore)
+    assert ep_pc.web360_heavy_film(a, 60, 0.36) is False
+    assert u.calls == [] and u.mon['cur'] == (1920, 1080, 165) and not os.path.exists(state)
+
+
+@pytest.mark.parametrize('start, landed_first', [((1920, 1080, 165), False), ((1920, 1080, 165), True),
+                                                 ((2560, 1440, 165), False), ((2560, 1440, 165), True)],
+                         ids=['1080-before', '1080-after', 'size-switch-before', 'size-switch-after'])
+def test_m3_exit_restore_during_the_switch_the_owners_mode_wins(monkeypatch, state, start, landed_first):
+    u = ExitDuringSwitch(start, LAPTOP_1440)
+    u.landed_first = landed_first
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    lines = []
+    a = _args()
+    ep_pc.web360_display_switch(a, lines.append)
+    u.hold = a.web360_display_hold
+    assert ep_pc.web360_heavy_film(a, 60, 0.36, lines.append) is False
+    assert u.mon['cur'] == start and not u.hold.active and not os.path.exists(state)
+    ep_pc.web360_stop(a)
+    assert u.mon['cur'] == start
+
+
 @pytest.mark.parametrize('choice', [dict(web360_display='keep'), dict(web360_display='size'),
                                     dict(match_display=True), dict(display_kept=True)],
                          ids=['keep', 'size', 'match-display', 'no-match-display'])

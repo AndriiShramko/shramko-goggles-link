@@ -415,6 +415,7 @@ class DisplayHold:
         self.console_thread = None
         self.console_budget_s = CONSOLE_RESTORE_BUDGET_S
         self.film_done = False       # u166-8k: the heavy-film refresh was tried (once per program)
+        self.closed = False          # review u166-8k m3: an exit restore was called (no film switch after it)
 
     def apply(self, policy='auto'):
         """Switch when the choice says so; True = switched and verified. Never raises.
@@ -492,7 +493,7 @@ class DisplayHold:
         of a held 1920x1080 switch the target moves and the mode before the session stays the one to restore; else
         this is the first switch (note, belts, deadman as `apply`). True = switched and verified. Never raises."""
         with self._lock:
-            if self.film_done:
+            if self.film_done or self.closed:
                 return False
             self.film_done = True
         try:
@@ -507,29 +508,45 @@ class DisplayHold:
                      % (film_hz(fps), round((dropped or 0) * 100), self.name,
                         '%dx%d' % cur[:2] if cur else 'this size'))
             return False
+        # review u166-8k m3: the check of the exit restore, the note and the arming are one step under the lock, so
+        # a restore either comes first (no switch) or finds the hold armed with this target
+        err = None
         with self._lock:
-            held = self.active
-            if held and cur[:3] != self.target[:3]:
-                return False     # somebody else changed the mode during the session: it is not ours to lower
+            closed, held = self.closed, self.active
+            other = held and cur[:3] != self.target[:3]
             old_target = self.target if held else None
             before = self.before if held else cur
-        self.say(FILM_LINE % (film_hz(fps), round((dropped or 0) * 100), self.name, text(cur), text(pick)))
-        try:
-            _write_state(self.path, dict(monitor=self.name, before=list(before), set=list(pick), time=self.clock(),
-                                         pid=os.getpid(), started=process_started(os.getpid())))
-        except OSError as e:
-            self.say('web360: no refresh change: the note that brings your mode back could not be written (%s).' % e)
+            if not (closed or other):
+                try:
+                    _write_state(self.path, dict(monitor=self.name, before=list(before), set=list(pick),
+                                                 time=self.clock(), pid=os.getpid(),
+                                                 started=process_started(os.getpid())))
+                except OSError as e:
+                    err = e
+                else:
+                    self.before, self.target = before, pick
+                    if not held:
+                        self.active = True
+        if closed:
+            self.say('web360: the session is ending; the refresh stays.')
             return False
-        with self._lock:
-            self.before, self.target = before, pick
-            if not held:
-                self.active = True
+        if other:
+            return False     # somebody else changed the mode during the session: it is not ours to lower
+        if err is not None:
+            self.say('web360: no refresh change: the note that brings your mode back could not be written (%s).'
+                     % err)
+            return False
+        self.say(FILM_LINE % (film_hz(fps), round((dropped or 0) * 100), self.name, text(cur), text(pick)))
         if not held:
             self._belts()        # armed BEFORE the switch, as in `apply`
+        if self._closed_now():
+            return self._film_lost_race(before, pick)
         try:
             code = self.backend.set(self.name, pick)
         except Exception as e:  # noqa: BLE001
             code = str(e)
+        if self._closed_now():
+            return self._film_lost_race(before, pick)    # the exit restore ran during the switch: the owner wins
         if code != DISP_CHANGE_SUCCESSFUL:
             if held:
                 with self._lock:
@@ -562,6 +579,35 @@ class DisplayHold:
             return False
         self._hand_to_deadman()
         return True
+
+    def _closed_now(self):
+        with self._lock:
+            return self.closed
+
+    def _film_lost_race(self, before, pick):
+        """Review u166-8k m3: the exit restore ran while the refresh was being changed. The owner's mode wins: it is
+        put back here (the restore may have read the screen before the switch landed). False (no switch)."""
+        try:
+            now = self.backend.current(self.name)
+            if now is None or now[:3] != before[:3]:
+                now = _put_back(self.backend, self.name, before)
+        except Exception as e:  # noqa: BLE001 - exit path: say it, the note brings the mode back at the next start
+            now, err = None, e
+        else:
+            err = None if now is not None and now[:3] == before[:3] else 'it shows %s' % (text(now) if now else
+                                                                                           'nothing')
+        if err is None:
+            _drop_state(self.path)
+            self.say('web360: the session ended while the refresh was changing; the monitor %s is back at %s.'
+                     % (self.name, text(before)))
+            return False
+        try:
+            _write_state(self.path, dict(monitor=self.name, before=list(before), set=list(now or pick),
+                                         time=self.clock(), pid=os.getpid(), started=process_started(os.getpid())))
+        except OSError:
+            pass
+        self.say('web360: the monitor mode could not be put back (%s); the next start tries again.' % err)
+        return False
 
     def _film_back(self, before, old_target, now):
         """Review u166-8k m1: on top of the size switch a refresh the screen did not take goes back alone; the size
@@ -648,6 +694,8 @@ class DisplayHold:
     def restore(self, quiet=False, force=False):
         """Put the owner's mode back, once. A mode somebody else set meanwhile is left alone."""
         with self._lock:
+            if not force:            # force = the hold's own rollback of a mode the screen did not take, not an exit
+                self.closed = True
             if not self.active:
                 return False
             self.active = False
