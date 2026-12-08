@@ -521,7 +521,7 @@
  "shell.recv_k1": "Goggles 3: публичные инструменты берут liveview DJI по USB. Это H.264, 1080p, около 30 кадров/с.",
  "shell.recv_k2": "Поток с самого дрона (до 1080p100 и до 60 Мбит/с с O4 Air Unit Pro) изучается.",
  "shell.recv_k3": "Android идёт после ПК. iPhone только через Wi-Fi-ретранслятор с ПК или телефона на Android.",
- "shell.recv_k4": "Goggles 2 и Integra: публичного USB-протокола не известно. Первый шаг: USB-захват обмена DJI Fly с очками.",
+ "shell.recv_k4": "Goggles 2 и Integra: публичный USB-протокол для видео не известен. Первый шаг: USB-захват обмена DJI Fly с очками.",
  "shell.recv_clean_h": "Чистая картинка",
  "shell.recv_clean": "Публичные проекты сообщают: если в очках включить Camera View Recording, OSD остаётся в очках, а исходящая картинка чистая. Мы этого не проверяли.",
  "shell.recv_plan_h": "План для этой программы",

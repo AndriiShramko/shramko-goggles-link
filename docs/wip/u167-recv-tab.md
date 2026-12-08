@@ -21,5 +21,11 @@ Brief: `C:/dev/ggl-wt/review-36/brief-u167-recv-tab.md`. Base origin/main 4c22d0
 - The PLAN.md / AGENT_PROMPT.md blob links give 404 until PR #227 (branch docs-recv) is merged.
 - Existing test_gui_u161_s2 bar contract updated: main now holds topbar, tabbar, two tabpanels (sections inside the PC one).
 
+## Review (PR #228, 08.12)
+- Fixed in review: k4 said "no public USB protocol" (PLAN: no public USB *liveview* protocol) -> "USB video protocol" in en/ru/uk/pl;
+  off Home `#tp-pc` drops role=tabpanel/aria-labelledby (its tab is hidden there), test + negative control (NEG OK).
+- Still open: issue URL (`recv_publish.txt` empty) -> the door is the `research` list; PLAN/AGENT_PROMPT links 404 until #227 merges.
+
 ## Cost notes
+- Review 228: most turns went to reading the 79 KB shell.html diff (the embedded i18n JSON line); cheaper: `git diff -- shell.html | cut -c1-400`.
 - Most turns: finding the template parts of the Analog drawer and the one existing contract test that broke (every button needs an icon; main's children). Cheaper: grep the UI-rule tests for shell structure before editing shell.html.

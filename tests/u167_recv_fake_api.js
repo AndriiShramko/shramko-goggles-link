@@ -81,8 +81,10 @@
     $('tab-recv').click(); await wait(50);
     ggl.go('faq'); await wait(50);
     out.faqSel = sel(); out.faqBar = shown($('tabbar')); out.faqShown = [shown($('tp-pc')), shown($('tp-recv'))];
+    out.faqPcRole = [$('tp-pc').getAttribute('role'), $('tp-pc').getAttribute('aria-labelledby')];
     ggl.go('home'); await wait(50);
     out.homeBar = shown($('tabbar'));
+    out.homePcRole = [$('tp-pc').getAttribute('role'), $('tp-pc').getAttribute('aria-labelledby')];
     // 6. layout in this window
     const r1 = $('tab-pc').getBoundingClientRect(), r2 = $('tab-recv').getBoundingClientRect();
     out.win = {w: window.innerWidth, h: window.innerHeight, scrollW: document.documentElement.scrollWidth};

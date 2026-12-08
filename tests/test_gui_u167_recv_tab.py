@@ -158,6 +158,8 @@ def _check_behaviour(out):
     # leaving Home goes back to the PC tab; the bar shows on Home only
     assert out['faqSel'] == [True, False] and out['faqBar'] is False and out['faqShown'] == [True, False], out
     assert out['homeBar'] is True, out
+    # off Home the PC panel is plain content, not the tab panel of a hidden tab; on Home it is the tab panel again
+    assert out['faqPcRole'] == [None, None] and out['homePcRole'] == ['tabpanel', 'tab-pc'], out
 
 
 def test_in_the_window_the_tabs_switch_by_click_and_keys_and_call_no_device_api(tmp_path):
