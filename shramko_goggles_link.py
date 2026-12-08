@@ -201,6 +201,8 @@ WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook',
 FLAGS.add(WEB360_FLAGS[0])
 N3_REPORT_FLAG = '--experimental-n3-report'     # lane n3-a: read-only N3 readiness report over an open adb
 FLAGS.add(N3_REPORT_FLAG)
+N3_CHECK_FLAG = '--experimental-n3-check'       # lane n3-b: same read-only checks, but says first if the N3 is ready
+FLAGS.add(N3_CHECK_FLAG)
 STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
 VALUE_FLAGS |= set(WEB360_FLAGS[1:])
 STREAM_PREFIXES += WEB360_FLAGS
@@ -541,6 +543,9 @@ def usage():
             '  --experimental-n3-report  DJI Goggles N3 (not supported): a read-only report over an adb\n'
             '                            connection that is already open; writes nothing to the goggles;\n'
             '                            needs version 1.5.0 or later\n'
+            '  --experimental-n3-check   DJI Goggles N3 (not supported): says first whether the goggles are in the\n'
+            '                            state the read needs and how to get them there, then runs the same\n'
+            '                            read-only checks; writes nothing to the goggles\n'
             '  --uninstall               remove the receiver files from the goggles\n'
             '  --restore-usb             undo the USB driver change on this PC\n'
             '  --once                    do not wait for the goggles again after the picture ends\n'
@@ -1667,6 +1672,8 @@ def main(argv=None, hooks=None):
         if hooks is None:
             raise SystemExit(n3_report_mode())
         raise SystemExit(n3_report_mode(ask=hooks.ask, offer=False))   # the window: its consent, no console offer
+    if N3_CHECK_FLAG in argv:            # lane n3-b: same read-only checks, after a readiness answer; no USB write
+        raise SystemExit(n3_check_mode())
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
@@ -2302,6 +2309,29 @@ def n3_report_mode(ask=None, offer=True):
     rc, path = n3_report.run(n3_report.usb_devices(), make_adb, input if ask is None else ask, say, __version__)
     if offer and path and LOG['path'] and _stdin_is_console():
         report_offer('user', N3_OFFER, 'n3 report')
+    return rc
+
+
+N3_CHECK_OFFER = ('The N3 check is saved on this PC. Press R to see what a report to us would contain (nothing is '
+                  'sent unless you press S), or Enter to close.')
+
+
+def n3_check_mode():
+    """--experimental-n3-check (lane n3-b): first answer whether the goggles are in the state the read needs, using
+    only what this PC can see (the USB list, the preparation adapter, an attempt to reach the diagnostic port), then
+    the same read-only whitelist of orchestrator/n3_report.py over a session that is already open. Writes nothing."""
+    import n3_check
+
+    def make_adb():
+        import deploy_goggles3 as deploy
+        return deploy.Adb(deploy.find_adb())
+
+    usb = n3_check.nr.usb_devices()
+    # The port attempt costs a few seconds per address, so it is only worth making for a goggles we would read.
+    rndis, host = (None, None) if n3_check.nr.refuse_before_adb(usb) else n3_check.probe()
+    rc, path = n3_check.run(usb, make_adb, input, say, __version__, rndis=rndis, host=host)
+    if path and LOG['path'] and _stdin_is_console():
+        report_offer('user', N3_CHECK_OFFER, 'n3 check')
     return rc
 
 
