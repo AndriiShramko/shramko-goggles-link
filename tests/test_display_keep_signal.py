@@ -8,6 +8,8 @@ signal: the one that is not a TV timing wins, read back after each try.
 
 Every Windows call goes to a fake user32: no test changes the real display mode.
 """
+import os
+
 import pytest
 
 from test_web360_display import D1, FakeUser32
@@ -461,6 +463,88 @@ def test_m1_an_exit_restore_during_the_switch_ends_it_and_the_owners_mode_wins(t
     assert not any('changed by something else' in s or 'TV timing' in s for s in said), said
     assert hold.restore() is False and u.mon[D1]['cur'] == start
     assert d.restore_stale(d.Win32Display(u), path=str(tmp_path / 'note.json'), say=said.append) is False
+
+
+class ExitThenKilled(ExitDuringTheSwitch):
+    """Review #224 r2: the exit restore runs while a mode change is in flight and reads the owner's mode; the change
+    lands after it, and the process ends right there (deadman ends it once the restore step returns)."""
+    killed = False
+
+    def _exit(self, step, landed):
+        if landed and self.killed:
+            raise Killed()
+        if self.at == (step, landed):
+            self.at = None
+            self.hold.restore()
+            self.killed = True
+
+
+def _next_start(u, tmp_path):
+    said = []
+    back = d.restore_stale(d.Win32Display(u), path=str(tmp_path / 'note.json'), say=said.append, pid=1,
+                           alive=lambda pid: False)
+    return back, said
+
+
+@pytest.mark.parametrize('start, step, left', [
+    ((3840, 2160, 29), 'signal', (3840, 2160, 60)),   # the reviewer's case: the first step of a two-step try
+    ((3840, 2160, 60), 'desktop', (1920, 1080, 60)),  # the kept signal: the desktop step
+], ids=['4k29-signal', '4k60-desktop'])
+def test_r2_a_change_that_lands_after_the_exit_restore_keeps_the_note(tmp_path, start, step, left):
+    u = ExitThenKilled(**{D1: (start, UHD)})
+    hold, _ = hold_for(u, tmp_path)
+    u.hold, u.at = hold, (step, False)
+    with pytest.raises(Killed):
+        hold.apply('match')
+    assert u.mon[D1]['cur'] == left                         # the change landed after the restore read the screen
+    assert (tmp_path / 'note.json').exists()                # so the note stayed
+    back, said = _next_start(u, tmp_path)
+    assert back is True and u.mon[D1]['cur'] == u.mon[D1]['sig'] == start
+    assert 'left at %s' % d.text(d.Mode(*left, 32)) in said[0] and not (tmp_path / 'note.json').exists()
+
+
+def test_r2_the_same_for_the_heavy_film_refresh(tmp_path):
+    u = ExitThenKilled(**{D1: ((1920, 1080, 60), UHD)})
+    hold, _ = hold_for(u, tmp_path)
+    u.hold, u.at = hold, ('signal', False)
+    with pytest.raises(Killed):
+        hold.lower_for_film(30, 0.3)
+    assert u.mon[D1]['cur'] == (1920, 1080, 50) and (tmp_path / 'note.json').exists()
+    back, _ = _next_start(u, tmp_path)
+    assert back is True and u.mon[D1]['cur'] == (1920, 1080, 60)
+
+
+class ExitAndLook(ExitDuringTheSwitch):
+    """The exit restore at one step; whether the note is still there right after it returned."""
+    note_after_restore = None
+
+    def _exit(self, step, landed):
+        if self.at == (step, landed):
+            self.at = None
+            self.hold.restore()
+            self.note_after_restore = os.path.exists(self.hold.path)
+
+
+@pytest.mark.parametrize('start, step, landed, kept', [
+    ((3840, 2160, 29), 'signal', False, True),      # in flight: kept until the switch has put the mode back
+    ((3840, 2160, 60), 'desktop', False, True),
+    ((3840, 2160, 29), 'signal', True, True),       # landed, but Windows has not returned: still in flight
+], ids=['4k29-in-flight', '4k60-in-flight', '4k29-landed-not-returned'])
+def test_r2_the_process_lives_on_and_the_note_goes_once_the_owners_mode_is_back(tmp_path, start, step, landed, kept):
+    u = ExitAndLook(**{D1: (start, UHD)})
+    hold, said = hold_for(u, tmp_path)
+    u.hold, u.at = hold, (step, landed)
+    assert hold.apply('match') is False
+    assert u.note_after_restore is kept
+    assert not (tmp_path / 'note.json').exists() and u.mon[D1]['cur'] == u.mon[D1]['sig'] == start
+    assert 'the session ended while the monitor was switching' in said[-1]
+
+
+def test_r2_a_restore_with_nothing_in_flight_still_drops_the_note(tmp_path):
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 29), UHD)})
+    hold, _ = hold_for(u, tmp_path)
+    assert hold.apply('match') is True and (tmp_path / 'note.json').exists()
+    assert hold.restore() is True and not (tmp_path / 'note.json').exists()
 
 
 def test_m1_no_switch_after_the_exit_restore(tmp_path):

@@ -648,6 +648,7 @@ class DisplayHold:
         self.console_budget_s = CONSOLE_RESTORE_BUDGET_S
         self.film_done = False       # u166-8k: the heavy-film refresh was tried (once per program)
         self.closed = False          # review u166-8k m3: an exit restore was called (no film switch after it)
+        self._busy = False           # review #224 r2: a mode change is in flight (asked of Windows, not returned)
 
     def apply(self, policy='auto'):
         """Switch when the choice says so; True = switched and verified. Never raises.
@@ -779,14 +780,16 @@ class DisplayHold:
         modes = list(self._ours) + ([self.target] if self.target is not None else [])
         return tuple(cur[:3]) in {tuple(m[:3]) for m in modes}
 
-    def _aim(self, mode, via=None):
+    def _aim(self, mode, via=None, step=True):
         """self.target and the note follow the mode the monitor is about to show (`via`: the first step of a two-step
         try); the note names every mode of the switch (`ours`, review #224 m7), so a restore and the next start's
         check (`restore_stale`) find it whichever step it stopped at. False when the exit restore has run (review
-        #224 m1): then nothing changes, and the note it dropped is not written again."""
+        #224 m1): then nothing changes, and the note it dropped is not written again. step: a mode change follows
+        (in flight until `_landed`)."""
         with self._lock:
             if self.closed:
                 return False
+            self._busy = step
             self.target = mode
             self._ours.extend(m for m in (mode, via) if m is not None and m not in self._ours)
             note = getattr(self, '_note', None)
@@ -822,12 +825,14 @@ class DisplayHold:
             if not self._aim(final, sig_mode if two else None):
                 return _CLOSED, None, None
             code = self._desktop(final) if sig_mode is None else self._set(sig_mode)
+            if self._landed():
+                return _CLOSED, None, None
             if code == DISP_CHANGE_SUCCESSFUL and two:
-                if self._closed_now():
+                if not self._arm_step():
                     return _CLOSED, None, None
                 code = self._desktop(final)
-            if self._closed_now():
-                return _CLOSED, None, None
+                if self._landed():
+                    return _CLOSED, None, None
             if code != DISP_CHANGE_SUCCESSFUL:
                 continue
             done, sig = final, _signal(read, self.name)
@@ -835,7 +840,7 @@ class DisplayHold:
                 break
         if done is None:
             return code, self.target, None
-        if not self._aim(done):
+        if not self._aim(done, step=False):
             return _CLOSED, None, None
         return DISP_CHANGE_SUCCESSFUL, done, sig
 
@@ -894,13 +899,13 @@ class DisplayHold:
         self.say(FILM_LINE % (film_hz(fps), round((dropped or 0) * 100), self.name, text(cur), text(pick)))
         if not held:
             self._belts()        # armed BEFORE the switch, as in `apply`
-        if self._closed_now():
+        if not self._arm_step():
             return self._film_lost_race(before, pick)
         try:
             code = self.backend.set(self.name, pick)
         except Exception as e:  # noqa: BLE001
             code = str(e)
-        if self._closed_now():
+        if self._landed():
             return self._film_lost_race(before, pick)    # the exit restore ran during the switch: the owner wins
         if code != DISP_CHANGE_SUCCESSFUL:
             if held:
@@ -935,8 +940,20 @@ class DisplayHold:
         self._hand_to_deadman()
         return True
 
-    def _closed_now(self):
+    def _arm_step(self):
+        """A mode change is about to be asked of Windows: in flight from here (review #224 r2). False when the exit
+        restore has run: then no change is asked."""
         with self._lock:
+            if self.closed:
+                return False
+            self._busy = True
+            return True
+
+    def _landed(self):
+        """Windows returned from the mode change: no longer in flight. True when the exit restore has run meanwhile
+        (review #224 m1): the caller ends the switch and the owner's mode wins (`_owner_wins`)."""
+        with self._lock:
+            self._busy = False
             return self.closed
 
     def _film_lost_race(self, before, pick):
@@ -1053,7 +1070,11 @@ class DisplayHold:
         self.console_thread.join(self.console_budget_s)
 
     def restore(self, quiet=False, force=False):
-        """Put the owner's mode back, once. A mode somebody else set meanwhile is left alone."""
+        """Put the owner's mode back, once. A mode somebody else set meanwhile is left alone.
+        Review #224 r2: when a mode change is in flight, the change may land after this reads the screen, and with
+        deadman the process ends right after this returns. So the note stays: the switch's own path drops it after
+        its put-back (`_owner_wins`), and if the process does not live that long, the next start brings the mode
+        back from it (`restore_stale`)."""
         with self._lock:
             if not force:            # force = the hold's own rollback of a mode the screen did not take, not an exit
                 self.closed = True
@@ -1061,6 +1082,7 @@ class DisplayHold:
                 return False
             self.active = False
             self.restores += 1
+            in_flight = self._busy
         try:
             cur = self.backend.current(self.name)
             if not force and cur is not None and self.before is not None and cur[:3] == self.before[:3]:
@@ -1078,7 +1100,7 @@ class DisplayHold:
             self.say('web360: the monitor mode could not be put back (%s); the next start tries again.' % e)
             return False
         finally:
-            if self.restores == 1:
+            if self.restores == 1 and not in_flight:
                 _drop_state_if_done(self)
             self._done.set()
             self._release_deadman()     # a later deadman exit of this process has nothing to put back
