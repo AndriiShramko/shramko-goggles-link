@@ -393,6 +393,8 @@ class FakeDeadman:
 
 @pytest.mark.parametrize('way', ['atexit', 'console-close'])
 def test_m5_ctrl_c_and_console_close_restore_after_a_film_switch(monkeypatch, state, way):
+    if way == 'console-close' and sys.platform != 'win32':
+        pytest.skip('the console-close handler is Windows only (ctypes.WINFUNCTYPE)')
     import atexit
     registered = []
     monkeypatch.setattr(atexit, 'register', registered.append)
@@ -405,7 +407,8 @@ def test_m5_ctrl_c_and_console_close_restore_after_a_film_switch(monkeypatch, st
     assert registered == [] and k.handlers == []
     assert ep_pc.web360_heavy_film(a, 60, 0.36, lambda line: None) is True and u.mon['cur'] == (1920, 1080, 60)
     hold = a.web360_display_hold
-    assert registered == [hold.restore] and len(k.handlers) == 1
+    assert registered == [hold.restore]
+    assert len(k.handlers) == (1 if sys.platform == 'win32' else 0)     # the console handler exists on Windows only
     if way == 'atexit':
         registered[0]()
     else:
