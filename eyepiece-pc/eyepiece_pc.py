@@ -2395,6 +2395,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     if getattr(args, 'web360', None) and capture == 'ddagrab' and getattr(display, 'name', ''):
         from web360.display import ModeWatch
         mode_watch = ModeWatch(lambda: display_mode(display))
+    args.capture_follows_refresh = capture_follows_refresh(args, capture, display)     # review u166-8k m4
     frame_log = args.on_stats if getattr(args, 'log_frames', False) else None
     try:
         if frame_log is not None:
@@ -3022,6 +3023,16 @@ def heavy_film_on(args):
                 and getattr(args, 'match_display', False) is not True and not getattr(args, 'display_kept', False))
 
 
+def capture_follows_refresh(args, capture, display):
+    """Review u166-8k m4: True when this session's capture follows a new refresh of the monitor: ModeWatch restarts
+    it (`--web360`, ddagrab, a named monitor) and `capture_rate` then reads the new rate (CAPTURE_AT_REFRESH, not the
+    test picture). A fallback grabber (gdigrab after a failed ddagrab probe) keeps its rate: a 60 Hz screen under a
+    100 fps capture repeats about 40 % of the pictures, worse in the goggles than the heavy film itself, so the
+    heavy-film switch is not offered there (capping that grabber would need a capture restart it does not have)."""
+    return bool(getattr(args, 'web360', None) and capture == 'ddagrab' and getattr(display, 'name', '')
+                and CAPTURE_AT_REFRESH and getattr(args, 'source', 'desktop') != 'test')
+
+
 def web360_heavy_film(args, fps, dropped, log=print):
     """u166-8k: the 360 session saw a heavy film (web360.videoq.heavy, twice in a row): the streamed monitor's refresh
     goes down to the lowest mode that still shows every film frame (web360.display.choose_film), once per program,
@@ -3029,6 +3040,10 @@ def web360_heavy_film(args, fps, dropped, log=print):
     The capture follows by itself: the mode change restarts it (ModeWatch) and `capture_rate` reads the new refresh.
     True = switched. Never raises."""
     if not heavy_film_on(args):
+        return False
+    if not getattr(args, 'capture_follows_refresh', False):
+        log('web360: the film loses frames, but this capture does not follow a lower refresh (it is not Desktop '
+            'Duplication); the monitor mode stays.')
         return False
     try:
         hold = getattr(args, 'web360_display_hold', None)

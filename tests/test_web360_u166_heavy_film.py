@@ -79,7 +79,8 @@ def state(tmp_path, monkeypatch):
 
 def _args(**k):
     a = SimpleNamespace(web360='deovr', web360_display='auto', display=ep_pc.DdaOutput(0, name=D1),
-                        display_kernel32=FakeKernel32(), match_display=False, display_kept=False)
+                        display_kernel32=FakeKernel32(), match_display=False, display_kept=False,
+                        capture_follows_refresh=True)
     for key, v in k.items():
         setattr(a, key, v)
     return a
@@ -341,6 +342,31 @@ def test_m2_a_note_without_prev_set_and_a_damaged_prev_set(monkeypatch, state):
         assert d.restore_stale(d.Win32Display(u), state, say=lines.append) is False
         assert u.mon['cur'] == (1920, 1080, 120) and not os.path.exists(state)
         assert (want == 'damaged') == any('damaged' in x for x in lines)
+
+
+def test_m4_no_switch_when_the_capture_does_not_follow_the_refresh(monkeypatch, state):
+    u = FakeUser32((1920, 1080, 165), LAPTOP_1080)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    lines = []
+    a = _args(capture_follows_refresh=False)
+    assert ep_pc.web360_heavy_film(a, 60, 0.36, lines.append) is False
+    assert u.calls == [] and 'does not follow a lower refresh' in lines[-1] and not os.path.exists(state)
+
+
+def test_m4_which_capture_follows_the_refresh(monkeypatch):
+    import inspect
+    monkeypatch.setattr(ep_pc, 'CAPTURE_AT_REFRESH', True)
+    mon = ep_pc.DdaOutput(0, name=D1)
+    a = SimpleNamespace(web360='deovr', source='desktop')
+    assert ep_pc.capture_follows_refresh(a, 'ddagrab', mon)
+    assert not ep_pc.capture_follows_refresh(a, 'gdigrab', mon)                     # the probe fallback
+    assert not ep_pc.capture_follows_refresh(SimpleNamespace(web360='deovr', source='test'), 'ddagrab', mon)
+    assert not ep_pc.capture_follows_refresh(SimpleNamespace(web360=None), 'ddagrab', mon)
+    monkeypatch.setattr(ep_pc, 'CAPTURE_AT_REFRESH', False)
+    assert not ep_pc.capture_follows_refresh(a, 'ddagrab', mon)
+    # the session sets it for the capture it runs (no session harness here: the line is checked in the source)
+    assert 'args.capture_follows_refresh = capture_follows_refresh(args, capture, display)' in inspect.getsource(
+        ep_pc.session)
 
 
 # ---- review m5: the exit paths of a film switch on the not-held path (no 1.6.4 size switch before it) --------------
