@@ -225,6 +225,10 @@ CHAIN_LINE = re.compile(r"Streaming with .+ \((\w+)(, on the screen's GPU, no co
 # (video360.slow_draw / video360.slow_draw_nogpu). Not a dialog, not a status: the picture state stays as it is.
 SLOW_REFRESH = re.compile(r"web360: this screen runs at (\d+) Hz, so the 360 page")     # Q2b: the refresh is the limit
 SLOW_DRAW = re.compile(r"web360: the 360 page draws only (\d+) pictures per second on (.+?), so the picture")
+# u166-8k: web360.display.FILM_LINE (the refresh went down for a heavy film) -> ONE 'notice' event {kind, id
+# 'heavy_film', n = the new refresh, fps, dropped, gpu None, text}; the 360 screen shows video360.heavy_film
+HEAVY_FILM = re.compile(r"web360: the (\d+) fps film loses (\d+) % of its frames on this PC, so the monitor .+? goes "
+                        r"from .+? to \d+x\d+ at (\d+) Hz")
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
 SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'vbv_cut', 'encoder', 'encoder_preset', 'capture',
                  'chain')
@@ -297,6 +301,7 @@ class Events:
         self._change = None
         self._buffer_for = None      # u164-hz F2: (plan, encoder) of the first picture: a bitrate step re-sizes the buffer
         self._slow_said = False      # u164-q Q2: the slow-draw notice went out (once per session)
+        self._film_said = False      # u166-8k: the heavy-film refresh notice went out (once per session)
 
     def _emit(self, name, payload):
         try:
@@ -364,7 +369,7 @@ class Events:
                 self.settings_line(s)                  # B (review 29): its failure never skips the line's own step
             except Exception:  # noqa: BLE001
                 pass
-            if self.slow_draw_line(s):
+            if self.slow_draw_line(s) or self.heavy_film_line(s):
                 return
             if self._steps is BRIDGE_STEPS and self._bridge_line(s):
                 return
@@ -398,6 +403,24 @@ class Events:
             gpu = m.group(2).strip()
             self._emit('notice', {'kind': self.kind, 'id': 'slow_draw', 'n': int(m.group(1)),
                                   'gpu': None if gpu == SLOW_GPU_UNKNOWN else gpu,
+                                  'text': s[m.start():].split(': ', 1)[1]})
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def heavy_film_line(self, s):
+        """u166-8k: True for the session's heavy-film refresh line; the first one while the session runs becomes the
+        'notice' event. Never raises."""
+        try:
+            m = HEAVY_FILM.search(s)
+            if not m:
+                return False
+            with self._slock:
+                if self._closed or self._film_said:
+                    return True
+                self._film_said = True
+            self._emit('notice', {'kind': self.kind, 'id': 'heavy_film', 'n': int(m.group(3)),
+                                  'fps': int(m.group(1)), 'dropped': int(m.group(2)), 'gpu': None,
                                   'text': s[m.start():].split(': ', 1)[1]})
             return True
         except Exception:  # noqa: BLE001

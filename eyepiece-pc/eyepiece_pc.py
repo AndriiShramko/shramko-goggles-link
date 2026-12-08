@@ -489,18 +489,47 @@ def capture_rate(args, capture, display, fps, log=print):
         return fps
     mode = display_mode(display)
     hz = refresh_hz(mode[2] if mode else 0)
-    if hz not in (PROVEN_RATES if getattr(args, 'web360', None) else DESKTOP_PROVEN_RATES) or hz >= fps:
+    rates = PROVEN_RATES if getattr(args, 'web360', None) else DESKTOP_PROVEN_RATES
+    cap = stream_fps_cap(log)
+    if cap and cap < fps and not (hz in rates and hz <= cap):
+        hz, why = cap, 'capture at %d fps instead of %d (%s, a measurement setting)' % (cap, fps, FPS_CAP_ENV)
+    elif hz not in rates or hz >= fps:
         return fps
+    else:
+        # live run 2: the latency probe still counted repeated and skipped captures at the desktop's rate (R2:
+        # 1259 / 787 in 60 s; ddagrab repeats the last picture when the desktop presents late): fewer, not none
+        why = 'capture at the desktop\'s %d Hz instead of %d fps (fewer repeated pictures)' % (hz, fps)
     plan = getattr(args, 'plan', None)
     if plan is not None and dataclasses.is_dataclass(plan) and int(getattr(plan, 'fps', 0) or 0) > hz:
         if hasattr(plan, '_policy'):
             plan._policy()      # review 34 M1: the ladder's top is the REQUESTED rate (shared by the lowered copy)
         args.plan = dataclasses.replace(plan, fps=hz)
     args.refresh_lowered = (fps, hz)
-    # live run 2: the latency probe still counted repeated and skipped captures at the desktop's rate (R2: 1259 /
-    # 787 in 60 s; ddagrab repeats the last picture when the desktop presents late): fewer, not none
-    log('capture at the desktop\'s %d Hz instead of %d fps (fewer repeated pictures)' % (hz, fps))
+    log(why)
     return hz
+
+
+# u166-8k (laptop L36-7: is it our 100 fps stream or the 165 Hz screen and browser that heat the GPU?): a hidden
+# measurement knob, not a user option. SHRAMKO_STREAM_FPS_CAP=N (10..100) caps the ddagrab capture, encode and
+# announce rate at N; a proven desktop refresh at or below N still wins. Unset, empty or out of range: no cap.
+FPS_CAP_ENV = 'SHRAMKO_STREAM_FPS_CAP'
+_FPS_CAP_SAID = []
+
+
+def stream_fps_cap(log=print):
+    raw = os.environ.get(FPS_CAP_ENV, '').strip()
+    if not raw:
+        return None
+    try:
+        cap = int(raw)
+    except ValueError:
+        cap = 0
+    if not 10 <= cap <= 100:
+        if not _FPS_CAP_SAID:
+            _FPS_CAP_SAID.append(True)
+            log('%s=%s is not a number from 10 to 100; no cap.' % (FPS_CAP_ENV, raw[:20]))
+        return None
+    return cap
 
 
 def sized_cut_applies(args, capture, display, fps):
@@ -2366,6 +2395,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     if getattr(args, 'web360', None) and capture == 'ddagrab' and getattr(display, 'name', ''):
         from web360.display import ModeWatch
         mode_watch = ModeWatch(lambda: display_mode(display))
+    args.capture_follows_refresh = capture_follows_refresh(args, capture, display)     # review u166-8k m4
     frame_log = args.on_stats if getattr(args, 'log_frames', False) else None
     try:
         if frame_log is not None:
@@ -2812,7 +2842,9 @@ class Web360Link:
                     direct=getattr(a, 'web360_hook', 'on') != 'off', pose_event=self.pose_event,
                     pose_meta=self.pose_meta, lat_meta=self.lat_meta, run_dir=getattr(a, 'latprobe_dir', None),
                     predict_ms=getattr(a, 'web360_predict_ms', None), stream_stats=lambda: self.stats,
-                    refresh_hz=lambda: display_refresh_hz(a))
+                    refresh_hz=lambda: display_refresh_hz(a),
+                    heavy_film=((lambda fps, dropped: web360_heavy_film(a, fps, dropped, self.log))
+                                if heavy_film_on(a) else None))
         except Exception as e:  # noqa: BLE001 - the screen stream must go on
             self.ended = True
             self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)
@@ -2944,6 +2976,15 @@ def _match_display_value(value):
     raise argparse.ArgumentTypeError("only 'auto' (or the flag alone)")
 
 
+class _NoMatchDisplay(argparse.Action):
+    """`--no-match-display`: match_display False as before, and (u166-8k) `display_kept`: the user chose to keep
+    the monitor mode, so a heavy film does not lower the refresh either."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.match_display = False
+        namespace.display_kept = True
+
+
 def _web360_predict_ms(value):
     """argparse type of --web360-predict-ms (stage L3): 'auto' or 0..80."""
     from web360.predict import parse_ms
@@ -2953,7 +2994,7 @@ def _web360_predict_ms(value):
 def web360_display_switch(args, log=print):
     """Stage L5: `--web360` + `--web360-display auto` on a named monitor: switch once per program. True = switched
     now (the caller reads the monitor list again)."""
-    if not getattr(args, 'web360', None) or getattr(args, 'web360_display', 'auto') != 'auto':
+    if not getattr(args, 'web360', None) or getattr(args, 'web360_display', 'auto') not in ('auto', 'size'):
         return False
     if getattr(args, 'web360_display_hold', None) is not None:
         return False        # a reconnect of the launcher: the mode is held already
@@ -2972,6 +3013,52 @@ def web360_display_switch(args, log=print):
         return False
     args.web360_display_hold = hold
     return hold.apply('auto')
+
+
+def heavy_film_on(args):
+    """u166-8k: the heavy-film refresh mode is on for this run: a --web360 session with `--web360-display auto` (the
+    default) and no display choice of the user (`--web360-display keep|size`, the bare `--match-display`,
+    `--no-match-display`: the user named the mode they want, it is not lowered behind their back)."""
+    return bool(getattr(args, 'web360', None) and getattr(args, 'web360_display', 'auto') == 'auto'
+                and getattr(args, 'match_display', False) is not True and not getattr(args, 'display_kept', False))
+
+
+def capture_follows_refresh(args, capture, display):
+    """Review u166-8k m4: True when this session's capture follows a new refresh of the monitor: ModeWatch restarts
+    it (`--web360`, ddagrab, a named monitor) and `capture_rate` then reads the new rate (CAPTURE_AT_REFRESH, not the
+    test picture). A fallback grabber (gdigrab after a failed ddagrab probe) keeps its rate: a 60 Hz screen under a
+    100 fps capture repeats about 40 % of the pictures, worse in the goggles than the heavy film itself, so the
+    heavy-film switch is not offered there (capping that grabber would need a capture restart it does not have)."""
+    return bool(getattr(args, 'web360', None) and capture == 'ddagrab' and getattr(display, 'name', '')
+                and CAPTURE_AT_REFRESH and getattr(args, 'source', 'desktop') != 'test')
+
+
+def web360_heavy_film(args, fps, dropped, log=print):
+    """u166-8k: the 360 session saw a heavy film (web360.videoq.heavy, twice in a row): the streamed monitor's refresh
+    goes down to the lowest mode that still shows every film frame (web360.display.choose_film), once per program,
+    through the run's DisplayHold (the restore at the end, atexit, console, deadman, note). The size never changes.
+    The capture follows by itself: the mode change restarts it (ModeWatch) and `capture_rate` reads the new refresh.
+    True = switched. Never raises."""
+    if not heavy_film_on(args):
+        return False
+    if not getattr(args, 'capture_follows_refresh', False):
+        log('web360: the film loses frames, but this capture does not follow a lower refresh (it is not Desktop '
+            'Duplication); the monitor mode stays.')
+        return False
+    try:
+        hold = getattr(args, 'web360_display_hold', None)
+        if hold is None:
+            name = getattr(getattr(args, 'display', None), 'name', '')
+            backend = _display_backend() if name else None
+            if backend is None:
+                return False
+            from web360.display import DisplayHold
+            hold = args.web360_display_hold = DisplayHold(name, backend, say=log, path=DISPLAY_STATE_PATH,
+                                                          kernel32=getattr(args, 'display_kernel32', None))
+        return hold.lower_for_film(fps, dropped)
+    except Exception as e:  # noqa: BLE001 - the film goes on in the current mode
+        log('web360: the monitor refresh stays (%s).' % e)
+        return False
 
 
 def match_display_switch(args, log=print):
@@ -3411,10 +3498,12 @@ def parse_args(argv=None):
                         % (WEB360_VIEW_MIN, WEB360_VIEW_MAX, WEB360_VIEW_DEFAULT))
     p.add_argument('--web360-hook', choices=('on', 'off'), default='on', dest='web360_hook',
                    help='DeoVR: off = use the site\'s own gyroscope setting instead of setting the view directly')
-    p.add_argument('--web360-display', choices=('auto', 'keep'), default='auto', dest='web360_display',
+    p.add_argument('--web360-display', choices=('auto', 'size', 'keep'), default='auto', dest='web360_display',
                    help='360 site: auto (default) = the streamed monitor runs 1920x1080 at 60 Hz or more during '
-                        'the session when it is slower than 60 Hz, larger than 1920x1080 or not 16:9, and your mode comes '
-                        'back at the end; keep = never change the monitor mode')
+                        'the session when it is slower than 60 Hz, larger than 1920x1080 or not 16:9, and a film of '
+                        '50 fps or more that loses many frames lowers the refresh (never the size) to the film\'s '
+                        'rate; your mode comes back at the end; size = the same without the film\'s refresh; '
+                        'keep = never change the monitor mode')
     p.add_argument('--web360-predict-ms', type=_web360_predict_ms, default=None, dest='web360_predict_ms',
                    metavar='auto|MS', help='360 site: send the head pose this far ahead of the delay, auto (default) '
                    '= the measured delay, 0 = the raw pose, at most 80; P in the browser switches it off and on')
@@ -3425,7 +3514,7 @@ def parse_args(argv=None):
                         'end; =auto switches only a monitor larger than 1920x1080 or not 16:9 and treats a '
                         'monitor already at 1920x1080 as the flag alone does (the launcher\'s default for '
                         'Goggles 3 since 1.6.4; off when the sender runs alone; with --web360 the 360 rules apply)')
-    p.add_argument('--no-match-display', action='store_false', dest='match_display',
+    p.add_argument('--no-match-display', action=_NoMatchDisplay, nargs=0, dest='display_kept', default=False,
                    help='keep the monitor mode while streaming')
     p.add_argument('--world', action='store_true',
                    help='fixed-in-space screen: the picture stays put as you turn your head (needs numpy and '

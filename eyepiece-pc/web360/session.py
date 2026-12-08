@@ -361,9 +361,13 @@ class Web360Session:
     def __init__(self, target, pose, monitor=None, view_deg=DEFAULT_VIEW_DEG, say=print, *, headless=False,
                  profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S,
                  pose_event=None, pose_meta=None, lat_meta=None, run_dir=None, predict_ms=None, stream_stats=None,
-                 refresh_hz=None):
+                 refresh_hz=None, heavy_film=None):
         self.url = start_url(target)
         self.pose_source = pose
+        # u166-8k: `heavy_film(fps, dropped)` -> True when the screen's refresh was lowered for a heavy film (the
+        # sender's DisplayHold); None = the mode is off. Asked at most once per session.
+        self.heavy_film = heavy_film
+        self._film_asked = False
         self.refresh_hz = refresh_hz        # u164-q Q2b: `refresh_hz()` -> the screen's refresh in Hz or None (unknown)
         self.stream_stats = stream_stats    # u164-q Q2: `stream_stats()` -> the sender's stats dict (send_fps, paused)
         # `lat_meta()` -> (latency.FrameJoin, its lock) of the stream, or None; a mapping source carries 'latency'
@@ -885,7 +889,8 @@ class Web360Session:
         self.draw_ms.clear()
         self.state = 'track'
         # u164-vq VQ1: every engage (a new video, back after an advertisement) measures again
-        self._vq = videoq.Measure(time.perf_counter()) if self.site in VIDEO_SITES else None
+        self._vq = (videoq.Measure(time.perf_counter(), confirm=self._film_wanted()) if self.site in VIDEO_SITES
+                    else None)
         self.deovr_time.track_on(self.site)
         self._ad_url = None
         if again:
@@ -954,6 +959,17 @@ class Web360Session:
             return
         if ln:
             self.say(ln)
+        if step == 'read' and self._film_wanted() and vq.heavy_run >= videoq.HEAVY_READINGS:
+            self._film_asked = True
+            rd = vq.readings[-1]
+            try:
+                self.heavy_film(rd['film'], rd['dropped'])
+            except Exception as e:  # noqa: BLE001 - the film goes on in the current mode
+                self.say('web360: the monitor refresh stays (%s).' % str(e)[:80])
+
+    def _film_wanted(self):
+        """u166-8k: the heavy-film mode is on and has not been asked in this session."""
+        return self.heavy_film is not None and not self._film_asked
 
     def _youtube_quality(self):
         try:
