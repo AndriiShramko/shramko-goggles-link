@@ -32,7 +32,10 @@ def test_the_bar_sits_above_every_screen_and_shows_in_every_state():
     kids = [c for c in main.children]
     bar = _by_id(root, 'topbar')
     assert kids[0] is bar                                   # first in <main>: above whatever screen is on
-    assert all(c.tag == 'section' for c in kids[1:]) and len(kids[1:]) == len(_manifest()['screens'])
+    # u167-recv-tab: the tab bar and the two tab panels come next; every screen section sits in the PC tab's panel
+    assert [c.attrs.get('id') for c in kids[1:]] == ['tabbar', 'tp-pc', 'tp-recv']
+    sections = [c for c in kids[2].children]
+    assert all(c.tag == 'section' for c in sections) and len(sections) == len(_manifest()['screens'])
     for ident in ('bar-run', 'bar-report', 'bar-build'):
         b = _by_id(root, ident)
         assert b.tag == 'button' and any(a is bar for a in b.chain())
