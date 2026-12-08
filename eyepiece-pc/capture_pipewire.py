@@ -21,6 +21,7 @@ from pathlib import Path
 PIPEWIRE = 'pipewire'
 HELPER = Path(__file__).resolve().parent.parent / 'linux' / 'portal_capture.py'
 SYSTEM_PYTHON = '/usr/bin/python3'      # not sys.executable: the venv's python has no PyGObject
+NO_PYTHON_TEXT = 'no system python3 at %s: install python3 to use --capture pipewire'    # as linux/setup.sh
 TOKEN_NAME = 'pipewire-restore-token'
 HEADER = b'SGL-PIPEWIRE '
 HEADER_MAX = 64
@@ -46,7 +47,9 @@ class PortalError(RuntimeError):
 
 
 def system_python():
-    return SYSTEM_PYTHON if os.path.exists(SYSTEM_PYTHON) else 'python3'
+    """Always /usr/bin/python3, never a PATH lookup: with a venv active that would find the venv's python, which
+    has no PyGObject, and the check would then name python3-gi as missing when it is installed."""
+    return SYSTEM_PYTHON
 
 
 def token_path():
@@ -72,8 +75,11 @@ def is_wayland(env=None):
 
 def missing_text(run=subprocess.run, python=None):
     """What the helper's --check says is missing ('' when nothing is, or when the check itself cannot run)."""
+    python = python or system_python()
+    if not os.path.exists(python):
+        return NO_PYTHON_TEXT % python
     try:
-        r = run([python or system_python(), '-I', str(HELPER), '--check'], capture_output=True, text=True,
+        r = run([python, '-I', str(HELPER), '--check'], capture_output=True, text=True,
                 timeout=CHECK_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError):
         return ''
@@ -153,8 +159,11 @@ class PortalCapture:
             sel.close()
 
     def start(self):
-        self.proc = self.popen(self.cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               bufsize=0)
+        try:
+            self.proc = self.popen(self.cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, bufsize=0)
+        except FileNotFoundError:
+            raise PortalError(NO_PYTHON_TEXT % self.cmd[0]) from None
         self._drain = threading.Thread(target=self._read_stderr, name='portal-capture-stderr', daemon=True)
         self._drain.start()
         line, why = self._read_header()

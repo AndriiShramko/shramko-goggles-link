@@ -3585,6 +3585,10 @@ def parse_args(argv=None):
                            ('--region', args.region), ('--capture pipewire', args.capture == PIPEWIRE)):
             if used:
                 p.error('--world cannot be used with %s' % flag)
+        if wayland_would_be_black(args):
+            # before the numpy/opencv check: --world refuses --capture pipewire, so do not point there either
+            p.error('--world is not available on Wayland yet: x11grab would send a black picture to the goggles. '
+                    'Give --capture x11grab to use it anyway')
         if args.match_display is not True:      # =auto: --world grabs the monitor at its own size
             args.match_display = False
         try:

@@ -120,6 +120,20 @@ def test_wayland_with_the_default_grabber_stops_in_one_line(wayland, capsys):
     assert '--capture x11grab' in last
 
 
+def test_wayland_world_has_its_own_line(wayland, capsys):
+    with pytest.raises(SystemExit) as stop:
+        ep_pc.parse_args(['--world'])
+    assert stop.value.code == 2
+    last = capsys.readouterr().err.strip().splitlines()[-1]
+    assert '--world is not available on Wayland yet' in last and '--capture x11grab' in last
+    assert '--capture pipewire' not in last                 # --world refuses it: do not point there
+
+
+def test_wayland_world_runs_with_an_explicit_x11grab(wayland, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'world_screen', types.SimpleNamespace(WorldScreen=lambda **k: 'world'))
+    assert ep_pc.parse_args(['--world', '--capture', 'x11grab']).world_screen == 'world'
+
+
 def test_wayland_stop_names_what_is_missing(wayland, monkeypatch, capsys):
     monkeypatch.setattr(cp, 'missing_text', lambda *a, **k: 'missing for --capture pipewire: python3-gi')
     with pytest.raises(SystemExit):
@@ -328,6 +342,27 @@ def test_a_strange_token_from_the_portal_is_not_saved(tmp_path):
     assert not (tmp_path / 'token').exists()
 
 
+@POSIX_ONLY
+def test_a_leftover_temp_file_does_not_keep_its_mode(tmp_path):
+    token = tmp_path / 'token'
+    left = Path('%s.%d.tmp' % (token, os.getpid()))
+    left.write_text('old')
+    left.chmod(0o644)                                       # a crashed run's leftover, readable by others
+    assert pc.save_token(str(token), '4a6f-11ee') is True
+    assert token.read_text() == '4a6f-11ee' and stat.S_IMODE(token.stat().st_mode) == 0o600
+    assert not left.exists()
+
+
+@POSIX_ONLY
+def test_header_to_a_sender_gone_exits_0_not_by_sigpipe():
+    # SIGPIPE is ignored for the whole run: a closed pipe is an error the helper turns into exit 0, never a kill
+    # by SIGPIPE (exit -13), which the sender would print in front of the encoder's own error
+    code = ('import os, sys; sys.path.insert(0, %r); import portal_capture as pc; r, w = os.pipe(); os.close(r); '
+            'pc.write_header(pc.HEADER %% (1920, 1080), fd=w); sys.exit(9)' % str(REPO / 'linux'))
+    r = subprocess.run([sys.executable, '-I', '-c', code], capture_output=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+
+
 # --- --check: missing packages, by name -----------------------------------------------------------------------
 
 @pytest.mark.parametrize('release, family', [
@@ -528,10 +563,25 @@ def test_token_lives_next_to_the_settings(monkeypatch, tmp_path):
 def test_missing_text_is_the_check_line_or_nothing():
     def run(out, code):
         return lambda *a, **k: types.SimpleNamespace(stdout=out, returncode=code)
-    assert cp.missing_text(run('missing for --capture pipewire: python3-gi\n', 3)) == \
+    py = sys.executable
+    assert cp.missing_text(run('missing for --capture pipewire: python3-gi\n', 3), python=py) == \
         'missing for --capture pipewire: python3-gi'
-    assert cp.missing_text(run('everything --capture pipewire needs is installed\n', 0)) == ''
+    assert cp.missing_text(run('everything --capture pipewire needs is installed\n', 0), python=py) == ''
 
     def broken(*a, **k):
         raise OSError('no python3')
-    assert cp.missing_text(broken) == ''
+    assert cp.missing_text(broken, python=py) == ''
+
+
+def test_no_system_python_is_said_plainly_never_looked_up_on_path(monkeypatch, tmp_path):
+    gone = str(tmp_path / 'no-python3')
+    monkeypatch.setattr(cp, 'SYSTEM_PYTHON', gone)
+    assert cp.system_python() == gone                       # no PATH lookup: a venv's python3 has no PyGObject
+
+    def never(*a, **k):
+        raise AssertionError('the check must not run')
+    assert cp.missing_text(never) == 'no system python3 at %s: install python3 to use --capture pipewire' % gone
+    cap = cp.PortalCapture(60, tmp_path / 'token', log=None)
+    with pytest.raises(cp.PortalError, match='no system python3 at') as e:
+        cap.start()
+    assert e.value.fatal

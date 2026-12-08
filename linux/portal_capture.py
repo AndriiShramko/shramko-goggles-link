@@ -87,7 +87,11 @@ def save_token(path, token):
     tmp = '%s.%d.tmp' % (path, os.getpid())
     try:
         os.makedirs(os.path.dirname(path) or '.', mode=0o700, exist_ok=True)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        try:
+            os.unlink(tmp)          # a leftover from a crashed run would keep its old mode: start from no file
+        except FileNotFoundError:
+            pass
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         with os.fdopen(fd, 'w', encoding='ascii') as f:
             f.write(token)
             f.flush()
@@ -356,6 +360,17 @@ def write_all(fd, text):
         data = data[os.write(fd, data):]
 
 
+def write_header(text, fd=1):
+    """The header line, from GStreamer's streaming thread. SIGPIPE stays ignored (Python's default) for the whole
+    run, so a sender gone shows up as an error, never as a kill by SIGPIPE: here as BrokenPipeError, which ends the
+    helper with exit 0 at once, and later as fdsink's write error, which is the 'parent' outcome (exit 0 too)."""
+    try:
+        write_all(fd, text)
+    except BrokenPipeError:
+        sys.stderr.flush()
+        os._exit(EXIT_OK)
+
+
 # --- --check: what is missing, by package name ----------------------------------------------------------------
 
 PACKAGES = {   # piece -> package per distro family
@@ -458,7 +473,6 @@ def main(argv=None):
     if not args.token_file or not 1 <= args.fps <= 240:
         say('--token-file and an --fps of 1 to 240 are needed')
         return EXIT_USAGE
-    signal.signal(signal.SIGPIPE, signal.SIG_DFL)      # sender gone while writing the header: just end
     try:
         Gio, GLib, Gst = load_gi()
     except (ImportError, ValueError):
@@ -474,7 +488,7 @@ def main(argv=None):
         say(TEXT[str(e)])
         return EXIT_NO_PORTAL
     code = capture(portal, lambda fd, node, fps: GstPipeline(Gst, GLib, fd, node, fps), args.token_file, args.fps,
-                   lambda text: write_all(1, text))
+                   write_header)
     sys.stderr.flush()
     os._exit(code)      # no interpreter teardown: GStreamer's threads may still be blocked on the pipe
 
