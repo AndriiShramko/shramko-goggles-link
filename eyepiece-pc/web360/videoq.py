@@ -33,6 +33,16 @@ ADVANCE_MIN = 0.7       # playback advanced at least this share of the window (e
 SMOOTH_DECODED = 0.9    # smooth: decoded >= 0.9 x film fps ...
 SMOOTH_DROPPED = 0.05   # ... and at most 5 % of the decoded frames dropped
 MAX_PLAYERS = 32        # Media domain players remembered (old documents' players drop out first)
+# u166-8k heavy film (laptop L36-7, 08.12, 7680x3840 HEVC 60 fps): dropped 36 % at a 165 Hz screen, 6 % at 60 Hz;
+# the owner's 4000p 60 fps film 33 %, his 28-35 fps films 1 %. A reading is heavy when the film runs at >= 50 fps
+# (a lower refresh can still show every frame of it) and >= 15 % of its frames drop (well above the 6 % the 60 Hz
+# screen leaves and the 5 % of "smooth", well below the 33-36 % of the stutter). HEAVY_READINGS heavy readings in a
+# row: the first window starts 1 s after engaging (the player may still settle), so one more confirms, CONFIRM_S
+# later instead of a minute later: ~20 s from the first window's start to the decision.
+HEAVY_FPS = 50
+HEAVY_DROPPED = 0.15
+HEAVY_READINGS = 2
+CONFIRM_S = 14.0
 
 # Starts one window on the playing video (the largest playing one: DeoVR's video is not in the DOM, the session's
 # page script collects every played media element in window.__gglVids). Returns {w, h} or null (no video). Nothing
@@ -136,6 +146,14 @@ def parse(r):
     out['ok'] = True
     out['smooth'] = out['decoded'] >= SMOOTH_DECODED * out['film'] and out['dropped'] <= SMOOTH_DROPPED
     return out
+
+
+def heavy(rd):
+    """u166-8k: a valid reading of a film of >= HEAVY_FPS whose decoder drops >= HEAVY_DROPPED of its frames."""
+    try:
+        return bool(rd and rd.get('ok') and round(rd['film']) >= HEAVY_FPS and rd['dropped'] >= HEAVY_DROPPED)
+    except (TypeError, ValueError, KeyError):
+        return False
 
 
 def _n(v):
@@ -261,11 +279,13 @@ class Measure:
     the page call and hands the answer to `started` / `read` (or `failed` when the page did not answer); `read`
     returns the line to log or None."""
 
-    def __init__(self, now):
+    def __init__(self, now, confirm=False):
         self.step, self.at = 'start', now + FIRST_S
         self.tries = 0
         self.not_said = False
         self.readings = []
+        self.confirm = confirm      # u166-8k: the heavy-film mode waits for a decision: a first heavy reading is
+        self.heavy_run = 0          # confirmed CONFIRM_S later; heavy valid readings in a row (invalid ones skip)
 
     def due(self, now):
         return self.step if now >= self.at else None
@@ -297,7 +317,9 @@ class Measure:
         facts = media.facts(rd['w'], rd['h']) if media is not None else {}
         if rd['ok']:
             self.tries, self.not_said = 0, False
-            self.step, self.at = 'start', now + EVERY_S - WINDOW_S
+            self.heavy_run = self.heavy_run + 1 if heavy(rd) else 0
+            gap = CONFIRM_S if self.confirm and self.heavy_run == 1 else EVERY_S - WINDOW_S
+            self.step, self.at = 'start', now + gap
             return line(rd, facts, label)
         return line(rd, facts, label) if self._invalid(now) else None
 
