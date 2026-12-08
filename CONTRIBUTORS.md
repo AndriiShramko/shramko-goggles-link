@@ -99,7 +99,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@Axelman8](https://github.com/Axelman8) — the README in Dutch, `docs/i18n/README.nl.md` (PR #102).
 - [@aaas72](https://github.com/aaas72) — the README in Turkish, `docs/i18n/README.tr.md` (PR #120), and a proofread of `docs/FAQ.md` (PR #123).
 - Brayan Rincon ([@bracodev](https://github.com/bracodev)) — the README in Italian, `docs/i18n/README.it.md` (PR #138, merged through #140), and in Spanish, `docs/i18n/README.es.md` (PR #137, merged through #141); his commits kept with his authorship.
-- [@HitoriLinghan](https://github.com/HitoriLinghan) — the program window in Simplified Chinese, `gui/ui/i18n/zh-Hans.json` (PR #212; on main, ships in the next release), and the README in Simplified Chinese, `docs/i18n/README.zh-Hans.md` (PR #216).
+- [@HitoriLinghan](https://github.com/HitoriLinghan) — the program window in Simplified Chinese, `gui/ui/i18n/zh-Hans.json` (PR #212; in 1.6.6), and the README in Simplified Chinese, `docs/i18n/README.zh-Hans.md` (PR #216).
 - [@koderkolyok](https://github.com/koderkolyok) — the program window in Hungarian, `gui/ui/i18n/hu.json` (PR #221; on main, ships in the next release), and the README in Hungarian, `docs/i18n/README.hu.md` (PR #226).
 
 ## In progress (not merged yet)

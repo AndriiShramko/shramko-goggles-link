@@ -7,7 +7,6 @@ import subprocess
 import sys
 import types
 
-import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy_goggles3 as dg  # noqa: E402
