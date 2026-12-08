@@ -8,6 +8,15 @@ Choice (lead chat 20, decisions 1-2): switch only when the refresh is below 60 H
 2560x1440. Target: 1920x1080 at the highest refresh of 60 Hz or more; else the smallest size of at least 1920x1080
 with 60 Hz or more; else no switch, one line.
 
+How (1.6.6): when the refresh stays the same (a 3840x2160 or 2560x1440 monitor at 60 Hz or more), only the
+desktop goes to 1920x1080 and the monitor keeps its own signal: SetDisplayConfig with a new source mode, the target
+mode left as it is, the card scales (what Windows' own display settings do). ChangeDisplaySettingsExW changed the
+signal instead, to a 1920x1080 TV timing (CEA-861, 60.000 Hz), and NVIDIA's driver sends such a timing as limited-range
+RGB by default: the monitor showed black as grey and washed-out colours for the whole session (owner of Goggles 3,
+08.12, a 4K monitor on DisplayPort). The capture is the desktop either way, so the goggles' picture is the same.
+A refresh change (a monitor below 60 Hz) still needs a new signal and goes the old way. Neither way is saved: a restart
+of Windows comes back in the registry mode.
+
 Restore paths: `DisplayHold.restore()` (exactly once, whoever calls first): the sender's `web360_stop` (normal end,
 exception, Ctrl+C via the `finally` of `run`/`main`, the launcher's `finally`), `atexit`, and a console handler for
 the console close, log-off and shutdown events (no `atexit` runs there). A hard kill or a power loss: the mode is
@@ -120,6 +129,52 @@ def _devmode_class():
     return DEVMODEW
 
 
+QDC_ONLY_ACTIVE_PATHS = 2
+SDC_APPLY, SDC_USE_SUPPLIED_DISPLAY_CONFIG, SDC_ALLOW_CHANGES = 0x80, 0x20, 0x400
+DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1
+DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX = 4
+
+
+def _display_config_classes():
+    """(PATH_INFO, MODE_INFO, SOURCE_NAME) of the DisplayConfig API (wingdi.h), for SetDisplayConfig."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    class LUID(ctypes.Structure):
+        _fields_ = [('LowPart', w.DWORD), ('HighPart', w.LONG)]
+
+    class RATIONAL(ctypes.Structure):
+        _fields_ = [('Numerator', w.UINT), ('Denominator', w.UINT)]
+
+    class PATH_SOURCE(ctypes.Structure):
+        _fields_ = [('adapterId', LUID), ('id', w.UINT), ('modeInfoIdx', w.UINT), ('statusFlags', w.UINT)]
+
+    class PATH_TARGET(ctypes.Structure):
+        _fields_ = [('adapterId', LUID), ('id', w.UINT), ('modeInfoIdx', w.UINT), ('outputTechnology', w.UINT),
+                    ('rotation', w.UINT), ('scaling', w.UINT), ('refreshRate', RATIONAL),
+                    ('scanLineOrdering', w.UINT), ('targetAvailable', w.BOOL), ('statusFlags', w.UINT)]
+
+    class PATH_INFO(ctypes.Structure):
+        _fields_ = [('sourceInfo', PATH_SOURCE), ('targetInfo', PATH_TARGET), ('flags', w.UINT)]
+
+    class SOURCE_MODE(ctypes.Structure):
+        _fields_ = [('width', w.UINT), ('height', w.UINT), ('pixelFormat', w.UINT), ('x', w.LONG), ('y', w.LONG)]
+
+    class MODE_UNION(ctypes.Union):
+        _fields_ = [('source', SOURCE_MODE), ('raw', ctypes.c_byte * 48)]
+
+    class MODE_INFO(ctypes.Structure):
+        _fields_ = [('infoType', w.UINT), ('id', w.UINT), ('adapterId', LUID), ('mode', MODE_UNION)]
+
+    class HEADER(ctypes.Structure):
+        _fields_ = [('type', w.UINT), ('size', w.UINT), ('adapterId', LUID), ('id', w.UINT)]
+
+    class SOURCE_NAME(ctypes.Structure):
+        _fields_ = [('header', HEADER), ('viewGdiDeviceName', w.WCHAR * 32)]
+
+    return PATH_INFO, MODE_INFO, SOURCE_NAME
+
+
 def match_wanted(cur):
     """1.6.4 default (`--match-display=auto`, lane u164-res): the Quality screen's condition for the 1920x1080
     switch (gui/home.screen_fit): the monitor is larger than 1920x1080 or not 16:9. None (unread) = no."""
@@ -151,6 +206,9 @@ class Win32Display:
         self.real = user32 is None
         self.user32 = ctypes.windll.user32 if user32 is None else user32
         self.DEVMODEW = _devmode_class()
+        # SetDisplayConfig (Windows 7 and later): a new desktop size with the monitor's own signal kept
+        self.keeps_signal = all(hasattr(self.user32, f) for f in (
+            'GetDisplayConfigBufferSizes', 'QueryDisplayConfig', 'DisplayConfigGetDeviceInfo', 'SetDisplayConfig'))
 
     def _dm(self):
         import ctypes
@@ -187,9 +245,47 @@ class Win32Display:
         if self.real and os.environ.get('PYTEST_CURRENT_TEST'):
             raise RuntimeError('tests never change the real display mode')
 
+    def desktop_only(self, name, width, height):
+        """The desktop of monitor `name` to width x height, its signal (the target mode) left as it is: the card
+        scales. Not saved (SDC_SAVE_TO_DATABASE is not given). DISP_CHANGE_SUCCESSFUL, or an error code."""
+        import ctypes
+        from ctypes import wintypes as w
+        self._guard()
+        PATH_INFO, MODE_INFO, SOURCE_NAME = _display_config_classes()
+        n_paths, n_modes = w.UINT(0), w.UINT(0)
+        rc = self.user32.GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, ctypes.byref(n_paths),
+                                                     ctypes.byref(n_modes))
+        if rc:
+            return rc
+        paths, modes = (PATH_INFO * n_paths.value)(), (MODE_INFO * n_modes.value)()
+        rc = self.user32.QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, ctypes.byref(n_paths), paths, ctypes.byref(n_modes),
+                                            modes, None)
+        if rc:
+            return rc
+        for p in paths[:n_paths.value]:
+            src = SOURCE_NAME()
+            src.header.type, src.header.size = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, ctypes.sizeof(SOURCE_NAME)
+            src.header.adapterId, src.header.id = p.sourceInfo.adapterId, p.sourceInfo.id
+            if self.user32.DisplayConfigGetDeviceInfo(ctypes.byref(src)) or src.viewGdiDeviceName != str(name):
+                continue
+            if p.sourceInfo.modeInfoIdx >= n_modes.value:
+                return 'no source mode'
+            m = modes[p.sourceInfo.modeInfoIdx].mode.source
+            m.width, m.height = int(width), int(height)
+            p.targetInfo.scaling = DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX
+            return int(self.user32.SetDisplayConfig(n_paths.value, paths, n_modes.value, modes,
+                                                    SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES))
+        return 'monitor not found'
+
     def set(self, name, mode):
+        """`mode` with the current refresh and colour depth: only the desktop changes (`desktop_only`), the
+        monitor keeps its signal; else, or when that fails, ChangeDisplaySettingsExW sets the mode itself."""
         import ctypes
         self._guard()
+        cur = self.current(name) if self.keeps_signal else None
+        if (cur is not None and mode.hz == cur.hz and (not mode.bpp or mode.bpp == cur.bpp)
+                and self.desktop_only(name, mode.width, mode.height) == DISP_CHANGE_SUCCESSFUL):
+            return DISP_CHANGE_SUCCESSFUL
         dm = self._dm()
         dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency = mode.width, mode.height, mode.hz
         dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY
@@ -405,6 +501,10 @@ class DisplayHold:
                 self.say('web360: the monitor %s runs %s and offers no 1920x1080 mode at %d Hz or more; the mode '
                          'stays.' % (self.name, text(cur), MIN_HZ))
             return False
+        kept = (getattr(self.backend, 'keeps_signal', False) is True and hz60(pick.hz) == hz60(cur.hz)
+                and (pick.width, pick.height) != (cur.width, cur.height))
+        if kept:            # the same refresh: only the desktop changes, the monitor keeps its signal (see the top)
+            pick = Mode(pick.width, pick.height, cur.hz, cur.bpp)
         self.before, self.target = cur, pick
         if match:
             self.say('display: the monitor %s goes from %s to %s while streaming (the PC then does not shrink the '
@@ -444,6 +544,9 @@ class DisplayHold:
                      % (tag, text(pick), text(now) if now else 'nothing'))
             self.restore(quiet=True, force=True)
             return False
+        if kept:
+            self.say('%s: the monitor keeps its own signal; the card scales the %dx%d desktop to it (its colours stay '
+                     'as they were).' % (tag, pick.width, pick.height))
         # review B r3 N5: every deadman exit (close, log-off, shutdown, Ctrl+Break, SIGBREAK, SIGTERM) puts the mode
         # back as its step after the goggles' stop request; the session's own end takes the step back
         self._hand_to_deadman()
