@@ -132,7 +132,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 1,
+    "code": 2,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -140,6 +140,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/197",
+     "what": "The Mac and Linux fixes"
+    },
     {
      "date": "2026-12-07",
      "kind": "code",
@@ -292,7 +298,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 2,
+    "code": 3,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -300,6 +306,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/62",
+     "what": "The helper flags and the wait loop, merged through #191"
+    },
     {
      "date": "2026-12-06",
      "kind": "code",
@@ -342,7 +354,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 2,
+    "code": 3,
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
@@ -350,6 +362,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/12",
+     "what": "The USB timeout and the selftest checks, merged through #191"
+    },
     {
      "date": "2026-12-06",
      "kind": "code",
@@ -392,7 +410,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 6,
+    "code": 7,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -400,6 +418,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/153",
+     "what": "Checked the Mac package 1.6.4 on goggles"
+    },
     {
      "date": "2026-12-07",
      "kind": "code",
@@ -444,7 +468,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 1,
+    "code": 2,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -452,6 +476,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/187",
+     "what": "Tests for the demuxer split"
+    },
     {
      "date": "2026-12-06",
      "kind": "code",
@@ -466,7 +496,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 1,
+    "code": 2,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -474,6 +504,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/118",
+     "what": "The macOS/Linux clean stop, merged through #191"
+    },
     {
      "date": "2026-12-06",
      "kind": "code",
@@ -510,7 +546,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 1,
+    "code": 2,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -518,6 +554,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/13",
+     "what": "Homebrew adb lookup and the low-latency parts for macOS, merged through #191"
+    },
     {
      "date": "2026-12-06",
      "kind": "code",
@@ -707,7 +749,7 @@
   },
   {
    "kinds": {
-    "bug_report": 0,
+    "bug_report": 1,
     "code": 1,
     "goggles_test": 0,
     "help": 0,
@@ -716,6 +758,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "bug_report",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/190",
+     "what": "The N3 report"
+    },
     {
      "date": "2026-12-06",
      "kind": "code",
@@ -758,7 +806,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 9,
+    "code": 11,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -766,6 +814,18 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/202",
+     "what": "The Goggles 3 colour fix"
+    },
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/186",
+     "what": "The goggles-mods build docs"
+    },
     {
      "date": "2026-12-07",
      "kind": "code",
@@ -936,6 +996,28 @@
    "login": "Zethrus",
    "name": "Zethrus",
    "url": "https://github.com/Zethrus"
+  },
+  {
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/153",
+     "what": "Checked the Mac package 1.6.4 on goggles"
+    }
+   ],
+   "login": "Zeyphers",
+   "name": "Zeyphers",
+   "url": "https://github.com/Zeyphers"
   },
   {
    "kinds": {
