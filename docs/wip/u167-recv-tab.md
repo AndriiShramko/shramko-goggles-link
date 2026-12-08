@@ -5,17 +5,21 @@ Brief: `C:/dev/ggl-wt/review-36/brief-u167-recv-tab.md`. Base origin/main 4c22d0
 
 ## Status
 - [x] worktree and plan file
-- [ ] community.py: three fixed doors (recv_plan, recv_prompt, recv_issue), `recv` in build_with_us
-- [ ] shell.html: tab bar on Home (tablist/tab/tabpanel), panel, keys; en.json + sync; ru, uk, pl
-- [ ] tests/test_gui_u167_recv_tab.py + fake API; negative control
-- [ ] runs: new test, i18n, u166 analog, shell tests; gates
-- [ ] push, PR (not merged)
+- [x] community.py: three fixed doors (recv_plan, recv_prompt, recv_issue), `recv` in build_with_us
+- [x] shell.html: tab bar on Home (tablist/tab/tabpanel), panel, keys; en.json + sync; ru, uk, pl
+- [x] tests/test_gui_u167_recv_tab.py + fake API; negative control
+- [x] runs: new test, i18n, u166 analog, shell tests; gates
+- [x] push, PR (not merged)
 
 ## Decisions
 - The tab bar sits on Home only (the main screen); every other screen is untouched. Leaving Home returns to the PC tab.
 - The panel hides the Home section only through a wrapper `hidden`; nothing is removed, so a running stream and the
   Start/Stop state stay as they are.
 - tr and zh-Hans have no `shell.recv_*` keys: they fall back to English (the existing fallback).
-- Issue link: see the PR body (research issue URL when posted, else the issues list filtered by label `research`).
+- Issue link: `recv_publish.txt` did not exist at the end, so the door is the issues list filtered by label `research`; swap
+  `LINKS['recv_issue']` (and `WANT` in the test) when the issue is posted.
+- The PLAN.md / AGENT_PROMPT.md blob links give 404 until PR #227 (branch docs-recv) is merged.
+- Existing test_gui_u161_s2 bar contract updated: main now holds topbar, tabbar, two tabpanels (sections inside the PC one).
 
 ## Cost notes
+- Most turns: finding the template parts of the Analog drawer and the one existing contract test that broke (every button needs an icon; main's children). Cheaper: grep the UI-rule tests for shell structure before editing shell.html.
