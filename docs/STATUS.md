@@ -43,7 +43,10 @@ channel, the rate is too high for USB, and the signed-firmware check is not to b
   side's part; Windows (dshow) is Andrii's and is written but unrun here.
 - **Launcher:** `python shramko_goggles_link.py --analog` (optionally `--analog-device 0`) deploys to a
   rooted Goggles 3 and streams the receiver instead of the screen (no head tracking). Auto-picks the device.
-- **Next:** try it on a Mac with a real receiver and real Goggles 3; measure the delay.
+- **Raspberry Pi box (no laptop):** `bash scripts/run_pi.sh` on a Pi 4 - V4L2 receiver input, x264 1080p30
+  with the Eyepiece settings, deploy + stream to a rooted Goggles 3. See [docs/PI.md](PI.md). Offline-checked;
+  not yet run on a real Pi + receiver + Goggles 3.
+- **Next:** try it on a Mac or a Pi with a real receiver and real Goggles 3; measure the delay.
 
 ## 1.3.0: Goggles 2 / Integra path (experimental)
 

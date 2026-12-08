@@ -40,10 +40,15 @@ from _paths import bundled_exe  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 MAC = sys.platform == 'darwin'
-ENCODERS = ['h264_videotoolbox', 'libx264'] if MAC else ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']
+LINUX = sys.platform.startswith('linux')
+# Raspberry Pi / Linux: x264 on the processor. (The Pi's hardware encoder h264_v4l2m2m can't be told the
+# Eyepiece constraints - 1 ref, 4-bit frame_num - so it stays out until checked on live goggles.)
+ENCODERS = (['h264_videotoolbox', 'libx264'] if MAC else
+            ['libx264'] if LINUX else
+            ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264'])
 ENCODER_NAMES = {'h264_nvenc': 'NVIDIA', 'h264_amf': 'AMD', 'h264_qsv': 'Intel', 'libx264': 'processor (x264)',
                  'h264_videotoolbox': 'Apple VideoToolbox'}
-CAPTURES = ['avfoundation'] if MAC else ['ddagrab', 'gdigrab']
+CAPTURES = ['avfoundation'] if MAC else [] if LINUX else ['ddagrab', 'gdigrab']
 SOFTWARE_FPS = 60          # x264 on the processor: 60 frames per second is what most PCs keep up with
 FFMPEG_CANDIDATES = [
     bundled_exe('ffmpeg.exe'),        # frozen build: ffmpeg.exe next to the app; None in dev
@@ -116,6 +121,16 @@ def _encoder_args(encoder, fps, mbit, keyframe_s):
 def list_video_devices(ffmpeg):
     """(id, name) of the PC's video capture devices. id: the avfoundation index (macOS) or the
     dshow name (Windows). The screen grabbers are left out."""
+    if LINUX:
+        import glob
+        out = []
+        for dev in sorted(glob.glob('/dev/video*')):
+            # a capture device reports a video-capture format; skip metadata/output nodes
+            r = subprocess.run([ffmpeg, '-hide_banner', '-f', 'v4l2', '-list_formats', 'all', '-i', dev],
+                               capture_output=True)
+            if b'Raw' in r.stderr or b'Compressed' in r.stderr or b'video_size' in r.stderr:
+                out.append((dev, dev))
+        return out
     if MAC:
         cmd = [ffmpeg, '-hide_banner', '-f', 'avfoundation', '-list_devices', 'true', '-i', '']
     else:
@@ -148,6 +163,9 @@ def pick_analog_device(ffmpeg, want=None):
                 return did, name
         return want, want          # trust what the user passed, even if not listed
     if not devices:
+        if LINUX:
+            raise SystemExit('No /dev/video* capture device. Plug in the receiver / capture stick, '
+                             'check `ls /dev/video*`, or pass --analog-device /dev/videoN.')
         raise SystemExit('No analog capture device found. Plug in the receiver / capture stick, '
                          'or pass --analog-device.')
     return devices[0]
@@ -167,6 +185,9 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
         # black bars at the sides. The strict Eyepiece encoder settings below are reused unchanged.
         if MAC:
             cmd += ['-f', 'avfoundation', '-framerate', '30', '-i', '%s:none' % device]
+        elif LINUX:
+            # Raspberry Pi / Linux: a V4L2 capture node, e.g. /dev/video0
+            cmd += ['-f', 'v4l2', '-framerate', '30', '-i', device or '/dev/video0']
         else:
             # Windows (dshow): Andrii's side, not yet run on real goggles here
             cmd += ['-f', 'dshow', '-rtbufsize', '64M', '-framerate', '30', '-i', 'video=%s' % device]
