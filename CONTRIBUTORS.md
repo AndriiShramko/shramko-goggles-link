@@ -31,6 +31,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@kot-ezhva](https://github.com/kot-ezhva) — from PR #13: Goggles.app finds Homebrew's adb when started from Finder, and `--low-latency` for the macOS native helper.
 - [@JF-Belanger](https://github.com/JF-Belanger) — from PR #12: a USB write that timed out on a Mac (errno 60) no longer counts as service mode switched on; the sender self-test checks that every picture starts with an AUD, keyframes carry SPS, and the stream has one reference frame.
 - [@IIIEBA](https://github.com/IIIEBA) — from PR #62: `sgl-capture --list/--thumbs/--window/--zoom/--annexb` for a display and window picker, and the macOS launcher that waits for goggles still starting or held by another program.
+- [@koderkolyok](https://github.com/koderkolyok) — the fix for a flaky test (PR #225): the tests that open a 360 page on a bridge device now wait for the `ggl-flat360` waiter before they end, so its late line no longer lands in a later test.
 
 ## In the 1.3.0 safety release
 
@@ -99,6 +100,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@aaas72](https://github.com/aaas72) — the README in Turkish, `docs/i18n/README.tr.md` (PR #120), and a proofread of `docs/FAQ.md` (PR #123).
 - Brayan Rincon ([@bracodev](https://github.com/bracodev)) — the README in Italian, `docs/i18n/README.it.md` (PR #138, merged through #140), and in Spanish, `docs/i18n/README.es.md` (PR #137, merged through #141); his commits kept with his authorship.
 - [@HitoriLinghan](https://github.com/HitoriLinghan) — the program window in Simplified Chinese, `gui/ui/i18n/zh-Hans.json` (PR #212; on main, ships in the next release), and the README in Simplified Chinese, `docs/i18n/README.zh-Hans.md` (PR #216).
+- [@koderkolyok](https://github.com/koderkolyok) — the program window in Hungarian, `gui/ui/i18n/hu.json` (PR #221; on main, ships in the next release), and the README in Hungarian, `docs/i18n/README.hu.md` (PR #226).
 
 ## In progress (not merged yet)
 
@@ -116,6 +118,8 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@MrPepon](https://github.com/MrPepon) — N3 logs (#2) that showed 1.2.0 tries the Goggles 3 command on other models; this is why 1.3.0 checks the model first.
 - [@zoladkow](https://github.com/zoladkow) — N3 log on firmware 01.00.1100 (#7).
 - [@koderkolyok](https://github.com/koderkolyok) — the first `--experimental-n3-report` run on a real N3, firmware 01.00.09.00, with two parsing bugs of the report that are now fixed (#7, `docs/research/n3/N3_0900_READINESS_REPORT.md`), and a static read of the files the N3 tool from #80 leaves on the goggles.
+- [@koderkolyok](https://github.com/koderkolyok) — a read-only review of the N3 link check (PR #169) against his N3: three hardware details, each confirmed against #7 and the tool from #80.
+- [@Canaill51](https://github.com/Canaill51) — tested 1.6.5 on an Integra, firmware 01.09.00.00, on a French Windows 11 (Discussion #113): the picture on the first Start after power-on 3 times out of 3, all four Quality choices applied as the Quality screen says, and the DJI Assistant 2 busy claim recognised on a non-English Windows.
 - [@Timon-sys](https://github.com/Timon-sys) — N3 on firmware 01.00.0500: the ADB command scan changes nothing, the USB Client mode tip (#7).
 - [@joeman2116](https://github.com/joeman2116), [@NayHead](https://github.com/NayHead), [@enriquetosabioiii](https://github.com/enriquetosabioiii), [@VoltagoSG](https://github.com/VoltagoSG), [@mromero-convoso](https://github.com/mromero-convoso) — reports from the first days.
 
