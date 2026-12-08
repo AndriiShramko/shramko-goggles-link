@@ -104,7 +104,10 @@ NO_ADB_TEXT = ('adb was not found. A run from source needs Android platform-tool
                'SHRAMKO_ADB to it; or use the ready installer from the project page, %s.')
 
 def _site():
-    from feedback import SITE      # the one project-site URL the program already prints at start
+    try:
+        from feedback import SITE      # the one project-site URL the program already prints at start
+    except Exception:  # noqa: BLE001 - the refusal text must never turn into an import error
+        SITE = 'https://drony-bydgoszcz.flyreelstudio.eu'
     return SITE
 # The Windows installer puts adb.exe next to the program (packaging/ShramkoGogglesLink-Setup.spec); other systems
 # take adb from their own platform-tools, so a frozen build there names no bundled adb in its message.
