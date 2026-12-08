@@ -135,13 +135,13 @@ def test_the_sim_tab_uses_the_windows_goggles_api_so_the_table_choice_counts():
 
 # ---- the line and the screen ------------------------------------------------------------------------------------
 
-def test_the_line_in_english_russian_ukrainian_polish_and_turkish_falls_back():
+def test_the_line_in_english_russian_ukrainian_polish_and_turkish():
     assert sim.NO_HEADTRACK_TEXT == ('Head turning in the simulator needs DJI Goggles 3. The simulator has its own '
                                      'Goggles gyro switch.')
-    for lang in ('ru', 'uk', 'pl'):
+    for lang in ('ru', 'uk', 'pl', 'tr'):         # Turkish translated in 1.6.6 (it fell back to English before)
         t = i18n.tr('py.sim.no_headtrack', sim.NO_HEADTRACK_TEXT, lang=lang)
         assert t != sim.NO_HEADTRACK_TEXT and 'DJI Goggles 3' in t, lang
-    assert i18n.tr('py.sim.no_headtrack', sim.NO_HEADTRACK_TEXT, lang='tr') == sim.NO_HEADTRACK_TEXT
+    assert i18n.tr('py.sim.no_headtrack', sim.NO_HEADTRACK_TEXT, lang='xx') == sim.NO_HEADTRACK_TEXT   # unknown: English
 
 
 def test_the_screen_shows_the_line_and_a_ready_goggles3_start_opens_the_simulator():
