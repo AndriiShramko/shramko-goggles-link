@@ -26,8 +26,17 @@ Brief: `C:/dev/ggl-wt/review-36/brief-u166-analog.md` (owner 08.12, lead's hones
   right-docked rect, every door -> its exact URL through `community.open`, foreign URLs refused (also after `feed`),
   no promise words / dates in the panel's English (with its own control). NEG OK: URL test with old
   `gui/community.py`; all 6 with the old four UI/Python files. Related GUI tests 205 passed; ruff clean.
-- [ ] 5. Screenshots 1280x800 closed / open in `C:/dev/ggl-wt/review-36/u166-analog-shots/`, looked at.
-- [ ] 6. Final commit; no push, no PR (the lead merges).
+- [x] 5. Screenshots (headless Edge, real shell.html + fake API; harness `window.SHOT`) in
+  `C:/dev/ggl-wt/review-36/u166-analog-shots/`, looked at:
+  - `closed-1280x800.png`: the framed button with the yellow NEW badge sits right under More and is the brightest
+    item of the side navigation; text readable in two lines; nothing overlaps.
+  - `open-1280x800.png`: the drawer (460 px) covers the right of the window over a dimmed backdrop; status pill,
+    title, honest intro and the three routes readable; the five doors sit in a footer pinned to the drawer bottom
+    (added after the first look: at 800 px the doors were below the fold), the text scrolls under it, no overlap.
+  - `open-narrow-700x800.png`: same drawer in a narrow window, readable, footer with the doors visible.
+  - `open-end-1280x800.png`: scrolled to the end: the four "how you can help" rows, doors, small print. Looked at
+    before the last CSS change (footer `bottom` 0 -> -28px, which only moves the pinned state).
+- [x] 6. Final commit; no push, no PR (the lead merges).
 
 ## Not verified
 
@@ -36,3 +45,7 @@ Brief: `C:/dev/ggl-wt/review-36/brief-u166-analog.md` (owner 08.12, lead's hones
   virtual time, so the harness finishes it before measuring.
 
 ## Cost notes
+
+- 08.12 worker: about 30 turns; most went to reading shell.html (the inline i18n table is one 30 KB line, so a slice
+  read or a wide grep returns it whole) and to the screenshot loop. Cheaper: an agent-map row that says "grep
+  shell.html through `grep -v 'id=\"i18n-en\"'` to skip the i18n line", and a ready headless-Edge screenshot helper in tests/.

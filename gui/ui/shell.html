@@ -148,7 +148,10 @@
   .analine{margin-top:10px;border-left:3px solid var(--bad);background:var(--panel2);border-radius:0 10px 10px 0;
     padding:9px 12px;font-size:14px;color:var(--muted)}
   .analine b{color:var(--txt)}
-  .anapanel .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:16px}
+  /* the doors stay in view at the drawer bottom while the text scrolls (bottom = minus the drawer bottom padding) */
+  .anapanel .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;position:sticky;bottom:-28px;margin:16px -22px 0;
+    padding:12px 22px 14px;background:var(--panel);border-top:1px solid var(--line)}
+  .anapanel .acts .barbtn{padding:7px 11px;font-size:13px;gap:6px}
   .anapanel .msg{font-size:13px;color:var(--warn)}
   .anapanel .small{font-size:12px;margin-top:16px}
   .missing{color:var(--muted);padding:40px 0}

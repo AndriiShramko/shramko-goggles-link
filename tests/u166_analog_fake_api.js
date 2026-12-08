@@ -85,9 +85,13 @@
     document.body.appendChild(pre);
   }
   window.addEventListener('load', () => setTimeout(() => {
-    if (window.SHOT === 'open') {
+    if (window.SHOT === 'open' || window.SHOT === 'open-end') {
       ggl.analog(document.querySelector('#side > [data-analog]'));
-      setTimeout(() => document.querySelector('#analog .anapanel').getAnimations().forEach(x => x.finish()), 300);
+      setTimeout(() => {
+        const panel = document.querySelector('#analog .anapanel');
+        panel.getAnimations().forEach(x => x.finish());
+        if (window.SHOT === 'open-end') panel.scrollTop = panel.scrollHeight;
+      }, 300);
       return;
     }
     if (window.SHOT) return;
