@@ -62,19 +62,19 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 ## In the 1.6.5 release
 
-- [@TN000](https://github.com/TN000) - the Goggles 3 colour fix: BT.709 conversion and tag on the Windows copy chains (#202, #201), and the measurements of issue #199.
-- [@Zeyphers](https://github.com/Zeyphers) and [@jonkers71](https://github.com/jonkers71) - checked the Mac package 1.6.4 on goggles (#153).
-- [@crosisca](https://github.com/crosisca) - the Mac and Linux fixes (#197, #198).
+- [@TN000](https://github.com/TN000) — the Goggles 3 colour fix: BT.709 conversion and tag on the Windows copy chains (#202, #201), and the measurements of issue #199.
+- [@Zeyphers](https://github.com/Zeyphers) and [@jonkers71](https://github.com/jonkers71) — checked the Mac package 1.6.4 on goggles (#153).
+- [@crosisca](https://github.com/crosisca) — the Mac and Linux fixes (#197, #198).
 
 ## In the 1.6.4 release
 
-- [@K5ST3N](https://github.com/K5ST3N) - the macOS/Linux clean stop (#118), merged through #191.
-- [@kot-ezhva](https://github.com/kot-ezhva) - Homebrew adb lookup and the low-latency parts for macOS (#13), merged through #191.
-- [@JF-Belanger](https://github.com/JF-Belanger) - the USB timeout and the selftest checks (#12), merged through #191.
-- [@IIIEBA](https://github.com/IIIEBA) - the helper flags and the wait loop (#62), merged through #191.
-- [@TN000](https://github.com/TN000) - the goggles-mods build docs (#186).
-- [@jseiden12](https://github.com/jseiden12) - tests for the demuxer split (#187).
-- [@plisek98](https://github.com/plisek98) - the N3 report (#190).
+- [@K5ST3N](https://github.com/K5ST3N) — the macOS/Linux clean stop (#118), merged through #191.
+- [@kot-ezhva](https://github.com/kot-ezhva) — Homebrew adb lookup and the low-latency parts for macOS (#13), merged through #191.
+- [@JF-Belanger](https://github.com/JF-Belanger) — the USB timeout and the selftest checks (#12), merged through #191.
+- [@IIIEBA](https://github.com/IIIEBA) — the helper flags and the wait loop (#62), merged through #191.
+- [@TN000](https://github.com/TN000) — the goggles-mods build docs (#186).
+- [@jseiden12](https://github.com/jseiden12) — tests for the demuxer split (#187).
+- [@plisek98](https://github.com/plisek98) — the N3 report (#190).
 
 ## In the 1.6.3 release
 
