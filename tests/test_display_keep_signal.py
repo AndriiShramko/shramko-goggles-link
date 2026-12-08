@@ -74,20 +74,26 @@ class FakeDisplayConfig(FakeUser32):
         return 0
 
     def SetDisplayConfig(self, n_paths, paths, n_modes, modes, flags):
-        i = 0
-        src = modes[paths[i].sourceInfo.modeInfoIdx].mode.source
-        scaling = paths[i].targetInfo.scaling
-        self.sdc_calls.append(dict(flags=flags, size=(src.width, src.height), scaling=scaling,
-                                   target_mode=paths[i].targetInfo.modeInfoIdx, n=(n_paths, n_modes)))
-        rc = 87 if scaling == self.refuse_scaling else self.sdc_result              # ERROR_INVALID_PARAMETER
+        assert n_paths == len(self.names)                       # every active path is passed on
+        changed = []
+        for i, name in enumerate(self.names):
+            src = modes[paths[i].sourceInfo.modeInfoIdx].mode.source
+            if (src.width, src.height) != self.mon[name]['cur'][:2]:
+                changed.append(dict(name=name, size=(src.width, src.height), scaling=paths[i].targetInfo.scaling,
+                                    target_mode=paths[i].targetInfo.modeInfoIdx))
+        first = changed[0] if changed else dict(name=None, size=None, scaling=None, target_mode=None)
+        self.sdc_calls.append(dict(first, flags=flags, n=(n_paths, n_modes), changed=[c['name'] for c in changed]))
+        refused = self.refuse_scaling is not None and first['scaling'] == self.refuse_scaling
+        rc = 87 if refused else self.sdc_result                                     # ERROR_INVALID_PARAMETER
         if rc == 0:
-            name = self.names[i]
-            hz = self.mon[name]['cur'][2]
-            self.mon[name]['cur'] = (src.width, src.height, hz)        # the desktop changes, the signal stays
+            for c in changed:
+                hz = self.mon[c['name']]['cur'][2]
+                self.mon[c['name']]['cur'] = c['size'] + (hz,)      # the desktop changes, the signal stays
         return rc
 
 
 UHD = [(1920, 1080, 50), (1920, 1080, 59), (1920, 1080, 60), (3840, 2160, 29), (3840, 2160, 30), (3840, 2160, 60)]
+D5 = '\\\\.\\DISPLAY5'
 
 
 def hold_for(u, tmp_path):
@@ -273,6 +279,92 @@ def test_nothing_switched_nothing_changed(tmp_path):
     assert u.mon[D1]['cur'] == (3840, 2160, 30) and not hold.active
     assert not (tmp_path / 'note.json').exists()
     assert any('did not switch' in s for s in said), said
+
+
+def test_with_two_monitors_only_the_named_one_changes(tmp_path):
+    # the owner's PC: the second monitor's path comes first in Windows' list
+    u = FakeDisplayConfig(**{D5: ((1920, 1080, 60), [(1920, 1080, 60)]), D1: ((3840, 2160, 60), UHD)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    call, = u.sdc_calls
+    assert call['changed'] == [D1] and call['target_mode'] == 3 and call['n'] == (2, 4)
+    assert u.mon[D1]['cur'] == (1920, 1080, 60) and u.mon[D5]['cur'] == (1920, 1080, 60) and u.calls == []
+    assert d.Win32Display(u).signal(D5) == d.Signal(1920, 1080, 2200, 1125, 148_500_000, 60.0)
+    hold.restore()
+    assert u.mon[D1]['cur'] == (3840, 2160, 60) and u.mon[D5]['cur'] == (1920, 1080, 60)
+
+
+def test_the_note_names_the_first_step_while_it_is_on(tmp_path):
+    import json
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 29), UHD)})
+    notes = []
+    u.on_set = lambda want: notes.append(json.load(open(str(tmp_path / 'note.json'), encoding='utf-8')))
+    hold, _ = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    first, = notes                                          # written before the first step (3840x2160 at 60 Hz)
+    assert first['set'][:3] == [1920, 1080, 60] and first['via'][:3] == [3840, 2160, 60]
+    with open(str(tmp_path / 'note.json'), encoding='utf-8') as f:
+        assert json.load(f)['via'] is None                  # both steps done
+
+
+def test_a_restore_between_the_two_steps_puts_the_owners_mode_back(tmp_path):
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 29), UHD)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    u.mon[D1]['cur'] = (3840, 2160, 60)                     # as if closed after the first step
+    assert hold.restore() is True
+    assert u.mon[D1]['cur'] == (3840, 2160, 29)
+    assert not any('changed by something else' in s for s in said), said
+
+
+def test_the_next_start_puts_the_mode_back_from_the_first_step_too(tmp_path):
+    import json
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 60), UHD)})        # a session killed between the two steps
+    u.mon[D1]['registry'] = (3840, 2160, 29)
+    path = str(tmp_path / 'note.json')
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(dict(monitor=D1, before=[3840, 2160, 29, 32], set=[1920, 1080, 60, 32], via=[3840, 2160, 60, 32],
+                       time=0, pid=0), f)
+    said = []
+    assert d.restore_stale(d.Win32Display(u), path=path, say=said.append) is True
+    assert u.mon[D1]['cur'] == (3840, 2160, 29) and 'at 3840x2160 at 60 Hz' in said[0]
+
+
+def test_the_owners_mode_comes_back_as_a_mode_not_as_a_scaled_desktop(tmp_path):
+    import json
+    u = FakeDisplayConfig(**{D1: ((1920, 1080, 60), UHD + [(2560, 1440, 60)])})   # the registry has another mode
+    u.mon[D1]['registry'] = (3840, 2160, 60)
+    path = str(tmp_path / 'note.json')
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(dict(monitor=D1, before=[2560, 1440, 60, 32], set=[1920, 1080, 60, 32], time=0, pid=0), f)
+    assert d.restore_stale(d.Win32Display(u), path=path, say=lambda s: None) is True
+    assert u.calls[-1] == (D1, (2560, 1440, 60), d.CDS_FULLSCREEN) and u.sdc_calls == []
+    assert u.mon[D1]['cur'] == u.mon[D1]['sig'] == (2560, 1440, 60)
+
+
+def test_at_most_four_mode_changes_when_each_signal_is_a_tv_timing(tmp_path):
+    # a 4K TV at 30 Hz: its own 4K at 60 and 59 Hz are TV timings too
+    modes = [(1920, 1080, 59), (1920, 1080, 60), (3840, 2160, 30), (3840, 2160, 59), (3840, 2160, 60)]
+    u = FakeDisplayConfig(signals={(3840, 2160, 60): (4400, 2250, 594_000_000, 60.0),
+                                   (3840, 2160, 59): (4400, 2250, 593_406_593, 59.94)},
+                          **{D1: ((3840, 2160, 30), modes)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    assert [c[1] for c in u.calls] == [(3840, 2160, 60), (1920, 1080, 60), (1920, 1080, 59)]
+    assert len(u.sdc_calls) == 1                            # 3 + 1 mode changes in all
+    assert hold.target[:3] == (1920, 1080, 59) and len([s for s in said if 'TV timing' in s]) == 1
+    hold.restore()
+    assert u.mon[D1]['cur'] == (3840, 2160, 30)
+
+
+def test_a_refused_desktop_step_goes_on_without_setting_a_signal_twice(tmp_path):
+    u = FakeDisplayConfig(sdc_result=87, **{D1: ((3840, 2160, 29), UHD)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    assert [c[1] for c in u.calls] == [(3840, 2160, 60), (1920, 1080, 60), (1920, 1080, 59)]
+    assert hold.target[:3] == (1920, 1080, 59)
+    hold.restore()
+    assert u.mon[D1]['cur'] == (3840, 2160, 29)
 
 
 def test_a_backend_that_cannot_keep_the_signal_picks_as_before(tmp_path):
