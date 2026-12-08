@@ -527,3 +527,13 @@ def test_snapshot_lists_exactly_the_people_of_contributors_md():
     def shape(d):
         return {p['login'] or p['name']: p['kinds'] for p in d['people']}
     assert shape(snap) == shape(fresh), 'run: python tools/community/build_feed.py'
+
+
+def test_contributors_ranking_door_is_allowed_and_sits_at_the_honor_board():
+    assert cm.LINKS['contributors'] == 'https://github.com/AndriiShramko/shramko-goggles-link/graphs/contributors'
+    opened = []
+    a = cm.CommunityApi(None, None, get=Get({}), cache_dir=Path('.'), opener=lambda u: opened.append(u) or True)
+    assert a.open(cm.LINKS['contributors'])['ok'] and opened[0].startswith(cm.LINKS['contributors'])
+    page = PAGE.read_text(encoding='utf-8')
+    assert page.index('data-link="contributors"') < page.index('id="c-board"')
+    assert page.index('community.honor_board_of_the_week') < page.index('data-link="contributors"')

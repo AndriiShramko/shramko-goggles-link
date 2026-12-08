@@ -37,6 +37,7 @@ LINKS = {                             # fixed GitHub links of the Join block and
     'contributing': REPO + '/blob/main/CONTRIBUTING.md',
     'good_first': REPO + '/issues?q=is%3Aopen+label%3A%22good+first+issue%22',   # review 28 m6: what the door says
     'discussions': REPO + '/discussions',
+    'contributors': REPO + '/graphs/contributors',   # u166 (owner 08.12): GitHub's own ranking, by commits
     'author_linkedin': 'https://www.linkedin.com/in/andrii-shramko/',
     # u161-ux S2 item 9 (owner 05.12): the doors of the Build it with us panel (checked 05.12: D#18 "Roadmap: what
     # you can take next", D#55 "Start here: help with your AI agent, even if you are not a programmer", category Ideas)
