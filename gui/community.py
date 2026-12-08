@@ -52,9 +52,15 @@ LINKS = {                             # fixed GitHub links of the Join block and
     'analog_roadmap': ANALOG_REPO + '/blob/main/docs/ROADMAP.md',
     'analog_issues': ANALOG_REPO + '/issues',
     'analog_join': ANALOG_REPO + '/issues/2',
+    # u167-recv-tab (owner 08.12): the doors of the Goggles to PC / phone tab (research): the plan and the prompt on main,
+    # and the research issue for this direction (#229: Goggles → PC, Android, iPhone)
+    'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',
+    'recv_prompt': REPO + '/blob/main/docs/goggles-to-device/AGENT_PROMPT.md',
+    'recv_issue': REPO + '/issues/229',
 }
 BUILD_DOORS = ('contributing', 'good_first', 'roadmap', 'start_here', 'ideas')   # the panel's buttons, in order
 ANALOG_DOORS = ('analog_repo', 'analog_contributing', 'analog_roadmap', 'analog_issues', 'analog_join')
+RECV_DOORS = ('recv_plan', 'recv_prompt', 'recv_issue')
 PROMPT = ("Help me improve the open-source program Shramko Goggles Link:\n{repo} . I am not a programmer. First read "
           "AGENTS.md (section 'Helping a first-time contributor') and follow it. My program version: {version}. What "
           "I want to fix or add: {problem}. Explain every step in plain words, never touch my goggles, and help me "
@@ -413,6 +419,7 @@ class CommunityApi(js.CommunityApi):
     def build_with_us(self, problem):
         # u166-analog: `analog` = the doors of the Analog FPV panel (fixed GitHub links, opened through open())
         return js.ok(links={k: LINKS[k] for k in BUILD_DOORS}, analog={k: LINKS[k] for k in ANALOG_DOORS},
+                     recv={k: LINKS[k] for k in RECV_DOORS},
                      prompt=build_prompt(utm.program_version(), problem), version=utm.program_version())
 
     def open(self, url):
