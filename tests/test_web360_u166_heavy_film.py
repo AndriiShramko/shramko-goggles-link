@@ -305,6 +305,44 @@ def test_m7_a_mode_changed_by_somebody_else_is_said_and_left(monkeypatch, state)
     assert 'changed by something else during the session (now 1920x1080 at 120 Hz)' in lines[-1]
 
 
+class Killed(BaseException):
+    pass
+
+
+class DiesInTheSwitch(FakeUser32):
+    """The process is killed while Windows changes the refresh: the note is written, 60 Hz never lands."""
+
+    def ChangeDisplaySettingsExW(self, name, ref, hwnd, flags, lparam):
+        if ref is not None and ref._obj.dmDisplayFrequency == 60:
+            raise Killed()
+        return super().ChangeDisplaySettingsExW(name, ref, hwnd, flags, lparam)
+
+
+def test_m2_killed_before_the_refresh_lands_the_next_start_puts_the_owners_mode_back(monkeypatch, state):
+    u = DiesInTheSwitch((2560, 1440, 165), LAPTOP_1440)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    a = _args()
+    assert ep_pc.web360_display_switch(a, lambda line: None) is True
+    with pytest.raises(Killed):
+        ep_pc.web360_heavy_film(a, 60, 0.36, lambda line: None)
+    assert u.mon['cur'] == (1920, 1080, 165) and json.load(open(state, encoding='utf-8'))['set'][2] == 60
+    lines = []
+    assert d.restore_stale(d.Win32Display(u), state, say=lines.append, pid=1, alive=lambda pid: False) is True
+    assert u.mon['cur'] == (2560, 1440, 165) and not os.path.exists(state)
+    assert 'left at 1920x1080 at 165 Hz' in lines[-1]
+
+
+def test_m2_a_note_without_prev_set_and_a_damaged_prev_set(monkeypatch, state):
+    u = FakeUser32((1920, 1080, 120), LAPTOP_1440)
+    for extra, want in (({}, False), ({'prev_set': [1920, 1080, 120]}, 'damaged')):
+        note = dict(monitor=D1, before=[2560, 1440, 165, 32], set=[1920, 1080, 60, 32], pid=0, **extra)
+        json.dump(note, open(state, 'w', encoding='utf-8'))
+        lines = []
+        assert d.restore_stale(d.Win32Display(u), state, say=lines.append) is False
+        assert u.mon['cur'] == (1920, 1080, 120) and not os.path.exists(state)
+        assert (want == 'damaged') == any('damaged' in x for x in lines)
+
+
 # ---- review m5: the exit paths of a film switch on the not-held path (no 1.6.4 size switch before it) --------------
 
 class RecKernel32:

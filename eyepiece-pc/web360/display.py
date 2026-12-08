@@ -364,6 +364,8 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         with open(path, encoding='utf-8') as f:
             st = json.load(f)
         name, ours, before = st['monitor'], _note_mode(st['set']), _note_mode(st['before'])
+        # review u166-8k m2: a heavy-film note on top of the size switch also names the mode before the refresh change
+        prev = _note_mode(st['prev_set']) if st.get('prev_set') is not None else None
         old_pid = st.get('pid') or 0
         # fix 21 item 4 (review int n1): every value is checked here, before any use
         if not isinstance(name, str) or not name:
@@ -380,8 +382,9 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         return False            # that session still runs and restores by itself
     try:
         cur = backend.current(name)
-        if cur is None or cur[:3] != ours[:3]:
+        if cur is None or (cur[:3] != ours[:3] and (prev is None or cur[:3] != prev[:3])):
             return False        # somebody else set a mode meanwhile: left alone
+        ours = cur              # the mode it was left at (`set`, or `prev_set` when killed before the refresh landed)
         if tuple(before[:3]) not in {tuple(m[:3]) for m in backend.modes(name)}:
             if _drop_state(path):           # m1: said once, also for a read-only note
                 say(DAMAGED_LINE % ('a mode the monitor does not offer',))
@@ -517,10 +520,12 @@ class DisplayHold:
             old_target = self.target if held else None
             before = self.before if held else cur
             if not (closed or other):
+                note = dict(monitor=self.name, before=list(before), set=list(pick), time=self.clock(),
+                            pid=os.getpid(), started=process_started(os.getpid()))
+                if held:         # review u166-8k m2: killed before the refresh lands, the screen shows this mode
+                    note['prev_set'] = list(old_target)
                 try:
-                    _write_state(self.path, dict(monitor=self.name, before=list(before), set=list(pick),
-                                                 time=self.clock(), pid=os.getpid(),
-                                                 started=process_started(os.getpid())))
+                    _write_state(self.path, note)
                 except OSError as e:
                     err = e
                 else:
