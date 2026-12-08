@@ -298,7 +298,8 @@ class CommunityApi:
         ideas: url} (fixed GitHub links, opened through open()), prompt=str (the repository, AGENTS.md, the program
         version and `problem` without e-mail, paths, links or serials), version=str, analog={analog_repo,
         analog_contributing, analog_roadmap, analog_issues, analog_join: url} (u166-analog: the doors of the Analog
-        FPV panel, fixed GitHub links of the sibling project, opened through open())). Opens and sends nothing."""
+        FPV panel, fixed GitHub links of the sibling project, opened through open()), recv={recv_plan, recv_prompt,
+        recv_issue: url} (u167-recv-tab: the doors of the Goggles to PC / phone tab). Opens and sends nothing."""
         raise NotImplementedError
 
 
