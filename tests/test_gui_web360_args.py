@@ -161,10 +161,14 @@ def test_no_combination_the_console_refuses_comes_out_of_the_window(monkeypatch)
     """web360 + play360 and web360/play360 + the bridge: the console refuses them (eyepiece_pc.web360_check,
     launcher NOT_WITH_BRIDGE); the window builds each mode on its own, so none of them is ever handed on."""
     monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
-    api, session = make_api(two_devices(), count=lambda v: None)
+    api, session = make_api(two_devices(), count=lambda v: None, flat_wait_s=0)
     api.select(INTEGRA_BUS)
     api.watch_web360('deovr', 90)
+    if api._flat_thread is not None:
+        api._flat_thread.join(2)
     api.watch_web360('youtube', None)
+    if api._flat_thread is not None:
+        api._flat_thread.join(2)
     api.play360('C:/v.mp4')
     api.start_bridge(True)
     names = [{o.partition('=')[0] for o in opts} for _, opts in session.calls]
