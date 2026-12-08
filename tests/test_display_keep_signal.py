@@ -1,8 +1,10 @@
-"""The 1920x1080 switch keeps the monitor's own signal when the refresh does not change (web360/display.py).
+"""The 1920x1080 switch keeps the monitor's own signal, and never gives it a TV timing it can avoid (web360/display.py).
 
-ChangeDisplaySettingsExW changed the signal to a 1920x1080 TV timing (60.000 Hz, CEA-861), which NVIDIA's driver sends
+ChangeDisplaySettingsExW changed the signal to a 1920x1080 TV timing (60.000 Hz, CTA-861), which NVIDIA's driver sends
 as limited-range RGB: during a session the monitor showed black as grey and washed-out colours (a 4K monitor on
-DisplayPort, 08.12). SetDisplayConfig with a new source mode changes only the desktop; the card scales.
+DisplayPort, 08.12; by hand the same monitor was washed out at 3840x2160 30.000 Hz, not at 29.98 Hz, its own timing).
+SetDisplayConfig with a new source mode changes only the desktop; the card scales. A monitor below 60 Hz needs a new
+signal: the one that is not a TV timing wins, read back after each try.
 
 Every Windows call goes to a fake user32: no test changes the real display mode.
 """
@@ -11,15 +13,38 @@ import pytest
 from test_web360_display import D1, FakeUser32
 from web360 import display as d
 
+# (width, height, refresh as Windows lists it) -> (total width, total height, pixel rate, refresh)
+SIGNALS = {
+    (1920, 1080, 60): (2200, 1125, 148_500_000, 60.0),          # CTA-861 VIC 16: what 1.6.5 got (measured)
+    (1920, 1080, 59): (2200, 1125, 148_351_648, 59.94),
+    (1920, 1080, 50): (2640, 1125, 148_500_000, 50.0),
+    (1920, 1080, 120): (2200, 1125, 297_000_000, 120.0),
+    (3840, 2160, 30): (4400, 2250, 297_000_000, 30.0),          # VIC 95: washed out by hand (owner, 08.12)
+    (3840, 2160, 29): (4000, 2191, 262_750_000, 29.981),        # the monitor's own (measured), fine by hand
+    (3840, 2160, 60): (4000, 2222, 533_250_000, 59.997),        # the monitor's own (measured)
+}
+
 
 class FakeDisplayConfig(FakeUser32):
-    """FakeUser32 plus the DisplayConfig API: one active path per monitor, its source mode follows `cur`."""
+    """FakeUser32 plus the DisplayConfig API: one active path per monitor. The source mode (desktop) follows `cur`;
+    the target mode (signal) follows ChangeDisplaySettingsExW only, and is described by `signals`."""
 
-    def __init__(self, sdc_result=0, **mons):
+    def __init__(self, sdc_result=0, refuse_scaling=None, signals=None, **mons):
         super().__init__(**mons)
         self.sdc_result = sdc_result
+        self.refuse_scaling = refuse_scaling
+        self.signals = dict(SIGNALS)
+        self.signals.update(signals or {})
         self.sdc_calls = []
         self.names = list(self.mon)
+        for mon in self.mon.values():
+            mon['sig'] = mon['cur']
+
+    def ChangeDisplaySettingsExW(self, name, ref, hwnd, flags, lparam):
+        rc = super().ChangeDisplaySettingsExW(name, ref, hwnd, flags, lparam)
+        if rc == 0:
+            self.mon[name]['sig'] = self.mon[name]['cur']
+        return rc
 
     def GetDisplayConfigBufferSizes(self, flags, n_paths, n_modes):
         n_paths._obj.value, n_modes._obj.value = len(self.names), 2 * len(self.names)
@@ -34,6 +59,12 @@ class FakeDisplayConfig(FakeUser32):
             w, h, _ = self.mon[name]['cur']
             modes[2 * i].infoType, modes[2 * i].mode.source.width, modes[2 * i].mode.source.height = 1, w, h
             modes[2 * i + 1].infoType = 2
+            sw, sh, shz = self.mon[name]['sig']
+            tw, th, rate, hz = self.signals.get((sw, sh, shz), (sw + 160, sh + 62, 0, float(shz)))
+            t = modes[2 * i + 1].mode.target
+            t.activeSize.cx, t.activeSize.cy, t.totalSize.cx, t.totalSize.cy = sw, sh, tw, th
+            t.pixelRate = rate or int(tw * th * hz)
+            t.vSyncFreq.Numerator, t.vSyncFreq.Denominator = int(round(hz * 1000)), 1000
         return 0
 
     def DisplayConfigGetDeviceInfo(self, ref):
@@ -45,16 +76,23 @@ class FakeDisplayConfig(FakeUser32):
     def SetDisplayConfig(self, n_paths, paths, n_modes, modes, flags):
         i = 0
         src = modes[paths[i].sourceInfo.modeInfoIdx].mode.source
-        self.sdc_calls.append(dict(flags=flags, size=(src.width, src.height), scaling=paths[i].targetInfo.scaling,
+        scaling = paths[i].targetInfo.scaling
+        self.sdc_calls.append(dict(flags=flags, size=(src.width, src.height), scaling=scaling,
                                    target_mode=paths[i].targetInfo.modeInfoIdx, n=(n_paths, n_modes)))
-        if self.sdc_result == 0:
+        rc = 87 if scaling == self.refuse_scaling else self.sdc_result              # ERROR_INVALID_PARAMETER
+        if rc == 0:
             name = self.names[i]
             hz = self.mon[name]['cur'][2]
-            self.mon[name]['cur'] = (src.width, src.height, hz)        # the desktop changes, the signal's rate stays
-        return self.sdc_result
+            self.mon[name]['cur'] = (src.width, src.height, hz)        # the desktop changes, the signal stays
+        return rc
 
 
-UHD = [(1920, 1080, 50), (1920, 1080, 59), (1920, 1080, 60), (3840, 2160, 30), (3840, 2160, 60)]
+UHD = [(1920, 1080, 50), (1920, 1080, 59), (1920, 1080, 60), (3840, 2160, 29), (3840, 2160, 30), (3840, 2160, 60)]
+
+
+def hold_for(u, tmp_path):
+    said = []
+    return d.DisplayHold(D1, d.Win32Display(u), say=said.append, path=str(tmp_path / 'note.json')), said
 
 
 def test_a_backend_without_the_api_keeps_the_old_way():
@@ -75,6 +113,7 @@ def test_the_same_refresh_changes_only_the_desktop():
     assert call['flags'] == d.SDC_APPLY | d.SDC_USE_SUPPLIED_DISPLAY_CONFIG | d.SDC_ALLOW_CHANGES
     assert not call['flags'] & 0x200                        # SDC_SAVE_TO_DATABASE
     assert backend.current(D1)[:3] == (1920, 1080, 60)
+    assert backend.signal(D1) == d.Signal(3840, 2160, 4000, 2222, 533_250_000, 59.997)
     assert backend.reset(D1) == 0 and backend.current(D1)[:3] == (3840, 2160, 60)
 
 
@@ -84,36 +123,167 @@ def test_another_refresh_still_needs_a_new_signal():
     assert u.sdc_calls == [] and u.calls == [(D1, (1920, 1080, 60), d.CDS_FULLSCREEN)]
 
 
+def test_a_refused_scaling_is_tried_once_more_with_the_paths_own():
+    u = FakeDisplayConfig(refuse_scaling=d.DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX, **{D1: ((3840, 2160, 60), UHD)})
+    assert d.Win32Display(u).set(D1, d.Mode(1920, 1080, 60, 32)) == 0
+    assert [c['scaling'] for c in u.sdc_calls] == [d.DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX, 1]
+    assert u.calls == [] and u.mon[D1]['sig'] == (3840, 2160, 60)
+
+
 def test_a_refused_desktop_change_falls_back_to_the_old_way():
     u = FakeDisplayConfig(sdc_result=87, **{D1: ((3840, 2160, 60), UHD)})       # ERROR_INVALID_PARAMETER
     assert d.Win32Display(u).set(D1, d.Mode(1920, 1080, 60, 32)) == 0
-    assert len(u.sdc_calls) == 1 and u.calls == [(D1, (1920, 1080, 60), d.CDS_FULLSCREEN)]
+    assert len(u.sdc_calls) == 2 and u.calls == [(D1, (1920, 1080, 60), d.CDS_FULLSCREEN)]
 
 
 def test_an_unknown_monitor_is_not_touched_by_the_desktop_change():
     u = FakeDisplayConfig(**{D1: ((3840, 2160, 60), UHD)})
     assert d.Win32Display(u).desktop_only('\\\\.\\DISPLAY9', 1920, 1080) == 'monitor not found'
+    assert d.Win32Display(u).signal('\\\\.\\DISPLAY9') is None
     assert u.sdc_calls == []
+
+
+@pytest.mark.parametrize('sig, tv', [
+    (d.Signal(1920, 1080, 2200, 1125, 148_500_000, 60.0), True),       # 1.6.5's switch (measured)
+    (d.Signal(1920, 1080, 2200, 1125, 148_351_648, 59.94), True),
+    (d.Signal(1920, 1080, 2640, 1125, 148_500_000, 50.0), True),
+    (d.Signal(1920, 1080, 2200, 1125, 297_000_000, 120.0), True),
+    (d.Signal(3840, 2160, 4400, 2250, 297_000_000, 30.0), True),        # washed out by hand (owner, 08.12)
+    (d.Signal(3840, 2160, 4000, 2222, 533_250_000, 59.997), False),     # the owner's 4K at "60" (measured)
+    (d.Signal(3840, 2160, 4000, 2191, 262_750_000, 29.981), False),     # the owner's 4K at 29.98, fine by hand
+    (d.Signal(1920, 1080, 2080, 1111, 138_500_000, 59.934), False),     # CVT reduced blanking 1080p60
+    (d.Signal(2560, 1440, 2720, 1481, 241_500_000, 59.951), False),
+    (d.Signal(1920, 1080, 2200, 1125, 148_500_000, 75.0), False),       # TV totals at a rate TV does not have
+    (None, False),
+])
+def test_tv_timing(sig, tv):
+    assert d.tv_timing(sig) is tv
 
 
 @pytest.mark.parametrize('cur_hz', [60, 59])
 def test_the_hold_keeps_the_monitors_refresh_and_says_so(tmp_path, cur_hz):
     u = FakeDisplayConfig(**{D1: ((3840, 2160, cur_hz), UHD)})
-    said = []
-    hold = d.DisplayHold(D1, d.Win32Display(u), say=said.append, path=str(tmp_path / 'note.json'))
+    hold, said = hold_for(u, tmp_path)
     assert hold.apply('match') is True
     # 59 Hz (Windows' 59.94) counts as 60: the pick keeps the monitor's own refresh, so the check after the
     # switch and the note for a restore after a crash name what Windows reads
     assert hold.target[:3] == (1920, 1080, cur_hz) and u.mon[D1]['cur'] == (1920, 1080, cur_hz)
+    assert u.calls == [] and u.mon[D1]['sig'] == (3840, 2160, cur_hz)
     assert any('keeps its own signal' in s for s in said), said
+    assert not any('TV timing' in s for s in said)
     hold.restore()
     assert u.mon[D1]['cur'] == (3840, 2160, cur_hz)
 
 
+@pytest.mark.parametrize('cur, modes', [
+    # 1.6.5 picked 1080p at 120 Hz here (a new signal, TV timing): the monitor's own 60 Hz stays
+    ((3840, 2160, 60), [(1920, 1080, 60), (1920, 1080, 120), (3840, 2160, 60)]),
+    # 1.6.5 dropped this monitor to 1080p at 60 Hz (TV timing, and 60 instead of 144): its 144 Hz stays
+    ((2560, 1440, 144), [(1920, 1080, 60), (2560, 1440, 60), (2560, 1440, 144)]),
+])
+def test_a_monitor_at_60_hz_or_more_keeps_its_refresh_whatever_1080p_it_lists(tmp_path, cur, modes):
+    u = FakeDisplayConfig(**{D1: (cur, modes)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    assert hold.target[:3] == (1920, 1080, cur[2]) and u.mon[D1]['sig'] == cur
+    assert u.calls == [] and [c['size'] for c in u.sdc_calls] == [(1920, 1080)]
+    assert any('keeps its own signal' in s for s in said), said
+    hold.restore()
+    assert u.mon[D1]['cur'] == cur
+
+
+def test_the_web360_switch_keeps_the_refresh_too(tmp_path):
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 60), [(1920, 1080, 60), (1920, 1080, 120), (3840, 2160, 60)])})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('auto') is True
+    assert hold.target[:3] == (1920, 1080, 60) and u.calls == []
+
+
+def test_below_60_hz_the_monitors_own_size_comes_first(tmp_path):
+    # the owner's monitor at 3840x2160 29.98 Hz: its own 60 Hz signal, then only the desktop; no TV timing
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 29), UHD)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    assert u.calls == [(D1, (3840, 2160, 60), d.CDS_FULLSCREEN)]
+    assert [c['size'] for c in u.sdc_calls] == [(1920, 1080)]
+    assert hold.target[:3] == (1920, 1080, 60) and u.mon[D1]['sig'] == (3840, 2160, 60)
+    assert not any('TV timing' in s or 'keeps its own signal' in s for s in said), said
+    hold.restore()
+    assert u.mon[D1]['cur'] == (3840, 2160, 29)
+
+
+def test_below_60_hz_a_tv_timing_moves_on_to_the_monitors_own(tmp_path):
+    # no 4K at 60 Hz (an HDMI 1.4 cable); the TV 1080p60 is read back and left for the monitor's own 1080p at "59"
+    modes = [(1920, 1080, 59), (1920, 1080, 60), (3840, 2160, 30)]
+    u = FakeDisplayConfig(signals={(1920, 1080, 59): (2080, 1111, 138_500_000, 59.934)}, **{D1: ((3840, 2160, 30),
+                                                                                                    modes)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    assert [c[1] for c in u.calls] == [(1920, 1080, 60), (1920, 1080, 59)]
+    assert hold.target[:3] == (1920, 1080, 59) and u.mon[D1]['cur'] == (1920, 1080, 59)
+    assert not any('TV timing' in s for s in said), said
+    hold.restore()
+    assert u.mon[D1]['cur'] == (3840, 2160, 30)
+
+
+def test_below_60_hz_when_each_signal_is_a_tv_timing_the_last_stays_with_one_line(tmp_path):
+    modes = [(1920, 1080, 59), (1920, 1080, 60), (3840, 2160, 30)]
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 30), modes)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    assert [c[1] for c in u.calls] == [(1920, 1080, 60), (1920, 1080, 59)]
+    assert hold.target[:3] == (1920, 1080, 59) and u.mon[D1]['cur'] == (1920, 1080, 59)
+    line, = [s for s in said if 'TV timing' in s]
+    assert '1920x1080 at 59.940 Hz' in line and 'Output dynamic range: Full' in line
+    hold.restore()
+    assert u.mon[D1]['cur'] == (3840, 2160, 30)
+
+
+def test_the_note_follows_the_mode_the_monitor_shows(tmp_path):
+    import json
+    modes = [(1920, 1080, 59), (1920, 1080, 60), (3840, 2160, 30)]
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 30), modes)})
+    hold, _ = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    with open(str(tmp_path / 'note.json'), encoding='utf-8') as f:
+        note = json.load(f)
+    assert note['set'][:3] == [1920, 1080, 59] and note['before'][:3] == [3840, 2160, 30]
+    # a killed session: the next start finds the monitor at the noted mode and puts the owner's back
+    assert d.restore_stale(d.Win32Display(u), path=str(tmp_path / 'note.json'), say=lambda s: None,
+                           alive=lambda pid: False) is True
+    assert u.mon[D1]['cur'] == (3840, 2160, 30)
+
+
+def test_a_kept_desktop_the_driver_refuses_falls_back_and_names_the_tv_timing(tmp_path):
+    u = FakeDisplayConfig(sdc_result=87, **{D1: ((3840, 2160, 60), UHD)})
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is True
+    assert u.calls == [(D1, (1920, 1080, 60), d.CDS_FULLSCREEN)]          # the old way, as 1.6.5
+    assert not any('keeps its own signal' in s for s in said)
+    assert any('TV timing' in s for s in said), said
+    hold.restore()
+    assert u.mon[D1]['cur'] == (3840, 2160, 60)
+
+
+def test_nothing_switched_nothing_changed(tmp_path):
+    u = FakeDisplayConfig(**{D1: ((3840, 2160, 30), [(1920, 1080, 60), (3840, 2160, 30)])})
+    u.refuse = -2                                               # DISP_CHANGE_BADMODE for every mode
+    hold, said = hold_for(u, tmp_path)
+    assert hold.apply('match') is False
+    assert u.mon[D1]['cur'] == (3840, 2160, 30) and not hold.active
+    assert not (tmp_path / 'note.json').exists()
+    assert any('did not switch' in s for s in said), said
+
+
 def test_a_backend_that_cannot_keep_the_signal_picks_as_before(tmp_path):
     u = FakeUser32(**{D1: ((3840, 2160, 59), UHD)})
-    said = []
-    hold = d.DisplayHold(D1, d.Win32Display(u), say=said.append, path=str(tmp_path / 'note.json'))
+    hold, said = hold_for(u, tmp_path)
     assert hold.apply('match') is True
     assert hold.target[:3] == (1920, 1080, 60)              # the best 1920x1080 refresh, through the old call
-    assert not any('keeps its own signal' in s for s in said)
+    assert not any('keeps its own signal' in s or 'TV timing' in s for s in said)
+
+
+def test_the_structures_have_windows_sizes():
+    import ctypes
+    PATH_INFO, MODE_INFO, _ = d._display_config_classes()
+    assert ctypes.sizeof(PATH_INFO) == 72 and ctypes.sizeof(MODE_INFO) == 64
