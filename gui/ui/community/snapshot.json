@@ -105,13 +105,19 @@
    "kinds": {
     "bug_report": 0,
     "code": 1,
-    "goggles_test": 1,
+    "goggles_test": 2,
     "help": 0,
     "idea": 0,
     "review": 0,
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "goggles_test",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/113",
+     "what": "Tested 1.6.5 on an Integra, firmware 01.09.00.00, on a French Windows 11"
+    },
     {
      "date": "2026-12-05",
      "kind": "code",
@@ -523,15 +529,33 @@
   },
   {
    "kinds": {
-    "bug_report": 1,
-    "code": 0,
+    "bug_report": 2,
+    "code": 1,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
     "review": 0,
-    "translation": 0
+    "translation": 1
    },
    "latest": [
+    {
+     "date": "2026-12-08",
+     "kind": "bug_report",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/169",
+     "what": "A read-only review of the N3 link check against his N3"
+    },
+    {
+     "date": "2026-12-08",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/225",
+     "what": "The fix for a flaky test"
+    },
+    {
+     "date": "2026-12-08",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/221",
+     "what": "The program window in Hungarian, gui/ui/i18n/hu.json"
+    },
     {
      "date": "2026-12-07",
      "kind": "bug_report",
