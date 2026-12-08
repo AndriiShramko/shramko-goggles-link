@@ -146,12 +146,14 @@ DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX = 4
 @functools.lru_cache(maxsize=None)
 def _display_config_classes():
     """(PATH_INFO, MODE_INFO, SOURCE_NAME) of the DisplayConfig API (wingdi.h), for SetDisplayConfig. Made once:
-    ctypes refuses a field of a class made by another call (its own LUID)."""
+    ctypes refuses a field of a class made by another call (its own LUID). Windows' LONG, DWORD and BOOL are 32 bits
+    everywhere; ctypes' wintypes make them 64 on Linux (where only the tests build these), so fixed widths here."""
     import ctypes
     from ctypes import wintypes as w
+    I32, U32 = ctypes.c_int32, ctypes.c_uint32
 
     class LUID(ctypes.Structure):
-        _fields_ = [('LowPart', w.DWORD), ('HighPart', w.LONG)]
+        _fields_ = [('LowPart', U32), ('HighPart', I32)]
 
     class RATIONAL(ctypes.Structure):
         _fields_ = [('Numerator', w.UINT), ('Denominator', w.UINT)]
@@ -162,13 +164,13 @@ def _display_config_classes():
     class PATH_TARGET(ctypes.Structure):
         _fields_ = [('adapterId', LUID), ('id', w.UINT), ('modeInfoIdx', w.UINT), ('outputTechnology', w.UINT),
                     ('rotation', w.UINT), ('scaling', w.UINT), ('refreshRate', RATIONAL),
-                    ('scanLineOrdering', w.UINT), ('targetAvailable', w.BOOL), ('statusFlags', w.UINT)]
+                    ('scanLineOrdering', w.UINT), ('targetAvailable', I32), ('statusFlags', w.UINT)]
 
     class PATH_INFO(ctypes.Structure):
         _fields_ = [('sourceInfo', PATH_SOURCE), ('targetInfo', PATH_TARGET), ('flags', w.UINT)]
 
     class SOURCE_MODE(ctypes.Structure):
-        _fields_ = [('width', w.UINT), ('height', w.UINT), ('pixelFormat', w.UINT), ('x', w.LONG), ('y', w.LONG)]
+        _fields_ = [('width', w.UINT), ('height', w.UINT), ('pixelFormat', w.UINT), ('x', I32), ('y', I32)]
 
     class REGION(ctypes.Structure):
         _fields_ = [('cx', w.UINT), ('cy', w.UINT)]
