@@ -5,6 +5,7 @@ Fixes for the shipped receiver, as `git format-patch` files on natartos `f51ba1d
 | Patch | What it fixes |
 |---|---|
 | `0001-eyepiece-fix-a-double-free-in-the-EP_VIDEO-handler.patch` | An EP_VIDEO message was freed in the handler and again after the `switch` when video is off, or when it holds no access unit (a payload of 12 bytes or less, `sizeof(ep_video_t)`). Now only the free after the `switch` releases it. One line. |
+| `0002-eyepiece-display-sync-genlock-off-unless-EYEPIECE_GENLOCK-1.patch` | Not a fix: display sync (genlock), **off unless the bridge is started with `EYEPIECE_GENLOCK=1`**. Adds `genlock.inc` and about 20 lines in `dispout.c`. With the variable unset the bridge only logs `genlock: off` and behaves as before. See *Display sync (0002)* below. |
 
 **When it happens (the receiver of 1.6.1 and earlier):**
 - **Video off, and the PC streams anyway.** At start the bridge turns video off when both of these happen, in this order:
@@ -39,3 +40,23 @@ bash goggles-mods/build.sh
   - with `0001` (`--patches goggles-mods/patches/natartos-f51ba1d-fixes`): no AddressSanitizer, LeakSanitizer, UBSan or valgrind finding, and none of the 28 fuzz cases breaks the bridge. ThreadSanitizer lists the same kind of races as on the shipped receiver, none in the code this patch changes.
 - No framebuffer: the shipped receiver's AddressSanitizer build, with `fb_shared` not writable, logged "overlay has no fb_gui_hide → GUI made transparent through fb_shared" (the simulator has no overlay) and then "framebuffer unavailable → head tracking only". A normal 30 fps stream from `goggles-mods/sim/sim_client.py` then hit the double free. The same with `0001`: no report.
 - Not run on goggles.
+
+## Display sync (0002)
+
+The Goggles 3 panel refreshes at 237.6 MHz / (2135 x 1112) = 100.079 Hz on its own clock, while the PC sends 100.000 frames/s by its clock. The frame-to-refresh phase slides a whole refresh every ~12 s; at each crossing a frame is shown twice and the next one skipped.
+
+With `EYEPIECE_GENLOCK=1`, the bridge measures that slide from push->latch of every frame and keeps the panel timing on the htotal/vtotal pair closest to the PC's rate (`duss_hal_display_timing_detail_set`):
+- only htotal/vtotal change, within ±15/±10 of stock; the pixel clock and active area are never touched;
+- changes are at least 20 s apart and live in driver memory only, nothing goes to `/system` or to disk;
+- stock timing comes back in `dispout_qsync_off()` (exit and the signal handler); a near-stock leftover from a killed bridge is taken as stock at the next start;
+- it stays off when the panel timing is not the expected one or the timing calls are missing.
+
+`EYEPIECE_GENLOCK=<ms>` (2-6) turns it on with that low end of the phase window (default 3.6).
+
+**Why off by default** (Stevenfrancis2's Goggles 3, firmware 01.00.1400, RTX 5070 Ti):
+- test pattern paced at exactly 100 Hz, 8 min: locked in ~50 s (5 timing changes), then none; refresh interval p95 10.3-10.7 ms in all 139 windows after lock, 0 above 12 ms;
+- a real Uncrashed flight, ~11 min: the PC's phase never settled and it made 29 timing changes. Each change shows as one ~27 ms refresh, which the pilot felt as stutter.
+
+So it helps a steadily paced stream and hurts a sim's uneven one. Nothing in this repository sets `EYEPIECE_GENLOCK` yet.
+
+Checked: built with NDK r26d from `f51ba1d` + `0001` only, `eyepiece_bridge` is byte-identical to the committed `dist/` (the hash above); with `0001` + `0002`, it builds with no warnings. `dist/` is not changed by this patch (the project rebuilds it).
