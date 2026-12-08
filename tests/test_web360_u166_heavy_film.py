@@ -305,6 +305,82 @@ def test_m7_a_mode_changed_by_somebody_else_is_said_and_left(monkeypatch, state)
     assert 'changed by something else during the session (now 1920x1080 at 120 Hz)' in lines[-1]
 
 
+# ---- review m5: the exit paths of a film switch on the not-held path (no 1.6.4 size switch before it) --------------
+
+class RecKernel32:
+    def __init__(self):
+        self.handlers = []
+
+    def SetConsoleCtrlHandler(self, handler, add):
+        self.handlers.append(handler)
+        return 1
+
+
+class FakeDeadman:
+    def __init__(self):
+        self.steps = []
+
+    def add_before_exit(self, step):
+        self.steps.append(step)
+
+    def remove_before_exit(self, step):
+        self.steps.remove(step)
+
+
+@pytest.mark.parametrize('way', ['atexit', 'console-close'])
+def test_m5_ctrl_c_and_console_close_restore_after_a_film_switch(monkeypatch, state, way):
+    import atexit
+    registered = []
+    monkeypatch.setattr(atexit, 'register', registered.append)
+    monkeypatch.setattr(d, '_deadman', lambda: None)
+    u = FakeUser32((1920, 1080, 165), LAPTOP_1080)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    k = RecKernel32()
+    a = _args(display_kernel32=k)
+    assert ep_pc.web360_display_switch(a, lambda line: None) is False
+    assert registered == [] and k.handlers == []
+    assert ep_pc.web360_heavy_film(a, 60, 0.36, lambda line: None) is True and u.mon['cur'] == (1920, 1080, 60)
+    hold = a.web360_display_hold
+    assert registered == [hold.restore] and len(k.handlers) == 1
+    if way == 'atexit':
+        registered[0]()
+    else:
+        assert k.handlers[0](d.CTRL_CLOSE_EVENT) == 0      # no deadman: the handler restores within its budget
+    assert u.mon['cur'] == (1920, 1080, 165) and not hold.active and not os.path.exists(state)
+
+
+def test_m5_the_deadman_exit_restores_after_a_film_switch(monkeypatch, state):
+    import atexit
+    monkeypatch.setattr(atexit, 'register', lambda fn: None)
+    dm = FakeDeadman()
+    monkeypatch.setattr(d, '_deadman', lambda: dm)
+    u = FakeUser32((1920, 1080, 165), LAPTOP_1080)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    a = _args()
+    assert ep_pc.web360_heavy_film(a, 60, 0.36, lambda line: None) is True
+    hold = a.web360_display_hold
+    assert dm.steps == [hold._exit_step]
+    dm.steps[0]()                                            # deadman's step after the goggles' stop request
+    assert u.mon['cur'] == (1920, 1080, 165) and dm.steps == [] and not os.path.exists(state)
+
+
+def test_m5_refused_refresh_on_top_of_the_size_switch_keeps_the_size_switch_and_its_note(monkeypatch, state):
+    u = FakeUser32((2560, 1440, 165), LAPTOP_1440)
+    monkeypatch.setattr(ep_pc, 'DISPLAY_USER32', u)
+    lines = []
+    a = _args()
+    assert ep_pc.web360_display_switch(a, lines.append) is True
+    u.refuse = -2
+    assert ep_pc.web360_heavy_film(a, 60, 0.36, lines.append) is False
+    hold = a.web360_display_hold
+    assert u.mon['cur'] == (1920, 1080, 165) and hold.active and hold.target[:3] == (1920, 1080, 165)
+    note = json.load(open(state, encoding='utf-8'))
+    assert note['before'][:3] == [2560, 1440, 165] and note['set'][:3] == [1920, 1080, 165]
+    u.refuse = None
+    ep_pc.web360_stop(a)
+    assert u.mon['cur'] == (2560, 1440, 165) and not os.path.exists(state)
+
+
 @pytest.mark.parametrize('choice', [dict(web360_display='keep'), dict(web360_display='size'),
                                     dict(match_display=True), dict(display_kept=True)],
                          ids=['keep', 'size', 'match-display', 'no-match-display'])
