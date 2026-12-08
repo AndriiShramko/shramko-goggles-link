@@ -993,8 +993,10 @@ class LauncherCore:
                 code = e.code or 0
             else:
                 code, text = 1, str(e.code)
+                self._problem_line(text)
         except sl.Fatal as e:
             code, text = 1, str(e)
+            self._problem_line(text)
         except Exception as e:  # noqa: BLE001
             code, text = 1, 'Unexpected problem: %s' % (e,)
             self._log(traceback.format_exc())
@@ -1005,6 +1007,11 @@ class LauncherCore:
         self._after(code)
         self._close_log(streams)
         return code, text
+
+    def _problem_line(self, text):
+        """The console's `Problem: ...` line (run() in the launcher) for a session the window runs: the run log and the
+        report signature need it; without it an adb that is not found left an error exit with no reason (08.12)."""
+        self._log('\nProblem: %s' % text)
 
     def _log(self, text):
         try:
