@@ -72,11 +72,20 @@ jobs:
           echo "SHRAMKO_GOGGLES_BRIDGE=$RUNNER_TEMP/goggles-bridge" >> "$GITHUB_ENV"
       - name: ffmpeg (distro package)
         if: runner.os == 'Linux'
-        timeout-minutes: 8
+        timeout-minutes: 14
         run: |
+          # 08.12.2026: this step hit its 8-minute limit five times in one day on the runner's own apt mirror.
+          # Each try is bounded; a slow mirror is swapped for archive.ubuntu.com once, then the step fails as before.
           apt_opts='-o Acquire::Retries=3 -o Acquire::http::Timeout=30'
-          sudo apt-get update -qq $apt_opts
-          sudo apt-get install -y -qq --no-install-recommends $apt_opts ffmpeg
+          get_ffmpeg() {
+            timeout 240 sudo apt-get update -qq $apt_opts &&
+            timeout 300 sudo apt-get install -y -qq --no-install-recommends $apt_opts ffmpeg
+          }
+          if ! get_ffmpeg; then
+            echo "::warning::apt on the runner's mirror was too slow; trying archive.ubuntu.com"
+            sudo sed -i 's#http://azure.archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
+            get_ffmpeg
+          fi
           ffmpeg -version | head -1
       - name: Base for G6
         run: |
