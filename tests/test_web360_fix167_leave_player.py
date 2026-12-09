@@ -285,3 +285,37 @@ def test_guard_thread_safety_smoke(monkeypatch):
     t.join(10)
     assert not t.is_alive()
     assert sum(1 for ln in lines if ln.startswith('web360: the page changed under the 360 mode (')) == 2
+
+
+def test_no_canvas_is_said_once_per_page(monkeypatch):
+    """Review of the fix: a DeoVR page without a visible player says one line (per page), so a report shows why
+    head tracking did not start; the second poll on the same page says nothing new."""
+    lines = []
+    s = session.Web360Session('https://deovr.com/', {}, say=lines.append, status_every=1e9)
+    s.cdp = DeoCDP([None])
+    s.cdp.evaluate = lambda expr, timeout=30.0, **k: 'https://deovr.com/' if expr == 'location.href' else None
+    s.fs = True
+    monkeypatch.setattr(s, '_fullscreen', lambda *a, **k: True)
+    monkeypatch.setattr(session, 'FS_RETRY_S', 0.0)      # both calls reach open_adapter
+    seen = []
+    monkeypatch.setattr(sites, 'open_adapter',
+                        lambda cdp, **k: seen.append(1) or (None, None, {'site': None, 'no_canvas': True}))
+    s._fs_retry_at = 0.0
+    s._engage('deovr')
+    s._engage('deovr')
+    assert len(seen) == 2 and lines.count(session.NO_CANVAS_LINE) == 1, (seen, lines)
+    assert s.adapter is None and s.state != 'track'
+
+
+def test_view_key_while_the_player_is_hidden_says_why(monkeypatch):
+    """Review of the fix: a view key while DeoVR's canvas is hidden is one line, not silence; quiet calls say
+    nothing."""
+    lines = []
+    s = session.Web360Session('https://deovr.com/', {}, say=lines.append, status_every=1e9)
+    s.cdp = DeoCDP([None])
+    s.site = 'deovr'
+    monkeypatch.setattr(proof, 'canvas_rect', lambda cdp: None)
+    s._apply_view(quiet=True)
+    assert lines == []
+    s._apply_view(quiet=False)
+    assert lines == [session.VIEW_WAITS_LINE]

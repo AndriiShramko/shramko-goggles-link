@@ -105,6 +105,10 @@ LOOP_ERROR_LINE = 'web360: the page changed under the 360 mode (%s); looking for
 LOOP_ERRORS_MAX = 5
 LOOP_ERRORS_WINDOW_S = 60.0
 LOOP_ERROR_PAUSE_S = 1.0
+# review of the fix: a DeoVR page with no visible player canvas (home-page teaser, a page in change) is said once
+# per page, so a report shows why head tracking did not start there
+NO_CANVAS_LINE = 'web360: deovr: no visible 360 player on this page yet; head tracking starts when a video plays'
+VIEW_WAITS_LINE = 'web360: deovr: the player is not visible right now; the view is set when it is back'
 # Plan section 6 "Honest text" and the owner's words of 02.12 15:05: calm, no number, no warning heading. Said once
 # per session at the first `head tracking on`. Off only when the lead sets HONEST_NOTICE = False after a
 # camera-measured p95 of 60 ms or less (the session's own chain misses #7 and #12, so it never decides this).
@@ -430,6 +434,7 @@ class Web360Session:
         self._fs_declined = None        # page where the user left full screen: not reopened there
         self._fs_retry_at = 0.0         # DeoVR: next automatic full-screen attempt after a failed one
         self._fs_said = None            # DeoVR: page where DEOVR_FS_LINE was said
+        self._no_canvas_said = None     # DeoVR: page where NO_CANVAS_LINE was said
         self._close_lock = threading.Lock()
         self._dm = None                 # the deadman that holds self._exit_browser (fix 21 D2)
         self.step = posestep.from_env(say=self.say)    # TEST ONLY, environment variable only (posestep.py)
@@ -880,6 +885,9 @@ class Web360Session:
             self.say('web360: the player is not ready (%s); trying again' % str(e)[:120])
             return
         if a is None:
+            if (info or {}).get('no_canvas') and not _same_page(url, self._no_canvas_said):
+                self._no_canvas_said = url
+                self.say(NO_CANVAS_LINE)
             return
         self.adapter, self.site = a, info['site']
         self.engage_info = info         # detect + DeoVR self-check result, for the log and the tests
@@ -1062,6 +1070,8 @@ class Web360Session:
     def _apply_view(self, quiet=False):
         rect = proof.canvas_rect(self.cdp)
         if self.site == 'deovr' and not rect:
+            if not quiet:       # a view key: say why nothing changed
+                self.say(VIEW_WAITS_LINE)
             return      # DeoVR's view is measured on its visible canvas; none (the page is changing): the view waits
         if self.site == 'deovr' and not self.fs:
             # the wheel would scroll the page: the view is set again when full screen opens (B)
