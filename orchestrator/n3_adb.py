@@ -48,6 +48,11 @@ USBNOADB=%(noadb)s
 
 echo "=== $(date) usb_adb start ===" >> "$LOG"
 
+# root adbd (this is what gives us the su domain); the reference sets both before
+# switching the composition, otherwise adbd comes up as a non-root shell.
+setprop service.adb.root 1
+setprop service.adb.tcp.port 5555
+
 # The daemon must not be started while an adb client server holds 5037.
 /system/bin/adb kill-server 2>/dev/null
 for p in $(ps -A | grep -E ' adb$' | tr -s ' ' | cut -d' ' -f2); do
@@ -95,17 +100,38 @@ setprop sys.usb.config %s
 """ % USB_NO_ADB
 
 STOP_ROOT_SH = """#!/system/bin/sh
-# Close the command listener: kill whatever holds TCP 4444, then itself.
+# Close the command listener: kill the process holding TCP 4444 AND its parent (the
+# respawn wrapper), so the listener does not come back. Then remove itself.
 i=0
 while [ "$i" -lt 5 ]; do
-    for p in $(netstat -tlnp 2>/dev/null | grep ':4444' | tr -s ' ' | cut -d' ' -f7 | cut -d/ -f1); do
-        kill -9 "$p" 2>/dev/null
-    done
-    sleep 0.4
+    p=$(netstat -tlnp 2>/dev/null | grep ':4444 ' | head -1 | tr -s ' ' | cut -d' ' -f7 | cut -d/ -f1)
+    [ -z "$p" ] && break
+    pp=$(cut -d' ' -f4 /proc/$p/stat 2>/dev/null)
+    kill -9 "$p" "$pp" 2>/dev/null
+    sleep 1
     i=$((i + 1))
 done
 rm -f %s/stop_root.sh
 """ % TMP
+
+STOP_REVERT_SH = """#!/system/bin/sh
+# --stop: kill the command listener (nc + its respawn wrapper) and restore the stock
+# USB composition. Detached: the composition change drops RNDIS mid-run, and the
+# leading sleep lets the "started" reply reach the PC before the link drops.
+sleep 2
+for i in 1 2 3; do
+    p=$(netstat -tlnp 2>/dev/null | grep ':4444 ' | head -1 | tr -s ' ' | cut -d' ' -f7 | cut -d/ -f1)
+    [ -z "$p" ] && break
+    pp=$(cut -d' ' -f4 /proc/$p/stat 2>/dev/null)
+    kill -9 "$p" "$pp" 2>/dev/null
+    sleep 1
+done
+setprop service.adb.root 0
+setprop sys.usb.config none
+sleep 2
+setprop sys.usb.config %s
+rm -f %s/stop_revert.sh
+""" % (USB_NO_ADB, TMP)
 
 SCRIPTS = (('usb_adb.sh', USB_ADB_SH), ('stock_usb.sh', STOCK_USB_SH),
            ('stop_root.sh', STOP_ROOT_SH))
@@ -124,7 +150,9 @@ def push_script(name, text, log=say, one_shot=None):
     shot = one_shot or (lambda c: globals()['one_shot'](c))
     raw = '%s/%s.b64' % (TMP, name)
     dst = '%s/%s' % (TMP, name)
-    shot('rm -f %s %s' % (dst, raw))
+    # /data/local/tmp does not exist on some stock N3 firmware; mkdir -p is a no-op
+    # when it is already there.
+    shot('mkdir -p %s; rm -f %s %s' % (TMP, dst, raw))
     b64 = base64.b64encode(text.encode('utf-8')).decode('ascii')
     for i in range(0, len(b64), CHUNK):
         shot("printf '%s' '%s' >> %s" % ('%s', b64[i:i + CHUNK], raw))
@@ -148,41 +176,32 @@ def spawn_shell(link, log=say, drain_ms=250, wait_ms=2500, sleeper=time.sleep):
     """Ask the log-export service for a command listener on TCP 4444.
 
     Sends the stop command first so two listener loops never compete for the
-    same port, exactly like the reference tools do.
+    same port, exactly like the reference tools do. The reply bytes are logged
+    (ack + payload hex) so a failure is self-diagnosing: the handler answers 00
+    when system() returned 0 (the command ran), e8 when the "busybox df | grep"
+    probe found no usable SD (the shell still ran), e0 when there is no handler.
     """
-    buf = b''
-    for size in range(64):
-        chunk = link.read(65536, drain_ms)
-        if not chunk:
-            break
-        buf += chunk
-        if size == 63:
+    for _ in range(64):
+        if not link.read(65536, drain_ms):
             break
 
-    def reply_after(ms):
-        rest = buf
+    def send_and_collect(cmd, ms):
+        link.write(duml.n3_cmd_pkt(cmd), timeout_ms=1500)
         deadline = time.monotonic() + ms / 1000.0
-        acks = []
+        raw = b''
         while time.monotonic() < deadline:
             chunk = link.read(65536, 250)
             if not chunk:
                 continue
-            rest += chunk
-            payload = duml.reassemble(rest)
-            if payload:
-                acks.append(payload)
-                rest = b''
-        return acks
+            raw += chunk
+        return raw
 
-    link.write(duml.n3_cmd_pkt(duml.N3_STOP_CMD), timeout_ms=1500)
-    stopped = reply_after(wait_ms)
-    log('[n3] stop command: %s' % ('ack %d' % len(stopped) if stopped else 'no reply'))
+    stop_reply = duml.describe_n3_replies(send_and_collect(duml.N3_STOP_CMD, wait_ms))
+    log('[n3] stop command: %s' % (stop_reply or 'no reply'))
     sleeper(0.6)
-    link.write(duml.n3_cmd_pkt(duml.N3_SHELL_CMD), timeout_ms=1500)
-    spawned = reply_after(wait_ms)
-    log('[n3] listener command: %s'
-        % ('ack %d' % len(spawned) if spawned else 'no reply (still listening?)'))
-    return bool(spawned)
+    shell_reply = duml.describe_n3_replies(send_and_collect(duml.N3_SHELL_CMD, wait_ms))
+    log('[n3] listener command: %s' % (shell_reply or 'no reply (still listening?)'))
+    return bool(shell_reply)
 
 
 def one_shot(cmd, host=SHELL_HOST, port=SHELL_PORT, timeout=8.0, connector=None):
@@ -296,6 +315,27 @@ def stop_listener(log=say, connector=None, one_shot=None):
     return 0
 
 
+def stop_and_revert(log=say, connector=None, one_shot=None):
+    """--stop: kill the command listener and restore the stock USB composition.
+
+    Goes over the command listener (TCP), not the DUML port: after a successful
+    activation the goggles are already in the adb composition, where open_link()
+    refuses to run. If the listener is not reachable there is nothing to stop.
+    """
+    shot = one_shot or (lambda c: globals()['one_shot'](c, connector=connector))
+    try:
+        who = shot('id')
+    except OSError as exc:
+        log('[n3] command listener not reachable (%s); nothing to stop.' % exc)
+        log('[n3] if you changed the USB composition, power-cycle the goggles to be sure.')
+        return 1
+    log('[n3] command channel: %s' % (who.splitlines()[0] if who else 'no reply'))
+    if push_script('stop_revert.sh', STOP_REVERT_SH, log=log, one_shot=shot) is None:
+        return 1
+    run_detached('%s/stop_revert.sh' % TMP, log=log, one_shot=shot)
+    return 0
+
+
 def open_link(log=say):
     """Open the N3 log-export port on Windows, whatever driver it has.
 
@@ -341,7 +381,11 @@ def open_link(log=say):
 
 def run(log=say, stop=False):
     """Entry point for --experimental-n3-adb."""
-    log('[n3] wake-up: %s -> %s' % (duml.VID, duml.PID))
+    log('[n3] wake-up: 0x%04x -> 0x%04x' % (duml.VID, duml.PID))
+    if stop:
+        # --stop goes over the command listener (TCP), not the DUML port: the goggles
+        # are usually already in the adb composition here, and open_link() refuses it.
+        return stop_and_revert(log=log)
     try:
         link = open_link(log)
     except ActivationError as exc:
@@ -351,8 +395,6 @@ def run(log=say, stop=False):
         log('[n3] %s: %s' % (type(exc).__name__, exc))
         return 1
     try:
-        if stop:
-            return stop_listener(log)
         return activate(link, log=log)
     except OSError as exc:
         log('[n3] связь потеряна: %s' % exc)

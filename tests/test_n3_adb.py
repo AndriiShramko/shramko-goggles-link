@@ -7,12 +7,15 @@ import duml
 import n3_adb
 
 
-SHELL_HEX = ('5570040c2a5d00904019310102005e666f6f273b287768696c6520747275653b'
-             '20646f202f73797374656d2f7862696e2f62757379626f78206e63202d6c202d'
-             '702034343434202d65202f73797374656d2f62696e2f73683b20646f6e652032'
-             '3e2f6465762f6e756c6c2026290068b6')
-STOP_HEX = ('5536043d2a5d009040193101020024666f6f3b706b696c6c202d662027627573'
-            '79626f78206e63202d6c202d702034343434270062ea')
+SHELL_HEX = ('55c2049f0a5d0090401931010200b0666f6f3b287768696c65207472'
+             '75653b20646f20666f72206220696e202f73797374656d2f7862696e'
+             '2f62757379626f78202f73797374656d2f62696e2f62757379626f78'
+             '202f73797374656d2f62696e2f746f79626f783b20646f205b202d78'
+             '202462205d202626202462206e63202d6c202d702034343434202d65'
+             '202f73797374656d2f62696e2f736820323e2f6465762f6e756c6c20'
+             '262620627265616b3b20646f6e653b20646f6e65202629008d01')
+STOP_HEX = ('552604d10a5d009040193101020014666f6f3b706b696c6c202d6620'
+            '276e63202d6c27000c82')
 
 
 class FakeLink:
@@ -132,6 +135,8 @@ def test_push_script_writes_and_checks_size():
     dst = n3_adb.push_script('demo.sh', 'abcd', log=_log, one_shot=shot)
     assert dst == '%s/demo.sh' % n3_adb.TMP
     joined = '\n'.join(cmds)
+    # /data/local/tmp may not exist on stock N3 firmware, so it is created first
+    assert 'mkdir -p %s' % n3_adb.TMP in cmds[0]
     assert 'base64 -d %s/demo.sh.b64 > %s/demo.sh' % (n3_adb.TMP, n3_adb.TMP) in joined
     assert "printf '%%s' '%s' >> %s/demo.sh.b64" % (
         base64.b64encode(b'abcd').decode('ascii'), n3_adb.TMP) in joined
@@ -185,10 +190,17 @@ def test_scripts_are_plain_readable_shell():
     assert n3_adb.USB_ADB_SH.startswith('#!/system/bin/sh')
     assert 'setprop sys.usb.config' in n3_adb.USB_ADB_SH
     assert '"$USBADB"' in n3_adb.USB_ADB_SH
+    # the reference sets root adb + the tcp port before switching the composition
+    assert 'setprop service.adb.root 1' in n3_adb.USB_ADB_SH
+    assert 'setprop service.adb.tcp.port 5555' in n3_adb.USB_ADB_SH
     assert 'setprop sys.usb.config %s' % n3_adb.USB_NO_ADB in n3_adb.STOCK_USB_SH
     assert ',adb' not in n3_adb.STOCK_USB_SH
     assert 'netstat' in n3_adb.STOP_ROOT_SH and 'kill -9' in n3_adb.STOP_ROOT_SH
     assert '%s/stop_root.sh' % n3_adb.TMP in n3_adb.STOP_ROOT_SH
+    # --stop kills the listener (nc + parent) and restores the stock composition
+    assert 'setprop sys.usb.config %s' % n3_adb.USB_NO_ADB in n3_adb.STOP_REVERT_SH
+    assert 'service.adb.root 0' in n3_adb.STOP_REVERT_SH
+    assert '%s/stop_revert.sh' % n3_adb.TMP in n3_adb.STOP_REVERT_SH
 
 
 def test_revert_and_stop_run_their_scripts():
@@ -204,6 +216,28 @@ def test_revert_and_stop_run_their_scripts():
         path = '%s/%s' % (n3_adb.TMP, script)
         assert any(path in c for c in cmds)
         assert any(c.startswith('setsid sh %s' % path) for c in cmds)
+
+
+def test_stop_and_revert_kills_listener_and_restores_stock():
+    cmds = []
+    want = str(len(n3_adb.STOP_REVERT_SH.encode('utf-8')))
+
+    def shot(cmd):
+        cmds.append(cmd)
+        return want if 'wc -c <' in cmd else 'started'
+
+    assert n3_adb.stop_and_revert(log=_log, one_shot=shot) == 0
+    assert cmds[0] == 'id'                      # it checked the command channel first
+    path = '%s/stop_revert.sh' % n3_adb.TMP
+    assert any(path in c for c in cmds)
+    assert any(c.startswith('setsid sh %s' % path) for c in cmds)
+
+
+def test_stop_and_revert_reports_an_unreachable_listener():
+    def shot(cmd):
+        raise OSError(10061, 'refused')
+
+    assert n3_adb.stop_and_revert(log=_log, one_shot=shot) == 1
 
 
 def test_zv300_profile_stays_refused_until_measured_on_hardware():
