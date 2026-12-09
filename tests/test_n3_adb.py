@@ -1,10 +1,15 @@
 """N3 activation lane: DUML packet bytes and the command-channel helpers."""
 import base64
+import sys
 import time
+from pathlib import Path
 
-import device_profiles
-import duml
-import n3_adb
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # the repo root, for shramko_goggles_link
+
+import device_profiles                                                       # noqa: E402
+import duml                                                                   # noqa: E402
+import n3_adb                                                                 # noqa: E402
+import shramko_goggles_link as sl                                             # noqa: E402
 
 
 SHELL_HEX = ('55c2049f0a5d0090401931010200b0666f6f3b287768696c65207472'
@@ -246,3 +251,11 @@ def test_zv300_profile_stays_refused_until_measured_on_hardware():
     assert 'DJI Goggles N3' in t
     assert 'refused' in t
     assert t[3] is False and t[4] is False
+
+
+def test_stop_flag_is_accepted_with_the_n3_lanes():
+    # koderkolyok's v1.6.6-n3-test-2 report: --stop was missing from FLAGS, so check_argv refused
+    # the whole command line ("unknown option '--stop'") before n3_adb_mode / n3_stream_mode saw it.
+    assert sl.check_argv(['--experimental-n3-adb', '--stop']) is None
+    assert sl.check_argv(['--experimental-n3-stream', '--stop']) is None
+    assert sl.check_argv(['--experimental-n3-adb']) is None

@@ -207,6 +207,9 @@ N3_ADB_FLAG = '--experimental-n3-adb'           # lane n3-b: open the N3 command
 FLAGS.add(N3_ADB_FLAG)
 N3_STREAM_FLAG = '--experimental-n3-stream'     # lane n3-c: n3-b, then the PC screen to the N3 over its rndis address
 FLAGS.add(N3_STREAM_FLAG)
+# n3-b/n3-c use --stop to undo the activation; it has to be a known flag or check_argv refuses the
+# whole command line before those lanes ever see it (koderkolyok's v1.6.6-n3-test-2 report).
+FLAGS.add('--stop')
 STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
 VALUE_FLAGS |= set(WEB360_FLAGS[1:])
 STREAM_PREFIXES += WEB360_FLAGS
@@ -2372,10 +2375,10 @@ def n3_stream_mode(argv):
     import bridge_goggles2
     ffmpeg = bridge_goggles2.find_ffmpeg()
     if not ffmpeg:
-        say('[n3] ffmpeg не найден — экран отправлять нечем. Укажи путь к ffmpeg.exe в переменной SHRAMKO_FFMPEG.')
+        say('[n3] ffmpeg was not found — there is nothing to send the screen with. Point to ffmpeg.exe in the SHRAMKO_FFMPEG variable.')
         return 1
-    say('[n3] экран компьютера идёт на %s (mpegts по udp). Открой этот адрес в меню очков. Это эксперимент: '
-        'картинку на настоящих N3 ещё никто не подтверждал — это тест для владельца очков. Ctrl+C — остановить.'
+    say('[n3] the PC screen goes to %s (mpegts over udp). Open this address in the goggles menu. This is an experiment: '
+        'nobody has confirmed the picture on real N3 goggles yet — this is a test for the goggles owner. Ctrl+C to stop.'
         % N3_STREAM_URL)
     proc = subprocess.Popen([
         ffmpeg, '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '30', '-i', 'desktop',

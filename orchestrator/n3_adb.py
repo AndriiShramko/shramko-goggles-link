@@ -279,6 +279,67 @@ def verify_adb(timeout=ADB_S, log=say, one_shot=None, sleeper=time.sleep, deadli
     return False
 
 
+# fw 06 does not DHCP the host, so the goggles' RNDIS link stays at APIPA (169.254.x.x) and
+# 192.168.60.2 is unreachable; fw 09 hands the PC a 192.168.60.x address by itself. Give the DJI
+# adapter 192.168.60.1/24 when the PC has no address on that subnet, so activation works on both
+# firmware lines. Adapted from tools/goggles-recv/setup-adapter.ps1 (the tester EXE's adapter step).
+_PS_HOST_IP = r'''
+$ErrorActionPreference = 'Stop'
+try {
+    $devices = @(Get-CimInstance Win32_NetworkAdapter | Where-Object {
+        $_.PNPDeviceID -match '^USB\\VID_2CA3&PID_0020(?:&|\\)'
+    })
+    if ($devices.Count -eq 0) { Write-Output 'RESULT=NOTFOUND'; exit 0 }
+    if ($devices.Count -gt 1) { Write-Output 'RESULT=MULTIPLE'; exit 0 }
+    $device = $devices[0]
+    if ($device.ConfigManagerErrorCode -ne 0) { Write-Output 'RESULT=INACTIVE'; exit 0 }
+    $adapter = Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceGuid.ToString().Trim('{}') -eq $device.GUID.Trim('{}') }
+    if (@($adapter).Count -ne 1) { Write-Output 'RESULT=NOTREADY'; exit 0 }
+    $index = $adapter.ifIndex
+    $has = @(Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -like '192.168.60.*' })
+    if ($has.Count -gt 0) { Write-Output 'RESULT=HASIP'; exit 0 }
+    $conflict = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -eq '192.168.60.1' -and $_.InterfaceIndex -ne $index }
+    if ($conflict) { Write-Output 'RESULT=CONFLICT'; exit 0 }
+    New-NetIPAddress -InterfaceIndex $index -IPAddress '192.168.60.1' -PrefixLength 24 -AddressFamily IPv4 | Out-Null
+    Write-Output 'RESULT=SET'
+    exit 0
+}
+catch {
+    Write-Output 'RESULT=ERROR'
+    exit 0
+}
+'''
+
+
+def ensure_host_ip(log=say):
+    """Make the PC reachable on the goggles' 192.168.60.x subnet before the command port is used.
+
+    fw 09 DHCPs the host an address there by itself; fw 06 does not, so the RNDIS link stays at
+    APIPA and 192.168.60.2:4444 is unreachable (a 20 s timeout, not a refusal). This gives the DJI
+    adapter 192.168.60.1/24 only when the PC has no address on that subnet, so it is a no-op on
+    fw 09. Never raises: if it fails the connection below just times out with its usual hint."""
+    if sys.platform != 'win32':
+        return
+    try:
+        import subprocess
+        encoded = base64.b64encode(_PS_HOST_IP.encode('utf-16-le')).decode('ascii')
+        out = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+                             capture_output=True, text=True, timeout=60)
+        result = ''
+        for line in (out.stdout or '').splitlines():
+            if line.startswith('RESULT='):
+                result = line.strip()
+        if result == 'RESULT=SET':
+            log('[n3] the PC had no 192.168.60.x address (fw 06 does not DHCP one); set 192.168.60.1/24 on the goggles adapter')
+        elif result != 'RESULT=HASIP':
+            log('[n3] the host address was not set automatically (%s); if the port below does not answer, run as Administrator or set 192.168.60.1/24 on the DJI adapter by hand'
+                % (result.replace('RESULT=', '') or 'no answer'))
+    except Exception as exc:  # noqa: BLE001 - a host-side nicety never breaks the activation
+        log('[n3] host address check skipped (%s)' % type(exc).__name__)
+
+
 def activate(link, log=say, connector=None, one_shot=None, sleeper=time.sleep):
     """Full sequence on a link the caller opened: listener -> scripts -> adb."""
     spawn_shell(link, log=log, sleeper=sleeper)
@@ -286,6 +347,7 @@ def activate(link, log=say, connector=None, one_shot=None, sleeper=time.sleep):
         link.close()
     except Exception:
         pass
+    ensure_host_ip(log=log)
     if not wait_for_shell(connector=connector, log=log):
         log('[n3] the command port never answered. Is the PC on 192.168.60.1?')
         return 1
@@ -322,6 +384,7 @@ def stop_and_revert(log=say, connector=None, one_shot=None):
     activation the goggles are already in the adb composition, where open_link()
     refuses to run. If the listener is not reachable there is nothing to stop.
     """
+    ensure_host_ip(log=log)
     shot = one_shot or (lambda c: globals()['one_shot'](c, connector=connector))
     try:
         who = shot('id')
@@ -345,7 +408,7 @@ def open_link(log=say):
     endpoints 0x04/0x85 is the one we need.
     """
     if sys.platform != 'win32':
-        raise ActivationError('запускать на Windows: там стоит драйвер N3 от libusb')
+        raise ActivationError('run this on Windows: the N3 libusb driver must be installed there')
     import goggles_usb
     wanted = {DUML_EPS}
     dlls = []
@@ -357,7 +420,7 @@ def open_link(log=say):
         if found:
             dlls.append(found)
     except Exception as exc:
-        log('[n3] драйвер ищем сами: %s' % exc)
+        log('[n3] looking for the driver ourselves: %s' % exc)
     for path in goggles_usb.libusb0_dlls():
         if os.path.basename(path).lower() not in [os.path.basename(d).lower() for d in dlls]:
             dlls.append(path)
@@ -369,14 +432,14 @@ def open_link(log=say):
             continue
         if adb_links:
             raise ActivationError(
-                'очки уже в составе USB с adb — команда не нужна; см. python orchestrator/status.py')
+                'the goggles are already in the USB composition with adb — the command is not needed; see python orchestrator/status.py')
         for link in links:
-            log('[n3] порт %s' % link.label)
+            log('[n3] port %s' % link.label)
             link.open()
             return link
     raise ActivationError(
-        'N3 не отвечает по DUML. Проверь кабель и драйвер (Zadig → libusb0), '
-        'затем повтори. Очки должны быть включены.')
+        'the N3 does not answer over DUML. Check the cable and the driver (Zadig → libusb0), '
+        'then repeat. The goggles must be turned on.')
 
 
 def run(log=say, stop=False):
@@ -397,7 +460,7 @@ def run(log=say, stop=False):
     try:
         return activate(link, log=log)
     except OSError as exc:
-        log('[n3] связь потеряна: %s' % exc)
+        log('[n3] connection lost: %s' % exc)
         return 1
     finally:
         try:
