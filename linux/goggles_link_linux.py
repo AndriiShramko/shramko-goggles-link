@@ -10,7 +10,7 @@ Steps:
   2. if they are not in service (ADB) mode yet: DUML handshake + enable  (temporary root, gone on reboot)
   3. wait for adb to see them
   4. deploy the receiver onto the goggles (deploy_goggles3.deploy, same as Windows)
-  5. stream the screen (eyepiece_pc: x11grab capture + NVENC/VAAPI/QSV or x264)
+  5. stream the screen (eyepiece_pc: x11grab capture, or --capture pipewire on Wayland, + NVENC/VAAPI/QSV or x264)
 
     python3 linux/goggles_link_linux.py                # full run
     python3 linux/goggles_link_linux.py --detect       # read-only: is it the goggles, which firmware
@@ -54,6 +54,23 @@ def wait_for_goggles(timeout_s=120):
     raise SystemExit('Goggles not found on USB. Check the cable (data, not charge-only) and power them on.')
 
 
+def stream_args_or_exit(argv):
+    """The sender's own parse of the stream options, before adb, USB or the goggles (as sender_args in
+    shramko_goggles_link.py): a refused option, or a Wayland session about to stream black with x11grab (L5),
+    stops here in one line."""
+    import contextlib
+    import io
+    import eyepiece_pc
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            eyepiece_pc.parse_args(argv)
+    except SystemExit:
+        lines = [x for x in err.getvalue().splitlines() if x.strip()]
+        say('%s: nothing was started' % (lines[-1] if lines else 'wrong stream option'))
+        raise SystemExit(2) from None
+
+
 def reach_service_mode(adb):
     g = wait_for_goggles()
     if tinkerglass_guard.present(g, log=say):   # read-only; before any adb query or DUML packet (tinkerglass_guard.py)
@@ -77,7 +94,8 @@ def reach_service_mode(adb):
 
 
 def main():
-    p = argparse.ArgumentParser(description='Mirror the Linux (X11) screen into DJI Goggles 3.')
+    p = argparse.ArgumentParser(description='Mirror the Linux screen (X11, or Wayland with --capture pipewire) '
+                                            'into DJI Goggles 3.')
     p.add_argument('--detect', action='store_true', help='only identify the goggles, change nothing')
     p.add_argument('--stop-receiver', action='store_true',
                    help='stop the receiver and restore the goggles, then exit')
@@ -94,6 +112,10 @@ def main():
         say('Interfaces: %s' % '; '.join(g.iface_summary))
         say('Detect: %s' % g.detect())
         return
+
+    stream_argv = ['--source', args.source, '--headtrack', *rest]
+    if not (args.stop_receiver or args.no_stream):
+        stream_args_or_exit(stream_argv)
 
     adb = deploy.Adb(deploy.find_adb(args.adb))
     if args.stop_receiver:
@@ -126,9 +148,11 @@ def main():
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, _on_sigterm)
         try:
-            deadman.run_stream(eyepiece_pc, ['--source', args.source, '--headtrack', *rest])
+            deadman.run_stream(eyepiece_pc, stream_argv)
         except KeyboardInterrupt:
             pass
+        except eyepiece_pc.StreamError as e:     # e.g. the screen share refused or stopped (L5): one line
+            raise SystemExit('Stream stopped: %s' % e) from None
     finally:
         # Stop only when something of ours runs, as stop_once does in shramko_goggles_link.py: a run that
         # never reached the goggles has nothing to give back and must not print the power-cycle line.

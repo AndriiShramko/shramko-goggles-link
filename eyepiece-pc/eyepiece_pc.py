@@ -60,7 +60,10 @@ IS_LINUX = sys.platform.startswith('linux')
 # our browser's processes); elsewhere it is refused with one line before anything starts. Tests of its logic set it.
 WEB360_OS = sys.platform == 'win32'
 ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_vaapi', 'h264_videotoolbox', 'libx264']
-ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation', 'x11grab']
+# L5: Wayland through the desktop's ScreenCast portal, Linux only and opt-in. Its module capture_pipewire is imported
+# only on the Linux paths (as world_screen for --world), so the Windows build does not carry it.
+PIPEWIRE = 'pipewire'
+ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation', 'x11grab', PIPEWIRE]
 # macOS: Apple's hardware encoder (VideoToolbox) first, then the processor. Screen via AVFoundation.
 if IS_MAC:
     ENCODERS = ['h264_videotoolbox', 'libx264']
@@ -604,7 +607,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
     fit = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,'
            'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, WIDTH, HEIGHT))
-    if pan_port and capture == 'x11grab' and source != 'test':
+    if pan_port and capture in ('x11grab', PIPEWIRE) and source != 'test':
         # head-tracked pan: grab the whole screen, crop a 1920x1080 window whose x/y the PanController
         # moves live through ffmpeg's zmq filter (no scaling, text stays 1:1)
         fit = ("zmq=bind_address=tcp\\\\://127.0.0.1\\\\:%d,crop@pan=%d:%d:(in_w-out_w)/2:(in_h-out_h)/2,format=nv12"
@@ -638,6 +641,12 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                 '-vf', stamp + 'format=nv12' + upload]
     elif capture == PIPE360:
         raise ValueError('pipe360 needs the input arguments of the 360 player')
+    elif capture == PIPEWIRE:
+        # Linux Wayland (L5): linux/portal_capture.py writes NV12 pictures of the shared screen's size on stdin
+        # (capture_pipewire.input_args); then exactly the x11grab chain: stamp + fit (zoom, pan crop, VAAPI upload)
+        if not pipe_input:
+            raise ValueError('pipewire needs the input arguments of the portal helper')
+        cmd += list(pipe_input) + ['-vf', stamp + fit]
     elif capture == 'avfoundation':
         # macOS screen grab. Needs Screen Recording permission for Terminal (System Settings >
         # Privacy & Security > Screen Recording). `display` picks the screen: 0 = main display.
@@ -841,6 +850,10 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
             return False, str(error)
     if gpu_path:
         return probe_gpu_path(ffmpeg, encoder, fps, display)
+    if capture == PIPEWIRE:
+        # L5: the encoder is tried on the test picture; the portal opens once, when the session starts (a probe
+        # per encoder would open the share dialog again and again on the first run)
+        source = 'test'
     if encoder == 'h264_qsv' and source != 'test':
         ok, err = _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
                                              capture=capture, out='null', qsv_low_power=True))
@@ -2262,7 +2275,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     """
     park_if_stopping()                   # fix D6: no new connection, capture or head-tracking request after dead-man
     pan_port = 0
-    if getattr(args, 'pan', False) and capture == 'x11grab' and args.source != 'test':
+    if getattr(args, 'pan', False) and capture in ('x11grab', PIPEWIRE) and args.source != 'test':
         with socket.socket() as probe_sock:
             probe_sock.bind(('127.0.0.1', 0))
             pan_port = probe_sock.getsockname()[1]
@@ -2275,7 +2288,8 @@ def session(args, ffmpeg, capture, encoder, fps):
     native_sck = args.source == 'desktop' and capture == 'sck'
     play360 = capture == PIPE360
     world = play360 and getattr(args, 'world_screen', None) is not None    # --world rides the same path
-    holder = {'player': None}            # contract 15: the 360 player of the running encoder
+    holder = {'player': None, 'portal': None}    # contract 15: the 360 player of the running encoder; L5: the portal
+    portal_on = capture == PIPEWIRE and args.source != 'test'
     framing = 'annexb' if play360 and not world else getattr(args, 'framing', None) or DEFAULT_FRAMING
     # lane L2b: hand each raw picture on when its last byte is in (packet sizes from ffmpeg); else the next-AUD cut
     sized, hand_over = sized_cut_possible(args, ffmpeg, encoder, framing)
@@ -2322,12 +2336,31 @@ def session(args, ffmpeg, capture, encoder, fps):
             raise StreamError(str(e).splitlines()[0] if str(e) else repr(e)) from e
         nonlocal sized
         sized = sized_ok and sized_cut_applies(args, capture, display, fps)
-        cmd = command(fps, player.input_args() if player is not None else ())
+        portal = None
+        if portal_on:
+            import capture_pipewire
+            # L5: the helper shares the screen first (the portal's dialog on the first run), then says its size
+            portal = capture_pipewire.PortalCapture(fps, capture_pipewire.token_path(), log=args.on_stats)
+            try:
+                portal.start()
+            except capture_pipewire.PortalError as e:
+                raise StreamError('screen share (PipeWire): %s' % e) from e
+        cmd = command(fps, player.input_args() if player is not None else
+                      portal.input_args() if portal is not None else ())
         if world and encoder == 'libx264' and getattr(args, 'x264_threads', 1) > 1:
             cmd[cmd.index('ultrafast')] = 'superfast'   # --world: sliced threads leave time for it (see parse_args)
         capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                             stdin=subprocess.PIPE if player is not None else None, creationflags=NO_WINDOW)
+        try:
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+                                 stdin=portal.stdout if portal is not None else
+                                 subprocess.PIPE if player is not None else None, creationflags=NO_WINDOW)
+        except BaseException:
+            if portal is not None:
+                portal.stop()
+            raise
+        if portal is not None:
+            portal.handed_over()
+            holder['portal'] = portal
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
         sizes = SizeLines() if sized else None
         tail = StderrTail(p.stderr, sizes=sizes)
@@ -2354,6 +2387,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         return p, tail, q
 
     def stop_player():
+        portal, holder['portal'] = holder['portal'], None
+        if portal is not None:
+            portal.stop()
         player, holder['player'] = holder['player'], None
         if player is not None:
             args.play360_pos = player.media_time()   # the next encoder goes on from here
@@ -2467,6 +2503,13 @@ def session(args, ffmpeg, capture, encoder, fps):
             if item is FreshQueue.END:
                 if stats.get('reader_err'):
                     result['err'] = stats['reader_err']
+                portal = holder['portal']
+                gone = portal.ended() if portal is not None else None
+                if gone is not None:
+                    # L5: the helper stopped (share revoked, dialog refused...): its line; a fatal one ends the run
+                    if gone.fatal:
+                        raise StreamError('screen share (PipeWire): %s' % gone)
+                    result['err'] = ('screen share (PipeWire): %s %s' % (gone, result['err'])).strip()
                 break
             if fq.pileup:
                 args.on_stats(f'pile-up guard: the encoder delivered over {GUARD_FPS} fps for '
@@ -3539,9 +3582,13 @@ def parse_args(argv=None):
             p.error('--world is not available on Windows yet (macOS and Linux)')
         for flag, used in (('--pan', args.pan), ('--play360', args.play360), ('--web360', args.web360),
                            ('--capture sck', args.capture == 'sck'), ('--zoom', args.zoom != 1.0),
-                           ('--region', args.region)):
+                           ('--region', args.region), ('--capture pipewire', args.capture == PIPEWIRE)):
             if used:
                 p.error('--world cannot be used with %s' % flag)
+        if wayland_would_be_black(args):
+            # before the numpy/opencv check: --world refuses --capture pipewire, so do not point there either
+            p.error('--world is not available on Wayland yet: x11grab would send a black picture to the goggles. '
+                    'Give --capture x11grab to use it anyway')
         if args.match_display is not True:      # =auto: --world grabs the monitor at its own size
             args.match_display = False
         try:
@@ -3593,19 +3640,37 @@ def parse_args(argv=None):
     if not IS_LINUX:
         for flag, used in (('--pan', args.pan), ('--region', args.region),
                            ('--encoder h264_vaapi', args.encoder == 'h264_vaapi'),
-                           ('--capture x11grab', args.capture == 'x11grab')):
+                           ('--capture x11grab', args.capture == 'x11grab'),
+                           ('--capture pipewire', args.capture == PIPEWIRE)):
             if used:
                 p.error('%s is only available on Linux' % flag)
-    elif args.pan:
-        try:
-            import zmq  # noqa: F401
-        except ImportError:
-            p.error('--pan needs the Python package pyzmq (pip install pyzmq)')
+    else:
+        if args.pan:
+            try:
+                import zmq  # noqa: F401
+            except ImportError:
+                p.error('--pan needs the Python package pyzmq (pip install pyzmq)')
+        if args.capture == PIPEWIRE and args.region:
+            p.error('--region does not apply to --capture pipewire: the screen is picked in the desktop\'s share '
+                    'dialog')
+        if wayland_would_be_black(args):
+            import capture_pipewire
+            # L5: stop before anything starts instead of streaming black; an explicit --capture x11grab still runs
+            p.error(capture_pipewire.wayland_stop_line(capture_pipewire.missing_text()))
     args.on_stats = (lambda line: print(line, flush=True)) if args.log_frames else print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
     args.on_picture = lambda capture, encoder, fps, stats: print(
         'PICTURE IN GOGGLES: %d frames displayed (%s + %s, %d fps)' % (stats['shown'], capture, encoder, fps))
     return args
+
+
+def wayland_would_be_black(args, env=None):
+    """L5: a Wayland session about to grab the desktop with the default grabber (x11grab through XWayland gives
+    a black picture). Not for the test picture or the 360 player (no screen grab), nor an explicit --capture."""
+    if not (IS_LINUX and args.source == 'desktop' and args.capture is None and not args.play360):
+        return False
+    import capture_pipewire
+    return capture_pipewire.is_wayland(env)
 
 
 def _ffmpeg_or_none(explicit):

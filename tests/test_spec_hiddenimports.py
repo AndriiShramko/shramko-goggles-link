@@ -16,8 +16,9 @@ LAZY_NAMED = {'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win'
 # Reached only from latprobe.main() (`--target goggles`, the developer CLI); the launcher calls
 # latprobe.measure(target='fake') and never main(), so the goggles probe driver is not listed on purpose.
 # world_screen is reached only with --world (numpy + OpenCV, which the Windows build does not bundle); the
-# launcher never passes --world, so it is left out on purpose too.
-NOT_LISTED = {'run_goggles', 'world_screen'}
+# launcher never passes --world, so it is left out on purpose too. capture_pipewire (L5) is reached only on Linux
+# (--capture pipewire and the Wayland check, imported there), never in the Windows build: left out on purpose.
+NOT_LISTED = {'run_goggles', 'world_screen', 'capture_pipewire'}
 
 
 def _spec_hiddenimports(root):
