@@ -5,7 +5,7 @@
   "name": "Andrii Shramko",
   "url": "https://github.com/AndriiShramko"
  },
- "generated": "2026-12-08",
+ "generated": "2026-12-09",
  "join": [
   {
    "action": "Test on your goggles",
@@ -104,7 +104,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 1,
+    "code": 2,
     "goggles_test": 2,
     "help": 0,
     "idea": 0,
@@ -112,6 +112,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-09",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/222",
+     "what": "Wayland screen capture --capture pipewire"
+    },
     {
      "date": "2026-12-08",
      "kind": "goggles_test",
