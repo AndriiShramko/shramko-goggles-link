@@ -93,6 +93,21 @@ Rule for every change: nothing leaves the PC without the preview and the Send bu
 3. Gap 7A: the after-Send text says who reads it and how an answer comes.
 (Already in PR #246: `web360: stopped (...)` names the error type and the file:line it came from.)
 
+Done on this branch (2026-12-09), tests `tests/test_report_time_versions.py`:
+- [x] 1: `feedback.run_times()` / `built_line()`, `collect(now=)`; the window's `ReportApi._mark_built()` (gui/report.py)
+  writes the line with `log_only(mark=False)`. The console build adds the three keys but writes no log line.
+- [x] 2: `eyepiece_pc.FFMPEG_BUILD` filled by `size_lines_supported()` (no new ffmpeg call), printed once per
+  process by `session()`, so only in `--web360` runs with NVENC/libx264 (where the version is read today);
+  `web360.browser.browser_line()` from `Browser.version_info` (the start's /json/version), said by `_launch()`.
+- [x] 3: `SendResult.text` for `sent` (feedback.py); the window shows that text as is (it is not in gui/ui/i18n,
+  so it stays English in every language, as before).
+Not verified: the hub keeping the new `run` sub-keys (read in the plan, not run). Pre-existing failure, also on
+9d6c86a: `test_web360_session.py::test_youtube_page_ad_wait_fullscreen_latency_keys_recentre` (frame_ms 7.6 < 10 on
+this laptop's headless browser).
+
+Cost notes: most turns went to tracing where each text and version is printed (feedback.py vs gui i18n, `--quiet`
+hiding eyepiece prints in the launcher); file:line refs for the print sites in this plan would have saved ~4 turns.
+
 ## Next, safe but separate
 
 - Gap 3A: a second window checkbox so group 4 can be sent (off by default): a window change, its own live check.

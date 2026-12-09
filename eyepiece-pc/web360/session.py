@@ -479,6 +479,9 @@ class Web360Session:
         self.browser = wb.Browser.launch(self.profile_dir, url='about:blank', headless=self.headless, exe=self.exe,
                                          window_size=self.window_size, extra_args=extra, stop=self._stop)
         self._hand_browser_to_deadman()
+        # gap 5: which browser and version, from the /json/version answer of the start (no new request)
+        self.say(wb.browser_line(getattr(self.browser, 'exe', None) or self.exe,
+                                 getattr(self.browser, 'version_info', None)))
         if self.browser.left_ended:
             self.say('web360: ended %d browser process(es) of ours left by an earlier run that was killed'
                      % self.browser.left_ended)
