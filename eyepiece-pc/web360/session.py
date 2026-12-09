@@ -41,6 +41,7 @@ import re
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 
 from . import browser as wb
@@ -95,6 +96,15 @@ PLAYER_STALL_LINE = ("web360: the site's page has not answered for %d s although
 # 2026-12-04: "a cut strip" at the top of a scrolled page). Head tracking on DeoVR therefore starts in full screen.
 DEOVR_FS_LINE = "web360: DeoVR turns with the head in full screen: press B or the player's full-screen button"
 FS_RETRY_S = 10.0
+# 1.6.6, the owner 09.12.2026 ("нажимаю ихний логотип ... выбрасывает из браузера"): a click out of DeoVR's player
+# changed the page under the session, a TypeError in the page logic ended the 360 session, and its end closed the
+# browser window. Now an unexpected error in the control loop is said in one line (type and place, for a report)
+# and the session looks for a 360 player again, the browser window stays; only LOOP_ERRORS_MAX of them within
+# LOOP_ERRORS_WINDOW_S end the session as before (a loop that fails at once on every try must not spin forever).
+LOOP_ERROR_LINE = 'web360: the page changed under the 360 mode (%s); looking for a 360 player again'
+LOOP_ERRORS_MAX = 5
+LOOP_ERRORS_WINDOW_S = 60.0
+LOOP_ERROR_PAUSE_S = 1.0
 # Plan section 6 "Honest text" and the owner's words of 02.12 15:05: calm, no number, no warning heading. Said once
 # per session at the first `head tracking on`. Off only when the lead sets HONEST_NOTICE = False after a
 # camera-measured p95 of 60 ms or less (the session's own chain misses #7 and #12, so it never decides this).
@@ -583,7 +593,7 @@ class Web360Session:
             self._loop()
         except Exception as e:
             if not self._stop.is_set():
-                self.say('web360: stopped (%s)' % str(e)[:200])
+                self.say('web360: stopped (%s)' % _err_text(e, 200))
         finally:
             self.deovr_time.end()       # before `alive` goes False: a watcher that sees the end reads final seconds
             self._alive = False
@@ -601,6 +611,31 @@ class Web360Session:
             self._pump_thread.join(2.0)
 
     def _control(self):
+        """The control loop under a guard: an unexpected error in the page logic (a page that changed under us) is
+        one LOOP_ERROR_LINE, the player is let go and the loop starts again from the search; the browser window
+        stays. More than LOOP_ERRORS_MAX within LOOP_ERRORS_WINDOW_S, or any error after stop, ends the session as
+        before (`_run`). BaseException (KeyboardInterrupt, a test's fail) is never caught here."""
+        errors = collections.deque()
+        while True:
+            try:
+                return self._control_loop()
+            except Exception as e:
+                if self._stop.is_set():
+                    raise
+                now = time.monotonic()
+                errors.append(now)
+                while errors and now - errors[0] > LOOP_ERRORS_WINDOW_S:
+                    errors.popleft()
+                if len(errors) > LOOP_ERRORS_MAX:
+                    raise
+                self.say(LOOP_ERROR_LINE % _err_text(e, 160))
+                try:
+                    self._disengage()
+                except Exception:  # noqa: BLE001 - the page is gone or changing; the next search starts clean
+                    self.adapter, self.state, self.site = None, 'search', ''
+                self._stop.wait(LOOP_ERROR_PAUSE_S)
+
+    def _control_loop(self):
         next_poll = next_status = 0.0
         self._engaged_url = None
         said = set()
@@ -1026,6 +1061,8 @@ class Web360Session:
 
     def _apply_view(self, quiet=False):
         rect = proof.canvas_rect(self.cdp)
+        if self.site == 'deovr' and not rect:
+            return      # DeoVR's view is measured on its visible canvas; none (the page is changing): the view waits
         if self.site == 'deovr' and not self.fs:
             # the wheel would scroll the page: the view is set again when full screen opens (B)
             if not quiet:
@@ -1310,6 +1347,19 @@ def foreground_window():
         return '%r (%s)' % (t.value[:60], c.value[:40])
     except Exception:
         return '?'
+
+
+def _err_text(e, limit):
+    """'<Type>: <text> at <file>:<line>' of an exception, at most `limit` characters of its text: the place makes a
+    log line or a report useful without a traceback (1.6.6 said only "'NoneType' object is not subscriptable")."""
+    text = '%s: %s' % (type(e).__name__, str(e)[:limit])
+    try:
+        tb = traceback.extract_tb(e.__traceback__)
+        if tb:
+            text += ' at %s:%d' % (os.path.basename(tb[-1].filename), tb[-1].lineno)
+    except Exception:  # noqa: BLE001
+        pass
+    return text
 
 
 def _same_page(a, b):
