@@ -172,8 +172,10 @@ FLAGS = {'--selfcheck', '--restore-usb', '--version', '--about', '--scan-report'
          '--list-monitors', '--tune-full', '--tuning-json',   # T2 contract 9: passed on to the sender as they are
          '--match-display',               # train 1.6.2 (u162-res): the captured monitor runs 1920x1080 while streaming
          '--no-match-display',            # 1.6.4 (u164-res): keep the monitor mode (the switch is on by default)
-         '--gui', '--cli'}                # train GUI: no options or --gui = the window (Windows), --cli = the console
+         '--gui', '--cli',                # train GUI: no options or --gui = the window (Windows), --cli = the console
+         '--tinkerglass'}                 # docs/TINKERGLASS.md: the picture through tinkerglass' PC Display (console)
 GUI_FLAG, CLI_FLAG = '--gui', '--cli'
+TINKERGLASS_FLAG = '--tinkerglass'       # = tinkerglass_mode.FLAG
 BUTTONS_FLAG = '--goggles-buttons'
 MATCH_DISPLAY_FLAG = '--match-display'   # = eyepiece_pc's flag; with --web360 the 360 rules win
 NO_MATCH_DISPLAY_FLAG = '--no-match-display'
@@ -534,6 +536,11 @@ def usage():
     return (f'Shramko Goggles Link {__version__}\n'
             '  (no options)              the program window (on Windows; elsewhere the console run)\n'
             '  --cli                     the console version: service mode, receiver install, picture\n'
+            '  --tinkerglass             console only: the picture through the PC Display mod of tinkerglass,\n'
+            '                            on goggles with firmware 01.00.1600 that run tinkerglass (installed\n'
+            '                            from its web app; it stays on the goggles until removed there). No\n'
+            '                            service mode, no adb, nothing written to the goggles by this program\n'
+            '                            (docs/TINKERGLASS.md)\n'
             '  --goggles <name>          which DJI device to use when several are on USB: the name\n'
             '                            --selfcheck prints, e.g. Goggles3-753XN9N702FSPF\n'
             '  --selfcheck               list the DJI devices on USB, change nothing\n'
@@ -1706,7 +1713,15 @@ def main(argv=None, hooks=None):
         except Exception:  # noqa: BLE001
             pass
     log_only(environment_report())
-    adb = deploy.Adb(deploy.find_adb())
+    import tinkerglass_mode
+    tg_mode = tinkerglass_mode.wanted(argv)   # only --tinkerglass, never chosen automatically (docs/TINKERGLASS.md)
+    if tg_mode and hooks is not None:
+        raise Fatal(tinkerglass_mode.WINDOW_TEXT)   # the window's own stream steps are not wired to this mode yet
+    log_only('receiver: %s' % ('tinkerglass PC Display' if tg_mode else 'Eyepiece (this program\'s own)'))
+    if tg_mode:
+        say(tinkerglass_mode.NOTICE)
+        say()
+    adb = None if tg_mode else deploy.Adb(deploy.find_adb())
     FB['adb'] = adb                      # d2: read only by goggles_end_state() in run(), after main() returned
     if '--scan-report' in argv:         # read-only SELinux report for volunteers: never writes
         reach_service_mode(adb)
@@ -1714,7 +1729,9 @@ def main(argv=None, hooks=None):
         say('Nothing was changed on the goggles. Send the lines above and the report file named below.')
         return
     import deadman                       # window closed / log-off / shutdown: tell the goggles to stop (t1-d)
-    if hooks is None:
+    if tg_mode:                          # tinkerglass: nothing to undo on the goggles; a -1 bridge ends with its client
+        pass
+    elif hooks is None:
         deadman.install(adb, active=lambda: deadman.session_active(deploy.SESSION), log=log_only)
     else:                                # train GUI K1: this thread (the window's session) feeds the keep-alive
         import threading
@@ -1732,7 +1749,10 @@ def main(argv=None, hooks=None):
         except deploy.TmpRefused as e:               # t3-c H8: the first upload refused; this run installed nothing
             raise Fatal(deploy.UNINSTALL_TMP_REFUSED_TEXT.format(summary=e.summary)) from e
         return
-    if BUTTONS_FLAG in argv:            # lane b2: one calm line, stream start only
+    if BUTTONS_FLAG in argv and tg_mode:
+        log_only('goggles buttons: tinkerglass PC Display handles them (Back ends it, OK recenters); '
+                 '--goggles-buttons has no effect')
+    elif BUTTONS_FLAG in argv:          # lane b2: one calm line, stream start only
         import notices
         say(notices.BUTTONS_EXPERIMENTAL.replace('{issues}', ISSUES).rstrip())
         log_only('goggles buttons: on (--goggles-buttons, bridge -b)')
@@ -1759,7 +1779,10 @@ def main(argv=None, hooks=None):
         sampler_start()                  # d1.3: foreground sampler with the stream, memory only
         say()
         say('READY: the goggles are showing your screen (%d frames on their display so far).' % stats['shown'])
-        say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
+        if args.transport == 'tinkerglass':
+            say(tinkerglass_mode.READY_STOP)
+        else:
+            say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
         if probe and not state.get('probe_clock'):
@@ -1786,7 +1809,9 @@ def main(argv=None, hooks=None):
     args.on_stop = stop_once                                             # contract 3
     args.health_probe = lambda: deploy.read_health(adb)                  # contract 2
     try:
-        if hooks is None:
+        if tg_mode:
+            tinkerglass_rounds(argv, args, eyepiece_pc)
+        elif hooks is None:
             stream_rounds(argv, adb, args, deploy, eyepiece_pc)
         else:
             hooks.stream(argv, adb, args, deploy, eyepiece_pc)   # the window: same rounds, its pushes chained
@@ -1795,6 +1820,91 @@ def main(argv=None, hooks=None):
         sampler_stop()                   # d1.3: after the stop, never before it
         # web360: the browser never outlives the program (a fatal error, --once or Back after a lost connection)
         eyepiece_pc.web360_stop(args)
+
+
+def tinkerglass_rounds(argv, args, eyepiece_pc):
+    """Stream to tinkerglass' PC Display until the user quits (docs/TINKERGLASS.md). Nothing is installed or
+    changed on the goggles: each picture session asks tinkerglass to start the bridge (Launch, control 1) and
+    ends it with Quit. Waits for the goggles in tinkerglass' USB mode, comes back after a pulled cable."""
+    import deadman
+    import goggles_link
+    import tg_usb
+    import tinkerglass_mode
+    try:
+        tcp = tg_usb.tcp_override()          # host tests only: a bridge on 127.0.0.1, never another host
+    except tg_usb.TcpRefused as e:
+        raise Fatal(str(e)) from None
+    if tcp is not None:
+        say('TG_PIPE_TCP is set: streaming to the PC Display bridge at %s:%d on this PC, not to the goggles.' % tcp)
+    args.transport = 'tinkerglass'
+    args.on_link_log = log_only
+    args.health_probe = tinkerglass_mode.Health(log=say)    # contract 2 over the control link
+    waiting_since = said_at = None
+    first = True
+    try:
+        while True:
+            park_if_deadman_stopping()
+            set_phase('setup')
+            found, why = tinkerglass_mode.present(log=log_only), ''
+            if found:
+                try:            # one device only (rule 3): the one in tinkerglass' USB mode, or the one --goggles names
+                    device = tinkerglass_mode.choose()
+                except tg_usb.TwoTinkerglass as e:
+                    log_only('tinkerglass: %s' % e)
+                    raise Fatal(str(e)) from None
+                except OSError as e:          # the named goggles are not in that mode, or they just left
+                    found, why = False, str(e)
+            if not found:
+                now = time.monotonic()
+                if waiting_since is None:
+                    waiting_since = now
+                if said_at is None or now - said_at >= tinkerglass_mode.WAIT_AGAIN_S:
+                    say(tinkerglass_mode.WAIT_TEXT + ('\n  (%s)' % why if why else ''))
+                    said_at = now
+                _progress()
+                time.sleep(1.0)
+                continue
+            goggles_link.use_device(device)   # control 1 and video are opened on this device only
+            if device is not None:
+                log_only('tinkerglass: using %s (%s)' % (device.name, device.key))
+            if waiting_since is not None:
+                say('The goggles are on USB in tinkerglass mode.')
+            waiting_since = said_at = None
+            if first:
+                import device_profiles
+                remember_device(device_profiles.lookup('zv902').name)   # contract 6, hook 2: Goggles 3 confirmed
+                first = False
+            say('tinkerglass is running on the goggles. Starting PC Display...')
+            set_phase('stream')
+            deadman.reset_stats_progress()
+            try:
+                eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
+                return
+            except eyepiece_pc.ReceiverRefused as e:
+                raise Fatal('%s\n%s' % (e, tinkerglass_mode.REFUSED_HINT)) from e
+            except eyepiece_pc.GogglesLost as e:
+                if goggles_link.back_pressed():
+                    say()
+                    say(tinkerglass_mode.BACK_TEXT)
+                    return
+                say()
+                say('The connection to PC Display on the goggles ended (%s).' % e)
+                if 'not running' in str(e) or 'did not answer' in str(e):
+                    say(tinkerglass_mode.NOT_RUNNING_HINT)
+                if '--once' in argv or getattr(args, 'latprobe', 0):
+                    return
+                say('Leave this window open: the picture comes back by itself when the goggles are there again.')
+                time.sleep(3)
+            except eyepiece_pc.PictureStopped as e:
+                raise Fatal(str(e))
+            except eyepiece_pc.StreamError as e:
+                if getattr(args, 'play360', None):
+                    raise Fatal('%s\n  The 360 player stopped on this PC. Try another video file, or update the '
+                                'graphics driver and run this program again.' % e)
+                raise Fatal('%s\n  This PC could not encode the screen. Update the graphics driver and run this '
+                            'program again.' % e)
+    finally:
+        goggles_link.close_control()     # control 1 is free for another PC app
 
 
 TMP_REFUSED_LATER = ('  An earlier round of this run installed the receiver and changed SELinux; this round '
