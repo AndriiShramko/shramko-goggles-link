@@ -32,6 +32,7 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 - [@JF-Belanger](https://github.com/JF-Belanger) — from PR #12: a USB write that timed out on a Mac (errno 60) no longer counts as service mode switched on; the sender self-test checks that every picture starts with an AUD, keyframes carry SPS, and the stream has one reference frame.
 - [@IIIEBA](https://github.com/IIIEBA) — from PR #62: `sgl-capture --list/--thumbs/--window/--zoom/--annexb` for a display and window picker, and the macOS launcher that waits for goggles still starting or held by another program.
 - [@koderkolyok](https://github.com/koderkolyok) — the fix for a flaky test (PR #225): the tests that open a 360 page on a bridge device now wait for the `ggl-flat360` waiter before they end, so its late line no longer lands in a later test.
+- [@Canaill51](https://github.com/Canaill51) — Wayland screen capture `--capture pipewire` (PR #222): the ScreenCast portal with a saved restore token, a helper started as `/usr/bin/python3 -I`, and a clear refusal of `--world` on Wayland instead of a black picture.
 
 ## In the 1.3.0 safety release
 
