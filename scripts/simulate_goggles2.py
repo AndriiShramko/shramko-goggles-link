@@ -350,8 +350,8 @@ def scene_no_cold_identity(up):
     banner('no_cold_identity')
     g = FakeGoggles(up, cold_identity=False)
     lines, summary, error, encoders = run_engine('no_cold_identity', g, ['--experimental-bridge'], seconds=15)
-    ok = (error is not None and g.got == {bridge.IDENTITY: bridge.PROBE_ATTEMPTS} and g.opens == bridge.PROBE_ATTEMPTS
-          and not encoders)
+    ok = (error is not None and g.got == {bridge.IDENTITY: 1 + bridge.PROBE_ATTEMPTS}
+          and g.opens == 1 + bridge.PROBE_ATTEMPTS and not encoders)
     print('[simulation] no_cold_identity: stopped %s, packets %s, opens %d -> %s'
           % (error is not None, g.report(), g.opens, 'PASS' if ok else 'FAIL'), flush=True)
     return ok

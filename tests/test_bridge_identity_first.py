@@ -4,7 +4,7 @@ Fakes only: the goggles of scripts/simulate_goggles2.py on the DUML level, a fak
 cards and the encoder test replaced. No USB device, no PnP query, no ffmpeg.
 
 - an Integra that Windows calls e3t: one identity request, then everything as before (the encoder test, the card's text);
-- a silent device still gets PROBE_ATTEMPTS requests in all;
+- what follows the encoder test is as before: a silent device gets all PROBE_ATTEMPTS requests there;
 - another model is refused before the encoder test, two DJI devices and a busy claim before anything is written.
 """
 import errno
@@ -114,7 +114,7 @@ def test_goggles_2_without_the_risk_box_are_asked_for_it_as_before(rig):
     assert set(rig.goggles.got) == {bridge.IDENTITY} and rig.order[:2] == ['open', 'encoder test']
 
 
-def test_a_silent_device_gets_three_requests_in_all(rig):
+def test_a_silent_device_gets_the_three_tries_after_the_encoder_test_as_before(rig):
     def engine(factory):
         retry = f1_retry(rig)
         while True:
@@ -125,8 +125,25 @@ def test_a_silent_device_gets_three_requests_in_all(rig):
     rig.run_engine = engine
     with pytest.raises(bridge.IdentityRefused, match=r'did not answer the identity request \(3 tries\)'):
         rig.run(cold_identity=False)
-    assert rig.goggles.got == {bridge.IDENTITY: bridge.PROBE_ATTEMPTS}
-    assert rig.order == ['open', 'encoder test', 'engine', 'open', 'open'] and all(k.closed for k in rig.opened)
+    assert rig.goggles.got == {bridge.IDENTITY: 1 + bridge.PROBE_ATTEMPTS}
+    assert rig.order == ['open', 'encoder test', 'engine'] + ['open'] * 3 and all(k.closed for k in rig.opened)
+
+
+def test_an_integra_that_is_still_starting_up_keeps_its_three_tries(rig):
+    """Review of F3: silent before the encoder test and to the first two tries after it, then it answers. On
+    origin/main it streams; the request before the encoder test must not use up one of the three tries."""
+    got = []
+
+    def engine(factory):
+        for n in range(bridge.PROBE_ATTEMPTS):
+            rig.goggles.cold_identity = n == bridge.PROBE_ATTEMPTS - 1
+            try:
+                got.append(factory('x.dll').stage)
+            except f1_retry(rig):
+                pass
+    rig.run_engine = engine
+    rig.run(cold_identity=False)
+    assert got == [2] and rig.goggles.got == {bridge.IDENTITY: 1 + bridge.PROBE_ATTEMPTS}
 
 
 def f1_retry(rig):

@@ -574,36 +574,35 @@ def ask_model_first(dev, pnp, open_inner, dll, log_only, *, clock=time.monotonic
     whose video card cannot encode for this path. The same request in the same form as at every later open
     (transport_factory): the one-device rule first, then open, the stage-1 guard, probe_identity, close.
 
-    Returns the number of requests without a valid reply (0 or 1), for transport_factory's count: a silent device
-    gets PROBE_ATTEMPTS requests in all, as before. ZV900, ZV901, silence, no device or a failed open: the run goes
-    on as it always did. Refused when there is another DJI device or a busy claim; IdentityRefused for any other model
+    ZV900, ZV901, silence, no device or a failed open: the run goes on as it always did, with all of the engine's
+    PROBE_ATTEMPTS (review of F3: goggles still starting up at this request keep their three tries after the encoder
+    test). Refused when there is another DJI device or a busy claim; IdentityRefused for any other model
     (Goggles3Answered for ZV902)."""
     if check_one_device(pnp, dev.get('bus_name') or '', dev.get('port') or '') is False:
-        return 0                          # gone from USB: the engine waits for it, as before
+        return                            # gone from USB: the engine waits for it, as before
     try:
         inner = open_inner(dll)
     except BridgeError:
         raise
-    except Exception as e:                # before any write: not counted; the engine tries again
+    except Exception as e:                # before any write: the engine tries again
         log_only('bridge path: identity request before the encoder test: not opened (%s)' % e)
-        return 0
+        return
     guarded = GuardedTransport(inner)
     try:
         found = probe_identity(guarded, PROBE_SEQ, clock=clock)
     except BridgeError:
         raise
-    except Exception as e:                # the write may have gone out: counted
+    except Exception as e:
         log_only('bridge path: identity request before the encoder test failed (%s)' % e)
-        return 1
+        return
     finally:
         guarded.close()
     if found is None:
         log_only('bridge path: identity request before the encoder test: no valid reply')
-        return 1
+        return
     log_only('bridge path: identity before the encoder test: "%s"' % found.text)
     if found.code not in MODELS:
         raise (Goggles3Answered if is_goggles3(found) else IdentityRefused)(refused_text(found))
-    return 0
 
 
 def is_goggles3(identity):
@@ -1771,7 +1770,7 @@ def check_one_device(pnp, bus_name, port):
 
 
 def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, open_inner=None,
-                      clock=time.monotonic, goggles2_consent=False, on_frame=None, failed=0):
+                      clock=time.monotonic, goggles2_consent=False, on_frame=None):
     """BridgeEngine transport_factory: the chosen device only, behind GuardedTransport, after the identity probe.
 
     Every call first checks the one-device rule from PnP data (`pnp`, winpnp.dji_devices): more than one DJI
@@ -1786,13 +1785,12 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
     reset; an open that fails before the write does not count; once refused, every later call raises the same
     Refused type without opening anything. Contract C1: a ZV900 (DJI Goggles 2) reply without `goggles2_consent`
     closes the link and raises ConsentRefused (GOGGLES2_CONSENT_TEXT; event 'refused' with code
-    GOGGLES2_CONSENT_CODE); a ZV901 (Integra) never needs it. `failed`: the failed probes of this run so far
-    (ask_model_first), part of the PROBE_ATTEMPTS.
+    GOGGLES2_CONSENT_CODE); a ZV901 (Integra) never needs it.
     factory.state: failed (int), refused (message or None), refused_as (the Refused type), identity (the last
     accepted Identity)."""
     open_inner = open_inner or control_opener(up, write_size)
     retry = getattr(getattr(up, 'usb', None), 'UsbTransportError', BridgeError)
-    state = dict(failed=failed, refused=None, refused_as=IdentityRefused, identity=None)
+    state = dict(failed=0, refused=None, refused_as=IdentityRefused, identity=None)
 
     def refuse(message, kind=IdentityRefused):
         state['refused'], state['refused_as'] = message, kind
@@ -1956,9 +1954,9 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         if check_one_device(pnp, bus_name, port) is False:
             raise BridgeError('No DJI device on USB any more. Nothing was sent.')
         return run_probe(open_inner, dll or 'simulated.dll', say)
-    unanswered = 0                         # F3: which goggles these are, before this PC's video card is judged
+    # F3: which goggles these are, before this PC's video card is judged
     if not simulated if identity_first is None else identity_first:
-        unanswered = ask_model_first(dev, pnp, open_inner, dll or 'simulated.dll', log_only)
+        ask_model_first(dev, pnp, open_inner, dll or 'simulated.dll', log_only)
     if not simulated:
         if _paths.frozen():                # the bundled ffmpeg.exe first (h264_nvenc + ddagrab), not the caller's
             ffmpeg = find_ffmpeg() or ffmpeg
@@ -2037,8 +2035,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             jlog('encoder_spawn', popen_ms=round((time.perf_counter() - t0) * 1000, 1), spawn_in_process=spawn,
                  ffmpeg=cmd[0], ffmpeg_age_s=file_age_s(cmd[0]), since_ready_ms=since_ready_ms())
     factory = transport_factory(up, bus_name, port, lambda event, **fields: reporter(dict(event=event, **fields)),
-                                pnp=pnp, open_inner=open_inner, goggles2_consent=consent, on_frame=on_frame,
-                                failed=unanswered)
+                                pnp=pnp, open_inner=open_inner, goggles2_consent=consent, on_frame=on_frame)
 
     def engine_factory(dll):
         try:
