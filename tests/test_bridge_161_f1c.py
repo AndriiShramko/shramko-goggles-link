@@ -198,7 +198,7 @@ def test_no_encode_passing_is_a_clear_error_before_anything_is_opened(tmp_path, 
         run(tmp_path, monkeypatch, rc={(100, 32): 'timeout', (60, 24): 1, (60, 16): 1})
     text = str(e.value)
     assert text.startswith('The video encoder (NVIDIA NVENC) could not encode on this PC (tried 100 fps 32 Mbps, '
-                           '60 fps 24 Mbps, 60 fps 16 Mbps). Nothing was sent to the goggles.')
+                           '60 fps 24 Mbps, 60 fps 16 Mbps). Nothing but the identity request was sent to the goggles.')
     assert 'No capable devices found' in text and 'Error while opening encoder' in text   # the tail of its log
     assert 'prewarm-4.log' in text                                            # R6: 100 fps twice, then 60, 60/16
     logs = sorted(p.name for p in tmp_path.glob('*.prewarm-*.log'))
