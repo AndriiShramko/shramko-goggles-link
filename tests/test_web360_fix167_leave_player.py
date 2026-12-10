@@ -14,8 +14,8 @@ Two layers, each tested here, each test fails on 1.6.6:
      hook's self-check; the DeoVR page helpers take a None rect without an error; our debugger is closed when the
      direct hook's set-up raises.
   2. `Web360Session._control`: an unexpected error in the page logic is one line with its type and place, the
-     player is let go, the search goes on and the browser window stays; only more than LOOP_ERRORS_MAX within
-     LOOP_ERRORS_WINDOW_S end the session as before (negative control: an error on every poll does end it).
+     player is let go, the search goes on and the browser window stays; more than LOOP_ERRORS_MAX within
+     LOOP_ERRORS_WINDOW_S make the tries rare (LOOP_REST_S), the window stays (an error on every poll is no spin).
 No browser, no goggles, no network: fakes only."""
 import queue
 import threading
@@ -209,15 +209,70 @@ def test_an_error_in_the_page_logic_keeps_the_session_and_the_window(monkeypatch
     assert s.state == 'search' and s.adapter is None
 
 
-def test_an_error_on_every_poll_still_ends_the_session(monkeypatch):
-    """Negative control: the guard is not a spin. An error on every try ends `_control` with that error after
-    LOOP_ERRORS_MAX lines, as before the guard."""
+def test_an_error_on_every_poll_rests_and_keeps_the_window(monkeypatch):
+    """The guard is not a spin and not an end: an error on every try gives LOOP_ERRORS_MAX lines, then one try per
+    rest (LOOP_REST_S); the session lives and the browser window is never closed."""
     s, lines, br, rec, calls = _session(monkeypatch, fail_times=None, stop_after_polls=10 ** 6)
-    with pytest.raises(TypeError):
-        s._control()
+    rests = []
+
+    def rest(seconds):
+        rests.append((seconds, calls[0]))
+        if len(rests) == 4:
+            s._stop.set()
+
+    s._rest = rest
+    s._control()                        # returns at stop; before: TypeError, and `_run` closed the window
     said = [ln for ln in lines if ln.startswith('web360: the page changed under the 360 mode (')]
-    assert len(said) == MAX, lines
-    assert calls[0] == MAX + 1
+    resting = [ln for ln in lines if ln.startswith('web360: the 360 mode keeps failing on this page (')]
+    assert len(said) == MAX and len(resting) == 4 and 'TypeError' in resting[0], lines
+    assert rests == [(session.LOOP_REST_S, MAX + n) for n in (1, 2, 3, 4)] and session.LOOP_REST_S >= 10
+    assert br.closed == 0 and all(c == 0 for c, _, _ in rec)
+
+
+def _ends_after(monkeypatch, what):
+    """Polls of 0.1 s (a fake clock) until `_rest(30)` ends, when `what` happens at the fifth."""
+    s, lines, br, rec, calls = _session(monkeypatch, fail_times=None)
+    clock, n = [1000.0], [0]
+    monkeypatch.setattr(session.time, 'monotonic', lambda: clock[0])
+
+    class Stop:
+        on = False
+
+        def is_set(self):
+            return self.on
+
+        def wait(self, t):
+            clock[0] += t
+            n[0] += 1
+            if n[0] == 5:
+                if what == 'stop':
+                    self.on = True
+                elif what == 'nav':
+                    s._nav = ('new', 'https://deovr.com/other')
+                elif what == 'closed':
+                    s.cdp.dead = True
+            return self.on
+
+    s._stop = Stop()
+    s._rest(30.0)
+    return clock[0] - 1000.0
+
+
+@pytest.mark.parametrize('what, seconds', [('stop', 0.5), ('nav', 0.5), ('closed', 0.5), ('nothing', 30.0)])
+def test_the_rest_ends_at_stop_on_the_next_page_or_with_the_window(monkeypatch, what, seconds):
+    assert _ends_after(monkeypatch, what) == pytest.approx(seconds, abs=0.2)
+
+
+def test_a_window_closed_during_the_rest_ends_the_session(monkeypatch):
+    """The pilot closes the window while the 360 mode rests: the session ends as with any closed window."""
+    s, lines, br, rec, calls = _session(monkeypatch, fail_times=None, stop_after_polls=10 ** 6)
+    s._reconnect = lambda: False
+    monkeypatch.setattr(s, '_drain', lambda: setattr(s.cdp, 'dead', calls[0] > MAX))
+    t = threading.Thread(target=s._control, daemon=True)
+    t.start()
+    t.join(10)
+    s._stop.set()
+    assert not t.is_alive() and lines[-1] == 'web360: browser window closed; 360 mode off.', lines
 
 
 def test_errors_far_apart_never_add_up(monkeypatch):

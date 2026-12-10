@@ -99,12 +99,16 @@ FS_RETRY_S = 10.0
 # 1.6.6, the owner 09.12.2026 ("нажимаю ихний логотип ... выбрасывает из браузера"): a click out of DeoVR's player
 # changed the page under the session, a TypeError in the page logic ended the 360 session, and its end closed the
 # browser window. Now an unexpected error in the control loop is said in one line (type and place, for a report)
-# and the session looks for a 360 player again, the browser window stays; only LOOP_ERRORS_MAX of them within
-# LOOP_ERRORS_WINDOW_S end the session as before (a loop that fails at once on every try must not spin forever).
+# and the session looks for a 360 player again, the browser window stays. More than LOOP_ERRORS_MAX of them within
+# LOOP_ERRORS_WINDOW_S (an error on every try: 6 errors took about 10 s) no longer end the session, because its
+# end closes the pilot's window: the 360 mode rests LOOP_REST_S between tries, and the window stays his.
 LOOP_ERROR_LINE = 'web360: the page changed under the 360 mode (%s); looking for a 360 player again'
 LOOP_ERRORS_MAX = 5
 LOOP_ERRORS_WINDOW_S = 60.0
 LOOP_ERROR_PAUSE_S = 1.0
+LOOP_REST_LINE = ('web360: the 360 mode keeps failing on this page (%s); your browser window stays, the next try is '
+                  'on the next page or in %d s')
+LOOP_REST_S = 30.0
 # review of the fix: a DeoVR page with no visible player canvas (home-page teaser, a page in change) is said once
 # per page, so a report shows why head tracking did not start there
 NO_CANVAS_LINE = 'web360: deovr: no visible 360 player on this page yet; head tracking starts when a video plays'
@@ -618,8 +622,9 @@ class Web360Session:
     def _control(self):
         """The control loop under a guard: an unexpected error in the page logic (a page that changed under us) is
         one LOOP_ERROR_LINE, the player is let go and the loop starts again from the search; the browser window
-        stays. More than LOOP_ERRORS_MAX within LOOP_ERRORS_WINDOW_S, or any error after stop, ends the session as
-        before (`_run`). BaseException (KeyboardInterrupt, a test's fail) is never caught here."""
+        stays. More than LOOP_ERRORS_MAX within LOOP_ERRORS_WINDOW_S: the same with LOOP_REST_LINE and a rest
+        (`_rest`). An error after stop ends the session as before (`_run`). BaseException (KeyboardInterrupt, a
+        test's fail) is never caught here."""
         errors = collections.deque()
         while True:
             try:
@@ -631,14 +636,27 @@ class Web360Session:
                 errors.append(now)
                 while errors and now - errors[0] > LOOP_ERRORS_WINDOW_S:
                     errors.popleft()
-                if len(errors) > LOOP_ERRORS_MAX:
-                    raise
-                self.say(LOOP_ERROR_LINE % _err_text(e, 160))
+                rest = len(errors) > LOOP_ERRORS_MAX
+                if rest:
+                    self.say(LOOP_REST_LINE % (_err_text(e, 160), LOOP_REST_S))
+                else:
+                    self.say(LOOP_ERROR_LINE % _err_text(e, 160))
                 try:
                     self._disengage()
                 except Exception:  # noqa: BLE001 - the page is gone or changing; the next search starts clean
                     self.adapter, self.state, self.site = None, 'search', ''
                 self._stop.wait(LOOP_ERROR_PAUSE_S)
+                if rest:
+                    self._rest(LOOP_REST_S)
+
+    def _rest(self, seconds):
+        """The 360 mode keeps failing: no try for `seconds`. Ends early at stop, on a navigation (the next page may
+        work) and when the page connection dies (the pilot closed the window: the loop then ends the session)."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and self._nav is None and not self.cdp.dead:
+            self._drain()               # the page's events do not pile up meanwhile
+            if self._stop.wait(0.1):
+                return
 
     def _control_loop(self):
         next_poll = next_status = 0.0
