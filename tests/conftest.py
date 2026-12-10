@@ -63,6 +63,15 @@ def _program_threads_end_in_their_test(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_deovr_time_watch(monkeypatch):
+    """The DeoVR time watcher (gui/goggles.start_deovr_watch) could send a real GET to the site from a test, and our own
+    PCs mark their counts with SHRAMKO_GOGGLES_LINK_TEST_PC: neither reaches a test. tests/test_deovr_time.py runs
+    deovr_watch itself with a fake session list and a fake send."""
+    monkeypatch.delenv('SHRAMKO_GOGGLES_LINK_TEST_PC', raising=False)
+    monkeypatch.setattr('gui.goggles.start_deovr_watch', lambda version, before: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_window_update_check(monkeypatch):
     """Lane gui-andrey: gui/host.main() starts the update check of the window (the console's check_once on the
     owner's %LOCALAPPDATA% state file and the real feed URLs). Window tests that run main() must not: it is off
@@ -71,6 +80,13 @@ def _no_window_update_check(monkeypatch):
     if host is not None and hasattr(host, 'start_update_check'):
         monkeypatch.setattr(host, 'start_update_check', lambda program, argv: None)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_wayland_session(monkeypatch):
+    """L5: on Linux the sender stops a Wayland session that would grab the desktop with x11grab (a black picture).
+    Tests run as on the CI's Ubuntu without a desktop: no XDG_SESSION_TYPE; tests of that stop set it themselves."""
+    monkeypatch.delenv('XDG_SESSION_TYPE', raising=False)
 
 
 @pytest.fixture(autouse=True)

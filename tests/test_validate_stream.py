@@ -336,6 +336,12 @@ class SoftwareDecode(unittest.TestCase):
         self.assertEqual(self.output.getvalue().splitlines()[-1], '{"decoded": 2, "distinct": 2}')
         self.assertIsNone(self.decode.call_args.kwargs.get('stderr'))
 
+    def test_decoded_frame_count_must_match_expected_count(self):
+        self.decode.return_value = '#dimensions 0: 1920x1080\n0, hash-a\n'
+        with self.assertRaises(SystemExit) as raised:
+            validate.validate_stream(self.args, self.path)
+        self.assertEqual(raised.exception.code, 'software decoder frame count mismatch')
+
 
 def marker_row(identity, low=16, high=235):
     return bytes(high if bit == '1' else low for bit in f'1010{identity:032b}0101')

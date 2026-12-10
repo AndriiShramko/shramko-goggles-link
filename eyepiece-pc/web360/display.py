@@ -143,6 +143,43 @@ def choose_match(cur, modes):
     return max(ok, key=lambda m: m.hz), ''
 
 
+# Lane u166-8k (owner 08.12: "8K plays fine on the laptop but reaches the goggles in jerks; 5K is fine"; never lower
+# the picture quality). Laptop L36-7, a 7680x3840 HEVC 60 fps film: at the 165 Hz screen the decoder dropped 36 % of
+# the film's frames (NVDEC 90-99 %, the GPU at its 780 MHz thermal floor), at 60 Hz 6 %; 30 fps films drop ~1 %.
+# The heavy-film mode lowers only the REFRESH of the 360 screen to the lowest mode that still shows every film frame
+# (same size and colour depth, the monitor's own list), once per program, through the same hold, note and belts as
+# the 1920x1080 switch; the owner's mode comes back at the end.
+# Why this is the exception to M2 of `choose` ("never a lower refresh than min(current, 100): the stream rate
+# follows the refresh"): M2 keeps the goggles' rate for head turns on an ordinary page. Here the film itself has at
+# most that many new pictures a second, and above it the extra screen and stream pictures cost the decoder a third
+# of the film's frames: a refresh >= the film's rate shows every film frame, the stream follows it (capture at the
+# desktop's proven rate), and the picture size never changes.
+FILM_LINE = ('web360: the %d fps film loses %d %% of its frames on this PC, so the monitor %s goes from %s to %s for '
+             'the rest of the 360 session (the same picture size; every film frame is still shown, and the graphics '
+             'card has more time for the film). Your mode comes back when the session ends. To keep the refresh: '
+             '--web360-display size.')
+
+
+def film_hz(fps):
+    """The refresh that shows every frame of a film of `fps` frames per second (59.94 -> 60, 50.2 -> 50); 0 = unknown."""
+    try:
+        return hz60(int(round(float(fps)))) if fps and float(fps) > 0 else 0
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def choose_film(cur, modes, fps):
+    """u166-8k: the mode of the lowest refresh that still shows every frame of a `fps` film: the same width, height
+    and colour depth as `cur`, a refresh at least the film's and lower than the current one (59..61 count as 60, of
+    equal ones the higher). None = no such mode (or the current mode or the film's rate is unknown)."""
+    need = film_hz(fps)
+    if cur is None or not need or not cur.hz:
+        return None
+    ok = [m for m in modes if (m.width, m.height) == (cur.width, cur.height) and m.hz
+          and (not cur.bpp or not m.bpp or m.bpp == cur.bpp) and need <= hz60(m.hz) < hz60(cur.hz)]
+    return min(ok, key=lambda m: (hz60(m.hz), -m.hz)) if ok else None
+
+
 class Win32Display:
     """Read and set the mode of one GDI monitor (`\\\\.\\DISPLAY1`). `user32` None = the real one (Windows)."""
 
@@ -327,6 +364,8 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         with open(path, encoding='utf-8') as f:
             st = json.load(f)
         name, ours, before = st['monitor'], _note_mode(st['set']), _note_mode(st['before'])
+        # review u166-8k m2: a heavy-film note on top of the size switch also names the mode before the refresh change
+        prev = _note_mode(st['prev_set']) if st.get('prev_set') is not None else None
         old_pid = st.get('pid') or 0
         # fix 21 item 4 (review int n1): every value is checked here, before any use
         if not isinstance(name, str) or not name:
@@ -343,8 +382,9 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         return False            # that session still runs and restores by itself
     try:
         cur = backend.current(name)
-        if cur is None or cur[:3] != ours[:3]:
+        if cur is None or (cur[:3] != ours[:3] and (prev is None or cur[:3] != prev[:3])):
             return False        # somebody else set a mode meanwhile: left alone
+        ours = cur              # the mode it was left at (`set`, or `prev_set` when killed before the refresh landed)
         if tuple(before[:3]) not in {tuple(m[:3]) for m in backend.modes(name)}:
             if _drop_state(path):           # m1: said once, also for a read-only note
                 say(DAMAGED_LINE % ('a mode the monitor does not offer',))
@@ -377,6 +417,8 @@ class DisplayHold:
         self._done = threading.Event()   # set when the one restore has finished (review B r3 N4)
         self.console_thread = None
         self.console_budget_s = CONSOLE_RESTORE_BUDGET_S
+        self.film_done = False       # u166-8k: the heavy-film refresh was tried (once per program)
+        self.closed = False          # review u166-8k m3: an exit restore was called (no film switch after it)
 
     def apply(self, policy='auto'):
         """Switch when the choice says so; True = switched and verified. Never raises.
@@ -449,6 +491,153 @@ class DisplayHold:
         self._hand_to_deadman()
         return True
 
+    def lower_for_film(self, fps, dropped=0.0):
+        """u166-8k heavy-film mode: the refresh goes down to `choose_film` (the size stays), once per program. On top
+        of a held 1920x1080 switch the target moves and the mode before the session stays the one to restore; else
+        this is the first switch (note, belts, deadman as `apply`). True = switched and verified. Never raises."""
+        with self._lock:
+            if self.film_done or self.closed:
+                return False
+            self.film_done = True
+        try:
+            cur = self.backend.current(self.name)
+            pick = choose_film(cur, self.backend.modes(self.name), fps)
+        except Exception as e:  # noqa: BLE001 - the film goes on in the current mode
+            self.say('web360: the monitor mode could not be read (%s); the refresh stays.' % e)
+            return False
+        if pick is None:
+            self.say('web360: the %d fps film loses %d %% of its frames, but the monitor %s offers no lower refresh '
+                     'at %s that still shows every film frame; the mode stays.'
+                     % (film_hz(fps), round((dropped or 0) * 100), self.name,
+                        '%dx%d' % cur[:2] if cur else 'this size'))
+            return False
+        # review u166-8k m3: the check of the exit restore, the note and the arming are one step under the lock, so
+        # a restore either comes first (no switch) or finds the hold armed with this target
+        err = None
+        with self._lock:
+            closed, held = self.closed, self.active
+            other = held and cur[:3] != self.target[:3]
+            old_target = self.target if held else None
+            before = self.before if held else cur
+            if not (closed or other):
+                note = dict(monitor=self.name, before=list(before), set=list(pick), time=self.clock(),
+                            pid=os.getpid(), started=process_started(os.getpid()))
+                if held:         # review u166-8k m2: killed before the refresh lands, the screen shows this mode
+                    note['prev_set'] = list(old_target)
+                try:
+                    _write_state(self.path, note)
+                except OSError as e:
+                    err = e
+                else:
+                    self.before, self.target = before, pick
+                    if not held:
+                        self.active = True
+        if closed:
+            self.say('web360: the session is ending; the refresh stays.')
+            return False
+        if other:            # review u166-8k m7: said, so a tester sees why no switch came
+            self.say('web360: the monitor mode was changed by something else during the session (now %s); the '
+                     'refresh is left as it is.' % text(cur))
+            return False
+        if err is not None:
+            self.say('web360: no refresh change: the note that brings your mode back could not be written (%s).'
+                     % err)
+            return False
+        self.say(FILM_LINE % (film_hz(fps), round((dropped or 0) * 100), self.name, text(cur), text(pick)))
+        if not held:
+            self._belts()        # armed BEFORE the switch, as in `apply`
+        if self._closed_now():
+            return self._film_lost_race(before, pick)
+        try:
+            code = self.backend.set(self.name, pick)
+        except Exception as e:  # noqa: BLE001
+            code = str(e)
+        if self._closed_now():
+            return self._film_lost_race(before, pick)    # the exit restore ran during the switch: the owner wins
+        if code != DISP_CHANGE_SUCCESSFUL:
+            if held:
+                with self._lock:
+                    self.target = old_target
+                try:
+                    _write_state(self.path, dict(monitor=self.name, before=list(before), set=list(old_target),
+                                                 time=self.clock(), pid=os.getpid(),
+                                                 started=process_started(os.getpid())))
+                except OSError:
+                    pass         # the note still names a mode the monitor does not show: restore_stale leaves it
+            else:
+                with self._lock:
+                    self.active = False
+                self._release_deadman()
+                _drop_state(self.path)
+            self.say('web360: Windows did not change the refresh (%s); the mode stays at %s.' % (code, text(cur)))
+            return False
+        try:
+            now = self.backend.current(self.name)
+        except Exception:  # noqa: BLE001
+            now = None
+        if now is None or now[:3] != pick[:3]:
+            if held and self._film_back(before, old_target, now):
+                self.say('web360: the monitor did not take %s (it shows %s); the refresh is back at %s.'
+                         % (text(pick), text(now) if now else 'nothing', text(old_target)))
+                return False
+            self.say('web360: the monitor did not take %s (it shows %s); your mode is put back.'
+                     % (text(pick), text(now) if now else 'nothing'))
+            self.restore(quiet=True, force=True)
+            return False
+        self._hand_to_deadman()
+        return True
+
+    def _closed_now(self):
+        with self._lock:
+            return self.closed
+
+    def _film_lost_race(self, before, pick):
+        """Review u166-8k m3: the exit restore ran while the refresh was being changed. The owner's mode wins: it is
+        put back here (the restore may have read the screen before the switch landed). False (no switch)."""
+        try:
+            now = self.backend.current(self.name)
+            if now is None or now[:3] != before[:3]:
+                now = _put_back(self.backend, self.name, before)
+        except Exception as e:  # noqa: BLE001 - exit path: say it, the note brings the mode back at the next start
+            now, err = None, e
+        else:
+            err = None if now is not None and now[:3] == before[:3] else 'it shows %s' % (text(now) if now else
+                                                                                           'nothing')
+        if err is None:
+            _drop_state(self.path)
+            self.say('web360: the session ended while the refresh was changing; the monitor %s is back at %s.'
+                     % (self.name, text(before)))
+            return False
+        try:
+            _write_state(self.path, dict(monitor=self.name, before=list(before), set=list(now or pick),
+                                         time=self.clock(), pid=os.getpid(), started=process_started(os.getpid())))
+        except OSError:
+            pass
+        self.say('web360: the monitor mode could not be put back (%s); the next start tries again.' % err)
+        return False
+
+    def _film_back(self, before, old_target, now):
+        """Review u166-8k m1: on top of the size switch a refresh the screen did not take goes back alone; the size
+        switch stays for the session (the browser was placed for it). True = the screen shows `old_target` again
+        and the hold and the note name it; False = the caller puts the owner's whole mode back."""
+        try:
+            if now is None or now[:3] != old_target[:3]:
+                if self.backend.set(self.name, old_target) != DISP_CHANGE_SUCCESSFUL:
+                    return False
+                now = self.backend.current(self.name)
+                if now is None or now[:3] != old_target[:3]:
+                    return False
+        except Exception:  # noqa: BLE001 - the whole restore follows
+            return False
+        with self._lock:
+            self.target = old_target
+        try:
+            _write_state(self.path, dict(monitor=self.name, before=list(before), set=list(old_target),
+                                         time=self.clock(), pid=os.getpid(), started=process_started(os.getpid())))
+        except OSError:
+            pass                 # the old note names `pick`: restore_stale leaves the screen, as before this fix
+        return True
+
     def _hand_to_deadman(self):
         """deadman (if the process has one) runs the restore after its stop request. True = a deadman has it."""
         dm = _deadman()
@@ -512,6 +701,8 @@ class DisplayHold:
     def restore(self, quiet=False, force=False):
         """Put the owner's mode back, once. A mode somebody else set meanwhile is left alone."""
         with self._lock:
+            if not force:            # force = the hold's own rollback of a mode the screen did not take, not an exit
+                self.closed = True
             if not self.active:
                 return False
             self.active = False

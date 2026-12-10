@@ -73,10 +73,13 @@ def test_only_the_ticked_start_on_a_goggles2_or_unnamed_goggles_adds_the_consent
     assert g2.start_bridge(False)['error']['code'] == 'risk_not_accepted' and s2.calls == []
     g2.start_bridge(True)
     assert s2.calls == [('bridge', [FLAG, CONSENT])]
-    it, si = make_api(integra_nodes())
+    it, si = make_api(integra_nodes(), flat_wait_s=0)
     it.start_bridge(True)                  # the box is hidden for an Integra: a stale tick is not a consent
     it.start_bridge(False)
     it.watch_web360('deovr', None)          # the 360 flat start
+    th = getattr(it, '_flat_thread', None)
+    if th is not None:
+        th.join(2)
     assert si.calls == [('bridge', [FLAG])] * 3
     unknown, su = make_api(None)
     unknown._pnp = lambda: (_ for _ in ()).throw(OSError('SetupDi failed'))

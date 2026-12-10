@@ -12,7 +12,7 @@
 - ShramkoGSFPV (the author's FPV simulator, train 1.6.3): no player of ours; every pose goes to the page as the
   event of the fixed contract (`Sim`, `sim_event_js`), only on the whitelisted simulator page (`SIM_PAGES`).
 
-All angle conventions live in this file (`SITE_SIGN`, `HEAD_TO_SITE`, `SITE_TO_CONTRACT`, `PoseMap`).
+All angle conventions live in this file (`SITE_SIGN`, `HEAD_TO_SITE`, `SITE_TO_CONTRACT`, `PAGE_ROLL_SIGN`, `PoseMap`).
 """
 import json
 import math
@@ -21,6 +21,7 @@ import time
 import urllib.parse
 
 from . import proof
+from .predict import FRONT_PITCH_MAX, exact_view, head_angles, head_pose   # FRONT_PITCH_MAX: vr360.view_math's
 
 # ---- conventions: the ONE place ----
 # Both sites, measured 2026-12-03 (recon, 24 of 24 steps): + yaw moves the picture right (the view turns left),
@@ -35,6 +36,13 @@ HEAD_TO_SITE = (-1.0, +1.0, +1.0)
 # by the site convention, not by the reader: a stage-3 change of HEAD_TO_SITE reaches the simulator as it reaches the
 # 360 sites.
 SITE_TO_CONTRACT = (-1.0, +1.0, +1.0)
+# Roll as each whole-rotation page's camera takes it, measured live 2026-12-07 (u165-look B4a,
+# docs/wip/train-165/u165b4_live.py): DeoVR's desktop camera function builds Ry(alpha) Rx(beta - 90) Rz(-gamma) from
+# alpha = yaw, beta = 90 + pitch, gamma = roll (`DeoVRDirect.JS`): the head itself (residual 0.000 over 192 poses).
+# YouTube's setSphericalProperties builds Ry(yaw) Rx(pitch) Rz(+roll): the mirror (roll +30 turns the picture
+# clockwise; 1.6.3 tilted the horizon the wrong way and spun the view near straight down). `Adapter.set` multiplies
+# the roll it sends by this sign; a page not listed takes our roll as it is.
+PAGE_ROLL_SIGN = {'youtube': -1.0}
 # The simulator page that gets the contract event: the 'fly' page of gui/sim.py's whitelist (PAGES['fly']), without
 # its query (the app's UTM) or fragment; tests/test_web360_simpose.py ties the two. No other page or host gets it.
 SIM_SITE = 'gsfpv'
@@ -60,26 +68,65 @@ def wrap180(a):
     return (a + 180.0) % 360.0 - 180.0
 
 
+
 class PoseMap:
-    """Head pose -> site angles. Yaw zero: the head at the start and at R; pitch zero: level until the first R, then
-    the head pitch at R (u164-pose, lead 32: goggles worn level showed the floor; R makes the current head straight
-    ahead). Roll is never re-zeroed: a tilted horizon is worse than an offset."""
+    """Head pose -> site angles, as Oculus Quest (u165-look B6, lead 36 after the worn check L36-4 and the owner's
+    words of 07.12: «Никаких центрирований не надо там нажимать»): up/down and tilt always follow gravity and are
+    never re-zeroed (no pitch zero: R at the nadir made the level head see the page 87 deg higher). Only the front
+    (yaw zero) moves, turn only: by itself whenever head tracking comes on for a film (`front_due`, `follow_front`)
+    and at the optional R (`recentre`). All in the head's continuous yaw (`head`)."""
 
     def __init__(self, signs=HEAD_TO_SITE):
         self.signs = signs
         self.yaw0 = 0.0
-        self.pitch0 = 0.0
+        self.front = 'set'      # 'due': take the next pose's yaw; 'provisional': taken near a pole, take again < 60
+        self._prev = None       # the last view angles sent (exact_view keeps its yaw at the pole itself)
 
-    def recentre(self, head_yaw, head_pitch=None):
-        """Yaw zero = `head_yaw`; with `head_pitch` (the R and Shift+R keys) the pitch zero too. The session start
-        passes no pitch: the goggles may still lie on the desk then, so the pitch zero stays (level, or the last R)."""
-        self.yaw0 = head_yaw
-        if head_pitch is not None and math.isfinite(head_pitch):
-            self.pitch0 = max(-90.0, min(90.0, head_pitch))
+    def recentre(self, head_yaw):
+        """The R key (turn only): the front = `head_yaw` (the continuous head's, `head`) at once, even near a pole."""
+        if math.isfinite(head_yaw):
+            self.yaw0 = head_yaw
+            self.front = 'set'
 
-    def site(self, yaw, pitch, roll):
+    def front_due(self):
+        """Head tracking comes on for a film: the next pose's heading becomes the front."""
+        self.front = 'due'
+
+    def follow_front(self, yaw, pitch):
+        """Every pose (the continuous head's yaw and pitch): takes the front when one is due. With the head near
+        straight down or up (|pitch| >= FRONT_PITCH_MAX) the heading is the top of the head's: the front taken there
+        is provisional and the first pose under FRONT_PITCH_MAX takes it again. True when the front moved."""
+        if self.front == 'set' or not (math.isfinite(yaw) and math.isfinite(pitch)):
+            return False
+        level = abs(pitch) < FRONT_PITCH_MAX
+        if self.front == 'provisional' and not level:
+            return False
+        self.yaw0 = yaw
+        self.front = 'set' if level else 'provisional'
+        return True
+
+    @staticmethod
+    def head(yaw, pitch, roll):
+        """u165-look: the goggles' angles -> the head's angles continuous through the poles
+        (`vr360.view_math.head_angles`): unchanged while |pitch| <= 60; nearer to straight down or up the yaw turns
+        smoothly to the heading of the head's up vector, so the goggles' own flip there never reaches the page.
+        Everything after it (prediction, the zeros, `site`) works on these."""
+        return head_angles(yaw, pitch, roll)
+
+    @staticmethod
+    def head_pose(yaw, pitch, roll):
+        """`head` with the residual (`vr360.view_math.head_pose`): None away from the poles."""
+        return head_pose(yaw, pitch, roll)
+
+    def site(self, yaw, pitch, roll, residual=None):
+        """Site angles of the head's (continuous) angles after the zeros. With `residual` (a whole-rotation page near a
+        pole, `Adapter.rotation`) the residual goes back in and the page shows the recentred head exactly, as the 360
+        player does (`view_math.exact_view`: the numbers may flip there, the rotation the page rebuilds never does)."""
         sy, sp, sr = self.signs
-        return sy * wrap180(yaw - self.yaw0), sp * max(-90.0, min(90.0, pitch - self.pitch0)), sr * roll
+        view = (wrap180(yaw - self.yaw0), max(-90.0, min(90.0, pitch)), roll)
+        view = exact_view(view, residual, self._prev)
+        self._prev = view
+        return sy * view[0], sp * view[1], sr * view[2]
 
 
 # ---- page side ----
@@ -89,12 +136,17 @@ SHIM = r"""(()=>{if(!window.__ggl)window.__ggl={n:0,apply:null,err:null,
 
 # The simulator's host is decided first and only by its whitelisted page with a drawn canvas: no YouTube or DeoVR
 # check ever runs there.
+# YouTube's cookie question counts while something inside its lightbox has a box: the host is an inline 0x0 element
+# with one client rect both while the dialog is shown and after "Reject all" (then the dialog child is display:none),
+# measured 07.12 (u166-yt60 S5a); the host's own client rects kept head tracking off until a reload.
 SIM_DETECT = (" if(location.hostname===%s){const c=[...document.querySelectorAll('canvas')].some(e=>e.getBoundingClientRect().width>0);"
               "return {site:%s.includes(location.protocol+'//'+location.host+location.pathname)&&c?%s:null,fs};}\n"
               % (json.dumps(SIM_HOST), json.dumps(list(SIM_PAGES)), json.dumps(SIM_SITE)))
 DETECT = r"""(()=>{const fs=!!document.fullscreenElement,mp=document.getElementById('movie_player');
 """ + SIM_DETECT + r""" const vis=q=>[...document.querySelectorAll(q)].some(e=>!e.hidden&&e.getClientRects().length>0);
- if(/^consent\./.test(location.hostname)||vis('ytd-consent-bump-v2-lightbox'))return {site:'youtube',consent:true,fs};
+ const shown=q=>[...document.querySelectorAll(q)].some(h=>!h.hidden&&[h,...h.querySelectorAll('*')].some(e=>{
+  const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'}));
+ if(/^consent\./.test(location.hostname)||shown('ytd-consent-bump-v2-lightbox'))return {site:'youtube',consent:true,fs};
  if(mp&&mp.classList.contains('ad-showing'))return {site:'youtube',ad:true,fs};
  if(mp&&(vis('#movie_player .ytp-error')||[...mp.querySelectorAll('video')].some(v=>v.error)))
   return {site:null,player_error:'youtube',fs};
@@ -145,6 +197,11 @@ class Adapter:
     name = ''
     eased = False       # True: the site smooths our pose (slower, needs settle time)
     roll = True
+    # u165-look: True = the page rebuilds its camera from yaw, pitch AND roll as one rotation in the head's order
+    # (yaw, then pitch, then roll about the view axis), with no clamp short of pitch +-90: it gets the exact head
+    # (`view_math.exact_view`). False = yaw / pitch pages (DeoVR gyroscope ignores roll; the simulator clamps yaw
+    # +-90, pitch +-60, roll +-45): they get the continuous angles of `view_math.head_pose`.
+    rotation = False
     JS = ''
 
     def __init__(self, cdp):
@@ -155,7 +212,9 @@ class Adapter:
         self.cdp.evaluate(self.JS)
 
     def set(self, yaw, pitch, roll=0.0, extra=''):
-        """Send one pose in site angles (fire and forget, about 1 ms). `extra`: JS run right after it."""
+        """Send one pose in site angles (fire and forget, about 1 ms). `extra`: JS run right after it. The roll goes
+        in the page's own sign (`PAGE_ROLL_SIGN`)."""
+        roll *= PAGE_ROLL_SIGN.get(self.name, 1.0)
         expr = 'window.__ggl&&__ggl.s(%.4f,%.4f,%.4f)' % (yaw, pitch, roll)
         self.cdp.send_nowait('Runtime.evaluate', {'expression': expr + (';' + extra if extra else '')})
 
@@ -178,6 +237,8 @@ class Adapter:
 
 class YouTube(Adapter):
     name = 'youtube'
+    rotation = True     # u165-look: rebuilds the whole rotation (Ry yaw * Rx pitch * Rz roll): gets the exact head
+    # (its roll is the mirror of the head's: `set` sends -roll, PAGE_ROLL_SIGN)
 
     def __init__(self, cdp, fov=YOUTUBE_FOV):
         super().__init__(cdp)
@@ -333,6 +394,7 @@ class _DeoVRView:
 
 class DeoVRDirect(_DeoVRView, Adapter):
     name = 'deovr-direct'
+    rotation = True     # u165-look: rebuilds the whole rotation (Ry yaw * Rx pitch * Rz roll): gets the exact head
     # alpha = yaw, beta = 90 + pitch, gamma = roll: the desktop branch of the player's camera function
     JS = ("(()=>{const g=window.__ggl;g.apply=function(y,p,r){window.__gglTp=[((y%360)+360)%360,90+p,r,0]};"
           "return 1})()")

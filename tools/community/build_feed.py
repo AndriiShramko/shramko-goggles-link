@@ -38,6 +38,7 @@ SECTIONS = ((r'maintainer', None), (r'code on main', 'code'), (r'in the .*releas
             (r'translations', 'translation'), (r'in progress', None), (r'testing and reports', 'bug_report'))
 PERSON = re.compile(r'\[@([A-Za-z0-9-]+)\]\(https://github\.com/[A-Za-z0-9-]+/?\)')
 NAMED = re.compile(r'^-\s+(?:\*\*)?([^\[\]()*@]+?)(?:\*\*)?\s+\(\[@([A-Za-z0-9-]+)\]')
+SEP = re.compile(r' [-–—] ')
 LIVE = re.compile(r'\b(?:tested live|ran it\b[^.;]*\blive|live runs?)\b', re.I)
 EXTRA_WHAT = {'review': 'A review'}
 
@@ -120,8 +121,11 @@ def parse_contributors(text):
             continue
         if kind is None or not line.startswith('- '):
             continue
-        head, sep, tail = line.partition(' — ')
-        if not sep or 'listed under' in tail:
+        m = SEP.search(line)                      # the first ' - ', ' – ' or ' — ' ends the people part
+        if not m:
+            continue
+        head, tail = line[:m.start()], line[m.end():]
+        if 'listed under' in tail:
             continue
         logins = list(dict.fromkeys(PERSON.findall(head)))
         if not logins:

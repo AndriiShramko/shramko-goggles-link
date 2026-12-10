@@ -54,7 +54,7 @@ def test_bundled_adb_missing_names_its_path_the_reason_and_what_to_do(tmp_path, 
     _frozen(monkeypatch, adb)
     _run_for(monkeypatch, real=(adb,))
     msg, rows = _fail(capsys)
-    assert msg == dg.BUNDLED_ADB_TEXT % ('file is missing', adb), msg
+    assert msg == dg.BUNDLED_ADB_TEXT % ('file is missing', adb, dg._site()), msg
     assert '\n' not in msg and adb in msg and 'antivirus quarantine' in msg and 'reinstall' in msg
     assert 'antivirus exception' in msg and 'SHRAMKO_ADB' not in msg
     assert rows == ['  bundled %s: file is missing' % adb, '  platform-tools %s: file is missing' % DEV,
@@ -71,7 +71,7 @@ def test_bundled_adb_present_but_not_starting_gives_the_os_error(tmp_path, monke
     msg, rows = _fail(capsys)
     why = rows[0].split(': ', 1)[1]
     assert rows[0].startswith('  bundled %s: did not start: ' % adb) and len(why) > len('did not start: '), rows
-    assert msg == dg.BUNDLED_ADB_TEXT % (why, adb), msg
+    assert msg == dg.BUNDLED_ADB_TEXT % (why, adb, dg._site()), msg
     assert '\n' not in msg and 'did not start' in msg
 
 
@@ -82,18 +82,18 @@ def test_bundled_adb_that_exits_with_an_error_gives_the_code(tmp_path, monkeypat
     msg, rows = _fail(capsys, explicit='D:/my/adb.exe')
     assert rows[0] == '  --adb D:/my/adb.exe: file is missing', rows
     assert rows[1] == '  bundled %s: exited with code 0xC0000135' % adb, rows
-    assert msg == dg.BUNDLED_ADB_TEXT % ('exited with code 0xC0000135', adb), msg
+    assert msg == dg.BUNDLED_ADB_TEXT % ('exited with code 0xC0000135', adb, dg._site()), msg
 
 
 def test_not_frozen_or_not_windows_keeps_the_old_line(tmp_path, monkeypatch, capsys):
     _frozen(monkeypatch, None)                       # dev tree: no bundled candidate
     _run_for(monkeypatch)
     msg, rows = _fail(capsys)
-    assert msg == dg.NO_ADB_TEXT == 'adb not found; set SHRAMKO_ADB or install platform-tools'
+    assert msg == dg.NO_ADB_TEXT % (dg.PLATFORM_TOOLS_URL, dg._site())
     assert [r.split()[0] for r in rows] == ['platform-tools', 'PATH'], rows
     _frozen(monkeypatch, str(tmp_path / 'adb.exe'), windows=False)    # a frozen build elsewhere: adb is not ours
     msg, rows = _fail(capsys)
-    assert msg == dg.NO_ADB_TEXT and rows[0].startswith('  bundled '), rows
+    assert msg == dg.NO_ADB_TEXT % (dg.PLATFORM_TOOLS_URL, dg._site()) and rows[0].startswith('  bundled '), rows
 
 
 def test_success_path_order_and_choice_unchanged(tmp_path, monkeypatch, capsys):

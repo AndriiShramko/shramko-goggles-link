@@ -468,6 +468,20 @@ STEP_WARMUP_S = 15.0
 STEP_LOW_WINDOWS_360 = 4
 STEP_REARM_MIN_S = 60.0
 SMOOTH_KINDS = ('web360', 'play360')
+# Lane u165-tune (Mac 1.6.4 testers in #153, 07.12: avfoundation sends a steady 89.5 at 100 asked, so 100 -> 50,
+# 60 s later 50 -> 100, 30 s later down again: 3 downs and 2 ups in 5 min, each one an encoder restart).
+# - A step up has failed when the next step down returns to the level it left within STEP_UP_HOLD_S, for low send
+#   fps, and that level had been entered for low send fps as well (the same reason twice). Heat steps never count:
+#   they keep their own 87/80 C hysteresis. The 30 s gap makes the earliest such down come 30 s after the up, so
+#   the window is longer than that; 60 s = as long as the lower level had to prove itself (STEP_STABLE_S). A rate
+#   that held a full minute and then dropped is a new load: that down is an ordinary one (and an up that held
+#   clears the count of its level).
+# - Lead decision m1 (review 36): after the first failed up one late try, STEP_RETRY_S after the failed down (a
+#   single dip after a good up must not pin the lower level for a long session); after STEP_UP_TRIES failed ups no
+#   step up returns to that level in this connection. The failing step-down's reason says which, in one line.
+STEP_UP_HOLD_S = 60.0
+STEP_RETRY_S = 300.0
+STEP_UP_TRIES = 2
 
 
 def _default_temps():
@@ -504,6 +518,10 @@ class StepPolicy:
         self.hold_until = None      # S1: a window that began before this clock time is not judged
         self.rearmed_at = None      # m: clock time of the last limited re-arm
         self.low_rates = []         # S2: send fps of the current run of low windows
+        self.entered_by = {}        # u165-tune: level -> 'low' | 'heat', why the last step down reached it
+        self.last_up = None         # u165-tune: (clock time, level it left) of the last step up
+        self.up_fails = {}          # u165-tune: level -> failed step ups to it in a row (STEP_UP_TRIES pins it)
+        self.retry_at = {}          # u165-tune: level -> clock time of its late try (STEP_RETRY_S)
 
     @property
     def smooth360(self):
@@ -515,6 +533,8 @@ class StepPolicy:
         if kind:
             self.kind = str(kind)
         self.picture = False
+        # u165-tune m2: the failed-up count stays: in-process `session()` re-entries are capture-pipeline restarts of
+        # the same connection (eyepiece_pc `_stream_one`, reason 'restart'); a reconnect builds a new plan and policy
         self.hold_for(STEP_WARMUP_S, now)
 
     def picture_confirmed(self, now=None):
@@ -645,15 +665,32 @@ class StepPolicy:
         else:
             return None
         of, om = self.numbers()
+        left = self.level
         self.level += 1
         if heat:
             # u164-smooth M1: heat is relieved by fewer frames, not by bitrate: the first level with a lower fps
             steps = self.steps()
             while self.level < len(steps) - 1 and steps[self.level][0] >= of:
                 self.level += 1
+        # u165-tune: the last step up came back to `left` and it did not hold for the same reason
+        up, now = self.last_up, self.clock()
+        failed = (not heat and up is not None and up[1] == self.level and now - up[0] <= STEP_UP_HOLD_S
+                  and self.entered_by.get(self.level) == 'low')
+        if up is not None and now - up[0] > STEP_UP_HOLD_S:
+            self.up_fails.pop(up[1] - 1, None)      # that up held: a later failure starts the count again
+        self.entered_by[self.level] = 'heat' if heat else 'low'
+        self.last_up = None
+        fails = 0
+        if failed:
+            fails = self.up_fails[left] = self.up_fails.get(left, 0) + 1
+            self.retry_at[left] = now + STEP_RETRY_S
         self._changed()
         nf, nm = self.numbers()
         what = ('bitrate x%.2f' % STEP_MBIT_FACTOR) if nf == of else ('fps %d to %d' % (of, nf))
+        if fails:
+            was, stay = ('%d fps' % of, '%d fps' % nf) if nf != of else ('%.1f Mbit/s' % om, '%.1f Mbit/s' % nm)
+            what += ('; %s did not hold; next try in %.0f min' % (was, STEP_RETRY_S / 60) if fails < STEP_UP_TRIES
+                     else '; %s did not hold twice, staying at %s for this connection' % (was, stay))
         return nf, nm, 'step-down: %s; %s -> %d fps %.1f Mbit/s' % (why, what, nf, nm)
 
     def up(self, stats, fps, mbit):
@@ -661,10 +698,15 @@ class StepPolicy:
         self._observe(stats, fps)
         if self.level == 0 or not self._gap_ok() or self.stable_since is None:
             return None
+        fails = self.up_fails.get(self.level - 1, 0)     # u165-tune: failed ups to that level in a row
+        if fails >= STEP_UP_TRIES or (fails and self.clock() < self.retry_at.get(self.level - 1, 0.0)):
+            return None
         if self.clock() - self.stable_since < STEP_STABLE_S:
             return None
+        left = self.level
         self.level -= 1
         self._changed()
+        self.last_up = (self.clock(), left)
         nf, nm = self.numbers()
         return nf, nm, 'step-up: %.0f s stable, GPU %s -> %d fps %.1f Mbit/s' % (
             STEP_STABLE_S, 'no reading' if self.temp is None else '%.0f C' % self.temp, nf, nm)

@@ -67,6 +67,9 @@ REPORT_TRIGGERS = ('user', 'error', 'trouble', 'unclean')   # = orchestrator/fee
 REPORT_GROUPS = (1, 2, 3, 4, 5)                # = feedback.GROUPS; default ticked 1, 2, 3 (feedback.DEFAULT_TICKED)
 SETTINGS_FILE = 'settings.json'                # eyepiece-pc/settings.py: %APPDATA%\ShramkoGogglesLink\settings.json (Windows); the window's choices: block `window`
 DEOVR_COUNT_PATH = '/go/deovr?from=goggles-app&v={version}'   # lead 24 decision 1: one GET, not followed
+# one GET after a DeoVR 360 session ended: its seconds (web360.session.DeoVRTime), owner 05.12.2026; &t=1 from a PC with
+# SHRAMKO_GOGGLES_LINK_TEST_PC=1 (ours: the site keeps it apart from the people we bring to DeoVR), on both paths
+DEOVR_TIME_PATH = '/go/deovr-time?from=goggles-app&v={version}&open={open}&track={track}'
 SIM_LINK_KINDS = ('fly', 'more', 'sound')      # = gui/sim.LINKS keys (lane D); the page passes a kind, never a URL
 COMMUNITY_KINDS = ('code', 'goggles_test', 'translation', 'bug_report', 'review', 'idea', 'help')   # no 'recommendation' (owner 04.12)
 UPDATE_WHERE = ('banner', 'about')             # the Download buttons of the update notice (= utm_content)
@@ -293,7 +296,10 @@ class CommunityApi:
     def build_with_us(self, problem):
         """u161-ux S2 item 9: the Build it with us panel. ok(links={contributing, good_first, roadmap, start_here,
         ideas: url} (fixed GitHub links, opened through open()), prompt=str (the repository, AGENTS.md, the program
-        version and `problem` without e-mail, paths, links or serials), version=str). Opens and sends nothing."""
+        version and `problem` without e-mail, paths, links or serials), version=str, analog={analog_repo,
+        analog_contributing, analog_roadmap, analog_issues, analog_join: url} (u166-analog: the doors of the Analog
+        FPV panel, fixed GitHub links of the sibling project, opened through open()), recv={recv_plan, recv_prompt,
+        recv_issue: url} (u167-recv-tab: the doors of the Goggles to PC / phone tab). Opens and sends nothing."""
         raise NotImplementedError
 
 

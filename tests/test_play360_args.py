@@ -49,7 +49,13 @@ def test_pipe360_reads_stdin_without_grabber_or_fit_and_encodes_as_the_desktop(e
         assert word not in text, (word, cmd)
     desktop = ep_pc.encoder_command('ffmpeg', 'desktop', fps, 20, 0, 1, encoder=encoder, capture='ddagrab',
                                     encoder_preset='p1', vbv_frames=2)
-    assert _tail(cmd) == _tail(desktop)
+    # the desktop's copy chain converts RGB with BT.709 and says so (issue #199); the player's NV12 pictures
+    # are the video's own, so its command carries no colour tags
+    tags = ep_pc.BT709_TAGS
+    k = _tail(desktop).index(tags[0])
+    assert _tail(desktop)[k:k + len(tags)] == tags
+    assert _tail(cmd) == _tail(desktop)[:k] + _tail(desktop)[k + len(tags):]
+    assert not set(tags[::2]) & set(cmd)
     assert cmd[-3:] == ['-f', 'h264', 'pipe:1']
 
 

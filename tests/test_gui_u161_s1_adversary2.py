@@ -39,7 +39,7 @@ def _target(opts):
 def _goggles_calls(name, sel, busy_status, entry):
     nodes = SETS[name]
     api, s = make_api(nodes if nodes is not None else [], session=FakeSession(busy=busy_status is not None),
-                      count=lambda v: None)
+                      count=lambda v: None, flat_wait_s=0)
     if nodes is None:
         def broken():
             raise OSError('SetupAPI failed')
@@ -49,6 +49,9 @@ def _goggles_calls(name, sel, busy_status, entry):
     if busy_status:
         api._bus.emit('status', busy_status)
     entry(api)
+    th = getattr(api, '_flat_thread', None)
+    if th is not None:
+        th.join(2)
     return s.calls
 
 

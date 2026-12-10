@@ -36,7 +36,7 @@ LIT = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"")
 # script literals that are not words on the screen: the report's note and its first line go to the developer in
 # English (report payload); data values from Python; CSS
 JS_KEEP = {'use strict', 'Problem', 'Idea', 'Idea: ', 'Problem: ', 'On the ', 'Home', ' screen.', ' Last error: ',
-           'service mode', 'Andrii Shramko', 'DJI Goggles Integra', 'spin lg', 'Enter', 'Escape', '<!DOCTYPE html><body>'}
+           'service mode', 'Andrii Shramko', 'DJI Goggles Integra', 'spin lg', 'Enter', 'Escape', 'Tab', '<!DOCTYPE html><body>'}
 
 
 def norm(s):

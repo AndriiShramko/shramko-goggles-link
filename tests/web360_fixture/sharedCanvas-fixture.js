@@ -5,9 +5,11 @@ const D=Math.PI/180,mode=new URLSearchParams(location.search).get('mode')||'yt';
 const cv=document.getElementById('c'),gl=cv.getContext('webgl',{antialias:false});
 const qmul=(a,b)=>[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
   a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
-// camera = Ry(yaw) Rx(pitch) Rz(roll): + yaw turns the view left (picture right), + pitch turns it up (picture down)
+// camera = Ry(yaw) Rx(pitch) Rz(-roll): + yaw turns the view left (picture right), + pitch turns it up (picture down).
+// As measured live 2026-12-07 (u165-look B4a): deovr.com's camera function builds Ry(alpha) Rx(beta - 90) Rz(-gamma);
+// youtube.com's setSphericalProperties builds Ry Rx Rz(+roll) of what it gets: the YouTube-like player calls ypr(-roll).
 const ypr=(y,p,r)=>qmul(qmul([0,Math.sin(y*D/2),0,Math.cos(y*D/2)],[Math.sin(p*D/2),0,0,Math.cos(p*D/2)]),
-  [0,0,Math.sin(r*D/2),Math.cos(r*D/2)]);
+  [0,0,-Math.sin(r*D/2),Math.cos(r*D/2)]);
 
 // ---- seeded equirect texture ----
 let seed=12345;const rnd=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);
@@ -51,7 +53,7 @@ if(mode==='yt'){const mp=document.getElementById('stage');mp.id='movie_player';
   mp.setSphericalProperties=o=>{if(mp.classList.contains('ad-showing'))window.__fixtureAdPoses=(window.__fixtureAdPoses||0)+1;
     for(const k of ['yaw','pitch','roll','fov'])if(typeof o[k]==='number')yt[k]=o[k];
     yt.yaw=((yt.yaw%360)+360)%360;yt.pitch=Math.max(-90,Math.min(90,yt.pitch));yt.fov=Math.max(30,Math.min(120,yt.fov));
-    ytQ=ypr(yt.yaw,yt.pitch,yt.roll)};
+    ytQ=ypr(yt.yaw,yt.pitch,-yt.roll)};
   mp.getSphericalProperties=()=>Object.assign({},yt);
   // ?ad=N: a flat advertisement for N seconds (class 'ad-showing' as on youtube.com); any pose or input that
   // reaches the page meanwhile is counted

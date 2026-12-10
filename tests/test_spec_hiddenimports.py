@@ -16,12 +16,13 @@ LAZY_NAMED = {'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win'
 # Reached only from latprobe.main() (`--target goggles`, the developer CLI); the launcher calls
 # latprobe.measure(target='fake') and never main(), so the goggles probe driver is not listed on purpose.
 # world_screen is reached only with --world (numpy + OpenCV, which the Windows build does not bundle); the
-# launcher never passes --world, so it is left out on purpose too.
+# launcher never passes --world, so it is left out on purpose too. capture_pipewire (L5) is reached only on Linux
+# (--capture pipewire and the Wayland check, imported there), never in the Windows build: left out on purpose.
 # native_sender (the opt-in `--capture native` sender) is not added to the spec's list here: the spec is the
 # maintainers'. eyepiece_pc imports it at the top, so PyInstaller finds the module through that import (pathex
 # has eyepiece-pc); the helper sgl-capture-win.exe is not bundled. To list it, add it to hiddenimports and drop
 # it here (the last assert below then asks for that).
-NOT_LISTED = {'run_goggles', 'world_screen', 'native_sender'}
+NOT_LISTED = {'run_goggles', 'world_screen', 'capture_pipewire', 'native_sender'}
 
 
 def _spec_hiddenimports(root):
