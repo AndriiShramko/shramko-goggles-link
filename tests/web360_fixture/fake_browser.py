@@ -3,11 +3,13 @@
 Takes Chrome's arguments. Like Chrome, a second start on a profile that a running instance holds hands over and
 exits with code 0 (here: the instance keeps `fake-lockfile` open, which Windows will not let anyone delete).
 FAKE_BROWSER_MODE: `slow` never opens its debugging port; `normal` writes DevToolsActivePort and answers
-/json/version on 127.0.0.1. Ends by itself after 120 s at the latest.
+/json/version on 127.0.0.1; `handover` starts a `normal` one on the same profile and ends with code 0; `gone` just
+ends with code 0. Ends by itself after 120 s at the latest.
 """
 import http.server
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -21,6 +23,14 @@ def main():
     if not prof:
         return 2
     os.makedirs(prof, exist_ok=True)
+    mode = os.environ.get('FAKE_BROWSER_MODE')
+    if mode == 'gone':
+        return 0                         # F6: ends with code 0, nobody opens a port
+    if mode == 'handover':               # F6: another process of the same profile takes over, this one ends with 0
+        subprocess.Popen([sys.executable, '-X', 'utf8', os.path.abspath(__file__)] + sys.argv[1:],
+                         env=dict(os.environ, FAKE_BROWSER_MODE='normal'), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x00000008)   # detached
+        return 0
     lock = os.path.join(prof, 'fake-lockfile')
     if os.path.exists(lock):
         try:

@@ -84,6 +84,11 @@ def cmdline_has_profile(cmdline, profile_dir):
 
 def process_ids_with_profile(profile_dir):
     """Pids of running processes started with our profile folder (browser and its helpers), exact argument."""
+    return [pid for pid, _cmd in processes_with_profile(profile_dir)]
+
+
+def processes_with_profile(profile_dir):
+    """[(pid, command line)] of those processes, by pid."""
     needle = os.path.abspath(profile_dir)
     try:
         if _WIN:
@@ -97,7 +102,7 @@ def process_ids_with_profile(profile_dir):
         else:
             out = subprocess.run(['ps', '-eo', 'pid=,args='], capture_output=True, text=True, timeout=15).stdout
             rows = [ln.strip().split(None, 1) for ln in out.splitlines() if ln.strip()]
-        return sorted(int(r[0]) for r in rows
+        return sorted((int(r[0]), r[1]) for r in rows
                       if len(r) == 2 and r[0].strip().isdigit() and cmdline_has_profile(r[1], needle)
                       and int(r[0]) != os.getpid())
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -249,6 +254,66 @@ def mark_clean_exit(profile_dir):
     return None
 
 
+# F6 (lead 37, report A-20261209-0003). Chrome and Edge end with code 0 when another process takes the start over: a
+# browser that runs on our profile already (one we may not see when it or we run as administrator), or the browser
+# starting itself again without administrator rights. At most 200 characters (session.py cuts the line there).
+HANDED_OVER_TEXT = ('the browser closed itself at the start (code 0). Close the Chrome or Edge window this program opened '
+                    'before, and start this program without administrator rights')
+
+
+def started_as(exe):
+    """The log line before a start: which browser, and whether this program runs as administrator (F6)."""
+    admin = False
+    if _WIN:
+        try:
+            import ctypes
+            admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:  # noqa: BLE001 - a log line never stops the start
+            pass
+    return 'web360: starting %s%s' % (re.split(r'[\\/]', str(exe or 'no browser'))[-1],
+                                      ' (this program runs as administrator)' if admin else '')
+
+
+def browser_pid(profile_dir):
+    """The pid of the browser itself on our profile folder: its helper processes carry --type=. None = none seen."""
+    rows = processes_with_profile(profile_dir)
+    mains = [pid for pid, cmd in rows if not re.search(r'(?:^|[\s"])--type=', cmd)]
+    return mains[0] if mains else None
+
+
+class AdoptedProcess:
+    """The four things we use of subprocess.Popen, for a browser on our profile folder that we did not start
+    ourselves. The handle we hold keeps the pid that browser's."""
+
+    def __init__(self, pid):
+        self.pid, self.returncode, self._handle = pid, None, None
+        if _WIN:
+            import _winapi
+            self._handle = _winapi.OpenProcess(0x00100000, False, pid)     # SYNCHRONIZE: to see its end, no more
+
+    def poll(self):
+        if self.returncode is None:
+            if _WIN:
+                import _winapi
+                if _winapi.WaitForSingleObject(self._handle, 0) == _winapi.WAIT_OBJECT_0:
+                    _winapi.CloseHandle(self._handle)
+                    self.returncode = 0
+            else:
+                try:
+                    os.kill(self.pid, 0)
+                except OSError:
+                    self.returncode = 0
+        return self.returncode
+
+    def wait(self, timeout=None):
+        end = None if timeout is None else time.monotonic() + timeout
+        while self.poll() is None:
+            if end is not None and time.monotonic() >= end:
+                raise subprocess.TimeoutExpired('browser', timeout)
+            time.sleep(0.05)
+        return self.returncode
+
+
 class Browser:
     """One browser process tree of ours. Use `Browser.launch(...)`; `close()` is safe to call twice."""
 
@@ -297,6 +362,8 @@ class Browser:
         b.tester_switches, b.tester_ignored = switches, ignored
         try:
             b.port = b._wait_port(port_file, start_timeout, stop)
+            if b.proc.poll() == 0:
+                b._adopt()
         except BaseException:
             b.close()
             raise
@@ -307,7 +374,7 @@ class Browser:
         while time.monotonic() < end:
             if stop is not None and stop.is_set():
                 raise RuntimeError('stopped during the browser start')
-            if self.proc.poll() is not None:
+            if self.proc.poll():         # code 0 = it handed the start to another process: that one may open the port
                 raise RuntimeError('browser exited at start (code %s)' % self.proc.returncode)
             try:
                 with open(port_file, encoding='ascii') as f:
@@ -316,7 +383,18 @@ class Browser:
                 return port
             except (OSError, ValueError):
                 time.sleep(0.05)
+        if self.proc.poll() == 0:
+            raise RuntimeError(HANDED_OVER_TEXT)
         raise RuntimeError('browser did not open its debugging port in %.0f s' % timeout)
+
+    def _adopt(self):
+        """F6: the process we started handed over and ended (code 0), and a browser on our profile folder opened the
+        port: that one is ours from here (its end, its close)."""
+        pid = browser_pid(self.profile_dir)
+        try:
+            self.proc = AdoptedProcess(pid)
+        except (OSError, TypeError):    # none seen, or it ended meanwhile
+            raise RuntimeError(HANDED_OVER_TEXT) from None
 
     def connect_page(self):
         return cdp_ws.connect_page(self.port)
