@@ -510,8 +510,9 @@ STEP_FLOOR_FPS = 55.0
 # ffmpeg's input queues stay full and every picture leaves old, with nothing counted as late. Measured (ffmpeg 9.1,
 # an input paced like a grabber, an encoder able to do 58/s): 100 asked = 58/s, pictures 175 ms old; 50 asked =
 # 50/s, 23 ms. ddagrab is a filter and has no such queue (26 against 29 ms). avfoundation is an input too, but its
-# own steady 89.5/s (#153) must not step, so it is not here (lead's decision).
+# own steady 89.5/s (#153) is fine and must not step: its bar is STEP_MAC_FRAC (not measured on a Mac that is slow).
 QUEUED_GRABBERS = ('gdigrab', 'x11grab', 'pipewire')
+STEP_MAC_FRAC = 0.80
 STEP_UP_TRIES = 2
 
 
@@ -634,7 +635,9 @@ class StepPolicy:
         """fix-a: the send rate under which a window is low (0 = no rate is)."""
         if late or self.smooth360 or encoder == 'libx264' or capture in QUEUED_GRABBERS:
             return STEP_LOW_FRAC * fps
-        return min(STEP_LOW_FRAC * fps, STEP_FLOOR_FPS) if fps > STEP_LOW_FPS else 0.0
+        if fps <= STEP_LOW_FPS:
+            return 0.0
+        return STEP_MAC_FRAC * fps if capture == 'avfoundation' else min(STEP_LOW_FRAC * fps, STEP_FLOOR_FPS)
 
     def _observe(self, stats, fps):
         """Count a new window from `stats`; returns True when one was seen."""

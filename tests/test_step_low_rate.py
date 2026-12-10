@@ -112,6 +112,14 @@ def test_a_grabber_whose_pictures_queue_in_ffmpeg_keeps_the_old_bar(capture):
     assert drive(72.0, seconds=80, encoder='h264_vaapi', capture='ddagrab') == []
 
 
+def test_a_mac_at_a_steady_89_stays_at_100_and_a_mac_that_is_really_slow_steps():
+    # #153: avfoundation sends a steady 89.5 at 100 asked; it is an ffmpeg input, so a rate far below that may queue
+    assert drive(89.5, seconds=120, encoder='h264_videotoolbox', capture='avfoundation') == []
+    steps = drive(72.0, seconds=80, encoder='h264_videotoolbox', capture='avfoundation')
+    assert steps[0][1] == 50 and 'low send fps 72.0/80' in steps[0][3]
+    assert [s[1] for s in drive(45.0, seconds=300, encoder='h264_videotoolbox', capture='avfoundation')] == [50]
+
+
 @pytest.mark.parametrize('kind', ['web360', 'play360'])
 def test_360_keeps_the_old_bar(kind):
     steps = drive(72.0, seconds=60, kind=kind)
