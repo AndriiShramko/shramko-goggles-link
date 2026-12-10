@@ -40,6 +40,17 @@ When you check by adb: right after the goggles' SELinux is set back to enforcing
 - **If something goes wrong, in this order:** power-cycle the goggles; run `--uninstall`; reflash the firmware with DJI Assistant 2; contact DJI support. This project cannot repair goggles.
 - **DJI updates:** whether a DJI over-the-air update installs while our folder is present is not verified. Run `--uninstall` before you update the goggles.
 
+### Removing the program from the PC
+
+The Windows download is one self-contained file (`ShramkoGogglesLink-Setup-<version>.exe`). It does not install itself: it is not in Windows' *Installed apps* list or *Programs and Features*, and package managers (winget, UniGet UI) do not see it. There is no uninstaller to run. To remove it, in this order:
+
+1. **Goggles 3 only:** with the goggles connected and the program closed, run `ShramkoGogglesLink-Setup-<version>.exe --uninstall` from a terminal in the folder of the file. It removes the receiver files from the goggles. Integra and Goggles 2 get nothing installed on them.
+2. **Only if the program set up the WinUSB driver:** run the same file with `--restore-usb` (Windows asks for administrator rights).
+3. Delete the `.exe` file.
+4. Delete the two folders the program keeps for your user: `%LOCALAPPDATA%\ShramkoGogglesLink` (run logs, the 360 browser profile with its logins, the update check, the community cache) and `%APPDATA%\ShramkoGogglesLink` (settings). Do this with the screen at its usual resolution: `%LOCALAPPDATA%\ShramkoGogglesLink\web360-display.json` is what the program uses to put the screen mode back after an interrupted 360 session.
+
+While it runs, the program unpacks itself into a `%TEMP%\_MEI…` folder that it removes when it closes; after a crash that folder can stay and can be deleted.
+
 ## Which goggles and firmware are verified
 
 - **Verified by us on real goggles:** DJI Goggles 3, firmware 01.00.1400, on a Windows laptop with an RTX 3070 (the 1.3.0 live gate).
