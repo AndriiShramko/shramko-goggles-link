@@ -89,4 +89,8 @@ knpuma. The record-by-copy approach is the one
   the reference implementation's own test vectors (`tests/test_goggles_recv.py`), and
   the receive-and-record path is verified end to end against a fake goggles, but the
   first real-hardware run is what turns this into the R1 milestone.
-- Mac and Android receivers are not started; the PC one comes first.
+- Mac: not written yet, three open tasks: what a Mac sees when the goggles share
+  their picture ([#263](https://github.com/AndriiShramko/shramko-goggles-link/issues/263), no code), this
+  recorder for a Mac ([#262](https://github.com/AndriiShramko/shramko-goggles-link/issues/262)), a player
+  and a recorder without goggles ([#264](https://github.com/AndriiShramko/shramko-goggles-link/issues/264)).
+- Android is not started; the PC one comes first.

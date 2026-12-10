@@ -74,6 +74,10 @@ Settings in the tab:
 
 Measure, do not assume. Each prototype logs resolution, fps, bitrate, GOP/IDR interval, latency (photo of a stopwatch seen through the goggles next to the PC clock, as in our latency gate G9), CPU and GPU load, and dropped frames over 10 minutes. Do this with OSD on and off.
 
+## Mac
+
+Three open tasks: what a Mac sees when Goggles 3 share their picture ([#263](https://github.com/AndriiShramko/shramko-goggles-link/issues/263), ten minutes, no code); a Mac version of the recorder ([#262](https://github.com/AndriiShramko/shramko-goggles-link/issues/262)); a player and a recorder that can be started without goggles ([#264](https://github.com/AndriiShramko/shramko-goggles-link/issues/264)).
+
 ## Android
 
 USB host API (plus libusb where needed), MediaCodec for preview, MediaMuxer for recording; the same settings as the PC. AOA (goggles as USB host, phone as accessory) is how DJI Fly works. third-eye shows the goggles open the stream to a phone role, and SquirrelCast works this way with a phone on USB-C (H).

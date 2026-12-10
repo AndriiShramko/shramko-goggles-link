@@ -67,7 +67,7 @@ Integra: supported since 1.6.1, started from the window's Home. Goggles 2: exper
 ### Does it work on a Mac or on Linux?
 Yes, with limits: on DJI Goggles 3 only, and both are community versions.
 
-- **Mac:** a beta package, 1.6.5, is on the [download page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/). jonkers71 checked it on goggles on a Mac with an Apple chip; on an Intel Mac it is not checked. Guide: [mac/README.md](../mac/README.md).
+- **Mac:** a beta package, 1.6.5, is on the [download page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/). jonkers71 checked it on goggles on a Mac with an Apple chip; on an Intel Mac it is not checked. Guide: [mac/README.md](../mac/README.md). Tasks for people with a Mac: [CONTRIBUTING](../CONTRIBUTING.md), the easiest one is [#263](https://github.com/AndriiShramko/shramko-goggles-link/issues/263) (ten minutes, no code).
 - **Linux:** an experimental launcher that you run from source, for X11, and for Wayland with `--capture pipewire`. We have not run it on goggles ourselves. Guide: [linux/README.md](../linux/README.md).
 
 ### Does head tracking work in the simulator?
