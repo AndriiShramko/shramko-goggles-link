@@ -100,14 +100,13 @@ setprop sys.usb.config %s
 """ % USB_NO_ADB
 
 STOP_ROOT_SH = """#!/system/bin/sh
-# Close the command listener: kill the process holding TCP 4444 AND its parent (the
-# respawn wrapper), so the listener does not come back. Then remove itself.
+# Close the command listener: kill the "nc -l" listener AND its respawn wrapper, so the
+# listener does not come back. They run in the dji_services PID namespace, where their
+# PID is not visible (the column is '-'), so they are matched by command line, exactly
+# like the DUML stop command does; the loop covers re-arming nc mid-kill. Then remove itself.
 i=0
-while [ "$i" -lt 5 ]; do
-    p=$(netstat -tlnp 2>/dev/null | grep ':4444 ' | head -1 | tr -s ' ' | cut -d' ' -f7 | cut -d/ -f1)
-    [ -z "$p" ] && break
-    pp=$(cut -d' ' -f4 /proc/$p/stat 2>/dev/null)
-    kill -9 "$p" "$pp" 2>/dev/null
+while [ "$i" -lt 3 ]; do
+    pkill -9 -f 'nc -l' 2>/dev/null
     sleep 1
     i=$((i + 1))
 done
@@ -115,23 +114,28 @@ rm -f %s/stop_root.sh
 """ % TMP
 
 STOP_REVERT_SH = """#!/system/bin/sh
+D=%s
 # --stop: kill the command listener (nc + its respawn wrapper) and restore the stock
 # USB composition. Detached: the composition change drops RNDIS mid-run, and the
 # leading sleep lets the "started" reply reach the PC before the link drops.
+# The listener and its wrapper run in the dji_services PID namespace, where their PID
+# is not visible (the column is '-'), so they are killed by command line, exactly like
+# the DUML stop command does; the loop covers re-arming nc mid-kill.
 sleep 2
-for i in 1 2 3; do
-    p=$(netstat -tlnp 2>/dev/null | grep ':4444 ' | head -1 | tr -s ' ' | cut -d' ' -f7 | cut -d/ -f1)
-    [ -z "$p" ] && break
-    pp=$(cut -d' ' -f4 /proc/$p/stat 2>/dev/null)
-    kill -9 "$p" "$pp" 2>/dev/null
+i=0
+while [ "$i" -lt 3 ]; do
+    pkill -9 -f 'nc -l' 2>/dev/null
     sleep 1
+    i=$((i + 1))
 done
 setprop service.adb.root 0
 setprop sys.usb.config none
 sleep 2
 setprop sys.usb.config %s
-rm -f %s/stop_revert.sh
-""" % (USB_NO_ADB, TMP)
+# leave no helper files behind (larynai's test-2 report): everything the activation pushed
+rm -f $D/usb_adb.sh $D/usb_adb.sh.b64 $D/stock_usb.sh $D/stock_usb.sh.b64 $D/stop_root.sh $D/stop_root.sh.b64 $D/stop_revert.sh.b64 $D/usb_adb.log $D/usb_adb.out $D/stock_usb.out $D/stop_revert.out
+rm -f $D/stop_revert.sh
+""" % (TMP, USB_NO_ADB)
 
 SCRIPTS = (('usb_adb.sh', USB_ADB_SH), ('stock_usb.sh', STOCK_USB_SH),
            ('stop_root.sh', STOP_ROOT_SH))

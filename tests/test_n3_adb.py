@@ -200,12 +200,17 @@ def test_scripts_are_plain_readable_shell():
     assert 'setprop service.adb.tcp.port 5555' in n3_adb.USB_ADB_SH
     assert 'setprop sys.usb.config %s' % n3_adb.USB_NO_ADB in n3_adb.STOCK_USB_SH
     assert ',adb' not in n3_adb.STOCK_USB_SH
-    assert 'netstat' in n3_adb.STOP_ROOT_SH and 'kill -9' in n3_adb.STOP_ROOT_SH
+    # larynai's test-2 report: netstat -tlnp shows no PID for the listener (dji_services
+    # namespace), so the stop scripts kill it by command line like the DUML stop command does.
+    assert "pkill -9 -f 'nc -l'" in n3_adb.STOP_ROOT_SH and 'netstat' not in n3_adb.STOP_ROOT_SH
     assert '%s/stop_root.sh' % n3_adb.TMP in n3_adb.STOP_ROOT_SH
-    # --stop kills the listener (nc + parent) and restores the stock composition
+    # --stop kills the listener (nc + its respawn wrapper) and restores the stock composition
+    assert "pkill -9 -f 'nc -l'" in n3_adb.STOP_REVERT_SH and 'netstat' not in n3_adb.STOP_REVERT_SH
     assert 'setprop sys.usb.config %s' % n3_adb.USB_NO_ADB in n3_adb.STOP_REVERT_SH
     assert 'service.adb.root 0' in n3_adb.STOP_REVERT_SH
-    assert '%s/stop_revert.sh' % n3_adb.TMP in n3_adb.STOP_REVERT_SH
+    assert 'rm -f $D/stop_revert.sh' in n3_adb.STOP_REVERT_SH
+    # larynai's test-2 report: --stop must also remove the helper files the activation pushed
+    assert 'usb_adb.sh' in n3_adb.STOP_REVERT_SH and 'usb_adb.log' in n3_adb.STOP_REVERT_SH
 
 
 def test_revert_and_stop_run_their_scripts():
