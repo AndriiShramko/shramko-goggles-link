@@ -8,6 +8,25 @@ Choice (lead chat 20, decisions 1-2): switch only when the refresh is below 60 H
 2560x1440. Target: 1920x1080 at the highest refresh of 60 Hz or more; else the smallest size of at least 1920x1080
 with 60 Hz or more; else no switch, one line.
 
+How (after 1.6.5): a monitor at 60 Hz or more keeps its own signal and refresh, also when it lists the new size at another
+refresh: only the desktop goes to 1920x1080 (SetDisplayConfig with a new source mode, the target mode left as it is,
+the card scales: what Windows' own display settings do). ChangeDisplaySettingsExW changed the signal instead, to a
+1920x1080 TV timing (CTA-861, 60.000 Hz), and NVIDIA's driver sends a TV timing as limited-range RGB by default: the
+monitor showed black as grey and washed-out colours for the whole session (owner of Goggles 3, 08.12, a 4K monitor on
+DisplayPort; set by hand, the same monitor was washed out at 3840x2160 30.000 Hz too, and not at 29.98 Hz, its own
+timing). The capture is the desktop either way, so the goggles' picture is the same. A higher refresh than the
+monitor's own gave the goggles nothing here: ddagrab holds the desktop's rate exactly only up to 60 Hz (Windows'
+15.6 ms timer) and the stream fell back to 50 fps on a 165 Hz laptop (1.6.5 notes). So a 144 Hz monitor that lists
+1920x1080 at 60 Hz only stays at 144 Hz now (1.6.5 gave it a 60 Hz TV timing), and the stream asks 100 there as on
+any screen of 100 Hz or more (`capture_rate`, lane u164-hz).
+A monitor below 60 Hz needs a new signal: `signal_candidates` tries its own size at 60 Hz or more first (then only the
+desktop changes), then 1.6.5's pick; after each the signal is read, and a TV timing (`tv_timing`) moves on to the
+next. When both are TV timings 1.6.5's pick stays and one line says how to set the full range in the driver of a
+computer monitor (a TV is left as it is). A monitor that already runs a TV timing before the switch (a TV, a 4K
+monitor at 30 Hz over HDMI) gets 1.6.5's pick alone and no line: its colours cannot get worse than in the owner's own
+mode (review #224 s2). An exit restore during the switch ends it: no later step runs and the owner's mode wins
+(review #224 m1). Neither way is saved: a restart of Windows comes back in the registry mode.
+
 Restore paths: `DisplayHold.restore()` (exactly once, whoever calls first): the sender's `web360_stop` (normal end,
 exception, Ctrl+C via the `finally` of `run`/`main`, the launcher's `finally`), `atexit`, and a console handler for
 the console close, log-off and shutdown events (no `atexit` runs there). A hard kill or a power loss: the mode is
@@ -20,6 +39,7 @@ mode WE set and our old process is gone; a mode somebody else set meanwhile is l
 Everything Windows-specific goes through a `user32` object, so tests use a fake one. The real one refuses to change
 a mode inside pytest (`PYTEST_CURRENT_TEST`): no test ever switches the owner's monitor.
 """
+import functools
 import json
 import os
 import stat
@@ -46,6 +66,7 @@ STATE_NAME = 'web360-display.json'
 # launcher, the Mac and deploy entry points) the restore is deadman's before-exit step instead: after the goggles'
 # stop request, inside deadman's EXIT_DEADLINE_S (review B r2 N2).
 CONSOLE_RESTORE_BUDGET_S = 4.0
+_CLOSED = object()            # `DisplayHold._switch`: the exit restore ran during the switch (review #224 m1)
 
 
 def _deadman():
@@ -120,6 +141,120 @@ def _devmode_class():
     return DEVMODEW
 
 
+QDC_ONLY_ACTIVE_PATHS = 2
+SDC_APPLY, SDC_USE_SUPPLIED_DISPLAY_CONFIG, SDC_ALLOW_CHANGES = 0x80, 0x20, 0x400
+DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1
+DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX = 4
+
+
+@functools.lru_cache(maxsize=None)
+def _display_config_classes():
+    """(PATH_INFO, MODE_INFO, SOURCE_NAME) of the DisplayConfig API (wingdi.h), for SetDisplayConfig. Made once:
+    ctypes refuses a field of a class made by another call (its own LUID). Windows' LONG, DWORD and BOOL are 32 bits
+    everywhere; ctypes' wintypes make them 64 on Linux (where only the tests build these), so fixed widths here."""
+    import ctypes
+    from ctypes import wintypes as w
+    I32, U32 = ctypes.c_int32, ctypes.c_uint32
+
+    class LUID(ctypes.Structure):
+        _fields_ = [('LowPart', U32), ('HighPart', I32)]
+
+    class RATIONAL(ctypes.Structure):
+        _fields_ = [('Numerator', w.UINT), ('Denominator', w.UINT)]
+
+    class PATH_SOURCE(ctypes.Structure):
+        _fields_ = [('adapterId', LUID), ('id', w.UINT), ('modeInfoIdx', w.UINT), ('statusFlags', w.UINT)]
+
+    class PATH_TARGET(ctypes.Structure):
+        _fields_ = [('adapterId', LUID), ('id', w.UINT), ('modeInfoIdx', w.UINT), ('outputTechnology', w.UINT),
+                    ('rotation', w.UINT), ('scaling', w.UINT), ('refreshRate', RATIONAL),
+                    ('scanLineOrdering', w.UINT), ('targetAvailable', I32), ('statusFlags', w.UINT)]
+
+    class PATH_INFO(ctypes.Structure):
+        _fields_ = [('sourceInfo', PATH_SOURCE), ('targetInfo', PATH_TARGET), ('flags', w.UINT)]
+
+    class SOURCE_MODE(ctypes.Structure):
+        _fields_ = [('width', w.UINT), ('height', w.UINT), ('pixelFormat', w.UINT), ('x', I32), ('y', I32)]
+
+    class REGION(ctypes.Structure):
+        _fields_ = [('cx', w.UINT), ('cy', w.UINT)]
+
+    class TARGET_MODE(ctypes.Structure):        # DISPLAYCONFIG_VIDEO_SIGNAL_INFO: the signal to the monitor
+        _fields_ = [('pixelRate', ctypes.c_uint64), ('hSyncFreq', RATIONAL), ('vSyncFreq', RATIONAL),
+                    ('activeSize', REGION), ('totalSize', REGION), ('videoStandard', w.UINT),
+                    ('scanLineOrdering', w.UINT)]
+
+    class MODE_UNION(ctypes.Union):
+        _fields_ = [('source', SOURCE_MODE), ('target', TARGET_MODE), ('raw', ctypes.c_byte * 48)]
+
+    class MODE_INFO(ctypes.Structure):
+        _fields_ = [('infoType', w.UINT), ('id', w.UINT), ('adapterId', LUID), ('mode', MODE_UNION)]
+
+    class HEADER(ctypes.Structure):
+        _fields_ = [('type', w.UINT), ('size', w.UINT), ('adapterId', LUID), ('id', w.UINT)]
+
+    class SOURCE_NAME(ctypes.Structure):
+        _fields_ = [('header', HEADER), ('viewGdiDeviceName', w.WCHAR * 32)]
+
+    return PATH_INFO, MODE_INFO, SOURCE_NAME
+
+
+Signal = namedtuple('Signal', 'width height total_w total_h pixel_hz hz')   # the target mode, `Win32Display.signal`
+
+# CTA-861 (TV) formats: active size -> total sizes (with blanking), and their refresh rates (the 1000/1001 ones too).
+# A monitor's own timings (CVT, its EDID's detailed ones) have other totals: 3840x2160 at 59.997 Hz is 4000x2222 at
+# 533.25 MHz on the owner's monitor; the TV 1920x1080 at 60 Hz is 2200x1125 at 148.5 MHz (DMT's 1080p60 is the same
+# timing, and NVIDIA's driver sent it limited-range too). Only the size the switch gives (1920x1080) and common own
+# sizes are listed; any other size (ultra-wide, 5K, 8K TV formats) counts as the monitor's own timing.
+TV_TOTALS = {
+    (1280, 720): ((1650, 750), (1980, 750), (3300, 750), (3960, 750)),
+    (1920, 1080): ((2200, 1125), (2640, 1125), (2750, 1125)),
+    (3840, 2160): ((4400, 2250), (5280, 2250), (5500, 2250)),
+    (4096, 2160): ((4400, 2250), (5280, 2250), (5500, 2250)),
+}
+TV_RATES = (24, 25, 30, 48, 50, 60, 100, 120)
+TV_LINE = ("%s: the monitor gets a TV timing (%dx%d at %.3f Hz); many graphics drivers send it with a limited colour "
+           "range, so the monitor may show black as grey until your mode comes back (the goggles' picture is not "
+           "affected). On a computer monitor, set the full range once in the driver for full colours: NVIDIA Control "
+           "Panel, Change resolution, Output dynamic range: Full; AMD Software, Display, Pixel Format: RGB 4:4:4 Full "
+           "RGB; Intel Graphics Command Center, Display, Quantization Range: Full. On a TV, leave it as it is: a TV "
+           "expects the limited range.")
+
+
+def tv_timing(sig):
+    """True when `sig` (a Signal) is a CTA-861 TV format: its active size, total size and refresh all are one."""
+    if sig is None or not sig.hz or (sig.total_w, sig.total_h) not in TV_TOTALS.get((sig.width, sig.height), ()):
+        return False
+    return any(abs(sig.hz - r * k) <= r * k * 0.002 for r in TV_RATES for k in (1.0, 1000 / 1001))
+
+
+def _signal(read, name):
+    """`read(name)` (the backend's `signal`), or None when there is none or it fails: the signal is only a check."""
+    if read is None:
+        return None
+    try:
+        return read(name)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def signal_candidates(cur, pick, modes):
+    """(signal mode, final mode) pairs to try, best first, when the monitor needs a new signal (below 60 Hz): its
+    own size at the pick's refresh, then only the desktop to the pick's size (a monitor's own size is usually its own
+    timing: 3840x2160 at 59.997 Hz, not TV); then the pick itself (1.6.5's switch), which stays when both are TV
+    timings. So at most three mode changes (each blanks the monitor for a moment). Review #224 s2: no try of the
+    pick's size at another rate ("59" next to "60"): on the owner's monitor 1920x1080 at 59.94 Hz was a TV timing too,
+    and a monitor whose "59" is its own timing has not been seen. Review #224 m5: one mode of the monitor's own size
+    is tried; when Windows lists that size at "60" as a TV timing (3840x2160 at 60 Hz over HDMI is VIC 97) and the
+    monitor's own timing at "59", the "59" one is not tried and the pick follows."""
+    def fits(m):
+        return not cur.bpp or not m.bpp or m.bpp == cur.bpp
+    want = hz60(pick.hz)
+    own = sorted((m for m in modes if (m.width, m.height) == (cur.width, cur.height) != (pick.width, pick.height)
+                  and hz60(m.hz) == want and fits(m)), key=lambda m: m.hz != pick.hz)
+    return ([(own[0], Mode(pick.width, pick.height, own[0].hz, pick.bpp))] if own else []) + [(pick, pick)]
+
+
 def match_wanted(cur):
     """1.6.4 default (`--match-display=auto`, lane u164-res): the Quality screen's condition for the 1920x1080
     switch (gui/home.screen_fit): the monitor is larger than 1920x1080 or not 16:9. None (unread) = no."""
@@ -188,6 +323,9 @@ class Win32Display:
         self.real = user32 is None
         self.user32 = ctypes.windll.user32 if user32 is None else user32
         self.DEVMODEW = _devmode_class()
+        # SetDisplayConfig (Windows 7 and later): a new desktop size with the monitor's own signal kept
+        self.keeps_signal = all(hasattr(self.user32, f) for f in (
+            'GetDisplayConfigBufferSizes', 'QueryDisplayConfig', 'DisplayConfigGetDeviceInfo', 'SetDisplayConfig'))
 
     def _dm(self):
         import ctypes
@@ -224,7 +362,88 @@ class Win32Display:
         if self.real and os.environ.get('PYTEST_CURRENT_TEST'):
             raise RuntimeError('tests never change the real display mode')
 
+    def _active(self):
+        """(paths, modes, path count, mode count) of the active display paths, or Windows' error code."""
+        import ctypes
+        from ctypes import wintypes as w
+        PATH_INFO, MODE_INFO, _ = _display_config_classes()
+        n_paths, n_modes = w.UINT(0), w.UINT(0)
+        rc = self.user32.GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, ctypes.byref(n_paths),
+                                                     ctypes.byref(n_modes))
+        if rc:
+            return rc
+        paths, modes = (PATH_INFO * n_paths.value)(), (MODE_INFO * n_modes.value)()
+        rc = self.user32.QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, ctypes.byref(n_paths), paths, ctypes.byref(n_modes),
+                                            modes, None)
+        if rc:
+            return rc
+        return paths, modes, n_paths.value, n_modes.value
+
+    def _path(self, name, paths, n_paths):
+        """The active path whose source is the GDI monitor `name`, or None."""
+        import ctypes
+        SOURCE_NAME = _display_config_classes()[2]
+        for p in paths[:n_paths]:
+            src = SOURCE_NAME()
+            src.header.type, src.header.size = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, ctypes.sizeof(SOURCE_NAME)
+            src.header.adapterId, src.header.id = p.sourceInfo.adapterId, p.sourceInfo.id
+            if not self.user32.DisplayConfigGetDeviceInfo(ctypes.byref(src)) and src.viewGdiDeviceName == str(name):
+                return p
+        return None
+
+    def signal(self, name):
+        """The signal monitor `name` gets now (its target mode) as a Signal, or None when it cannot be read."""
+        active = self._active()
+        if not isinstance(active, tuple):
+            return None
+        paths, modes, n_paths, n_modes = active
+        p = self._path(name, paths, n_paths)
+        if p is None or p.targetInfo.modeInfoIdx >= n_modes:
+            return None
+        t = modes[p.targetInfo.modeInfoIdx].mode.target
+        v = t.vSyncFreq
+        return Signal(int(t.activeSize.cx), int(t.activeSize.cy), int(t.totalSize.cx), int(t.totalSize.cy),
+                      int(t.pixelRate), v.Numerator / v.Denominator if v.Denominator else 0.0)
+
+    def desktop_only(self, name, width, height):
+        """The desktop of monitor `name` to width x height, its signal (the target mode) left as it is: the card
+        scales, keeping the shape (a driver that refuses that scaling gets the path's own once more). Not saved
+        (SDC_SAVE_TO_DATABASE is not given). DISP_CHANGE_SUCCESSFUL, or an error code."""
+        self._guard()
+        active = self._active()
+        if not isinstance(active, tuple):
+            return active
+        paths, modes, n_paths, n_modes = active
+        p = self._path(name, paths, n_paths)
+        if p is None:
+            return 'monitor not found'
+        if p.sourceInfo.modeInfoIdx >= n_modes:
+            return 'no source mode'
+        m = modes[p.sourceInfo.modeInfoIdx].mode.source
+        m.width, m.height = int(width), int(height)
+        own = p.targetInfo.scaling
+        for scaling in (DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX, own):
+            p.targetInfo.scaling = scaling
+            rc = int(self.user32.SetDisplayConfig(n_paths, paths, n_modes, modes,
+                                                  SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES))
+            if rc == DISP_CHANGE_SUCCESSFUL or scaling == own:
+                return rc
+        return rc
+
     def set(self, name, mode):
+        """`mode` with the current refresh and colour depth: only the desktop changes (`desktop_only`), the
+        monitor keeps its signal; else, or when that fails, ChangeDisplaySettingsExW sets the mode itself."""
+        self._guard()
+        cur = self.current(name) if self.keeps_signal else None
+        if (cur is not None and mode.hz == cur.hz and (not mode.bpp or mode.bpp == cur.bpp)
+                and self.desktop_only(name, mode.width, mode.height) == DISP_CHANGE_SUCCESSFUL):
+            return DISP_CHANGE_SUCCESSFUL
+        return self.set_signal(name, mode)
+
+    def set_signal(self, name, mode):
+        """ChangeDisplaySettingsExW (CDS_FULLSCREEN: not saved): the mode itself, a new signal included, also when
+        the desktop already has the size (measured 08.12: after `desktop_only` to 1920x1080 on a 4K signal, this
+        call to 1920x1080 at 60 Hz still gave the monitor the 1920x1080 signal)."""
         import ctypes
         self._guard()
         dm = self._dm()
@@ -332,7 +551,7 @@ def _put_back(backend, name, before):
     backend.reset(name)
     now = backend.current(name)
     if before is not None and (now is None or now[:3] != before[:3]):
-        backend.set(name, before)
+        getattr(backend, 'set_signal', backend.set)(name, before)     # the owner's mode itself, never a scaled one
         now = backend.current(name)
     return now
 
@@ -366,6 +585,12 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         name, ours, before = st['monitor'], _note_mode(st['set']), _note_mode(st['before'])
         # review u166-8k m2: a heavy-film note on top of the size switch also names the mode before the refresh change
         prev = _note_mode(st['prev_set']) if st.get('prev_set') is not None else None
+        # review #224 m7: every mode the switch gave the monitor (the first step of a two-step try included), also
+        # one that is no longer the last when the process is killed
+        given = st.get('ours')
+        if given is not None and (not isinstance(given, list) or len(given) > 8):
+            raise ValueError('ours')
+        given = [_note_mode(m) for m in given or ()]
         old_pid = st.get('pid') or 0
         # fix 21 item 4 (review int n1): every value is checked here, before any use
         if not isinstance(name, str) or not name:
@@ -382,9 +607,11 @@ def restore_stale(backend, path=None, say=print, alive=None, pid=None, started=N
         return False            # that session still runs and restores by itself
     try:
         cur = backend.current(name)
-        if cur is None or (cur[:3] != ours[:3] and (prev is None or cur[:3] != prev[:3])):
+        if cur is None or tuple(cur[:3]) not in {tuple(m[:3]) for m in [ours, prev] + given if m is not None}:
             return False        # somebody else set a mode meanwhile: left alone
-        ours = cur              # the mode it was left at (`set`, or `prev_set` when killed before the refresh landed)
+        # the mode it was left at (`set`; `prev_set` when killed before the film refresh landed; one of `ours`
+        # between the steps of a size switch)
+        ours = cur
         if tuple(before[:3]) not in {tuple(m[:3]) for m in backend.modes(name)}:
             if _drop_state(path):           # m1: said once, also for a read-only note
                 say(DAMAGED_LINE % ('a mode the monitor does not offer',))
@@ -409,6 +636,8 @@ class DisplayHold:
         self.kernel32 = kernel32
         self.clock = clock
         self.before = self.target = None
+        self._note = None            # the state note of this switch (`_aim` keeps its `set` up to date)
+        self._ours = []              # every mode this switch gave the monitor (`_aim`): a restore puts each back
         self.active = False
         self.restores = 0
         self._lock = threading.Lock()
@@ -419,6 +648,7 @@ class DisplayHold:
         self.console_budget_s = CONSOLE_RESTORE_BUDGET_S
         self.film_done = False       # u166-8k: the heavy-film refresh was tried (once per program)
         self.closed = False          # review u166-8k m3: an exit restore was called (no film switch after it)
+        self._busy = False           # review #224 r2: a mode change is in flight (asked of Windows, not returned)
 
     def apply(self, policy='auto'):
         """Switch when the choice says so; True = switched and verified. Never raises.
@@ -447,7 +677,43 @@ class DisplayHold:
                 self.say('web360: the monitor %s runs %s and offers no 1920x1080 mode at %d Hz or more; the mode '
                          'stays.' % (self.name, text(cur), MIN_HZ))
             return False
-        self.before, self.target = cur, pick
+        keeps = getattr(self.backend, 'keeps_signal', False) is True
+        kept = keeps and hz60(cur.hz) >= MIN_HZ and (pick.width, pick.height) != (cur.width, cur.height)
+        read = getattr(self.backend, 'signal', None) if keeps else None
+        sig0 = _signal(read, self.name)
+        if kept:            # 60 Hz or more: only the desktop changes, the monitor keeps its signal and refresh (top)
+            kept_pick = Mode(pick.width, pick.height, cur.hz, cur.bpp)
+            # (None: the signal stays) the chosen mode, a new signal, is the fallback when the driver refuses the
+            # new desktop on the kept signal
+            tries = [(None, kept_pick), (pick, pick)]
+            pick = kept_pick
+        elif read is not None and not tv_timing(sig0):
+            tries = signal_candidates(cur, pick, modes)
+        else:               # review #224 s2: on a TV timing already, 1.6.5's pick alone (one mode change)
+            tries = [(pick, pick)]
+        via = tries[0][0] if tries[0][0] is not None and tries[0][0][:2] != tries[0][1][:2] else None
+        # review #224 m1, as `lower_for_film` (review u166-8k m3): the check of the exit restore, the note and the
+        # arming are one step under the lock, so a restore either comes first (no switch) or finds the hold armed
+        err = None
+        with self._lock:
+            closed = self.closed
+            if not closed:
+                note = dict(monitor=self.name, before=list(cur), set=list(tries[0][1]), time=self.clock(),
+                            pid=os.getpid(), started=process_started(os.getpid()),
+                            ours=[list(m) for m in (tries[0][1], via) if m is not None])
+                try:
+                    _write_state(self.path, note)
+                except OSError as e:
+                    err = e
+                else:
+                    self.before, self.target = cur, tries[0][1]
+                    self._note, self._ours, self.active = note, [], True
+        if closed:
+            self.say('%s: the program is ending; the monitor mode stays.' % tag)
+            return False
+        if err is not None:
+            self.say('%s: no switch: the note that brings your mode back could not be written (%s).' % (tag, err))
+            return False
         if match:
             self.say('display: the monitor %s goes from %s to %s while streaming (the PC then does not shrink the '
                      'picture); your mode comes back when the stream ends; to get it back at once, close the '
@@ -457,24 +723,19 @@ class DisplayHold:
             self.say('web360: the monitor %s goes from %s to %s for the 360 session (a smoother, quicker picture); '
                      'your mode comes back when the session ends; to get it back at once, close the program. To '
                      'keep your mode: --web360-display keep.' % (self.name, text(cur), text(pick)))
-        try:
-            _write_state(self.path, dict(monitor=self.name, before=list(cur), set=list(pick), time=self.clock(),
-                                         pid=os.getpid(), started=process_started(os.getpid())))
-        except OSError as e:
-            self.say('%s: no switch: the note that brings your mode back could not be written (%s).' % (tag, e))
-            return False
         # review B r1 P1: armed BEFORE the switch, so Ctrl+C or an exception at any point of it still restores
-        self.active = True
         self._belts()
-        try:
-            code = self.backend.set(self.name, pick)
-        except Exception as e:  # noqa: BLE001
-            code = str(e)
+        code, pick, sig = self._switch(tries, read, sig0)
+        if code is _CLOSED:     # the exit restore ran during the switch: no later step, the owner's mode wins
+            return self._owner_wins(cur, self.target, tag, 'the monitor was switching')
         if code != DISP_CHANGE_SUCCESSFUL:
-            with self._lock:
-                self.active = False      # nothing changed: nothing to put back (the belts find it inactive)
-            self._release_deadman()
-            _drop_state(self.path)
+            if self._moved(cur):            # a first step went through (a new refresh), the rest not: put it back
+                self.restore(quiet=True, force=True)
+            else:
+                with self._lock:
+                    self.active = False      # nothing changed: nothing to put back (the belts find it inactive)
+                self._release_deadman()
+                _drop_state(self.path)
             self.say('%s: Windows did not switch the monitor (%s); the mode stays at %s.' % (tag, code, text(cur)))
             return False
         try:
@@ -486,10 +747,102 @@ class DisplayHold:
                      % (tag, text(pick), text(now) if now else 'nothing'))
             self.restore(quiet=True, force=True)
             return False
+        changed = sig is not None and sig != sig0
+        if kept and not changed and pick.hz == cur.hz:
+            self.say('%s: the monitor keeps its own signal; the card scales the %dx%d desktop to it (its colours stay '
+                     'as they were).' % (tag, pick.width, pick.height))
+        if changed and tv_timing(sig) and not tv_timing(sig0):
+            self.say(TV_LINE % (tag, sig.width, sig.height, sig.hz))
         # review B r3 N5: every deadman exit (close, log-off, shutdown, Ctrl+Break, SIGBREAK, SIGTERM) puts the mode
         # back as its step after the goggles' stop request; the session's own end takes the step back
         self._hand_to_deadman()
         return True
+
+    def _set(self, mode):
+        """A new signal (`set_signal`), even when the desktop already has the size from an earlier try; a backend
+        without it: `set`."""
+        try:
+            return getattr(self.backend, 'set_signal', self.backend.set)(self.name, mode)
+        except Exception as e:  # noqa: BLE001
+            return str(e)
+
+    def _moved(self, cur):
+        """True when the monitor no longer shows `cur` (or cannot be read: then a put-back is the safe side)."""
+        try:
+            now = self.backend.current(self.name)
+        except Exception:  # noqa: BLE001
+            return True
+        return now is None or now[:3] != cur[:3]
+
+    def is_ours(self, cur):
+        """True when the monitor shows a mode this hold gave it (the target, a heavy-film refresh included, or the first
+        step of a two-step try): then a restore puts the owner's mode back; any other mode was set by somebody else."""
+        modes = list(self._ours) + ([self.target] if self.target is not None else [])
+        return tuple(cur[:3]) in {tuple(m[:3]) for m in modes}
+
+    def _aim(self, mode, via=None, step=True):
+        """self.target and the note follow the mode the monitor is about to show (`via`: the first step of a two-step
+        try); the note names every mode of the switch (`ours`, review #224 m7), so a restore and the next start's
+        check (`restore_stale`) find it whichever step it stopped at. False when the exit restore has run (review
+        #224 m1): then nothing changes, and the note it dropped is not written again. step: a mode change follows
+        (in flight until `_landed`)."""
+        with self._lock:
+            if self.closed:
+                return False
+            self._busy = step
+            self.target = mode
+            self._ours.extend(m for m in (mode, via) if m is not None and m not in self._ours)
+            note = getattr(self, '_note', None)
+            if note is None:
+                return True
+            want = dict(note, set=list(mode), ours=[list(m) for m in self._ours])
+            if want != note:
+                note.update(want)
+                try:
+                    _write_state(self.path, note)
+                except OSError:
+                    pass        # the first note stays; the restore inside this process does not need it
+        return True
+
+    def _desktop(self, mode):
+        """The second step of a two-step try: only the desktop (never a new signal: the next try is that)."""
+        only = getattr(self.backend, 'desktop_only', None)
+        try:
+            return only(self.name, mode.width, mode.height) if only else self.backend.set(self.name, mode)
+        except Exception as e:  # noqa: BLE001
+            return str(e)
+
+    def _switch(self, tries, read, sig0):
+        """Set the first of `tries` ((signal mode, final mode) pairs, best first) whose signal is not a new TV timing
+        (`tv_timing`); when each one is, the last that switched stays. A signal mode of None keeps the signal (only
+        the desktop changes); a pair of two sizes sets the signal mode first, then only the desktop (the refresh is
+        the same then). Returns (code, final mode, signal after); a signal that cannot be read counts as not TV.
+        Review #224 m1: the exit restore is looked for before and after every mode change; once it has run, no
+        further step runs and the code is _CLOSED (the caller puts the owner's mode back)."""
+        code, done, sig = 'nothing to try', None, None
+        for sig_mode, final in tries:
+            two = sig_mode is not None and sig_mode[:2] != final[:2]
+            if not self._aim(final, sig_mode if two else None):
+                return _CLOSED, None, None
+            code = self._desktop(final) if sig_mode is None else self._set(sig_mode)
+            if self._landed():
+                return _CLOSED, None, None
+            if code == DISP_CHANGE_SUCCESSFUL and two:
+                if not self._arm_step():
+                    return _CLOSED, None, None
+                code = self._desktop(final)
+                if self._landed():
+                    return _CLOSED, None, None
+            if code != DISP_CHANGE_SUCCESSFUL:
+                continue
+            done, sig = final, _signal(read, self.name)
+            if sig is None or sig == sig0 or not tv_timing(sig):
+                break
+        if done is None:
+            return code, self.target, None
+        if not self._aim(done, step=False):
+            return _CLOSED, None, None
+        return DISP_CHANGE_SUCCESSFUL, done, sig
 
     def lower_for_film(self, fps, dropped=0.0):
         """u166-8k heavy-film mode: the refresh goes down to `choose_film` (the size stays), once per program. On top
@@ -546,13 +899,13 @@ class DisplayHold:
         self.say(FILM_LINE % (film_hz(fps), round((dropped or 0) * 100), self.name, text(cur), text(pick)))
         if not held:
             self._belts()        # armed BEFORE the switch, as in `apply`
-        if self._closed_now():
+        if not self._arm_step():
             return self._film_lost_race(before, pick)
         try:
             code = self.backend.set(self.name, pick)
         except Exception as e:  # noqa: BLE001
             code = str(e)
-        if self._closed_now():
+        if self._landed():
             return self._film_lost_race(before, pick)    # the exit restore ran during the switch: the owner wins
         if code != DISP_CHANGE_SUCCESSFUL:
             if held:
@@ -587,13 +940,30 @@ class DisplayHold:
         self._hand_to_deadman()
         return True
 
-    def _closed_now(self):
+    def _arm_step(self):
+        """A mode change is about to be asked of Windows: in flight from here (review #224 r2). False when the exit
+        restore has run: then no change is asked."""
         with self._lock:
+            if self.closed:
+                return False
+            self._busy = True
+            return True
+
+    def _landed(self):
+        """Windows returned from the mode change: no longer in flight. True when the exit restore has run meanwhile
+        (review #224 m1): the caller ends the switch and the owner's mode wins (`_owner_wins`)."""
+        with self._lock:
+            self._busy = False
             return self.closed
 
     def _film_lost_race(self, before, pick):
-        """Review u166-8k m3: the exit restore ran while the refresh was being changed. The owner's mode wins: it is
-        put back here (the restore may have read the screen before the switch landed). False (no switch)."""
+        """Review u166-8k m3: the exit restore ran while the refresh was being changed."""
+        return self._owner_wins(before, pick, 'web360', 'the refresh was changing')
+
+    def _owner_wins(self, before, pick, tag, during):
+        """The exit restore ran during a mode change (review u166-8k m3; review #224 m1 for the steps of `apply`). The
+        owner's mode wins: it is put back here (the restore may have read the screen before the change landed).
+        False (no switch)."""
         try:
             now = self.backend.current(self.name)
             if now is None or now[:3] != before[:3]:
@@ -605,15 +975,16 @@ class DisplayHold:
                                                                                            'nothing')
         if err is None:
             _drop_state(self.path)
-            self.say('web360: the session ended while the refresh was changing; the monitor %s is back at %s.'
-                     % (self.name, text(before)))
+            self.say('%s: the session ended while %s; the monitor %s is back at %s.'
+                     % (tag, during, self.name, text(before)))
             return False
         try:
             _write_state(self.path, dict(monitor=self.name, before=list(before), set=list(now or pick),
-                                         time=self.clock(), pid=os.getpid(), started=process_started(os.getpid())))
+                                         time=self.clock(), pid=os.getpid(), started=process_started(os.getpid()),
+                                         ours=[list(m) for m in self._ours]))
         except OSError:
             pass
-        self.say('web360: the monitor mode could not be put back (%s); the next start tries again.' % err)
+        self.say('%s: the monitor mode could not be put back (%s); the next start tries again.' % (tag, err))
         return False
 
     def _film_back(self, before, old_target, now):
@@ -699,7 +1070,11 @@ class DisplayHold:
         self.console_thread.join(self.console_budget_s)
 
     def restore(self, quiet=False, force=False):
-        """Put the owner's mode back, once. A mode somebody else set meanwhile is left alone."""
+        """Put the owner's mode back, once. A mode somebody else set meanwhile is left alone.
+        Review #224 r2: when a mode change is in flight, the change may land after this reads the screen, and with
+        deadman the process ends right after this returns. So the note stays: the switch's own path drops it after
+        its put-back (`_owner_wins`), and if the process does not live that long, the next start brings the mode
+        back from it (`restore_stale`)."""
         with self._lock:
             if not force:            # force = the hold's own rollback of a mode the screen did not take, not an exit
                 self.closed = True
@@ -707,9 +1082,12 @@ class DisplayHold:
                 return False
             self.active = False
             self.restores += 1
+            in_flight = self._busy
         try:
             cur = self.backend.current(self.name)
-            if not force and cur is not None and cur[:3] != self.target[:3]:
+            if not force and cur is not None and self.before is not None and cur[:3] == self.before[:3]:
+                return False     # the owner's mode shows (an exit before a mode change landed): nothing to put back
+            if not force and cur is not None and not self.is_ours(cur):
                 self.say('web360: the monitor mode was changed by something else during the session (now %s); it is '
                          'left as it is.' % text(cur))
                 return False
@@ -722,7 +1100,7 @@ class DisplayHold:
             self.say('web360: the monitor mode could not be put back (%s); the next start tries again.' % e)
             return False
         finally:
-            if self.restores == 1:
+            if self.restores == 1 and not in_flight:
                 _drop_state_if_done(self)
             self._done.set()
             self._release_deadman()     # a later deadman exit of this process has nothing to put back
@@ -734,7 +1112,7 @@ def _drop_state_if_done(hold):
         cur = hold.backend.current(hold.name)
     except Exception:  # noqa: BLE001
         return
-    if cur is None or hold.target is None or cur[:3] != hold.target[:3]:
+    if cur is None or hold.target is None or not hold.is_ours(cur):
         _drop_state(hold.path)
 
 
