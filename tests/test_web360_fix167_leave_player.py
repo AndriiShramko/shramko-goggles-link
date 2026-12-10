@@ -292,8 +292,7 @@ def test_no_canvas_is_said_once_per_page(monkeypatch):
     head tracking did not start; the second poll on the same page says nothing new."""
     lines = []
     s = session.Web360Session('https://deovr.com/', {}, say=lines.append, status_every=1e9)
-    s.cdp = DeoCDP([None])
-    s.cdp.evaluate = lambda expr, timeout=30.0, **k: 'https://deovr.com/' if expr == 'location.href' else None
+    s.cdp = DeoCDP([RECT])      # visible when `_engage` looks, gone for `open_adapter` (its answer below)
     s.fs = True
     monkeypatch.setattr(s, '_fullscreen', lambda *a, **k: True)
     monkeypatch.setattr(session, 'FS_RETRY_S', 0.0)      # both calls reach open_adapter
@@ -319,3 +318,33 @@ def test_view_key_while_the_player_is_hidden_says_why(monkeypatch):
     assert lines == []
     s._apply_view(quiet=False)
     assert lines == [session.VIEW_WAITS_LINE]
+
+
+# ---- lead 37: a hidden canvas takes no focus; a page error that repeats never closes the window ----
+
+@pytest.mark.parametrize('visible', [False, True], ids=['hidden', 'visible'])
+def test_a_hidden_deovr_canvas_takes_no_focus_and_no_full_screen(monkeypatch, visible):
+    """DETECT counts a hidden canvas too, so on the home page every FS_RETRY_S the session asked for full screen and
+    sent Page.bringToFront: the window came over the pilot's other window. Now only a visible canvas does that; the
+    full-screen try is not spent either, so the video the pilot opens next gets it at once."""
+    lines, tries = [], []
+    s = session.Web360Session('https://deovr.com/', {}, say=lines.append, status_every=1e9)
+    s.cdp = DeoCDP([RECT if visible else None])
+    real = s._fullscreen
+    monkeypatch.setattr(s, '_fullscreen', lambda: tries.append(1) or real() and False)     # never opens
+    monkeypatch.setattr(sites, 'deovr_fullscreen', lambda *a, **k: None)
+    s.cdp.evaluate = (lambda orig: lambda expr, timeout=30.0, **k: {'ok': False, 'fs': True} if expr == sites.FS_STATE
+                      else orig(expr, timeout, **k))(s.cdp.evaluate)
+    clock = [1000.0]        # three polls, FS_RETRY_S apart: three full-screen tries on 1.6.6
+    monkeypatch.setattr(session.time, 'monotonic', lambda: clock.__setitem__(0, clock[0] + 0.5) or clock[0])
+    monkeypatch.setattr(session.time, 'sleep', lambda s: None)
+    for _ in range(3):
+        s._engage('deovr')
+        clock[0] += session.FS_RETRY_S
+    front = [m for m, _ in s.cdp.sends if m == 'Page.bringToFront']
+    if visible:
+        assert len(tries) == 3 and len(front) == 3 and session.DEOVR_FS_LINE in lines
+        return
+    assert tries == [] and front == [] and _inputs(s.cdp) == []
+    assert s._fs_retry_at == 0.0 and s.adapter is None and s.state != 'track'
+    assert lines == [session.NO_CANVAS_LINE]

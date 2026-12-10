@@ -867,6 +867,12 @@ class Web360Session:
                 self._fs_declined = None
             self.fs = False
             if site == 'deovr':
+                # DETECT counts a hidden canvas too (the home page's teaser, a page in change). Without a visible
+                # one there is nothing to open: no full-screen try and no Page.bringToFront (it would take the
+                # focus from the pilot's other window or from the location bar every FS_RETRY_S)
+                if not self.cdp.evaluate(proof.JS_CANVAS_RECT, timeout=3.0):
+                    self._say_no_canvas(url)
+                    return
                 # full screen first: a stable layout (the canvas is the screen, the page cannot scroll) for the view
                 # wheel and the direct hook's self-check (live 2026-12-04: the bar and the canvas moved while loading;
                 # without full screen the wheel scrolled the page). No wheel before full screen is confirmed.
@@ -885,9 +891,8 @@ class Web360Session:
             self.say('web360: the player is not ready (%s); trying again' % str(e)[:120])
             return
         if a is None:
-            if (info or {}).get('no_canvas') and not _same_page(url, self._no_canvas_said):
-                self._no_canvas_said = url
-                self.say(NO_CANVAS_LINE)
+            if (info or {}).get('no_canvas'):
+                self._say_no_canvas(url)
             return
         self.adapter, self.site = a, info['site']
         self.engage_info = info         # detect + DeoVR self-check result, for the log and the tests
@@ -959,6 +964,12 @@ class Web360Session:
         except Exception:
             chain, missing = 0.0, list(LAT_HOPS)
         self.predict.update(chain, missing, self.frame_ms)
+
+    def _say_no_canvas(self, url):
+        """NO_CANVAS_LINE, once per page."""
+        if not _same_page(url, self._no_canvas_said):
+            self._no_canvas_said = url
+            self.say(NO_CANVAS_LINE)
 
     def _disengage(self):
         a, self.adapter = self.adapter, None
