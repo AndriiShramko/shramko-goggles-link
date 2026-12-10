@@ -126,6 +126,7 @@ PROBE_ATTEMPTS, PROBE_WINDOW_S, PROBE_READ_MS, PROBE_MAX_READS = 3, 1.5, 500, 30
 PROBE_SEQ = 0x2700                                # sequence of attempt k is PROBE_SEQ + k
 RESPONSE_BIT = 0x80
 IDENTITY_TEXT = re.compile(rb'E3T (ZV90[01])(?= |\x00|\Z)')     # D11: byte-exact, case-sensitive, at the start
+GOGGLES3_TEXT = re.compile(r'E3T ZV902(?= |\Z)')    # 1.6.7 F3: on Identity.text (it ends at the first NUL)
 HINT_AFTER_S, REMIND_EVERY_S = 12.0, 25.0
 
 EXPERIMENTAL_NOTICE = ('Experimental: DJI Goggles 2 / Goggles Integra path (--experimental-bridge). The goggles keep '
@@ -158,6 +159,11 @@ class Refused(BridgeError):
 
 class IdentityRefused(Refused):
     """The device named another model, or gave no valid identity reply PROBE_ATTEMPTS times."""
+
+
+class Goggles3Answered(IdentityRefused):
+    """The device answered "E3T ZV902" (1.6.7 F3): not for this path, which ends as for any other model. The launcher
+    may hand it over to the Goggles 3 path (hand_over.py), which asks it again; anyone else sees the refusal."""
 
 
 class DeviceRefused(Refused):
@@ -563,6 +569,50 @@ def probe_identity(inner, seq, *, clock=time.monotonic):
     return None
 
 
+def ask_model_first(dev, pnp, open_inner, dll, log_only, *, clock=time.monotonic):
+    """1.6.7 F3: one identity request before the encoder test, so that the run knows which goggles it has even on a PC
+    whose video card cannot encode for this path. The same request in the same form as at every later open
+    (transport_factory): the one-device rule first, then open, the stage-1 guard, probe_identity, close.
+
+    ZV900, ZV901, silence, no device or a failed open: the run goes on as it always did, with all of the engine's
+    PROBE_ATTEMPTS (review of F3: goggles still starting up at this request keep their three tries after the encoder
+    test). Refused when there is another DJI device or a busy claim; IdentityRefused for any other model
+    (Goggles3Answered for ZV902)."""
+    if check_one_device(pnp, dev.get('bus_name') or '', dev.get('port') or '') is False:
+        return                            # gone from USB: the engine waits for it, as before
+    try:
+        inner = open_inner(dll)
+    except BridgeError:
+        raise
+    except Exception as e:                # before any write: the engine tries again
+        log_only('bridge path: identity request before the encoder test: not opened (%s)' % e)
+        return
+    guarded = GuardedTransport(inner)
+    try:
+        found = probe_identity(guarded, PROBE_SEQ, clock=clock)
+    except BridgeError:
+        raise
+    except Exception as e:
+        log_only('bridge path: identity request before the encoder test failed (%s)' % e)
+        return
+    finally:
+        try:
+            guarded.close()
+        except Exception as e:  # noqa: BLE001 - e.g. unplugged right now: the engine's own open finds that out
+            log_only('bridge path: identity request before the encoder test: the link did not close (%s)' % e)
+    if found is None:
+        log_only('bridge path: identity request before the encoder test: no valid reply')
+        return
+    log_only('bridge path: identity before the encoder test: "%s"' % found.text)
+    if found.code not in MODELS:
+        raise (Goggles3Answered if is_goggles3(found) else IdentityRefused)(refused_text(found))
+
+
+def is_goggles3(identity):
+    """True for an answer that starts exactly with "E3T ZV902" and names no other model."""
+    return bool(GOGGLES3_TEXT.match(identity.text)) and device_profiles.code_of(identity.text) == 'zv902'
+
+
 def refused_text(identity):
     return ('The device answered the identity request as "%s", not as DJI Goggles 2 (E3T ZV900) or Goggles '
             'Integra (E3T ZV901).\n  This path does not stream to it. Only the identity request was sent to it.' % identity.text)
@@ -890,14 +940,16 @@ PREWARM_TIMEOUT_S = 20                            # one test encode (upstream's 
 PREWARM_FALLBACK_FPS = 60                         # P-20 (Goggles 2, GTX 970): the person's run worked with
 PREWARM_FALLBACK_MBPS = 16                        # --fps=60 --bridge-bitrate-mbps=16
 PREWARM_TAIL_LINES = 6                            # encoder log lines in the error text
-PREWARM_TEXT = 'Testing the video encoder on this PC; nothing is sent to the goggles yet.'
+PREWARM_TEXT = 'Testing the video encoder on this PC; no picture is sent to the goggles yet.'
 PREWARM_FALLBACK_TEXT = 'The encoder could not run at %d fps, %d Mbps on this PC; using %d fps, %d Mbps.'
 PREWARM_SLOW_TEXT = 'The encoder test at %d fps, %d Mbps did not finish in time on this PC; using %d fps, %d Mbps.'
 # 1.6.7 F4: what is tried once when the session's own settings failed (prewarm_spares); never a default
 SPARE_CAPTURE = 'gfxcapture'                      # R2: it restarts on a still screen, so only where ddagrab cannot grab
 SPARE_CAPTURE_TEXT = 'The usual screen capture did not work on this PC; using another one (%s).'
 SPARE_ENCODER_TEXT = 'The %s encoder did not work on this PC; using %s.'
-PREWARM_STOPPED_TEXT = 'Stopped during the encoder test. Nothing was sent to the goggles.'
+# 1.6.7 F3: the identity request goes out before the encoder test, so these texts no longer say "nothing"
+ONLY_IDENTITY_SENT = 'Nothing but the identity request was sent to the goggles.'
+PREWARM_STOPPED_TEXT = 'Stopped during the encoder test. ' + ONLY_IDENTITY_SENT
 FIRST_FRAMES_N = 20                               # the 'first_frames' row: the first frames of every session
 _PROCESS = dict(t0=time.monotonic(), spawns=0, runs=0)   # per process: ffmpeg spawns and bridge runs (A/B fields)
 
@@ -1097,8 +1149,8 @@ def prewarm_failed_text(tries, log_file):
     # that just failed as the one to try
     first = (last['problem'] or '').splitlines()[0] if last['problem'] else ''
     first = first.replace(', or try --capture %s' % last.get('capture'), '')
-    lines = ['The video encoder (%s) could not encode on this PC (tried %s). Nothing was sent to the goggles.'
-             % (last['encoder'], tried), last.get('hint') or first]
+    lines = ['The video encoder (%s) could not encode on this PC (tried %s). %s'
+             % (last['encoder'], tried, ONLY_IDENTITY_SENT), last.get('hint') or first]
     if last['tail']:
         lines.append('Encoder log, last lines:')
         lines.extend(last['tail'])
@@ -1634,13 +1686,13 @@ def card_problem(cards, dlls, tried=False, sent=False):
     amd = [name for name, vendor in cards if vendor == 'amd']
     if amd and not dlls.get('amf') and not any(v in ('nvidia', 'unknown') for _, v in cards) \
             and (tried or not dlls.get('nvenc')):
-        return AMD_DRIVER_TEXT % (', '.join(amd), '' if sent else ' Nothing was sent to the goggles.')
+        return AMD_DRIVER_TEXT % (', '.join(amd), '' if sent else ' ' + ONLY_IDENTITY_SENT)
     return None
 
 
 def no_nvidia_amd_text(cards, sent=False):
     return NO_NVIDIA_AMD_TEXT % (', '.join(name for name, _ in cards) or 'none',
-                                 '' if sent else ' Nothing was sent to the goggles.')
+                                 '' if sent else ' ' + ONLY_IDENTITY_SENT)
 
 
 DJI_USB_ID = (0x2CA3, 0x0020)                     # the VID:PID upstream's backend enumerates
@@ -1776,8 +1828,9 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
             guarded.open_stage2()
             return guarded
         guarded.close()
-        if found is not None:
-            refuse(refused_text(found))
+        if found is not None:             # F3: never a hand-over after this run already streamed to a Goggles 2 / Integra
+            refuse(refused_text(found),
+                   Goggles3Answered if is_goggles3(found) and state['identity'] is None else IdentityRefused)
         state['failed'] += 1
         if state['failed'] >= PROBE_ATTEMPTS:
             refuse(no_reply_text(state['failed']))
@@ -1810,6 +1863,8 @@ def run_probe(open_inner, dll, say, *, clock=time.monotonic):
         verdict = 'no valid reply within %.1f s' % PROBE_WINDOW_S
     elif found.code in MODELS:
         verdict = '%s: this path would stream to it' % MODELS[found.code]
+    elif is_goggles3(found):
+        verdict = 'DJI Goggles 3: this path would hand it over to the Goggles 3 path'
     else:
         verdict = 'another model: this path would refuse it'
     say('Identity probe: reply %s' % ('"%s"' % found.text if found else 'none'))
@@ -1856,7 +1911,7 @@ def install_console_close(on_close, log_only=lambda text: None):
 
 def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=None, pnp=None,
                remember_device=None, transport=None, process_factory=None, dll=None, up=None, console_close=None,
-               goggles2_consent=None, prewarm_run=None, hardware_check=None):
+               goggles2_consent=None, prewarm_run=None, hardware_check=None, identity_first=None):
     """Stream to one PnP-chosen device on the bridge path until Ctrl+C, --bridge-seconds or a fatal error.
 
     `dev` is a winpnp.dji_devices() entry already dispatched to 'bridge'. With `transport` (dll -> a fake inner
@@ -1870,7 +1925,9 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     the one there is not `dev`; ConsentRefused for a Goggles 2 without `goggles2_consent` (default: the
     GOGGLES2_CONSENT_FLAG in argv). The test switches ENC_ENV / F1_ENV / PREWARM_ENV are read here; a wrong value
     stops the run before anything is opened.
-    Stage C: before the engine is built (so before anything reaches the goggles) choose_settings() warms the encoder
+    1.6.7 F3: ask_model_first() sends the one identity request before the video card is looked at and before the
+    encoder test (`identity_first`: default on, off in a simulated run).
+    Stage C: before the engine is built (so before anything but that request reaches the goggles) choose_settings() warms the encoder
     with the session's exact command and falls back to 60 fps, then 60 fps at 16 Mbps; none passing raises
     BridgeError. `prewarm_run` is its subprocess.run (default PrewarmProcs(), whose kill() the console close handler
     calls: the handler is installed before the first test, review 28 D1; a simulated run without it skips the
@@ -1900,6 +1957,9 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         if check_one_device(pnp, bus_name, port) is False:
             raise BridgeError('No DJI device on USB any more. Nothing was sent.')
         return run_probe(open_inner, dll or 'simulated.dll', say)
+    # F3: which goggles these are, before this PC's video card is judged
+    if not simulated if identity_first is None else identity_first:
+        ask_model_first(dev, pnp, open_inner, dll or 'simulated.dll', log_only)
     if not simulated:
         if _paths.frozen():                # the bundled ffmpeg.exe first (h264_nvenc + ddagrab), not the caller's
             ffmpeg = find_ffmpeg() or ffmpeg
@@ -2002,7 +2062,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         console_close = (lambda on_close: (lambda: None)) if simulated else install_console_close
     remove_close = console_close(on_close)   # review 28 D1: before the first ffmpeg of the run (the encoder test)
     try:
-        if prewarm and (prewarm_run is not None or not simulated):   # before the engine: nothing went to the goggles
+        if prewarm and (prewarm_run is not None or not simulated):   # before the engine, after the identity request
             try:
                 settings, prewarm_row = choose_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe',
                                                         mode, say, log_only, log_path, runner, stopped=stop.is_set,
@@ -2041,13 +2101,19 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             reporter.remind()
             stop.wait(1.0)
     threading.Thread(target=reminders, daemon=True).start()
+    stopped = False                       # the person pressed Ctrl+C / Stop
     try:
         engine.run()
         if opts['seconds'] and not closed and not factory.state['refused']:
             say(SECONDS_STOP_TEXT % opts['seconds'])   # the run ended by --bridge-seconds: say so, as Ctrl+C does
     except KeyboardInterrupt:
         stop.set()
+        stopped = True
         say(STOP_TEXT)
+    except Goggles3Answered as e:
+        if closed:                        # the window is being closed: refused, never the start of another path
+            raise IdentityRefused(str(e)) from None
+        raise
     except Refused:
         raise
     except FrameTooLarge as e:
@@ -2069,5 +2135,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         ended.set()
         remove_close()
     if factory.state['refused']:          # the engine swallowed the refusal: the run still ends with it
-        raise factory.state['refused_as'](factory.state['refused'])
+        kind = factory.state['refused_as']
+        if kind is Goggles3Answered and (stopped or closed):   # F3: a stop is a stop, no hand-over after it
+            kind = IdentityRefused
+        raise kind(factory.state['refused'])
     return reporter.summary

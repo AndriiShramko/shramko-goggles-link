@@ -1179,6 +1179,22 @@ BRIDGE_START_TEXT = ('DJI Goggles Integra / Goggles 2 path (Goggles 2: experimen
                      'No head tracking on this path.')
 
 
+# 1.6.7 F3: said when the goggles that Windows calls e3t answered that they are Goggles 3. BRIDGE_START_TEXT above it promised
+# "only the Virtual Flight handshake and the picture", so the change of path is said with what it does.
+HAND_OVER_TEXT = ('These goggles answered that they are DJI Goggles 3. Going on with the Goggles 3 path: it turns on service '
+                  'mode\n  (temporary, until the goggles are switched off).')
+BRIDGE_STREAM_OPTIONS = ('--fps', '--encoder', '--capture')   # bridge_goggles2.VALUE_OPTIONS the sender knows too
+
+
+def without_bridge_options(options):
+    """F3: the sender's options after a hand-over, without the values chosen for the Goggles 2 / Integra picture (their
+    Quality chip passes --fps=60, --encoder=nvenc ...): the Goggles 3 path chooses for this PC by itself."""
+    out = [a for a in options if a.partition('=')[0] not in BRIDGE_STREAM_OPTIONS]
+    if out != options:
+        log_only('hand-over: left out on the Goggles 3 path: %s' % ' '.join(a for a in options if a not in out))
+    return out
+
+
 def bridge_consent(bridge, argv):
     """Contract C1: the window's Goggles 2 consent as run_bridge keywords. argv always carries
     GOGGLES2_CONSENT_FLAG (bridge_goggles2.parse_options skips a bare flag it does not know); `goggles2_consent=`
@@ -1222,12 +1238,15 @@ def bridge_path(argv):
 
     True when this call handled the device: the Goggles 2 / Integra stream ran (orchestrator/bridge_goggles2.py),
     or the device was refused with Fatal. False when the device on USB is a Goggles 3 (or one PnP cannot
-    classify): the caller continues with the 1.3.1 path, which stays as it is. Without the flag this is never
+    classify): the caller continues with the 1.3.1 path, which stays as it is. False as well for a device whose
+    name says no model and that answered "E3T ZV902" (1.6.7 F3): hand_over keeps it, and that path asks it again
+    before anything else. Without the flag this is never
     called. The bridge path never binds a driver and sends only heartbeat, identity, simulator mode, video.
     It never closes or ends DJI Assistant 2 (D6): a running one gets one line; a busy claim stops the run (D17)."""
     bridge_import_stop()                 # module missing or broken: the "not available" text at once
     import bridge_goggles2 as bridge
     import device_profiles
+    import hand_over
     import winpnp
     say(BRIDGE_START_TEXT)
     log_only('bridge path: on (%s)' % BRIDGE_FLAG)
@@ -1269,6 +1288,13 @@ def bridge_path(argv):
         summary = bridge.run_bridge(dev, argv, say, log_only, status=console_status, ffmpeg=ffmpeg,
                                     log_dir=log_dir, pnp=winpnp.dji_devices, remember_device=remember_device,
                                     **bridge_consent(bridge, argv))
+    except bridge.Goggles3Answered as e:
+        if not hand_over.accept(dev):    # its USB name says another model: refused as before
+            raise Fatal(str(e)) from None
+        log_only('bridge path: %s (%s at %s) answered ZV902: handed over to the Goggles 3 path, which asks again'
+                 % (dev['bus_name'], dev['instance_id'], dev['port']))
+        say(HAND_OVER_TEXT)
+        return False
     except bridge.BridgeError as e:
         raise Fatal(str(e)) from None
     log_only('bridge path summary: %s' % summary)
@@ -1282,6 +1308,15 @@ def _bind_allowed(nodes):
     return not devs or devs[0]['verdict'] in ('zv902', 'unknown')
 
 
+def hand_over_driver_text(nodes):
+    """F3: a handed-over device without a usable driver: the Goggles 2 / Integra path's own text (it needs DJI's driver,
+    so the device had it a moment ago). This program never sets up a driver for it."""
+    import bridge_goggles2
+    return (bridge_goggles2.driver_problem({'nodes': nodes})
+            or 'Windows has no working USB driver for these goggles right now. No driver was changed on this PC.\n'
+               '  Unplug the USB cable, plug it in again and run this program again.')
+
+
 def reach_service_mode(adb, first=True):
     """Bring the goggles into service (ADB) mode whatever state the PC and goggles are in.
 
@@ -1290,6 +1325,7 @@ def reach_service_mode(adb, first=True):
     the console and the window."""
     import device_profiles
     import goggles_usb
+    import hand_over
     import tinkerglass_guard
     import winpnp
     wait = None
@@ -1355,7 +1391,7 @@ def reach_service_mode(adb, first=True):
             waited = time.monotonic() - adb_since
             node = next((n for n in nodes if n['mi'] == 2), None)
             if node and waited > 20 and not adb_bound and (node['problem'] or not node['service']) \
-                    and _bind_allowed(nodes):
+                    and _bind_allowed(nodes) and not hand_over.active():     # F3: never a driver after a hand-over
                 adb_bound = True       # older Windows without the in-box ADB entry: bind WinUSB ourselves
                 log_only('ADB interface has no driver:\n' + winpnp.describe(nodes))
                 setup_winusb(node['id'], 'ADB Device', 'service-mode interface')
@@ -1381,7 +1417,7 @@ def reach_service_mode(adb, first=True):
                 remember_device(device_profiles.lookup(e.code).name)    # contract 6, hook 2
             raise Fatal(logged_refusal(not_goggles3_text(e.bus_name, e.code))) from None
         except goggles_usb.NoDriver as e:
-            if e.verdict not in ('zv902', 'unknown'):     # never a driver change on another model
+            if e.verdict not in ('zv902', 'unknown', hand_over.VERDICT):     # never a driver change on another model
                 raise Fatal(logged_refusal(not_goggles3_text(winpnp.goggles_name(nodes), None))) from None
             # Right after plugging in, Windows is still attaching the interfaces and installing its
             # own drivers (on a PC that sees the goggles for the first time this takes a while).
@@ -1402,6 +1438,8 @@ def reach_service_mode(adb, first=True):
                         '  This window continues by itself.')
                 time.sleep(3.0)
                 continue
+            if hand_over.active():         # F3: Windows had the time to settle; still never a driver for it
+                raise Fatal(logged_refusal(hand_over_driver_text(nodes)))
             driver_tries += 1
             if driver_tries <= 2 and setup_winusb(e.instance_id, 'WinUsb Device', str(e)):
                 unsettled = 0
@@ -1730,6 +1768,8 @@ def main(argv=None, hooks=None):
         args = eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'] + options)
         raise SystemExit(eyepiece_pc.tuning_report(args, out=say) or 0)
     take_instance_guard(argv) if hooks is None else hooks.instance_guard(argv)   # one copy per PC: before any USB
+    import hand_over
+    hand_over.forget()                   # F3: an answer counts for one session (the window runs several in one process)
     sim_cap_leftover()                   # after the guard: a cap of a copy that runs now is not a leftover
     if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
         if hooks is None:
@@ -1758,6 +1798,8 @@ def main(argv=None, hooks=None):
         if bridge_path(argv):            # Goggles 2 / Integra: streamed on the bridge path (or refused)
             return
         # a Goggles 3 is on USB: the 1.3.1 path below, unchanged (plan: "Goggles 3 on USB: the 1.3.1 path")
+        if hand_over.active():
+            options = without_bridge_options(options)
         checked, play360_info = sender_checks()   # the sender's parse, as without the flag
     if '--bridge-probe' in argv:         # t4-c r1 B1: the probe flag never reaches the 1.3.1 path (any reason)
         log_only('bridge probe: not on the bridge path, nothing done')

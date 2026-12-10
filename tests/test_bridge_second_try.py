@@ -101,7 +101,7 @@ def test_gfxcapture_is_never_first_and_only_once(tmp_path):
     assert s.capture == 'ddagrab' and tries == [('ddagrab', 'nvenc', 100, 32)]
     s, text, tries, _ = choose(tmp_path, lambda text: False)
     assert s is None and [t[0] for t in tries] == ['ddagrab', 'ddagrab', 'gfxcapture', 'ddagrab', 'ddagrab']
-    assert 'with gfxcapture' in text and 'Nothing was sent to the goggles' in text
+    assert 'with gfxcapture' in text and 'Nothing but the identity request was sent to the goggles' in text
     assert '--capture=ddagrab' not in text                    # never the advice to go back to what just failed
 
 
@@ -139,7 +139,7 @@ def test_an_amd_pc_without_its_driver_is_not_told_about_nvidia(tmp_path, monkeyp
     with pytest.raises(bridge.BridgeError) as e:
         f1c.run(tmp_path, monkeypatch, rc={(100, 32): 1, (60, 24): 1, (60, 16): 1})
     assert 'NVIDIA' not in str(e.value) and 'AMD driver' in str(e.value) and 'AMD Radeon RX 7600' in str(e.value)
-    assert 'Nothing was sent to the goggles' in str(e.value)
+    assert 'Nothing but the identity request was sent to the goggles' in str(e.value)
 
 
 @pytest.mark.parametrize('cards, dlls, tried', [

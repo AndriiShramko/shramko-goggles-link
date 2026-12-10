@@ -25,7 +25,9 @@ import time
 
 import device_profiles
 import duml
+import hand_over
 
+IDENTITY_SEQ = 0x2700    # sequence number of the identity request
 DRAIN_MS = 200
 HS_MS = 300
 SCAN_MS = 150
@@ -43,7 +45,8 @@ class NoDriver(RuntimeError):
     """The goggles are connected but the DUML interface has no usable driver.
 
     verdict: device_profiles.classify_usb verdict of the device it was raised for ('zv902' or
-    'unknown'; open never raises it for 'not_zv902'). A driver may be set up only for those."""
+    'unknown'; open never raises it for 'not_zv902'). A driver may be set up only for those, never for
+    hand_over.VERDICT (a device that answered ZV902 on the Goggles 2 / Integra path, 1.6.7 F3)."""
 
     def __init__(self, instance_id, why, verdict='unknown'):
         RuntimeError.__init__(self, why)
@@ -502,7 +505,9 @@ class Goggles:
         macOS/Linux from USB descriptors): `bus_name` / `port` (--goggles) or the one known as
         Goggles 3. Raises device_profiles.TwoGoggles when two Goggles 3 are on USB and none is named.
         Every link carries model_code from that classification ('zv902', another model, or None
-        = unknown: it gets only the identity request)."""
+        = unknown: it gets only the identity request).
+        The device handed over from the Goggles 2 / Integra path (hand_over.py: it answered ZV902 there, and
+        it is the only DJI device) is opened as unknown, so it is asked again before anything else."""
         plan_ports = duml.enable_plan()['ports']
         wanted = {(p.ep_out, p.ep_in | 0x80) for p in plan_ports}
         if sys.platform != 'win32':
@@ -513,17 +518,22 @@ class Goggles:
         if dev is None:
             raise NotConnected('goggles not found (VID 0x2CA3 PID 0x0020) - plugged in?')
         nodes = dev['nodes']
-        n_dji = sum(1 for d in winpnp.dji_devices(all_nodes))
-        if dev['verdict'] == 'not_zv902':
+        devices = winpnp.dji_devices(all_nodes)
+        n_dji = len(devices)
+        handed = hand_over.is_this(dev, devices)
+        if dev['verdict'] == 'not_zv902' and not handed:
             raise NotGoggles3(dev['bus_name'], dev['code'])
         if winpnp.mode(nodes) == 'adb':
             return cls([], adb_mode=True, driver='adb', n_devices=1)
         try:
             g = cls._open_windows(nodes, wanted, dev['bus_name'], n_dji > 1)
         except NoDriver as e:
-            e.verdict = dev['verdict']
+            e.verdict = hand_over.VERDICT if handed else dev['verdict']
             raise
-        cls._mark(g.links, dev['code'], dev['verdict'], dev['bus_name'])
+        cls._mark(g.links, dev['code'], 'unknown' if handed else dev['verdict'], dev['bus_name'])
+        if hand_over.active() and dev['verdict'] != 'zv902':    # also one Windows has not listed whole yet ('unknown')
+            for link in g.links:
+                link.ask_every_open = True
         return g
 
     @classmethod
@@ -672,21 +682,26 @@ class Goggles:
 
         A node not known as zv902 gets exactly one identity request (00/ff) and nothing else
         (device-safety rule 2); the reply names the model ('E3T ZV90x'). No reply -> None.
-        A 'zv902' mark on a link not tied to the chosen device (bus_proven False) is not trusted."""
+        A 'zv902' mark on a link not tied to the chosen device (bus_proven False) is not trusted.
+        After a hand-over (hand_over.py) a device is asked at every open, detect()'s and enable()'s, and ZV902 counts
+        only by the rule of the first answer: what was said before the link was closed proves nothing about now."""
         code = getattr(link, 'model_code', None)
-        if getattr(link, 'identity_asked', False):
+        always = getattr(link, 'ask_every_open', False)
+        if getattr(link, 'identity_asked', False) and not always:
             return code
-        if code and (code != 'zv902' or getattr(link, 'bus_proven', True)):
+        if code and not always and (code != 'zv902' or getattr(link, 'bus_proven', True)):
             return code
         link.identity_asked = True
-        link.write(duml.identity_pkt())
-        blob = bytearray()
+        link.write(duml.identity_pkt(IDENTITY_SEQ))
+        blob, code = bytearray(), None
         for _ in range(4):
             data = link.read(65536, HS_MS)
             if not data:
                 break
             blob.extend(data)
             code = duml.parse_identity(blob)
+            if code == 'zv902' and always and not hand_over.says_goggles3(blob, IDENTITY_SEQ):
+                code = None
             if code:
                 break
         link.model_code = code

@@ -145,7 +145,7 @@ UPSTREAM_PROBLEM = ('Update your NVIDIA driver. For GTX 10-series cards, try FFm
                                              ('Task finished with error: Function not implemented', UPSTREAM_PROBLEM)])
 def test_integra_says_the_driver_once_and_never_another_ffmpeg(tmp_path, stderr, problem):
     text, runs, _ = _choose(tmp_path, stderr, problem)
-    assert 'Update the NVIDIA driver to 610 or newer' in text and 'Nothing was sent to the goggles' in text
+    assert 'Update the NVIDIA driver to 610 or newer' in text and 'Nothing but the identity request was sent to the goggles' in text
     assert 'FFmpeg 8.1' not in text and 'GTX 900 or 10 series' in text
     assert len(runs) == 1                        # fps and bitrate cannot change it: no four failing tries
 

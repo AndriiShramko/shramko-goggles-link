@@ -91,8 +91,11 @@ _NAME_UNCHECKED_SAID = set()
 
 
 def _could_be_goggles3(dev):
-    """A bus device that may be a Goggles 3: named one, or a 'goggles' name PnP cannot classify."""
-    return dev['verdict'] == 'zv902' or (dev['verdict'] == 'unknown' and dev['kind'] == 'goggles')
+    """A bus device that may be a Goggles 3: named one, a 'goggles' name PnP cannot classify, or the one that answered
+    ZV902 on the Goggles 2 / Integra path (hand_over.py; Windows calls it e3t)."""
+    import hand_over
+    return (dev['verdict'] == 'zv902' or (dev['verdict'] == 'unknown' and dev['kind'] == 'goggles')
+            or hand_over.same_name_and_port(dev))
 
 
 # macOS only (PR #13, kot-ezhva): an app started from Finder gets a bare PATH without Homebrew.
