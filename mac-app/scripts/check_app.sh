@@ -62,6 +62,10 @@ code=0
 [ "$code" = 2 ] && grep -q '^gl-capture: ' "$WORK/capture.txt" || die "gl-capture: exit $code, $(cat "$WORK/capture.txt")"
 echo "ok  gl-capture answers: $(cat "$WORK/capture.txt")"
 
+cmp -s "$RES/community.json" "$(dirname "$0")/../../gui/ui/community/snapshot.json" \
+  || die "the list of people in the app is not this repository's"
+echo "ok  the list of people is in the app"
+
 if [ -n "${CI:-}" ]; then
   helper "$RES/backend/gl_backend.py" detect > "$WORK/detect.txt" 2>&1 || { cat "$WORK/detect.txt"; die "detect"; }
   grep -q '"event":"device","connected":false' "$WORK/detect.txt" || { cat "$WORK/detect.txt"; die "detect"; }

@@ -207,6 +207,7 @@ printf 'ffmpeg and x264, built from unmodified source by scripts/build_ffmpeg.sh
   "$("$FFMPEG_BUILT" -hide_banner -version | sed -n 1p)" > "$RES/licenses/ffmpeg-SOURCE.txt"
 fi       # SHRAMKO_MAC_DEPS or the build Mac's own tools
 cp "$ROOT/app/Resources/AppIcon.icns" "$RES/AppIcon.icns"     # drawn by scripts/make_icon.swift
+cp "$CORE/gui/ui/community/snapshot.json" "$RES/community.json"     # the people; the window shows them
 cp -R "$ROOT/app/Resources/en.lproj" "$ROOT/app/Resources/de.lproj" "$RES/"   # English source, German translation
 cp "$ROOT/LICENSE" "$RES/LICENSE"
 

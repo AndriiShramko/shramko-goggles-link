@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import GogglesLinkCore
 
 /// One window that can be shown in the goggles.
 struct WindowInfo: Identifiable, Equatable, Sendable {
@@ -17,6 +18,15 @@ struct WindowInfo: Identifiable, Equatable, Sendable {
 extension SystemProbes {
     private static let smallestWindow = (width: 200.0, height: 120.0)
     private static let mostWindows = 30
+
+    /// Where the chosen window is. An id that by now belongs to a menu or a system panel counts as closed.
+    static func presence(ofWindow id: UInt32) -> WindowPresence {
+        guard id != 0 else { return .closed }
+        if case .found(let entry) = WindowPresence.entry(of: id), !WindowPresence.isOrdinary(entry) {
+            return .closed
+        }
+        return WindowPresence.now(id)
+    }
 
     /// The ordinary windows on screen, front to back, without this app's own. Titles are only
     /// filled in once Screen Recording is allowed; the ids are the ones ScreenCaptureKit uses.

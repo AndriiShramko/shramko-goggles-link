@@ -124,6 +124,7 @@ jobs:
           set +e; "$P" --selfcheck; rc=$?; set -e
           echo "selfcheck exit $rc (3 = all OK, no goggles on this runner)"
           test "$rc" = 3
+          test -s build/unzipped/ShramkoGogglesLink/_internal/gui/ui/community/snapshot.json    # the people note
       - name: Sender self-test with the bundled ffmpeg
         timeout-minutes: 10
         run: |
@@ -135,7 +136,7 @@ jobs:
             tail -5 vt.log; echo "videotoolbox: not available on this runner (not checked by CI)"
           fi
       - name: Mac unit tests
-        run: python -X utf8 -m pytest -q tests/test_mac_package.py tests/test_mac_codesign.py tests/test_mac_debug_usb.py tests/test_mac_debug_usb_adv.py
+        run: python -X utf8 -m pytest -q tests/test_mac_package.py tests/test_mac_people_note.py tests/test_mac_codesign.py tests/test_mac_debug_usb.py tests/test_mac_debug_usb_adv.py
       - name: Size and SHA-256
         run: |
           size="$(stat -f %z "build/out/$ZIP")"; sha="$(shasum -a 256 "build/out/$ZIP" | cut -d' ' -f1)"
@@ -187,8 +188,20 @@ jobs:
         timeout-minutes: 15
         run: |
           cd mac-app/app
+          export GL_SNAPSHOT_DIR="$GITHUB_WORKSPACE/build/mac-shots" GL_DEV_ROOT="$PWD/Resources"
+          mkdir -p "$GL_SNAPSHOT_DIR"
           swift test > swift-test.log 2>&1 || { tail -80 swift-test.log; exit 1; }
           tail -3 swift-test.log
+          # The same pictures in German, to look for texts that do not fit.
+          GL_SNAPSHOT_LANGUAGE=de swift test --skip-build --filter WindowSnapshotTests > german.log 2>&1 || tail -20 german.log
+      - name: Pictures of the window
+        if: matrix.arch == 'arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mac-shots
+          path: build/mac-shots
+          retention-days: 14
+          if-no-files-found: error
       - name: Pinned downloads (ffmpeg, adb)
         timeout-minutes: 10
         run: python -X utf8 packaging/macos/fetch_deps.py --arch "$ARCH" --out build/macos-deps
@@ -221,6 +234,9 @@ jobs:
           fi
           grep -q 'signature of the app does not verify' neg.log || { cat neg.log; echo "NEG BAD: failed for another reason"; exit 1; }
           echo "NEG OK: $(grep '^ERROR' neg.log)"
+      - name: One window, minimised and closed (record only)
+        timeout-minutes: 5
+        run: mac-app/scripts/check_window.sh "build/unzipped/Shramko Goggles Link.app" || echo "not proven on this runner"
       - name: Screen capture on this runner (record only)
         run: |
           set +e

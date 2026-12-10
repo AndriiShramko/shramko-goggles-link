@@ -113,6 +113,7 @@ struct SettingChips: View {
     private var sourceName: String {
         switch model.settings.source {
         case .test: return String(localized: "Test picture")
+        case .window where model.isChosenWindowAway: return String(localized: "Window minimised")
         case .window: return model.chosenWindow?.label ?? String(localized: "Window closed – choose another")
         case .desktop: break
         }
@@ -156,6 +157,7 @@ private struct AdvancedSettings: View {
                 Text("Apple hardware (VideoToolbox)").tag(StreamSettings.Encoder.videoToolbox)
                 Text("CPU (x264)").tag(StreamSettings.Encoder.x264)
             }
+            .disabled(model.settings.source == .window)     // one window: always the app's own capture
             Stepper("Bitrate: \(model.settings.megabits) Mbit/s",
                     value: model.binding(\.megabits, StreamSettings.with(megabits:)),
                     in: StreamSettings.bitrateRange, step: Self.bitrateStep)

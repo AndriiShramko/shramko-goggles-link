@@ -15,6 +15,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+import gl_capture
+
 USB_POLL_S = 1.0
 STATS_LOG_EVERY = 10          # one stats line in N also goes to the log (as the Windows launcher does)
 
@@ -174,6 +176,8 @@ def make_stop_once(deps, adb, events):
     return stop_once
 
 
+WINDOW_CLOSED_TEXT = 'The window you chose was closed. Choose another one and start again.'
+
 LOST_TEXT = ('The connection to the goggles ended (%s). For the picture again: connect the goggles, switch '
              'them on and start again.')
 
@@ -197,7 +201,7 @@ def _deploy(deps, adb, events):
 def stream_session(deps, adb, args, events):
     """One session: service mode, a new install of the receiver, the picture.
 
-    Stop and a lost connection (cable, power, the receiver gone) both end it, with the checked stop in
+    Stop, a lost connection (cable, power, the receiver gone) and the chosen window being closed all end it, with the checked stop in
     run_stream; the next start installs the receiver anew. So does mac/goggles_link_mac.py. Waiting for
     the goggles inside the same run is gone on purpose: the sender has called the stop hook by then, so
     interrupts are shielded and the Stop button would do nothing."""
@@ -207,6 +211,9 @@ def stream_session(deps, adb, args, events):
     deps.deadman.reset_stats_progress()
 
     def log(text=''):
+        if gl_capture.says_window_closed(text):
+            # The sender would start the capture three times more and then try the next encoder.
+            raise Fatal('window_closed', WINDOW_CLOSED_TEXT)
         if not deps.deadman.in_picture_retry():     # as the Windows launcher's say(): quiet steps log a line
             deps.deadman.progress()
         events.log(text)

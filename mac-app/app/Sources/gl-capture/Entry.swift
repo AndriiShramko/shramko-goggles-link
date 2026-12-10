@@ -15,8 +15,7 @@ enum Entry {
         do {
             let options = try CaptureOptions(arguments: Array(CommandLine.arguments.dropFirst()))
             let encoder = try Encoder(options: options, sink: Sink(options: options))
-            let source = ScreenSource(encoder: encoder, framesPerSecond: options.framesPerSecond,
-                                      showsFrameRate: options.showsFrameRate)
+            let source = ScreenSource(encoder: encoder, options: options)
             try await source.start(options)
             while true {
                 try await Task.sleep(for: .seconds(3600))   // the sink ends the process
@@ -33,12 +32,14 @@ enum CaptureFailure: Error, CustomStringConvertible {
     case encoder(String)
     case noAccess(String)
     case targetMissing(String)
+    case windowClosed
 
     var description: String {
         switch self {
         case .encoder(let text): return "the encoder did not start: \(text)"
         case .noAccess(let text): return "no access to the screen (Screen Recording permission?): \(text)"
         case .targetMissing(let text): return text
+        case .windowClosed: return CaptureOptions.windowClosed
         }
     }
 }

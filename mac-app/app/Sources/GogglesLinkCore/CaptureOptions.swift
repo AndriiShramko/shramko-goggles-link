@@ -14,6 +14,9 @@ public struct CaptureOptions: Equatable, Sendable {
         case usage(String)
     }
 
+    /// What the helper says when its window is closed. The backend looks for these words (gl_capture.py).
+    public static let windowClosed = "the chosen window is not open any more"
+
     public static let frameRates = 1...240
     public static let megabitRange = 1...200
     public static let keyframeSeconds = 1...10

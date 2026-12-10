@@ -24,8 +24,8 @@ struct ConsentView: View {
             Use at your own risk, without warranty (AGPL-3.0).
             """)),
         ("checkmark.seal.fill", String(localized: """
-            DJI Goggles 3 only. Other DJI devices are detected and left untouched. The app itself \
-            makes no internet connection.
+            DJI Goggles 3 only. Other DJI devices are detected and left untouched. The app goes online \
+            only when you open the list of people, to load the newest one.
             """)),
     ]
 

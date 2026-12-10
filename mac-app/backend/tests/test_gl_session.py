@@ -340,6 +340,23 @@ class RunStream(unittest.TestCase):
         self.assertIn('/vendor', str(ctx.exception))
         self.assertEqual(calls.count('deploy'), 1)
 
+    def test_a_closed_window_ends_the_session_with_its_own_text(self):
+        deps, calls, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)], session={'receiver_started': True})
+        tries = []
+
+        def run(args, log=print):
+            for _ in range(3):
+                tries.append(1)
+                log('Screen capture stopped (gl-capture: the chosen window is not open any more). Starting it again...')
+
+        deps.eyepiece_pc.run = run
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.run_stream(deps, FakeAdb(), StreamOptions(), Recorder().emitter)
+
+        self.assertEqual((ctx.exception.code, len(tries)), ('window_closed', 1))
+        self.assertIn('closed', str(ctx.exception))
+        self.assertEqual(calls.count('stop_receiver'), 1)
+
     def test_encoder_failure_is_reported_as_such(self):
         deps, _, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)],
                                run_results=[fakes.StreamError('no encoder worked')])

@@ -148,6 +148,9 @@ public enum Guidance {
                             Check under System Settings → Privacy & Security → Screen Recording whether \
                             Shramko Goggles Link is allowed, and start again.
                             """))
+        case "window_closed":
+            return Help(title: String(localized: "The window you chose was closed"),
+                        advice: String(localized: "Choose another window, or the whole screen, and start again."))
         case "bad_options":
             return Help(title: String(localized: "Settings not accepted"),
                         advice: String(localized: """

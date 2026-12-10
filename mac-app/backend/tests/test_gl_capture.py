@@ -150,6 +150,18 @@ class FfmpegStays(unittest.TestCase):
         self.assertEqual(command[0], 'ffmpeg')
         self.assertIn('crop=', value_after(command, '-vf'))
 
+    def test_one_window_never_becomes_the_whole_screen(self):
+        sender = installed(gl_capture.Capture(helper=HELPER, window=4711))
+
+        for encoder, capture in (('libx264', 'avfoundation'), ('h264_videotoolbox', 'avfoundation'),
+                                 ('libx264', 'x11grab')):
+            command = sender.encoder_command('ffmpeg', 'desktop', 50, 40, 0, 1, encoder=encoder, capture=capture)
+
+            self.assertEqual(command[:4], [HELPER, 'stream', '--window', '4711'])
+        with self.assertRaises(ValueError):
+            sender.encoder_command('ffmpeg', 'desktop', 50, 40, 0, 1, encoder='h264_videotoolbox',
+                                   capture='avfoundation', framing='flv')
+
     def test_flv_framing_stays_with_ffmpeg(self):
         sender = installed(gl_capture.Capture(helper=HELPER))
 

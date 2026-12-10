@@ -94,7 +94,7 @@
 "While streaming, a protection feature of the goggles (SELinux) is temporarily relaxed. It is restored when you stop." = "Während der Übertragung ist eine Schutzfunktion der Brille (SELinux) vorübergehend gelockert. Beim Stoppen wird sie wiederhergestellt.";
 "A small receiver program is copied to /vendor/natartos on the goggles. It stays there, but only starts through this app and can be removed again from the menu." = "Ein kleines Empfängerprogramm wird nach /vendor/natartos auf die Brille kopiert. Es bleibt dort, startet aber nur durch diese App und lässt sich über das Menü wieder entfernen.";
 "Unofficial and not supported by DJI. Modifications like this may affect warranty claims. Use at your own risk, without warranty (AGPL-3.0)." = "Inoffiziell und nicht von DJI unterstützt. Eingriffe dieser Art können Garantieansprüche berühren. Nutzung auf eigenes Risiko, ohne Gewähr (AGPL-3.0).";
-"DJI Goggles 3 only. Other DJI devices are detected and left untouched. The app itself makes no internet connection." = "Nur DJI Goggles 3. Andere DJI-Geräte werden erkannt und nicht angefasst. Die App selbst baut keine Internetverbindung auf.";
+"DJI Goggles 3 only. Other DJI devices are detected and left untouched. The app goes online only when you open the list of people, to load the newest one." = "Nur DJI Goggles 3. Andere DJI-Geräte werden erkannt und nicht angefasst. Ins Internet geht die App nur, wenn du die Liste der Leute öffnest, um die neueste zu laden.";
 "When in doubt, switch the goggles off and on again." = "Im Zweifel: Brille aus- und wieder einschalten.";
 "Quit" = "Beenden";
 "Understood, continue" = "Verstanden, fortfahren";
@@ -194,3 +194,66 @@
 "bottom" = "unten";
 "Framing preview" = "Vorschau des Bildausschnitts";
 "Click or drag to move the part that is shown" = "Klicken oder ziehen, um den gezeigten Ausschnitt zu verschieben";
+
+/* One window */
+"The chosen window is minimised or hidden, so the goggles see nothing. Bring it back." = "Das gewählte Fenster ist minimiert oder ausgeblendet, die Brille sieht nichts. Hol es wieder hervor.";
+"Window minimised" = "Fenster minimiert";
+"The window you chose was closed" = "Das gewählte Fenster wurde geschlossen";
+"Choose another window, or the whole screen, and start again." = "Wähle ein anderes Fenster oder den ganzen Bildschirm und starte erneut.";
+
+/* The two tabs, and the second one */
+"Direction" = "Richtung";
+"Mac → goggles" = "Mac → Brille";
+"Goggles → Mac" = "Brille → Mac";
+"research" = "Forschung";
+"Goggles to Mac" = "Von der Brille auf den Mac";
+"Nothing in this app receives video from the goggles yet. Here you see where the work stands: no promise, no date. The first tab sends your Mac to the goggles as always." = "Noch empfängt diese App kein Video von der Brille. Hier siehst du, wie weit die Arbeit ist: kein Versprechen, kein Datum. Der erste Tab überträgt deinen Mac wie immer in die Brille.";
+"Your picture keeps running in the goggles." = "Dein Bild läuft in der Brille weiter.";
+"What is known" = "Was wir wissen";
+"Goggles 3 can share DJI's live view over USB: H.264, 1080p, about 30 frames per second." = "Die Goggles 3 kann DJIs Live-Ansicht über USB teilen: H.264, 1080p, etwa 30 Bilder pro Sekunde.";
+"On Windows the goggles then look like a network adapter. As far as we know macOS has no driver for that, so the Mac needs its own way in." = "Unter Windows sieht die Brille dann wie ein Netzwerkadapter aus. Soweit wir wissen, hat macOS dafür keinen Treiber: Der Mac braucht einen eigenen Weg.";
+"The drone's own stream, with more frames and more detail, is still being studied." = "Das Bild der Drohne selbst, mit mehr Bildern und mehr Details, wird noch untersucht.";
+"What we need from Mac people" = "Was wir von Leuten mit Mac brauchen";
+"See what your Mac sees" = "Schau, was dein Mac sieht";
+"10 minutes, no code. Your Goggles 3 and your Mac." = "10 Minuten, kein Code. Deine Goggles 3 und dein Mac.";
+"Record the goggles' picture" = "Das Bild der Brille aufnehmen";
+"For a programmer, or for you and a strong coding agent." = "Für Programmierer, oder für dich und einen starken KI-Agenten.";
+"Build the player" = "Den Player bauen";
+"A player and a recorder in Swift. You can start without goggles." = "Wiedergabe und Aufnahme in Swift. Anfangen kannst du ohne Brille.";
+"Open the task" = "Aufgabe öffnen";
+"Read the plan" = "Plan lesen";
+"Prompt for your AI agent" = "Prompt für deinen KI-Agenten";
+"Opens the page on GitHub" = "Öffnet die Seite auf GitHub";
+
+/* The people */
+"%lld people built this" = "%lld Leute haben das gebaut";
+"The people who built this" = "Die Leute, die das gebaut haben";
+"Help on GitHub" = "Auf GitHub mithelfen";
+"Everyone here started with one small thing. You do not have to be a programmer." = "Alle hier haben mit einer Kleinigkeit angefangen. Programmieren musst du dafür nicht können.";
+"Join in" = "Mach mit";
+"Start here" = "Hier anfangen";
+"With your own AI agent, no programming needed" = "Mit deinem eigenen KI-Agenten, ohne Programmieren";
+"Mac tasks" = "Mac-Aufgaben";
+"Everything about the Mac in one place" = "Alles zum Mac an einem Ort";
+"How to contribute" = "So machst du mit";
+"How your change gets in" = "Wie deine Änderung hineinkommt";
+"Roadmap" = "Roadmap";
+"What you can take next" = "Was du als Nächstes übernehmen kannst";
+
+/* Analog FPV */
+"Analog FPV in your goggles" = "Analog-FPV in deiner Brille";
+"NEW" = "NEU";
+"We have seen live analog video from a drone in DJI Goggles 3, received by the goggles' own radio. It is a separate open project, not part of this app." = "Wir haben live ein analoges Drohnenbild in der DJI Goggles 3 gesehen, empfangen mit dem Funkteil der Brille selbst. Es ist ein eigenes offenes Projekt, nicht Teil dieser App.";
+"Where it stands today" = "Stand heute";
+"A first alpha for the bench. The picture is noisy, and the latency has not been measured yet." = "Eine erste Alpha für die Werkbank. Das Bild rauscht, und die Latenz ist noch nicht gemessen.";
+"Only Goggles 3 with firmware 01.00.1400." = "Nur Goggles 3 mit Firmware 01.00.1400.";
+"It starts from a Windows PC. Help us bring it to the Mac: you can begin without goggles." = "Es startet von einem Windows-PC. Hilf uns, es auf den Mac zu bringen: Anfangen kannst du ohne Brille.";
+"Do not fly with it. The picture can stop at any moment." = "Nicht damit fliegen. Das Bild kann jederzeit abbrechen.";
+"Start it on a Mac" = "Auf dem Mac starten";
+"The Mac task. No goggles needed to begin." = "Die Mac-Aufgabe. Zum Anfangen brauchst du keine Brille.";
+"I want to help" = "Ich will helfen";
+"Say hello and pick something" = "Sag hallo und such dir etwas aus";
+"The project" = "Das Projekt";
+"What works and what does not" = "Was geht und was nicht";
+"Tasks" = "Aufgaben";
+"Everything that is open" = "Alles, was offen ist";

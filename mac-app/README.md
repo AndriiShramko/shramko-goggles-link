@@ -28,8 +28,11 @@ Goggles 3 with firmware 01.00.1600; **this build, with the current core, is not 
 - One window and a menu bar item; start and stop with one click. English and German.
 - A whole screen or a single window, up to 100 pictures a second, captured by the app's own helper `gl-capture`
   (ScreenCaptureKit and Apple's hardware encoder).
+- A window that is minimised or hidden shows as black in the goggles, never as a frozen picture; the app says so.
+- The second tab, "Goggles → Mac", shows where that direction stands and which tasks wait for people with a Mac.
 - Framing for screens that are not 16:9: all of it with bars, or a part that fills the goggles; zoom with a position.
-- Nothing else to install: Python, ffmpeg, libusb and adb are inside. The app makes no internet connection.
+- Nothing else to install: Python, ffmpeg, libusb and adb are inside. It goes online only when
+  you open the list of people, to load the newest one from GitHub (it has its own copy).
 - **Stop, or a lost connection, ends the session** and gives the goggles back; the next start installs the receiver anew.
 - Log: `~/Library/Logs/Goggles Link/session.log`.
 

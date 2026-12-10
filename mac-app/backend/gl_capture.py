@@ -16,6 +16,9 @@ import gl_picture
 HELPER_ENCODER = 'h264_videotoolbox'
 HELPER_GRAB = 'avfoundation'
 HELPER_FRAMING = 'annexb'
+# What the helper says on stderr when its window is closed (CaptureOptions.windowClosed in the Swift core); the sender
+# repeats an encoder's last line in its log, and gl_session ends the session on it.
+WINDOW_CLOSED_LINE = 'the chosen window is not open any more'
 
 
 @dataclass(frozen=True)
@@ -46,8 +49,19 @@ def is_usable(helper: str, is_file: Callable[[str], bool] = os.path.isfile,
     return bool(helper) and is_file(helper) and can_run(helper)
 
 
-def takes_over(call: Mapping[str, Any]) -> bool:
-    """True when the helper can stand in for the ffmpeg command these arguments ask for."""
+def says_window_closed(line: Any) -> bool:
+    return WINDOW_CLOSED_LINE in str(line or '')
+
+
+def takes_over(call: Mapping[str, Any], window: Optional[int] = None) -> bool:
+    """True when the helper can stand in for the ffmpeg command these arguments ask for.
+
+    ffmpeg can only grab a whole screen. So for one window the helper stands in whatever the encoder and the
+    grabber, and what it cannot do is refused: one window must never become the whole screen without a word."""
+    if window is not None and call.get('source') == 'desktop':
+        if call.get('framing') != HELPER_FRAMING or call.get('pipe_input'):
+            raise ValueError('one window can only be sent as a plain H.264 stream')
+        return True
     return (call.get('source') == 'desktop' and call.get('capture') == HELPER_GRAB
             and call.get('encoder') == HELPER_ENCODER and call.get('framing') == HELPER_FRAMING
             and not call.get('pipe_input'))
@@ -83,7 +97,7 @@ def install(sender: Any, capture: Capture, log: Callable[[str], None]) -> None:
     def encoder_command(*args: Any, **kwargs: Any) -> List[str]:
         bound = signature.bind(*args, **kwargs)
         bound.apply_defaults()
-        if takes_over(bound.arguments):
+        if takes_over(bound.arguments, capture.window):
             return helper_command(capture, bound.arguments)
         return gl_picture.rewrite(original(*args, **kwargs), capture.picture)
 

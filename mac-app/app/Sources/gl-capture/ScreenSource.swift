@@ -9,27 +9,44 @@ import ScreenCaptureKit
 ///
 /// ScreenCaptureKit only delivers a picture when the screen changed. The sender expects a steady
 /// rate, so a timer sends the last picture again whenever a frame period passed without a new one.
+/// A window that is minimised or hidden gives no pictures at all: then the goggles get black, because
+/// a pilot would take the last picture for a live one (`PictureHold`).
 final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private static let queueDepth = 5
+    /// How often the captured window is looked up in the system's window list.
+    private static let windowPoll = 0.5
+    /// That many looks in a row without the window, and it counts as closed.
+    private static let missesUntilClosed = 2
 
     private let queue = DispatchQueue(label: "app.goggleslink.capture.frames", qos: .userInteractive)
     private let encoder: Encoder
     private let framesPerSecond: Int
     private let showsFrameRate: Bool
+    private let windowID: UInt32?
     // Touched on `queue` only:
     private var latest: CVPixelBuffer?
     private var gotNewPicture = false
     private var sentThisSecond = 0
     private var sentLastSecond = 0
     private var secondBegan = CMTime.zero
+    private var lastNewAt = ScreenSource.now()
+    private var isWindowAway = false
+    private var windowMisses = 0
+    private lazy var black = Self.blackPicture()
     // Kept alive for the life of the process:
     private var stream: SCStream?
     private var timer: DispatchSourceTimer?
+    private var watch: DispatchSourceTimer?
 
-    init(encoder: Encoder, framesPerSecond: Int, showsFrameRate: Bool) {
+    init(encoder: Encoder, options: CaptureOptions) {
         self.encoder = encoder
-        self.framesPerSecond = framesPerSecond
-        self.showsFrameRate = showsFrameRate
+        self.framesPerSecond = options.framesPerSecond
+        self.showsFrameRate = options.showsFrameRate
+        if case .window(let id) = options.target {
+            self.windowID = id
+        } else {
+            self.windowID = nil
+        }
     }
 
     func start(_ options: CaptureOptions) async throws {
@@ -43,6 +60,9 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
             throw CaptureFailure.noAccess(error.localizedDescription)
         }
         self.stream = stream
+        if let windowID {
+            startWatching(windowID)
+        }
         startRepeating()
     }
 
@@ -52,10 +72,11 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         guard type == .screen, sample.isValid, let picture = sample.imageBuffer else { return }
         latest = picture
         gotNewPicture = true
-        send(picture)
+        lastNewAt = Self.now()
+        send(picture, stamped: showsFrameRate)
     }
 
-    private func send(_ picture: CVPixelBuffer) {
+    private func send(_ picture: CVPixelBuffer, stamped: Bool) {
         let time = Self.now()
         if CMTimeGetSeconds(time - secondBegan) >= 1 {
             sentLastSecond = sentThisSecond
@@ -63,7 +84,7 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
             secondBegan = time
         }
         sentThisSecond += 1
-        if showsFrameRate {
+        if stamped {
             Self.stamp("\(sentLastSecond) FPS", on: picture)
         }
         encoder.encode(picture, at: time)
@@ -87,6 +108,9 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
+        if let windowID, WindowPresence.now(windowID) == .closed {
+            Self.endWindowClosed()
+        }
         Report.fail("gl-capture: the capture stopped: \(error.localizedDescription)", code: 1)
     }
 
@@ -102,10 +126,59 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     }
 
     private func repeatIfStill() {
-        if !gotNewPicture, let latest {
-            send(latest)
+        defer { gotNewPicture = false }
+        guard !gotNewPicture else { return }
+        let silence = CMTimeGetSeconds(Self.now() - lastNewAt)
+        switch PictureHold.next(isWindowAway: isWindowAway, secondsWithoutNew: silence, hasPicture: latest != nil) {
+        case .last:
+            if let latest { send(latest, stamped: showsFrameRate) }
+        case .black:
+            if let black { send(black, stamped: false) }
+        case .nothing:
+            break
         }
-        gotNewPicture = false
+    }
+
+    // MARK: - The captured window
+
+    private func startWatching(_ id: UInt32) {
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "app.goggleslink.capture.window",
+                                                                        qos: .utility))
+        timer.schedule(deadline: .now(), repeating: Self.windowPoll)
+        timer.setEventHandler { [weak self] in
+            let presence = WindowPresence.now(id)
+            self?.queue.async { [weak self] in self?.note(presence) }
+        }
+        timer.resume()
+        watch = timer
+    }
+
+    private func note(_ presence: WindowPresence) {
+        isWindowAway = presence != .onScreen
+        windowMisses = presence == .closed ? windowMisses + 1 : 0
+        if windowMisses >= Self.missesUntilClosed {
+            Self.endWindowClosed()
+        }
+    }
+
+    private static func endWindowClosed() -> Never {
+        Report.fail("gl-capture: \(CaptureOptions.windowClosed)", code: 1)
+    }
+
+    /// A black picture in the stream's own format (NV12, video range).
+    private static func blackPicture() -> CVPixelBuffer? {
+        let attributes: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
+        var created: CVPixelBuffer?
+        guard CVPixelBufferCreate(nil, Int(PictureFrame.gogglesSize.width), Int(PictureFrame.gogglesSize.height),
+                                  kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attributes as CFDictionary,
+                                  &created) == kCVReturnSuccess,
+              let created, CVPixelBufferLockBaseAddress(created, []) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(created, []) }
+        for (index, value) in [(0, UInt8(16)), (1, UInt8(128))] {
+            guard let area = plane(index, of: created) else { return nil }
+            area.bytes.initialize(repeating: value, count: area.bytesPerRow * area.rows)
+        }
+        return created
     }
 
     private static func now() -> CMTime {
@@ -149,7 +222,7 @@ final class ScreenSource: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
                     .init(width: Double(display.width), height: Double(display.height)))
         case .window(let id):
             guard let window = shareable.windows.first(where: { $0.windowID == id }) else {
-                throw CaptureFailure.targetMissing("window \(id) is not open any more")
+                throw CaptureFailure.windowClosed
             }
             return (SCContentFilter(desktopIndependentWindow: window),
                     .init(width: window.frame.width, height: window.frame.height))

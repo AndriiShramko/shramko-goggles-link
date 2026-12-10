@@ -26,21 +26,30 @@ final class AppModel {
     /// The tutorial on plugging in the goggles: open at the first start and when asked for.
     private(set) var showsConnectGuide: Bool
     private(set) var settings: StreamSettings
+    /// Where the chosen window is, while the source is one window.
+    private(set) var windowPresence: WindowPresence = .onScreen
+    /// The people who built this; nil when the app has no list.
+    private(set) var community: Community?
+    /// The sheet that is open over the window.
+    var sheet: WindowSheet?
 
     private let defaults: UserDefaults
     private let locator: ToolLocator
     private var backend: BackendProcess?
     private var poller: Task<Void, Never>?
     private var hasAskedForScreenRecording = false
+    /// Held while a stream runs: macOS must not slow the app down because its window is not in front.
+    private var streamActivity: (any NSObjectProtocol)?
     private static let runsAsApp = Bundle.main.bundlePath.hasSuffix(".app")
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, community: Community? = nil) {
         self.defaults = defaults
         self.locator = ToolLocator(resources: Self.resourcesRoot())
         self.toolchain = locator.locate()
         self.hasAcceptedTerms = defaults.integer(forKey: Self.termsKey) >= Self.termsVersion
         self.showsConnectGuide = !defaults.bool(forKey: Self.guideKey)
         self.settings = Self.loadSettings(from: defaults)
+        self.community = community ?? Self.bundledCommunity()
         refreshEnvironment()
         poller = Task { [weak self] in
             while !Task.isCancelled {
@@ -71,6 +80,18 @@ final class AppModel {
         windows.first { $0.id == settings.windowID }
     }
 
+    /// The chosen window is open, but minimised or hidden: the goggles would see black.
+    var isChosenWindowAway: Bool {
+        settings.source == .window && windowPresence == .away
+    }
+
+    var peopleTitle: String {
+        guard let count = community?.people.count, count > 0 else {
+            return String(localized: "The people who built this")
+        }
+        return String(localized: "\(count) people built this")
+    }
+
     /// Windows can only be shown by the app's own capture helper.
     var canShowWindows: Bool { Self.captureHelper != nil }
 
@@ -90,6 +111,13 @@ final class AppModel {
         showsConnectGuide = false
     }
 
+    /// Opens a sheet, unless the first-start notes or the tutorial are in front.
+    func open(_ sheet: WindowSheet) {
+        guard hasAcceptedTerms, !showsConnectGuide else { return }
+        self.sheet = sheet
+        if sheet == .people { refreshCommunity() }
+    }
+
     /// The Mac sees the goggles on USB (or is already talking to them).
     var isGogglesConnected: Bool {
         djiDeviceOnUSB || snapshot.device != nil || snapshot.isStreaming
@@ -98,6 +126,7 @@ final class AppModel {
     func update(_ newSettings: StreamSettings) {
         guard newSettings != settings else { return }
         settings = newSettings
+        refreshWindowPresence()
         do {
             defaults.set(try JSONEncoder().encode(newSettings), forKey: Self.settingsKey)
         } catch {
@@ -145,6 +174,23 @@ final class AppModel {
         if current != displays { displays = current }
         let open = Self.captureHelper == nil ? [] : SystemProbes.windows()
         if open != windows { windows = open }
+        refreshWindowPresence()
+    }
+
+    private func refreshWindowPresence() {
+        let presence = settings.source == .window
+            ? SystemProbes.presence(ofWindow: settings.windowID) : .onScreen
+        if presence != windowPresence { windowPresence = presence }
+    }
+
+    /// The published list of people, when it is newer than the one in the app. Not in a test run.
+    private func refreshCommunity() {
+        guard Self.runsAsApp else { return }
+        Task { [weak self] in
+            guard let published = await CommunityFeed.load(), let self else { return }
+            let newest = self.community?.orNewer(published) ?? published
+            if newest != self.community { self.community = newest }
+        }
     }
 
     // MARK: - Backend
@@ -161,6 +207,10 @@ final class AppModel {
         do {
             try process.start()
             backend = process
+            if kind == .stream {
+                streamActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+                                                                       reason: "Streaming to the goggles")
+            }
         } catch {
             Self.logger.error("backend not started: \(String(describing: error), privacy: .public)")
             let text = String(localized: "The helper program could not be started.")
@@ -177,6 +227,10 @@ final class AppModel {
     private func backendEnded(exitCode: Int) {
         snapshot = snapshot.ended(exitCode: exitCode)
         backend = nil
+        if let streamActivity {
+            ProcessInfo.processInfo.endActivity(streamActivity)
+        }
+        streamActivity = nil
     }
 
     // MARK: - Storage and paths
@@ -186,6 +240,19 @@ final class AppModel {
               let stored = try? JSONDecoder().decode(StreamSettings.self, from: data)
         else { return StreamSettings() }
         return stored
+    }
+
+    /// The list scripts/build_app.sh copies into the app; in a development run, the repository's own.
+    private static func bundledCommunity() -> Community? {
+        guard let resources = resourcesRoot() else { return nil }
+        let folder = URL(fileURLWithPath: resources)
+        for path in ["community.json", "../gui/ui/community/snapshot.json"] {
+            if let data = try? Data(contentsOf: folder.appendingPathComponent(path)),
+               let community = Community.parse(data) {
+                return community
+            }
+        }
+        return nil
     }
 
     /// The capture helper next to the app's own program (scripts/build_app.sh puts it there);

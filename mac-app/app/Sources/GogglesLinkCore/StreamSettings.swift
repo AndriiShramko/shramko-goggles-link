@@ -112,7 +112,8 @@ public struct StreamSettings: Equatable, Sendable, Codable {
         let zoomed = zoom > 1.0 ? ["--zoom", Self.plain(zoom, decimals: 2)] : []
         let rate = frameRate != .automatic ? ["--fps", String(frameRate.rawValue)] : []
         let tuning = preset != .automatic ? ["--preset", preset.rawValue] : []
-        let chosenEncoder = encoder != .automatic ? ["--encoder", encoder.rawValue] : []
+        // One window is always captured and encoded by the app's own helper (Apple's encoder).
+        let chosenEncoder = encoder != .automatic && source != .window ? ["--encoder", encoder.rawValue] : []
         let bitrate = megabits != Self.defaultBitrate ? ["--mbit", String(megabits)] : []
         return display + zoomed + rate + tuning + chosenEncoder + bitrate
     }

@@ -16,13 +16,24 @@ struct MenuBarView: View {
             Button("Send to goggles", action: model.startStream)
                 .disabled(!model.canStart)
         }
-        Button("Show window") {
-            openWindow(id: WindowID.main)
-            NSApplication.shared.activate()
-        }
+        Button("Show window", action: showWindow)
+        Divider()
+        Button(model.peopleTitle) { show(.people) }
+        Button("Analog FPV in your goggles") { show(.analog) }
+        Link("Help on GitHub", destination: ProjectLink.macTasks.url)
         Divider()
         Button("Quit Shramko Goggles Link") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
+    }
+
+    private func showWindow() {
+        openWindow(id: WindowID.main)
+        NSApplication.shared.activate()
+    }
+
+    private func show(_ sheet: WindowSheet) {
+        showWindow()
+        model.open(sheet)
     }
 
     private var statusLine: String {

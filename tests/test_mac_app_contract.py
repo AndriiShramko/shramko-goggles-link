@@ -271,6 +271,52 @@ def test_the_test_picture_and_the_processor_encoder_stay_with_ffmpeg(captured):
     assert [c[0] for c in captured] == ['ffmpeg', 'ffmpeg']
 
 
+def test_a_closed_window_ends_the_session_at_the_first_word_of_the_sender(flow, monkeypatch):
+    """The sender itself would start the capture again and again and then try ffmpeg, which grabs the whole screen."""
+    assert f'windowClosed = "{gl_capture.WINDOW_CLOSED_LINE}"' in (
+        APP / 'app/Sources/GogglesLinkCore/CaptureOptions.swift').read_text(encoding='utf-8')
+    sessions = []
+
+    def session(args, ffmpeg, capture, encoder, fps):
+        sessions.append(encoder)
+        return dict(reason='ended', shown=500, sent=500, err='gl-capture: ' + gl_capture.WINDOW_CLOSED_LINE)
+
+    def run(args, log=print):
+        return eyepiece_pc._stream_one(args, 'ffmpeg', 'avfoundation', 'h264_videotoolbox',
+                                       dict(sent=0, shown=0, sessions=0), [], log)
+
+    monkeypatch.setattr(eyepiece_pc, 'session', session)
+    monkeypatch.setattr(eyepiece_pc, 'run', run)
+    with pytest.raises(gl_session.Fatal) as e:
+        gl_session.run_stream(flow.deps, flow.adb, gl_session.StreamOptions(), flow.emitter)
+    assert e.value.code == 'window_closed' and sessions == ['h264_videotoolbox']
+    assert flow.did.count('stop_receiver') == 1
+
+
+def test_one_window_is_never_grabbed_by_ffmpeg(monkeypatch):
+    monkeypatch.setattr(eyepiece_pc, 'encoder_command', eyepiece_pc.encoder_command)
+    gl_capture.install(eyepiece_pc, gl_capture.Capture(helper='/App/gl-capture', window=7), lambda line: None)
+    commands = []
+    monkeypatch.setattr(eyepiece_pc, '_probe_run', lambda cmd: (commands.append(cmd), (True, ''))[1])
+    for encoder in ('h264_videotoolbox', 'libx264'):
+        eyepiece_pc.probe('ffmpeg', 'desktop', 'avfoundation', encoder, 50, 0)
+    assert [c[:4] for c in commands] == [['/App/gl-capture', 'stream', '--window', '7']] * 2
+
+
+# -- the people and the pages ---------------------------------------------------------------------------------------
+def test_the_window_opens_the_pages_the_windows_program_opens_and_asks_the_same_list():
+    from gui import community, jsapi
+    core = APP / 'app/Sources/GogglesLinkCore'
+    pages = dict(re.findall(r'case (\w+) =\s+"(https://[^"]+)"', (core / 'ProjectLink.swift').read_text(encoding='utf-8')))
+    same = dict(author='author', startHere='start_here', contributing='contributing', roadmap='roadmap',
+                receivePlan='recv_plan', receivePrompt='recv_prompt', analogProject='analog_repo',
+                analogTasks='analog_issues', analogJoin='analog_join')
+    assert {k: pages[k] for k in same} == {k: community.LINKS[v] for k, v in same.items()}
+    feed = (core / 'CommunityFeed.swift').read_text(encoding='utf-8')
+    assert tuple(re.findall(r'"(https://[^"]+)"', feed)) == jsapi.COMMUNITY_FEED_URLS
+    assert 'gui/ui/community/snapshot.json' in (APP / 'scripts/build_app.sh').read_text(encoding='utf-8')
+
+
 # -- where things are ----------------------------------------------------------------------------------------------
 def test_the_core_is_this_repository(monkeypatch):
     monkeypatch.delenv('GL_UPSTREAM', raising=False)

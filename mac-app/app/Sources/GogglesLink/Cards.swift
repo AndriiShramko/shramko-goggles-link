@@ -71,6 +71,17 @@ struct ScreenRecordingCard: View {
     }
 }
 
+/// The source is one window and it is minimised or hidden. Goes away by itself.
+struct WindowAwayCard: View {
+    var body: some View {
+        Card(symbol: "macwindow", tint: .orange) {
+            Text("The chosen window is minimised or hidden, so the goggles see nothing. Bring it back.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct ProblemCard: View {
     let problem: SessionProblem
 

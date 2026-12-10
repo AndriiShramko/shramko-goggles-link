@@ -43,6 +43,7 @@ a = Analysis(
               (os.path.join(DEPS, 'libusb-1.0.dylib'), '.')],
     datas=[(os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses'),
+           (os.path.join(ROOT, 'gui', 'ui', 'community', 'snapshot.json'), 'gui/ui/community'),
            (os.path.join(INFO_DIR, 'build_info.txt'), '.')],
     hiddenimports=hiddenimports,
     hookspath=[],

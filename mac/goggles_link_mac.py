@@ -19,6 +19,8 @@ Steps:
 Part of Shramko Goggles Link (AGPL-3.0-or-later). Mac port by Dean.
 """
 import argparse
+import functools
+import json
 import signal
 import sys
 import time
@@ -32,12 +34,17 @@ import goggles_usb  # noqa: E402
 import deploy_goggles3 as deploy  # noqa: E402
 import instance_guard  # noqa: E402
 import service_mode  # noqa: E402
+from _paths import resource_path  # noqa: E402
 import tinkerglass_guard  # noqa: E402,F401 - tests reach it through this module
 from service_mode import BUSY_MAX_ROUNDS, SILENT_MAX_S  # noqa: E402,F401 - the limits of the wait
 
 
 def say(msg):
     print(msg, flush=True)
+
+
+class NoGoggles(SystemExit):
+    """No goggles came: the text is for the person, and there is nothing of ours to stop."""
 
 
 def wait_for_goggles(timeout_s=120):
@@ -54,7 +61,7 @@ def wait_for_goggles(timeout_s=120):
         except goggles_usb.UsbBusy:
             say('Another app holds the goggles (DJI Assistant 2?). Quit it and try again.')
             time.sleep(2)
-    raise SystemExit('Goggles not found on USB. Check the cable (data, not charge-only) and power them on.')
+    raise NoGoggles('Goggles not found on USB. Check the cable (data, not charge-only) and power them on.')
 
 
 def reach_service_mode(adb, sleep=time.sleep, clock=time.monotonic):
@@ -67,6 +74,45 @@ def reach_service_mode(adb, sleep=time.sleep, clock=time.monotonic):
         raise SystemExit(str(e)) from None
 
 
+REPO = 'https://github.com/AndriiShramko/shramko-goggles-link'
+COMMUNITY_LIST = 'gui/ui/community/snapshot.json'       # the people: the list the windows show (the .spec ships it)
+
+
+def people_count():
+    """How many people the list of contributors names; None when it cannot be read."""
+    try:
+        with open(resource_path(COMMUNITY_LIST), encoding='utf-8') as f:
+            people = json.load(f)['people']
+        return sum(1 for p in people if sum(p['kinds'].values())) or None
+    except Exception:  # noqa: BLE001 - a line of thanks must never become an error message
+        return None
+
+
+def people_note():
+    """An empty line and three more: who built this, what is being built, and that Mac people are wanted."""
+    print('\n%s people built this with me. Their names: %s/blob/main/CONTRIBUTORS.md\n'
+          "We are now building a recorder for the goggles' picture on a Mac, and analog FPV in the goggles.\n"
+          'You have a Mac, so I need your help. Some tasks take ten minutes and no code: %s/issues/58'
+          % (people_count() or 'Many', REPO, REPO), flush=True)
+
+
+def with_people_note(run):
+    """The note about the people comes last, and only after a session that ended as it should (`run` says True) or
+    when no goggles came: never between a person and an error message, never during a stream."""
+    @functools.wraps(run)
+    def noted():
+        try:
+            ended_well = run()
+        except NoGoggles as e:
+            print(e, file=sys.stderr, flush=True)
+            people_note()
+            raise SystemExit(1) from None
+        if ended_well:
+            people_note()
+    return noted
+
+
+@with_people_note
 def main():
     p = argparse.ArgumentParser(description='Mirror the Mac screen into DJI Goggles 3.')
     p.add_argument('--detect', action='store_true', help='only identify the goggles, change nothing')
@@ -102,7 +148,7 @@ def main():
     # The goggles' watchdog acts when the keep-alive stops (defect D, gate 5); a receiver left by an earlier
     # run (already_deployed) has its watchdog too, so this run keeps it alive and stops it on SIGHUP as well.
     import deadman
-    adopted = False
+    adopted, streamed, stopped = False, False, 'finished'
     try:
         adopted = already_deployed(adb)
         deadman.install(adb, active=lambda: adopted or deadman.session_active(deploy.SESSION), log=say)
@@ -131,13 +177,15 @@ def main():
             # ends here with exit 0 like the Windows `--once` run, and the finally below gives the goggles back
             say('')
             say(LOST_TEXT % lost_cause(e))
+        streamed = True
     finally:
         # Stop only when something of ours runs, as stop_once does in shramko_goggles_link.py: a run that
         # never reached the goggles has nothing to give back and must not print the power-cycle line.
         ours = adopted or any(deploy.SESSION.get(k) for k in ('receiver_started', 'selinux_wrote', 'unrestorable'))
         if ours and not args.no_restore and not args.no_stream:
-            deploy.stop_receiver(adb, log=say, warn=say)
+            stopped = deploy.stop_receiver(adb, log=say, warn=say)
         guard.release()
+    return streamed and stopped == 'finished'
 
 
 SECOND_COPY_RC = 3      # as the Windows launcher

@@ -3,29 +3,23 @@ import SwiftUI
 
 struct MainView: View {
     let model: AppModel
+    /// The tab: only what the window shows. A running stream does not know about it.
+    @State private var direction: Direction
     @State private var showsUninstallConfirmation = false
+
+    init(model: AppModel, direction: Direction = .toGoggles) {
+        self.model = model
+        _direction = State(initialValue: direction)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.spacing) {
-            HStack(alignment: .top, spacing: 8) {
-                StatusHeader(model: model)
-                moreMenu.disabled(model.snapshot.isRunning)
+            DirectionTabs(selection: $direction)
+            switch direction {
+            case .toGoggles: sendTab
+            case .fromGoggles: ReceiveTab(isSending: model.snapshot.isRunning)
             }
-            if !model.toolchain.isComplete {
-                SystemCheckCard(model: model)
-            }
-            if model.needsScreenRecordingPermission {
-                ScreenRecordingCard(model: model)
-            }
-            if case .failed(let problem) = model.snapshot.phase {
-                ProblemCard(problem: problem)
-            }
-            if model.snapshot.isStreaming, let stats = model.snapshot.stats {
-                StatsRow(stats: stats, picture: model.snapshot.picture)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-            composer
-            LogSection(lines: model.snapshot.log)
+            CommunityBar(model: model)
             AppFooter()
         }
         .padding(Theme.margin)
@@ -50,6 +44,31 @@ struct MainView: View {
                 off and on to leave service mode.
                 """)
         }
+    }
+
+    @ViewBuilder private var sendTab: some View {
+        HStack(alignment: .top, spacing: 8) {
+            StatusHeader(model: model)
+            moreMenu.disabled(model.snapshot.isRunning)
+        }
+        if !model.toolchain.isComplete {
+            SystemCheckCard(model: model)
+        }
+        if model.needsScreenRecordingPermission {
+            ScreenRecordingCard(model: model)
+        }
+        if model.isChosenWindowAway {
+            WindowAwayCard()
+        }
+        if case .failed(let problem) = model.snapshot.phase {
+            ProblemCard(problem: problem)
+        }
+        if model.snapshot.isStreaming, let stats = model.snapshot.stats {
+            StatsRow(stats: stats, picture: model.snapshot.picture)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+        composer
+        LogSection(lines: model.snapshot.log)
     }
 
     /// The one card of the window: the picture, and under it the choices and the start button.
@@ -90,6 +109,10 @@ struct MainView: View {
             Divider()
             Button("Remove receiver from the goggles…") { showsUninstallConfirmation = true }
                 .disabled(!model.toolchain.isComplete)
+            Divider()
+            Button(model.peopleTitle) { model.open(.people) }
+            Button("Analog FPV in your goggles") { model.open(.analog) }
+            Link("Help on GitHub", destination: ProjectLink.macTasks.url)
             if let url = Theme.supportURL {
                 Divider()
                 Link("Support the project…", destination: url)
