@@ -2433,7 +2433,9 @@ def session(args, ffmpeg, capture, encoder, fps):
             return None
         pacing = int(getattr(args, 'pacing', 0) or 0)
         ref_every = int(getattr(args, 'ref_every', 0) or 0) or (2 if pacing else 1)
-        o = dict(control=True, ref_every=ref_every, stats_ms=native_sender.STATS_MS)
+        # this sender's receiver runs in Goggles 3 only; another model gets its own measured entry
+        o = dict(control=True, ref_every=ref_every, stats_ms=native_sender.STATS_MS,
+                 chroma_shift=native_sender.chroma_shift('goggles3'))
         if native_pan:
             o.update(pan_ppd=args.pan_ppd, pan_invert_yaw=args.pan_invert_yaw,
                      pan_invert_pitch=args.pan_invert_pitch, margin=holder.get('margin'))

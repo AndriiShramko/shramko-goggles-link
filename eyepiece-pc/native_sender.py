@@ -25,6 +25,14 @@ NATIVE = 'native'                     # Pipeline.capture / --capture value
 NATIVE_ENCODER = 'native'             # the helper picks NVENC, else a Media Foundation hardware encoder
 HELPER_NAME = 'sgl-capture-win.exe'
 HELPER_ENV = 'SHRAMKO_NATIVE_HELPER'  # full path of the helper; '0' or 'off' turns the native path off
+# Goggles 3 draw the colour of a 4:2:0 picture left of and above its brightness: 2.25 px and 0.5 px, measured by eye
+# on firmware 01.00.1400 (windows-native/README.md, Colours). The helper takes each colour sample from where it
+# will be drawn (--chroma-shift X,Y). A tester's switch: 'off', or other numbers as 'X,Y'.
+GOGGLES3_CHROMA_SHIFT = (2.25, 0.5)
+# By goggles model: one pair's reading on one firmware. A model that is not here gets no shift until it is measured.
+CHROMA_SHIFTS = {'goggles3': GOGGLES3_CHROMA_SHIFT}
+CHROMA_SHIFT_ENV = 'SHRAMKO_NATIVE_CHROMA_SHIFT'
+CHROMA_SHIFT_MAX = 8.0                # the helper refuses more
 PROBE_TIMEOUT_S = 15
 PACING_MAX = 30                       # --pacing: access units in flight asked of the bridge (0 = off)
 REF_EVERY_MAX = 16                    # --ref-every: the helper accepts 1..16 (sgl-capture-win.cpp); 0 = auto
@@ -65,21 +73,45 @@ def display_target(display):
     return adapter, int(display or 0)
 
 
+def chroma_shift(goggles, env=None):
+    """The helper's --chroma-shift value ('X,Y') for a session with these goggles ('goggles3'), or '' for none.
+
+    The default is the model's entry in CHROMA_SHIFTS; a model without one gets none.
+    $SHRAMKO_NATIVE_CHROMA_SHIFT: unset = that default; 'off', '0' or '0,0' = none; 'X,Y' = those numbers.
+    Anything else is not passed on (the default is used), so a typing mistake cannot stop a session."""
+    default = '%g,%g' % CHROMA_SHIFTS[goggles] if goggles in CHROMA_SHIFTS else ''
+    value = ((os.environ if env is None else env).get(CHROMA_SHIFT_ENV) or '').strip().lower()
+    if not value:
+        return default
+    if value in ('off', 'no', '0'):
+        return ''
+    try:
+        x, y = (float(v) for v in value.split(','))
+    except ValueError:
+        return default
+    if not (abs(x) <= CHROMA_SHIFT_MAX and abs(y) <= CHROMA_SHIFT_MAX):
+        return default
+    return '' if x == 0 and y == 0 else '%g,%g' % (x, y)
+
+
 def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920, height=1080,
                    vbv_frames=2, ref_every=1, control=False, pan_ppd=0.0, margin=None,
                    pan_invert_yaw=False, pan_invert_pitch=False, pan_shear_ms=0.0, encoder='auto',
-                   probe=False, label='', stats_ms=0):
+                   probe=False, label='', stats_ms=0, chroma_shift=''):
     """argv of the helper. mbit: Mbit/s; keyframe_s: seconds between IDRs (0 = only on request).
 
     margin: (w, h) of a picture larger than the panel for the goggles' window steering (bridge -X),
     only with pan_ppd. ref_every N: one reference picture in N (the helper allows 2 at most when the
     stream's pic_order_cnt_type is 2, as NVENC's is). stats_ms: a STAT line on the helper's stderr
-    this often (HelperLines reads them); 0 = none."""
+    this often (HelperLines reads them); 0 = none. chroma_shift: 'X,Y' for the helper's --chroma-shift
+    (see chroma_shift()); '' = the plain 4:2:0 position."""
     adapter, output = display_target(display)
     cmd = [helper, '--adapter', str(adapter), '--output', str(output), '--fps', str(int(fps)),
            '--bitrate', str(int(round(float(mbit) * 1e6))), '--keyint', str(max(0, int(round(keyframe_s * fps)))),
            '--width', str(int(width)), '--height', str(int(height)), '--vbv-frames', str(int(vbv_frames)),
            '--ref-every', str(int(ref_every)), '--encoder', encoder]
+    if chroma_shift:
+        cmd += ['--chroma-shift', chroma_shift]
     if frames:
         cmd += ['--frames', str(int(frames))]
     if probe:
