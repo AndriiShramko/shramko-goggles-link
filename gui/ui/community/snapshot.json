@@ -1405,6 +1405,29 @@
   },
   {
    "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-10",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/171",
+     "what": "Thought of holding every game at the pace of the goggles"
+    }
+   ],
+   "login": "Stevenfrancis2",
+   "name": "Stevenfrancis2",
+   "url": "https://github.com/Stevenfrancis2",
+   "what": "Thought of holding every game at the pace of the goggles"
+  },
+  {
+   "kinds": {
     "bug_report": 1,
     "code": 1,
     "goggles_test": 1,
@@ -1435,7 +1458,7 @@
   {
    "kinds": {
     "bug_report": 1,
-    "code": 9,
+    "code": 10,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -1448,6 +1471,12 @@
      "kind": "code",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/224",
      "what": "A 4K monitor keeps its blacks black while the goggles are on"
+    },
+    {
+     "date": "2026-12-10",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/160",
+     "what": "Wrote a Windows sender that grabs and encodes the screen without ffmpeg"
     },
     {
      "date": "2026-12-07",
