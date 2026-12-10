@@ -192,16 +192,6 @@ jobs:
           mkdir -p "$GL_SNAPSHOT_DIR"
           swift test > swift-test.log 2>&1 || { tail -80 swift-test.log; exit 1; }
           tail -3 swift-test.log
-          # The same pictures in German, to look for texts that do not fit.
-          GL_SNAPSHOT_LANGUAGE=de swift test --skip-build --filter WindowSnapshotTests > german.log 2>&1 || tail -20 german.log
-      - name: Pictures of the window
-        if: matrix.arch == 'arm64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: mac-shots
-          path: build/mac-shots
-          retention-days: 14
-          if-no-files-found: error
       - name: Pinned downloads (ffmpeg, adb)
         timeout-minutes: 10
         run: python -X utf8 packaging/macos/fetch_deps.py --arch "$ARCH" --out build/macos-deps
@@ -237,6 +227,31 @@ jobs:
       - name: One window, minimised and closed (record only)
         timeout-minutes: 5
         run: mac-app/scripts/check_window.sh "build/unzipped/Shramko Goggles Link.app" || echo "not proven on this runner"
+      - name: The real window, English and German (record only)
+        if: matrix.arch == 'arm64'
+        timeout-minutes: 3
+        run: |
+          set +e
+          APP="$PWD/build/unzipped/Shramko Goggles Link.app"
+          defaults write org.shramko.goggleslink acceptedTermsVersion -int 1
+          defaults write org.shramko.goggleslink hasSeenConnectGuide -bool true
+          for language in en de; do
+            "$APP/Contents/MacOS/GogglesLink" -AppleLanguages "($language)" > "window-$language.log" 2>&1 &
+            window=$!
+            sleep 8
+            screencapture -x "build/mac-shots/real-$language.png"; echo "screencapture $language: exit $?"
+            kill "$window"; wait "$window" 2>/dev/null
+          done
+          defaults delete org.shramko.goggleslink
+          exit 0
+      - name: Pictures of the window
+        if: matrix.arch == 'arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mac-shots
+          path: build/mac-shots
+          retention-days: 14
+          if-no-files-found: error
       - name: Screen capture on this runner (record only)
         run: |
           set +e

@@ -24,7 +24,9 @@ final class Probe: NSObject, NSApplicationDelegate {
     }
 }
 
-let probe = Probe()
-NSApplication.shared.setActivationPolicy(.regular)
-NSApplication.shared.delegate = probe
-NSApplication.shared.run()
+MainActor.assumeIsolated {
+    let probe = Probe()
+    NSApplication.shared.setActivationPolicy(.regular)
+    NSApplication.shared.delegate = probe
+    withExtendedLifetime(probe) { NSApplication.shared.run() }
+}

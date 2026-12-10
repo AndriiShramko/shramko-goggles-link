@@ -15,6 +15,8 @@ enum Theme {
     static let background = dynamic(light: NSColor(red: 0.980, green: 0.976, blue: 0.961, alpha: 1),
                                     dark: NSColor(red: 0.149, green: 0.149, blue: 0.141, alpha: 1))
     static let card = dynamic(light: .white, dark: NSColor(red: 0.188, green: 0.188, blue: 0.180, alpha: 1))
+    /// The chosen one of two tabs: it must stand out from the bar it lies in, dark too.
+    static let chosenTab = dynamic(light: .white, dark: NSColor(red: 0.298, green: 0.298, blue: 0.286, alpha: 1))
     /// The one accent, used for the status only.
     static let accent = Color(red: 0.851, green: 0.467, blue: 0.341)
     /// The main button: black on the light window, white on the dark one. Its text takes `background`.

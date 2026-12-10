@@ -40,7 +40,7 @@ struct DirectionTabs: View {
                 .lineLimit(1)
                 .padding(.horizontal, 14)
                 .frame(height: Self.height)
-                .background(isSelected ? Theme.card : Color.clear, in: shape)
+                .background(isSelected ? Theme.chosenTab : Color.clear, in: shape)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -6,7 +6,6 @@ import Testing
 
 /// Renders the window and its sheets without showing them. Proves the views lay out, and with
 /// GL_SNAPSHOT_DIR set writes PNG files (the screenshots of the README; CI uploads them as `mac-shots`).
-/// With GL_SNAPSHOT_LANGUAGE=de the texts are the German ones.
 @MainActor
 @Suite("Fenster")
 struct WindowSnapshotTests {
@@ -29,7 +28,6 @@ struct WindowSnapshotTests {
     }()
 
     private func render(_ view: some View, appearance: NSAppearance.Name) throws -> NSBitmapImageRep {
-        German.useIfAsked()
         let host = NSHostingView(rootView: view)
         host.appearance = NSAppearance(named: appearance)
         host.frame = CGRect(origin: .zero, size: host.fittingSize)
@@ -45,8 +43,7 @@ struct WindowSnapshotTests {
     private func save(_ bitmap: NSBitmapImageRep, as name: String, _ appearance: NSAppearance.Name) throws {
         guard let folder = ProcessInfo.processInfo.environment["GL_SNAPSHOT_DIR"] else { return }
         let look = appearance == .darkAqua ? "dark" : "light"
-        let file = URL(fileURLWithPath: folder)
-            .appendingPathComponent("\(name)-\(look)\(German.isAsked ? "-de" : "").png")
+        let file = URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(look).png")
         try #require(bitmap.representation(using: .png, properties: [:])).write(to: file)
     }
 
@@ -151,22 +148,5 @@ struct WindowSnapshotTests {
         fresh.closeConnectGuide()
         fresh.open(.people)
         #expect(fresh.sheet == .people)
-    }
-}
-
-/// The German texts in a test run, whose main bundle has none.
-private final class German: Bundle, @unchecked Sendable {
-    static let isAsked = ProcessInfo.processInfo.environment["GL_SNAPSHOT_LANGUAGE"] == "de"
-    private static let texts = Bundle(url: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        .appendingPathComponent("../../Resources/de.lproj").standardizedFileURL)
-    private static let switched: Void = { _ = object_setClass(Bundle.main, German.self) }()
-
-    static func useIfAsked() {
-        if isAsked { _ = switched }
-    }
-
-    override func localizedString(forKey key: String, value: String?, table tableName: String?) -> String {
-        Self.texts?.localizedString(forKey: key, value: value, table: nil)
-            ?? super.localizedString(forKey: key, value: value, table: tableName)
     }
 }
