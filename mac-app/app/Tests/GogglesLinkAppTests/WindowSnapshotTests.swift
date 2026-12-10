@@ -133,6 +133,23 @@ struct WindowSnapshotTests {
         try save(bitmap, as: "analog", appearance)
     }
 
+    @Test("An open sheet does not keep the app from quitting: the checked stop must stay reachable")
+    func aSheetLetsTheAppQuit() throws {
+        let model = AppModel(defaults: try freshDefaults(), community: Self.community)
+        for sheet in [AnyView(AnalogSheet(onClose: {})),
+                      AnyView(PeopleSheet(title: model.peopleTitle, community: model.community, onClose: {}))] {
+            let host = NSHostingView(rootView: sheet)
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: host.fittingSize),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            #expect(window.preventsApplicationTerminationWhenModal)     // how a window is by itself
+
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+
+            #expect(!window.preventsApplicationTerminationWhenModal)
+        }
+    }
+
     @Test("The hint of a minimised window lays out", arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
     func theWindowHintLaysOut(appearance: NSAppearance.Name) throws {
         let hint = WindowAwayCard().padding(Theme.margin).frame(width: Theme.windowWidth).background(Theme.background)

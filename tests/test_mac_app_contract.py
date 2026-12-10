@@ -156,7 +156,12 @@ class Adb:
     def online(self):
         self.did.append('adb')
         self.asked += 1
-        return self.asked > 1                # not yet in service mode at the first question
+        if self.asked > 1:                   # not yet in service mode at the first question
+            self.serial, self.transport = 'serial', '1'
+        return self.asked > 1
+
+    def product_of(self, serial, transport=None):
+        return deploy_goggles3.GOGGLES3_PRODUCT      # the Stop's one question to goggles that still answer
 
     def find_goggles(self):
         return [('serial', '1')]

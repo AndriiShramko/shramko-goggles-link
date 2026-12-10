@@ -133,6 +133,24 @@ def reach(adb, wait_for_goggles, say, on_state=_ignore, on_device=_ignore, sleep
     raise Refused('adb_never_online', 'adb never saw the goggles%s. Try: adb devices' % _listed(adb))
 
 
+def tie_before_stop(adb):
+    """Before a Stop: adb tied to the goggles by the transport id they have now. A replugged cable or a restarted adb
+    server gives them another one, and a Stop sent to the old one reaches nothing (linux/goggles_link_linux.py has the
+    same). Not found, or two of them: the old tie stays, so that the Stop never becomes a bare `adb shell` that some
+    other device on this Mac answers. Read-only. Never raises, also not on a second Ctrl+C: the Stop comes next."""
+    tie = getattr(adb, 'serial', None), getattr(adb, 'transport', None)
+    try:
+        if any(tie):
+            from deploy_goggles3 import GOGGLES3_PRODUCT
+            if adb.product_of(*tie) == GOGGLES3_PRODUCT:
+                return
+        if adb.online():
+            return
+    except (Exception, KeyboardInterrupt):  # noqa: BLE001 - the Stop itself says what it could not do
+        pass
+    adb.serial, adb.transport = tie
+
+
 def _listed(adb):
     """What adb lists instead of a Goggles 3 (Adb.find_goggles keeps it): the models only, never a serial."""
     seen = (getattr(adb, 'seen', None) or {}).get('adb') or ()

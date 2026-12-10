@@ -22,7 +22,8 @@ struct AnalogSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: "Where it stands today")
                 Fact(text: """
-                    A first alpha for the bench. The picture is noisy, and the latency has not been measured yet.
+                    A first alpha for the bench. The picture is noisy and shows in one eyepiece, and nobody has \
+                    measured the delay yet.
                     """)
                 Fact(text: "Only Goggles 3 with firmware 01.00.1400.")
                 Fact(text: """
