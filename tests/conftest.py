@@ -232,3 +232,17 @@ def _one_copy_guard_freed_after_each_test():
         if name.split('.')[-1] == 'instance_guard':
             for guard in list(getattr(mod, '_HELD', ())):
                 guard.release()
+
+
+@pytest.fixture(autouse=True)
+def _no_host_ip_powershell(monkeypatch):
+    """ensure_host_ip (n3_adb) shells out to a real PowerShell adapter check that can set 192.168.60.1/24 on the
+    PC; unit tests must not touch the network stack or change a real address. The fw-06 host-address step is proven
+    on real N3 goggles in #113, not here, so it is stubbed out of every test."""
+    try:
+        import n3_adb
+    except Exception:  # noqa: BLE001 - a test run without orchestrator/ imports
+        yield
+        return
+    monkeypatch.setattr(n3_adb, 'ensure_host_ip', lambda log=None: None)
+    yield
