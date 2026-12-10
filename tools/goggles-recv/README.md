@@ -1,0 +1,92 @@
+# Goggles to PC: the liveview receiver (Track A, R1)
+
+This is the first piece of the "goggles to device" feature
+([docs/goggles-to-device](../../docs/goggles-to-device)): it takes the picture the
+DJI Goggles 3 share over the USB cable and records it on a Windows PC without
+re-encoding it. **Nobody has run it on real Goggles 3 yet**: if you do, please tell us
+in [issue #229](https://github.com/AndriiShramko/shramko-goggles-link/issues/229).
+
+It is a small, self-contained tool. It is not part of the installed program: run it
+from a copy of this repository. It does not use the project's service mode and puts no
+file on the goggles. What it sends them is two kinds of small UDP packets: the request
+for the stream (once a second until the picture comes, and again if the picture stops)
+and an acknowledgement of each piece of video. On the PC it changes one thing, the IP
+address of the goggles' own network adapter; `-Restore` (below) takes it off again.
+
+## What it needs
+
+- DJI Goggles 3, and a USB-C data cable. Unplug other DJI devices: they all look the
+  same to Windows.
+- Shramko Goggles Link and DJI Assistant closed: one program on the goggles' USB at a
+  time.
+- On the goggles: **Settings > OTG Wired Connection** on, and **LiveView sharing**
+  on. (This is the mode that makes the goggles stream their liveview over USB.) Turn
+  it off when you are done: whether the other direction, PC to goggles, starts with it
+  on has not been checked.
+- Windows, with Python 3.
+- Once, as Administrator: `setup-usb.ps1` below, so the PC gets the address the
+  stream uses.
+
+## How to run it
+
+1. Plug the goggles in and turn on *OTG Wired Connection* + *LiveView sharing*.
+2. Open PowerShell **as Administrator** in this folder and give the goggles' adapter
+   its address (once):
+
+   ```
+   powershell -ExecutionPolicy Bypass -File setup-usb.ps1
+   ```
+
+3. Record the liveview:
+
+   ```
+   python recv.py
+   ```
+
+   It writes a raw H.264 file `goggles-liveview-<timestamp>.h264` here and prints the
+   live bitrate. Stop it with `Ctrl+C`. It does not need an Administrator window.
+
+4. Play the file with VLC, or put it into an MP4 without re-encoding. The tool prints
+   the exact line when it stops, with the picture rate it measured (a raw H.264 file
+   stores no times, so without the right `-r` the film can run too slow or too fast):
+
+   ```
+   ffmpeg -r 30 -i goggles-liveview-<timestamp>.h264 -c copy out.mp4
+   ```
+
+To undo step 2, with the same goggles plugged in:
+
+```
+powershell -ExecutionPolicy Bypass -File setup-usb.ps1 -Restore
+```
+
+`python recv.py --help` lists the other options (`--record`, `--duration`,
+`--no-record`, and the addresses, in case yours differ).
+
+## How it works
+
+In *OTG Wired Connection* + *LiveView sharing* mode the goggles appear as a RNDIS
+network adapter and stream their liveview as H.264 Annex-B over UDP: the PC is
+`192.168.60.1`, the goggles `192.168.60.2:9003`. `recv.py` subscribes to that stream
+(`live_protocol.py`), reassembles it, and writes each piece of video to a file when all
+of its packets have arrived. The recording is a copy: nothing is re-encoded. A piece
+that never arrives whole is left out, and the tool says how many there were.
+
+The session layer is a port of [goggle-3-liveview](https://github.com/knpuma/goggle-3-liveview)'s
+`LiveProtocol.cs` / `UdpVideoReceiver.cs`, and `setup-usb.ps1` is adapted from its
+`Prepare-Usb.ps1` (knpuma, MIT: [notice](goggle-3-liveview-LICENSE.txt)). Thank you,
+knpuma. The record-by-copy approach is the one
+[docs/goggles-to-device/PLAN.md](../../docs/goggles-to-device/PLAN.md) asks for.
+
+## What is not done yet (the honest part)
+
+- This records the stream; it does not yet show a live preview window, and it does not
+  yet mux to MP4/MKV by itself (you run the one ffmpeg line above). Both are small
+  next steps. The first second of the file may be broken until the first full picture.
+- The numbers in [PLAN.md](../../docs/goggles-to-device/PLAN.md) (resolution, fps,
+  bitrate, latency, dropped frames) have not been measured on real goggles yet -- this
+  code has not been run against a physical Goggles 3. The protocol is verified against
+  the reference implementation's own test vectors (`tests/test_goggles_recv.py`), and
+  the receive-and-record path is verified end to end against a fake goggles, but the
+  first real-hardware run is what turns this into the R1 milestone.
+- Mac and Android receivers are not started; the PC one comes first.

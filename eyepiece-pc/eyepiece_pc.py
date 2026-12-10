@@ -806,6 +806,18 @@ SIZED_FFMPEG_BUILDS = ('9.1-essentials_build-www.gyan.dev', 'N-113238-g1c061bf0d
 _SIZE_SUPPORT = {}
 _SIZE_WHY = {}
 _VERSION = re.compile(rb'ffmpeg version (\S+)')
+FFMPEG_BUILD = {}            # gap 5: ffmpeg path -> the version of its banner, read by size_lines_supported only
+_VERSION_SAID = []           # the `ffmpeg version X` line is printed once per process (= once per run log)
+
+
+def ffmpeg_version_line(ffmpeg):
+    """`ffmpeg version <X>` the first time a version is known in this process, else ''. No new ffmpeg call: only
+    what size_lines_supported already read; the version token only (letters, digits, . _ + -), never the path."""
+    build = FFMPEG_BUILD.get(ffmpeg)
+    if _VERSION_SAID or not build:
+        return ''
+    _VERSION_SAID.append(build)
+    return 'ffmpeg version %s' % (re.sub(r'[^A-Za-z0-9._+-]', '', build)[:80] or '?')
 
 
 def size_lines_supported(ffmpeg):
@@ -817,6 +829,8 @@ def size_lines_supported(ffmpeg):
                                creationflags=NO_WINDOW)
             m = _VERSION.search(r.stderr or b'') or _VERSION.search(r.stdout or b'')
             build = m.group(1).decode('ascii', 'replace') if m else '?'
+            if m:
+                FFMPEG_BUILD[ffmpeg] = build
             if b'-stats_enc_post_fmt' not in (r.stdout or b''):
                 _SIZE_WHY[ffmpeg] = 'this ffmpeg has no -stats_enc_post'
             elif build not in SIZED_FFMPEG_BUILDS:
@@ -2327,6 +2341,9 @@ def session(args, ffmpeg, capture, encoder, fps):
     sized_ok = sized       # lead 20 item 6: per start, only where sized_cut_applies (see start_pipeline)
     if hand_over and not getattr(args, 'quiet', False):
         print(hand_over)
+    version_line = ffmpeg_version_line(ffmpeg)     # gap 5: for the report's log, also under --quiet (the launcher)
+    if version_line:
+        print(version_line)
     buffer_said = [None]
 
     def command(fps, pipe_input=()):
