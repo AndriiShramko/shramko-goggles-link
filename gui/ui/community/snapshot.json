@@ -468,6 +468,29 @@
    "kinds": {
     "bug_report": 0,
     "code": 0,
+    "goggles_test": 0,
+    "help": 1,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-09",
+     "kind": "help",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/192",
+     "what": "Wrote the N3 app that a live PC picture in an N3 was built on"
+    }
+   ],
+   "login": "E420Z",
+   "name": "E420Z",
+   "url": "https://github.com/E420Z",
+   "what": "Wrote the N3 app that a live PC picture in an N3 was built on"
+  },
+  {
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
@@ -509,6 +532,29 @@
    "name": "EmilEmilchen",
    "url": "https://github.com/EmilEmilchen",
    "what": "Told us exactly where setup stopped, then came back to say it works now"
+  },
+  {
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 1,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-06",
+     "kind": "goggles_test",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/192",
+     "what": "Told us how a whole PC screen goes into an N3 from Linux"
+    }
+   ],
+   "login": "emilet612",
+   "name": "emilet612",
+   "url": "https://github.com/emilet612",
+   "what": "Told us how a whole PC screen goes into an N3 from Linux"
   },
   {
    "kinds": {
@@ -559,6 +605,29 @@
   {
    "kinds": {
     "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 1,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-11-30",
+     "kind": "help",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/1",
+     "what": "Made a Linux port with one prompt on a free AI plan and told others how"
+    }
+   ],
+   "login": "fricsamuel",
+   "name": "fricsamuel",
+   "url": "https://github.com/fricsamuel",
+   "what": "Made a Linux port with one prompt on a free AI plan and told others how"
+  },
+  {
+   "kinds": {
+    "bug_report": 0,
     "code": 1,
     "goggles_test": 1,
     "help": 0,
@@ -578,6 +647,52 @@
    "name": "guy111a",
    "url": "https://github.com/guy111a",
    "what": "Brought Linux in, with a wide desktop you look around by turning your head"
+  },
+  {
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 1,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-09",
+     "kind": "help",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/103",
+     "what": "Noticed that a check we ask people to run does not exist on older Windows 10"
+    }
+   ],
+   "login": "hamids-ai-automations",
+   "name": "hamids-ai-automations",
+   "url": "https://github.com/hamids-ai-automations",
+   "what": "Noticed that a check we ask people to run does not exist on older Windows 10"
+  },
+  {
+   "kinds": {
+    "bug_report": 1,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-02",
+     "kind": "bug_report",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/66",
+     "what": "Eight logs from one N3 showed that 1.3.0 really leaves it alone"
+    }
+   ],
+   "login": "hewagesureshchathuranga-ux",
+   "name": "hewagesureshchathuranga-ux",
+   "url": "https://github.com/hewagesureshchathuranga-ux",
+   "what": "Eight logs from one N3 showed that 1.3.0 really leaves it alone"
   },
   {
    "kinds": {
@@ -717,6 +832,58 @@
    "name": "itamarbeer",
    "url": "https://github.com/itamarbeer",
    "what": "Opened a road to Goggles 2 and Integra and drove it first"
+  },
+  {
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 1,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-04",
+     "kind": "help",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/127",
+     "what": "Made a Mac app of their own for DJI goggles and offered it for testing"
+    }
+   ],
+   "login": "jbridges1308",
+   "name": "jbridges1308",
+   "url": "https://github.com/jbridges1308",
+   "what": "Made a Mac app of their own for DJI goggles and offered it for testing"
+  },
+  {
+   "kinds": {
+    "bug_report": 1,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 1,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-04",
+     "kind": "idea",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/150",
+     "what": "Asked us to sign the installer so that people can trust what they download"
+    },
+    {
+     "date": "2026-12-02",
+     "kind": "bug_report",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/63",
+     "what": "Scanned our installer for viruses before running it and told us what came up"
+    }
+   ],
+   "login": "jexvanhoeven-creator",
+   "name": "jexvanhoeven-creator",
+   "url": "https://github.com/jexvanhoeven-creator",
+   "what": "Scanned our installer for viruses before running it and told us what came up"
   },
   {
    "kinds": {
@@ -1123,6 +1290,29 @@
   },
   {
    "kinds": {
+    "bug_report": 1,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-09",
+     "kind": "bug_report",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/252",
+     "what": "Found the moment a Mac loses sight of the goggles"
+    }
+   ],
+   "login": "mathiasaudibert",
+   "name": "mathiasaudibert",
+   "url": "https://github.com/mathiasaudibert",
+   "what": "Found the moment a Mac loses sight of the goggles"
+  },
+  {
+   "kinds": {
     "bug_report": 0,
     "code": 1,
     "goggles_test": 0,
@@ -1346,6 +1536,29 @@
    },
    "latest": [
     {
+     "date": "2026-12-01",
+     "kind": "bug_report",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/49",
+     "what": "Sent the log of an N3 that refused our Goggles 3 command"
+    }
+   ],
+   "login": "rabahyamak2013-cmyk",
+   "name": "rabahyamak2013-cmyk",
+   "url": "https://github.com/rabahyamak2013-cmyk",
+   "what": "Sent the log of an N3 that refused our Goggles 3 command"
+  },
+  {
+   "kinds": {
+    "bug_report": 1,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
      "date": "2026-12-04",
      "kind": "bug_report",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/124",
@@ -1356,6 +1569,29 @@
    "name": "rbh-andy",
    "url": "https://github.com/rbh-andy",
    "what": "Listed what works and what fails on macOS 27, so we knew where to look"
+  },
+  {
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 1,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-11-30",
+     "kind": "help",
+     "link": "https://github.com/Rockthecasbahh",
+     "what": "Built a desktop link of their own in Rust and published it for everyone"
+    }
+   ],
+   "login": "Rockthecasbahh",
+   "name": "Rockthecasbahh",
+   "url": "https://github.com/Rockthecasbahh",
+   "what": "Built a desktop link of their own in Rust and published it for everyone"
   },
   {
    "kinds": {
