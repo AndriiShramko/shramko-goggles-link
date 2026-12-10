@@ -1933,8 +1933,11 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             raise Fatal(tmp_refused_text(deploy, e, rounds)) from e
         except (RuntimeError, SystemExit) as e:
             park()                       # review 21 m1: no adb query after dead-man fired
+            # Asked first, also for F7's case: find_goggles() ties adb to the number the goggles have now, and a stop
+            # (Ctrl+C) in the wait below sets them back through it; tied to the old number the stop reaches nothing.
+            gone = not adb.find_goggles()
             # F7: goggles that left and are back already under another adb number went away, too
-            if (LEFT_IN_SETUP in str(e) or not adb.find_goggles()) and rounds < 5:
+            if (gone or LEFT_IN_SETUP in str(e)) and rounds < 5:
                 held = 0
                 say('The goggles went away during setup. Starting over...')
                 time.sleep(2)

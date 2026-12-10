@@ -160,6 +160,28 @@ def test_a_transport_id_lost_in_setup_is_goggles_that_went_away(rig):
     assert sum('went away during setup' in t for t in r.said) == 2
 
 
+def test_a_stop_in_the_wait_after_a_lost_number_reaches_the_goggles(rig, monkeypatch):
+    """Review of lane fix-b: the goggles came back as adb number 10 after the SELinux write; Ctrl+C in the wait before
+    the new round. The stop must not talk to number 9 (adb: "no device with transport id '9'", nothing set back)."""
+    class Back(real_deploy.Adb):
+        def devices(self):
+            return [('S', 'device', 'product:x transport_id:10')]
+
+        def product_of(self, serial, transport=None):
+            return 'e3t_zv902'
+
+    monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
+    adb = Back('adb', 'S')
+    adb.transport = '9'
+
+    def ctrl_c(s):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(sl.time, 'sleep', ctrl_c)          # rig's stand-in for the module
+    with pytest.raises(KeyboardInterrupt):
+        rig(install=lost_number(1), adb=adb)
+    assert adb._target() == ['-t', '10']
+
+
 def test_it_is_tried_again_four_times_only(rig):
     r = rig(install=lost_number(99))
     assert isinstance(r.end, sl.Fatal) and r.deploys == 5 and 'Setting up the receiver' in str(r.end)
