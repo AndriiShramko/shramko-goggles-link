@@ -5,6 +5,7 @@ Fixes for the shipped receiver, as `git format-patch` files on natartos `f51ba1d
 | Patch | What it fixes |
 |---|---|
 | `0001-eyepiece-fix-a-double-free-in-the-EP_VIDEO-handler.patch` | An EP_VIDEO message was freed in the handler and again after the `switch` when video is off, or when it holds no access unit (a payload of 12 bytes or less, `sizeof(ep_video_t)`). Now only the free after the `switch` releases it. One line. |
+| `0002-eyepiece-add-swdec-ION-VIDEO0-scan-out-and-standalon.patch` | Adds the DJI Goggles N3 live-video path (koderkolyok): software decode returns the I420 frame directly (`swdec_decode_img`), `dispout_ion` opens `libduml_hal` with only `/dev/ion0` + `/dev/dji_display`, allocates ION NV12 buffers, NEON-packs I420→NV12 and pushes straight to VIDEO0 — no `/dev/vdec0`, so it works under stock Enforcing SELinux. Adds `-K` (standalone VIDEO0 scan-out after `stop dji_glasses`) and `-R` (reverse-connect to `127.0.0.1:PORT` for `adb reverse`), and fixes `-D sw -O plane:1` flag precedence. Verified on a real N3 at ~12 ms device latency (YouTube on the N3 OLED); see the note under "How it was checked". |
 
 **When it happens (the receiver of 1.6.1 and earlier):**
 - **Video off, and the PC streams anyway.** At start the bridge turns video off when both of these happen, in this order:
@@ -39,3 +40,5 @@ bash goggles-mods/build.sh
   - with `0001` (`--patches goggles-mods/patches/natartos-f51ba1d-fixes`): no AddressSanitizer, LeakSanitizer, UBSan or valgrind finding, and none of the 28 fuzz cases breaks the bridge. ThreadSanitizer lists the same kind of races as on the shipped receiver, none in the code this patch changes.
 - No framebuffer: the shipped receiver's AddressSanitizer build, with `fb_shared` not writable, logged "overlay has no fb_gui_hide → GUI made transparent through fb_shared" (the simulator has no overlay) and then "framebuffer unavailable → head tracking only". A normal 30 fps stream from `goggles-mods/sim/sim_client.py` then hit the double free. The same with `0001`: no report.
 - Not run on goggles.
+
+**0002 (N3 live video)** was not run in the simulator — it targets the N3's ION / VIDEO0 path, which the simulator does not model. It was verified on real hardware by its author (koderkolyok): DJI Goggles N3 `e3t_zv300`, firmware `01.00.09.00`, the `swdec → ION NV12 → dispout VIDEO0` path at ~12 ms device latency, YouTube running on the N3 OLED, no `/system` writes, fully reverted by a power-cycle. The PC side is `eyepiece-pc/reverse_relay.py` plus `eyepiece_pc.py`; the exact commands are in the `reverse_relay.py` docstring. The committed `dist/eyepiece_bridge` is still the pre-0002 build until `build.sh` is re-run with this patch in place (its SHA-256 then changes).

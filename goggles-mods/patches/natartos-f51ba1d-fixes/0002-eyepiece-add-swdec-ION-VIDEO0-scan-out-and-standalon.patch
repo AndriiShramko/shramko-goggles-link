@@ -1,0 +1,543 @@
+From bf9500fc11df74075ad16a36153f41c725c9435e Mon Sep 17 00:00:00 2001
+From: koderkolyok <koderkolyok@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 08:04:53 +0100
+Subject: [PATCH] eyepiece: add swdec ION VIDEO0 scan-out and
+ standalone/reverse modes
+
+For DJI Goggles N3 (stock Enforcing SELinux, /data/local/tmp without /dev/vdec0):
+- swdec_decode_img(): return decoded I420 frame directly without fbout copy
+- dispout_ion: open libduml_hal with only /dev/ion0 + /dev/dji_display, allocate 0x330 ION NV12 buffers, NEON-pack I420->NV12, and push directly to VIDEO0
+- -K standalone VIDEO0 mode (skip fb_shared/overlay after stop dji_glasses)
+- -R reverse-connect mode (connect out to 127.0.0.1:PORT for adb reverse)
+- fix -D sw -O plane:1 flag precedence so -O plane does not force -D hw
+---
+ mods/eyepiece/bridge/bridge.h          |   8 +
+ mods/eyepiece/bridge/dispout.c         | 249 +++++++++++++++++++++++++
+ mods/eyepiece/bridge/eyepiece_bridge.c | 104 ++++++++---
+ mods/eyepiece/bridge/swdec.c           |  14 +-
+ 4 files changed, 343 insertions(+), 32 deletions(-)
+
+diff --git a/mods/eyepiece/bridge/bridge.h b/mods/eyepiece/bridge/bridge.h
+index 6a29cab..a9cfe36 100644
+--- a/mods/eyepiece/bridge/bridge.h
++++ b/mods/eyepiece/bridge/bridge.h
+@@ -41,6 +41,8 @@ void yuv_to_fb(fbout_t *fb, const yuv_img_t *img, int threads);
+ /* swdec.c — software decoder (device libavcodec) */
+ typedef struct swdec swdec_t;
+ swdec_t *swdec_open(int codec, int threads, int fast);
++/* 1 = decoded frame in *out (valid until next swdec_decode_img call), 0 = no pic, -1 = error */
++int swdec_decode_img(swdec_t *d, const uint8_t *au, int len, yuv_img_t *out, uint32_t *decode_us);
+ /* 1 = frame shown, 0 = no picture yet, -1 = error */
+ int swdec_decode(swdec_t *d, const uint8_t *au, int len, fbout_t *fb,
+                  int cvt_threads, uint32_t *decode_us, uint32_t *convert_us);
+@@ -68,6 +70,12 @@ int  dispout_push(dispout_t *o, void *fb);
+ void dispout_close(dispout_t *o);
+ void dispout_qsync_off(void);
+ 
++/* Software-decoded YUV -> ION NV12 pool -> VIDEO0 scan-out (no /dev/vdec0) */
++typedef struct dispout_ion dispout_ion_t;
++dispout_ion_t *dispout_ion_open(int vop_mask, int nbufs);
++int  dispout_ion_push(dispout_ion_t *di, const yuv_img_t *img, uint64_t pts, uint32_t *convert_us);
++void dispout_ion_close(dispout_ion_t *di);
++
+ /* headtrack.c — head attitude from the goggles' MCU (100 Hz, no drone).
+  * The DJI bus clients run in a forked helper process (isolates DJI's
+  * framework init + signal handlers from the HAL used by hwdec).          */
+diff --git a/mods/eyepiece/bridge/dispout.c b/mods/eyepiece/bridge/dispout.c
+index 67de707..22e9fa9 100644
+--- a/mods/eyepiece/bridge/dispout.c
++++ b/mods/eyepiece/bridge/dispout.c
+@@ -22,6 +22,10 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
++#include <unistd.h>
++#ifdef __aarch64__
++#include <arm_neon.h>
++#endif
+ #include "bridge.h"
+ 
+ #define PLANE_VIDEO0 4
+@@ -284,3 +288,248 @@ void dispout_close(dispout_t *o) {
+     vlog("dispout: closed (pushed %u, popped %u, reclaimed %u, errors %u)",
+          o->pushed, o->popped, o->reclaimed, o->errors);
+ }
++
++/* ---- Software decode -> ION NV12 pool -> dispout (no /dev/vdec0) ------- */
++#define ION_DESC_SZ    0x330
++#define ION_MEM        0x20
++#define ION_FMT        0x28
++#define ION_PTS        0x30
++#define ION_W          0x38
++#define ION_H          0x3c
++#define ION_STRIDE     0x40
++#define ION_LUMA_H     0x4c
++#define ION_UV_STRIDE  0x5c
++#define ION_UV_OFF     0x60
++#define ION_UV_H       0x68
++#define ION_PLANES     0xb0
++#define ION_PIXFMT_NV12 2
++#define ION_MAX_BUF    16
++#define U32P(p, o) (*(uint32_t *)((uint8_t *)(p) + (o)))
++#define U64P(p, o) (*(uint64_t *)((uint8_t *)(p) + (o)))
++#define PTRP(p, o) (*(void **)((uint8_t *)(p) + (o)))
++
++typedef struct { const char *name; void *attach, *detach, *rsv; } ion_hal_dev_t;
++static ion_hal_dev_t g_ion_devs[3];
++
++static struct {
++    int (*initialize)(ion_hal_dev_t *tbl);
++    int (*device_open)(const char *name, void *cfg, void **h);
++    int (*device_start)(void *h, void *cfg);
++    int (*mem_alloc)(void *ion, void **mem, uint32_t size, uint32_t align, uint32_t a5, uint32_t a6);
++    int (*mem_map)(void *mem, void **va);
++} H;
++
++static int load_ion_hal(void) {
++    static int done = 0;
++    if (done) return done > 0 ? 0 : -1;
++    done = -1;
++    void *hh = dlopen("libduml_hal.so", RTLD_NOW | RTLD_GLOBAL);
++    if (!hh) { vlog("dispout_ion: dlopen: %s", dlerror()); return -1; }
++#define LH(f, n) do { *(void **)&H.f = dlsym(hh, n); \
++        if (!H.f) { vlog("dispout_ion: missing %s", n); return -1; } } while (0)
++    LH(initialize, "duss_hal_initialize");
++    LH(device_open, "duss_hal_device_open");
++    LH(device_start, "duss_hal_device_start");
++    LH(mem_alloc, "duss_hal_mem_alloc");
++    LH(mem_map, "duss_hal_mem_map");
++#undef LH
++    void *ai = dlsym(hh, "duss_hal_attach_ion_mem"), *di = dlsym(hh, "duss_hal_detach_ion_mem");
++    void *ad = dlsym(hh, "duss_hal_attach_disp"), *dd = dlsym(hh, "duss_hal_detach_disp");
++    if (!ai || !di || !ad || !dd) { vlog("dispout_ion: attach/detach symbols missing"); return -1; }
++    g_ion_devs[0] = (ion_hal_dev_t){ "/dev/ion0", ai, di, NULL };
++    g_ion_devs[1] = (ion_hal_dev_t){ "/dev/dji_display", ad, dd, NULL };
++    g_ion_devs[2] = (ion_hal_dev_t){ NULL, NULL, NULL, NULL };
++    int r = H.initialize(g_ion_devs);
++    if (r != 0) { vlog("dispout_ion: duss_hal_initialize: %d", r); return -1; }
++    done = 1;
++    return 0;
++}
++
++struct dispout_ion {
++    int vop_mask;
++    int nbufs;
++    void *ion;
++    dispout_t *disp;
++    int w, h, stride;
++    void *desc[ION_MAX_BUF];
++    void *va[ION_MAX_BUF];
++    int free_q[ION_MAX_BUF];
++    int free_n;
++    int stop;
++    uint32_t pushed, drops;
++    pthread_mutex_t mu;
++    pthread_cond_t cv;
++};
++
++static int align_up_i(int v, int a) { return (v + a - 1) / a * a; }
++
++static void ion_rel_cb(void *user, void *fb) {
++    dispout_ion_t *di = user;
++    pthread_mutex_lock(&di->mu);
++    for (int i = 0; i < di->nbufs; i++) {
++        if (di->desc[i] == fb) {
++            if (di->free_n < ION_MAX_BUF) di->free_q[di->free_n++] = i;
++            pthread_cond_signal(&di->cv);
++            break;
++        }
++    }
++    pthread_mutex_unlock(&di->mu);
++}
++
++static int setup_ion_pool(dispout_ion_t *di, int w, int h) {
++    if (di->disp) {
++        dispout_close(di->disp);
++        di->disp = NULL;
++        usleep(60000);
++    }
++    int w16 = align_up_i(w, 16), h16 = align_up_i(h, 16);
++    int stride = align_up_i(w16, 256);
++    long pg = sysconf(_SC_PAGESIZE);
++    uint32_t fsize = (uint32_t)align_up_i((int)(1.5 * stride * h16) + (int)pg, (int)pg);
++
++    pthread_mutex_lock(&di->mu);
++    di->w = w; di->h = h; di->stride = stride;
++    di->free_n = 0;
++    for (int i = 0; i < di->nbufs; i++) {
++        void *f = calloc(1, ION_DESC_SZ);
++        if (!f || H.mem_alloc(di->ion, (void **)((uint8_t *)f + ION_MEM), fsize, 0x80, 0, 0) != 0) {
++            pthread_mutex_unlock(&di->mu);
++            vlog("dispout_ion: frame %d alloc failed (%u B)", i, fsize);
++            return -1;
++        }
++        U32P(f, ION_FMT) = ION_PIXFMT_NV12;
++        U32P(f, ION_W) = (uint32_t)w; U32P(f, ION_H) = (uint32_t)h;
++        U32P(f, ION_STRIDE) = (uint32_t)stride;
++        U32P(f, ION_LUMA_H) = (uint32_t)h;
++        U32P(f, ION_UV_STRIDE) = (uint32_t)stride;
++        U32P(f, ION_UV_OFF) = (uint32_t)(h * stride);
++        U32P(f, ION_UV_H) = (uint32_t)(h / 2);
++        U32P(f, ION_PLANES) = 2;
++        void *va = NULL;
++        if (H.mem_map(PTRP(f, ION_MEM), &va) != 0 || !va) {
++            pthread_mutex_unlock(&di->mu);
++            vlog("dispout_ion: frame %d mem_map failed", i);
++            return -1;
++        }
++        di->desc[i] = f;
++        di->va[i] = va;
++        di->free_q[di->free_n++] = i;
++    }
++    pthread_mutex_unlock(&di->mu);
++
++    di->disp = dispout_open(di->vop_mask, w, h, ion_rel_cb, di);
++    if (!di->disp) {
++        vlog("dispout_ion: dispout_open(mask=%d, %dx%d) failed", di->vop_mask, w, h);
++        return -1;
++    }
++    vlog("dispout_ion: %dx%d ready (stride %d, %d ION buffers, vop mask %d)",
++         w, h, stride, di->nbufs, di->vop_mask);
++    return 0;
++}
++
++static void copy_yuv_to_nv12(uint8_t *dst, int stride, const yuv_img_t *img) {
++    int w = img->w & ~1;
++    int h = img->h & ~1;
++    for (int y = 0; y < h; y++)
++        memcpy(dst + (size_t)y * stride, img->y + (size_t)y * img->ys, (size_t)w);
++
++    uint8_t *uv_dst = dst + (size_t)h * stride;
++    int w2 = w / 2, h2 = h / 2;
++    if (img->cstep == 2) {
++        for (int y = 0; y < h2; y++)
++            memcpy(uv_dst + (size_t)y * stride, img->u + (size_t)y * img->us, (size_t)w);
++        return;
++    }
++    for (int y = 0; y < h2; y++) {
++        const uint8_t *u = img->u + (size_t)y * img->us;
++        const uint8_t *v = img->v + (size_t)y * img->vs;
++        uint8_t *d = uv_dst + (size_t)y * stride;
++        int x = 0;
++#ifdef __aarch64__
++        for (; x + 16 <= w2; x += 16) {
++            uint8x16x2_t uv;
++            uv.val[0] = vld1q_u8(u + x);
++            uv.val[1] = vld1q_u8(v + x);
++            vst2q_u8(d + x * 2, uv);
++        }
++#endif
++        for (; x < w2; x++) {
++            d[x * 2] = u[x];
++            d[x * 2 + 1] = v[x];
++        }
++    }
++}
++
++dispout_ion_t *dispout_ion_open(int vop_mask, int nbufs) {
++    if (load_ion_hal() < 0) return NULL;
++    dispout_ion_t *di = calloc(1, sizeof(*di));
++    if (!di) return NULL;
++    di->vop_mask = vop_mask > 0 ? vop_mask : 1;
++    di->nbufs = nbufs < 4 ? 4 : nbufs > ION_MAX_BUF ? ION_MAX_BUF : nbufs;
++    pthread_mutex_init(&di->mu, NULL);
++    pthread_cond_init(&di->cv, NULL);
++    uint32_t zero = 0;
++    int r = H.device_open("/dev/ion0", &zero, &di->ion);
++    if (r == 0) r = H.device_start(di->ion, &zero);
++    if (r != 0) {
++        vlog("dispout_ion: ion0 open/start: %d", r);
++        free(di);
++        return NULL;
++    }
++    return di;
++}
++
++int dispout_ion_push(dispout_ion_t *di, const yuv_img_t *img, uint64_t pts, uint32_t *convert_us) {
++    if (!di || !img || di->stop) return -1;
++    if (!di->disp || img->w != di->w || img->h != di->h) {
++        if (setup_ion_pool(di, img->w, img->h) < 0) return -1;
++    }
++    struct timespec dl;
++    clock_gettime(CLOCK_REALTIME, &dl);
++    dl.tv_nsec += 50 * 1000000L;
++    if (dl.tv_nsec >= 1000000000L) { dl.tv_sec++; dl.tv_nsec -= 1000000000L; }
++
++    pthread_mutex_lock(&di->mu);
++    while (di->free_n == 0 && !di->stop) {
++        if (pthread_cond_timedwait(&di->cv, &di->mu, &dl) != 0) break;
++    }
++    if (di->stop || di->free_n == 0) {
++        pthread_mutex_unlock(&di->mu);
++        if (!di->stop) {
++            di->drops++;
++            if (di->drops <= 5 || di->drops % 120 == 0)
++                vlog("dispout_ion: no free ION buffer (drops=%u)", di->drops);
++        }
++        return -1;
++    }
++    int idx = di->free_q[--di->free_n];
++    pthread_mutex_unlock(&di->mu);
++
++    uint64_t t0 = now_us();
++    copy_yuv_to_nv12(di->va[idx], di->stride, img);
++    void *fb = di->desc[idx];
++    U64P(fb, ION_PTS) = pts;
++    int r = dispout_push(di->disp, fb);
++    *convert_us = (uint32_t)(now_us() - t0);
++    if (r < 0) {
++        pthread_mutex_lock(&di->mu);
++        if (di->free_n < ION_MAX_BUF) di->free_q[di->free_n++] = idx;
++        pthread_cond_signal(&di->cv);
++        pthread_mutex_unlock(&di->mu);
++        di->drops++;
++        return -1;
++    }
++    di->pushed++;
++    return 0;
++}
++
++void dispout_ion_close(dispout_ion_t *di) {
++    if (!di) return;
++    pthread_mutex_lock(&di->mu);
++    di->stop = 1;
++    pthread_cond_broadcast(&di->cv);
++    pthread_mutex_unlock(&di->mu);
++    dispout_close(di->disp);
++    di->disp = NULL;
++    vlog("dispout_ion: closed (pushed %u, drops %u)", di->pushed, di->drops);
++}
+diff --git a/mods/eyepiece/bridge/eyepiece_bridge.c b/mods/eyepiece/bridge/eyepiece_bridge.c
+index 90fe2fb..7cc0817 100644
+--- a/mods/eyepiece/bridge/eyepiece_bridge.c
++++ b/mods/eyepiece/bridge/eyepiece_bridge.c
+@@ -39,10 +39,13 @@ static int  opt_video = 1, opt_headtrack = 1, opt_back = 0, opt_once = 0, opt_mc
+ static int  opt_any_addr = 0, opt_null_dec = 0;
+ /* default: VC8000D + zero-copy scan-out on both eyes (measured on device: 60 fps,
+  * decode 2.7 ms); falls back to software decode if it fails to open.     */
+-static int  opt_hw = 1, opt_hw_frames = 12, opt_hw_sync = -1;   /* -D, -F, -S */
++static int  opt_hw = 1, opt_hw_set = 0, opt_hw_frames = 12, opt_hw_sync = -1;   /* -D, -F, -S */
+ static int  opt_direct = 1;  /* -O VOP mask (VOP0 drives both eyes via DSI2DSI), 0 = fb */
+ static hwdec_tune_t opt_hw_tune = { 1, 0, 0, 0 };                 /* -L, -O */
+-static int opt_gui_transparent = 1;                               /* -T clears it */
++static int opt_gui_transparent = 1, opt_standalone = 0, opt_reverse = 0; /* -T, -K, -R */
++static dispout_ion_t *g_swdisp = NULL;
++static pthread_t g_dec_th;
++static int g_dec_th_started = 0;
+ static const char *opt_log = NULL;   /* default: tmp_path("eyepiece.log") */
+ 
+ /* ---- logging / time ------------------------------------------------------ */
+@@ -367,7 +370,17 @@ static void *decode_thread(void *arg) {
+         }
+         if (dec[c]) {
+             uint32_t dus = 0, cus = 0;
+-            int r = swdec_decode(dec[c], a.buf, (int)a.len, &g_fb, opt_cvt_threads, &dus, &cus);
++            int r;
++            if (opt_hw_tune.direct_vops) {
++                if (!g_swdisp)
++                    g_swdisp = dispout_ion_open(opt_hw_tune.direct_vops, opt_hw_frames);
++                yuv_img_t img;
++                r = swdec_decode_img(dec[c], a.buf, (int)a.len, &img, &dus);
++                if (r > 0 && !(g_swdisp && dispout_ion_push(g_swdisp, &img, a.pts, &cus) == 0 && a.pts))
++                    r = 0;
++            } else {
++                r = swdec_decode(dec[c], a.buf, (int)a.len, &g_fb, opt_cvt_threads, &dus, &cus);
++            }
+             if (r > 0) {
+                 ep_frame_t f = { a.pts, a.t_recv, now_us(), dus, cus, depth, g_dropped };
+                 tx(EP_FRAME, &f, sizeof(f));
+@@ -379,6 +392,10 @@ static void *decode_thread(void *arg) {
+         }
+         free(a.buf);
+     }
++    if (g_swdisp) {
++        dispout_ion_close(g_swdisp);
++        g_swdisp = NULL;
++    }
+     return NULL;
+ }
+ 
+@@ -605,6 +622,8 @@ static void usage(const char *a0) {
+         "  -Q VFP      EXPERIMENTAL: display qsync (variable refresh), max front porch VFP lines\n"
+         "  -T          with -O plane: keep the GUI visible over the video (default: GUI made\n"
+         "              transparent through the overlay)\n"
++        "  -K          standalone VIDEO0 mode (skip fb_shared/overlay; use after stop dji_glasses)\n"
++        "  -R          reverse-connect to 127.0.0.1:PORT (for adb reverse)\n"
+         "  -L R,F,V    hw: start-config knobs: no_reorder (default 1), +0x24, +0x2c (default 0)\n"
+         "  -N          null decoder (protocol/latency plumbing test, nothing displayed)\n"
+         "  -l FILE     log file (default /data/local/tmp/eyepiece.log, '-' = none)\n",
+@@ -646,7 +665,7 @@ static int take_over(void) {
+ 
+ int main(int argc, char **argv) {
+     int o;
+-    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:l:Zh")) != -1) {
++    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:l:ZKRh")) != -1) {
+         switch (o) {
+         case 'p': opt_port = atoi(optarg); break;
+         case 'A': opt_any_addr = 1; break;
+@@ -659,16 +678,18 @@ int main(int argc, char **argv) {
+         case 'b': opt_back = 1; break;
+         case '1': opt_once = 1; break;
+         case 'N': opt_null_dec = 1; break;
+-        case 'D': opt_hw = !strcmp(optarg, "hw"); opt_direct = 0; break;
++        case 'D': opt_hw = !strcmp(optarg, "hw"); opt_hw_set = 1; opt_direct = 0; break;
+         case 'F': opt_hw_frames = atoi(optarg); break;
+         case 'O':
+             if (!strncmp(optarg, "plane", 5)) {
+-                opt_hw = 1;
++                if (!opt_hw_set) opt_hw = 1;
+                 opt_direct = optarg[5] == ':' ? atoi(optarg + 6) : 1;
+             } else if (!strcmp(optarg, "fb")) {
+                 opt_direct = 0;
+             }
+             break;
++        case 'K': opt_standalone = 1; break;
++        case 'R': opt_reverse = 1; break;
+         case 'T': opt_gui_transparent = 0; break;
+         case 'M': setenv("EYEPIECE_METRICS", "1", 1); break;   /* display timing metrics */
+         case 'Q': setenv("EYEPIECE_QSYNC", optarg, 1); break;  /* experimental VRR, vfp lines */
+@@ -688,7 +709,7 @@ int main(int argc, char **argv) {
+         _exit(rc);   /* skip DJI framework atexit/destructors */
+     }
+     if (opt_null_dec) opt_hw = 0;
+-    opt_hw_tune.direct_vops = opt_hw ? opt_direct : 0;
++    opt_hw_tune.direct_vops = opt_null_dec ? 0 : opt_direct;
+     if (take_over() < 0) {
+         fprintf(stderr, "another bridge did not exit; giving up\n");
+         _exit(1);
+@@ -726,7 +747,10 @@ int main(int argc, char **argv) {
+     vlog("eyepiece_bridge v%d starting (port %d, fb %dx%d)", EP_VERSION, opt_port, opt_fb_w, opt_fb_h);
+ 
+     if (opt_video && opt_hw_tune.direct_vops) {
+-        if (gui_hide_begin() == 0) {
++        if (opt_standalone) {
++            g_gui_hidden = 1;
++            vlog("standalone VIDEO0 mode (no fb_shared / overlay); waiting screen on VIDEO0");
++        } else if (gui_hide_begin() == 0) {
+             g_gui_hidden = 1;
+             snprintf(g_flag_path, sizeof(g_flag_path), "%s", tmp_path("fb_gui_hide"));
+             vlog("GUI plane hidden by the overlay; waiting screen on VIDEO0");
+@@ -747,41 +771,63 @@ int main(int argc, char **argv) {
+ 
+     pthread_t th;
+     pthread_create(&th, NULL, pose_thread, NULL); pthread_detach(th);
+-    if (opt_video) { pthread_create(&th, NULL, decode_thread, NULL); pthread_detach(th); }
++    if (opt_video) {
++        if (pthread_create(&g_dec_th, NULL, decode_thread, NULL) == 0) g_dec_th_started = 1;
++    }
+     show_waiting();
+     if (opt_back)  { pthread_create(&th, NULL, back_thread, NULL); pthread_detach(th); }
+ 
+-    int ls = g_ls = socket(AF_INET, SOCK_STREAM, 0);
+-    int one = 1;
+-    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+-    struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons((uint16_t)opt_port) };
+-    addr.sin_addr.s_addr = htonl(opt_any_addr ? INADDR_ANY : INADDR_LOOPBACK);
+-    if (bind(ls, (struct sockaddr *)&addr, sizeof(addr)) < 0 || listen(ls, 1) < 0) {
+-        vlog("bind/listen :%d failed: %s", opt_port, strerror(errno));
+-        g_exit = 1;
++    int ls = -1;
++    if (opt_reverse) {
++        vlog("reverse-connect mode: connecting to 127.0.0.1:%d", opt_port);
++        while (!g_exit) {
++            int fd = socket(AF_INET, SOCK_STREAM, 0);
++            if (fd < 0) break;
++            struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons((uint16_t)opt_port) };
++            addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++            if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
++                serve_client(fd);
++                if (opt_once) break;
++            } else {
++                close(fd);
++                usleep(200000);
++            }
++        }
+     } else {
+-        vlog("listening on %s:%d", opt_any_addr ? "0.0.0.0" : "127.0.0.1", opt_port);
+-    }
++        ls = g_ls = socket(AF_INET, SOCK_STREAM, 0);
++        int one = 1;
++        setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
++        struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons((uint16_t)opt_port) };
++        addr.sin_addr.s_addr = htonl(opt_any_addr ? INADDR_ANY : INADDR_LOOPBACK);
++        if (bind(ls, (struct sockaddr *)&addr, sizeof(addr)) < 0 || listen(ls, 1) < 0) {
++            vlog("bind/listen :%d failed: %s", opt_port, strerror(errno));
++            g_exit = 1;
++        } else {
++            vlog("listening on %s:%d", opt_any_addr ? "0.0.0.0" : "127.0.0.1", opt_port);
++        }
+ 
+-    while (!g_exit) {
+-        int fd = accept(ls, NULL, NULL);
+-        if (fd < 0) {
+-            if (errno == EINTR) continue;
+-            if (!g_exit) vlog("accept: %s", strerror(errno));
+-            break;
++        while (!g_exit) {
++            int fd = accept(ls, NULL, NULL);
++            if (fd < 0) {
++                if (errno == EINTR) continue;
++                if (!g_exit) vlog("accept: %s", strerror(errno));
++                break;
++            }
++            serve_client(fd);
++            if (opt_once) break;
+         }
+-        serve_client(fd);
+-        if (opt_once) break;
+     }
+ 
+     vlog("shutting down");
+     g_exit = 1;
+     pthread_cond_broadcast(&g_q_cv);
+     if (ls >= 0) close(ls);
++    if (g_dec_th_started) pthread_join(g_dec_th, NULL);
++    if (g_swdisp) dispout_ion_close(g_swdisp);
+     if (opt_headtrack) headtrack_stop();
+     dispout_qsync_off();                 /* panel back to fixed refresh */
+-    if (g_gui_hidden) gui_hide_end();    /* overlay shows the GUI plane again */
+-    else if (opt_video) fbout_close(&g_fb);   /* removes fb_override → overlay restores the UI */
++    if (g_gui_hidden && !opt_standalone) gui_hide_end();    /* overlay shows the GUI plane again */
++    else if (opt_video && !opt_standalone) fbout_close(&g_fb);   /* removes fb_override → overlay restores the UI */
+     if (g_log) fclose(g_log);
+     _exit(0);   /* don't run DJI framework atexit/destructors */
+ }
+diff --git a/mods/eyepiece/bridge/swdec.c b/mods/eyepiece/bridge/swdec.c
+index 19af639..bcfffe3 100644
+--- a/mods/eyepiece/bridge/swdec.c
++++ b/mods/eyepiece/bridge/swdec.c
+@@ -121,8 +121,7 @@ swdec_t *swdec_open(int codec, int threads, int fast) {
+     return d;
+ }
+ 
+-int swdec_decode(swdec_t *d, const uint8_t *au, int len, fbout_t *fb,
+-                 int cvt_threads, uint32_t *decode_us, uint32_t *convert_us) {
++int swdec_decode_img(swdec_t *d, const uint8_t *au, int len, yuv_img_t *out, uint32_t *decode_us) {
+     uint64_t t0 = now_us();
+     *(const uint8_t **)(d->pkt + PKT_OFF_DATA) = au;
+     *(int *)(d->pkt + PKT_OFF_SIZE) = len;
+@@ -152,11 +151,20 @@ int swdec_decode(swdec_t *d, const uint8_t *au, int len, fbout_t *fb,
+         vlog("swdec: unsupported pixel format %d (need yuv420p)", fmt);
+         return -1;
+     }
+-    yuv_img_t img = {
++    *out = (yuv_img_t){
+         .y = data[0], .u = data[1], .v = data[2],
+         .ys = ls[0], .us = ls[1], .vs = ls[2], .cstep = 1,
+         .w = w, .h = h, .full_range = (fmt == d->fmt_yuvj420p),
+     };
++    return 1;
++}
++
++int swdec_decode(swdec_t *d, const uint8_t *au, int len, fbout_t *fb,
++                 int cvt_threads, uint32_t *decode_us, uint32_t *convert_us) {
++    yuv_img_t img;
++    int r = swdec_decode_img(d, au, len, &img, decode_us);
++    if (r <= 0) return r;
++    uint64_t t1 = now_us();
+     yuv_to_fb(fb, &img, cvt_threads);
+     *convert_us = (uint32_t)(now_us() - t1);
+     fbout_publish(fb);
+-- 
+2.56.1.windows.2
+
