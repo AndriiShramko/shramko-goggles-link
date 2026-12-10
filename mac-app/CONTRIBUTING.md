@@ -4,8 +4,9 @@ Thanks for helping. This is a small project; a short issue before a large change
 
 ## Ground rules
 
-- **`upstream/` stays unmodified.** It is Shramko Goggles Link as published. Changes to how the goggles are
-  driven belong [upstream](https://github.com/AndriiShramko/shramko-goggles-link); this project wraps it.
+- **The core is this repository.** The app runs `orchestrator/`, `eyepiece-pc/` and `goggles-mods/dist` as they
+  are here; changes to how the goggles are driven belong there, the app wraps them.
+- **Development run:** `ln -s .. mac-app/upstream` (ignored by git) and `GL_DEV_ROOT=<repo>/mac-app swift run GogglesLink`.
 - **Nothing new writes to the goggles.** Everything that touches them goes through the upstream code and its
   safety checks.
 - **No network access** from the app or the helper.

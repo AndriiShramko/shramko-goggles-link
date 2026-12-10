@@ -132,7 +132,7 @@ class Install(unittest.TestCase):
         self.assertEqual(len([line for line in lines if 'not applied' in line]), 1)
 
 
-UPSTREAM_SENDER = Path(__file__).resolve().parent.parent.parent / 'upstream' / 'eyepiece-pc'
+UPSTREAM_SENDER = Path(__file__).resolve().parents[3] / 'eyepiece-pc'     # the core: this repository
 
 
 @unittest.skipUnless((UPSTREAM_SENDER / 'eyepiece_pc.py').is_file(), 'upstream sources are not here')

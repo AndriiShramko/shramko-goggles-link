@@ -11,7 +11,8 @@ DJI screen); SIGTERM / SIGHUP = upstream's quick close handler (one stop request
 the watchdog on the goggles finishes).
 
 Paths come from the environment, set by the app:
-    GL_UPSTREAM      folder of the Shramko Goggles Link sources (default: ../upstream)
+    GL_UPSTREAM      folder of the Shramko Goggles Link sources (default: this repository; in the app
+                     its copy, Contents/Resources/upstream)
     GL_LIBUSB        full path of libusb-1.0.dylib (default: Homebrew locations)
     SHRAMKO_ADB / SHRAMKO_FFMPEG   read by upstream itself
 
@@ -41,7 +42,7 @@ LIBUSB_CANDIDATES = ('/opt/homebrew/lib/libusb-1.0.dylib', '/usr/local/lib/libus
 
 
 def upstream_root():
-    return Path(os.environ.get('GL_UPSTREAM') or HERE.parent / 'upstream').resolve()
+    return Path(os.environ.get('GL_UPSTREAM') or HERE.parent.parent).resolve()
 
 
 def add_upstream_to_path(root):

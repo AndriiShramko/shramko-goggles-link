@@ -2,7 +2,7 @@
 
 This mirrors what the Windows launcher of Shramko Goggles Link does (``main`` / ``stream_rounds`` in
 ``shramko_goggles_link.py``), minus all Windows driver work. Every step that touches the goggles is a
-call into the unmodified upstream modules; nothing here writes to the goggles by itself.
+call into the core modules of this repository; nothing here writes to the goggles by itself.
 
 The upstream modules arrive through ``Deps`` so the flows can be tested with fakes, without USB,
 adb or goggles.

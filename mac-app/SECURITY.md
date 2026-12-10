@@ -4,7 +4,7 @@
 
 It asks for **Screen Recording** (to grab the screen) and talks to the goggles over **USB**. It opens no
 network connections. On the goggles it enables the manufacturer's service mode (root over ADB), relaxes
-SELinux while streaming, and copies a receiver to `/vendor/natartos` – all through unmodified upstream code.
+SELinux while streaming, and copies a receiver to `/vendor/natartos` – all through the core of this repository (`orchestrator/`).
 The README describes this in full.
 
 ## Reporting a vulnerability
@@ -22,5 +22,5 @@ Only the latest version on the default branch.
 
 ## Verifying a build
 
-`scripts/build_app.sh` checks every shipped upstream file against `upstream.sha256` and every receiver file
-against upstream's own `SHA256SUMS.txt`, and stops on a mismatch.
+`scripts/build_app.sh` checks every receiver file against `goggles-mods/dist/SHA256SUMS.txt`, before and after
+copying it into the app, and stops on a mismatch.

@@ -1,4 +1,5 @@
 .build/
+/upstream
 build/
 dist/
 __pycache__/

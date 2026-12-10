@@ -5,13 +5,16 @@ This program is built on Shramko Goggles Link
     https://github.com/AndriiShramko/shramko-goggles-link
     Copyright (C) Andrii Shramko and contributors, AGPL-3.0-or-later
 
-The folder upstream/ holds that project unmodified, at the commit named in upstream/UPSTREAM_COMMIT.
-Its own notices apply to it: upstream/NOTICE, upstream/THIRD_PARTY.md, upstream/LICENSE.
+This folder (mac-app/) is the Mac app by swissgenfpv, https://github.com/swissgenfpv/goggles-link-mac,
+which started as a project of its own. It now lives in the Shramko Goggles Link repository and runs its
+core. The built app carries that core in Contents/Resources/upstream, with its own notices:
+upstream/NOTICE, upstream/THIRD_PARTY.md, upstream/LICENSE; upstream/CORE_COMMIT names the commit.
 
 What this project adds (app/, backend/, scripts/): the macOS app, the helper process that drives the
 upstream core, picture framing for the macOS screen grab, the build script and the app icon.
 
-The built app also contains, fetched at build time:
+The built app also contains, fetched at build time (the builds made by this repository's CI take adb and ffmpeg from the
+pinned downloads of packaging/macos/deps.lock instead):
   - pyusb (BSD-3-Clause)
   - CPython, as built by python-build-standalone (Python Software Foundation License; the libraries
     built into it carry their own licences). Its licence text is in the app at

@@ -10,7 +10,7 @@ import gl_capture  # noqa: E402
 import gl_picture  # noqa: E402
 
 HELPER = '/Applications/Goggles Link.app/Contents/MacOS/gl-capture'
-UPSTREAM = Path(__file__).resolve().parent.parent.parent / 'upstream' / 'eyepiece-pc'
+UPSTREAM = Path(__file__).resolve().parents[3] / 'eyepiece-pc'     # the core: this repository
 
 
 def fake_sender() -> types.SimpleNamespace:
