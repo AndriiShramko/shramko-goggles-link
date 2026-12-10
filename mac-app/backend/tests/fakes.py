@@ -1,4 +1,5 @@
-"""Fakes for the backend tests: no USB, no adb, no goggles, no upstream import."""
+"""Fakes for the backend tests: no USB, no adb, no goggles. Of the core only orchestrator/service_mode.py
+is real (the wait for service mode, shared with the Mac launcher); its USB and guard are fakes too."""
 import io
 import json
 import sys
@@ -6,9 +7,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.append(str(Path(__file__).resolve().parents[3] / 'orchestrator'))
 
 import gl_events  # noqa: E402
 import gl_session  # noqa: E402
+import service_mode  # noqa: E402
 
 
 class NotConnected(RuntimeError):
@@ -35,8 +38,16 @@ class StreamError(RuntimeError):
     pass
 
 
+class PictureStopped(StreamError):
+    pass
+
+
 class SelinuxWriteMismatch(Exception):
     pass
+
+
+class TmpRefused(RuntimeError):
+    summary = 'a summary'
 
 
 class UninstallFailed(SystemExit):
@@ -44,14 +55,22 @@ class UninstallFailed(SystemExit):
 
 
 class FakeGoggles:
-    def __init__(self, adb_mode=False, enable_ok=True, firmware='01.00.1400'):
+    driver = 'libusb-1.0'
+
+    def __init__(self, adb_mode=False, enable_ok=True, firmware='01.00.1400', answers=()):
+        self.answers = list(answers)        # detect() answers or exceptions before the good one
         self.adb_mode = adb_mode
         self.enable_ok = enable_ok
         self.firmware = firmware
         self.enabled = 0
 
     def detect(self):
-        return dict(model='DJI Goggles 3', device_id='zv902', firmware=self.firmware)
+        if self.answers:
+            answer = self.answers.pop(0)
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+        return dict(model='DJI Goggles 3', device_id='zv902', firmware=self.firmware, handshake_ok=True)
 
     def enable(self, log=print):
         self.enabled += 1
@@ -93,7 +112,8 @@ class Recorder:
         return [e['code'] for e in self.of('error')]
 
 
-def make_deps(open_results=(), run_results=(), deploy_results=(), session=None, uninstall_result=None):
+def make_deps(open_results=(), run_results=(), deploy_results=(), session=None, uninstall_result=None,
+              tinkerglass=False):
     """Deps whose upstream calls replay the given scripts.
 
     Each *_results item is a value to return or an exception to raise, consumed in order; the last
@@ -130,14 +150,21 @@ def make_deps(open_results=(), run_results=(), deploy_results=(), session=None, 
     goggles_usb = SimpleNamespace(NotConnected=NotConnected, UsbBusy=UsbBusy, NotGoggles3=NotGoggles3,
                                   Goggles=SimpleNamespace(open=replay('open', list(open_results))))
     deploy = SimpleNamespace(SESSION=session, SelinuxWriteMismatch=SelinuxWriteMismatch,
-                             UninstallFailed=UninstallFailed,
+                             UninstallFailed=UninstallFailed, TmpRefused=TmpRefused,
+                             UNINSTALL_TMP_REFUSED_TEXT='refused: {summary}',
                              deploy=replay('deploy', list(deploy_results)),
                              uninstall=replay('uninstall', [uninstall_result]),
                              stop_receiver=stop_receiver, read_health=lambda adb: None)
-    eyepiece_pc = SimpleNamespace(GogglesLost=GogglesLost, StreamError=StreamError, parse_args=parse_args,
+    eyepiece_pc = SimpleNamespace(GogglesLost=GogglesLost, StreamError=StreamError,
+                                  PictureStopped=PictureStopped, parse_args=parse_args,
                                   run=replay('run', list(run_results)))
-    deadman = SimpleNamespace(progress=lambda: None, marking=lambda log: log)
+    deadman = SimpleNamespace(progress=lambda: calls.append('progress'), marking=lambda log: log,
+                              stats_progress=lambda line: 'stands still' not in line,
+                              reset_stats_progress=lambda: calls.append('reset_stats_progress'),
+                              in_picture_retry=lambda: False)
+    guard = SimpleNamespace(present=lambda goggles, log=None: tinkerglass, GUARD_TEXT='These goggles run tinkerglass')
     deps = gl_session.Deps(goggles_usb=goggles_usb, deploy=deploy, eyepiece_pc=eyepiece_pc, deadman=deadman,
-                           device_profiles=SimpleNamespace(TwoGoggles=TwoGoggles), sleep=slept.append,
+                           device_profiles=SimpleNamespace(TwoGoggles=TwoGoggles), service_mode=service_mode,
+                           tinkerglass_guard=guard, sleep=slept.append, clock=lambda: sum(slept),
                            shield=lambda: calls.append('shield'))
     return deps, calls, slept

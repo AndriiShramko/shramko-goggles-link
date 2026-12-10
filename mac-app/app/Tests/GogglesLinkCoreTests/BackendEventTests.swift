@@ -6,7 +6,7 @@ import Testing
 @Suite("Backend-Ereignisse")
 struct BackendEventTests {
     @Test("Jeder Zustand des Backends wird erkannt",
-          arguments: ["starting", "waiting_usb", "usb_busy", "enabling_service", "waiting_adb", "deploying",
+          arguments: ["starting", "waiting_usb", "usb_busy", "goggles_silent", "enabling_service", "waiting_adb", "deploying",
                       "starting_stream", "streaming", "reconnecting", "stopping", "stopped", "uninstalling",
                       "done"])
     func parsesEveryState(raw: String) {
@@ -17,7 +17,7 @@ struct BackendEventTests {
 
     @Test("Die Zustandsliste deckt sich mit dem Python-Backend")
     func stateListMatchesBackend() {
-        #expect(BackendState.allCases.count == 13)
+        #expect(BackendState.allCases.count == 14)
     }
 
     @Test("Statistik-Zeile liefert die Zahlen")

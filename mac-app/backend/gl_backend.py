@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """macOS backend of Goggles Link for Mac: the process the Swift app starts and listens to.
 
-    gl_backend.py run [--source desktop|test] [--once] [--picture fit|fill] [--pan-x 0..1]
-                      [--pan-y 0..1] [-- SENDER OPTIONS...]
+    gl_backend.py run [--source desktop|test] [--picture fit|fill] [--pan-x 0..1] [--pan-y 0..1]
+                      [-- SENDER OPTIONS...]
     gl_backend.py uninstall
     gl_backend.py detect
 
@@ -121,8 +121,11 @@ def load_deps():
     import device_profiles
     import eyepiece_pc
     import goggles_usb
+    import service_mode
+    import tinkerglass_guard
     return gl_session.Deps(goggles_usb=goggles_usb, deploy=deploy_goggles3, eyepiece_pc=eyepiece_pc,
-                           deadman=deadman, device_profiles=device_profiles)
+                           deadman=deadman, device_profiles=device_profiles, service_mode=service_mode,
+                           tinkerglass_guard=tinkerglass_guard)
 
 
 def take_guard(events):
@@ -155,7 +158,6 @@ def parse_cli(argv):
     sub = p.add_subparsers(dest='command', required=True)
     run = sub.add_parser('run', help='deploy the receiver and stream')
     run.add_argument('--source', choices=gl_session.SOURCES, default='desktop')
-    run.add_argument('--once', action='store_true', help='end when the goggles go away')
     run.add_argument('--picture', choices=gl_picture.MODES, default=gl_picture.FIT,
                      help='fit = whole screen with bars, fill = a 16:9 part fills the goggles')
     run.add_argument('--pan-x', type=gl_picture.unit_interval, default=gl_picture.CENTRE,
@@ -209,8 +211,7 @@ def dispatch(args, events):
     else:
         check_ffmpeg(deps)
         install_capture(args, deps.eyepiece_pc, events.log)
-        options = gl_session.StreamOptions(source=args.source, sender_args=tuple(args.sender_args),
-                                           once=args.once)
+        options = gl_session.StreamOptions(source=args.source, sender_args=tuple(args.sender_args))
         gl_session.run_stream(deps, adb, options, events)
     del guard
 

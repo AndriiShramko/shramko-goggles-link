@@ -60,7 +60,8 @@ def helper_command(capture: Capture, call: Mapping[str, Any]) -> List[str]:
     command = [capture.helper, 'stream'] + target + [
         '--fps', str(int(call['fps'])),
         '--mbit', str(int(call['mbit'])),
-        '--keyframe-seconds', str(int(call['keyframe_s'])),
+        # whole seconds only (gl-capture); the sender's testers may ask for 0.5 (--keyframe-interval)
+        '--keyframe-seconds', str(max(1, int(round(call['keyframe_s'])))),
         '--picture', capture.picture.mode,
         '--zoom', '%g' % max(float(call.get('zoom') or 1.0), 1.0),
         '--pan-x', '%g' % capture.picture.pan_x,

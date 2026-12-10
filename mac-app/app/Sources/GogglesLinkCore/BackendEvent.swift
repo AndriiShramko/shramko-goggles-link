@@ -5,6 +5,7 @@ public enum BackendState: String, Equatable, Sendable, CaseIterable {
     case starting
     case waitingUSB = "waiting_usb"
     case usbBusy = "usb_busy"
+    case gogglesSilent = "goggles_silent"
     case enablingService = "enabling_service"
     case waitingADB = "waiting_adb"
     case deploying

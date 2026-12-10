@@ -8,6 +8,7 @@
 "Starting…" = "Wird gestartet …";
 "Waiting for the goggles on the USB port…" = "Warte auf die Brille am USB-Anschluss …";
 "Another program is using the goggles" = "Ein anderes Programm belegt die Brille";
+"The goggles are connected but not answering yet" = "Die Brille ist verbunden, antwortet aber noch nicht";
 "Enabling the goggles' service mode…" = "Servicemodus der Brille wird aktiviert …";
 "Waiting for the connection to the goggles…" = "Warte auf die Verbindung zur Brille …";
 "Setting up the receiver in the goggles…" = "Empfänger wird in der Brille eingerichtet …";
@@ -23,6 +24,7 @@
 /* Hints under the status line */
 "Plug in the cable first, then switch the goggles on. If they were already on: switch them off and back on with the cable plugged in. Use the original USB-C cable directly on the Mac (no hub, no charge-only cable)." = "Kabel zuerst einstecken, dann die Brille einschalten. War sie vorher schon an: aus- und mit eingestecktem Kabel wieder einschalten. Das Original-USB-C-Kabel direkt am Mac verwenden (kein Hub, kein reines Ladekabel).";
 "DJI Assistant 2 or another program is holding the goggles. Please quit it – things will then continue on their own." = "DJI Assistant 2 oder ein anderes Programm hält die Brille. Bitte beenden – es geht dann von selbst weiter.";
+"They may still be starting up. If this lasts, they are most likely switched off and only charging: switch them on. If they are on, switch them off and on again." = "Vielleicht startet sie noch. Dauert es an, ist sie wahrscheinlich ausgeschaltet und lädt nur: Brille einschalten. Ist sie an: aus- und wieder einschalten.";
 "Takes about 20 seconds. Do not press the goggles' buttons in the meantime." = "Dauert etwa 20 Sekunden. Die Tasten der Brille währenddessen nicht drücken.";
 "Keep the window open: the picture comes back on its own as soon as the goggles are back." = "Fenster offen lassen: Das Bild kommt von selbst zurück, sobald die Brille wieder da ist.";
 "Please wait 5–15 seconds and do not unplug the cable yet." = "Bitte 5–15 Sekunden warten und das Kabel noch nicht ziehen.";
@@ -48,6 +50,17 @@
 "A check on the goggles failed; it will not be retried. Switch the goggles off and on again now – that resets them." = "Eine Kontrollprüfung auf der Brille schlug fehl; es wird nicht erneut versucht. Brille jetzt aus- und wieder einschalten – das setzt sie zurück.";
 "Setup in the goggles failed" = "Einrichtung in der Brille fehlgeschlagen";
 "Switch the goggles off and on, reconnect and start again. If it happens again, the log (with the firmware version) helps with troubleshooting. Known issue: on some goggles with firmware 01.00.1600 this step fails on the Mac." = "Brille aus- und einschalten, neu verbinden und erneut starten. Tritt es wieder auf, hilft das Protokoll (mit Firmware-Version) bei der Fehlersuche. Bekannt: Auf manchen Brillen mit Firmware 01.00.1600 schlägt dieser Schritt am Mac fehl.";
+"The goggles refused the receiver" = "Die Brille hat den Empfänger abgelehnt";
+"Nothing was installed. Switch the goggles off and on before the next try; if it happens again, send us the log: it has the facts we need." = "Es wurde nichts installiert. Brille vor dem nächsten Versuch aus- und einschalten; passiert es wieder, schick uns das Protokoll: Darin steht, was wir brauchen.";
+"The connection to the goggles ended" = "Die Verbindung zur Brille wurde beendet";
+"For the picture again: connect the goggles, switch them on and start again." = "Für ein neues Bild: Brille anschließen, einschalten und erneut starten.";
+"The goggles stopped showing the picture" = "Die Brille zeigt das Bild nicht mehr";
+"The goggles return to their own screen; if they do not, switch them off and on. Then start again." = "Die Brille kehrt zu ihrer eigenen Ansicht zurück; falls nicht: aus- und einschalten. Dann erneut starten.";
+"These goggles run tinkerglass" = "Auf dieser Brille läuft tinkerglass";
+"Its receiver and this one must not act on the same goggles. In tinkerglass' web app turn off “Start automatically at power-on”, then switch the goggles off and on again." = "Dessen Empfänger und dieser dürfen nicht auf derselben Brille arbeiten. In der Web-App von tinkerglass „Start automatically at power-on“ ausschalten, dann die Brille aus- und wieder einschalten.";
+"Quit DJI Assistant 2, or restart the Mac, and start again." = "DJI Assistant 2 beenden oder den Mac neu starten und erneut starten.";
+"The goggles do not answer" = "Die Brille antwortet nicht";
+"Most likely they are switched off and only charging. Switch them on (or off and on again) and start again." = "Wahrscheinlich ist sie ausgeschaltet und lädt nur. Brille einschalten (oder aus- und wieder einschalten) und erneut starten.";
 "Could not encode the screen" = "Bildschirm konnte nicht kodiert werden";
 "Check under System Settings → Privacy & Security → Screen Recording whether Goggles Link is allowed, and start again." = "Prüfe unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme, ob Goggles Link erlaubt ist, und starte erneut.";
 "Settings not accepted" = "Einstellungen nicht akzeptiert";

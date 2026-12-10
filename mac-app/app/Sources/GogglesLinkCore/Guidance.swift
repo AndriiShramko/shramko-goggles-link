@@ -12,6 +12,7 @@ public enum Guidance {
         case .starting: return String(localized: "Starting…")
         case .waitingUSB: return String(localized: "Waiting for the goggles on the USB port…")
         case .usbBusy: return String(localized: "Another program is using the goggles")
+        case .gogglesSilent: return String(localized: "The goggles are connected but not answering yet")
         case .enablingService: return String(localized: "Enabling the goggles' service mode…")
         case .waitingADB: return String(localized: "Waiting for the connection to the goggles…")
         case .deploying: return String(localized: "Setting up the receiver in the goggles…")
@@ -38,6 +39,11 @@ public enum Guidance {
             return String(localized: """
                 DJI Assistant 2 or another program is holding the goggles. Please quit it – \
                 things will then continue on their own.
+                """)
+        case .gogglesSilent:
+            return String(localized: """
+                They may still be starting up. If this lasts, they are most likely switched off and only \
+                charging: switch them on. If they are on, switch them off and on again.
                 """)
         case .deploying:
             return String(localized: "Takes about 20 seconds. Do not press the goggles' buttons in the meantime.")
@@ -100,6 +106,41 @@ public enum Guidance {
                             Switch the goggles off and on, reconnect and start again. If it happens again, \
                             the log (with the firmware version) helps with troubleshooting. Known issue: \
                             on some goggles with firmware 01.00.1600 this step fails on the Mac.
+                            """))
+        case "deploy_refused":
+            return Help(title: String(localized: "The goggles refused the receiver"),
+                        advice: String(localized: """
+                            Nothing was installed. Switch the goggles off and on before the next try; if it \
+                            happens again, send us the log: it has the facts we need.
+                            """))
+        case "goggles_lost":
+            return Help(title: String(localized: "The connection to the goggles ended"),
+                        advice: String(localized: """
+                            For the picture again: connect the goggles, switch them on and start again.
+                            """))
+        case "picture_stopped":
+            return Help(title: String(localized: "The goggles stopped showing the picture"),
+                        advice: String(localized: """
+                            The goggles return to their own screen; if they do not, switch them off and on. \
+                            Then start again.
+                            """))
+        case "tinkerglass":
+            return Help(title: String(localized: "These goggles run tinkerglass"),
+                        advice: String(localized: """
+                            Its receiver and this one must not act on the same goggles. In tinkerglass' web \
+                            app turn off “Start automatically at power-on”, then switch the goggles off and \
+                            on again.
+                            """))
+        case "usb_busy":
+            return Help(title: String(localized: "Another program is using the goggles"),
+                        advice: String(localized: """
+                            Quit DJI Assistant 2, or restart the Mac, and start again.
+                            """))
+        case "goggles_silent":
+            return Help(title: String(localized: "The goggles do not answer"),
+                        advice: String(localized: """
+                            Most likely they are switched off and only charging. Switch them on (or off and \
+                            on again) and start again.
                             """))
         case "encode_failed":
             return Help(title: String(localized: "Could not encode the screen"),

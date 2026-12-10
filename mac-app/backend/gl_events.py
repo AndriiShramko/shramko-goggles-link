@@ -14,13 +14,15 @@ import gl_journal
 PROTOCOL_VERSION = 1
 
 # States the app knows. Keep in sync with BackendState in the Swift core.
-STATES = ('starting', 'waiting_usb', 'usb_busy', 'enabling_service', 'waiting_adb', 'deploying',
-          'starting_stream', 'streaming', 'reconnecting', 'stopping', 'stopped', 'uninstalling', 'done')
+# 'reconnecting' is no longer sent: a lost connection ends the session (gl_session.stream_session).
+STATES = ('starting', 'waiting_usb', 'usb_busy', 'goggles_silent', 'enabling_service', 'waiting_adb',
+          'deploying', 'starting_stream', 'streaming', 'reconnecting', 'stopping', 'stopped', 'uninstalling', 'done')
 
 # Error codes the app maps to localized help texts.
 ERROR_CODES = ('second_copy', 'adb_missing', 'ffmpeg_missing', 'libusb_missing', 'not_goggles3',
                'two_goggles', 'service_mode_failed', 'adb_never_online', 'deploy_safety_stop',
-               'deploy_failed', 'encode_failed', 'bad_options', 'uninstall_failed', 'internal')
+               'deploy_failed', 'deploy_refused', 'encode_failed', 'picture_stopped', 'goggles_lost',
+               'tinkerglass', 'usb_busy', 'goggles_silent', 'bad_options', 'uninstall_failed', 'internal')
 
 
 class Emitter:

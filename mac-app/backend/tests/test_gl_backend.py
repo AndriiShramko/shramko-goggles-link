@@ -82,7 +82,7 @@ class Cli(unittest.TestCase):
     def test_run_defaults_to_the_desktop(self):
         args = gl_backend.parse_cli(['run'])
 
-        self.assertEqual((args.source, args.once, args.sender_args), ('desktop', False, []))
+        self.assertEqual((args.source, args.sender_args), ('desktop', []))
 
     def test_run_shows_the_whole_screen_centred_unless_told_otherwise(self):
         args = gl_backend.parse_cli(['run'])

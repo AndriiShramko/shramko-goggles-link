@@ -30,7 +30,9 @@ for p in (ROOT / 'orchestrator', ROOT / 'eyepiece-pc'):
 
 import goggles_usb  # noqa: E402
 import deploy_goggles3 as deploy  # noqa: E402
-import tinkerglass_guard  # noqa: E402
+import service_mode  # noqa: E402
+import tinkerglass_guard  # noqa: E402,F401 - tests reach it through this module
+from service_mode import BUSY_MAX_ROUNDS, SILENT_MAX_S  # noqa: E402,F401 - the limits of the wait
 
 
 def say(msg):
@@ -54,79 +56,14 @@ def wait_for_goggles(timeout_s=120):
     raise SystemExit('Goggles not found on USB. Check the cable (data, not charge-only) and power them on.')
 
 
-SILENT_HINT_S = 25      # on USB but silent this long: most likely switched off and only charging
-SILENT_MAX_S = 180      # then give up
-BUSY_MAX_ROUNDS = 150   # another program holds the goggles: asked every 2 s, about 5 minutes
-
-
 def reach_service_mode(adb, sleep=time.sleep, clock=time.monotonic):
-    """Wait until the goggles answer on USB, then turn on service mode and wait for adb.
-
-    Goggles that were just switched on are on USB several seconds before they answer (and goggles
-    that are off but charging show all their interfaces and never answer), so a silent device is
-    asked again every 2 s instead of failing at once, like the Windows launcher does. (#62, IIIEBA)
+    """Wait until the goggles answer on USB, then turn on service mode and wait for adb: service_mode.reach,
+    which the Mac app (mac-app/backend) uses as well.
     Called inside main()'s try/finally: a SystemExit here leaves nothing of ours to stop."""
-    silent_since, hinted, busy_rounds = None, False, 0
-
-    def busy():
-        # the same wait as the Windows launcher: say it, keep asking, end plainly after a few minutes
-        nonlocal busy_rounds
-        busy_rounds += 1
-        if busy_rounds == 1 or busy_rounds % 10 == 0:
-            say('Another program is using the goggles over USB. Quit DJI Assistant 2 and any other DJI '
-                'program - this continues by itself.')
-        if busy_rounds > BUSY_MAX_ROUNDS:
-            raise SystemExit('Another program keeps the goggles busy. Quit DJI Assistant 2, or restart the Mac, '
-                             'and try again.')
-        sleep(2.0)
-
-    while True:
-        g = wait_for_goggles()
-        if tinkerglass_guard.present(g, log=say):   # read-only; before any adb query or DUML packet (tinkerglass_guard.py)
-            raise SystemExit(tinkerglass_guard.GUARD_TEXT)
-        if silent_since is None:
-            say('Goggles found (%s).' % (g.driver or 'libusb-1.0'))
-        if g.adb_mode or adb.online():
-            say('Already in service mode.')
-            return
-        try:
-            info = g.detect()
-        except goggles_usb.UsbBusy:
-            busy()
-            continue
-        if info.get('handshake_ok'):
-            say('Model: %s, firmware: %s' % (info.get('model'), info.get('firmware')))
-            say('Enabling temporary service mode (undone by rebooting the goggles)...')
-            try:
-                enabled = g.enable(log=say)
-            except goggles_usb.UsbBusy:
-                busy()
-                continue
-            if not enabled:
-                raise SystemExit('The goggles did not switch to service mode.')
-            break
-        if info.get('refused'):
-            raise SystemExit('This is not a DJI Goggles 3 (%s): %s' % (info.get('model'), info.get('why')))
-        now = clock()
-        if silent_since is None:
-            silent_since = now
-            say('The goggles are connected but not answering yet (they may still be starting up). Waiting...')
-        quiet = now - silent_since
-        if quiet >= SILENT_HINT_S and not hinted:
-            hinted = True
-            say('The goggles are on USB but have been silent for %d seconds. Most likely they are switched '
-                'off and only charging: switch them on. If they are on, switch them off and on again.' % quiet)
-        if quiet >= SILENT_MAX_S:
-            raise SystemExit('The goggles are on USB but never answered. Switch them on (or off and on again) '
-                             'and try again.')
-        sleep(2.0)
-    say('Waiting for adb...')
-    for _ in range(60):
-        sleep(1)
-        if adb.online():
-            say('adb sees the goggles.')
-            return
-    raise SystemExit('adb never saw the goggles. Try: adb devices')
+    try:
+        service_mode.reach(adb, wait_for_goggles, say, sleep=sleep, clock=clock)
+    except service_mode.Refused as e:
+        raise SystemExit(str(e)) from None
 
 
 def main():

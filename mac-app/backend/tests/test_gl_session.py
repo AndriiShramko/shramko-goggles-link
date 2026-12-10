@@ -1,4 +1,5 @@
 """Session flows of the macOS backend, with fakes (no goggles needed)."""
+import os
 import unittest
 
 import fakes
@@ -6,6 +7,14 @@ from fakes import FakeAdb, FakeGoggles, Recorder, make_deps
 
 import gl_session
 from gl_session import Fatal, StreamOptions
+
+
+def wait(deps, rec):
+    busy = deps.service_mode.BusyWait(rec.emitter.log, rec.emitter.state, deps.sleep)
+    return gl_session.wait_for_goggles(deps, rec.emitter, busy)
+
+
+SILENT = dict(model=None, firmware=None, device_id=None, handshake_ok=False)
 
 
 class ParseStats(unittest.TestCase):
@@ -49,7 +58,7 @@ class WaitForGoggles(unittest.TestCase):
         deps, _, slept = make_deps(open_results=[fakes.NotConnected(), fakes.NotConnected(), goggles])
         rec = Recorder()
 
-        found = gl_session.wait_for_goggles(deps, rec.emitter)
+        found = wait(deps, rec)
 
         self.assertIs(found, goggles)
         self.assertEqual(rec.states(), ['waiting_usb'])
@@ -59,7 +68,7 @@ class WaitForGoggles(unittest.TestCase):
         deps, _, _ = make_deps(open_results=[fakes.UsbBusy(), FakeGoggles()])
         rec = Recorder()
 
-        gl_session.wait_for_goggles(deps, rec.emitter)
+        wait(deps, rec)
 
         self.assertEqual(rec.states(), ['usb_busy'])
 
@@ -67,7 +76,7 @@ class WaitForGoggles(unittest.TestCase):
         deps, _, slept = make_deps(open_results=[fakes.NotGoggles3('DJI Avata')])
 
         with self.assertRaises(Fatal) as ctx:
-            gl_session.wait_for_goggles(deps, Recorder().emitter)
+            wait(deps, Recorder())
 
         self.assertEqual(ctx.exception.code, 'not_goggles3')
         self.assertEqual(slept, [])
@@ -76,7 +85,7 @@ class WaitForGoggles(unittest.TestCase):
         deps, _, _ = make_deps(open_results=[fakes.TwoGoggles('two')])
 
         with self.assertRaises(Fatal) as ctx:
-            gl_session.wait_for_goggles(deps, Recorder().emitter)
+            wait(deps, Recorder())
 
         self.assertEqual(ctx.exception.code, 'two_goggles')
 
@@ -86,7 +95,7 @@ class WaitForGoggles(unittest.TestCase):
         deps, _, _ = make_deps(open_results=[NoBackendError('No backend available')])
 
         with self.assertRaises(Fatal) as ctx:
-            gl_session.wait_for_goggles(deps, Recorder().emitter)
+            wait(deps, Recorder())
 
         self.assertEqual(ctx.exception.code, 'libusb_missing')
 
@@ -94,7 +103,7 @@ class WaitForGoggles(unittest.TestCase):
         deps, _, _ = make_deps(open_results=[OSError('pipe error')])
 
         with self.assertRaises(OSError):
-            gl_session.wait_for_goggles(deps, Recorder().emitter)
+            wait(deps, Recorder())
 
 
 class ReachServiceMode(unittest.TestCase):
@@ -118,6 +127,64 @@ class ReachServiceMode(unittest.TestCase):
         self.assertEqual(rec.states(), ['enabling_service', 'waiting_adb'])
         self.assertEqual(rec.of('device')[0]['firmware'], '01.00.1400')
 
+    def test_tinkerglass_goggles_are_refused_before_any_query(self):
+        goggles, adb = FakeGoggles(), FakeAdb()
+        deps, _, _ = make_deps(open_results=[goggles], tinkerglass=True)
+
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.reach_service_mode(deps, adb, Recorder().emitter)
+
+        self.assertEqual(ctx.exception.code, 'tinkerglass')
+        self.assertEqual((goggles.enabled, adb.online_calls), (0, 0))
+
+    def test_silent_goggles_are_asked_again(self):
+        goggles = FakeGoggles(answers=[SILENT, SILENT])
+        deps, _, _ = make_deps(open_results=[goggles])
+        rec = Recorder()
+
+        gl_session.reach_service_mode(deps, FakeAdb(online_after=5), rec.emitter)
+
+        self.assertEqual(goggles.enabled, 1)
+        self.assertEqual(rec.states(), ['goggles_silent', 'enabling_service', 'waiting_adb'])
+        self.assertEqual(len(rec.of('device')), 1)
+
+    def test_goggles_that_stay_silent_end_the_session_unchanged(self):
+        goggles = FakeGoggles(answers=[SILENT] * 200)
+        deps, _, slept = make_deps(open_results=[goggles])
+
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.reach_service_mode(deps, FakeAdb(online_after=10_000), Recorder().emitter)
+
+        self.assertEqual(ctx.exception.code, 'goggles_silent')
+        self.assertEqual(goggles.enabled, 0)
+        self.assertEqual(sum(slept), deps.service_mode.SILENT_MAX_S)
+
+    def test_goggles_held_by_another_program_are_waited_for(self):
+        goggles = FakeGoggles(answers=[fakes.UsbBusy('claimed')])
+        deps, _, _ = make_deps(open_results=[goggles])
+        rec = Recorder()
+
+        gl_session.reach_service_mode(deps, FakeAdb(online_after=5), rec.emitter)
+
+        self.assertEqual(rec.states(), ['usb_busy', 'enabling_service', 'waiting_adb'])
+
+    def test_goggles_that_stay_busy_end_the_session(self):
+        deps, _, _ = make_deps(open_results=[FakeGoggles(answers=[fakes.UsbBusy('claimed')] * 500)])
+
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.reach_service_mode(deps, FakeAdb(online_after=10_000), Recorder().emitter)
+
+        self.assertEqual(ctx.exception.code, 'usb_busy')
+
+    def test_another_model_is_refused_after_the_identity_request(self):
+        goggles = FakeGoggles(answers=[dict(model='DJI Goggles 2', refused=True, why='not supported')])
+        deps, _, _ = make_deps(open_results=[goggles])
+
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.reach_service_mode(deps, FakeAdb(online_after=99), Recorder().emitter)
+
+        self.assertEqual((ctx.exception.code, goggles.enabled), ('not_goggles3', 0))
+
     def test_goggles_that_refuse_service_mode_end_the_session(self):
         deps, _, _ = make_deps(open_results=[FakeGoggles(enable_ok=False)])
 
@@ -133,7 +200,7 @@ class ReachServiceMode(unittest.TestCase):
             gl_session.reach_service_mode(deps, FakeAdb(online_after=10_000), Recorder().emitter)
 
         self.assertEqual(ctx.exception.code, 'adb_never_online')
-        self.assertEqual(len(slept), gl_session.ADB_WAIT_S)
+        self.assertEqual(len(slept), deps.service_mode.ADB_WAIT_S)
 
 
 class RunStream(unittest.TestCase):
@@ -144,7 +211,7 @@ class RunStream(unittest.TestCase):
         total = gl_session.run_stream(deps, FakeAdb(), StreamOptions(), rec.emitter)
 
         self.assertEqual(total, {'sent': 5})
-        self.assertEqual(calls, ['parse_args', 'open', 'deploy', 'run', 'shield'])
+        self.assertEqual(calls, ['parse_args', 'open', 'deploy', 'reset_stats_progress', 'run', 'shield'])
         self.assertEqual(rec.states(), ['deploying', 'starting_stream', 'stopped'])
 
     def test_checked_stop_runs_when_the_session_wrote_to_the_goggles(self):
@@ -192,8 +259,8 @@ class RunStream(unittest.TestCase):
         self.assertFalse(session['selinux_wrote'])
         self.assertTrue(rec.emitter.listener_gone)
 
+    @unittest.skipIf(os.name == 'nt', 'os.kill ends the process on Windows')
     def test_the_real_shield_makes_a_second_interrupt_harmless(self):
-        import os
         import signal
         before = signal.getsignal(signal.SIGINT)
         try:
@@ -212,25 +279,36 @@ class RunStream(unittest.TestCase):
 
         self.assertNotIn('stop_receiver', calls)
 
-    def test_lost_goggles_are_set_up_again_when_they_come_back(self):
-        deps, calls, slept = make_deps(open_results=[FakeGoggles(adb_mode=True)],
-                                       run_results=[fakes.GogglesLost('unplugged'), {'sent': 1}])
+    def test_a_lost_connection_ends_the_session_with_the_checked_stop(self):
+        session = {'receiver_started': True}
+        deps, calls, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)], session=session,
+                                   run_results=[fakes.GogglesLost('unplugged'), {'sent': 1}])
         rec = Recorder()
 
-        gl_session.run_stream(deps, FakeAdb(), StreamOptions(), rec.emitter)
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.run_stream(deps, FakeAdb(), StreamOptions(), rec.emitter)
 
-        self.assertEqual(calls.count('deploy'), 2)
-        self.assertEqual(calls.count('run'), 2)
-        self.assertIn('reconnecting', rec.states())
-        self.assertIn(gl_session.RECONNECT_PAUSE_S, slept)
+        self.assertEqual(ctx.exception.code, 'goggles_lost')
+        self.assertEqual([calls.count(c) for c in ('deploy', 'run', 'stop_receiver')], [1, 1, 1])
+        self.assertEqual(rec.states()[-2:], ['stopping', 'stopped'])
 
-    def test_once_ends_instead_of_waiting_for_the_goggles(self):
+    def test_a_picture_that_stops_is_not_called_an_encoder_failure(self):
+        deps, _, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)],
+                               run_results=[fakes.PictureStopped('the goggles stopped showing the picture')])
+
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.run_stream(deps, FakeAdb(), StreamOptions(), Recorder().emitter)
+
+        self.assertEqual(ctx.exception.code, 'picture_stopped')
+
+    def test_a_refused_upload_is_never_retried(self):
         deps, calls, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)],
-                                   run_results=[fakes.GogglesLost('unplugged')])
+                                   deploy_results=[fakes.TmpRefused('refused')])
 
-        gl_session.run_stream(deps, FakeAdb(), StreamOptions(once=True), Recorder().emitter)
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.run_stream(deps, FakeAdb(present=False), StreamOptions(), Recorder().emitter)
 
-        self.assertEqual(calls.count('run'), 1)
+        self.assertEqual((ctx.exception.code, calls.count('deploy')), ('deploy_refused', 1))
 
     def test_selinux_mismatch_is_never_retried(self):
         deps, calls, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)],
@@ -242,15 +320,14 @@ class RunStream(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 'deploy_safety_stop')
         self.assertEqual(calls.count('deploy'), 1)
 
-    def test_setup_starts_over_when_the_goggles_went_away_during_it(self):
+    def test_goggles_that_go_away_during_setup_end_the_session(self):
         deps, calls, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)],
-                                   deploy_results=[RuntimeError('adb shell failed'), None],
-                                   run_results=[{}])
-        adb = FakeAdb(present=False)
+                                   deploy_results=[RuntimeError('adb shell failed'), None], run_results=[{}])
 
-        gl_session.run_stream(deps, adb, StreamOptions(), Recorder().emitter)
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.run_stream(deps, FakeAdb(present=False), StreamOptions(), Recorder().emitter)
 
-        self.assertEqual(calls.count('deploy'), 2)
+        self.assertEqual((ctx.exception.code, calls.count('deploy')), ('goggles_lost', 1))
 
     def test_setup_failure_with_goggles_present_ends_the_session(self):
         deps, calls, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)],
@@ -262,15 +339,6 @@ class RunStream(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 'deploy_failed')
         self.assertIn('/vendor', str(ctx.exception))
         self.assertEqual(calls.count('deploy'), 1)
-
-    def test_setup_gives_up_after_the_round_limit(self):
-        deps, calls, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)],
-                                   deploy_results=[RuntimeError('gone')])
-
-        with self.assertRaises(Fatal):
-            gl_session.run_stream(deps, FakeAdb(present=False), StreamOptions(), Recorder().emitter)
-
-        self.assertEqual(calls.count('deploy'), gl_session.MAX_SETUP_ROUNDS)
 
     def test_encoder_failure_is_reported_as_such(self):
         deps, _, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)],
@@ -296,6 +364,17 @@ class Callbacks(unittest.TestCase):
         args.on_stats('1 | send 100.0 fps | lat p50 9.0 p95 12.0 ms | shown 99.0 fps | paused False')
 
         self.assertEqual(rec.of('stats')[0]['shown_fps'], 99.0)
+
+    def test_a_picture_that_stands_still_does_not_keep_the_watchdog_quiet(self):
+        deps, calls, _ = make_deps()
+        args = deps.eyepiece_pc.parse_args([])
+        gl_session._wire_callbacks(deps, FakeAdb(), args, Recorder().emitter, lambda: None)
+
+        args.on_stats('the picture stands still')
+        self.assertNotIn('progress', calls)
+
+        args.on_stats('the picture moves')
+        self.assertIn('progress', calls)
 
     def test_other_sender_lines_reach_the_log(self):
         args, rec = self.wired()
@@ -353,6 +432,24 @@ class Detect(unittest.TestCase):
 
         self.assertEqual(rec.of('device')[0]['firmware'], '01.00.1600')
         self.assertFalse(rec.of('device')[0]['service_mode'])
+
+    def test_tinkerglass_goggles_get_no_packet(self):
+        goggles = FakeGoggles()
+        goggles.detect = lambda: self.fail('a packet was sent')
+        deps, _, _ = make_deps(open_results=[goggles], tinkerglass=True)
+
+        with self.assertRaises(Fatal) as ctx:
+            gl_session.run_detect(deps, Recorder().emitter)
+
+        self.assertEqual(ctx.exception.code, 'tinkerglass')
+
+    def test_another_model_and_a_busy_link_are_named(self):
+        for answer, code in ((dict(model='DJI Goggles 2', refused=True, why='not supported'), 'not_goggles3'),
+                             (fakes.UsbBusy('claimed'), 'usb_busy')):
+            deps, _, _ = make_deps(open_results=[FakeGoggles(answers=[answer])])
+            with self.subTest(code=code), self.assertRaises(Fatal) as ctx:
+                gl_session.run_detect(deps, Recorder().emitter)
+            self.assertEqual(ctx.exception.code, code)
 
 
 if __name__ == '__main__':
