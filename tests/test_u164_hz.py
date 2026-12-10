@@ -171,6 +171,6 @@ def test_a_165_hz_screen_keeps_100_and_the_old_step_down(monkeypatch):
     lines = []
     fps, steps = _windows(args, fps, clock, state, [99.0, 100.0] * 20, lines.append)
     assert steps == [] and fps == 100
-    fps, steps = _windows(args, fps, clock, state, [64.4] * 4, lines.append)
+    fps, steps = _windows(args, fps, clock, state, [44.4] * 4, lines.append)
     assert steps == [(100, 50)]
-    assert 'low send fps 64.4/95' in args.plan.messages[-1]
+    assert 'low send fps 44.4/55' in args.plan.messages[-1]

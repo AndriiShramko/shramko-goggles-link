@@ -5,7 +5,10 @@ test_step_policy.py: `step_down`, else `step_up`, once a second; a stats window 
 connection, `picture_confirmed` a moment later). avfoundation sends a steady ~89.5 fps at 100 asked and 50 at 50.
 Before the lane: down at 21 s, up 60 s later, down 30 s after that, again and again (4 downs in 300 s). Now: one
 failed step up, then 50 fps for the rest of the session, with one plain line saying so. A step up that holds, heat
-steps and the warm-up stay as they were."""
+steps and the warm-up stay as they were.
+
+Since 1.6.7 (tests/test_step_low_rate.py) 89.5 on a hardware encoder with nothing late is no reason for a step at
+all; the cycle guard is tested here on libx264, where the 95 % bar stays."""
 import autotune
 from capture_base import Pipeline
 
@@ -24,7 +27,7 @@ def mac_rate(t, target):
     return (88.5, 89.5, 90.5)[w] if target == 100 else (49.8, 50.0, 50.1)[w]
 
 
-def run(seconds, fps_of, temp_of=lambda t, fps: None, encoder='h264_videotoolbox', fps=100, mbit=30,
+def run(seconds, fps_of, temp_of=lambda t, fps: None, encoder='libx264', fps=100, mbit=30,
         kind='desktop', events=None):
     """Session loop (one call a second, a window every 3 s). `events` {t: fn(plan)} = a sender event at t.
     Returns (changes [(t, fps, mbit, reason)], final plan)."""
@@ -79,8 +82,8 @@ def test_mac_replay_one_failed_up_one_late_try_then_steady_50():
 
 
 def test_windows_hybrid_nvenc_quality_same_rule():
-    # hybrid laptop, quality preset NVENC 50 Mbit: below 95 at 100 asked, the GPU cool (a reading, not hot)
-    changes, plan = run(900, lambda t, f: 87.0 if f == 100 else 50.0, temp_of=lambda t, f: 70,
+    # hybrid laptop, quality preset NVENC 50 Mbit: below 55 at 100 asked, the GPU cool (a reading, not hot)
+    changes, plan = run(900, lambda t, f: 52.0 if f == 100 else 50.0, temp_of=lambda t, f: 70,
                         encoder='h264_nvenc', mbit=50)
     downs, ups = counts(changes)
     assert (downs, ups) == (3, 2) and plan.fps == 50, [c[:2] for c in changes]
@@ -141,7 +144,7 @@ def test_low_after_heat_is_not_the_same_reason():
     # entered 50 by heat; after the up 100 fails on send fps: a different reason, so ups stay allowed
     def temp(t, f):
         return 88 if t < 10 else 70
-    changes, plan = run(600, lambda t, f: 89.0 if f == 100 and t > 60 else 99.5 if f == 100 else 50.0,
+    changes, plan = run(600, lambda t, f: 52.0 if f == 100 and t > 60 else 99.5 if f == 100 else 50.0,
                         temp_of=temp, encoder='h264_nvenc', mbit=50)
     assert changes[0][3].startswith('step-down: temperature 88 C'), changes[0]
     assert 'did not hold' not in changes[2][3], changes[2]

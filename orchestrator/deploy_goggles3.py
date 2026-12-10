@@ -978,6 +978,21 @@ def _stale_receiver_gone(adb, total_s=STALE_WAIT_S, step_s=STALE_STEP_S):
         time.sleep(step_s)
 
 
+LOADER_LOOK = ('tail -n 20 /data/local/tmp/natartos_inject.log 2>&1; getprop 2>/dev/null | grep init.svc.dji; '
+               'echo pid=$(pidof dji_glasses)')
+
+
+def loader_evidence(adb, log):
+    """F8 (lead 37): for the run log, when dji_glasses did not come up with the loader: the end of inject.sh's own log,
+    the state of DJI's services, the program's pid. Read-only, one command of 6 s at most; never raises."""
+    try:
+        out = adb.shell(LOADER_LOOK, timeout=6)
+    except Exception as e:  # noqa: BLE001 - evidence only, the stop goes on
+        out = 'could not be read: %r' % e
+    for ln in out.splitlines()[:30] or ['(no answer)']:
+        log('      loader check: ' + ln[:200])
+
+
 def deploy(adb, log=print, warn=None, buttons=False):
     """Install and start the receiver. buttons=True (launcher --goggles-buttons, experimental in 1.3.1) starts
     the bridge with -b: it grabs the goggles buttons and ends on Back; the default starts it as 1.3.0 did,
@@ -1061,6 +1076,7 @@ def deploy(adb, log=print, warn=None, buttons=False):
                 log('      dji_glasses up with loader')
                 break
         else:
+            loader_evidence(adb, log)
             raise SystemExit('dji_glasses did not come up with the loader')
         log('[6/6] start bridge + forward...')
         SESSION['buttons'] = bool(buttons)
@@ -1165,8 +1181,9 @@ UI_STATE = ('echo svc=$(getprop init.svc.dji_glasses); for p in $(pidof sh); do 
 
 def _recovery(log, warn, text):
     line = text + ' ' + (notices.RECOVERY or 'Power the goggles off and on.')
-    log(line)
-    if warn is not None and warn is not log:
+    both = warn is not None and warn is not log
+    log(text if both else line)      # F8: what `warn` says goes to the run log, too: the steps stand there once
+    if both:
         warn(line)
 
 

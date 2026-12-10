@@ -141,7 +141,8 @@ _IPV6 = re.compile(r'(?<![\w:.])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}'
                    r'|(?:[0-9A-Fa-f]{1,4}:){1,6}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5})?'
                    r'|::(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4})(?![\w:])')
 _SERIAL = re.compile(r'(?<![\w-])(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{12,20}(?![\w-])')      # adb-style serials
-_ADB_LINE = re.compile(r'^(\s*)(\S{6,})(\t(?:device|offline|unauthorized|recovery|sideload)\b)', re.M)
+_ADB_LINE = re.compile(r'^(\s*)(\S{6,})(\t(?:device|offline|unauthorized|authorizing|connecting|no permissions|recovery|rescue'
+                       r'|sideload|bootloader|host|unknown)\b)', re.M)
 _EXE = re.compile(r'[A-Za-z0-9._ -]{1,64}\.exe')
 
 
