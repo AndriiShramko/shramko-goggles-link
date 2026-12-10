@@ -401,6 +401,7 @@
  "py.texts.consent": "These goggles answered as DJI Goggles 2 (experimental). Read the risk box and confirm to continue.",
  "py.texts.generic": "The program stopped here. The run log has the details: Report a problem attaches it.",
  "py.texts.switch_on": "Switch the goggles on (screen lit). The program goes on by itself once they answer.",
+ "py.texts.no_chrome": "This 360 mode needs Google Chrome or Microsoft Edge on this PC. Install Chrome and start again",
  "py.update.available": "Version {latest} is available.",
  "py.update.latest": "You have the latest version.",
  "py.update.no_browser": "Could not open the browser. Open {url} yourself.",

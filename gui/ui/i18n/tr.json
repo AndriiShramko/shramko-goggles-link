@@ -366,6 +366,7 @@
  "py.texts.consent": "Gözlük DJI Goggles 2 olarak yanıt verdi (deneysel). Devam etmek için risk uyarısını okuyup onaylayın.",
  "py.texts.generic": "Uygulama bu adımda durdu. Ayrıntılar oturum günlüğünde. Sorun bildir seçeneği günlüğü rapora ekler.",
  "py.texts.switch_on": "Gözlüğü açın ve ekranın yandığını kontrol edin. Gözlük yanıt verince uygulama otomatik olarak devam eder.",
+ "py.texts.no_chrome": "Bu 360 modu için bu bilgisayarda Google Chrome veya Microsoft Edge gerekir. Chrome’u yükleyip yeniden başlatın",
  "py.update.available": "{latest} sürümü yayımlandı.",
  "py.update.latest": "En güncel sürümü kullanıyorsunuz.",
  "py.update.no_browser": "Tarayıcı açılamadı. Şu adresi kendiniz açın: {url}",

@@ -54,10 +54,13 @@ AT_THE_MOMENT = (
     ('Control handshake timed out', SWITCH_ON_HINT),                         # Integra / Goggles 2, bridge engine
 )
 
+# F9 (1.6.7): the sender's refusal of a 360 start on a PC without Chrome and Edge (eyepiece_pc.web360_check)
+NO_CHROME = 'This 360 mode needs Google Chrome or Microsoft Edge on this PC. Install Chrome and start again'
+
 # the fixed sentences above that reach the page, each with its key in gui/ui/i18n/en.json (test (b) checks them)
 _KNOWN = {GENERIC: 'py.texts.generic', CONSENT_TEXT: 'py.texts.consent', BOX_START_TEXT: 'py.texts.box_start',
           BEFORE_START_G3: 'py.texts.before_g3', BEFORE_START_BRIDGE: 'py.texts.before_bridge',
-          SWITCH_ON_HINT: 'py.texts.switch_on', BRIDGE_PICTURE_HINT: 'py.texts.bridge_picture'}
+          NO_CHROME: 'py.texts.no_chrome', SWITCH_ON_HINT: 'py.texts.switch_on', BRIDGE_PICTURE_HINT: 'py.texts.bridge_picture'}
 
 
 def localize(text):

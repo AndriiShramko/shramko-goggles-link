@@ -367,6 +367,7 @@
  "py.texts.consent": "检测到的眼镜响应为 DJI Goggles 2（实验性）。请阅读风险提示并确认后继续。",
  "py.texts.generic": "程序在此处停止。详细原因已记录在运行日志中，“反馈问题”功能会自动附带该日志。",
  "py.texts.switch_on": "请开启眼镜电源（确保屏幕已点亮）。设备响应后程序会自动继续。",
+ "py.texts.no_chrome": "此 360 模式需要本机安装 Google Chrome 或 Microsoft Edge。请安装 Chrome 后重新启动",
  "py.update.available": "发现新版本 {latest}。",
  "py.update.latest": "当前已是最新版本。",
  "py.update.no_browser": "无法打开浏览器。请手动访问 {url}。",

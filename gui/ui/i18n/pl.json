@@ -367,6 +367,7 @@
  "py.texts.consent": "Te gogle odpowiedziały jako DJI Goggles 2 (eksperymentalnie). Przeczytaj ramkę o ryzyku i potwierdź, aby kontynuować.",
  "py.texts.generic": "Program zatrzymał się tutaj. Szczegóły są w dzienniku przebiegu: „Zgłoś problem” go dołączy.",
  "py.texts.switch_on": "Włącz gogle (ekran świeci). Gdy odpowiedzą, program pójdzie dalej sam.",
+ "py.texts.no_chrome": "Ten tryb 360 wymaga Google Chrome lub Microsoft Edge na tym komputerze. Zainstaluj Chrome i uruchom ponownie",
  "py.update.available": "Dostępna jest wersja {latest}.",
  "py.update.latest": "Masz najnowszą wersję.",
  "py.update.no_browser": "Nie udało się otworzyć przeglądarki. Otwórz {url} sam.",

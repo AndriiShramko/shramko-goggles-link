@@ -2845,7 +2845,7 @@ def web360_check(args, error):
         error('--web360-fov must be between %g and %g degrees' % (WEB360_VIEW_MIN, WEB360_VIEW_MAX))
     from web360.browser import find_browser
     if not find_browser():
-        error('--web360 needs Google Chrome or Microsoft Edge on this PC; install Chrome and start again')
+        error('This 360 mode needs Google Chrome or Microsoft Edge on this PC. Install Chrome and start again')      # gui/texts.py NO_CHROME: the window shows this sentence
     args.headtrack = True      # the head pose comes with the ordinary stream
 
 

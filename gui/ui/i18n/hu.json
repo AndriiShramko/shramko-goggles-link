@@ -401,6 +401,7 @@
  "py.texts.consent": "Ez a szemüveg DJI Goggles 2-ként válaszolt (kísérleti). A folytatáshoz olvasd el a kockázati figyelmeztetést és erősítsd meg.",
  "py.texts.generic": "A program itt megállt. A futási napló tartalmazza a részleteket: a Hiba jelentése automatikusan csatolja.",
  "py.texts.switch_on": "Kapcsold be a szemüveget (a kijelző világítson). A program magától továbblép, amint válaszol.",
+ "py.texts.no_chrome": "Ehhez a 360-as módhoz Google Chrome vagy Microsoft Edge kell ezen a számítógépen. Telepítsd a Chrome-ot, és indítsd újra",
  "py.update.available": "Elérhető a(z) {latest} verzió.",
  "py.update.latest": "A legújabb verziót használod.",
  "py.update.no_browser": "Nem sikerült megnyitni a böngészőt. Nyisd meg kézzel: {url}",

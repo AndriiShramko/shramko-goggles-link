@@ -211,6 +211,8 @@ TUNING_LINE = re.compile(r'Automatic tuning: (\w+) preset, (\d+) fps ([\d.]+) Mb
 STEP_LINE = re.compile(r'(autotune step-down|autotune step-up|picture of \d+ bytes over [^:;]*): (\d+) fps ([\d.]+) '
                        r'Mbit/s -> (\d+) fps ([\d.]+) Mbit/s, restarting')            # eyepiece_pc session(): a plan step
 CAP_LINE = re.compile(r'picture of \d+ bytes over [^:;]*; bitrate ([\d.]+) -> ([\d.]+) Mbit/s, restarting')  # no plan
+# F9 (1.6.7): the launcher's line for a start the sender refused (sender_args); it ends with exit code 2 and no text
+REFUSED_LINE = re.compile(r'(?:\S+: error: )?(.+): nothing was started$')
 STEP_WHY = {'autotune step-down': 'step_down', 'autotune step-up': 'step_up'}            # else 'idr_cap'
 BRIDGE_NUMBERS = re.compile(r': picture at (\d+) fps, (\d+) Mbps, (\w+) \+ (\w+)\.')   # BRIDGE_PLAN with its Mbps
 PREWARM_TEXTS = {   # = bridge_goggles2.PREWARM_FALLBACK_TEXT, PREWARM_SLOW_TEXT (tests check they are equal)
@@ -305,6 +307,7 @@ class Events:
         self._buffer_for = None      # u164-hz F2: (plan, encoder) of the first picture: a bitrate step re-sizes the buffer
         self._slow_said = False      # u164-q Q2: the slow-draw notice went out (once per session)
         self._film_said = False      # u166-8k: the heavy-film refresh notice went out (once per session)
+        self.refused = ''            # F9: why the sender refused this start, for the end of the session
         self._driver_said = False    # 1.6.7 F2: the NVIDIA driver notice went out (once per session)
 
     def _emit(self, name, payload):
@@ -369,6 +372,9 @@ class Events:
             s = str(text).strip()
             if texts.CONSENT_CODE in s:
                 self.end_code = texts.CONSENT_CODE     # the bridge's refused row (C1): the end carries the code
+            m = REFUSED_LINE.match(s)
+            if m:
+                self.refused = m.group(1)
             try:                                       # u161-quality: numbers only, no step or text changes here;
                 self.settings_line(s)                  # B (review 29): its failure never skips the line's own step
             except Exception:  # noqa: BLE001
@@ -1034,6 +1040,9 @@ class LauncherCore:
         except SystemExit as e:
             if isinstance(e.code, int) or e.code is None:
                 code = e.code or 0
+                text = getattr(events, 'refused', '') if code else ''
+                if text:
+                    self._problem_line(text)
             else:
                 code, text = 1, str(e.code)
                 self._problem_line(text)
