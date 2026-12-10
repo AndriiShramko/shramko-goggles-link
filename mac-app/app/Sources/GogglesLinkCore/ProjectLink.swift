@@ -18,7 +18,7 @@ public enum ProjectLink: String, CaseIterable, Sendable {
     // Analog FPV
     case analogProject = "https://github.com/AndriiShramko/shramko-analog-fpv-link"
     case analogTasks = "https://github.com/AndriiShramko/shramko-analog-fpv-link/issues"
-    case analogJoin = "https://github.com/AndriiShramko/shramko-analog-fpv-link/issues/2"
+    case analogJoin = "https://github.com/AndriiShramko/shramko-analog-fpv-link/issues/28"
     case analogOnMac = "https://github.com/AndriiShramko/shramko-analog-fpv-link/issues/29"
 
     public var url: URL {

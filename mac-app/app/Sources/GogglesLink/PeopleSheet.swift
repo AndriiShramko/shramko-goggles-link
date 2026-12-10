@@ -34,10 +34,14 @@ struct PeopleSheet: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    PersonRow(
+                        name: MacAppAuthor.name,
+                        what: String(localized: "Made the Mac app: this window, the live preview and its own screen capture"),
+                        url: Theme.authorURL, isAuthor: true)
                     if let community {
                         PersonRow(name: community.author.name, what: community.author.about, url: community.author.url,
                                   isAuthor: true)
-                        ForEach(Array(community.people.enumerated()), id: \.offset) { _, person in
+                        ForEach(Array(community.peopleBesideMacAuthor.enumerated()), id: \.offset) { _, person in
                             PersonRow(name: person.name, what: person.what, url: person.url)
                         }
                     }

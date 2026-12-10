@@ -52,6 +52,11 @@ public struct Community: Equatable, Sendable {
         return Community(generated: day(object["generated"]), author: author(object["author"]), people: people)
     }
 
+    /// The list without the author of the Mac app: the sheet names the author first, above everybody.
+    public var peopleBesideMacAuthor: [Person] {
+        people.filter { $0.login.lowercased() != MacAppAuthor.login }
+    }
+
     /// This data or `other`, whichever is newer: the list in the window is never older than the app's own.
     public func orNewer(_ other: Community?) -> Community {
         guard let other, !other.people.isEmpty, other.generated >= generated else { return self }
@@ -161,4 +166,11 @@ public struct Community: Equatable, Sendable {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         return Int(exactly: number)
     }
+}
+
+/// Who made the Mac app. Fixed here, so that the name is in the window even when the list is not.
+public enum MacAppAuthor {
+    public static let name = "swissgenfpv"
+    /// The personal account on GitHub (in lower case); "swissgenfpv" there is the organization that holds the app.
+    public static let login = "tinob-lgtm"
 }

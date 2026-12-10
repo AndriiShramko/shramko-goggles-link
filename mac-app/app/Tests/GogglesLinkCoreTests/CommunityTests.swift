@@ -32,6 +32,16 @@ struct CommunityTests {
         #expect(community.people.map { $0.name.lowercased() } == community.people.map { $0.name.lowercased() }.sorted())
     }
 
+    @Test("The author of the Mac app is in the list, and the sheet can name that person once, above it")
+    func theAuthorOfTheMacApp() throws {
+        let community = try #require(Community.parse(try Data(contentsOf: Self.snapshot)))
+        let author = try #require(community.people.first { $0.login.lowercased() == MacAppAuthor.login })
+
+        #expect(author.name == MacAppAuthor.name)
+        #expect(community.peopleBesideMacAuthor.count == community.people.count - 1)
+        #expect(!community.peopleBesideMacAuthor.contains(author))
+    }
+
     @Test("A person's own line is shown; without one, the newest thing the person did")
     func theLineOfAPerson() throws {
         let latest = """
