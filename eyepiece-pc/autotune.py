@@ -449,19 +449,25 @@ class Plan:
 #   windows (heat or idle pause) neither count as low nor as stable.
 # - Low = `send_fps` below 95 % of the current target (95 at 100 fps, 47.5 at 50 fps), 2 windows in a row. Since
 #   1.6.7 (fix-a, below) that bar is only for x264, for a 360 session and for windows with late pictures.
+#   With `--capture native` (`stats['capture_on_change']`) the helper makes a picture when the screen changes,
+#   so a low rate alone is a quiet screen (10 a second on a still desktop). There a window is low only when
+#   the rate is under 95 % AND the helper was busy: `stats['helper_busy']`, the share of the window it spent
+#   making pictures (its STAT lines), is >= 85 %. Then it cannot make more pictures than it does, so the PC is the
+#   limit. No reading (None) = not low: a quiet screen never steps down and never blocks a step up.
 # - Hot = the encoder runs on an NVIDIA GPU (h264_nvenc, the only temperatures nvml gives) and its
 #   hottest reading is >= 87 C. On QSV/AMF/x264 the game's RTX heat is not ours to fix: no trigger.
 #   No readable temperature (empty dict, nvml missing, an error) = not hot and not blocking a step up
 #   (fail open: the fps rule still works).
 # - Down steps: 100 -> 50 fps (bitrate kept: preset cap), then bitrate x0.75. No step below that: the
 #   link is never dropped by the policy.
-# - Up: after 60 s of good windows (fps >= 95 % of the target, not paused) with the GPU <= 80 C or no
+# - Up: after 60 s of good windows (not low as defined above, not paused) with the GPU <= 80 C or no
 #   reading, one step back. Any change (down or up) waits 30 s after the previous one.
 # - `idr_over_cap` (a new count since the last call; t2-a's send guard) steps the bitrate by 10 % at once,
 #   fps kept and not limited by the 30 s rule (a goggles cap, not a comfort setting), never undone.
 #   Floor: these steps stop at STEP_IDR_FLOOR (x0.5) of the level's bitrate; the step that reaches it says
 #   so in its reason, later counts change nothing (lowest possible: base x0.75 x0.5).
 STEP_LOW_FRAC = 0.95
+STEP_BUSY_FRAC = 0.85
 STEP_LOW_WINDOWS = 2
 STEP_WINDOW_S = 3.0
 STEP_HOT_C = 87
@@ -544,6 +550,7 @@ class StepPolicy:
         self.idr_seen = 0
         self.hot = False
         self.temp = None
+        self.on_change = False      # the last window came from a capture that follows the screen (native helper)
         self.kind = 'desktop'       # S1/S3: 'web360' | 'play360' = a 360 session (set by session_start)
         self.picture = True         # S1: False from session_start until picture_confirmed (no call = old rule)
         self.hold_until = None      # S1: a window that began before this clock time is not judged
@@ -659,14 +666,19 @@ class StepPolicy:
             self.low_windows, self.stable_since, self.low_rates = 0, None, []
             return True
         rate = float(stats['send_fps'])
-        # the encoder in use: the sender may be on x264 after the plan's first choice did not open
-        bar = self._bar(fps, late, stats.get('encoder') or self.encoder, stats.get('capture'))
+        self.on_change = bool(stats.get('capture_on_change'))
+        if self.on_change:              # native helper: says itself whether it is the limit
+            busy = stats.get('helper_busy')
+            bar = STEP_LOW_FRAC * fps if busy is not None and float(busy) >= STEP_BUSY_FRAC else 0.0
+        else:
+            # the encoder in use: the sender may be on x264 after the plan's first choice did not open
+            bar = self._bar(fps, late, stats.get('encoder') or self.encoder, stats.get('capture'))
         low = rate < bar
         if low:
             self.low_bar, self.low_late = bar, late
         self.low_windows = self.low_windows + 1 if low else 0
         self.low_rates = (self.low_rates + [rate]) if low else []
-        if low or not good_temp or (fps <= STEP_LOW_FPS and rate < STEP_LOW_FRAC * fps):
+        if low or not good_temp or (not self.on_change and fps <= STEP_LOW_FPS and rate < STEP_LOW_FRAC * fps):
             self.stable_since = None
         elif self.stable_since is None:
             self.stable_since = now
@@ -704,6 +716,8 @@ class StepPolicy:
             why = 'low send fps %.1f/%.0f%s over %d windows of %.0f s' % (
                 sum(rates) / len(rates), self.low_bar, ' with late pictures' if self.low_late else '', need,
                 STEP_WINDOW_S)
+            if self.on_change:      # native helper: a low rate counts only while the helper is busy
+                why += ', the capture helper busy (>= %.0f %% of the time)' % (STEP_BUSY_FRAC * 100)
             if self.temp is not None:
                 why += ', GPU %.0f C' % self.temp
         elif self.hot:

@@ -145,6 +145,8 @@ class FrameJoin:
         self.max_pending = max_pending
         self.joined = deque(maxlen=window)  # (t_send, t_capture or None, t_recv_dev, t_shown_dev)
         self.unmatched = 0
+        self.recent = OrderedDict()         # pts -> capture time of joined frames, for EP_LATCH
+        self.latched = deque(maxlen=window)  # (t_capture, t_latch_dev): the display took the picture
 
     def pong(self, t_pc, t_dev, t_pc_recv):
         self.clock.add(t_pc, t_dev, t_pc_recv)
@@ -161,6 +163,24 @@ class FrameJoin:
             self.unmatched += 1
             return False
         self.joined.append((rec[0], rec[1], f['t_recv'], f['t_shown']))
+        if rec[1] is not None:
+            self.recent[f['pts']] = rec[1]
+            while len(self.recent) > self.max_pending:
+                self.recent.popitem(last=False)
+        return True
+
+    def latch(self, entry):
+        """One EP_LATCH entry (ep_protocol.parse_latches): the refresh that scanned the picture out.
+
+        Only the first latch of a picture counts (a re-push with a newer scan-out window, flags bit0,
+        shows the same capture again later). Its EP_FRAME comes first, so the capture time is taken
+        from the frames joined so far."""
+        if entry.get('flags', 0) & 0x1:
+            return False
+        tc = self.recent.pop(entry['pts'], None)
+        if tc is None:
+            return False
+        self.latched.append((tc, entry['t_latch']))
         return True
 
     def stats(self):
@@ -174,6 +194,7 @@ class FrameJoin:
                     tot.append(fit.to_pc(sh) - tc)
         self._send_push = [fit.to_pc(sh) - ts for ts, _c, _r, sh in self.joined] if fit is not None else []
         a = [ts - tc for ts, tc, _r, _s in self.joined if tc is not None]     # one PC clock: no fit needed
+        lt = [fit.to_pc(tl) - tc for tc, tl in self.latched] if fit is not None else []
         return {
             'lat_a_p95_ms': _ms(pct(a, 95)),                    # capture -> send (web360 status `cap->send`)
             'lat_send_push_p95_ms': _ms(pct(self._send_push, 95)),
@@ -181,6 +202,8 @@ class FrameJoin:
             'lat_c_p95_ms': _ms(pct(c, 95)),
             'lat_total_p95_ms': _ms(pct(tot, 95)),
             'clock_rtt_min_ms': _ms(fit.rtt_min_us) if fit is not None else None,
+            'lat_latch_p50_ms': _ms(pct(lt, 50)),
+            'lat_latch_p95_ms': _ms(pct(lt, 95)),
         }
 
     def line(self, stats=None):
@@ -188,6 +211,10 @@ class FrameJoin:
         s = stats if stats is not None else self.stats()
         if self.clock.fit() is None:
             return 'measuring clock (%d/%d)' % (len(self.clock), self.clock.trust_min)
+        if s.get('lat_latch_p95_ms') is not None:
+            # EP_LATCH (sender --latch, patched bridge): the refresh that took the picture
+            return 'capture->latch p50 %.0f p95 %.0f ms (+ the panel scan-out)' % (
+                s['lat_latch_p50_ms'], s['lat_latch_p95_ms'])
         if s['lat_total_p95_ms'] is not None:
             return 'capture->push p95 %.0f ms %s' % (s['lat_total_p95_ms'], PANEL_NOTE)
         sp = _ms(pct(getattr(self, '_send_push', []), 95))
