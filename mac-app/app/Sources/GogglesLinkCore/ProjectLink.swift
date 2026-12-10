@@ -1,6 +1,7 @@
 import Foundation
 
-/// Every page of the project the window opens. Fixed addresses on GitHub, nothing from the network.
+/// Every page of the project the window opens. Fixed addresses on GitHub, and one invite to the Discord server;
+/// nothing from the network.
 public enum ProjectLink: String, CaseIterable, Sendable {
     case author = "https://github.com/AndriiShramko"
     // Join in
@@ -8,6 +9,10 @@ public enum ProjectLink: String, CaseIterable, Sendable {
     case macTasks = "https://github.com/AndriiShramko/shramko-goggles-link/issues/58"
     case contributing = "https://github.com/AndriiShramko/shramko-goggles-link/blob/main/CONTRIBUTING.md"
     case roadmap = "https://github.com/AndriiShramko/shramko-goggles-link/discussions/18"
+    /// GitHub's own count of who did how much.
+    case ranking = "https://github.com/AndriiShramko/shramko-goggles-link/graphs/contributors"
+    /// The Discord server: the same invite as in the Windows program (tests/test_discord.py).
+    case discord = "https://discord.gg/PLACEHOLDER"
     // Goggles → Mac
     case whatYourMacSees = "https://github.com/AndriiShramko/shramko-goggles-link/issues/263"
     case recorder = "https://github.com/AndriiShramko/shramko-goggles-link/issues/262"

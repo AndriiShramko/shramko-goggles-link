@@ -8,7 +8,7 @@ struct PeopleSheet: View {
     let community: Community?
     let onClose: () -> Void
 
-    private static let size = CGSize(width: 520, height: 600)
+    private static let size = CGSize(width: 520, height: 640)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -30,8 +30,19 @@ struct PeopleSheet: View {
                         DoorCard(title: "How to contribute", detail: "How your change gets in", link: .contributing)
                         DoorCard(title: "Roadmap", detail: "What you can take next", link: .roadmap)
                     }
+                    GridRow {
+                        DoorCard(title: "Discord", detail: "Ask, show your flight, meet the other pilots",
+                                 link: .discord, hint: "Opens in your browser")
+                            .gridCellColumns(2)
+                    }
                 }
             }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("In alphabetical order, not a ranking.").foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Link("Who did how much: on GitHub", destination: ProjectLink.ranking.url)
+            }
+            .font(.caption)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     PersonRow(
