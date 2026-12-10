@@ -47,12 +47,13 @@ A test report alone is a contribution too: open an issue with your goggles, firm
 
 | Lane | Who is on it (forks / PRs) | What is needed |
 |---|---|---|
-| macOS | deanpayne-rgb (PR #8, live on Goggles 3 fw 1600), jonkers71, IIIEBA, devilcg, JF-Belanger, Zeyphers | five ports exist: agree on one structure and merge into a single PR |
-| Linux | wolfik958 (goggles-sender), Rockthecasbahh (Rust), fricsamuel | live test in the goggles, one shared sender |
-| Goggles 2 / Integra | devilcg (goggles-bridge path) | live tests, merge as an experimental path |
-| Goggles N3 | Zethrus, Timon-sys (issue #7) | find the service-mode command for fw 01.00.0500 |
+| macOS | on main: deanpayne-rgb (#8), mj-hwp (#64), JF-Belanger, kot-ezhva, IIIEBA and K5ST3N (#191), crosisca; open: jonkers71 (#11) | a run of the Mac package on goggles, above all on an Intel Mac (#58) |
+| Linux | on main: guy111a (X11, #52), Canaill51 (Wayland, #222), crosisca; own ports: wolfik958, Rockthecasbahh, fricsamuel | a run of `linux/` on real Goggles 3, X11 and Wayland (#111); one copy at a time and a quick stop (#69, Canaill51) |
+| Goggles 2 / Integra | itamarbeer (#73), devilcg, Canaill51 (Integra tests) | Integra is supported since 1.6.1. Goggles 2 is experimental: a run of the released program on real Goggles 2 (#112) |
+| Goggles N3 | Zethrus, LAP87, plisek98, koderkolyok, zoladkow, Timon-sys (issue #7) | the N3 is not supported; owners can help the research with the experimental tools, off by default: [the test](docs/n3-activation-test.md) |
+| Goggles to PC (research) | open (#229) | the first run of [the recorder script](tools/goggles-recv/README.md) on real Goggles 3 |
 | More Goggles 3 firmware | wolfik958 (1300 works), deanpayne-rgb (1600 works) | SELinux address for other builds (issue #6) |
-| Windows fixes | Timon-sys (localized WinUSB name, issue #7) | monitor choice (issue #4), dropouts (#3, #9) |
+| Windows fixes | Timon-sys (localized WinUSB name, issue #7) | monitor choice (#4, #22, #23), versions in `--selfcheck` (#57), dropouts (#3, #9) |
 
 ## Safety rules (do not break these)
 

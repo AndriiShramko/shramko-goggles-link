@@ -1,5 +1,6 @@
 # Call for N3 owners: a 10-minute USB test
 
+The N3 is not supported. Owners can help the research with the experimental tools (off by default).
 If you own **DJI Goggles N3** and a Windows PC, you can help us with one short test.
 Nothing needs to work perfectly — a report that says "it did not work, here is the log" is just
 as valuable, because the log tells us what to fix next.
@@ -7,9 +8,8 @@ as valuable, because the log tells us what to fix next.
 ## What you are testing
 
 We added an opt-in option (`--experimental-n3-adb`) that asks the goggles, over the USB cable,
-to switch their USB port to the mode that also exposes adb. This is the mode later GGL versions
-will need to send picture to the N3. The goggles switch between these modes themselves — the
-program only sends the standard request.
+to switch their USB port to the mode that also exposes adb. A picture on the N3 would need
+that mode. To do it, the program opens a command shell on the goggles and runs three small scripts there.
 
 What it changes, and how to undo it:
 
@@ -22,7 +22,7 @@ What it changes, and how to undo it:
   scripts in `/data/local/tmp`, and the goggles' own service runs them.
 
 The new option is opt-in only. Normal GGL behavior (window, video, head tracking) does not change
-at all, and the N3 profile still says "not supported yet" until this test confirms otherwise.
+at all, and the N3 stays not supported.
 
 ## What you need
 

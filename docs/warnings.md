@@ -53,10 +53,22 @@ While it runs, the program unpacks itself into a `%TEMP%\_MEI…` folder that it
 
 ## Which goggles and firmware are verified
 
-- **Verified by us on real goggles:** DJI Goggles 3, firmware 01.00.1400, on a Windows laptop with an RTX 3070 (the 1.3.0 live gate).
-- **Reported working by users:** DJI Goggles 3 on firmware 01.00.1300, 01.00.1400 and 01.00.1600.
+- **Verified by us on real goggles:** DJI Goggles 3, firmware 01.00.1400, on a Windows laptop with an RTX 3070 (the 1.3.0 live gate); DJI Goggles Integra, our own, with the 1.6.0 installer.
+- **Reported working by users:** DJI Goggles 3 on firmware 01.00.1300, 01.00.1400 and 01.00.1600; DJI Goggles Integra on firmware 01.09.00.00.
 - **Not verified:** other firmware versions, AMD and Intel hardware encoders on real hardware, a DJI update with our files present.
-- **Other models are refused:** DJI Goggles Integra, Goggles 2, Goggles N3 and unknown devices get no service-mode command; the program says what it found and changes nothing. The one exception is the experimental flag `--experimental-bridge` for Goggles 2 and Integra (since 1.5.0; run by three people on two models on earlier code; no claim for other firmware). The N3 is not supported and the program opens nothing on it. Two DJI Goggles 3 on one PC need `--goggles <name>`.
+- **DJI Goggles Integra (supported since 1.6.1) and Goggles 2 (experimental)** get the picture through the goggles' own *More > DJI Virtual Flight* screen: no service mode, no adb, nothing installed on the goggles. Goggles 2 was run only by the author of that code, on an earlier version.
+- **Goggles N3 and unknown devices are refused:** they get no service-mode command; the program says what it found and changes nothing. The N3 is not supported; its experimental tools are described [below](#dji-goggles-n3-experimental-tools).
+- Two DJI Goggles 3 on one PC need `--goggles <name>`.
+
+## DJI Goggles N3: experimental tools
+
+The N3 is not supported. Owners can help the research with the experimental tools (off by default). Each tool has its own flag, and each stops unless an N3 is the only DJI device on USB.
+
+- **`--experimental-n3-report` and `--experimental-n3-check`** only read. They write nothing to the goggles.
+- **`--experimental-n3-adb` and `--experimental-n3-stream`** change things on the goggles: they open a command shell with full rights, place small scripts in `/data/local/tmp` and switch the goggles' USB port to a mode with adb. Until you run the same command with `--stop`, or switch the goggles off, any program on this PC can use that shell without a password. They never write to `/system`. On some firmware the PC keeps the address 192.168.60.1 on the goggles' network adapter afterwards.
+- **Checked so far:** N3 owners ran the report and the adb step on their own goggles (firmware 01.00.09.00), the adb step in test builds. A picture on the N3 from this program is not confirmed.
+
+The test for owners, step by step: [n3-activation-test.md](n3-activation-test.md).
 
 ## What users reported
 
