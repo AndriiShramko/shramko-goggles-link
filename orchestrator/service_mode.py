@@ -81,9 +81,12 @@ def reach(adb, wait_for_goggles, say, on_state=_ignore, on_device=_ignore, sleep
             raise Refused('tinkerglass', guard.GUARD_TEXT)
         if silent_since is None:
             say('Goggles found (%s).' % (getattr(g, 'driver', None) or 'libusb-1.0'))
-        if g.adb_mode or adb.online():
-            say('Already in service mode.')
+        if adb.online():        # first, also when USB shows service mode: it pins adb to the goggles (device-safety rule 2);
+            say('Already in service mode.')     # a bare `adb shell` reaches whatever else answers adb on this Mac
             return None
+        if g.adb_mode:          # in service mode on USB, adb does not list them (yet): wait for it below
+            info = None
+            break
         try:
             info = g.detect()
         except usb.UsbBusy:
@@ -127,4 +130,11 @@ def reach(adb, wait_for_goggles, say, on_state=_ignore, on_device=_ignore, sleep
         if adb.online():
             say('adb sees the goggles.')
             return info
-    raise Refused('adb_never_online', 'adb never saw the goggles. Try: adb devices')
+    raise Refused('adb_never_online', 'adb never saw the goggles%s. Try: adb devices' % _listed(adb))
+
+
+def _listed(adb):
+    """What adb lists instead of a Goggles 3 (Adb.find_goggles keeps it): the models only, never a serial."""
+    seen = (getattr(adb, 'seen', None) or {}).get('adb') or ()
+    names = sorted({product or state for _serial, state, product in seen})
+    return ' (it lists: %s)' % ', '.join(names) if names else ''
