@@ -133,7 +133,7 @@ def test_every_door_is_an_exact_github_link_of_the_analog_project_and_foreign_li
     assert set(r['links']) == set(community.BUILD_DOORS)            # the Build it with us panel is unchanged
     want = {'analog_repo': ANALOG, 'analog_contributing': ANALOG + '/blob/main/CONTRIBUTING.md',
             'analog_roadmap': ANALOG + '/blob/main/docs/ROADMAP.md', 'analog_issues': ANALOG + '/issues',
-            'analog_join': ANALOG + '/issues/2'}
+            'analog_join': ANALOG + '/issues/28'}
     assert r['analog'] == want
     for door, url in r['analog'].items():
         p = urllib.parse.urlsplit(url)
