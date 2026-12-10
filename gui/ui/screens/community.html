@@ -160,6 +160,7 @@
       const li = el('li'); li.appendChild(avatar(p));
       const body = el('div', 'body'); const who = el('b', null, p.name); body.appendChild(who);
       if (p.step) body.appendChild(el('span', 'step', p.step));
+      if (p.what) body.appendChild(el('div', 'what', p.what));
       const row = el('div'); (p.badges || []).forEach(b => row.appendChild(badge(b.kind, b.n))); body.appendChild(row);
       li.appendChild(body);
       if (p.url) li.appendChild(linkBtn(p.url, ggl.t('community.open_on_github', {name: p.name}), true));

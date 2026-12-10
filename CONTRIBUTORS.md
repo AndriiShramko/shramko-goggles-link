@@ -1,6 +1,11 @@
 # Contributors
 
-People who build Shramko Goggles Link. The program shows this list in its about screen; the list grows with every merged contribution and every useful test report. Testing on your own goggles and a good report count as contributions too.
+<!-- Adding a line: one person = one block, one line = one thing that person did. The program shows only its first clause
+(up to ": ", "; ", ", and " or ". "): what changed for pilots, about 90 characters, no pull request numbers there.
+End the line with the day it happened and what it counts for (gui/jsapi.py COMMUNITY_KINDS), in an HTML comment like the
+others; then run: python -X utf8 tools/community/build_feed.py -->
+
+I started this program to get my own simulator into my own Goggles 3. That it runs on a Mac and on Linux, opens in Turkish, Chinese and Hungarian, and knows an N3 when it meets one, is the work of the people below. The program shows this list too, so that you can open it, find your name and see what changed for other pilots because of you. If I missed you, tell me and I will add you: a test on your own goggles or a good report counts as much as code.
 
 ## Maintainer
 
@@ -8,121 +13,143 @@ People who build Shramko Goggles Link. The program shows this list in its about 
 
 ## Code on main
 
-- [@deanpayne-rgb](https://github.com/deanpayne-rgb) — the macOS version (PR #8): AVFoundation + VideoToolbox sender, the errno 60 USB timeout fix that made the handshake work, `mac/debug_usb.py`, the PyObjC menu-bar app and `Goggles.app`, `--zoom`, clean stop and fast reconnect, `mac/README.md`. Tested live in Goggles 3 on firmware 01.00.1600.
-- [@JF-Belanger](https://github.com/JF-Belanger) — the native macOS capture helper `macos-native/sgl-capture.swift` (ScreenCaptureKit + VideoToolbox) with timestamped SGLF records, `NativeDemuxer` in `eyepiece-pc/flvdemux.py`, `build.sh` and `bench.sh` (part of PR #12). Ran it 2 h live in Goggles 3 on firmware 01.00.1300.
-- [@jonkers71](https://github.com/jonkers71) — the independent FFmpeg `trace_headers`/`framehash` stream validator `macos-native/validate.py` (part of PR #11), its `--sglf` record check for `sgl-capture` and the refusal of two IDRs in a row (PR #82), and the regression test that a stream retry after the goggles watchdog has acted starts a fresh guarded deploy, watchdog first (`tests/test_watchdog_retry.py`, PR #83), and the clean close of the fake receiver in the sender-stall test, found on macOS (`tests/test_sender_stall.py`, PR #86), and three validator regression tests: malformed access units at a later record, the `--sglf` record count, informational timestamps (PR #117), and the matched normal / low-latency VideoToolbox benchmark `macos-native/bench-vt.py` with its worker `vtbench.swift` (PR #119).
-- [@jonkers71](https://github.com/jonkers71) — frames timestamped at arrival in the macOS native helper (PR #151), the benchmark tool's process groups kept during launch cancellation (PR #156), validator tests for the adjacent-IDR opt-out and the late IDR picture number (PR #157), and a report of a failed software decode in `macos-native/validate.py` (PR #129).
-- [@Mazen-alshryfy](https://github.com/Mazen-alshryfy) — unit tests for the eyepiece wire protocol `tests/test_ep_protocol.py` (PR #44): message builders, `Reader.feed` across every split point and random chunks, resync and the payload limit, the pose/frame/info parsers.
-- [@guy111a](https://github.com/guy111a) — the Linux (X11) port (PR #52): `x11grab` capture, the VAAPI encoder with constant quality, head-tracked pan (`--pan`), the launcher `linux/goggles_link_linux.py`, the udev rule and `linux/setup.sh`. Ran it live in his own Goggles 3 on firmware 01.00.1600 (Debian 13, AMD graphics). Experimental: on the project side it was read and tested without goggles, not run on Linux.
-- [@Zethrus](https://github.com/Zethrus) — the DJI Goggles N3 research pack `docs/research/n3/` (PR #20): stock-firmware analysis, authorization and secure-debug notes, root risks and why not to run them, with an import manifest. N3 is still not supported; this is the map for whoever takes it next.
-- [@LAP87](https://github.com/LAP87) — the DJI Goggles N3 firmware version matrix `docs/research/n3/N3_VERSION_MATRIX.md` (PR #70): sizes and hashes of `dji_sys` and `dji_upgrade` across system firmware 01.00.0112 to 01.00.1000, taken offline from the signed OTA modules. A community measurement, not reproduced on the project side.
-- [@plisek98](https://github.com/plisek98) — the DJI Goggles N3 research report `docs/research/n3/plisek98/REPORT.md` (PR #80, landed via #190): the streaming pipeline on firmware 01.00.0600 (RNDIS, the hardware decoder path, the UI hooks), and the first N3 picture from a PC. A community report, not reproduced on the project side; the unlocking step stays in his repository.
-- [@venglov](https://github.com/venglov) — the model check in `mac/debug_usb.py` (PR #100): no handshake to a device that is not a DJI Goggles 3, every DJI device and the one `Goggles.open()` picked named in the output, with tests on a fake PyUSB; and the first reports from a real DJI Goggles N3 (firmware 01.00.04.00) on macOS and Windows in #7.
-- [@devilcg](https://github.com/devilcg) — DJI Goggles 2 on macOS: live test notes `docs/research/goggles2/` (PR #143), the identity probe and frame-size measurement scripts (PR #144), libusb-1.0 loaded from the `libusb-package` wheel on macOS and Linux (PR #147), and the bridge frame guard that drops an oversize frame and resumes at the next keyframe, with a 3-second bound (PR #148, `--experimental-bridge`).
-- [@TN000](https://github.com/TN000) — a Windows font file for the pause picture's text, so it no longer depends on fontconfig (PR #158).
-- [@TN000](https://github.com/TN000) — the receiver fixes README now builds through `build.sh` (PR #186).
-- [@jseiden12](https://github.com/jseiden12) — tests for every chunk split of `FlvDemuxer` and `NativeDemuxer` (PR #187).
-- [@crosisca](https://github.com/crosisca) — on macOS and Linux the DUML links are tried in the plan's order, so the start no longer waits through the goggles' silent data interface first (his timed cold start: model read 19 s -> 2 s, handshake 19 s -> 2 s; PR #197); and the ScreenCaptureKit helper `sgl-capture` keeps its capture object alive, so frames arrive (PR #198).
-- [@jonkers71](https://github.com/jonkers71) — `--expect-ids` in `macos-native/validate.py`: every decoded synthetic picture is checked against the expected frame identities, as asked in Discussion #179 (PR #193).
-- [@TN000](https://github.com/TN000) — the receiver fixes README names NDK r26d and what `SHA256SUMS.txt` lists with `OUT=` (PR #196).
-- [@TN000](https://github.com/TN000) — the Goggles 3 colour fix (PR #202): the Windows copy chains convert the grabbed RGB with BT.709 and tag the stream as BT.709; measured on our Goggles 3 with his test pictures, a green field is 1.27 times brighter than in 1.6.4, grey 1.006.
-- [@TN000](https://github.com/TN000) — the colour test pictures `tools/colour-tests/` (PR #201), standard library only, and the measurements of issue #199: Goggles 3 decode every stream as BT.709.
-- [@K5ST3N](https://github.com/K5ST3N) — the checked receiver stop for macOS and Linux (PR #118): the launchers use the real `stop_receiver()` lifecycle, tested against a fake ADB; on top of it they stop only when something of ours runs, and the menu bar shows a failed cleanup.
-- [@kot-ezhva](https://github.com/kot-ezhva) — from PR #13: Goggles.app finds Homebrew's adb when started from Finder, and `--low-latency` for the macOS native helper.
-- [@JF-Belanger](https://github.com/JF-Belanger) — from PR #12: a USB write that timed out on a Mac (errno 60) no longer counts as service mode switched on; the sender self-test checks that every picture starts with an AUD, keyframes carry SPS, and the stream has one reference frame.
-- [@IIIEBA](https://github.com/IIIEBA) — from PR #62: `sgl-capture --list/--thumbs/--window/--zoom/--annexb` for a display and window picker, and the macOS launcher that waits for goggles still starting or held by another program.
-- [@koderkolyok](https://github.com/koderkolyok) — the fix for a flaky test (PR #225): the tests that open a 360 page on a bridge device now wait for the `ggl-flat360` waiter before they end, so its late line no longer lands in a later test.
-- [@Canaill51](https://github.com/Canaill51) — Wayland screen capture `--capture pipewire` (PR #222): the ScreenCast portal with a saved restore token, a helper started as `/usr/bin/python3 -I`, and a clear refusal of `--world` on Wayland instead of a black picture.
+- [@deanpayne-rgb](https://github.com/deanpayne-rgb) — Turned a Windows-only program into one that runs on a Mac too: the macOS version (PR #8) with the AVFoundation + VideoToolbox sender, the errno 60 USB timeout fix that made the handshake work, `mac/debug_usb.py`, the PyObjC menu-bar app and `Goggles.app`, `--zoom`, clean stop and fast reconnect, `mac/README.md`. Tested live in Goggles 3 on firmware 01.00.1600. <!-- 2026-12-01 code goggles_test -->
+- [@JF-Belanger](https://github.com/JF-Belanger) — Wrote the Mac capture helper and flew two simulators on it for two hours straight: `macos-native/sgl-capture.swift` (ScreenCaptureKit + VideoToolbox) with timestamped SGLF records, `NativeDemuxer` in `eyepiece-pc/flvdemux.py`, `build.sh` and `bench.sh` (part of PR #12). Uncrashed and Liftoff, Goggles 3 on firmware 01.00.1300. <!-- 2026-12-01 code goggles_test -->
+- [@JF-Belanger](https://github.com/JF-Belanger) — A Mac no longer believes it reached the goggles when the cable said nothing back: a USB write that timed out (errno 60) does not count as service mode switched on (from PR #12, merged through #191). <!-- 2026-12-06 code -->
+- [@JF-Belanger](https://github.com/JF-Belanger) — The sender looks over its own pictures before any goggles see them: the self-test checks that every picture starts with an AUD, keyframes carry SPS, and the stream has one reference frame (from PR #12, merged through #191). <!-- 2026-12-06 code -->
+- [@jonkers71](https://github.com/jonkers71) — Wrote the judge that every Mac video stream has to get past: the independent FFmpeg `trace_headers`/`framehash` stream validator `macos-native/validate.py` (part of PR #11). <!-- 2026-12-01 code -->
+- [@jonkers71](https://github.com/jonkers71) — Two key pictures in a row no longer slip past the validator: its `--sglf` record check for `sgl-capture` and the refusal of two IDRs in a row (PR #82). <!-- 2026-12-03 code -->
+- [@jonkers71](https://github.com/jonkers71) — Made sure a restarted stream always sets its safety watchdog first: the regression test that a retry after the goggles watchdog has acted starts a fresh guarded deploy (`tests/test_watchdog_retry.py`, PR #83). <!-- 2026-12-03 code -->
+- [@jonkers71](https://github.com/jonkers71) — Cured a test that only fell over on a Mac: the clean close of the fake receiver in the sender-stall test (`tests/test_sender_stall.py`, PR #86, `fccf029`). <!-- 2026-12-03 code -->
+- [@jonkers71](https://github.com/jonkers71) — Gave the validator an exam of its own: three regression tests for malformed access units at a later record, the `--sglf` record count and informational timestamps (PR #117, `9f0aa80`). <!-- 2026-12-04 code -->
+- [@jonkers71](https://github.com/jonkers71) — Built the stopwatch for Mac encoders: the matched normal / low-latency VideoToolbox benchmark `macos-native/bench-vt.py` with its worker `vtbench.swift` (PR #119). <!-- 2026-12-04 code -->
+- [@jonkers71](https://github.com/jonkers71) — Wrote down which FFmpeg a Mac needs before anyone has to guess: VideoToolbox wants 6.1 or newer, `mac/README.md` (PR #130, `1a8240b`). <!-- 2026-12-04 code -->
+- [@jonkers71](https://github.com/jonkers71) — A broken stream is now reported in words instead of a Python error: a failed software decode in `macos-native/validate.py` (PR #129). <!-- 2026-12-05 code -->
+- [@jonkers71](https://github.com/jonkers71) — Every Mac frame carries the moment it really arrived: frames timestamped at arrival in the native helper (PR #151). <!-- 2026-12-05 code -->
+- [@jonkers71](https://github.com/jonkers71) — Stop the Mac benchmark halfway and it leaves nothing running: the tool's process groups are kept during launch cancellation (PR #156). <!-- 2026-12-05 code -->
+- [@jonkers71](https://github.com/jonkers71) — Tested the validator's two rarest cases so they cannot break in silence: the adjacent-IDR opt-out and the late IDR picture number (PR #157). <!-- 2026-12-05 code -->
+- [@jonkers71](https://github.com/jonkers71) — Numbered the test pictures so a swapped one gets caught: `--expect-ids` in `macos-native/validate.py` checks every decoded synthetic picture against the expected frame identities, as asked in Discussion #179 (PR #193). <!-- 2026-12-06 code -->
+- [@jonkers71](https://github.com/jonkers71) — If a decoder quietly drops a picture, a test now says so: the software decode frame-count check of the validator (PR #236). <!-- 2026-12-10 code -->
+- [@Mazen-alshryfy](https://github.com/Mazen-alshryfy) — PC and goggles understand each other however the cable chops their words: unit tests for the wire protocol, `tests/test_ep_protocol.py` (PR #44), with the message builders, `Reader.feed` across every split point and random chunks, resync and the payload limit, the pose/frame/info parsers. <!-- 2026-12-01 code -->
+- [@Zethrus](https://github.com/Zethrus) — Drew the N3 map that everyone after could start from: the research pack `docs/research/n3/` (PR #20) with the stock-firmware analysis, authorization and secure-debug notes, root risks and why not to run them, and an import manifest. N3 is still not supported. <!-- 2026-12-01 code -->
+- [@Zethrus](https://github.com/Zethrus) — Plug in an N3 by mistake and Goggles 3 commands stay away from it: the device guards of 1.3.0, with model profiles, refusing several DJI devices on one USB id, picking Goggles 3 over ADB without shell probes, and tests. <!-- 2026-12-01 code -->
+- [@IIIEBA](https://github.com/IIIEBA) — Nothing goes into your goggles before its checksum matches: the receiver files are checked against `SHA256SUMS` before anything is sent (1.3.0). <!-- 2026-12-01 code -->
+- [@IIIEBA](https://github.com/IIIEBA) — Let Mac pilots choose which window goes into the goggles: `sgl-capture --list/--thumbs/--window/--zoom/--annexb` for a display and window picker (from PR #62, merged through #191). <!-- 2026-12-06 code -->
+- [@IIIEBA](https://github.com/IIIEBA) — The Mac launcher has the patience to wait for goggles that are still waking up: it also waits while another program holds them (from PR #62, merged through #191). <!-- 2026-12-06 code -->
+- [@Timon-sys](https://github.com/Timon-sys) — A Windows that speaks no English can install our goggles driver too: the localized-Windows WinUSB fix matches the driver, not its translated name (1.3.0). <!-- 2026-12-01 code -->
+- [@wolfik958](https://github.com/wolfik958) — Noticed the processor encoder was slicing every picture into twelve pieces: the x264 report in #48, with the cause (`-tune zerolatency` turns on sliced threads, `ultrafast` turns off `8x8dct`) and the arguments that fix it (`threads=1:8x8dct=1`), measured with a stream validator. 1.3.1 sends one slice per frame in the High profile because of it. <!-- 2026-12-02 code bug_report -->
+- [@guy111a](https://github.com/guy111a) — Brought Linux in, with a wide desktop you look around by turning your head: the X11 port (PR #52) with `x11grab` capture, the VAAPI encoder with constant quality, head-tracked pan (`--pan`), the launcher `linux/goggles_link_linux.py`, the udev rule and `linux/setup.sh`. Run live in Goggles 3 on firmware 01.00.1600 (Debian 13, AMD graphics). Experimental: on the project side it was read and tested without goggles, not run on Linux. <!-- 2026-12-03 code goggles_test -->
+- [@LAP87](https://github.com/LAP87) — Unpacked N3 firmware after firmware to show what DJI changed in each: the version matrix `docs/research/n3/N3_VERSION_MATRIX.md` (PR #70) with sizes and hashes of `dji_sys` and `dji_upgrade` across system firmware 01.00.0112 to 01.00.1000, taken offline from the signed OTA modules. A community measurement, not reproduced on the project side. <!-- 2026-12-03 code -->
+- Vyacheslav Venglovsky ([@venglov](https://github.com/venglov)) — The Mac check asks which goggles it has met before it says hello: in `mac/debug_usb.py` no handshake goes to a device that is not a DJI Goggles 3, and every DJI device is named with the one `Goggles.open()` picked, with tests on a fake PyUSB (PR #100, landed through #106). <!-- 2026-12-03 code -->
+- [@itamarbeer](https://github.com/itamarbeer) — Opened a road to Goggles 2 and Integra and drove it first: the path behind `--experimental-bridge` (PR #73; commits `16cccc9`, `79fb84a`, `3e43b1e` and others kept with their authorship), run live on Goggles 2, firmware 01.13.00.00. <!-- 2026-12-04 code goggles_test -->
+- [@mj-hwp](https://github.com/mj-hwp) — Plugged Apple's own screen capture into our Mac sender: the opt-in ScreenCaptureKit sender with validated SGLF frames (PR #64), in 1.6.1. Part of the separate Mac package, not of the Windows installer. <!-- 2026-12-05 code -->
+- [@devilcg](https://github.com/devilcg) — When one Goggles 2 picture grows too big, the stream steps over it: the bridge frame guard drops an oversize frame and resumes at the next keyframe, with a 3-second bound (PR #148, `--experimental-bridge`). <!-- 2026-12-05 code -->
+- [@devilcg](https://github.com/devilcg) — A Mac with no USB library installed finds one anyway: libusb-1.0 is loaded from the `libusb-package` wheel on macOS and Linux (PR #147). <!-- 2026-12-05 code -->
+- [@devilcg](https://github.com/devilcg) — Wrote the probe that asks a pair of Goggles 2 who they are: the identity probe and the frame-size measurement scripts (PR #144). <!-- 2026-12-05 code -->
+- [@devilcg](https://github.com/devilcg) — Got Goggles 2 going live from an Intel Mac and left us the notes: `docs/research/goggles2/` (PR #143). <!-- 2026-12-05 code goggles_test -->
+- [@TN000](https://github.com/TN000) — Saw that green came out too dark in the goggles and put it right: the Windows copy chains convert the grabbed RGB with BT.709 and tag the stream as BT.709 (PR #202). Measured on our Goggles 3 with the test pictures of #201: a green field is 1.27 times brighter than in 1.6.4, grey 1.006. <!-- 2026-12-07 code -->
+- [@TN000](https://github.com/TN000) — Drew the test pictures that showed where our colours went wrong: `tools/colour-tests/` (PR #201), standard library only, and the measurements of issue #199 (Goggles 3 decode every stream as BT.709). <!-- 2026-12-07 code -->
+- [@TN000](https://github.com/TN000) — A 4K monitor keeps its blacks black while the goggles are on: the 1920x1080 switch keeps the monitor's own signal (PR #224). <!-- 2026-12-10 code -->
+- [@TN000](https://github.com/TN000) — Found a memory bug in the receiver we put on your goggles and repaired it: the double free in the video handler (PR #174); the receiver is now the pinned natartos source plus this patch. <!-- 2026-12-06 code -->
+- [@TN000](https://github.com/TN000) — Checking the graphics card's temperature no longer holds up the picture: it is read outside the send loop; also Intel QSV `low_power` on the copy paths and three follow-up fixes (PR #159). <!-- 2026-12-05 code -->
+- [@TN000](https://github.com/TN000) — The pause picture finds its letters in Windows itself: drawtext gets a Windows font file and no longer depends on fontconfig (PR #158). <!-- 2026-12-05 code -->
+- [@TN000](https://github.com/TN000) — Explained both ways the goggles' video can switch off: the README of the receiver fixes (PR #185). <!-- 2026-12-06 code -->
+- [@TN000](https://github.com/TN000) — Anyone can rebuild the receiver with one script since this guide: the receiver fixes README builds through `build.sh` (PR #186). <!-- 2026-12-06 code -->
+- [@TN000](https://github.com/TN000) — Named the exact tools the receiver is built with: the README says NDK r26d and what `SHA256SUMS.txt` lists with `OUT=` (PR #196). <!-- 2026-12-06 code -->
+- [@Canaill51](https://github.com/Canaill51) — Linux desktops on Wayland can be captured now, where they used to come out black: `--capture pipewire` (PR #222) through the ScreenCast portal with a saved restore token, a helper started as `/usr/bin/python3 -I`, and a clear refusal of `--world` on Wayland. <!-- 2026-12-09 code -->
+- [@Canaill51](https://github.com/Canaill51) — Answered the question nobody had written an answer to, how to take the program off a PC: the removal guide (PR #253). <!-- 2026-12-10 code -->
+- [@Canaill51](https://github.com/Canaill51) — Your own fork no longer fails a test over release tags it never had: the 1.4.0 comparisons are skipped there (PR #168). <!-- 2026-12-05 code -->
+- [@jseiden12](https://github.com/jseiden12) — Tore video records apart in every possible place and proved we put them back: tests for every chunk split of `FlvDemuxer` and `NativeDemuxer` (PR #187). <!-- 2026-12-06 code -->
+- [@crosisca](https://github.com/crosisca) — Cut the wait at the start on a Mac from nineteen seconds to two: on macOS and Linux the DUML links are tried in the plan's order, so the start no longer waits through the goggles' silent data interface first (a timed cold start: model read 19 s -> 2 s, handshake 19 s -> 2 s; PR #197). <!-- 2026-12-06 code -->
+- [@crosisca](https://github.com/crosisca) — Found why a Mac could start capturing and never get a single picture: the ScreenCaptureKit helper `sgl-capture` keeps its capture object alive (PR #198). <!-- 2026-12-06 code -->
+- [@K5ST3N](https://github.com/K5ST3N) — Quit on a Mac or on Linux and the goggles really are let go: the checked receiver stop (PR #118, merged through #191). The launchers use the real `stop_receiver()` lifecycle, tested against a fake ADB; on top of it they stop only when something of ours runs, and the menu bar shows a failed cleanup. <!-- 2026-12-06 code -->
+- [@kot-ezhva](https://github.com/kot-ezhva) — Goggles.app works from a plain double click in Finder: it finds Homebrew's adb there (from PR #13, merged through #191). <!-- 2026-12-06 code -->
+- [@kot-ezhva](https://github.com/kot-ezhva) — Gave the Mac helper a low-latency mode to switch on: `--low-latency` (from PR #13, merged through #191). <!-- 2026-12-06 code -->
+- [@plisek98](https://github.com/plisek98) — Showed us that a PC picture inside Goggles N3 can be done: the research report `docs/research/n3/plisek98/REPORT.md` (PR #80, landed through #190) on the streaming pipeline of firmware 01.00.0600 (RNDIS, the hardware decoder path, the UI hooks) and the first N3 picture from a PC. A community report, not reproduced on the project side; the unlocking step stays in the author's repository. <!-- 2026-12-06 code goggles_test -->
+- [@plisek98](https://github.com/plisek98) — Came back to answer what that N3 report had left open: the open points of `REPORT.md` (PR #206, `51634ba`). <!-- 2026-12-07 code -->
+- [@mulasnet](https://github.com/mulasnet) — Keeps us from trampling goggles that already run tinkerglass: the install path stops on them after a read-only check (PR #170; in 1.6.3). <!-- 2026-12-06 code -->
+- [@Zeyphers](https://github.com/Zeyphers) — Made the screen hang still in the air while your head moves: the fixed-in-space screen, flat or curved, with head prediction and re-centring, as the opt-in `--world` (PR #110). <!-- 2026-12-07 code -->
+- [@koderkolyok](https://github.com/koderkolyok) — Ran our N3 check on a real N3 before anyone else and caught two bugs in it: the first `--experimental-n3-report` run, firmware 01.00.09.00; both parsing bugs are fixed (#7, `ec1592c`, `docs/research/n3/N3_0900_READINESS_REPORT.md`). <!-- 2026-12-07 code goggles_test -->
+- [@koderkolyok](https://github.com/koderkolyok) — Tracked down a test that failed only now and then: the tests that open a 360 page on a bridge device wait for the `ggl-flat360` waiter before they end, so its late line no longer lands in a later test (PR #225). <!-- 2026-12-08 code -->
+- [@zoladkow](https://github.com/zoladkow) — N3 owners on Linux can report without borrowing a Windows PC: `n3_linux_report.py`, the experimental N3 readiness report for Linux (PR #237). <!-- 2026-12-10 code -->
+- [@Divyanshraturi](https://github.com/Divyanshraturi) — Pinned down the check byte that guards every message to the goggles: unit tests of the DUML `crc8()` (PR #258). <!-- 2026-12-10 code -->
+- [@Divyanshraturi](https://github.com/Divyanshraturi) — Made a first pull request here and took on a test file the same day: the practice profile (PR #250), then the tests of `orchestrator/duml.py` picked up in #24. <!-- 2026-12-10 code -->
 
-## In the 1.3.0 safety release
-
-- [@Zethrus](https://github.com/Zethrus) — device guards: model profiles, refusing several DJI devices on one USB id, picking Goggles 3 over ADB without shell probes, with tests.
-- [@IIIEBA](https://github.com/IIIEBA) — checking the receiver files against `SHA256SUMS` before anything is sent to the goggles.
-- [@Timon-sys](https://github.com/Timon-sys) — the localized-Windows WinUSB fix (match the driver, not its translated name) and the N3 report in #7.
-
-## In the 1.3.1 release
-
-- [@wolfik958](https://github.com/wolfik958) — the x264 report in #48: the processor encoder sent one slice per thread in the Constrained Baseline profile, with the cause (`-tune zerolatency` turns on sliced threads, `ultrafast` turns off `8x8dct`) and the arguments that fix it (`threads=1:8x8dct=1`), measured with a stream validator. 1.3.1 sends one slice per frame in the High profile because of this report.
-
-## In the 1.3.2 release
-
-- [@VoltagoSG](https://github.com/VoltagoSG) — the logs of repeated connection drops in #9: they showed that the watchdog on the goggles ended together with the goggles' USB service, which 1.3.2 fixes.
-
-## In the 1.4.0 release
-
-- [@jonkers71](https://github.com/jonkers71) — the fix of the stall test's fake receiver, which now closes cleanly (`fccf029`).
-- [@igoromelchuk997](https://github.com/igoromelchuk997) — the report in #76: three simulators, the display modes, and what the goggles and the PC showed. The cause is not found yet.
-
-## In the 1.5.0 release
-
-- [@jonkers71](https://github.com/jonkers71) — tests for SGLF record counts, NAL layout and timestamp diagnostics (`9f0aa80`, PR #117).
-- [@jonkers71](https://github.com/jonkers71) — `mac/README.md`: the note that the VideoToolbox encoder needs FFmpeg 6.1 or newer (`1a8240b`, PR #130).
-- Vyacheslav Venglovsky ([@venglov](https://github.com/venglov)) — `mac/debug_usb.py`: no handshake to goggles that are not Goggles 3, and every DJI device named with the one `Goggles.open()` picked (`9efdd99`, `5235413`, PR #100 through #106).
-- [@itamarbeer](https://github.com/itamarbeer) — code: the Goggles 2 / Integra path behind `--experimental-bridge` (pull request #73; commits `16cccc9`, `79fb84a`, `3e43b1e` and others kept with their authorship), and live runs of it on his Goggles 2, firmware 01.13.00.00.
-- [@Canaill51](https://github.com/Canaill51) — tested on an Integra, firmware 01.09.00.00, on a French Windows (comment on pull request #73): step-by-step results and logs; his run showed that the busy claim of DJI Assistant 2 was not recognised on a non-English Windows.
-- [@lawiz22](https://github.com/lawiz22) (`d19d55f`), [@Axelman8](https://github.com/Axelman8) (`d24b1e1`) and [@aaas72](https://github.com/aaas72) (`c6fdc23`, `43a412a`) — the README translations and the FAQ proofread listed under Translations below.
-
-## In the 1.6.5 release
-
-- [@TN000](https://github.com/TN000) — the Goggles 3 colour fix: BT.709 conversion and tag on the Windows copy chains (#202, #201), and the measurements of issue #199.
-- [@Zeyphers](https://github.com/Zeyphers) and [@jonkers71](https://github.com/jonkers71) — checked the Mac package 1.6.4 on goggles (#153).
-- [@crosisca](https://github.com/crosisca) — the Mac and Linux fixes (#197, #198).
-
-## In the 1.6.4 release
-
-- [@K5ST3N](https://github.com/K5ST3N) — the macOS/Linux clean stop (#118), merged through #191.
-- [@kot-ezhva](https://github.com/kot-ezhva) — Homebrew adb lookup and the low-latency parts for macOS (#13), merged through #191.
-- [@JF-Belanger](https://github.com/JF-Belanger) — the USB timeout and the selftest checks (#12), merged through #191.
-- [@IIIEBA](https://github.com/IIIEBA) — the helper flags and the wait loop (#62), merged through #191.
-- [@TN000](https://github.com/TN000) — the goggles-mods build docs (#186).
-- [@jseiden12](https://github.com/jseiden12) — tests for the demuxer split (#187).
-- [@plisek98](https://github.com/plisek98) — the N3 report (#190).
-
-## In the 1.6.3 release
-
-- [@TN000](https://github.com/TN000) — the README of the receiver fixes (PR #185), and the report that a settings test wrote the real user settings file on Linux (#160); the test now uses a temporary file.
-
-## In the 1.6.2 release
-
-- [@TN000](https://github.com/TN000) — the fix for a double free in the Goggles 3 receiver's video handler (PR #174); the receiver is now the pinned natartos source plus his patch.
-- [@kutsaltotem](https://github.com/kutsaltotem) — the Turkish window (PR #180).
-
-## In the 1.6.1 release
-
-- [@mj-hwp](https://github.com/mj-hwp) — the macOS capture base: an opt-in ScreenCaptureKit sender with validated SGLF frames (PR #64). Part of the separate Mac package, not of the Windows installer.
-- [@TN000](https://github.com/TN000) — the Pause picture text works without fontconfig by giving drawtext a Windows font file (PR #158).
-- [@TN000](https://github.com/TN000) — sender fixes (PR #159): the graphics card temperature read outside the send loop, Intel QSV `low_power` on the copy paths, three follow-up fixes.
-- [@devilcg](https://github.com/devilcg) — Goggles 2 live test notes (PR #143), the identity probe and frame-size measurement script (PR #144), loading libusb-1.0 from the libusb-package wheel (PR #147), dropping an oversize frame whole and resuming at the next keyframe in the bridge (PR #148).
-- [@Canaill51](https://github.com/Canaill51) — the Integra test of 1.5.0 that the Integra work built on; also a tests change so that a fork without release tags skips the 1.4.0 comparisons (PR #168).
 ## Translations
 
-- [@lawiz22](https://github.com/lawiz22) — the README in French, `docs/i18n/README.fr.md` (PR #101).
-- [@Axelman8](https://github.com/Axelman8) — the README in Dutch, `docs/i18n/README.nl.md` (PR #102).
-- [@aaas72](https://github.com/aaas72) — the README in Turkish, `docs/i18n/README.tr.md` (PR #120), and a proofread of `docs/FAQ.md` (PR #123).
-- Brayan Rincon ([@bracodev](https://github.com/bracodev)) — the README in Italian, `docs/i18n/README.it.md` (PR #138, merged through #140), and in Spanish, `docs/i18n/README.es.md` (PR #137, merged through #141); his commits kept with his authorship.
-- [@HitoriLinghan](https://github.com/HitoriLinghan) — the program window in Simplified Chinese, `gui/ui/i18n/zh-Hans.json` (PR #212; in 1.6.6), and the README in Simplified Chinese, `docs/i18n/README.zh-Hans.md` (PR #216).
-- [@koderkolyok](https://github.com/koderkolyok) — the program window in Hungarian, `gui/ui/i18n/hu.json` (PR #221; on main, ships in the next release), and the README in Hungarian, `docs/i18n/README.hu.md` (PR #226).
-
-## In progress (not merged yet)
-
-- **macOS:** [@kot-ezhva](https://github.com/kot-ezhva) (PR #13: VideoToolbox helper, the base of the macOS native design, lands after 1.3.0), [@jonkers71](https://github.com/jonkers71) (PR #11: native session lifecycle, SwiftUI app), [@JF-Belanger](https://github.com/JF-Belanger) (PR #12: remaining parts, notarization), [@IIIEBA](https://github.com/IIIEBA), [@Zeyphers](https://github.com/Zeyphers) (fixed-in-space screen, head prediction)
-- **Linux:** [@wolfik958](https://github.com/wolfik958) (PipeWire + VAAPI sender), [@Rockthecasbahh](https://github.com/Rockthecasbahh) (Rust build, source not published yet), [@fricsamuel](https://github.com/fricsamuel)
-- **Goggles 2 / Integra:** [@devilcg](https://github.com/devilcg) (bridge over the stock Virtual Flight mode, seen on Goggles 2 firmware 01.11; his drop-and-resync guard is on main, a live run on real Goggles 2 is the open part)
-- **Lower latency on Windows:** [@TN000](https://github.com/TN000) (sender fixes #159, opt-in native Windows sender #160, opt-in goggles receiver patches #161, receiver double-free fix #174: each lands with two safety reviews and a live run on Goggles 3)
-- **macOS sender base:** [@mj-hwp](https://github.com/mj-hwp) (PR #64, opt-in ScreenCaptureKit sender; main merged into it by the maintainer), with parts from [@JF-Belanger](https://github.com/JF-Belanger) (#12), [@kot-ezhva](https://github.com/kot-ezhva) (#13), [@IIIEBA](https://github.com/IIIEBA) (#62), [@K5ST3N](https://github.com/K5ST3N) (#118)
-- **New modes:** [@Zeyphers](https://github.com/Zeyphers) (fixed-in-space screen `--world`, #110), [@mulasnet](https://github.com/mulasnet) (tinkerglass mode, #155; its read-only guard #170 is on main and in 1.6.3)
-- **Goggles N3:** [@Zethrus](https://github.com/Zethrus) (the research pack is on main, support itself is not built), [@Timon-sys](https://github.com/Timon-sys)
+- [@lawiz22](https://github.com/lawiz22) — Said "I'll take this" to the French guide and finished it the same day: `docs/i18n/README.fr.md` (PR #101). <!-- 2026-12-03 -->
+- [@Axelman8](https://github.com/Axelman8) — Came looking for an Android version and stayed to write the Dutch guide: `docs/i18n/README.nl.md` (PR #102). <!-- 2026-12-03 -->
+- [@aaas72](https://github.com/aaas72) — A pilot who reads Turkish can get started without English: the README in Turkish, `docs/i18n/README.tr.md` (PR #120). <!-- 2026-12-04 -->
+- [@aaas72](https://github.com/aaas72) — Combed through our whole FAQ until it read clearly: the proofread of `docs/FAQ.md` (PR #123). <!-- 2026-12-04 -->
+- Brayan Rincon ([@bracodev](https://github.com/bracodev)) — Took on Spanish and Italian in one day and delivered both: the README in Spanish, `docs/i18n/README.es.md` (PR #137, merged through #141); the commit kept with its authorship. <!-- 2026-12-04 -->
+- Brayan Rincon ([@bracodev](https://github.com/bracodev)) — Italian pilots have a guide because one translator did not stop at Spanish: the README in Italian, `docs/i18n/README.it.md` (PR #138, merged through #140); the commit kept with its authorship. <!-- 2026-12-04 -->
+- [@kutsaltotem](https://github.com/kutsaltotem) — Gave this window its Turkish voice: `gui/ui/i18n/tr.json` (PR #180; in 1.6.2). <!-- 2026-12-05 -->
+- [@kutsaltotem](https://github.com/kutsaltotem) — Came back as soon as the window grew new words in English only: the research panel in Turkish (PR #247). <!-- 2026-12-10 -->
+- [@HitoriLinghan](https://github.com/HitoriLinghan) — Put all 477 lines of this window into Chinese: the program window in Simplified Chinese, `gui/ui/i18n/zh-Hans.json` (PR #212; in 1.6.6). <!-- 2026-12-08 -->
+- [@HitoriLinghan](https://github.com/HitoriLinghan) — Made sure every safety warning reads in Chinese too: the README in Simplified Chinese, `docs/i18n/README.zh-Hans.md` (PR #216). <!-- 2026-12-08 -->
+- [@koderkolyok](https://github.com/koderkolyok) — Hungarian pilots open this window in their own language: `gui/ui/i18n/hu.json` (PR #221). <!-- 2026-12-08 -->
+- [@koderkolyok](https://github.com/koderkolyok) — Wrote the Hungarian guide to go with the Hungarian window: `docs/i18n/README.hu.md` (PR #226). <!-- 2026-12-08 -->
+- [@zoladkow](https://github.com/zoladkow) — Pilots in Poland can read the guide in their own language: the README in Polish, `docs/i18n/README.pl.md` (PR #233). <!-- 2026-12-10 translation -->
 
 ## Testing and reports
 
-- [@wolfik958](https://github.com/wolfik958) — Goggles 3 firmware 01.00.1300 works (1.2.0 on Windows, AMD GPU).
-- [@MrPepon](https://github.com/MrPepon) — N3 logs (#2) that showed 1.2.0 tries the Goggles 3 command on other models; this is why 1.3.0 checks the model first.
-- [@zoladkow](https://github.com/zoladkow) — N3 log on firmware 01.00.1100 (#7).
-- [@koderkolyok](https://github.com/koderkolyok) — the first `--experimental-n3-report` run on a real N3, firmware 01.00.09.00, with two parsing bugs of the report that are now fixed (#7, `docs/research/n3/N3_0900_READINESS_REPORT.md`), and a static read of the files the N3 tool from #80 leaves on the goggles.
-- [@koderkolyok](https://github.com/koderkolyok) — a read-only review of the N3 link check (PR #169) against his N3: three hardware details, each confirmed against #7 and the tool from #80.
-- [@Canaill51](https://github.com/Canaill51) — tested 1.6.5 on an Integra, firmware 01.09.00.00, on a French Windows 11 (Discussion #113): the picture on the first Start after power-on 3 times out of 3, all four Quality choices applied as the Quality screen says, and the DJI Assistant 2 busy claim recognised on a non-English Windows.
-- [@Timon-sys](https://github.com/Timon-sys) — N3 on firmware 01.00.0500: the ADB command scan changes nothing, the USB Client mode tip (#7).
-- [@joeman2116](https://github.com/joeman2116), [@NayHead](https://github.com/NayHead), [@enriquetosabioiii](https://github.com/enriquetosabioiii), [@VoltagoSG](https://github.com/VoltagoSG), [@mromero-convoso](https://github.com/mromero-convoso) — reports from the first days.
+- [@mromero-convoso](https://github.com/mromero-convoso) — Opened the very first issue here with one wish, a Mac version: #1, and later the question about analog video in #178. <!-- 2026-11-29 idea -->
+- [@MrPepon](https://github.com/MrPepon) — Sent the two logs that taught us to ask which goggles are plugged in: the N3 logs (#2) showed that 1.2.0 tries the Goggles 3 command on other models; this is why 1.3.0 checks the model first. <!-- 2026-11-29 bug_report -->
+- [@joeman2116](https://github.com/joeman2116) — Three laptop logs are why the program now explains itself on two-card laptops: issue #3, the ground for the hybrid NVIDIA + Intel messages (`715b921`). <!-- 2026-11-29 bug_report -->
+- [@NayHead](https://github.com/NayHead) — Asked for a choice of monitor after a 49-inch one came out tiny in the goggles: issue #4. <!-- 2026-11-29 idea -->
+- [@enriquetosabioiii](https://github.com/enriquetosabioiii) — Brought us a firmware that our first versions had never met: issue #6. <!-- 2026-11-30 bug_report -->
+- [@wolfik958](https://github.com/wolfik958) — Pulled the cable out mid-stream on purpose to see if the picture comes back: it did, on Goggles 3 firmware 01.00.1300 with 1.2.0 on Windows and an AMD card (#5). <!-- 2026-11-30 goggles_test -->
+- [@Timon-sys](https://github.com/Timon-sys) — Scanned an N3 for a hidden way in and found the setting a PC link needs: on firmware 01.00.0500 the ADB command scan changes nothing, and the goggles must be put into USB Client mode (#7). <!-- 2026-12-01 goggles_test bug_report -->
+- [@zoladkow](https://github.com/zoladkow) — Gave us an N3 log on firmware 1100 to lay next to the older ones: N3 firmware 01.00.1100 (#7). <!-- 2026-12-01 bug_report -->
+- [@zoladkow](https://github.com/zoladkow) — Got the N3 test build past its network error by starting it as administrator: test builds 3 and 4 on firmware 01.00.09.00 (#113). <!-- 2026-12-10 goggles_test -->
+- [@eduingiraldo3-droid](https://github.com/eduingiraldo3-droid) — Updated an old pair of Integra just to run our test: the log in #14. <!-- 2026-12-01 goggles_test -->
+- [@VoltagoSG](https://github.com/VoltagoSG) — Kept the logs coming until we saw our safety watchdog was dying with the link: the repeated drops in #9 showed that it ended together with the goggles' USB service, which 1.3.2 fixes. <!-- 2026-12-02 bug_report -->
+- [@shkurdado-a](https://github.com/shkurdado-a) — Closed a working pull request in favour of someone else's and then tested that one: #72 gave way to #64, run live on Goggles 3, firmware 01.00.1600, with two reports. <!-- 2026-12-03 goggles_test -->
+- [@deanpayne-rgb](https://github.com/deanpayne-rgb) — Took three other people's Mac branches to real goggles to see if they hold: #11, #13 and the freeze after 20 seconds in #64. <!-- 2026-12-03 goggles_test -->
+- [@deanpayne-rgb](https://github.com/deanpayne-rgb) — Caught our download form handing Mac pilots the Windows installer: #58. <!-- 2026-12-08 bug_report -->
+- Vyacheslav Venglovsky ([@venglov](https://github.com/venglov)) — Put the same N3 on a Mac and then on Windows so we could compare: the first reports from a real N3 on macOS and Windows, firmware 01.00.04.00 (#7). <!-- 2026-12-03 goggles_test -->
+- [@mhusny](https://github.com/mhusny) — Told us that Goggles 3 can already play 3D films from the memory card: side by side, from the album (#32). <!-- 2026-12-03 goggles_test -->
+- [@b5n4d6975k-bit](https://github.com/b5n4d6975k-bit) — Looked around inside an N3 without changing a single thing in it: the read-only facts and the 1.4.0 run on firmware 01.00.0900 (#7). <!-- 2026-12-03 goggles_test -->
+- [@alkeridrorto-ops](https://github.com/alkeridrorto-ops) — Read the N3 firmware step by step, hunting for a hidden video input: the offline analysis of 01.00.09.00 (#7). <!-- 2026-12-04 help -->
+- [@igoromelchuk997](https://github.com/igoromelchuk997) — Did all ten checks we asked for on goggles that refused our setup: the report in #85; 1.5.1 changes the order of the setup because of reports like it. <!-- 2026-12-03 bug_report -->
+- [@igoromelchuk997](https://github.com/igoromelchuk997) — Tried simulator after simulator to find the ones that stop the stream: three of them, the display modes, and what the goggles and the PC showed (#76). The cause is not found yet. <!-- 2026-12-04 bug_report goggles_test -->
+- [@EmilEmilchen](https://github.com/EmilEmilchen) — Told us exactly where setup stopped, then came back to say it works now: #71, firmware 01.00.1600. <!-- 2026-12-05 bug_report goggles_test -->
+- [@bootavo](https://github.com/bootavo) — Went through three firmwares until Goggles 3 gave in: #79, from a refused setup to a picture on 01.00.1400. <!-- 2026-12-06 bug_report goggles_test -->
+- [@bootavo](https://github.com/bootavo) — Left a row in our table so the next RTX 4070 owner knows it works: Goggles 3 on 01.00.1400, Windows 11 and an RTX 4070 Ti (#113). <!-- 2026-12-06 goggles_test -->
+- [@uLightMe](https://github.com/uLightMe) — Proved that even full root was not let into that one folder: the checks in #87, behind the 1.5.1 fix. <!-- 2026-12-03 bug_report -->
+- [@fley8](https://github.com/fley8) — Took the goggles' firmware up and back down while the fault stayed put: #122. <!-- 2026-12-04 bug_report -->
+- [@sarnaone](https://github.com/sarnaone) — Put an older version of ours next to the new one and caught the new one failing: #131. <!-- 2026-12-04 bug_report -->
+- [@Dewey-byte](https://github.com/Dewey-byte) — Noticed that the trouble began right after a goggles update: #136. <!-- 2026-12-04 bug_report -->
+- [@bbrunobvn-cyber](https://github.com/bbrunobvn-cyber) — One of the pilots whose logs, laid side by side, solved the setup that would not start: #128. <!-- 2026-12-04 bug_report -->
+- [@rbh-andy](https://github.com/rbh-andy) — Listed what works and what fails on macOS 27, so we knew where to look: #124. <!-- 2026-12-04 bug_report -->
+- [@jonkers71](https://github.com/jonkers71) — Opened our first Mac package the way a newcomer would and found it broken: "Python.framework is damaged" (#10), checked again on 1.6.4 (#153). <!-- 2026-12-04 bug_report -->
+- [@jonkers71](https://github.com/jonkers71) — Counted about 90 pictures a second on a plain M1 and told us what still wobbles: 1.6.4 on Goggles 3, firmware 01.00.1600 (#113). <!-- 2026-12-09 goggles_test -->
+- [@Zeyphers](https://github.com/Zeyphers) — Found out why macOS called our first Mac package damaged: the signature of `Python.framework`, with a way around it (#153). <!-- 2026-12-05 bug_report -->
+- [@Zeyphers](https://github.com/Zeyphers) — First to add a row to our table of tested goggles: Goggles 3 on 01.00.1400 with an M1 Max (#113), later the Mac package 1.6.4 (#153). <!-- 2026-12-04 goggles_test -->
+- [@Canaill51](https://github.com/Canaill51) — Showed us, on a French Windows, that we only understood errors in English: the Integra check of 1.5.0, firmware 01.09.00.00, step by step with logs (PR #73); the busy claim of DJI Assistant 2 was not recognised. The Integra work of 1.6.1 built on it. <!-- 2026-12-04 goggles_test -->
+- [@Canaill51](https://github.com/Canaill51) — Started an Integra three times from cold and got the picture three times: 1.6.5, firmware 01.09.00.00 on a French Windows 11 (#113); all four Quality choices applied as the Quality screen says, and the DJI Assistant 2 busy claim recognised. <!-- 2026-12-08 goggles_test -->
+- [@invading](https://github.com/invading) — Put DJI's own driver back on an Integra and saw our stream run: 1.5.0, firmware 01.09.0000 (#112). <!-- 2026-12-04 goggles_test -->
+- [@bstxzq](https://github.com/bstxzq) — Solved the case of the goggles that would not answer, their network was asleep: #154, which also led to a launcher fix (`6883340`). <!-- 2026-12-06 bug_report goggles_test -->
+- [@TN000](https://github.com/TN000) — Caught a test of ours scribbling over people's real settings: on Linux (#160); since 1.6.3 the test uses a temporary file. <!-- 2026-12-06 bug_report -->
+- [@JF-Belanger](https://github.com/JF-Belanger) — Told us that on an M4 Mac the test pattern shows and the screen does not: 1.6.4, firmware 01.00.1300 (#12). <!-- 2026-12-07 bug_report -->
+- [@koderkolyok](https://github.com/koderkolyok) — Reads our N3 code and tells us what the goggles would really do: the review of the N3 link check (#169), three hardware details, and the static read of what the N3 tool from #80 leaves on the goggles. <!-- 2026-12-08 goggles_test -->
+- [@koderkolyok](https://github.com/koderkolyok) — Gave us the first AMD numbers for the coming Windows sender: the draft #182. <!-- 2026-12-08 help -->
+- [@koderkolyok](https://github.com/koderkolyok) — Ran four N3 test builds in two days and wrote up every one: builds 1, 2, 4 and 5 on firmware 01.00.09.00 (#113). <!-- 2026-12-10 goggles_test -->
+- [@1z2z7](https://github.com/1z2z7) — Turned a failed N3 test into a live PC picture inside the goggles: firmware 01.00.06.00, where the PC had no address on the goggles' network (#113). <!-- 2026-12-10 goggles_test -->
+- [@larynai](https://github.com/larynai) — Added one more N3 that says yes to the test build: build 2 on firmware 01.00.09.00 (#113). <!-- 2026-12-10 goggles_test -->
+- [@pravee625](https://github.com/pravee625) — Came back with a second N3 test on firmware 1100, where we still fail: builds 2 and 5 (#113). <!-- 2026-12-10 goggles_test -->
+- [@Zethrus](https://github.com/Zethrus) — Ran the third N3 test build as administrator to rule that out for us: firmware 01.00.06.00 (#113). <!-- 2026-12-10 goggles_test -->
+
+## On the way
+
+Open work of today, with the link. It moves up when it lands.
+
+- **Lower latency on Windows:** [@TN000](https://github.com/TN000), the native sender ([#160](https://github.com/AndriiShramko/shramko-goggles-link/pull/160), [#182](https://github.com/AndriiShramko/shramko-goggles-link/pull/182), [#195](https://github.com/AndriiShramko/shramko-goggles-link/pull/195), [#200](https://github.com/AndriiShramko/shramko-goggles-link/pull/200)) and the receiver patches ([#161](https://github.com/AndriiShramko/shramko-goggles-link/pull/161), [#175](https://github.com/AndriiShramko/shramko-goggles-link/pull/175)).
+- **Steady frame rate in simulators:** [@Stevenfrancis2](https://github.com/Stevenfrancis2), simulators held at the rate of the stream ([#171](https://github.com/AndriiShramko/shramko-goggles-link/pull/171)) and a goggles panel that follows the PC ([#172](https://github.com/AndriiShramko/shramko-goggles-link/pull/172)).
+- **Tinkerglass mode:** [@mulasnet](https://github.com/mulasnet), the stream to goggles that run tinkerglass ([#155](https://github.com/AndriiShramko/shramko-goggles-link/pull/155)).
+- **Mac:** [@jonkers71](https://github.com/jonkers71), the native session and the SwiftUI app ([#11](https://github.com/AndriiShramko/shramko-goggles-link/pull/11), [#50](https://github.com/AndriiShramko/shramko-goggles-link/pull/50)); swissgenfpv ([@tinob-lgtm](https://github.com/tinob-lgtm)), a Mac app of its own around this sender ([goggles-link-mac](https://github.com/swissgenfpv/goggles-link-mac)).
+- **N3:** [@koderkolyok](https://github.com/koderkolyok), the live picture through the goggles' own display (part of [#235](https://github.com/AndriiShramko/shramko-goggles-link/pull/235)).
+- **Linux builds of their own:** [@wolfik958](https://github.com/wolfik958) ([goggles-sender](https://github.com/wolfik958/goggles-sender), PipeWire and VAAPI), [@Rockthecasbahh](https://github.com/Rockthecasbahh) ([Goggles-3-Desktop-link](https://github.com/Rockthecasbahh/Goggles-3-Desktop-link), in Rust), [@fricsamuel](https://github.com/fricsamuel).
 
 Upstream projects this builds on are credited in [THIRD_PARTY.md](THIRD_PARTY.md).
 

@@ -1,7 +1,7 @@
 """Build community.json for the Community tab (train GUI, lane D) and write the snapshot bundled in the build.
 
-Input: CONTRIBUTORS.md (sections -> kinds; PR / issue numbers and commits -> links; the date of each line from
-`git blame` when the line has none) + optional docs/community/extras.json (public reviews; sending a link is not a contribution:
+Input: CONTRIBUTORS.md (sections -> kinds; PR / issue numbers and commits -> links; the date of each line from the
+`<!-- 2026-12-04 -->` at its end, else from `git blame`; kinds may follow the date: `<!-- 2026-12-04 code goggles_test -->`) + optional docs/community/extras.json (public reviews; sending a link is not a contribution:
 {"schema": 1, "items": [{"name", "login", "link", "date", "kind", "what"}]}). Output: schema 1 of
 docs/wip/train-gui/lane-d.md, validated by gui/community.validate, deterministic (same input -> same bytes, sorted).
 
@@ -35,9 +35,13 @@ REPO = cm.REPO
 # CONTRIBUTORS.md section title (lower case, from the start) -> kind; None = not counted (the maintainer is the
 # author card; "In progress" has not landed yet).
 SECTIONS = ((r'maintainer', None), (r'code on main', 'code'), (r'in the .*release', 'code'),
-            (r'translations', 'translation'), (r'in progress', None), (r'testing and reports', 'bug_report'))
+            (r'translations', 'translation'), (r'in progress', None), (r'on the way', None),
+            (r'testing and reports', 'bug_report'))
 PERSON = re.compile(r'\[@([A-Za-z0-9-]+)\]\(https://github\.com/[A-Za-z0-9-]+/?\)')
 NAMED = re.compile(r'^-\s+(?:\*\*)?([^\[\]()*@]+?)(?:\*\*)?\s+\(\[@([A-Za-z0-9-]+)\]')
+# The end of a line: the true date of the contribution and, optionally, what it counts for. A rewritten text keeps
+# its date this way; `git blame` would date the whole list to the day of the rewrite (the honor board of the week).
+MARK = re.compile(r'\s*<!--\s*(\d{4}-\d{2}-\d{2})((?:\s+[a-z_]+)*)\s*-->\s*$')
 SEP = re.compile(r' [-–—] ')
 LIVE = re.compile(r'\b(?:tested live|ran it\b[^.;]*\blive|live runs?)\b', re.I)
 EXTRA_WHAT = {'review': 'A review'}
@@ -90,7 +94,7 @@ def summary(text):
     if sep and (len(head.split()) == 1 or head.lower() == 'code'):
         s = rest                                            # "code: the ...", "`mac/README.md`: the note ..."
     cut = len(s)
-    for mark in (': ', '; ', ', and '):
+    for mark in (': ', '; ', ', and ', '. '):
         j = s.find(mark)
         if 0 < j < cut:
             cut = j
@@ -112,7 +116,8 @@ def link_for(text, login):
 
 
 def parse_contributors(text):
-    """[(line number, kinds, [login], {login: name}, description)] of the counted lines."""
+    """[(line number, date or None, kinds, [login], {login: name}, description)] of the counted lines. A mark with
+    an impossible date or an unknown kind is an error, never silently part of the text."""
     out, kind = [], None
     for no, line in enumerate(text.splitlines(), 1):
         m = re.match(r'^##\s+(.*)', line)
@@ -121,6 +126,13 @@ def parse_contributors(text):
             continue
         if kind is None or not line.startswith('- '):
             continue
+        mark = MARK.search(line)
+        date, forced = (mark.group(1), mark.group(2).split()) if mark else (None, [])
+        line = line[:mark.start()] if mark else line
+        if (date and cm.clean_date(date) != date) or [k for k in forced if k not in js.COMMUNITY_KINDS] \
+                or '<!--' in line:
+            raise ValueError('CONTRIBUTORS.md line %d: the mark at its end must be <!-- YYYY-MM-DD kind ... -->, '
+                             'kinds: %s' % (no, ', '.join(js.COMMUNITY_KINDS)))
         m = SEP.search(line)                      # the first ' - ', ' – ' or ' — ' ends the people part
         if not m:
             continue
@@ -132,7 +144,7 @@ def parse_contributors(text):
             continue
         named = NAMED.match(line)
         names = {named.group(2): named.group(1).strip()} if named else {}
-        out.append((no, line_kinds(kind, tail), logins, names, tail))
+        out.append((no, date, forced or line_kinds(kind, tail), logins, names, tail))
     return out
 
 
@@ -175,18 +187,19 @@ def build(contrib_text, extras=None, dates=None, fallback='2026-01-01', generate
 
     def person(login, name, url):
         key = (login or name).casefold()
-        p = people.setdefault(key, {'login': login, 'name': name or login, 'url': url,
+        p = people.setdefault(key, {'login': login, 'name': name or login, 'url': url, 'what': '',
                                     'kinds': {k: 0 for k in js.COMMUNITY_KINDS}, 'latest': []})
         if name and p['name'] == p['login']:
             p['name'] = name
         return p
 
-    for no, kinds, logins, names, tail in parse_contributors(contrib_text):
-        date, what = dates.get(no) or fallback, cm.clean_text(summary(tail), cm.CAPS['what'])
+    for no, date, kinds, logins, names, tail in parse_contributors(contrib_text):
+        date, what = date or dates.get(no) or fallback, cm.clean_text(summary(tail), cm.CAPS['what'])
         for login in logins:
             p = person(login, cm.clean_text(names.get(login, ''), cm.CAPS['name']), 'https://github.com/' + login)
             for k in kinds:
                 p['kinds'][k] += 1
+            p['what'] = p['what'] or what          # the person's first line: their row in 'Everyone who helped'
             p['latest'].append({'date': date, 'kind': kinds[0], 'what': what, 'link': link_for(tail, login)})
     hosts = set()
     for item in (extras or {}).get('items', []) if isinstance(extras, dict) else []:
