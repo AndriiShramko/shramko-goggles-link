@@ -115,3 +115,8 @@ def test_the_mac_people_sheet_says_alphabetical_and_links_githubs_ranking():
     assert 'In alphabetical order, not a ranking.' in sheet and 'ProjectLink.ranking.url' in sheet
     assert sheet.index('In alphabetical order') < sheet.index('ScrollView {')
     assert sheet.index('MacAppAuthor.name') < sheet.index('community.author.name') < sheet.index('peopleBesideMacAuthor')
+
+
+def test_the_mac_people_sheet_with_its_fifth_door_is_never_higher_than_the_screen():
+    sheet = mac('PeopleSheet.swift')                               # measured in Swift: thePeopleFitASmallScreen
+    assert 'screen.visibleFrame.height' in sheet and '.frame(width: Self.size.width, height: height)' in sheet

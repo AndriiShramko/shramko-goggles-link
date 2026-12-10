@@ -7,8 +7,19 @@ struct PeopleSheet: View {
     let title: String
     let community: Community?
     let onClose: () -> Void
+    /// How high the sheet may get; nil = as high as the screen has room for.
+    var mostHeight: CGFloat?
 
     private static let size = CGSize(width: 520, height: 640)
+    private static let leastHeight: CGFloat = 480
+    private static let titleBar: CGFloat = 28
+
+    /// On a small screen the list gets shorter: the doors above it and "Done" under it stay in sight.
+    private var height: CGFloat {
+        if let mostHeight { return min(Self.size.height, mostHeight) }
+        guard let screen = NSScreen.main else { return Self.size.height }
+        return min(Self.size.height, max(screen.visibleFrame.height - Self.titleBar, Self.leastHeight))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -64,7 +75,7 @@ struct PeopleSheet: View {
             SheetDone(onClose: onClose)
         }
         .padding(24)
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width, height: height)
         .background(Theme.background)
     }
 }
