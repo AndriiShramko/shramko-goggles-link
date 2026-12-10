@@ -604,8 +604,8 @@ def usage():
             '  --experimental-n3-adb     N3: open the command channel over USB and switch the goggles to the\n'
             '                            USB composition that answers adb; --stop closes the channel again\n'
             '  --experimental-n3-stream  N3: activate (as --experimental-n3-adb), then put the PC screen on the\n'
-            '                            goggles through the verified bridge path - the picture comes up at about\n'
-            '                            12 ms; Ctrl+C stops it and the goggles go back to their stock screen\n'
+            '                            goggles through the verified bridge path; Ctrl+C stops it and the\n'
+            '                            goggles go back to their stock screen\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -2366,8 +2366,8 @@ def n3_stream_mode(argv):
     screen goes to the goggles through the verified bridge path: the 0002-build eyepiece_bridge (swdec -> ION
     NV12 -> VIDEO0) is pushed to /data/local/tmp and run with -R, so it connects out over `adb reverse
     tcp:19000`, and reverse_relay pipes it to the sender (eyepiece_pc) on 127.0.0.1:19001. This is the path
-    koderkolyok verified on a real N3 at about 12 ms device latency. Ctrl+C stops the picture and the goggles
-    go back to their stock screen."""
+    koderkolyok verified the path on a real N3. Ctrl+C stops the picture and the goggles go back to
+    their stock screen."""
     import n3_adb
     if '--stop' in argv:
         return n3_adb.run(log=say, stop=True)
@@ -2376,6 +2376,25 @@ def n3_stream_mode(argv):
         if code:
             return code
     return n3_video()
+
+
+def n3_restore_stock(adb, log=say, timeout=15):
+    """Kill the bridge on the goggles and bring the stock screen back, then check that it came back.
+    busybox pkill WITHOUT -f (review of #235): with -f the pattern is matched against whole command
+    lines, and the shell that runs the command has "eyepiece_bridge" in its own line, so it killed
+    itself before `start dji_glasses` ran and Ctrl+C left the bridge screen up (koderkolyok found it
+    in the code, zoladkow hit it on real goggles; only a power-cycle helped). Returns True when
+    init.svc.dji_glasses reports running afterwards; otherwise the log says to power-cycle."""
+    try:
+        out = adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null; start dji_glasses; sleep 1; '
+                        'getprop init.svc.dji_glasses', timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 - the power-cycle hint below is the fallback
+        log('[n3] the stock screen could not be restored automatically (%s)' % type(exc).__name__)
+        return False
+    if 'running' in (out or ''):
+        return True
+    log('[n3] the stock screen did not come back on its own: switch the goggles off and on.')
+    return False
 
 
 def n3_video():
@@ -2409,25 +2428,36 @@ def n3_video():
     except OSError as exc:
         say('[n3] the relay could not listen on 127.0.0.1:19000/19001: %s' % exc)
         return 1
+    # The trailing `start dji_glasses` is best effort only: when a stop closes the PC's adb client, the
+    # device-side shell may be gone before it runs (review of #235), so the restore below is the
+    # authoritative one and the dead man repeats it when the window is closed.
     bridge_cmd = ('stop dji_glasses; /data/local/tmp/eyepiece_bridge -R -p 19000 -H -K -D sw -O plane:1 -M -1; '
                   'start dji_glasses')
     bridge_proc = subprocess.Popen([adb.adb, 'shell', bridge_cmd], stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, env=deploy.ADB_ENV, creationflags=deploy.NO_WINDOW)
-    say('[n3] the PC screen goes to the N3 through the bridge (about 12 ms). Ctrl+C to stop; the stock screen '
-        'comes back when it stops.')
+    say('[n3] the PC screen goes to the N3 through the bridge. Ctrl+C to stop; the stock screen comes back '
+        'when it stops.')
+    # Closing the window, logging off or shutting Windows down skips the finally below (larynai: the
+    # bridge outlived the window), so the dead man sends the same restore within its ~5 s budget.
+    import deadman
+    session = {'bridge_up': True}
+    deadman.install(adb, active=lambda: session['bridge_up'], log=log_only,
+                    request_stop=lambda _adb, timeout: n3_restore_stock(_adb, log=log_only, timeout=timeout),
+                    keep_alive=lambda _adb: None)
     sender = ['--host', '127.0.0.1', '--port', '19001', '--source', 'desktop',
               '--encoder', 'libx264', '--x264-threads', '4', '--fps', '50']
     try:
         eyepiece_pc.main(sender)
         return 0
     finally:
+        session['bridge_up'] = False
         if bridge_proc.poll() is None:
             bridge_proc.terminate()
             try:
                 bridge_proc.wait(5)
             except subprocess.TimeoutExpired:
                 bridge_proc.kill()
-        adb.shell('pkill -9 -f eyepiece_bridge 2>/dev/null; start dji_glasses')
+        n3_restore_stock(adb, log=say)
         adb._run(['reverse', '--remove', 'tcp:19000'])
         for sock in (s_dev, s_pc):
             try:

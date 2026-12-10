@@ -211,6 +211,10 @@ def test_scripts_are_plain_readable_shell():
     assert 'rm -f $D/stop_revert.sh' in n3_adb.STOP_REVERT_SH
     # larynai's test-2 report: --stop must also remove the helper files the activation pushed
     assert 'usb_adb.sh' in n3_adb.STOP_REVERT_SH and 'usb_adb.log' in n3_adb.STOP_REVERT_SH
+    # review of #235: --stop must also restore the stock screen the video path took over
+    assert 'busybox pkill -9 eyepiece_bridge' in n3_adb.STOP_REVERT_SH
+    assert 'start dji_glasses' in n3_adb.STOP_REVERT_SH
+    assert 'rm -f $D/eyepiece_bridge' in n3_adb.STOP_REVERT_SH
 
 
 def test_revert_and_stop_run_their_scripts():
@@ -248,6 +252,47 @@ def test_stop_and_revert_reports_an_unreachable_listener():
         raise OSError(10061, 'refused')
 
     assert n3_adb.stop_and_revert(log=_log, one_shot=shot) == 1
+
+
+class FakeAdb:
+    """The Adb surface n3_restore_stock uses: records the shell command, answers with canned output."""
+
+    def __init__(self, out):
+        self.out = out
+        self.calls = []
+
+    def shell(self, cmd, check=False, timeout=60):
+        self.calls.append((cmd, timeout))
+        return self.out
+
+
+def test_restore_stock_kills_the_bridge_without_f_and_checks_the_screen():
+    # review of #235: `pkill -9 -f eyepiece_bridge` matched the shell's own command line and killed
+    # itself before `start dji_glasses` ran, so Ctrl+C left the bridge screen up (koderkolyok, zoladkow).
+    adb = FakeAdb('running\n')
+    assert sl.n3_restore_stock(adb, log=_log) is True
+    cmd, _timeout = adb.calls[0]
+    assert cmd.startswith('busybox pkill -9 eyepiece_bridge')
+    assert 'pkill -9 -f eyepiece_bridge' not in cmd
+    assert 'start dji_glasses' in cmd
+    assert 'getprop init.svc.dji_glasses' in cmd
+
+
+def test_restore_stock_says_power_cycle_when_the_screen_stays_down():
+    lines = []
+    adb = FakeAdb('stopped\n')
+    assert sl.n3_restore_stock(adb, log=lines.append) is False
+    assert any('off and on' in t for t in lines)
+
+
+def test_n3_video_cleans_up_without_the_self_kill_pattern():
+    # review of #235 (larynai's part): the window-close exit skips the finally, so the dead man must
+    # carry the same restore; and no exit path may use the `pkill -9 -f eyepiece_bridge` self-kill.
+    import inspect
+    src = inspect.getsource(sl.n3_video)
+    assert 'pkill -9 -f eyepiece_bridge' not in src
+    assert 'deadman.install' in src
+    assert 'n3_restore_stock' in src
 
 
 def test_zv300_profile_stays_refused_until_measured_on_hardware():

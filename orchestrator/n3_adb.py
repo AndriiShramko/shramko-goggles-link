@@ -128,6 +128,12 @@ while [ "$i" -lt 3 ]; do
     sleep 1
     i=$((i + 1))
 done
+# The video path (--experimental-n3-stream) leaves the bridge holding the screen: kill it
+# (busybox pkill without -f, review of #235), remove its binary, and bring the stock screen
+# back -- --stop never started dji_glasses before, so it could not recover a stopped video.
+busybox pkill -9 eyepiece_bridge 2>/dev/null
+rm -f $D/eyepiece_bridge
+start dji_glasses
 setprop service.adb.root 0
 setprop sys.usb.config none
 sleep 2
