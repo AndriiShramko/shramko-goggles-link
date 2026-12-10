@@ -2,6 +2,8 @@
 
 This project is built together with the FPV community. Programmers and non-programmers are both welcome: if you have a good AI coding agent (Claude Code, Codex, Cursor...) you can open this repo with a top model, ask it for the fix or feature you need, test it on your goggles and send it here. Every contribution is checked and merged step by step, and every contributor is credited in [CONTRIBUTORS.md](CONTRIBUTORS.md) and inside the program.
 
+Questions, or someone to fly with: our [Discord](https://discord.gg/rRDyyAXRv5).
+
 ## Start here: contribute with your AI agent
 
 You do not need to be a programmer. Most work on this project is done by people driving their own AI agent with their own subscription. Pick what fits the plan you already have:

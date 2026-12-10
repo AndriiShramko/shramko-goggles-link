@@ -3,6 +3,7 @@
 Hard samples live in tests/fixtures/scan/ (skipped in --diff mode); the diff cases build a
 throw-away git repository in tmp_path. No devices, no network.
 """
+import hashlib
 import os
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN = os.path.join(ROOT, 'scripts', 'scan_injection.py')
 FIX = os.path.join(ROOT, 'tests', 'fixtures', 'scan')
+REVIEWED = 'scripts/reviewed-binaries.txt'
 
 
 def run(*args, cwd=None):
@@ -104,3 +106,56 @@ def test_diff_with_hard_lines_and_new_binary_fails(tmp_path):
     assert any('docs/install.md:4: agent-phrase' in h for h in hard), out
     assert any('docs/install.md:5: hidden-unicode' in h for h in hard), out
     assert any('tools/blob.bin' in h and 'binary' in h for h in hard), out
+
+
+def reviewed_list(tmp_path, *rows):
+    src = tmp_path / 'list.txt'
+    src.write_bytes(('# a comment\n' + ''.join(f'{sha}  {path}\n' for sha, path in rows)).encode())
+    return src.read_bytes()
+
+
+def test_a_reviewed_picture_passes_and_only_those_bytes(tmp_path):
+    pic = b'\x89PNG\r\n\x1a\n\x00\x00a picture the lead has seen'
+    sha = hashlib.sha256(pic).hexdigest()
+    repo = make_repo(tmp_path)
+    commit_files(repo, {'app/icon.png': pic, REVIEWED: reviewed_list(tmp_path, (sha, 'app/icon.png'))})
+    rc, out = run('--diff', 'HEAD~1...HEAD', cwd=repo)
+    assert rc == 0, out
+    assert not lines(out, 'HARD'), out
+    assert any('app/icon.png' in n and 'reviewed' in n for n in lines(out, 'NOTICE')), out
+    # the list itself is never silent
+    assert any(n.startswith('NOTICE ' + REVIEWED) for n in lines(out, 'NOTICE')), out
+
+
+def test_other_bytes_or_another_path_stay_hard(tmp_path):
+    pic = b'\x89PNG\r\n\x1a\n\x00\x00a picture the lead has seen'
+    sha = hashlib.sha256(pic).hexdigest()
+    repo = make_repo(tmp_path)
+    commit_files(repo, {'app/icon.png': pic + b'\x00one byte more', 'app/copy.png': pic,
+                        REVIEWED: reviewed_list(tmp_path, (sha, 'app/icon.png'))})
+    rc, out = run('--diff', 'HEAD~1...HEAD', cwd=repo)
+    hard = lines(out, 'HARD')
+    assert rc == 1, out
+    assert any('app/icon.png' in h and 'binary' in h for h in hard), out
+    assert any('app/copy.png' in h and 'binary' in h for h in hard), out
+
+
+def test_a_list_outside_the_commit_does_not_count(tmp_path):
+    pic = b'\x89PNG\r\n\x1a\n\x00\x00a picture the lead has seen'
+    sha = hashlib.sha256(pic).hexdigest()
+    repo = make_repo(tmp_path)
+    commit_files(repo, {'app/icon.png': pic})
+    os.makedirs(os.path.join(repo, 'scripts'))
+    with open(os.path.join(repo, REVIEWED), 'wb') as f:
+        f.write(reviewed_list(tmp_path, (sha, 'app/icon.png')))
+    rc, out = run('--diff', 'HEAD~1...HEAD', cwd=repo)
+    assert rc == 1, out
+
+
+def test_a_change_to_the_gate_itself_is_a_notice(tmp_path):
+    repo = make_repo(tmp_path)
+    commit_files(repo, {'scripts/scan_injection.py': b'print(0)\n', 'scripts/gates.py': b'print(0)\n'})
+    rc, out = run('--diff', 'HEAD~1...HEAD', cwd=repo)
+    assert rc == 0, out
+    assert sorted(n.split()[1].rstrip(':') for n in lines(out, 'NOTICE')) == ['scripts/gates.py',
+                                                                             'scripts/scan_injection.py'], out

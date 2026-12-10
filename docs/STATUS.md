@@ -15,6 +15,28 @@ Updated for version 1.6.7. Version 1.6.6 added the heavy-film mode for 8K 60 fps
 
 **Research:** goggles to PC has a first recorder script for developers, [tools/goggles-recv](../tools/goggles-recv/README.md): not a part of the installed program and not run on goggles yet. Analog FPV is a separate project, [Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link).
 
+## What 1.6.7 changes
+
+Full list: [release notes](releases/1.6.7.md).
+
+<!-- LIVE-167 -->
+- **Run on goggles:** our Goggles 3 (firmware 01.00.1400: the desktop, a DeoVR page, the simulator) and our Integra, with the installer of 1.6.7, on a desk; the goggles on the head were not checked.
+<!-- /LIVE-167 -->
+
+- **100 and 50 pictures a second:** when the video card encodes a game or the desktop, the stream goes to 50 only under 55 pictures a second, with late pictures, or with a hot video card; before, anything under 95 counted as "this PC is too slow". 360 sessions and x264 keep the old rule. Found in the reports of 10 PCs. On our PC a still desktop gave 64 pictures a second when 100 were asked. Replayed on the rates of seven reports (56.8 to 94.0 a second), three minutes each: three changes before, none now.
+- **A Goggles 3 named `e3t` on USB (#265):** the Integra path asks the goggles who they are first. If they answer as Goggles 3, the Goggles 3 path takes over, and asks again at every open. It starts from the ordinary Start button (the window shows such goggles as an Integra) and needs DJI's USB driver. Not run on such goggles.
+- **Clearer reasons (#257, #260):** an NVIDIA driver older than 610, adb that does not see the goggles, the goggles' own video holding the screen (three tries, then a stop), no Chrome or Edge. On Integra a second way to grab the screen.
+- **360 and the monitor:** leaving a DeoVR video page no longer closes the 360 window (#246); the 1920x1080 switch keeps the monitor's own signal (@TN000, #224).
+- **Off by default:** the native Windows sender `--capture=native` (@TN000, #160 and #200; built from source, not in the installer, the merged version not run by us), the N3 tools (#256; the `v1.6.6-n3-test-*` builds are another branch).
+- **Also:** the window in Hungarian (@koderkolyok, #221), READMEs in Hungarian and Polish (@koderkolyok, #226; @zoladkow, #233), a research tab "Goggles → PC / phone" (#228), Wayland capture on Linux (@Canaill51, #222).
+<!-- MAC-167 -->
+- **Mac:** no package of 1.6.7 yet; the one on the download page is 1.6.5, a beta. The source of a new Mac app, the one by swissgenfpv (@tinob-lgtm) joined with this program, is in `mac-app/`; it has not been run on goggles ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)).
+<!-- /MAC-167 -->
+
+**Known open problems:** the window goes on calling a Goggles 3 named `e3t` an Integra (no head turning from the 360 and Simulator tabs); a GTX 900 or 10 card without NVIDIA driver 610 cannot encode (the processor does it on Goggles 3; no picture on Integra); plus the lists of 1.6.6 and 1.6.5 below, except the native Windows sender: its source code is in since 1.6.7.
+
+**Not verified for 1.6.7:** a Goggles 3 named `e3t`, the 100 and 50 rule in a real game, the driver message on a PC with an old NVIDIA driver, the second way to grab the screen on the laptops that need it, the goggles on the head, other firmware than 01.00.1400, Goggles 2, AMD, Mac and Linux with goggles.
+
 ## What 1.6.6 changes
 
 Full list: [release notes](releases/1.6.6.md). **8K 60 fps films in the goggles (heavy-film mode):** on a laptop with a 165 Hz screen the browser's decoder dropped about a third of the pictures of an 8K 60 fps film, so the goggles stuttered while the laptop screen looked fine. When a 360 film of 50 fps or more keeps dropping 15 % of its pictures or more, the program now lowers that screen's refresh rate to the lowest one that still shows every picture of the film (165 to 60 Hz), same picture size, and restores the screen's mode on exit; `--web360-display size` turns it off, and it is off when you chose a display mode yourself. Measured on one laptop (RTX 3070 Laptop, 165 Hz, DeoVR, 7680x3840 HEVC at 60 fps, goggles on the desk): the switch came after about 28 s, dropped pictures went from 34 % to 7-13 %, the stream to the goggles ran at 60 per second; a 30 fps 8K film did not trigger it. **Shramko Analog Link:** a new window button, "Analog FPV in your goggles", opens a panel about the sister project (early research into analog 5.8 GHz FPV in DJI Goggles 3, free and open source); it does not show analog video yet. **Community tab:** a button to the contributors ranking, and the board updates from the project's update feed between releases. **Clearer "adb not found":** a run from the window writes a `Problem:` line in the log and the report; from source it names Android platform-tools, `SHRAMKO_ADB` or the installer; an installed copy with its bundled adb missing says to reinstall. **Languages:** the window and the README in Simplified Chinese (@HitoriLinghan, #212, #216); the new window strings in Polish, Russian, Ukrainian, Turkish and Simplified Chinese.

@@ -17,7 +17,7 @@
     sim: {links: () => ok({links: {}}), state: () => ok({})},
     community: {feed: () => ok({source: 'snapshot', generated: '', author: {name: 'x', login: 'x', url: '', about: ''},
                                 board: [], everyone: [], links: {}, join: []}),
-                build_with_us: () => ok({prompt: '', links: {}, analog: window.ANALOG || {}}),
+                build_with_us: () => ok({prompt: '', links: {}, analog: window.ANALOG || {}, discord: window.DISCORD || ''}),
                 open: url => { opened.push(url); return ok({url: url}); }},
   };
   window.pywebview = {api: api};
@@ -27,18 +27,23 @@
     new KeyboardEvent('keydown', {key: k, shiftKey: !!shift, bubbles: true}));
   const shown = el => !!el && el.offsetParent !== null;
   async function run(){
-    const out = {screens: {}, states: {}};
+    const out = {screens: {}, states: {}, discord: {screens: {}}};
     const btn = document.querySelector('#side > [data-analog]');
+    const disc = document.querySelector('#side > [data-discord]');
+    out.discord.mob = document.querySelectorAll('#mobtop [data-discord]').length;
     out.sideCount = document.querySelectorAll('#side [data-analog]').length;
     out.mobCount = document.querySelectorAll('#mobtop [data-analog]').length;
     const manifest = await (await fetch('manifest.json')).json();
-    for (const s of manifest.screens) { ggl.go(s.id); await wait(50); out.screens[s.id] = shown(btn); }
+    for (const s of manifest.screens) { ggl.go(s.id); await wait(50); out.screens[s.id] = shown(btn); out.discord.screens[s.id] = shown(disc); }
     ggl.go('home');
     const keep = document.body.dataset.state;
     for (const s of ['checking', 'nogoggles', 'ready', 'starting', 'waiting', 'picture', 'stopping', 'ended', 'error']) {
       document.body.dataset.state = s; out.states[s] = shown(btn);
     }
     document.body.dataset.state = keep;
+    // discord: one press, one address, through community.open
+    disc.click(); await wait(200);
+    out.discord.opened = opened.splice(0);
     const panel = document.querySelector('#analog .anapanel');
     // 1. Escape
     btn.click(); await wait(400);

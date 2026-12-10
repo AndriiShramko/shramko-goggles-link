@@ -33,7 +33,11 @@ REPO = 'https://github.com/AndriiShramko/shramko-goggles-link'
 ANALOG_REPO = 'https://github.com/AndriiShramko/shramko-analog-fpv-link'
 AUTHOR = {'name': 'Andrii Shramko', 'login': 'AndriiShramko', 'url': 'https://github.com/AndriiShramko',
           'about': 'Author of Shramko Goggles Link and ShramkoGSFPV'}
-LINKS = {                             # fixed GitHub links of the Join block and the author card
+# the project's Discord server: the same address as ProjectLink.discord of the Mac app, README.md, CONTRIBUTING.md
+# (tests/test_discord.py keeps the four equal)
+DISCORD = 'https://discord.gg/rRDyyAXRv5'
+LINKS = {                             # fixed links of the Join block and the author card
+    'discord': DISCORD,
     'author': AUTHOR['url'],
     'contributing': REPO + '/blob/main/CONTRIBUTING.md',
     'good_first': REPO + '/issues?q=is%3Aopen+label%3A%22good+first+issue%22',   # review 28 m6: what the door says
@@ -421,7 +425,7 @@ class CommunityApi(js.CommunityApi):
     def build_with_us(self, problem):
         # u166-analog: `analog` = the doors of the Analog FPV panel (fixed GitHub links, opened through open())
         return js.ok(links={k: LINKS[k] for k in BUILD_DOORS}, analog={k: LINKS[k] for k in ANALOG_DOORS},
-                     recv={k: LINKS[k] for k in RECV_DOORS},
+                     recv={k: LINKS[k] for k in RECV_DOORS}, discord=LINKS['discord'],
                      prompt=build_prompt(utm.program_version(), problem), version=utm.program_version())
 
     def open(self, url):

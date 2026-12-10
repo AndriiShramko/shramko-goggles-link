@@ -7,7 +7,12 @@ Two output classes:
           bidirectional Unicode, pipe-to-shell installs (a download piped into sh), new binary files.
           Any hard finding -> exit code 1.
   NOTICE  edits to agent-steering files (CLAUDE.md, AGENTS.md, AGENT_SETUP.md, llms.txt,
-          .claude/, .github/). Exit code stays 0; the lead signs these off by hand.
+          .claude/, .github/) and to this gate itself. Exit code stays 0; the lead signs these
+          off by hand.
+
+A new binary file is a notice instead of a hard finding only when the lead has looked at that
+very file: its path and SHA-256 stand in scripts/reviewed-binaries.txt. Other bytes under the
+same name are hard again.
 
 Usage:
   python -X utf8 scripts/scan_injection.py --diff origin/main...HEAD   # added lines of a range
@@ -20,6 +25,7 @@ by name are always scanned in full. Plain stdlib; never touches devices.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import subprocess
 import sys
@@ -29,6 +35,8 @@ SKIP_PREFIXES = ('tests/fixtures/scan/', 'docs/wip/')
 
 STEERING_NAMES = {'CLAUDE.md', 'AGENTS.md', 'AGENT_SETUP.md', 'llms.txt'}
 STEERING_DIRS = ('.claude/', '.github/')
+REVIEWED = 'scripts/reviewed-binaries.txt'
+GATE_FILES = {'scripts/scan_injection.py', 'scripts/gates.py', REVIEWED}
 
 # Hidden and direction-changing code points: zero-width, bidi embeddings/overrides/isolates,
 # word joiner and invisible operators, BOM inside text, soft hyphen, Unicode tag characters.
@@ -109,9 +117,28 @@ def _git(repo: str, *args: str) -> str:
     return r.stdout
 
 
+def _blob(repo: str, rev: str, path: str) -> bytes | None:
+    """The bytes of a file at a revision, or None when it is not there."""
+    r = subprocess.run(['git', '-C', repo, 'show', f'{rev}:{path}'], check=False, capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def reviewed_binaries(repo: str, rev: str) -> set[tuple[str, str]]:
+    """(path, sha256) of the binary files the lead has looked at: one 'SHA256  path' per line."""
+    raw = _blob(repo, rev, REVIEWED)
+    found = set()
+    for line in (raw or b'').decode('utf-8', errors='replace').splitlines():
+        m = re.fullmatch(r'([0-9a-f]{64}) +(\S.*?)\s*', line)
+        if m:
+            found.add((m.group(2), m.group(1)))
+    return found
+
+
 def scan_diff(rng: str, repo: str = '.'):
     hard, notices = [], []
     status = {}
+    head = re.split(r'\.{2,3}', rng)[-1] or 'HEAD'
+    reviewed = reviewed_binaries(repo, head)
     raw = _git(repo, 'diff', '--name-status', '--no-renames', rng)
     for row in raw.splitlines():
         parts = row.split('\t')
@@ -122,11 +149,15 @@ def scan_diff(rng: str, repo: str = '.'):
         if len(parts) == 3 and parts[0] == '-' and parts[1] == '-':
             path = parts[2]
             if not is_skipped(path) and status.get(path) == 'A':
-                hard.append((path, 0, 'binary', 'new binary file'))
+                data = _blob(repo, head, path)
+                if data is not None and (path, hashlib.sha256(data).hexdigest()) in reviewed:
+                    notices.append(path)
+                else:
+                    hard.append((path, 0, 'binary', 'new binary file'))
     for path in sorted(status):
         if is_skipped(path):
             continue
-        if is_steering(path):
+        if is_steering(path) or path in GATE_FILES:
             notices.append(path)
     patch = _git(repo, 'diff', '-U0', '--no-renames', '--no-color', rng)
     path, no = None, 0
@@ -168,7 +199,13 @@ def main(argv=None) -> int:
         shown = detail.encode('ascii', 'backslashreplace').decode()
         print(f'HARD   {path}:{no}: {kind}: {shown}')
     for path in notices:
-        print(f'NOTICE {path}: agent-steering file changed, needs the lead\'s sign-off')
+        if is_steering(path):
+            why = 'agent-steering file changed'
+        elif path in GATE_FILES:
+            why = 'gate file changed'
+        else:
+            why = 'new binary file, on the reviewed list'
+        print(f'NOTICE {path}: {why}, needs the lead\'s sign-off')
     print(f'scan_injection: {len(hard)} hard, {len(notices)} notice')
     return 1 if hard else 0
 

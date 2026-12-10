@@ -22,7 +22,7 @@ Program korzysta z wbudowanego trybu serwisowego do uruchomienia na nich swojej 
 
 [![Demo Shramko Goggles Link: pulpit Windows w DJI Goggles 3 przez USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Stan (v1.6.6; opis zmian: [docs/releases/1.6.6.md](../../docs/releases/1.6.6.md)):** działa na **DJI Goggles 3** i na **DJI Goggles Integra**. Ostatni pełny test zbudowanego instalatora na Goggles 3 to test wersji 1.6.0 (jedno urządzenie, firmware 01.00.1400, 2026-12-05: od zera po wyłączeniu i włączeniu zasilania okno było gotowe po 3,8 s. od Startu do do pokazania obrazu minęło 29 s, Stop trwał 4,3 s; po serii w jednym cyklu zasilania i dwóch 5-minutowych sesjach gogle wróciły do własnego stanu; szczegóły w [docs/releases/1.6.0.md](../../docs/releases/1.6.0.md) i [docs/STATUS.md](../../docs/STATUS.md)). **Integra:** zbudowany instalator pokazał obraz w 54–77 kl/s na własnej Integrze, więc jest obsługiwana i nie jest już eksperymentem. **Goggles 2** pozostają **eksperymentalne**: okno uruchamia je tylko z ekranu Gogle po zaznaczeniu pola z ostrzeżeniem o ryzyku. Nie sprawdzone na własnych goglach (zobacz [niżej](#goggles-integra-oraz-goggles-2-nowość-w-wersji-150-obsługa-modelu-integra-wprowadzona-w-wersji-161)). Monitor komputera pokazuje się w goglach przez USB, w 1080p, 50 lub 100 kl/s; na Goggles 3 ze śledzeniem głowy, na Integrze bez. Wymaga **64-bitowego Windows 10/11** i nie wymaga **żadnego oprogramowania DJI**; Jeszcze nie sprawdzone na kartach AMD oraz Intel. Należy pobrać jeden plik z numerem wersji w nazwie, `ShramkoGogglesLink-Setup-1.6.5.exe`.
+> **Stan (v1.6.7; opis zmian: [docs/releases/1.6.7.md](../../docs/releases/1.6.7.md)):** działa na **DJI Goggles 3** i na **DJI Goggles Integra**. Ostatni pełny test zbudowanego instalatora na Goggles 3 to test wersji 1.6.0 (jedno urządzenie, firmware 01.00.1400, 2026-12-05: od zera po wyłączeniu i włączeniu zasilania okno było gotowe po 3,8 s. od Startu do do pokazania obrazu minęło 29 s, Stop trwał 4,3 s; po serii w jednym cyklu zasilania i dwóch 5-minutowych sesjach gogle wróciły do własnego stanu; szczegóły w [docs/releases/1.6.0.md](../../docs/releases/1.6.0.md) i [docs/STATUS.md](../../docs/STATUS.md)). **Integra:** zbudowany instalator pokazał obraz w 54–77 kl/s na własnej Integrze, więc jest obsługiwana i nie jest już eksperymentem. **Goggles 2** pozostają **eksperymentalne**: okno uruchamia je tylko z ekranu Gogle po zaznaczeniu pola z ostrzeżeniem o ryzyku. Nie sprawdzone na własnych goglach (zobacz [niżej](#goggles-integra-oraz-goggles-2-nowość-w-wersji-150-obsługa-modelu-integra-wprowadzona-w-wersji-161)). Monitor komputera pokazuje się w goglach przez USB, w 1080p, 50 lub 100 kl/s; na Goggles 3 ze śledzeniem głowy, na Integrze bez. Wymaga **64-bitowego Windows 10/11** i nie wymaga **żadnego oprogramowania DJI**; Jeszcze nie sprawdzone na kartach AMD oraz Intel. Należy pobrać jeden plik z numerem wersji w nazwie, `ShramkoGogglesLink-Setup-<wersja>.exe`.
 
 > **🍎 macOS (nieoficjalny port):** obecna wersja na macOS — wyświetla ekran Maca w Goggles 3 za pomocą sprzętowego enkodera Apple, ok. 100 kl/s / 1080p, ze śledzeniem głowy. Instalacja i użycie: **[mac/README.md](../../mac/README.md)**. Testowane na Apple Silicon (M1 Pro), macOS 15+, Goggles 3 z firmware 01.00.1600.
 
@@ -84,6 +84,22 @@ Dwukrotne kliknięcie w naszą ikonę otwiera okno programu. Ekran Start pokazuj
 - **Linki do naszych stron** zawierają znaczniki kampanii (`utm_source=shramko_goggles_link`, ekran, przycisk, wersja), żeby statystyki strony pokazywały, z którego przycisku skorzystano. Nic więcej nie jest wysyłane i nic bez Twojego kliknięcia.
 - **Niesprawdzone:** firmware inny niż 01.00.1400, Goggles 2, karty graficzne inne niż nasza NVIDIA, ruch głowy w DeoVR w tym teście, strona zastępcza w przeglądarce dla komputerów bez WebView2. Na ekranie Goggle obrazek Integra nie pokazuje ilości FPS (Start pokazuje)
 
+
+## Zmiany w wersji 1.6.7
+
+Pełna lista: [informacje o wydaniu](../../docs/releases/1.6.7.md).
+
+- **Obraz zostaje przy 100 kl./s, gdy gra rysuje ich mniej (co najmniej 55).** Na mocnym komputerze potrafił spaść do 50 kl./s z krótkim przycięciem, bo program mylił wolniejszą grę albo nieruchomy pulpit ze zbyt słabym komputerem. Jeszcze nie sprawdzone w prawdziwej grze.
+- **Niektóre Goggles 3 program brał za Integrę** (na USB przedstawiają się jako `e3t`) i nie było w nich obrazu. Teraz najpierw pyta gogle, jakim są modelem, i uruchamia je tak jak każde Goggles 3. Wystarczy zwykły przycisk **Start**, nawet jeśli w oknie widnieje Integra; potrzebny jest sterownik USB od DJI (instaluje go DJI Assistant 2, który przed Startem trzeba zamknąć). Nie sprawdziliśmy tego na takich goglach, bo ich nie mamy.
+- **Jaśniejsze komunikaty.** Okno mówi, gdy sterownik NVIDIA jest za stary, gdy adb nie widzi gogli, gdy ekran gogli jest prawdopodobnie zajęty przez ich własny obraz i gdy brakuje Chrome lub Edge.
+- **Filmy 360 i monitor.** Wyjście ze strony filmu w DeoVR nie zamyka już okna 360. Po przełączeniu pulpitu na 1920x1080 monitor zachowuje własny sygnał, więc czerń nie robi się szara (@TN000, #224).
+- **Języki.** Okno po węgiersku (@koderkolyok, #221), README po węgiersku (#226) i po polsku (@zoladkow, #233).
+- **Dla lubiących eksperymenty, domyślnie wyłączone:** natywne przechwytywanie ekranu `--capture=native` od @TN000 (do samodzielnej kompilacji). Gogle N3 nadal nie są obsługiwane.
+<!-- MAC-167 -->
+- **Mac:** pakietu 1.6.7 jeszcze nie ma; na stronie jest 1.6.5 w wersji beta. Kod nowej aplikacji na Maca (aplikacja swissgenfpv, @tinob-lgtm, połączona z tym programem) jest w `mac-app/`; nie była jeszcze uruchomiona z goglami ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)).
+<!-- /MAC-167 -->
+
+**Znane nierozwiązane problemy:** Goggles 3 o nazwie `e3t` nie reagują na ruchy głowy w zakładkach 360 i Symulator; karta GTX z serii 900 lub 10 bez sterownika NVIDIA 610 nie koduje obrazu (w Goggles 3 robi to procesor, w Integrze obrazu nie będzie); do tego lista z wersji 1.6.6 poniżej.
 
 ## Zmiany w wersji 1.6.6
 

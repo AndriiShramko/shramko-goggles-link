@@ -31,7 +31,7 @@ PAGES = [UI / 'shell.html'] + sorted((UI / 'screens').glob('*.html'))
 EN = json.loads((UI / 'i18n' / 'en.json').read_text(encoding='utf-8'))
 ATTRS = ('title', 'placeholder', 'aria-label', 'alt')
 # brand names and signs stay as they are (lane rules)
-KEEP = re.compile(r'^(?:[^A-Za-z]*|Shramko Goggles Link|Goggles Link|GitHub|Andrii Shramko|YouTube 360|DJI Goggles Integra)$')
+KEEP = re.compile(r'^(?:[^A-Za-z]*|Shramko Goggles Link|Goggles Link|GitHub|Andrii Shramko|Discord|YouTube 360|DJI Goggles Integra)$')
 LIT = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"")
 # script literals that are not words on the screen: the report's note and its first line go to the developer in
 # English (report payload); data values from Python; CSS
