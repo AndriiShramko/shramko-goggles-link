@@ -39,7 +39,7 @@
 "USB library is missing" = "USB-Bibliothek fehlt";
 "Open “System check” and install libusb." = "Öffne „Systemcheck“ und installiere libusb.";
 "This is not a DJI Goggles 3" = "Das ist keine DJI Goggles 3";
-"Only the DJI Goggles 3 is supported. Nothing was sent to the connected device." = "Unterstützt wird nur die DJI Goggles 3. An das angeschlossene Gerät wurde nichts gesendet.";
+"Only the DJI Goggles 3 is supported. Nothing was changed on the connected device." = "Unterstützt wird nur die DJI Goggles 3. Am angeschlossenen Gerät wurde nichts verändert.";
 "Several goggles connected" = "Mehrere Brillen angeschlossen";
 "Please connect only one DJI Goggles 3." = "Bitte nur eine DJI Goggles 3 anschließen.";
 "Service mode not reached" = "Servicemodus nicht erreicht";
@@ -68,7 +68,7 @@
 "Removal not completed" = "Entfernen nicht abgeschlossen";
 "Switch the goggles off and on, then run “Remove receiver” again." = "Brille aus- und einschalten, dann „Empfänger entfernen“ erneut ausführen.";
 "Unexpected problem" = "Unerwartetes Problem";
-"Details are in the log. After being switched off and on, the goggles always return to their normal state." = "Details stehen im Protokoll. Die Brille kehrt nach Aus- und Einschalten immer in den Normalzustand zurück.";
+"Details are in the log. If the goggles do not show their own screen, switch them off and on." = "Details stehen im Protokoll. Zeigt die Brille nicht ihre eigene Ansicht: aus- und wieder einschalten.";
 "The helper program could not be started." = "Das Hilfsprogramm konnte nicht gestartet werden.";
 "The helper program ended unexpectedly (code %lld)." = "Das Hilfsprogramm wurde unerwartet beendet (Code %lld).";
 
@@ -95,7 +95,7 @@
 "A small receiver program is copied to /vendor/natartos on the goggles. It stays there, but only starts through this app and can be removed again from the menu." = "Ein kleines Empfängerprogramm wird nach /vendor/natartos auf die Brille kopiert. Es bleibt dort, startet aber nur durch diese App und lässt sich über das Menü wieder entfernen.";
 "Unofficial and not supported by DJI. Modifications like this may affect warranty claims. Use at your own risk, without warranty (AGPL-3.0)." = "Inoffiziell und nicht von DJI unterstützt. Eingriffe dieser Art können Garantieansprüche berühren. Nutzung auf eigenes Risiko, ohne Gewähr (AGPL-3.0).";
 "DJI Goggles 3 only. Other DJI devices are detected and left untouched. The app itself makes no internet connection." = "Nur DJI Goggles 3. Andere DJI-Geräte werden erkannt und nicht angefasst. Die App selbst baut keine Internetverbindung auf.";
-"When in doubt, this always helps: switch the goggles off and on again." = "Im Zweifel hilft immer: Brille aus- und wieder einschalten.";
+"When in doubt, switch the goggles off and on again." = "Im Zweifel: Brille aus- und wieder einschalten.";
 "Quit" = "Beenden";
 "Understood, continue" = "Verstanden, fortfahren";
 

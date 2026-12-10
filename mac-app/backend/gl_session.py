@@ -248,8 +248,8 @@ def run_uninstall(deps, adb, events):
         raise Fatal('deploy_safety_stop', 'Uninstall stopped for safety: %s' % e) from e
     except deps.deploy.TmpRefused as e:
         raise Fatal('uninstall_failed', deps.deploy.UNINSTALL_TMP_REFUSED_TEXT.format(summary=e.summary)) from e
-    except deps.deploy.UninstallFailed as e:
-        raise Fatal('uninstall_failed', str(e.code if e.code is not None else e)) from e
+    except (RuntimeError, SystemExit) as e:     # UninstallFailed, VendorRefused, a failed upload: not "Setup failed"
+        raise Fatal('uninstall_failed', str(getattr(e, 'code', None) or e)) from e
     events.state('done')
 
 

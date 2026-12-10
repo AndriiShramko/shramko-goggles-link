@@ -124,6 +124,15 @@ def test_the_window_knows_every_state_and_error_code():
     assert raised | set(service_mode.Refused.CODES) <= set(gl_events.ERROR_CODES)
 
 
+def test_a_start_waits_until_the_last_helper_has_ended():
+    """The helper's `exit` event comes before its process ends; a start in between lost the new helper's handle, and
+    Stop did nothing. (Swift, so the check is of the text: both ways to start ask isIdle.)"""
+    model = (APP / 'app/Sources/GogglesLink/AppModel.swift').read_text(encoding='utf-8')
+    assert 'var isIdle: Bool { !snapshot.isRunning && backend == nil }' in model
+    for start in ('var canStart: Bool {', 'func uninstallReceiver() {'):
+        assert 'isIdle' in model[model.index(start):].split('\n    }\n')[0], start
+
+
 # -- the helper's flow: our real modules, faked only where they touch USB and adb ---------------------------------
 class Goggles:
     driver, adb_mode, links = 'libusb-1.0', False, ()

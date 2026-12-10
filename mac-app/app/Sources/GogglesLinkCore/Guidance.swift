@@ -78,7 +78,7 @@ public enum Guidance {
         case "not_goggles3":
             return Help(title: String(localized: "This is not a DJI Goggles 3"),
                         advice: String(localized: """
-                            Only the DJI Goggles 3 is supported. Nothing was sent to the connected device.
+                            Only the DJI Goggles 3 is supported. Nothing was changed on the connected device.
                             """))
         case "two_goggles":
             return Help(title: String(localized: "Several goggles connected"),
@@ -161,8 +161,8 @@ public enum Guidance {
         default:
             return Help(title: String(localized: "Unexpected problem"),
                         advice: String(localized: """
-                            Details are in the log. After being switched off and on, the goggles always \
-                            return to their normal state.
+                            Details are in the log. If the goggles do not show their own screen, switch \
+                            them off and on.
                             """))
         }
     }

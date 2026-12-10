@@ -44,7 +44,7 @@ struct ConsentView: View {
                     Text(point.text).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text("When in doubt, this always helps: switch the goggles off and on again.")
+            Text("When in doubt, switch the goggles off and on again.")
                 .font(.callout.weight(.medium))
             HStack {
                 Button("Quit") { NSApplication.shared.terminate(nil) }

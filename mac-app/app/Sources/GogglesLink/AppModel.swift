@@ -52,8 +52,12 @@ final class AppModel {
 
     // MARK: - What the views ask
 
+    /// No helper is there. Its `exit` event comes a moment before its process ends: a start in between would lose
+    /// the new helper when the old one's end arrives, and Stop would do nothing.
+    private var isIdle: Bool { !snapshot.isRunning && backend == nil }
+
     var canStart: Bool {
-        hasAcceptedTerms && toolchain.isComplete && !snapshot.isRunning
+        hasAcceptedTerms && toolchain.isComplete && isIdle
             && (settings.source == .test || screenRecordingAllowed)
             && (settings.source != .window || chosenWindow != nil)
     }
@@ -107,7 +111,7 @@ final class AppModel {
     }
 
     func uninstallReceiver() {
-        guard hasAcceptedTerms, toolchain.isComplete, !snapshot.isRunning else { return }
+        guard hasAcceptedTerms, toolchain.isComplete, isIdle else { return }
         launch(kind: .uninstall, arguments: ["uninstall"])
     }
 

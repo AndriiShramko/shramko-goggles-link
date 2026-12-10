@@ -414,6 +414,13 @@ class Uninstall(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 'uninstall_failed')
         self.assertIn('still on the goggles', str(ctx.exception))
 
+    def test_a_removal_refused_or_broken_off_is_not_called_a_failed_setup(self):
+        for problem in (SystemExit('/vendor is a verified (dm) device'), RuntimeError('push failed')):
+            deps, _, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)], uninstall_result=problem)
+            with self.subTest(problem=problem), self.assertRaises(Fatal) as ctx:
+                gl_session.run_uninstall(deps, FakeAdb(), Recorder().emitter)
+            self.assertEqual((ctx.exception.code, str(ctx.exception)), ('uninstall_failed', str(problem)))
+
 
 class Detect(unittest.TestCase):
     def test_reports_no_goggles(self):
