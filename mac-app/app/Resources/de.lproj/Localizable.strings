@@ -30,7 +30,7 @@
 "Please wait 5–15 seconds and do not unplug the cable yet." = "Bitte 5–15 Sekunden warten und das Kabel noch nicht ziehen.";
 
 /* Problems: title and advice */
-"Goggles Link is already running" = "Goggles Link läuft bereits";
+"Shramko Goggles Link is already running" = "Shramko Goggles Link läuft bereits";
 "Only one window may talk to the goggles. Close the other instance." = "Es darf nur ein Fenster mit der Brille sprechen. Schließe die andere Instanz.";
 "adb is missing" = "adb fehlt";
 "Open “System check” and install the Android Platform-Tools." = "Öffne „Systemcheck“ und installiere die Android Platform-Tools.";
@@ -62,7 +62,7 @@
 "The goggles do not answer" = "Die Brille antwortet nicht";
 "Most likely they are switched off and only charging. Switch them on (or off and on again) and start again." = "Wahrscheinlich ist sie ausgeschaltet und lädt nur. Brille einschalten (oder aus- und wieder einschalten) und erneut starten.";
 "Could not encode the screen" = "Bildschirm konnte nicht kodiert werden";
-"Check under System Settings → Privacy & Security → Screen Recording whether Goggles Link is allowed, and start again." = "Prüfe unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme, ob Goggles Link erlaubt ist, und starte erneut.";
+"Check under System Settings → Privacy & Security → Screen Recording whether Shramko Goggles Link is allowed, and start again." = "Prüfe unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme, ob Shramko Goggles Link erlaubt ist, und starte erneut.";
 "Settings not accepted" = "Einstellungen nicht akzeptiert";
 "Reset the stream settings to “Automatic” and start again." = "Setze die Stream-Einstellungen auf „Automatisch“ zurück und starte erneut.";
 "Removal not completed" = "Entfernen nicht abgeschlossen";
@@ -82,14 +82,14 @@
 
 /* Screen recording */
 "Allow screen recording" = "Bildschirmaufnahme erlauben";
-"To show your screen in the goggles, Goggles Link needs the “Screen Recording” permission. The picture only goes to the goggles over the USB cable." = "Um deinen Bildschirm in die Brille zu übertragen, braucht Goggles Link die Berechtigung „Bildschirmaufnahme“. Das Bild geht nur über das USB-Kabel an die Brille.";
+"To show your screen in the goggles, Shramko Goggles Link needs the “Screen Recording” permission. The picture only goes to the goggles over the USB cable." = "Um deinen Bildschirm in die Brille zu übertragen, braucht Shramko Goggles Link die Berechtigung „Bildschirmaufnahme“. Das Bild geht nur über das USB-Kabel an die Brille.";
 "Open System Settings" = "Systemeinstellungen öffnen";
 "Restart app" = "App neu starten";
-"Turn on “Goggles Link” there, then restart the app – the permission only applies afterwards." = "Dort „Goggles Link“ einschalten, dann die App neu starten – erst danach gilt die Erlaubnis.";
+"Turn on “Shramko Goggles Link” there, then restart the app – the permission only applies afterwards." = "Dort „Shramko Goggles Link“ einschalten, dann die App neu starten – erst danach gilt die Erlaubnis.";
 
 /* First-start notes */
 "Before you start" = "Bevor es losgeht";
-"Goggles Link shows your Mac screen in the DJI Goggles 3 over USB. To do this, it modifies the goggles:" = "Goggles Link zeigt deinen Mac-Bildschirm über USB in der DJI Goggles 3. Dafür greift es in die Brille ein:";
+"Shramko Goggles Link shows your Mac screen in the DJI Goggles 3 over USB. To do this, it modifies the goggles:" = "Shramko Goggles Link zeigt deinen Mac-Bildschirm über USB in der DJI Goggles 3. Dafür greift es in die Brille ein:";
 "The app switches the goggles into the manufacturer's service mode (ADB with root rights). It stays active until the goggles are switched off." = "Die App schaltet die Brille in den Servicemodus des Herstellers (ADB mit Root-Rechten). Er bleibt aktiv, bis die Brille ausgeschaltet wird.";
 "While streaming, a protection feature of the goggles (SELinux) is temporarily relaxed. It is restored when you stop." = "Während der Übertragung ist eine Schutzfunktion der Brille (SELinux) vorübergehend gelockert. Beim Stoppen wird sie wiederhergestellt.";
 "A small receiver program is copied to /vendor/natartos on the goggles. It stays there, but only starts through this app and can be removed again from the menu." = "Ein kleines Empfängerprogramm wird nach /vendor/natartos auf die Brille kopiert. Es bleibt dort, startet aber nur durch diese App und lässt sich über das Menü wieder entfernen.";
@@ -100,11 +100,11 @@
 "Understood, continue" = "Verstanden, fortfahren";
 
 /* Main window */
-"Goggles Link" = "Goggles Link";
+"Shramko Goggles Link" = "Shramko Goggles Link";
 "Remove receiver from the goggles?" = "Empfänger von der Brille entfernen?";
 "Remove" = "Entfernen";
 "Cancel" = "Abbrechen";
-"Deletes the files Goggles Link copied (/vendor/natartos) from the goggles. The goggles must be connected and switched on. Afterwards, switch the goggles off and on to leave service mode." = "Löscht die von Goggles Link kopierten Dateien (/vendor/natartos) von der Brille. Die Brille muss angeschlossen und eingeschaltet sein. Danach die Brille aus- und einschalten, um den Servicemodus zu beenden.";
+"Deletes the files Shramko Goggles Link copied (/vendor/natartos) from the goggles. The goggles must be connected and switched on. Afterwards, switch the goggles off and on to leave service mode." = "Löscht die von Shramko Goggles Link kopierten Dateien (/vendor/natartos) von der Brille. Die Brille muss angeschlossen und eingeschaltet sein. Danach die Brille aus- und einschalten, um den Servicemodus zu beenden.";
 "More actions" = "Weitere Aktionen";
 "Stop" = "Stoppen";
 "Send to goggles" = "In die Brille übertragen";
@@ -115,9 +115,8 @@
 "Latency (p95)" = "Latenz (95 %)";
 "Copy log" = "Protokoll kopieren";
 "Log" = "Protokoll";
-"Goggles Link for Mac" = "Goggles Link für Mac";
 "· AGPL-3.0, no warranty" = "· AGPL-3.0, ohne Gewähr";
-"based on Shramko Goggles Link" = "auf Basis von Shramko Goggles Link";
+"Mac app by swissgenfpv" = "Mac-App von swissgenfpv";
 
 /* Status header */
 "%@ · Firmware %@" = "%@ · Firmware %@";
@@ -136,7 +135,7 @@
 
 /* Menu bar */
 "Show window" = "Fenster anzeigen";
-"Quit Goggles Link" = "Goggles Link beenden";
+"Quit Shramko Goggles Link" = "Shramko Goggles Link beenden";
 "Live · %lld fps · %lld ms" = "Bild läuft · %lld fps · %lld ms";
 "No goggles on USB" = "Keine Brille am USB";
 

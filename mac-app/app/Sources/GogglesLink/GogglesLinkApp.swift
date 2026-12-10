@@ -8,7 +8,7 @@ struct GogglesLinkApp: App {
     @State private var model = AppModel.shared
 
     var body: some Scene {
-        Window("Goggles Link", id: WindowID.main) {
+        Window("Shramko Goggles Link", id: WindowID.main) {
             MainView(model: model)
         }
         .windowStyle(.hiddenTitleBar)

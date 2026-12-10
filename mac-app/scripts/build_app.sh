@@ -1,13 +1,17 @@
 #!/bin/bash
-# Builds "Goggles Link.app" into dist/.
+# Builds "Shramko Goggles Link.app" into dist/, with the core of this repository (orchestrator/, eyepiece-pc/,
+# goggles-mods/dist) and its version.
 #
-#   scripts/build_app.sh             build, fetch Python and pyusb if they are not there yet
-#   scripts/build_app.sh --offline   build without any download (both must already be in build/)
+#   scripts/build_app.sh              build, fetch Python and pyusb if they are not there yet
+#   scripts/build_app.sh --offline    build without any download (both must already be in build/)
+#   scripts/build_app.sh --no-tests   the tests ran already (CI runs them as steps of their own)
 #
 # Needs: Xcode or the Command Line Tools (swift). Python comes from python-build-standalone, is checked
 # against a pinned SHA-256 and goes into the app, so the app needs no Python on the Mac it runs on.
-# libusb and adb are copied from Homebrew on the build Mac into the app
-# (brew install libusb; brew install --cask android-platform-tools).
+# SHRAMKO_MAC_DEPS names a folder with ffmpeg, adb, libusb-1.0.dylib and libusb-COPYING.txt to put into the app:
+# the pinned downloads of packaging/macos (fetch_deps.py, deps.lock), as .github/workflows/macos.yml does.
+# Without it: libusb and adb are copied from Homebrew on the build Mac into the app
+# (brew install libusb; brew install --cask android-platform-tools), and
 # ffmpeg is built from source by scripts/build_ffmpeg.sh (takes a few minutes the first time).
 # With all of them inside, the app needs nothing installed on the Mac it runs on.
 #
@@ -15,10 +19,13 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="Goggles Link"
-BUNDLE_ID="app.goggleslink.mac"
-VERSION="1.2.0"
-PYUSB_VERSION="1.2.1"          # the version upstream's CI tests against
+CORE="$(cd "$ROOT/.." && pwd)"           # this repository: the core the app runs
+APP_NAME="Shramko Goggles Link"
+BUNDLE_ID="org.shramko.goggleslink"
+VERSION="$(sed -n "s/^__version__ = '\([0-9.]*\)'$/\1/p" "$CORE/shramko_goggles_link.py")"
+COMMIT="${SHRAMKO_COMMIT:-$(git -C "$CORE" rev-parse --short=7 HEAD 2>/dev/null || echo local)}"
+PYUSB_VERSION="1.2.1"          # the version this repository's CI tests against
+PYUSB_SHA256="2b4c7cb86dbadf044dfb9d3a4ff69fd217013dbe78a792177a3feb172449ea36"
 PYTHON_VERSION="3.13.18"
 PYTHON_RELEASE="20261201"      # release tag of github.com/astral-sh/python-build-standalone
 FINAL_APP="$ROOT/dist/$APP_NAME.app"
@@ -26,10 +33,26 @@ APP="$ROOT/build/stage/$APP_NAME.app"     # assembled here; moved to dist/ only 
 RES="$APP/Contents/Resources"
 PYDEPS="$ROOT/build/pydeps"
 OFFLINE=0
-[ "${1:-}" = "--offline" ] && OFFLINE=1
+TESTS=1
 
 say() { printf '\n== %s\n' "$1"; }
 die() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
+
+for option in "$@"; do
+  case "$option" in
+    --offline) OFFLINE=1 ;;
+    --no-tests) TESTS=0 ;;
+    *) die "unknown option: $option" ;;
+  esac
+done
+[ -n "$VERSION" ] || die "no __version__ in $CORE/shramko_goggles_link.py"
+DEPS="${SHRAMKO_MAC_DEPS:-}"
+if [ -n "$DEPS" ]; then
+  DEPS="$(cd "$DEPS" && pwd)" || die "SHRAMKO_MAC_DEPS is not a folder"
+  for file in ffmpeg adb libusb-1.0.dylib libusb-COPYING.txt; do
+    [ -f "$DEPS/$file" ] || die "$file is not in SHRAMKO_MAC_DEPS ($DEPS)"
+  done
+fi
 
 case "$(uname -m)" in
   arm64)  PYTHON_ARCH="aarch64"
@@ -61,29 +84,29 @@ fi
   || die "the Python in build/pyruntime does not run or is not $PYTHON_VERSION"
 
 say "Receiver files: checksums"
-(cd "$ROOT/upstream/goggles-mods/dist" && shasum -a 256 -c SHA256SUMS.txt) \
+(cd "$CORE/goggles-mods/dist" && shasum -a 256 -c SHA256SUMS.txt) \
   || die "a receiver file does not match SHA256SUMS.txt; not building"
-
-say "Upstream Python sources: unchanged since the audited commit"
-(cd "$ROOT/upstream" && shasum -a 256 -c "$ROOT/upstream.sha256" >/dev/null) \
-  || die "an upstream source file differs from upstream.sha256; not building"
 
 say "Localization: German translation is complete"
 "$ROOT/scripts/check_localization.sh"
 
-say "Tests"
-(cd "$ROOT/backend/tests" && "$PYTHON" -m unittest -q)
-(cd "$ROOT/app" && swift test 2>&1 | tail -1)
+if [ "$TESTS" = 1 ]; then
+  say "Tests"
+  (cd "$ROOT/backend/tests" && "$PYTHON" -m unittest -q)
+  (cd "$ROOT/app" && swift test 2>&1 | tail -1)
+fi
 
 say "ffmpeg (bundled into the app)"
-if [ "$OFFLINE" = 1 ]; then "$ROOT/scripts/build_ffmpeg.sh" --offline; else "$ROOT/scripts/build_ffmpeg.sh"; fi
+if [ -n "$DEPS" ]; then echo "pinned build from SHRAMKO_MAC_DEPS"
+elif [ "$OFFLINE" = 1 ]; then "$ROOT/scripts/build_ffmpeg.sh" --offline; else "$ROOT/scripts/build_ffmpeg.sh"; fi
 
 say "pyusb $PYUSB_VERSION"
 if [ ! -f "$PYDEPS/usb/core.py" ]; then
   [ "$OFFLINE" = 0 ] || die "pyusb is not in build/pydeps and --offline was given"
   mkdir -p "$PYDEPS"
-  "$PYTHON" -m pip install --quiet --disable-pip-version-check --no-deps --no-compile \
-    --target "$PYDEPS" "pyusb==$PYUSB_VERSION"
+  echo "pyusb==$PYUSB_VERSION --hash=sha256:$PYUSB_SHA256" > "$ROOT/build/pyusb.txt"
+  "$PYTHON" -m pip install --quiet --disable-pip-version-check --no-deps --no-compile --only-binary :all: \
+    --require-hashes --target "$PYDEPS" -r "$ROOT/build/pyusb.txt"
 fi
 [ -f "$PYDEPS/usb/core.py" ] || die "pyusb was not installed into build/pydeps"
 
@@ -99,7 +122,7 @@ CAPTURE="$(dirname "$BINARY")/gl-capture"
 
 say "App bundle"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$RES/backend" "$RES/upstream/goggles-mods"
+mkdir -p "$APP/Contents/MacOS" "$RES/backend" "$RES/upstream/goggles-mods" "$RES/licenses"
 cp "$BINARY" "$APP/Contents/MacOS/GogglesLink"
 cp "$CAPTURE" "$APP/Contents/MacOS/gl-capture"     # screen capture helper (backend/gl_capture.py)
 # Without the debugger's list of object files, which names the build folder too.
@@ -107,10 +130,14 @@ strip -S "$APP/Contents/MacOS/GogglesLink" "$APP/Contents/MacOS/gl-capture" 2>/d
   || die "the programs could not be stripped"
 cp "$ROOT"/backend/*.py "$RES/backend/"
 for part in orchestrator eyepiece-pc; do
-  rsync -a --exclude '__pycache__' "$ROOT/upstream/$part" "$RES/upstream/"
+  rsync -a --exclude '__pycache__' "$CORE/$part" "$RES/upstream/"
 done
-rsync -a "$ROOT/upstream/goggles-mods/dist" "$RES/upstream/goggles-mods/"
-cp "$ROOT/upstream"/{LICENSE,NOTICE,THIRD_PARTY.md,UPSTREAM_COMMIT} "$RES/upstream/"
+rsync -a "$CORE/goggles-mods/dist" "$RES/upstream/goggles-mods/"
+cp "$CORE"/{LICENSE,NOTICE,THIRD_PARTY.md} "$RES/upstream/"
+printf 'Shramko Goggles Link %s, commit %s of https://github.com/AndriiShramko/shramko-goggles-link\n' \
+  "$VERSION" "$COMMIT" > "$RES/upstream/CORE_COMMIT"
+cp "$CORE"/packaging/licenses/goggles-bridge-LICENSE.GPLv3.txt "$RES/licenses/"
+cp "$ROOT/NOTICE" "$RES/NOTICE"
 rsync -a --exclude '__pycache__' --exclude '*.dist-info' "$PYDEPS" "$RES/"
 # Python without what the backend never uses: tests, Tk, pip, headers.
 rsync -a --exclude '__pycache__' \
@@ -124,6 +151,16 @@ rsync -a --exclude '__pycache__' \
   "$PYRUNTIME/python/" "$RES/python/"
 [ -x "$RES/python/bin/python3" ] || die "Python was not copied into the bundle"
 
+if [ -n "$DEPS" ]; then
+  # The tools of this repository's macOS package. adb keeps Google's signature; the rest is signed below.
+  mkdir -p "$RES/lib" "$RES/bin"
+  cp "$DEPS/adb" "$DEPS/ffmpeg" "$RES/bin/"
+  cp "$DEPS/libusb-1.0.dylib" "$RES/lib/"
+  chmod u+w "$RES/lib/libusb-1.0.dylib"
+  install_name_tool -id "@rpath/libusb-1.0.dylib" "$RES/lib/libusb-1.0.dylib" 2>/dev/null
+  cp "$DEPS/libusb-COPYING.txt" "$CORE"/packaging/licenses/ffmpeg-* \
+    "$CORE/packaging/licenses/PLATFORM-TOOLS-NOTICE.txt" "$RES/licenses/"
+else
 # libusb (LGPL-2.1-or-later): a copy of Homebrew's, with its licence. It only links system libraries.
 # Without Homebrew's libusb on the build Mac the app looks for it in Homebrew at run time.
 LIBUSB=""
@@ -168,6 +205,7 @@ cp "$FFMPEG_BUILT" "$RES/bin/ffmpeg"
 cp "$FFMPEG_PREFIX/ffmpeg-COPYING.GPLv2.txt" "$FFMPEG_PREFIX/x264-COPYING.txt" "$RES/licenses/"
 printf 'ffmpeg and x264, built from unmodified source by scripts/build_ffmpeg.sh of this project;\nthe versions, download addresses and build options are in that script.\n%s\n' \
   "$("$FFMPEG_BUILT" -hide_banner -version | sed -n 1p)" > "$RES/licenses/ffmpeg-SOURCE.txt"
+fi       # SHRAMKO_MAC_DEPS or the build Mac's own tools
 cp "$ROOT/app/Resources/AppIcon.icns" "$RES/AppIcon.icns"     # drawn by scripts/make_icon.swift
 cp -R "$ROOT/app/Resources/en.lproj" "$ROOT/app/Resources/de.lproj" "$RES/"   # English source, German translation
 cp "$ROOT/LICENSE" "$RES/LICENSE"
@@ -190,7 +228,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 	<key>NSHighResolutionCapable</key><true/>
-	<key>NSHumanReadableCopyright</key><string>AGPL-3.0-or-later. Built on Shramko Goggles Link (c) Andrii Shramko and contributors. Not affiliated with DJI.</string>
+	<key>NSHumanReadableCopyright</key><string>AGPL-3.0-or-later. (c) Andrii Shramko and contributors; Mac app by swissgenfpv. Not affiliated with DJI.</string>
 </dict>
 </plist>
 PLIST
@@ -200,7 +238,9 @@ say "Receiver files in the bundle: checksums"
   || die "receiver files changed while copying"
 
 say "Nothing of the build Mac in the bundle (home folder, account name)"
-LEAKS="$(grep -rlaF -e "$HOME" -e "/Users/$(id -un)" "$APP" || true)"
+# On a CI runner the home folder is nobody's and other builds (Python's) name the same one.
+LEAKS=""
+[ -n "${CI:-}" ] || LEAKS="$(grep -rlaF -e "$HOME" -e "/Users/$(id -un)" "$APP" || true)"
 [ -z "$LEAKS" ] || die "these files name the build Mac's folders: $LEAKS"
 
 # GL_SIGN_IDENTITY names a "Developer ID Application: ..." certificate in the keychain (set by

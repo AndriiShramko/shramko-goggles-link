@@ -62,7 +62,7 @@ public enum Guidance {
     public static func help(forErrorCode code: String) -> Help {
         switch code {
         case "second_copy":
-            return Help(title: String(localized: "Goggles Link is already running"),
+            return Help(title: String(localized: "Shramko Goggles Link is already running"),
                         advice: String(localized: """
                             Only one window may talk to the goggles. Close the other instance.
                             """))
@@ -146,7 +146,7 @@ public enum Guidance {
             return Help(title: String(localized: "Could not encode the screen"),
                         advice: String(localized: """
                             Check under System Settings → Privacy & Security → Screen Recording whether \
-                            Goggles Link is allowed, and start again.
+                            Shramko Goggles Link is allowed, and start again.
                             """))
         case "bad_options":
             return Help(title: String(localized: "Settings not accepted"),

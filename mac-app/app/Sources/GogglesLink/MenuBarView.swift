@@ -21,7 +21,7 @@ struct MenuBarView: View {
             NSApplication.shared.activate()
         }
         Divider()
-        Button("Quit Goggles Link") { NSApplication.shared.terminate(nil) }
+        Button("Quit Shramko Goggles Link") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
     }
 

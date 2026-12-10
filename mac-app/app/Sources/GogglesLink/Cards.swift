@@ -56,7 +56,7 @@ struct ScreenRecordingCard: View {
         Card(symbol: "rectangle.dashed.badge.record", tint: .blue) {
             Text("Allow screen recording").font(.subheadline.weight(.semibold))
             Text("""
-                To show your screen in the goggles, Goggles Link needs the “Screen Recording” permission. \
+                To show your screen in the goggles, Shramko Goggles Link needs the “Screen Recording” permission. \
                 The picture only goes to the goggles over the USB cable.
                 """)
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -65,7 +65,7 @@ struct ScreenRecordingCard: View {
                 Button("Restart app", action: SystemProbes.relaunch)
             }
             .controlSize(.small)
-            Text("Turn on “Goggles Link” there, then restart the app – the permission only applies afterwards.")
+            Text("Turn on “Shramko Goggles Link” there, then restart the app – the permission only applies afterwards.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

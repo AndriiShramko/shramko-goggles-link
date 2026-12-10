@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes the download for people who do not build: a signed, notarized "Goggles Link.app" in a ZIP.
+# Makes the download for people who do not build: a signed, notarized "Shramko Goggles Link.app" in a ZIP.
 #
 #   GL_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 #   GL_NOTARY_PROFILE="goggles-link" \
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="Goggles Link"
+APP_NAME="Shramko Goggles Link"
 APP="$ROOT/dist/$APP_NAME.app"
 RES="$APP/Contents/Resources"
 
@@ -43,7 +43,7 @@ codesign --verify --deep --strict "$APP" || die "the signature of the app does n
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 ARCH="$(uname -m)"
-ZIP="$ROOT/dist/Goggles-Link-$VERSION-$ARCH.zip"
+ZIP="$ROOT/dist/ShramkoGogglesLink-macOS-app-$VERSION-$ARCH.zip"
 UPLOAD="$ROOT/build/notarize.zip"
 
 say "Notarization (Apple checks the app; usually a few minutes)"

@@ -23,7 +23,9 @@ enum Theme {
     static let hairline = Color.primary.opacity(0.10)
     static let headline = Font.system(size: 26, weight: .regular, design: .serif)
     static let upstreamURL = URL(string: "https://github.com/AndriiShramko/shramko-goggles-link")
-    /// Where people can support this project (also in .github/FUNDING.yml and the README).
+    /// Who made the Mac app.
+    static let authorURL = URL(string: "https://github.com/swissgenfpv/goggles-link-mac")
+    /// Where people can support the author of the Mac app.
     static let supportURL = URL(string: "https://ko-fi.com/swissgenfpv")
 
     private static func dynamic(light: NSColor, dark: NSColor) -> Color {

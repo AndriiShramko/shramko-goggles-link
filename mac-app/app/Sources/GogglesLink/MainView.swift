@@ -45,7 +45,7 @@ struct MainView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("""
-                Deletes the files Goggles Link copied (/vendor/natartos) from the goggles. \
+                Deletes the files Shramko Goggles Link copied (/vendor/natartos) from the goggles. \
                 The goggles must be connected and switched on. Afterwards, switch the goggles \
                 off and on to leave service mode.
                 """)
@@ -188,21 +188,25 @@ private struct AppFooter: View {
     private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
     private var title: String {
-        let name = String(localized: "Goggles Link for Mac")
+        let name = String(localized: "Shramko Goggles Link")
         return Self.version.map { "\(name) \($0)" } ?? name
     }
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(title)
-            Text(verbatim: "·")
             if let url = Theme.upstreamURL {
-                Link("based on Shramko Goggles Link", destination: url)
+                Link(title, destination: url)
+            }
+            Text(verbatim: "·")
+            if let url = Theme.authorURL {
+                Link("Mac app by swissgenfpv", destination: url)
             }
             Text("· AGPL-3.0, no warranty")
         }
         .font(.caption2)
         .foregroundStyle(.tertiary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity)
     }
 }

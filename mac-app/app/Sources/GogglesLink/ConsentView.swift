@@ -33,7 +33,7 @@ struct ConsentView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Before you start").font(.title2.weight(.semibold))
             Text("""
-                Goggles Link shows your Mac screen in the DJI Goggles 3 over USB. To do this, \
+                Shramko Goggles Link shows your Mac screen in the DJI Goggles 3 over USB. To do this, \
                 it modifies the goggles:
                 """)
                 .fixedSize(horizontal: false, vertical: true)
