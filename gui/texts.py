@@ -48,12 +48,6 @@ BEFORE_START_BRIDGE = ('Before Start: switch the goggles on, connect a data cabl
                        'USB driver, and closed), then on the goggles open More > DJI Virtual Flight.')
 SWITCH_ON_HINT = 'Switch the goggles on (screen lit). The program goes on by itself once they answer.'
 BRIDGE_PICTURE_HINT = 'If the goggles still show the Virtual Flight screen, press Stop and Start again.'
-# for u161-f1 (gui/stream.py): launcher / bridge log lines -> the window's hint at that moment
-AT_THE_MOMENT = (
-    ('The goggles are connected but not answering yet', SWITCH_ON_HINT),      # Goggles 3, shramko_goggles_link.py
-    ('Control handshake timed out', SWITCH_ON_HINT),                         # Integra / Goggles 2, bridge engine
-)
-
 # the launcher's own sentences that end a session (F5 and F7 of lead 37): the same words as shramko_goggles_link's
 # constants of the same names (tests/test_adb_not_seen.py, tests/test_screen_held.py compare them)
 ADB_NOT_SEEN_TEXT = ('Windows sees the goggles, but adb on this PC does not reach them.\n'
@@ -61,10 +55,14 @@ ADB_NOT_SEEN_TEXT = ('Windows sees the goggles, but adb on this PC does not reac
                      'USB cable,\n  plug it in again and run this program again.')
 SCREEN_HELD_TEXT = ("It looks like the goggles' own video holds the screen, so the picture could not start.\n"
                     '  Switch the drone or the air unit off, or leave the live view on the goggles, then start again.')
+# for u161-f1 (gui/stream.py): launcher / bridge log lines -> the window's hint at that moment
+AT_THE_MOMENT = (
+    ('The goggles are connected but not answering yet', SWITCH_ON_HINT),      # Goggles 3, shramko_goggles_link.py
+    ('Control handshake timed out', SWITCH_ON_HINT),                         # Integra / Goggles 2, bridge engine
+)
 
 # the fixed sentences above that reach the page, each with its key in gui/ui/i18n/en.json (test (b) checks them)
-_KNOWN = {ADB_NOT_SEEN_TEXT: 'py.texts.adb_not_seen', SCREEN_HELD_TEXT: 'py.texts.screen_held',
-GENERIC: 'py.texts.generic', CONSENT_TEXT: 'py.texts.consent', BOX_START_TEXT: 'py.texts.box_start',
+_KNOWN = {GENERIC: 'py.texts.generic', CONSENT_TEXT: 'py.texts.consent', BOX_START_TEXT: 'py.texts.box_start',
           BEFORE_START_G3: 'py.texts.before_g3', BEFORE_START_BRIDGE: 'py.texts.before_bridge',
           SWITCH_ON_HINT: 'py.texts.switch_on', BRIDGE_PICTURE_HINT: 'py.texts.bridge_picture'}
 
@@ -77,6 +75,9 @@ def localize(text):
         # F5: what adb listed stands under the sentence, as it is
         return i18n.tr(_KNOWN[ADB_NOT_SEEN_TEXT], ADB_NOT_SEEN_TEXT) + text[len(ADB_NOT_SEEN_TEXT):]
     return i18n.tr(key, text) if key else text
+
+
+_KNOWN.update({ADB_NOT_SEEN_TEXT: 'py.texts.adb_not_seen', SCREEN_HELD_TEXT: 'py.texts.screen_held'})
 
 
 def window_text(text):

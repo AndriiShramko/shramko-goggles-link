@@ -109,6 +109,66 @@ def processes_with_profile(profile_dir):
         return []
 
 
+# F6 (lead 37, report A-20261209-0003). Chrome and Edge end with code 0 when another process takes the start over: a
+# browser that runs on our profile already (one we may not see when it or we run as administrator), or the browser
+# starting itself again without administrator rights. At most 200 characters (session.py cuts the line there).
+HANDED_OVER_TEXT = ('the browser closed itself at the start (code 0). Close the Chrome or Edge window this program opened '
+                    'before, and start this program without administrator rights')
+
+
+def started_as(exe):
+    """The log line before a start: which browser, and whether this program runs as administrator (F6)."""
+    admin = False
+    if _WIN:
+        try:
+            import ctypes
+            admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:  # noqa: BLE001 - a log line never stops the start
+            pass
+    return 'web360: starting %s%s' % (re.split(r'[\\/]', str(exe or 'no browser'))[-1],
+                                      ' (this program runs as administrator)' if admin else '')
+
+
+def browser_pid(profile_dir):
+    """The pid of the browser itself on our profile folder: its helper processes carry --type=. None = none seen."""
+    rows = processes_with_profile(profile_dir)
+    mains = [pid for pid, cmd in rows if not re.search(r'(?:^|[\s"])--type=', cmd)]
+    return mains[0] if mains else None
+
+
+class AdoptedProcess:
+    """The four things we use of subprocess.Popen, for a browser on our profile folder that we did not start
+    ourselves. The handle we hold keeps the pid that browser's."""
+
+    def __init__(self, pid):
+        self.pid, self.returncode, self._handle = pid, None, None
+        if _WIN:
+            import _winapi
+            self._handle = _winapi.OpenProcess(0x00100000, False, pid)     # SYNCHRONIZE: to see its end, no more
+
+    def poll(self):
+        if self.returncode is None:
+            if _WIN:
+                import _winapi
+                if _winapi.WaitForSingleObject(self._handle, 0) == _winapi.WAIT_OBJECT_0:
+                    _winapi.CloseHandle(self._handle)
+                    self.returncode = 0
+            else:
+                try:
+                    os.kill(self.pid, 0)
+                except OSError:
+                    self.returncode = 0
+        return self.returncode
+
+    def wait(self, timeout=None):
+        end = None if timeout is None else time.monotonic() + timeout
+        while self.poll() is None:
+            if end is not None and time.monotonic() >= end:
+                raise subprocess.TimeoutExpired('browser', timeout)
+            time.sleep(0.05)
+        return self.returncode
+
+
 def end_left_behind(profile_dir, wait=5.0):
     """Before a launch: end browsers of OUR profile folder left by an earlier run that was killed (else Chrome
     hands our URL to that instance and exits with code 0). Returns how many processes were ended."""
@@ -252,66 +312,6 @@ def mark_clean_exit(profile_dir):
             pass
         return '%s: %s' % (type(e).__name__, str(e)[:80])
     return None
-
-
-# F6 (lead 37, report A-20261209-0003). Chrome and Edge end with code 0 when another process takes the start over: a
-# browser that runs on our profile already (one we may not see when it or we run as administrator), or the browser
-# starting itself again without administrator rights. At most 200 characters (session.py cuts the line there).
-HANDED_OVER_TEXT = ('the browser closed itself at the start (code 0). Close the Chrome or Edge window this program opened '
-                    'before, and start this program without administrator rights')
-
-
-def started_as(exe):
-    """The log line before a start: which browser, and whether this program runs as administrator (F6)."""
-    admin = False
-    if _WIN:
-        try:
-            import ctypes
-            admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
-        except Exception:  # noqa: BLE001 - a log line never stops the start
-            pass
-    return 'web360: starting %s%s' % (re.split(r'[\\/]', str(exe or 'no browser'))[-1],
-                                      ' (this program runs as administrator)' if admin else '')
-
-
-def browser_pid(profile_dir):
-    """The pid of the browser itself on our profile folder: its helper processes carry --type=. None = none seen."""
-    rows = processes_with_profile(profile_dir)
-    mains = [pid for pid, cmd in rows if not re.search(r'(?:^|[\s"])--type=', cmd)]
-    return mains[0] if mains else None
-
-
-class AdoptedProcess:
-    """The four things we use of subprocess.Popen, for a browser on our profile folder that we did not start
-    ourselves. The handle we hold keeps the pid that browser's."""
-
-    def __init__(self, pid):
-        self.pid, self.returncode, self._handle = pid, None, None
-        if _WIN:
-            import _winapi
-            self._handle = _winapi.OpenProcess(0x00100000, False, pid)     # SYNCHRONIZE: to see its end, no more
-
-    def poll(self):
-        if self.returncode is None:
-            if _WIN:
-                import _winapi
-                if _winapi.WaitForSingleObject(self._handle, 0) == _winapi.WAIT_OBJECT_0:
-                    _winapi.CloseHandle(self._handle)
-                    self.returncode = 0
-            else:
-                try:
-                    os.kill(self.pid, 0)
-                except OSError:
-                    self.returncode = 0
-        return self.returncode
-
-    def wait(self, timeout=None):
-        end = None if timeout is None else time.monotonic() + timeout
-        while self.poll() is None:
-            if end is not None and time.monotonic() >= end:
-                raise subprocess.TimeoutExpired('browser', timeout)
-            time.sleep(0.05)
-        return self.returncode
 
 
 class Browser:
