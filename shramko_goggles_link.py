@@ -1666,6 +1666,7 @@ def main(argv=None, hooks=None):
         args = eyepiece_pc.parse_args(['--source', 'desktop', '--quiet'] + options)
         raise SystemExit(eyepiece_pc.tuning_report(args, out=say) or 0)
     take_instance_guard(argv) if hooks is None else hooks.instance_guard(argv)   # one copy per PC: before any USB
+    sim_cap_leftover()                   # after the guard: a cap of a copy that runs now is not a leftover
     if N3_REPORT_FLAG in argv:          # lane n3-a: no service mode, no DUML, no USB write; reads over adb only
         if hooks is None:
             raise SystemExit(n3_report_mode())
@@ -1766,8 +1767,7 @@ def main(argv=None, hooks=None):
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
         if SIM_CAP_FLAG in argv and not state.get('sim_cap') and os.name == 'nt':
-            state['sim_cap'] = True
-            sim_cap_start(fps, say, log_only)
+            state['sim_cap'] = sim_cap_start(fps, say, log_only)
         if probe and not state.get('probe_clock'):
             # contract 14: N s of picture from here; the sender's loop then ends with 'probe done' and returns
             # normally, so its on_stop and this main()'s finally do the same checked stop as Ctrl+C
@@ -1800,7 +1800,7 @@ def main(argv=None, hooks=None):
         stop_once()
         sampler_stop()                   # d1.3: after the stop, never before it
         if state.get('sim_cap'):
-            sim_cap_stop(log_only)
+            sim_cap_stop(log_only, state['sim_cap'])
         # web360: the browser never outlives the program (a fatal error, --once or Back after a lost connection)
         eyepiece_pc.web360_stop(args)
 
@@ -1811,24 +1811,47 @@ SIM_CAP_FLAG = '--sim-cap'
 def sim_cap_start(fps, say, log_only):
     """--sim-cap: the sims run at the stream's rate while the picture is up (an even step for every frame,
     #77). Their own values come back in main()'s finally and, when the window is closed, through deadman.
-    Never raises: a failed cap leaves the stream as it was."""
+    Never raises and never waits (the sender's loop calls it): a failed cap leaves the stream as it was.
+    Returns what sim_cap_stop() calls."""
     try:
         import simcaps
-        simcaps.apply(log=say, fps=int(fps or simcaps.GOGGLES_FPS))
+        stop = simcaps.start(log=say, fps=int(fps or simcaps.GOGGLES_FPS),
+                             failed=lambda e: log_only('sim frame cap not set: %s' % e))
         import deadman
         dm = deadman.current()
-        if dm is not None:
-            dm.add_before_exit(lambda: simcaps.restore(log=log_only))
+        if dm is None:
+            return stop
+
+        def step():
+            stop(log_only)
+
+        def stop_and_forget(log):
+            stop(log)
+            dm.remove_before_exit(step)
+        dm.add_before_exit(step)
+        return stop_and_forget
     except Exception as e:  # noqa: BLE001
         log_only('sim frame cap not set: %s' % e)
+        return lambda log: None
 
 
-def sim_cap_stop(log_only):
+def sim_cap_stop(log_only, stop):
     try:
-        import simcaps
-        simcaps.restore(log=log_only)
+        stop(log_only)
     except Exception as e:  # noqa: BLE001
         log_only('sim frame cap not put back: %s' % e)
+
+
+def sim_cap_leftover():
+    """A --sim-cap run that was killed left the pilot's frame limits changed: they come back at the next start, with
+    the flag or without it (#77)."""
+    if os.name != 'nt':
+        return
+    try:
+        import simcaps
+        simcaps.restore(log=say)
+    except Exception as e:  # noqa: BLE001
+        log_only('sim frame cap of an earlier run not put back: %s' % e)
 
 
 TMP_REFUSED_LATER = ('  An earlier round of this run installed the receiver and changed SELinux; this round '
