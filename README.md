@@ -97,12 +97,12 @@ A double-click opens a window with our icon. Home shows only what you can use no
 
 Full list: [release notes](docs/releases/1.6.7.md).
 
-- **The picture stays at 100 when your game draws fewer pictures.** On a strong PC it could drop to 50 with a short freeze, because the program took a slow game or a still desktop for a slow PC. Not run in a real game yet.
-- **Some Goggles 3 were taken for an Integra** (they call themselves `e3t` on USB) and got no picture. Now the program asks them first and goes the Goggles 3 way. Press the ordinary **Start** button, even when the window says Integra; DJI's USB driver (DJI Assistant 2) has to be there. Not run on such goggles: we have none.
+- **The picture stays at 100 when your game draws fewer pictures (55 or more a second).** On a strong PC it could drop to 50 with a short freeze, because the program took a slow game or a still desktop for a slow PC. Not run in a real game yet.
+- **Some Goggles 3 were taken for an Integra** (they call themselves `e3t` on USB) and got no picture. Now the program asks them first and goes the Goggles 3 way. Press the ordinary **Start** button, even when the window says Integra; DJI's USB driver (it comes with DJI Assistant 2) has to be there, and DJI Assistant 2 closed. Not run on such goggles: we have none.
 - **Clearer reasons.** The window says when the NVIDIA driver is too old for the video card to encode, when adb does not see the goggles, when the goggles' own video seems to hold the screen, and when Chrome or Edge is missing.
 - **360 and the monitor.** Leaving a DeoVR video page no longer closes the 360 window. The monitor keeps its own signal when the desktop goes to 1920x1080, so black does not turn grey (@TN000, #224).
 - **Languages.** The window in Hungarian (@koderkolyok, #221), and this README in Hungarian (#226) and Polish (@zoladkow, #233).
-- **For those who like to try, off by default:** `--sim-cap` by @Stevenfrancis2 (not run with a simulator yet) and the native Windows sender `--capture=native` by @TN000 (built from source). The N3 is still not supported.
+- **For those who like to try, off by default:** `--sim-cap` by @Stevenfrancis2 (flown in the author's own copy; this version not run with a simulator yet) and the native Windows sender `--capture=native` by @TN000 (built from source). The N3 is still not supported.
 <!-- MAC-167 -->
 - **Mac:** no package of 1.6.7 yet; the one on the download page is 1.6.5, a beta. A new Mac app is being built in the open ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)), and it has not been run on goggles.
 <!-- /MAC-167 -->

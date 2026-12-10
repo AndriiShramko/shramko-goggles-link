@@ -25,15 +25,15 @@ Full list: [release notes](releases/1.6.7.md).
 - **A Goggles 3 named `e3t` on USB (#265):** the Integra path asks the goggles who they are first. If they answer as Goggles 3, the Goggles 3 path takes over, and asks again at every open. It starts from the ordinary Start button (the window shows such goggles as an Integra) and needs DJI's USB driver. Not run on such goggles.
 - **Clearer reasons (#257, #260):** an NVIDIA driver older than 610, adb that does not see the goggles, the goggles' own video holding the screen (three tries, then a stop), no Chrome or Edge. On Integra a second way to grab the screen.
 - **360 and the monitor:** leaving a DeoVR video page no longer closes the 360 window (#246); the 1920x1080 switch keeps the monitor's own signal (@TN000, #224).
-- **Off by default:** `--sim-cap` (@Stevenfrancis2, #171; not run on a real NVIDIA card with a simulator), the native Windows sender `--capture=native` (@TN000, #160 and #200; built from source, not in the installer, the merged version not run by us), the N3 tools (#256; the `v1.6.6-n3-test-*` builds are another branch).
+- **Off by default:** `--sim-cap` (@Stevenfrancis2, #171; flown in the author's own copy, the merged version was not run on a real NVIDIA card with a simulator), the native Windows sender `--capture=native` (@TN000, #160 and #200; built from source, not in the installer, the merged version not run by us), the N3 tools (#256; the `v1.6.6-n3-test-*` builds are another branch).
 - **Also:** the window in Hungarian (@koderkolyok, #221), READMEs in Hungarian and Polish (@koderkolyok, #226; @zoladkow, #233), a research tab "Goggles → PC / phone" (#228), Wayland capture on Linux (@Canaill51, #222).
 <!-- MAC-167 -->
 - **Mac:** no package of 1.6.7 yet; the one on the download page is 1.6.5, a beta. A new Mac app is being built in the open ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)), and it has not been run on goggles.
 <!-- /MAC-167 -->
 
-**Known open problems:** the window goes on calling a Goggles 3 named `e3t` an Integra (no head turning from the 360 and Simulator tabs); a GTX 900 or 10 card without NVIDIA driver 610 cannot encode (the processor does it on Goggles 3; no picture on Integra); plus the 1.6.6 list below. The native Windows sender, missing from the lists below, is in since 1.6.7.
+**Known open problems:** the window goes on calling a Goggles 3 named `e3t` an Integra (no head turning from the 360 and Simulator tabs); a GTX 900 or 10 card without NVIDIA driver 610 cannot encode (the processor does it on Goggles 3; no picture on Integra); plus the lists of 1.6.6 and 1.6.5 below, except the native Windows sender: its source code is in since 1.6.7.
 
-**Not verified for 1.6.7:** a Goggles 3 named `e3t`, the 100 and 50 rule in a real game, the driver message on a PC with an old NVIDIA driver, the second way to grab the screen on the laptops that need it, the goggles on the head, other firmware than 01.00.1400, Goggles 2, AMD, Mac and Linux with goggles.
+**Not verified for 1.6.7:** this version on our Goggles 3, a Goggles 3 named `e3t`, the 100 and 50 rule in a real game, the driver message on a PC with an old NVIDIA driver, the second way to grab the screen on the laptops that need it, the goggles on the head, other firmware than 01.00.1400, Goggles 2, AMD, Mac and Linux with goggles.
 
 ## What 1.6.6 changes
 
