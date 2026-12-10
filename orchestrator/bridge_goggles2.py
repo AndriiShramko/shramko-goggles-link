@@ -596,7 +596,10 @@ def ask_model_first(dev, pnp, open_inner, dll, log_only, *, clock=time.monotonic
         log_only('bridge path: identity request before the encoder test failed (%s)' % e)
         return
     finally:
-        guarded.close()
+        try:
+            guarded.close()
+        except Exception as e:  # noqa: BLE001 - e.g. unplugged right now: the engine's own open finds that out
+            log_only('bridge path: identity request before the encoder test: the link did not close (%s)' % e)
     if found is None:
         log_only('bridge path: identity request before the encoder test: no valid reply')
         return

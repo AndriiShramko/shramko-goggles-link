@@ -188,6 +188,22 @@ def test_a_link_that_does_not_open_yet_is_left_to_the_engine(rig):
     assert any('not opened' in t for t in rig.logged)
 
 
+def test_a_link_that_does_not_close_is_left_to_the_engine(rig):
+    """Review of F3: unplugged between the answer and the close: the run goes on as if nothing had been asked."""
+    first = rig.open
+
+    def broken(dll):
+        link = first(dll)
+
+        def close():
+            raise OSError(errno.ENODEV, 'gone')
+        link.close = close
+        return link
+    rig.open = broken
+    rig.run()
+    assert rig.goggles.got == ONE and rig.order == ['open', 'encoder test', 'engine']
+
+
 def test_the_probe_flag_asks_once_and_never_tests_the_encoder(rig):
     rig.run(argv=[bridge.PROBE_FLAG])
     assert rig.goggles.got == ONE and rig.order == ['open']
