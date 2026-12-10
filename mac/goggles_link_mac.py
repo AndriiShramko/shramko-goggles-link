@@ -30,6 +30,7 @@ for p in (ROOT / 'orchestrator', ROOT / 'eyepiece-pc'):
 
 import goggles_usb  # noqa: E402
 import deploy_goggles3 as deploy  # noqa: E402
+import instance_guard  # noqa: E402
 import service_mode  # noqa: E402
 import tinkerglass_guard  # noqa: E402,F401 - tests reach it through this module
 from service_mode import BUSY_MAX_ROUNDS, SILENT_MAX_S  # noqa: E402,F401 - the limits of the wait
@@ -91,6 +92,13 @@ def main():
             raise SystemExit('receiver cleanup is incomplete (%s)' % result)
         return
 
+    # One copy per Mac (contract 1), as the Windows launcher and the Mac app (mac-app/): two of them would install,
+    # stop and restore the same goggles at once. --stop-receiver and --detect above never ask.
+    guard = instance_guard.acquire(log=say)
+    if guard is None:
+        say(SECOND_COPY_TEXT)
+        raise SystemExit(SECOND_COPY_RC)
+
     # The goggles' watchdog acts when the keep-alive stops (defect D, gate 5); a receiver left by an earlier
     # run (already_deployed) has its watchdog too, so this run keeps it alive and stops it on SIGHUP as well.
     import deadman
@@ -129,7 +137,12 @@ def main():
         ours = adopted or any(deploy.SESSION.get(k) for k in ('receiver_started', 'selinux_wrote', 'unrestorable'))
         if ours and not args.no_restore and not args.no_stream:
             deploy.stop_receiver(adb, log=say, warn=say)
+        guard.release()
 
+
+SECOND_COPY_RC = 3      # as the Windows launcher
+SECOND_COPY_TEXT = ('Shramko Goggles Link is already running on this Mac (the app or another Terminal window).\n'
+                    'Stop it there first, then start this one again. Nothing was sent to the goggles.')
 
 LOST_TEXT = ('The connection to the goggles ended (%s).\n'
              'For the picture again: connect the goggles, switch them on and start this program again.')

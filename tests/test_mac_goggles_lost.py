@@ -7,6 +7,7 @@ ended (...)."), with exit 0 as the Windows `--once` run, the goggles given back 
 connection's own reason instead of the ffmpeg line. No device, no adb: every device call is a fake."""
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 for p in (ROOT / 'mac', ROOT / 'packaging' / 'macos'):
@@ -32,6 +33,9 @@ def run_main(monkeypatch, raise_exc):
     monkeypatch.setattr(sys, 'argv', ['shramko-goggles-link'])
     monkeypatch.setattr(launcher.deploy, 'find_adb', lambda path=None: 'adb')
     monkeypatch.setattr(launcher.deploy, 'Adb', FakeAdb)
+    # never the real guard of this PC: a copy of the program may run there
+    monkeypatch.setattr(launcher.instance_guard, 'acquire', lambda log=None: SimpleNamespace(
+        release=lambda: events.append(('guard free', None))))
     monkeypatch.setattr(launcher, 'already_deployed', lambda adb: True)     # adopted: no USB, no deploy
     monkeypatch.setattr(launcher, 'say', lambda msg='': events.append(('say', msg)))
     monkeypatch.setattr(deadman, 'install', lambda *a, **k: None)
@@ -89,3 +93,31 @@ def test_other_exceptions_are_not_swallowed(monkeypatch):
     import pytest
     with pytest.raises(ValueError):
         run_main(monkeypatch, ValueError('boom'))
+
+
+def test_a_second_copy_on_the_same_mac_touches_nothing(monkeypatch):
+    """The Mac app (mac-app/) and this launcher take the same guard: two of them would install and stop the
+    receiver on the same goggles at once."""
+    import pytest
+    monkeypatch.setattr(launcher.instance_guard, 'acquire', lambda log=None: None)
+    touched = []
+    monkeypatch.setattr(launcher, 'already_deployed', lambda adb: touched.append('adb'))
+    monkeypatch.setattr(launcher.deploy, 'find_adb', lambda path=None: 'adb')
+    monkeypatch.setattr(launcher.deploy, 'deploy', lambda *a, **k: touched.append('deploy'))
+    monkeypatch.setattr(launcher.deploy, 'stop_receiver', lambda *a, **k: touched.append('stop') or 'finished')
+    monkeypatch.setattr(launcher, 'reach_service_mode', lambda adb: touched.append('usb'))
+    monkeypatch.setattr(deadman, 'install', lambda *a, **k: touched.append('deadman'))
+    said = []
+    monkeypatch.setattr(launcher, 'say', said.append)
+    monkeypatch.setattr(sys, 'argv', ['shramko-goggles-link'])
+    with pytest.raises(SystemExit) as e:
+        launcher.main()
+    assert e.value.code == 3 and touched == [] and 'already running' in said[-1]
+    monkeypatch.setattr(sys, 'argv', ['shramko-goggles-link', '--stop-receiver'])
+    launcher.main()                                         # the rescue is never refused
+    assert touched == ['stop']
+
+
+def test_the_guard_is_free_again_after_the_stop(monkeypatch):
+    _rc, events = run_main(monkeypatch, lost())
+    assert [k for k, _m in events][-2:] == ['stop', 'guard free']
