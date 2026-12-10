@@ -76,14 +76,15 @@ def reach_service_mode(adb):
     if tinkerglass_guard.present(g, log=say):   # read-only; before any adb query or DUML packet (tinkerglass_guard.py)
         raise SystemExit(tinkerglass_guard.GUARD_TEXT)
     say('Goggles found (%s).' % (g.driver or 'libusb-1.0'))
-    if g.adb_mode or adb.online():
-        say('Already in service mode.')
+    if adb.online():        # first, also when USB shows service mode: it pins adb to the goggles (device-safety rule 2);
+        say('Already in service mode.')     # a bare `adb shell` reaches whatever else answers adb on this PC
         return
-    info = g.detect()
-    say('Model: %s, firmware: %s' % (info.get('model'), info.get('firmware')))
-    say('Enabling temporary service mode (undone by rebooting the goggles)...')
-    if not g.enable(log=say):
-        raise SystemExit('The goggles did not switch to service mode.')
+    if not g.adb_mode:      # in service mode on USB, adb does not list them (yet): only wait for it below
+        info = g.detect()
+        say('Model: %s, firmware: %s' % (info.get('model'), info.get('firmware')))
+        say('Enabling temporary service mode (undone by rebooting the goggles)...')
+        if not g.enable(log=say):
+            raise SystemExit('The goggles did not switch to service mode.')
     say('Waiting for adb...')
     for _ in range(60):
         time.sleep(1)
