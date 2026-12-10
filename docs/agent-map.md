@@ -22,6 +22,7 @@ Entry points by area. Line numbers drift; search the function name. Rules and ch
 | Receiver on the goggles (C, Android NDK) | `goggles-mods/` | `build.sh`; checksums in `goggles-mods/dist/SHA256SUMS.txt` |
 | Upstream sources | `scripts/fetch_upstreams.ps1`, `THIRD_PARTY.md` | pinned commits |
 | Installer build | `scripts/build_onefile.ps1`, `packaging/` | PyInstaller spec, version info |
+| Mac app with a window (swissgenfpv; Swift) | `mac-app/` | helper `mac-app/backend/gl_backend.py` -> `gl_session.py` (flow), `gl_capture.py` (`gl-capture` in place of ffmpeg's grab); service mode is `orchestrator/service_mode.py`, shared with `mac/goggles_link_mac.py`; build `mac-app/scripts/build_app.sh`, CI job `app` in `macos.yml`; tests `tests/test_mac_app_contract.py` |
 | macOS port | `mac/` | `HANDOFF-mac-port.md`, `goggles_link_mac.py`, `selftest_mac.sh` |
 | Tests | `tests/` | `python -m pytest -q tests` |
 | Risks, recovery, what stays on the goggles | `SECURITY.md`, `docs/warnings.md`, `docs/FAQ.md` | rewrite these from the change table when behaviour changes |

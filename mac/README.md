@@ -15,6 +15,8 @@ Intel Macs and other firmwares are likely fine but untested.
 > written to their system partition. Even so, enabling debugging and running extra code on the
 > goggles **may affect your DJI warranty or account**. That risk is yours to accept.
 
+**Prefer an app with a window?** [`mac-app/`](../mac-app/README.md): the Mac app by swissgenfpv, with the same core.
+
 ## Requirements
 
 - Apple Silicon or Intel Mac, macOS 12 or newer

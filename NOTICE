@@ -25,6 +25,10 @@ software. Authorship and licenses are preserved. Pinned commits are in THIRD_PAR
   goggles-mods/patches/natartos-f51ba1d-fixes/ (double-free fix in the EP_VIDEO handler: TN000).
   AGPL-3.0 corresponding source: the pinned commit plus these patches.
 
+- goggles-link-mac — Copyright (c) swissgenfpv — GNU AGPL-3.0-or-later
+  https://github.com/swissgenfpv/goggles-link-mac
+  Role: the Mac app with a window, in mac-app/ (its own notices: mac-app/NOTICE).
+
 - dji-goggles3-pc-display — Copyright (c) suhocki — MIT License
   https://github.com/suhocki/dji-goggles3-pc-display
   Role: reference for the H.264 encoder settings (a macOS Eyepiece sender); no code bundled.

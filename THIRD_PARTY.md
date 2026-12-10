@@ -8,6 +8,7 @@ This project stands on open work of the community. We use and modify it; authors
 | [toolya](https://github.com/grom-labs/toolya) | grom-labs | AGPL-3.0 | Goggles 3: enabling ADB over DUML (enable plan) | `62ad6ab` |
 | [natartos](https://github.com/grom-labs/natartos) | grom-labs | AGPL-3.0 | Goggles 3: mods in `/vendor`, overlay | `f51ba1d` |
 | Eyepiece (natartos PR #5) | zuim | AGPL-3.0 | Goggles 3: receiver in the goggles and the EP protocol. The shipped receiver is `f51ba1d` plus the patches in `goggles-mods/patches/natartos-f51ba1d-fixes/` (the fix for a double free in the EP_VIDEO handler is by TN000); corresponding source = the pinned commit + these patches | branch `f51ba1d` |
+| [goggles-link-mac](https://github.com/swissgenfpv/goggles-link-mac) | swissgenfpv | AGPL-3.0 | The Mac app with a window (`mac-app/`), imported with its history | v1.2.0 |
 | [dji-goggles3-pc-display](https://github.com/suhocki/dji-goggles3-pc-display) | suhocki | MIT | Encoder lessons (macOS Eyepiece sender), reference H.264 settings; no code bundled | - |
 | [dji_protocol](https://github.com/samuelsadok/dji_protocol) | samuelsadok | (no license file upstream) | Documentation of DJI protocols only; no code bundled | - |
 | [ffmpeg](https://ffmpeg.org/) | FFmpeg developers | GPL (build-dependent) | Separate program for screen capture and encoding; not linked into this code | see `packaging/licenses/` |

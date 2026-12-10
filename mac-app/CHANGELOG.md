@@ -3,7 +3,10 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## Part of Shramko Goggles Link
+
+The app now lives in the Shramko Goggles Link repository, runs its core and carries its version; what changes from here on
+is on its [releases page](https://github.com/AndriiShramko/shramko-goggles-link/releases). The versions below are the app's own releases by swissgenfpv.
 
 ## [1.2.0] – 2026-12-04
 
