@@ -1,0 +1,103 @@
+// u166-analog: a fake window.pywebview.api for the real shell.html in headless Edge (tests/test_gui_u166_analog.py).
+// window.ANALOG (set by the test) = the analog links of the real community.build_with_us. community.open records
+// every url it gets. window.SHOT = 'closed' | 'open' only prepares a screenshot (no checks); otherwise the harness
+// walks every screen and state, opens and closes the drawer three ways, presses every door and writes the result
+// into <pre id="analog-out"> as JSON.
+(function(){
+  const opened = [];
+  const ok = o => Promise.resolve(Object.assign({ok: true}, o || {}));
+  const api = {
+    home: {status: () => ok({state: 'idle', devices: [{}]}), stats: () => ok({stats: {}}), environment: () => ok({text: ''}),
+           monitors: () => ok({monitors: []}), about: () => ok({version: '1.6.6'}),
+           get_settings: () => ok({settings: {language: 'en'}, language: 'en', languages: [{code: 'en', name: 'English'}]}),
+           set_settings: () => ok({}), start: () => ok({}), stop: () => ok({})},
+    goggles: {devices: () => ok({devices: [], selected: null}), select: () => ok(), pose: () => Promise.resolve({ok: false})},
+    update: {state: () => ok({newer: false})},
+    report: {build: () => ok({ticked: [], groups: {}, preview: '', sha256: 'x', summary: []})},
+    sim: {links: () => ok({links: {}}), state: () => ok({})},
+    community: {feed: () => ok({source: 'snapshot', generated: '', author: {name: 'x', login: 'x', url: '', about: ''},
+                                board: [], everyone: [], links: {}, join: []}),
+                build_with_us: () => ok({prompt: '', links: {}, analog: window.ANALOG || {}}),
+                open: url => { opened.push(url); return ok({url: url}); }},
+  };
+  window.pywebview = {api: api};
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => document.getElementById(id);
+  const key = (k, shift) => (document.activeElement || document.body).dispatchEvent(
+    new KeyboardEvent('keydown', {key: k, shiftKey: !!shift, bubbles: true}));
+  const shown = el => !!el && el.offsetParent !== null;
+  async function run(){
+    const out = {screens: {}, states: {}};
+    const btn = document.querySelector('#side > [data-analog]');
+    out.sideCount = document.querySelectorAll('#side [data-analog]').length;
+    out.mobCount = document.querySelectorAll('#mobtop [data-analog]').length;
+    const manifest = await (await fetch('manifest.json')).json();
+    for (const s of manifest.screens) { ggl.go(s.id); await wait(50); out.screens[s.id] = shown(btn); }
+    ggl.go('home');
+    const keep = document.body.dataset.state;
+    for (const s of ['checking', 'nogoggles', 'ready', 'starting', 'waiting', 'picture', 'stopping', 'ended', 'error']) {
+      document.body.dataset.state = s; out.states[s] = shown(btn);
+    }
+    document.body.dataset.state = keep;
+    const panel = document.querySelector('#analog .anapanel');
+    // 1. Escape
+    btn.click(); await wait(400);
+    // the slide-in runs on the real clock; headless virtual time holds it at its start, so finish it to measure
+    const anims = panel.getAnimations();
+    out.slide = anims.map(x => x.animationName);
+    // what the stylesheet asks for: the slide, or none when the PC asks for less motion (CI runners do)
+    out.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    out.slideCss = getComputedStyle(panel).animationName;
+    anims.forEach(x => x.finish());
+    const r = panel.getBoundingClientRect();
+    out.open1 = !$('analog').hidden && shown(panel);
+    out.focusClose = document.activeElement === $('analog-close');
+    out.rect = {left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom),
+                w: window.innerWidth, h: window.innerHeight};
+    $('analog-title').click(); await wait(50);
+    out.insideKeepsOpen = !$('analog').hidden;
+    const doorsEls = Array.from(document.querySelectorAll('#analog [data-door]'));
+    doorsEls[doorsEls.length - 1].focus(); key('Tab'); await wait(20);
+    out.tabWraps = document.activeElement === $('analog-close');
+    key('Tab', true); await wait(20);
+    out.shiftTabWraps = document.activeElement === doorsEls[doorsEls.length - 1];
+    key('Escape'); await wait(50);
+    out.escCloses = $('analog').hidden === true;
+    out.focusBack = document.activeElement === btn;
+    // 2. the close button
+    btn.click(); await wait(100);
+    out.open2 = !$('analog').hidden;
+    $('analog-close').click(); await wait(50);
+    out.closeCloses = $('analog').hidden === true;
+    // 3. the backdrop
+    btn.click(); await wait(100);
+    out.open3 = !$('analog').hidden;
+    $('analog').click(); await wait(50);
+    out.backdropCloses = $('analog').hidden === true;
+    // every door, through community.open
+    btn.click(); await wait(200);
+    out.doors = [];
+    for (const d of doorsEls) {
+      const before = opened.length;
+      d.click(); await wait(200);
+      out.doors.push({door: d.dataset.door, url: opened.length > before ? opened[opened.length - 1] : null});
+    }
+    out.msg = $('analog-msg').textContent;
+    out.windowStayed = location.pathname.endsWith('/shell.html');
+    const pre = document.createElement('pre'); pre.id = 'analog-out'; pre.textContent = JSON.stringify(out);
+    document.body.appendChild(pre);
+  }
+  window.addEventListener('load', () => setTimeout(() => {
+    if (window.SHOT === 'open' || window.SHOT === 'open-end') {
+      ggl.analog(document.querySelector('#side > [data-analog]'));
+      setTimeout(() => {
+        const panel = document.querySelector('#analog .anapanel');
+        panel.getAnimations().forEach(x => x.finish());
+        if (window.SHOT === 'open-end') panel.scrollTop = panel.scrollHeight;
+      }, 300);
+      return;
+    }
+    if (window.SHOT) return;
+    run();
+  }, 1500));
+})();

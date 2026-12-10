@@ -60,7 +60,10 @@ IS_LINUX = sys.platform.startswith('linux')
 # our browser's processes); elsewhere it is refused with one line before anything starts. Tests of its logic set it.
 WEB360_OS = sys.platform == 'win32'
 ALL_ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_vaapi', 'h264_videotoolbox', 'libx264']
-ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation', 'x11grab']
+# L5: Wayland through the desktop's ScreenCast portal, Linux only and opt-in. Its module capture_pipewire is imported
+# only on the Linux paths (as world_screen for --world), so the Windows build does not carry it.
+PIPEWIRE = 'pipewire'
+ALL_CAPTURES = ['ddagrab', 'gdigrab', 'avfoundation', 'x11grab', PIPEWIRE]
 # macOS: Apple's hardware encoder (VideoToolbox) first, then the processor. Screen via AVFoundation.
 if IS_MAC:
     ENCODERS = ['h264_videotoolbox', 'libx264']
@@ -489,18 +492,47 @@ def capture_rate(args, capture, display, fps, log=print):
         return fps
     mode = display_mode(display)
     hz = refresh_hz(mode[2] if mode else 0)
-    if hz not in (PROVEN_RATES if getattr(args, 'web360', None) else DESKTOP_PROVEN_RATES) or hz >= fps:
+    rates = PROVEN_RATES if getattr(args, 'web360', None) else DESKTOP_PROVEN_RATES
+    cap = stream_fps_cap(log)
+    if cap and cap < fps and not (hz in rates and hz <= cap):
+        hz, why = cap, 'capture at %d fps instead of %d (%s, a measurement setting)' % (cap, fps, FPS_CAP_ENV)
+    elif hz not in rates or hz >= fps:
         return fps
+    else:
+        # live run 2: the latency probe still counted repeated and skipped captures at the desktop's rate (R2:
+        # 1259 / 787 in 60 s; ddagrab repeats the last picture when the desktop presents late): fewer, not none
+        why = 'capture at the desktop\'s %d Hz instead of %d fps (fewer repeated pictures)' % (hz, fps)
     plan = getattr(args, 'plan', None)
     if plan is not None and dataclasses.is_dataclass(plan) and int(getattr(plan, 'fps', 0) or 0) > hz:
         if hasattr(plan, '_policy'):
             plan._policy()      # review 34 M1: the ladder's top is the REQUESTED rate (shared by the lowered copy)
         args.plan = dataclasses.replace(plan, fps=hz)
     args.refresh_lowered = (fps, hz)
-    # live run 2: the latency probe still counted repeated and skipped captures at the desktop's rate (R2: 1259 /
-    # 787 in 60 s; ddagrab repeats the last picture when the desktop presents late): fewer, not none
-    log('capture at the desktop\'s %d Hz instead of %d fps (fewer repeated pictures)' % (hz, fps))
+    log(why)
     return hz
+
+
+# u166-8k (laptop L36-7: is it our 100 fps stream or the 165 Hz screen and browser that heat the GPU?): a hidden
+# measurement knob, not a user option. SHRAMKO_STREAM_FPS_CAP=N (10..100) caps the ddagrab capture, encode and
+# announce rate at N; a proven desktop refresh at or below N still wins. Unset, empty or out of range: no cap.
+FPS_CAP_ENV = 'SHRAMKO_STREAM_FPS_CAP'
+_FPS_CAP_SAID = []
+
+
+def stream_fps_cap(log=print):
+    raw = os.environ.get(FPS_CAP_ENV, '').strip()
+    if not raw:
+        return None
+    try:
+        cap = int(raw)
+    except ValueError:
+        cap = 0
+    if not 10 <= cap <= 100:
+        if not _FPS_CAP_SAID:
+            _FPS_CAP_SAID.append(True)
+            log('%s=%s is not a number from 10 to 100; no cap.' % (FPS_CAP_ENV, raw[:20]))
+        return None
+    return cap
 
 
 def sized_cut_applies(args, capture, display, fps):
@@ -575,7 +607,7 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
     fit = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,'
            'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, WIDTH, HEIGHT))
-    if pan_port and capture == 'x11grab' and source != 'test':
+    if pan_port and capture in ('x11grab', PIPEWIRE) and source != 'test':
         # head-tracked pan: grab the whole screen, crop a 1920x1080 window whose x/y the PanController
         # moves live through ffmpeg's zmq filter (no scaling, text stays 1:1)
         fit = ("zmq=bind_address=tcp\\\\://127.0.0.1\\\\:%d,crop@pan=%d:%d:(in_w-out_w)/2:(in_h-out_h)/2,format=nv12"
@@ -609,6 +641,12 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                 '-vf', stamp + 'format=nv12' + upload]
     elif capture == PIPE360:
         raise ValueError('pipe360 needs the input arguments of the 360 player')
+    elif capture == PIPEWIRE:
+        # Linux Wayland (L5): linux/portal_capture.py writes NV12 pictures of the shared screen's size on stdin
+        # (capture_pipewire.input_args); then exactly the x11grab chain: stamp + fit (zoom, pan crop, VAAPI upload)
+        if not pipe_input:
+            raise ValueError('pipewire needs the input arguments of the portal helper')
+        cmd += list(pipe_input) + ['-vf', stamp + fit]
     elif capture == 'avfoundation':
         # macOS screen grab. Needs Screen Recording permission for Terminal (System Settings >
         # Privacy & Security > Screen Recording). `display` picks the screen: 0 = main display.
@@ -768,6 +806,18 @@ SIZED_FFMPEG_BUILDS = ('9.1-essentials_build-www.gyan.dev', 'N-113238-g1c061bf0d
 _SIZE_SUPPORT = {}
 _SIZE_WHY = {}
 _VERSION = re.compile(rb'ffmpeg version (\S+)')
+FFMPEG_BUILD = {}            # gap 5: ffmpeg path -> the version of its banner, read by size_lines_supported only
+_VERSION_SAID = []           # the `ffmpeg version X` line is printed once per process (= once per run log)
+
+
+def ffmpeg_version_line(ffmpeg):
+    """`ffmpeg version <X>` the first time a version is known in this process, else ''. No new ffmpeg call: only
+    what size_lines_supported already read; the version token only (letters, digits, . _ + -), never the path."""
+    build = FFMPEG_BUILD.get(ffmpeg)
+    if _VERSION_SAID or not build:
+        return ''
+    _VERSION_SAID.append(build)
+    return 'ffmpeg version %s' % (re.sub(r'[^A-Za-z0-9._+-]', '', build)[:80] or '?')
 
 
 def size_lines_supported(ffmpeg):
@@ -779,6 +829,8 @@ def size_lines_supported(ffmpeg):
                                creationflags=NO_WINDOW)
             m = _VERSION.search(r.stderr or b'') or _VERSION.search(r.stdout or b'')
             build = m.group(1).decode('ascii', 'replace') if m else '?'
+            if m:
+                FFMPEG_BUILD[ffmpeg] = build
             if b'-stats_enc_post_fmt' not in (r.stdout or b''):
                 _SIZE_WHY[ffmpeg] = 'this ffmpeg has no -stats_enc_post'
             elif build not in SIZED_FFMPEG_BUILDS:
@@ -812,6 +864,10 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
             return False, str(error)
     if gpu_path:
         return probe_gpu_path(ffmpeg, encoder, fps, display)
+    if capture == PIPEWIRE:
+        # L5: the encoder is tried on the test picture; the portal opens once, when the session starts (a probe
+        # per encoder would open the share dialog again and again on the first run)
+        source = 'test'
     if encoder == 'h264_qsv' and source != 'test':
         ok, err = _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
                                              capture=capture, out='null', qsv_low_power=True))
@@ -2233,7 +2289,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     """
     park_if_stopping()                   # fix D6: no new connection, capture or head-tracking request after dead-man
     pan_port = 0
-    if getattr(args, 'pan', False) and capture == 'x11grab' and args.source != 'test':
+    if getattr(args, 'pan', False) and capture in ('x11grab', PIPEWIRE) and args.source != 'test':
         with socket.socket() as probe_sock:
             probe_sock.bind(('127.0.0.1', 0))
             pan_port = probe_sock.getsockname()[1]
@@ -2246,13 +2302,17 @@ def session(args, ffmpeg, capture, encoder, fps):
     native_sck = args.source == 'desktop' and capture == 'sck'
     play360 = capture == PIPE360
     world = play360 and getattr(args, 'world_screen', None) is not None    # --world rides the same path
-    holder = {'player': None}            # contract 15: the 360 player of the running encoder
+    holder = {'player': None, 'portal': None}    # contract 15: the 360 player of the running encoder; L5: the portal
+    portal_on = capture == PIPEWIRE and args.source != 'test'
     framing = 'annexb' if play360 and not world else getattr(args, 'framing', None) or DEFAULT_FRAMING
     # lane L2b: hand each raw picture on when its last byte is in (packet sizes from ffmpeg); else the next-AUD cut
     sized, hand_over = sized_cut_possible(args, ffmpeg, encoder, framing)
     sized_ok = sized       # lead 20 item 6: per start, only where sized_cut_applies (see start_pipeline)
     if hand_over and not getattr(args, 'quiet', False):
         print(hand_over)
+    version_line = ffmpeg_version_line(ffmpeg)     # gap 5: for the report's log, also under --quiet (the launcher)
+    if version_line:
+        print(version_line)
     buffer_said = [None]
 
     def command(fps, pipe_input=()):
@@ -2293,12 +2353,31 @@ def session(args, ffmpeg, capture, encoder, fps):
             raise StreamError(str(e).splitlines()[0] if str(e) else repr(e)) from e
         nonlocal sized
         sized = sized_ok and sized_cut_applies(args, capture, display, fps)
-        cmd = command(fps, player.input_args() if player is not None else ())
+        portal = None
+        if portal_on:
+            import capture_pipewire
+            # L5: the helper shares the screen first (the portal's dialog on the first run), then says its size
+            portal = capture_pipewire.PortalCapture(fps, capture_pipewire.token_path(), log=args.on_stats)
+            try:
+                portal.start()
+            except capture_pipewire.PortalError as e:
+                raise StreamError('screen share (PipeWire): %s' % e) from e
+        cmd = command(fps, player.input_args() if player is not None else
+                      portal.input_args() if portal is not None else ())
         if world and encoder == 'libx264' and getattr(args, 'x264_threads', 1) > 1:
             cmd[cmd.index('ultrafast')] = 'superfast'   # --world: sliced threads leave time for it (see parse_args)
         capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                             stdin=subprocess.PIPE if player is not None else None, creationflags=NO_WINDOW)
+        try:
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+                                 stdin=portal.stdout if portal is not None else
+                                 subprocess.PIPE if player is not None else None, creationflags=NO_WINDOW)
+        except BaseException:
+            if portal is not None:
+                portal.stop()
+            raise
+        if portal is not None:
+            portal.handed_over()
+            holder['portal'] = portal
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
         sizes = SizeLines() if sized else None
         tail = StderrTail(p.stderr, sizes=sizes)
@@ -2325,6 +2404,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         return p, tail, q
 
     def stop_player():
+        portal, holder['portal'] = holder['portal'], None
+        if portal is not None:
+            portal.stop()
         player, holder['player'] = holder['player'], None
         if player is not None:
             args.play360_pos = player.media_time()   # the next encoder goes on from here
@@ -2366,6 +2448,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     if getattr(args, 'web360', None) and capture == 'ddagrab' and getattr(display, 'name', ''):
         from web360.display import ModeWatch
         mode_watch = ModeWatch(lambda: display_mode(display))
+    args.capture_follows_refresh = capture_follows_refresh(args, capture, display)     # review u166-8k m4
     frame_log = args.on_stats if getattr(args, 'log_frames', False) else None
     try:
         if frame_log is not None:
@@ -2437,6 +2520,13 @@ def session(args, ffmpeg, capture, encoder, fps):
             if item is FreshQueue.END:
                 if stats.get('reader_err'):
                     result['err'] = stats['reader_err']
+                portal = holder['portal']
+                gone = portal.ended() if portal is not None else None
+                if gone is not None:
+                    # L5: the helper stopped (share revoked, dialog refused...): its line; a fatal one ends the run
+                    if gone.fatal:
+                        raise StreamError('screen share (PipeWire): %s' % gone)
+                    result['err'] = ('screen share (PipeWire): %s %s' % (gone, result['err'])).strip()
                 break
             if fq.pileup:
                 args.on_stats(f'pile-up guard: the encoder delivered over {GUARD_FPS} fps for '
@@ -2812,7 +2902,9 @@ class Web360Link:
                     direct=getattr(a, 'web360_hook', 'on') != 'off', pose_event=self.pose_event,
                     pose_meta=self.pose_meta, lat_meta=self.lat_meta, run_dir=getattr(a, 'latprobe_dir', None),
                     predict_ms=getattr(a, 'web360_predict_ms', None), stream_stats=lambda: self.stats,
-                    refresh_hz=lambda: display_refresh_hz(a))
+                    refresh_hz=lambda: display_refresh_hz(a),
+                    heavy_film=((lambda fps, dropped: web360_heavy_film(a, fps, dropped, self.log))
+                                if heavy_film_on(a) else None))
         except Exception as e:  # noqa: BLE001 - the screen stream must go on
             self.ended = True
             self.log('web360: the 360 site could not start (%s); the goggles go on showing the screen.' % e)
@@ -2944,6 +3036,15 @@ def _match_display_value(value):
     raise argparse.ArgumentTypeError("only 'auto' (or the flag alone)")
 
 
+class _NoMatchDisplay(argparse.Action):
+    """`--no-match-display`: match_display False as before, and (u166-8k) `display_kept`: the user chose to keep
+    the monitor mode, so a heavy film does not lower the refresh either."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.match_display = False
+        namespace.display_kept = True
+
+
 def _web360_predict_ms(value):
     """argparse type of --web360-predict-ms (stage L3): 'auto' or 0..80."""
     from web360.predict import parse_ms
@@ -2953,7 +3054,7 @@ def _web360_predict_ms(value):
 def web360_display_switch(args, log=print):
     """Stage L5: `--web360` + `--web360-display auto` on a named monitor: switch once per program. True = switched
     now (the caller reads the monitor list again)."""
-    if not getattr(args, 'web360', None) or getattr(args, 'web360_display', 'auto') != 'auto':
+    if not getattr(args, 'web360', None) or getattr(args, 'web360_display', 'auto') not in ('auto', 'size'):
         return False
     if getattr(args, 'web360_display_hold', None) is not None:
         return False        # a reconnect of the launcher: the mode is held already
@@ -2972,6 +3073,52 @@ def web360_display_switch(args, log=print):
         return False
     args.web360_display_hold = hold
     return hold.apply('auto')
+
+
+def heavy_film_on(args):
+    """u166-8k: the heavy-film refresh mode is on for this run: a --web360 session with `--web360-display auto` (the
+    default) and no display choice of the user (`--web360-display keep|size`, the bare `--match-display`,
+    `--no-match-display`: the user named the mode they want, it is not lowered behind their back)."""
+    return bool(getattr(args, 'web360', None) and getattr(args, 'web360_display', 'auto') == 'auto'
+                and getattr(args, 'match_display', False) is not True and not getattr(args, 'display_kept', False))
+
+
+def capture_follows_refresh(args, capture, display):
+    """Review u166-8k m4: True when this session's capture follows a new refresh of the monitor: ModeWatch restarts
+    it (`--web360`, ddagrab, a named monitor) and `capture_rate` then reads the new rate (CAPTURE_AT_REFRESH, not the
+    test picture). A fallback grabber (gdigrab after a failed ddagrab probe) keeps its rate: a 60 Hz screen under a
+    100 fps capture repeats about 40 % of the pictures, worse in the goggles than the heavy film itself, so the
+    heavy-film switch is not offered there (capping that grabber would need a capture restart it does not have)."""
+    return bool(getattr(args, 'web360', None) and capture == 'ddagrab' and getattr(display, 'name', '')
+                and CAPTURE_AT_REFRESH and getattr(args, 'source', 'desktop') != 'test')
+
+
+def web360_heavy_film(args, fps, dropped, log=print):
+    """u166-8k: the 360 session saw a heavy film (web360.videoq.heavy, twice in a row): the streamed monitor's refresh
+    goes down to the lowest mode that still shows every film frame (web360.display.choose_film), once per program,
+    through the run's DisplayHold (the restore at the end, atexit, console, deadman, note). The size never changes.
+    The capture follows by itself: the mode change restarts it (ModeWatch) and `capture_rate` reads the new refresh.
+    True = switched. Never raises."""
+    if not heavy_film_on(args):
+        return False
+    if not getattr(args, 'capture_follows_refresh', False):
+        log('web360: the film loses frames, but this capture does not follow a lower refresh (it is not Desktop '
+            'Duplication); the monitor mode stays.')
+        return False
+    try:
+        hold = getattr(args, 'web360_display_hold', None)
+        if hold is None:
+            name = getattr(getattr(args, 'display', None), 'name', '')
+            backend = _display_backend() if name else None
+            if backend is None:
+                return False
+            from web360.display import DisplayHold
+            hold = args.web360_display_hold = DisplayHold(name, backend, say=log, path=DISPLAY_STATE_PATH,
+                                                          kernel32=getattr(args, 'display_kernel32', None))
+        return hold.lower_for_film(fps, dropped)
+    except Exception as e:  # noqa: BLE001 - the film goes on in the current mode
+        log('web360: the monitor refresh stays (%s).' % e)
+        return False
 
 
 def match_display_switch(args, log=print):
@@ -3411,10 +3558,12 @@ def parse_args(argv=None):
                         % (WEB360_VIEW_MIN, WEB360_VIEW_MAX, WEB360_VIEW_DEFAULT))
     p.add_argument('--web360-hook', choices=('on', 'off'), default='on', dest='web360_hook',
                    help='DeoVR: off = use the site\'s own gyroscope setting instead of setting the view directly')
-    p.add_argument('--web360-display', choices=('auto', 'keep'), default='auto', dest='web360_display',
+    p.add_argument('--web360-display', choices=('auto', 'size', 'keep'), default='auto', dest='web360_display',
                    help='360 site: auto (default) = the streamed monitor runs 1920x1080 at 60 Hz or more during '
-                        'the session when it is slower than 60 Hz, larger than 1920x1080 or not 16:9, and your mode comes '
-                        'back at the end; keep = never change the monitor mode')
+                        'the session when it is slower than 60 Hz, larger than 1920x1080 or not 16:9, and a film of '
+                        '50 fps or more that loses many frames lowers the refresh (never the size) to the film\'s '
+                        'rate; your mode comes back at the end; size = the same without the film\'s refresh; '
+                        'keep = never change the monitor mode')
     p.add_argument('--web360-predict-ms', type=_web360_predict_ms, default=None, dest='web360_predict_ms',
                    metavar='auto|MS', help='360 site: send the head pose this far ahead of the delay, auto (default) '
                    '= the measured delay, 0 = the raw pose, at most 80; P in the browser switches it off and on')
@@ -3425,7 +3574,7 @@ def parse_args(argv=None):
                         'end; =auto switches only a monitor larger than 1920x1080 or not 16:9 and treats a '
                         'monitor already at 1920x1080 as the flag alone does (the launcher\'s default for '
                         'Goggles 3 since 1.6.4; off when the sender runs alone; with --web360 the 360 rules apply)')
-    p.add_argument('--no-match-display', action='store_false', dest='match_display',
+    p.add_argument('--no-match-display', action=_NoMatchDisplay, nargs=0, dest='display_kept', default=False,
                    help='keep the monitor mode while streaming')
     p.add_argument('--world', action='store_true',
                    help='fixed-in-space screen: the picture stays put as you turn your head (needs numpy and '
@@ -3450,9 +3599,13 @@ def parse_args(argv=None):
             p.error('--world is not available on Windows yet (macOS and Linux)')
         for flag, used in (('--pan', args.pan), ('--play360', args.play360), ('--web360', args.web360),
                            ('--capture sck', args.capture == 'sck'), ('--zoom', args.zoom != 1.0),
-                           ('--region', args.region)):
+                           ('--region', args.region), ('--capture pipewire', args.capture == PIPEWIRE)):
             if used:
                 p.error('--world cannot be used with %s' % flag)
+        if wayland_would_be_black(args):
+            # before the numpy/opencv check: --world refuses --capture pipewire, so do not point there either
+            p.error('--world is not available on Wayland yet: x11grab would send a black picture to the goggles. '
+                    'Give --capture x11grab to use it anyway')
         if args.match_display is not True:      # =auto: --world grabs the monitor at its own size
             args.match_display = False
         try:
@@ -3504,19 +3657,37 @@ def parse_args(argv=None):
     if not IS_LINUX:
         for flag, used in (('--pan', args.pan), ('--region', args.region),
                            ('--encoder h264_vaapi', args.encoder == 'h264_vaapi'),
-                           ('--capture x11grab', args.capture == 'x11grab')):
+                           ('--capture x11grab', args.capture == 'x11grab'),
+                           ('--capture pipewire', args.capture == PIPEWIRE)):
             if used:
                 p.error('%s is only available on Linux' % flag)
-    elif args.pan:
-        try:
-            import zmq  # noqa: F401
-        except ImportError:
-            p.error('--pan needs the Python package pyzmq (pip install pyzmq)')
+    else:
+        if args.pan:
+            try:
+                import zmq  # noqa: F401
+            except ImportError:
+                p.error('--pan needs the Python package pyzmq (pip install pyzmq)')
+        if args.capture == PIPEWIRE and args.region:
+            p.error('--region does not apply to --capture pipewire: the screen is picked in the desktop\'s share '
+                    'dialog')
+        if wayland_would_be_black(args):
+            import capture_pipewire
+            # L5: stop before anything starts instead of streaming black; an explicit --capture x11grab still runs
+            p.error(capture_pipewire.wayland_stop_line(capture_pipewire.missing_text()))
     args.on_stats = (lambda line: print(line, flush=True)) if args.log_frames else print
     args.on_goggles_log = None if args.quiet else (lambda line: print('[goggles]', line))
     args.on_picture = lambda capture, encoder, fps, stats: print(
         'PICTURE IN GOGGLES: %d frames displayed (%s + %s, %d fps)' % (stats['shown'], capture, encoder, fps))
     return args
+
+
+def wayland_would_be_black(args, env=None):
+    """L5: a Wayland session about to grab the desktop with the default grabber (x11grab through XWayland gives
+    a black picture). Not for the test picture or the 360 player (no screen grab), nor an explicit --capture."""
+    if not (IS_LINUX and args.source == 'desktop' and args.capture is None and not args.play360):
+        return False
+    import capture_pipewire
+    return capture_pipewire.is_wayland(env)
 
 
 def _ffmpeg_or_none(explicit):

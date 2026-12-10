@@ -58,6 +58,10 @@
 
 <div class="card">
   <h3><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span data-i18n="community.honor_board_of_the_week">Honor board of the week</span></h3>
+  <div class="bar">
+    <button class="btn" type="button" id="c-ranking" data-link="contributors" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.contributors_ranking_on_github">Contributors ranking on GitHub</span></button>
+    <span class="note" id="c-ranking-note"><span data-i18n="community.github_ranks_by_commits">GitHub ranks everyone by commits: see the full ranking there.</span></span>
+  </div>
   <ol class="rows" id="c-board"></ol>
   <div class="note" id="c-board-empty" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="community.nobody_yet_this_week_be_the">Nobody yet this week: be the first.</span></div>
 </div>

@@ -499,3 +499,41 @@ def test_the_forgotten_someone_note_with_contact_links(tmp_path):
     a, opened = api(tmp_path, Get({}))
     assert a.open(cm.LINKS['author_linkedin'])['ok'] and opened == [cm.LINKS['author_linkedin']]
     assert a.open('https://www.linkedin.com/in/someone-else/')['error']['code'] == 'unknown'
+
+
+# ---- u166-community: every named person is credited; the snapshot cannot go stale --------------------------------
+
+REAL_LINES = """## In the 1.6.5 release
+- [@TN000](https://github.com/TN000) - the Goggles 3 colour fix: BT.709 conversion (#202, #201).
+- [@Zeyphers](https://github.com/Zeyphers) and [@jonkers71](https://github.com/jonkers71) – checked the Mac package 1.6.4 on goggles (#153).
+- [@crosisca](https://github.com/crosisca) — the Mac and Linux fixes (#197, #198).
+"""
+
+
+def test_build_feed_credits_every_login_of_a_line_with_any_dash():
+    d = bf.build(REAL_LINES, dates={}, fallback='2026-12-05')
+    by = {p['login']: p for p in d['people']}
+    assert set(by) == {'TN000', 'Zeyphers', 'jonkers71', 'crosisca'}
+    assert by['Zeyphers']['latest'][0]['link'] == cm.REPO + '/issues/153'
+    assert by['jonkers71']['latest'][0]['what'] == 'Checked the Mac package 1.6.4 on goggles'
+
+
+def test_snapshot_lists_exactly_the_people_of_contributors_md():
+    """The bundled snapshot is rebuilt with every release: a person added to CONTRIBUTORS.md and missing from the
+    snapshot fails here (G4). Content check without dates: `git blame` differs in a shallow clone."""
+    fresh = json.loads(bf.build_repo())
+    snap = json.loads(cm.SNAPSHOT.read_text(encoding='utf-8'))
+
+    def shape(d):
+        return {p['login'] or p['name']: p['kinds'] for p in d['people']}
+    assert shape(snap) == shape(fresh), 'run: python tools/community/build_feed.py'
+
+
+def test_contributors_ranking_door_is_allowed_and_sits_at_the_honor_board():
+    assert cm.LINKS['contributors'] == 'https://github.com/AndriiShramko/shramko-goggles-link/graphs/contributors'
+    opened = []
+    a = cm.CommunityApi(None, None, get=Get({}), cache_dir=Path('.'), opener=lambda u: opened.append(u) or True)
+    assert a.open(cm.LINKS['contributors'])['ok'] and opened[0].startswith(cm.LINKS['contributors'])
+    page = PAGE.read_text(encoding='utf-8')
+    assert page.index('data-link="contributors"') < page.index('id="c-board"')
+    assert page.index('community.honor_board_of_the_week') < page.index('data-link="contributors"')

@@ -41,6 +41,7 @@ import re
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 
 from . import browser as wb
@@ -95,6 +96,23 @@ PLAYER_STALL_LINE = ("web360: the site's page has not answered for %d s although
 # 2026-12-04: "a cut strip" at the top of a scrolled page). Head tracking on DeoVR therefore starts in full screen.
 DEOVR_FS_LINE = "web360: DeoVR turns with the head in full screen: press B or the player's full-screen button"
 FS_RETRY_S = 10.0
+# 1.6.6, the owner 09.12.2026 ("нажимаю ихний логотип ... выбрасывает из браузера"): a click out of DeoVR's player
+# changed the page under the session, a TypeError in the page logic ended the 360 session, and its end closed the
+# browser window. Now an unexpected error in the control loop is said in one line (type and place, for a report)
+# and the session looks for a 360 player again, the browser window stays. More than LOOP_ERRORS_MAX of them within
+# LOOP_ERRORS_WINDOW_S (an error on every try: 6 errors took about 10 s) no longer end the session, because its
+# end closes the pilot's window: the 360 mode rests LOOP_REST_S between tries, and the window stays his.
+LOOP_ERROR_LINE = 'web360: the page changed under the 360 mode (%s); looking for a 360 player again'
+LOOP_ERRORS_MAX = 5
+LOOP_ERRORS_WINDOW_S = 60.0
+LOOP_ERROR_PAUSE_S = 1.0
+LOOP_REST_LINE = ('web360: the 360 mode keeps failing on this page (%s); your browser window stays, the next try is '
+                  'on the next page or in %d s')
+LOOP_REST_S = 30.0
+# review of the fix: a DeoVR page with no visible player canvas (home-page teaser, a page in change) is said once
+# per page, so a report shows why head tracking did not start there
+NO_CANVAS_LINE = 'web360: deovr: no visible 360 player on this page yet; head tracking starts when a video plays'
+VIEW_WAITS_LINE = 'web360: deovr: the player is not visible right now; the view is set when it is back'
 # Plan section 6 "Honest text" and the owner's words of 02.12 15:05: calm, no number, no warning heading. Said once
 # per session at the first `head tracking on`. Off only when the lead sets HONEST_NOTICE = False after a
 # camera-measured p95 of 60 ms or less (the session's own chain misses #7 and #12, so it never decides this).
@@ -361,9 +379,13 @@ class Web360Session:
     def __init__(self, target, pose, monitor=None, view_deg=DEFAULT_VIEW_DEG, say=print, *, headless=False,
                  profile_dir=None, exe=None, direct=True, window_size=None, status_every=STATUS_EVERY_S,
                  pose_event=None, pose_meta=None, lat_meta=None, run_dir=None, predict_ms=None, stream_stats=None,
-                 refresh_hz=None):
+                 refresh_hz=None, heavy_film=None):
         self.url = start_url(target)
         self.pose_source = pose
+        # u166-8k: `heavy_film(fps, dropped)` -> True when the screen's refresh was lowered for a heavy film (the
+        # sender's DisplayHold); None = the mode is off. Asked at most once per session.
+        self.heavy_film = heavy_film
+        self._film_asked = False
         self.refresh_hz = refresh_hz        # u164-q Q2b: `refresh_hz()` -> the screen's refresh in Hz or None (unknown)
         self.stream_stats = stream_stats    # u164-q Q2: `stream_stats()` -> the sender's stats dict (send_fps, paused)
         # `lat_meta()` -> (latency.FrameJoin, its lock) of the stream, or None; a mapping source carries 'latency'
@@ -416,6 +438,7 @@ class Web360Session:
         self._fs_declined = None        # page where the user left full screen: not reopened there
         self._fs_retry_at = 0.0         # DeoVR: next automatic full-screen attempt after a failed one
         self._fs_said = None            # DeoVR: page where DEOVR_FS_LINE was said
+        self._no_canvas_said = None     # DeoVR: page where NO_CANVAS_LINE was said
         self._close_lock = threading.Lock()
         self._dm = None                 # the deadman that holds self._exit_browser (fix 21 D2)
         self.step = posestep.from_env(say=self.say)    # TEST ONLY, environment variable only (posestep.py)
@@ -475,6 +498,9 @@ class Web360Session:
         self.browser = wb.Browser.launch(self.profile_dir, url='about:blank', headless=self.headless, exe=self.exe,
                                          window_size=self.window_size, extra_args=extra, stop=self._stop)
         self._hand_browser_to_deadman()
+        # gap 5: which browser and version, from the /json/version answer of the start (no new request)
+        self.say(wb.browser_line(getattr(self.browser, 'exe', None) or self.exe,
+                                 getattr(self.browser, 'version_info', None)))
         if self.browser.left_ended:
             self.say('web360: ended %d browser process(es) of ours left by an earlier run that was killed'
                      % self.browser.left_ended)
@@ -579,7 +605,7 @@ class Web360Session:
             self._loop()
         except Exception as e:
             if not self._stop.is_set():
-                self.say('web360: stopped (%s)' % str(e)[:200])
+                self.say('web360: stopped (%s)' % _err_text(e, 200))
         finally:
             self.deovr_time.end()       # before `alive` goes False: a watcher that sees the end reads final seconds
             self._alive = False
@@ -597,6 +623,45 @@ class Web360Session:
             self._pump_thread.join(2.0)
 
     def _control(self):
+        """The control loop under a guard: an unexpected error in the page logic (a page that changed under us) is
+        one LOOP_ERROR_LINE, the player is let go and the loop starts again from the search; the browser window
+        stays. More than LOOP_ERRORS_MAX within LOOP_ERRORS_WINDOW_S: the same with LOOP_REST_LINE and a rest
+        (`_rest`). An error after stop ends the session as before (`_run`). BaseException (KeyboardInterrupt, a
+        test's fail) is never caught here."""
+        errors = collections.deque()
+        while True:
+            try:
+                return self._control_loop()
+            except Exception as e:
+                if self._stop.is_set():
+                    raise
+                now = time.monotonic()
+                errors.append(now)
+                while errors and now - errors[0] > LOOP_ERRORS_WINDOW_S:
+                    errors.popleft()
+                rest = len(errors) > LOOP_ERRORS_MAX
+                if rest:
+                    self.say(LOOP_REST_LINE % (_err_text(e, 160), LOOP_REST_S))
+                else:
+                    self.say(LOOP_ERROR_LINE % _err_text(e, 160))
+                try:
+                    self._disengage()
+                except Exception:  # noqa: BLE001 - the page is gone or changing; the next search starts clean
+                    self.adapter, self.state, self.site = None, 'search', ''
+                self._stop.wait(LOOP_ERROR_PAUSE_S)
+                if rest:
+                    self._rest(LOOP_REST_S)
+
+    def _rest(self, seconds):
+        """The 360 mode keeps failing: no try for `seconds`. Ends early at stop, on a navigation (the next page may
+        work) and when the page connection dies (the pilot closed the window: the loop then ends the session)."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and self._nav is None and not self.cdp.dead:
+            self._drain()               # the page's events do not pile up meanwhile
+            if self._stop.wait(0.1):
+                return
+
+    def _control_loop(self):
         next_poll = next_status = 0.0
         self._engaged_url = None
         said = set()
@@ -823,6 +888,12 @@ class Web360Session:
                 self._fs_declined = None
             self.fs = False
             if site == 'deovr':
+                # DETECT counts a hidden canvas too (the home page's teaser, a page in change). Without a visible
+                # one there is nothing to open: no full-screen try and no Page.bringToFront (it would take the
+                # focus from the pilot's other window or from the location bar every FS_RETRY_S)
+                if not self.cdp.evaluate(proof.JS_CANVAS_RECT, timeout=3.0):
+                    self._say_no_canvas(url)
+                    return
                 # full screen first: a stable layout (the canvas is the screen, the page cannot scroll) for the view
                 # wheel and the direct hook's self-check (live 2026-12-04: the bar and the canvas moved while loading;
                 # without full screen the wheel scrolled the page). No wheel before full screen is confirmed.
@@ -841,6 +912,8 @@ class Web360Session:
             self.say('web360: the player is not ready (%s); trying again' % str(e)[:120])
             return
         if a is None:
+            if (info or {}).get('no_canvas'):
+                self._say_no_canvas(url)
             return
         self.adapter, self.site = a, info['site']
         self.engage_info = info         # detect + DeoVR self-check result, for the log and the tests
@@ -885,7 +958,8 @@ class Web360Session:
         self.draw_ms.clear()
         self.state = 'track'
         # u164-vq VQ1: every engage (a new video, back after an advertisement) measures again
-        self._vq = videoq.Measure(time.perf_counter()) if self.site in VIDEO_SITES else None
+        self._vq = (videoq.Measure(time.perf_counter(), confirm=self._film_wanted()) if self.site in VIDEO_SITES
+                    else None)
         self.deovr_time.track_on(self.site)
         self._ad_url = None
         if again:
@@ -911,6 +985,12 @@ class Web360Session:
         except Exception:
             chain, missing = 0.0, list(LAT_HOPS)
         self.predict.update(chain, missing, self.frame_ms)
+
+    def _say_no_canvas(self, url):
+        """NO_CANVAS_LINE, once per page."""
+        if not _same_page(url, self._no_canvas_said):
+            self._no_canvas_said = url
+            self.say(NO_CANVAS_LINE)
 
     def _disengage(self):
         a, self.adapter = self.adapter, None
@@ -954,6 +1034,17 @@ class Web360Session:
             return
         if ln:
             self.say(ln)
+        if step == 'read' and self._film_wanted() and vq.heavy_run >= videoq.HEAVY_READINGS:
+            self._film_asked = True
+            rd = vq.readings[-1]
+            try:
+                self.heavy_film(rd['film'], rd['dropped'])
+            except Exception as e:  # noqa: BLE001 - the film goes on in the current mode
+                self.say('web360: the monitor refresh stays (%s).' % str(e)[:80])
+
+    def _film_wanted(self):
+        """u166-8k: the heavy-film mode is on and has not been asked in this session."""
+        return self.heavy_film is not None and not self._film_asked
 
     def _youtube_quality(self):
         try:
@@ -1010,6 +1101,10 @@ class Web360Session:
 
     def _apply_view(self, quiet=False):
         rect = proof.canvas_rect(self.cdp)
+        if self.site == 'deovr' and not rect:
+            if not quiet:       # a view key: say why nothing changed
+                self.say(VIEW_WAITS_LINE)
+            return      # DeoVR's view is measured on its visible canvas; none (the page is changing): the view waits
         if self.site == 'deovr' and not self.fs:
             # the wheel would scroll the page: the view is set again when full screen opens (B)
             if not quiet:
@@ -1294,6 +1389,19 @@ def foreground_window():
         return '%r (%s)' % (t.value[:60], c.value[:40])
     except Exception:
         return '?'
+
+
+def _err_text(e, limit):
+    """'<Type>: <text> at <file>:<line>' of an exception, at most `limit` characters of its text: the place makes a
+    log line or a report useful without a traceback (1.6.6 said only "'NoneType' object is not subscriptable")."""
+    text = '%s: %s' % (type(e).__name__, str(e)[:limit])
+    try:
+        tb = traceback.extract_tb(e.__traceback__)
+        if tb:
+            text += ' at %s:%d' % (os.path.basename(tb[-1].filename), tb[-1].lineno)
+    except Exception:  # noqa: BLE001
+        pass
+    return text
 
 
 def _same_page(a, b):

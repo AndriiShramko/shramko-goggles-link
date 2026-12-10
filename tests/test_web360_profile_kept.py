@@ -100,7 +100,10 @@ def test_no_line_when_the_session_did_not_start_or_the_page_opened_flat(monkeypa
     monkeypatch.setattr(wb, 'profile_used', lambda profile_dir=None: False)
     api, _s = _g3_api(result={'ok': False, 'error': {'code': 'busy', 'text': 'x'}})
     assert 'hint' not in api.watch_web360('youtube', None)
-    flat, _s = make_api(two_devices(), count=lambda v: None)          # no goggles chosen: the Integra row decides
+    flat, _s = make_api(two_devices(), count=lambda v: None, flat_wait_s=0)          # no goggles chosen: the Integra row decides
     flat.select('e3t-5VPDKCA00399NQ')
     r = flat.watch_web360('youtube', None)
+    th = getattr(flat, '_flat_thread', None)
+    if th is not None:
+        th.join(2)
     assert 'hint' not in r and 'web360' not in [c[0] for c in _s.calls]     # flat: the person's own browser

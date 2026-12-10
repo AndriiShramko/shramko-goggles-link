@@ -10,7 +10,7 @@ import threading
 import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for _sub in ('orchestrator', 'eyepiece-pc'):
+for _sub in ('orchestrator', 'eyepiece-pc', 'tools/goggles-recv'):
     _p = os.path.join(_ROOT, _sub)
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -89,6 +89,13 @@ def _no_window_update_check(monkeypatch):
     if host is not None and hasattr(host, 'start_update_check'):
         monkeypatch.setattr(host, 'start_update_check', lambda program, argv: None)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_wayland_session(monkeypatch):
+    """L5: on Linux the sender stops a Wayland session that would grab the desktop with x11grab (a black picture).
+    Tests run as on the CI's Ubuntu without a desktop: no XDG_SESSION_TYPE; tests of that stop set it themselves."""
+    monkeypatch.delenv('XDG_SESSION_TYPE', raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -234,3 +241,17 @@ def _one_copy_guard_freed_after_each_test():
         if name.split('.')[-1] == 'instance_guard':
             for guard in list(getattr(mod, '_HELD', ())):
                 guard.release()
+
+
+@pytest.fixture(autouse=True)
+def _no_host_ip_powershell(monkeypatch):
+    """ensure_host_ip (n3_adb) shells out to a real PowerShell adapter check that can set 192.168.60.1/24 on the
+    PC; unit tests must not touch the network stack or change a real address. The fw-06 host-address step is proven
+    on real N3 goggles in #113, not here, so it is stubbed out of every test."""
+    try:
+        import n3_adb
+    except Exception:  # noqa: BLE001 - a test run without orchestrator/ imports
+        yield
+        return
+    monkeypatch.setattr(n3_adb, 'ensure_host_ip', lambda log=None: None)
+    yield
