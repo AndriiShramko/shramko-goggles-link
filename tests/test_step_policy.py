@@ -57,8 +57,8 @@ def gaps_ok(changes):
 
 
 def test_low_fps_two_windows_one_step_to_50():
-    # 86.5 fps (stage 7: owner-scale NVENC under load) from t=10; 50 fps then holds 50
-    changes, plan = run(40, lambda t, f: 86.5 if f == 100 and t >= 10 else f)
+    # x264 at 86.5 fps from t=10; 50 fps then holds 50 (a hardware encoder: tests/test_step_low_rate.py)
+    changes, plan = run(40, lambda t, f: 86.5 if f == 100 and t >= 10 else f, encoder='libx264')
     assert changes == [(15, 50, 50)]          # windows at 12 and 15 low -> one step, bitrate kept
     assert plan.fps == 50 and 'step-down' in plan.messages[-1]
 
@@ -70,7 +70,7 @@ def test_one_low_window_is_not_enough():
 
 def test_then_bitrate_minus_25_not_before_30_s():
     # the link stays short even at 50 fps: second step is bitrate x0.75, 30 s after the first, then none
-    changes, plan = run(200, lambda t, f: 40 if t >= 10 else f)
+    changes, plan = run(200, lambda t, f: 40 if t >= 10 else f, encoder='libx264')
     assert changes[0] == (15, 50, 50)
     assert changes[1][1:] == (50, 37.5) and changes[1][0] - changes[0][0] >= 30
     assert len(changes) == 2 and plan.mbit == 37.5

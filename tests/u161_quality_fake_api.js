@@ -148,6 +148,20 @@
                                    encoder: 'h264_nvenc', encoder_preset: 'p1 ull', capture: 'ddagrab', chain: 'gpu',
                                    change: {why: 'step_down', from: {fps: 100, mbit: 30}, to: {fps: 50, mbit: 30}}});
     }, T0);
+  } else if (scen === 'driver') {            // 1.6.7 F2: the notice comes before the picture; a new start clears it
+    const el = () => document.getElementById('home-pic-driver');
+    setTimeout(() => {
+      window.ggl.emit('status', {state: 'starting', kind: 'picture', text: 'Starting...'});
+      window.ggl.emit('notice', {kind: 'picture', id: 'slow_draw', n: 31, gpu: null, text: 'x'});
+      out.other = el().hidden;
+      window.ggl.emit('notice', {kind: 'picture', id: 'nvenc_driver', n: 610, gpu: null, text: 'x'});
+      window.ggl.emit('status', {state: 'picture', kind: 'picture', text: 'The goggles are showing your screen.'});
+    }, T0);
+    setTimeout(() => {
+      out.driver = el().textContent.trim(); out.seen = el().getClientRects().length > 0;
+      window.ggl.emit('status', {state: 'starting', kind: 'picture', text: 'Starting...'});
+      out.cleared = el().hidden;
+    }, T0 + 400);
   }
   setTimeout(() => {
     look();

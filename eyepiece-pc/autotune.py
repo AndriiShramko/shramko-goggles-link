@@ -4,6 +4,7 @@ Everything here is plain data and pure functions, so the T3 window can drive it 
 ``Options`` fields are None = automatic. ``limits(options)`` fills every numeric field from the preset,
 applies the goggles caps and records one note per change (the caller logs them).
 """
+import re
 from dataclasses import dataclass, field, replace
 from typing import List, Optional
 
@@ -242,6 +243,21 @@ def start_on_monitor(text, start, analysis=None, out=print):
 # No version number here: the NVENC API level of the bundled ffmpeg is not recorded, so the text names none
 # (review bb r1 #2). Put a number back only with a check of the shipped ffmpeg's nv-codec-headers.
 NVENC_MIN_DRIVER = 'a recent NVIDIA driver'
+# 1.6.7 (fix-a F2): ffmpeg itself names the driver its NVENC needs ("The minimum required Nvidia driver for nvenc is
+# 610.00 or newer"); only then does a message carry a number. NVENC_NEEDS_DRIVER is that text of the shipped ffmpeg 9.1
+# (SHA-256 ed8f66cb..., read in the file), for the lines that mean the same without a number.
+NVENC_NEEDS_DRIVER = '610'
+_NVENC_DRIVER = re.compile(r'minimum required nvidia driver for nvenc is (\d+)|required nvenc api version|'
+                           r'cannot load cumemallocasync', re.I)
+
+
+def nvenc_old_driver(text):
+    """The driver number to update to ('610') when ffmpeg's words say the NVIDIA driver is too old for its NVENC;
+    None when they do not say so."""
+    hits = list(_NVENC_DRIVER.finditer(text or ''))
+    return next((m.group(1) for m in hits if m.group(1)), NVENC_NEEDS_DRIVER) if hits else None
+
+
 HW_ENCODERS = ('h264_nvenc', 'h264_amf', 'h264_qsv')
 _VENDOR_ENCODER = {'nvidia': 'h264_nvenc', 'amd': 'h264_amf', 'intel': 'h264_qsv'}
 
@@ -309,7 +325,11 @@ def explain(analysis, probe_results, selected=None):
                         'preset.' % a['name'])
 
     # (c) NVENC failed to open
-    if state['h264_nvenc'][0] == 'failed':
+    needs = nvenc_old_driver(state['h264_nvenc'][1]) if state['h264_nvenc'][0] == 'failed' else None
+    if needs:
+        msgs.append('NVENC did not open: the NVIDIA driver is older than this program needs. Update it to %s or newer '
+                    '(GTX 900 and 10-series cards may not get it). Using the next encoder.' % needs)
+    elif state['h264_nvenc'][0] == 'failed':
         first = _first_error(state['h264_nvenc'][1])
         msgs.append('NVENC did not open%s. The NVIDIA driver may be too old for this ffmpeg (needs %s), or '
                     'the GPU is asleep (laptop power saving). Using the next encoder.'
@@ -427,7 +447,8 @@ class Plan:
 # under game load ran 86.5 and 69.8 fps and reached 89 C, the QSV rows held 99.6 fps).
 # - Window = one stats line of the session (3 s; a new window is seen when `sent_prev` changes). Paused
 #   windows (heat or idle pause) neither count as low nor as stable.
-# - Low = `send_fps` below 95 % of the current target (95 at 100 fps, 47.5 at 50 fps), 2 windows in a row.
+# - Low = `send_fps` below 95 % of the current target (95 at 100 fps, 47.5 at 50 fps), 2 windows in a row. Since
+#   1.6.7 (fix-a, below) that bar is only for x264, for a 360 session and for windows with late pictures.
 # - Hot = the encoder runs on an NVIDIA GPU (h264_nvenc, the only temperatures nvml gives) and its
 #   hottest reading is >= 87 C. On QSV/AMF/x264 the game's RTX heat is not ours to fix: no trigger.
 #   No readable temperature (empty dict, nvml missing, an error) = not hot and not blocking a step up
@@ -475,6 +496,23 @@ SMOOTH_KINDS = ('web360', 'play360')
 #   step up returns to that level in this connection. The failing step-down's reason says which, in one line.
 STEP_UP_HOLD_S = 60.0
 STEP_RETRY_S = 300.0
+# Lane fix-a of 1.6.7 (P-16, ten PCs in four days: 100 -> 50 on a healthy PC). ddagrab gives a picture when the screen
+# changed and repeats the last one after a wait: 100 asked of an idle desktop gives 64/s (measured with the shipped
+# ffmpeg), a menu or a game drawing less than 95/s stays under the bar as well. Nothing is late there, and half the
+# rate or fewer bits make no game faster. So a desktop window on a hardware encoder is low only when
+# - the rate is under STEP_FLOOR_FPS while more than STEP_LOW_FPS is asked (the step to 50 takes nothing away), or
+# - it is under 95 % AND `stale_dropped` grew in that window (the sender or the link is late; a late ENCODER does
+#   not show there, the default annexb framing counts a picture's age from the moment it was read).
+# libx264 (fewer pictures do relieve the processor), QUEUED_GRABBERS and 360 sessions keep the 95 % bar. At 50 asked a low rate with
+# nothing late is no reason for fewer bits, but it is not "stable" either: more pictures asked would bring none.
+STEP_FLOOR_FPS = 55.0
+# Review of fix-a: these grabbers are ffmpeg INPUTS. When the scale or the encoder is slower than the asked rate,
+# ffmpeg's input queues stay full and every picture leaves old, with nothing counted as late. Measured (ffmpeg 9.1,
+# an input paced like a grabber, an encoder able to do 58/s): 100 asked = 58/s, pictures 175 ms old; 50 asked =
+# 50/s, 23 ms. ddagrab is a filter and has no such queue (26 against 29 ms). avfoundation is an input too, but its
+# own steady 89.5/s (#153) is fine and must not step: its bar is STEP_MAC_FRAC (not measured on a Mac that is slow).
+QUEUED_GRABBERS = ('gdigrab', 'x11grab', 'pipewire')
+STEP_MAC_FRAC = 0.80
 STEP_UP_TRIES = 2
 
 
@@ -511,6 +549,8 @@ class StepPolicy:
         self.hold_until = None      # S1: a window that began before this clock time is not judged
         self.rearmed_at = None      # m: clock time of the last limited re-arm
         self.low_rates = []         # S2: send fps of the current run of low windows
+        self.low_bar, self.low_late = 0.0, False     # fix-a: the bar of the last judged window; late pictures in it
+        self.stale_seen = 0         # fix-a: `stale_dropped` at the last window
         self.entered_by = {}        # u165-tune: level -> 'low' | 'heat', why the last step down reached it
         self.last_up = None         # u165-tune: (clock time, level it left) of the last step up
         self.up_fails = {}          # u165-tune: level -> failed step ups to it in a row (STEP_UP_TRIES pins it)
@@ -585,6 +625,20 @@ class StepPolicy:
             return None
         return max(vals) if vals else None
 
+    def _late(self, stats):
+        """fix-a: True when pictures were dropped as late since the last window (a new encoder starts the count at 0)."""
+        n = int(stats.get('stale_dropped') or 0)
+        seen, self.stale_seen = self.stale_seen, n
+        return n > (seen if n >= seen else 0)
+
+    def _bar(self, fps, late, encoder, capture=None):
+        """fix-a: the send rate under which a window is low (0 = no rate is)."""
+        if late or self.smooth360 or encoder == 'libx264' or capture in QUEUED_GRABBERS:
+            return STEP_LOW_FRAC * fps
+        if fps <= STEP_LOW_FPS:
+            return 0.0
+        return STEP_MAC_FRAC * fps if capture == 'avfoundation' else min(STEP_LOW_FRAC * fps, STEP_FLOOR_FPS)
+
     def _observe(self, stats, fps):
         """Count a new window from `stats`; returns True when one was seen."""
         now = self.clock()
@@ -600,14 +654,19 @@ class StepPolicy:
         self.temp = self._read_temp()
         self.hot = self.temp is not None and self.temp >= STEP_HOT_C
         good_temp = self.temp is None or self.temp <= STEP_COOL_C
+        late = self._late(stats)
         if stats.get('paused') or self._held(now):
             self.low_windows, self.stable_since, self.low_rates = 0, None, []
             return True
         rate = float(stats['send_fps'])
-        low = rate < STEP_LOW_FRAC * fps
+        # the encoder in use: the sender may be on x264 after the plan's first choice did not open
+        bar = self._bar(fps, late, stats.get('encoder') or self.encoder, stats.get('capture'))
+        low = rate < bar
+        if low:
+            self.low_bar, self.low_late = bar, late
         self.low_windows = self.low_windows + 1 if low else 0
         self.low_rates = (self.low_rates + [rate]) if low else []
-        if low or not good_temp:
+        if low or not good_temp or (fps <= STEP_LOW_FPS and rate < STEP_LOW_FRAC * fps):
             self.stable_since = None
         elif self.stable_since is None:
             self.stable_since = now
@@ -642,8 +701,9 @@ class StepPolicy:
         if self.low_windows >= need:
             rates = self.low_rates[-need:] or [0.0]
             # S2: the measured rate against the bar, the windows, the GPU when read (NVENC only)
-            why = 'low send fps %.1f/%.0f over %d windows of %.0f s' % (
-                sum(rates) / len(rates), STEP_LOW_FRAC * fps, need, STEP_WINDOW_S)
+            why = 'low send fps %.1f/%.0f%s over %d windows of %.0f s' % (
+                sum(rates) / len(rates), self.low_bar, ' with late pictures' if self.low_late else '', need,
+                STEP_WINDOW_S)
             if self.temp is not None:
                 why += ', GPU %.0f C' % self.temp
         elif self.hot:
