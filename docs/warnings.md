@@ -48,6 +48,7 @@ The Windows download is one self-contained file (`ShramkoGogglesLink-Setup-<vers
 2. **Only if the program set up the WinUSB driver:** run the same file with `--restore-usb` (Windows asks for administrator rights).
 3. Delete the `.exe` file.
 4. Delete the two folders the program keeps for your user: `%LOCALAPPDATA%\ShramkoGogglesLink` (run logs, the 360 browser profile with its logins, the update check, the community cache) and `%APPDATA%\ShramkoGogglesLink` (settings). Do this with the screen at its usual resolution: `%LOCALAPPDATA%\ShramkoGogglesLink\web360-display.json` is what the program uses to put the screen mode back after an interrupted 360 session.
+5. **Optional:** delete the folder `%USERPROFILE%\.android` (the files `adbkey` and `adbkey.pub`). The adb tool that comes with the program creates this key pair the first time it starts, to identify this PC to Android devices; it can be there even if you only used an Integra. Other Android tools (Android Studio, scrcpy, another adb) use the same folder: if you use one, keep it, or your phones and other devices will ask again to allow USB debugging from this PC.
 
 While it runs, the program unpacks itself into a `%TEMP%\_MEI…` folder that it removes when it closes; after a crash that folder can stay and can be deleted.
 
