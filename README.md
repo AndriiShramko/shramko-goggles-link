@@ -219,6 +219,8 @@ The launcher detects the goggles, enables the USB-debug path, installs the recei
 
 **Reset:** power-cycle the goggles to end the root session; close the program, then run `python shramko_goggles_link.py --uninstall` to remove the files the program put on the goggles. Details and the recovery order: [docs/warnings.md](docs/warnings.md#what-stays-and-how-to-remove-it) and [SECURITY.md](SECURITY.md).
 
+**Removing it from the PC:** the downloaded `.exe` runs without installing, so it is not in Windows' list of installed apps and has no uninstaller. Run `--uninstall` first (Goggles 3), then delete the `.exe` and the folders `%LOCALAPPDATA%\ShramkoGogglesLink` and `%APPDATA%\ShramkoGogglesLink`: [steps](docs/warnings.md#removing-the-program-from-the-pc).
+
 ## The window says "Waiting for the goggles"
 
 Then Windows does not see the goggles on USB at all, and no program can change that from the PC side. After 12 seconds the window says what it sees (a DJI device that is not goggles, a device Windows could not identify, whether these goggles worked on this PC before) and what to do. The causes we found on real DJI Goggles 3, most frequent first:
