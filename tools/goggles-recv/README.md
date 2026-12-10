@@ -1,6 +1,6 @@
 # Goggles to PC: the liveview receiver (Track A, R1)
 
-This is the first working piece of the "goggles to device" feature
+This is the first piece of the "goggles to device" feature
 ([docs/goggles-to-device](../../docs/goggles-to-device)): it takes the picture the
 DJI Goggles 3 share over the USB cable and records it on a Windows PC without
 re-encoding it. **Nobody has run it on real Goggles 3 yet**: if you do, please tell us
