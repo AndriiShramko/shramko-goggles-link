@@ -573,6 +573,7 @@ def test_everyone_who_helped_shows_what_the_person_did():
     assert rows['a']['what'] == 'Sent the log that explained it'                  # the person's first line
     old = cm.view(cm.validate(data([person('zed')])))[2][0]
     assert old['what'] == ''                                                      # a feed built before 1.6.7
+    assert "el('div', 'what', p.what)" in PAGE.read_text(encoding='utf-8')
 
 
 def test_contributors_ranking_door_is_allowed_and_sits_at_the_honor_board():
