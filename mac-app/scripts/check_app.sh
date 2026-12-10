@@ -67,6 +67,23 @@ if [ -n "${CI:-}" ]; then
   grep -q '"event":"device","connected":false' "$WORK/detect.txt" || { cat "$WORK/detect.txt"; die "detect"; }
   echo "ok  helper detect: libusb looked, no goggles here"
 
+  # The window gone (quit, crash, Force Quit) = its end of the helper's stdin closes: the helper must end by itself.
+  # Until then a second copy is refused. There are no goggles here, so the helper only waits for them.
+  helper "$RES/backend/gl_backend.py" --watch-parent run --source test < <(sleep 8) > "$WORK/gone.txt" 2>&1 &
+  waiting=$!
+  for _ in $(seq 30); do grep -q '"state":"waiting_usb"' "$WORK/gone.txt" && break; sleep 0.2; done
+  code=0
+  helper "$RES/backend/gl_backend.py" run --source test > "$WORK/second.txt" 2>&1 || code=$?
+  [ "$code" = 3 ] && grep -q '"code":"second_copy"' "$WORK/second.txt" \
+    || { cat "$WORK/second.txt"; die "a second copy was not refused (exit $code)"; }
+  for _ in $(seq 60); do kill -0 "$waiting" 2>/dev/null || break; sleep 0.5; done
+  ! kill -0 "$waiting" 2>/dev/null || { cat "$WORK/gone.txt"; die "the helper stays when the window is gone"; }
+  code=0
+  wait "$waiting" || code=$?
+  [ "$code" = 0 ] && grep -q '"state":"waiting_usb"' "$WORK/gone.txt" && grep -q '"state":"stopped"' "$WORK/gone.txt" \
+    || { cat "$WORK/gone.txt"; die "the helper ended with $code when the window was gone"; }
+  echo "ok  the helper ends by itself when the window is gone; a second copy is refused"
+
   "$APP/Contents/MacOS/GogglesLink" > "$WORK/window.txt" 2>&1 &
   window=$!
   sleep 8
