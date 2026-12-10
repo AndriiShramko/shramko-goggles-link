@@ -158,7 +158,7 @@ def test_without_the_flag_nothing_of_this_pc_is_looked_at(rig, monkeypatch, pc, 
                           (simcaps, ('sims', 'running', 'start', 'apply', '_set', '_replace', '_note',
                                      '_restore_later'))):
         for name in names:
-            monkeypatch.setattr(module, name, lambda *a, _n=name, **k: touched.append(_n))
+            monkeypatch.setattr(module, name, lambda *a, _n=name, **k: touched.append(_n), raising=False)
     own = pc['ini'].read_bytes()
     assert _stream(rig, monkeypatch, pc) == (0, own)
     assert touched == [] and pc['v'] == 0 and pc['ini'].read_bytes() == own
