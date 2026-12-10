@@ -78,11 +78,11 @@ def test_the_panel_is_the_honest_research_status_with_three_doors():
         assert fact in ' '.join(EN[k] for k in RECV_KEYS), fact
 
 
-@pytest.mark.parametrize('lang', ['ru', 'uk', 'pl'])
-def test_ru_uk_pl_have_every_recv_key_and_tr_zh_fall_back_to_english(lang):
+@pytest.mark.parametrize('lang', ['ru', 'uk', 'pl', 'tr'])
+def test_ru_uk_pl_tr_have_every_recv_key_and_zh_falls_back_to_english(lang):
     t = json.loads((UI / 'i18n' / (lang + '.json')).read_text(encoding='utf-8'))
     assert all(k in t and t[k] and t[k] != EN[k] for k in RECV_KEYS), lang
-    for other in ('tr', 'zh-Hans'):
+    for other in ('zh-Hans',):
         o = json.loads((UI / 'i18n' / (other + '.json')).read_text(encoding='utf-8'))
         assert not [k for k in RECV_KEYS if k in o], other        # English shows (the existing fallback)
 
