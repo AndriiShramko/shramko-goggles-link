@@ -30,7 +30,9 @@ def test_collect_error_log():
     assert b.signature == fb.signature('error', b.problem)            # the site can recompute it
     assert fb.default_message(b).startswith('error exit: Setting up the receiver')
     assert any('MI_04' in ln for ln in b.groups[2]['usb'])
-    assert b.groups[1]['run'] == {'version': '1.5.0', 'build': '', 'argv': ['--fps=60'], 'exit': 'error'}
+    run = dict(b.groups[1]['run'])
+    assert run.pop('reportedAt') and run.pop('logStart') is None and run.pop('secondsIntoRun') is None   # gap 2
+    assert run == {'version': '1.5.0', 'build': '', 'argv': ['--fps=60'], 'exit': 'error'}
     text = json.dumps(b.groups, ensure_ascii=False)
     assert 'vorna' not in text.lower() and 'Users\\' not in text
 

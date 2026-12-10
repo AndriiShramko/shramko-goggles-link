@@ -549,6 +549,8 @@ _ALL = ("var all=(root,acc=[])=>{for(const e of root.querySelectorAll('*')){acc.
 
 
 def _escape(cdp, rect):
+    if not rect:
+        return              # no visible player (`_no_canvas`): nothing of ours is open on it
     cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': rect['x'] + rect['w'] / 2,
                                           'y': rect['y'] + rect['h'] / 2 - 100})
     if cdp.evaluate('!!document.fullscreenElement'):
@@ -559,7 +561,10 @@ def _escape(cdp, rect):
 
 def deovr_bar(cdp, rect):
     """Buttons of the player's control bar, left to right [{x, y, l}], after a mouse move shows the bar.
-    Seen on deovr.com 2026-12-03: [pause, next, mute, quality, settings, reset, fullscreen]."""
+    Seen on deovr.com 2026-12-03: [pause, next, mute, quality, settings, reset, fullscreen]. No visible player
+    (`rect` None, `_no_canvas`): no bar, []."""
+    if not rect:
+        return []
     cx, cy = rect['x'] + rect['w'] / 2, rect['y'] + rect['h'] / 2
     for dx in (0, 7, 14):
         cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': cx + dx, 'y': cy - 50})
@@ -590,7 +595,9 @@ def _bar_button(bar, label, index=None):
 
 
 def deovr_zoom_min(cdp, rect):
-    """Narrowest field of view (vertical 30 deg) by the mouse wheel over the player."""
+    """Narrowest field of view (vertical 30 deg) by the mouse wheel over the player; no visible player: nothing."""
+    if not rect:
+        return
     cdp.send('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': rect['x'] + rect['w'] / 2,
                                           'y': rect['y'] + rect['h'] / 2, 'deltaX': 0, 'deltaY': DEOVR_ZOOM_WHEEL})
     time.sleep(0.4)
@@ -664,42 +671,72 @@ def open_adapter(cdp, direct=True, say=None):
     # then the hook is armed and self-checked; one re-arm after a short wait before the gyroscope path
     canvas = wait_canvas_stable(cdp)
     rect = proof.canvas_rect(cdp)
+    if not rect:
+        return None, None, _no_canvas(info)
     deovr_zoom_min(cdp, rect)
     if direct:
         a = DeoVRDirect(cdp, say=say)
         a.install()
-        att = info['direct'] = {'canvas': canvas, 'attempts': []}
-        for n in range(2):
-            if n:
-                a.close()
-                time.sleep(DIRECT_RETRY_S)
-            t = {'found': a.locate(), 'location': getattr(a, 'location', None)}
-            att['attempts'].append(t)
-            if t['found']:
-                t['hook_wait_ms'] = wait_hook_runs(cdp)      # the player draws again (live: 0 runs right after
-                t['canvas'] = wait_canvas_stable(cdp)        # full screen) and holds its new size
-                rect = proof.canvas_rect(cdp)
-                t['player'] = player_state(cdp)
-                h0 = hook_hits(cdp)
-                chk = proof.self_check(cdp, a.set, proof.Grabber(cdp, rect), a.hfov(rect))
-                t.update(check=chk, canvas_after=canvas_info(cdp), hfov=round(a.hfov(rect), 3),
-                         hits=[h0, hook_hits(cdp)])
-                info['self_check'] = chk
-                if not chk['ok']:
-                    t['reason'] = 'self-check: %.1f deg asked, %.2f measured, hook ran %s times' % (
-                        chk['cmd'], chk['meas_deg'], (t['hits'][1] or 0) - (t['hits'][0] or 0))
-            else:
-                t['reason'] = 'hook not found in the player script' if not t['location'] else \
-                    'breakpoint moved to %s (asked %s)' % (t['location']['actual'], t['location']['asked'])
-            att.update({k: v for k, v in t.items() if k != 'player'})
-            if t.get('check', {}).get('ok'):
-                att.pop('reason', None)
-                return a, None, info
-        a.close()
+        try:
+            found = _deovr_direct(cdp, a, info, canvas)
+        except BaseException:
+            a.close()           # never leave our debugger and breakpoint in a page we did not take
+            raise
+        if found is not None:
+            return found
+        rect = proof.canvas_rect(cdp)
+        if not rect:
+            return None, None, _no_canvas(info)
     g = DeoVRGyro(cdp)
     g.install()
     info['gyro_switch'] = g.enable(rect)
     return g, DEOVR_FALLBACK_NOTICE, info
+
+
+def _no_canvas(info):
+    """`detect` counts a canvas with a drawing buffer; everything after it needs a VISIBLE one (`proof.canvas_rect`).
+    None of them is a page in change, not a player yet: a click out of the player (the logo, a menu), the home page
+    while its teaser builds. The session looks again on its next poll. 1.6.6 subscripted the None: a TypeError ended
+    the 360 session, and its end closed the browser window (owner 09.12.2026: "выбрасывает из браузера")."""
+    return dict(info, site=None, no_canvas=True)
+
+
+def _deovr_direct(cdp, a, info, canvas):
+    """The direct hook, armed and self-checked, one re-arm. (a, None, info) when it holds; (None, None, info) when the
+    visible canvas went away meanwhile (`_no_canvas`); None: the gyroscope path. `a` is closed on every return but
+    the first."""
+    att = info['direct'] = {'canvas': canvas, 'attempts': []}
+    for n in range(2):
+        if n:
+            a.close()
+            time.sleep(DIRECT_RETRY_S)
+        t = {'found': a.locate(), 'location': getattr(a, 'location', None)}
+        att['attempts'].append(t)
+        if t['found']:
+            t['hook_wait_ms'] = wait_hook_runs(cdp)      # the player draws again (live: 0 runs right after
+            t['canvas'] = wait_canvas_stable(cdp)        # full screen) and holds its new size
+            rect = proof.canvas_rect(cdp)
+            if not rect:
+                a.close()
+                return None, None, _no_canvas(info)
+            t['player'] = player_state(cdp)
+            h0 = hook_hits(cdp)
+            chk = proof.self_check(cdp, a.set, proof.Grabber(cdp, rect), a.hfov(rect))
+            t.update(check=chk, canvas_after=canvas_info(cdp), hfov=round(a.hfov(rect), 3),
+                     hits=[h0, hook_hits(cdp)])
+            info['self_check'] = chk
+            if not chk['ok']:
+                t['reason'] = 'self-check: %.1f deg asked, %.2f measured, hook ran %s times' % (
+                    chk['cmd'], chk['meas_deg'], (t['hits'][1] or 0) - (t['hits'][0] or 0))
+        else:
+            t['reason'] = 'hook not found in the player script' if not t['location'] else \
+                'breakpoint moved to %s (asked %s)' % (t['location']['actual'], t['location']['asked'])
+        att.update({k: v for k, v in t.items() if k != 'player'})
+        if t.get('check', {}).get('ok'):
+            att.pop('reason', None)
+            return a, None, info
+    a.close()
+    return None
 
 
 CANVAS_INFO = ("(()=>{const v=[...document.querySelectorAll('canvas')].sort((a,b)=>b.width*b.height-a.width*a.height)[0];"
