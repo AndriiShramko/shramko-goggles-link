@@ -14,6 +14,7 @@ struct MainView: View {
     private static let topMargin: CGFloat = 4
     private static let titleBar: CGFloat = 28
     private static let leastHeight: CGFloat = 480
+    private static let smallPreview: CGFloat = 400
 
     init(model: AppModel, direction: Direction = .toGoggles, mostHeight: CGFloat? = nil) {
         self.model = model
@@ -28,13 +29,24 @@ struct MainView: View {
     }
 
     var body: some View {
-        // On a small screen the middle scrolls: the tabs and the bottom row always stay in sight.
+        // On a small screen the preview shrinks first; then the middle scrolls, resting at its end, where
+        // Connect and Stop are. The tabs, the state of the goggles and the bottom row always stay in sight.
         CappedHeight(limit: room) {
             VStack(alignment: .leading, spacing: Theme.spacing) {
                 DirectionTabs(selection: $direction)
-                ViewThatFits(in: .vertical) {
-                    tab
-                    ScrollView { tab }
+                switch direction {
+                case .toGoggles:
+                    header
+                    ViewThatFits(in: .vertical) {
+                        sendTab()
+                        sendTab(previewWidth: Self.smallPreview)
+                        scrolling(sendTab(previewWidth: Self.smallPreview)).defaultScrollAnchor(.bottom)
+                    }
+                case .fromGoggles:
+                    ViewThatFits(in: .vertical) {
+                        receiveTab
+                        scrolling(receiveTab)
+                    }
                 }
                 CommunityBar(model: model)
                 AppFooter()
@@ -65,20 +77,39 @@ struct MainView: View {
         }
     }
 
-    private var tab: some View {
+    /// The scroll bar lies in the margin, so that nothing moves when it is there.
+    private func scrolling(_ content: some View) -> some View {
+        ScrollView {
+            content
+                .frame(width: Theme.windowWidth - 2 * Theme.margin)
+                .padding(.leading, Theme.margin)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, -Theme.margin)
+    }
+
+    private var receiveTab: some View {
         VStack(alignment: .leading, spacing: Theme.spacing) {
-            switch direction {
-            case .toGoggles: sendTab
-            case .fromGoggles: ReceiveTab(isSending: model.snapshot.isRunning)
-            }
+            ReceiveTab(isSending: model.snapshot.isRunning)
         }
     }
 
-    @ViewBuilder private var sendTab: some View {
+    private var header: some View {
         HStack(alignment: .top, spacing: 8) {
             StatusHeader(model: model)
             moreMenu.disabled(model.snapshot.isRunning)
         }
+    }
+
+    private func sendTab(previewWidth: CGFloat = Theme.previewWidth) -> some View {
+        VStack(alignment: .leading, spacing: Theme.spacing) {
+            cards
+            composer(previewWidth: previewWidth)
+            LogSection(lines: model.snapshot.log, isExpanded: $showsLog)
+        }
+    }
+
+    @ViewBuilder private var cards: some View {
         if !model.toolchain.isComplete {
             SystemCheckCard(model: model)
         }
@@ -95,14 +126,12 @@ struct MainView: View {
             StatsRow(stats: stats, picture: model.snapshot.picture)
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
-        composer
-        LogSection(lines: model.snapshot.log, isExpanded: $showsLog)
     }
 
     /// The one card of the window: the picture, and under it the choices and the start button.
-    private var composer: some View {
+    private func composer(previewWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            GogglesPreview(model: model)
+            GogglesPreview(model: model, width: previewWidth)
             HStack(spacing: 8) {
                 SettingChips(model: model)
                     .disabled(model.snapshot.isRunning)

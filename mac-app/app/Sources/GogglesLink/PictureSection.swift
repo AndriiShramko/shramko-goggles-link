@@ -27,8 +27,9 @@ extension AppModel {
 /// moves the shown part.
 struct GogglesPreview: View {
     let model: AppModel
+    var width = Theme.previewWidth
 
-    private static let size = CGSize(width: Theme.previewWidth, height: (Theme.previewWidth * 9 / 16).rounded())
+    private var size: CGSize { CGSize(width: width, height: (width * 9 / 16).rounded()) }
     private static let corner: CGFloat = 10
     private static let mapInset: CGFloat = 10
 
@@ -41,17 +42,18 @@ struct GogglesPreview: View {
                 if model.settings.source == .test {
                     TestCard()
                 } else {
-                    ShownPart(frame: frame, box: Self.size)
-                        .frame(width: Self.size.width, height: Self.size.height)
+                    ShownPart(frame: frame, box: size)
+                        .frame(width: size.width, height: size.height)
                     if frame.canMoveHorizontally || frame.canMoveVertically {
                         ScreenMap(frame: frame, onMove: model.moveShownPart)
                             .padding(Self.mapInset)
                     }
                 }
             }
-            .frame(width: Self.size.width, height: Self.size.height)
+            .frame(width: size.width, height: size.height)
             .clipShape(outline)
             .overlay(outline.strokeBorder(Theme.hairline))
+            .frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("In the goggles")
             Text(summary(frame))
