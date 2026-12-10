@@ -172,6 +172,7 @@ def make_stop_once(deps, adb, events):
         if session.get('receiver_started') or session.get('selinux_wrote') or session.get('unrestorable'):
             deps.shield()       # also when the sender calls this hook itself (args.on_stop)
             events.state('stopping')
+            deps.service_mode.tie_before_stop(adb)
             deps.deploy.stop_receiver(adb, log=events.log, warn=events.warn)
     return stop_once
 

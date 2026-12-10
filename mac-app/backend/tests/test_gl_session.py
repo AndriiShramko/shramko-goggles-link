@@ -357,6 +357,27 @@ class RunStream(unittest.TestCase):
         self.assertIn('closed', str(ctx.exception))
         self.assertEqual(calls.count('stop_receiver'), 1)
 
+    def test_the_stop_reaches_goggles_that_got_another_adb_number(self):
+        """The cable was replugged, or adb restarted: the transport id of the start reaches nothing any more."""
+        session, reached = {'receiver_started': True}, []
+        deps, _, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)], run_results=[fakes.GogglesLost('cable')],
+                               session=session)
+        adb = FakeAdb()
+        adb.serial, adb.transport = 'goggles', '2'
+        adb.product_of = lambda serial, transport=None: 'e3t_zv902' if transport == '4' else ''
+        adb.online = lambda: setattr(adb, 'transport', '4') or True
+
+        def stop_receiver(adb, log=print, warn=None):
+            reached.append(adb.transport)
+            session['receiver_started'] = False
+
+        deps.deploy.stop_receiver = stop_receiver
+        stop_once = gl_session.make_stop_once(deps, adb, Recorder().emitter)
+        stop_once()
+        stop_once()                         # the sender calls it, and run_stream once more: one Stop
+
+        self.assertEqual(reached, ['4'])
+
     def test_encoder_failure_is_reported_as_such(self):
         deps, _, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)],
                                run_results=[fakes.StreamError('no encoder worked')])

@@ -89,10 +89,10 @@ def people_count():
 
 
 def people_note():
-    """An empty line and three more: who built this, what is being built, and that Mac people are wanted."""
+    """An empty line and three more: who built this, what needs Mac people, and where they can start."""
     print('\n%s people built this with me. Their names: %s/blob/main/CONTRIBUTORS.md\n'
-          "We are now building a recorder for the goggles' picture on a Mac, and analog FPV in the goggles.\n"
-          'You have a Mac, so I need your help. Some tasks take ten minutes and no code: %s/issues/58'
+          "Two new things need people with a Mac: a recorder for the goggles' picture, and analog FPV in the goggles.\n"
+          'Will you help me? One task takes ten minutes and no code: %s/issues/58'
           % (people_count() or 'Many', REPO, REPO), flush=True)
 
 
@@ -133,6 +133,7 @@ def main():
 
     adb = deploy.Adb(deploy.find_adb(args.adb))
     if args.stop_receiver:
+        service_mode.tie_before_stop(adb)
         result = deploy.stop_receiver(adb, log=say, warn=say)
         if result != 'finished':
             raise SystemExit('receiver cleanup is incomplete (%s)' % result)
@@ -183,6 +184,7 @@ def main():
         # never reached the goggles has nothing to give back and must not print the power-cycle line.
         ours = adopted or any(deploy.SESSION.get(k) for k in ('receiver_started', 'selinux_wrote', 'unrestorable'))
         if ours and not args.no_restore and not args.no_stream:
+            service_mode.tie_before_stop(adb)
             stopped = deploy.stop_receiver(adb, log=say, warn=say)
         guard.release()
     return streamed and stopped == 'finished'
