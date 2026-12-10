@@ -516,7 +516,7 @@
  "shell.recv_badge": "badania",
  "shell.recv_status": "Badania",
  "shell.recv_title": "Gogle na PC / telefon",
- "shell.recv_lead": "Ten program na razie nie odbiera obrazu z gogli. Ta karta pokazuje, na jakim etapie są badania. Niczego nie obiecuje i nie podaje terminów. Przycisk „Start” u góry nadal wysyła obraz z tego komputera do gogli.",
+ "shell.recv_lead": "Ten program na razie nie odbiera obrazu z gogli. W repozytorium jest osobny skrypt, który ma nagrywać obraz z Goggles 3 w systemie Windows; nikt go jeszcze nie wypróbował na prawdziwych goglach. Ta karta pokazuje, na jakim etapie są badania. Niczego nie obiecuje i nie podaje terminów. Przycisk „Start” u góry nadal wysyła obraz z tego komputera do gogli.",
  "shell.recv_known": "Co wiadomo",
  "shell.recv_k1": "Goggles 3: publiczne narzędzia pobierają liveview DJI przez USB. To H.264, 1080p, około 30 klatek/s.",
  "shell.recv_k2": "Strumień z samego drona (do 1080p100 i do 60 Mb/s z O4 Air Unit Pro) jest badany.",

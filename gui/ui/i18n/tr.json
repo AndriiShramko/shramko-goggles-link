@@ -516,7 +516,7 @@
  "shell.recv_badge": "araştırma",
  "shell.recv_status": "Araştırma aşamasında",
  "shell.recv_title": "Gözlükten bilgisayara veya telefona",
- "shell.recv_lead": "Bu program henüz gözlükten video almıyor. Bu sekme araştırmanın hangi aşamada olduğunu gösterir. Herhangi bir özellik veya tarih taahhüt edilmez. Üstteki Başlat düğmesi hâlâ bilgisayarın ekran görüntüsünü gözlüğe aktarır.",
+ "shell.recv_lead": "Bu program henüz gözlükten video almıyor. Depoda, Windows’ta Goggles 3 görüntüsünü kaydetmek için hazırlanan ayrı bir betik var; henüz kimse onu gerçek gözlükte denemedi. Bu sekme araştırmanın hangi aşamada olduğunu gösterir. Herhangi bir özellik veya tarih taahhüt edilmez. Üstteki Başlat düğmesi hâlâ bilgisayarın ekran görüntüsünü gözlüğe aktarır.",
  "shell.recv_known": "Şu ana kadar bilinenler",
  "shell.recv_k1": "Goggles 3: Herkese açık araçlar DJI’ın canlı görüntüsünü USB üzerinden alabiliyor. Görüntü H.264 biçiminde, 1080p ve yaklaşık 30 FPS.",
  "shell.recv_k2": "Drone’dan gelen görüntü akışı araştırılıyor. O4 Air Unit Pro ile 1080p’de 100 FPS’ye ve 60 Mbit/sn’ye kadar çıkabiliyor.",
