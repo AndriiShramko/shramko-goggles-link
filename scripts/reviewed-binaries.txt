@@ -1,0 +1,11 @@
+# Binary files the lead has opened and looked at, for gate G6 (scripts/scan_injection.py).
+# One line each: SHA-256, two spaces, path. Any other bytes under the same path fail the gate.
+# A pull request from outside never adds a line here: the lead does, after looking.
+
+# Pictures of swissgenfpv's Mac app: its icon and pictures of its windows
+c61c726cf0ad30bd81a37cd3129c7f5a487754d360d1c01546bfd00f51abdf7d  mac-app/app/Resources/AppIcon.icns
+8f532a513ca345ddbbc5e0be8b04a2d4c78a9f9b90697cf87813bfc3c7326d59  mac-app/app/Resources/icon-artwork.jpg
+cf4e747ed9820a9e44cbfcb4ab7cd49fb955c68c2ddf7427a0be905ed2c3d194  mac-app/docs/icon.png
+cea0fcd092a7fe4ba42fa88d3e4e6d02b88c8a6b473240de07ce6c928e153dd5  mac-app/docs/screenshot-dark.png
+e7d503f02ce0cabe320570744db4e828665b48578e778afb788604fccac5bf3d  mac-app/docs/screenshot-light.png
+a11b5a7809f9664c3cf80b446302283446452195a52cf5f4e8d32629b68df80d  mac-app/docs/tutorial.png
