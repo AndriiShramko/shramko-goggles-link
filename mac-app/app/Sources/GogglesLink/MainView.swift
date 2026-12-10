@@ -6,24 +6,43 @@ struct MainView: View {
     /// The tab: only what the window shows. A running stream does not know about it.
     @State private var direction: Direction
     @State private var showsUninstallConfirmation = false
+    @State private var showsLog = false
+    /// How high the window may get; nil = as high as the screen has room for.
+    private let mostHeight: CGFloat?
 
-    init(model: AppModel, direction: Direction = .toGoggles) {
+    /// Under the title bar, which is empty but for the three buttons.
+    private static let topMargin: CGFloat = 4
+    private static let titleBar: CGFloat = 28
+    private static let leastHeight: CGFloat = 480
+
+    init(model: AppModel, direction: Direction = .toGoggles, mostHeight: CGFloat? = nil) {
         self.model = model
+        self.mostHeight = mostHeight
         _direction = State(initialValue: direction)
     }
 
+    private var room: CGFloat {
+        if let mostHeight { return mostHeight }
+        guard let screen = NSScreen.main else { return .infinity }
+        return max(screen.visibleFrame.height - Self.titleBar, Self.leastHeight)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.spacing) {
-            DirectionTabs(selection: $direction)
-            switch direction {
-            case .toGoggles: sendTab
-            case .fromGoggles: ReceiveTab(isSending: model.snapshot.isRunning)
+        // On a small screen the middle scrolls: the tabs and the bottom row always stay in sight.
+        CappedHeight(limit: room) {
+            VStack(alignment: .leading, spacing: Theme.spacing) {
+                DirectionTabs(selection: $direction)
+                ViewThatFits(in: .vertical) {
+                    tab
+                    ScrollView { tab }
+                }
+                CommunityBar(model: model)
+                AppFooter()
             }
-            CommunityBar(model: model)
-            AppFooter()
+            .padding([.horizontal, .bottom], Theme.margin)
+            .padding(.top, Self.topMargin)
+            .frame(width: Theme.windowWidth)
         }
-        .padding(Theme.margin)
-        .frame(width: Theme.windowWidth)
         .background(Theme.background.ignoresSafeArea())
         .task(id: model.hasAcceptedTerms) { model.askForScreenRecordingIfNeeded() }
         // One sheet for both: after the notes are accepted its content changes to the tutorial.
@@ -43,6 +62,15 @@ struct MainView: View {
                 The goggles must be connected and switched on. Afterwards, switch the goggles \
                 off and on to leave service mode.
                 """)
+        }
+    }
+
+    private var tab: some View {
+        VStack(alignment: .leading, spacing: Theme.spacing) {
+            switch direction {
+            case .toGoggles: sendTab
+            case .fromGoggles: ReceiveTab(isSending: model.snapshot.isRunning)
+            }
         }
     }
 
@@ -68,7 +96,7 @@ struct MainView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
         composer
-        LogSection(lines: model.snapshot.log)
+        LogSection(lines: model.snapshot.log, isExpanded: $showsLog)
     }
 
     /// The one card of the window: the picture, and under it the choices and the start button.
@@ -129,6 +157,21 @@ struct MainView: View {
     }
 }
 
+/// As high as its child wants to be, but never higher than `limit`. One height, whatever is offered:
+/// the window follows it.
+private struct CappedHeight: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let wanted = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        return CGSize(width: wanted.width, height: min(wanted.height, limit))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 private struct StatsRow: View {
     let stats: StreamStats
     let picture: PictureInfo?
@@ -165,7 +208,7 @@ private struct StatsRow: View {
 
 private struct LogSection: View {
     let lines: [LogLine]
-    @State private var isExpanded = false
+    @Binding var isExpanded: Bool
 
     private static let height: CGFloat = 180
 

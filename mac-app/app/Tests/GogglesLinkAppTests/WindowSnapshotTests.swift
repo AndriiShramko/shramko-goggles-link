@@ -83,7 +83,7 @@ struct WindowSnapshotTests {
         let model = AppModel(defaults: try freshDefaults(), community: Self.community)
         model.update(StreamSettings(picture: .fill, panX: 0.3))
 
-        let bitmap = try render(MainView(model: model).background(Color(nsColor: .windowBackgroundColor)),
+        let bitmap = try render(MainView(model: model, mostHeight: .infinity).background(Color(nsColor: .windowBackgroundColor)),
                                 appearance: appearance)
 
         #expect(bitmap.size.width == Theme.windowWidth)
@@ -95,11 +95,23 @@ struct WindowSnapshotTests {
     func theSecondTabLaysOut(appearance: NSAppearance.Name) throws {
         let model = AppModel(defaults: try freshDefaults(), community: Self.community)
 
-        let bitmap = try render(MainView(model: model, direction: .fromGoggles), appearance: appearance)
+        let bitmap = try render(MainView(model: model, direction: .fromGoggles, mostHeight: .infinity), appearance: appearance)
 
         #expect(bitmap.size.width == Theme.windowWidth)
         #expect(bitmap.size.height > Self.minimumHeight)
         try save(bitmap, as: "window-receive", appearance)
+    }
+
+    @Test("On a small screen the window ends where the screen ends, with its bottom row", arguments: [
+        Direction.toGoggles, Direction.fromGoggles,
+    ])
+    func fitsASmallScreen(direction: Direction) throws {
+        let model = AppModel(defaults: try freshDefaults(), community: Self.community)
+
+        let bitmap = try render(MainView(model: model, direction: direction, mostHeight: 560), appearance: .aqua)
+
+        #expect(bitmap.size == NSSize(width: Theme.windowWidth, height: 560))
+        try save(bitmap, as: direction == .toGoggles ? "small-send" : "small-receive", .aqua)
     }
 
     @Test("The people lay out", arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
