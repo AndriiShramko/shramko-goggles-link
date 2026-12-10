@@ -12,7 +12,8 @@ You do not need to be a programmer. Most work on this project is done by people 
 | A coding agent on a ~$100 plan (Claude Code Max 5x, Cursor Pro+, Codex...) | Unit tests, small fixes, command-line options. Your agent reads the repo, makes the change, runs the tests; you check it and open the pull request. | [`level: agent-100`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-100%22) |
 | A coding agent on a top plan (Claude Code Max 20x or another Ultra-tier plan) | Bigger work: the Mac and Linux versions, support for another goggles model, more languages. | [`level: agent-200`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-200%22) |
 | You know USB, Android/SELinux, H.264 or security review yourself | Protocol, goggles firmware, USB dropouts, codecs, security review. Pull requests on the goggles side go through a separate goggles-safety review. | [`level: pro`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+pro%22) |
-| DJI Goggles 3 and a PC or Mac | A test report on your setup is one of the most useful things you can send: we have one PC and one pair of goggles. | [`test-on-your-goggles`](https://github.com/AndriiShramko/shramko-goggles-link/labels/test-on-your-goggles) |
+| DJI Goggles 3 and a PC or Mac | A test report on your setup is one of the most useful things you can send: we have only a few devices of our own. | [`test-on-your-goggles`](https://github.com/AndriiShramko/shramko-goggles-link/labels/test-on-your-goggles) |
+| A Mac | No code: see what your Mac makes of Goggles 3 when they share their picture over USB ([#263](https://github.com/AndriiShramko/shramko-goggles-link/issues/263), ten minutes). Code: record that picture on a Mac ([#262](https://github.com/AndriiShramko/shramko-goggles-link/issues/262)); a player and a recorder for it, which you can start without goggles ([#264](https://github.com/AndriiShramko/shramko-goggles-link/issues/264)); the start script of the analog alpha on a Mac, its dry run needs no goggles ([analog #29](https://github.com/AndriiShramko/shramko-analog-fpv-link/issues/29)). | [`macos`](https://github.com/AndriiShramko/shramko-goggles-link/labels/macos) |
 | An idea | Open a [feature proposal](https://github.com/AndriiShramko/shramko-goggles-link/issues/new?template=feature_proposal.yml) or post in [Discussions → Ideas](https://github.com/AndriiShramko/shramko-goggles-link/discussions/categories/ideas). | [`feature proposal`](https://github.com/AndriiShramko/shramko-goggles-link/labels/feature%20proposal) |
 
 The step-by-step guide with ready prompts, for people who have never sent a pull request: [Start here: help with your AI agent, even if you are not a programmer](https://github.com/AndriiShramko/shramko-goggles-link/discussions/55).
@@ -47,12 +48,13 @@ A test report alone is a contribution too: open an issue with your goggles, firm
 
 | Lane | Who is on it (forks / PRs) | What is needed |
 |---|---|---|
-| macOS | deanpayne-rgb (PR #8, live on Goggles 3 fw 1600), jonkers71, IIIEBA, devilcg, JF-Belanger, Zeyphers | five ports exist: agree on one structure and merge into a single PR |
-| Linux | wolfik958 (goggles-sender), Rockthecasbahh (Rust), fricsamuel | live test in the goggles, one shared sender |
-| Goggles 2 / Integra | devilcg (goggles-bridge path) | live tests, merge as an experimental path |
-| Goggles N3 | Zethrus, Timon-sys (issue #7) | find the service-mode command for fw 01.00.0500 |
+| macOS | on main: deanpayne-rgb (#8), mj-hwp (#64), JF-Belanger, kot-ezhva, IIIEBA and K5ST3N (#191), crosisca; open: jonkers71 (#11) | a run of the Mac package on goggles, above all on an Intel Mac (#58) |
+| Linux | on main: guy111a (X11, #52), Canaill51 (Wayland, #222), crosisca; own ports: wolfik958, Rockthecasbahh, fricsamuel | a run of `linux/` on real Goggles 3, X11 and Wayland (#111); one copy at a time and a quick stop (#69, Canaill51) |
+| Goggles 2 / Integra | itamarbeer (#73), devilcg, Canaill51 (Integra tests) | Integra is supported since 1.6.1. Goggles 2 is experimental: a run of the released program on real Goggles 2 (#112) |
+| Goggles N3 | Zethrus, LAP87, plisek98, koderkolyok, zoladkow, Timon-sys (issue #7) | the N3 is not supported; owners can help the research with the experimental tools, off by default: [the test](docs/n3-activation-test.md) |
+| Goggles to PC (research) | open (#229) | the first run of [the recorder script](tools/goggles-recv/README.md) on real Goggles 3 |
 | More Goggles 3 firmware | wolfik958 (1300 works), deanpayne-rgb (1600 works) | SELinux address for other builds (issue #6) |
-| Windows fixes | Timon-sys (localized WinUSB name, issue #7) | monitor choice (issue #4), dropouts (#3, #9) |
+| Windows fixes | Timon-sys (localized WinUSB name, issue #7) | versions in `--selfcheck` (#57), dropouts (#3, #9) |
 
 ## Safety rules (do not break these)
 
