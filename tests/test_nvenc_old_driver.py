@@ -27,9 +27,9 @@ OTHER = '[h264_nvenc @ 000001] OpenEncodeSessionEx failed: unsupported device (2
 
 @pytest.fixture(autouse=True)
 def fresh():
-    ep.NVENC_DRIVER.clear()
+    getattr(ep, 'NVENC_DRIVER', {}).clear()     # getattr: the negative control runs on the old code
     yield
-    ep.NVENC_DRIVER.clear()
+    getattr(ep, 'NVENC_DRIVER', {}).clear()     # getattr: the negative control runs on the old code
 
 
 @pytest.mark.parametrize('text, want', [(OLD_DRIVER, '610'), (CUDA, '610'), (OTHER, None), ('', None), (None, None),
