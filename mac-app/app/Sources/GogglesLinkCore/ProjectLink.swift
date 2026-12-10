@@ -12,7 +12,7 @@ public enum ProjectLink: String, CaseIterable, Sendable {
     /// GitHub's own count of who did how much.
     case ranking = "https://github.com/AndriiShramko/shramko-goggles-link/graphs/contributors"
     /// The Discord server: the same invite as in the Windows program (tests/test_discord.py).
-    case discord = "https://discord.gg/PLACEHOLDER"
+    case discord = "https://discord.gg/rRDyyAXRv5"
     // Goggles → Mac
     case whatYourMacSees = "https://github.com/AndriiShramko/shramko-goggles-link/issues/263"
     case recorder = "https://github.com/AndriiShramko/shramko-goggles-link/issues/262"

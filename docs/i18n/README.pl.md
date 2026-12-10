@@ -96,7 +96,7 @@ Pełna lista: [informacje o wydaniu](../../docs/releases/1.6.7.md).
 - **Języki.** Okno po węgiersku (@koderkolyok, #221), README po węgiersku (#226) i po polsku (@zoladkow, #233).
 - **Dla lubiących eksperymenty, domyślnie wyłączone:** natywne przechwytywanie ekranu `--capture=native` od @TN000 (do samodzielnej kompilacji). Gogle N3 nadal nie są obsługiwane.
 <!-- MAC-167 -->
-- **Mac:** pakietu 1.6.7 jeszcze nie ma; na stronie jest 1.6.5 w wersji beta. Nowa aplikacja na Maca powstaje publicznie ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)) i nie była jeszcze uruchomiona z goglami.
+- **Mac:** pakietu 1.6.7 jeszcze nie ma; na stronie jest 1.6.5 w wersji beta. Kod nowej aplikacji na Maca (aplikacja swissgenfpv, @tinob-lgtm, połączona z tym programem) jest w `mac-app/`; nie była jeszcze uruchomiona z goglami ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)).
 <!-- /MAC-167 -->
 
 **Znane nierozwiązane problemy:** Goggles 3 o nazwie `e3t` nie reagują na ruchy głowy w zakładkach 360 i Symulator; karta GTX z serii 900 lub 10 bez sterownika NVIDIA 610 nie koduje obrazu (w Goggles 3 robi to procesor, w Integrze obrazu nie będzie); do tego lista z wersji 1.6.6 poniżej.

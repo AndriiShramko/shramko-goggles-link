@@ -14,7 +14,7 @@ name: macos
 
 on:
   push:
-    branches: [m-a-build-ci, mac-app]
+    branches: [m-a-build-ci]
   workflow_dispatch:
 
 permissions:

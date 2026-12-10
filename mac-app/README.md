@@ -38,7 +38,7 @@ Goggles 3 with firmware 01.00.1600; **this build, with the current core, is not 
 
 ## Open it
 
-macOS 14 or later, the DJI Goggles 3 and a USB-C **data** cable straight into the Mac.
+macOS 14 or later (the ready-made app for Apple chips: macOS 15 or later), the DJI Goggles 3 and a USB-C **data** cable straight into the Mac.
 
 1. Unpack `ShramkoGogglesLink-macOS-app-<version>-<arch>.zip` (arm64 = Apple Silicon, x86_64 = Intel) and drag
    **Shramko Goggles Link** into **Applications**.

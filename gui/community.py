@@ -35,7 +35,7 @@ AUTHOR = {'name': 'Andrii Shramko', 'login': 'AndriiShramko', 'url': 'https://gi
           'about': 'Author of Shramko Goggles Link and ShramkoGSFPV'}
 # the project's Discord server: the same address as ProjectLink.discord of the Mac app, README.md, CONTRIBUTING.md
 # (tests/test_discord.py keeps the four equal)
-DISCORD = 'https://discord.gg/PLACEHOLDER'
+DISCORD = 'https://discord.gg/rRDyyAXRv5'
 LINKS = {                             # fixed links of the Join block and the author card
     'discord': DISCORD,
     'author': AUTHOR['url'],

@@ -121,7 +121,7 @@ def test_workflow_permissions_triggers_and_no_secrets():
     assert 'pull_request_target' not in code
     assert 'secrets.' not in code
     assert not re.search(r'curl[^\n|]*\|\s*(ba|z)?sh', code)
-    assert re.search(r'^  push:\n    branches: \[m-a-build-ci, mac-app\]', code, re.M)
+    assert re.search(r'^  push:\n    branches: \[m-a-build-ci\]', code, re.M)
 
 
 def test_spec_bundles_the_entry_tools_and_receiver():

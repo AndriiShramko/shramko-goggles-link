@@ -14,7 +14,7 @@
 
 Translations of the user part: [Français](docs/i18n/README.fr.md) · [Nederlands](docs/i18n/README.nl.md) · [Türkçe](docs/i18n/README.tr.md) · [Italiano](docs/i18n/README.it.md) · [Español](docs/i18n/README.es.md) · [简体中文](docs/i18n/README.zh-Hans.md) · [Magyar](docs/i18n/README.hu.md) · [Polski](docs/i18n/README.pl.md).
 
-**Talk to us on [Discord](https://discord.gg/PLACEHOLDER):** ask, show your flight, meet the other pilots.
+**Talk to us on [Discord](https://discord.gg/rRDyyAXRv5):** ask, show your flight, meet the other pilots.
 
 **Works on DJI Goggles 3 and DJI Goggles Integra.** Many pilots use it on Goggles 3 (firmware 01.00.1300, 1400 and 1600); on Integra it was run by us and by Canaill51 (firmware 01.09.00.00). Free and open source.
 
@@ -106,7 +106,7 @@ Full list: [release notes](docs/releases/1.6.7.md).
 - **Languages.** The window in Hungarian (@koderkolyok, #221), and this README in Hungarian (#226) and Polish (@zoladkow, #233).
 - **For those who like to try, off by default:** the native Windows sender `--capture=native` by @TN000 (built from source). The N3 is still not supported.
 <!-- MAC-167 -->
-- **Mac:** no package of 1.6.7 yet; the one on the download page is 1.6.5, a beta. A new Mac app is being built in the open ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)), and it has not been run on goggles.
+- **Mac:** no package of 1.6.7 yet; the one on the download page is 1.6.5, a beta. The source of a new Mac app, the one by swissgenfpv (@tinob-lgtm) joined with this program, is in `mac-app/`; it has not been run on goggles ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)).
 <!-- /MAC-167 -->
 
 **Known open problems:** a Goggles 3 named `e3t` gets no head turning from the 360 and Simulator tabs; a GTX 900 or 10 card without NVIDIA driver 610 cannot encode (the processor does it on Goggles 3; no picture on Integra); plus the list of 1.6.6 below.

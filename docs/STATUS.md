@@ -28,7 +28,7 @@ Full list: [release notes](releases/1.6.7.md).
 - **Off by default:** the native Windows sender `--capture=native` (@TN000, #160 and #200; built from source, not in the installer, the merged version not run by us), the N3 tools (#256; the `v1.6.6-n3-test-*` builds are another branch).
 - **Also:** the window in Hungarian (@koderkolyok, #221), READMEs in Hungarian and Polish (@koderkolyok, #226; @zoladkow, #233), a research tab "Goggles → PC / phone" (#228), Wayland capture on Linux (@Canaill51, #222).
 <!-- MAC-167 -->
-- **Mac:** no package of 1.6.7 yet; the one on the download page is 1.6.5, a beta. A new Mac app is being built in the open ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)), and it has not been run on goggles.
+- **Mac:** no package of 1.6.7 yet; the one on the download page is 1.6.5, a beta. The source of a new Mac app, the one by swissgenfpv (@tinob-lgtm) joined with this program, is in `mac-app/`; it has not been run on goggles ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)).
 <!-- /MAC-167 -->
 
 **Known open problems:** the window goes on calling a Goggles 3 named `e3t` an Integra (no head turning from the 360 and Simulator tabs); a GTX 900 or 10 card without NVIDIA driver 610 cannot encode (the processor does it on Goggles 3; no picture on Integra); plus the lists of 1.6.6 and 1.6.5 below, except the native Windows sender: its source code is in since 1.6.7.
