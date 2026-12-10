@@ -1,0 +1,203 @@
+import Foundation
+import GogglesLinkCore
+import Observation
+import os
+
+/// The app's state and actions. Views read it; everything that changes it goes through here.
+@MainActor
+@Observable
+final class AppModel {
+    static let shared = AppModel()
+
+    private static let settingsKey = "streamSettings.v1"
+    private static let termsKey = "acceptedTermsVersion"
+    private static let termsVersion = 1
+    private static let guideKey = "hasSeenConnectGuide"
+    private static let environmentPoll: Duration = .seconds(2)
+    private static let logger = Logger(subsystem: "app.goggleslink.mac", category: "session")
+
+    private(set) var snapshot = SessionSnapshot()
+    private(set) var toolchain: Toolchain
+    private(set) var djiDeviceOnUSB = false
+    private(set) var screenRecordingAllowed = false
+    private(set) var displays: [DisplayInfo] = []
+    private(set) var windows: [WindowInfo] = []
+    private(set) var hasAcceptedTerms: Bool
+    /// The tutorial on plugging in the goggles: open at the first start and when asked for.
+    private(set) var showsConnectGuide: Bool
+    private(set) var settings: StreamSettings
+
+    private let defaults: UserDefaults
+    private let locator: ToolLocator
+    private var backend: BackendProcess?
+    private var poller: Task<Void, Never>?
+    private var hasAskedForScreenRecording = false
+    private static let runsAsApp = Bundle.main.bundlePath.hasSuffix(".app")
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.locator = ToolLocator(resources: Self.resourcesRoot())
+        self.toolchain = locator.locate()
+        self.hasAcceptedTerms = defaults.integer(forKey: Self.termsKey) >= Self.termsVersion
+        self.showsConnectGuide = !defaults.bool(forKey: Self.guideKey)
+        self.settings = Self.loadSettings(from: defaults)
+        refreshEnvironment()
+        poller = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.environmentPoll)
+                self?.refreshEnvironment()
+            }
+        }
+    }
+
+    // MARK: - What the views ask
+
+    var canStart: Bool {
+        hasAcceptedTerms && toolchain.isComplete && !snapshot.isRunning
+            && (settings.source == .test || screenRecordingAllowed)
+            && (settings.source != .window || chosenWindow != nil)
+    }
+
+    var needsScreenRecordingPermission: Bool {
+        settings.source != .test && !screenRecordingAllowed
+    }
+
+    /// The window the settings name, while it is open.
+    var chosenWindow: WindowInfo? {
+        windows.first { $0.id == settings.windowID }
+    }
+
+    /// Windows can only be shown by the app's own capture helper.
+    var canShowWindows: Bool { Self.captureHelper != nil }
+
+    // MARK: - Actions
+
+    func acceptTerms() {
+        defaults.set(Self.termsVersion, forKey: Self.termsKey)
+        hasAcceptedTerms = true
+    }
+
+    func openConnectGuide() {
+        showsConnectGuide = true
+    }
+
+    func closeConnectGuide() {
+        defaults.set(true, forKey: Self.guideKey)
+        showsConnectGuide = false
+    }
+
+    /// The Mac sees the goggles on USB (or is already talking to them).
+    var isGogglesConnected: Bool {
+        djiDeviceOnUSB || snapshot.device != nil || snapshot.isStreaming
+    }
+
+    func update(_ newSettings: StreamSettings) {
+        guard newSettings != settings else { return }
+        settings = newSettings
+        do {
+            defaults.set(try JSONEncoder().encode(newSettings), forKey: Self.settingsKey)
+        } catch {
+            Self.logger.error("settings not saved: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    func startStream() {
+        guard canStart else { return }
+        launch(kind: .stream, arguments: settings.backendArguments(captureHelper: Self.captureHelper))
+    }
+
+    func uninstallReceiver() {
+        guard hasAcceptedTerms, toolchain.isComplete, !snapshot.isRunning else { return }
+        launch(kind: .uninstall, arguments: ["uninstall"])
+    }
+
+    func stop() {
+        backend?.requestStop()
+    }
+
+    func requestScreenRecording() {
+        SystemProbes.requestScreenRecording()
+        refreshEnvironment()
+    }
+
+    /// Brings up macOS's own permission dialog by itself, once per launch, as soon as the notes are
+    /// accepted. macOS shows that dialog only the first time; after that the card in the window
+    /// leads to System Settings. Only in the real app: a test run must not open system dialogs.
+    func askForScreenRecordingIfNeeded() {
+        guard hasAcceptedTerms, needsScreenRecordingPermission, !hasAskedForScreenRecording,
+              Self.runsAsApp else { return }
+        hasAskedForScreenRecording = true
+        requestScreenRecording()
+    }
+
+    func refreshEnvironment() {
+        let found = locator.locate()
+        if found != toolchain { toolchain = found }
+        let usb = SystemProbes.djiDeviceOnUSB()
+        if usb != djiDeviceOnUSB { djiDeviceOnUSB = usb }
+        let allowed = SystemProbes.screenRecordingAllowed()
+        if allowed != screenRecordingAllowed { screenRecordingAllowed = allowed }
+        let current = SystemProbes.displays()
+        if current != displays { displays = current }
+        let open = Self.captureHelper == nil ? [] : SystemProbes.windows()
+        if open != windows { windows = open }
+    }
+
+    // MARK: - Backend
+
+    private func launch(kind: SessionKind, arguments: [String]) {
+        guard let command = toolchain.command(backendArguments: ["--watch-parent"] + arguments,
+                                              baseEnvironment: ProcessInfo.processInfo.environment)
+        else { return }
+        snapshot = SessionSnapshot.started(kind)
+        let process = BackendProcess(
+            command: command,
+            onEvent: { [weak self] event in self?.receive(event) },
+            onEnd: { [weak self] code in self?.backendEnded(exitCode: code) })
+        do {
+            try process.start()
+            backend = process
+        } catch {
+            Self.logger.error("backend not started: \(String(describing: error), privacy: .public)")
+            let text = String(localized: "The helper program could not be started.")
+            snapshot = snapshot
+                .applying(.error(code: "internal", text: text))
+                .ended(exitCode: 1)
+        }
+    }
+
+    private func receive(_ event: BackendEvent) {
+        snapshot = snapshot.applying(event)
+    }
+
+    private func backendEnded(exitCode: Int) {
+        snapshot = snapshot.ended(exitCode: exitCode)
+        backend = nil
+    }
+
+    // MARK: - Storage and paths
+
+    private static func loadSettings(from defaults: UserDefaults) -> StreamSettings {
+        guard let data = defaults.data(forKey: settingsKey),
+              let stored = try? JSONDecoder().decode(StreamSettings.self, from: data)
+        else { return StreamSettings() }
+        return stored
+    }
+
+    /// The capture helper next to the app's own program (scripts/build_app.sh puts it there);
+    /// nil in a development run, where ffmpeg grabs the screen.
+    private static let captureHelper: String? = {
+        guard runsAsApp, let program = Bundle.main.executableURL else { return nil }
+        let helper = program.deletingLastPathComponent().appendingPathComponent("gl-capture").path
+        return FileManager.default.isExecutableFile(atPath: helper) ? helper : nil
+    }()
+
+    /// The app bundle's Resources; in a development run (`swift run`) the project folder named
+    /// by GL_DEV_ROOT.
+    private static func resourcesRoot() -> String? {
+        if runsAsApp {
+            return Bundle.main.resourcePath
+        }
+        return ProcessInfo.processInfo.environment["GL_DEV_ROOT"]
+    }
+}

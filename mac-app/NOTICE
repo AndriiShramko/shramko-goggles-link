@@ -1,0 +1,32 @@
+Goggles Link for Mac
+Licensed under the GNU Affero General Public License, version 3 or later (see LICENSE).
+
+This program is built on Shramko Goggles Link
+    https://github.com/AndriiShramko/shramko-goggles-link
+    Copyright (C) Andrii Shramko and contributors, AGPL-3.0-or-later
+
+The folder upstream/ holds that project unmodified, at the commit named in upstream/UPSTREAM_COMMIT.
+Its own notices apply to it: upstream/NOTICE, upstream/THIRD_PARTY.md, upstream/LICENSE.
+
+What this project adds (app/, backend/, scripts/): the macOS app, the helper process that drives the
+upstream core, picture framing for the macOS screen grab, the build script and the app icon.
+
+The built app also contains, fetched at build time:
+  - pyusb (BSD-3-Clause)
+  - CPython, as built by python-build-standalone (Python Software Foundation License; the libraries
+    built into it carry their own licences). Its licence text is in the app at
+    Contents/Resources/python/lib/python3.13/LICENSE.txt.
+  - libusb (LGPL-2.1-or-later), an unmodified copy of Homebrew's build, as a separate library file that
+    can be replaced: Contents/Resources/lib/libusb-1.0.dylib. Licence text and version are in the app
+    at Contents/Resources/licenses/; the source is at https://github.com/libusb/libusb.
+  - adb (Android Debug Bridge), Google's unmodified build from Android SDK Platform-Tools, as a separate
+    program: Contents/Resources/bin/adb. Its source is part of the Android Open Source Project
+    (Apache-2.0). The notices Google ships with it are in the app at
+    Contents/Resources/licenses/adb-NOTICE.txt. Android is a trademark of Google LLC.
+  - ffmpeg with x264 (GPL-2.0-or-later), as a separate program: Contents/Resources/bin/ffmpeg. Built
+    from unmodified source by scripts/build_ffmpeg.sh, which names the versions, the download addresses
+    and the build options. Licence texts are in the app at Contents/Resources/licenses/.
+    FFmpeg is a trademark of Fabrice Bellard.
+
+DJI is a trademark of SZ DJI Technology Co., Ltd. This project is not affiliated with, endorsed by or
+supported by DJI.

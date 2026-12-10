@@ -1,0 +1,184 @@
+/*
+  German translation. English is the source language (the literal in the Swift code); a key here is that
+  English text. Checked by scripts/check_localization.sh: every key must be used in the source, and every
+  string in the source needs a key here.
+*/
+
+/* Status line */
+"Starting…" = "Wird gestartet …";
+"Waiting for the goggles on the USB port…" = "Warte auf die Brille am USB-Anschluss …";
+"Another program is using the goggles" = "Ein anderes Programm belegt die Brille";
+"Enabling the goggles' service mode…" = "Servicemodus der Brille wird aktiviert …";
+"Waiting for the connection to the goggles…" = "Warte auf die Verbindung zur Brille …";
+"Setting up the receiver in the goggles…" = "Empfänger wird in der Brille eingerichtet …";
+"Starting the picture…" = "Bild wird gestartet …";
+"Picture is live in the goggles" = "Bild läuft in der Brille";
+"Connection lost – waiting for the goggles…" = "Verbindung verloren – warte auf die Brille …";
+"Stopping – the goggles are returning to the DJI view…" = "Wird beendet – die Brille kehrt zur DJI-Ansicht zurück …";
+"Stopped" = "Beendet";
+"Removing the receiver from the goggles…" = "Empfänger wird von der Brille entfernt …";
+"Receiver removed" = "Empfänger entfernt";
+"Done" = "Fertig";
+
+/* Hints under the status line */
+"Plug in the cable first, then switch the goggles on. If they were already on: switch them off and back on with the cable plugged in. Use the original USB-C cable directly on the Mac (no hub, no charge-only cable)." = "Kabel zuerst einstecken, dann die Brille einschalten. War sie vorher schon an: aus- und mit eingestecktem Kabel wieder einschalten. Das Original-USB-C-Kabel direkt am Mac verwenden (kein Hub, kein reines Ladekabel).";
+"DJI Assistant 2 or another program is holding the goggles. Please quit it – things will then continue on their own." = "DJI Assistant 2 oder ein anderes Programm hält die Brille. Bitte beenden – es geht dann von selbst weiter.";
+"Takes about 20 seconds. Do not press the goggles' buttons in the meantime." = "Dauert etwa 20 Sekunden. Die Tasten der Brille währenddessen nicht drücken.";
+"Keep the window open: the picture comes back on its own as soon as the goggles are back." = "Fenster offen lassen: Das Bild kommt von selbst zurück, sobald die Brille wieder da ist.";
+"Please wait 5–15 seconds and do not unplug the cable yet." = "Bitte 5–15 Sekunden warten und das Kabel noch nicht ziehen.";
+
+/* Problems: title and advice */
+"Goggles Link is already running" = "Goggles Link läuft bereits";
+"Only one window may talk to the goggles. Close the other instance." = "Es darf nur ein Fenster mit der Brille sprechen. Schließe die andere Instanz.";
+"adb is missing" = "adb fehlt";
+"Open “System check” and install the Android Platform-Tools." = "Öffne „Systemcheck“ und installiere die Android Platform-Tools.";
+"ffmpeg is missing" = "ffmpeg fehlt";
+"Open “System check” and install ffmpeg." = "Öffne „Systemcheck“ und installiere ffmpeg.";
+"USB library is missing" = "USB-Bibliothek fehlt";
+"Open “System check” and install libusb." = "Öffne „Systemcheck“ und installiere libusb.";
+"This is not a DJI Goggles 3" = "Das ist keine DJI Goggles 3";
+"Only the DJI Goggles 3 is supported. Nothing was sent to the connected device." = "Unterstützt wird nur die DJI Goggles 3. An das angeschlossene Gerät wurde nichts gesendet.";
+"Several goggles connected" = "Mehrere Brillen angeschlossen";
+"Please connect only one DJI Goggles 3." = "Bitte nur eine DJI Goggles 3 anschließen.";
+"Service mode not reached" = "Servicemodus nicht erreicht";
+"Switch the goggles off and back on with the cable plugged in, then start again." = "Brille aus- und mit eingestecktem Kabel wieder einschalten, dann erneut starten.";
+"No connection to the goggles" = "Keine Verbindung zur Brille";
+"The goggles switched modes but do not respond. Plug the cable directly into the Mac, switch the goggles off and on, and start again." = "Die Brille hat umgeschaltet, meldet sich aber nicht. Kabel direkt am Mac einstecken, Brille aus- und einschalten, erneut starten.";
+"Stopped for safety" = "Aus Sicherheitsgründen gestoppt";
+"A check on the goggles failed; it will not be retried. Switch the goggles off and on again now – that resets them." = "Eine Kontrollprüfung auf der Brille schlug fehl; es wird nicht erneut versucht. Brille jetzt aus- und wieder einschalten – das setzt sie zurück.";
+"Setup in the goggles failed" = "Einrichtung in der Brille fehlgeschlagen";
+"Switch the goggles off and on, reconnect and start again. If it happens again, the log (with the firmware version) helps with troubleshooting. Known issue: on some goggles with firmware 01.00.1600 this step fails on the Mac." = "Brille aus- und einschalten, neu verbinden und erneut starten. Tritt es wieder auf, hilft das Protokoll (mit Firmware-Version) bei der Fehlersuche. Bekannt: Auf manchen Brillen mit Firmware 01.00.1600 schlägt dieser Schritt am Mac fehl.";
+"Could not encode the screen" = "Bildschirm konnte nicht kodiert werden";
+"Check under System Settings → Privacy & Security → Screen Recording whether Goggles Link is allowed, and start again." = "Prüfe unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme, ob Goggles Link erlaubt ist, und starte erneut.";
+"Settings not accepted" = "Einstellungen nicht akzeptiert";
+"Reset the stream settings to “Automatic” and start again." = "Setze die Stream-Einstellungen auf „Automatisch“ zurück und starte erneut.";
+"Removal not completed" = "Entfernen nicht abgeschlossen";
+"Switch the goggles off and on, then run “Remove receiver” again." = "Brille aus- und einschalten, dann „Empfänger entfernen“ erneut ausführen.";
+"Unexpected problem" = "Unerwartetes Problem";
+"Details are in the log. After being switched off and on, the goggles always return to their normal state." = "Details stehen im Protokoll. Die Brille kehrt nach Aus- und Einschalten immer in den Normalzustand zurück.";
+"The helper program could not be started." = "Das Hilfsprogramm konnte nicht gestartet werden.";
+"The helper program ended unexpectedly (code %lld)." = "Das Hilfsprogramm wurde unerwartet beendet (Code %lld).";
+
+/* System check */
+"Helper program (gl_backend)" = "Hilfsprogramm (gl_backend)";
+"Shramko Goggles Link core" = "Shramko-Goggles-Link-Kern";
+"System check: something is missing" = "Systemcheck: Es fehlt noch etwas";
+"missing from the app bundle – rebuild the app" = "fehlt im App-Paket – App neu bauen";
+"Copy command" = "Befehl kopieren";
+"Run the commands in Terminal. The app detects the installation on its own." = "Befehle im Terminal ausführen. Die App erkennt die Installation von selbst.";
+
+/* Screen recording */
+"Allow screen recording" = "Bildschirmaufnahme erlauben";
+"To show your screen in the goggles, Goggles Link needs the “Screen Recording” permission. The picture only goes to the goggles over the USB cable." = "Um deinen Bildschirm in die Brille zu übertragen, braucht Goggles Link die Berechtigung „Bildschirmaufnahme“. Das Bild geht nur über das USB-Kabel an die Brille.";
+"Open System Settings" = "Systemeinstellungen öffnen";
+"Restart app" = "App neu starten";
+"Turn on “Goggles Link” there, then restart the app – the permission only applies afterwards." = "Dort „Goggles Link“ einschalten, dann die App neu starten – erst danach gilt die Erlaubnis.";
+
+/* First-start notes */
+"Before you start" = "Bevor es losgeht";
+"Goggles Link shows your Mac screen in the DJI Goggles 3 over USB. To do this, it modifies the goggles:" = "Goggles Link zeigt deinen Mac-Bildschirm über USB in der DJI Goggles 3. Dafür greift es in die Brille ein:";
+"The app switches the goggles into the manufacturer's service mode (ADB with root rights). It stays active until the goggles are switched off." = "Die App schaltet die Brille in den Servicemodus des Herstellers (ADB mit Root-Rechten). Er bleibt aktiv, bis die Brille ausgeschaltet wird.";
+"While streaming, a protection feature of the goggles (SELinux) is temporarily relaxed. It is restored when you stop." = "Während der Übertragung ist eine Schutzfunktion der Brille (SELinux) vorübergehend gelockert. Beim Stoppen wird sie wiederhergestellt.";
+"A small receiver program is copied to /vendor/natartos on the goggles. It stays there, but only starts through this app and can be removed again from the menu." = "Ein kleines Empfängerprogramm wird nach /vendor/natartos auf die Brille kopiert. Es bleibt dort, startet aber nur durch diese App und lässt sich über das Menü wieder entfernen.";
+"Unofficial and not supported by DJI. Modifications like this may affect warranty claims. Use at your own risk, without warranty (AGPL-3.0)." = "Inoffiziell und nicht von DJI unterstützt. Eingriffe dieser Art können Garantieansprüche berühren. Nutzung auf eigenes Risiko, ohne Gewähr (AGPL-3.0).";
+"DJI Goggles 3 only. Other DJI devices are detected and left untouched. The app itself makes no internet connection." = "Nur DJI Goggles 3. Andere DJI-Geräte werden erkannt und nicht angefasst. Die App selbst baut keine Internetverbindung auf.";
+"When in doubt, this always helps: switch the goggles off and on again." = "Im Zweifel hilft immer: Brille aus- und wieder einschalten.";
+"Quit" = "Beenden";
+"Understood, continue" = "Verstanden, fortfahren";
+
+/* Main window */
+"Goggles Link" = "Goggles Link";
+"Remove receiver from the goggles?" = "Empfänger von der Brille entfernen?";
+"Remove" = "Entfernen";
+"Cancel" = "Abbrechen";
+"Deletes the files Goggles Link copied (/vendor/natartos) from the goggles. The goggles must be connected and switched on. Afterwards, switch the goggles off and on to leave service mode." = "Löscht die von Goggles Link kopierten Dateien (/vendor/natartos) von der Brille. Die Brille muss angeschlossen und eingeschaltet sein. Danach die Brille aus- und einschalten, um den Servicemodus zu beenden.";
+"More actions" = "Weitere Aktionen";
+"Stop" = "Stoppen";
+"Send to goggles" = "In die Brille übertragen";
+"Remove receiver from the goggles…" = "Empfänger von der Brille entfernen …";
+"In the goggles" = "In der Brille";
+"Sent" = "Gesendet";
+"Latency (median)" = "Latenz (Median)";
+"Latency (p95)" = "Latenz (95 %)";
+"Copy log" = "Protokoll kopieren";
+"Log" = "Protokoll";
+"Goggles Link for Mac" = "Goggles Link für Mac";
+"· AGPL-3.0, no warranty" = "· AGPL-3.0, ohne Gewähr";
+"based on Shramko Goggles Link" = "auf Basis von Shramko Goggles Link";
+
+/* Status header */
+"%@ · Firmware %@" = "%@ · Firmware %@";
+"DJI goggles" = "DJI-Brille";
+"DJI device detected on USB" = "DJI-Gerät am USB erkannt";
+"No goggles detected on USB" = "Keine Brille am USB erkannt";
+"Switch the goggles off and on now to leave service mode." = "Brille jetzt aus- und einschalten, um den Servicemodus zu beenden.";
+"The goggles show the DJI view again. Service mode ends when the goggles are switched off." = "Die Brille zeigt wieder die DJI-Ansicht. Der Servicemodus endet beim Ausschalten der Brille.";
+"Ready. Whether it is a DJI Goggles 3 is checked at start." = "Bereit. Ob es eine DJI Goggles 3 ist, wird beim Start geprüft.";
+"You can start anyway – the app waits until the goggles appear." = "Du kannst trotzdem starten – die App wartet, bis die Brille erscheint.";
+"Live" = "Live";
+"Running" = "Läuft";
+"Problem" = "Problem";
+"Ready" = "Bereit";
+"Waiting" = "Wartet";
+
+/* Menu bar */
+"Show window" = "Fenster anzeigen";
+"Quit Goggles Link" = "Goggles Link beenden";
+"Live · %lld fps · %lld ms" = "Bild läuft · %lld fps · %lld ms";
+"No goggles on USB" = "Keine Brille am USB";
+
+/* Settings */
+"Source" = "Quelle";
+"Test picture" = "Testbild";
+"Screen" = "Bildschirm";
+"Screen %lld" = "Bildschirm %lld";
+"Screen %lld (not connected)" = "Bildschirm %lld (nicht angeschlossen)";
+"%@ – main display" = "%@ – Hauptbildschirm";
+"Zoom" = "Zoom";
+"Advanced" = "Erweitert";
+"Frame rate" = "Bildrate";
+"Automatic" = "Automatisch";
+"Optimize for" = "Abstimmung";
+"Low latency" = "Geringe Latenz";
+"High frame rate" = "Hohe Bildrate";
+"Picture quality" = "Bildqualität";
+"Encoder" = "Encoder";
+"Apple hardware (VideoToolbox)" = "Apple-Hardware (VideoToolbox)";
+"CPU (x264)" = "Prozessor (x264)";
+"Bitrate: %lld Mbit/s" = "Bitrate: %lld Mbit/s";
+"Reset to defaults" = "Auf Standard zurücksetzen";
+
+/* Picture framing */
+"Framing" = "Bildausschnitt";
+"Whole screen" = "Ganzer Bildschirm";
+"Fill goggles" = "Brille füllen";
+"A moving test picture – needs no permission, good for a first try." = "Ein bewegtes Testbild – braucht keine Erlaubnis, gut für einen ersten Versuch.";
+"Connect" = "Verbinden";
+"Window" = "Fenster";
+"Connect your goggles" = "Brille anschliessen";
+"Quit DJI Assistant 2" = "DJI Assistant 2 beenden";
+"Close browser tabs that talk to the goggles too. They hold the USB connection, and the goggles then do not answer." = "Schliesse auch Browser-Tabs, die mit der Brille sprechen. Sie belegen die USB-Verbindung, und die Brille antwortet dann nicht.";
+"Plug in the cable first" = "Zuerst das Kabel einstecken";
+"Use a USB-C data cable, straight from the goggles into the Mac, without a hub. Cables that only charge do not work." = "Nimm ein USB-C-Datenkabel, direkt von der Brille in den Mac, ohne Hub. Reine Ladekabel funktionieren nicht.";
+"Then switch the goggles on" = "Dann die Brille einschalten";
+"Wait until they have started. The light on the app icon turns green." = "Warte, bis sie gestartet ist. Das Licht am App-Icon wird grün.";
+"Click Connect" = "Auf „Verbinden“ klicken";
+"Setup takes about 20 seconds. Leave the goggles' buttons alone meanwhile. The Mac screen then appears in the goggles." = "Das Einrichten dauert etwa 20 Sekunden. Drücke solange keine Tasten an der Brille. Danach erscheint der Mac-Bildschirm in der Brille.";
+"Got it" = "Alles klar";
+"Support the project…" = "Projekt unterstützen …";
+"How to connect the goggles…" = "So schliesst du die Brille an …";
+"Show frame rate in the goggles" = "Bildrate in der Brille anzeigen";
+"Window closed – choose another" = "Fenster geschlossen – anderes wählen";
+"Goggles connected" = "Brille verbunden";
+"Goggles not connected" = "Brille nicht verbunden";
+"The goggles show %@ of %@ pixels – move the part in the preview." = "Die Brille zeigt %@ von %@ Pixeln – Ausschnitt in der Vorschau verschieben.";
+"The goggles show the whole screen (%@)." = "Die Brille zeigt den ganzen Bildschirm (%@).";
+"With black bars, because the shape is not 16:9." = "Mit schwarzen Balken, weil die Form nicht 16:9 ist.";
+"Position ↔" = "Position ↔";
+"Position ↕" = "Position ↕";
+"left" = "links";
+"right" = "rechts";
+"top" = "oben";
+"bottom" = "unten";
+"Framing preview" = "Vorschau des Bildausschnitts";
+"Click or drag to move the part that is shown" = "Klicken oder ziehen, um den gezeigten Ausschnitt zu verschieben";
