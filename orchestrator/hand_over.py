@@ -6,8 +6,8 @@ tells them apart. When that answer is "E3T ZV902", the launcher (`bridge_path`) 
 again before anything else, and service mode is switched on only if the second answer names a Goggles 3, too.
 
 What is kept is which device answered (PnP instance id, bus name and port), never "this PC has a Goggles 3". Two DJI
-devices may report the same serial, so even the same three values are no proof of the same device: hence the second
-question at every open. The hand-over ends with the session (`forget`, at the start of every session). No packet is
+devices may report the same serial, so even the same three values are no proof of the same device: hence the question
+again at every open (goggles_usb.Goggles._classify), by the strict rule of the first answer. The hand-over ends with the session (`forget`, at the start of every session). No packet is
 sent and no driver is touched here."""
 _STATE = {'device': None}
 
@@ -43,6 +43,14 @@ def active():
 def is_this(dev, devices):
     """True when `dev` is the device that was handed over and the only DJI device on USB (`devices`)."""
     return active() and len(devices) == 1 and _says_no_model(dev) and _key(dev) == _STATE['device']
+
+
+def says_goggles3(reply, seq):
+    """True when the bytes `reply` hold the answer "E3T ZV902" to identity request `seq`, by the rule of the first answer
+    (a CRC-valid reply of the goggles to this very request, the text byte-exact)."""
+    import bridge_goggles2
+    found = bridge_goggles2.match_identity(bytes(reply), seq)
+    return found is not None and bridge_goggles2.is_goggles3(found)
 
 
 def same_name_and_port(dev):

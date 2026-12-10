@@ -332,10 +332,56 @@ def test_the_answer_changes_to_another_model(rig, second):
     assert only_asked(rig, 2)
 
 
-@pytest.mark.parametrize('second', ['E3T', 'E3T ZV902 ZV901'])
+@pytest.mark.parametrize('second', ['E3T', 'E3T ZV902 ZV901', 'E3T ZV9021', 'WM170 ZV902', 'e3t zv902', 'E3T ZV902B'])
 def test_a_second_answer_that_says_nothing_is_never_goggles3(rig, second):
     rig.device = Device(G3, second)
     assert rig.both() == 'waits' and only_asked(rig)
+
+
+def test_a_text_that_is_no_answer_to_our_request_is_never_goggles3(rig):
+    """Review of F3: "E3T ZV902" in bytes that are not the reply to this request (no frame, another sequence)."""
+    rig.device = Device(G3)
+    rig.on_hand_over = lambda: rig.mp.setattr(Usb3Link, 'read', lambda *a, **k: b'E3T ZV902 AC')
+    rig.mp.setattr(goggles_usb.Goggles, '_drain', lambda g, link: None)
+    assert rig.both() == 'waits' and only_asked(rig)
+
+
+def real_enable(rig):
+    """detect() and enable() run on: [what was sent, after which answers of that open] until service mode."""
+    sent = []
+
+    def handshake(g, link, plan):
+        sent.append(('handshake', len(rig.device.links)))
+        return b'<dji id="e3t_zv902" formal="01.00.0000">' + plan['expect']
+
+    def service_mode(g, link, plan, log):
+        sent.append(('service mode', len(rig.device.links)))
+        raise Done()
+    rig.mp.setattr(goggles_usb.Goggles, '_handshake', handshake)
+    rig.mp.setattr(goggles_usb.Goggles, '_run_enable', service_mode)
+    return sent
+
+
+def test_service_mode_comes_after_an_answer_of_that_very_open(rig):
+    rig.device = Device(G3)
+    sent = real_enable(rig)
+    rig.both()
+    assert sent == [('handshake', 2), ('handshake', 3), ('service mode', 3)]
+    assert [[(w[9], w[10]) for w in link.writes] for link in rig.device.links] == [[ASK]] * 3
+
+
+@pytest.mark.parametrize('tags', [('rndis', 'storage'), ()], ids=['whole', 'half-built list: verdict unknown'])
+@pytest.mark.parametrize('now', [INTEGRA, G2, N3, 'E3T'])
+def test_another_device_between_the_two_opens_of_the_goggles3_path(rig, now, tags):
+    """Review of F3: detect() closes the link and enable() opens it again (a WinUSB path is the same for an Integra with the
+    same instance id). The device there now gets its own question, never the handshake or service mode."""
+    rig.device = Device(G3, G3, now)
+    rig.on_hand_over = lambda: setattr(rig, 'nodes', pnp_nodes(tags=tags))
+    sent = real_enable(rig)
+    with pytest.raises(RuntimeError, match='did not answer on USB'):
+        rig.bridge()
+        rig.goggles3()
+    assert sent == [('handshake', 2)] and set(rig.device.got_kinds()) == {ASK} and rig.setups == []
 
 
 def test_silent_to_the_second_request(rig):

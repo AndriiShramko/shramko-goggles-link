@@ -20,8 +20,8 @@ Scenes:
     stream           Goggles 2 in Virtual Flight: handshake, picture, stats, clean stop at --bridge-seconds
     wrong_identity   a device with the Goggles 2 USB layout answers 'E3T ZV902' to the identity probe:
                      refused at once, one packet sent (identity), no heartbeat, no simulator mode, no video
-    no_cold_identity goggles that answer identity only after a heartbeat: the probe gets no reply, three
-                     identity requests in total, then the run stops
+    no_cold_identity goggles that answer identity only after a heartbeat: the probe gets no reply, one
+                     identity request before the encoder test and three after it, then the run stops
     oversize         the encoder hands out 60 KB frames: none is sent, the encoder restarts, the stream
                      stops after the third
     cable_pulled     the USB link dies during the picture and comes back: loss reported, picture back
