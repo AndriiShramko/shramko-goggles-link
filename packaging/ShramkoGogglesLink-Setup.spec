@@ -44,6 +44,7 @@ hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggle
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
 hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a problem (orchestrator, eyepiece-pc)
 hiddenimports += ['tinkerglass_guard']   # the install path stops on goggles that run tinkerglass
+hiddenimports += ['hand_over']   # 1.6.7 F3: goggles_usb's memory of a Goggles 3 that Windows calls e3t
 # t5-a's 360 player (contract 15): the sender imports vr360.backend; the player and its parts load with --play360
 hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr360.gl_view', 'vr360.view_math',
                   'vr360.audio_win', 'vr360.pose_predict']

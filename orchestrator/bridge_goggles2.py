@@ -126,6 +126,7 @@ PROBE_ATTEMPTS, PROBE_WINDOW_S, PROBE_READ_MS, PROBE_MAX_READS = 3, 1.5, 500, 30
 PROBE_SEQ = 0x2700                                # sequence of attempt k is PROBE_SEQ + k
 RESPONSE_BIT = 0x80
 IDENTITY_TEXT = re.compile(rb'E3T (ZV90[01])(?= |\x00|\Z)')     # D11: byte-exact, case-sensitive, at the start
+GOGGLES3_TEXT = re.compile(r'E3T ZV902(?= |\Z)')    # 1.6.7 F3: on Identity.text (it ends at the first NUL)
 HINT_AFTER_S, REMIND_EVERY_S = 12.0, 25.0
 
 EXPERIMENTAL_NOTICE = ('Experimental: DJI Goggles 2 / Goggles Integra path (--experimental-bridge). The goggles keep '
@@ -158,6 +159,11 @@ class Refused(BridgeError):
 
 class IdentityRefused(Refused):
     """The device named another model, or gave no valid identity reply PROBE_ATTEMPTS times."""
+
+
+class Goggles3Answered(IdentityRefused):
+    """The device answered "E3T ZV902" (1.6.7 F3): not for this path, which ends as for any other model. The launcher
+    may hand it over to the Goggles 3 path (hand_over.py), which asks it again; anyone else sees the refusal."""
 
 
 class DeviceRefused(Refused):
@@ -570,7 +576,8 @@ def ask_model_first(dev, pnp, open_inner, dll, log_only, *, clock=time.monotonic
 
     Returns the number of requests without a valid reply (0 or 1), for transport_factory's count: a silent device
     gets PROBE_ATTEMPTS requests in all, as before. ZV900, ZV901, silence, no device or a failed open: the run goes
-    on as it always did. Refused when there is another DJI device or a busy claim; IdentityRefused for any other model."""
+    on as it always did. Refused when there is another DJI device or a busy claim; IdentityRefused for any other model
+    (Goggles3Answered for ZV902)."""
     if check_one_device(pnp, dev.get('bus_name') or '', dev.get('port') or '') is False:
         return 0                          # gone from USB: the engine waits for it, as before
     try:
@@ -595,8 +602,13 @@ def ask_model_first(dev, pnp, open_inner, dll, log_only, *, clock=time.monotonic
         return 1
     log_only('bridge path: identity before the encoder test: "%s"' % found.text)
     if found.code not in MODELS:
-        raise IdentityRefused(refused_text(found))
+        raise (Goggles3Answered if is_goggles3(found) else IdentityRefused)(refused_text(found))
     return 0
+
+
+def is_goggles3(identity):
+    """True for an answer that starts exactly with "E3T ZV902" and names no other model."""
+    return bool(GOGGLES3_TEXT.match(identity.text)) and device_profiles.code_of(identity.text) == 'zv902'
 
 
 def refused_text(identity):
@@ -1815,8 +1827,9 @@ def transport_factory(up, bus_name, port, on_event, write_size=16384, *, pnp, op
             guarded.open_stage2()
             return guarded
         guarded.close()
-        if found is not None:
-            refuse(refused_text(found))
+        if found is not None:             # F3: never a hand-over after this run already streamed to a Goggles 2 / Integra
+            refuse(refused_text(found),
+                   Goggles3Answered if is_goggles3(found) and state['identity'] is None else IdentityRefused)
         state['failed'] += 1
         if state['failed'] >= PROBE_ATTEMPTS:
             refuse(no_reply_text(state['failed']))
