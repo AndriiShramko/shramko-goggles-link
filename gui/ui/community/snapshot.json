@@ -877,13 +877,13 @@
      "date": "2026-12-02",
      "kind": "bug_report",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/63",
-     "what": "Scanned our installer for viruses before running it and told us what came up"
+     "what": "Checked our installer before running it and asked us what the scanner meant"
     }
    ],
    "login": "jexvanhoeven-creator",
    "name": "jexvanhoeven-creator",
    "url": "https://github.com/jexvanhoeven-creator",
-   "what": "Scanned our installer for viruses before running it and told us what came up"
+   "what": "Checked our installer before running it and asked us what the scanner meant"
   },
   {
    "kinds": {
