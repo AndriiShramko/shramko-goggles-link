@@ -20,6 +20,8 @@ Updated for version 1.6.7. Version 1.6.6 added the heavy-film mode for 8K 60 fps
 Full list: [release notes](releases/1.6.7.md).
 
 <!-- LIVE-167 -->
+- **Run on goggles:** our Goggles 3 (firmware 01.00.1400: the desktop, a DeoVR page, the simulator) and our Integra, with the installer of 1.6.7, on a desk; the goggles on the head were not checked.
+<!-- /LIVE-167 -->
 
 - **100 and 50 pictures a second:** when the video card encodes a game or the desktop, the stream goes to 50 only under 55 pictures a second, with late pictures, or with a hot video card; before, anything under 95 counted as "this PC is too slow". 360 sessions and x264 keep the old rule. Found in the reports of 10 PCs. On our PC a still desktop gave 64 pictures a second when 100 were asked. Replayed on the rates of seven reports (56.8 to 94.0 a second), three minutes each: three changes before, none now.
 - **A Goggles 3 named `e3t` on USB (#265):** the Integra path asks the goggles who they are first. If they answer as Goggles 3, the Goggles 3 path takes over, and asks again at every open. It starts from the ordinary Start button (the window shows such goggles as an Integra) and needs DJI's USB driver. Not run on such goggles.
@@ -33,7 +35,7 @@ Full list: [release notes](releases/1.6.7.md).
 
 **Known open problems:** the window goes on calling a Goggles 3 named `e3t` an Integra (no head turning from the 360 and Simulator tabs); a GTX 900 or 10 card without NVIDIA driver 610 cannot encode (the processor does it on Goggles 3; no picture on Integra); plus the lists of 1.6.6 and 1.6.5 below, except the native Windows sender: its source code is in since 1.6.7.
 
-**Not verified for 1.6.7:** this version on our Goggles 3, a Goggles 3 named `e3t`, the 100 and 50 rule in a real game, the driver message on a PC with an old NVIDIA driver, the second way to grab the screen on the laptops that need it, the goggles on the head, other firmware than 01.00.1400, Goggles 2, AMD, Mac and Linux with goggles.
+**Not verified for 1.6.7:** a Goggles 3 named `e3t`, the 100 and 50 rule in a real game, the driver message on a PC with an old NVIDIA driver, the second way to grab the screen on the laptops that need it, the goggles on the head, other firmware than 01.00.1400, Goggles 2, AMD, Mac and Linux with goggles.
 
 ## What 1.6.6 changes
 
