@@ -321,11 +321,12 @@ def ensure_host_ip(log=say):
     """Make the PC reachable on the goggles' 192.168.60.x subnet before the command port is used.
 
     fw 09 DHCPs the host an address there by itself; fw 06 does not, so the RNDIS link stays at
-    APIPA and 192.168.60.2:4444 is unreachable (a 20 s timeout, not a refusal). This gives the DJI
-    adapter 192.168.60.1/24 only when the PC has no address on that subnet, so it is a no-op on
-    fw 09. Never raises: if it fails the connection below just times out with its usual hint."""
+    APIPA and 192.168.60.2:4444 is unreachable. This gives the DJI adapter 192.168.60.1/24 only
+    when the PC has no address on that subnet. Returns the outcome ('SET', 'HASIP', 'NOTFOUND',
+    'ERROR', ...) so the caller can stop early on a dead end with the specific hint it just
+    logged; never raises."""
     if sys.platform != 'win32':
-        return
+        return 'SKIP'
     try:
         import subprocess
         encoded = base64.b64encode(_PS_HOST_IP.encode('utf-16-le')).decode('ascii')
@@ -334,14 +335,19 @@ def ensure_host_ip(log=say):
         result = ''
         for line in (out.stdout or '').splitlines():
             if line.startswith('RESULT='):
-                result = line.strip()
-        if result == 'RESULT=SET':
+                result = line.strip()[len('RESULT='):]
+        if result == 'SET':
             log('[n3] the PC had no 192.168.60.x address (fw 06 does not DHCP one); set 192.168.60.1/24 on the goggles adapter')
-        elif result != 'RESULT=HASIP':
-            log('[n3] the host address was not set automatically (%s); if the port below does not answer, run as Administrator or set 192.168.60.1/24 on the DJI adapter by hand'
-                % (result.replace('RESULT=', '') or 'no answer'))
+        elif result == 'NOTFOUND':
+            log('[n3] no DJI network adapter was found: the RNDIS interface of the goggles has no network driver. Device Manager must list a "Remote NDIS based Internet Sharing Device" for the goggles (Windows installs that driver by itself); fix it, then run again')
+        elif result == 'ERROR':
+            log('[n3] the host address was not set: giving the DJI adapter 192.168.60.1/24 needs Administrator. Run again as Administrator, or set that address on the DJI adapter by hand')
+        elif result not in ('HASIP', ''):
+            log('[n3] the host address was not set automatically (%s); if the port below does not answer, run as Administrator or set 192.168.60.1/24 on the DJI adapter by hand' % result)
+        return result
     except Exception as exc:  # noqa: BLE001 - a host-side nicety never breaks the activation
         log('[n3] host address check skipped (%s)' % type(exc).__name__)
+        return ''
 
 
 def activate(link, log=say, connector=None, one_shot=None, sleeper=time.sleep):
@@ -351,12 +357,25 @@ def activate(link, log=say, connector=None, one_shot=None, sleeper=time.sleep):
         link.close()
     except Exception:
         pass
-    ensure_host_ip(log=log)
+    # NOTFOUND / ERROR are dead ends (no adapter / no route): the 20 s wait below could only time
+    # out, so stop here and let the specific hint ensure_host_ip just logged be the whole answer.
+    if ensure_host_ip(log=log) in ('NOTFOUND', 'ERROR'):
+        return 1
     if not wait_for_shell(connector=connector, log=log):
         log('[n3] the command port never answered. Is the PC on 192.168.60.1?')
         return 1
     shot = one_shot or (lambda c: globals()['one_shot'](c, connector=connector))
-    who = shot('id')
+    # The listener shell can need a moment after nc comes up and wait_for_shell's probe connection
+    # closed; retry so the channel line shows the uid, not a misleading "no reply" (koderkolyok).
+    who = ''
+    for _ in range(3):
+        try:
+            who = shot('id')
+        except OSError:
+            who = ''
+        if who:
+            break
+        sleeper(0.5)
     log('[n3] command channel: %s' % (who.splitlines()[0] if who else 'no reply'))
     for name, text in SCRIPTS:
         if push_script(name, text, log=log, one_shot=shot) is None:
@@ -436,13 +455,13 @@ def open_link(log=say):
             continue
         if adb_links:
             raise ActivationError(
-                'the goggles are already in the USB composition with adb — the command is not needed; see python orchestrator/status.py')
+                'the goggles are already in the USB composition with adb, so the command is not needed; see python orchestrator/status.py')
         for link in links:
             log('[n3] port %s' % link.label)
             link.open()
             return link
     raise ActivationError(
-        'the N3 does not answer over DUML. Check the cable and the driver (Zadig → libusb0), '
+        'the N3 does not answer over DUML. Check the cable and the driver (Zadig -> libusb0), '
         'then repeat. The goggles must be turned on.')
 
 

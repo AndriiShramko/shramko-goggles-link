@@ -264,3 +264,11 @@ def test_stop_flag_is_accepted_with_the_n3_lanes():
     assert sl.check_argv(['--experimental-n3-adb', '--stop']) is None
     assert sl.check_argv(['--experimental-n3-stream', '--stop']) is None
     assert sl.check_argv(['--experimental-n3-adb']) is None
+
+
+def test_n3_adb_source_is_ascii_for_any_console():
+    # koderkolyok's v1.6.6-n3-test-4 report: a Unicode arrow in an ActivationError crashed the
+    # console print with a 'charmap' encode error on a cp852 codepage. n3_adb prints straight to
+    # the console, so its whole source stays ASCII: nothing it can print crashes a non-UTF-8 window.
+    with open(n3_adb.__file__, encoding='utf-8') as f:
+        assert f.read().isascii()

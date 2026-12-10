@@ -2375,10 +2375,10 @@ def n3_stream_mode(argv):
     import bridge_goggles2
     ffmpeg = bridge_goggles2.find_ffmpeg()
     if not ffmpeg:
-        say('[n3] ffmpeg was not found — there is nothing to send the screen with. Point to ffmpeg.exe in the SHRAMKO_FFMPEG variable.')
+        say('[n3] ffmpeg was not found; there is nothing to send the screen with. Point to ffmpeg.exe in the SHRAMKO_FFMPEG variable.')
         return 1
     say('[n3] the PC screen goes to %s (mpegts over udp). Open this address in the goggles menu. This is an experiment: '
-        'nobody has confirmed the picture on real N3 goggles yet — this is a test for the goggles owner. Ctrl+C to stop.'
+        'nobody has confirmed the picture on real N3 goggles yet; this is a test for the goggles owner. Ctrl+C to stop.'
         % N3_STREAM_URL)
     proc = subprocess.Popen([
         ffmpeg, '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '30', '-i', 'desktop',
