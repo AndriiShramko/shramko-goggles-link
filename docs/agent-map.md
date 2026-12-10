@@ -21,6 +21,7 @@ Entry points by area. Line numbers drift; search the function name. Rules and ch
 | Waiting and reconnect simulation | `scripts/simulate_waiting.py` | no goggles needed |
 | Receiver on the goggles (C, Android NDK) | `goggles-mods/` | `build.sh`; checksums in `goggles-mods/dist/SHA256SUMS.txt` |
 | Upstream sources | `scripts/fetch_upstreams.ps1`, `THIRD_PARTY.md` | pinned commits |
+| N3 analog-video foundation (OpenDJI / AnalG3N) | `docs/research/n3/N3_ANALOG_VIDEO.md` | open-source analog FPV on the N3: OpenDJI (MIT) = N3 root + Sparrow2 SDR raw I/Q (Live on fw 0900); AnalG3N (GPL-3.0) = FM/MRC demodulator. Live analog video on the N3 is the open gap — read before planning N3 analog work; do not rebuild from scratch |
 | Installer build | `scripts/build_onefile.ps1`, `packaging/` | PyInstaller spec, version info |
 | macOS port | `mac/` | `HANDOFF-mac-port.md`, `goggles_link_mac.py`, `selftest_mac.sh` |
 | Tests | `tests/` | `python -m pytest -q tests` |
