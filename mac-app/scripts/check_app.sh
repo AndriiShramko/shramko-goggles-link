@@ -27,6 +27,7 @@ echo "ok  $(plist CFBundleName) $VERSION; core: $(cat "$RES/upstream/CORE_COMMIT
 
 codesign --verify --deep --strict "$APP" || die "the signature of the app does not verify"
 COUNT=0
+MINIMUM="$(plist LSMinimumSystemVersion)"
 while IFS= read -r -d '' file; do
   case "$(file -b "$file")" in
     *Mach-O*)
@@ -35,6 +36,8 @@ while IFS= read -r -d '' file; do
       if otool -L "$file" | grep -E '^[[:space:]]+(/opt/homebrew|/usr/local|/Users)/'; then
         die "${file#"$APP"/} needs a library of the build Mac"
       fi
+      needs="$(otool -l "$file" | awk '$1 == "minos" { print $2 }' | sort -V | tail -1)"
+      [ "${needs%%.*}" -le "${MINIMUM%%.*}" ] 2>/dev/null || echo "note: ${file#"$APP"/} is built for macOS ${needs:-?}"
       COUNT=$((COUNT + 1)) ;;
   esac
 done < <(find "$APP" -type f -print0)
