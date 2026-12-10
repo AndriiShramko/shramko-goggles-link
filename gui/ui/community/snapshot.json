@@ -223,7 +223,7 @@
      "date": "2026-12-04",
      "kind": "translation",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/138",
-     "what": "Italian pilots read the same guide, hours after the Spanish ones"
+     "what": "Italian pilots have a guide because one translator did not stop at Spanish"
     },
     {
      "date": "2026-12-04",
@@ -588,7 +588,7 @@
      "date": "2026-12-08",
      "kind": "translation",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/216",
-     "what": "Kept every safety warning intact on the way into Chinese"
+     "what": "Made sure every safety warning reads in Chinese too"
     },
     {
      "date": "2026-12-08",
@@ -1343,13 +1343,13 @@
      "date": "2026-12-04",
      "kind": "bug_report",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/124",
-     "what": "Listed what works and what fails on a brand new macOS, so we knew where to look"
+     "what": "Listed what works and what fails on macOS 27, so we knew where to look"
     }
    ],
    "login": "rbh-andy",
    "name": "rbh-andy",
    "url": "https://github.com/rbh-andy",
-   "what": "Listed what works and what fails on a brand new macOS, so we knew where to look"
+   "what": "Listed what works and what fails on macOS 27, so we knew where to look"
   },
   {
    "kinds": {

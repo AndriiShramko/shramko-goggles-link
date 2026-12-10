@@ -81,11 +81,11 @@ I started this program to get my own simulator into my own Goggles 3. That it ru
 - [@aaas72](https://github.com/aaas72) — A pilot who reads Turkish can get started without English: the README in Turkish, `docs/i18n/README.tr.md` (PR #120). <!-- 2026-12-04 -->
 - [@aaas72](https://github.com/aaas72) — Combed through our whole FAQ until it read clearly: the proofread of `docs/FAQ.md` (PR #123). <!-- 2026-12-04 -->
 - Brayan Rincon ([@bracodev](https://github.com/bracodev)) — Took on Spanish and Italian in one day and delivered both: the README in Spanish, `docs/i18n/README.es.md` (PR #137, merged through #141); the commit kept with its authorship. <!-- 2026-12-04 -->
-- Brayan Rincon ([@bracodev](https://github.com/bracodev)) — Italian pilots read the same guide, hours after the Spanish ones: the README in Italian, `docs/i18n/README.it.md` (PR #138, merged through #140); the commit kept with its authorship. <!-- 2026-12-04 -->
+- Brayan Rincon ([@bracodev](https://github.com/bracodev)) — Italian pilots have a guide because one translator did not stop at Spanish: the README in Italian, `docs/i18n/README.it.md` (PR #138, merged through #140); the commit kept with its authorship. <!-- 2026-12-04 -->
 - [@kutsaltotem](https://github.com/kutsaltotem) — Gave this window its Turkish voice: `gui/ui/i18n/tr.json` (PR #180; in 1.6.2). <!-- 2026-12-05 -->
 - [@kutsaltotem](https://github.com/kutsaltotem) — Came back as soon as the window grew new words in English only: the research panel in Turkish (PR #247). <!-- 2026-12-10 -->
 - [@HitoriLinghan](https://github.com/HitoriLinghan) — Put all 477 lines of this window into Chinese: the program window in Simplified Chinese, `gui/ui/i18n/zh-Hans.json` (PR #212; in 1.6.6). <!-- 2026-12-08 -->
-- [@HitoriLinghan](https://github.com/HitoriLinghan) — Kept every safety warning intact on the way into Chinese: the README in Simplified Chinese, `docs/i18n/README.zh-Hans.md` (PR #216). <!-- 2026-12-08 -->
+- [@HitoriLinghan](https://github.com/HitoriLinghan) — Made sure every safety warning reads in Chinese too: the README in Simplified Chinese, `docs/i18n/README.zh-Hans.md` (PR #216). <!-- 2026-12-08 -->
 - [@koderkolyok](https://github.com/koderkolyok) — Hungarian pilots open this window in their own language: `gui/ui/i18n/hu.json` (PR #221). <!-- 2026-12-08 -->
 - [@koderkolyok](https://github.com/koderkolyok) — Wrote the Hungarian guide to go with the Hungarian window: `docs/i18n/README.hu.md` (PR #226). <!-- 2026-12-08 -->
 
@@ -119,7 +119,7 @@ I started this program to get my own simulator into my own Goggles 3. That it ru
 - [@sarnaone](https://github.com/sarnaone) — Put an older version of ours next to the new one and caught the new one failing: #131. <!-- 2026-12-04 bug_report -->
 - [@Dewey-byte](https://github.com/Dewey-byte) — Noticed that the trouble began right after a goggles update: #136. <!-- 2026-12-04 bug_report -->
 - [@bbrunobvn-cyber](https://github.com/bbrunobvn-cyber) — Added a log to the pile that showed us why some goggles would not connect: #128. <!-- 2026-12-04 bug_report -->
-- [@rbh-andy](https://github.com/rbh-andy) — Listed what works and what fails on a brand new macOS, so we knew where to look: #124. <!-- 2026-12-04 bug_report -->
+- [@rbh-andy](https://github.com/rbh-andy) — Listed what works and what fails on macOS 27, so we knew where to look: #124. <!-- 2026-12-04 bug_report -->
 - [@jonkers71](https://github.com/jonkers71) — Opened our first Mac package the way a newcomer would and found it broken: "Python.framework is damaged" (#10), checked again on 1.6.4 (#153). <!-- 2026-12-04 bug_report -->
 - [@jonkers71](https://github.com/jonkers71) — Counted about 90 pictures a second on a plain M1 and told us what still wobbles: 1.6.4 on Goggles 3, firmware 01.00.1600 (#113). <!-- 2026-12-09 goggles_test -->
 - [@Zeyphers](https://github.com/Zeyphers) — Found out why macOS called our first Mac package damaged: the signature of `Python.framework`, with a way around it (#153). <!-- 2026-12-05 bug_report -->
