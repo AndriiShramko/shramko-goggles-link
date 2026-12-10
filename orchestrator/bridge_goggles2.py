@@ -940,7 +940,7 @@ PREWARM_TIMEOUT_S = 20                            # one test encode (upstream's 
 PREWARM_FALLBACK_FPS = 60                         # P-20 (Goggles 2, GTX 970): the person's run worked with
 PREWARM_FALLBACK_MBPS = 16                        # --fps=60 --bridge-bitrate-mbps=16
 PREWARM_TAIL_LINES = 6                            # encoder log lines in the error text
-PREWARM_TEXT = 'Testing the video encoder on this PC; nothing is sent to the goggles yet.'
+PREWARM_TEXT = 'Testing the video encoder on this PC; no picture is sent to the goggles yet.'
 PREWARM_FALLBACK_TEXT = 'The encoder could not run at %d fps, %d Mbps on this PC; using %d fps, %d Mbps.'
 PREWARM_SLOW_TEXT = 'The encoder test at %d fps, %d Mbps did not finish in time on this PC; using %d fps, %d Mbps.'
 # 1.6.7 F4: what is tried once when the session's own settings failed (prewarm_spares); never a default
