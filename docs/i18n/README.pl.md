@@ -89,12 +89,12 @@ Dwukrotne kliknięcie w naszą ikonę otwiera okno programu. Ekran Start pokazuj
 
 Pełna lista: [informacje o wydaniu](../../docs/releases/1.6.7.md).
 
-- **Obraz zostaje przy 100 kl./s, nawet gdy gra rysuje ich mniej.** Na mocnym komputerze potrafił spaść do 50 kl./s i na chwilę zamarznąć, bo program mylił wolniejszą grę albo nieruchomy pulpit ze zbyt słabym komputerem. Jeszcze nie sprawdzone w prawdziwej grze.
-- **Niektóre Goggles 3 program brał za Integrę** (na USB przedstawiają się jako `e3t`) i nie było w nich obrazu. Teraz najpierw pyta gogle, jakim są modelem, i uruchamia je tak jak każde Goggles 3. Wystarczy zwykły przycisk **Start**, nawet jeśli w oknie widnieje Integra; potrzebny jest sterownik USB od DJI (instaluje go DJI Assistant 2). Nie sprawdziliśmy tego na takich goglach, bo ich nie mamy.
-- **Jaśniejsze komunikaty.** Okno mówi, gdy sterownik NVIDIA jest za stary, gdy adb nie widzi gogli, gdy ekran gogli zajmuje najprawdopodobniej ich własny obraz i gdy brakuje Chrome lub Edge.
+- **Obraz zostaje przy 100 kl./s, gdy gra rysuje ich mniej (co najmniej 55).** Na mocnym komputerze potrafił spaść do 50 kl./s z krótkim przycięciem, bo program mylił wolniejszą grę albo nieruchomy pulpit ze zbyt słabym komputerem. Jeszcze nie sprawdzone w prawdziwej grze.
+- **Niektóre Goggles 3 program brał za Integrę** (na USB przedstawiają się jako `e3t`) i nie było w nich obrazu. Teraz najpierw pyta gogle, jakim są modelem, i uruchamia je tak jak każde Goggles 3. Wystarczy zwykły przycisk **Start**, nawet jeśli w oknie widnieje Integra; potrzebny jest sterownik USB od DJI (instaluje go DJI Assistant 2, który przed Startem trzeba zamknąć). Nie sprawdziliśmy tego na takich goglach, bo ich nie mamy.
+- **Jaśniejsze komunikaty.** Okno mówi, gdy sterownik NVIDIA jest za stary, gdy adb nie widzi gogli, gdy ekran gogli jest prawdopodobnie zajęty przez ich własny obraz i gdy brakuje Chrome lub Edge.
 - **Filmy 360 i monitor.** Wyjście ze strony filmu w DeoVR nie zamyka już okna 360. Po przełączeniu pulpitu na 1920x1080 monitor zachowuje własny sygnał, więc czerń nie robi się szara (@TN000, #224).
 - **Języki.** Okno po węgiersku (@koderkolyok, #221), README po węgiersku (#226) i po polsku (@zoladkow, #233).
-- **Dla lubiących eksperymenty, domyślnie wyłączone:** `--sim-cap` od @Stevenfrancis2 (jeszcze nie uruchomione z symulatorem) oraz natywne przechwytywanie ekranu `--capture=native` od @TN000 (do samodzielnej kompilacji). N3 nadal nie jest obsługiwany.
+- **Dla lubiących eksperymenty, domyślnie wyłączone:** `--sim-cap` od @Stevenfrancis2 (sprawdzone w symulatorze w kopii programu autora; w wersji 1.6.7 jeszcze nie) oraz natywne przechwytywanie ekranu `--capture=native` od @TN000 (do samodzielnej kompilacji). Gogle N3 nadal nie są obsługiwane.
 <!-- MAC-167 -->
 - **Mac:** pakietu 1.6.7 jeszcze nie ma; na stronie jest 1.6.5 w wersji beta. Nowa aplikacja na Maca powstaje publicznie ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)) i nie była jeszcze uruchomiona z goglami.
 <!-- /MAC-167 -->
