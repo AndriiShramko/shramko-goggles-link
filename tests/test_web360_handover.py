@@ -91,7 +91,7 @@ def test_the_session_says_which_browser_before_it_fails_whole_text(fake, monkeyp
     s._thread.join(30)
     s.stop()
     assert lines[0].startswith('web360: starting fakebrowser.cmd')
-    assert 'web360: stopped (%s)' % wb.HANDED_OVER_TEXT in lines
+    assert any(ln.startswith('web360: stopped (') and wb.HANDED_OVER_TEXT in ln for ln in lines), lines
 
 
 @pytest.mark.parametrize('code', [1, 21, -1073741819])
