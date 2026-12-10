@@ -141,6 +141,9 @@ SCRIPTS = (('usb_adb.sh', USB_ADB_SH), ('stock_usb.sh', STOCK_USB_SH),
            ('stop_root.sh', STOP_ROOT_SH))
 
 
+N3 = 'zv300'
+
+
 class ActivationError(RuntimeError):
     pass
 
@@ -286,7 +289,8 @@ def verify_adb(timeout=ADB_S, log=say, one_shot=None, sleeper=time.sleep, deadli
 # fw 06 does not DHCP the host, so the goggles' RNDIS link stays at APIPA (169.254.x.x) and
 # 192.168.60.2 is unreachable; fw 09 hands the PC a 192.168.60.x address by itself. Give the DJI
 # adapter 192.168.60.1/24 when the PC has no address on that subnet, so activation works on both
-# firmware lines. Adapted from tools/goggles-recv/setup-adapter.ps1 (the tester EXE's adapter step).
+# firmware lines. Adapted from Prepare-Usb.ps1 of goggle-3-liveview by knpuma (MIT License, Copyright (c) 2026
+# Goggle 3 LiveView contributors; https://github.com/knpuma/goggle-3-liveview, the notice is in THIRD_PARTY.md).
 _PS_HOST_IP = r'''
 $ErrorActionPreference = 'Stop'
 try {
@@ -465,13 +469,42 @@ def open_link(log=say):
         'then repeat. The goggles must be turned on.')
 
 
-def run(log=say, stop=False):
-    """Entry point for --experimental-n3-adb."""
+NOT_ALONE_N3 = ('This mode is only for a DJI Goggles N3 that is the one DJI device on USB. %s '
+                'Nothing was sent to it.')
+
+
+def refuse_usb(usb=None):
+    """None when the one DJI device on USB is a DJI Goggles N3, by its name on the bus; otherwise the refusal.
+
+    The Goggles 3, the Integra and the N3 share the USB id and some interface layouts, so `open_link`, which finds
+    the port by its endpoints, cannot tell them apart. Asked before the port is opened: until it says None, no packet
+    leaves (review of #235)."""
+    if usb is None:
+        try:
+            import winpnp
+            usb = [(d.get('bus_name') or '', d.get('code')) for d in winpnp.dji_devices()]
+        except Exception as exc:  # noqa: BLE001 - an unreadable USB list is a refusal, never a guess
+            return NOT_ALONE_N3 % ('The USB list could not be read (%s).' % type(exc).__name__)
+    if not usb:
+        return NOT_ALONE_N3 % 'No DJI device was found.'
+    import device_profiles
+    names = [device_profiles.lookup(code).name if code else 'an unknown DJI device' for _name, code in usb]
+    if len(usb) > 1:
+        return NOT_ALONE_N3 % ('%d DJI devices were found (%s): disconnect the others.' % (len(usb), ', '.join(names)))
+    return None if usb[0][1] == N3 else NOT_ALONE_N3 % ('Found: %s.' % names[0])
+
+
+def run(log=say, stop=False, usb=None):
+    """Entry point for --experimental-n3-adb. `usb`: [(bus name, model code)] instead of the Windows list (tests)."""
     log('[n3] wake-up: 0x%04x -> 0x%04x' % (duml.VID, duml.PID))
     if stop:
         # --stop goes over the command listener (TCP), not the DUML port: the goggles
         # are usually already in the adb composition here, and open_link() refuses it.
         return stop_and_revert(log=log)
+    why = refuse_usb(usb)
+    if why:
+        log('[n3] %s' % why)
+        return 1
     try:
         link = open_link(log)
     except ActivationError as exc:

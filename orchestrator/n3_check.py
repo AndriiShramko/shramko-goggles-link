@@ -23,7 +23,8 @@ FLAG = '--experimental-n3-check'
 PORT = 4444
 # The addresses the community tool can put on the DJI adapter; tried in order, a short attempt each, nothing sent
 # beyond a connect to PORT. Overridable with N3_HOST so an owner can point at one address directly.
-HOSTS = ('192.168.60.1', '192.168.42.1', '192.168.137.1')
+# 192.168.60.2 is the goggles; 192.168.60.1 is the PC's own address after --experimental-n3-adb.
+HOSTS = ('192.168.60.2', '192.168.60.1', '192.168.42.1', '192.168.137.1')
 CONNECT_TIMEOUT_S = 1.5
 
 # -- what the owner is told, in the calm, plain words the rest of the program uses (no loaded terms) ----------
