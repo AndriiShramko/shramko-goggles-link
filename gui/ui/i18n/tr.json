@@ -415,7 +415,7 @@
  "picture.match_toggle": "Akış sırasında 1920×1080 moduna geç",
  "picture.match_note": "1.6.4 sürümünden beri varsayılan olarak açık. Başlat ve Durdur’da ekran bir an kararır, üzerindeki pencereler yer değiştirebilir. Akış bitince kendi ekran modunuz geri gelir.",
  "picture.now": "Şu anda: {row}.",
- "picture.change_step_down": "Son değişiklik: {from} → {to}. Bilgisayar kare hızını koruyamadığı veya ekran kartı fazla ısındığı için uygulama ayarı düşürdü.",
+ "picture.change_step_down": "Son değişiklik: {from} → {to}. Ekrandan az yeni görüntü geldiği, görüntüler geciktiği veya ekran kartı fazla ısındığı için uygulama ayarı düşürdü.",
  "picture.change_step_up": "Son değişiklik: {from} → {to}. Aktarım kararlı kaldığı için uygulama ayarı yeniden yükseltti.",
  "picture.change_idr_cap": "Son değişiklik: {from} → {to}. Bir kare, gözlüğün kabul ettiği 1 MiB sınırını aştığı için uygulama bit hızını düşürdü.",
  "picture.change_bridge_fallback": "Son değişiklik: {from} → {to}. Bilgisayarın kodlayıcısı ilk değerlerle çalışamadı.",

@@ -416,7 +416,7 @@
  "picture.match_toggle": "传输时自动切换屏幕至 1920x1080",
  "picture.match_note": "自 1.6.4 起默认开启。开始和停止时屏幕会短暂黑屏，窗口位置可能发生变动。传输结束后会自动恢复原有分辨率。",
  "picture.now": "当前：{row}。",
- "picture.change_step_down": "最近一次调整：{from} → {to}：程序自动降档（本机无法维持帧率或显卡温度过高）。",
+ "picture.change_step_down": "最近一次调整：{from} → {to}：程序自动降档（屏幕新画面较少、画面有延迟或显卡温度过高）。",
  "picture.change_step_up": "最近一次调整：{from} → {to}：程序自动升档（画面持续稳定）。",
  "picture.change_idr_cap": "最近一次调整：{from} → {to}：单帧超出眼镜上限（1 MiB），程序已自动降低码率。",
  "picture.change_bridge_fallback": "最近一次调整：{from} → {to}：本机编码器无法以初始参数启动。",

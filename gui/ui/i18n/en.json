@@ -450,7 +450,7 @@
  "picture.match_toggle": "Switch to 1920x1080 while streaming",
  "picture.match_note": "On by default since 1.6.4. The screen goes black for a moment at Start and at Stop, and windows on it may move. Your own mode comes back when the stream ends.",
  "picture.now": "Now: {row}.",
- "picture.change_step_down": "Last change: {from} → {to}: the program stepped down (the PC could not keep the frame rate, or the graphics card got too hot).",
+ "picture.change_step_down": "Last change: {from} → {to}: the program stepped down (few new pictures came from the screen, pictures were late, or the graphics card got too hot).",
  "picture.change_step_up": "Last change: {from} → {to}: the program stepped back up (the stream ran steadily).",
  "picture.change_idr_cap": "Last change: {from} → {to}: a picture was larger than the goggles take (1 MiB), so the program lowered the bitrate.",
  "picture.change_bridge_fallback": "Last change: {from} → {to}: this PC's encoder could not run with the first numbers.",

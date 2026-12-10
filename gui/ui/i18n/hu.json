@@ -450,7 +450,7 @@
  "picture.match_toggle": "Váltás 1920x1080-ra közvetítés közben",
  "picture.match_note": "Az 1.6.4 óta alapértelmezett. Indításkor és leállításkor a képernyő egy pillanatra elsötétül, és az ablakok elmozdulhatnak rajta. A közvetítés végén visszatér a saját beállításod.",
  "picture.now": "Most: {row}.",
- "picture.change_step_down": "Utolsó változás: {from} → {to}: a program visszalépett (a PC nem bírta tartani a képsebességet, vagy túl meleg lett a videókártya).",
+ "picture.change_step_down": "Utolsó változás: {from} → {to}: a program visszalépett (kevés új kép érkezett a képernyőről, a képek késtek, vagy túl meleg lett a videókártya).",
  "picture.change_step_up": "Utolsó változás: {from} → {to}: a program visszalépett felfelé (a közvetítés stabilan futott).",
  "picture.change_idr_cap": "Utolsó változás: {from} → {to}: egy kép nagyobb volt, mint amit a szemüveg fogad (1 MiB), ezért a program csökkentette a bitrátát.",
  "picture.change_bridge_fallback": "Utolsó változás: {from} → {to}: ennek a PC-nek a kódolója nem indult el az első értékekkel.",

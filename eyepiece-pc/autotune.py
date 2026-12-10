@@ -427,7 +427,8 @@ class Plan:
 # under game load ran 86.5 and 69.8 fps and reached 89 C, the QSV rows held 99.6 fps).
 # - Window = one stats line of the session (3 s; a new window is seen when `sent_prev` changes). Paused
 #   windows (heat or idle pause) neither count as low nor as stable.
-# - Low = `send_fps` below 95 % of the current target (95 at 100 fps, 47.5 at 50 fps), 2 windows in a row.
+# - Low = `send_fps` below 95 % of the current target (95 at 100 fps, 47.5 at 50 fps), 2 windows in a row. Since
+#   1.6.7 (fix-a, below) that bar is only for x264, for a 360 session and for windows with late pictures.
 # - Hot = the encoder runs on an NVIDIA GPU (h264_nvenc, the only temperatures nvml gives) and its
 #   hottest reading is >= 87 C. On QSV/AMF/x264 the game's RTX heat is not ours to fix: no trigger.
 #   No readable temperature (empty dict, nvml missing, an error) = not hot and not blocking a step up
@@ -475,6 +476,15 @@ SMOOTH_KINDS = ('web360', 'play360')
 #   step up returns to that level in this connection. The failing step-down's reason says which, in one line.
 STEP_UP_HOLD_S = 60.0
 STEP_RETRY_S = 300.0
+# Lane fix-a of 1.6.7 (P-16, ten PCs in four days: 100 -> 50 on a healthy PC). ddagrab gives a picture when the screen
+# changed and repeats the last one after a wait: 100 asked of an idle desktop gives 64/s (measured with the shipped
+# ffmpeg), a menu or a game drawing less than 95/s stays under the bar as well. Nothing is late there, and half the
+# rate or fewer bits make no game faster. So a desktop window on a hardware encoder is low only when
+# - the rate is under STEP_FLOOR_FPS while more than STEP_LOW_FPS is asked (the step to 50 takes nothing away), or
+# - it is under 95 % AND `stale_dropped` grew in that window (the PC or the link really is late).
+# libx264 (fewer pictures do relieve the processor) and 360 sessions keep the 95 % bar. At 50 asked a low rate with
+# nothing late is no reason for fewer bits, but it is not "stable" either: more pictures asked would bring none.
+STEP_FLOOR_FPS = 55.0
 STEP_UP_TRIES = 2
 
 
@@ -511,6 +521,8 @@ class StepPolicy:
         self.hold_until = None      # S1: a window that began before this clock time is not judged
         self.rearmed_at = None      # m: clock time of the last limited re-arm
         self.low_rates = []         # S2: send fps of the current run of low windows
+        self.low_bar, self.low_late = 0.0, False     # fix-a: the bar of the last judged window; late pictures in it
+        self.stale_seen = 0         # fix-a: `stale_dropped` at the last window
         self.entered_by = {}        # u165-tune: level -> 'low' | 'heat', why the last step down reached it
         self.last_up = None         # u165-tune: (clock time, level it left) of the last step up
         self.up_fails = {}          # u165-tune: level -> failed step ups to it in a row (STEP_UP_TRIES pins it)
@@ -585,6 +597,18 @@ class StepPolicy:
             return None
         return max(vals) if vals else None
 
+    def _late(self, stats):
+        """fix-a: True when pictures were dropped as late since the last window (a new encoder starts the count at 0)."""
+        n = int(stats.get('stale_dropped') or 0)
+        seen, self.stale_seen = self.stale_seen, n
+        return n > (seen if n >= seen else 0)
+
+    def _bar(self, fps, late, encoder):
+        """fix-a: the send rate under which a window is low (0 = no rate is)."""
+        if late or self.smooth360 or encoder == 'libx264':
+            return STEP_LOW_FRAC * fps
+        return min(STEP_LOW_FRAC * fps, STEP_FLOOR_FPS) if fps > STEP_LOW_FPS else 0.0
+
     def _observe(self, stats, fps):
         """Count a new window from `stats`; returns True when one was seen."""
         now = self.clock()
@@ -600,14 +624,19 @@ class StepPolicy:
         self.temp = self._read_temp()
         self.hot = self.temp is not None and self.temp >= STEP_HOT_C
         good_temp = self.temp is None or self.temp <= STEP_COOL_C
+        late = self._late(stats)
         if stats.get('paused') or self._held(now):
             self.low_windows, self.stable_since, self.low_rates = 0, None, []
             return True
         rate = float(stats['send_fps'])
-        low = rate < STEP_LOW_FRAC * fps
+        # the encoder in use: the sender may be on x264 after the plan's first choice did not open
+        bar = self._bar(fps, late, stats.get('encoder') or self.encoder)
+        low = rate < bar
+        if low:
+            self.low_bar, self.low_late = bar, late
         self.low_windows = self.low_windows + 1 if low else 0
         self.low_rates = (self.low_rates + [rate]) if low else []
-        if low or not good_temp:
+        if low or not good_temp or (fps <= STEP_LOW_FPS and rate < STEP_LOW_FRAC * fps):
             self.stable_since = None
         elif self.stable_since is None:
             self.stable_since = now
@@ -642,8 +671,9 @@ class StepPolicy:
         if self.low_windows >= need:
             rates = self.low_rates[-need:] or [0.0]
             # S2: the measured rate against the bar, the windows, the GPU when read (NVENC only)
-            why = 'low send fps %.1f/%.0f over %d windows of %.0f s' % (
-                sum(rates) / len(rates), STEP_LOW_FRAC * fps, need, STEP_WINDOW_S)
+            why = 'low send fps %.1f/%.0f%s over %d windows of %.0f s' % (
+                sum(rates) / len(rates), self.low_bar, ' with late pictures' if self.low_late else '', need,
+                STEP_WINDOW_S)
             if self.temp is not None:
                 why += ', GPU %.0f C' % self.temp
         elif self.hot:

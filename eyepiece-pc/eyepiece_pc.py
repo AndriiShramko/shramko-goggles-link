@@ -2412,7 +2412,7 @@ def session(args, ffmpeg, capture, encoder, fps):
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     sock.settimeout(None)
     stats = dict(window=FrameWindow(), paused=False, sent=0, keys=0, filler_bytes=0, stale_dropped=0, bytes=0, shown=0, dropped=0, decode_us=0, pose=None, info=None,
-                 goggles_log=[], lost=False, idr_over_cap=0,
+                 goggles_log=[], lost=False, idr_over_cap=0, encoder=encoder,
                  latency=latency.FrameJoin(), lat_lock=threading.Lock(),
                  recorder=getattr(args, 'recorder', None))
     stats.update(dict.fromkeys(LAT_KEYS))

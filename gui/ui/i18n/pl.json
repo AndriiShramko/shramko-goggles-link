@@ -416,7 +416,7 @@
  "picture.match_toggle": "Przełącz na 1920x1080 na czas transmisji",
  "picture.match_note": "Włączone domyślnie od wersji 1.6.4. Przy Starcie i Stopie ekran na chwilę gaśnie, a okna na nim mogą się przesunąć. Twój tryb wraca, gdy transmisja się skończy.",
  "picture.now": "Teraz: {row}.",
- "picture.change_step_down": "Ostatnia zmiana: {from} → {to}: program obniżył ustawienia (PC nie utrzymał liczby klatek albo karta graficzna za bardzo się nagrzała).",
+ "picture.change_step_down": "Ostatnia zmiana: {from} → {to}: program obniżył ustawienia (z ekranu przychodziło mało nowych klatek, klatki się spóźniały albo karta graficzna za bardzo się nagrzała).",
  "picture.change_step_up": "Ostatnia zmiana: {from} → {to}: program wrócił do wyższych ustawień (transmisja szła równo).",
  "picture.change_idr_cap": "Ostatnia zmiana: {from} → {to}: klatka była większa, niż przyjmują gogle (1 MiB), więc program obniżył bitrate.",
  "picture.change_bridge_fallback": "Ostatnia zmiana: {from} → {to}: koder tego PC nie dał rady z pierwszymi wartościami.",

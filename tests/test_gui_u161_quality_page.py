@@ -153,8 +153,8 @@ def test_r1_m3_rows_follow_the_device_plugged_in_while_the_screen_is_open(shell)
 
 def test_item2_the_running_settings_and_the_last_change(shell):
     out = run(shell, 'stream')
-    change = ('Last change: 100 fps, 30 Mbit/s → 50 fps, 30 Mbit/s: the program stepped down (the PC could not keep '
-              'the frame rate, or the graphics card got too hot).')
+    change = ('Last change: 100 fps, 30 Mbit/s → 50 fps, 30 Mbit/s: the program stepped down (few new pictures '
+              'came from the screen, pictures were late, or the graphics card got too hot).')
     chain = "ddagrab on the screen's graphics card, no copy"          # review 29 m4: the chain is shown too
     assert out['now'] == 'Now: 50 fps, 30 Mbit/s, picture buffer: 1, encoder NVENC p1 ull, capture %s. %s' % (
         chain, change), out
