@@ -1080,12 +1080,54 @@ def logged_refusal(text):
     return text
 
 
-def adb_wait_text(adb, winpnp):
+# F5 (lead 37): seven reports from four PCs, all with "MI_02 driver=WINUSB problem=0": Windows did attach the goggles.
+# gui/texts.py has the same sentence for the window's languages (a test compares them).
+ADB_NOT_SEEN_TEXT = ('Windows sees the goggles, but adb on this PC does not reach them.\n'
+                     '  Close phone-mirroring and remote-control programs (many of them bring their own adb), unplug the '
+                     'USB cable,\n  plug it in again and run this program again.')
+ADB_LOOK_S = 5               # the one adb query of adb_evidence() never waits longer
+
+
+def adb_evidence(adb, winpnp, nodes):
+    """F5: facts for the run log when adb does not list goggles that Windows sees. Read-only: adb's own device list
+    (no shell on any device), this PC's processes, the registry. Nothing is sent to the goggles. Never raises."""
+    def listed():
+        r = adb._run(['devices', '-l'], timeout=ADB_LOOK_S, targeted=False)
+        rows = [ln.split() for ln in (r.stdout or '').splitlines()[1:] if ln.strip()]
+        # a tab after the serial: the report's sanitiser hides serials in that form (feedback._ADB_LINE)
+        return ['%s\t%s' % (p[0], ' '.join(p[1:])) for p in rows] + (r.stderr or '').split('\n')
+
+    def running():
+        return ['%s%s' % (path or '(path not readable)', ' (ours)' if path.lower() == str(adb.adb).lower() else '')
+                for path in (winpnp._process_path(pid) for pid, name in winpnp._processes() if name.lower() == 'adb.exe')]
+
+    def interface_ids():
+        out = []
+        for n in nodes:
+            if n['mi'] == 2:
+                ids = winpnp.interface_guids(n['id'])
+                has = winpnp.ADB_GUID.lower() in [g.lower() for g in ids]
+                out.append("%s (adb's own id: %s)" % (', '.join(ids) or 'none', 'yes' if has else 'NO'))
+        return out
+
+    for what, read in (('adb devices -l', listed), ('adb.exe running', running), ('interface ids of MI_02', interface_ids)):
+        try:
+            lines = [ln for ln in read() if ln.strip()] or ['(nothing)']
+        except Exception as e:  # noqa: BLE001 - evidence only, the message must still come out
+            lines = ['could not be read: %r' % e]
+        log_only('%s:\n%s' % (what, '\n'.join('  ' + ln for ln in lines[:12])))
+
+
+def adb_wait_text(adb, winpnp, nodes=None):
     """Why service mode did not come up after the wait: what was looked for and what was seen."""
     seen = getattr(adb, 'seen', None) or {}
     want = os.environ.get('SHRAMKO_GOGGLES')
     rows = seen.get('adb') or []
     g3 = [s for s, st, p in rows if p == 'e3t_zv902']
+    if not want and not g3 and any(n['mi'] == 2 and (n['service'] or '').upper() == 'WINUSB' and not n['problem']
+                                   for n in nodes or ()):
+        return '%s\n  Over adb: %s' % (ADB_NOT_SEEN_TEXT, ', '.join(
+            '%s (product %s)' % (st, p or 'unknown') for _s, st, p in rows) or 'nothing')
     if not want and not g3:
         return ('The goggles are in service mode but Windows did not attach them.\n'
                 '  Unplug the USB cable, plug it in again and run this program again.')
@@ -1239,6 +1281,7 @@ def reach_service_mode(adb, first=True):
     unsettled = 0
     odd_said = False
     adb_since = None
+    adb_restarted = 0.0
     adb_bound = False
     while True:
         # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
@@ -1286,7 +1329,7 @@ def reach_service_mode(adb, first=True):
             continue
         if m == 'adb':
             if adb_since is None:
-                adb_since = time.monotonic()
+                adb_since = adb_restarted = time.monotonic()
                 say('Service mode is on. Waiting for Windows to attach it (the first time can take a minute)...')
             waited = time.monotonic() - adb_since
             node = next((n for n in nodes if n['mi'] == 2), None)
@@ -1296,11 +1339,14 @@ def reach_service_mode(adb, first=True):
                 log_only('ADB interface has no driver:\n' + winpnp.describe(nodes))
                 setup_winusb(node['id'], 'ADB Device', 'service-mode interface')
                 adb.kill_server()
-            elif waited > 45 and int(waited) % 30 == 0:
+                adb_restarted = time.monotonic()
+            elif waited > 45 and time.monotonic() - adb_restarted >= 30:    # F5: never a second a slow round steps over
                 adb.kill_server()      # a stale adb server sometimes misses a new device
+                adb_restarted = time.monotonic()
             if waited > 150:
                 log_only(winpnp.describe(nodes))
-                raise Fatal(adb_wait_text(adb, winpnp))
+                adb_evidence(adb, winpnp, nodes)
+                raise Fatal(adb_wait_text(adb, winpnp, nodes))
             time.sleep(1.0)
             continue
         # stock mode: send the enable command over the control interface
