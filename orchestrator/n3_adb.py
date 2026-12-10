@@ -422,18 +422,10 @@ def stop_and_revert(log=say, connector=None, one_shot=None):
     return 0
 
 
-def open_link(log=say):
-    """Open the N3 log-export port on Windows, whatever driver it has.
-
-    `Goggles.open()` refuses the N3 on purpose (the bridge is not verified
-    there), so this lane picks the port out of libusb itself: every libusb0
-    driver DLL that is installed gets a look, and the interface with
-    endpoints 0x04/0x85 is the one we need.
-    """
-    if sys.platform != 'win32':
-        raise ActivationError('run this on Windows: the N3 libusb driver must be installed there')
+def _libusb0_dlls(log=say):
+    """The libusb0 driver DLLs to try, the device's own driver first. open_link and
+    in_adb_composition share this so both look at the same set of drivers."""
     import goggles_usb
-    wanted = {DUML_EPS}
     dlls = []
     try:
         import winpnp
@@ -447,7 +439,39 @@ def open_link(log=say):
     for path in goggles_usb.libusb0_dlls():
         if os.path.basename(path).lower() not in [os.path.basename(d).lower() for d in dlls]:
             dlls.append(path)
-    for dll in dlls:
+    return dlls
+
+
+def in_adb_composition(log=say):
+    """True when the N3 is already in the USB composition that carries adb. The activation command
+    is not needed then, and the video path (--experimental-n3-stream) can talk to it over adb right away."""
+    if sys.platform != 'win32':
+        return False
+    import goggles_usb
+    wanted = {DUML_EPS}
+    for dll in _libusb0_dlls(log):
+        try:
+            _links, _summary, adb_links, _count, _layout = goggles_usb._libusb0_links(dll, wanted)
+        except Exception:
+            continue
+        if adb_links:
+            return True
+    return False
+
+
+def open_link(log=say):
+    """Open the N3 log-export port on Windows, whatever driver it has.
+
+    `Goggles.open()` refuses the N3 on purpose (the bridge is not verified
+    there), so this lane picks the port out of libusb itself: every libusb0
+    driver DLL that is installed gets a look, and the interface with
+    endpoints 0x04/0x85 is the one we need.
+    """
+    if sys.platform != 'win32':
+        raise ActivationError('run this on Windows: the N3 libusb driver must be installed there')
+    import goggles_usb
+    wanted = {DUML_EPS}
+    for dll in _libusb0_dlls(log):
         try:
             links, _summary, adb_links, _count, _layout = goggles_usb._libusb0_links(dll, wanted)
         except Exception as exc:
