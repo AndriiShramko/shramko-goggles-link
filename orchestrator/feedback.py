@@ -684,7 +684,7 @@ class SendResult:
     @property
     def text(self) -> str:
         if self.status == 'sent':
-            return ('Sent as report %s. A person reads every report; if you left an e-mail, the answer comes there. '
+            return ('Sent as report %s. We read every report; if you left an e-mail, we can answer there. '
                     'If you open an issue, quote this number: '
                     'https://github.com/AndriiShramko/shramko-goggles-link/issues' % self.report_id)
         if self.status == 'busy':

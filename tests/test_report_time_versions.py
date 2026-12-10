@@ -181,5 +181,5 @@ def test_session_says_the_browser_line_at_launch(monkeypatch):
 def test_sent_text_names_the_id_and_who_reads_it():
     t = fb.SendResult('sent', report_id='A-20261209-0042').text
     assert 'A-20261209-0042' in t
-    assert 'A person reads every report' in t and 'e-mail' in t
+    assert 'We read every report' in t and 'e-mail' in t
     assert 'A-20261209-0042' not in fb.SendResult('queued', report_id='A-20261209-0042').text
