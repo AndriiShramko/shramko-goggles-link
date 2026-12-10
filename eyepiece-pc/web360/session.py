@@ -495,6 +495,7 @@ class Web360Session:
 
     def _launch(self):
         extra = [] if self.headless else ['--start-fullscreen'] + monitor_args(self.monitor)
+        self.say(wb.started_as(self.exe))       # F6: in the log also when the start fails
         self.browser = wb.Browser.launch(self.profile_dir, url='about:blank', headless=self.headless, exe=self.exe,
                                          window_size=self.window_size, extra_args=extra, stop=self._stop)
         self._hand_browser_to_deadman()

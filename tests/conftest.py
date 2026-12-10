@@ -72,6 +72,15 @@ def _no_real_deovr_time_watch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_sim_cap_note(monkeypatch):
+    """Every start of the launcher puts back what a killed --sim-cap run left (the NVIDIA driver, the sims' files):
+    a launcher test must not do it for real on the developer's PC. tests/test_simcaps_put_back.py runs it on fakes."""
+    launcher = sys.modules.get('shramko_goggles_link')
+    if launcher is not None and hasattr(launcher, 'sim_cap_leftover'):
+        monkeypatch.setattr(launcher, 'sim_cap_leftover', lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_window_update_check(monkeypatch):
     """Lane gui-andrey: gui/host.main() starts the update check of the window (the console's check_once on the
     owner's %LOCALAPPDATA% state file and the real feed URLs). Window tests that run main() must not: it is off
@@ -232,3 +241,17 @@ def _one_copy_guard_freed_after_each_test():
         if name.split('.')[-1] == 'instance_guard':
             for guard in list(getattr(mod, '_HELD', ())):
                 guard.release()
+
+
+@pytest.fixture(autouse=True)
+def _no_host_ip_powershell(monkeypatch):
+    """ensure_host_ip (n3_adb) shells out to a real PowerShell adapter check that can set 192.168.60.1/24 on the
+    PC; unit tests must not touch the network stack or change a real address. The fw-06 host-address step is proven
+    on real N3 goggles in #113, not here, so it is stubbed out of every test."""
+    try:
+        import n3_adb
+    except Exception:  # noqa: BLE001 - a test run without orchestrator/ imports
+        yield
+        return
+    monkeypatch.setattr(n3_adb, 'ensure_host_ip', lambda log=None: None)
+    yield
