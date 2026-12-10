@@ -408,7 +408,7 @@
  "picture.led_buffer_up": "Klatki mogą być większe: równiejsza jakość w ruchu. Jak to wpływa na opóźnienie, nie zmierzono.",
  "picture.led_buffer_down": "Klatki są mniejsze: jakość w ruchu może spaść. Jak to wpływa na opóźnienie, nie zmierzono.",
  "picture.led_may_step": "Na tym laptopie koder dla tej opcji nie był mierzony: może nie utrzymać {fps} kl./s, a wtedy program sam zejdzie do {low} kl./s.",
- "picture.step_rule": "Podczas transmisji, jeśli PC nie utrzymuje liczby klatek albo karta graficzna osiągnie {hot} °C, program sam schodzi do {low} kl./s.",
+ "picture.step_rule": "Podczas transmisji, jeśli klatki się spóźniają, z ekranu przychodzi mało nowych klatek albo karta graficzna osiągnie {hot} °C, program sam schodzi do {low} kl./s.",
  "picture.bridge_tries": "Jeśli koder tego PC nie ruszy z tymi wartościami, most spróbuje {tries}, zanim cokolwiek wyśle do gogli.",
  "picture.no_delay_number": "Dla żadnej z tych opcji nie zmierzono opóźnienia, więc nie ma tu jego liczby.",
  "picture.screen_shrink": "Twój ekran ma {w}x{h}; gogle pokazują 1920x1080; PC zmniejsza każdą klatkę.",

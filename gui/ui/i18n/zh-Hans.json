@@ -408,7 +408,7 @@
  "picture.led_buffer_up": "允许更大的单帧体积：动态画面画质更稳。对延迟的影响尚未实测。",
  "picture.led_buffer_down": "单帧体积受限更紧：动态画面画质可能下降。对延迟的影响尚未实测。",
  "picture.led_may_step": "此选项对应的编码器尚未在这台笔记本上实测：可能无法维持 {fps} 帧/秒，届时程序会自动降档至 {low} 帧/秒。",
- "picture.step_rule": "传输过程中，如果本机无法维持帧率或显卡温度达到 {hot} °C，程序会自动降档至 {low} 帧/秒。",
+ "picture.step_rule": "传输过程中，如果画面有延迟、屏幕新画面较少或显卡温度达到 {hot} °C，程序会自动降档至 {low} 帧/秒。",
  "picture.bridge_tries": "如果本机编码器无法按当前参数启动，桥接程序在向眼镜发送画面前会依次尝试 {tries}。",
  "picture.no_delay_number": "以上各选项均未标注实测延迟数值。",
  "picture.screen_shrink": "你的屏幕分辨率为 {w}x{h}；眼镜显示 1920x1080；电脑需要对每一帧进行缩放。",

@@ -103,8 +103,8 @@ def test_item1_every_chip_line_and_the_difference_on_a_click(shell):
     assert out['heading'] == 'What each choice sets on this PC (DJI Goggles 3)', out     # m3: the device is named
     assert out['diff'] == ('Auto → Sharpest: 30 → 50 Mbit/s, encoder NVENC p1 ull → NVENC p4 ull.'), out
     assert out['led'] == ['Sharper on motion; more data over USB and more work for the encoder.'], out['led']   # u164-vbv: both 250 ms
-    assert out['rule'] == ('While streaming, if this PC cannot keep the frame rate or the graphics card reaches 87 °C, '
-                           'the program steps down to 50 fps by itself.'), out
+    assert out['rule'] == ('While streaming, if pictures are late, if the screen gives few new pictures, or if the '
+                           'graphics card reaches 87 °C, the program steps down to 50 fps by itself.'), out
     assert out['screen'] == ('Your screen is 5120x1440; the goggles show 1920x1080; the PC shrinks every picture and '
                              'adds black bars (the screen is not 16:9).'), out
     assert ['quality_plan', ''] in out['calls'], out['calls']
@@ -243,3 +243,12 @@ def test_b2_back_to_defaults_sends_null_and_the_mark_goes(shell):
     assert out['man_msg'] == 'Back to the automatic settings. Used at the next Start.', out
     assert (out['home_manual'], out['plan_manual']) == (None, None), out
     assert all(m['value'] == '' for m in out['man'].values()), out['man']
+
+
+# -- 1.6.7 F2 (lane fix-a) ----------------------------------------------------------------------------------------------
+
+def test_f2_home_says_why_the_processor_encodes(shell):
+    out = run(shell, 'driver')
+    assert out['other'] is True                                        # another notice is not this one
+    assert out['driver'].startswith('The NVIDIA driver on this PC is older') and '610 or newer' in out['driver'], out
+    assert out['seen'] is True and out['cleared'] is True, out

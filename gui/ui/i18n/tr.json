@@ -407,7 +407,7 @@
  "picture.led_buffer_up": "Daha büyük karelere izin verilir. Hareketli görüntüde kalite daha tutarlı olur. Gecikmeye etkisi ölçülmedi.",
  "picture.led_buffer_down": "Kare boyutu sınırlanır. Hareketli görüntüde kalite düşebilir. Gecikmeye etkisi ölçülmedi.",
  "picture.led_may_step": "Bu dizüstü bilgisayarda bu seçeneğin kodlayıcısı ölçülmedi. {fps} fps sürdürülemezse uygulama {low} fps’ye iner.",
- "picture.step_rule": "Aktarım sırasında bilgisayar kare hızını koruyamazsa veya ekran kartı {hot} °C’ye ulaşırsa uygulama otomatik olarak {low} fps’ye iner.",
+ "picture.step_rule": "Aktarım sırasında görüntüler gecikirse, ekrandan az yeni görüntü gelirse veya ekran kartı {hot} °C’ye ulaşırsa uygulama otomatik olarak {low} fps’ye iner.",
  "picture.bridge_tries": "Bilgisayarın kodlayıcısı bu değerlerle başlatılamazsa deneysel bağlantı gözlüğe veri göndermeden önce {tries} seçeneğini dener.",
  "picture.no_delay_number": "Bu seçeneklerin hiçbiri için gecikme ölçülmedi.",
  "picture.screen_shrink": "Ekranınız {w}×{h}, gözlük ise 1920×1080 gösteriyor. Bilgisayar her kareyi küçültür.",

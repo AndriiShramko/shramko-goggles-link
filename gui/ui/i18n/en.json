@@ -442,7 +442,7 @@
  "picture.led_buffer_up": "Bigger pictures are allowed: steadier quality on motion. What this does to the delay was not measured.",
  "picture.led_buffer_down": "Pictures are kept smaller: quality on motion may drop. What this does to the delay was not measured.",
  "picture.led_may_step": "On this laptop the encoder for this choice was not measured: it may not keep {fps} fps, and the program then steps down to {low} fps.",
- "picture.step_rule": "While streaming, if this PC cannot keep the frame rate or the graphics card reaches {hot} °C, the program steps down to {low} fps by itself.",
+ "picture.step_rule": "While streaming, if pictures are late, if the screen gives few new pictures, or if the graphics card reaches {hot} °C, the program steps down to {low} fps by itself.",
  "picture.bridge_tries": "If this PC's encoder cannot start with these numbers, the bridge tries {tries} before it sends anything to the goggles.",
  "picture.no_delay_number": "No delay number was measured for any of these choices.",
  "picture.screen_shrink": "Your screen is {w}x{h}; the goggles show 1920x1080; the PC shrinks every picture.",

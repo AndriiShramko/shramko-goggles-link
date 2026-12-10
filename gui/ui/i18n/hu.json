@@ -442,7 +442,7 @@
  "picture.led_buffer_up": "Nagyobb képek engedélyezve: egyenletesebb minőség mozgás közben. A késleltetésre gyakorolt hatása nincs mérve.",
  "picture.led_buffer_down": "A képek kisebbre vannak tartva: mozgás közben csökkenhet a minőség. A késleltetésre gyakorolt hatása nincs mérve.",
  "picture.led_may_step": "Ezen a laptopon ennek a választásnak a kódolója nincs lemérve: előfordulhat, hogy nem tartja a {fps} fps-t, ekkor a program {low} fps-re lép vissza.",
- "picture.step_rule": "Közvetítés közben, ha ez a PC nem tudja tartani a képsebességet vagy a videókártya eléri a {hot} °C-ot, a program magától visszalép {low} fps-re.",
+ "picture.step_rule": "Közvetítés közben, ha a képek késnek, kevés új kép érkezik a képernyőről, vagy a videókártya eléri a {hot} °C-ot, a program magától visszalép {low} fps-re.",
  "picture.bridge_tries": "Ha ennek a PC-nek a kódolója nem indul el ezekkel az értékekkel, a híd megpróbálja ezeket ({tries}), mielőtt bármit küldene a szemüvegbe.",
  "picture.no_delay_number": "Ezekhez a választásokhoz nem lett késleltetési érték mérve.",
  "picture.screen_shrink": "A képernyőd {w}x{h}; a szemüveg 1920x1080-at jelenít meg; a PC minden képet lekicsinyít.",
