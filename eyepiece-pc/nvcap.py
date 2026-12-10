@@ -29,7 +29,8 @@ class _Api:
         if os.name != 'nt':
             raise NvapiError('not Windows')
         try:
-            dll = ctypes.WinDLL('nvapi64.dll')
+            # 0x800: from System32 only, where the driver puts it, never from the folder of the program (Downloads)
+            dll = ctypes.WinDLL('nvapi64.dll', winmode=0x800)
         except OSError as e:
             raise NvapiError('no NVIDIA driver (%s)' % e)
         q = dll.nvapi_QueryInterface

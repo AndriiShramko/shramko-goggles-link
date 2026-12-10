@@ -1836,6 +1836,7 @@ def sim_cap_start(fps, say, log_only):
     #77). Their own values come back in main()'s finally and, when the window is closed, through deadman.
     Never raises and never waits (the sender's loop calls it): a failed cap leaves the stream as it was.
     Returns what sim_cap_stop() calls."""
+    stop = None
     try:
         import simcaps
         stop = simcaps.start(log=say, fps=int(fps or simcaps.GOGGLES_FPS),
@@ -1855,7 +1856,7 @@ def sim_cap_start(fps, say, log_only):
         return stop_and_forget
     except Exception as e:  # noqa: BLE001
         log_only('sim frame cap not set: %s' % e)
-        return lambda log: None
+        return stop or (lambda log: None)    # started already: its values still come back
 
 
 def sim_cap_stop(log_only, stop):

@@ -105,7 +105,7 @@ def test_sim_still_open_gets_its_value_after_closing(tmp_path, monkeypatch, no_r
     simcaps.apply(log=lambda *_: None)
     monkeypatch.setattr(simcaps, 'running', lambda p: p == 'Uncrashed')
     simcaps.restore(log=lambda *_: None)
-    assert no_real_processes and no_real_processes[0][1:] == ('FrameRateLimit', '0.000000', 'Uncrashed')
+    assert no_real_processes and no_real_processes[0][1:] == ('FrameRateLimit', '0.000000', 'Uncrashed', [100])
     ini.write_text(ini.read_text().replace('FrameRateLimit=0.000000', 'FrameRateLimit=100.000000'))  # game saves
     monkeypatch.setattr(simcaps, 'running', lambda p: False)
     assert 'Uncrashed' in simcaps.apply(log=lambda *_: None)     # next start: still capped, value kept
