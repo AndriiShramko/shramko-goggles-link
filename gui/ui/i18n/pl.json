@@ -495,7 +495,7 @@
  "shell.analog_r3_t": "Więcej wersji firmware'u, oboje oczu.",
  "shell.analog_r3": "Na razie działa na jednej wersji firmware'u, dla jednego oka i tylko z kamerami NTSC.",
  "shell.analog_line_t": "Linia, której nie przekraczamy:",
- "shell.analog_line": "Twoje gogle mają dalej działać. Wszystkie zmiany są w pamięci gogli i znikają po ich wyłączeniu. Nic nie jest zapisywane w systemie, bootloaderze ani oprogramowaniu radia. Kilka plików programu zostaje w folderze tymczasowym, dopóki ich nie usuniesz. Ryzyko i tak jest Twoje: może to wpłynąć na gwarancję.",
+ "shell.analog_line": "Twoje gogle mają dalej działać. W tej alfie wszystkie zmiany są w pamięci gogli i znikają po ich wyłączeniu. Nic nie jest zapisywane w systemie, bootloaderze ani oprogramowaniu radia. Kilka plików programu zostaje w folderze tymczasowym, dopóki ich nie usuniesz. Ryzyko i tak jest Twoje: może to wpłynąć na gwarancję.",
  "shell.analog_help": "Jak możesz pomóc",
  "shell.analog_help_lead": "Prawie żadne zadanie nie wymaga gogli. Zacznij od zgłoszenia nr 28 (przycisk „Zgłoszenia” na dole). Każda osoba, której praca zostanie wykorzystana, zostanie wymieniona.",
  "shell.analog_h1_t": "Łatwe:",

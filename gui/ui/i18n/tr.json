@@ -492,7 +492,7 @@
  "shell.analog_r3_t": "Daha çok ürün yazılımı sürümü, iki göz.",
  "shell.analog_r3": "Şimdilik tek bir ürün yazılımı sürümünde, tek gözde ve yalnızca NTSC kameralarla çalışıyor.",
  "shell.analog_line_t": "Aşmadığımız sınır:",
- "shell.analog_line": "gözlüğünüz çalışmaya devam etmeli. Tüm değişiklikler gözlüğün belleğindedir ve gözlüğü kapatınca silinir. Sisteme, önyükleyiciye veya telsiz ürün yazılımına hiçbir şey yazılmaz. Birkaç program dosyası, siz silene kadar geçici bir klasörde kalır. Risk yine de size aittir: garantiyi etkileyebilir.",
+ "shell.analog_line": "gözlüğünüz çalışmaya devam etmeli. Bu alfada tüm değişiklikler gözlüğün belleğindedir ve gözlüğü kapatınca silinir. Sisteme, önyükleyiciye veya telsiz ürün yazılımına hiçbir şey yazılmaz. Birkaç program dosyası, siz silene kadar geçici bir klasörde kalır. Risk yine de size aittir: garantiyi etkileyebilir.",
  "shell.analog_help": "Nasıl yardım edebilirsiniz",
  "shell.analog_help_lead": "Görevlerin neredeyse hiçbiri için gözlük gerekmez. 28 numaralı kayıtla başlayın (aşağıdaki “Sorunlar” düğmesi). Çalışması kullanılan herkesin adı belirtilir.",
  "shell.analog_h1_t": "Kolay:",

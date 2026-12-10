@@ -71,7 +71,7 @@
  "shell.analog_r3_t": "More firmware versions, both eyes.",
  "shell.analog_r3": "So far it works on one firmware version, in one eyepiece and with NTSC cameras only.",
  "shell.analog_line_t": "The line we do not cross:",
- "shell.analog_line": "your goggles must keep working. All changes are in the goggles' memory and are gone when you switch them off. Nothing is written to their system, bootloader or radio firmware. A few program files stay in a temporary folder until you delete them. The risk is still yours: it can affect your warranty.",
+ "shell.analog_line": "your goggles must keep working. In this alpha all changes are in the goggles' memory and are gone when you switch them off. Nothing is written to their system, bootloader or radio firmware. A few program files stay in a temporary folder until you delete them. The risk is still yours: it can affect your warranty.",
  "shell.analog_help": "How you can help",
  "shell.analog_help_lead": "Almost none of the tasks needs goggles. Start with issue #28 (the Issues button below). Everyone whose work is used is credited.",
  "shell.analog_h1_t": "Light:",
