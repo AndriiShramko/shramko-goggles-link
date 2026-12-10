@@ -6,8 +6,8 @@ When the goggles are set to *OTG Wired Connection* with *LiveView sharing*, they
 enumerate as a RNDIS network adapter and stream their liveview to the computer over
 UDP: the computer is 192.168.60.1, the goggles 192.168.60.2:9003. This module is the
 session layer of that stream -- a faithful port of goggle-3-liveview's
-``LiveProtocol.cs`` (knpuma, MIT), the same session that project validated byte for
-byte against its macOS receiver.
+``LiveProtocol.cs`` (knpuma, MIT; notice in ``goggle-3-liveview-LICENSE.txt``), the
+session that project runs on Windows, macOS and Linux.
 
 The receiver picks a random 16-bit session id and sends a 48-byte handshake to the
 goggles. The goggles answers with a confirmation (packet type 0) and then streams the
