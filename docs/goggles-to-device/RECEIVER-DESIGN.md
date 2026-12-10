@@ -1,17 +1,25 @@
 # Goggles to device: the PC receiver, designed (Track A, R1)
 
-Status: design proposal. No code, nothing run on goggles yet. This complements
-[PLAN.md](PLAN.md): it takes milestone R1 (the Track A PC receiver) down to
-concrete modules, reuses what already lives in this repository, and lists
-honestly what only a real Goggles 3 can answer. It is written from a close read
+Status: design notes, partly overtaken by code; nothing run on goggles yet. The R1
+recorder is written: [tools/goggles-recv](../../tools/goggles-recv/README.md) (#251).
+It takes the OTG path recommended in section 2, and goggle-3-liveview's source shows
+that path is simpler than it is drawn here: plain UDP from `192.168.60.2:9003` with an
+8-byte header, one request packet and one acknowledgement per video unit. There is no
+LogicLink tunnel and no DUML registration on it. So sections 1, 3 and 4 describe the
+**other** path, the phone role of third-eye: use them for that path, and use section 4
+from `[video]` down for what R1 still lacks (preview, MKV/MP4, OBS).
+
+This complements [PLAN.md](PLAN.md). It is written from a close read
 of the public protocol reverse-engineering — above all third-eye's
 [PROTOCOL.md](https://github.com/wllm-rbnt/third-eye/blob/main/PROTOCOL.md)
 (MIT, checked byte-for-byte against USB captures of a real Android phone and an
 iPhone) — plus the READMEs of gogglecast and goggle-3-liveview.
 
-## 1. The stream, precisely
+## 1. The stream on the phone-role path, precisely
 
-These facts are **measured** by third-eye against real captures, not inferred:
+These facts are **measured** by third-eye against real captures, not inferred. They
+hold for the phone role; whether the OTG path sends the same resolution, bitrate and
+keyframe rhythm is for the first run on goggles to show:
 
 - Video and control share one length-prefixed multiplexer, the "LogicLink"
   tunnel: magic `55 CC`, then channel (1 byte), version `0x57` (1 byte), payload
@@ -53,11 +61,9 @@ One fact decides the implementation: who is the USB host.
 
 **Recommendation.** Build the receiver on the OTG / LiveView-sharing device
 path: the computer stays the USB host, the goggles is the device, and no gadget
-emulation or extra board is needed. The project's existing USB code already talks
-to the goggles with the computer as host. The one thing that must be confirmed on
-hardware is the exact transport the OTG mode uses for the video (the LogicLink
-tunnel encapsulated, or a re-mux); the receiver below is transport-agnostic from
-the moment the Annex-B bytes are in hand.
+emulation or extra board is needed. This is what `tools/goggles-recv` does; the
+transport it uses is UDP (see the status note above), taken from goggle-3-liveview's
+source.
 
 ## 3. What this repo already has
 
@@ -70,11 +76,12 @@ The receiver is mostly assembling pieces that already exist here:
 | Hardware encode/decode selection (NVENC, QSV, AMF, VideoToolbox) | `eyepiece-pc/`, `mac/` | the encode side is done; the decode side for preview is new but small (a 1080p H.264 decode is light) |
 | The "Goggles to PC / phone" UI tab | `docs/wip/u167-recv-tab.md` | the maintainer's WIP; this design is what fills it |
 
-So the genuinely new code is: the OTG ingest, the LogicLink demux, the
-registration/heartbeat replies on the existing DUML stack, and the stream-copy
-recorder. The rest is reuse.
+For the OTG path none of the DUML row is needed: the ingest and the stream-copy
+recorder are in `tools/goggles-recv`, and the Annex-B and decoder rows serve the
+preview. The LogicLink demux and the registration replies would be new code for the
+phone-role path only.
 
-## 4. Receiver architecture (R1)
+## 4. Receiver architecture (as first drawn, for the phone-role path)
 
 ```
 goggles (OTG / LiveView device mode)
@@ -132,8 +139,8 @@ This design is written from public reverse-engineering and the repo's code. Thes
 need a real Goggles 3 (and ideally an O4 Pro air unit) and are **not** claimed
 here:
 
-1. The exact USB transport the OTG / LiveView-sharing mode uses for the video,
-   and whether it is the LogicLink tunnel or a re-mux.
+1. That the OTG / LiveView-sharing mode streams to our recorder at all. The transport
+   itself is known from goggle-3-liveview's source: UDP, port 9003.
 2. Whether the feed exceeds 1080p30 (gogglecast reports 59/60 fps "if the goggles
    send it"; third-eye measured 30). Whether that is the goggles' encoding mode
    or a firmware limit.
@@ -146,12 +153,9 @@ here:
 
 ## 7. Suggested next step
 
-The smallest honest increment that needs no new protocol knowledge: a hardware
-session that runs the OTG ingest, confirms 6.1, and records one 10-minute clip by
-stream copy with the numbers from 6.5. That turns this design into the R1
-milestone. Everything before it — the demux, the registration replies, the
-recorder, the preview — can be written and unit-tested against third-eye's public
-test vectors and traces without any goggles.
+A hardware session that runs `tools/goggles-recv`, confirms 6.1, and records one
+10-minute clip by stream copy with the numbers from 6.5. After it: the preview and
+the MKV/MP4 output, which can be written and tested without any goggles.
 
 ## Credits and licences
 
