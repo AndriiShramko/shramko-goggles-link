@@ -182,6 +182,7 @@ def validate(data):
                 latest.append({'date': date, 'kind': e['kind'], 'what': what, 'link': clean_url(e.get('link'), hosts)})
         people.append({'login': login, 'name': name or login,
                        'url': clean_url(p.get('url'), hosts) or ('https://github.com/' + login if login else ''),
+                       'what': clean_text(p.get('what'), CAPS['what']),
                        'kinds': {k: clean_count(kinds_in.get(k)) for k in js.COMMUNITY_KINDS},
                        'latest': latest})
     join = []
@@ -250,7 +251,8 @@ def view(data):
     with a contribution dated in `week_of(data)`, one row each {name, login, url, date (their newest that week),
     items: up to BOARD_ITEMS of that week's contributions, newest first}; people by their newest date, newest
     first, the same day alphabetical; at most BOARD_SIZE people. No ranks, no places.
-    everyone = alphabetical by shown name, case-insensitive, with badges per kind and the step label."""
+    everyone = alphabetical by shown name, case-insensitive, with what the person did (one clause, '' in a feed built
+    before 1.6.7), badges per kind and the step label."""
     data = data or {'author': dict(AUTHOR), 'people': [], 'join': []}
     first, last = week_of(data)
     board, everyone = [], []
@@ -260,7 +262,7 @@ def view(data):
         if not total:
             continue        # e.g. only a 'recommendation' in an old feed (owner 04.12: a sent link is not a contribution)
         everyone.append({'login': p['login'], 'name': p['name'], 'url': p['url'], 'initials': initials(p['name']),
-                         'badges': badges, 'total': total, 'step': step(total)})
+                         'what': p['what'], 'badges': badges, 'total': total, 'step': step(total)})
         week = [dict(e) for e in p['latest'] if first and first <= e['date'] <= last]
         if week:
             week.sort(key=lambda e: (e['kind'], e['what']))

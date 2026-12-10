@@ -198,7 +198,7 @@ def test_validation_drops_junk_caps_sizes_and_keeps_only_https_links_to_known_ho
     assert v['review_hosts'] == ['youtu.be', 'youtube.com']
     assert [p['login'] for p in v['people']] == ['ok-user', '']
     p = v['people'][0]
-    assert set(p) == {'login', 'name', 'url', 'kinds', 'latest'} and len(p['name']) == 80 and '\x00' not in p['name']
+    assert set(p) == {'login', 'name', 'url', 'what', 'kinds', 'latest'} and len(p['name']) == 80 and '\x00' not in p['name']
     assert '\u202e' not in p['name'] and p['url'] == 'https://github.com/ok-user'      # http refused -> profile
     assert p['kinds'] == {'code': 3, 'goggles_test': 0, 'translation': 0, 'bug_report': 0, 'review': 0,
                           'idea': 0, 'help': cm.MAX_COUNT}
@@ -527,6 +527,53 @@ def test_snapshot_lists_exactly_the_people_of_contributors_md():
     def shape(d):
         return {p['login'] or p['name']: p['kinds'] for p in d['people']}
     assert shape(snap) == shape(fresh), 'run: python tools/community/build_feed.py'
+
+
+# ---- u167-contributors: true dates, kinds said out loud, and a sentence a person is glad to see -------------------
+
+MARKED = """## Testing and reports
+- [@a](https://github.com/a) — Sent the log that explained it: details (#9). <!-- 2026-11-29 -->
+- [@b](https://github.com/b) — Flew it. Then wrote down what broke. <!-- 2026-12-01 goggles_test idea -->
+- [@c](https://github.com/c) — Read our logs for an evening: details.
+## On the way
+- [@d](https://github.com/d) — not landed yet. <!-- 2026-12-09 -->
+"""
+
+
+def test_a_line_carries_its_own_date_and_kinds():
+    d = bf.build(MARKED, dates={2: '2026-12-10', 3: '2026-12-10', 4: '2026-12-10'})
+    by = {p['login']: p for p in d['people']}
+    assert set(by) == {'a', 'b', 'c'}                                             # "On the way" is not counted
+    assert [by[k]['latest'][0]['date'] for k in 'abc'] == ['2026-11-29', '2026-12-01', '2026-12-10']
+    kinds = {k: [n for n, c in p['kinds'].items() if c] for k, p in by.items()}
+    assert kinds == {'a': ['bug_report'], 'b': ['goggles_test', 'idea'], 'c': ['bug_report']}
+    assert by['b']['latest'][0]['kind'] == 'goggles_test' and by['b']['latest'][0]['what'] == 'Flew it'
+    assert [b['login'] for b in cm.view(cm.validate(dict(d, generated='2026-12-10')))[1]] == ['c']   # only this week
+
+
+@pytest.mark.parametrize('mark', ['<!-- 2026-13-40 -->', '<!-- 2026-12-04 codes -->', '<!-- 4 December -->'])
+def test_a_wrong_mark_stops_the_build(mark):
+    with pytest.raises(ValueError, match='line 2'):
+        bf.build('## Code on main\n- [@a](https://github.com/a) — Did it. %s\n' % mark)
+
+
+def test_every_line_of_the_real_list_has_a_date_and_its_own_readable_clause():
+    text = (ROOT / 'CONTRIBUTORS.md').read_text(encoding='utf-8')
+    rows = bf.parse_contributors(text)
+    clauses = [bf.summary(tail) for *_, tail in rows]
+    assert [no for no, date, *_ in rows if not date] == []          # a rewritten text must not become this week's work
+    assert [c for c in clauses if len(c) > 100 or re.search(r'#\d|\bPRs?\b|/|\.(?:py|md|json|swift)\b', c)] == []
+    assert len(set(clauses)) == len(clauses)
+    assert re.findall(r'\b(?:he|she|his|hers?|him)\b', text, re.I) == []
+
+
+def test_everyone_who_helped_shows_what_the_person_did():
+    d = bf.build(MARKED + MARKED.split('\n')[1].replace('Sent', 'Not this: sent') + '\n', fallback='2026-12-01')
+    rows = {p['login']: p for p in cm.view(cm.validate(d))[2]}
+    assert rows['a']['what'] == 'Sent the log that explained it'                  # the person's first line
+    old = cm.view(cm.validate(data([person('zed')])))[2][0]
+    assert old['what'] == ''                                                      # a feed built before 1.6.7
+    assert "el('div', 'what', p.what)" in PAGE.read_text(encoding='utf-8')
 
 
 def test_contributors_ranking_door_is_allowed_and_sits_at_the_honor_board():

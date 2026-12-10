@@ -893,6 +893,10 @@ PREWARM_TAIL_LINES = 6                            # encoder log lines in the err
 PREWARM_TEXT = 'Testing the video encoder on this PC; nothing is sent to the goggles yet.'
 PREWARM_FALLBACK_TEXT = 'The encoder could not run at %d fps, %d Mbps on this PC; using %d fps, %d Mbps.'
 PREWARM_SLOW_TEXT = 'The encoder test at %d fps, %d Mbps did not finish in time on this PC; using %d fps, %d Mbps.'
+# 1.6.7 F4: what is tried once when the session's own settings failed (prewarm_spares); never a default
+SPARE_CAPTURE = 'gfxcapture'                      # R2: it restarts on a still screen, so only where ddagrab cannot grab
+SPARE_CAPTURE_TEXT = 'The usual screen capture did not work on this PC; using another one (%s).'
+SPARE_ENCODER_TEXT = 'The %s encoder did not work on this PC; using %s.'
 PREWARM_STOPPED_TEXT = 'Stopped during the encoder test. Nothing was sent to the goggles.'
 FIRST_FRAMES_N = 20                               # the 'first_frames' row: the first frames of every session
 _PROCESS = dict(t0=time.monotonic(), spawns=0, runs=0)   # per process: ffmpeg spawns and bridge runs (A/B fields)
@@ -1013,8 +1017,42 @@ def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM
     capture = getattr(settings, 'capture', None)
     return dict(ok=problem is None, ms=ms, fps=settings.fps, bitrate_mbps=settings.bitrate_mbps,
                 spawn=seen.get('spawn'), problem=problem, tail=stderr.strip().splitlines()[-PREWARM_TAIL_LINES:],
-                capture=capture, hint='' if problem is None else encoder_log_hint(stderr, capture), log=written,
-                timed_out=bool(seen.get('timed_out')))
+                capture=capture, log=written,
+                hint='' if problem is None else encoder_log_hint(stderr, capture) or nvenc_old_driver_text('', problem),
+                timed_out=bool(seen.get('timed_out')), grab=grab_failed(stderr) and not seen.get('timed_out'))
+
+
+def grab_failed(stderr):
+    """F4: a test encode that failed before any encoder spoke: FFmpeg printed errors, none of them from the codec
+    itself ("[h264_nvenc @ ..."; "[vost#0:0/h264_nvenc ... Could not open encoder before EOF" only says that no picture
+    came). Seen on two hybrid laptops and an AMD PC as "Generic error in an external library"."""
+    return bool(stderr.strip()) and not any('[%s @' % c in stderr for c in ('h264_nvenc', 'h264_amf'))
+
+
+def prewarm_spares(up, opts, dll, ffmpeg, own, grab, other_encoder=None):
+    """F4: [settings] tried once after the session's own failed twice: another way to grab the screen (`grab`: the
+    grab itself failed), then the other encoder (`other_encoder(own.encoder)` -> 'nvenc'/'amf' when that card is in
+    this PC, else None). A choice the person made (--capture, --encoder) is never replaced."""
+    kinds = []
+    if grab and getattr(own, 'capture', None) != SPARE_CAPTURE and not opts.get('capture'):
+        kinds.append(dict(capture=SPARE_CAPTURE))
+    if other_encoder is not None and not opts.get('encoder'):
+        other = other_encoder(getattr(own, 'encoder', None))
+        if other:
+            kinds.append(dict(encoder=other))
+    out = []
+    for kw in kinds:
+        try:
+            out.append(make_settings(up, dict(opts, **kw), dll, ffmpeg))
+        except BridgeError:
+            pass
+    return out
+
+
+def second_encoder(encoder, cards, dlls):
+    """F4: the other encoder of this path when its card and its driver's DLL are in this PC, else None."""
+    other, vendor = {'nvenc': ('amf', 'amd'), 'amf': ('nvenc', 'nvidia')}.get(encoder, (None, None))
+    return other if other and dlls.get(other) and any(v == vendor for _, v in cards) else None
 
 
 def prewarm_candidates(up, opts, dll, ffmpeg):
@@ -1041,9 +1079,20 @@ def encoder_name(settings):
     return 'AMD AMF' if getattr(settings, 'encoder', None) == 'amf' else 'NVIDIA NVENC'
 
 
+def spare_words(settings, own):
+    """F4: how `settings` differs from the session's own capture and encoder, for the log and the error; '' = it does not."""
+    if getattr(settings, 'encoder', None) != getattr(own, 'encoder', None):
+        return ' with %s' % encoder_name(settings)
+    if getattr(settings, 'capture', None) != getattr(own, 'capture', None):
+        return ' with %s' % settings.capture
+    return ''
+
+
 def prewarm_failed_text(tries, log_file):
-    last = tries[-1]
-    tried = ', '.join(dict.fromkeys('%d fps %d Mbps' % (t['fps'], t['bitrate_mbps']) for t in tries))
+    own = [t for t in tries if not t.get('spare')] or tries
+    last = own[-1]                        # F4: the reason is that of the session's own capture and encoder
+    tried = ', '.join(dict.fromkeys('%d fps %d Mbps%s' % (t['fps'], t['bitrate_mbps'], t.get('spare') or '')
+                                    for t in tries))
     # R4: the bridge's own action for this failure (as in the session); upstream's line never names the capture
     # that just failed as the one to try
     first = (last['problem'] or '').splitlines()[0] if last['problem'] else ''
@@ -1060,32 +1109,50 @@ def prewarm_failed_text(tries, log_file):
 
 
 def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=subprocess.run,
-                    timeout_s=PREWARM_TIMEOUT_S, stopped=None):
+                    timeout_s=PREWARM_TIMEOUT_S, stopped=None, other_encoder=None):
     """The settings of the session: the first of prewarm_candidates() whose test encode passes on this PC (each
-    checked by check_settings first). Returns (settings, the 'prewarm' row); none passing raises BridgeError naming
+    checked by check_settings first), with prewarm_spares() between and after them (F4). Returns (settings, the 'prewarm' row); none passing raises BridgeError naming
     the encoder with the tail of its log. Runs before the engine exists: nothing has gone to the goggles.
     `stopped()` true (the console close handler) raises BridgeError(PREWARM_STOPPED_TEXT) before the next try."""
     say(PREWARM_TEXT)
     tries, log_file = [], None
     candidates = prewarm_candidates(up, opts, dll, ffmpeg)
     own = candidates[0]                   # R6: the session's own settings twice (the first ffmpeg of a process can
-    for k, s in enumerate([own] + candidates, 1):   # start cold) before any fallback
+    queue, k, spares = [own] + candidates, 0, None  # start cold) before any fallback
+    while queue:
+        s, k = queue.pop(0), k + 1
+        spare = spare_words(s, own)
         if stopped is not None and stopped():
             raise BridgeError(PREWARM_STOPPED_TEXT)
-        if k == 2:
+        if k == 2 and s is own:
             log_only('bridge path: encoder test again at the same settings (a first start can be cold)')
-        check_settings(up, s, mode)
+        try:
+            check_settings(up, s, mode)
+        except BridgeError as e:
+            if not spare:
+                raise
+            log_only('bridge path: not tried%s: %s' % (spare, e))
+            continue
         log_file = Path(log_path).with_name('%s.prewarm-%d.log' % (Path(log_path).stem, k))
         t = prewarm_encoder(up, s, mode, run=run, timeout_s=timeout_s, log_file=log_file)
-        t['encoder'] = encoder_name(s)
+        t['encoder'], t['spare'] = encoder_name(s), spare
         tries.append(t)
-        log_only('bridge path: encoder test %d %s in %d ms at %d fps, %d Mbps (%s, ffmpeg start %s of this process)%s'
-                 % (k, 'passed' if t['ok'] else 'FAILED', t['ms'], s.fps, s.bitrate_mbps, t['encoder'], t['spawn'],
+        log_only('bridge path: encoder test %d %s in %d ms at %d fps, %d Mbps%s (%s, ffmpeg start %s of this process)%s'
+                 % (k, 'passed' if t['ok'] else 'FAILED', t['ms'], s.fps, s.bitrate_mbps, spare, t['encoder'], t['spawn'],
                     '' if t['ok'] else ': %s' % ' | '.join(((t['problem'] or '').splitlines() or [''])[:1] + t['tail'])))
-        if not t['ok'] and t['hint']:
-            break                         # R4: a missing capture / encoder or a driver refusal: fps cannot change it
+        if not t['ok'] and t['hint'] and not spare:
+            # R4: a missing capture / encoder or a driver refusal: fps cannot change it
+            queue = [x for x in queue if spare_words(x, own)]
+        if not t['ok'] and spares is None and (k == 2 or not queue):     # F4: the own settings failed (twice)
+            spares = prewarm_spares(up, opts, dll, ffmpeg, own, t['grab'] and not t['hint'], other_encoder)
+            # a screen that cannot be grabbed: another grab first; fewer pictures cannot help there
+            queue = ([x for x in spares if x.encoder == own.encoder] + queue
+                     + [x for x in spares if x.encoder != own.encoder])
         if t['ok']:
-            if s is not own:              # "could not run" only when both tries at its own settings failed, not slow
+            if spare:
+                say(SPARE_CAPTURE_TEXT % s.capture if s.encoder == own.encoder else
+                    SPARE_ENCODER_TEXT % (encoder_name(own), encoder_name(s)))
+            elif s is not own:            # "could not run" only when both tries at its own settings failed, not slow
                 text = PREWARM_SLOW_TEXT if any(x['timed_out'] for x in tries[:2]) else PREWARM_FALLBACK_TEXT
                 say(text % (own.fps, own.bitrate_mbps, s.fps, s.bitrate_mbps))
             row = dict(result='ok' if s is own else 'fallback', ms=sum(x['ms'] for x in tries), fps=s.fps,
@@ -1326,6 +1393,7 @@ class Reporter:
         self.stats_seen = 0
         self.ready_said = False
         self.capture_restarting = False   # R2: the next 'streaming' follows a capture restart, not a lost picture
+        self.spare_capture = False        # 1.6.7 F4: gfxcapture runs because ddagrab failed on this PC
 
     def __call__(self, row):
         """on_event of BridgeEngine: `row` is the logged dict (event + fields)."""
@@ -1399,7 +1467,8 @@ class Reporter:
         self.summary['capture_restarts'] += 1
         self.capture_restarting = True
         if self.summary['capture_restarts'] == 1:
-            self.say(STILL_SCREEN_TEXT)
+            # F4: never the advice to go back to the capture that has just failed
+            self.say(STILL_SCREEN_TEXT.split('\n')[0] if self.spare_capture else STILL_SCREEN_TEXT)
 
     def on_stats(self, row):
         self.stats_seen += 1
@@ -1449,6 +1518,27 @@ NO_ENCODER_TEXT = ('This FFmpeg has no %s encoder for this graphics card. Instal
                    'Gyan.FFmpeg), or start with --encoder=%s if the PC has that card.')
 
 
+# 1.6.7 F2: the bundled FFmpeg's NVENC needs a newer NVIDIA driver than this PC has (autotune.nvenc_old_driver reads
+# FFmpeg's own words). Said instead of goggles-bridge's "try FFmpeg 8.1": nobody can do that with a one-file program.
+NVENC_OLD_DRIVER_TEXT = ('The NVIDIA driver on this PC is older than this program needs. Update the NVIDIA driver to %s or '
+                         'newer (nvidia.com/drivers) and start again.\n  If your card (GTX 900 or 10 series) does not get '
+                         'that driver, this version cannot encode on it for Goggles 2 / Integra; please tell us with '
+                         '"Report a problem".')
+UPSTREAM_OLD_DRIVER = 'Update your NVIDIA driver.'    # goggles-bridge check_encoder's line for the same failure
+
+
+def nvenc_old_driver_text(log_text, problem=''):
+    """NVENC_OLD_DRIVER_TEXT when the encoder log (or goggles-bridge's line) says the NVIDIA driver is too old, else ''."""
+    try:
+        import autotune                   # the sender's module, as gpu_probe above: only the wording depends on it
+        needs = autotune.nvenc_old_driver(log_text)
+        if needs is None and (problem or '').startswith(UPSTREAM_OLD_DRIVER):
+            needs = autotune.NVENC_NEEDS_DRIVER
+    except Exception:  # noqa: BLE001
+        return ''
+    return NVENC_OLD_DRIVER_TEXT % needs if needs else ''
+
+
 def capture_ended_hint(message, capture, read_bytes=65536):
     """The extra window line for upstream's 'Capture ended. See <encoder log>', read from the start of that log:
     a missing capture filter (review r22 m: ddagrab is the default now, an old FFmpeg has none) or encoder gives
@@ -1473,6 +1563,9 @@ def encoder_log_hint(log_text, capture):
     for codec, name, other in (('h264_nvenc', 'NVIDIA NVENC', 'amf'), ('h264_amf', 'AMD AMF', 'nvenc')):
         if "unknown encoder '%s'" % codec in head:
             return NO_ENCODER_TEXT % (name, other)
+    old_driver = nvenc_old_driver_text(log_text)
+    if old_driver:
+        return old_driver
     if capture == 'ddagrab':
         return ''
     return HYBRID_GPU_TEXT % capture if any(m in head for m in NVENC_REFUSED) else ''
@@ -1525,6 +1618,24 @@ def no_nvidia_amd(cards, dlls, tried=False):
     if not any(dlls.values()):
         return True
     return tried and bool(cards) and all(vendor != 'unknown' for _, vendor in cards)
+
+
+# 1.6.7 F4 (A-20261209-0018): an AMD card without its driver's encoder file. goggles-bridge picks NVENC when it finds
+# neither file, so the error blamed an NVIDIA driver that PC never had.
+AMD_DRIVER_TEXT = ('The AMD video card of this PC (%s) has no AMD driver with a video encoder installed. Install the current '
+                   'AMD driver (AMD Software, amd.com/support) and start again.%s')
+
+
+def card_problem(cards, dlls, tried=False, sent=False):
+    """The text for a PC whose video cards cannot encode on this path (no NVIDIA or AMD card; an AMD card without
+    its driver), None when they may."""
+    if no_nvidia_amd(cards, dlls, tried=tried):
+        return no_nvidia_amd_text(cards, sent=sent)
+    amd = [name for name, vendor in cards if vendor == 'amd']
+    if amd and not dlls.get('amf') and not any(v in ('nvidia', 'unknown') for _, v in cards) \
+            and (tried or not dlls.get('nvenc')):
+        return AMD_DRIVER_TEXT % (', '.join(amd), '' if sent else ' Nothing was sent to the goggles.')
+    return None
 
 
 def no_nvidia_amd_text(cards, sent=False):
@@ -1799,9 +1910,10 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     dlls = encoder_dlls() if hardware_check else {}
     if hardware_check and not any(dlls.values()):   # neither encoder can load: no ffmpeg run is needed
         cards = video_cards()
-        if no_nvidia_amd(cards, dlls):
+        problem = card_problem(cards, dlls)
+        if problem:
             log_only('bridge path: no nvEncodeAPI64.dll or amfrt64.dll; video cards %s' % (cards,))
-            raise BridgeError(no_nvidia_amd_text(cards))
+            raise BridgeError(problem)
     settings = make_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe')
     check_settings(up, settings, mode)
     reporter = Reporter(say, log_only, status, remember_device)
@@ -1893,12 +2005,17 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         if prewarm and (prewarm_run is not None or not simulated):   # before the engine: nothing went to the goggles
             try:
                 settings, prewarm_row = choose_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe',
-                                                        mode, say, log_only, log_path, runner, stopped=stop.is_set)
+                                                        mode, say, log_only, log_path, runner, stopped=stop.is_set,
+                                                        other_encoder=(lambda enc: second_encoder(enc, video_cards(),
+                                                                                                  dlls))
+                                                        if hardware_check else None)
+                reporter.spare_capture = settings.capture == SPARE_CAPTURE and not opts.get('capture')
             except BridgeError as e:      # F4: the encoder test failed on a PC with no NVIDIA or AMD card
                 cards = video_cards() if hardware_check and str(e) != PREWARM_STOPPED_TEXT else None
-                if cards is not None and no_nvidia_amd(cards, dlls, tried=True):
+                problem = None if cards is None else card_problem(cards, dlls, tried=True)
+                if problem:
                     log_only('bridge path: encoder test failed, video cards %s: %s' % (cards, e))
-                    raise BridgeError(no_nvidia_amd_text(cards)) from None
+                    raise BridgeError(problem) from None
                 raise
         else:
             prewarm_row = dict(result='off' if not prewarm else 'skipped (simulated run)')
@@ -1941,9 +2058,10 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         if 'exceed the size limit' in str(e):
             raise BridgeError('%s (--bridge-bitrate-mbps=16).' % e) from None
         cards = video_cards() if hardware_check and str(e).startswith(CAPTURE_ENDED) else None
-        if cards is not None and no_nvidia_amd(cards, dlls, tried=True):   # F4: no test encode ran (switch off)
+        problem = None if cards is None else card_problem(cards, dlls, tried=True, sent=True)
+        if problem:                       # F4: no test encode ran (switch off)
             log_only('bridge path: %s; video cards %s' % (e, cards))
-            raise BridgeError(no_nvidia_amd_text(cards, sent=True)) from None
+            raise BridgeError(problem) from None
         hint = capture_ended_hint(str(e), getattr(settings, 'capture', None))
         raise BridgeError('%s\n  %s' % (e, hint) if hint else str(e)) from None
     finally:

@@ -1097,12 +1097,54 @@ def logged_refusal(text):
     return text
 
 
-def adb_wait_text(adb, winpnp):
+# F5 (lead 37): seven reports from four PCs, all with "MI_02 driver=WINUSB problem=0": Windows did attach the goggles.
+# gui/texts.py has the same sentence for the window's languages (a test compares them).
+ADB_NOT_SEEN_TEXT = ('Windows sees the goggles, but adb on this PC does not reach them.\n'
+                     '  Close phone-mirroring and remote-control programs (many of them bring their own adb), unplug the '
+                     'USB cable,\n  plug it in again and run this program again.')
+ADB_LOOK_S = 5               # the one adb query of adb_evidence() never waits longer
+
+
+def adb_evidence(adb, winpnp, nodes):
+    """F5: facts for the run log when adb does not list goggles that Windows sees. Read-only: adb's own device list
+    (no shell on any device), this PC's processes, the registry. Nothing is sent to the goggles. Never raises."""
+    def listed():
+        r = adb._run(['devices', '-l'], timeout=ADB_LOOK_S, targeted=False)
+        rows = [ln.split() for ln in (r.stdout or '').splitlines()[1:] if ln.strip()]
+        # a tab after the serial: the report's sanitiser hides serials in that form (feedback._ADB_LINE)
+        return ['%s\t%s' % (p[0], ' '.join(p[1:])) for p in rows] + (r.stderr or '').split('\n')
+
+    def running():
+        return ['%s%s' % (path or '(path not readable)', ' (ours)' if path.lower() == str(adb.adb).lower() else '')
+                for path in (winpnp._process_path(pid) for pid, name in winpnp._processes() if name.lower() == 'adb.exe')]
+
+    def interface_ids():
+        out = []
+        for n in nodes:
+            if n['mi'] == 2:
+                ids = winpnp.interface_guids(n['id'])
+                has = winpnp.ADB_GUID.lower() in [g.lower() for g in ids]
+                out.append("%s (adb's own id: %s)" % (', '.join(ids) or 'none', 'yes' if has else 'NO'))
+        return out
+
+    for what, read in (('adb devices -l', listed), ('adb.exe running', running), ('interface ids of MI_02', interface_ids)):
+        try:
+            lines = [ln for ln in read() if ln.strip()] or ['(nothing)']
+        except Exception as e:  # noqa: BLE001 - evidence only, the message must still come out
+            lines = ['could not be read: %r' % e]
+        log_only('%s:\n%s' % (what, '\n'.join('  ' + ln for ln in lines[:12])))
+
+
+def adb_wait_text(adb, winpnp, nodes=None):
     """Why service mode did not come up after the wait: what was looked for and what was seen."""
     seen = getattr(adb, 'seen', None) or {}
     want = os.environ.get('SHRAMKO_GOGGLES')
     rows = seen.get('adb') or []
     g3 = [s for s, st, p in rows if p == 'e3t_zv902']
+    if not want and not g3 and any(n['mi'] == 2 and (n['service'] or '').upper() == 'WINUSB' and not n['problem']
+                                   for n in nodes or ()):
+        return '%s\n  Over adb: %s' % (ADB_NOT_SEEN_TEXT, ', '.join(
+            '%s (product %s)' % (st, p or 'unknown') for _s, st, p in rows) or 'nothing')
     if not want and not g3:
         return ('The goggles are in service mode but Windows did not attach them.\n'
                 '  Unplug the USB cable, plug it in again and run this program again.')
@@ -1256,6 +1298,7 @@ def reach_service_mode(adb, first=True):
     unsettled = 0
     odd_said = False
     adb_since = None
+    adb_restarted = 0.0
     adb_bound = False
     while True:
         # review 21 m1: once dead-man fired (only a --web360 session sets it) no adb query and no service-mode
@@ -1303,7 +1346,7 @@ def reach_service_mode(adb, first=True):
             continue
         if m == 'adb':
             if adb_since is None:
-                adb_since = time.monotonic()
+                adb_since = adb_restarted = time.monotonic()
                 say('Service mode is on. Waiting for Windows to attach it (the first time can take a minute)...')
             waited = time.monotonic() - adb_since
             node = next((n for n in nodes if n['mi'] == 2), None)
@@ -1313,11 +1356,14 @@ def reach_service_mode(adb, first=True):
                 log_only('ADB interface has no driver:\n' + winpnp.describe(nodes))
                 setup_winusb(node['id'], 'ADB Device', 'service-mode interface')
                 adb.kill_server()
-            elif waited > 45 and int(waited) % 30 == 0:
+                adb_restarted = time.monotonic()
+            elif waited > 45 and time.monotonic() - adb_restarted >= 30:    # F5: never a second a slow round steps over
                 adb.kill_server()      # a stale adb server sometimes misses a new device
+                adb_restarted = time.monotonic()
             if waited > 150:
                 log_only(winpnp.describe(nodes))
-                raise Fatal(adb_wait_text(adb, winpnp))
+                adb_evidence(adb, winpnp, nodes)
+                raise Fatal(adb_wait_text(adb, winpnp, nodes))
             time.sleep(1.0)
             continue
         # stock mode: send the enable command over the control interface
@@ -1834,11 +1880,59 @@ def tmp_refused_text(deploy, e, rounds):
     return '\n'.join(lines)
 
 
+# F7 (lead 37, report A-20261209-0007): the receiver ends at its start with "dispout: acquire VIDEO0 on vop 0: -1001
+# (in use by live view?)"; the program installed it again and again, for ever. Nobody has confirmed the receiver's
+# guess, so the words say what to try. gui/texts.py has the same sentence for the window's languages.
+SCREEN_HELD_LINE = 'dispout: acquire VIDEO0 on vop'
+SCREEN_HELD_MAX, SCREEN_HELD_S = 3, 60       # that many such ends in a row, each this soon after its start
+SCREEN_HELD_HINT = ("It looks like the goggles' own video holds the screen. Switch the drone or the air unit off, or "
+                    'leave the live view on the goggles.')
+SCREEN_HELD_TEXT = ("It looks like the goggles' own video holds the screen, so the picture could not start.\n"
+                    '  Switch the drone or the air unit off, or leave the live view on the goggles, then start again.')
+# adb's words for goggles that left and came back under a new number in the middle of the setup
+LEFT_IN_SETUP = 'no device with transport id'
+
+
+def watch_screen(args, seen):
+    """F7: seen['held'] = the receiver said it could not take the screen, seen['up'] = the picture was confirmed.
+    Chains the callbacks `args` already has; reads only."""
+    base_log, base_pic = getattr(args, 'on_goggles_log', None), getattr(args, 'on_picture', None)
+
+    def on_goggles_log(line):
+        if SCREEN_HELD_LINE in line:
+            seen['held'] = True
+        if base_log is not None:
+            base_log(line)
+
+    def on_picture(*a, **k):
+        seen['up'] = True
+        if base_pic is not None:
+            base_pic(*a, **k)
+
+    try:
+        args.on_goggles_log, args.on_picture = on_goggles_log, on_picture
+    except AttributeError:               # a stand-in without attributes takes no callbacks
+        pass
+
+
+def screen_held(adb, seen, seconds):
+    """One end of F7: the receiver named the screen, soon after its start, with no picture before it, and the goggles
+    are still there over adb (a pulled cable or goggles switched off is another thing). Read-only."""
+    if not seen.get('held') or seen.get('up') or seconds > SCREEN_HELD_S:
+        return False
+    try:
+        return bool(adb.find_goggles())
+    except Exception:  # noqa: BLE001 - doubt is never counted
+        return False
+
+
 def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     """Deploy and stream until the user quits; redeploys after the goggles come back. `hooks` (the program
     window's, see Hooks) takes the park points; None = the console."""
     park = park_if_deadman_stopping if hooks is None else hooks.park
     rounds = 0
+    held, seen = 0, {}                   # F7: ends in a row with the goggles' screen taken
+    watch_screen(args, seen)
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     while True:
         park()                           # review 21 m1: no new round after dead-man fired (only --web360 sets it)
@@ -1862,7 +1956,12 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             raise Fatal(tmp_refused_text(deploy, e, rounds)) from e
         except (RuntimeError, SystemExit) as e:
             park()                       # review 21 m1: no adb query after dead-man fired
-            if not adb.find_goggles() and rounds < 5:
+            # Asked first, also for F7's case: find_goggles() ties adb to the number the goggles have now, and a stop
+            # (Ctrl+C) in the wait below sets them back through it; tied to the old number the stop reaches nothing.
+            gone = not adb.find_goggles()
+            # F7: goggles that left and are back already under another adb number went away, too
+            if (gone or LEFT_IN_SETUP in str(e)) and rounds < 5:
+                held = 0
                 say('The goggles went away during setup. Starting over...')
                 time.sleep(2)
                 continue
@@ -1875,6 +1974,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
         set_phase('stream')              # d1.3: a key now only marks the log (c)
         import deadman
         deadman.reset_stats_progress()   # t3-b r3 R1: a run that ended in RETRY does not leave RETRY to this one
+        seen.update(held=False, up=False)
+        started = time.monotonic()
         try:
             eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
             return
@@ -1889,6 +1990,11 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             say('The connection to the goggles ended (%s).' % e)
             if '--once' in argv or getattr(args, 'latprobe', 0):   # a probe never measures a second connection
                 return
+            held = held + 1 if screen_held(adb, seen, time.monotonic() - started) else 0
+            if held >= SCREEN_HELD_MAX:  # no 4th install; main()'s finally does the same checked stop as Ctrl+C
+                raise Fatal(SCREEN_HELD_TEXT) from None
+            if held == 1:
+                say(SCREEN_HELD_HINT)
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
         except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames

@@ -1,13 +1,15 @@
 """Verify the native Annex-B stream with FFmpeg's independent H.264 parser and decoder.
 
-With --sglf the input is the record stream that macos-native/sgl-capture writes to stdout. The
-records are checked here, then their access units go through the same Annex-B and FFmpeg checks.
+With --sglf the input is the record stream that macos-native/sgl-capture or
+windows-native/sgl-capture-win writes to stdout. The records are checked here, then their access
+units go through the same Annex-B and FFmpeg checks.
 With --expect-ids, also compare the decoded synthetic markers with a JSON array of uint32 identities
 in expected emitted-picture order (one per FRAMES). The list is supplied by the caller. This checks
 picture identity and order against that list. Submitted-slot accounting requires separate evidence.
 """
 import argparse
 import json
+import math
 import re
 import statistics
 import struct
@@ -15,11 +17,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-# The record layout of macos-native/sgl-capture (also read by NativeDemuxer in eyepiece-pc/flvdemux.py):
-# "SGLF", u32 length (LE), u8 flags (bit0 = keyframe), u64 time in microseconds (LE), then `length`
-# bytes of one Annex-B access unit. Written out again here so the check does not reuse the sender's parser.
+# The record layout of macos-native/sgl-capture and windows-native/sgl-capture-win (also read by
+# NativeDemuxer in eyepiece-pc/flvdemux.py): "SGLF", u32 length (LE), u8 flags (bit0 = keyframe,
+# bit1 = non-reference picture), u64 time in microseconds (LE), then `length` bytes of one Annex-B
+# access unit. A "SGLV" record (length 16, flags 0, four LE floats: yaw, pitch, px/deg x, px/deg y)
+# may come just before the SGLF record with the same time: the head pose that picture was made for.
+# Written out again here so the check does not reuse the sender's parser.
 SGLF = struct.Struct('<4sIBQ')
 SGLF_KEY = 0x01
+SGLF_NONREF = 0x02
+SGLV = struct.Struct('<4f')
 SGLF_MAX = 8 * 1024 * 1024     # the sender's MAX_TAG limit for one record
 START = b'\0\0\0\1'
 ADJACENT_IDR = ('two IDR access units in a row (pictures {} and {}); '
@@ -32,27 +39,47 @@ def require(condition, message):
 
 
 def read_sglf(data):
-    """Split SGLF records into (offset, flags, time_us, access unit); stop at the first broken record."""
+    """Split SGLF records into (offset, flags, time_us, access unit); stop at the first broken record.
+
+    SGLV records are checked (size, finite values, followed by the SGLF record of the same time)
+    and counted, not returned: the second value is their number.
+    """
     records = []
+    views = 0
+    view_time = None
     offset = 0
     while offset < len(data):
         where = f'SGLF record {len(records)} at byte {offset}'
         require(len(data) - offset >= SGLF.size,
                 f'{where}: truncated header ({len(data) - offset} of {SGLF.size} bytes)')
         magic, length, flags, time_us = SGLF.unpack_from(data, offset)
+        body = offset + SGLF.size
+        if magic == b'SGLV':
+            require(length == SGLV.size and not flags, f'{where}: SGLV record must be {SGLV.size} bytes, flags 0')
+            require(len(data) - body >= length, f'{where}: truncated SGLV record')
+            require(view_time is None, f'{where}: two SGLV records without a picture between them')
+            require(all(math.isfinite(v) for v in SGLV.unpack_from(data, body)), f'{where}: SGLV value not finite')
+            view_time = time_us
+            views += 1
+            offset = body + length
+            continue
         require(magic == b'SGLF', f'{where}: bad magic {magic!r}, expected b\'SGLF\'')
         require(0 < length <= SGLF_MAX, f'{where}: length {length} outside 1..{SGLF_MAX}')
-        require(not flags & ~SGLF_KEY, f'{where}: unknown flag bits 0x{flags & ~SGLF_KEY:02x} (only bit0 = keyframe)')
-        body = offset + SGLF.size
+        unknown = flags & ~(SGLF_KEY | SGLF_NONREF)
+        require(not unknown, f'{where}: unknown flag bits 0x{unknown:02x} (bit0 = keyframe, bit1 = non-reference)')
+        require(view_time is None or view_time == time_us,
+                f'{where}: the SGLV record before it has another time ({view_time} us, picture {time_us} us)')
+        view_time = None
         require(len(data) - body >= length,
                 f'{where}: truncated access unit ({len(data) - body} of {length} bytes)')
         records.append((offset, flags, time_us, data[body:body + length]))
         offset = body + length
     require(records, 'no SGLF records')
-    return records
+    require(view_time is None, 'the stream ends with an SGLV record and no picture')
+    return records, views
 
 
-def check_sglf(records, allow_adjacent_idr=False):
+def check_sglf(records, allow_adjacent_idr=False, win_helper=False):
     """Each record holds one access unit whose keyframe flag matches its IDR slices.
 
     The layout follows what sgl-capture writes and NativeDemuxer in eyepiece-pc/flvdemux.py reads: one AUD first,
@@ -72,12 +99,21 @@ def check_sglf(records, allow_adjacent_idr=False):
         require(key or 5 not in types, f'{where}: IDR slice but the keyframe flag is not set')
         require(not key or 5 in types, f'{where}: keyframe flag set but no IDR slice')
         require(not key or types[:3] == [9, 7, 8], f'{where}: keyframe must start with AUD, SPS, PPS')
+        first_slice = next(nal for nal in nals if nal[0] & 0x1F in (1, 5))
+        disposable = first_slice[0] & 0x1F == 1 and not first_slice[0] & 0x60
+        # PR #160 intake m4: only windows-native/sgl-capture-win writes bit1; macos-native/sgl-capture never
+        # does, so a non-reference picture without it fails only with win_helper (--win-helper)
+        nonref_flag = bool(flags & SGLF_NONREF)
+        require(nonref_flag == disposable or not (win_helper or nonref_flag),
+                f'{where}: non-reference flag {nonref_flag} but the slice says {disposable}')
         require(not (key and previous_key) or allow_adjacent_idr,
                 f'{where}: two keyframes in a row (records {index - 1} and {index}); '
                 'pass --allow-adjacent-idr if the stream is meant to be like that')
         previous_key = key
     keys = sum(flags & SGLF_KEY for _, flags, _, _ in records)
-    print(f'{len(records)} SGLF records, {keys} keyframes, {sum(len(r[3]) for r in records)} access-unit bytes')
+    nonref = sum(bool(flags & SGLF_NONREF) for _, flags, _, _ in records)
+    print(f'{len(records)} SGLF records, {keys} keyframes, {nonref} non-reference, '
+          f'{sum(len(r[3]) for r in records)} access-unit bytes')
 
 
 def report_sglf_times(records):
@@ -185,7 +221,7 @@ def validate_trace_default(lines, expected, allow_adjacent_idr=False):
     fail unless allow_adjacent_idr: one keyframe source must not add a second IDR next to another.
     """
     field = re.compile(r'\]\s+\d+\s+(\w+)\s+([01]+)\s+=\s+(\d+)\s*$')
-    nal = ref_idc = None
+    nal = ref_idc = poc_type = None
     prefix = []
     frames = keys = refs = 0
     picture_ref = last_idr = False
@@ -214,7 +250,14 @@ def validate_trace_default(lines, expected, allow_adjacent_idr=False):
                 pps = value
             elif nal in (1, 5):
                 require(value == pps, 'slice references unknown PPS')
+        elif name == 'pic_order_cnt_type' and nal == 7:
+            poc_type = value
         elif name == 'first_mb_in_slice' and nal in (1, 5) and value == 0:
+            # pic_order_cnt_type 2 derives the order count from frame_num: two non-reference
+            # pictures in a row would share it (H.264 7.4.2.1.1 forbids such a stream)
+            require(not (frames and poc_type == 2 and not picture_ref and not ref_idc),
+                    f'pictures {frames - 1} and {frames}: two non-reference pictures in a row with '
+                    'pic_order_cnt_type 2')
             if frames and picture_ref:
                 refs += 1
             frames += 1
@@ -313,7 +356,12 @@ def main():
     parser.add_argument('--expect-ids', metavar='PATH',
                         help='require exact decoded synthetic identities from a JSON array of uint32 values '
                              'in expected emitted-picture order (one per FRAMES)')
+    parser.add_argument('--win-helper', action='store_true', dest='win_helper',
+                        help='with --sglf: the records come from windows-native/sgl-capture-win, so every '
+                             'non-reference picture must carry flag bit1 (macos-native/sgl-capture never sets it)')
     args = parser.parse_args()
+    if args.win_helper and not args.sglf:
+        parser.error('--win-helper needs --sglf')
     if args.expect_ids is not None:
         try:
             args.expect_ids = read_expected_ids(args.expect_ids, args.frames)
@@ -325,8 +373,10 @@ def main():
         validate_stream(args, args.stream)
         return
     if args.sglf:
-        records = read_sglf(Path(args.stream).read_bytes())
-        check_sglf(records, args.allow_adjacent_idr)
+        records, views = read_sglf(Path(args.stream).read_bytes())
+        check_sglf(records, args.allow_adjacent_idr, args.win_helper)
+        if views:
+            print(f'{views} SGLV view records')
         require(len(records) == args.frames, f'{len(records)} SGLF records, expected {args.frames}')
         report_sglf_times(records)
         data = b''.join(au for _, _, _, au in records)
