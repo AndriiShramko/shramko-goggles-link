@@ -14,6 +14,8 @@
 
 Translations of the user part: [Français](docs/i18n/README.fr.md) · [Nederlands](docs/i18n/README.nl.md) · [Türkçe](docs/i18n/README.tr.md) · [Italiano](docs/i18n/README.it.md) · [Español](docs/i18n/README.es.md) · [简体中文](docs/i18n/README.zh-Hans.md) · [Magyar](docs/i18n/README.hu.md) · [Polski](docs/i18n/README.pl.md).
 
+**Talk to us on [Discord](https://discord.gg/PLACEHOLDER):** ask, show your flight, meet the other pilots.
+
 **Works on DJI Goggles 3 and DJI Goggles Integra.** Many pilots use it on Goggles 3 (firmware 01.00.1300, 1400 and 1600); on Integra it was run by us and by Canaill51 (firmware 01.09.00.00). Free and open source.
 
 On Goggles 3 the program uses the goggles' own service mode and puts a small receiver on them; when you close it, the goggles return to the DJI screen by themselves. On Integra it uses the goggles' own DJI Virtual Flight screen and installs nothing on them. [How it works and what to know →](docs/warnings.md)

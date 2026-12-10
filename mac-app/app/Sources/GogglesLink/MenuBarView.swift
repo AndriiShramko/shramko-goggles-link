@@ -20,6 +20,7 @@ struct MenuBarView: View {
         Divider()
         Button(model.peopleTitle) { show(.people) }
         Button("Analog FPV in your goggles") { show(.analog) }
+        Link("Discord", destination: ProjectLink.discord.url)
         Link("Help on GitHub", destination: ProjectLink.macTasks.url)
         Divider()
         Button("Quit Shramko Goggles Link") { NSApplication.shared.terminate(nil) }

@@ -125,6 +125,17 @@ struct WindowSnapshotTests {
         try save(bitmap, as: "people", appearance)
     }
 
+    @Test("On a small screen the people sheet is as high as the screen has room for")
+    func thePeopleFitASmallScreen() throws {
+        let model = AppModel(defaults: try freshDefaults(), community: Self.community)
+        let sheet = PeopleSheet(title: model.peopleTitle, community: model.community, onClose: {}, mostHeight: 520)
+
+        let bitmap = try render(sheet, appearance: .aqua)
+
+        #expect(bitmap.size.height == 520)
+        try save(bitmap, as: "people-small", .aqua)
+    }
+
     @Test("The analog sheet lays out", arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
     func theAnalogSheetLaysOut(appearance: NSAppearance.Name) throws {
         let bitmap = try render(AnalogSheet(onClose: {}), appearance: appearance)

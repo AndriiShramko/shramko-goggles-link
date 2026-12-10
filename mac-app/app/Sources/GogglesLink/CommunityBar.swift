@@ -9,14 +9,18 @@ enum WindowSheet: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// The bottom row of the window, in both tabs: the people, and the sister project.
+/// The bottom row of the window, in both tabs: the people, the sister project and the Discord server.
 struct CommunityBar: View {
     let model: AppModel
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { buttons }
-            VStack(alignment: .leading, spacing: 8) { buttons }
+            HStack(spacing: 8) { people; analog; discord }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) { people; discord }
+                analog
+            }
+            VStack(alignment: .leading, spacing: 8) { people; analog; discord }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(item: Binding(get: { model.sheet }, set: { model.sheet = $0 })) { sheet in
@@ -27,13 +31,16 @@ struct CommunityBar: View {
         }
     }
 
-    @ViewBuilder private var buttons: some View {
+    private var people: some View {
         Button { model.open(.people) } label: {
             ChipFace(symbol: "person.2.fill") {
                 Text(verbatim: model.peopleTitle)
             }
         }
         .buttonStyle(.plain)
+    }
+
+    private var analog: some View {
         Button { model.open(.analog) } label: {
             ChipFace(symbol: "dot.radiowaves.left.and.right") {
                 Text("Analog FPV in your goggles")
@@ -41,6 +48,16 @@ struct CommunityBar: View {
             }
         }
         .buttonStyle(.plain)
+    }
+
+    private var discord: some View {
+        Link(destination: ProjectLink.discord.url) {
+            ChipFace(symbol: "bubble.left.and.bubble.right.fill") {
+                Text("Discord")
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens in your browser")
     }
 
     private func close() {
@@ -53,6 +70,7 @@ struct DoorCard: View {
     let title: LocalizedStringKey
     let detail: LocalizedStringKey
     let link: ProjectLink
+    var hint: LocalizedStringKey = "Opens the page on GitHub"
 
     var body: some View {
         Link(destination: link.url) {
@@ -72,7 +90,7 @@ struct DoorCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Opens the page on GitHub")
+        .accessibilityHint(hint)
     }
 }
 

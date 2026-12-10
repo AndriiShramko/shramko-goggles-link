@@ -155,12 +155,13 @@ struct CommunityTests {
         #expect(tooLarge == nil)
     }
 
-    @Test("Every address the app opens or asks is https; the pages are the project's own")
+    @Test("Every address the app opens or asks is https; the pages are the project's own, the invite is Discord's")
     func addressesAreOurs() {
         #expect(CommunityFeed.addresses.allSatisfy { $0.hasPrefix("https://") })
-        for link in ProjectLink.allCases {
+        for link in ProjectLink.allCases where link != .discord {
             #expect(link.url.absoluteString.hasPrefix("https://github.com/AndriiShramko"))
         }
+        #expect(ProjectLink.discord.url.absoluteString.hasPrefix("https://discord.gg/"))
     }
 }
 

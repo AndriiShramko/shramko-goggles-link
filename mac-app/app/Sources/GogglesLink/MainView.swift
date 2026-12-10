@@ -169,6 +169,7 @@ struct MainView: View {
             Divider()
             Button(model.peopleTitle) { model.open(.people) }
             Button("Analog FPV in your goggles") { model.open(.analog) }
+            Link("Discord", destination: ProjectLink.discord.url)
             Link("Help on GitHub", destination: ProjectLink.macTasks.url)
             if let url = Theme.supportURL {
                 Divider()

@@ -240,6 +240,11 @@
 "How your change gets in" = "Wie deine Änderung hineinkommt";
 "Roadmap" = "Roadmap";
 "What you can take next" = "Was du als Nächstes übernehmen kannst";
+"Discord" = "Discord";
+"Ask, show your flight, meet the other pilots" = "Frag, zeig deinen Flug, lern die anderen Piloten kennen";
+"Opens in your browser" = "Öffnet sich im Browser";
+"In alphabetical order, not a ranking." = "Alphabetisch sortiert, keine Rangliste.";
+"Who did how much: on GitHub" = "Wer wie viel gemacht hat: auf GitHub";
 
 /* Analog FPV */
 "Analog FPV in your goggles" = "Analog-FPV in deiner Brille";

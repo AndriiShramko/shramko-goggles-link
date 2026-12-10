@@ -7,8 +7,19 @@ struct PeopleSheet: View {
     let title: String
     let community: Community?
     let onClose: () -> Void
+    /// How high the sheet may get; nil = as high as the screen has room for.
+    var mostHeight: CGFloat?
 
-    private static let size = CGSize(width: 520, height: 600)
+    private static let size = CGSize(width: 520, height: 640)
+    private static let leastHeight: CGFloat = 480
+    private static let titleBar: CGFloat = 28
+
+    /// On a small screen the list gets shorter: the doors above it and "Done" under it stay in sight.
+    private var height: CGFloat {
+        if let mostHeight { return min(Self.size.height, mostHeight) }
+        guard let screen = NSScreen.main else { return Self.size.height }
+        return min(Self.size.height, max(screen.visibleFrame.height - Self.titleBar, Self.leastHeight))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -30,8 +41,19 @@ struct PeopleSheet: View {
                         DoorCard(title: "How to contribute", detail: "How your change gets in", link: .contributing)
                         DoorCard(title: "Roadmap", detail: "What you can take next", link: .roadmap)
                     }
+                    GridRow {
+                        DoorCard(title: "Discord", detail: "Ask, show your flight, meet the other pilots",
+                                 link: .discord, hint: "Opens in your browser")
+                            .gridCellColumns(2)
+                    }
                 }
             }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("In alphabetical order, not a ranking.").foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Link("Who did how much: on GitHub", destination: ProjectLink.ranking.url)
+            }
+            .font(.caption)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     PersonRow(
@@ -53,7 +75,7 @@ struct PeopleSheet: View {
             SheetDone(onClose: onClose)
         }
         .padding(24)
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width, height: height)
         .background(Theme.background)
     }
 }

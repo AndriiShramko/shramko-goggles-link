@@ -315,7 +315,7 @@ def test_the_window_opens_the_pages_the_windows_program_opens_and_asks_the_same_
     pages = dict(re.findall(r'case (\w+) =\s+"(https://[^"]+)"', (core / 'ProjectLink.swift').read_text(encoding='utf-8')))
     same = dict(author='author', startHere='start_here', contributing='contributing', roadmap='roadmap',
                 receivePlan='recv_plan', receivePrompt='recv_prompt', analogProject='analog_repo',
-                analogTasks='analog_issues', analogJoin='analog_join')
+                analogTasks='analog_issues', analogJoin='analog_join', ranking='contributors', discord='discord')
     assert {k: pages[k] for k in same} == {k: community.LINKS[v] for k, v in same.items()}
     feed = (core / 'CommunityFeed.swift').read_text(encoding='utf-8')
     assert tuple(re.findall(r'"(https://[^"]+)"', feed)) == jsapi.COMMUNITY_FEED_URLS
