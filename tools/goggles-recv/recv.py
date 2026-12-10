@@ -5,9 +5,9 @@ Part of Shramko Goggles Link (AGPL-3.0-or-later).
 With the goggles set to *OTG Wired Connection* and *LiveView sharing*, they appear
 as a RNDIS network adapter and stream their liveview as H.264 Annex-B over UDP
 (the computer is 192.168.60.1, the goggles 192.168.60.2:9003). This tool subscribes
-to that stream, reassembles it (see ``live_protocol.py``) and writes the bytes it
-receives, in order, to a file -- a raw H.264 elementary stream that VLC and ffmpeg
-play as-is, with no re-encode and nothing to overheat.
+to that stream, reassembles it (see ``live_protocol.py``) and writes the video units
+to a file as they complete -- a raw H.264 elementary stream that VLC and ffmpeg
+play as-is, with no re-encode.
 
 Before the first run, give the goggles' adapter the address the stream expects
 (once, as Administrator; it touches only that adapter):
@@ -21,9 +21,12 @@ Then run this with the goggles plugged in:
 It records to a timestamped ``goggles-liveview-<date>.h264`` next to where you run
 it and prints the live bitrate. Stop it with Ctrl+C. Use ``--help`` for the rest.
 
+What goes to the goggles: two kinds of small UDP packets, the request for the stream
+and the acknowledgement of each video unit. No DUML command, no adb, no file.
+
 The session layer is a port of goggle-3-liveview's LiveProtocol.cs / UdpVideoReceiver.cs
 (knpuma, MIT); the recording-by-copy idea is the one docs/goggles-to-device/PLAN.md asks
-for. Nothing here writes to the goggles.
+for.
 """
 import argparse
 import socket
@@ -39,23 +42,174 @@ GOGGLES_PORT = 9003
 LOCAL_PORT = 12346
 PC_ADDRESS = '192.168.60.1'
 
+#: With no video unit for this long the stream counts as stopped and is asked for again.
+STALL_SECONDS = 3.0
 
-def _pc_has_address(address):
-    """True when this PC already holds `address` on one of its interfaces."""
+#: What a UDP socket reports when the goggles are there but nothing listens on the port
+#: yet (LiveView sharing is off, or restarting). Not the end of the session.
+_NOT_LISTENING = (ConnectionResetError, ConnectionRefusedError)
+
+
+def _link_address(host, port):
+    """This PC's address on the goggles' own network, or None when it has none.
+
+    connect() on a UDP socket sends nothing, it only asks the routing table which
+    address would be used. Anything outside the goggles' /24 means the packets would
+    leave through Wi-Fi or Ethernet, not through the goggles' USB cable.
+    """
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        probe.bind((address, 0))
-        return True
+        probe.connect((host, port))
+        mine, theirs = probe.getsockname()[0], probe.getpeername()[0]
     except OSError:
-        return False
+        return None
     finally:
         probe.close()
+    return mine if mine.rsplit('.', 1)[0] == theirs.rsplit('.', 1)[0] else None
 
 
-def _open_recorder(path):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path, path.open('wb')
+def _open_socket(address, host, port, local_port):
+    """A UDP socket on this PC's own side of the link, that hears only the goggles."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        # Windows would let a second program share the port and take half of the packets.
+        exclusive = getattr(socket, 'SO_EXCLUSIVEADDRUSE', None)
+        if exclusive is not None:
+            sock.setsockopt(socket.SOL_SOCKET, exclusive, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2 * 1024 * 1024)
+        sock.bind((address, local_port))
+        sock.connect((host, port))
+        sock.settimeout(0.25)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def _pictures(unit):
+    """How many H.264 pictures start in these bytes (slices that begin at macroblock 0)."""
+    count, at = 0, unit.find(b'\x00\x00\x01')
+    while at >= 0:
+        if at + 4 < len(unit) and unit[at + 3] & 0x1f in (1, 5) and unit[at + 4] & 0x80:
+            count += 1
+        at = unit.find(b'\x00\x00\x01', at + 3)
+    return count
+
+
+class _Recorder:
+    """The file being written (none with --no-record) and the count of what went into it."""
+
+    def __init__(self, path):
+        self.path = Path(path) if path else None
+        self.bytes = self.units = self.pictures = 0
+        self.dropped = 0        # units that never arrived whole, left out of the file
+        self.seconds = 0.0      # time during which video was arriving, stalls left out
+        self._last = None
+        self._file = None
+        if self.path is not None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._file = self.path.open('xb')       # never over an earlier recording
+
+    def write(self, unit, now):
+        if self._file is not None:
+            self._file.write(unit)
+        self.bytes += len(unit)
+        self.units += 1
+        self.pictures += _pictures(unit)
+        if self._last is not None and now - self._last < STALL_SECONDS:
+            self.seconds += now - self._last
+        self._last = now
+
+    def rate(self):
+        """Pictures a second, or None when the recording is too short to tell."""
+        if self.pictures < 2 or self.seconds < 1:
+            return None
+        return (self.pictures - 1) / self.seconds
+
+    def close(self):
+        """Close the file; one that got no video is removed."""
+        if self._file is None:
+            return
+        try:
+            self._file.close()
+        except OSError as error:
+            print('Could not finish the file: %s' % error)
+        self._file = None
+        if not self.units:
+            self.path.unlink(missing_ok=True)
+
+
+def _print_checklist():
+    print('Check that the goggles are on *OTG Wired Connection* with *LiveView sharing*,')
+    print('that the cable is plugged in, and that setup-usb.ps1 has been run once as')
+    print('Administrator (this PC needs %s on the goggles\' adapter).' % PC_ADDRESS)
+
+
+def _receive(sock, recorder, duration, timeout):
+    """Ask for the stream and record it until `duration`, an error or Ctrl+C.
+
+    Returns the exit code. A stream that stops is asked for again with a new session,
+    the way starting the tool again would.
+    """
+    protocol = LiveProtocol()
+    started = last_stats = time.monotonic()
+    last_handshake = last_unit = None
+    last_bytes = 0
+    confirmed = False
+    while True:
+        now = time.monotonic()
+        if duration is not None and now - started >= duration:
+            return 0
+        if not recorder.units and now - started >= timeout:
+            print('\nNo liveview after %d s.' % timeout)
+            _print_checklist()
+            return 1
+        if last_unit is not None and now - last_unit >= STALL_SECONDS:
+            print('\nThe picture stopped; asking the goggles for it again ...')
+            protocol = LiveProtocol()
+            last_handshake = last_unit = None
+        if last_unit is None and (last_handshake is None or now - last_handshake >= 1.0):
+            try:
+                sock.send(protocol.create_handshake())
+            except _NOT_LISTENING:
+                pass
+            except OSError as error:
+                print('\nCould not reach the goggles (%s).' % error)
+                _print_checklist()
+                return 1
+            last_handshake = now
+        if recorder.units and now - last_stats >= 1.0:
+            rate = (recorder.bytes - last_bytes) * 8 / (now - last_stats) / 1e6
+            sys.stdout.write('\r  %5.1f Mbit/s | %6.1f MB | %5d pictures | %3d s   '
+                             % (rate, recorder.bytes / 1e6, recorder.pictures,
+                                int(now - started)))
+            sys.stdout.flush()
+            last_stats, last_bytes = now, recorder.bytes
+        try:
+            data = sock.recv(65536)
+        except (socket.timeout, *_NOT_LISTENING):
+            continue
+        except OSError as error:
+            print('\nThe link to the goggles ended (%s).' % error)
+            return 1
+        dropped = protocol.dropped_units
+        result = protocol.accept(data)
+        recorder.dropped += protocol.dropped_units - dropped
+        if result.confirmed and not confirmed:
+            confirmed = True
+            print('LiveView session confirmed by the goggles.')
+        if result.acknowledgement is not None:
+            try:
+                sock.send(result.acknowledgement)
+            except OSError:
+                pass
+        if result.video is not None:
+            last_unit = time.monotonic()
+            try:
+                recorder.write(result.video, last_unit)
+            except OSError as error:
+                print('\nCould not write the file (%s); the recording stops here.' % error)
+                return 1
 
 
 def record_live(host, port, local_port, record_path, duration, timeout):
@@ -64,115 +218,63 @@ def record_live(host, port, local_port, record_path, duration, timeout):
     Returns the process exit code. Prints what it is doing so a person can follow it
     without a debugger; the live line is rewritten in place with a carriage return.
     """
-    protocol = LiveProtocol()
-    handshake = protocol.create_handshake()
-
-    if not _pc_has_address(PC_ADDRESS):
-        print('Note: this PC does not have %s yet.' % PC_ADDRESS)
-        print('      Run setup-usb.ps1 once, as Administrator, so the goggles\'')
-        print('      adapter gets that address. Continuing anyway...\n')
-
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    address = _link_address(host, port)
+    if address is None:
+        print('This PC is not on the goggles\' network (%s), so nothing was sent.' % host)
+        _print_checklist()
+        return 1
     try:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2 * 1024 * 1024)
-        sock.bind(('0.0.0.0', local_port))
-        sock.connect((host, port))
+        sock = _open_socket(address, host, port, local_port)
+    except OSError as error:
+        print('Could not open UDP port %d on %s: %s' % (local_port, address, error))
+        print('Close any other viewer or second copy of this tool, or try --local-port.')
+        return 1
+    try:
+        recorder = _Recorder(record_path)
     except OSError as error:
         sock.close()
-        print('Could not open the UDP socket: %s' % error)
-        if error.errno == 10048:
-            print('Port %d is already in use; try --local-port with another one.' % local_port)
+        print('Could not create the file: %s' % error)
         return 1
 
-    path, out = _open_recorder(record_path) if record_path else (None, None)
-    if path is not None:
-        print('Recording the liveview to %s' % path)
+    if recorder.path is not None:
+        print('Recording the liveview to %s' % recorder.path)
     else:
         print('Recording is off (--no-record); showing the live bitrate only.')
     print('Listening on this PC port %d, waiting for the goggles at %s:%d ...'
           % (local_port, host, port))
-
-    started = time.monotonic()
-    last_handshake = -1.0
-    last_stats = started
-    last_bytes = 0
-    units = 0
-    confirmed = False
     try:
-        while True:
-            now = time.monotonic()
-            if duration is not None and now - started >= duration:
-                break
-            if not units and now - last_handshake >= 1.0:
-                try:
-                    sock.send(handshake)
-                except OSError as error:
-                    print('\nCould not reach the goggles (%s).' % error)
-                    print('Check that they are on *OTG Wired Connection* with *LiveView')
-                    print('sharing*, that the cable is plugged in, and that setup-usb.ps1')
-                    print('has been run (this PC needs %s on the goggles\' adapter).'
-                          % PC_ADDRESS)
-                    return 1
-                last_handshake = now
-            sock.settimeout(0.25)
-            try:
-                data, _peer = sock.recvfrom(65536)
-            except socket.timeout:
-                if not units and now - started >= timeout:
-                    print('\nNo liveview after %d s. Check that the goggles are on'
-                          % timeout)
-                    print('*OTG Wired Connection* with *LiveView sharing*, that the cable')
-                    print('is plugged in, and that setup-usb.ps1 has been run.')
-                    return 1
-                continue
-            except OSError as error:
-                print('\nSocket error: %s' % error)
-                return 1
-            result = protocol.accept(data)
-            if result.confirmed and not confirmed:
-                confirmed = True
-                print('LiveView session confirmed by the goggles.')
-            if result.acknowledgement is not None:
-                try:
-                    sock.send(result.acknowledgement)
-                except OSError:
-                    pass
-            if result.video is not None:
-                if out is not None:
-                    out.write(result.video)
-                units += 1
-            if now - last_stats >= 1.0:
-                rate = (protocol.video_bytes - last_bytes) * 8 / (now - last_stats) / 1e6
-                sys.stdout.write('\r  %5.1f Mbit/s | %6.1f MB | %5d units | %3d s   '
-                                 % (rate, protocol.video_bytes / 1e6, units,
-                                    int(now - started)))
-                sys.stdout.flush()
-                last_stats = now
-                last_bytes = protocol.video_bytes
+        code = _receive(sock, recorder, duration, timeout)
     except KeyboardInterrupt:
         print('\nStopped.')
+        code = 0
     finally:
         sys.stdout.write('\n')
-        if out is not None:
-            out.close()
         sock.close()
+        recorder.close()
 
-    seconds = max(time.monotonic() - started, 0.001)
-    print('Recorded %.1f MB in %.0f s (%d units), about %.1f Mbit/s.'
-          % (protocol.video_bytes / 1e6, seconds, units,
-             protocol.video_bytes * 8 / seconds / 1e6))
-    if path is not None:
-        print('The file is %s -- play it with VLC, or remux it without re-encoding:' % path)
-        print('    ffmpeg -i "%s" -c copy out.mp4' % path)
-    return 0
+    if not recorder.units:
+        print('No picture arrived, so nothing was recorded.')
+        return 1
+    rate = recorder.rate()
+    print('%s %.1f MB: %d pictures%s, %d incomplete units left out.'
+          % ('Received' if recorder.path is None else 'Recorded', recorder.bytes / 1e6,
+             recorder.pictures, '' if rate is None else ' (about %.1f a second)' % rate,
+             recorder.dropped))
+    if recorder.path is not None:
+        print('The file is %s -- VLC plays it as it is. To put it into an MP4 without'
+              % recorder.path)
+        print('re-encoding (-r is the picture rate measured now; a raw file stores no times):')
+        print('    ffmpeg %s-i "%s" -c copy "%s"'
+              % ('' if rate is None else '-r %.2f ' % rate, recorder.path,
+                 recorder.path.with_suffix('.mp4')))
+    return code
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description='Record the DJI Goggles 3 liveview on this PC (OTG / RNDIS USB link).')
     parser.add_argument('--record', metavar='PATH', default=None,
-                        help='where to write the raw H.264 stream '
+                        help='where to write the raw H.264 stream, a new file '
                              '(default: goggles-liveview-<timestamp>.h264 here)')
     parser.add_argument('--no-record', action='store_true',
                         help='receive and show the bitrate but write no file')

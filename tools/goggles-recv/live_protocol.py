@@ -67,6 +67,7 @@ class LiveProtocol:
         self._units = {}
         self._order = deque()
         self.video_bytes = 0
+        self.dropped_units = 0      # forgotten before all their parts arrived
 
     @property
     def session(self):
@@ -141,7 +142,8 @@ class LiveProtocol:
         unit = self._units.get(key)
         if unit is None:
             if len(self._units) >= self._MAX_UNITS:
-                del self._units[self._order.popleft()]
+                if not self._units.pop(self._order.popleft()).complete:
+                    self.dropped_units += 1
             unit = _Unit(count)
             self._units[key] = unit
             self._order.append(key)
