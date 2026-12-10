@@ -205,7 +205,7 @@ N3_CHECK_FLAG = '--experimental-n3-check'       # lane n3-b: same read-only chec
 FLAGS.add(N3_CHECK_FLAG)
 N3_ADB_FLAG = '--experimental-n3-adb'           # lane n3-b: open the N3 command channel over DUML, switch the USB gadget to adb
 FLAGS.add(N3_ADB_FLAG)
-N3_STREAM_FLAG = '--experimental-n3-stream'     # lane n3-c: n3-b, then the PC screen to the N3 over its rndis address
+N3_STREAM_FLAG = '--experimental-n3-stream'     # lane n3-c: n3-b, then the PC screen to the N3 through the bridge (adb reverse + relay)
 FLAGS.add(N3_STREAM_FLAG)
 # n3-b/n3-c use --stop to undo the activation; it has to be a known flag or check_argv refuses the
 # whole command line before those lanes ever see it (koderkolyok's v1.6.6-n3-test-2 report).
@@ -603,9 +603,9 @@ def usage():
             '  --gui                     open the program window (the same as no options on Windows)\n'
             '  --experimental-n3-adb     N3: open the command channel over USB and switch the goggles to the\n'
             '                            USB composition that answers adb; --stop closes the channel again\n'
-            '  --experimental-n3-stream  N3: the same channel as --experimental-n3-adb, then the PC screen is\n'
-            '                            sent to the goggles over their USB network address. Experimental: the\n'
-            '                            picture is not confirmed on real goggles yet - a test for an N3 owner\n'
+            '  --experimental-n3-stream  N3: activate (as --experimental-n3-adb), then put the PC screen on the\n'
+            '                            goggles through the verified bridge path - the picture comes up at about\n'
+            '                            12 ms; Ctrl+C stops it and the goggles go back to their stock screen\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -2359,44 +2359,77 @@ def n3_adb_mode(argv):
     return n3_adb.run(log=say, stop='--stop' in argv)
 
 
-N3_STREAM_URL = 'udp://192.168.60.2:8554'   # the address the N3 answers on once its rndis network is up (docs/research/n3)
-
-
 def n3_stream_mode(argv):
-    """--experimental-n3-stream (lane n3-c): lane n3-b first (n3_adb.run raises the rndis network and turns adb on),
-    then the PC screen goes to the goggles over that network as mpegts over udp, to the address above. The N3 player
-    plays an address typed into its own menu (the strings http/rtsp/rtmp/udp/tcp it accepts are in docs/research/n3),
-    so nothing is written to the goggles beyond what --experimental-n3-adb already writes. A picture on real N3
-    goggles is NOT confirmed yet: this is a test for an N3 owner, not a working video path."""
+    """--experimental-n3-stream (lane n3-c): one command for the N3 picture. Lane n3-b first (n3_adb.run
+    activates: the command channel, the helper scripts and the USB composition that answers adb), then the PC
+    screen goes to the goggles through the verified bridge path: the 0002-build eyepiece_bridge (swdec -> ION
+    NV12 -> VIDEO0) is pushed to /data/local/tmp and run with -R, so it connects out over `adb reverse
+    tcp:19000`, and reverse_relay pipes it to the sender (eyepiece_pc) on 127.0.0.1:19001. This is the path
+    koderkolyok verified on a real N3 at about 12 ms device latency. Ctrl+C stops the picture and the goggles
+    go back to their stock screen."""
     import n3_adb
     code = n3_adb.run(log=say, stop='--stop' in argv)
     if code or '--stop' in argv:
         return code
-    import bridge_goggles2
-    ffmpeg = bridge_goggles2.find_ffmpeg()
-    if not ffmpeg:
-        say('[n3] ffmpeg was not found; there is nothing to send the screen with. Point to ffmpeg.exe in the SHRAMKO_FFMPEG variable.')
+    return n3_video()
+
+
+def n3_video():
+    """The bridge-video half of --experimental-n3-stream, after n3_adb.run turned adb on: push the bridge,
+    open `adb reverse`, start the relay and the bridge on the goggles, and send the PC screen. The bridge's
+    -R mode reconnects after a drop, so the stop is explicit: kill it and put the stock screen back."""
+    import deploy_goggles3 as deploy
+    import eyepiece_pc
+    import reverse_relay
+    adb = deploy.Adb(deploy.find_adb())
+    bridge = deploy.DIST / 'eyepiece_bridge'
+    if not bridge.is_file():
+        say('[n3] the bridge binary is missing from the bundle: %s' % bridge)
         return 1
-    say('[n3] the PC screen goes to %s (mpegts over udp). Open this address in the goggles menu. This is an experiment: '
-        'nobody has confirmed the picture on real N3 goggles yet; this is a test for the goggles owner. Ctrl+C to stop.'
-        % N3_STREAM_URL)
-    proc = subprocess.Popen([
-        ffmpeg, '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '30', '-i', 'desktop',
-        '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,'
-               'pad=1280:720:(ow-iw)/2:(oh-ih)/2',
-        '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'baseline',
-        '-pix_fmt', 'yuv420p', '-b:v', '6M', '-g', '60', '-f', 'mpegts', N3_STREAM_URL,
-    ])
+    # The USB gadget just re-enumerated into the adb composition; give the PC's adb server a moment to see it.
     try:
-        proc.wait()
+        subprocess.run([adb.adb, 'wait-for-device'], timeout=45, env=deploy.ADB_ENV,
+                       creationflags=deploy.NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        say('[n3] the goggles did not show up on adb after activation; power-cycle them and repeat.')
+        return 1
+    adb.shell('mkdir -p /data/local/tmp')
+    say('[n3] pushing the bridge to the goggles...')
+    adb.push(bridge, '/data/local/tmp/eyepiece_bridge')
+    adb.shell('chmod 755 /data/local/tmp/eyepiece_bridge')
+    if adb._run(['reverse', 'tcp:19000', 'tcp:19000']).returncode:
+        say('[n3] adb reverse tcp:19000 failed; the bridge could not reach the PC.')
+        return 1
+    try:
+        _serve, s_dev, s_pc = reverse_relay.start_relay(19000, 19001, log_fn=say)
+    except OSError as exc:
+        say('[n3] the relay could not listen on 127.0.0.1:19000/19001: %s' % exc)
+        return 1
+    bridge_cmd = ('stop dji_glasses; /data/local/tmp/eyepiece_bridge -R -p 19000 -H -K -D sw -O plane:1 -M -1; '
+                  'start dji_glasses')
+    bridge_proc = subprocess.Popen([adb.adb, 'shell', bridge_cmd], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, env=deploy.ADB_ENV, creationflags=deploy.NO_WINDOW)
+    say('[n3] the PC screen goes to the N3 through the bridge (about 12 ms). Ctrl+C to stop; the stock screen '
+        'comes back when it stops.')
+    sender = ['--host', '127.0.0.1', '--port', '19001', '--source', 'desktop',
+              '--encoder', 'libx264', '--x264-threads', '4', '--fps', '50']
+    try:
+        eyepiece_pc.main(sender)
+        return 0
     finally:
-        if proc.poll() is None:
-            proc.terminate()
+        if bridge_proc.poll() is None:
+            bridge_proc.terminate()
             try:
-                proc.wait(5)
+                bridge_proc.wait(5)
             except subprocess.TimeoutExpired:
-                proc.kill()
-    return 0
+                bridge_proc.kill()
+        adb.shell('pkill -9 -f eyepiece_bridge 2>/dev/null; start dji_glasses')
+        adb._run(['reverse', '--remove', 'tcp:19000'])
+        for sock in (s_dev, s_pc):
+            try:
+                sock.close()
+            except OSError:
+                pass
 
 
 def run():
