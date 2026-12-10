@@ -11,9 +11,11 @@ Nothing here touches a device. The goggles are a folder:
 test changes the world at a given tick (a client goes away, frames stop). The memory model: 4 bytes of
 the SELinux state at ADDR (word read with `devmem ADDR 32`, the enforcing byte at ADDR+1).
 """
+import locale
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -21,6 +23,18 @@ SCRIPT = REPO / 'goggles-mods' / 'dist' / 'natartos_watchdog.sh'
 ADDR, BYTE = '0x17B6648', '0x17B6649'
 PERMISSIVE, ENFORCING = '0x01000000', '0x01000100'
 WD_PID_OTHER = '555'
+
+# Git's bash rebuilds PATH when it starts and puts /mingw64/bin and /usr/bin first, so no PATH we hand it
+# picks our stubs: /usr/bin/start blocks forever and /usr/bin/sleep never counts a tick. A function is
+# looked up before PATH, and BASH_ENV makes every non-interactive shell source one file, so these route the
+# stubbed commands to ours. `kill` is left out: it is a bash builtin, and the sleep stub ends a stalled run
+# with that builtin (`kill -9 $PPID`) — a function would send it to the stub instead.
+STUBS = ('sleep', 'pidof', 'getprop', 'start', 'mount', 'kill', 'busybox', 'chmod')
+
+
+def stub_functions(bin_posix):
+    return ''.join(f'{n}() {{ "{bin_posix}/{n}" "$@"; }}\n' for n in STUBS if n != 'kill')
+
 
 STUB = r'''#!/bin/sh
 # one stub for every command; $0 says which
@@ -125,10 +139,11 @@ class Goggles:
         self.sim, self.tmp, self.proc, self.bin = (self.root / d for d in ('sim', 'tmp', 'proc', 'bin'))
         for d in (self.sim, self.tmp, self.proc / 'net', self.bin):
             d.mkdir(parents=True, exist_ok=True)
-        for name in ('sleep', 'pidof', 'getprop', 'start', 'mount', 'kill', 'busybox', 'chmod'):
+        for name in STUBS:
             p = self.bin / name
             p.write_bytes(STUB.encode())
             p.chmod(0o755)
+        self.put('sim/bashenv.sh', stub_functions(self.bin.as_posix()))
         self.put('sim/tick', '0')
         self.put('sim/calls', '')
         self.put('sim/svc', 'stopped')
@@ -192,9 +207,24 @@ class Goggles:
                  WD_KILL=(self.bin / 'kill').as_posix(), WD_NOCLIENT='3', WD_GRACE='5', WD_STALL='4',
                  WD_ALIVE_LOST='8', WD_CGROOT=self.root.as_posix())
         e['PATH'] = str(self.bin) + os.pathsep + e.get('PATH', '')
+        e['BASH_ENV'] = (self.sim / 'bashenv.sh').as_posix()
         e.update({k: str(v) for k, v in env.items()})
-        r = subprocess.run([sh, SCRIPT.as_posix()], env=e, capture_output=True, text=True, timeout=timeout)
-        return r
+        args = [sh, SCRIPT.as_posix()]
+        # Git's sh leaves grandchildren holding the write end of our capture pipes after the script itself
+        # has exited, so capture_output waits for an EOF that never arrives (and its `timeout` is already
+        # spent by then, so it never lifts). Files cannot hold a reader hostage, so output goes to files.
+        enc = locale.getpreferredencoding(False)
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            p = subprocess.Popen(args, env=e, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+            try:
+                rc = p.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                subprocess.run(['taskkill', '/PID', str(p.pid), '/T', '/F'], capture_output=True)
+                rc = p.wait(30)
+            out.seek(0)
+            err.seek(0)
+            return subprocess.CompletedProcess(args, rc, out.read().decode(enc, 'replace'),
+                                               err.read().decode(enc, 'replace'))
 
     # -- what tests look at -------------------------------------------------------------------------
     def read(self, rel):
