@@ -74,19 +74,19 @@ def test_s1_run2_browser_launch_windows_do_not_step_a_web360_session():
 
 
 def test_s1_desktop_low_from_the_start_steps_after_the_warm_up_with_two_windows():
-    changes, _ = drive(40, lambda t, f: 80.0 if f == 100 else f)
+    changes, _ = drive(40, lambda t, f: 45.0 if f == 100 else f)
     # windows that began before 15 s (ends 3..17) are not judged; 18 and 21 low -> the step at 21
     assert _steps(changes) == [(21, 50, 50)]
 
 
 def test_s1_no_step_before_the_picture_is_confirmed():
-    changes, _ = drive(60, lambda t, f: 80.0 if f == 100 else f, confirm_at=30)
+    changes, _ = drive(60, lambda t, f: 45.0 if f == 100 else f, confirm_at=30)
     # confirmed at 30: the window ending 33 began at 30 (judged), 33 and 36 low -> step at 36
     assert _steps(changes) == [(36, 50, 50)]
 
 
 def test_s1_web360_needs_four_low_windows_desktop_two():
-    low_3 = lambda t, f: 80.0 if 30 <= t <= 36 else f        # windows 30, 33, 36: three low
+    low_3 = lambda t, f: 54.0 if 30 <= t <= 36 else f        # windows 30, 33, 36: three low
     assert drive(80, low_3, kind='web360')[0] == []
     assert drive(80, low_3, kind='play360')[0] == []
     assert _steps(drive(80, low_3, kind='desktop')[0]) == [(33, 50, 50)]
@@ -108,7 +108,7 @@ def test_s1_temperature_rule_is_not_held():
 
 def test_s1_without_session_events_the_old_rule_stays():
     # tests and callers that never call session_start keep the stage 6 rule: 2 windows, no warm-up
-    changes, _ = drive(20, lambda t, f: 80.0 if f == 100 else f, start=False, confirm_at=0)
+    changes, _ = drive(20, lambda t, f: 45.0 if f == 100 else f, start=False, confirm_at=0)
     assert _steps(changes) == [(6, 50, 50)]
 
 
@@ -182,13 +182,13 @@ def test_s1_browser_launch_and_full_screen_change_hold_the_plan(monkeypatch):
 # ---- S2 the reason in the step line -----------------------------------------------------------------------------------
 
 def test_s2_reason_has_the_low_rate_the_windows_and_the_gpu_temperature():
-    changes, plan = drive(40, lambda t, f: {18: 65.1, 21: 66.5}.get(t, f), encoder='h264_nvenc', temp=83)
+    changes, plan = drive(40, lambda t, f: {18: 53.1, 21: 54.5}.get(t, f), encoder='h264_nvenc', temp=83)
     assert _steps(changes) == [(21, 50, 50)]
     msg = changes[0][3]
-    assert msg == 'step-down: low send fps 65.8/95 over 2 windows of 3 s, GPU 83 C; fps 100 to 50 -> 50 fps 50.0 Mbit/s'
+    assert msg == 'step-down: low send fps 53.8/55 over 2 windows of 3 s, GPU 83 C; fps 100 to 50 -> 50 fps 50.0 Mbit/s'
     line = ep.step_line('autotune step-down', 100, 50, 50, 50.0, plan)
     assert line == ('autotune step-down: 100 fps 50 Mbit/s -> 50 fps 50.0 Mbit/s, restarting the encoder in the same '
-                    'connection (reason: low send fps 65.8/95 over 2 windows of 3 s, GPU 83 C; fps 100 to 50)')
+                    'connection (reason: low send fps 53.8/55 over 2 windows of 3 s, GPU 83 C; fps 100 to 50)')
     from gui import stream
     m = stream.STEP_LINE.search(line)               # the GUI's reader of the line still gets the numbers
     assert m and m.groups() == ('autotune step-down', '100', '50', '50', '50.0')
@@ -232,7 +232,7 @@ def test_s3_web360_down_bits_then_frames_and_up_mirrors_it():
 
 
 def test_s3_desktop_order_unchanged():
-    changes, _ = drive(260, lambda t, f: 70.0 if f == 100 and t < 60 else f, kind='desktop')
+    changes, _ = drive(260, lambda t, f: 45.0 if f == 100 and t < 60 else f, kind='desktop')
     assert _steps(changes)[:2] == [(21, 50, 50), (84, 100, 50)]
 
 

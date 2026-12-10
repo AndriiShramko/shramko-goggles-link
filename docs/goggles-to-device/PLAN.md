@@ -1,6 +1,6 @@
 # Goggles to device: plan
 
-Status: research. Nothing here is built, promised or dated. Written for programmers; people who want to help with their own AI agent start with [AGENT_PROMPT.md](AGENT_PROMPT.md).
+Status: research, with a first piece of code: [tools/goggles-recv](../../tools/goggles-recv/README.md) records the Goggles 3 liveview on a Windows PC (the R1 recorder). It has not been run on real goggles yet. Nothing else here is built, and nothing is promised or dated. Written for programmers; people who want to help with their own AI agent start with [AGENT_PROMPT.md](AGENT_PROMPT.md).
 
 ## Goal
 
@@ -15,7 +15,7 @@ Facts from README pages read in the research; the code was not run. Confidence: 
 | Project | Goggles | How it gets video | Output | Licence |
 |---|---|---|---|---|
 | [wllm-rbnt/third-eye](https://github.com/wllm-rbnt/third-eye) | Goggles 3 (H) | A Linux board (Raspberry Pi 4B) acts as the phone: USB raw-gadget, AOA 2.0 or the iOS role (iAP2) without an MFi chip | H.264 Annex-B, 1920x1080, 30 fps, bytes as on the wire; record with `-c copy` (H). Bitrate not given | MIT |
-| [knpuma/goggle-3-liveview](https://github.com/knpuma/goggle-3-liveview) | Goggles 3 | Goggles setting "OTG Wired Connection" plus LiveView sharing; the goggles appear as a USB network adapter (RNDIS, M) | Preview 1080p, recording about 1080p30, mp4 without sound. Codec and bitrate not named | MIT (FFmpeg LGPL) |
+| [knpuma/goggle-3-liveview](https://github.com/knpuma/goggle-3-liveview) | Goggles 3 | Goggles setting "OTG Wired Connection" plus LiveView sharing; the goggles appear as a USB network adapter (RNDIS) and send UDP from 192.168.60.2:9003 (H, read in its code) | Preview 1080p, recording re-encoded to MPEG-4 mp4 without sound; the stream is H.264 (H). Bitrate not named | MIT (FFmpeg LGPL) |
 | [Kristian-Buriasco/gogglecast](https://github.com/Kristian-Buriasco/gogglecast) | Goggles 3 | USB-C, own reverse of the protocol, libusb daemon | H.264 passthrough; up to 59/60 fps "if the goggles give it" (tests saw 35 and 60); about 30 fps is the goggles' encoding mode (M) | GPL-3.0-or-later |
 | [SquirrelCast](https://xnuclearsquirrel.github.io/SquirrelCast-Public/) | O3/O4 goggles, Goggles 3 | An Android phone on USB-C to the goggles; Windows receiver over the goggles' Wi-Fi sharing | WebRTC/RTSP; frame parameters not named | Closed source |
 | [samuelsadok/dji_protocol](https://github.com/samuelsadok/dji_protocol) | Goggles N3 (checked), Mavic Pro RC | `usb_mobile_protocol.md`: iOS role by MFi, interface 1 alt 1, DUML plus video on port 22346; N3 needs two DUML start commands repeated every 5 s (H) | Raw H.264; size not named | None stated |
@@ -95,7 +95,7 @@ Two tabs at the top of the window: "PC to goggles" (today's window) and "Goggles
 ## Milestones (no dates)
 
 - R0: this plan, the prompt, the issue.
-- R1: Track A PC receiver for Goggles 3: record by copy, preview, measured numbers.
+- R1: Track A PC receiver for Goggles 3: record by copy ([written, not run on goggles yet](../../tools/goggles-recv/README.md)), preview, measured numbers.
 - R2: the tab with real controls, clean-feed switch, OBS output.
 - R3: Track B research on Goggles 3 and N3, read-only first.
 - R4: Android.

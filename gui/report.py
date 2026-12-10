@@ -55,6 +55,15 @@ class ReportApi(js.ReportApi):
         return sl.report_build(trigger if trigger != 'unclean' else 'user', sl.LOG.get('path'), exit_class,
                                argv=self._options())
 
+    def _mark_built(self, rep):
+        """Gap 2: one line in this run's log, `report: built at HH:MM:SS` (the time only). Not a progress mark:
+        the window's thread is not the main loop (mark=False). A launcher without log_only is skipped."""
+        try:
+            import feedback
+            self._sl_mod().log_only(feedback.built_line(rep), mark=False)
+        except Exception:  # noqa: BLE001 - a log line never fails the build
+            pass
+
     def _state(self):
         rep = self._rep
         path = rep.write_preview()          # every change writes a NEW preview file (ADV-19 M6)
@@ -70,6 +79,7 @@ class ReportApi(js.ReportApi):
         try:
             with self._lock:
                 self._rep = self._build_with(trigger)
+                self._mark_built(self._rep)
                 return self._state()
         except Exception as e:  # noqa: BLE001 - the window shows text, never a trace
             return js.fail('build_failed', tr('py.report.build_failed', 'The report could not be prepared ({error}).', error=type(e).__name__))

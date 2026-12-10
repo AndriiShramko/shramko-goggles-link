@@ -62,8 +62,8 @@ def gaps_ok(changes):
 
 
 def test_low_fps_two_windows_one_step_to_50():
-    # 86.5 fps (stage 7: owner-scale NVENC under load) from t=10; 50 fps then holds 50
-    changes, plan = run(40, lambda t, f: 86.5 if f == 100 and t >= 10 else f)
+    # x264 at 86.5 fps from t=10; 50 fps then holds 50 (a hardware encoder: tests/test_step_low_rate.py)
+    changes, plan = run(40, lambda t, f: 86.5 if f == 100 and t >= 10 else f, encoder='libx264')
     assert changes == [(15, 50, 50)]          # windows at 12 and 15 low -> one step, bitrate kept
     assert plan.fps == 50 and 'step-down' in plan.messages[-1]
 
@@ -75,7 +75,7 @@ def test_one_low_window_is_not_enough():
 
 def test_then_bitrate_minus_25_not_before_30_s():
     # the link stays short even at 50 fps: second step is bitrate x0.75, 30 s after the first, then none
-    changes, plan = run(200, lambda t, f: 40 if t >= 10 else f)
+    changes, plan = run(200, lambda t, f: 40 if t >= 10 else f, encoder='libx264')
     assert changes[0] == (15, 50, 50)
     assert changes[1][1:] == (50, 37.5) and changes[1][0] - changes[0][0] >= 30
     assert len(changes) == 2 and plan.mbit == 37.5
@@ -218,9 +218,9 @@ def test_native_quiet_screen_does_not_block_the_step_up():
     changes, plan = run(200, lambda t, f: 10.2, temp, busy_of=lambda t, f: 0.07)
     assert changes[0] == (3, 50, 50)
     assert len(changes) == 2 and changes[1][1:] == (100, 50) and changes[1][0] >= 21 + 60
-    # the same without the helper's account (ffmpeg): the rate keeps it down, and steps the bitrate too
+    # the same without the helper's account (ffmpeg): the rate keeps it at 50 (1.6.7: no bits taken for it)
     changes, _ = run(200, lambda t, f: 10.2, temp)
-    assert [c[1] for c in changes] == [50, 50]
+    assert [c[1] for c in changes] == [50]
 
 
 def test_native_heat_and_big_pictures_still_step():

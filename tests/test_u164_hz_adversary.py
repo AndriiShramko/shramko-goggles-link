@@ -77,7 +77,7 @@ def test_a1_screen_faster_after_the_start_steps_back_up_to_100(monkeypatch):
     _mode(monkeypatch, 144)
     fps = _start(args, clock, fps)                  # _stream_one passes the last session's fps (r['fps'])
     assert fps == 100
-    fps, _ = _feed(args, fps, clock, state, [None] * 10 + [64.4] * 4, lines.append)
+    fps, _ = _feed(args, fps, clock, state, [None] * 10 + [44.4] * 4, lines.append)
     assert fps == 50, lines
     fps, steps = _feed(args, fps, clock, state, [None] * 40, lines.append)
     assert fps == 100, (steps, lines)
