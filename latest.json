@@ -1,6 +1,7 @@
-{"schema": 1, "serial": 12, "latest": "1.6.6", "date": "2026-12-08", "safety": false,
- "fixed": ["8K 60 fps films much smoother in the goggles on laptops with a fast screen",
-           "New window button about Shramko Analog Link (research only, no analog video yet)",
-           "A clearer message when adb is not found, with what to do",
-           "The window is also available in Simplified Chinese"],
+{"schema": 1, "serial": 13, "latest": "1.6.7", "date": "2026-12-10", "safety": false,
+ "fixed": ["The picture no longer drops from 100 to 50 just because a game draws fewer pictures",
+           "The window says when the NVIDIA driver is too old for the video card to encode",
+           "Leaving a DeoVR video page no longer closes the 360 window",
+           "The window is also available in Hungarian",
+           "New: a Discord button. Ask, show your flight, meet the other pilots"],
  "rollout_percent": 100}
