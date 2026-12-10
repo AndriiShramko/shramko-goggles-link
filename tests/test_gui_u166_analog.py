@@ -171,8 +171,9 @@ def _serve_shell(tmp_path, preamble):
 
 def edge(tmp_path, shot=None, png=None, size=(1280, 800)):
     """Run the real shell.html in headless Edge with the fake API: the harness JSON, or a PNG when `png` is given."""
-    preamble = 'window.ANALOG = %s; window.SHOT = %s;' % (
-        json.dumps(community.CommunityApi(None, None).build_with_us('')['analog']), json.dumps(shot))
+    doors = community.CommunityApi(None, None).build_with_us('')
+    preamble = 'window.ANALOG = %s; window.DISCORD = %s; window.SHOT = %s;' % (
+        json.dumps(doors['analog']), json.dumps(doors['discord']), json.dumps(shot))
     srv, url = _serve_shell(tmp_path, preamble)
     args = [EDGE, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--user-data-dir=' + str(tmp_path / 'edge'),
             '--window-size=%d,%d' % size, '--virtual-time-budget=9000']
@@ -193,6 +194,9 @@ def test_in_the_window_the_button_shows_everywhere_and_the_drawer_opens_closes_a
         pytest.skip('Edge not on this PC')
     out = edge(tmp_path)
     assert out['sideCount'] == 1 and out['mobCount'] == 1, out
+    disc = out['discord']                                          # the Discord button: same place, one press
+    assert disc['mob'] == 1 and set(disc['screens']) == set(out['screens']) and all(disc['screens'].values()), disc
+    assert disc['opened'] == [community.LINKS['discord']], disc
     manifest = json.loads((UI / 'manifest.json').read_text(encoding='utf-8'))
     assert set(out['screens']) == {s['id'] for s in manifest['screens']} and all(out['screens'].values()), out['screens']
     assert set(out['states']) == set(STATES) and all(out['states'].values()), out['states']
