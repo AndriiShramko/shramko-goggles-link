@@ -72,6 +72,15 @@ def _no_real_deovr_time_watch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_sim_cap_note(monkeypatch):
+    """Every start of the launcher puts back what a killed --sim-cap run left (the NVIDIA driver, the sims' files):
+    a launcher test must not do it for real on the developer's PC. tests/test_simcaps_put_back.py runs it on fakes."""
+    launcher = sys.modules.get('shramko_goggles_link')
+    if launcher is not None and hasattr(launcher, 'sim_cap_leftover'):
+        monkeypatch.setattr(launcher, 'sim_cap_leftover', lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_window_update_check(monkeypatch):
     """Lane gui-andrey: gui/host.main() starts the update check of the window (the console's check_once on the
     owner's %LOCALAPPDATA% state file and the real feed URLs). Window tests that run main() must not: it is off

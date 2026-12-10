@@ -16,6 +16,7 @@ Entry points by area. Line numbers drift; search the function name. Rules and ch
 | Resource paths in the frozen build | `orchestrator/_paths.py` | `resource_path()`, `bundled_exe()` |
 | Encoder command (ffmpeg line) | `eyepiece-pc/eyepiece_pc.py` | `encoder_command()`, `_encoder_args()`, `probe()`, `working_pipelines()` |
 | Streaming session and head pose | `eyepiece-pc/eyepiece_pc.py` | `session()`, `run()`, `reader_loop()`, `OpentrackForwarder` |
+| Native Windows sender (opt-in `--capture native`, PR #160) | `eyepiece-pc/native_sender.py`, `windows-native/` (`sgl-capture-win.cpp`, `build.ps1`, not bundled), `eyepiece-pc/capture_win.py` `_native` | `helper_path()`, `native_command()`, `probe_native()`, `NativeControl`, `CreditFlow`; SGLF read by `flvdemux.NativeDemuxer`; flags `--pacing` 0..30, `--ref-every` 0..16, `--window-margin` (needs `--pan`), refused in `parse_args()` without native; `--latch` (not refused without native); EP_INFO `features` in `ep_protocol.py`; stream check `macos-native/validate.py --sglf --win-helper` |
 | Eyepiece wire protocol | `eyepiece-pc/ep_protocol.py` | frame layout, flags |
 | H.264 Annex-B splitting | `eyepiece-pc/annexb.py` | access units at AUD, IDR detection |
 | Sender self-test, no goggles | `eyepiece-pc/selftest.py` | `--source test --frames 300` |
