@@ -1,3 +1,4 @@
+import AppKit
 import GogglesLinkCore
 import SwiftUI
 
@@ -96,5 +97,20 @@ struct SheetDone: View {
                 .buttonStyle(ActionButtonStyle(fill: Theme.ink))
                 .keyboardShortcut(.defaultAction)
         }
+        .background(QuitStaysPossible())
     }
+}
+
+/// An open sheet keeps macOS from quitting the app. These two can be open over a running stream, so Quit and a
+/// log-out must still reach the app delegate, which gives the goggles back first.
+private struct QuitStaysPossible: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.preventsApplicationTerminationWhenModal = false
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
 }
