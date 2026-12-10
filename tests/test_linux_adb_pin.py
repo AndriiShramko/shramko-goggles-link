@@ -148,6 +148,68 @@ def test_the_whole_run_sends_nothing_before_the_pin(launcher, monkeypatch, argv)
     assert pins == [['-t', '2'], ['-t', '2']] and program.landed == []
 
 
+# -- Stop (adversary review): an adb that is tied to the goggles must still reach them when their number changed ------
+REPLUGGED = (GOGGLES[0], '4', GOGGLES[2])                                           # the same goggles, a new transport id
+SWAPPED = [(PHONE[0], '2', PHONE[2]), (GOGGLES[0], '1', GOGGLES[2])]                # adb server restarted: ids start at 1
+
+
+def _main(launcher, monkeypatch, program, argv, during_the_stream=lambda: None):
+    """main() with the goggles in service mode; every Stop is one 'stop' command in program.landed."""
+    import deadman
+    launcher.wait_for_goggles = lambda: Goggles(adb_mode=True)
+    monkeypatch.setattr(launcher, 'stream_args_or_exit', lambda argv: None)
+    monkeypatch.setattr(launcher.deploy, 'find_adb', lambda explicit=None: 'adb')
+    monkeypatch.setattr(launcher.deploy, 'Adb', lambda exe: program.adb)
+    monkeypatch.setattr(launcher.deploy, 'SESSION', {})
+    monkeypatch.setattr(launcher.deploy, 'deploy',
+                        lambda adb, log=None: launcher.deploy.SESSION.update(receiver_started=True))
+    monkeypatch.setattr(launcher.deploy, 'stop_receiver', lambda adb, **k: adb.shell('stop') and 'left' or 'finished')
+    monkeypatch.setattr(launcher.signal, 'signal', lambda *a: None)
+    monkeypatch.setattr(deadman, 'install', lambda *a, **k: None)
+    monkeypatch.setattr(deadman, 'run_stream', lambda *a, **k: during_the_stream())
+    monkeypatch.setattr(sys, 'argv', [str(LAUNCHER), *argv])
+    launcher.main()
+
+
+@pytest.mark.parametrize('after', [[REPLUGGED], [PHONE, REPLUGGED], SWAPPED],
+                         ids=['cable_replugged', 'cable_replugged_and_a_phone', 'adb_server_restarted'])
+def test_stop_reaches_goggles_that_got_another_number(launcher, monkeypatch, after):
+    program = AdbProgram(GOGGLES)
+    _main(launcher, monkeypatch, program, ['--redeploy'], lambda: program.there.__setitem__(slice(None), after))
+    assert program.landed == [('e3t_zv902', 'stop')]
+
+
+@pytest.mark.parametrize('after', [[PHONE], [], [REPLUGGED, ('another_one', '5', GOGGLES[2])]],
+                         ids=['only_a_phone', 'nothing', 'two_goggles'])
+def test_stop_without_these_goggles_sends_nothing_to_another_device(launcher, monkeypatch, after):
+    program = AdbProgram(GOGGLES)
+    _main(launcher, monkeypatch, program, ['--redeploy'], lambda: program.there.__setitem__(slice(None), after))
+    assert program.landed == []
+
+
+def test_stop_does_not_look_for_goggles_that_answer(launcher, monkeypatch):
+    """The usual Stop: no `adb devices` and no question to the phone before it."""
+    program = AdbProgram(PHONE, GOGGLES)
+    asked = []
+    _main(launcher, monkeypatch, program, ['--redeploy'], lambda: asked.append(program.asked))
+    assert program.landed == [('e3t_zv902', 'stop')] and program.asked == asked[0]
+
+
+def test_stop_receiver_with_a_phone_on_the_same_pc(launcher, monkeypatch):
+    program = AdbProgram(PHONE, GOGGLES)
+    _main(launcher, monkeypatch, program, ['--stop-receiver'])
+    assert program.landed == [('e3t_zv902', 'stop')]
+
+
+def test_another_model_in_service_mode_is_named(launcher):
+    """An Integra or Goggles 2: the person reads what adb lists, not only that the goggles were never seen."""
+    program = AdbProgram(('987654321ABCDEF', '1', 'another_dji'))
+    with pytest.raises(SystemExit) as e:
+        _start(launcher, program, Goggles(adb_mode=True))
+    assert 'adb never saw the goggles (it lists: another_dji)' in str(e.value) and '987654321' not in str(e.value)
+    assert program.landed == []
+
+
 # -- the normal path, as before the change (passes on the old code too) --------------------------------------------
 def test_stock_goggles_are_switched_to_service_mode_as_before(launcher):
     program = AdbProgram(PHONE)
