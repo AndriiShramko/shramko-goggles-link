@@ -1857,11 +1857,59 @@ def tmp_refused_text(deploy, e, rounds):
     return '\n'.join(lines)
 
 
+# F7 (lead 37, report A-20261209-0007): the receiver ends at its start with "dispout: acquire VIDEO0 on vop 0: -1001
+# (in use by live view?)"; the program installed it again and again, for ever. Nobody has confirmed the receiver's
+# guess, so the words say what to try. gui/texts.py has the same sentence for the window's languages.
+SCREEN_HELD_LINE = 'dispout: acquire VIDEO0 on vop'
+SCREEN_HELD_MAX, SCREEN_HELD_S = 3, 60       # that many such ends in a row, each this soon after its start
+SCREEN_HELD_HINT = ("It looks like the goggles' own video holds the screen. Switch the drone or the air unit off, or "
+                    'leave the live view on the goggles.')
+SCREEN_HELD_TEXT = ("It looks like the goggles' own video holds the screen, so the picture could not start.\n"
+                    '  Switch the drone or the air unit off, or leave the live view on the goggles, then start again.')
+# adb's words for goggles that left and came back under a new number in the middle of the setup
+LEFT_IN_SETUP = 'no device with transport id'
+
+
+def watch_screen(args, seen):
+    """F7: seen['held'] = the receiver said it could not take the screen, seen['up'] = the picture was confirmed.
+    Chains the callbacks `args` already has; reads only."""
+    base_log, base_pic = getattr(args, 'on_goggles_log', None), getattr(args, 'on_picture', None)
+
+    def on_goggles_log(line):
+        if SCREEN_HELD_LINE in line:
+            seen['held'] = True
+        if base_log is not None:
+            base_log(line)
+
+    def on_picture(*a, **k):
+        seen['up'] = True
+        if base_pic is not None:
+            base_pic(*a, **k)
+
+    try:
+        args.on_goggles_log, args.on_picture = on_goggles_log, on_picture
+    except AttributeError:               # a stand-in without attributes takes no callbacks
+        pass
+
+
+def screen_held(adb, seen, seconds):
+    """One end of F7: the receiver named the screen, soon after its start, with no picture before it, and the goggles
+    are still there over adb (a pulled cable or goggles switched off is another thing). Read-only."""
+    if not seen.get('held') or seen.get('up') or seconds > SCREEN_HELD_S:
+        return False
+    try:
+        return bool(adb.find_goggles())
+    except Exception:  # noqa: BLE001 - doubt is never counted
+        return False
+
+
 def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     """Deploy and stream until the user quits; redeploys after the goggles come back. `hooks` (the program
     window's, see Hooks) takes the park points; None = the console."""
     park = park_if_deadman_stopping if hooks is None else hooks.park
     rounds = 0
+    held, seen = 0, {}                   # F7: ends in a row with the goggles' screen taken
+    watch_screen(args, seen)
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
     while True:
         park()                           # review 21 m1: no new round after dead-man fired (only --web360 sets it)
@@ -1885,7 +1933,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             raise Fatal(tmp_refused_text(deploy, e, rounds)) from e
         except (RuntimeError, SystemExit) as e:
             park()                       # review 21 m1: no adb query after dead-man fired
-            if not adb.find_goggles() and rounds < 5:
+            # F7: goggles that left and are back already under another adb number went away, too
+            if (LEFT_IN_SETUP in str(e) or not adb.find_goggles()) and rounds < 5:
+                held = 0
                 say('The goggles went away during setup. Starting over...')
                 time.sleep(2)
                 continue
@@ -1898,6 +1948,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
         set_phase('stream')              # d1.3: a key now only marks the log (c)
         import deadman
         deadman.reset_stats_progress()   # t3-b r3 R1: a run that ended in RETRY does not leave RETRY to this one
+        seen.update(held=False, up=False)
+        started = time.monotonic()
         try:
             eyepiece_pc.run(args, log=lambda text='': say(text, mark=not deadman.in_picture_retry()))
             return
@@ -1912,6 +1964,11 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             say('The connection to the goggles ended (%s).' % e)
             if '--once' in argv or getattr(args, 'latprobe', 0):   # a probe never measures a second connection
                 return
+            held = held + 1 if screen_held(adb, seen, time.monotonic() - started) else 0
+            if held >= SCREEN_HELD_MAX:  # no 4th install; main()'s finally does the same checked stop as Ctrl+C
+                raise Fatal(SCREEN_HELD_TEXT) from None
+            if held == 1:
+                say(SCREEN_HELD_HINT)
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
         except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames
