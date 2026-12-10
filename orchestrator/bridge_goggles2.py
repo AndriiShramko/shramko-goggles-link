@@ -1393,6 +1393,7 @@ class Reporter:
         self.stats_seen = 0
         self.ready_said = False
         self.capture_restarting = False   # R2: the next 'streaming' follows a capture restart, not a lost picture
+        self.spare_capture = False        # 1.6.7 F4: gfxcapture runs because ddagrab failed on this PC
 
     def __call__(self, row):
         """on_event of BridgeEngine: `row` is the logged dict (event + fields)."""
@@ -1466,7 +1467,8 @@ class Reporter:
         self.summary['capture_restarts'] += 1
         self.capture_restarting = True
         if self.summary['capture_restarts'] == 1:
-            self.say(STILL_SCREEN_TEXT)
+            # F4: never the advice to go back to the capture that has just failed
+            self.say(STILL_SCREEN_TEXT.split('\n')[0] if self.spare_capture else STILL_SCREEN_TEXT)
 
     def on_stats(self, row):
         self.stats_seen += 1
@@ -2007,6 +2009,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
                                                         other_encoder=(lambda enc: second_encoder(enc, video_cards(),
                                                                                                   dlls))
                                                         if hardware_check else None)
+                reporter.spare_capture = settings.capture == SPARE_CAPTURE and not opts.get('capture')
             except BridgeError as e:      # F4: the encoder test failed on a PC with no NVIDIA or AMD card
                 cards = video_cards() if hardware_check and str(e) != PREWARM_STOPPED_TEXT else None
                 problem = None if cards is None else card_problem(cards, dlls, tried=True)

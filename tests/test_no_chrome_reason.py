@@ -42,8 +42,10 @@ def core(monkeypatch, said):
     return c.run(['--web360'], events) + (problems,)
 
 
-def test_the_window_says_chrome(monkeypatch, capsys):
+@pytest.mark.parametrize('exe', ['eyepiece_pc.py', 'C:\\Users\\a b\\ShramkoGogglesLink (1).exe'])
+def test_the_window_says_chrome(monkeypatch, capsys, exe):
     import web360.browser
+    monkeypatch.setattr(sys, 'argv', [exe])            # a second download is called '... (1).exe'
     monkeypatch.setattr(ep, 'WEB360_OS', True)
     monkeypatch.setattr(web360.browser, 'find_browser', lambda: None)
     with pytest.raises(SystemExit):

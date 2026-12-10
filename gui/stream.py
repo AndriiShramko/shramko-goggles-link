@@ -212,7 +212,7 @@ STEP_LINE = re.compile(r'(autotune step-down|autotune step-up|picture of \d+ byt
                        r'Mbit/s -> (\d+) fps ([\d.]+) Mbit/s, restarting')            # eyepiece_pc session(): a plan step
 CAP_LINE = re.compile(r'picture of \d+ bytes over [^:;]*; bitrate ([\d.]+) -> ([\d.]+) Mbit/s, restarting')  # no plan
 # F9 (1.6.7): the launcher's line for a start the sender refused (sender_args); it ends with exit code 2 and no text
-REFUSED_LINE = re.compile(r'(?:\S+: error: )?(.+): nothing was started$')
+REFUSED_LINE = re.compile(r'(?:.+?: error: )?(.+): nothing was started$')     # 'Program (1).exe: error: why: ...'
 STEP_WHY = {'autotune step-down': 'step_down', 'autotune step-up': 'step_up'}            # else 'idr_cap'
 BRIDGE_NUMBERS = re.compile(r': picture at (\d+) fps, (\d+) Mbps, (\w+) \+ (\w+)\.')   # BRIDGE_PLAN with its Mbps
 PREWARM_TEXTS = {   # = bridge_goggles2.PREWARM_FALLBACK_TEXT, PREWARM_SLOW_TEXT (tests check they are equal)

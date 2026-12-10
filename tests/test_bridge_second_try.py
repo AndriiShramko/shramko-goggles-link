@@ -18,8 +18,11 @@ RADEON = [('AMD Radeon RX 7600', 'amd')]
 BOTH = [('NVIDIA GeForce GTX 1060', 'nvidia'), ('AMD Radeon(TM) Graphics', 'amd')]
 
 
+REAL_SETTINGS = f1c.fake_settings
+
+
 def settings(dll, ffmpeg, **kw):
-    s = f1c.fake_settings(dll, ffmpeg, **kw)
+    s = REAL_SETTINGS(dll, ffmpeg, **kw)
     s.capture = kw.get('capture') or 'ddagrab'
     return s
 
@@ -71,6 +74,26 @@ def test_a_screen_ddagrab_cannot_grab_is_grabbed_another_way(tmp_path):
     assert (s.capture, s.fps, s.bitrate_mbps) == ('gfxcapture', 100, 32)        # the same numbers
     assert tries == [('ddagrab', 'nvenc', 100, 32)] * 2 + [('gfxcapture', 'nvenc', 100, 32)]
     assert row['result'] == 'fallback' and any('another one (gfxcapture)' in t for t in said)
+
+
+@pytest.mark.parametrize('argv, advice', [((), False), (('--capture=gfxcapture',), True)])
+def test_a_still_screen_never_sends_back_to_the_capture_that_failed(tmp_path, monkeypatch, argv, advice):
+    class Rc(dict):                                        # ddagrab fails twice, then everything passes
+        n = 0
+
+        def get(self, key, default=0):
+            self.n += 1
+            return 1 if self.n <= 2 and not argv else 0
+
+    def script(engine, r):
+        assert engine.settings.capture == 'gfxcapture'
+        for _ in range(3):
+            engine.kw['on_event'](dict(event='capture_restart'))
+    for name, what in (('cmd_of', cmd_of), ('fake_settings', settings), ('STDERR', GRAB)):
+        monkeypatch.setattr(f1c, name, what)
+    r = f1c.run(tmp_path, monkeypatch, rc=Rc(x=1), argv=argv, script=script)
+    said = [t for t in r.said if t.startswith('The screen is still')]
+    assert len(said) == 1 and ('--capture=ddagrab' in said[0]) == advice, r.said
 
 
 def test_gfxcapture_is_never_first_and_only_once(tmp_path):
