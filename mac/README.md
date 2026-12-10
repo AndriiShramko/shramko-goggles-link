@@ -15,6 +15,8 @@ Intel Macs and other firmwares are likely fine but untested.
 > written to their system partition. Even so, enabling debugging and running extra code on the
 > goggles **may affect your DJI warranty or account**. That risk is yours to accept.
 
+**Prefer an app with a window?** [`mac-app/`](../mac-app/README.md): the Mac app by swissgenfpv, with the same core.
+
 ## Requirements
 
 - Apple Silicon or Intel Mac, macOS 12 or newer
@@ -94,5 +96,15 @@ For the no-goggles check that the Mac can capture and encode a goggle-ready stre
 ```
 bash mac/selftest_mac.sh
 ```
+
+## Help wanted
+
+The other direction, the goggles' picture on the Mac, is not there yet:
+
+- [#263](https://github.com/AndriiShramko/shramko-goggles-link/issues/263): what does your Mac see when Goggles 3 share their picture over USB? Ten minutes, no code.
+- [#262](https://github.com/AndriiShramko/shramko-goggles-link/issues/262): record that picture on a Mac.
+- [#264](https://github.com/AndriiShramko/shramko-goggles-link/issues/264): a player and a recorder for it. You can start without goggles.
+
+In the analog project: [make its start script run from a Mac](https://github.com/AndriiShramko/shramko-analog-fpv-link/issues/29). The dry run needs no goggles.
 
 License: **AGPL-3.0-or-later**, same as upstream. Mac port contributed by the community.

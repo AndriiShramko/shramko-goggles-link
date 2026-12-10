@@ -10,7 +10,7 @@ import threading
 import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for _sub in ('orchestrator', 'eyepiece-pc'):
+for _sub in ('orchestrator', 'eyepiece-pc', 'tools/goggles-recv'):
     _p = os.path.join(_ROOT, _sub)
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -69,6 +69,15 @@ def _no_real_deovr_time_watch(monkeypatch):
     deovr_watch itself with a fake session list and a fake send."""
     monkeypatch.delenv('SHRAMKO_GOGGLES_LINK_TEST_PC', raising=False)
     monkeypatch.setattr('gui.goggles.start_deovr_watch', lambda version, before: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_sim_cap_note(monkeypatch):
+    """Every start of the launcher puts back what a killed --sim-cap run left (the NVIDIA driver, the sims' files):
+    a launcher test must not do it for real on the developer's PC. tests/test_simcaps_put_back.py runs it on fakes."""
+    launcher = sys.modules.get('shramko_goggles_link')
+    if launcher is not None and hasattr(launcher, 'sim_cap_leftover'):
+        monkeypatch.setattr(launcher, 'sim_cap_leftover', lambda: None)
 
 
 @pytest.fixture(autouse=True)

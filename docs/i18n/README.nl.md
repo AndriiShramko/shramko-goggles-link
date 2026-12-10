@@ -1,4 +1,4 @@
-Vertaald van de [Engelse README](../../README.md) op commit `ae539e7`; als de versies verschillen, is de Engelse README leidend.
+Vertaald van de [Engelse README](../../README.md) op commit `ae539e7`; als de versies verschillen, is de Engelse README leidend. Deze vertaling beschrijft versie 1.3.2; de huidige stand staat in de [Engelse README](../../README.md).
 
 # Shramko Goggles Link
 
@@ -20,7 +20,7 @@ Het programma gebruikt de eigen servicemodus van de goggles en plaatst er een kl
 
 [![Demo van Shramko Goggles Link: het Windows-bureaublad via USB in DJI Goggles 3](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Status (v1.3.2):** de werking is **op echte DJI Goggles 3 bevestigd** — de pc-monitor verschijnt via USB in de goggles met ~100 fps, 1080p en headtracking op 100 Hz. De ondersteuning voor **DJI Goggles Integra / Goggles 2** is ontworpen, maar **nog niet gebouwd of getest — gepland / in ontwikkeling**. Zeg dus nooit dat die al werkt. Vereist alleen **Windows 10/11 64-bit**: elke grafische kaart (NVIDIA, AMD of Intel codeert met hardwareversnelling; anders doet de processor het) en **geen DJI-software**. De download is één bestand met de versie in de naam: `ShramkoGogglesLink-Setup-1.3.1.exe`. Meer informatie staat in [docs/STATUS.md](../../docs/STATUS.md).
+> **Status (v1.3.2):** de werking is **op echte DJI Goggles 3 bevestigd** — de pc-monitor verschijnt via USB in de goggles met ~100 fps, 1080p en headtracking op 100 Hz. De **DJI Goggles Integra** wordt sinds versie 1.6.1 ondersteund (alleen beeld, geen headtracking); de **Goggles 2** is **experimenteel**. Vereist alleen **Windows 10/11 64-bit**: elke grafische kaart (NVIDIA, AMD of Intel codeert met hardwareversnelling; anders doet de processor het) en **geen DJI-software**. De download is één bestand met de versie in de naam: `ShramkoGogglesLink-Setup-1.3.1.exe`. Meer informatie staat in [docs/STATUS.md](../../docs/STATUS.md).
 
 > **🍎 macOS (onofficiële port):** er is nu ook een macOS-versie. Die toont je Mac-scherm in DJI Goggles 3 met Apple's hardware-encoder, op ~100 fps / 1080p met headtracking. Installatie en gebruik staan in **[mac/README.md](../../mac/README.md)**. Getest op Apple Silicon (M1 Pro), macOS 15+ en Goggles 3 met firmware 01.00.1600.
 
@@ -34,7 +34,7 @@ Het programma gebruikt de eigen servicemodus van de goggles en plaatst er een kl
 - **Heb ik een capturekaart of een HDMI-poort op de goggles nodig?** Nee. DJI Goggles 3 hebben geen HDMI-ingang; de tool streamt hardwarematig gecodeerde H.264 rechtstreeks via de USB-kabel.
 - **Kan ik de headtracking van DJI Goggles 3 gebruiken in een pc-game of simulator?** Ja. De positie van de goggles (yaw/pitch/roll, 100 Hz) wordt naar opentrack (UDP 4242) gestuurd, zodat je kunt rondkijken.
 - **Wat heb ik nodig om het programma te gebruiken?** Windows 10/11 64-bit en DJI Goggles 3 met een USB-C-kabel. Verder niets: geen DJI Assistant 2 en geen specifieke grafische kaart. Bij de eerste start stelt het programma zelf het Windows-USB-stuurprogramma in (met één bevestiging in Windows).
-- **Werkt het met DJI Goggles Integra of Goggles 2?** Nog niet. Alleen op DJI Goggles 3 is de werking op echte hardware bevestigd; de ondersteuning voor Integra / Goggles 2 is ontworpen maar nog niet gebouwd. Zie de tabel met vereisten hieronder.
+- **Werkt het met DJI Goggles Integra of Goggles 2?** Integra: ja, sinds versie 1.6.1 (alleen beeld, geen headtracking). Open eerst *More > DJI Virtual Flight* in de goggles; je hebt ook de USB-driver van DJI nodig, die bij DJI Assistant 2 zit. Goggles 2: alleen experimenteel. Zie de tabel met vereisten hieronder.
 - **Waarom ziet mijn pc DJI Goggles 3 helemaal niet via USB?** Meestal staan de goggles in de slaapstand, zijn ze uitgeschakeld of werden ze ingeschakeld voordat de kabel werd aangesloten. Zie [In het venster staat "Waiting for the goggles"](#in-het-venster-staat-waiting-for-the-goggles) hieronder.
 
 ## Wat het doet
@@ -43,7 +43,7 @@ DJI-goggles hebben geen HDMI-ingang, dus normaal gesproken kun je er geen comput
 
 - **Eén programma, geen handmatige stappen.** Het herkent het model van de goggles via USB en kiest automatisch de juiste route.
 - **DJI Goggles 3 (werking op echte hardware bevestigd):** een ontvanger draait in de goggles met roottoegang via USB-debug (ADB); een Windows-zender (`eyepiece-pc`) streamt NVENC H.264 en het Eyepiece-protocol. De roottoegang en het geïnjecteerde proces blijven actief totdat de goggles worden uitgeschakeld; bij het stoppen van het programma wordt SELinux weer op enforcing gezet (of worden de herstelstappen getoond). Bestanden in `/vendor/natartos/` en `/data/local/tmp/` blijven staan tot `--uninstall` wordt uitgevoerd. Er wordt nooit naar `/system` geschreven.
-- **DJI Goggles Integra / Goggles 2 (gepland):** ontworpen rond de ingebouwde modus *DJI Virtual Flight* van de goggles (zonder aanpassingen), maar nog niet gebouwd of getest.
+- **DJI Goggles Integra (ondersteund sinds 1.6.1) en Goggles 2 (experimenteel):** via het ingebouwde scherm *DJI Virtual Flight* van de goggles (zonder aanpassingen aan de goggles), geen headtracking.
 - **Headtracking:** de oriëntatie van de goggles (100 Hz) wordt doorgestuurd naar opentrack (UDP 4242), zodat je in een simulator kunt rondkijken.
 - **Aanvulling op onze FPV-simulator:** vlieg met [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) in je goggles.
 
@@ -55,7 +55,8 @@ DJI-goggles hebben geen HDMI-ingang, dus normaal gesproken kun je er geen comput
 | Grafische kaart | Elke | Geprobeerd in deze volgorde: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`) en daarna de processor (`libx264`, 60 fps). Op echte hardware getest: NVIDIA en alleen de processor; AMD en Intel nog niet op echte hardware geprobeerd |
 | DJI Assistant 2 | Nee | Werkt met het oude stuurprogramma (`libusb0_dji`), het nieuwe (`libusb0_device`, Assistant vanaf aug 2023) en zonder Assistant: dan wordt bij de eerste start het eigen WinUSB-stuurprogramma van Windows aan de goggles gekoppeld. Een geopend DJI Assistant 2 wordt automatisch gesloten, omdat het de verbinding met de goggles bezet houdt |
 | **DJI Goggles 3** | **Bevestigd** | De enige goggles waarvan de werking momenteel op echte hardware is getest |
-| DJI Goggles Integra / Goggles 2 | Gepland | Route ontworpen (DJI Virtual Flight), nog niet gebouwd of getest |
+| DJI Goggles Integra | Ondersteund (1.6.1) | alleen beeld, geen headtracking; open eerst *More > DJI Virtual Flight* in de goggles |
+| DJI Goggles 2 | Experimenteel | dezelfde route, niet door ons gecontroleerd |
 | Android NDK r26+ | Alleen voor bouwen | Alleen als je de ontvanger voor de goggles zelf vanuit de broncode bouwt (zie Quick start) |
 
 ## In het venster staat "Waiting for the goggles"

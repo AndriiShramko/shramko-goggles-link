@@ -141,7 +141,8 @@ _IPV6 = re.compile(r'(?<![\w:.])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}'
                    r'|(?:[0-9A-Fa-f]{1,4}:){1,6}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5})?'
                    r'|::(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4})(?![\w:])')
 _SERIAL = re.compile(r'(?<![\w-])(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{12,20}(?![\w-])')      # adb-style serials
-_ADB_LINE = re.compile(r'^(\s*)(\S{6,})(\t(?:device|offline|unauthorized|recovery|sideload)\b)', re.M)
+_ADB_LINE = re.compile(r'^(\s*)(\S{6,})(\t(?:device|offline|unauthorized|authorizing|connecting|no permissions|recovery|rescue'
+                       r'|sideload|bootloader|host|unknown)\b)', re.M)
 _EXE = re.compile(r'[A-Za-z0-9._ -]{1,64}\.exe')
 
 
@@ -472,10 +473,38 @@ def _san_dict(d, ctx):
     return out
 
 
+_RUN_LOG_NAME = re.compile(r'run-(\d{8}-\d{6})\.log')
+
+
+def run_times(log_path, now: float | None = None) -> dict:
+    """Gap 2 ("it just happened"): `reportedAt` = the local wall time the report is built, `logStart` = the run
+    log's start from its name run-YYYYMMDD-HHMMSS.log (None when the name does not parse), both ISO 8601 to the
+    second with the UTC offset; `secondsIntoRun` = reportedAt - logStart (None when logStart is None). Only the
+    time read from the name is kept, never the path."""
+    import datetime as dt
+    reported = dt.datetime.fromtimestamp(time.time() if now is None else now).astimezone().replace(microsecond=0)
+    start = None
+    m = _RUN_LOG_NAME.fullmatch(Path(log_path).name) if log_path else None
+    if m:
+        try:
+            start = dt.datetime.strptime(m.group(1), '%Y%m%d-%H%M%S').astimezone()
+        except (ValueError, OSError, OverflowError):
+            start = None
+    return {'reportedAt': reported.isoformat(timespec='seconds'),
+            'logStart': start.isoformat(timespec='seconds') if start else None,
+            'secondsIntoRun': int((reported - start).total_seconds()) if start else None}
+
+
+def built_line(rep) -> str:
+    """The run log's mark when the window builds a report: `report: built at HH:MM:SS` (local, = reportedAt)."""
+    at = str(rep.bundle.groups[1]['run'].get('reportedAt') or '')
+    return 'report: built at %s' % (at[11:19] if len(at) >= 19 else time.strftime('%H:%M:%S'))
+
+
 def collect(log_path, trigger: str, *, release: str, run_state: RunState | None = None, argv=(),
             exit_class: str = '', problem: str | None = None, timeline=None, facts=None, goggles=None,
             watchdog=None, refusal=None, foreground=None, build: str = '', ctx: Ctx | None = None,
-            prev=None) -> Bundle:
+            prev=None, now: float | None = None) -> Bundle:
     """Everything a report can carry, sanitised, split into the consent groups. Never raises on a bad log or facts.
     `timeline` rows and `foreground` samples come from d1.2; `goggles`/`watchdog`/`refusal` from d2 (log lines only
     before that); `facts` = extra PC facts (power, RAM) the launcher read. Foreground samples go ONLY to group 4."""
@@ -506,7 +535,8 @@ def collect(log_path, trigger: str, *, release: str, run_state: RunState | None 
         fg.append({'t': str(s.get('t', ''))[:20], 'exe': exe_name(s.get('exe')),
                    'fullscreen': bool(s.get('fullscreen')) if s.get('fullscreen') is not None else None})
     groups = {
-        1: {'run': {'version': release, 'build': build, 'argv': sanitise_argv(argv, ctx), 'exit': exit_class},
+        1: {'run': {'version': release, 'build': build, 'argv': sanitise_argv(argv, ctx), 'exit': exit_class,
+                    **run_times(log_path, now)},
             'runLog': s_lines, 'prevLog': [sanitise(ln, ctx)[:LINE_MAX] for ln in prev_lines],
             'timeline': _san_rows(timeline, ctx)[:TIMELINE_MAX], 'events': events},
         2: {'pc': {'lines': pc_lines, **_san_dict(facts, ctx)}, 'usb': usb_lines},
@@ -655,7 +685,8 @@ class SendResult:
     @property
     def text(self) -> str:
         if self.status == 'sent':
-            return ('Sent. Report %s. If you open an issue, quote this number: '
+            return ('Sent as report %s. We read every report; if you left an e-mail, we can answer there. '
+                    'If you open an issue, quote this number: '
                     'https://github.com/AndriiShramko/shramko-goggles-link/issues' % self.report_id)
         if self.status == 'busy':
             return 'The site is busy. The report is saved and goes out next time.'

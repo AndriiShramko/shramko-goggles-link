@@ -47,8 +47,8 @@ EVENTS = {
     'report_offer': "{'trigger': 'error'|'trouble'|'unclean', 'text': str}  (where the console prints OFFER_*)",
     'session_end': "{'kind': str, 'reason': str, 'clean': bool, 'text': str}",
     # u164-q Q2 (lead 33): once per 360 session when its page keeps drawing slowly (gui/stream.Events.slow_draw_line)
-    'notice':      "{'kind': str, 'id': 'slow_draw'|'slow_refresh', 'n': int, 'gpu': str|None, 'text': str}  (English text; the "
-                   "360 screen shows video360.slow_draw / video360.slow_draw_nogpu)",
+    'notice':      "{'kind': str, 'id': 'slow_draw'|'slow_refresh'|'nvenc_driver', 'n': int, 'gpu': str|None, 'text': str}  (English "
+                   "text; the 360 screen shows video360.slow_draw / video360.slow_draw_nogpu, Home home.nvenc_driver)",
     # u161-quality B1 item 2 (lead 28): the settings the session runs with, from its own run-log lines and plan
     'settings':    "{'path': 'receiver'|'bridge', 'preset': str|None, 'fps': int|None, 'mbit': float|None, "
                    "'vbv_frames': int|None, 'encoder': str|None, 'encoder_preset': str|None, 'capture': str|None, "
@@ -282,7 +282,7 @@ class CommunityApi:
         runs in a worker thread with a capped wait, so a dead network never holds the call long. ok(source=
         'published'|'cache'|'snapshot'|'none', generated=str, author={...}, board=[{name, login, url, date,
         items: [{date, kind, what, link}] (<= 3, newest first)}] (the honor board of the week: people with a
-        contribution in the 7 days ending at `generated`, newest first, the same day alphabetical, <= 8), everyone=[{login, name, url, initials, badges: [{kind, n}], total, step}]
+        contribution in the 7 days ending at `generated`, newest first, the same day alphabetical, <= 8), everyone=[{login, name, url, initials, what, badges: [{kind, n}], total, step}]
         (alphabetical, case-insensitive; step 'Supporter'|'Contributor'|'Core'|'' by the own total, never a place),
         join=[{action, how, link, screen}], links={...})."""
         raise NotImplementedError

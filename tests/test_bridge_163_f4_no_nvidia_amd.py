@@ -39,7 +39,7 @@ def test_no_encoder_dll_and_an_intel_card_stop_before_any_encoder_test(tmp_path,
     made = pc(ARC, NONE)
     with pytest.raises(bridge.BridgeError) as e:
         run(tmp_path, monkeypatch)
-    assert str(e.value) == LINE + ' Nothing was sent to the goggles.'
+    assert str(e.value) == LINE + ' Nothing but the identity request was sent to the goggles.'
     assert made == [] and not list(tmp_path.glob('*.prewarm-*.log'))     # no settings, no ffmpeg, no goggles
 
 
@@ -47,7 +47,7 @@ def test_a_left_over_nvidia_dll_fails_the_encoder_test_then_names_the_card(tmp_p
     pc(ARC, LEFT_OVER)
     with pytest.raises(bridge.BridgeError) as e:
         run(tmp_path, monkeypatch, rc=ALL_FAIL)
-    assert str(e.value) == LINE + ' Nothing was sent to the goggles.'
+    assert str(e.value) == LINE + ' Nothing but the identity request was sent to the goggles.'
     assert len(list(tmp_path.glob('*.prewarm-*.log'))) == 4              # the encoder test ran as in 1.6.2
 
 

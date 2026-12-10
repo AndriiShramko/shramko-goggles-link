@@ -317,3 +317,47 @@ def test_n3_adb_source_is_ascii_for_any_console():
     # the console, so its whole source stays ASCII: nothing it can print crashes a non-UTF-8 window.
     with open(n3_adb.__file__, encoding='utf-8') as f:
         assert f.read().isascii()
+
+
+# ---- review of #235: the activation goes to a DJI Goggles N3 and to nothing else ------------------------------------
+class _Opened(Exception):
+    pass
+
+
+def _run_with(monkeypatch, usb):
+    """n3_adb.run over this USB list: (exit code, what it said, whether the port was opened)."""
+    opened, said = [], []
+    monkeypatch.setattr(n3_adb, 'open_link', lambda log: opened.append(1) or FakeLink())
+    monkeypatch.setattr(n3_adb, 'activate', lambda link, log=None: 0)
+    return n3_adb.run(log=said.append, usb=usb), '\n'.join(said), bool(opened)
+
+
+def test_the_port_is_opened_for_one_n3(monkeypatch):
+    code, _said, opened = _run_with(monkeypatch, [('Goggles_N3 -XXXX', 'zv300')])
+    assert code == 0 and opened
+
+
+def test_no_packet_for_goggles_3_integra_or_an_unknown_device(monkeypatch):
+    for usb in ([('Goggles3', 'zv902')], [('Goggles Integra', 'zv901')], [('something', None)], []):
+        code, said, opened = _run_with(monkeypatch, usb)
+        assert code == 1 and not opened, usb
+        assert 'Nothing was sent' in said
+
+
+def test_no_packet_when_another_dji_device_is_connected_too(monkeypatch):
+    code, said, opened = _run_with(monkeypatch, [('Goggles_N3 -XXXX', 'zv300'), ('Goggles3', 'zv902')])
+    assert code == 1 and not opened and 'disconnect' in said
+
+
+def test_an_unreadable_usb_list_is_a_refusal(monkeypatch):
+    import winpnp
+
+    def broken(*a, **k):
+        raise OSError('no SetupAPI')
+    monkeypatch.setattr(winpnp, 'dji_devices', broken)
+    assert 'could not be read' in n3_adb.refuse_usb()
+
+
+def test_stop_is_not_held_back_by_the_usb_list(monkeypatch):
+    monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda log=None: 7)
+    assert n3_adb.run(log=_log, stop=True, usb=[]) == 7     # undoing must work whatever the list says

@@ -30,8 +30,11 @@ def nal(kind, ref=3):
     return [field('nal_ref_idc', ref, 2), field('nal_unit_type', kind, 5)]
 
 
-def stream(pictures, frame_bits=4, poc_bits=5, aud=True, poc_step=1, refs=None, gop=None):
-    """Trace of `pictures` access units, IDR at 0 (and every `gop`), P slices after it."""
+def stream(pictures, frame_bits=4, poc_bits=5, aud=True, poc_step=1, refs=None, gop=None, poc_type=None):
+    """Trace of `pictures` access units, IDR at 0 (and every `gop`), P slices after it.
+
+    poc_type: write pic_order_cnt_type into the SPS (2: the slices carry no pic_order_cnt_lsb).
+    """
     lines = []
     since = ref_count = 0
     for i in range(pictures):
@@ -42,8 +45,10 @@ def stream(pictures, frame_bits=4, poc_bits=5, aud=True, poc_step=1, refs=None, 
             lines += nal(9, 0)
         if idr:
             lines += nal(7) + [field('seq_parameter_set_id', 0, 1),
-                               field('log2_max_frame_num_minus4', frame_bits - 4, 3),
-                               field('max_num_ref_frames', 1, 3),
+                               field('log2_max_frame_num_minus4', frame_bits - 4, 3)]
+            if poc_type is not None:
+                lines += [field('pic_order_cnt_type', poc_type, 3)]
+            lines += [field('max_num_ref_frames', 1, 3),
                                field('frame_mbs_only_flag', 1, 1)]
             lines += nal(8) + [field('pic_parameter_set_id', 0, 1), field('seq_parameter_set_id', 0, 1),
                                field('num_ref_idx_l0_default_active_minus1', 0, 1)]
@@ -51,8 +56,9 @@ def stream(pictures, frame_bits=4, poc_bits=5, aud=True, poc_step=1, refs=None, 
         lines += nal(5 if idr else 1, ref)
         lines += [field('first_mb_in_slice', 0, 1), field('slice_type', 7 if idr else 5, 4),
                   field('pic_parameter_set_id', 0, 1),
-                  field('frame_num', ref_count % (1 << frame_bits), frame_bits),
-                  field('pic_order_cnt_lsb', (since * poc_step) % (1 << poc_bits), poc_bits)]
+                  field('frame_num', ref_count % (1 << frame_bits), frame_bits)]
+        if poc_type != 2:
+            lines += [field('pic_order_cnt_lsb', (since * poc_step) % (1 << poc_bits), poc_bits)]
         if ref:
             ref_count += 1
         since += 1
@@ -75,6 +81,18 @@ class DefaultPath(unittest.TestCase):
     def test_non_reference_pictures_do_not_advance_frame_num(self):
         refs = [i % 2 == 0 for i in range(20)]
         run(validate.validate_trace_default, stream(20, frame_bits=6, refs=refs), 20)
+
+    def test_one_non_reference_picture_between_references_passes_with_poc_type_2(self):
+        refs = [i % 2 == 0 for i in range(20)]
+        run(validate.validate_trace_default, stream(20, frame_bits=8, refs=refs, poc_type=2), 20)
+
+    def test_two_non_reference_pictures_in_a_row_fail_with_poc_type_2(self):
+        # NVENC writes pic_order_cnt_type 2: the order count comes from frame_num, so two
+        # non-reference pictures in a row share it (H.264 7.4.2.1.1)
+        refs = [i % 4 == 0 for i in range(20)]
+        with self.assertRaisesRegex(SystemExit, r'pictures 1 and 2: two non-reference pictures in a row'):
+            run(validate.validate_trace_default, stream(20, frame_bits=8, refs=refs, poc_type=2), 20)
+        run(validate.validate_trace_default, stream(20, frame_bits=8, refs=refs, poc_type=0), 20)
 
     def test_missing_idr_parameter_sets_fail(self):
         lines = [line for line in stream(5, aud=False) if 'nal_unit_type' not in line or '= 8' not in line]
@@ -133,16 +151,21 @@ START = b'\0\0\0\1'
 AUD = START + b'\x09\xf0'
 KEY_AU = AUD + START + b'\x67\x42' + START + b'\x68\xce' + START + b'\x65\x88'
 P_AU = AUD + START + b'\x41\x9a'
+N_AU = AUD + START + b'\x01\x9a'                     # nal_ref_idc 0: a non-reference P picture
 
 
 def sglf(au, flags, t_us=0, magic=b'SGLF'):
     return validate.SGLF.pack(magic, len(au), flags, t_us) + au
 
 
-def check(data, allow=False):
+def sglv(t_us, values=(10.0, -2.5, 44.0, 44.0)):
+    return validate.SGLF.pack(b'SGLV', validate.SGLV.size, 0, t_us) + validate.SGLV.pack(*values)
+
+
+def check(data, allow=False, win=False):
     with contextlib.redirect_stdout(io.StringIO()):
-        records = validate.read_sglf(data)
-        validate.check_sglf(records, allow)
+        records, _ = validate.read_sglf(data)
+        validate.check_sglf(records, allow, win)
         validate.report_sglf_times(records)
     return records
 
@@ -166,13 +189,46 @@ class SglfRecords(unittest.TestCase):
             'bad magic': good + sglf(P_AU, 0, magic=b'SGLX'),
             'truncated header': good + sglf(P_AU, 0)[:10],
             'truncated access unit': good + sglf(P_AU, 0)[:-1],
-            'unknown flag bits': good + sglf(P_AU, 2),
+            'unknown flag bits': good + sglf(P_AU, 4),
+            'non-reference flag True but the slice says False': good + sglf(P_AU, 2),
             'keyframe flag is not set': good + sglf(KEY_AU, 0),
             'no IDR slice': good + sglf(P_AU, 1),
             'two keyframes in a row': good + sglf(KEY_AU, 1),
         }
         for message, data in cases.items():
             with self.subTest(message), self.assertRaisesRegex(SystemExit, f'record 1 at byte {len(good)}.*{message}'):
+                check(data)
+
+    def test_unflagged_non_reference_picture_fails_only_for_the_windows_helper(self):
+        # PR #160 intake m4: macos-native/sgl-capture never sets bit1, so its stream keeps the old rule
+        good = sglf(KEY_AU, 1)
+        data = good + sglf(N_AU, 0)
+        self.assertEqual(len(check(data)), 2)
+        with self.assertRaisesRegex(SystemExit, f'record 1 at byte {len(good)}.*'
+                                    'non-reference flag False but the slice says True'):
+            check(data, win=True)
+
+    def test_non_reference_flag_and_view_records_pass(self):
+        # windows-native/sgl-capture-win: bit1 marks a non-reference picture; in pan mode an SGLV
+        # record with the same time comes just before its picture
+        data = (sglv(1000) + sglf(KEY_AU, 1, 1000) + sglv(11000) + sglf(N_AU, 2, 11000)
+                + sglf(P_AU, 0, 21000))
+        records = check(data)
+        self.assertEqual([r[1] for r in records], [1, 2, 0])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(validate.read_sglf(data)[1], 2)
+
+    def test_broken_view_records_fail(self):
+        good = sglf(KEY_AU, 1, 1000)
+        cases = {
+            'must be 16 bytes': good + validate.SGLF.pack(b'SGLV', 12, 0, 2000) + bytes(12) + sglf(P_AU, 0, 2000),
+            'two SGLV records': good + sglv(2000) + sglv(2000) + sglf(P_AU, 0, 2000),
+            'another time': good + sglv(2000) + sglf(P_AU, 0, 3000),
+            'not finite': good + sglv(2000, (float('nan'), 0.0, 44.0, 44.0)) + sglf(P_AU, 0, 2000),
+            'ends with an SGLV record': good + sglv(2000),
+        }
+        for message, data in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(SystemExit, message):
                 check(data)
 
     def test_access_unit_layout_fails(self):
@@ -223,6 +279,14 @@ class SglfCommandLine(unittest.TestCase):
             self.run_sglf(data, 2, '--allow-adjacent-idr')
         downstream.assert_called_once()
         self.assertTrue(downstream.call_args.args[0].allow_adjacent_idr)
+
+    def test_win_helper_option_reaches_the_record_check(self):
+        data = sglf(KEY_AU, 1) + sglf(N_AU, 0)
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(validate, 'validate_stream') as downstream:
+            self.run_sglf(data, 2)
+            with self.assertRaisesRegex(SystemExit, r'non-reference flag False but the slice says True'):
+                self.run_sglf(data, 2, '--win-helper')
+        downstream.assert_called_once()
 
     def test_record_count_mismatch_stops_before_stream_validation(self):
         data = sglf(KEY_AU, 1) + sglf(P_AU, 0)
@@ -287,6 +351,12 @@ class SoftwareDecode(unittest.TestCase):
         validate.validate_stream(self.args, self.path)
         self.assertEqual(self.output.getvalue().splitlines()[-1], '{"decoded": 2, "distinct": 2}')
         self.assertIsNone(self.decode.call_args.kwargs.get('stderr'))
+
+    def test_decoded_frame_count_must_match_expected_count(self):
+        self.decode.return_value = '#dimensions 0: 1920x1080\n0, hash-a\n'
+        with self.assertRaises(SystemExit) as raised:
+            validate.validate_stream(self.args, self.path)
+        self.assertEqual(raised.exception.code, 'software decoder frame count mismatch')
 
 
 def marker_row(identity, low=16, high=235):

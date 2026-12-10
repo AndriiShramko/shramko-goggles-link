@@ -12,6 +12,8 @@
   #scr-community .btn.icon{padding:6px 8px}
   #scr-community .btn[disabled]{opacity:.5;cursor:not-allowed}
   #scr-community .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+  #scr-community .bar .note{margin-top:0}
+  #scr-community #c-order{margin:0 0 14px}
   #scr-community .rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
   #scr-community .rows li{display:flex;gap:12px;align-items:center}
   #scr-community .rows .body{flex:1;min-width:0}
@@ -68,6 +70,10 @@
 
 <div class="card">
   <h3><svg class="i" aria-hidden="true"><use href="icons.svg#people"/></svg><span data-i18n="community.everyone_who_helped">Everyone who helped</span></h3>
+  <div class="bar" id="c-order">
+    <span class="note"><span data-i18n="community.everyone_order">In alphabetical order. GitHub shows how much each of us did.</span></span>
+    <button class="btn" type="button" id="c-ranking2" data-link="contributors" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.contributors_ranking_on_github">Contributors ranking on GitHub</span></button>
+  </div>
   <ul class="rows" id="c-all"></ul>
   <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="community.steps_by_your_own_count_1">Steps by your own count: 1 Supporter, 3 Contributor, 10 Core. Nobody is ranked.</span></div>
 </div>
@@ -76,6 +82,10 @@
   <h3><svg class="i" aria-hidden="true"><use href="icons.svg#check"/></svg><span data-i18n="community.join_us_no_programming_needed">Join us &mdash; no programming needed</span></h3>
   <ul class="rows" id="c-join"></ul>
   <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#star"/></svg><span data-i18n="community.anything_that_helps_puts_you_on">Anything that helps puts you on the board.</span></div>
+  <div class="bar" id="c-discord-row">
+    <button class="btn" type="button" id="c-discord" data-link="discord" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#discord"/></svg><span>Discord</span></button>
+    <span class="note"><span data-i18n="community.discord_line">Ask, show your flight, meet the other pilots.</span></span>
+  </div>
   <p class="share" id="c-share" data-i18n="community.like_it_tell_your_friends_who">Like it? Tell your friends who fly with DJI goggles.</p>
   <div class="bar">
     <button class="btn" type="button" id="c-contrib" data-link="contributing" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.how_to_contribute">How to contribute</span></button>
@@ -160,6 +170,7 @@
       const li = el('li'); li.appendChild(avatar(p));
       const body = el('div', 'body'); const who = el('b', null, p.name); body.appendChild(who);
       if (p.step) body.appendChild(el('span', 'step', p.step));
+      if (p.what) body.appendChild(el('div', 'what', p.what));
       const row = el('div'); (p.badges || []).forEach(b => row.appendChild(badge(b.kind, b.n))); body.appendChild(row);
       li.appendChild(body);
       if (p.url) li.appendChild(linkBtn(p.url, ggl.t('community.open_on_github', {name: p.name}), true));

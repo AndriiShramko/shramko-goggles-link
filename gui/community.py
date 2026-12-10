@@ -33,7 +33,11 @@ REPO = 'https://github.com/AndriiShramko/shramko-goggles-link'
 ANALOG_REPO = 'https://github.com/AndriiShramko/shramko-analog-fpv-link'
 AUTHOR = {'name': 'Andrii Shramko', 'login': 'AndriiShramko', 'url': 'https://github.com/AndriiShramko',
           'about': 'Author of Shramko Goggles Link and ShramkoGSFPV'}
-LINKS = {                             # fixed GitHub links of the Join block and the author card
+# the project's Discord server: the same address as ProjectLink.discord of the Mac app, README.md, CONTRIBUTING.md
+# (tests/test_discord.py keeps the four equal)
+DISCORD = 'https://discord.gg/rRDyyAXRv5'
+LINKS = {                             # fixed links of the Join block and the author card
+    'discord': DISCORD,
     'author': AUTHOR['url'],
     'contributing': REPO + '/blob/main/CONTRIBUTING.md',
     'good_first': REPO + '/issues?q=is%3Aopen+label%3A%22good+first+issue%22',   # review 28 m6: what the door says
@@ -46,12 +50,12 @@ LINKS = {                             # fixed GitHub links of the Join block and
     'start_here': REPO + '/discussions/55',
     'ideas': REPO + '/discussions/categories/ideas',
     # u166-analog (owner 08.12): the doors of the Analog FPV panel, the sibling project (checked 08.12: public, AGPL,
-    # default branch main, docs/ROADMAP.md and CONTRIBUTING.md present, issue #2 "I want to contribute" open)
+    # default branch main, docs/ROADMAP.md and CONTRIBUTING.md present, issue #28 "Start here: pick a task" open; 10.12)
     'analog_repo': ANALOG_REPO,
     'analog_contributing': ANALOG_REPO + '/blob/main/CONTRIBUTING.md',
     'analog_roadmap': ANALOG_REPO + '/blob/main/docs/ROADMAP.md',
     'analog_issues': ANALOG_REPO + '/issues',
-    'analog_join': ANALOG_REPO + '/issues/2',
+    'analog_join': ANALOG_REPO + '/issues/28',
     # u167-recv-tab (owner 08.12): the doors of the Goggles to PC / phone tab (research): the plan and the prompt on main,
     # and the research issue for this direction (#229: Goggles → PC, Android, iPhone)
     'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',
@@ -182,6 +186,7 @@ def validate(data):
                 latest.append({'date': date, 'kind': e['kind'], 'what': what, 'link': clean_url(e.get('link'), hosts)})
         people.append({'login': login, 'name': name or login,
                        'url': clean_url(p.get('url'), hosts) or ('https://github.com/' + login if login else ''),
+                       'what': clean_text(p.get('what'), CAPS['what']),
                        'kinds': {k: clean_count(kinds_in.get(k)) for k in js.COMMUNITY_KINDS},
                        'latest': latest})
     join = []
@@ -250,7 +255,8 @@ def view(data):
     with a contribution dated in `week_of(data)`, one row each {name, login, url, date (their newest that week),
     items: up to BOARD_ITEMS of that week's contributions, newest first}; people by their newest date, newest
     first, the same day alphabetical; at most BOARD_SIZE people. No ranks, no places.
-    everyone = alphabetical by shown name, case-insensitive, with badges per kind and the step label."""
+    everyone = alphabetical by shown name, case-insensitive, with what the person did (one clause, '' in a feed built
+    before 1.6.7), badges per kind and the step label."""
     data = data or {'author': dict(AUTHOR), 'people': [], 'join': []}
     first, last = week_of(data)
     board, everyone = [], []
@@ -260,7 +266,7 @@ def view(data):
         if not total:
             continue        # e.g. only a 'recommendation' in an old feed (owner 04.12: a sent link is not a contribution)
         everyone.append({'login': p['login'], 'name': p['name'], 'url': p['url'], 'initials': initials(p['name']),
-                         'badges': badges, 'total': total, 'step': step(total)})
+                         'what': p['what'], 'badges': badges, 'total': total, 'step': step(total)})
         week = [dict(e) for e in p['latest'] if first and first <= e['date'] <= last]
         if week:
             week.sort(key=lambda e: (e['kind'], e['what']))
@@ -419,7 +425,7 @@ class CommunityApi(js.CommunityApi):
     def build_with_us(self, problem):
         # u166-analog: `analog` = the doors of the Analog FPV panel (fixed GitHub links, opened through open())
         return js.ok(links={k: LINKS[k] for k in BUILD_DOORS}, analog={k: LINKS[k] for k in ANALOG_DOORS},
-                     recv={k: LINKS[k] for k in RECV_DOORS},
+                     recv={k: LINKS[k] for k in RECV_DOORS}, discord=LINKS['discord'],
                      prompt=build_prompt(utm.program_version(), problem), version=utm.program_version())
 
     def open(self, url):

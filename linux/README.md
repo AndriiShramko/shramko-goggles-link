@@ -9,7 +9,7 @@ bash linux/setup.sh                                   # ffmpeg, adb, libusb, the
 .venv/bin/python linux/goggles_link_linux.py          # deploy the receiver and stream the screen
 ```
 
-Only Goggles 3 are supported by this launcher. Integra, Goggles 2 and N3 go through the Windows program.
+Only Goggles 3 are supported by this launcher. Integra and Goggles 2 go through the Windows program. The N3 is not supported.
 
 ## X11 or Wayland
 

@@ -1,4 +1,4 @@
-> Traduit du [README anglais](../../README.md) au commit `ae539e7` ; en cas de différence, c'est le README anglais qui fait foi.
+> Traduit du [README anglais](../../README.md) au commit `ae539e7` ; en cas de différence, c'est le README anglais qui fait foi. Cette traduction décrit la version 1.3.2 ; pour l'état actuel, voir le [README anglais](../../README.md).
 
 # Shramko Goggles Link
 
@@ -20,7 +20,7 @@ Le programme utilise le mode service des lunettes elles-mêmes et y installe un 
 
 [![Démo de Shramko Goggles Link : le bureau Windows dans les DJI Goggles 3 par USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **État (v1.3.2) :** fonctionnement vérifié **en conditions réelles sur les DJI Goggles 3** — l'écran du PC s'affiche dans les lunettes par USB à ~100 fps, en 1080p, avec un suivi de tête à 100 Hz. La voie **DJI Goggles Integra / Goggles 2** est conçue, mais **pas encore construite ni testée — prévue / en cours** ; ne jamais affirmer qu'elle fonctionne. Nécessite seulement **Windows 10/11 64 bits** : n'importe quelle carte graphique (NVIDIA, AMD ou Intel encodent en matériel, sinon c'est le processeur qui s'en charge) et **aucun logiciel DJI**. Le téléchargement est un seul fichier nommé avec sa version, `ShramkoGogglesLink-Setup-1.3.1.exe`. Détails dans [docs/STATUS.md](../STATUS.md).
+> **État (v1.3.2) :** fonctionnement vérifié **en conditions réelles sur les DJI Goggles 3** — l'écran du PC s'affiche dans les lunettes par USB à ~100 fps, en 1080p, avec un suivi de tête à 100 Hz. Les **DJI Goggles Integra** sont prises en charge depuis la version 1.6.1 (image seulement, sans suivi de tête) ; les **Goggles 2** restent **expérimentales**. Nécessite seulement **Windows 10/11 64 bits** : n'importe quelle carte graphique (NVIDIA, AMD ou Intel encodent en matériel, sinon c'est le processeur qui s'en charge) et **aucun logiciel DJI**. Le téléchargement est un seul fichier nommé avec sa version, `ShramkoGogglesLink-Setup-1.3.1.exe`. Détails dans [docs/STATUS.md](../STATUS.md).
 
 > **🍎 macOS (portage non officiel) :** il existe maintenant une version macOS — affichez l'écran de votre Mac dans les DJI Goggles 3 grâce à l'encodeur matériel d'Apple, à ~100 fps / 1080p avec suivi de tête. L'installation et l'utilisation sont décrites dans **[mac/README.md](../../mac/README.md)**. Testé sur Apple Silicon (M1 Pro), macOS 15+, firmware des Goggles 3 01.00.1600.
 
@@ -34,7 +34,7 @@ Le programme utilise le mode service des lunettes elles-mêmes et y installe un 
 - **Ai-je besoin d'une carte de capture ou d'un port HDMI sur les lunettes ?** Non. Les DJI Goggles 3 n'ont pas d'entrée HDMI ; l'outil diffuse du H.264 encodé en matériel directement par le câble USB.
 - **Puis-je récupérer le suivi de tête des DJI Goggles 3 dans un jeu ou un simulateur sur PC ?** Oui — l'orientation des lunettes (lacet/tangage/roulis, 100 Hz) est envoyée à opentrack (UDP 4242), pour que vous puissiez regarder autour de vous.
 - **De quoi ai-je besoin pour le faire fonctionner ?** Windows 10/11 64 bits et des DJI Goggles 3 sur un câble USB-C. Rien d'autre : pas de DJI Assistant 2, pas de carte graphique particulière. Le programme installe lui-même le pilote USB de Windows au premier lancement (une confirmation de Windows).
-- **Est-ce que ça fonctionne avec les DJI Goggles Integra ou Goggles 2 ?** Pas encore. Seules les DJI Goggles 3 sont vérifiées en conditions réelles aujourd'hui ; la voie Integra / Goggles 2 est conçue, mais pas construite — voir le tableau [Configuration requise](#configuration-requise) ci-dessous.
+- **Est-ce que ça fonctionne avec les DJI Goggles Integra ou Goggles 2 ?** Integra : oui, depuis la version 1.6.1 (image seulement, sans suivi de tête). Ouvrez d'abord *More > DJI Virtual Flight* dans les lunettes ; il faut aussi le pilote USB de DJI, fourni avec DJI Assistant 2. Goggles 2 : à titre expérimental seulement. Voir le tableau [Configuration requise](#configuration-requise) ci-dessous.
 - **Pourquoi mon PC ne voit-il pas du tout les DJI Goggles 3 en USB ?** Habituellement, les lunettes sont en veille, éteintes, ou ont été allumées avant que le câble soit branché — voir [La fenêtre affiche « Waiting for the goggles »](#la-fenêtre-affiche--waiting-for-the-goggles-) ci-dessous.
 
 ## Ce que ça fait
@@ -43,7 +43,7 @@ Les lunettes DJI n'ont pas d'entrée HDMI ; vous ne pouvez donc normalement pas 
 
 - **Un seul lanceur, aucune étape manuelle.** Il détecte le modèle de lunettes par USB et lance la bonne voie pour vous.
 - **DJI Goggles 3 (vérifiées en conditions réelles) :** un récepteur tourne dans les lunettes grâce au root obtenu par le débogage USB (ADB) ; un émetteur Windows (`eyepiece-pc`) diffuse le H.264 NVENC et le protocole Eyepiece. Le root et le processus injecté durent jusqu'à ce que les lunettes soient éteintes ; SELinux est remis en mode enforcing quand le programme s'arrête (sinon, le programme affiche les étapes de récupération) ; les fichiers dans `/vendor/natartos/` et `/data/local/tmp/` restent jusqu'à `--uninstall`. Il n'écrit jamais dans `/system`.
-- **DJI Goggles Integra / Goggles 2 (prévues) :** voie conçue autour du mode *DJI Virtual Flight* intégré aux lunettes (aucune modification), pas encore construite ni testée.
+- **DJI Goggles Integra (prises en charge depuis la 1.6.1) et Goggles 2 (expérimentales) :** par l'écran *DJI Virtual Flight* intégré aux lunettes (aucune modification des lunettes), sans suivi de tête.
 - **Suivi de tête :** l'orientation des lunettes (100 Hz) est transmise à opentrack (UDP 4242) pour que vous puissiez regarder autour de vous dans un simulateur.
 - **Compagnon de notre simulateur FPV** — pilotez [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) dans vos lunettes.
 
@@ -55,7 +55,8 @@ Les lunettes DJI n'ont pas d'entrée HDMI ; vous ne pouvez donc normalement pas 
 | Carte graphique | N'importe laquelle | essayées dans l'ordre : NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), puis le processeur (`libx264`, 60 fps). Testé en conditions réelles : NVIDIA et processeur seul ; AMD et Intel pas encore essayés sur du vrai matériel |
 | DJI Assistant 2 | Non | fonctionne avec son ancien pilote (`libusb0_dji`), son nouveau pilote (`libusb0_device`, Assistant à partir d'août 2023) et sans lui : le pilote WinUSB propre à Windows est alors associé aux lunettes au premier lancement. Un DJI Assistant 2 ouvert est fermé automatiquement, car il garde les lunettes pour lui seul |
 | **DJI Goggles 3** | **Vérifiées** | les seules lunettes testées et fonctionnelles en conditions réelles aujourd'hui |
-| DJI Goggles Integra / Goggles 2 | Prévues | voie conçue (DJI Virtual Flight), pas encore construite ni testée |
+| DJI Goggles Integra | Prises en charge (1.6.1) | image seulement, sans suivi de tête ; ouvrez d'abord *More > DJI Virtual Flight* dans les lunettes |
+| DJI Goggles 2 | Expérimentales | même voie, non vérifiée par nous |
 | Android NDK r26+ | Compilation seulement | uniquement si vous compilez le récepteur des lunettes à partir des sources (voir [Quick start](../../README.md#quick-start)) |
 
 ## La fenêtre affiche « Waiting for the goggles »

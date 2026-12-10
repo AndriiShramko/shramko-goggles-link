@@ -242,7 +242,8 @@ def engine_up(engine_run, built):
     return up
 
 
-@pytest.mark.parametrize('text, verdict', [(b'E3T ZV900 AC', 'DJI Goggles 2'), (b'E3T ZV902 AC', 'another model'),
+@pytest.mark.parametrize('text, verdict', [(b'E3T ZV900 AC', 'DJI Goggles 2'), (b'E3T ZV902 AC', 'DJI Goggles 3'),
+                                           (b'E3T ZV300 AC', 'another model'),
                                            (None, 'no valid reply')])
 def test_bridge_probe_writes_one_packet_and_never_builds_the_engine(tmp_path, text, verdict):
     link, built, lines = Link(answering(text) if text else None), [], []
