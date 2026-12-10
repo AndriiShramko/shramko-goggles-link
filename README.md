@@ -102,7 +102,7 @@ Full list: [release notes](docs/releases/1.6.7.md).
 - **Clearer reasons.** The window says when the NVIDIA driver is too old for the video card to encode, when adb does not see the goggles, when the goggles' own video seems to hold the screen, and when Chrome or Edge is missing.
 - **360 and the monitor.** Leaving a DeoVR video page no longer closes the 360 window. The monitor keeps its own signal when the desktop goes to 1920x1080, so black does not turn grey (@TN000, #224).
 - **Languages.** The window in Hungarian (@koderkolyok, #221), and this README in Hungarian (#226) and Polish (@zoladkow, #233).
-- **For those who like to try, off by default:** `--sim-cap` by @Stevenfrancis2 (flown in the author's own copy; this version not run with a simulator yet) and the native Windows sender `--capture=native` by @TN000 (built from source). The N3 is still not supported.
+- **For those who like to try, off by default:** the native Windows sender `--capture=native` by @TN000 (built from source). The N3 is still not supported.
 <!-- MAC-167 -->
 - **Mac:** no package of 1.6.7 yet; the one on the download page is 1.6.5, a beta. A new Mac app is being built in the open ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)), and it has not been run on goggles.
 <!-- /MAC-167 -->

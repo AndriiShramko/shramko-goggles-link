@@ -94,7 +94,7 @@ Pełna lista: [informacje o wydaniu](../../docs/releases/1.6.7.md).
 - **Jaśniejsze komunikaty.** Okno mówi, gdy sterownik NVIDIA jest za stary, gdy adb nie widzi gogli, gdy ekran gogli jest prawdopodobnie zajęty przez ich własny obraz i gdy brakuje Chrome lub Edge.
 - **Filmy 360 i monitor.** Wyjście ze strony filmu w DeoVR nie zamyka już okna 360. Po przełączeniu pulpitu na 1920x1080 monitor zachowuje własny sygnał, więc czerń nie robi się szara (@TN000, #224).
 - **Języki.** Okno po węgiersku (@koderkolyok, #221), README po węgiersku (#226) i po polsku (@zoladkow, #233).
-- **Dla lubiących eksperymenty, domyślnie wyłączone:** `--sim-cap` od @Stevenfrancis2 (sprawdzone w symulatorze w kopii programu autora; w wersji 1.6.7 jeszcze nie) oraz natywne przechwytywanie ekranu `--capture=native` od @TN000 (do samodzielnej kompilacji). Gogle N3 nadal nie są obsługiwane.
+- **Dla lubiących eksperymenty, domyślnie wyłączone:** natywne przechwytywanie ekranu `--capture=native` od @TN000 (do samodzielnej kompilacji). Gogle N3 nadal nie są obsługiwane.
 <!-- MAC-167 -->
 - **Mac:** pakietu 1.6.7 jeszcze nie ma; na stronie jest 1.6.5 w wersji beta. Nowa aplikacja na Maca powstaje publicznie ([#58](https://github.com/AndriiShramko/shramko-goggles-link/issues/58)) i nie była jeszcze uruchomiona z goglami.
 <!-- /MAC-167 -->
