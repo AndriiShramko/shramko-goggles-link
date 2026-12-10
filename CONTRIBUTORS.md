@@ -72,6 +72,7 @@ I started this program to get my own simulator into my own Goggles 3. That it ru
 - [@koderkolyok](https://github.com/koderkolyok) — Ran our N3 check on a real N3 before anyone else and caught two bugs in it: the first `--experimental-n3-report` run, firmware 01.00.09.00; both parsing bugs are fixed (#7, `ec1592c`, `docs/research/n3/N3_0900_READINESS_REPORT.md`). <!-- 2026-12-07 code goggles_test -->
 - [@koderkolyok](https://github.com/koderkolyok) — Tracked down a test that failed only now and then: the tests that open a 360 page on a bridge device wait for the `ggl-flat360` waiter before they end, so its late line no longer lands in a later test (PR #225). <!-- 2026-12-08 code -->
 - [@zoladkow](https://github.com/zoladkow) — N3 owners on Linux can report without borrowing a Windows PC: `n3_linux_report.py`, the experimental N3 readiness report for Linux (PR #237). <!-- 2026-12-10 code -->
+- [@Divyanshraturi](https://github.com/Divyanshraturi) — Pinned down the check byte that guards every message to the goggles: unit tests of the DUML `crc8()` (PR #258). <!-- 2026-12-10 code -->
 - [@Divyanshraturi](https://github.com/Divyanshraturi) — Made a first pull request here and took on a test file the same day: the practice profile (PR #250), then the tests of `orchestrator/duml.py` picked up in #24. <!-- 2026-12-10 code -->
 
 ## Translations
@@ -88,6 +89,7 @@ I started this program to get my own simulator into my own Goggles 3. That it ru
 - [@HitoriLinghan](https://github.com/HitoriLinghan) — Made sure every safety warning reads in Chinese too: the README in Simplified Chinese, `docs/i18n/README.zh-Hans.md` (PR #216). <!-- 2026-12-08 -->
 - [@koderkolyok](https://github.com/koderkolyok) — Hungarian pilots open this window in their own language: `gui/ui/i18n/hu.json` (PR #221). <!-- 2026-12-08 -->
 - [@koderkolyok](https://github.com/koderkolyok) — Wrote the Hungarian guide to go with the Hungarian window: `docs/i18n/README.hu.md` (PR #226). <!-- 2026-12-08 -->
+- [@zoladkow](https://github.com/zoladkow) — Pilots in Poland can read the guide in their own language: the README in Polish, `docs/i18n/README.pl.md` (PR #233). <!-- 2026-12-10 translation -->
 
 ## Testing and reports
 
@@ -118,7 +120,7 @@ I started this program to get my own simulator into my own Goggles 3. That it ru
 - [@fley8](https://github.com/fley8) — Took the goggles' firmware up and back down while the fault stayed put: #122. <!-- 2026-12-04 bug_report -->
 - [@sarnaone](https://github.com/sarnaone) — Put an older version of ours next to the new one and caught the new one failing: #131. <!-- 2026-12-04 bug_report -->
 - [@Dewey-byte](https://github.com/Dewey-byte) — Noticed that the trouble began right after a goggles update: #136. <!-- 2026-12-04 bug_report -->
-- [@bbrunobvn-cyber](https://github.com/bbrunobvn-cyber) — Added a log to the pile that showed us why some goggles would not connect: #128. <!-- 2026-12-04 bug_report -->
+- [@bbrunobvn-cyber](https://github.com/bbrunobvn-cyber) — One of the pilots whose logs, laid side by side, solved the setup that would not start: #128. <!-- 2026-12-04 bug_report -->
 - [@rbh-andy](https://github.com/rbh-andy) — Listed what works and what fails on macOS 27, so we knew where to look: #124. <!-- 2026-12-04 bug_report -->
 - [@jonkers71](https://github.com/jonkers71) — Opened our first Mac package the way a newcomer would and found it broken: "Python.framework is damaged" (#10), checked again on 1.6.4 (#153). <!-- 2026-12-04 bug_report -->
 - [@jonkers71](https://github.com/jonkers71) — Counted about 90 pictures a second on a plain M1 and told us what still wobbles: 1.6.4 on Goggles 3, firmware 01.00.1600 (#113). <!-- 2026-12-09 goggles_test -->
@@ -147,7 +149,6 @@ Open work of today, with the link. It moves up when it lands.
 - **Tinkerglass mode:** [@mulasnet](https://github.com/mulasnet), the stream to goggles that run tinkerglass ([#155](https://github.com/AndriiShramko/shramko-goggles-link/pull/155)).
 - **Mac:** [@jonkers71](https://github.com/jonkers71), the native session and the SwiftUI app ([#11](https://github.com/AndriiShramko/shramko-goggles-link/pull/11), [#50](https://github.com/AndriiShramko/shramko-goggles-link/pull/50)); swissgenfpv ([@tinob-lgtm](https://github.com/tinob-lgtm)), a Mac app of its own around this sender ([goggles-link-mac](https://github.com/swissgenfpv/goggles-link-mac)).
 - **N3:** [@koderkolyok](https://github.com/koderkolyok), the live picture through the goggles' own display (part of [#235](https://github.com/AndriiShramko/shramko-goggles-link/pull/235)).
-- **The guide in Polish:** [@zoladkow](https://github.com/zoladkow) ([#233](https://github.com/AndriiShramko/shramko-goggles-link/pull/233)).
 - **Linux builds of their own:** [@wolfik958](https://github.com/wolfik958) ([goggles-sender](https://github.com/wolfik958/goggles-sender), PipeWire and VAAPI), [@Rockthecasbahh](https://github.com/Rockthecasbahh) ([Goggles-3-Desktop-link](https://github.com/Rockthecasbahh/Goggles-3-Desktop-link), in Rust), [@fricsamuel](https://github.com/fricsamuel).
 
 Upstream projects this builds on are credited in [THIRD_PARTY.md](THIRD_PARTY.md).

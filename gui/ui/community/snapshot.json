@@ -171,13 +171,13 @@
      "date": "2026-12-04",
      "kind": "bug_report",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/128",
-     "what": "Added a log to the pile that showed us why some goggles would not connect"
+     "what": "One of the pilots whose logs, laid side by side, solved the setup that would not start"
     }
    ],
    "login": "bbrunobvn-cyber",
    "name": "bbrunobvn-cyber",
    "url": "https://github.com/bbrunobvn-cyber",
-   "what": "Added a log to the pile that showed us why some goggles would not connect"
+   "what": "One of the pilots whose logs, laid side by side, solved the setup that would not start"
   },
   {
    "kinds": {
@@ -438,7 +438,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 1,
+    "code": 2,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -451,12 +451,18 @@
      "kind": "code",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/250",
      "what": "Made a first pull request here and took on a test file the same day"
+    },
+    {
+     "date": "2026-12-10",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/258",
+     "what": "Pinned down the check byte that guards every message to the goggles"
     }
    ],
    "login": "Divyanshraturi",
    "name": "Divyanshraturi",
    "url": "https://github.com/Divyanshraturi",
-   "what": "Made a first pull request here and took on a test file the same day"
+   "what": "Pinned down the check byte that guards every message to the goggles"
   },
   {
    "kinds": {
@@ -1685,7 +1691,7 @@
     "help": 0,
     "idea": 0,
     "review": 0,
-    "translation": 0
+    "translation": 1
    },
    "latest": [
     {
@@ -1699,6 +1705,12 @@
      "kind": "goggles_test",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/113",
      "what": "Got the N3 test build past its network error by starting it as administrator"
+    },
+    {
+     "date": "2026-12-10",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/233",
+     "what": "Pilots in Poland can read the guide in their own language"
     },
     {
      "date": "2026-12-01",
