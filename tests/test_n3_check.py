@@ -8,7 +8,6 @@ that has no goggles at all. Two halves:
   and the same masking as lane n3-a (test_n3_report.py), and that the report lands in the logs folder.
 Nothing here needs a device, adb or a network.
 """
-import io
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,7 +21,7 @@ import n3_check as nc                                                           
 import n3_report as nr                                                             # noqa: E402
 import shramko_goggles_link as sl                                                  # noqa: E402
 from fake_adb import FakeAdb                                                       # noqa: E402
-from test_launcher_131 import Stop, rig                                            # noqa: E402
+from test_launcher_131 import rig                                                  # noqa: E402,F401 - rig is a fixture
 
 # The USB view of an N3: the name the PC shows and the model code in its descriptor (DJI Goggles 3 shares 2CA3:0020).
 N3_USB = [('GogglesN3-FAKE01', 'zv300')]
@@ -352,7 +351,7 @@ def test_the_mode_never_sends_a_duml_packet():
         assert forbidden not in src
 
 
-def test_launcher_refuses_a_goggles3_with_the_flag_before_adb(rig, monkeypatch):
+def test_launcher_refuses_a_goggles3_with_the_flag_before_adb(rig, monkeypatch):  # noqa: F811
     monkeypatch.setattr(nr, 'usb_devices', lambda: [('Goggles3-753XN9N702FSPF', 'zv902')])
     from test_launcher_131 import FakeGuard
     rig.answers.append(FakeGuard())
