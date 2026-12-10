@@ -28,7 +28,7 @@ STEP 0. Setup
 
 STEP 1. Choose the track for my model
 | Model | Start with |
-| Goggles 3 | Track A: DJI liveview over USB, no root (OTG Wired Connection + LiveView sharing; see PLAN.md) |
+| Goggles 3 | Track A: DJI liveview over USB (OTG Wired Connection + LiveView sharing). On Windows start with tools/goggles-recv in this repo: read its README, then run it and measure |
 | Goggles N3 | Track A with the N3 MFi-role protocol described in PLAN.md; check whether the Goggles 3 settings exist on N3 |
 | Goggles 2, Integra | no public protocol: make a USB capture of DJI Fly talking to the goggles (below), analyse it, do not touch the goggles |
 Track B (the air unit's own stream, inside the goggles) is for Goggles 3 / N3 only, only after
@@ -74,7 +74,7 @@ Keep your explanations short and in plain words. Start with STEP 0.
 
 ## Per-model starting points
 
-Goggles 3. Public ways exist: goggle-3-liveview (MIT) and gogglecast (GPL, read only). In the goggles, turn on "OTG Wired Connection" and LiveView sharing, connect USB-C, and look at what appears (a network adapter on the PC). Expected, from public READMEs: H.264 1080p about 30 fps. Unknown: whether more is possible.
+Goggles 3. Public ways exist: goggle-3-liveview (MIT) and gogglecast (GPL, read only). In the goggles, turn on "OTG Wired Connection" and LiveView sharing, connect USB-C, and look at what appears (a network adapter on the PC). This repository's own recorder for Windows is [tools/goggles-recv](../../tools/goggles-recv/README.md); nobody has run it on real goggles yet, so the first run is the help we need most. Expected, from public READMEs: H.264 1080p about 30 fps. Unknown: whether more is possible.
 
 N3. dji_protocol (no licence, facts only) reports that the N3 video works over the iOS-role USB protocol with two DUML start commands repeated every 5 s on port 22346. Unknown: whether the N3 also has the Goggles 3 OTG/LiveView setting. Check the menu first.
 

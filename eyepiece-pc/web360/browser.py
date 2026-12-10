@@ -314,6 +314,16 @@ def mark_clean_exit(profile_dir):
     return None
 
 
+def browser_line(exe, info):
+    """Gap 5: `web360: browser <exe base name> <version>`, the version = the Browser field of the /json/version
+    answer the start already fetched (e.g. Chrome/131.0.6778.86). Base name and version token only: no folder,
+    no user name, nothing else of the answer (its WebSocket URL, user agent) is kept."""
+    name = re.sub(r'[^A-Za-z0-9 ._-]', '', re.split(r'[\\/]', str(exe or ''))[-1]).strip()[:40] or 'unknown'
+    ver = info.get('Browser') if isinstance(info, dict) else None
+    m = re.fullmatch(r'\s*([A-Za-z]{1,30}/\d[\d.]{0,30})\s*', str(ver or ''))      # product/version, nothing else
+    return 'web360: browser %s %s' % (name, m.group(1) if m else 'unknown')
+
+
 class Browser:
     """One browser process tree of ours. Use `Browser.launch(...)`; `close()` is safe to call twice."""
 
@@ -323,6 +333,7 @@ class Browser:
         self.closed = False
         self.left_ended = 0     # processes of an earlier killed run ended before this launch
         self.profile_note = None    # why the profile's last exit could not be marked clean (D8), else None
+        self.version_info = None    # gap 5: the /json/version answer the start waited for, None = not read
 
     @classmethod
     def launch(cls, profile_dir, url='about:blank', headless=False, exe=None, window_size=None,
@@ -379,7 +390,7 @@ class Browser:
             try:
                 with open(port_file, encoding='ascii') as f:
                     port = int(f.readline().strip())
-                cdp_ws.http_json(port, '/json/version', timeout=2.0)
+                self.version_info = cdp_ws.http_json(port, '/json/version', timeout=2.0)
                 return port
             except (OSError, ValueError):
                 time.sleep(0.05)
