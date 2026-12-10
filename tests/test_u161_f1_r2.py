@@ -279,7 +279,7 @@ def _fake_close():
 
 def test_d1_console_close_handler_is_active_during_every_encoder_test(tmp_path):
     """Adversary b2: the handler was installed only after the engine was built, so a console close / log-off /
-    Ctrl+Break during the up to 4 test encodes met no handler of ours. Now it is active during each, and removed when
+    Ctrl+Break during the test encodes (own settings twice, 1.6.7 F4's spare grabber, two fallbacks) met no handler of ours. Now it is active during each, and removed when
     the run ends with the test's error."""
     state, console_close = _fake_close()
     active = []
@@ -288,7 +288,7 @@ def test_d1_console_close_handler_is_active_during_every_encoder_test(tmp_path):
         active.append(state['installed'] - state['removed'])
         return types.SimpleNamespace(returncode=1, stderr='x\n', stdout='')
     _run(tmp_path, run, console_close=console_close)
-    assert len(active) == 4 and all(n == 1 for n in active), active
+    assert len(active) == 5 and all(n == 1 for n in active), active
     assert state['installed'] == state['removed'] == 1, state
 
 
