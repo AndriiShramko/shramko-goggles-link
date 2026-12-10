@@ -201,6 +201,15 @@ WEB360_FLAGS = ('--web360', '--web360-fov', '--web360-hook',
 FLAGS.add(WEB360_FLAGS[0])
 N3_REPORT_FLAG = '--experimental-n3-report'     # lane n3-a: read-only N3 readiness report over an open adb
 FLAGS.add(N3_REPORT_FLAG)
+N3_CHECK_FLAG = '--experimental-n3-check'       # lane n3-b: same read-only checks, but says first if the N3 is ready
+FLAGS.add(N3_CHECK_FLAG)
+N3_ADB_FLAG = '--experimental-n3-adb'           # lane n3-b: open the N3 command channel over DUML, switch the USB gadget to adb
+FLAGS.add(N3_ADB_FLAG)
+N3_STREAM_FLAG = '--experimental-n3-stream'     # lane n3-c: n3-b, then the PC screen to the N3 over its rndis address
+FLAGS.add(N3_STREAM_FLAG)
+# n3-b/n3-c use --stop to undo the activation; it has to be a known flag or check_argv refuses the
+# whole command line before those lanes ever see it (koderkolyok's v1.6.6-n3-test-2 report).
+FLAGS.add('--stop')
 STREAM_VALUE_FLAGS += WEB360_FLAGS[1:]
 VALUE_FLAGS |= set(WEB360_FLAGS[1:])
 STREAM_PREFIXES += WEB360_FLAGS
@@ -541,6 +550,9 @@ def usage():
             '  --experimental-n3-report  DJI Goggles N3 (not supported): a read-only report over an adb\n'
             '                            connection that is already open; writes nothing to the goggles;\n'
             '                            needs version 1.5.0 or later\n'
+            '  --experimental-n3-check   DJI Goggles N3 (not supported): says first whether the goggles are in the\n'
+            '                            state the read needs and how to get them there, then runs the same\n'
+            '                            read-only checks; writes nothing to the goggles\n'
             '  --uninstall               remove the receiver files from the goggles\n'
             '  --restore-usb             undo the USB driver change on this PC\n'
             '  --once                    do not wait for the goggles again after the picture ends\n'
@@ -589,6 +601,11 @@ def usage():
             '  --web360-display=keep     360 site: never change the monitor mode\n'
             '  --web360-predict-ms=0     360 site: send the raw head pose (no prediction)\n'
             '  --gui                     open the program window (the same as no options on Windows)\n'
+            '  --experimental-n3-adb     N3: open the command channel over USB and switch the goggles to the\n'
+            '                            USB composition that answers adb; --stop closes the channel again\n'
+            '  --experimental-n3-stream  N3: the same channel as --experimental-n3-adb, then the PC screen is\n'
+            '                            sent to the goggles over their USB network address. Experimental: the\n'
+            '                            picture is not confirmed on real goggles yet - a test for an N3 owner\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -1753,6 +1770,12 @@ def main(argv=None, hooks=None):
         if hooks is None:
             raise SystemExit(n3_report_mode())
         raise SystemExit(n3_report_mode(ask=hooks.ask, offer=False))   # the window: its consent, no console offer
+    if N3_CHECK_FLAG in argv:            # lane n3-b: same read-only checks, after a readiness answer; no USB write
+        raise SystemExit(n3_check_mode())
+    if N3_ADB_FLAG in argv:              # lane n3-b: no video, no bridge; opens the DUML port, wakes the command channel, switches the gadget to adb
+        raise SystemExit(n3_adb_mode(argv))
+    if N3_STREAM_FLAG in argv:           # lane n3-c: n3-b first, then the PC screen toward the N3's rndis address
+        raise SystemExit(n3_stream_mode(argv))
     if '--restore-usb' in argv:
         raise SystemExit(restore_usb())
     if '--selfcheck' in argv:
@@ -2451,6 +2474,77 @@ def n3_report_mode(ask=None, offer=True):
     if offer and path and LOG['path'] and _stdin_is_console():
         report_offer('user', N3_OFFER, 'n3 report')
     return rc
+
+
+N3_CHECK_OFFER = ('The N3 check is saved on this PC. Press R to see what a report to us would contain (nothing is '
+                  'sent unless you press S), or Enter to close.')
+
+
+def n3_check_mode():
+    """--experimental-n3-check (lane n3-b): first answer whether the goggles are in the state the read needs, using
+    only what this PC can see (the USB list, the preparation adapter, an attempt to reach the diagnostic port), then
+    the same read-only whitelist of orchestrator/n3_report.py over a session that is already open. Writes nothing."""
+    import n3_check
+
+    def make_adb():
+        import deploy_goggles3 as deploy
+        return deploy.Adb(deploy.find_adb())
+
+    usb = n3_check.nr.usb_devices()
+    # The port attempt costs a few seconds per address, so it is only worth making for a goggles we would read.
+    rndis, host = (None, None) if n3_check.nr.refuse_before_adb(usb) else n3_check.probe()
+    rc, path = n3_check.run(usb, make_adb, input, say, __version__, rndis=rndis, host=host)
+    if path and LOG['path'] and _stdin_is_console():
+        report_offer('user', N3_CHECK_OFFER, 'n3 check')
+    return rc
+
+
+def n3_adb_mode(argv):
+    """--experimental-n3-adb (lane n3-b): open the N3 log-export port over libusb, ask the log service
+    for a command channel, push the three readable scripts and switch the USB gadget to the composition
+    that answers adb. No video, no bridge, nothing written on the goggles outside /data/local/tmp."""
+    import n3_adb
+    return n3_adb.run(log=say, stop='--stop' in argv)
+
+
+N3_STREAM_URL = 'udp://192.168.60.2:8554'   # the address the N3 answers on once its rndis network is up (docs/research/n3)
+
+
+def n3_stream_mode(argv):
+    """--experimental-n3-stream (lane n3-c): lane n3-b first (n3_adb.run raises the rndis network and turns adb on),
+    then the PC screen goes to the goggles over that network as mpegts over udp, to the address above. The N3 player
+    plays an address typed into its own menu (the strings http/rtsp/rtmp/udp/tcp it accepts are in docs/research/n3),
+    so nothing is written to the goggles beyond what --experimental-n3-adb already writes. A picture on real N3
+    goggles is NOT confirmed yet: this is a test for an N3 owner, not a working video path."""
+    import n3_adb
+    code = n3_adb.run(log=say, stop='--stop' in argv)
+    if code or '--stop' in argv:
+        return code
+    import bridge_goggles2
+    ffmpeg = bridge_goggles2.find_ffmpeg()
+    if not ffmpeg:
+        say('[n3] ffmpeg was not found; there is nothing to send the screen with. Point to ffmpeg.exe in the SHRAMKO_FFMPEG variable.')
+        return 1
+    say('[n3] the PC screen goes to %s (mpegts over udp). Open this address in the goggles menu. This is an experiment: '
+        'nobody has confirmed the picture on real N3 goggles yet; this is a test for the goggles owner. Ctrl+C to stop.'
+        % N3_STREAM_URL)
+    proc = subprocess.Popen([
+        ffmpeg, '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '30', '-i', 'desktop',
+        '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,'
+               'pad=1280:720:(ow-iw)/2:(oh-ih)/2',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'baseline',
+        '-pix_fmt', 'yuv420p', '-b:v', '6M', '-g', '60', '-f', 'mpegts', N3_STREAM_URL,
+    ])
+    try:
+        proc.wait()
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    return 0
 
 
 def run():
