@@ -46,12 +46,12 @@ LINKS = {                             # fixed GitHub links of the Join block and
     'start_here': REPO + '/discussions/55',
     'ideas': REPO + '/discussions/categories/ideas',
     # u166-analog (owner 08.12): the doors of the Analog FPV panel, the sibling project (checked 08.12: public, AGPL,
-    # default branch main, docs/ROADMAP.md and CONTRIBUTING.md present, issue #2 "I want to contribute" open)
+    # default branch main, docs/ROADMAP.md and CONTRIBUTING.md present, issue #28 "Start here: pick a task" open; 10.12)
     'analog_repo': ANALOG_REPO,
     'analog_contributing': ANALOG_REPO + '/blob/main/CONTRIBUTING.md',
     'analog_roadmap': ANALOG_REPO + '/blob/main/docs/ROADMAP.md',
     'analog_issues': ANALOG_REPO + '/issues',
-    'analog_join': ANALOG_REPO + '/issues/2',
+    'analog_join': ANALOG_REPO + '/issues/28',
     # u167-recv-tab (owner 08.12): the doors of the Goggles to PC / phone tab (research): the plan and the prompt on main,
     # and the research issue for this direction (#229: Goggles → PC, Android, iPhone)
     'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',

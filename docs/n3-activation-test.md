@@ -1,5 +1,6 @@
 # Call for N3 owners: a 10-minute USB test
 
+The N3 is not supported. Owners can help the research with the experimental tools (off by default).
 If you own **DJI Goggles N3** and a Windows PC, you can help us with one short test.
 Nothing needs to work perfectly — a report that says "it did not work, here is the log" is just
 as valuable, because the log tells us what to fix next.
@@ -7,9 +8,8 @@ as valuable, because the log tells us what to fix next.
 ## What you are testing
 
 We added an opt-in option (`--experimental-n3-adb`) that asks the goggles, over the USB cable,
-to switch their USB port to the mode that also exposes adb. This is the mode later GGL versions
-will need to send picture to the N3. The goggles switch between these modes themselves — the
-program only sends the standard request.
+to switch their USB port to the mode that also exposes adb. A picture on the N3 would need
+that mode. To do it, the program opens a command shell on the goggles, puts three small scripts there and runs one of them.
 
 What it changes, and how to undo it:
 
@@ -22,7 +22,7 @@ What it changes, and how to undo it:
   scripts in `/data/local/tmp`, and the goggles' own service runs them.
 
 The new option is opt-in only. Normal GGL behavior (window, video, head tracking) does not change
-at all, and the N3 profile still says "not supported yet" until this test confirms otherwise.
+at all, and the N3 stays not supported.
 
 ## What you need
 
@@ -83,8 +83,9 @@ it does not need to change any code:
 
 ```
 I own DJI Goggles N3, connected to this Windows PC by USB. Please run a short hardware
-interoperability test for my open-source project Shramko Goggles Link (I am the project's
-maintainer; the repository below is the project's own code, written by the project's assistant):
+interoperability test for the open-source project Shramko Goggles Link (it is not my project, I am a
+tester). On my goggles the program opens a command shell with full rights, puts small scripts in
+/data/local/tmp and switches the USB mode; step 5 undoes that:
 
 1. git clone https://github.com/AndriiShramko/shramko-goggles-link.git
 2. cd shramko-goggles-link
@@ -106,6 +107,5 @@ Do not edit or refactor any files — this is a test run and a report, not a dev
 
 ## What happens with your reports
 
-Reports go into the same queue as everything else for the N3. Once enough reports confirm the
-USB mode switch is reliable on real goggles, we build the video path on top of it and the N3
-profile stops being "not supported yet".
+Reports go into the same queue as everything else for the N3. They show on which firmware the USB
+mode switch works. The N3 stays not supported, and we promise nothing about it.

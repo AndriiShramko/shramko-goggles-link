@@ -1,6 +1,6 @@
 # AGENTS.md — notes for AI coding agents
 
-Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** over the USB cable, with head tracking (1080p, ~100 fps). Current version 1.6.6 (8K 60 fps films much smoother in the goggles on a laptop with a fast screen, checked on one laptop; a window button about Shramko Analog Link, research only; a clearer "adb not found"; the window and README in Simplified Chinese. Before it, 1.6.5 (Goggles 3: looking far down no longer turns the view, from replays of recorded head data, not yet checked with the goggles worn; centring like a VR headset, R optional and only turns the front; YouTube 360 plays past the first minute; Goggles 3 colour; automatic quality without the 100/50 swing; not verified: Mac/Linux with goggles, AMD, Intel-only PCs, other firmware than 01.00.1400). 1.6.4 was: the PC screen switched to 1920x1080 by default when larger or not 16:9; the program's browser on the high-performance GPU. 1.6.3 was: head look in the ShramkoGSFPV simulator on Goggles 3, none on Integra or Goggles 2; a clear message on a PC without NVIDIA or AMD on the bridge path; 1.6.2 was a Goggles 3 receiver double-free fix, an optional "Switch to 1920x1080 while streaming", Turkish): a double-click opens a program window (`--cli` or any option gives the console as before). Verified live on **Goggles 3**; **DJI Goggles Integra is supported** since 1.6.1 (run on our own Integra, no head tracking); **Goggles 2 is an experiment** (the window starts it only after a risk box; not checked by us on the released code). AGPL-3.0-or-later.
+Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator into **DJI Goggles 3** or **DJI Goggles Integra** over the USB cable (1080p, up to 100 fps), with head tracking on Goggles 3. Current version 1.6.6 (8K 60 fps films much smoother in the goggles on a laptop with a fast screen, checked on one laptop; a window button about Shramko Analog Link, research only; a clearer "adb not found"; the window and README in Simplified Chinese. Before it, 1.6.5 (Goggles 3: looking far down no longer turns the view, from replays of recorded head data, not yet checked with the goggles worn; centring like a VR headset, R optional and only turns the front; YouTube 360 plays past the first minute; Goggles 3 colour; automatic quality without the 100/50 swing; not verified: Mac/Linux with goggles, AMD, Intel-only PCs, other firmware than 01.00.1400). 1.6.4 was: the PC screen switched to 1920x1080 by default when larger or not 16:9; the program's browser on the high-performance GPU. 1.6.3 was: head look in the ShramkoGSFPV simulator on Goggles 3, none on Integra or Goggles 2; a clear message on a PC without NVIDIA or AMD on the bridge path; 1.6.2 was a Goggles 3 receiver double-free fix, an optional "Switch to 1920x1080 while streaming", Turkish): a double-click opens a program window (`--cli` or any option gives the console as before). Verified live on **Goggles 3**; **DJI Goggles Integra is supported** since 1.6.1 (run on our own Integra, no head tracking); **Goggles 2 is an experiment** (the window starts it only after a risk box; not checked by us on the released code); **the N3 is not supported** (experimental research tools, off by default). AGPL-3.0-or-later.
 
 For a step-by-step build/deploy walkthrough and a copy-paste prompt, see [AGENT_SETUP.md](AGENT_SETUP.md).
 
@@ -30,6 +30,9 @@ After the pull request is open: tell the person that the maintainer answers in t
 | `orchestrator/duml.py` | DUML protocol: CRC from polynomials, frame build, the ADB-enable plan (ported from toolya). Self-test: `python orchestrator/duml.py`. |
 | `orchestrator/goggles_usb.py` | USB access via pyusb over the DJI libusb0 fork (no driver swap). `detect()` = read model only; `enable()` = turn on ADB. |
 | `orchestrator/deploy_goggles3.py` | Goggles 3 deploy: SELinux permissive, `/vendor` rw, push + inject the receiver, start the bridge, `adb forward`. |
+| `orchestrator/bridge_goggles2.py` | Integra and Goggles 2: the picture through the goggles' own DJI Virtual Flight screen (goggles-bridge), with a packet allowlist. No service mode, no adb. |
+| `orchestrator/n3_*.py` | Experimental N3 tools, each behind its own `--experimental-n3-*` flag. `n3_adb.py` writes to the goggles; `n3_report.py`, `n3_check.py` and `n3_linux_report.py` only read. |
+| `gui/` | The program window: Python side in `gui/*.py`, pages in `gui/ui/`, texts in `gui/ui/i18n/`. |
 | `eyepiece-pc/` | The Windows H.264 sender + the Eyepiece protocol (this is the main original code — no public PC sender for Eyepiece existed). |
 | `eyepiece-pc/eyepiece_pc.py` | Screen capture → NVENC H.264 1080p → Eyepiece over TCP (forwarded via adb); receives head pose → opentrack (UDP 4242). |
 | `eyepiece-pc/ep_protocol.py` | The Eyepiece (EP) wire protocol (from natartos PR #5 `proto.h`). |
@@ -39,10 +42,14 @@ After the pull request is open: tell the person that the maintainer answers in t
 | `goggles-mods/build.sh` | Cross-compiles the aarch64 Android receiver (loader + overlay + menu + eyepiece mod + bridge) into `dist/`. Needs NDK r26+. |
 | `scripts/fetch_upstreams.ps1` | Fetch upstream sources (goggles-bridge, toolya, natartos) at the pinned commits in THIRD_PARTY.md. |
 | `mac/` | The macOS port (menu-bar app, `HANDOFF-mac-port.md`, `selftest_mac.sh`). Separate from the Windows launcher. |
+| `macos-native/` | Native Mac capture helper in Swift, with its benchmark and stream validator. |
+| `linux/` | The Linux launcher, Goggles 3 only, experimental: X11, and Wayland through `--capture pipewire` (`portal_capture.py`). |
+| `tools/goggles-recv/` | Goggles to PC, research: a recorder script for Goggles 3. Not a part of the installed program, not run on goggles yet. |
+| `tools/community/` | Builds the feed of the Community tab from `CONTRIBUTORS.md`. |
 | `scripts/` | Helper scripts: `fetch_upstreams.ps1`, `build_onefile.ps1`, `roundtrip_frame.py`, `simulate_waiting.py` (no-goggles check). |
 | `packaging/` | PyInstaller spec, version info, icon and (stage 6) `licenses/` for the installer. |
 | `tests/` | pytest tests, no goggles needed. Run `python -m pytest -q tests`. |
-| `docs/` | `ARCHITECTURE.md` (two paths + Eyepiece protocol), `STATUS.md` (what works / next), `warnings.md`, `FAQ.md`, `agent-map.md` (entry points per area). |
+| `docs/` | `ARCHITECTURE.md` (two paths + Eyepiece protocol), `STATUS.md` (what works / next), `warnings.md`, `FAQ.md`, `agent-map.md` (entry points per area), `research/` (N3 research), `goggles-to-device/` (plan of the goggles to PC research), `i18n/` (README translations). |
 
 ## Rules that matter
 

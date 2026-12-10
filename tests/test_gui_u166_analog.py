@@ -1,7 +1,7 @@
 """u166-analog (train 1.6.6, owner 08.12): the highlighted "Analog FPV in your goggles" button on every screen and its
 drawer from the right about the sibling project Shramko Analog FPV Link. The doors are fixed GitHub links of that
-repository, opened through community.open (the URL check stays strict); the panel's English promises nothing (lead's
-honesty rule: no "soon", no date). Checked on the window's files, the Python API and the real shell.html in headless
+repository, opened through community.open (the URL check stays strict); the panel says what works (1.6.7: a first alpha
+for the bench) and its limits, and its English promises nothing (lead's honesty rule: no "soon", no date). Checked on the window's files, the Python API and the real shell.html in headless
 Edge with a fake API; no goggles."""
 import http.server
 import json
@@ -86,11 +86,11 @@ def test_the_drawer_is_a_dialog_from_the_right_with_the_honest_content():
     assert panel.attrs['aria-labelledby'] == 'analog-title' and _by_id(root, 'analog-title').tag == 'h2'
     assert 'position:absolute;top:0;right:0;bottom:0' in _rules(r'\.anapanel')      # a drawer, not the centred modal
     text = ' '.join(panel.text().split())
-    for must in ('Early research', 'In development, in the open: analog 5.8 GHz FPV in DJI Goggles 3, free and open '
-                 'source. Early research now — help us build it.', 'Read-only recon of the goggles.',
-                 'An open FM/NTSC demodulator.', 'A fallback through a USB receiver.', 'The line we do not cross:',
-                 "no bypass of the goggles' firmware signature or secure boot", 'How you can help', 'No code:',
-                 'A coding agent:', 'DJI Goggles 3 and a PC:', 'RF or SDR skills:', 'not made, endorsed or supported by DJI'):
+    for must in ('First alpha: bench only', 'It works on the bench: live video from an analog 5.8 GHz drone on the screen of '
+                 'DJI Goggles 3.', 'Not for flying.', 'nobody has measured the delay yet', 'firmware 01.00.1400',
+                 'A clean picture.', 'Less delay.', 'More firmware versions, both eyes.', 'The line we do not cross:',
+                 'your goggles must keep working', 'gone when you switch them off', 'How you can help', 'issue #28', 'Light:',
+                 'Medium:', 'Heavy:', 'Pro:', 'not made, endorsed or supported by DJI'):
         assert must in text, must
     doors = [n.attrs['data-door'] for n in panel.iter() if 'data-door' in n.attrs]
     assert tuple(doors) == community.ANALOG_DOORS
@@ -100,11 +100,23 @@ def test_the_drawer_is_a_dialog_from_the_right_with_the_honest_content():
     assert 'api.community.open(d[b.dataset.door])' in src and 'window.open' not in src and 'location.href' not in src
 
 
+def test_every_language_tells_the_limits_of_the_alpha_and_where_to_start():
+    files = sorted((UI / 'i18n').glob('*.json'))
+    assert len(files) == 7
+    for path in files:
+        t = {k[len('shell.analog_'):]: v for k, v in json.loads(path.read_text(encoding='utf-8')).items()
+             if k.startswith('shell.analog_')}
+        assert 'Goggles 3' in t['what'] and 'Shramko Analog FPV Link' in t['honest'], path.name
+        assert '01.00.1400' in t['honest'] and 'NTSC' in t['honest'] and 'Windows' in t['honest'].replace('windows', 'Windows'), path.name
+        assert 'secure boot' not in t['line'], path.name         # the old rule of the project; it no longer stands
+        assert '28' in t['help_lead'] and t['issues'] in t['help_lead'], path.name      # the button it names
+
+
 def test_the_panel_english_promises_no_time_and_no_working_build():
     root = parse(SHELL)
     keys = sorted(set(_keys(_by_id(root, 'analog')) + _keys(_button(root)) + ['shell.analog_links_failed']))
     assert len(keys) >= 30 and all(k in EN for k in keys)
-    bad = {k: EN[k] for k in keys if FORBIDDEN.search(EN[k])}
+    bad = {k: EN[k] for k in keys if FORBIDDEN.search(EN[k].replace('01.00.1400', ''))}     # a firmware, not a date
     assert not bad, bad
     # control: the check is not blind
     for promise in ('Coming soon', 'ready in 2027', 'in March', 'by 15.01', 'next version', 'Q2', 'available now'):
@@ -121,7 +133,7 @@ def test_every_door_is_an_exact_github_link_of_the_analog_project_and_foreign_li
     assert set(r['links']) == set(community.BUILD_DOORS)            # the Build it with us panel is unchanged
     want = {'analog_repo': ANALOG, 'analog_contributing': ANALOG + '/blob/main/CONTRIBUTING.md',
             'analog_roadmap': ANALOG + '/blob/main/docs/ROADMAP.md', 'analog_issues': ANALOG + '/issues',
-            'analog_join': ANALOG + '/issues/2'}
+            'analog_join': ANALOG + '/issues/28'}
     assert r['analog'] == want
     for door, url in r['analog'].items():
         p = urllib.parse.urlsplit(url)
