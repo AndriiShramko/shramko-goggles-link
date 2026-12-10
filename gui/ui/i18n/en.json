@@ -98,6 +98,7 @@
  "home.showing_your_screen": "Showing your screen",
  "home.stop": "Stop",
  "home.if_the_goggles_still_show_the": "If the goggles still show the Virtual Flight screen, press Stop and Start again.",
+ "home.nvenc_driver": "The NVIDIA driver on this PC is older than this program needs, so the processor encodes the picture. Update the NVIDIA driver to {n} or newer and start again. If your card (GTX 900 or 10 series) does not get that driver, choose 50 in Quality > Manual settings > Frames per second: it leaves the game more of the processor.",
  "home.fps": "fps",
  "home.latency_p95": "latency p95",
  "home.dropped": "dropped",

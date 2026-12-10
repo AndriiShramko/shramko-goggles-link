@@ -4,6 +4,7 @@ Everything here is plain data and pure functions, so the T3 window can drive it 
 ``Options`` fields are None = automatic. ``limits(options)`` fills every numeric field from the preset,
 applies the goggles caps and records one note per change (the caller logs them).
 """
+import re
 from dataclasses import dataclass, field, replace
 from typing import List, Optional
 
@@ -242,6 +243,21 @@ def start_on_monitor(text, start, analysis=None, out=print):
 # No version number here: the NVENC API level of the bundled ffmpeg is not recorded, so the text names none
 # (review bb r1 #2). Put a number back only with a check of the shipped ffmpeg's nv-codec-headers.
 NVENC_MIN_DRIVER = 'a recent NVIDIA driver'
+# 1.6.7 (fix-a F2): ffmpeg itself names the driver its NVENC needs ("The minimum required Nvidia driver for nvenc is
+# 610.00 or newer"); only then does a message carry a number. NVENC_NEEDS_DRIVER is that text of the shipped ffmpeg 9.1
+# (SHA-256 ed8f66cb..., read in the file), for the lines that mean the same without a number.
+NVENC_NEEDS_DRIVER = '610'
+_NVENC_DRIVER = re.compile(r'minimum required nvidia driver for nvenc is (\d+)|required nvenc api version|'
+                           r'cannot load cumemallocasync', re.I)
+
+
+def nvenc_old_driver(text):
+    """The driver number to update to ('610') when ffmpeg's words say the NVIDIA driver is too old for its NVENC;
+    None when they do not say so."""
+    hits = list(_NVENC_DRIVER.finditer(text or ''))
+    return next((m.group(1) for m in hits if m.group(1)), NVENC_NEEDS_DRIVER) if hits else None
+
+
 HW_ENCODERS = ('h264_nvenc', 'h264_amf', 'h264_qsv')
 _VENDOR_ENCODER = {'nvidia': 'h264_nvenc', 'amd': 'h264_amf', 'intel': 'h264_qsv'}
 
@@ -309,7 +325,11 @@ def explain(analysis, probe_results, selected=None):
                         'preset.' % a['name'])
 
     # (c) NVENC failed to open
-    if state['h264_nvenc'][0] == 'failed':
+    needs = nvenc_old_driver(state['h264_nvenc'][1]) if state['h264_nvenc'][0] == 'failed' else None
+    if needs:
+        msgs.append('NVENC did not open: the NVIDIA driver is older than this program needs. Update it to %s or newer '
+                    '(GTX 900 and 10-series cards may not get it). Using the next encoder.' % needs)
+    elif state['h264_nvenc'][0] == 'failed':
         first = _first_error(state['h264_nvenc'][1])
         msgs.append('NVENC did not open%s. The NVIDIA driver may be too old for this ffmpeg (needs %s), or '
                     'the GPU is asleep (laptop power saving). Using the next encoder.'

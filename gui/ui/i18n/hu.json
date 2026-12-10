@@ -98,6 +98,7 @@
  "home.showing_your_screen": "Képernyő megjelenítése",
  "home.stop": "Leállítás",
  "home.if_the_goggles_still_show_the": "Ha a szemüveg még mindig a Virtual Flight képernyőt mutatja, nyomd meg a Leállítás, majd újra az Indítás gombot.",
+ "home.nvenc_driver": "A számítógép NVIDIA-illesztőprogramja régebbi, mint amire a programnak szüksége van, ezért a képet a processzor kódolja. Frissítsd az NVIDIA-illesztőprogramot {n} vagy újabb verzióra, és indítsd újra. Ha a kártyádhoz (GTX 900 vagy 10-es sorozat) nincs ilyen illesztőprogram, válaszd az 50-et itt: Minőség > Kézi beállítások > Képkocka / másodperc. Így a játéknak több marad a processzorból.",
  "home.fps": "fps",
  "home.latency_p95": "késleltetés p95",
  "home.dropped": "eldobott",

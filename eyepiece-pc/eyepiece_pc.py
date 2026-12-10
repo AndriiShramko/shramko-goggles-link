@@ -878,7 +878,32 @@ def _probe_run(cmd):
     except OSError as e:
         return False, str(e)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
+    note_nvenc_driver(cmd, r.returncode == 0, err)
     return r.returncode == 0, ' | '.join(error_lines(err))
+
+
+# 1.6.7 (fix-a F2): {'needs': '610'} after an NVENC probe failed because the NVIDIA driver is too old for this ffmpeg
+NVENC_DRIVER = {}
+# gui/stream.py NVENC_DRIVER_LINE reads this line; the window says it in its own words
+NVENC_DRIVER_LINE = ('The NVIDIA driver on this PC is older than this program needs, so the processor encodes the picture. '
+                     'Update the NVIDIA driver to %s or newer and start again. If your card (GTX 900 or 10 series) does '
+                     'not get that driver, 50 frames per second leaves the game more of the processor (--fps=50).')
+
+
+def nvenc_old_driver(text):
+    import autotune
+    return autotune.nvenc_old_driver(text)
+
+
+def note_nvenc_driver(cmd, ok, err):
+    """Remember why NVENC did not open (an old driver), or that it opened."""
+    if 'h264_nvenc' not in cmd:
+        return
+    needs = None if ok else nvenc_old_driver(err)
+    if needs:
+        NVENC_DRIVER['needs'] = needs
+    elif ok:
+        NVENC_DRIVER.clear()
 
 
 _DXGI_SIZE = re.compile(r'Opened dxgi output \d+ with dimensions (\d+)x(\d+)')
@@ -924,6 +949,7 @@ def _probe_gpu_cmd(cmd, need_size=None):
     except OSError as e:
         return False, str(e)
     err = (r.stderr or b'').decode('utf-8', 'replace')
+    note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
     if size and not screen_is_16_9(int(size.group(1)), int(size.group(2))):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
@@ -939,7 +965,8 @@ def _is_error_line(line):
     """A verbose ffmpeg log line that explains a failure ("Could not create the texture (80070057)" has
     neither "error" nor "fail" in it, and it is the line that says why scale_d3d11 failed)."""
     low = line.lower()
-    return 'error' in low or 'fail' in low or 'could not' in low or 'not found' in low
+    return ('error' in low or 'fail' in low or 'could not' in low or 'not found' in low
+            or nvenc_old_driver(line) is not None)
 
 
 def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
@@ -954,6 +981,7 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
     except OSError as e:
         return False, str(e)
     err = (r.stderr or b'').decode('utf-8', 'replace')
+    note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
     if size and not screen_is_16_9(int(size.group(1)), int(size.group(2))):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
@@ -966,9 +994,12 @@ probe.gpu_path_capable = True     # a stand-in probe (tests) without this mark i
 
 
 def error_lines(text):
-    """First 3 lines that name an error, plus the last line (the generic summary)."""
+    """First 3 lines that name an error, plus the last line (the generic summary). ffmpeg's lines about an NVIDIA
+    driver that is too old come first: they are the reason, and none of them says "error" (F2, 1.6.7)."""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    hits = [ln for ln in lines if any(w in ln.lower() for w in ('error', 'failed', 'cannot', 'could not'))][:3]
+    why = [ln for ln in lines if nvenc_old_driver(ln)][:2]
+    hits = why + [ln for ln in lines if ln not in why
+                  and any(w in ln.lower() for w in ('error', 'failed', 'cannot', 'could not'))][:3]
     if lines and lines[-1] not in hits:
         hits.append(lines[-1])
     return hits
@@ -3345,6 +3376,8 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
         on_gpu = capture == 'ddagrab' and encoder in (getattr(args, 'gpu_paths', None) or ())
         gpu = ", on the screen's GPU, no copy" if on_gpu else ''
         log('Streaming with %s (%s%s), %d frames per second.' % (ENCODER_NAMES.get(encoder, encoder), capture, gpu, fps))
+        if encoder == 'libx264' and NVENC_DRIVER.get('needs'):
+            log(NVENC_DRIVER_LINE % NVENC_DRIVER['needs'])
         quick_fails = 0
         while True:
             _record_fps(args, fps)

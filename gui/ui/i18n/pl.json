@@ -67,6 +67,7 @@
  "home.showing_your_screen": "Pokazuję Twój ekran",
  "home.stop": "Stop",
  "home.if_the_goggles_still_show_the": "Jeśli gogle nadal pokazują ekran Virtual Flight, naciśnij Stop i znów Start.",
+ "home.nvenc_driver": "Sterownik NVIDIA na tym komputerze jest starszy, niż wymaga program, więc obraz koduje procesor. Zaktualizuj sterownik NVIDIA do wersji {n} lub nowszej i uruchom ponownie. Jeśli dla Twojej karty (GTX 900 lub seria 10) nie ma takiego sterownika, wybierz 50 w: Jakość > Ręczne ustawienia > Klatki na sekundę. Gra dostanie wtedy więcej procesora.",
  "home.fps": "kl./s",
  "home.latency_p95": "opóźnienie p95",
  "home.dropped": "utracone",

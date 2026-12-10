@@ -1013,7 +1013,8 @@ def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM
     capture = getattr(settings, 'capture', None)
     return dict(ok=problem is None, ms=ms, fps=settings.fps, bitrate_mbps=settings.bitrate_mbps,
                 spawn=seen.get('spawn'), problem=problem, tail=stderr.strip().splitlines()[-PREWARM_TAIL_LINES:],
-                capture=capture, hint='' if problem is None else encoder_log_hint(stderr, capture), log=written,
+                capture=capture, log=written,
+                hint='' if problem is None else encoder_log_hint(stderr, capture) or nvenc_old_driver_text('', problem),
                 timed_out=bool(seen.get('timed_out')))
 
 
@@ -1449,6 +1450,27 @@ NO_ENCODER_TEXT = ('This FFmpeg has no %s encoder for this graphics card. Instal
                    'Gyan.FFmpeg), or start with --encoder=%s if the PC has that card.')
 
 
+# 1.6.7 F2: the bundled FFmpeg's NVENC needs a newer NVIDIA driver than this PC has (autotune.nvenc_old_driver reads
+# FFmpeg's own words). Said instead of goggles-bridge's "try FFmpeg 8.1": nobody can do that with a one-file program.
+NVENC_OLD_DRIVER_TEXT = ('The NVIDIA driver on this PC is older than this program needs. Update the NVIDIA driver to %s or '
+                         'newer (nvidia.com/drivers) and start again.\n  If your card (GTX 900 or 10 series) does not get '
+                         'that driver, this version cannot encode on it for Goggles 2 / Integra; please tell us with '
+                         '"Report a problem".')
+UPSTREAM_OLD_DRIVER = 'Update your NVIDIA driver.'    # goggles-bridge check_encoder's line for the same failure
+
+
+def nvenc_old_driver_text(log_text, problem=''):
+    """NVENC_OLD_DRIVER_TEXT when the encoder log (or goggles-bridge's line) says the NVIDIA driver is too old, else ''."""
+    try:
+        import autotune                   # the sender's module, as gpu_probe above: only the wording depends on it
+        needs = autotune.nvenc_old_driver(log_text)
+        if needs is None and (problem or '').startswith(UPSTREAM_OLD_DRIVER):
+            needs = autotune.NVENC_NEEDS_DRIVER
+    except Exception:  # noqa: BLE001
+        return ''
+    return NVENC_OLD_DRIVER_TEXT % needs if needs else ''
+
+
 def capture_ended_hint(message, capture, read_bytes=65536):
     """The extra window line for upstream's 'Capture ended. See <encoder log>', read from the start of that log:
     a missing capture filter (review r22 m: ddagrab is the default now, an old FFmpeg has none) or encoder gives
@@ -1473,6 +1495,9 @@ def encoder_log_hint(log_text, capture):
     for codec, name, other in (('h264_nvenc', 'NVIDIA NVENC', 'amf'), ('h264_amf', 'AMD AMF', 'nvenc')):
         if "unknown encoder '%s'" % codec in head:
             return NO_ENCODER_TEXT % (name, other)
+    old_driver = nvenc_old_driver_text(log_text)
+    if old_driver:
+        return old_driver
     if capture == 'ddagrab':
         return ''
     return HYBRID_GPU_TEXT % capture if any(m in head for m in NVENC_REFUSED) else ''

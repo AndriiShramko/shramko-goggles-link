@@ -229,6 +229,9 @@ SLOW_DRAW = re.compile(r"web360: the 360 page draws only (\d+) pictures per seco
 # 'heavy_film', n = the new refresh, fps, dropped, gpu None, text}; the 360 screen shows video360.heavy_film
 HEAVY_FILM = re.compile(r"web360: the (\d+) fps film loses (\d+) % of its frames on this PC, so the monitor .+? goes "
                         r"from .+? to \d+x\d+ at (\d+) Hz")
+# 1.6.7 F2: eyepiece_pc.NVENC_DRIVER_LINE -> ONE 'notice' event {kind, id 'nvenc_driver', n = the driver to update to,
+# gpu None, text}; Home shows home.nvenc_driver
+NVENC_DRIVER_LINE = re.compile(r'The NVIDIA driver on this PC is older than this program needs.*? to (\d+)[\d.]* or newer')
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
 SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'vbv_cut', 'encoder', 'encoder_preset', 'capture',
                  'chain')
@@ -302,6 +305,7 @@ class Events:
         self._buffer_for = None      # u164-hz F2: (plan, encoder) of the first picture: a bitrate step re-sizes the buffer
         self._slow_said = False      # u164-q Q2: the slow-draw notice went out (once per session)
         self._film_said = False      # u166-8k: the heavy-film refresh notice went out (once per session)
+        self._driver_said = False    # 1.6.7 F2: the NVIDIA driver notice went out (once per session)
 
     def _emit(self, name, payload):
         try:
@@ -369,7 +373,7 @@ class Events:
                 self.settings_line(s)                  # B (review 29): its failure never skips the line's own step
             except Exception:  # noqa: BLE001
                 pass
-            if self.slow_draw_line(s) or self.heavy_film_line(s):
+            if self.slow_draw_line(s) or self.heavy_film_line(s) or self.nvenc_driver_line(s):
                 return
             if self._steps is BRIDGE_STEPS and self._bridge_line(s):
                 return
@@ -422,6 +426,22 @@ class Events:
             self._emit('notice', {'kind': self.kind, 'id': 'heavy_film', 'n': int(m.group(3)),
                                   'fps': int(m.group(1)), 'dropped': int(m.group(2)), 'gpu': None,
                                   'text': s[m.start():].split(': ', 1)[1]})
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def nvenc_driver_line(self, s):
+        """1.6.7 F2: True for the sender's line that the NVIDIA driver is too old to encode; the first one becomes the
+        'notice' event. Never raises."""
+        try:
+            m = NVENC_DRIVER_LINE.search(s)
+            if not m:
+                return False
+            with self._slock:
+                if self._closed or self._driver_said:
+                    return True
+                self._driver_said = True
+            self._emit('notice', {'kind': self.kind, 'id': 'nvenc_driver', 'n': int(m.group(1)), 'gpu': None, 'text': s})
             return True
         except Exception:  # noqa: BLE001
             return False
