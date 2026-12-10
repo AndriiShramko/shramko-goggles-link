@@ -14,7 +14,7 @@
 
 Translations of the user part: [Français](docs/i18n/README.fr.md) · [Nederlands](docs/i18n/README.nl.md) · [Türkçe](docs/i18n/README.tr.md) · [Italiano](docs/i18n/README.it.md) · [Español](docs/i18n/README.es.md) · [简体中文](docs/i18n/README.zh-Hans.md) · [Magyar](docs/i18n/README.hu.md) · [Polski](docs/i18n/README.pl.md).
 
-**Works on DJI Goggles 3 and DJI Goggles Integra.** Many pilots use it, on Goggles 3 firmware 01.00.1300, 1400 and 1600 and on Integra firmware 01.09.00.00. Free and open source.
+**Works on DJI Goggles 3 and DJI Goggles Integra.** Many pilots use it on Goggles 3 (firmware 01.00.1300, 1400 and 1600); on Integra it was run by us and by Canaill51 (firmware 01.09.00.00). Free and open source.
 
 On Goggles 3 the program uses the goggles' own service mode and puts a small receiver on them; when you close it, the goggles return to the DJI screen by themselves. On Integra it uses the goggles' own DJI Virtual Flight screen and installs nothing on them. [How it works and what to know →](docs/warnings.md)
 
@@ -40,7 +40,7 @@ On Goggles 3 the program uses the goggles' own service mode and puts a small rec
 
 > **Research: goggles picture to a PC or phone.** Help wanted: the first code, [a Goggles 3 recorder for Windows](tools/goggles-recv/README.md), has not been tried on real goggles yet. See [the plan](docs/goggles-to-device/PLAN.md) and [a ready prompt](docs/goggles-to-device/AGENT_PROMPT.md) for your own coding agent and your own goggles.
 
-> **🆕 New sibling project — analog FPV on DJI Goggles 3.** Many pilots asked whether the goggles can also show plain **analog 5.8 GHz FPV**. There is now a parallel, **software-first** research project for exactly that: **[Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)**. It reuses this project's goggles work and has the same contributor-friendly, safety-first setup (every pull request goes through an automated quarantine scan and a two-stage review before it reaches `main`). It is early research and honest about what is and isn't possible — [read the feasibility first](https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/docs/FEASIBILITY.md), then help push it forward.
+> **🆕 New sibling project — analog FPV on DJI Goggles 3.** Many pilots asked whether the goggles can also show plain **analog 5.8 GHz FPV**. There is now a parallel, **software-first** project for exactly that: **[Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)**. It reuses this project's goggles work and has the same contributor-friendly, safety-first setup (every pull request goes through an automated quarantine scan and a two-stage review before it reaches `main`). Its first alpha shows live analog video on Goggles 3, on the bench only and not for flying: the picture is noisy, and it needs firmware 01.00.1400. [Read what is and isn't possible](https://github.com/AndriiShramko/shramko-analog-fpv-link/blob/main/docs/FEASIBILITY.md), then help push it forward.
 
 ## Reviews by other pilots
 
@@ -173,7 +173,7 @@ After an error, after a run with trouble, when you press R, and at the next star
 
 `--experimental-bridge` (or, in the window, Start for an Integra and the Goggles screen with its risk box for a Goggles 2) sends the PC screen to **DJI Goggles Integra or Goggles 2** in their own *More > DJI Virtual Flight* screen. The code is from pull request #73 by itamarbeer and uses the engine goggles-bridge (GPL-3.0, carried unmodified; pinned to one commit and checked against file hashes before it is loaded).
 
-- **It needs:** Windows, DJI's own USB driver (it comes with DJI Assistant 2, Consumer Drones Series; the program does not change any driver), DJI Assistant 2 closed during the run (the program does not close it; if another program holds the goggles' USB link it says so and stops), and only one DJI device on USB.
+- **It needs:** Windows, an NVIDIA or AMD graphics card, DJI's own USB driver (it comes with DJI Assistant 2, Consumer Drones Series; the program does not change any driver), DJI Assistant 2 closed during the run (the program does not close it; if another program holds the goggles' USB link it says so and stops), and only one DJI device on USB.
 - **It does not do:** head tracking; the 360 modes (`--play360`, `--web360`) are refused together with this flag. Options: `--fps=60|100`, `--bridge-bitrate-mbps=<n>`, `--bridge-seconds=<s>`; `--bridge-probe` sends only an identity request and prints the reply.
 - **Who ran it:** itamarbeer on a Goggles 2 (firmware 01.13.00.00) and Canaill51 on an Integra (firmware 01.09.00.00), on earlier code. We ran the built 1.6.0 installer on our own Integra (picture 54-77 fps) and Canaill51 ran the released 1.6.5 on his, which is why Integra is supported. Goggles 2 stays experimental: the released code and installer have not been run on it. No claim for other firmware.
 
@@ -189,7 +189,7 @@ After an error, after a run with trouble, when you press R, and at the next star
 | Requirement | Needed | Notes |
 |---|---|---|
 | Windows 10/11, 64-bit | Yes | for the installer. Mac: beta package, see [mac/README.md](mac/README.md). Linux: experimental, from source, see [linux/README.md](linux/README.md). Both for Goggles 3 only |
-| Graphics card | Any | tried in order: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), then the processor (`libx264`, 60 fps). Tested live: NVIDIA and processor-only; AMD and Intel not yet tried on real hardware |
+| Graphics card | Any | tried in order: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), then the processor (`libx264`, 60 fps). Tested live: NVIDIA and processor-only; AMD and Intel not yet tried on real hardware. Integra and Goggles 2 work with NVIDIA or AMD only |
 | DJI Assistant 2 | No | Goggles 3 only (Integra and Goggles 2 need the USB driver that comes with it): works with its old driver (`libusb0_dji`), its new one (`libusb0_device`, Assistant from Aug 2023 on) and without it: then Windows' own WinUSB driver is bound to the goggles on the first run. An open DJI Assistant 2 is closed automatically, because it keeps the goggles to itself |
 | **DJI Goggles 3** | **Verified** | picture, head tracking, 360 video |
 | DJI Goggles Integra | **Supported** (1.6.1) | run on our own Integra with the built installer; no head tracking; open *More > DJI Virtual Flight* on the goggles first |
@@ -248,7 +248,7 @@ Shramko Goggles Link is the companion to **ShramkoGSFPV**, our free, open-source
 
 **Related open projects (the Shramko FPV family):**
 
-- **[Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)** — a sibling project researching how to view **analog 5.8 GHz FPV** video on DJI Goggles 3, software-first, with an honest map of what is and isn't possible. It reuses this project's goggles work; contributors welcome, no programming required.
+- **[Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)** — a sibling project that shows **analog 5.8 GHz FPV** video on DJI Goggles 3 (first alpha, bench only, not for flying), software-first, with an honest map of what is and isn't possible. It reuses this project's goggles work; contributors welcome, no programming required.
 - **[ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV)** — the free, open-source browser FPV simulator you fly in your goggles.
 
 ## For developers and AI agents

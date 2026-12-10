@@ -66,7 +66,7 @@ The N3 is not supported. Owners can help the research with the experimental tool
 
 - **`--experimental-n3-report` and `--experimental-n3-check`** only read. They write nothing to the goggles.
 - **`--experimental-n3-adb` and `--experimental-n3-stream`** change things on the goggles: they open a command shell with full rights, place small scripts in `/data/local/tmp` and switch the goggles' USB port to a mode with adb. Until you run the same command with `--stop`, or switch the goggles off, any program on this PC can use that shell without a password. They never write to `/system`. On some firmware the PC keeps the address 192.168.60.1 on the goggles' network adapter afterwards.
-- **Checked so far:** N3 owners ran the report and the adb step on their own goggles (firmware 01.00.09.00), the adb step in test builds. A picture on the N3 from this program is not confirmed.
+- **Checked so far:** N3 owners ran the report and the adb step on their own goggles (firmware 01.00.09.00), the adb step in test builds. A picture on the N3 from this version is not confirmed. Owners did see one with a separate test build (v1.6.6-n3-test-7), which sends it another way; one of them had to switch the goggles off and on afterwards.
 
 The test for owners, step by step: [n3-activation-test.md](n3-activation-test.md).
 

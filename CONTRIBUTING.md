@@ -12,7 +12,7 @@ You do not need to be a programmer. Most work on this project is done by people 
 | A coding agent on a ~$100 plan (Claude Code Max 5x, Cursor Pro+, Codex...) | Unit tests, small fixes, command-line options. Your agent reads the repo, makes the change, runs the tests; you check it and open the pull request. | [`level: agent-100`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-100%22) |
 | A coding agent on a top plan (Claude Code Max 20x or another Ultra-tier plan) | Bigger work: the Mac and Linux versions, support for another goggles model, more languages. | [`level: agent-200`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-200%22) |
 | You know USB, Android/SELinux, H.264 or security review yourself | Protocol, goggles firmware, USB dropouts, codecs, security review. Pull requests on the goggles side go through a separate goggles-safety review. | [`level: pro`](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+pro%22) |
-| DJI Goggles 3 and a PC or Mac | A test report on your setup is one of the most useful things you can send: we have one PC and one pair of goggles. | [`test-on-your-goggles`](https://github.com/AndriiShramko/shramko-goggles-link/labels/test-on-your-goggles) |
+| DJI Goggles 3 and a PC or Mac | A test report on your setup is one of the most useful things you can send: we have only a few devices of our own. | [`test-on-your-goggles`](https://github.com/AndriiShramko/shramko-goggles-link/labels/test-on-your-goggles) |
 | A Mac | No code: see what your Mac makes of Goggles 3 when they share their picture over USB ([#263](https://github.com/AndriiShramko/shramko-goggles-link/issues/263), ten minutes). Code: record that picture on a Mac ([#262](https://github.com/AndriiShramko/shramko-goggles-link/issues/262)); a player and a recorder for it, which you can start without goggles ([#264](https://github.com/AndriiShramko/shramko-goggles-link/issues/264)); the start script of the analog alpha on a Mac, its dry run needs no goggles ([analog #29](https://github.com/AndriiShramko/shramko-analog-fpv-link/issues/29)). | [`macos`](https://github.com/AndriiShramko/shramko-goggles-link/labels/macos) |
 | An idea | Open a [feature proposal](https://github.com/AndriiShramko/shramko-goggles-link/issues/new?template=feature_proposal.yml) or post in [Discussions → Ideas](https://github.com/AndriiShramko/shramko-goggles-link/discussions/categories/ideas). | [`feature proposal`](https://github.com/AndriiShramko/shramko-goggles-link/labels/feature%20proposal) |
 
@@ -54,7 +54,7 @@ A test report alone is a contribution too: open an issue with your goggles, firm
 | Goggles N3 | Zethrus, LAP87, plisek98, koderkolyok, zoladkow, Timon-sys (issue #7) | the N3 is not supported; owners can help the research with the experimental tools, off by default: [the test](docs/n3-activation-test.md) |
 | Goggles to PC (research) | open (#229) | the first run of [the recorder script](tools/goggles-recv/README.md) on real Goggles 3 |
 | More Goggles 3 firmware | wolfik958 (1300 works), deanpayne-rgb (1600 works) | SELinux address for other builds (issue #6) |
-| Windows fixes | Timon-sys (localized WinUSB name, issue #7) | monitor choice (#4, #22, #23), versions in `--selfcheck` (#57), dropouts (#3, #9) |
+| Windows fixes | Timon-sys (localized WinUSB name, issue #7) | versions in `--selfcheck` (#57), dropouts (#3, #9) |
 
 ## Safety rules (do not break these)
 

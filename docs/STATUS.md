@@ -243,7 +243,7 @@ Experimental, off by default. Without a key the receiver starts as in 1.3.0 (no 
 
 ## Build
 
-- Goggles side: `bash goggles-mods/build.sh` (unmodified natartos PR #5 sources, pinned in `scripts/fetch_upstreams.ps1`).
+- Goggles side: `bash goggles-mods/build.sh` (natartos PR #5 sources, pinned in `scripts/fetch_upstreams.ps1`, plus the patches in `goggles-mods/patches/natartos-f51ba1d-fixes/`).
 - Installer: `powershell -ExecutionPolicy Bypass -File scripts\build_onefile.ps1` (PyInstaller, spec in `packaging/`). The version is written once, as `__version__` in `shramko_goggles_link.py`; the build puts it into the file name and the file properties.
 - Icon: `python packaging/icon/make_icon.py` draws `packaging/icon/shramko-goggles-link.ico` (16 to 256 px) and the 1024 px PNG.
 - From source: `python shramko_goggles_link.py`.
