@@ -114,3 +114,48 @@ def test_tinkerglass_goggles_are_still_refused_before_anything(monkeypatch):
     with pytest.raises(SystemExit) as e:
         launcher.reach_service_mode(FakeAdb(online_after=0), sleep=sleep, clock=clock)
     assert str(e.value) == launcher.tinkerglass_guard.GUARD_TEXT and enabled == []
+
+
+# -- in service mode already (a second start in the same power cycle): adb is pinned to the goggles first ----------
+class _AdbList:
+    """deploy_goggles3.Adb's own code over a faked adb program: {serial: (transport, model)}."""
+
+    def __new__(cls, devices):
+        adb = launcher.deploy.Adb('adb')
+
+        def run(args, timeout=60, targeted=True):
+            out = ''
+            if args[0] == 'devices':
+                out = 'List of devices attached\n' + ''.join(
+                    '%s device usb:1-1 transport_id:%s\n' % (s, t) for s, (t, _m) in devices.items())
+            elif args[-1] == 'getprop ro.product.device':
+                out = next(m for t, m in devices.values() if t == args[1]) + '\n'
+            return launcher.deploy.subprocess.CompletedProcess(args, 0, out, '')
+
+        adb._run = run
+        return adb
+
+
+def test_goggles_in_service_mode_are_pinned_before_the_first_command(monkeypatch):
+    """A phone with USB debugging on the same Mac: every command after this one must name the goggles."""
+    enabled, said, now, sleep, clock = _setup(monkeypatch, [])
+    monkeypatch.setattr(FakeGoggles, 'adb_mode', True)
+    adb = _AdbList({'phone': ('1', 'oriole'), 'goggles': ('2', 'e3t_zv902')})
+    launcher.reach_service_mode(adb, sleep=sleep, clock=clock)
+    assert adb._target() == ['-t', '2'] and enabled == [] and said[-1] == 'Already in service mode.'
+
+
+def test_goggles_in_service_mode_that_adb_does_not_list_yet_are_waited_for(monkeypatch):
+    enabled, said, now, sleep, clock = _setup(monkeypatch, [])
+    monkeypatch.setattr(FakeGoggles, 'adb_mode', True)
+    launcher.reach_service_mode(FakeAdb(online_after=3), sleep=sleep, clock=clock)
+    assert enabled == [] and said[-1] == 'adb sees the goggles.'
+
+
+def test_another_device_in_service_mode_never_passes_for_the_goggles(monkeypatch):
+    enabled, said, now, sleep, clock = _setup(monkeypatch, [])
+    monkeypatch.setattr(FakeGoggles, 'adb_mode', True)
+    adb = _AdbList({'other': ('1', 'another_dji')})
+    with pytest.raises(SystemExit) as e:
+        launcher.reach_service_mode(adb, sleep=sleep, clock=clock)
+    assert 'never saw the goggles (it lists: another_dji)' in str(e.value) and enabled == []

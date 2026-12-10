@@ -1428,6 +1428,29 @@
   },
   {
    "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-06",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/58",
+     "what": "Built the Mac app with a real window"
+    }
+   ],
+   "login": "tinob-lgtm",
+   "name": "swissgenfpv",
+   "url": "https://github.com/tinob-lgtm",
+   "what": "Built the Mac app with a real window"
+  },
+  {
+   "kinds": {
     "bug_report": 1,
     "code": 1,
     "goggles_test": 1,

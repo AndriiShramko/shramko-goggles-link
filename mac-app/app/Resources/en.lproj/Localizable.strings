@@ -1,0 +1,1 @@
+/* English is the source language: the text written in the Swift code. This file only makes the app bundle declare English. German translations are in de.lproj. */
