@@ -1862,6 +1862,8 @@ def run_probe(open_inner, dll, say, *, clock=time.monotonic):
         verdict = 'no valid reply within %.1f s' % PROBE_WINDOW_S
     elif found.code in MODELS:
         verdict = '%s: this path would stream to it' % MODELS[found.code]
+    elif is_goggles3(found):
+        verdict = 'DJI Goggles 3: this path would hand it over to the Goggles 3 path'
     else:
         verdict = 'another model: this path would refuse it'
     say('Identity probe: reply %s' % ('"%s"' % found.text if found else 'none'))

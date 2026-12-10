@@ -231,6 +231,9 @@ def make_encoder_factory(frame_bytes, started):
     return factory
 
 
+HANDED = {'over': False}              # the last run ended with Goggles3Answered: the launcher would hand it over
+
+
 def run_engine(name, goggles, argv, frame_bytes=2_000, seconds=4):
     """run_bridge with the real engine, the fake goggles and the fake encoder. Returns (window lines, summary, error)."""
     up = goggles.up
@@ -238,6 +241,7 @@ def run_engine(name, goggles, argv, frame_bytes=2_000, seconds=4):
     argv = list(argv) + ['--bridge-seconds=%d' % seconds]
     log_dir = Path(tempfile.mkdtemp(prefix='sgl-g2-'))
     summary = error = None
+    HANDED['over'] = False
     t0 = time.monotonic()
 
     def say(text=''):
@@ -247,9 +251,10 @@ def run_engine(name, goggles, argv, frame_bytes=2_000, seconds=4):
         summary = bridge.run_bridge(pnp_device(None, 'not_zv902'), argv, say, lambda t: None,
                                     ffmpeg='ffmpeg.exe', log_dir=log_dir, up=up,
                                     transport=lambda dll: goggles.open(),      # guard and identity probe inside
+                                    identity_first=True,       # as with real goggles: asked before the encoder test
                                     process_factory=make_encoder_factory(frame_bytes, encoders))
     except bridge.BridgeError as e:
-        error = str(e)
+        error, HANDED['over'] = str(e), isinstance(e, bridge.Goggles3Answered)
         print('[window] Problem: %s' % e, flush=True)
     print('[simulation] %s: %.1f s, device got: %s; encoders started: %d; video frames: %d'
           % (name, time.monotonic() - t0, goggles.report(), len(encoders), goggles.video_frames), flush=True)
@@ -321,12 +326,23 @@ def scene_stream(up):
 
 def scene_wrong_identity(up):
     banner('wrong_identity')
-    g = FakeGoggles(up, identity='E3T ZV902 AC SIM')
+    g = FakeGoggles(up, identity='E3T ZV300 AC SIM')
     lines, summary, error, encoders = run_engine('wrong_identity', g, ['--experimental-bridge'], seconds=5)
-    ok = (error is not None and 'E3T ZV902' in error and g.got == {bridge.IDENTITY: 1} and g.opens == 1
-          and not encoders)
+    ok = (error is not None and 'E3T ZV300' in error and g.got == {bridge.IDENTITY: 1} and g.opens == 1
+          and not encoders and not HANDED['over'])
     print('[simulation] wrong_identity: refused %s, packets %s, no heartbeat, no simulator mode, no encoder -> %s'
           % (error is not None, g.report(), 'PASS' if ok else 'FAIL'), flush=True)
+    return ok
+
+
+def scene_goggles3_e3t(up):
+    """1.6.7 F3: a Goggles 3 that Windows calls e3t: one identity request, then the hand-over."""
+    banner('goggles3_e3t')
+    g = FakeGoggles(up, identity='E3T ZV902 AC SIM')
+    lines, summary, error, encoders = run_engine('goggles3_e3t', g, ['--experimental-bridge'], seconds=5)
+    ok = HANDED['over'] and g.got == {bridge.IDENTITY: 1} and g.opens == 1 and not encoders
+    print('[simulation] goggles3_e3t: handed over %s, packets %s -> %s'
+          % (HANDED['over'], g.report(), 'PASS' if ok else 'FAIL'), flush=True)
     return ok
 
 
@@ -359,7 +375,7 @@ def scene_cable_pulled(up):
     lines, summary, error, encoders = run_engine('cable_pulled', g, ['--experimental-bridge'], seconds=6)
     lost = any('USB link ended' in ln or ln == bridge.LOST_TEXT for ln in lines)
     back = bridge.BACK_TEXT in lines and 'The picture is back.' in lines
-    ok = (error is None and lost and back and g.opens == 2 and g.video_frames > 30 and g.only_allowed()
+    ok = (error is None and lost and back and g.opens == 3 and g.video_frames > 30 and g.only_allowed()
           and len(encoders) == 2)
     print('[simulation] cable_pulled: loss reported %s, picture back %s, USB opens %d, frames %d -> %s'
           % (lost, back, g.opens, g.video_frames, 'PASS' if ok else 'FAIL'), flush=True)
@@ -374,7 +390,7 @@ def options(argv):
         argv.remove('--no-cold-identity')
         COLD_IDENTITY = False
     return argv or ['without_flag', 'goggles3_flag', 'n3_flag', 'vf_closed', 'stream', 'wrong_identity',
-                    'oversize', 'cable_pulled', 'no_cold_identity']
+                    'goggles3_e3t', 'oversize', 'cable_pulled', 'no_cold_identity']
 
 
 def main(argv=None):

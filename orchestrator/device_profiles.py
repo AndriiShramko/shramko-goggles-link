@@ -57,7 +57,8 @@ def dispatch(code, verdict, experimental=False):
     at all, which that path asks for its identity and refuses unless it answers zv902).
     'bridge': only with `experimental` (BRIDGE_FLAG), for a device known by name as a bridge model
     (zv900 / zv901) or one whose USB layout is the Goggles 2 / Integra layout and whose name says no model
-    (the bridge path reads the identity first and streams only to E3T ZV900 / ZV901).
+    (the bridge path reads the identity first and streams only to E3T ZV900 / ZV901; one whose name says no
+    model and that answers E3T ZV902 is handed over to the Goggles 3 path, hand_over.py).
     'refused': everything else known not to be a Goggles 3 (zv300, other named models), and every bridge
     candidate without the flag: nothing is sent to it. Without the flag the result is exactly 1.3.1."""
     if verdict == 'zv902':
