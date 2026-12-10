@@ -2098,13 +2098,19 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             reporter.remind()
             stop.wait(1.0)
     threading.Thread(target=reminders, daemon=True).start()
+    stopped = False                       # the person pressed Ctrl+C / Stop
     try:
         engine.run()
         if opts['seconds'] and not closed and not factory.state['refused']:
             say(SECONDS_STOP_TEXT % opts['seconds'])   # the run ended by --bridge-seconds: say so, as Ctrl+C does
     except KeyboardInterrupt:
         stop.set()
+        stopped = True
         say(STOP_TEXT)
+    except Goggles3Answered as e:
+        if closed:                        # the window is being closed: refused, never the start of another path
+            raise IdentityRefused(str(e)) from None
+        raise
     except Refused:
         raise
     except FrameTooLarge as e:
@@ -2126,5 +2132,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         ended.set()
         remove_close()
     if factory.state['refused']:          # the engine swallowed the refusal: the run still ends with it
-        raise factory.state['refused_as'](factory.state['refused'])
+        kind = factory.state['refused_as']
+        if kind is Goggles3Answered and (stopped or closed):   # F3: a stop is a stop, no hand-over after it
+            kind = IdentityRefused
+        raise kind(factory.state['refused'])
     return reporter.summary

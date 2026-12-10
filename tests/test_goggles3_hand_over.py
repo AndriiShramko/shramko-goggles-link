@@ -235,6 +235,30 @@ def test_a_late_answer_is_handed_over_too(rig):
     assert rig.device.got_kinds() == [ASK] * 3 and rig.order == ['encoder test', 'engine']
 
 
+@pytest.mark.parametrize('how', ['Ctrl+C', 'window closed', 'window closed, engine raises'])
+def test_a_stop_while_the_answer_arrives_is_a_stop(rig, how):
+    """Review of F3: ZV902 comes in the moment the person stops the run. No hand-over: nothing turns service mode on
+    after "Stopped. Nothing more is sent to the goggles."."""
+    rig.device, close = Device(None, G3), []
+    rig.mp.setattr(bridge, 'encoder_dlls', lambda *a, **k: dict(nvenc=True, amf=False))
+    rig.mp.setattr(bridge, 'install_console_close', lambda on_close, *a: close.append(on_close) or (lambda: None))
+    rig.mp.setattr(bridge, 'CLOSE_WAIT_S', 0)
+
+    def engine(factory):
+        rig.device.answers.pop(0)
+        try:
+            factory('x.dll')
+        except bridge.Refused:
+            if how == 'Ctrl+C':
+                raise KeyboardInterrupt from None
+            close[0]('CTRL_CLOSE_EVENT')
+            if how.endswith('raises'):
+                raise
+    rig.engine = engine
+    assert 'answered the identity request as "E3T ZV902' in rig.both()
+    assert not hand_over.active() and only_asked(rig, 2) and rig.adb_rounds == []
+
+
 # ---- everything else is as before -------------------------------------------------------------------------
 
 @pytest.mark.parametrize('name', [E3T, 'e3t', ''])
