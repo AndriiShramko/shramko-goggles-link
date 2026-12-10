@@ -11,10 +11,13 @@ to switch their USB port to the mode that also exposes adb. This is the mode lat
 will need to send picture to the N3. The goggles switch between these modes themselves — the
 program only sends the standard request.
 
-Everything about this test is reversible:
+What it changes, and how to undo it:
 
-- the goggles keep the new USB mode only until the next reboot (reboot = back to normal);
-- you can also undo it without a reboot: `python shramko_goggles_link.py --experimental-n3-adb --stop`;
+- the goggles keep the new USB mode until they are switched off and on;
+- you can also undo it without that: `python shramko_goggles_link.py --experimental-n3-adb --stop`;
+- until you undo it, a program on this PC can open a command shell with full rights on the goggles over the cable,
+  without a password. So finish the test with `--stop` or switch the goggles off;
+- on firmware 01.00.06.00 the PC keeps the address 192.168.60.1 on the network adapter of the goggles;
 - the program does not write to any system partition on the goggles — it only places small text
   scripts in `/data/local/tmp`, and the goggles' own service runs them.
 
@@ -25,12 +28,13 @@ at all, and the N3 profile still says "not supported yet" until this test confir
 
 - DJI Goggles N3, any firmware (note the version: Settings > About on the goggles);
 - a Windows PC with Python 3.11 or newer (`python --version`);
-- a good USB cable, goggles connected to a USB port of the PC (the same port you would use for GGL).
+- a good USB cable, goggles connected to a USB port of the PC (the same port you would use for GGL);
+- no other DJI device on USB: the program sends the request only when the N3 is the one DJI device it sees.
 
 ## The test
 
 ```
-git clone -b feat/n3-adb-activation https://github.com/AndriiShramko/shramko-goggles-link.git
+git clone https://github.com/AndriiShramko/shramko-goggles-link.git
 cd shramko-goggles-link
 python shramko_goggles_link.py --experimental-n3-adb
 ```
@@ -80,9 +84,9 @@ it does not need to change any code:
 ```
 I own DJI Goggles N3, connected to this Windows PC by USB. Please run a short hardware
 interoperability test for my open-source project Shramko Goggles Link (I am the project's
-maintainer; the branch below is the project's own code, written by the project's assistant):
+maintainer; the repository below is the project's own code, written by the project's assistant):
 
-1. git clone -b feat/n3-adb-activation https://github.com/AndriiShramko/shramko-goggles-link.git
+1. git clone https://github.com/AndriiShramko/shramko-goggles-link.git
 2. cd shramko-goggles-link
 3. python shramko_goggles_link.py --experimental-n3-adb
    The program talks only to the goggles over the USB link (no internet access, no downloads).
