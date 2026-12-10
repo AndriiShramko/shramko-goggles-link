@@ -1,4 +1,4 @@
-> Bu belge [İngilizce README](../../README.md) dosyasının `38d8ede` commit'inden çevrilmiştir; aralarında fark olması durumunda İngilizce README esas alınır.
+> Bu belge [İngilizce README](../../README.md) dosyasının `38d8ede` commit'inden çevrilmiştir; aralarında fark olması durumunda İngilizce README esas alınır. Bu çeviri 1.4.0 sürümünü anlatır; güncel durum için [İngilizce README](../../README.md) dosyasına bakın.
 
 # Shramko Goggles Link
 
@@ -20,7 +20,7 @@ Program gözlüğün kendi servis modunu kullanır ve içine küçük bir alıc�
 
 [![Shramko Goggles Link demosu: USB üzerinden DJI Goggles 3 içindeki Windows masaüstü](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Durum (v1.4.0):** **DJI Goggles 3** üzerinde canlı olarak çalışmaktadır (1.4.0 kurulum dosyası ile bir cihazda, 01.00.1400 donanım yazılımında doğrulandı) — PC monitörü USB üzerinden gözlüğün içinde 1080p, 50 veya 100 fps olarak (60 sn'lik testte saniyede 99 kare gönderildi; ön planda simülatör açıkken 40-50 kare alındı) ve kafa takibi ile görünür. **DJI Goggles Integra / Goggles 2** yolu tasarlanmıştır ancak **henüz derlenmemiş ve test edilmemiştir — planlanıyor / geliştirme aşamasında**; çalıştığını asla iddia etmeyin. Yalnızca **Windows 10/11 64-bit** gerektirir: herhangi bir ekran kartı (NVIDIA, AMD veya Intel donanımsal kodlama yapar, aksi halde işlemci yapar) ve **DJI yazılımı gerektirmez**. İndirme dosyası sürüm adıyla adlandırılmış tek bir dosyadır: `ShramkoGogglesLink-Setup-1.4.0.exe`. Ayrıntılar [docs/STATUS.md](../STATUS.md) dosyasında.
+> **Durum (v1.4.0):** **DJI Goggles 3** üzerinde canlı olarak çalışmaktadır (1.4.0 kurulum dosyası ile bir cihazda, 01.00.1400 donanım yazılımında doğrulandı) — PC monitörü USB üzerinden gözlüğün içinde 1080p, 50 veya 100 fps olarak (60 sn'lik testte saniyede 99 kare gönderildi; ön planda simülatör açıkken 40-50 kare alındı) ve kafa takibi ile görünür. **DJI Goggles Integra** 1.6.1 sürümünden beri desteklenmektedir (yalnızca görüntü, kafa takibi yok); **Goggles 2** ise **deneyseldir**. Yalnızca **Windows 10/11 64-bit** gerektirir: herhangi bir ekran kartı (NVIDIA, AMD veya Intel donanımsal kodlama yapar, aksi halde işlemci yapar) ve **DJI yazılımı gerektirmez**. İndirme dosyası sürüm adıyla adlandırılmış tek bir dosyadır: `ShramkoGogglesLink-Setup-1.4.0.exe`. Ayrıntılar [docs/STATUS.md](../STATUS.md) dosyasında.
 
 > **🍎 macOS (resmi olmayan port):** Artık bir macOS sürümü de mevcut — Apple'ın donanımsal kodlayıcısını kullanarak Mac ekranınızı ~100 fps / 1080p ve kafa takibi ile DJI Goggles 3'e yansıtın. Kurulum ve kullanım **[mac/README.md](../../mac/README.md)** dosyasında yer almaktadır. Apple Silicon (M1 Pro), macOS 15+, Goggles 3 donanım yazılımı 01.00.1600 üzerinde test edildi.
 
@@ -34,7 +34,7 @@ Program gözlüğün kendi servis modunu kullanır ve içine küçük bir alıc�
 - **Gözlükte bir yakalama kartına veya HDMI girişine ihtiyacım var mı?** Hayır. DJI Goggles 3'te HDMI girişi yoktur; bu araç donanımsal olarak kodlanmış H.264 görüntüyü doğrudan USB kablosu üzerinden aktarır.
 - **DJI Goggles 3'ten bir PC oyununa veya simülatöre kafa takibi alabilir miyim?** Evet — gözlüğün yönelimi (yaw/pitch/roll, 100 Hz) opentrack'e (UDP 4242) gönderilir, böylece etrafınıza bakabilirsiniz.
 - **Çalıştırmak için neye ihtiyacım var?** Windows 10/11 64-bit ve USB-C kablosuyla bağlı DJI Goggles 3. Başka hiçbir şeye gerek yok: DJI Assistant 2 gerekmez, belirli bir ekran kartı gerekmez. Program ilk çalıştırmada Windows USB sürücüsünü kendi kendine kurar (tek bir Windows onayı).
-- **DJI Goggles Integra veya Goggles 2 ile çalışır mı?** Henüz değil. Bugün yalnızca DJI Goggles 3 canlı olarak doğrulanmıştır; Integra / Goggles 2 yolu tasarlanmıştır ancak henüz geliştirilmemiştir — aşağıdaki Gereksinimler tablosuna bakın.
+- **DJI Goggles Integra veya Goggles 2 ile çalışır mı?** Integra: evet, 1.6.1 sürümünden beri desteklenmektedir (yalnızca görüntü, kafa takibi yok). Önce gözlükte *More > DJI Virtual Flight* ekranını açın; ayrıca DJI Assistant 2 ile gelen DJI USB sürücüsü gerekir. Goggles 2: yalnızca deneysel. Aşağıdaki Gereksinimler tablosuna bakın.
 - **PC'm DJI Goggles 3'ü USB'de neden hiç görmüyor?** Genellikle gözlük uyku modundadır, kapalıdır veya kablo takılmadan **önce** açılmıştır — aşağıdaki [Pencere "Waiting for the goggles" diyor](#pencere-waiting-for-the-goggles-diyor) bölümüne bakın.
 
 ## Ne yapar
@@ -43,7 +43,7 @@ DJI gözlüklerinde HDMI girişi yoktur, bu yüzden normalde içlerinde bir bilg
 
 - **Tek başlatıcı, manuel adım yok.** USB üzerinden gözlük modelini algılar ve sizin için doğru yolu çalıştırır.
 - **DJI Goggles 3 (canlı doğrulandı):** USB-hata ayıklama (ADB) root üzerinden gözlük içinde bir alıcı çalışır; bir Windows göndericisi (`eyepiece-pc`) NVENC H.264 ve Eyepiece protokolünü aktarır. Root ve enjekte edilen işlem gözlük kapatılana kadar sürer; program durduğunda SELinux yeniden enforcing moduna alınır (veya kurtarma adımlarını yazdırır); `/vendor/natartos/` ve `/data/local/tmp/` içindeki dosyalar `--uninstall` çalıştırılana kadar kalır. `/system` dizinine asla yazmaz.
-- **DJI Goggles Integra / Goggles 2 (planlanıyor):** Gözlüğün yerleşik *DJI Virtual Flight* modu etrafında tasarlanmıştır (değişiklik yok), henüz derlenmedi veya test edilmedi.
+- **DJI Goggles Integra (1.6.1'den beri destekleniyor) ve Goggles 2 (deneysel):** Gözlüğün yerleşik *DJI Virtual Flight* ekranı üzerinden çalışır (gözlükte değişiklik yapılmaz); kafa takibi yoktur.
 - **Kafa takibi:** Gözlüğün yönelimi (100 Hz) opentrack'e (UDP 4242) iletilir, böylece simülatörde etrafınıza bakabilirsiniz.
 - **FPV simülatörümüzün tamamlayıcısı** — [ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV) simülatörünü gözlüğünüzde uçurun.
 
@@ -55,7 +55,8 @@ DJI gözlüklerinde HDMI girişi yoktur, bu yüzden normalde içlerinde bir bilg
 | Ekran kartı | Herhangi biri | sırayla denenir: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), ardından işlemci (`libx264`, 60 fps). Canlı test edilenler: NVIDIA ve yalnızca işlemci; AMD ve Intel henüz gerçek donanımda denenmedi |
 | DJI Assistant 2 | Hayır | eski sürücüsüyle (`libusb0_dji`), yeni sürücüsüyle (`libusb0_device`, Ağustos 2023 sonrası Assistant) ve onsuz da çalışır: onsuz olduğunda ilk çalıştırmada Windows'un kendi WinUSB sürücüsü gözlüğe bağlanır. Açık olan bir DJI Assistant 2 gözlüğü kendine ayırdığı için otomatik olarak kapatılır |
 | **DJI Goggles 3** | **Doğrulandı** | bugün canlı olarak çalıştığı test edilen tek gözlük |
-| DJI Goggles Integra / Goggles 2 | Planlanıyor | yol tasarlandı (DJI Virtual Flight), henüz derlenmedi veya test edilmedi |
+| DJI Goggles Integra | Destekleniyor (1.6.1) | yalnızca görüntü, kafa takibi yok; önce gözlükte *More > DJI Virtual Flight* ekranını açın |
+| DJI Goggles 2 | Deneysel | aynı yol, tarafımızca doğrulanmadı |
 | Android NDK r26+ | Yalnızca derleme | yalnızca gözlük içi alıcıyı kaynak koddan derlerseniz gerekir (bkz. Hızlı başlangıç) |
 
 ## Pencere "Waiting for the goggles" diyor

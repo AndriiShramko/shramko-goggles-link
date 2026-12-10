@@ -1,4 +1,4 @@
-Traducido del README en inglés en el commit 2fb0b15; si difieren, el README en inglés es el correcto. [README en inglés](../../README.md)
+Traducido del README en inglés en el commit 2fb0b15; si difieren, el README en inglés es el correcto. [README en inglés](../../README.md). Esta traducción describe la versión 1.5.0; para el estado actual, consulta el [README en inglés](../../README.md).
 
 # Shramko Goggles Link
 
@@ -18,13 +18,13 @@ Usarlo significa aceptar los términos de uso: software libre de código abierto
 
 **▶ Ver cómo funciona — Demo de 35 s, DJI Goggles 3 conectada a un PC: [https://youtu.be/kaMC9F0RkKg](https://youtu.be/kaMC9F0RkKg)**
 
-> **Estado (v1.5.0):** funciona en vivo en **DJI Goggles 3** (verificado con el instalador 1.4.0 en una unidad, firmware 01.00.1400; el instalador 1.5.0 aún no está confirmado en las gafas, ver [docs/STATUS.md](../../docs/STATUS.md)) — el monitor del PC se muestra dentro de las gafas por USB, a 1080p y 50 o 100 fps (99 fotogramas enviados por segundo en un test de 60 s; 40-50 recibidos con un simulador al frente), con seguimiento de cabeza. El camino hacia **DJI Goggles Integra / Goggles 2** es solo un **experimento** desde la 1.5.0, detrás de `--experimental-bridge`, no confirmado en el código tal como se publicó (ver [abajo](../../README.md#experimental-goggles-2-and-integra-new-in-150)). Solo requiere **Windows 10/11 de 64 bits**: cualquier tarjeta gráfica (NVIDIA, AMD o Intel codifica en hardware, si no lo hace el procesador) y **sin software DJI**. La descarga es un archivo nombrado con su versión, `ShramkoGogglesLink-Setup-1.5.0.exe`. Más detalles en [docs/STATUS.md](../../docs/STATUS.md).
+> **Estado (v1.5.0):** funciona en vivo en **DJI Goggles 3** (verificado con el instalador 1.4.0 en una unidad, firmware 01.00.1400; el instalador 1.5.0 aún no está confirmado en las gafas, ver [docs/STATUS.md](../../docs/STATUS.md)) — el monitor del PC se muestra dentro de las gafas por USB, a 1080p y 50 o 100 fps (99 fotogramas enviados por segundo en un test de 60 s; 40-50 recibidos con un simulador al frente), con seguimiento de cabeza. Las **DJI Goggles Integra** son compatibles desde la 1.6.1 (solo imagen, sin seguimiento de cabeza); las **Goggles 2** siguen siendo **experimentales** (ver el [README en inglés](../../README.md#goggles-integra-and-goggles-2-new-in-150-integra-supported-since-161)). Solo requiere **Windows 10/11 de 64 bits**: cualquier tarjeta gráfica (NVIDIA, AMD o Intel codifica en hardware, si no lo hace el procesador) y **sin software DJI**. La descarga es un archivo nombrado con su versión, `ShramkoGogglesLink-Setup-1.5.0.exe`. Más detalles en [docs/STATUS.md](../../docs/STATUS.md).
 
 > **🍎 macOS (puerto no oficial):** ahora hay una versión para macOS — refleja tu pantalla Mac en las DJI Goggles 3 usando el codificador de hardware de Apple, a unos 100 fps y 1080p con seguimiento de cabeza. Configuración y uso en **[mac/README.md](../../mac/README.md)**. Probado en Apple Silicon (M1 Pro), macOS 15+ y Goggles 3 con firmware 01.00.1600.
 
 ---
 
-> **Equipo de la comunidad:** Las versiones para macOS, Linux, Goggles 2 / Integra y N3 están siendo desarrolladas por colaboradores — [conoce al equipo](../../README.md#build-it-with-us-the-team) y únete.
+> **Equipo de la comunidad:** Las versiones para macOS, Linux, Goggles 2 y N3 están siendo desarrolladas por colaboradores (Integra es compatible desde la 1.6.1) — [conoce al equipo](../../README.md#build-it-with-us-the-team) y únete.
 
 > **🤝 Ayúdanos a construirlo con tu agente de IA — no necesitas saber programar.** Cada issue abierto tiene un nivel: [plan de chat de $20](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+20%24-chat%22) (investigación, pruebas en tus gafas, traducciones), [agente de código de ~$100](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-100%22), [agente de nivel superior](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+agent-200%22), [pro](https://github.com/AndriiShramko/shramko-goggles-link/issues?q=is%3Aopen+label%3A%22level%3A+pro%22). Todo colaborador recibe crédito. Empieza aquí: **[la guía](https://github.com/AndriiShramko/shramko-goggles-link/discussions/55)** y [CONTRIBUTING.md](../../CONTRIBUTING.md#start-here-contribute-with-your-ai-agent).
 
@@ -42,7 +42,7 @@ Usarlo significa aceptar los términos de uso: software libre de código abierto
 
 - **¿Qué necesito para ejecutarlo?** Windows 10/11 de 64 bits y unas DJI Goggles 3 con un cable USB-C. Nada más: sin DJI Assistant 2, sin tarjeta gráfica específica. El programa configura el controlador USB de Windows por sí solo en la primera ejecución (una confirmación de Windows).
 
-- **¿Funciona con las DJI Goggles Integra o Goggles 2?** Solo como experimento, desde la 1.5.0, detrás de `--experimental-bridge` — consulta [Experimental: Goggles 2 y Integra](../../README.md#experimental-goggles-2-and-integra-new-in-150) más abajo. Solo las DJI Goggles 3 están verificadas en vivo como camino principal.
+- **¿Funciona con las DJI Goggles Integra o Goggles 2?** Integra: sí, desde la 1.6.1 (solo imagen, sin seguimiento de cabeza). Abre primero *More > DJI Virtual Flight* en las gafas; también hace falta el controlador USB de DJI, que viene con DJI Assistant 2. Goggles 2: solo como experimento. Detalles en el [README en inglés](../../README.md#goggles-integra-and-goggles-2-new-in-150-integra-supported-since-161).
 
 - **¿Por qué mi PC no detecta las DJI Goggles 3 por USB?** Generalmente las gafas están apagadas o en suspensión, o se encendieron antes de conectar el cable. Consulta [La ventana dice "Esperando las gafas"](#la-ventana-dice-esperando-las-gafas) más abajo.
 
@@ -54,7 +54,7 @@ Las gafas DJI no tienen entrada HDMI, así que normalmente no puedes mostrar un 
 
 - **DJI Goggles 3 (verificado en vivo):** un receptor se ejecuta en las gafas mediante USB-debug (ADB) root; un emisor de Windows (`eyepiece-pc`) transmite H.264 con NVENC y el protocolo Eyepiece. El root y el proceso inyectado duran hasta que las gafas se apagan; SELinux vuelve a ponerse en enforcing cuando el programa se detiene (o imprime los pasos de recuperación); los archivos en `/vendor/natartos/` y `/data/local/tmp/` permanecen hasta `--uninstall`. Nunca escribe en `/system`.
 
-- **DJI Goggles Integra / Goggles 2 (experimental, novedad de la 1.5.0):** a través de la pantalla incorporada *DJI Virtual Flight* de las gafas, detrás de `--experimental-bridge`; sin seguimiento de cabeza. Probado en gafas reales por tres personas en dos modelos con código anterior; no confirmado en el código tal como se publicó.
+- **DJI Goggles Integra (compatibles desde la 1.6.1) y Goggles 2 (experimentales):** a través de la pantalla incorporada *DJI Virtual Flight* de las gafas; sin seguimiento de cabeza.
 
 - **Seguimiento de cabeza:** la orientación de las gafas (100 Hz) se reenvía a opentrack (UDP 4242) para que puedas mirar alrededor en un simulador.
 
@@ -68,7 +68,8 @@ Las gafas DJI no tienen entrada HDMI, así que normalmente no puedes mostrar un 
 | Tarjeta gráfica | Cualquiera | probado en orden: NVIDIA (`h264_nvenc`), AMD (`h264_amf`), Intel (`h264_qsv`), y luego el procesador (`libx264`, 60 fps). Probado en vivo: NVIDIA y solo procesador; AMD e Intel aún no probados en hardware real |
 | DJI Assistant 2 | No | funciona con su controlador antiguo (`libusb0_dji`), el nuevo (`libusb0_device`, Assistant de agosto de 2023 en adelante) y sin él: entonces el controlador WinUSB de Windows se vincula a las gafas en la primera ejecución. Un DJI Assistant 2 abierto se cierra automáticamente, porque mantiene las gafas ocupadas |
 | **DJI Goggles 3** | **Verificado** | las únicas gafas probadas funcionando en vivo hoy |
-| DJI Goggles Integra / Goggles 2 | Experimental | solo con `--experimental-bridge`; probado por tres personas en dos modelos con código anterior, no confirmado en el código tal como se publicó; se vieron los firmware 01.13.00.00 (Goggles 2) y 01.09.00.00 (Integra), sin afirmación para otros |
+| DJI Goggles Integra | Compatibles (1.6.1) | solo imagen, sin seguimiento de cabeza; abre primero *More > DJI Virtual Flight* en las gafas; se vio el firmware 01.09.00.00 |
+| DJI Goggles 2 | Experimental | el mismo camino, no comprobado por nosotros; se vio el firmware 01.13.00.00, sin afirmación para otros |
 | Android NDK r26+ | Solo compilación | solo si compilas el receptor de las gafas desde el código fuente (ver Inicio rápido) |
 
 ## Inicio rápido

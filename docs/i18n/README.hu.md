@@ -86,7 +86,7 @@ Az `--experimental-bridge` (vagy az ablakban az Indítás Integránál, illetve 
 - **Szükséges hozzá:** Windows, a DJI saját USB-drivere (a DJI Assistant 2 – Consumer Drones Series csomaggal jön; a program nem módosít drivert), futás közben bezárt DJI Assistant 2, és egyetlen DJI eszköz USB-n.
 - **Nem tudja:** fejmozgás-követés; a 360° módok (`--play360`, `--web360`) nem használhatók ezzel a kapcsolóval.
 - **Ki futtatta:** itamarbeer Goggles 2-n (01.13.00.00 firmware) és Canaill51 Integrán (01.09.00.00 firmware), korábbi kódon. A lefordított 1.6.0 telepítőt saját Integrán futtattuk (54–77 fps kép), ezért az Integra támogatott. A Goggles 2 kísérleti marad: a kiadott kód és telepítő még nem futott rajta. Más firmware-re nincs állítás.
-- **DJI Goggles N3 (`--experimental-n3-report`):** az N3 **nem támogatott** — a program semmit nem nyit meg és semmit nem ír az N3-ra. Ha a tulajdonos saját maga már megnyitott ADB-t az N3-on, ez a mód engedélyt kér, majd kizárólag olvas, és kiírja, a Goggles 3 telepítésének mely lépései lennének lehetségesek.
+- **DJI Goggles N3 (`--experimental-n3-report`):** az N3 **nem támogatott** — a program alapértelmezés szerint semmit nem nyit meg és semmit nem ír az N3-ra. Ha a tulajdonos saját maga már megnyitott ADB-t az N3-on, ez a mód engedélyt kér, majd kizárólag olvas, és kiírja, a Goggles 3 telepítésének mely lépései lennének lehetségesek.
 
 ## Követelmények
 
