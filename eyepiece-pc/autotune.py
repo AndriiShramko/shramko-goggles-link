@@ -501,10 +501,17 @@ STEP_RETRY_S = 300.0
 # ffmpeg), a menu or a game drawing less than 95/s stays under the bar as well. Nothing is late there, and half the
 # rate or fewer bits make no game faster. So a desktop window on a hardware encoder is low only when
 # - the rate is under STEP_FLOOR_FPS while more than STEP_LOW_FPS is asked (the step to 50 takes nothing away), or
-# - it is under 95 % AND `stale_dropped` grew in that window (the PC or the link really is late).
-# libx264 (fewer pictures do relieve the processor) and 360 sessions keep the 95 % bar. At 50 asked a low rate with
+# - it is under 95 % AND `stale_dropped` grew in that window (the sender or the link is late; a late ENCODER does
+#   not show there, the default annexb framing counts a picture's age from the moment it was read).
+# libx264 (fewer pictures do relieve the processor), QUEUED_GRABBERS and 360 sessions keep the 95 % bar. At 50 asked a low rate with
 # nothing late is no reason for fewer bits, but it is not "stable" either: more pictures asked would bring none.
 STEP_FLOOR_FPS = 55.0
+# Review of fix-a: these grabbers are ffmpeg INPUTS. When the scale or the encoder is slower than the asked rate,
+# ffmpeg's input queues stay full and every picture leaves old, with nothing counted as late. Measured (ffmpeg 9.1,
+# an input paced like a grabber, an encoder able to do 58/s): 100 asked = 58/s, pictures 175 ms old; 50 asked =
+# 50/s, 23 ms. ddagrab is a filter and has no such queue (26 against 29 ms). avfoundation is an input too, but its
+# own steady 89.5/s (#153) must not step, so it is not here (lead's decision).
+QUEUED_GRABBERS = ('gdigrab', 'x11grab', 'pipewire')
 STEP_UP_TRIES = 2
 
 
@@ -623,9 +630,9 @@ class StepPolicy:
         seen, self.stale_seen = self.stale_seen, n
         return n > (seen if n >= seen else 0)
 
-    def _bar(self, fps, late, encoder):
+    def _bar(self, fps, late, encoder, capture=None):
         """fix-a: the send rate under which a window is low (0 = no rate is)."""
-        if late or self.smooth360 or encoder == 'libx264':
+        if late or self.smooth360 or encoder == 'libx264' or capture in QUEUED_GRABBERS:
             return STEP_LOW_FRAC * fps
         return min(STEP_LOW_FRAC * fps, STEP_FLOOR_FPS) if fps > STEP_LOW_FPS else 0.0
 
@@ -650,7 +657,7 @@ class StepPolicy:
             return True
         rate = float(stats['send_fps'])
         # the encoder in use: the sender may be on x264 after the plan's first choice did not open
-        bar = self._bar(fps, late, stats.get('encoder') or self.encoder)
+        bar = self._bar(fps, late, stats.get('encoder') or self.encoder, stats.get('capture'))
         low = rate < bar
         if low:
             self.low_bar, self.low_late = bar, late

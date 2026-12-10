@@ -103,7 +103,7 @@ def test_item1_every_chip_line_and_the_difference_on_a_click(shell):
     assert out['heading'] == 'What each choice sets on this PC (DJI Goggles 3)', out     # m3: the device is named
     assert out['diff'] == ('Auto → Sharpest: 30 → 50 Mbit/s, encoder NVENC p1 ull → NVENC p4 ull.'), out
     assert out['led'] == ['Sharper on motion; more data over USB and more work for the encoder.'], out['led']   # u164-vbv: both 250 ms
-    assert out['rule'] == ('While streaming, if pictures are late, if the screen gives few new pictures, or if the '
+    assert out['rule'] == ('While streaming, if pictures are late, if too few pictures a second get through, or if the '
                            'graphics card reaches 87 °C, the program steps down to 50 fps by itself.'), out
     assert out['screen'] == ('Your screen is 5120x1440; the goggles show 1920x1080; the PC shrinks every picture and '
                              'adds black bars (the screen is not 16:9).'), out
@@ -153,8 +153,8 @@ def test_r1_m3_rows_follow_the_device_plugged_in_while_the_screen_is_open(shell)
 
 def test_item2_the_running_settings_and_the_last_change(shell):
     out = run(shell, 'stream')
-    change = ('Last change: 100 fps, 30 Mbit/s → 50 fps, 30 Mbit/s: the program stepped down (few new pictures '
-              'came from the screen, pictures were late, or the graphics card got too hot).')
+    change = ('Last change: 100 fps, 30 Mbit/s → 50 fps, 30 Mbit/s: the program stepped down (too few pictures '
+              'a second got through, pictures were late, or the graphics card got too hot).')
     chain = "ddagrab on the screen's graphics card, no copy"          # review 29 m4: the chain is shown too
     assert out['now'] == 'Now: 50 fps, 30 Mbit/s, picture buffer: 1, encoder NVENC p1 ull, capture %s. %s' % (
         chain, change), out

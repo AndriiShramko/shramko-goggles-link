@@ -17,7 +17,8 @@ class Clock:
         return self.t
 
 
-def drive(rate, seconds=180, encoder='h264_nvenc', late=0, kind='desktop', fps=100, stats_encoder=None, rate50=None):
+def drive(rate, seconds=180, encoder='h264_nvenc', late=0, kind='desktop', fps=100, stats_encoder=None, rate50=None,
+          capture='ddagrab'):
     """A session of `seconds` at `rate` pictures a second (number or f(t)); `late` = late pictures per 3 s window.
     -> [(t, fps, mbit, message)] of the steps."""
     clock = Clock()
@@ -25,7 +26,7 @@ def drive(rate, seconds=180, encoder='h264_nvenc', late=0, kind='desktop', fps=1
                          vbv_frames=2, keyframe_s=1)
     plan.policy = autotune.StepPolicy(fps, 30, encoder=encoder, temps=lambda: {}, clock=clock)
     plan.session_start(kind)
-    stats, steps, dropped = {'sent': 0, 'paused': False}, [], 0
+    stats, steps, dropped = {'sent': 0, 'paused': False, 'capture': capture}, [], 0
     if stats_encoder:
         stats['encoder'] = stats_encoder
     for s in range(1, seconds + 1):
@@ -99,7 +100,16 @@ def test_x264_after_the_first_choice_did_not_open_keeps_the_old_bar():
 def test_the_session_names_the_encoder_in_use():
     import inspect
     src = inspect.getsource(ep.session)
-    assert 'encoder=encoder,' in src[src.index('stats = dict('):src.index('stats.update(')]
+    stats = src[src.index('stats = dict('):src.index('stats.update(')]
+    assert 'encoder=encoder,' in stats and 'capture=capture,' in stats
+
+
+@pytest.mark.parametrize('capture', ['x11grab', 'gdigrab', 'pipewire'])
+def test_a_grabber_whose_pictures_queue_in_ffmpeg_keeps_the_old_bar(capture):
+    # an ffmpeg input slower than asked: pictures 175 ms old at 100 asked, 23 ms at 50, and none counted as late
+    steps = drive(72.0, seconds=80, encoder='h264_vaapi', capture=capture)
+    assert [s[:3] for s in steps] == [(21, 50, 30)] and 'low send fps 72.0/95 over 2 windows' in steps[0][3]
+    assert drive(72.0, seconds=80, encoder='h264_vaapi', capture='ddagrab') == []
 
 
 @pytest.mark.parametrize('kind', ['web360', 'play360'])
@@ -131,5 +141,6 @@ def test_the_windows_word_for_the_step_does_not_blame_the_pc_alone():
     from pathlib import Path
     ui = Path(autotune.__file__).resolve().parents[1] / 'gui' / 'ui'
     en = json.loads((ui / 'i18n' / 'en.json').read_text(encoding='utf-8'))['picture.change_step_down']
-    assert 'could not keep' not in en and 'few new pictures' in en
+    # true for a game that draws little (the PC is fine) and for x264 (the processor is not): no culprit named
+    assert 'could not keep' not in en and 'from the screen' not in en and 'too few pictures a second' in en
     assert en in (ui / 'shell.html').read_text(encoding='utf-8')
