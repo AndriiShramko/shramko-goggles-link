@@ -76,21 +76,38 @@ def reach_service_mode(adb):
     if tinkerglass_guard.present(g, log=say):   # read-only; before any adb query or DUML packet (tinkerglass_guard.py)
         raise SystemExit(tinkerglass_guard.GUARD_TEXT)
     say('Goggles found (%s).' % (g.driver or 'libusb-1.0'))
-    if g.adb_mode or adb.online():
-        say('Already in service mode.')
+    if adb.online():        # first, also when USB shows service mode: it pins adb to the goggles (device-safety rule 2);
+        say('Already in service mode.')     # a bare `adb shell` reaches whatever else answers adb on this PC
         return
-    info = g.detect()
-    say('Model: %s, firmware: %s' % (info.get('model'), info.get('firmware')))
-    say('Enabling temporary service mode (undone by rebooting the goggles)...')
-    if not g.enable(log=say):
-        raise SystemExit('The goggles did not switch to service mode.')
+    if not g.adb_mode:      # in service mode on USB, adb does not list them (yet): only wait for it below
+        info = g.detect()
+        say('Model: %s, firmware: %s' % (info.get('model'), info.get('firmware')))
+        say('Enabling temporary service mode (undone by rebooting the goggles)...')
+        if not g.enable(log=say):
+            raise SystemExit('The goggles did not switch to service mode.')
     say('Waiting for adb...')
     for _ in range(60):
         time.sleep(1)
         if adb.online():
             say('adb sees the goggles.')
             return
-    raise SystemExit('adb never saw the goggles. Try: adb devices')
+    seen = (getattr(adb, 'seen', None) or {}).get('adb') or ()      # what find_goggles() saw: models only, never a serial
+    names = sorted({product or state for _serial, state, product in seen})
+    raise SystemExit('adb never saw the goggles%s. Try: adb devices'
+                     % (' (it lists: %s)' % ', '.join(names) if names else ''))
+
+
+def tie_before_stop(adb):
+    """adb tied to the goggles by the number they have now: a replugged cable or a restarted adb server gives them
+    another one, and a Stop sent to the old one reaches nothing. Not found, or two of them: the old tie stays, so
+    that the Stop never becomes a bare `adb shell` that some other device on this PC answers."""
+    tie = getattr(adb, 'serial', None), getattr(adb, 'transport', None)
+    try:
+        if (any(tie) and adb.product_of(*tie) == deploy.GOGGLES3_PRODUCT) or adb.online():
+            return
+    except Exception:  # noqa: BLE001 - the Stop itself says what it could not do
+        pass
+    adb.serial, adb.transport = tie
 
 
 def main():
@@ -119,6 +136,7 @@ def main():
 
     adb = deploy.Adb(deploy.find_adb(args.adb))
     if args.stop_receiver:
+        tie_before_stop(adb)
         result = deploy.stop_receiver(adb, log=say, warn=say)
         if result != 'finished':
             raise SystemExit('receiver cleanup is incomplete (%s)' % result)
@@ -158,6 +176,7 @@ def main():
         # never reached the goggles has nothing to give back and must not print the power-cycle line.
         ours = adopted or any(deploy.SESSION.get(k) for k in ('receiver_started', 'selinux_wrote', 'unrestorable'))
         if ours and not args.no_restore and not args.no_stream:
+            tie_before_stop(adb)
             deploy.stop_receiver(adb, log=say, warn=say)
 
 
