@@ -97,6 +97,16 @@ def test_an_offline_row_stands_in_the_message_without_its_serial(rig):
     assert feedback._ADB_LINE.search(ln) and feedback._ADB_LINE.search('  R58M123\toffline transport_id:1')
 
 
+@pytest.mark.parametrize('state', ['device', 'offline', 'unauthorized', 'authorizing', 'connecting', 'no permissions',
+                                   'recovery', 'rescue', 'sideload', 'bootloader'])
+def test_a_report_hides_the_serial_of_every_device_adb_lists(rig, state):
+    """Review of lane fix-b: the rows are in every F5 report now; a phone that waits for its own consent is
+    'authorizing', a state the sanitiser did not know, so the phone's serial number went out."""
+    import feedback
+    _, _, log = rig(rows=[('R58M123ABCD', state, '')])
+    assert 'R58M123ABCD' in log and 'R58M123ABCD' not in feedback.sanitise(log, feedback.Ctx())
+
+
 def test_the_log_gets_the_three_facts_read_only_and_bounded(rig):
     adb, _, log = rig()
     assert adb.runs == [(['devices', '-l'], sl.ADB_LOOK_S, False)] and sl.ADB_LOOK_S <= 5
