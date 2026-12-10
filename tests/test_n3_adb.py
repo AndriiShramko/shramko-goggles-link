@@ -361,3 +361,39 @@ def test_an_unreadable_usb_list_is_a_refusal(monkeypatch):
 def test_stop_is_not_held_back_by_the_usb_list(monkeypatch):
     monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda log=None: 7)
     assert n3_adb.run(log=_log, stop=True, usb=[]) == 7     # undoing must work whatever the list says
+
+
+# ---- the fw 11/13 d6 wall probe: the payload sweep -------------------------------------------------------------
+def _reply_frame(body_code, seq=0xa001):
+    """A blackbox reply frame whose payload starts with body_code, the way the device answers."""
+    return duml.make_pkt(duml.N3_DST, duml.N3_CMD_SET, duml.N3_CMD_ID,
+                         bytes([body_code]), duml.N3_ACK, seq, sender=duml.N3_SENDER)
+
+
+def test_sweep_payloads_reports_the_d6_wall():
+    # A link that answers every probe with d6: the whole sweep is the wall, nothing gets through.
+    link = FakeLink(ack=_reply_frame(0xd6))
+    rejected, accepted = n3_adb.sweep_payloads(link, log=_log, sleeper=_noop,
+                                               wait_s=0.01, gap_s=0)
+    assert rejected == [label for label, _ in n3_adb.SWEEP_CASES]
+    assert accepted == []
+    assert len(link.written) == len(n3_adb.SWEEP_CASES)
+
+
+def test_sweep_payloads_reports_accepted_probes():
+    # A link that answers every probe with e8 (the handler ran it literally): nothing is rejected.
+    link = FakeLink(ack=_reply_frame(0xe8))
+    rejected, accepted = n3_adb.sweep_payloads(link, log=_log, sleeper=_noop,
+                                               wait_s=0.01, gap_s=0)
+    assert rejected == []
+    assert accepted == [label for label, _ in n3_adb.SWEEP_CASES]
+
+
+def test_run_sweep_goes_to_an_n3_and_to_nothing_else(monkeypatch):
+    opened = []
+    monkeypatch.setattr(n3_adb, 'open_link', lambda log: opened.append(1) or FakeLink())
+    monkeypatch.setattr(n3_adb, 'sweep_payloads', lambda link, log=None: ([], []))
+    assert n3_adb.run_sweep(log=_log, usb=[('Goggles_N3 -XXXX', 'zv300')]) == 0
+    assert len(opened) == 1
+    assert n3_adb.run_sweep(log=_log, usb=[('Goggles3', 'zv902')]) == 1
+    assert len(opened) == 1          # the Goggles 3 was refused before the port was opened

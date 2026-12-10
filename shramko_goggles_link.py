@@ -208,6 +208,8 @@ N3_ADB_FLAG = '--experimental-n3-adb'           # lane n3-b: open the N3 command
 FLAGS.add(N3_ADB_FLAG)
 N3_STREAM_FLAG = '--experimental-n3-stream'     # lane n3-c: n3-b, then the PC screen to the N3 through the bridge (adb reverse + relay)
 FLAGS.add(N3_STREAM_FLAG)
+N3_SWEEP_FLAG = '--experimental-n3-sweep'       # lane n3-b probe: the fw 11/13 d6 wall payload sweep over the DUML port; read-only, writes nothing
+FLAGS.add(N3_SWEEP_FLAG)
 # n3-b/n3-c use --stop to undo the activation; it has to be a known flag or check_argv refuses the
 # whole command line before those lanes ever see it (koderkolyok's v1.6.6-n3-test-2 report).
 FLAGS.add('--stop')
@@ -610,6 +612,8 @@ def usage():
             '  --experimental-n3-stream  N3: activate (as --experimental-n3-adb), then put the PC screen on the\n'
             '                            goggles through the verified bridge path; Ctrl+C stops it and the\n'
             '                            goggles go back to their stock screen\n'
+            '  --experimental-n3-sweep   N3: probe the fw 11/13 activation wall (body=d6) by sending a short,\n'
+            '                            read-only list of command strings and logging how each is answered\n'
             '  --about, --version, --help\n'
             'Free and open source (AGPL-3.0), not affiliated with DJI, provided as is; you use it at your own risk.\n'
             f'How it works and the full terms: {DETAILS}')
@@ -1779,6 +1783,8 @@ def main(argv=None, hooks=None):
         raise SystemExit(n3_check_mode())
     if N3_ADB_FLAG in argv:              # lane n3-b: no video, no bridge; opens the DUML port, wakes the command channel, switches the gadget to adb
         raise SystemExit(n3_adb_mode(argv))
+    if N3_SWEEP_FLAG in argv:            # lane n3-b probe: the fw 11/13 d6 wall payload sweep over the DUML port; read-only, no USB write
+        raise SystemExit(n3_sweep_mode(argv))
     if N3_STREAM_FLAG in argv:           # lane n3-c: n3-b first, then the PC screen toward the N3's rndis address
         raise SystemExit(n3_stream_mode(argv))
     if '--restore-usb' in argv:
@@ -2564,6 +2570,15 @@ def n3_adb_mode(argv):
     that answers adb. No video, no bridge, nothing written on the goggles outside /data/local/tmp."""
     import n3_adb
     return n3_adb.run(log=say, stop='--stop' in argv)
+
+
+def n3_sweep_mode(argv):
+    """--experimental-n3-sweep (lane n3-b probe): the fw 11/13 d6 wall probe. Opens the N3 log-export
+    port and sends the payload sweep (E420Z's probe_payload_sweep, adapted) over the blackbox command
+    channel, logging what each candidate is answered with. Read-only: every candidate is a no-op even
+    if the handler runs it, and nothing is written to the goggles."""
+    import n3_adb
+    return n3_adb.run_sweep(log=say)
 
 
 def n3_stream_mode(argv):

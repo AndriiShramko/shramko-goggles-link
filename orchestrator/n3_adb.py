@@ -553,3 +553,111 @@ def run(log=say, stop=False, usb=None):
             link.close()
         except Exception:
             pass
+
+
+# --- fw 11/13 d6 wall probe: the payload sweep -------------------------------
+# Adapted from E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP exploit/probe_payload_sweep.py
+# (its PR #4, unmerged). On fw 0900 and 1300 a benign 'foo' answers e8 (the handler
+# ran it), while the injection payloads answered d6 on fw 1300 before the app-side
+# fixes. This sends a short list of candidate strings, in increasing "suspicion"
+# order, to find which feature triggers the rejection: length, the ';' character
+# specifically, or shell metacharacters in general. Every candidate is READ-ONLY or a
+# no-op if it ran (touches nothing outside the blackbox dir, never /system or
+# /vendor); the d6 vs non-d6 boundary is the finding, and nothing is escalated from
+# it. See docs/research/n3/N3_D6_FW11_WALL.md, "Next probes" item 2.
+SWEEP_CASES = (
+    ('plain-short', 'foo'),
+    ('plain-long', 'foo' + 'x' * 40),          # isolates length alone
+    ('dot', 'foo.bar'),
+    ('slash', 'foo/bar'),
+    ('space', 'foo bar'),
+    ('semicolon-noop', 'foo;true'),            # ';' present, harmless command
+    ('semicolon-empty', 'foo;'),               # ';' with nothing after
+    ('pipe-noop', 'foo|true'),
+    ('ampersand-noop', 'foo&true'),
+    ('dollar-paren-noop', 'foo$(true)'),
+    ('backtick-noop', 'foo`true`'),
+    ('redirect-devnull', 'foo>/dev/null'),
+    ('double-amp-noop', 'foo&&true'),
+)
+
+SWEEP_KNOWN = {
+    0x00: 'success (system() ran)',
+    0xe8: 'ran literally (no SD / expected benign result)',
+    0xe0: 'no handler here',
+    0xd7: 'exporter busy',
+    0xd6: 'rejected (the d6 wall)',
+}
+
+
+def sweep_payloads(link, log=say, sleeper=time.sleep, wait_s=1.2, gap_s=0.6):
+    """Send the payload sweep over the blackbox command channel and log what each
+    candidate is answered with. Returns (rejected, accepted) label lists. Nothing is
+    written to the goggles: every case is a no-op even if the handler runs it."""
+    log('[n3] payload sweep: %d candidates over the blackbox command channel; each is a no-op if it runs'
+        % len(SWEEP_CASES))
+    for _ in range(64):
+        if not link.read(65536, 150):
+            break
+    seq = 0xa000
+    rejected, accepted = [], []
+    for label, path in SWEEP_CASES:
+        seq += 1
+        for _ in range(2):
+            if not link.read(65536, 75):       # clear stale traffic before each send
+                break
+        link.write(duml.n3_cmd_pkt(path, seq), timeout_ms=800)
+        deadline = time.monotonic() + wait_s
+        raw = b''
+        while time.monotonic() < deadline:
+            chunk = link.read(65536, 250)
+            if chunk:
+                raw += chunk
+        replies = [(ack, payload) for ack, cs, cid, payload in duml.iter_frames(raw)
+                   if (cs, cid) == (duml.N3_CMD_SET, duml.N3_CMD_ID)]
+        if not replies:
+            log('[n3] sweep %-18s path=%-22r -> no reply' % (label, path))
+            sleeper(gap_s)
+            continue
+        for ack, payload in replies:
+            body = payload[0] if payload else None
+            desc = SWEEP_KNOWN.get(body, 'unknown code') if body is not None else 'no body byte'
+            log('[n3] sweep %-18s path=%-22r -> ack=%02x body=%s (%s)'
+                % (label, path, ack, ('%02x' % body) if body is not None else '--', desc))
+            if body == 0xd6:
+                rejected.append(label)
+            elif body is not None:
+                accepted.append(label)
+        sleeper(gap_s)
+    log('[n3] sweep rejected (d6): %s' % (', '.join(rejected) or 'none'))
+    log('[n3] sweep not rejected: %s' % (', '.join(accepted) or 'none'))
+    return rejected, accepted
+
+
+def run_sweep(log=say, usb=None):
+    """Entry point for --experimental-n3-sweep: the fw 11/13 d6 wall probe. Opens the
+    N3 log-export port and sends the payload sweep over it; nothing is written."""
+    log('[n3] wake-up: 0x%04x -> 0x%04x' % (duml.VID, duml.PID))
+    why = refuse_usb(usb)
+    if why:
+        log('[n3] %s' % why)
+        return 1
+    try:
+        link = open_link(log)
+    except ActivationError as exc:
+        log('[n3] %s' % exc)
+        return 1
+    except Exception as exc:
+        log('[n3] %s: %s' % (type(exc).__name__, exc))
+        return 1
+    try:
+        sweep_payloads(link, log=log)
+        return 0
+    except OSError as exc:
+        log('[n3] connection lost: %s' % exc)
+        return 1
+    finally:
+        try:
+            link.close()
+        except Exception:
+            pass
