@@ -20,6 +20,7 @@ Branch `wip/169-stats` from `train-169`, worktree `C:/dev/ggl-wt/169-stats`. Bri
       (no UTM on an API POST); `tests/conftest.py` joins the `version-stats` thread like `update-check`.
 - [x] Checks: 11 touched test files 270 passed, 4 FAQ-reading test files 59 passed; ruff clean; NEG OK twice (all three
       files: collection error; home.py + host.py only: 2 tests fail on the old code).
+- [x] Commit 6a2fd1a; `scripts/scan_injection.py --diff train-169...HEAD`: 0 hard, 0 notice. Lane done; next: review stage.
 
 Decisions (for the reviewer):
 - `platform` is `windows-x64` (not the brief's "windows"): the site's `PLATFORM_RE` fullmatches only
