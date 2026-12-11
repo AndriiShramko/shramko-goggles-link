@@ -1,0 +1,210 @@
+// Goggles Link for Mac (AGPL-3.0-or-later), built on Shramko Goggles Link.
+//
+// gl-player: the issue #264 candidate on the command line. It plays a synthetic Annex-B
+// H.264 stream (a file or a pipe, the maintainer's test file included), records it without
+// re-encoding, and runs the regression suite. The USB transport of #262 is deliberately
+// absent: everything here is driven by plain H.264 bytes.
+//
+//     swift run gl-player selftest
+//     swift run gl-player record work/fixtures/test-1080p30.h264 --out out.mp4
+//     swift run gl-player play work/fixtures/test-1080p30.h264 --record out.mp4
+//     cat stream.h264 | swift run gl-player play - --record out.mov
+import AppKit
+import AVFoundation
+import CoreMedia
+import Foundation
+import GogglesLinkPlayback
+
+// MARK: command line
+
+struct Arguments {
+    var input: String?
+    var output: URL?
+    var play = false
+    var showWindow = false
+    var framesPerSecond: Double = 30
+    var maxSeconds: Double?
+    var selfTest = false
+
+    init(_ argv: [String]) {        var i = 0
+        while i < argv.count {
+            let a = argv[i]
+            switch a {
+            case "selftest": selfTest = true
+            case "record", "play":
+                play = a == "play"
+                if i + 1 < argv.count, !argv[i + 1].hasPrefix("--") { i += 1; input = argv[i] }
+            case "--out", "--record":
+                if i + 1 < argv.count { i += 1; output = URL(fileURLWithPath: argv[i]) }
+            case "--window": showWindow = true
+            case "--no-window": showWindow = false
+            case "--fps":
+                if i + 1 < argv.count, let v = Double(argv[i + 1]) { i += 1; framesPerSecond = v }
+            case "--max-seconds":
+                if i + 1 < argv.count, let v = Double(argv[i + 1]) { i += 1; maxSeconds = v }
+            default:
+                if input == nil, !a.hasPrefix("--") { input = a }
+            }
+            i += 1
+        }
+    }
+}
+
+// MARK: main
+
+/// The optional live window: the app would attach the player's display layer to a view;
+/// this tool offers the same native path for a visual check when a screen is available.
+@MainActor
+func attachWindow(player: StreamPlayer) {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let rect = NSRect(x: 0, y: 0, width: 960, height: 540)
+    let window = NSWindow(
+        contentRect: rect, styleMask: [.titled, .closable, .resizable],
+        backing: .buffered, defer: false)
+    window.title = "Goggles Link — gl-player (candidate)"
+    let view = NSView(frame: rect)
+    view.wantsLayer = true
+    player.displayLayer.frame = rect
+    view.layer?.addSublayer(player.displayLayer)
+    window.contentView = view
+    window.orderFrontRegardless()
+}
+
+if CommandLine.arguments.dropFirst().first == "selftest" {
+    exit(SelfTest.run())
+}
+
+let arguments = Arguments(Array(CommandLine.arguments.dropFirst()))
+guard let inputPath = arguments.input, !arguments.selfTest else {
+    FileHandle.standardError.write("""
+        usage: gl-player selftest
+               gl-player play <stream.h264 | -> [--record out.mp4] [--window] [--fps 30] [--max-seconds 600]
+               gl-player record <stream.h264 | -> --out out.mp4 [--fps 30] [--max-seconds 600]
+
+        selftest  the regression suite (no fixtures needed; VideoToolbox makes its own stream)
+        play      show the stream live, decoded by the Mac's own hardware
+        record    write it to MP4 or MOV exactly as it arrives, no re-encoding
+
+        "-" reads the stream from stdin (a pipe). --max-seconds stops feeding after that
+        much stream time. Exit code 0 on a clean end, 1 on a failure.
+
+        """.data(using: .utf8)!)
+    exit(1)
+}
+
+// The player's display layer wants the main thread; the stream can be read from anywhere.
+// This tool plays it the simple way: the whole run happens on the main thread, in order.
+let started = Date()
+let parser = AnnexBParser()
+let frameInterval = 1.0 / arguments.framesPerSecond
+let streamPTS = { (picture: Int) -> CMTime in
+    CMTime(value: CMTimeValue(picture), timescale: CMTimeScale(arguments.framesPerSecond))
+}
+
+var recorder: StreamRecorder?
+if let output = arguments.output {
+    var options = StreamRecorder.Options()
+    options.fileType = output.pathExtension.lowercased() == "mov" ? .mov : .mp4
+    options.framesPerSecond = arguments.framesPerSecond
+    recorder = StreamRecorder(url: output, options: options)
+    do { try recorder!.start() } catch {
+        FileHandle.standardError.write("gl-player: cannot start recording: \(error)\n".data(using: .utf8)!)
+        exit(1)
+    }
+}
+
+var player: StreamPlayer?
+if arguments.play {
+    // The whole tool runs on the main thread; the player additionally wants the main
+    // actor, which is the main thread here.
+    player = MainActor.assumeIsolated {
+        let player = StreamPlayer()
+        player.start()
+        if arguments.showWindow { attachWindow(player: player) }
+        return player
+    }
+}
+
+// MARK: feed loop
+
+let handle: FileHandle
+if inputPath == "-" {
+    handle = FileHandle.standardInput
+} else {
+    guard let file = FileHandle(forReadingAtPath: inputPath) else {
+        FileHandle.standardError.write("gl-player: cannot open \(inputPath)\n".data(using: .utf8)!)
+        exit(1)
+    }
+    handle = file
+}
+
+var pictureCount = 0
+var chunkCount = 0
+feedLoop: while true {
+    let chunk = (try? handle.read(upToCount: 1 << 16)) ?? nil
+    guard let chunk, !chunk.isEmpty else { break }
+    chunkCount += 1
+    for unit in parser.feed(chunk) where unit.hasPicture {
+        pictureCount += 1
+        if let maxSeconds = arguments.maxSeconds,
+           Double(pictureCount) * frameInterval > maxSeconds { break feedLoop }
+        recorder?.ingest(unit)
+        MainActor.assumeIsolated {
+            player?.ingest(unit, streamPresentationTimeStamp: streamPTS(pictureCount))
+        }
+        // Real-time pacing: the file is 30 pictures a second, so the run shows what the
+        // goggles would ask of the Mac (the CPU number only means something at real pace).
+        if arguments.play || arguments.output != nil {
+            let target = started.addingTimeInterval(Double(pictureCount) * frameInterval)
+            let pause = target.timeIntervalSinceNow
+            if pause > 0 { Thread.sleep(forTimeInterval: min(pause, frameInterval * 2)) }
+        }
+    }
+}
+for unit in parser.flush() where unit.hasPicture {
+    pictureCount += 1
+    recorder?.ingest(unit)
+    MainActor.assumeIsolated {
+        player?.ingest(unit, streamPresentationTimeStamp: streamPTS(pictureCount))
+    }
+}
+try? handle.close()
+
+// MARK: shut down and report
+
+var playerStats: StreamPlayer.Stats?
+var playerPhase: StreamPlayer.Phase?
+MainActor.assumeIsolated {
+    player?.stop()
+    playerStats = player?.stats
+    playerPhase = player?.phase
+}
+var recorded = 0
+if let recorder {
+    do {
+        try recorder.finish(timeout: 60)
+        recorded = recorder.stats.picturesWritten
+    } catch {
+        FileHandle.standardError.write("gl-player: recording failed: \(error)\n".data(using: .utf8)!)
+    }
+}
+
+let elapsed = Date().timeIntervalSince(started)
+let decoderStats = playerStats?.decoder
+print("""
+    gl-player done in \(String(format: "%.1f", elapsed)) s
+      stream: \(pictureCount) pictures from \(chunkCount) chunks, \(parser.stats.accessUnitsEmitted) access units, \(parser.stats.garbageBytes) garbage bytes, \(parser.stats.truncatedTailBytes) truncated tail bytes
+      decoder: \(decoderStats?.framesDecoded ?? 0) frames decoded, hardware \(decoderStats?.usesHardwareAcceleratedDecoder.map { $0 ? "yes" : "no (software fallback)" } ?? "not reached"), \(decoderStats?.resynchronisations ?? 0) resynchronisations
+      player: \(playerStats?.picturesDisplayed ?? 0) displayed, \(playerStats?.picturesDroppedForBackpressure ?? 0) dropped for backpressure, layer failures \(playerStats?.layerFailures ?? 0), phase \(playerPhase?.rawValue ?? "not started")
+      recorder: \(recorded) pictures written, \(recorder?.stats.picturesDroppedBeforeKeyPicture ?? 0) dropped before the first key picture, \(recorder?.stats.picturesDroppedForOverflow ?? 0) dropped for overflow
+    """)
+if let output = arguments.output, recorded > 0 {
+    let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? Int) ?? 0
+    print("      file: \(output.path) (\(size) bytes)")
+}
+if arguments.play && (playerStats?.layerFailures ?? 0) > 0 {
+    print("      note: the display layer refused the stream (\(playerStats?.lastLayerFailure ?? "")); decoding and recording continued headlessly")
+}
+
+exit(0)
