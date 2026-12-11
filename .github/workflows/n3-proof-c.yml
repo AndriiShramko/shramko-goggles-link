@@ -1,0 +1,52 @@
+# Proof C for the 1.6.9 train (lead 38): rebuild the goggles receiver from source with the Android NDK r26d
+# (26.3.11579264, preinstalled on GitHub's Windows runners) and compare every byte with the committed
+# goggles-mods/dist/ (must equal v1.6.7) and goggles-mods/dist-n3/ (the N3-only bridge). Runs only on this
+# proof branch; nothing is uploaded or released.
+name: n3-proof-c
+on:
+  push:
+    branches: [proof/n3-c]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: natartos at the pinned commit
+        shell: bash
+        run: |
+          U="$(cygpath -u "$RUNNER_TEMP")/natartos"
+          git clone -q https://github.com/grom-labs/natartos.git "$U"
+          git -C "$U" cat-file -e f51ba1de3c288e4bd931928750f281b464577c9e^{commit} || git -C "$U" fetch -q origin f51ba1de3c288e4bd931928750f281b464577c9e
+          echo "UPSTREAM=$U" >> "$GITHUB_ENV"
+      - name: NDK r26d
+        shell: bash
+        run: |
+          for d in "$ANDROID_HOME/ndk/26.3.11579264" "$ANDROID_SDK_ROOT/ndk/26.3.11579264" "C:/Android/android-sdk/ndk/26.3.11579264"; do
+            [ -d "$d" ] && { N="$d"; break; }
+          done
+          if [ -z "${N:-}" ]; then
+            echo "r26d not preinstalled; installing with sdkmanager"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" --install "ndk;26.3.11579264" > /dev/null
+            N="$ANDROID_HOME/ndk/26.3.11579264"
+          fi
+          grep -m1 "Pkg.Revision" "$N/source.properties"
+          echo "NDKBIN=$(cygpath -u "$N")/toolchains/llvm/prebuilt/windows-x86_64/bin" >> "$GITHUB_ENV"
+      - name: build both and compare bytes
+        shell: bash
+        run: |
+          T="$(cygpath -u "$RUNNER_TEMP")"
+          OUT="$T/out" bash goggles-mods/build.sh > "$T/build.log" 2>&1 || { tail -30 "$T/build.log"; exit 1; }
+          N3=1 OUT="$T/out-n3" bash goggles-mods/build.sh > "$T/build-n3.log" 2>&1 || { tail -30 "$T/build-n3.log"; exit 1; }
+          bad=0
+          check() {  # $1 committed SHA256SUMS.txt, $2 rebuilt folder
+            while read -r sum name; do
+              name="${name#\*}"
+              got=$(sha256sum "$2/$name" | cut -d' ' -f1)
+              if [ "$got" = "$sum" ]; then echo "SAME  $name $sum"; else echo "DIFF  $name committed $sum rebuilt $got"; bad=1; fi
+            done < "$1"
+          }
+          check goggles-mods/dist/SHA256SUMS.txt "$T/out"
+          check goggles-mods/dist-n3/SHA256SUMS.txt "$T/out-n3"
+          [ $bad = 0 ] && echo "PROOF-C PASS: every rebuilt file equals the committed one" || { echo "PROOF-C FAIL"; exit 1; }
