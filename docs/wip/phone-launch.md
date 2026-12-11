@@ -50,6 +50,20 @@ Facts for the next stages:
   `https://discord.gg/rRDyyAXRv5` (gui/community.py `DISCORD`).
 - The Vista relay repo sits under the account `EklavyaSehraway`; its author is @EklavyaSehrawat (gui/community.py note).
 
+Stage skills (vault):
+- [x] 3. Vault note `01 - Projects/Shramko Goggles Link/Shramko Goggles Link — телефон в очки (план и запуск).md`
+  (65 lines) and one link line in the hub: vault commit 8cfad31, pushed by vcommit.py to the private vault repo.
+- [ ] 1, 2, 2a. Skill edits NOT applied: this session was not opened in the vault folder and may not write the vault's
+  `.claude/`. Ready patch `C:/dev/ggl-wt/review-38/phone/skills-patch/`: `apply_skills_patch.py` (14 exact edits in 8
+  skills, verbatim history of replaced text, lessons with the 16:40 quote, new playbook
+  `project-kickoff/references/launch-unbuilt-direction.md`, lint after write). Check mode: 14 of 14 edits apply once,
+  every body under 15000 chars (largest goggles 14991, goggles-contributors 14968), descriptions <= 200.
+  Lead (a session opened in the vault): run it with `--write`, then `vcommit.py` on the printed paths.
+- Fix in `/goggles` "Начало сессии" item 6: "Goggles 3 always on the laptop" contradicts 11.12 (1.6.8 G8 ran on Goggles 3
+  on this PC); the item now says the bus decides and keeps the laptop task route. No other contradiction with 1.6.8,
+  Integra supported, N3 not supported yet found in `/goggles` or `/goggles-smm`.
+- `analog-g3` and `gsfpv` have no contributors part: no line added there.
+
 ## Cost notes
 - design (11.12): most turns went to writing 4 language files and to one wasted render: headless Chrome on Windows keeps
   the window at least ~500 px wide, so 390 px shots need an iframe wrapper (`U:/Temp/goggles-video/phone/_frame.html`)
@@ -58,3 +72,7 @@ Facts for the next stages:
   batch 5-6 Writes per reply (done), keep one shared "Next step / credit" footer instead of retyping it, and give the
   stage a ready list of slugs+levels+labels so no design time is spent on the issue split; scratchpad checkers
   `doccheck.py` / `issuecheck.py` (U:/Temp/claude/s/771418777024/scratchpad) caught 3 wording faults in one run.
+- skills (11.12): ~25 replies; the Write into the vault's `.claude/` was refused (session not opened in the vault), found only at
+  the first Write, so the edits became a patch script. Cheaper: start this stage as a session in the vault folder, or
+  say in the prompt up front that `.claude/` is read-only here and ask for a patch; size limits (goggles 14976 and
+  goggles-contributors 14897 of 15000 chars) forced trims: a check mode that measures the body before writing saved turns.
