@@ -46,6 +46,7 @@ hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a probl
 hiddenimports += ['tinkerglass_guard']   # the install path stops on goggles that run tinkerglass
 hiddenimports += ['hand_over']   # 1.6.7 F3: goggles_usb's memory of a Goggles 3 that Windows calls e3t
 hiddenimports += ['simcaps', 'nvcap']   # --sim-cap (eyepiece-pc)
+hiddenimports += ['integra_native']   # 1.6.9: --experimental-integra-native-capture (orchestrator, imported inside bridge_goggles2)
 # t5-a's 360 player (contract 15): the sender imports vr360.backend; the player and its parts load with --play360
 hiddenimports += ['vr360', 'vr360.backend', 'vr360.player', 'vr360.decode', 'vr360.gl_view', 'vr360.view_math',
                   'vr360.audio_win', 'vr360.pose_predict']
@@ -69,6 +70,7 @@ hiddenimports += ['gui.sim', 'gui.community']
 # answers with the contract class (34af1f2: `state NotImplementedError` from gui.update on every launch).
 # tests/test_gui_spec_lane_modules.py: every lane_handler module and every gui/*.py file is listed.
 hiddenimports += ['gui.report', 'gui.update', 'gui.links']
+hiddenimports += ['gui.stats']   # 1.6.9: optional anonymous version statistics (started by gui.host)
 hiddenimports += ['gui.texts']   # u161-ux S2: window words for the launcher's texts
 hiddenimports += ['gui.i18n']    # u161-i18n: the window's languages (a package; its tables are gui/ui/i18n/*.json)
 hiddenimports += collect_submodules('usb')
