@@ -1113,7 +1113,12 @@ def logged_refusal(text):
 ADB_NOT_SEEN_TEXT = ('Windows sees the goggles, but adb on this PC does not reach them.\n'
                      '  Close phone-mirroring and remote-control programs (many of them bring their own adb), unplug the '
                      'USB cable,\n  plug it in again and run this program again.')
-ADB_LOOK_S = 5               # the one adb query of adb_evidence() never waits longer
+# C3 (1.6.9): adb lists the goggles, every row offline, and no adb but this program's own runs (A-20261211-0009:
+# only "(ours)" ran, the old sentence blamed phone-mirroring programs). gui/texts.py has it for the window too.
+ADB_OFFLINE_STEPS = ('  Switch the goggles off and on, plug the cable into a USB port on the PC itself (not a hub or '
+                     'the front panel),\n  then try again.')
+ADB_OFFLINE_TEXT = 'Windows sees the goggles, but adb on this PC lists them as offline.\n' + ADB_OFFLINE_STEPS
+ADB_LOOK_S = 5              # the one adb query of adb_evidence() never waits longer
 
 
 def adb_evidence(adb, winpnp, nodes):
@@ -1121,9 +1126,11 @@ def adb_evidence(adb, winpnp, nodes):
     (no shell on any device), this PC's processes, the registry. Nothing is sent to the goggles. Never raises."""
     def listed():
         r = adb._run(['devices', '-l'], timeout=ADB_LOOK_S, targeted=False)
-        rows = [ln.split() for ln in (r.stdout or '').splitlines()[1:] if ln.strip()]
+        import deploy_goggles3
+        rows = [deploy_goggles3.parse_device_row(ln) or (ln.strip(), '', '')
+                for ln in (r.stdout or '').splitlines()[1:] if ln.strip()]
         # a tab after the serial: the report's sanitiser hides serials in that form (feedback._ADB_LINE)
-        return ['%s\t%s' % (p[0], ' '.join(p[1:])) for p in rows] + (r.stderr or '').split('\n')
+        return ['%s\t%s' % (s, ' '.join(x for x in (st, d) if x)) for s, st, d in rows] + (r.stderr or '').split('\n')
 
     def running():
         return ['%s%s' % (path or '(path not readable)', ' (ours)' if path.lower() == str(adb.adb).lower() else '')
@@ -1146,15 +1153,35 @@ def adb_evidence(adb, winpnp, nodes):
         log_only('%s:\n%s' % (what, '\n'.join('  ' + ln for ln in lines[:12])))
 
 
+def other_adb_running(adb, winpnp):
+    """C3: True when an adb program other than this program's own runs on this PC (phone-mirroring tools bring their
+    own adb server; a path that cannot be read counts as another), False when only ours or none runs, None when the
+    process list cannot be read. Read-only, this PC only: nothing is sent to the goggles. Never raises."""
+    import shutil
+    try:
+        ours = os.path.normcase(shutil.which(str(adb.adb)) or str(adb.adb)).lower()
+        for pid, name in winpnp._processes():
+            if name.lower().endswith('adb.exe'):
+                path = winpnp._process_path(pid)
+                if not path or os.path.normcase(path).lower() != ours:
+                    return True
+        return False
+    except Exception as e:  # noqa: BLE001 - not knowing keeps the old sentence
+        log_only('the adb programs on this PC could not be listed: %r' % e)
+        return None
+
+
 def adb_wait_text(adb, winpnp, nodes=None):
     """Why service mode did not come up after the wait: what was looked for and what was seen."""
     seen = getattr(adb, 'seen', None) or {}
     want = os.environ.get('SHRAMKO_GOGGLES')
     rows = seen.get('adb') or []
     g3 = [s for s, st, p in rows if p == 'e3t_zv902']
+    # C3: every row offline and no other adb program: the goggles' own link is stuck, not a rival adb
+    offline = bool(rows) and all(st == 'offline' for _s, st, _p in rows) and other_adb_running(adb, winpnp) is False
     if not want and not g3 and any(n['mi'] == 2 and (n['service'] or '').upper() == 'WINUSB' and not n['problem']
                                    for n in nodes or ()):
-        return '%s\n  Over adb: %s' % (ADB_NOT_SEEN_TEXT, ', '.join(
+        return '%s\n  Over adb: %s' % (ADB_OFFLINE_TEXT if offline else ADB_NOT_SEEN_TEXT, ', '.join(
             '%s (product %s)' % (st, p or 'unknown') for _s, st, p in rows) or 'nothing')
     if not want and not g3:
         return ('The goggles are in service mode but Windows did not attach them.\n'
@@ -1173,7 +1200,7 @@ def adb_wait_text(adb, winpnp, nodes=None):
     if g3 and want:
         lines.append('  A DJI Goggles 3 answers over adb, but it could not be tied to %s: that name must be\n'
                      '  the only Goggles 3 in service mode. Check the name with --selfcheck.' % want)
-    lines.append('  Unplug the USB cable, plug it in again and run this program again.')
+    lines.append(ADB_OFFLINE_STEPS if offline else '  Unplug the USB cable, plug it in again and run this program again.')
     return '\n'.join(lines)
 
 
@@ -1851,6 +1878,8 @@ def main(argv=None, hooks=None):
         try:
             deploy.uninstall(adb, log=say)
         except deploy.SelinuxWriteMismatch as e:
+            if isinstance(e, getattr(deploy, 'SelinuxNoAnswer', ())):    # C5: the goggles went silent; no reflash list
+                raise Fatal(f'Uninstall stopped for safety: {e}') from e
             import notices
             raise Fatal(f'Uninstall stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
@@ -2059,6 +2088,9 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             else:
                 deploy.deploy(adb, log=log_only, warn=say)              # the 1.3.0 call
         except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
+            # C5 (review B1): the subclass is checked inside, so deploy fakes without SelinuxNoAnswer still work
+            if isinstance(e, getattr(deploy, 'SelinuxNoAnswer', ())):    # the goggles went silent; no reflash list
+                raise Fatal(f'Setting up the receiver stopped for safety: {e}') from e
             import notices
             raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
@@ -2075,9 +2107,10 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 say('The goggles went away during setup. Starting over...')
                 time.sleep(2)
                 continue
-            raise Fatal('Setting up the receiver in the goggles failed: %s\n'
-                        '  Switch the goggles off and on, connect them again and run this program again.\n'
-                        '  If it repeats, send us the report file named below - it has the firmware version.' % e)
+            again = ('' if str(e) == getattr(deploy, 'GOGGLES_SILENT_TEXT', None) else  # C5: says the power cycle
+                     '  Switch the goggles off and on, connect them again and run this program again.\n')
+            raise Fatal('Setting up the receiver in the goggles failed: %s\n%s'
+                        '  If it repeats, send us the report file named below - it has the firmware version.' % (e, again))
         if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
             say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')

@@ -408,6 +408,7 @@
  "py.texts.screen_held": "It looks like the goggles' own video holds the screen, so the picture could not start.\n  Switch the drone or the air unit off, or leave the live view on the goggles, then start again.",
  "py.texts.switch_on": "Switch the goggles on (screen lit). The program goes on by itself once they answer.",
  "py.texts.no_chrome": "This 360 mode needs Google Chrome or Microsoft Edge on this PC. Install Chrome and start again",
+ "py.texts.adb_offline": "Windows sees the goggles, but adb on this PC lists them as offline.\n  Switch the goggles off and on, plug the cable into a USB port on the PC itself (not a hub or the front panel),\n  then try again.",
  "py.update.available": "Version {latest} is available.",
  "py.update.latest": "You have the latest version.",
  "py.update.no_browser": "Could not open the browser. Open {url} yourself.",

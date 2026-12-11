@@ -145,3 +145,117 @@ def test_the_window_says_it_in_the_persons_language_with_adbs_rows_under_it(monk
     got = texts.localize(sl.ADB_NOT_SEEN_TEXT + '\n  Over adb: offline (product unknown)')
     assert got.startswith('Windows видит очки') and got.endswith('\n  Over adb: offline (product unknown)')
     assert texts.localize('Windows sees the goggles') == 'Windows sees the goggles'
+
+
+# -- C3 (1.6.9): rows adb really prints; every row offline with only our adb running -------------------------------
+# A-20261211-0009 (1.6.8): the run log had "(no<TAB>serial number) offline transport_id:1" (the old split) and the
+# window "Over adb: serial (product unknown)". adb prints the serial padded to 22 characters (`%-22s %s`).
+NO_SERIAL_ROW = '(no serial number)     offline transport_id:1'
+REAL_ROWS = [
+    (NO_SERIAL_ROW, ('(no serial number)', 'offline', 'transport_id:1')),
+    ('987654321ABCDEF        offline transport_id:3', ('987654321ABCDEF', 'offline', 'transport_id:3')),
+    ('987654321ABCDEF        device usb:1-1 product:e3t_zv902 model:DJI device:e3t transport_id:2',
+     ('987654321ABCDEF', 'device', 'usb:1-1 product:e3t_zv902 model:DJI device:e3t transport_id:2')),
+    ('R58M123ABCD            no permissions (user in plugdev group; are your udev rules wrong?); see '
+     '[http://developer.android.com/tools/device.html] usb:1-1 transport_id:4',
+     ('R58M123ABCD', 'no permissions', '(user in plugdev group; are your udev rules wrong?); see '
+      '[http://developer.android.com/tools/device.html] usb:1-1 transport_id:4')),
+    ('emulator-5554\tdevice', ('emulator-5554', 'device', '')),
+    ('R58M123ABCD            unauthorized usb:1-1 transport_id:5', ('R58M123ABCD', 'unauthorized', 'usb:1-1 transport_id:5')),
+    ('ABC123 newstate x', ('ABC123', 'newstate', 'x')),         # a word adb may add later: the old split
+]
+
+
+def _listing(*rows):
+    import deploy_goggles3 as dg
+    adb = object.__new__(dg.Adb)
+    adb.calls = []
+
+    def run(args, timeout=60, targeted=True):
+        adb.calls.append(list(args))
+        if args[:1] == ['devices']:
+            return subprocess.CompletedProcess(args, 0, 'List of devices attached\n' + ''.join(r + '\n' for r in rows), '')
+        return subprocess.CompletedProcess(args, 0, 'e3t_zv902\n', '')
+    adb._run = run
+    return adb
+
+
+def test_adb_rows_give_serial_state_and_description_as_adb_printed_them():
+    adb = _listing(*[r for r, _ in REAL_ROWS], '', '   ', 'LONELY')
+    assert adb.devices() == [want for _, want in REAL_ROWS]
+
+
+def test_a_device_without_a_serial_number_is_still_never_asked_anything(monkeypatch):
+    """Goggles-safety: on train-169 a "(no serial number)" row parsed as state "serial", so no getprop went to it.
+    Read right now, its state may say "device"; it is still left alone (no new command to any device)."""
+    monkeypatch.delenv('SHRAMKO_GOGGLES', raising=False)
+    adb = _listing('(no serial number)     device transport_id:1')
+    adb.seen = {}
+    assert adb.find_goggles() is None
+    assert adb.calls == [['devices', '-l']] and adb.seen['adb'] == [('(no serial number)', 'device', '')]
+
+
+def _only_ours(monkeypatch):
+    monkeypatch.setattr(winpnp, '_processes', lambda: [(7, 'adb.exe'), (8, 'explorer.exe')])
+
+
+def test_all_offline_with_only_our_adb_says_power_cycle_and_a_port_on_the_pc(rig, monkeypatch):
+    _only_ours(monkeypatch)
+    _, text, log = rig(rows=[('(no serial number)', 'offline', '')])
+    assert text == sl.ADB_OFFLINE_TEXT + '\n  Over adb: offline (product unknown)'
+    assert 'phone-mirroring' not in text and 'off and on' in text and 'not a hub or the front panel' in text
+    assert '  (no serial number)\toffline transport_id:1' in log.splitlines()     # the run log names it whole
+
+
+@pytest.mark.parametrize('procs', [
+    [(7, 'adb.exe'), (9, 'ADB.exe')],                   # a phone-mirroring program's own adb
+    [(7, 'adb.exe'), (10, 'tadb.exe')],                 # an adb under another name
+    [(7, 'adb.exe'), (11, 'adb.exe')],                  # an adb whose path cannot be read
+])
+def test_another_adb_keeps_the_phone_mirroring_sentence(rig, monkeypatch, procs):
+    monkeypatch.setattr(winpnp, '_processes', lambda: procs)
+    monkeypatch.setattr(winpnp, '_process_path',
+                        lambda pid: {7: Adb.adb, 9: 'C:\\Program Files\\Mirror\\adb.exe', 10: 'C:\\T\\tadb.exe'}.get(pid, ''))
+    _, text, _ = rig(rows=[('987654321ABCDEF', 'offline', '')])
+    assert text.startswith(sl.ADB_NOT_SEEN_TEXT + '\n') and 'phone-mirroring' in text
+
+
+def test_a_process_list_that_cannot_be_read_keeps_the_phone_mirroring_sentence(rig, monkeypatch):
+    def broken():
+        raise OSError('no')
+    monkeypatch.setattr(winpnp, '_processes', broken)
+    _, text, _ = rig(rows=[('987654321ABCDEF', 'offline', '')])
+    assert text.startswith(sl.ADB_NOT_SEEN_TEXT + '\n')
+
+
+@pytest.mark.parametrize('rows', [[], [('987654321ABCDEF', 'offline', ''), ('R58M123ABCD', 'unauthorized', '')],
+                                  [('987654321ABCDEF', 'device', '')]])
+def test_not_every_row_offline_keeps_the_old_sentence(rig, monkeypatch, rows):
+    _only_ours(monkeypatch)
+    _, text, _ = rig(rows=rows)
+    assert text.startswith(sl.ADB_NOT_SEEN_TEXT + '\n')
+
+
+def test_with_goggles_named_the_last_line_says_power_cycle_too(monkeypatch):
+    """A-20261210-0012 (1.6.6, the window named the goggles): "Over adb: <serial> offline product=?"."""
+    _only_ours(monkeypatch)
+    monkeypatch.setattr(winpnp, '_process_path', lambda pid: Adb.adb)
+    monkeypatch.setenv('SHRAMKO_GOGGLES', 'Goggles3-1')
+    adb = Adb(rows=[('987654321ABCDEF', 'offline', '')])
+    adb.seen = {'adb': adb.rows, 'bus': [('Goggles3-1', 'adb')]}
+    text = sl.adb_wait_text(adb, winpnp, NODES)
+    assert text.startswith('The goggles were not found in service mode.') and text.endswith(sl.ADB_OFFLINE_STEPS)
+    monkeypatch.setattr(winpnp, '_process_path', lambda pid: 'C:\\Program Files\\Mirror\\adb.exe')
+    assert sl.adb_wait_text(adb, winpnp, NODES).endswith('plug it in again and run this program again.')
+
+
+def test_the_offline_sentence_in_every_language_with_adbs_rows_under_it(monkeypatch):
+    import json
+    from gui import i18n, texts
+    assert texts.ADB_OFFLINE_TEXT == sl.ADB_OFFLINE_TEXT
+    for f in (ROOT / 'gui' / 'ui' / 'i18n').glob('*.json'):
+        assert json.loads(f.read_text(encoding='utf-8')).get('py.texts.adb_offline'), f.name
+    monkeypatch.setattr(i18n, 'current', lambda: 'ru')
+    got = texts.localize(sl.ADB_OFFLINE_TEXT + '\n  Over adb: offline (product unknown)')
+    assert got.startswith('Windows видит очки, но adb') and 'offline' in got.split('\n')[0]
+    assert got.endswith('\n  Over adb: offline (product unknown)')

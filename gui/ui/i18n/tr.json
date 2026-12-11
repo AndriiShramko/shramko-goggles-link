@@ -372,6 +372,7 @@
  "py.texts.screen_held": "Görünüşe göre gözlük kendi canlı görüntüsünü gösterdiği için bilgisayar görüntüsü açılamadı.\n  Drone’u veya hava birimini kapatın ya da gözlükte canlı görüntüden çıkın. Ardından yeniden başlatın.",
  "py.texts.switch_on": "Gözlüğü açın ve ekranın yandığını kontrol edin. Gözlük yanıt verince uygulama otomatik olarak devam eder.",
  "py.texts.no_chrome": "Bu 360 modu için bu bilgisayarda Google Chrome veya Microsoft Edge gerekir. Chrome’u yükleyip yeniden başlatın",
+ "py.texts.adb_offline": "Windows gözlüğü görüyor, ancak bu bilgisayardaki ADB gözlüğü çevrimdışı (offline) gösteriyor.\n  Gözlüğü kapatıp açın, kabloyu bilgisayarın kendi USB portuna takın (hub veya ön panel değil),\n  sonra tekrar deneyin.",
  "py.update.available": "{latest} sürümü yayımlandı.",
  "py.update.latest": "En güncel sürümü kullanıyorsunuz.",
  "py.update.no_browser": "Tarayıcı açılamadı. Şu adresi kendiniz açın: {url}",
