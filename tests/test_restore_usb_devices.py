@@ -11,6 +11,7 @@ import os
 import random
 import re
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -85,7 +86,10 @@ def rig(monkeypatch):
     monkeypatch.setattr(sl.subprocess, 'run', run)
     monkeypatch.setattr(sl.subprocess, 'Popen', touch('subprocess.Popen'))
     monkeypatch.setattr(os, 'system', touch('os.system'))
-    monkeypatch.setattr(sl.time, 'sleep', lambda s: r['events'].append(('sleep', s)))
+    # patch only the module under test: time.sleep stays real for other threads of the process
+    monkeypatch.setattr(sl, 'time', types.SimpleNamespace(
+        sleep=lambda s: r['events'].append(('sleep', s)),
+        monotonic=time.monotonic, time=time.time))
     for mod, rx in ((winpnp, WINPNP_TOUCHY), (sl, SL_TOUCHY)):
         for name, obj in list(vars(mod).items()):
             if (isinstance(obj, types.FunctionType) and rx.search(name) and name not in KEEP
