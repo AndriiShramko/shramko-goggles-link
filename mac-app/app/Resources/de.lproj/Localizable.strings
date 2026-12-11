@@ -251,7 +251,7 @@
 "NEW" = "NEU";
 "We have seen live analog video from a drone in DJI Goggles 3, received by the goggles' own radio. It is a separate open project, not part of this app." = "Wir haben live ein analoges Drohnenbild in der DJI Goggles 3 gesehen, empfangen mit dem Funkteil der Brille selbst. Es ist ein eigenes offenes Projekt, nicht Teil dieser App.";
 "Where it stands today" = "Stand heute";
-"A third alpha for the bench. The picture is clean up close but black and white, in one eyepiece, bars flash now and then, and nobody has measured the delay yet." = "Eine dritte Alpha für die Werkbank. Das Bild ist aus der Nähe sauber, aber schwarz-weiß, nur in einem Okular, ab und zu blitzen Störstreifen auf, und die Verzögerung hat noch niemand gemessen.";
+"A third alpha for the bench. The picture is clean up close but black and white, in one eyepiece, it splits into lagging bands on fast turns, and nobody has measured the delay yet. At your own risk." = "Eine dritte Alpha für die Werkbank. Das Bild ist aus der Nähe sauber, aber schwarz-weiß, nur in einem Okular, bei schnellen Schwenks zerfällt es in nachhinkende waagerechte Streifen, und die Verzögerung hat noch niemand gemessen. Auf eigenes Risiko.";
 "Only Goggles 3 with firmware 01.00.1400." = "Nur Goggles 3 mit Firmware 01.00.1400.";
 "It starts from a Windows PC. Help us bring it to the Mac: you can begin without goggles." = "Es startet von einem Windows-PC. Hilf uns, es auf den Mac zu bringen: Anfangen kannst du ohne Brille.";
 "Do not fly with it. The picture can stop at any moment." = "Nicht damit fliegen. Das Bild kann jederzeit abbrechen.";

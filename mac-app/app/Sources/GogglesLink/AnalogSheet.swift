@@ -23,7 +23,7 @@ struct AnalogSheet: View {
                 SectionTitle(text: "Where it stands today")
                 Fact(text: """
                     A third alpha for the bench. The picture is clean up close but black and white, in one \
-                    eyepiece, bars flash now and then, and nobody has measured the delay yet.
+                    eyepiece, it splits into lagging bands on fast turns, and nobody has measured the delay yet. At your own risk.
                     """)
                 Fact(text: "Only Goggles 3 with firmware 01.00.1400.")
                 Fact(text: """
