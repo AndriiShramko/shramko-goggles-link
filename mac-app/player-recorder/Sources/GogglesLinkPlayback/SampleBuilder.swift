@@ -21,6 +21,19 @@ public enum SampleBuilder {
     /// encoding tool's own SEI (and with it the "recorded by" evidence) survives recording.
     public static let omittedTypes: Set<UInt8> = [7, 8, 9, 10, 11]
 
+    /// r2 remediation: every sample carries an explicit size entry. Without it,
+    /// CMSampleBufferGetSampleSizeArray answers kCMSampleBufferError_RequiredParameterMissing
+    /// (-12735) and AVAssetWriter's MP4 muxer fails partway through the movie with
+    /// -11800/-12780 when it builds the sample-size table. The one-variable experiment
+    /// matrix (`gl-player experiment`) pins this: size entry alone fixes the write;
+    /// decode timestamps and dependency attachments do not. `experimentVariant` bit 1 is
+    /// on by default — variant 0 (the 6f0510d construction) exists so the experiment
+    /// driver can reproduce the original defect on demand.
+    public static var experimentVariant = 1
+    static var experimentCarriesSizeEntry: Bool { experimentVariant & 1 != 0 }
+    static var experimentInvalidDecodeTimeStamp: Bool { experimentVariant & 2 != 0 }
+    static var experimentSetsDependsOnOthers: Bool { experimentVariant & 4 != 0 }
+
     /// The format description of a stream, from its parameter sets.
     public static func formatDescription(sps: [Data], pps: [Data]) throws -> CMVideoFormatDescription {
         let sets: [[UInt8]] = sps.map { [UInt8]($0) } + pps.map { [UInt8]($0) }
@@ -95,12 +108,19 @@ public enum SampleBuilder {
         var timing = CMSampleTimingInfo(
             duration: duration,
             presentationTimeStamp: presentationTimeStamp,
-            decodeTimeStamp: presentationTimeStamp)
+            decodeTimeStamp: experimentInvalidDecodeTimeStamp
+                ? CMTime.invalid : presentationTimeStamp)
+        var singleSize = avcc.count
         var sample: CMSampleBuffer?
-        let sampleStatus = CMSampleBufferCreateReady(
-            allocator: nil, dataBuffer: dataBuffer, formatDescription: format,
-            sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
-            sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &sample)
+        var sampleStatus: OSStatus = -1
+        withUnsafePointer(to: singleSize) { sizePointer in
+            sampleStatus = CMSampleBufferCreateReady(
+                allocator: nil, dataBuffer: dataBuffer, formatDescription: format,
+                sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                sampleSizeEntryCount: experimentCarriesSizeEntry ? 1 : 0,
+                sampleSizeArray: experimentCarriesSizeEntry ? sizePointer : nil,
+                sampleBufferOut: &sample)
+        }
         guard sampleStatus == noErr, let sample else { throw BuildError.sampleBufferFailed(sampleStatus) }
         // Tell the writer which pictures are keyframes: it keeps the file's sync table
         // from the NotSync attachment, and without it the muxer fails partway through the
@@ -115,6 +135,14 @@ public enum SampleBuilder {
                         attachment,
                         Unmanaged.passUnretained(kCMSampleAttachmentKey_NotSync).toOpaque(),
                         Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+                    if Self.experimentSetsDependsOnOthers {
+                        // VideoToolbox marks non-key pictures this way; the writer's
+                        // muxer may group them by it.
+                        CFDictionarySetValue(
+                            attachment,
+                            Unmanaged.passUnretained(kCMSampleAttachmentKey_DependsOnOthers).toOpaque(),
+                            Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+                    }
                 }
             }
         }

@@ -41,6 +41,10 @@ public final class StreamRecorder: @unchecked Sendable {
         public var picturesDroppedBeforeKeyPicture = 0
         /// Pictures dropped because the writer could not keep up within its buffer bound.
         public var picturesDroppedForOverflow = 0
+        /// Append attempts the writer refused without failing: re-queued, never dropped.
+        public var appendRefusals = 0
+        /// Pictures that could not be turned into a sample (diagnostic).
+        public var buildSkips = 0
         public var picturesDroppedAfterFinish = 0
         /// The stream timestamps of the first and last written picture.
         public var firstPresentationTimeStamp: CMTime?
@@ -61,7 +65,15 @@ public final class StreamRecorder: @unchecked Sendable {
     private var parameterSets = ParameterSets()
     private var started = false
     private var writerFailed: String?
-    private var finished = false
+    private var finishRequested = false
+    private var markedInputFinished = false
+    private var finishSignal: DispatchSemaphore?
+    /// All AVAssetWriter calls run on `queue`, except `finishWriting`/`cancelWriting`,
+    /// which run here: the writer must not be finalised from its own request queue.
+    private let finaliseQueue = DispatchQueue(label: "GogglesLinkPlayback.recorder.finalise")
+    /// How long a refused append waits before its retry (the push-source replacement for
+    /// the writer's request loop; kept small so finalisation never waits long).
+    private let retryBackoff: TimeInterval = 0.02
 
     /// Pictures offered but not yet handed to the writer, with their stream timestamps.
     private var pending: [(unit: AccessUnit, stamp: CMTime)] = []
@@ -89,11 +101,11 @@ public final class StreamRecorder: @unchecked Sendable {
     @discardableResult
     public func ingest(_ unit: AccessUnit) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard started, !finished else {
+        for nal in unit.nalUnits { parameterSets.update(with: nal) }
+        guard started, !finishRequested else {
             stats.picturesDroppedAfterFinish += unit.hasPicture ? 1 : 0
             return false
         }
-        for nal in unit.nalUnits { parameterSets.update(with: nal) }
         guard unit.hasPicture else { return false }
 
         if input == nil {
@@ -130,49 +142,68 @@ public final class StreamRecorder: @unchecked Sendable {
 
     /// Finalises the file: the movie header is written and the file becomes playable.
     /// Throws when the writer failed or did not come back within `timeout` seconds.
+    ///
+    /// The end of a push-style recording follows the AVAssetWriterInput contract
+    /// (AVAssetWriterInput.h): every waiting picture is appended first, and only when the
+    /// pipeline has no more data is the input marked finished — from the very queue the
+    /// writer calls the request block on. `finishWriting` itself is called from a separate
+    /// queue: calling it from the request queue wedges the writer, which then never
+    /// invokes the completion handler (observed as a 20 s stall with the writer healthy).
     public func finish(timeout: TimeInterval = 15) throws {
-        lock.lock(); defer { lock.unlock() }
-        guard started else { throw RecorderError.notStarted }
-        guard !finished else { throw RecorderError.alreadyFinished }
-        finished = true
-        guard let writer, let input else {
-            // No picture ever arrived: no track, so no movie; leave no half file behind.
+        lock.lock()
+        guard started else { lock.unlock(); throw RecorderError.notStarted }
+        guard !finishRequested else { lock.unlock(); throw RecorderError.alreadyFinished }
+        finishRequested = true
+        // The decision "was there ever a session" is made from `input`, which is set
+        // synchronously by the ingest that saw the first key picture. `writer` is created
+        // later on the queue; keying off it here would let a fast caller discard a
+        // recording whose writer simply had not been scheduled yet (observed: finish
+        // returned an empty success and removed the file).
+        guard input != nil else {
+            lock.unlock()
             try? FileManager.default.removeItem(at: url)
             return
         }
+        if let failure = writerFailed { lock.unlock(); throw RecorderError.writerFailed(failure) }
         let done = DispatchSemaphore(value: 0)
-        queue.async { [weak self] in
-            input.markAsFinished()
-            writer.finishWriting {
-                done.signal()
-                guard let self else { return }
-                self.lock.lock()
-                self.stats.finishedAt = Date()
-                if writer.status == .failed {
-                    self.stats.finishError = writer.error.map { String(describing: $0) } ?? "unknown"
-                }
-                self.lock.unlock()
+        finishSignal = done
+        // The lock is given up here on purpose: the pump has to be free to drain the
+        // waiting pictures while this thread waits, or the recording can never end.
+        lock.unlock()
+        queue.async { [weak self] in self?.pump() }
+
+        if done.wait(timeout: .now() + timeout) == .success {
+            lock.lock()
+            finishSignal = nil
+            let failure = writerFailed
+            let status = writer?.status
+            let failureDescription = writer?.error.map { String(describing: $0) }
+            lock.unlock()
+            if let failure { throw RecorderError.writerFailed(failure) }
+            if status == .failed {
+                throw RecorderError.writerFailed(failureDescription ?? "finishWriting failed")
             }
+            return
         }
-        guard done.wait(timeout: .now() + timeout) == .success else {
-            queue.async { [weak writer] in writer?.cancelWriting() }
-            throw RecorderError.finishTimedOut
-        }
-        if let failure = writerFailed { throw RecorderError.writerFailed(failure) }
-        if writer.status == .failed {
-            throw RecorderError.writerFailed(
-                writer.error.map { String(describing: $0) } ?? "finishWriting failed")
-        }
+        // Timed out: name the writer's own failure when that is the cause, and never
+        // leave the file half-open on disk.
+        lock.lock()
+        let failure = writerFailed
+        let captured = writer
+        lock.unlock()
+        if let failure { throw RecorderError.writerFailed(failure) }
+        finaliseQueue.async { captured?.cancelWriting() }
+        throw RecorderError.finishTimedOut
     }
 
     /// Cancels a recording that cannot end cleanly; the file is removed.
     public func abort() {
         lock.lock(); defer { lock.unlock() }
-        guard started, !finished else { return }
-        finished = true
-        queue.async { [weak self] in
-            self?.writer?.cancelWriting()
-        }
+        guard started, !finishRequested else { return }
+        finishRequested = true
+        markedInputFinished = true
+        let captured = writer
+        finaliseQueue.async { captured?.cancelWriting() }
         try? FileManager.default.removeItem(at: url)
     }
 
@@ -202,7 +233,7 @@ public final class StreamRecorder: @unchecked Sendable {
         // no-re-encoding promise of issue #264, and it is what keeps the CPU near idle.
         // The hint tells the writer the track's format before the first sample.
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
-        input.expectsMediaDataInRealTime = true
+        input.expectsMediaDataInRealTime = false
         self.input = input
         // The writer itself is only touched on `queue`, in submission order.
         queue.async { [weak self] in
@@ -226,21 +257,29 @@ public final class StreamRecorder: @unchecked Sendable {
                 return
             }
             self.lock.unlock()
-            input.requestMediaDataWhenReady(on: self.queue) { [weak self] in
-                self?.pump()
-            }
+            // No requestMediaDataWhenReady: this is a push-style source, and the writer's
+            // request loop spins at full tilt against an idle push source (profiled:
+            // AVAssetWriterInputMediaDataRequester consumed a whole core for ten
+            // minutes). Appending directly on the arrival queue, with a retry backoff
+            // when the writer refuses, is the header's own recommendation for this
+            // source kind, and leaves nothing spinning between pictures.
             self.pump()
         }
     }
 
     /// The writer's own loop: hands it every waiting picture while it is ready for more.
+    /// When the pipeline has asked for the end of the recording and nothing is waiting,
+    /// the input is marked finished (on this, the request queue, as the contract asks) and
+    /// the writer finalises from a queue of its own.
     private func pump() {
         lock.lock(); defer { lock.unlock() }
-        guard let input, !finished else { return }
-        while input.isReadyForMoreMediaData, !pending.isEmpty {
+        guard let input, !markedInputFinished else { return }
+        while writerFailed == nil, !pending.isEmpty {
+            guard input.isReadyForMoreMediaData else { break }
             let next = pending.removeFirst()
             pendingBytes -= next.unit.byteCount
             guard let avcc = SampleBuilder.avccData(from: next.unit), let format = formatDescription else {
+                stats.buildSkips += 1
                 continue
             }
             do {
@@ -256,12 +295,49 @@ public final class StreamRecorder: @unchecked Sendable {
                     }
                     stats.lastPresentationTimeStamp = next.stamp
                 } else if let writer, writer.status == .failed {
-                    writerFailed = writer.error.map { String(describing: $0) } ?? "append failed"
+                    writerFailed = writer.error.map { String(describing: $0) } ?? "append refused"
+                    return
+                } else {
+                    // The writer said "not yet" without failing (its readiness signal can
+                    // wobble between the check and the append). The picture goes back to
+                    // the front of the queue and a short backoff retries it — a refused
+                    // append is never a dropped picture.
+                    stats.appendRefusals += 1
+                    pending.insert(next, at: 0)
+                    pendingBytes += next.unit.byteCount
+                    queue.asyncAfter(deadline: .now() + retryBackoff) { [weak self] in
+                        self?.pump()
+                    }
                     return
                 }
             } catch {
                 // One undecodable-to-MP4 unit is skipped; the recording continues.
+                stats.buildSkips += 1
                 continue
+            }
+        }
+        if finishRequested, !pending.isEmpty, writerFailed == nil {
+            // End of stream with the writer not ready: nothing else will drive the
+            // drain now (there is no request loop any more), so this pump re-arms itself
+            // until the writer takes the pictures or the finish timeout cancels.
+            queue.asyncAfter(deadline: .now() + retryBackoff) { [weak self] in
+                self?.pump()
+            }
+            return
+        }
+        guard finishRequested, pending.isEmpty, let writer, let done = finishSignal else { return }
+        markedInputFinished = true
+        input.markAsFinished()
+        finaliseQueue.async { [weak self] in
+            guard let self else { return }
+            writer.finishWriting {
+                done.signal()
+                self.lock.lock()
+                self.stats.finishedAt = Date()
+                if writer.status == .failed {
+                    self.stats.finishError = writer.error.map { String(describing: $0) } ?? "unknown"
+                }
+                self.lock.unlock()
             }
         }
     }

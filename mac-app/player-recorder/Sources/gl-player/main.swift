@@ -75,6 +75,19 @@ if CommandLine.arguments.dropFirst().first == "selftest" {
     exit(SelfTest.run())
 }
 
+if CommandLine.arguments.dropFirst().first == "dump" {
+    exit(SelfTest.dumpComparison())
+}
+
+if CommandLine.arguments.dropFirst().first == "experiment" {
+    exit(SelfTest.runExperiments())
+}
+
+if CommandLine.arguments.dropFirst().first == "readback" {
+    let path = CommandLine.arguments.dropFirst().dropFirst().first ?? ""
+    exit(SelfTest.readback(path))
+}
+
 let arguments = Arguments(Array(CommandLine.arguments.dropFirst()))
 guard let inputPath = arguments.input, !arguments.selfTest else {
     FileHandle.standardError.write("""

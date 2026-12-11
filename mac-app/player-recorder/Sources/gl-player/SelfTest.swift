@@ -295,6 +295,236 @@ enum SelfTest {
         return Fixture(stream: stream, frames: accessUnits.count, idrCount: idrCount)
     }
 
+    /// The recorder defect investigation (r2): one construction variable at a time.
+    /// Each row records the same 90-picture stream through the same passthrough writer
+    /// loop, changing only the sample construction bit(s) named in the row.
+    static func runExperiments() -> Int32 {
+        guard let fixture = try? encodeFixture() else {
+            print("cannot build the VideoToolbox fixture")
+            return 1
+        }
+        let parser = AnnexBParser()
+        let units = parser.feed(fixture.stream) + parser.flush()
+        print("fixture: \(fixture.frames) frames, \(units.count) access units")
+
+        func record(_ name: String, make: (AccessUnit, Int) -> CMSampleBuffer?) -> String {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gl-player-experiment-\(UUID().uuidString).mp4")
+            defer { try? FileManager.default.removeItem(at: url) }
+            guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4),
+                  let format = make(units[0], 0)?.formatDescription else {
+                return "\(name): writer/sample setup failed"
+            }
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
+            input.expectsMediaDataInRealTime = true
+            guard writer.canAdd(input) else { return "\(name): canAdd refused" }
+            writer.add(input)
+            writer.startWriting()
+            writer.startSession(atSourceTime: .zero)
+            var written = 0
+            for (index, unit) in units.enumerated() {
+                guard let sample = make(unit, index) else { continue }
+                if !input.append(sample) {
+                    let reason = writer.error.map { String(describing: $0) } ?? "?"
+                    writer.cancelWriting()
+                    return "\(name): append failed after \(written)/\(units.count) — \(reason)"
+                }
+                written += 1
+            }
+            input.markAsFinished()
+            let group = DispatchGroup()
+            group.enter()
+            writer.finishWriting { group.leave() }
+            _ = group.wait(timeout: .now() + .seconds(10))
+            if writer.status == .completed {
+                return "\(name): \(written)/\(units.count) appended, writer completed, file \(FileManager.default.fileExists(atPath: url.path) ? "written" : "missing")"
+            }
+            let reason = writer.error.map { String(describing: $0) } ?? "status \(writer.status.rawValue)"
+            return "\(name): appended \(written)/\(units.count), finalisation failed — \(reason)"
+        }
+
+        func make(_ unit: AccessUnit, _ index: Int) -> CMSampleBuffer? {
+            guard let avcc = SampleBuilder.avccData(from: unit),
+                  let format = rawSamples.first?.formatDescription else { return nil }
+            return try? SampleBuilder.sampleBuffer(
+                avcc: avcc, format: format,
+                presentationTimeStamp: CMTime(value: CMTimeValue(index), timescale: 30),
+                duration: CMTime(value: 1, timescale: 30))
+        }
+
+        print(record("reference: the encoder's own samples, appended unchanged") { _, index in
+            index < Self.rawSamples.count ? Self.rawSamples[index] : nil
+        })
+        let variants: [(Int, String)] = [
+            (0, "baseline: as shipped in 6f0510d (no size entry, dts=pts, no DependsOnOthers)"),
+            (1, "size entry only"),
+            (2, "invalid decode timestamp only (as VideoToolbox leaves it)"),
+            (4, "DependsOnOthers on non-key pictures only"),
+            (3, "size entry + invalid decode timestamp"),
+            (7, "size entry + invalid decode timestamp + DependsOnOthers (full VideoToolbox fidelity)"),
+        ]
+        for (variant, name) in variants {
+            SampleBuilder.experimentVariant = variant
+            print(record("variant \(variant): \(name)") { unit, index in make(unit, index) })
+        }
+        // The shipped path: the real recorder class, with the corrected construction.
+        SampleBuilder.experimentVariant = 1
+        print(recordThroughRecorderClass())
+        SampleBuilder.experimentVariant = 1
+        return 0
+    }
+
+    /// One row through the shipped `StreamRecorder` class rather than the direct loop, so
+    /// class plumbing (queueing, pending, requestMediaDataWhenReady) is separated from
+    /// sample construction.
+    private static func recordThroughRecorderClass() -> String {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gl-player-class-\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let parser = AnnexBParser()
+        guard let stream = fixtureStreamOptional() else { return "class path: no fixture" }
+        let units = parser.feed(stream) + parser.flush()
+        let recorder = StreamRecorder(url: url)
+        do {
+            try recorder.start()
+            for unit in units { recorder.ingest(unit) }
+            try recorder.finish(timeout: 20)
+            let stats = recorder.stats
+            let verdict = stats.picturesWritten == units.count
+                ? "class path: \(stats.picturesWritten)/\(units.count) written, finish clean"
+                : "class path: \(stats.picturesWritten)/\(units.count) written (drops: \(stats.picturesDroppedForOverflow), before-key \(stats.picturesDroppedBeforeKeyPicture))"
+            return stats.finishError.map { "\(verdict) — finish error \($0)" } ?? verdict
+        } catch {
+            let stats = recorder.stats
+            return "class path: threw \(error) after \(stats.picturesWritten)/\(units.count)"
+        }
+    }
+
+    private static func fixtureStreamOptional() -> Data? {
+        // The fixture is produced by encodeFixture(); when this runs standalone, make one.
+        if fixtureStream.isEmpty {
+            _ = try? encodeFixture()
+        }
+        return fixtureStream.isEmpty ? nil : fixtureStream
+    }
+
+    /// The recorder defect investigation (r2): an attribute-by-attribute comparison of a
+    /// sample the writer accepts (the encoder's own) and one it refuses (this pipeline's,
+    /// same picture content, same format description). One variable at a time.
+    static func dumpComparison() -> Int32 {
+        guard let fixture = try? encodeFixture() else {
+            print("cannot build the VideoToolbox fixture")
+            return 1
+        }
+        let parser = AnnexBParser()
+        let units = parser.feed(fixture.stream) + parser.flush()
+        print("fixture: \(fixture.frames) frames, \(units.count) access units")
+        print("")
+        // Picture 7 sits in the middle of the first GOP; the writer typically fails
+        // a handful of samples in, so compare a middle-of-GOP pair.
+        let vt = rawSamples[7]
+        let unit = units[7]
+        guard let avcc = SampleBuilder.avccData(from: unit),
+              let format = vt.formatDescription else { return 2 }
+        let mine = try? SampleBuilder.sampleBuffer(
+            avcc: avcc, format: format,
+            presentationTimeStamp: CMTime(value: 7, timescale: 30),
+            duration: CMTime(value: 1, timescale: 30))
+        guard let mine else { print("sample build failed"); return 2 }
+        print(dump("ENCODER sample #7 (writer accepts)", vt))
+        print("")
+        print(dump("CONSTRUCTED sample #7 (writer refuses)", mine))
+        print("")
+        // The bytes themselves must be equal for the comparison to be about anything else.
+        let a = sampleBytes(vt), b = sampleBytes(mine)
+        print("byte-identical payloads: \(a == b) (\(a?.count ?? 0) vs \(b?.count ?? 0) bytes)")
+        return 0
+    }
+
+    private static func dump(_ name: String, _ sample: CMSampleBuffer) -> String {
+        var out = [name]
+        out.append("  numSamples: \(CMSampleBufferGetNumSamples(sample))")
+        out.append("  valid: \(CMSampleBufferIsValid(sample))")
+        out.append("  duration: \(CMSampleBufferGetDuration(sample))")
+        out.append("  pts: \(CMSampleBufferGetPresentationTimeStamp(sample))")
+        out.append("  dts: \(CMSampleBufferGetDecodeTimeStamp(sample))")
+        var timing = CMSampleTimingInfo()
+        let timingCount = CMSampleBufferGetSampleTimingInfoArray(
+            sample, entryCount: 1, arrayToFill: &timing, entriesNeededOut: nil)
+        out.append("  timing entries: \(timingCount) -> \(timing)")
+        var sizes = [Int](repeating: 0, count: 4)
+        let sizeCount = CMSampleBufferGetSampleSizeArray(
+            sample, entryCount: 4, arrayToFill: &sizes, entriesNeededOut: nil)
+        out.append("  sizeArray entries: \(sizeCount) values \(Array(sizes.prefix(max(Int(sizeCount), 0))))")
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) {
+            let count = CFArrayGetCount(attachments)
+            for index in 0..<count {
+                let dictionary = unsafeBitCast(
+                    CFArrayGetValueAtIndex(attachments, index), to: CFDictionary.self)
+                let entries = unsafeBitCast(dictionary, to: NSDictionary.self) as! [String: Any]
+                out.append("  attachments[\(index)]: \(entries)")
+            }
+        } else {
+            out.append("  attachments: none")
+        }
+        if let block = sample.dataBuffer {
+            out.append("  block dataLength: \(CMBlockBufferGetDataLength(block))")
+            var lengthAtOffset = 0
+            var total = 0
+            var pointer: UnsafeMutablePointer<Int8>?
+            let status = CMBlockBufferGetDataPointer(
+                block, atOffset: 0, lengthAtOffsetOut: &lengthAtOffset,
+                totalLengthOut: &total, dataPointerOut: &pointer)
+            out.append("  block dataPointer: status \(status), lengthAtOffset \(lengthAtOffset), total \(total)")
+            out.append("  block empty: \(CMBlockBufferIsEmpty(block))")
+            out.append("  block range contiguous: " +
+                "\(CMBlockBufferIsRangeContiguous(block, atOffset: 0, length: total))")
+        } else {
+            out.append("  block: none")
+        }
+        if let format = sample.formatDescription {
+            out.append("  format: \(CMFormatDescriptionGetMediaSubType(format))")
+            let dimensions = CMVideoFormatDescriptionGetDimensions(format)
+            out.append("  dimensions: \(dimensions.width)x\(dimensions.height)")
+            if let extensions = CMFormatDescriptionGetExtensions(format) {
+                let entries = unsafeBitCast(extensions, to: NSDictionary.self) as! [String: Any]
+                out.append("  format extensions: \(entries.keys.sorted())")
+            }
+        }
+        return out.joined(separator: "\n")
+    }
+    /// Reads a recorded file back with AVAssetReader and prints what it finds — the same
+    /// evidence path the selftest's read-back checks use, available for any file so the
+    /// numbers can be compared against ffprobe.
+    static func readback(_ path: String) -> Int32 {
+        guard !path.isEmpty else {
+            print("usage: gl-player readback <file.mp4>")
+            return 1
+        }
+        do {
+            let back = try readSamples(at: URL(fileURLWithPath: path))
+            var first = "none"
+            if back.timestamps.count > 1 {
+                first = String(format: "%.6f", CMTimeSubtract(back.timestamps[1], back.timestamps[0]).seconds)
+            }
+            var zeroDeltas = 0
+            for (a, b) in zip(back.timestamps, back.timestamps.dropFirst())
+            where CMTimeSubtract(b, a).seconds <= 0 { zeroDeltas += 1 }
+            print("""
+                frames: \(back.frames)
+                size: \(back.width)x\(back.height)
+                duration: \(String(format: "%.3f", back.duration)) s
+                first delta: \(first) s
+                non-advancing deltas: \(zeroDeltas)
+                first sample bytes: \(back.firstSampleBytes?.count ?? 0)
+                """)
+            return 0
+        } catch {
+            print("readback failed: \(error)")
+            return 2
+        }
+    }
+
     /// The parameter sets out of a format description, as length-free NAL units.
     private static func h264ParameterSets(from format: CMVideoFormatDescription) -> [Data] {
         var sets: [Data] = []
@@ -521,6 +751,33 @@ enum SelfTest {
             .appendingPathComponent("gl-player-selftest-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: url) }
 
+        // C0 (r2 regression): the root cause of the recorder defect, pinned at the
+        // attribute level. Samples built without an explicit size entry cannot answer
+        // CMSampleBufferGetSampleSizeArray, and AVAssetWriter's muxer fails the write
+        // partway with -11800/-12780. This check fails against the 6f0510d construction
+        // and passes against the corrected one.
+        do {
+            let first = parsed[0]
+            if let avcc = SampleBuilder.avccData(from: first),
+               let format = try? SampleBuilder.formatDescription(
+                   sps: first.spsUnits.map { $0.bytes },
+                   pps: first.ppsUnits.map { $0.bytes }),
+               let sample = try? SampleBuilder.sampleBuffer(
+                   avcc: avcc, format: format,
+                   presentationTimeStamp: .zero,
+                   duration: CMTime(value: 1, timescale: 30)) {
+                let size = CMSampleBufferGetSampleSize(sample, at: 0)
+                var sizes = [Int](repeating: 0, count: 2)
+                let arrayCount = CMSampleBufferGetSampleSizeArray(
+                    sample, entryCount: 2, arrayToFill: &sizes, entriesNeededOut: nil)
+                check("C0 constructed samples answer the sample-size query",
+                      size == avcc.count && arrayCount >= 0,
+                      "sample size \(size) of \(avcc.count) bytes, size array \(arrayCount) entries (the 6f0510d construction answered 0 and \(arrayCount < 0 ? arrayCount : -12735))")
+            } else {
+                check("C0 constructed samples answer the sample-size query", false, "setup failed")
+            }
+        }
+
         var written = 0
         do {
             let recorder = StreamRecorder(url: url)
@@ -531,7 +788,7 @@ enum SelfTest {
             let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
             check("C1 every picture is written to the file",
                   written == fixture.frames && size > 0,
-                  "\(written) pictures, \(size ?? 0) bytes")
+                  "\(written) pictures, \(size ?? 0) bytes, refusals \(recorder.stats.appendRefusals), build skips \(recorder.stats.buildSkips), finish note \(recorder.stats.finishError ?? "none")")
         } catch {
             check("C1 every picture is written to the file", false, "\(error)")
         }
@@ -593,21 +850,32 @@ enum SelfTest {
             check("C7 finishing twice errors", false, "\(error)")
         }
 
-        // C8: the pending buffer is bounded.
+        // C8: a tiny pending bound during a full-speed burst: the writer drains at its
+        // own pace, the bound refuses the rest, and nothing is ever lost silently —
+        // every picture is written, or refused at the bound, or refused before the first
+        // key picture, and the recorder still finishes cleanly. (The exact split varies
+        // with scheduling; the assertions are the invariants that hold by construction.
+        // With the writer's request loop removed — the CPU fix — the split is wider than
+        // under the old design, which is fine: the bound is a safety valve, not a target.)
         do {
             let url3 = FileManager.default.temporaryDirectory
                 .appendingPathComponent("gl-player-selftest-overflow-\(UUID().uuidString).mp4")
             var options = StreamRecorder.Options()
-            options.maxPendingBytes = 4096   // smaller than one 320x180 key picture
+            options.maxPendingBytes = 512
             let tiny = StreamRecorder(url: url3, options: options)
             try tiny.start()
             for unit in parsed { tiny.ingest(unit) }
             try tiny.finish(timeout: 20)
-            check("C8 an overflowing recorder drops within its bound and still finishes",
-                  tiny.stats.picturesDroppedForOverflow > 0 && tiny.stats.picturesWritten < fixture.frames,
-                  "dropped \(tiny.stats.picturesDroppedForOverflow), wrote \(tiny.stats.picturesWritten)")
+            let fileExists = FileManager.default.fileExists(atPath: url3.path)
+            check("C8 a tiny bound drops within its bound, accounts for every picture, and finishes cleanly",
+                  tiny.stats.picturesDroppedForOverflow > 0
+                      && tiny.stats.picturesWritten < fixture.frames
+                      && tiny.stats.picturesWritten + tiny.stats.picturesDroppedForOverflow
+                          + tiny.stats.picturesDroppedBeforeKeyPicture == fixture.frames
+                      && fileExists == (tiny.stats.picturesWritten > 0),
+                  "wrote \(tiny.stats.picturesWritten), overflow-dropped \(tiny.stats.picturesDroppedForOverflow), before-key \(tiny.stats.picturesDroppedBeforeKeyPicture), refusals \(tiny.stats.appendRefusals), file exists \(fileExists)")
         } catch {
-            check("C8 an overflowing recorder still finishes", false, "\(error)")
+            check("C8 a tiny bound still finishes cleanly", false, "\(error)")
         }
         print("")
     }
@@ -669,10 +937,14 @@ enum SelfTest {
         var duration: Double
         var timestamps: [CMTime]
         var firstSampleBytes: Data?
+        var emptyPlaceholders: Int = 0
     }
 
     /// Independent read-back through AVFoundation's own reader: the same class of evidence
     /// a player app would gather, and it does not trust the writer's own counters.
+    /// Empty placeholder buffers (the reader hands out a few for the movie's empty edits;
+    /// ffprobe confirms the files contain exactly the appended samples) are counted
+    /// separately, never as frames.
     static func readSamples(at url: URL) throws -> ReadBack {
         let asset = AVURLAsset(url: url)
         guard let track = asset.tracks(withMediaType: .video).first else {
@@ -684,11 +956,16 @@ enum SelfTest {
         reader.add(output)
         reader.startReading()
         var frames = 0
+        var emptyPlaceholders = 0
         var timestamps: [CMTime] = []
         var firstSampleBytes: Data?
         while let sample = output.copyNextSampleBuffer() {
+            guard let bytes = sampleBytes(sample), !bytes.isEmpty else {
+                emptyPlaceholders += 1
+                continue
+            }
             if frames == 0 {
-                firstSampleBytes = sampleBytes(sample)
+                firstSampleBytes = bytes
             }
             timestamps.append(sample.presentationTimeStamp)
             frames += 1
@@ -704,7 +981,8 @@ enum SelfTest {
             height: Int(dimensions.height),
             duration: CMTimeGetSeconds(asset.duration),
             timestamps: timestamps,
-            firstSampleBytes: firstSampleBytes)
+            firstSampleBytes: firstSampleBytes,
+            emptyPlaceholders: emptyPlaceholders)
     }
 
     private static func sampleBytes(_ sample: CMSampleBuffer) -> Data? {
