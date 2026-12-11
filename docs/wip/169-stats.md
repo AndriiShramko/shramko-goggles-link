@@ -21,6 +21,10 @@ Branch `wip/169-stats` from `train-169`, worktree `C:/dev/ggl-wt/169-stats`. Bri
 - [x] Checks: 11 touched test files 270 passed, 4 FAQ-reading test files 59 passed; ruff clean; NEG OK twice (all three
       files: collection error; home.py + host.py only: 2 tests fail on the old code).
 - [x] Commit 6a2fd1a; `scripts/scan_injection.py --diff train-169...HEAD`: 0 hard, 0 notice. Lane done; next: review stage.
+- [x] Review (11.12): HOLD, `C:/dev/ggl-wt/review-38/t169/review-stats.md`. B1 blocker: `tests/test_gui_adversary.py`
+      4 errors at teardown (host.main starts `version-stats`; conftest `_thread_folder` names the real APPDATA);
+      base train-169 gives 8 passed. Minors m1 (lost update ping when offline), m2 (About note "program" vs "window").
+- [ ] Fix stage: B1 only (see the review file for the two ways and what "done" means).
 
 Decisions (for the reviewer):
 - `platform` is `windows-x64` (not the brief's "windows"): the site's `PLATFORM_RE` fullmatches only
@@ -38,3 +42,6 @@ real window (no browser/pywebview run); the full gate run (lead).
 - 11.12 worker: most turns went to finding where things live (no Settings screen, the server's real platform/lang
   regexes, the three exact-dict tests and the brand-links rule). A line in docs/agent-map.md naming "settings switches
   live in home.get_settings + which screen" and the site's /api/version regexes would have saved ~5 turns.
+- 11.12 reviewer: the blocker came from running the test files that call `host.main()` (grep `host.main(` in tests),
+  which the builder's touched-files set missed; a note in docs/agent-map.md "a new thread in host.main -> run
+  tests/test_gui_adversary.py + test_gui_second_copy_box.py" would have caught it in the build stage.
