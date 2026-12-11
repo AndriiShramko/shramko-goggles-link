@@ -64,7 +64,19 @@ Stage skills (vault):
   Integra supported, N3 not supported yet found in `/goggles` or `/goggles-smm`.
 - `analog-g3` and `gsfpv` have no contributors part: no line added there.
 
+Stage review (11.12): SHIP, details `C:/dev/ggl-wt/review-38/phone/review.md`.
+- [x] Scan of 4 diffs + 17 drafts (banned, numbers, dates, "works", N3, safety, tokens 16/16 resolve)
+- [x] Mobile 7ad98ff: Build screen doors (AI agent / you program, 4 languages, test NEG OK), 9 prototype links moved
+  from the main repo to the mobile repo, one client per goggles, two unsourced claims reworded
+- [x] Site 9238d9f: prototype copy + ecosystem.json synced (dead `tree/main/mobile` link gone), "at least 100";
+  build 54 pages, check 26 passed 0 failed
+- [x] Main: docs/ecosystem.md Mac/Linux simulator cells "beta"/"experimental"; drafts reworded (pilots asked, Yaros)
+- Next: skills stage; lead: tokens in mobile repo then re-copy `ui/` to the site copy, deploy site before 1.6.9.
+
 ## Cost notes
+- review (11.12): ~30 replies; most went to reading four diffs and fixing the same fact in 3-4 places (repo, site
+  copy, drafts). Cheaper: one scanner script from the start (`review_scan.py` in the scratchpad), and a rule that the
+  site copies the prototype only after the review stage, so a sync is not a fix.
 - design (11.12): most turns went to writing 4 language files and to one wasted render: headless Chrome on Windows keeps
   the window at least ~500 px wide, so 390 px shots need an iframe wrapper (`U:/Temp/goggles-video/phone/_frame.html`)
   from the start; reuse `render.py` (shots/audit/brand/contrast) instead of writing a new one.

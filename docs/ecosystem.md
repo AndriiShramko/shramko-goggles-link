@@ -29,8 +29,8 @@ mirrored to a computer that runs Shramko Goggles Link (way B of the phone apps).
 | | PC screen to goggles | 360 video | Simulator in goggles | Analog FPV | Stream from goggles | Phone to goggles |
 |---|---|---|---|---|---|---|
 | **Windows** | released (Goggles 3, Integra; Goggles 2 experimental) | released (1.5.0) | released | alpha, through Shramko Analog FPV Link (panel in the window) | research (recorder script) | via B: Android with scrcpy, iPhone with an AirPlay receiver; not tested by us |
-| **Mac** | beta (Goggles 3) | not listed for the Mac app | yes, as any screen content | not listed | research | via B: iPhone with the Mac's AirPlay Receiver, Android with scrcpy; not tested by us |
-| **Linux** | experimental (Goggles 3, not run by us) | not listed | yes, as any screen content | not listed | research | via B: Android with scrcpy, iPhone with UxPlay; not tested by us |
+| **Mac** | beta (Goggles 3) | not listed for the Mac app | beta, as any screen content | not listed | research | via B: iPhone with the Mac's AirPlay Receiver, Android with scrcpy; not tested by us |
+| **Linux** | experimental (Goggles 3, not run by us) | not listed | experimental, as any screen content | not listed | research | via B: Android with scrcpy, iPhone with UxPlay; not tested by us |
 | **Android** | — | — | — | — | research (#229) | prototype (Shramko Goggles Link for Android); cable route is research |
 | **iPhone** | — | — | — | — | research (#229) | prototype (Shramko Goggles Link for iPhone); through a computer first, cable is research |
 
