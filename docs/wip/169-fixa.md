@@ -22,8 +22,16 @@ Base: `train-169`. Worktree `C:/dev/ggl-wt/169-fixa`, branch `wip/169-fixa`. Tas
 - [x] ruff on changed files: all checks passed; `scripts/scan_injection.py --diff train-169...HEAD`: 0 hard, 0 notice.
 - Not verified: no live run (no goggles, no exclusive-fullscreen game, no AMD card here); the copy-path/fps step at
   2560x1440 after a restart (`session_gpu_chain`) is unchanged by design.
+- [x] Review stage: HOLD, 1 major (M1). See `C:/dev/ggl-wt/review-38/t169/review-fixa.md`. The C1 hint is only a
+      run-log line; `gui/stream.py` `line()` drops it, so window users never see it. Reruns: 30 passed;
+      related selection 490 passed, 3 skipped; NEG OK x4.
+- [ ] Fix stage: M1. Add a `notice` id `mode_change` (pattern of `nvenc_driver`: `gui/stream.py`, `gui/jsapi.py:50`,
+      `home.html`). Add the i18n key `home.mode_change` to every `gui/ui/i18n/*.json`. Then run a stream test,
+      `tests/test_gui_i18n.py` and NEG.
 
 ## Cost notes
 
 - fixa: most turns went to finding where the report lines and log formats live (reports JSON layout, which log line
   names the model); a short "report JSON: diagnostics.runLog is a list of lines" note in agent-map would save 2 turns.
+- review fixa: most turns went to tracing whether a log line reaches the window (gui/stream.py line() -> notice ids ->
+  home.html). One agent-map line, "window shows only status/notice events, not raw log lines", would save 4 turns.
