@@ -3,6 +3,8 @@ opens USB or takes the real lock: key, lock on a temporary path, the run's figur
 import importlib.util
 import json
 import re
+import time
+import types
 from pathlib import Path
 
 import pytest
@@ -76,6 +78,72 @@ def test_decision_needs_a_difference_beyond_the_noise():
     assert m.decide([run('A1', 99, 30), run('B1', 99, 12)])['verdict'] == 'invalid'
     assert m.decide([run('A1', 99, 30), run('B1', 99, 12, False), run('A2', 99, 30),
                      run('B2', 99, 12)])['verdict'] == 'invalid'
+
+
+# ---- review 38 (adversary) ---------------------------------------------------------------------------------------
+def test_ctrl_c_waits_for_the_launchers_own_end_before_the_lock_goes(tmp_path, monkeypatch):
+    """M3: Ctrl+C in the harness's console reached run_launcher's sleep; the KeyboardInterrupt went straight up to
+    measure()'s finally, which released the goggles lock while the launcher (its child, stopping by its own Ctrl+C)
+    still had the goggles. Now it waits for the child's own end (a second Ctrl+C included), never kills it."""
+    procs = []
+
+    class Proc:
+        def __init__(self, *a, **kw):
+            self.pid, self.returncode, self.waits, self.killed = 4242, None, 0, False
+            procs.append(self)
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self):
+            self.waits += 1
+            if self.waits == 1:
+                raise KeyboardInterrupt           # the operator presses Ctrl+C again
+            self.returncode = 0
+            return 0
+
+        def kill(self):
+            self.killed = True
+        terminate = kill
+
+    def sleep(s):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(m, 'subprocess', types.SimpleNamespace(Popen=Proc, DEVNULL=-3, STDOUT=-2))
+    monkeypatch.setattr(m, 'time', types.SimpleNamespace(time=time.time, sleep=sleep))
+    monkeypatch.setattr(m, 'CpuSampler', lambda pid: types.SimpleNamespace(sample=lambda: None, result=dict))
+    said = []
+    with pytest.raises(KeyboardInterrupt):
+        m.run_launcher(['--bridge-seconds=30'], tmp_path / 'A1', 'A1', 30, said.append, 'py')
+    assert procs[0].returncode == 0 and procs[0].waits == 2 and not procs[0].killed
+    assert any('lock stays held' in x for x in said)
+
+
+def test_b_counts_only_when_the_last_flag_line_says_applied():
+    """M2: the bridge writes 'not used' after the encoder test settled on gfxcapture or AMF; the first line said
+    applied. B is judged by the last line."""
+    applied = 'bridge path: %s: the monitor X is at 1920x1080; %s ...' % (m.FLAG, m.APPLIED_TEXT)
+    off = 'bridge path: %s: not used (the session runs gfxcapture + NVIDIA NVENC); the usual chain runs.' % m.FLAG
+    line = m.flag_line('\n'.join(['x', applied, 'y', off, 'z']))
+    assert line == off and m.judge_run('B1', 0, dict(stats_rows=5), line)[0] is False
+    assert m.flag_line('\n'.join(['x', applied])) == applied
+
+
+def test_a_run_whose_encoder_test_fell_back_does_not_count():
+    f = dict(stats_rows=5, prewarm=dict(result='fallback', fps=60, encoder='NVIDIA NVENC'))
+    assert m.judge_run('A1', 0, f, None) == (False, 'the encoder test settled on other settings (fallback, 60 fps, '
+                                                    'NVIDIA NVENC)')
+    assert m.judge_run('A1', 0, dict(f, prewarm=dict(result='ok')), None)[0] is True
+
+
+def test_a_lock_whose_owner_cannot_be_written_is_not_left(tmp_path, monkeypatch):
+    lock = tmp_path / '.goggles-lock'
+
+    def fail(self, *a, **kw):
+        raise OSError('disk full')
+    monkeypatch.setattr(Path, 'write_text', fail)
+    with pytest.raises(OSError):
+        m.take_lock(lock)
+    assert not lock.exists()
 
 
 def test_plan_names_the_flag_only_in_b_and_the_harness_never_kills(tmp_path):

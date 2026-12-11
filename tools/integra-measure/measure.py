@@ -81,8 +81,13 @@ def take_lock(lock=LOCK, mark=MARK):
         owner = lock / 'owner.txt'
         text = owner.read_text(encoding='utf-8', errors='replace').strip() if owner.exists() else '(no owner.txt)'
         raise SystemExit('The goggles lock %s is held: %s. Nothing was run.' % (lock, text)) from None
-    (lock / 'owner.txt').write_text('%s pid=%d since=%s\n' % (mark, os.getpid(), time.strftime('%Y-%m-%d %H:%M:%S')),
-                                    encoding='utf-8')
+    try:
+        (lock / 'owner.txt').write_text('%s pid=%d since=%s\n' % (mark, os.getpid(),
+                                                                 time.strftime('%Y-%m-%d %H:%M:%S')), encoding='utf-8')
+    except BaseException:       # review 38: no lock without an owner (release_lock would never remove it)
+        (lock / 'owner.txt').unlink(missing_ok=True)
+        lock.rmdir()
+        raise
 
 
 def release_lock(lock=LOCK, mark=MARK):
@@ -185,17 +190,35 @@ def run_launcher(extra, out_dir, label, expect_s, say=print, python=sys.executab
     with open(out_dir / 'console.txt', 'wb') as fh:
         proc = subprocess.Popen(cmd, cwd=str(ROOT), env=child_env(), stdin=subprocess.DEVNULL, stdout=fh,
                                 stderr=subprocess.STDOUT)
-        cpu = CpuSampler(proc.pid)
-        told = 0
-        while proc.poll() is None:
-            cpu.sample()
-            time.sleep(1.0)
-            late = time.time() - t0 - expect_s - OVERRUN_S
-            if late > told:
-                say('%s: the run has not ended %d s after its --bridge-seconds. End it in its console with Ctrl+C '
-                    '(its own stop). This script does not kill it.' % (label, int(late + OVERRUN_S)))
-                told = late + 60
+        try:
+            cpu = CpuSampler(proc.pid)
+            told = 0
+            while proc.poll() is None:
+                cpu.sample()
+                time.sleep(1.0)
+                late = time.time() - t0 - expect_s - OVERRUN_S
+                if late > told:
+                    say('%s: the run has not ended %d s after its --bridge-seconds. End it in its console with '
+                        'Ctrl+C (its own stop). This script does not kill it.' % (label, int(late + OVERRUN_S)))
+                    told = late + 60
+        except BaseException:
+            wait_own_end(proc, label, say)     # review 38 M3: the lock stays ours while the launcher still runs
+            raise
     return proc.returncode, t0, time.time(), cpu.result()
+
+
+def wait_own_end(proc, label, say=print):
+    """Ctrl+C (it reaches the launcher too: one console) or an error here: wait for the launcher's own end, never
+    kill it, and only then let the caller release the lock. A further Ctrl+C is answered and the wait goes on."""
+    while True:
+        try:
+            if proc.poll() is not None:
+                return proc.returncode
+            say('%s: waiting for the launcher to end by itself (its own stop); the goggles lock stays held until '
+                'then. This script does not kill it.' % label)
+            return proc.wait()
+        except KeyboardInterrupt:
+            continue
 
 
 def collect_logs(since, out_dir, logs=LOGS):
@@ -234,16 +257,22 @@ def parse_jsonl(lines):
 
 
 def flag_line(text):
-    """The run log's line of the flag (integra_native.NativeCapture.text), or None."""
-    return next((ln.strip() for ln in text.splitlines() if FLAG in ln and 'bridge path:' in ln), None)
+    """The run log's LAST line of the flag (integra_native.NativeCapture.text), or None. Review 38 M2: the bridge
+    writes a second line, 'not used', when the encoder test settled on settings without the native graph."""
+    return next((ln.strip() for ln in reversed(text.splitlines()) if FLAG in ln and 'bridge path:' in ln), None)
 
 
 def judge_run(label, code, figures, line):
-    """(valid, why) of one run: normal exit, enough stats rows; A without the flag's line, B with it applied."""
+    """(valid, why) of one run: normal exit, enough stats rows, the encoder test at the asked settings; A without
+    the flag's line, B with it applied."""
     if code != 0:
         return False, 'exit code %s' % code
     if (figures.get('stats_rows') or 0) < MIN_STATS:
         return False, 'only %s stats rows' % figures.get('stats_rows')
+    pre = figures.get('prewarm') or {}
+    if pre and pre.get('result') != 'ok':      # review 38 M2: a fallback fps / encoder is another comparison
+        return False, 'the encoder test settled on other settings (%s, %s fps, %s)' % (
+            pre.get('result'), pre.get('fps'), pre.get('encoder'))
     if label.startswith('A') and line is not None:
         return False, 'the flag line appeared in an A run'
     if label.startswith('B') and (line is None or APPLIED_TEXT not in line):
