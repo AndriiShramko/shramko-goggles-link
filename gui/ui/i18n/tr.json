@@ -68,6 +68,7 @@
  "home.stop": "Durdur",
  "home.if_the_goggles_still_show_the": "Gözlük hâlâ Virtual Flight ekranını gösteriyorsa Durdur’a, ardından yeniden Başlat’a basın.",
  "home.nvenc_driver": "Bu bilgisayardaki NVIDIA sürücüsü programın ihtiyaç duyduğundan eski, bu yüzden görüntüyü işlemci kodluyor. NVIDIA sürücüsünü {n} veya daha yeni bir sürüme güncelleyip yeniden başlatın. Kartınız (GTX 900 veya 10 serisi) bu sürücüyü almıyorsa Kalite > Elle yapılan ayarlar > Saniyedeki kare sayısı bölümünde 50 seçin: oyuna daha fazla işlemci gücü kalır.",
+ "home.mode_change": "Özel tam ekran modundaki bir oyun ekran modunu değiştirdi, bu yüzden görüntü yeniden başladı. Oyunu kenarlıksız (pencereli) tam ekrana veya 1920x1080 çözünürlüğe ayarlayın.",
  "home.fps": "fps",
  "home.latency_p95": "gecikme p95",
  "home.dropped": "atlanan kare",

@@ -82,6 +82,7 @@
     <button class="go stop" id="home-stop" type="button"><svg class="i lg" aria-hidden="true"><use href="icons.svg#stop"/></svg><span data-i18n="home.stop">Stop</span></button>
   </div>
   <div class="muted" id="home-pic-driver" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-driver-text"></span></div>
+  <div class="muted" id="home-pic-mode" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-mode-text"></span></div>
   <div class="muted" id="home-pic-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="home.if_the_goggles_still_show_the">If the goggles still show the Virtual Flight screen, press Stop and Start again.</span></div>
   <div class="stats">
     <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg><span data-i18n="home.fps">fps</span></div></div>
@@ -169,7 +170,7 @@
       $('home-hint-text').textContent = hint;
       $('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;
     }
-    if (s === 'starting') { end = null; say(''); clearNumbers(); driver = null; showDriver(); }
+    if (s === 'starting') { end = null; say(''); clearNumbers(); driver = null; showDriver(); mode = null; showMode(); }
     if (s === 'picture') $('home-pic-title').textContent = p.text || ggl.t('home.showing_your_screen');
     // item 4: on the Integra / Goggles 2 picture, until the goggles themselves say they show it (F1 workaround)
     if (s === 'picture') $('home-pic-hint').hidden = p.kind !== 'bridge';
@@ -232,6 +233,15 @@
   }
   ggl.on('notice', p => { if (p && p.id === 'nvenc_driver') { driver = p; showDriver(); } });
   ggl.on('lang', showDriver);
+  // 1.6.9 C1: a game in exclusive fullscreen changed the screen mode, the picture restarted (gui/stream.py
+  // mode_change_line): how to stop it
+  let mode = null;
+  function showMode(){
+    $('home-pic-mode').hidden = !mode;
+    $('home-pic-mode-text').textContent = mode ? ggl.t('home.mode_change') : '';
+  }
+  ggl.on('notice', p => { if (p && p.id === 'mode_change') { mode = p; showMode(); } });
+  ggl.on('lang', showMode);
   ggl.on('state', showState, true);
   ggl.on('stats', showStats, true);
   ggl.on('health', h => { if (ggl.state === 'picture') showHealth(h); }, true);

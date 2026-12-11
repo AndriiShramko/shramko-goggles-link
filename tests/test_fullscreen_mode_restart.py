@@ -73,3 +73,49 @@ def test_another_grabber_with_the_same_text_keeps_1_s(monkeypatch):
 def test_mixed_ends_keep_their_own_wait(monkeypatch):
     sleeps, lines, _ = _run(monkeypatch, [(OTHER_ERR, 100), (MODE_ERR, 100), (OTHER_ERR, 100)])
     assert sleeps == [1.0, 0.2, 1.0] and len(_hints(lines)) == 1, (sleeps, lines)
+
+
+# ---- review fixa M1: the window shows the hint (gui/stream.py line() -> ONE 'notice' -> Home home.mode_change)
+
+class _Sink:
+    def __init__(self):
+        self.got = []
+
+    def _emit(self, name, payload):
+        self.got.append((name, payload))
+
+
+def _notices(sink):
+    return [p for n, p in sink.got if n == 'notice']
+
+
+def test_the_window_gets_one_mode_change_notice_per_session():
+    from gui import stream
+    sink = _Sink()
+    ev = stream.Events(sink, 'receiver')
+    ev.line('Screen capture stopped (Generic error in an external library); starting it again.')
+    ev.line('  ' + ep_pc.MODE_CHANGE_HINT)
+    ev.line(ep_pc.MODE_CHANGE_HINT)
+    assert _notices(sink) == [{'kind': 'receiver', 'id': 'mode_change', 'n': 0, 'gpu': None,
+                               'text': ep_pc.MODE_CHANGE_HINT}], sink.got
+    again = _Sink()                      # a new session says it again, once
+    ev2 = stream.Events(again, 'receiver')
+    ev2.line(ep_pc.MODE_CHANGE_HINT)
+    ev2.line(ep_pc.MODE_CHANGE_HINT)
+    assert [p['id'] for p in _notices(again)] == ['mode_change'], again.got
+    assert ep_pc.MODE_CHANGE_HINT.startswith(stream.MODE_CHANGE_LINE)
+
+
+def test_home_shows_the_mode_change_words_in_every_language():
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    home = (root / 'gui' / 'ui' / 'screens' / 'home.html').read_text(encoding='utf-8')
+    assert "p.id === 'mode_change'" in home and "ggl.t('home.mode_change')" in home
+    files = sorted((root / 'gui' / 'ui' / 'i18n').glob('*.json'))
+    assert len(files) >= 2
+    for p in files:
+        words = json.loads(p.read_text(encoding='utf-8'))
+        assert words.get('home.mode_change', '').strip(), p.name
+        if p.stem == 'en':
+            assert words['home.mode_change'] == ep_pc.MODE_CHANGE_HINT

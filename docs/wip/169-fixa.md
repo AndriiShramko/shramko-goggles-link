@@ -25,9 +25,15 @@ Base: `train-169`. Worktree `C:/dev/ggl-wt/169-fixa`, branch `wip/169-fixa`. Tas
 - [x] Review stage: HOLD, 1 major (M1). See `C:/dev/ggl-wt/review-38/t169/review-fixa.md`. The C1 hint is only a
       run-log line; `gui/stream.py` `line()` drops it, so window users never see it. Reruns: 30 passed;
       related selection 490 passed, 3 skipped; NEG OK x4.
-- [ ] Fix stage: M1. Add a `notice` id `mode_change` (pattern of `nvenc_driver`: `gui/stream.py`, `gui/jsapi.py:50`,
-      `home.html`). Add the i18n key `home.mode_change` to every `gui/ui/i18n/*.json`. Then run a stream test,
-      `tests/test_gui_i18n.py` and NEG.
+- [x] Fix stage M1: `gui/stream.py` `MODE_CHANGE_LINE` + `mode_change_line()` (once-flag `_mode_said`, called from
+      `line()`) turn the first hint line of a session into ONE `notice` `{kind, id 'mode_change', n 0, gpu None, text}`;
+      `gui/jsapi.py` notice contract lists `mode_change`; `home.html` `#home-pic-mode` shows `ggl.t('home.mode_change')`
+      (cleared on 'starting', follows the language); key `home.mode_change` in all 7 `gui/ui/i18n/*.json` (English =
+      `MODE_CHANGE_HINT`), `shell.html` inline table synced by `scripts/sync_shell_i18n.py`. Tests: 2 new in
+      `tests/test_fullscreen_mode_restart.py`; that file + `test_gui_i18n.py` + `test_nvenc_old_driver.py` +
+      `test_gui_contract.py`: 80 passed; the 57 test files that use gui.stream/jsapi/home.html: 821 passed. NEG OK vs
+      d7cd61a (stream.py, home.html, en.json swapped: 2 failed). ruff: all checks passed. Not verified: the hint in a
+      live window (no exclusive-fullscreen game run here).
 
 ## Cost notes
 
@@ -35,3 +41,6 @@ Base: `train-169`. Worktree `C:/dev/ggl-wt/169-fixa`, branch `wip/169-fixa`. Tas
   names the model); a short "report JSON: diagnostics.runLog is a list of lines" note in agent-map would save 2 turns.
 - review fixa: most turns went to tracing whether a log line reaches the window (gui/stream.py line() -> notice ids ->
   home.html). One agent-map line, "window shows only status/notice events, not raw log lines", would save 4 turns.
+- fix fixa: the review named every file and the pattern, so ~12 turns; most went to Edit needing a Read per file
+  (7 i18n files done by one insert script instead). A lane prompt line "a new window text = notice id + i18n key +
+  sync_shell_i18n.py" would have avoided the review round entirely.
