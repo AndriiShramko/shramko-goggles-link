@@ -558,5 +558,9 @@
  "shell.building_analog": "Ma własny panel.",
  "shell.building_analog_btn": "Otwórz panel Analog FPV",
  "shell.analog_video": "Obejrzyj wideo",
- "shell.analog_page": "Strona projektu"
+ "shell.analog_page": "Strona projektu",
+ "about.stats_label": "Wysyłaj anonimowe statystyki wersji",
+ "about.stats_note": "Domyślnie wyłączone. Gdy jest włączone, przy każdym uruchomieniu program wysyła jedną krótką wiadomość do drony-bydgoszcz.flyreelstudio.eu: wersję programu; po aktualizacji także poprzednią wersję i pierwszą wersję użytą na tym komputerze; system operacyjny; język okna. Nie jest wysyłane nic, co identyfikuje ten komputer lub Ciebie. Możesz to wyłączyć w każdej chwili.",
+ "py.home.stats_invalid": "Tego wyboru nie ma w tej wersji.",
+ "py.home.stats_not_saved": "Nie udało się zapisać wyboru: {error}"
 }

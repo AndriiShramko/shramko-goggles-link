@@ -558,5 +558,9 @@
  "shell.building_analog": "Kendi paneli var.",
  "shell.building_analog_btn": "Analog FPV panelini aç",
  "shell.analog_video": "Videoyu izle",
- "shell.analog_page": "Proje sayfası"
+ "shell.analog_page": "Proje sayfası",
+ "about.stats_label": "Anonim sürüm istatistikleri gönder",
+ "about.stats_note": "Varsayılan olarak kapalıdır. Açıkken program her başlatıldığında drony-bydgoszcz.flyreelstudio.eu adresine kısa bir mesaj gönderir: program sürümü; bir güncellemeden sonra ayrıca önceki sürüm ve bu bilgisayarda ilk kullanılan sürüm; işletim sistemi; pencere dili. Bu bilgisayarı veya sizi tanımlayan hiçbir şey gönderilmez. İstediğiniz zaman kapatabilirsiniz.",
+ "py.home.stats_invalid": "Bu seçim bu sürümde yok.",
+ "py.home.stats_not_saved": "Seçim kaydedilemedi: {error}"
 }

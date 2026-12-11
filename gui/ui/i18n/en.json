@@ -558,5 +558,9 @@
  "shell.building_analog": "It has its own panel.",
  "shell.building_analog_btn": "Open the Analog FPV panel",
  "shell.analog_video": "Watch the video",
- "shell.analog_page": "Project page"
+ "shell.analog_page": "Project page",
+ "about.stats_label": "Send anonymous version statistics",
+ "about.stats_note": "Off by default. When it is on, each start of the program sends one short message to drony-bydgoszcz.flyreelstudio.eu: the program version; after an update, also the previous version and the first version used on this PC; the operating system; the window language. Nothing that identifies this PC or you is sent. You can switch it off at any time.",
+ "py.home.stats_invalid": "This choice is not in this version.",
+ "py.home.stats_not_saved": "The choice could not be saved: {error}"
 }

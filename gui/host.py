@@ -655,6 +655,18 @@ def start_update_check(program, argv):
         return None
 
 
+def start_version_stats(argv, begin=None):
+    """Lane 169-stats: once at window start, the opt-in anonymous version ping (gui/stats.py begin: nothing unless
+    the About switch is on, respects --no-update-check, never blocks, never raises). Returns the thread or None."""
+    try:
+        if begin is None:
+            from gui import stats
+            begin = stats.begin
+        return begin(list(argv))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def run_window(program, server):
     import webview
     logging.getLogger('pywebview').addFilter(GoneWindowFilter())
@@ -703,6 +715,7 @@ def main(argv):
     if program.devices is not None:
         program.devices.start()                   # read-only PnP listing, every 2 s while no session runs
     start_update_check(program, argv)             # the console's daily update check, in the background (gui/update.py)
+    start_version_stats(argv)                     # opt-in anonymous version ping, off by default (gui/stats.py)
     code = 0
     try:
         (run_window if use_window else run_browser)(program, server)

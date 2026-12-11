@@ -19,7 +19,7 @@ for _sub in ('orchestrator', 'eyepiece-pc', 'tools/goggles-recv'):
 # Lead 22 (CI run 47334490316): a background thread of the program must end inside the test that started it and
 # never use the owner's own folders. update-check GETs the feed after 0-30 s of jitter; started by a launcher test
 # with the real %LOCALAPPDATA% it outlived that test and its GETs reached the next test's recorded transport.
-_NET_THREADS = ('update-check', 'feedback-queue', 'feedback-post')
+_NET_THREADS = ('update-check', 'feedback-queue', 'feedback-post', 'version-stats')
 _STARTED = []                  # (thread, folder it uses or None)
 _REAL_START = threading.Thread.start
 
@@ -32,6 +32,9 @@ def _thread_folder(t):
     if t.name == 'feedback-queue':
         base = (getattr(t, '_kwargs', None) or {}).get('base')
         return str(base) if base else os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    if t.name == 'version-stats':     # 169-stats: the settings folder it reads and writes (None = the program's own)
+        base = (getattr(t, '_kwargs', None) or {}).get('base')
+        return str(base) if base else os.environ.get('APPDATA') or os.path.expanduser('~')
     return None
 
 

@@ -533,5 +533,9 @@
  "shell.building_analog": "Saját panelje van.",
  "shell.building_analog_btn": "Az Analog FPV panel megnyitása",
  "shell.analog_video": "Videó megnézése",
- "shell.analog_page": "Projektoldal"
+ "shell.analog_page": "Projektoldal",
+ "about.stats_label": "Névtelen verziós statisztika küldése",
+ "about.stats_note": "Alapból ki van kapcsolva. Ha be van kapcsolva, a program minden indításkor egy rövid üzenetet küld a drony-bydgoszcz.flyreelstudio.eu oldalra: a program verzióját; frissítés után az előző verziót és az ezen a gépen elsőként használt verziót is; az operációs rendszert; az ablak nyelvét. Semmi olyat nem küld, ami azonosítja ezt a gépet vagy téged. Bármikor kikapcsolhatod.",
+ "py.home.stats_invalid": "Ez a beállítás nincs ebben a verzióban.",
+ "py.home.stats_not_saved": "A beállítás nem menthető el: {error}"
 }

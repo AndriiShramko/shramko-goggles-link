@@ -126,9 +126,10 @@ def test_community_links_to_our_sites_open_tagged_per_button_and_github_untouche
 
 def test_every_window_module_that_names_our_sites_tags_them():
     """A literal address of our sites in a window module is either tagged through gui/links.py or one of the two
-    named exceptions (the DeoVR count GET of gui/goggles.py is counted on the server; gui/links.py itself)."""
+    named exceptions (the DeoVR count GET of gui/goggles.py is counted on the server; the opt-in version ping POST of
+    gui/stats.py is an API call, never a page a person opens; gui/links.py itself)."""
     for path in sorted((ROOT / 'gui').glob('*.py')):
-        if path.name in ('links.py', 'goggles.py'):
+        if path.name in ('links.py', 'goggles.py', 'stats.py'):
             continue
         src = path.read_text(encoding='utf-8')
         if any(h in src for h in links.TAGGED_HOSTS):

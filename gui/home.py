@@ -13,6 +13,7 @@ import time
 
 from gui import i18n
 from gui import jsapi as js
+from gui import stats as stats_mod
 from gui import texts
 
 PRESETS = ('latency', 'fps', 'quality')
@@ -720,12 +721,14 @@ class HomeApi(js.HomeApi):
         # u161-quality B1 item 4: `preset` = the saved Quality chip ('' = Auto)
         try:
             chosen = i18n.saved()
-            return js.ok(settings={'language': chosen, 'preset': saved_preset(), 'match_display': saved_match_display()},
+            # 169-stats: `stats` = the About switch "Send anonymous version statistics" (off unless switched on)
+            return js.ok(settings={'language': chosen, 'preset': saved_preset(), 'match_display': saved_match_display(),
+                                   'stats': stats_mod.enabled()},
                          language=i18n.resolve(chosen),
                          languages=i18n.languages())
         except Exception:  # noqa: BLE001 - the window then stays in English
-            return js.ok(settings={'language': '', 'preset': '', 'match_display': MATCH_DEFAULT}, language=i18n.SOURCE,
-                         languages=[])
+            return js.ok(settings={'language': '', 'preset': '', 'match_display': MATCH_DEFAULT, 'stats': False},
+                         language=i18n.SOURCE, languages=[])
 
     def set_settings(self, values):
         # B1 item 4: the Quality chip, only while no session runs (the chips are locked then: review 28 A3)
@@ -784,6 +787,15 @@ class HomeApi(js.HomeApi):
                 i18n.save(code)
             except Exception as e:  # noqa: BLE001 - any save problem is an answer, never an exception out of the API
                 return js.fail('not_saved', i18n.tr('py.home.lang_not_saved', 'The language could not be saved: {error}', error=e))
+            return self.get_settings()
+        # 169-stats: the anonymous version statistics switch; it changes nothing in a running picture, so any time
+        if isinstance(values, dict) and values and set(values) == {'stats'}:
+            if not isinstance(values.get('stats'), bool):
+                return js.fail('invalid', i18n.tr('py.home.stats_invalid', 'This choice is not in this version.'))
+            try:
+                stats_mod.save_enabled(values['stats'])
+            except Exception as e:  # noqa: BLE001 - an answer, never an exception out of the API
+                return js.fail('not_saved', i18n.tr('py.home.stats_not_saved', 'The choice could not be saved: {error}', error=e))
             return self.get_settings()
         if self._session.busy():   # review 28 A3: a setting the window shows locked is refused here too
             return js.fail('busy', i18n.tr('py.home.settings_busy', 'Settings cannot change while a session runs. Press Stop first.'))
