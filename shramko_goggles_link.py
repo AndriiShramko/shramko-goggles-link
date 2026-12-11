@@ -220,6 +220,9 @@ BRIDGE_ONLY_FLAGS = {'--bridge-probe'}  # = bridge_goggles2.BRIDGE_FLAGS; accept
 # Goggles screen's start_bridge(True); accepted only with BRIDGE_FLAG; bridge_path hands it to the bridge
 # (argv, and goggles2_consent= once run_bridge declares it), where lane u161-f1 refuses a Goggles 2 without it.
 GOGGLES2_CONSENT_FLAG = '--goggles2-consent'
+# lead 38 (experimental, off by default, command line only): integra_native.FLAG, the Goggles 3 no-resize capture
+# chain for the Integra on the bridge path; accepted only with BRIDGE_FLAG, so no Goggles 3 / N3 run carries it
+INTEGRA_NATIVE_FLAG = '--experimental-integra-native-capture'
 # int pr73 (lead 22): the 360 player and the 360 site are Goggles 3 path features; with BRIDGE_FLAG they are refused
 NOT_WITH_BRIDGE = PLAY360_FLAGS + WEB360_FLAGS + ENCODER_TEST_FLAGS   # u164-q: the bridge's encoder is not ours
 # t2-w r2 M1: the names are matched exactly (`--mon=X` or `--latprobe-d=X` would be argparse abbreviations in the
@@ -525,7 +528,7 @@ def tune_before_goggles(options):
 def check_argv(argv):
     """Return the first argument this launcher does not know, or None."""
     bridge = BRIDGE_FLAG in argv
-    flags = FLAGS | ((BRIDGE_ONLY_FLAGS | {GOGGLES2_CONSENT_FLAG}) if bridge else set())
+    flags = FLAGS | ((BRIDGE_ONLY_FLAGS | {GOGGLES2_CONSENT_FLAG, INTEGRA_NATIVE_FLAG}) if bridge else set())
     k = 0
     while k < len(argv):
         a = argv[k]
