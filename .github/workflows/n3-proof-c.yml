@@ -43,6 +43,8 @@ jobs:
           check() {  # $1 committed SHA256SUMS.txt, $2 rebuilt folder
             while read -r sum name; do
               name="${name#\*}"
+              case "$name" in *.sh) echo "SCRIPT $name (committed as is, not built)"; continue;; esac
+              [ -f "$2/$name" ] || { echo "MISSING $name (the build did not produce it)"; bad=1; continue; }
               got=$(sha256sum "$2/$name" | cut -d' ' -f1)
               if [ "$got" = "$sum" ]; then echo "SAME  $name $sum"; else echo "DIFF  $name committed $sum rebuilt $got"; bad=1; fi
             done < "$1"
