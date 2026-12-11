@@ -24,6 +24,14 @@ BASE = 836fd75. Branch `wip/168-integra`. Code and tests only; nothing here ran 
   in `tests/test_integra_measure.py` (11 passed): evidence key, lock on a temp path, figures, run validity, decision
   rule, no kill/terminate/timeout in its source. See "Live run (lead)" below.
 
+- [x] 4. Review 38 + goggles-safety adversary (C:/dev/ggl-wt/review-38/integra-review.md, SHIP for the live run):
+  majors fixed with NEG OK tests. M1 native grab pinned `ddagrab=…:video_size=1920x1080,null[v]` (7344de7). M2 a
+  "not used" line when the settled settings lack the native graph; the harness judges B by the last flag line and
+  needs prewarm `ok` (7344de7, dac1add). M3 Ctrl+C keeps the lock until the launcher's own end (dac1add). M4 no A/B
+  unless the before-probe answered E3T ZV901 (9c32161). Open minors: m3 console-close order, m4 crop after a mid-run
+  mode change, m5 switch even with --capture=gfxcapture. Tests: test_integra_native 44, test_integra_measure 19,
+  with test_bridge_*.py 408 passed.
+
 ## Live run (lead; under the lock, the Integra alone on USB, powered, on the cable)
 
 1. Andrey's hands, one request: Integra on this PC's cable, powered. Check the bus read-only (vault
@@ -60,3 +68,6 @@ BASE = 836fd75. Branch `wip/168-integra`. Code and tests only; nothing here ran 
   bridge 2k lines, upstream engine) and the lock/log conventions of older harnesses. Cheaper: agent-map rows for
   "no-resize chain" (`native_chain_on`, `encoder_command` L0b, `match_display_switch`) and for the live lock format
   (`C:/dev/.goggles-lock` = directory + owner.txt, see train-2 `run_live.py`).
+- Review 38: most turns went to tracing the monitor-restore and console-handler order across run_bridge, DisplayHold
+  (web360/display.py) and the launcher's hand-over; cheaper with an agent-map row "who restores the monitor on which
+  exit (finally / atexit / console / deadman) per path".
