@@ -1,7 +1,6 @@
-{"schema": 1, "serial": 13, "latest": "1.6.7", "date": "2026-12-10", "safety": false,
- "fixed": ["The picture no longer drops from 100 to 50 just because a game draws fewer pictures",
-           "The window says when the NVIDIA driver is too old for the video card to encode",
-           "Leaving a DeoVR video page no longer closes the 360 window",
-           "The window is also available in Hungarian",
-           "New: a Discord button. Ask, show your flight, meet the other pilots"],
+{"schema": 1, "serial": 14, "latest": "1.6.8", "date": "2026-12-11", "safety": false,
+ "fixed": ["Build it with us lists what is being built now: Vista via FPV Goggles V1 and a Mac, stream, N3",
+           "Analog FPV panel: the sister project's alpha 0.3.1, with a video and its project page",
+           "Turkish: clearer analog wording and two connection warnings",
+           "The removal steps name the adb key folder the program's adb tool leaves behind"],
  "rollout_percent": 100}
