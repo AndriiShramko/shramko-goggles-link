@@ -537,5 +537,9 @@
  "shell.building_analog": "它有自己的面板。",
  "shell.building_analog_btn": "打开 Analog FPV 面板",
  "shell.analog_video": "观看视频",
- "shell.analog_page": "项目页面"
+ "shell.analog_page": "项目页面",
+ "about.stats_label": "发送匿名版本统计",
+ "about.stats_note": "默认关闭。开启后，程序每次启动时会向 drony-bydgoszcz.flyreelstudio.eu 发送一条简短消息：程序版本；更新后还包括之前的版本和这台电脑最初使用的版本；操作系统；窗口语言。不会发送任何能识别这台电脑或你的信息。你可以随时关闭。",
+ "py.home.stats_invalid": "此版本不包含该选项。",
+ "py.home.stats_not_saved": "无法保存该设置：{error}"
 }
