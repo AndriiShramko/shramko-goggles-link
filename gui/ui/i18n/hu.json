@@ -405,6 +405,7 @@
  "py.texts.generic": "A program itt megállt. A futási napló tartalmazza a részleteket: a Hiba jelentése automatikusan csatolja.",
  "py.texts.switch_on": "Kapcsold be a szemüveget (a kijelző világítson). A program magától továbblép, amint válaszol.",
  "py.texts.no_chrome": "Ehhez a 360-as módhoz Google Chrome vagy Microsoft Edge kell ezen a számítógépen. Telepítsd a Chrome-ot, és indítsd újra",
+ "py.texts.adb_offline": "A Windows látja a szemüveget, de a gépen futó adb offline-ként mutatja.\n  Kapcsold ki és be a szemüveget, a kábelt a számítógép saját USB-portjába dugd (ne hubba és ne az előlapba),\n  majd próbáld újra.",
  "py.update.available": "Elérhető a(z) {latest} verzió.",
  "py.update.latest": "A legújabb verziót használod.",
  "py.update.no_browser": "Nem sikerült megnyitni a böngészőt. Nyisd meg kézzel: {url}",

@@ -180,6 +180,33 @@ def _no_local_folder(text, local):
     return text
 
 
+# C3 (1.6.9): the state words `adb devices -l` prints after the serial ("no permissions" has a blank in it)
+ADB_STATES = ('no permissions', 'unauthorized', 'authorizing', 'connecting', 'bootloader', 'recovery', 'sideload',
+              'offline', 'device', 'rescue', 'detached', 'host', 'unknown')
+NO_SERIAL = '(no serial number)'        # adb's word for a device whose USB serial number it could not read
+_STATE_AT = re.compile(r'(%s)(?:\s+(.*))?$' % '|'.join(map(re.escape, ADB_STATES)))
+
+
+def parse_device_row(line):
+    """(serial, state, description) of one row of `adb devices -l`, or None for a row without a state.
+
+    C3 (A-20261211-0009): adb pads the serial with blanks and names a device without a readable serial
+    "(no serial number)"; split on blanks that row became serial "(no", state "serial", and the window said
+    "Over adb: serial (product unknown)". A state word adb may add later keeps the old split (the next word)."""
+    s = (line or '').strip()
+    if s.startswith(NO_SERIAL):
+        serial, rest = NO_SERIAL, s[len(NO_SERIAL):].strip()
+    else:
+        serial, rest = (s.split(None, 1) + ['', ''])[:2]
+    if not serial or not rest:
+        return None
+    m = _STATE_AT.match(rest)
+    if m:
+        return serial, m.group(1), (m.group(2) or '').strip()
+    parts = rest.split(None, 1)
+    return serial, parts[0], parts[1] if len(parts) > 1 else ''
+
+
 class Adb:
     """adb pinned to the goggles, so a phone with USB debugging on the same PC does not confuse it."""
 
@@ -222,14 +249,9 @@ class Adb:
             raise RuntimeError('adb forward failed: %s' % (r.stderr or r.stdout))
 
     def devices(self):
-        """[(serial, state, description)] as adb sees them now."""
+        """[(serial, state, description)] as adb sees them now (rows read by parse_device_row)."""
         out = self._run(['devices', '-l'], timeout=30, targeted=False).stdout or ''
-        rows = []
-        for ln in out.splitlines()[1:]:
-            parts = ln.split()
-            if len(parts) >= 2:
-                rows.append((parts[0], parts[1], ' '.join(parts[2:])))
-        return rows
+        return [row for row in map(parse_device_row, out.splitlines()[1:]) if row]
 
     def product_of(self, serial, transport=None):
         """ro.product.device of one adb device (read-only getprop), '' if it does not answer. Asked by
@@ -258,7 +280,9 @@ class Adb:
         self.seen = {'adb': [], 'bus': None, 'want': wanted_bus_name()}
         for s, st, d in self.devices():
             t = self._transport_of(d)
-            product = self.product_of(s, t) if st == 'device' else ''
+            # C3: a row without a serial number was never asked before (split on blanks, its state read "serial");
+            # it still is not, so the fixed parsing sends nothing new to any device
+            product = self.product_of(s, t) if st == 'device' and s != NO_SERIAL else ''
             self.seen['adb'].append((s, st, product))
             if product == GOGGLES3_PRODUCT:
                 g3.append((s, t))

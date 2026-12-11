@@ -372,6 +372,7 @@
  "py.texts.screen_held": "看起来眼镜自身的视频正在占用屏幕，因此画面无法启动。\n  请关闭无人机或天空端，或在眼镜中退出实时图传画面，然后重新开始。",
  "py.texts.switch_on": "请开启眼镜电源（确保屏幕已点亮）。设备响应后程序会自动继续。",
  "py.texts.no_chrome": "此 360 模式需要本机安装 Google Chrome 或 Microsoft Edge。请安装 Chrome 后重新启动",
+ "py.texts.adb_offline": "Windows 已识别到眼镜，但本机的 adb 显示眼镜为 offline（离线）。\n  请将眼镜关机再开机，把数据线插到电脑主机自身的 USB 接口上（不要用集线器或机箱前面板），\n  然后再试一次。",
  "py.update.available": "发现新版本 {latest}。",
  "py.update.latest": "当前已是最新版本。",
  "py.update.no_browser": "无法打开浏览器。请手动访问 {url}。",

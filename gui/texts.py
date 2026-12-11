@@ -53,6 +53,10 @@ BRIDGE_PICTURE_HINT = 'If the goggles still show the Virtual Flight screen, pres
 ADB_NOT_SEEN_TEXT = ('Windows sees the goggles, but adb on this PC does not reach them.\n'
                      '  Close phone-mirroring and remote-control programs (many of them bring their own adb), unplug the '
                      'USB cable,\n  plug it in again and run this program again.')
+# C3 (1.6.9): every adb row offline and only this program's adb runs (shramko_goggles_link.ADB_OFFLINE_TEXT)
+ADB_OFFLINE_TEXT = ('Windows sees the goggles, but adb on this PC lists them as offline.\n'
+                    '  Switch the goggles off and on, plug the cable into a USB port on the PC itself (not a hub or '
+                    'the front panel),\n  then try again.')
 SCREEN_HELD_TEXT = ("It looks like the goggles' own video holds the screen, so the picture could not start.\n"
                     '  Switch the drone or the air unit off, or leave the live view on the goggles, then start again.')
 # for u161-f1 (gui/stream.py): launcher / bridge log lines -> the window's hint at that moment
@@ -74,13 +78,15 @@ def localize(text):
     """A fixed window sentence of this file in the window's language; any other text comes back unchanged (launcher
     log lines and report payloads stay English). Called where the sentence leaves for the page."""
     key = _KNOWN.get(text) if isinstance(text, str) else None
-    if key is None and isinstance(text, str) and text.startswith(ADB_NOT_SEEN_TEXT + '\n'):
-        # F5: what adb listed stands under the sentence, as it is
-        return i18n.tr(_KNOWN[ADB_NOT_SEEN_TEXT], ADB_NOT_SEEN_TEXT) + text[len(ADB_NOT_SEEN_TEXT):]
+    for head in (ADB_NOT_SEEN_TEXT, ADB_OFFLINE_TEXT):
+        if key is None and isinstance(text, str) and text.startswith(head + '\n'):
+            # F5, C3: what adb listed stands under the sentence, as it is
+            return i18n.tr(_KNOWN[head], head) + text[len(head):]
     return i18n.tr(key, text) if key else text
 
 
-_KNOWN.update({ADB_NOT_SEEN_TEXT: 'py.texts.adb_not_seen', SCREEN_HELD_TEXT: 'py.texts.screen_held'})
+_KNOWN.update({ADB_NOT_SEEN_TEXT: 'py.texts.adb_not_seen', SCREEN_HELD_TEXT: 'py.texts.screen_held',
+               ADB_OFFLINE_TEXT: 'py.texts.adb_offline'})
 
 
 def window_text(text):
