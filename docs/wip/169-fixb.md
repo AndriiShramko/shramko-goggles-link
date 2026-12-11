@@ -23,8 +23,16 @@ Hard limit: nothing new is sent to the goggles; parsing, logging and texts only.
 - [x] scan_injection --diff train-169...HEAD: 0 hard, 0 notice.
 - Not verified: anything on real goggles (no live runs in lanes); the real text adb prints for a no-serial row is
   reconstructed from adb's `%-22s %s` format, the report only had the old split.
+- [ ] Review (lead 38): HOLD, `C:/dev/ggl-wt/review-38/t169/review-fixb.md`. Blocker B1: `except deploy.SelinuxNoAnswer`
+  (shramko_goggles_link.py:1880, :2090) and `deploy.GOGGLES_SILENT_TEXT` (:2109) raise AttributeError with the
+  SimpleNamespace deploy fakes: 7 existing tests fail (test_launcher_tmp_refused, _rounds, test_screen_held x4,
+  test_web360_fixd6c_launcher_gates). Fix stage: branch inside `except deploy.SelinuxWriteMismatch` with
+  `isinstance(e, getattr(deploy, 'SelinuxNoAnswer', ()))` and `getattr(deploy, 'GOGGLES_SILENT_TEXT', None)`.
 
 ## Cost notes
 - C3+C5 in ~30 replies; most turns went to finding which helpers tests monkeypatch (`_selinux_is_permissive`,
   `_devmem_read`, SESSION replaced by a 3-key dict) and to the i18n inline table (`scripts/sync_shell_i18n.py`); an
   agent-map line "new py.texts key -> run sync_shell_i18n.py; tests patch dg.SESSION/_devmem_read" would save ~4 turns.
+- Review (~25 replies): most went to the goggles-safety reading (selinux_permissive, stop paths, deadman for PR #292);
+  the blocker was found by running every test file that fakes `deploy` (grep `SelinuxWriteMismatch=` in tests). A
+  builder rule "a new `except deploy.X` -> run the files that fake deploy" would have caught it before review.
