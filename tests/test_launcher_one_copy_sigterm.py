@@ -12,6 +12,9 @@ import pytest
 import deadman
 import notices
 
+if sys.platform == 'win32':
+    pytest.skip('the Linux launcher: POSIX signals (SIGHUP) and flock', allow_module_level=True)
+
 REPO = Path(__file__).resolve().parents[1]
 LINUX = 'linux/goggles_link_linux.py'
 
