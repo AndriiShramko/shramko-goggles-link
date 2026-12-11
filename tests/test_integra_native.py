@@ -233,7 +233,7 @@ def test_native_graph_is_ddagrab_straight_into_nvenc():
     s = f1c.fake_settings('d', 'f')
     cmd = bridge.bridge_command(CMDS[0], s, 'new', True)
     graph = cmd[cmd.index('-filter_complex') + 1]
-    assert graph == 'ddagrab=output_idx=0:framerate=100:draw_mouse=1,null[v]'
+    assert graph == 'ddagrab=output_idx=0:framerate=100:draw_mouse=1:video_size=1920x1080,null[v]'
     assert 'hwdownload' not in ' '.join(cmd) and cmd[cmd.index('-map') + 1] == '[v]'
     off = bridge.bridge_command(CMDS[0], s, 'new')
     assert [c for c in cmd if c != graph] == [c for c in off if 'ddagrab=' not in c]   # only the graph differs
@@ -257,6 +257,56 @@ def test_simulated_integra_run_with_the_flag(tmp_path, monkeypatch):
     r = simulate(bridge, tmp_path, monkeypatch, (FLAG,), INTEGRA_BUS)
     assert seen and r.started and r.prewarms
     for c in r.started + r.prewarms:                    # the encoder test runs the exact session graph
-        assert 'ddagrab=output_idx=0:framerate=100:draw_mouse=1,null[v]' in c and 'hwdownload' not in ' '.join(c)
+        assert ('ddagrab=output_idx=0:framerate=100:draw_mouse=1:video_size=1920x1080,null[v]' in c
+                and 'hwdownload' not in ' '.join(c))
     assert any(FLAG in x and 'not measured' in x for x in r.logged)
     assert holds[0].restored == 1                       # put back when the run returned
+
+
+# ---- review 38 (adversary): findings M1, M2 and the interrupted switch ---------------------------------------------
+def test_native_grab_never_gives_the_goggles_another_frame_size():
+    """M1: the copy chain scales and pads to 1920x1080 at every ffmpeg start; the no-resize graph has no scale, and
+    `native.ok` is decided once, before the run. Every native command pins ddagrab's grab to 1920x1080, so a monitor
+    whose mode changed later (by hand, a hotplug) before an engine restart of ffmpeg never streams 4K to the
+    Integra's own receiver (larger: a 1920x1080 crop; smaller: ddagrab does not start)."""
+    s = f1c.fake_settings('d', 'f')
+    for cmd in (CMDS[0], CMDS[1]):
+        on = bridge.bridge_command(cmd, s, 'new', True)
+        src = on[on.index('-filter_complex') + 1].split(',')[0]
+        assert src.startswith('ddagrab=') and src.endswith(':video_size=1920x1080')
+    assert 'video_size' not in ' '.join(bridge.bridge_command(CMDS[0], s, 'new'))      # the off path: as BASE
+
+
+def test_settings_without_the_native_graph_say_not_used(tmp_path, monkeypatch):
+    """M2: the encoder test of the native graph failed twice and the spare capture (gfxcapture) passed, or the other
+    encoder did: the session has no no-resize graph, so the run log's last flag line must not say it is applied
+    (else the harness counts B as the native chain and compares gfxcapture with ddagrab)."""
+    seen = []
+    monkeypatch.setattr(native, 'primary_monitor', lambda log: Out(0))
+    monkeypatch.setattr(native, 'match_switch', fake_switch(True, seen))
+    real_cmd = f1c.cmd_of
+    monkeypatch.setattr(f1c, 'cmd_of', lambda s, frames=0: [
+        c.replace('ddagrab=output_idx=0', 'gfxcapture=monitor_idx=0') if s.capture == 'gfxcapture' else c
+        for c in real_cmd(s, frames)])
+    spare = f1c.fake_settings('d', 'f', capture='gfxcapture')
+    monkeypatch.setattr(bridge, 'choose_settings', lambda *a, **kw: (spare, dict(result='ok')))
+    r = simulate(bridge, tmp_path, monkeypatch, (FLAG,), INTEGRA_BUS)
+    lines = [x for x in r.logged if FLAG in x]
+    assert seen and 'NVENC takes the captured picture' in lines[0]
+    assert 'not used' in lines[-1] and 'gfxcapture' in lines[-1]
+    assert r.started and all('null[v]' not in ' '.join(c) for c in r.started)
+
+
+def test_an_interrupted_switch_puts_the_mode_back():
+    """Ctrl+C inside the monitor switch: `start` never returned a NativeCapture, so run_bridge's finally had nothing
+    to restore; the hold made inside the switch is put back before the interrupt goes on up."""
+    made = []
+
+    def switch(args, log):
+        args.web360_display_hold = Hold()
+        made.append(args.web360_display_hold)
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        native.start([FLAG], {'bus_name': INTEGRA_BUS}, None, types.SimpleNamespace(display_index=0), print,
+                     monitor=lambda log: Out(0), switch=switch)
+    assert made[0].restored == 1

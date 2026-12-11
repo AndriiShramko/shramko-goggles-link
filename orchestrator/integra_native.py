@@ -24,6 +24,11 @@ import device_profiles
 
 FLAG = '--experimental-integra-native-capture'
 NATIVE_FILTER = 'null'          # eyepiece_pc stage L0b: nothing after the grabber, the texture goes to NVENC as it is
+# Review 38 (adversary M1): the copy chain always scales and pads to 1920x1080; the no-resize graph has no scale, so
+# the grab itself is pinned to 1920x1080. A monitor whose mode changed after the check (by hand, a hotplug, an engine
+# restart of ffmpeg later in the run) never sends the goggles another frame size: larger = its top-left 1920x1080,
+# smaller = ddagrab refuses to start ("Capture area out of bounds"). At 1920x1080 it is the same copy ddagrab makes.
+NATIVE_SIZE = 'video_size=1920x1080'
 INTEGRA = 'zv901'
 TEXT_ON = ('%s: the monitor %s is at 1920x1080; NVENC takes the captured picture as it is (no copy to the '
            'processor, no resize). Experimental, not measured.')
@@ -56,6 +61,11 @@ class NativeCapture:
 
     def text(self):
         return (TEXT_ON % (FLAG, self.reason)) if self.ok else (TEXT_OFF % (FLAG, self.reason))
+
+    def not_used(self, why):
+        """Review 38 M2: the session's settings carry no no-resize graph (a spare capture, the other encoder, mode
+        160): `ok` goes off and the run log says so; the hold stays for the end."""
+        self.ok, self.reason = False, why
 
     def end(self):
         if self._ended or self.hold is None:
@@ -104,7 +114,13 @@ def start(argv, dev, identity, settings, log, *, monitor=None, switch=None):
                                  % (int(display_index), display.name))
         args = types.SimpleNamespace(match_display='auto', web360=None, play360=None, display=display,
                                      display_kernel32=None)
-        switch(args, log)
+        try:
+            switch(args, log)
+        except BaseException:   # review 38 m: Ctrl+C or an error inside the switch: the mode goes back here first
+            made = getattr(args, 'web360_display_hold', None)
+            if made is not None:
+                made.restore()
+            raise
         hold = getattr(args, 'web360_display_hold', None)
         if not getattr(args, 'match_display_ok', False):
             return NativeCapture(False, 'the monitor %s is not at 1920x1080' % display.name, hold)

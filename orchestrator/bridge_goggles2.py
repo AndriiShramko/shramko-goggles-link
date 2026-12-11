@@ -1244,8 +1244,11 @@ def bridge_command(cmd, settings, mode='new', native=False):
         return out
     for i in range(len(out) - 5):
         if (out[i:i + 3] == ['-f', 'lavfi', '-i'] and out[i + 3].startswith('ddagrab=') and out[i + 4] == '-vf'):
-            chain = integra_native.NATIVE_FILTER if native and 'h264_nvenc' in out else out[i + 5]
-            out[i:i + 6] = ['-filter_complex', '%s,%s[v]' % (out[i + 3], chain), '-map', '[v]']
+            if native and 'h264_nvenc' in out:    # review 38 M1: the grab pinned to the stream's size
+                graph = '%s:%s,%s[v]' % (out[i + 3], integra_native.NATIVE_SIZE, integra_native.NATIVE_FILTER)
+            else:
+                graph = '%s,%s[v]' % (out[i + 3], out[i + 5])
+            out[i:i + 6] = ['-filter_complex', graph, '-map', '[v]']
             break
     if 'h264_nvenc' in out and '-force_key_frames' in out:
         fps = int(settings.fps)
@@ -1331,6 +1334,13 @@ class _RestartOnce:
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
+
+
+def native_applies(up, settings, mode='new'):
+    """Review 38 M2: True when the session command of `settings` carries integra_native's no-resize graph (ddagrab +
+    NVENC outside mode '160'); the one truth for the run log's line of the flag."""
+    raw = [str(c) for c in up.engine.encoder_command(settings)]
+    return bridge_command(raw, settings, mode, True) != bridge_command(raw, settings, mode, False)
 
 
 def check_settings(up, settings, mode='new', native=False):
@@ -2096,6 +2106,12 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             prewarm_row = dict(result='off' if not prewarm else 'skipped (simulated run)')
             if not prewarm:
                 log_only('bridge path: %s=off (test switch): no encoder test before the goggles' % PREWARM_ENV)
+        if native is not None and native.ok and not native_applies(up, settings, mode):
+            # review 38 M2: the encoder test settled on settings without the no-resize graph (the spare capture,
+            # the other encoder): the run log's last line of the flag says so (the harness judges B by it)
+            native.not_used('the session runs %s + %s%s, not ddagrab + NVENC' % (
+                settings.capture, encoder_name(settings), ' in mode 160' if mode == '160' else ''))
+            log_only('bridge path: %s' % native.text())
         say('%s: %s at %d fps, %d Mbps, %s + %s. %s'
             % (device_profiles.lookup(dev.get('code')).name if dev.get('code') else
                'Goggles 2 / Integra (by USB layout)', 'picture' if not opts['seconds'] else
