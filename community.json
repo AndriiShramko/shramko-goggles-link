@@ -19,6 +19,11 @@
    "link": "https://github.com/AndriiShramko/shramko-analog-fpv-link#try-it-and-test-it"
   },
   {
+   "action": "Build the phone apps",
+   "how": "Your Android or iPhone screen in DJI goggles: a prototype that does not stream yet. Pick a task; no code needed if your AI agent does it.",
+   "link": "https://github.com/AndriiShramko/shramko-goggles-link-mobile/issues/1"
+  },
+  {
    "action": "Translate",
    "how": "Translate the README into your language.",
    "link": "https://github.com/AndriiShramko/shramko-goggles-link/tree/main/docs/i18n"
