@@ -1,7 +1,7 @@
 """u166-analog (train 1.6.6, owner 08.12): the highlighted "Analog FPV in your goggles" button on every screen and its
 drawer from the right about the sibling project Shramko Analog FPV Link. The doors are fixed GitHub links of that
-repository, opened through community.open (the URL check stays strict); the panel says what works (1.6.7: a first alpha
-for the bench) and its limits, and its English promises nothing (lead's honesty rule: no "soon", no date). Checked on the window's files, the Python API and the real shell.html in headless
+repository, opened through community.open (the URL check stays strict); the panel says what works (a second alpha
+for the bench, a clean picture) and its limits, and its English promises nothing (lead's honesty rule: no "soon", no date). Checked on the window's files, the Python API and the real shell.html in headless
 Edge with a fake API; no goggles."""
 import http.server
 import json
@@ -86,9 +86,9 @@ def test_the_drawer_is_a_dialog_from_the_right_with_the_honest_content():
     assert panel.attrs['aria-labelledby'] == 'analog-title' and _by_id(root, 'analog-title').tag == 'h2'
     assert 'position:absolute;top:0;right:0;bottom:0' in _rules(r'\.anapanel')      # a drawer, not the centred modal
     text = ' '.join(panel.text().split())
-    for must in ('First alpha: bench only', 'It works on the bench: live video from an analog 5.8 GHz drone on the screen of '
+    for must in ('Second alpha: a clean picture, bench only', 'It works on the bench: live video from an analog 5.8 GHz drone on the screen of '
                  'DJI Goggles 3.', 'Not for flying.', 'nobody has measured the delay yet', 'firmware 01.00.1400',
-                 'A clean picture.', 'Less delay.', 'More firmware versions, both eyes.', 'The line we do not cross:',
+                 'A picture at any distance.', 'Less delay.', 'More firmware versions, both eyes.', 'The line we do not cross:',
                  'your goggles must keep working', 'gone when you switch them off', 'How you can help', 'issue #28', 'Light:',
                  'Medium:', 'Heavy:', 'Pro:', 'not made, endorsed or supported by DJI'):
         assert must in text, must

@@ -14,6 +14,11 @@
    "screen": "report"
   },
   {
+   "action": "Try analog FPV in your goggles",
+   "how": "Goggles 3 on 01.00.1400 and an NTSC analog camera: run the bench alpha and tell us what you saw.",
+   "link": "https://github.com/AndriiShramko/shramko-analog-fpv-link#try-it-and-test-it"
+  },
+  {
    "action": "Translate",
    "how": "Translate the README into your language.",
    "link": "https://github.com/AndriiShramko/shramko-goggles-link/tree/main/docs/i18n"

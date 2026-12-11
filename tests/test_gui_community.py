@@ -396,8 +396,9 @@ def test_build_feed_is_deterministic_on_the_real_contributors_and_the_snapshot_i
     text = (ROOT / 'CONTRIBUTORS.md').read_text(encoding='utf-8')
     for p in snap['people']:
         assert '[@%s](' % p['login'] in text, p['login']             # nobody invented
-    assert {j['action'] for j in snap['join']} == {'Test on your goggles', 'Translate', 'Report a bug',
-                                                    'Write or film a review', 'Help someone'}
+    assert {j['action'] for j in snap['join']} == {'Test on your goggles', 'Try analog FPV in your goggles',
+                                                    'Translate', 'Report a bug', 'Write or film a review',
+                                                    'Help someone'}
     assert all('recommendation' not in p['kinds'] for p in snap['people'])
     help_ = next(j for j in snap['join'] if j['action'] == 'Help someone')
     assert help_ == {'action': 'Help someone', 'link': cm.LINKS['discussions'],

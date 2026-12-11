@@ -49,6 +49,9 @@ EXTRA_WHAT = {'review': 'A review'}
 JOIN = [
     {'action': 'Test on your goggles', 'screen': 'report', 'link': '',
      'how': 'Run it on your goggles, then send what happened from this window: Report a problem.'},
+    {'action': 'Try analog FPV in your goggles',
+     'link': 'https://github.com/AndriiShramko/shramko-analog-fpv-link#try-it-and-test-it',
+     'how': 'Goggles 3 on 01.00.1400 and an NTSC analog camera: run the bench alpha and tell us what you saw.'},
     {'action': 'Translate', 'link': REPO + '/tree/main/docs/i18n',
      'how': 'Translate the README into your language.'},
     {'action': 'Report a bug', 'link': REPO + '/issues/new/choose',
