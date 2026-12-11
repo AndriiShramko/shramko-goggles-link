@@ -24,6 +24,20 @@ BASE = 836fd75. Branch `wip/168-integra`. Code and tests only; nothing here ran 
   in `tests/test_integra_measure.py` (11 passed): evidence key, lock on a temp path, figures, run validity, decision
   rule, no kill/terminate/timeout in its source. See "Live run (lead)" below.
 
+## Live run (lead; under the lock, the Integra alone on USB, powered, on the cable)
+
+1. Andrey's hands, one request: Integra on this PC's cable, powered. Check the bus read-only (vault
+   `.claude/skills/goggles/scripts/dji_usb.ps1`: one DJI device, VID:PID 2ca3:0020, bus name `e3t-...` or naming the
+   Integra); the lock `C:/dev/.goggles-lock` free; GoPro stand (G9) filming the goggles if latency is wanted.
+2. From the worktree root, Git Bash, with the ENV of `l38-common.md` (`SHRAMKO_GOGGLES_BRIDGE`, `SHRAMKO_FFMPEG`):
+   `C:/dev/ggl-wt/venv313/Scripts/python.exe -X utf8 tools/integra-measure/measure.py --seconds 120 --pairs 2 --python C:/dev/ggl-wt/venv313/Scripts/python.exe`
+   (`--plan` first prints the same plan and the key and touches nothing). About 10-12 min: probe, A1 B1 A2 B2
+   (120 s each + encoder test), probe. It takes and releases the lock itself; every run ends by `--bridge-seconds`;
+   a run that does not end is waited for (message every 60 s: stop it with Ctrl+C in its console), never killed.
+3. Read `U:/Temp/goggles-video/main-pc/integra-measure/<commit12>-<sha10>/summary.md`: every B row must show the
+   flag applied (else verdict `invalid`, the reason is in the row); `monitor_restored` true; verdict per the plan.
+   Look at the picture in the goggles during B (colours, no black) and note it; latency only from the GoPro video.
+
 ## Not verified
 
 - Nothing live. Whether NVENC on the Integra path takes the BGRA D3D11 texture with the upstream NVENC options
@@ -32,5 +46,17 @@ BASE = 836fd75. Branch `wip/168-integra`. Code and tests only; nothing here ran 
   at the picture in the goggles in run B (Goggles 3 notes say its colours were checked against a download; Integra not).
 - A crash between the switch and the end leaves the monitor at 1920x1080 until the next Goggles 3 start
   (`restore_stale` there) or until the DisplayHold atexit/console belts run; the bridge path has no stale check.
+- The real Integra's bus name: if it names no model and the identity request before the encoder test gets no reply
+  (it is not retried), B is not applied and the harness marks it invalid (safe direction, but a wasted run).
+- Harness, never executed beyond `--plan`: the launcher's exit code of `--bridge-probe` on success (assumed 0;
+  otherwise the harness stops before A1 with verdict `not run`), that the launcher exits by itself after
+  `--bridge-seconds` with stdin closed, the run-*.log / bridge-*.jsonl names it collects, psutil CPU readings
+  (psutil 7.2.2 is in venv313). The queue/send p95 are PC-side engine times, not glass latency.
+- Full gate run (`scripts/gates.py`) not run: lead's job.
 
 ## Cost notes
+
+- Most turns: finding where the Goggles 3 no-resize chain and the bridge command meet (eyepiece_pc 4k lines,
+  bridge 2k lines, upstream engine) and the lock/log conventions of older harnesses. Cheaper: agent-map rows for
+  "no-resize chain" (`native_chain_on`, `encoder_command` L0b, `match_display_switch`) and for the live lock format
+  (`C:/dev/.goggles-lock` = directory + owner.txt, see train-2 `run_live.py`).
