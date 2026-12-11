@@ -915,11 +915,13 @@ def restore_usb():
     see the goggles: with the node removed, Windows picks DJI's own driver on the next scan.
     """
     import winpnp
-    nodes = [n for n in winpnp.list_goggles() if n['mi'] in (3, 4, 5, 6, 7) and (n['service'] or '').upper() == 'WINUSB']
+    goggles = winpnp.list_goggles()
+    nodes = [n for n in goggles if n['mi'] in (3, 4, 5, 6, 7) and (n['service'] or '').upper() == 'WINUSB']
     if not nodes:
-        say('Nothing to undo: the goggles are not connected in their normal mode, or their USB interface is\n'
-            'not on the WinUSB driver. Switch the goggles off and on, connect them and run this again.')
+        say(restore_nothing_text(goggles))
         return 0
+    for n in nodes:
+        say(restore_found_line(n))
     if not winpnp.is_admin():
         say(ELEVATION_WAIT_LINE)
         code = winpnp.run_elevated(['--restore-usb'])
@@ -931,12 +933,64 @@ def restore_usb():
             say('Not changed: the step failed (exit code %s).' % code)
         return 0 if code == 0 else 1
     for n in nodes:
-        subprocess.run(['pnputil', '/remove-device', n['id']], capture_output=True)
+        r = subprocess.run(['pnputil', '/remove-device', n['id']], capture_output=True)
+        say(restore_removed_line(n, r.returncode))
     time.sleep(1.5)
     subprocess.run(['pnputil', '/scan-devices'], capture_output=True)
     time.sleep(4)
-    left = [n for n in winpnp.list_goggles() if n['mi'] == 4 and (n['service'] or '').upper() == 'WINUSB']
+    after = winpnp.list_goggles()
+    left = [n for n in after if n['mi'] == 4 and (n['service'] or '').upper() == 'WINUSB']
+    for line in restore_after_lines(nodes, after):
+        say(line)
     return 1 if left else 0
+
+
+RESTORE_HOW = 'found by the goggles\' USB id VID_2CA3&PID_0020, its interface number and the WinUSB driver'
+
+
+def _iface_name(n):
+    return 'parent' if n['mi'] is None else 'MI_%02X' % n['mi']
+
+
+def restore_found_line(n):
+    """--restore-usb: which device instance it is about to give back to Windows, and how it found it."""
+    return 'Found to restore: %s (interface %s on WinUSB; %s).' % (n['id'], _iface_name(n), RESTORE_HOW)
+
+
+def restore_removed_line(n, code):
+    """--restore-usb: the result of `pnputil /remove-device` for one instance."""
+    if code == 0:
+        return 'Removed from WinUSB: %s (interface %s).' % (n['id'], _iface_name(n))
+    return 'Could not remove %s (interface %s): pnputil exit code %s.' % (n['id'], _iface_name(n), code)
+
+
+def restore_after_lines(nodes, after):
+    """--restore-usb: after the rescan, the driver each removed instance has now (read from `after`)."""
+    now = {m['id'].upper(): m for m in after}
+    out = []
+    for n in nodes:
+        m = now.get(n['id'].upper())
+        if m is None:
+            out.append('After the rescan %s is not listed. Reconnect the goggles and run this again to check.' % n['id'])
+        elif (m['service'] or '').upper() == 'WINUSB':
+            out.append('Still on WinUSB after the rescan: %s.' % n['id'])
+        else:
+            out.append('Restored: %s is no longer on WinUSB (driver now: %s).' % (n['id'], m['service'] or 'none'))
+    return out
+
+
+def restore_nothing_text(goggles):
+    """--restore-usb found nothing to restore: say whether no goggles were found, or which drivers their interfaces have."""
+    if not goggles:
+        return ('Nothing to restore: no DJI goggles (USB id VID_2CA3&PID_0020) were found on USB.\n'
+                'Switch the goggles off and on, connect them and run this again.')
+    head = next((n['id'] for n in goggles if n['mi'] is None), goggles[0]['id'])
+    seen = ', '.join('%s = %s' % (_iface_name(n), n['service'] or 'no driver') for n in goggles if n['mi'] is not None)
+    if not any(n['mi'] in (3, 4, 5, 6, 7) for n in goggles):
+        return ('Nothing to restore: the goggles %s are not in their normal mode (interfaces: %s).\n'
+                'Switch the goggles off and on, connect them and run this again.' % (head, seen or 'none listed'))
+    return ('Nothing to restore: none of the interfaces MI_03 to MI_07 of the goggles %s is on WinUSB,\n'
+            'so there is no driver change of this program to undo (interfaces: %s).' % (head, seen))
 
 
 class Fatal(Exception):

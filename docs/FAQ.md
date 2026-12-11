@@ -19,6 +19,16 @@ A power cycle ends debugging, the injected service and SELinux permissive if the
 ### How do I remove the program from my PC?
 The Windows download is one file that runs without installing, so it is not in Windows' list of installed apps and has no uninstaller. On Goggles 3, first run it with `--uninstall` (goggles connected) and, if it set up the WinUSB driver, with `--restore-usb`. Then delete the `.exe` and the folders `%LOCALAPPDATA%\ShramkoGogglesLink` and `%APPDATA%\ShramkoGogglesLink`. The adb key in `%USERPROFILE%\.android` can go too, unless you use other Android tools. Step by step: [warnings.md](warnings.md#removing-the-program-from-the-pc).
 
+### DJI Assistant 2 does not see my goggles after using the program. What can I check?
+First see which driver Windows gives the goggles' USB interfaces. Paste these two commands into Windows PowerShell; they only read. They do not use `pnputil /enum-devices`, which older Windows 10 (1809 to 1909) does not have; we have run them on Windows 10 22H2 only.
+
+```powershell
+Get-PnpDevice | Where-Object InstanceId -like 'USB\VID_2CA3*' | Format-Table Status, Class, FriendlyName, InstanceId -AutoSize
+Get-PnpDevice | Where-Object InstanceId -like 'USB\VID_2CA3*' | Get-PnpDeviceProperty -KeyName DEVPKEY_Device_Service, DEVPKEY_Device_DriverInfPath | Format-Table InstanceId, KeyName, Data -AutoSize
+```
+
+`Status` OK means connected now, Unknown means connected before but not now. If an interface `MI_03` to `MI_07` of `VID_2CA3&PID_0020` shows `WINUSB` (driver file `winusb.inf`), the program's WinUSB setup is still there: run the program with `--restore-usb`. It prints which interface it gave back to Windows and how it found it, or why it found nothing to restore. Another driver there, such as `libusb0_dji` or `libusb0_device`, means this program's setup is not on that interface. If Assistant still does not see the goggles, two people got it back by reinstalling DJI Assistant 2 ([#103](https://github.com/AndriiShramko/shramko-goggles-link/issues/103)).
+
 ### What happens if I close the window, the PC sleeps or the cable comes out?
 Since 1.3.0 the goggles go back to the DJI screen by themselves. Closing the window sends them a stop request and they return within about 15 seconds. If the PC cannot reach them, a watchdog on the goggles performs the same stop. After the program is force-closed, that took about 30 seconds. If the PC side stops responding while the cable stays connected (the program freezes or its connection service exits), it took under a minute (measured from source). A pulled cable and a sleeping PC are covered by tests only, not yet tried on real goggles. Ctrl+C does the full stop from the PC. Details: [SECURITY.md](../SECURITY.md#when-the-window-is-closed-or-the-pc-goes-away-130-and-later).
 
