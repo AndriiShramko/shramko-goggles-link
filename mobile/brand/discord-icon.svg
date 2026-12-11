@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<!-- Shramko Goggles Link Mobile, made by mobile/brand/make_brand.py (AGPL-3.0-or-later) -->
+<defs>
+  <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f9cff"/><stop offset="1" stop-color="#7b5cff"/></linearGradient>
+  <linearGradient id="signal" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4f9cff"/><stop offset="1" stop-color="#a48bff"/></linearGradient>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#151c2c"/><stop offset="1" stop-color="#0b0e14"/></linearGradient>
+  <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#4f9cff" stop-opacity=".30"/><stop offset="1" stop-color="#4f9cff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="512" height="512" fill="url(#bg)"/>
+<g transform="translate(42.0 44.8) scale(0.4000)"><g>
+  <circle cx="535" cy="528" r="440" fill="url(#glow)"/>
+  <path d="M432 610 C 575 610, 655 520, 672 392" fill="none" stroke="url(#signal)" stroke-width="28" stroke-linecap="round" stroke-dasharray="0 50"/>
+  <g transform="translate(540 20) scale(19)" stroke="#e6eaf0" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M6 8l1.5-3h9L18 8" fill="#171b22"/>
+    <path d="M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-4.5L12 14l-3.5 3H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z" fill="#1e242d"/>
+    <ellipse cx="7.4" cy="11.9" rx="2.5" ry="1.7" fill="url(#screen)" stroke="none"/>
+    <ellipse cx="16.6" cy="11.9" rx="2.5" ry="1.7" fill="url(#screen)" stroke="none"/>
+  </g>
+  <rect x="122" y="452" width="290" height="486" rx="50" fill="#1e242d" stroke="#e6eaf0" stroke-width="24"/>
+  <rect x="152" y="500" width="230" height="400" rx="18" fill="url(#screen)"/>
+  <rect x="232" y="472" width="70" height="11" rx="5.5" fill="#e6eaf0" opacity=".75"/>
+  <path d="M236 640 v120 l96 -60 z" fill="#ffffff" stroke="#ffffff" stroke-width="10" stroke-linejoin="round"/>
+</g></g>
+</svg>

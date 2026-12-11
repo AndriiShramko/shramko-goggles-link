@@ -209,6 +209,7 @@
     var m = document.createElement('meta');
     m.name = 'ggl-audit'; m.content = JSON.stringify(out);
     document.head.appendChild(m);
+    if (window.parent !== window) { window.parent.postMessage({gglAudit: m.content}, '*'); }   // a phone-sized frame
   }
 
   function start() {

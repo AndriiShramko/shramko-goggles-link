@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="0 0 432 432">
+<!-- Shramko Goggles Link Mobile, made by mobile/brand/make_brand.py (AGPL-3.0-or-later) -->
+<defs>
+  <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f9cff"/><stop offset="1" stop-color="#7b5cff"/></linearGradient>
+  <linearGradient id="signal" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4f9cff"/><stop offset="1" stop-color="#a48bff"/></linearGradient>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#151c2c"/><stop offset="1" stop-color="#0b0e14"/></linearGradient>
+  <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#4f9cff" stop-opacity=".30"/><stop offset="1" stop-color="#4f9cff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="432" height="432" fill="url(#bg)"/>
+<circle cx="216" cy="216" r="190" fill="url(#glow)"/>
+</svg>
