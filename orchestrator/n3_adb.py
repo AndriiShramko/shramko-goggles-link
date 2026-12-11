@@ -134,6 +134,13 @@ done
 busybox pkill -9 eyepiece_bridge 2>/dev/null
 rm -f $D/eyepiece_bridge
 start dji_glasses
+# Confirm the stock screen came back (review of #235; larynai: --stop must not leave a black eye).
+# pkill ran WITHOUT -f above, so this shell is still alive to run the check. If dji_glasses is not
+# "running", leave a one-line verdict an N3 tester can read that tells the user to power-cycle.
+sleep 1
+if [ "$(getprop init.svc.dji_glasses)" != "running" ]; then
+    echo "the stock screen did not come back; switch the goggles off and on" >> $D/stop_revert.log
+fi
 setprop service.adb.root 0
 setprop sys.usb.config none
 sleep 2
@@ -341,9 +348,14 @@ def ensure_host_ip(log=say):
         import subprocess
         encoded = base64.b64encode(_PS_HOST_IP.encode('utf-16-le')).decode('ascii')
         out = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-                             capture_output=True, text=True, timeout=60)
+                             capture_output=True, timeout=60)
+        # Decode the bytes ourselves with errors='replace' instead of text=True: a cp852 German or
+        # Hungarian console (issue #7, Timon-sys; koderkolyok) can hand back bytes the locale decoder
+        # rejects, and text=True would raise UnicodeDecodeError before the plain-ASCII RESULT= line is
+        # even read, so the host address was silently never set.
+        stdout = (out.stdout or b'').decode('utf-8', 'replace')
         result = ''
-        for line in (out.stdout or '').splitlines():
+        for line in stdout.splitlines():
             if line.startswith('RESULT='):
                 result = line.strip()[len('RESULT='):]
         if result == 'SET':
