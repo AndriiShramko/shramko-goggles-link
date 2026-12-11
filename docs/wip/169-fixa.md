@@ -13,8 +13,17 @@ Base: `train-169`. Worktree `C:/dev/ggl-wt/169-fixa`, branch `wip/169-fixa`. Tas
       `pci_vendor_id`, `display_adapters(with_ids=True)` (default call unchanged). Tests `tests/test_probe_stats.py`
       `test_c2_*`; NEG OK; adapter/encoder/winpnp tests 949 passed, 3 skipped. On this PC (RTX 4090) the real call
       gave vendor_id 0x10DE; no AMD card here, so the AMD path is checked by tests only.
-- [ ] C1 exclusive fullscreen restart: `_stream_one` 0.2 s after the ddagrab "Generic error in an external library"
-      with >= 30 shown frames, hint once per run.
-- [ ] ruff on changed files, `scripts/scan_injection.py --diff train-169...HEAD`.
+- [x] C1 exclusive fullscreen restart (commit d7cd61a): `_stream_one` waits `MODE_RESTART_S` 0.2 s after a ddagrab
+      end whose stderr has "Generic error in an external library" and >= 30 shown frames, and logs `MODE_CHANGE_HINT`
+      once per run (`total['mode_hint']`); every other end keeps 1.0 s, quick fails (< 30 shown) unchanged.
+      Test `tests/test_fullscreen_mode_restart.py` (6, stand-in session with the report's stderr); NEG OK (ref fce8945,
+      the commit before C1); other `_stream_one`/timeline tests 169 passed. The hint is an English log line like the
+      other capture lines (no i18n key; log lines are not translated).
+- [x] ruff on changed files: all checks passed; `scripts/scan_injection.py --diff train-169...HEAD`: 0 hard, 0 notice.
+- Not verified: no live run (no goggles, no exclusive-fullscreen game, no AMD card here); the copy-path/fps step at
+  2560x1440 after a restart (`session_gpu_chain`) is unchanged by design.
 
 ## Cost notes
+
+- fixa: most turns went to finding where the report lines and log formats live (reports JSON layout, which log line
+  names the model); a short "report JSON: diagnostics.runLog is a list of lines" note in agent-map would save 2 turns.
