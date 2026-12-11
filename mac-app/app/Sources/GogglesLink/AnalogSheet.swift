@@ -2,7 +2,7 @@ import GogglesLinkCore
 import SwiftUI
 
 /// The sister project: analog FPV video in the goggles. What it can do today and how to help; nothing
-/// of it is in this app. The facts are those of its README and of its release page (10 December 2026).
+/// of it is in this app. The facts are those of its README and of its release page (11 December 2026).
 struct AnalogSheet: View {
     let onClose: () -> Void
 
@@ -22,8 +22,8 @@ struct AnalogSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: "Where it stands today")
                 Fact(text: """
-                    A first alpha for the bench. The picture is noisy and shows in one eyepiece, and nobody has \
-                    measured the delay yet.
+                    A third alpha for the bench. The picture is clean up close but black and white, in one \
+                    eyepiece, it splits into lagging bands on fast turns, and nobody has measured the delay yet. At your own risk.
                     """)
                 Fact(text: "Only Goggles 3 with firmware 01.00.1400.")
                 Fact(text: """
