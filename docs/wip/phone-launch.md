@@ -13,6 +13,16 @@ Stage design:
   `C:/dev/ggl-wt/review-38/phone/design-report.md`, fixes (cut goggles on two posters, heading spacing)
 - Stage design done. Next: plan (docs and issue drafts with the slugs below), site, announce, review, skills.
 
+Stage plan:
+- [x] A. New repo `C:/dev/shramko-goggles-link-mobile` commit a85589d: `ui/`, `brand/` moved (paths fixed, SVGs
+  regenerated), README (gh-publish), LICENSE, NOTICE, CITATION.cff, AGENTS, AGENT_SETUP, llms.txt, SECURITY,
+  docs/warnings.md, docs/plan.md, CONTRIBUTING, CONTRIBUTORS, issue forms, PR template, .gitignore, CI
+  `.github/workflows/check.yml` + `tools/check_ui.py` (selftest 7 of 7), `tests/test_ui.py` (moved test)
+- [x] A. `mobile/` and `tests/test_mobile_ui.py` removed here (prototype moved to shramko-goggles-link-mobile)
+- [ ] A. `C:/dev/ggl-wt/review-38/phone/mobile-repo.json`
+- [ ] B. `docs/ecosystem.md`, README line, AGENTS.md and llms.txt pointers, docs checks
+- [ ] C. Issue drafts `C:/dev/ggl-wt/review-38/phone/issues/` + `index.json`
+
 Issue tokens used by the UI (the plan stage writes drafts with these slugs; the lead replaces `ISSUE:<slug>`):
 `umbrella`, `test-path-b`, `research-android-usb`, `translate-mobile` (level 20$-chat); `mobile-ui-polish`,
 `ecosystem-feed` (agent-100); `android-shell`, `iphone-shell`, `android-capture` (agent-200);
