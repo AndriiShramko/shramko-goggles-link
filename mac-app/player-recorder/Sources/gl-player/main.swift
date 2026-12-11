@@ -171,7 +171,19 @@ feedLoop: while true {
         if arguments.play || arguments.output != nil {
             let target = started.addingTimeInterval(Double(pictureCount) * frameInterval)
             let pause = target.timeIntervalSinceNow
-            if pause > 0 { Thread.sleep(forTimeInterval: min(pause, frameInterval * 2)) }
+            if pause > 0 {
+                let pauseDuration = min(pause, frameInterval * 2)
+                if arguments.play {
+                    // AVSampleBufferDisplayLayer presents on the main run loop. Pump it
+                    // during the pause so the enqueued picture is actually presented and
+                    // the window processes events; sleeping the main thread instead stalls
+                    // presentation entirely (the r2 failure: frames decoded and enqueued,
+                    // never shown).
+                    RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: pauseDuration))
+                } else {
+                    Thread.sleep(forTimeInterval: pauseDuration)
+                }
+            }
         }
     }
 }
@@ -182,13 +194,29 @@ for unit in parser.flush() where unit.hasPicture {
         player?.ingest(unit, streamPresentationTimeStamp: streamPTS(pictureCount))
     }
 }
+if arguments.play {
+    // Let the last enqueued pictures present before stop flushes the layer.
+    RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: frameInterval * 4))
+}
 try? handle.close()
 
 // MARK: shut down and report
 
 var playerStats: StreamPlayer.Stats?
 var playerPhase: StreamPlayer.Phase?
+var layerStatusWord = "n/a"
 MainActor.assumeIsolated {
+    // Capture the layer's presentation state before stop flushes it, so the summary
+    // reports whether the layer reached "rendering" (its readiness signal), not just
+    // how many pictures were enqueued.
+    if let layer = player?.displayLayer {
+        switch layer.status {
+        case .rendering: layerStatusWord = "rendering"
+        case .failed: layerStatusWord = "failed"
+        case .unknown: layerStatusWord = "unknown"
+        @unknown default: layerStatusWord = "unknown"
+        }
+    }
     player?.stop()
     playerStats = player?.stats
     playerPhase = player?.phase
@@ -209,7 +237,7 @@ print("""
     gl-player done in \(String(format: "%.1f", elapsed)) s
       stream: \(pictureCount) pictures from \(chunkCount) chunks, \(parser.stats.accessUnitsEmitted) access units, \(parser.stats.garbageBytes) garbage bytes, \(parser.stats.truncatedTailBytes) truncated tail bytes
       decoder: \(decoderStats?.framesDecoded ?? 0) frames decoded, hardware \(decoderStats?.usesHardwareAcceleratedDecoder.map { $0 ? "yes" : "no (software fallback)" } ?? "not reached"), \(decoderStats?.resynchronisations ?? 0) resynchronisations
-      player: \(playerStats?.picturesDisplayed ?? 0) displayed, \(playerStats?.picturesDroppedForBackpressure ?? 0) dropped for backpressure, layer failures \(playerStats?.layerFailures ?? 0), phase \(playerPhase?.rawValue ?? "not started")
+      player: \(playerStats?.picturesEnqueued ?? 0) enqueued, \(playerStats?.picturesDroppedForBackpressure ?? 0) dropped for backpressure, layer failures \(playerStats?.layerFailures ?? 0), layer \(layerStatusWord), phase \(playerPhase?.rawValue ?? "not started")
       recorder: \(recorded) pictures written, \(recorder?.stats.picturesDroppedBeforeKeyPicture ?? 0) dropped before the first key picture, \(recorder?.stats.picturesDroppedForOverflow ?? 0) dropped for overflow
     """)
 if let output = arguments.output, recorded > 0 {

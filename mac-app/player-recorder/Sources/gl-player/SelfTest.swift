@@ -903,10 +903,10 @@ enum SelfTest {
                       && (player.phase == .playing || player.stats.layerFailures > 0),
                   "\(decoderStats.framesDecoded) frames, phase \(player.phase.rawValue), layer failures \(player.stats.layerFailures)")
             check("D2 the player states its limits honestly when headless",
-                  player.stats.layerFailures > 0 || player.stats.picturesDisplayed > 0,
+                  player.stats.layerFailures > 0 || player.stats.picturesEnqueued > 0,
                   player.stats.layerFailures > 0
                       ? "display layer refused: \(player.stats.lastLayerFailure ?? "")"
-                      : "\(player.stats.picturesDisplayed) enqueued to the layer")
+                      : "\(player.stats.picturesEnqueued) enqueued to the layer")
 
             // D3: a discontinuity during playback does not end the run.
             let gapped = StreamPlayer()
@@ -918,6 +918,29 @@ enum SelfTest {
             check("D3 playback continues through a lost picture",
                   gapped.stats.decoder.framesDecoded >= 88 && gapped.phase != .stopped,
                   "\(gapped.stats.decoder.framesDecoded) frames despite the hole")
+
+            // D5: accounting — every offered picture is either enqueued or counted as
+            // backpressure. Pins that the player never loses a picture silently (the r2
+            // code dropped everything after the 8th while still reporting "displayed").
+            check("D5 every offered picture is enqueued or counted as backpressure",
+                  player.stats.picturesOffered == player.stats.picturesEnqueued + player.stats.picturesDroppedForBackpressure,
+                  "offered \(player.stats.picturesOffered), enqueued \(player.stats.picturesEnqueued), dropped \(player.stats.picturesDroppedForBackpressure)")
+
+            // D6: the layer's own readiness is the backpressure signal, not a fixed
+            // application counter. Feeding while pumping the main run loop (exactly what
+            // the fixed windowed path does) must let the layer drain, so enqueue exceeds
+            // the removed 8-picture cap. This distinguishes "enqueued and drained" from
+            // "enqueued then dropped by a saturating counter".
+            let draining = StreamPlayer()
+            draining.start()
+            for (index, unit) in parsed.enumerated() {
+                draining.ingest(unit, streamPresentationTimeStamp: CMTime(value: CMTimeValue(index), timescale: 30))
+                RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.001))
+            }
+            check("D6 enqueue follows the layer's readiness, not a fixed cap",
+                  draining.stats.picturesEnqueued > 8,
+                  "\(draining.stats.picturesEnqueued) enqueued of \(draining.stats.picturesOffered) offered (the r2 code capped this at 8)")
+            draining.stop()
 
             player.stop()
             gapped.stop()

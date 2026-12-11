@@ -25,8 +25,6 @@ public final class StreamPlayer {
     }
 
     public struct Options: Sendable {
-        /// Pictures waiting in the display layer beyond this are dropped (live prefers fresh).
-        public var maxQueuedPictures = 8
         public init() {}
     }
 
@@ -34,8 +32,11 @@ public final class StreamPlayer {
     public struct Stats: Equatable, Sendable {
         public init() {}
         public var picturesOffered = 0
-        public var picturesDisplayed = 0
-        /// Dropped because the display layer was not ready for more, or the queue was full.
+        /// Pictures handed to the display layer. Enqueue is not presentation: the layer
+        /// presents on the main run loop, and this counter says nothing about whether a
+        /// frame reached the screen. `layerStatus` below is the readiness signal.
+        public var picturesEnqueued = 0
+        /// Dropped because the display layer was not ready for more media data.
         public var picturesDroppedForBackpressure = 0
         /// The layer refused the stream (no window server, or a decode the GPU refused):
         /// counted, not fatal, because recording can continue regardless.
@@ -51,7 +52,6 @@ public final class StreamPlayer {
     public private(set) var stats = Stats()
 
     private let decoder: H264Decoder
-    private var queuedPictures = 0
     private var lastScheduledPTS = CMTime.negativeInfinity
 
     public init(options: Options = Options(), decoderConfiguration: H264Decoder.Configuration = H264Decoder.Configuration()) {
@@ -82,7 +82,6 @@ public final class StreamPlayer {
             // The decoder already counted and recovered; the layer's old pictures are now
             // from a different decoding generation, so they must go.
             displayLayer.flush()
-            queuedPictures = 0
         }
     }
 
@@ -92,7 +91,6 @@ public final class StreamPlayer {
         phase = .stopped
         displayLayer.flush()
         displayLayer.setNeedsDisplay()
-        queuedPictures = 0
         decoder.stop()
         stats.decoder = decoder.snapshot
     }
@@ -122,11 +120,6 @@ public final class StreamPlayer {
             stats.picturesDroppedForBackpressure += 1
             return
         }
-        guard queuedPictures < options.maxQueuedPictures else {
-            // Bounded: the display is behind; a live picture shown late is worthless.
-            stats.picturesDroppedForBackpressure += 1
-            return
-        }
         var timing = CMSampleTimingInfo(
             duration: frame.duration,
             presentationTimeStamp: displayPTS,
@@ -140,8 +133,7 @@ public final class StreamPlayer {
             return
         }
         displayLayer.enqueue(rescheduled)
-        queuedPictures += 1
-        stats.picturesDisplayed += 1
+        stats.picturesEnqueued += 1
         if phase != .stopped { phase = .playing }
     }
 }
