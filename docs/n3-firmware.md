@@ -19,14 +19,17 @@ Switching the goggles off and on always returns them to the normal DJI screen.
 The community is testing a PC picture over USB on the N3. It is early, hands-on work, not a feature you can
 simply switch on. If you have an N3 and want to help, the firmware on your goggles matters:
 
-| N3 firmware | In community testing |
+| N3 firmware | What the community has reported |
 |---|---|
-| `01.00.0900` | Being tested — the main firmware the community is trying the N3 path on. |
-| `01.00.1600` | Being tested. |
+| `01.00.0900` | The one firmware an N3 owner's report covers so far — the community is trying the N3 path on it. |
 | `01.00.0500` | The N3 path does not start on this firmware. |
-| other versions | Not covered yet. |
 
-These are community test reports while the work is in progress, not a statement that the N3 is supported.
+These are reports from work in progress, not a statement that the N3 is supported. The N3 reports are
+collected in [issue #7](https://github.com/AndriiShramko/shramko-goggles-link/issues/7); if you have an N3
+and want to help, that is the place to add what your goggles do.
+
+You may also see `01.00.1600` mentioned. That is a **DJI Goggles 3** firmware number — it comes up in
+Goggles 3 reports, not N3 ones — and there is no report of it on an N3. Do not read it as an N3 firmware here.
 
 ## How to see your N3 firmware version
 
