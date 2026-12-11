@@ -22,7 +22,7 @@ Program korzysta z wbudowanego trybu serwisowego do uruchomienia na nich swojej 
 
 [![Demo Shramko Goggles Link: pulpit Windows w DJI Goggles 3 przez USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
 
-> **Stan (v1.6.7; opis zmian: [docs/releases/1.6.7.md](../../docs/releases/1.6.7.md)):** działa na **DJI Goggles 3** i na **DJI Goggles Integra**. Ostatni pełny test zbudowanego instalatora na Goggles 3 to test wersji 1.6.0 (jedno urządzenie, firmware 01.00.1400, 2026-12-05: od zera po wyłączeniu i włączeniu zasilania okno było gotowe po 3,8 s. od Startu do do pokazania obrazu minęło 29 s, Stop trwał 4,3 s; po serii w jednym cyklu zasilania i dwóch 5-minutowych sesjach gogle wróciły do własnego stanu; szczegóły w [docs/releases/1.6.0.md](../../docs/releases/1.6.0.md) i [docs/STATUS.md](../../docs/STATUS.md)). **Integra:** zbudowany instalator pokazał obraz w 54–77 kl/s na własnej Integrze, więc jest obsługiwana i nie jest już eksperymentem. **Goggles 2** pozostają **eksperymentalne**: okno uruchamia je tylko z ekranu Gogle po zaznaczeniu pola z ostrzeżeniem o ryzyku. Nie sprawdzone na własnych goglach (zobacz [niżej](#goggles-integra-oraz-goggles-2-nowość-w-wersji-150-obsługa-modelu-integra-wprowadzona-w-wersji-161)). Monitor komputera pokazuje się w goglach przez USB, w 1080p, 50 lub 100 kl/s; na Goggles 3 ze śledzeniem głowy, na Integrze bez. Wymaga **64-bitowego Windows 10/11** i nie wymaga **żadnego oprogramowania DJI**; Jeszcze nie sprawdzone na kartach AMD oraz Intel. Należy pobrać jeden plik z numerem wersji w nazwie, `ShramkoGogglesLink-Setup-<wersja>.exe`.
+> **Stan (v1.6.8; opis zmian: [docs/releases/1.6.8.md](../../docs/releases/1.6.8.md)):** działa na **DJI Goggles 3** i na **DJI Goggles Integra**. Ostatni pełny test zbudowanego instalatora na Goggles 3 to test wersji 1.6.0 (jedno urządzenie, firmware 01.00.1400, 2026-12-05: od zera po wyłączeniu i włączeniu zasilania okno było gotowe po 3,8 s. od Startu do do pokazania obrazu minęło 29 s, Stop trwał 4,3 s; po serii w jednym cyklu zasilania i dwóch 5-minutowych sesjach gogle wróciły do własnego stanu; szczegóły w [docs/releases/1.6.0.md](../../docs/releases/1.6.0.md) i [docs/STATUS.md](../../docs/STATUS.md)). **Integra:** zbudowany instalator pokazał obraz w 54–77 kl/s na własnej Integrze, więc jest obsługiwana i nie jest już eksperymentem. **Goggles 2** pozostają **eksperymentalne**: okno uruchamia je tylko z ekranu Gogle po zaznaczeniu pola z ostrzeżeniem o ryzyku. Nie sprawdzone na własnych goglach (zobacz [niżej](#goggles-integra-oraz-goggles-2-nowość-w-wersji-150-obsługa-modelu-integra-wprowadzona-w-wersji-161)). Monitor komputera pokazuje się w goglach przez USB, w 1080p, 50 lub 100 kl/s; na Goggles 3 ze śledzeniem głowy, na Integrze bez. Wymaga **64-bitowego Windows 10/11** i nie wymaga **żadnego oprogramowania DJI**; Jeszcze nie sprawdzone na kartach AMD oraz Intel. Należy pobrać jeden plik z numerem wersji w nazwie, `ShramkoGogglesLink-Setup-<wersja>.exe`.
 
 > **🍎 macOS (nieoficjalny port):** obecna wersja na macOS — wyświetla ekran Maca w Goggles 3 za pomocą sprzętowego enkodera Apple, ok. 100 kl/s / 1080p, ze śledzeniem głowy. Instalacja i użycie: **[mac/README.md](../../mac/README.md)**. Testowane na Apple Silicon (M1 Pro), macOS 15+, Goggles 3 z firmware 01.00.1600.
 
@@ -84,6 +84,17 @@ Dwukrotne kliknięcie w naszą ikonę otwiera okno programu. Ekran Start pokazuj
 - **Linki do naszych stron** zawierają znaczniki kampanii (`utm_source=shramko_goggles_link`, ekran, przycisk, wersja), żeby statystyki strony pokazywały, z którego przycisku skorzystano. Nic więcej nie jest wysyłane i nic bez Twojego kliknięcia.
 - **Niesprawdzone:** firmware inny niż 01.00.1400, Goggles 2, karty graficzne inne niż nasza NVIDIA, ruch głowy w DeoVR w tym teście, strona zastępcza w przeglądarce dla komputerów bez WebView2. Na ekranie Goggle obrazek Integra nie pokazuje ilości FPS (Start pokazuje)
 
+
+## Zmiany w wersji 1.6.8
+
+Pełna lista: [informacje o wydaniu](../../docs/releases/1.6.8.md). Sposób, w jaki program komunikuje się z goglami, się nie zmienia: ten kod jest taki sam jak w 1.6.7.
+
+- **W budowie.** Panel **Twórz go z nami** w oknie pokazuje, co nie jest jeszcze gotowe, przy każdej pozycji z jej stanem i bez terminów: obraz z Vista / Air Unit w Goggles 3 przez DJI FPV Goggles V1 i Maca (eksperymentalnie, projekt społeczności, autor @EklavyaSehrawat); obraz z gogli na PC lub telefon (w trakcie prac, [#229](https://github.com/AndriiShramko/shramko-goggles-link/issues/229)); DJI Goggles N3 (jeszcze nieobsługiwane, eksperymentalnie, społeczność je testuje), z nową stroną po angielsku: [jaki firmware, jak zaktualizować lub cofnąć](../../docs/n3-firmware.md).
+- **Panel analogowego FPV.** Opisuje teraz alfę 0.3.1 projektu siostrzanego (obraz czarno-biały, tylko w prawym okularze, na stole, nie do latania) i ma dwa przyciski: **Obejrzyj wideo** i **Strona projektu**.
+- **Turecki.** Jaśniejsze sformułowania o analogowym FPV i badaniach oraz dwa przetłumaczone ostrzeżenia o połączeniu (@kutsaltotem, #270, #271).
+- **Mac:** pakiet na stronie pobierania pozostaje w wersji 1.6.5 (beta); nie ma w nim listy „W budowie”.
+
+**Znane nierozwiązane problemy:** te same co w wersji 1.6.7 poniżej.
 
 ## Zmiany w wersji 1.6.7
 
