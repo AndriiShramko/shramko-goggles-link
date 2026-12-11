@@ -3608,6 +3608,16 @@ def _picture_not_back(log, cause):
     return PictureStopped(PICTURE_STOPPED_TEXT)
 
 
+# Train 1.6.9 C1 (A-20261211-0007, A-20261210-0014, ...; #77, #76): a game in exclusive fullscreen changes the
+# display mode and ddagrab ends with ffmpeg's AVERROR_EXTERNAL text. After a capture that had shown pictures the
+# restart waits 0.2 s instead of 1.0 s and the run says once what the user can change. Every other end keeps 1.0 s.
+DDAGRAB_MODE_ERROR = 'Generic error in an external library'
+MODE_CHANGE_HINT = ('A game in exclusive fullscreen changed the screen mode, so the picture restarted. Set the game '
+                    'to borderless (windowed) fullscreen, or to 1920x1080.')
+CAPTURE_RESTART_S = 1.0
+MODE_RESTART_S = 0.2
+
+
 def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
     """Keep one grabber + encoder going; True = switch to the better grabber."""
     if True:
@@ -3701,10 +3711,16 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                     log('  [goggles] ' + line)
                 break
             # ffmpeg stopped by itself
+            pause = CAPTURE_RESTART_S
             if r['shown'] >= 30:
                 quick_fails = 0
                 log('Screen capture stopped (%s). Starting it again...'
                     % ((r['err'].splitlines() or ['no message'])[-1][:160]))
+                if capture == 'ddagrab' and DDAGRAB_MODE_ERROR in (r.get('err') or ''):
+                    pause = MODE_RESTART_S
+                    if not total.get('mode_hint'):
+                        total['mode_hint'] = True
+                        log(MODE_CHANGE_HINT)
             else:
                 quick_fails += 1
                 log('Capture ended after %d frames (%s).' % (r['sent'], r['err'][-300:] or 'no message'))
@@ -3717,7 +3733,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                     log('%s on the screen\'s GPU stopped 3 times; going on with the copy path.' % encoder)
                 elif quick_fails >= 3:
                     break
-            time.sleep(1.0)
+            time.sleep(pause)
     return False
 
 
