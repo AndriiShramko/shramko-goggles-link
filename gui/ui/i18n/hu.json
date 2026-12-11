@@ -514,5 +514,21 @@
  "picture.man_reset_done": "Visszaállítva az automatikus beállításokra. A következő indításkor lép életbe.",
  "picture.man_not_saved": "A kézi beállítások nem menthetők el.",
  "home.manual_on": "Kézi beállítások aktívak",
- "home.manual_where": "Módosítsd őket vagy állítsd vissza az alapértelmezést a Minőség képernyőn."
+ "home.manual_where": "Módosítsd őket vagy állítsd vissza az alapértelmezést a Minőség képernyőn.",
+ "shell.building_title": "Most készül",
+ "shell.building_lead": "Még nincs kész, és nem része annak, amit ez a verzió támogat. Minden tételnél ott áll, hol tart; határidő nincs.",
+ "shell.building_vista_t": "Vista / Air Unit kép a Goggles 3-ban — DJI FPV Goggles V1-en és Macen keresztül (kísérleti)",
+ "shell.building_vista": "Közösségi projekt, készítője EklavyaSehrawat (vista-goggles-relay, AGPL-3.0); ennek a programnak a vevőjét használja. Ez nem közvetlen rádió a Goggles 3-ba, és nem Goggles 2-höz vagy Integrához készül. Tesztelőket és közreműködőket keresünk.",
+ "shell.building_vista_btn": "A vista-goggles-relay megnyitása a GitHubon",
+ "shell.building_recv_t": "Kép a szemüvegből PC-re vagy telefonra — fejlesztés alatt",
+ "shell.building_recv": "Ebben a programban még semmi nem fogad képet a szemüvegből. Amit tudunk, és a terv: a GitHub-bejegyzésben. Közreműködőket keresünk.",
+ "shell.building_recv_btn": "A GitHub-bejegyzés megnyitása",
+ "shell.building_n3_t": "DJI Goggles N3 — még nem támogatott",
+ "shell.building_n3": "Kísérleti: a közösség teszteli. Határidő nincs.",
+ "shell.building_n3_btn": "Melyik firmware, hogyan frissíts vagy állj vissza",
+ "shell.building_analog_t": "Analóg FPV a DJI Goggles 3-ban — testvérprojekt, alfa",
+ "shell.building_analog": "Saját panelje van.",
+ "shell.building_analog_btn": "Az Analog FPV panel megnyitása",
+ "shell.analog_video": "Videó megnézése",
+ "shell.analog_page": "Projektoldal"
 }

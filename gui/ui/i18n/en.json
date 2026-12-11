@@ -539,5 +539,21 @@
  "shell.recv_btn_prompt": "Prompt for your AI agent",
  "shell.recv_btn_issue": "Open the issue",
  "shell.recv_small": "An independent, unofficial project, not made or endorsed by DJI. Free and open source (AGPL-3.0).",
- "shell.recv_links_failed": "Could not load the links."
+ "shell.recv_links_failed": "Could not load the links.",
+ "shell.building_title": "Being built now",
+ "shell.building_lead": "Not finished, and not part of what this version supports. Each item says where it stands; there are no dates.",
+ "shell.building_vista_t": "Vista / Air Unit picture on Goggles 3 — through DJI FPV Goggles V1 and a Mac (experimental)",
+ "shell.building_vista": "A community project by EklavyaSehrawat (vista-goggles-relay, AGPL-3.0) that uses the receiver of this program. It is not radio straight into Goggles 3, and it is not for Goggles 2 or Integra. Testers and contributors wanted.",
+ "shell.building_vista_btn": "Open vista-goggles-relay on GitHub",
+ "shell.building_recv_t": "Stream from the goggles to a PC or phone — in development",
+ "shell.building_recv": "Nothing in this program receives video from the goggles yet. What is known and the plan are in the issue on GitHub. Contributors wanted.",
+ "shell.building_recv_btn": "Open the issue",
+ "shell.building_n3_t": "DJI Goggles N3 — not supported yet",
+ "shell.building_n3": "Experimental: the community is testing it. No dates.",
+ "shell.building_n3_btn": "Which firmware, how to update or roll back",
+ "shell.building_analog_t": "Analog FPV in DJI Goggles 3 — a sister project, alpha",
+ "shell.building_analog": "It has its own panel.",
+ "shell.building_analog_btn": "Open the Analog FPV panel",
+ "shell.analog_video": "Watch the video",
+ "shell.analog_page": "Project page"
 }

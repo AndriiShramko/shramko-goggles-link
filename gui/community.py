@@ -61,10 +61,22 @@ LINKS = {                             # fixed links of the Join block and the au
     'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',
     'recv_prompt': REPO + '/blob/main/docs/goggles-to-device/AGENT_PROMPT.md',
     'recv_issue': REPO + '/issues/229',
+    # 1.6.8 (owner 11.12): the video and the project page in the Analog FPV drawer. The page is our own site, so
+    # open() tags it through gui/links.py like every link of this tab (its utm_* parts are replaced there).
+    'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
+    'analog_page': ('https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/'
+                    '?utm_source=app&utm_medium=program&utm_campaign=analog-reel#analog'),
+    # 1.6.8 (owner 11.12): the Being built now list of the Build it with us panel. vista_repo: the community project
+    # of EklavyaSehrawat (checked 11.12: public, AGPL-3.0, default branch main, commits by EklavyaSehrawat; the repo
+    # sits under the account EklavyaSehraway). n3_firmware: the N3 firmware page (lane 168-n3 writes it).
+    'vista_repo': 'https://github.com/EklavyaSehraway/vista-goggles-relay',
+    'n3_firmware': REPO + '/blob/main/docs/n3-firmware.md',
 }
 BUILD_DOORS = ('contributing', 'good_first', 'roadmap', 'start_here', 'ideas')   # the panel's buttons, in order
 ANALOG_DOORS = ('analog_repo', 'analog_contributing', 'analog_roadmap', 'analog_issues', 'analog_join')
+ANALOG_MEDIA = ('analog_video', 'analog_page')        # the drawer's video and project page (buttons data-media)
 RECV_DOORS = ('recv_plan', 'recv_prompt', 'recv_issue')
+BUILDING_DOORS = ('vista_repo', 'recv_issue', 'n3_firmware')   # the Being built now list (buttons data-built), in order
 PROMPT = ("Help me improve the open-source program Shramko Goggles Link:\n{repo} . I am not a programmer. First read "
           "AGENTS.md (section 'Helping a first-time contributor') and follow it. My program version: {version}. What "
           "I want to fix or add: {problem}. Explain every step in plain words, never touch my goggles, and help me "
@@ -423,8 +435,10 @@ class CommunityApi(js.CommunityApi):
                      everyone=everyone, join=join, links=dict(LINKS))
 
     def build_with_us(self, problem):
-        # u166-analog: `analog` = the doors of the Analog FPV panel (fixed GitHub links, opened through open())
+        # u166-analog: `analog` = the doors of the Analog FPV panel (fixed GitHub links, opened through open());
+        # 1.6.8: `analog_media` = its video and project page, `building` = the Being built now list (also open())
         return js.ok(links={k: LINKS[k] for k in BUILD_DOORS}, analog={k: LINKS[k] for k in ANALOG_DOORS},
+                     analog_media={k: LINKS[k] for k in ANALOG_MEDIA}, building={k: LINKS[k] for k in BUILDING_DOORS},
                      recv={k: LINKS[k] for k in RECV_DOORS}, discord=LINKS['discord'],
                      prompt=build_prompt(utm.program_version(), problem), version=utm.program_version())
 

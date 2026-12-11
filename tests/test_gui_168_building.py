@@ -1,0 +1,247 @@
+"""1.6.8 (owner 11.12): the Being built now list of the Build it with us panel and the video and project page of the
+Analog FPV drawer. Texts and links only: every item is labelled honestly (experimental, in development, not supported
+yet, alpha), names no date and no number, and every button opens a fixed link through community.open (the browser,
+never this window; the URL check stays strict). Checked on the window's files, the Python API and the real
+shell.html in headless Edge with a fake API; no goggles."""
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import urllib.parse
+from pathlib import Path
+
+import pytest
+
+from gui import community
+from gui import jsapi as js
+from gui import links as utm
+from test_gui_ui_rules import SHELL, UI, parse, scripts
+from test_start_notice import BANNED, FUTURE_DATE, LATENCY_NUMBER
+
+REPO = 'https://github.com/AndriiShramko/shramko-goggles-link'
+BUILDING = {'vista_repo': 'https://github.com/EklavyaSehraway/vista-goggles-relay',
+            'recv_issue': REPO + '/issues/229',
+            'n3_firmware': REPO + '/blob/main/docs/n3-firmware.md'}
+MEDIA = {'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
+         'analog_page': 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/?utm_source=app&utm_medium=program'
+                        '&utm_campaign=analog-reel#analog'}
+NEW = tuple('shell.' + k for k in (
+    'building_title', 'building_lead', 'building_vista_t', 'building_vista', 'building_vista_btn', 'building_recv_t',
+    'building_recv', 'building_recv_btn', 'building_n3_t', 'building_n3', 'building_n3_btn', 'building_analog_t',
+    'building_analog', 'building_analog_btn', 'analog_video', 'analog_page'))
+LANGS = sorted((UI / 'i18n').glob('*.json'))
+EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+FAKE = Path(__file__).resolve().parent / 'u168_building_fake_api.js'
+MONTHS = 'january|february|march|april|june|july|august|september|october|november|december'
+# a promise of a time or of a working build (English), and a date or a measured-looking number (every language)
+WORDS = re.compile(r'(?i)\b(?:soon|coming|shortly|upcoming|ready|released?|launch(?:es|ed)?|available|tomorrow)\b'
+                   r'|\bQ[1-4]\b|\bnext (?:week|month|year|version)\b|\b(?:%s)\b' % MONTHS)
+NUMBERS = re.compile(r'\b(?:19|20)\d\d\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b\d{2}[./]\d{2}\b'
+                     r'|\d+\s*(?:ms|мс|fps|mbps|hz|毫秒|%)', re.I)
+SOON = ('скоро', 'незабаром', 'wkrótce', 'hamarosan', 'yakında', '即将', '很快', '不久')
+
+
+def _by_id(root, ident):
+    return next(n for n in root.iter() if n.attrs.get('id') == ident)
+
+
+def _inside(node, parent):
+    return any(n is parent for n in node.chain())
+
+
+def _table(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+# ---- the list ------------------------------------------------------------------------------------------------------
+
+def test_the_list_is_in_build_it_with_us_only_and_labels_every_item_honestly():
+    root = parse(SHELL)
+    build, lst = _by_id(root, 'build'), _by_id(root, 'building')
+    assert _inside(lst, build) and not any(n.tag == 'section' for n in lst.chain())    # not on a screen
+    built = [n for n in root.iter() if 'data-built' in n.attrs]
+    assert [n.attrs['data-built'] for n in built] == list(community.BUILDING_DOORS) == list(BUILDING)
+    assert all(_inside(n, lst) and n.tag == 'button' for n in built)
+    text = ' '.join(lst.text().split())
+    for must in ('Being built now', 'there are no dates',
+                 'Vista / Air Unit picture on Goggles 3 — through DJI FPV Goggles V1 and a Mac (experimental)',
+                 'A community project by EklavyaSehrawat', 'not radio straight into Goggles 3',
+                 'not for Goggles 2 or Integra', 'Testers and contributors wanted.',
+                 'Stream from the goggles to a PC or phone — in development', 'Contributors wanted.',
+                 'DJI Goggles N3 — not supported yet', 'Experimental: the community is testing it. No dates.',
+                 'Which firmware, how to update or roll back', 'Analog FPV in DJI Goggles 3 — a sister project, alpha'):
+        assert must in text, must
+    # the panel's own doors stay as they were
+    assert [n.attrs['data-door'] for n in build.iter() if 'data-door' in n.attrs] == list(community.BUILD_DOORS)
+    # the Analog FPV item opens the drawer, it is no link and no second highlighted analog button
+    item = _by_id(root, 'building-analog')
+    assert 'data-built' not in item.attrs and 'data-analog' not in item.attrs and item.attrs['aria-controls'] == 'analog'
+    assert len([n for n in root.iter() if 'data-analog' in n.attrs]) == 1
+    # the screens (Home first) do not carry the list
+    for path in sorted((UI / 'screens').glob('*.html')):
+        page = path.read_text(encoding='utf-8')
+        assert 'shell.building_' not in page and 'data-built' not in page and 'vista' not in page.lower(), path.name
+    src = scripts(SHELL)
+    for wire in ('doors = Object.assign({}, r.building, r.links);', "'#build [data-door], #build [data-built]'",
+                 'doors[b.dataset.door || b.dataset.built]', "$('building-analog').addEventListener('click'"):
+        assert wire in src, wire
+    assert 'window.open' not in src and 'location.href' not in src
+
+
+def test_the_analog_drawer_has_the_video_and_the_project_page():
+    root = parse(SHELL)
+    wrap = _by_id(root, 'analog')
+    media = [n for n in root.iter() if 'data-media' in n.attrs]
+    assert [n.attrs['data-media'] for n in media] == list(community.ANALOG_MEDIA) == list(MEDIA)
+    assert all(_inside(n, wrap) and n.tag == 'button' for n in media)
+    assert [' '.join(n.text().split()) for n in media] == ['Watch the video', 'Project page']
+    assert [n.attrs['data-door'] for n in wrap.iter() if 'data-door' in n.attrs] == list(community.ANALOG_DOORS)
+    src = scripts(SHELL)
+    assert 'Object.assign({}, r.analog_media, r.analog)' in src
+    assert 'api.community.open(d[b.dataset.media])' in src and 'api.community.open(d[b.dataset.door])' in src
+
+
+# ---- the links: fixed, exact, strict -------------------------------------------------------------------------------
+
+def test_the_links_are_exact_and_open_through_community_open(tmp_path):
+    opened = []
+    api = community.CommunityApi(None, None, cache_dir=tmp_path, opener=lambda u: opened.append(u) or True)
+    r = api.build_with_us('')
+    assert r['ok'] and r['building'] == BUILDING and list(r['building']) == list(BUILDING)
+    assert r['analog_media'] == MEDIA and list(r['analog_media']) == list(MEDIA)
+    assert set(r['links']) == set(community.BUILD_DOORS) and tuple(r['analog']) == community.ANALOG_DOORS
+    for url in list(BUILDING.values()) + [MEDIA['analog_video']]:
+        assert api.open(url) == js.ok(url=url), url                 # GitHub and YouTube: opened unchanged
+    tagged = utm.tag(MEDIA['analog_page'], community.CAMPAIGN, 'analog_page')
+    assert api.open(MEDIA['analog_page']) == js.ok(url=tagged)      # our site: the window's one UTM rule
+    p = urllib.parse.urlsplit(tagged)
+    assert (p.netloc, p.path, p.fragment) == ('drony-bydgoszcz.flyreelstudio.eu', '/en/dji-goggles/', 'analog')
+    assert opened == list(BUILDING.values()) + [MEDIA['analog_video'], tagged]
+    foreign = ('https://github.com/EklavyaSehrawat/vista-goggles-relay', BUILDING['vista_repo'] + '/issues',
+               REPO + '/issues/230', REPO + '/blob/main/docs/n3.md', 'https://youtube.com/shorts/other',
+               'https://www.youtube.com/shorts/_gJpaeRv9Hs', 'http://youtube.com/shorts/_gJpaeRv9Hs',
+               MEDIA['analog_page'].split('#')[0], tagged, '', None)
+    for url in foreign:
+        assert api.open(url)['ok'] is False, url
+    assert len(opened) == 5                                          # nothing foreign reached the browser
+    api._show(None, 'snapshot')                                      # the board rebuilds the allowed set
+    assert api.open(BUILDING['n3_firmware'])['ok'] and api.open(MEDIA['analog_video'])['ok']
+
+
+def test_the_n3_button_has_its_page_and_the_page_promises_nothing():
+    # 1.6.8 has no N3 support: the page the N3 button opens says so first, keeps the community's firmware notes and
+    # DJI's own update path, and tells nobody to run a flag, a command or anything that writes to the goggles
+    rel = BUILDING['n3_firmware'].split('/blob/main/', 1)[1]
+    page = Path(__file__).resolve().parents[1] / rel
+    assert rel == 'docs/n3-firmware.md' and page.is_file(), rel
+    text = page.read_text(encoding='utf-8')
+    top = ' '.join(text[:700].split())
+    for must in ('The N3 is not supported in the released version of Shramko Goggles Link yet.',
+                 'The N3 work is experimental: the community is testing it. There are no dates.'):
+        assert must in top, must
+    for must in ('`01.00.0900` | Tested by the community', '`01.00.0500` and older | Does not start', '`01.00.1600`',
+                 'DJI Fly', 'DJI Assistant 2', 'https://www.dji.com/goggles-n3/downloads',
+                 'This program never changes your firmware.', 'This program cannot roll back firmware',
+                 'https://github.com/AndriiShramko/shramko-goggles-link/issues/112'):
+        assert must in text, must
+    low = text.lower()
+    assert not [b for b in BANNED if b in low]
+    for rx in (LATENCY_NUMBER, FUTURE_DATE, re.compile(r'\b(?:19|20)\d\d\b|\b(?:%s)\b' % MONTHS, re.I),
+               re.compile(r'(?<!not )\bsupported\b|\bworks\b|\bworking\b|\bsoon\b', re.I),          # no promise
+               re.compile(r'--[a-z]|\badb\b|\bshell\b|\broot\b|setprop|/vendor|/data/|\.exe\b|```|python', re.I)):
+        assert not rx.search(text), rx.search(text).group(0)
+
+
+# ---- the languages -------------------------------------------------------------------------------------------------
+
+def test_every_language_with_the_analog_keys_has_the_new_keys_with_the_honest_labels():
+    files = [p for p in LANGS if 'shell.analog_title' in _table(p)]
+    assert {p.stem for p in files} >= {'en', 'ru', 'uk', 'pl', 'hu', 'tr', 'zh-Hans'}
+    for path in files:
+        t = _table(path)
+        missing = [k for k in NEW if not (isinstance(t.get(k), str) and t[k].strip())]
+        assert not missing, (path.name, missing)
+        vista, title = t['shell.building_vista'], t['shell.building_vista_t']
+        for must in ('EklavyaSehrawat', 'vista-goggles-relay', 'AGPL-3.0', 'Goggles 3', 'Goggles 2', 'Integr'):  # Integrához
+            assert must in vista, (path.name, must)
+        for must in ('Vista', 'Air Unit', 'Goggles 3', 'V1', 'Mac'):
+            assert must in title, (path.name, must)
+        assert 'N3' in t['shell.building_n3_t'] and 'Goggles 3' in t['shell.building_analog_t'], path.name
+    en = _table(UI / 'i18n' / 'en.json')
+    assert en['shell.building_n3'] == 'Experimental: the community is testing it. No dates.'
+    assert en['shell.building_n3_btn'] == 'Which firmware, how to update or roll back'
+    assert en['shell.analog_video'] == 'Watch the video' and en['shell.analog_page'] == 'Project page'
+    # the window's inline English table (the fallback that needs no file) carries them too
+    inline = json.loads(re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>',
+                                  SHELL.read_text(encoding='utf-8'), re.S).group(1))
+    assert {k: inline.get(k) for k in NEW} == {k: en[k] for k in NEW}
+
+
+def test_the_new_strings_name_no_date_no_number_and_no_banned_phrase():
+    for path in LANGS:
+        t = _table(path)
+        for k in NEW:
+            if k not in t:
+                continue                                            # the test above names a missing key
+            v = t[k]
+            low = v.lower()
+            assert not [b for b in BANNED if b in low], (path.name, k, v)
+            for rx in (LATENCY_NUMBER, FUTURE_DATE, NUMBERS):
+                assert not rx.search(v), (path.name, k, v)
+            assert not [s for s in SOON if s in low], (path.name, k, v)
+            if path.stem == 'en':
+                assert not WORDS.search(v), (k, v)
+    # control: the checks are not blind
+    for promise in ('Coming soon', 'ready in 2027', 'in March', 'next version', 'available now', 'Q2'):
+        assert WORDS.search(promise) or NUMBERS.search(promise), promise
+    for number in ('20 ms', 'by 15.01', '01.02.2027', '60 fps', 'loss 30%', '100 Hz'):
+        assert NUMBERS.search(number), number
+    assert any(b in 'it is fully reversible' for b in BANNED)
+
+
+# ---- in the real window: headless Edge -----------------------------------------------------------------------------
+
+def edge(tmp_path, shot=None, png=None, size=(1280, 900)):
+    """Run the real shell.html in headless Edge with the fake API: the harness JSON, or a PNG when `png` is given
+    (shot 'build' = Build it with us scrolled to the list, 'analog' = the drawer)."""
+    ui = tmp_path / 'ui'
+    shutil.copytree(UI, ui)
+    shutil.copy(FAKE, ui / 'fake.js')
+    shell = (ui / 'shell.html').read_text(encoding='utf-8')
+    assert '<script>\n(function(){' in shell
+    preamble = 'window.BWU = %s; window.SHOT = %s;' % (
+        json.dumps(community.CommunityApi(None, None).build_with_us('')), json.dumps(shot))
+    (ui / 'shell.html').write_text(shell.replace('<script>\n(function(){', '<script>' + preamble + '</script>'
+                                                 '<script src="fake.js"></script>\n<script>\n(function(){', 1),
+                                   encoding='utf-8')
+    handler = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), lambda *a, **k: handler(*a, directory=str(ui), **k))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = 'http://127.0.0.1:%d/shell.html' % srv.server_address[1]
+    args = [EDGE, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--user-data-dir=' + str(tmp_path / 'edge'),
+            '--window-size=%d,%d' % size, '--virtual-time-budget=9000']
+    try:
+        args += ['--screenshot=' + str(png), url] if png else ['--dump-dom', url]
+        r = subprocess.run(args, capture_output=True, timeout=120, text=True, encoding='utf-8', errors='replace')
+    finally:
+        srv.shutdown()
+    if png:
+        return r
+    m = re.search(r'<pre id="b168-out">(.*?)</pre>', r.stdout, re.S)
+    assert m, 'no harness output: ' + r.stdout[-400:] + r.stderr[-400:]
+    return json.loads(m.group(1).replace('&quot;', '"').replace('&amp;', '&'))
+
+
+def test_in_the_window_every_button_opens_its_link_and_the_analog_item_opens_the_drawer(tmp_path):
+    if not os.path.exists(EDGE):
+        pytest.skip('Edge not on this PC')
+    out = edge(tmp_path)
+    assert out['buildOpen'], out
+    assert out['built'] == [{'door': d, 'url': u} for d, u in BUILDING.items()], out['built']
+    assert out['buildMsg'] == '', out
+    assert out['buildClosed'] and out['analogOpen'], out
+    assert out['media'] == [{'door': d, 'url': u} for d, u in MEDIA.items()], out['media']
+    assert out['analogMsg'] == '' and out['windowStayed'] is True, out

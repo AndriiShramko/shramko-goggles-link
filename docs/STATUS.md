@@ -1,6 +1,6 @@
 # Status
 
-Updated for version 1.6.7. Version 1.6.6 added the heavy-film mode for 8K 60 fps films and was checked on one laptop. Version 1.6.5 changed head tracking near straight down, centring and YouTube 360, and was checked on our Goggles 3 without the goggles on the head. Version 1.6.4 added a quarter-second encoder buffer, steady 60 on 60 Hz screens and the 1920x1080 switch by default; it was checked on our Goggles 3 and Integra. Version 1.6.3 added head look in the simulator on Goggles 3 and a message for PCs without NVIDIA or AMD on the bridge path; it was checked live on our Goggles 3 on 2026-12-06 with the goggles on the desk. Version 1.6.2 added a receiver fix, an optional 1920x1080 switch and Turkish; its installer was run live on our Goggles 3 on 2026-12-05. Version 1.6.1 was checked live on our Goggles 3 only. Version 1.6.0 (live check of the built installer 2026-12-05, see below) is the last one whose installer had the full live series on Goggles 3; a 1.6.1 candidate passed the checks of the program window on the same Goggles 3. Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
+Updated for version 1.6.8. Version 1.6.8 changes only the window and its texts; the code that talks to the goggles is the same as in 1.6.7. Version 1.6.7 kept 100 pictures a second when a game draws fewer and sent a Goggles 3 named `e3t` the Goggles 3 way; its installer was run on our Goggles 3 and Integra on a desk. Version 1.6.6 added the heavy-film mode for 8K 60 fps films and was checked on one laptop. Version 1.6.5 changed head tracking near straight down, centring and YouTube 360, and was checked on our Goggles 3 without the goggles on the head. Version 1.6.4 added a quarter-second encoder buffer, steady 60 on 60 Hz screens and the 1920x1080 switch by default; it was checked on our Goggles 3 and Integra. Version 1.6.3 added head look in the simulator on Goggles 3 and a message for PCs without NVIDIA or AMD on the bridge path; it was checked live on our Goggles 3 on 2026-12-06 with the goggles on the desk. Version 1.6.2 added a receiver fix, an optional 1920x1080 switch and Turkish; its installer was run live on our Goggles 3 on 2026-12-05. Version 1.6.1 was checked live on our Goggles 3 only. Version 1.6.0 (live check of the built installer 2026-12-05, see below) is the last one whose installer had the full live series on Goggles 3; a 1.6.1 candidate passed the checks of the program window on the same Goggles 3. Version 1.5.1 released 2026-12-04; its fix is inside 1.6.0. Version 1.5.0 released 2026-12-04. Version 1.4.0 released 2026-12-03 (its installer was run live on one Goggles 3 the same evening); 1.3.2 released 2026-12-03; 1.3.1 and 1.3.0 released 2026-12-02.
 
 ## In short
 
@@ -9,11 +9,28 @@ Updated for version 1.6.7. Version 1.6.6 added the heavy-film mode for 8K 60 fps
 - Download (e-mail gate): https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/
 - 35 s demo: https://youtu.be/kaMC9F0RkKg
 
-**DJI Goggles Integra:** supported since 1.6.1. The built installer showed a picture at 54-77 fps on our own Integra (1.6.0, 2026-12-04/05), and Canaill51 ran the released 1.6.5 on his (firmware 01.09.00.00: a picture on the first Start 3 times out of 3, Discussion #113); no head tracking; open More > DJI Virtual Flight on the goggles first. **Goggles 2:** experimental (the window starts it only from the Goggles screen after a risk box; we have not checked it ourselves; the only live run was by its author, on earlier code). **N3:** not supported. Owners can help the research with the experimental tools (off by default), see [warnings](warnings.md#dji-goggles-n3-experimental-tools).
+**DJI Goggles Integra:** supported since 1.6.1. The built installer showed a picture at 54-77 fps on our own Integra (1.6.0, 2026-12-04/05), and Canaill51 ran the released 1.6.5 on his (firmware 01.09.00.00: a picture on the first Start 3 times out of 3, Discussion #113); no head tracking; open More > DJI Virtual Flight on the goggles first. **Goggles 2:** experimental (the window starts it only from the Goggles screen after a risk box; we have not checked it ourselves; the only live run was by its author, on earlier code). **N3:** not supported yet; experimental, the community is testing it, no dates ([which firmware, how to update or roll back](n3-firmware.md)). Owners can help the research with the experimental tools (off by default), see [warnings](warnings.md#dji-goggles-n3-experimental-tools).
 
 **Mac:** beta package 1.6.5 on the download page, Goggles 3 only (Apple chip checked on goggles by jonkers71, Intel not checked). **Linux:** launcher from source for X11 and for Wayland (`--capture pipewire`), Goggles 3 only, experimental; we have not run it on goggles ourselves. Both are community work and become official after a check.
 
 **Research:** goggles to PC has a first recorder script for developers, [tools/goggles-recv](../tools/goggles-recv/README.md): not a part of the installed program and not run on goggles yet. Analog FPV is a separate project, [Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link).
+
+## What 1.6.8 changes
+
+Full list: [release notes](releases/1.6.8.md). Nothing changes in how the program talks to the goggles: that code is the same as in 1.6.7; the changes are in the window, its texts and the docs.
+
+<!-- LIVE-168 -->
+- **Run on goggles:** the installer of 1.6.8, twice on Goggles 3: the goggles showed the screen, normal stop, goggles back as before (Enforcing, `/vendor` read-only).
+<!-- /LIVE-168 -->
+
+- **Being built now:** a list in the window's Build it with us panel, each item with where it stands and no dates: the Vista / Air Unit picture on Goggles 3 through DJI FPV Goggles V1 and a Mac (experimental, a community project by @EklavyaSehrawat, vista-goggles-relay); a stream from the goggles to a PC or phone (in development, #229, tasks #280 to #284); DJI Goggles N3 (not supported yet, experimental, the community is testing it) with the new page [n3-firmware.md](n3-firmware.md); a pointer to the Analog FPV panel.
+- **Analog FPV panel (#275):** the sister project's alpha 0.3.1 (black and white, right eyepiece only, bench only, not for flying), with Watch the video and Project page buttons.
+- **Turkish:** analog FPV and research wording, two connection warnings (@kutsaltotem, #270, #271).
+- **Mac:** the package on the download page stays 1.6.5, a beta, without the list.
+
+**Known open problems:** no open issue names a problem with 1.6.7 itself. Open reports without a 1.6.7 version: #268 (goggles no longer open as a device on a laptop or a phone after "flashing"; model, firmware, program version not known yet) and #279 (Mac, program 1.2.0: a Terminal permission box comes back, 50 pictures a second). Plus the lists of 1.6.7, 1.6.6 and 1.6.5 below.
+
+**Not verified for 1.6.8:** the path from goggles switched off and on, a run with only an Integra on USB (the code that talks to the goggles is identical to 1.6.7), the Mac app (stays 1.6.5, has no list), the new buttons opening their pages from the real program window, the new lines in the other languages by a native reader; plus the list of 1.6.7.
 
 ## What 1.6.7 changes
 

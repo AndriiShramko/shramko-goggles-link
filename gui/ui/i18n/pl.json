@@ -539,5 +539,21 @@
  "shell.recv_btn_prompt": "Prompt dla Twojego agenta AI",
  "shell.recv_btn_issue": "Otwórz zgłoszenie",
  "shell.recv_small": "Niezależny, nieoficjalny projekt, niewykonany ani niepopierany przez DJI. Darmowy i open source (AGPL-3.0).",
- "shell.recv_links_failed": "Nie udało się wczytać linków."
+ "shell.recv_links_failed": "Nie udało się wczytać linków.",
+ "shell.building_title": "W budowie",
+ "shell.building_lead": "Jeszcze nie gotowe i nie wchodzi w to, co obsługuje ta wersja. Przy każdej pozycji napisano, na jakim jest etapie; bez terminów.",
+ "shell.building_vista_t": "Obraz z Vista / Air Unit w Goggles 3 — przez DJI FPV Goggles V1 i Maca (eksperymentalnie)",
+ "shell.building_vista": "Projekt społeczności autorstwa EklavyaSehrawat (vista-goggles-relay, AGPL-3.0), korzysta z odbiornika tego programu. To nie jest radio prosto do Goggles 3 i nie jest dla Goggles 2 ani Integra. Szukamy testerów i współtwórców.",
+ "shell.building_vista_btn": "Otwórz vista-goggles-relay na GitHubie",
+ "shell.building_recv_t": "Obraz z gogli na PC lub telefon — w trakcie prac",
+ "shell.building_recv": "Na razie nic w tym programie nie odbiera obrazu z gogli. Co wiadomo i plan — w zgłoszeniu na GitHubie. Szukamy współtwórców.",
+ "shell.building_recv_btn": "Otwórz zgłoszenie",
+ "shell.building_n3_t": "DJI Goggles N3 — jeszcze nieobsługiwane",
+ "shell.building_n3": "Eksperymentalnie: społeczność to testuje. Bez terminów.",
+ "shell.building_n3_btn": "Jaki firmware, jak zaktualizować lub cofnąć",
+ "shell.building_analog_t": "Analogowe FPV w DJI Goggles 3 — siostrzany projekt, alfa",
+ "shell.building_analog": "Ma własny panel.",
+ "shell.building_analog_btn": "Otwórz panel Analog FPV",
+ "shell.analog_video": "Obejrzyj wideo",
+ "shell.analog_page": "Strona projektu"
 }
