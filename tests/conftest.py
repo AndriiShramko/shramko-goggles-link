@@ -34,7 +34,18 @@ def _thread_folder(t):
         return str(base) if base else os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
     if t.name == 'version-stats':     # 169-stats: the settings folder it reads and writes (None = the program's own)
         base = (getattr(t, '_kwargs', None) or {}).get('base')
-        return str(base) if base else os.environ.get('APPDATA') or os.path.expanduser('~')
+        if base:
+            return str(base)
+        # review-38 B1: with base None the thread reads `gui.i18n.settings_path(None)` at run time, which the
+        # `_window_language_is_english` fixture has already pointed at tmp_path; ask that function, not %APPDATA%.
+        # When it is not redirected it still names the owner's real folder, so the guard keeps failing that case.
+        i18n = sys.modules.get('gui.i18n')
+        if i18n is not None:
+            try:
+                return os.path.dirname(str(i18n.settings_path(None)))
+            except Exception:  # noqa: BLE001 - fall back to the folder the program would use
+                pass
+        return os.environ.get('APPDATA') or os.path.expanduser('~')
     return None
 
 

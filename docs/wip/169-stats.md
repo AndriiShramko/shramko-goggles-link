@@ -24,7 +24,13 @@ Branch `wip/169-stats` from `train-169`, worktree `C:/dev/ggl-wt/169-stats`. Bri
 - [x] Review (11.12): HOLD, `C:/dev/ggl-wt/review-38/t169/review-stats.md`. B1 blocker: `tests/test_gui_adversary.py`
       4 errors at teardown (host.main starts `version-stats`; conftest `_thread_folder` names the real APPDATA);
       base train-169 gives 8 passed. Minors m1 (lost update ping when offline), m2 (About note "program" vs "window").
-- [ ] Fix stage: B1 only (see the review file for the two ways and what "done" means).
+- [x] Fix stage: B1 only (review way 1). `tests/conftest.py` `_thread_folder` for `version-stats` with `base=None`
+      now names `dirname(gui.i18n.settings_path(None))` (the function the thread really calls, already pointed at
+      tmp_path by `_window_language_is_english`); APPDATA only when gui.i18n is not loaded or the call fails. No
+      program code changed. `test_version_stats.py + test_gui_adversary.py + test_gui_second_copy_box.py` in one
+      run: 27 passed (was 27 passed, 4 errors). NEG OK (old conftest 1744e0f: adversary 8 passed, 4 errors); lane
+      NEG again OK (train-169 home.py + host.py: 2 failed, 13 passed). ruff clean. m1/m2 left (minor, lead's call).
+      Not verified by a test: that the guard still flags a thread whose settings_path is not redirected.
 
 Decisions (for the reviewer):
 - `platform` is `windows-x64` (not the brief's "windows"): the site's `PLATFORM_RE` fullmatches only
@@ -45,3 +51,5 @@ real window (no browser/pywebview run); the full gate run (lead).
 - 11.12 reviewer: the blocker came from running the test files that call `host.main()` (grep `host.main(` in tests),
   which the builder's touched-files set missed; a note in docs/agent-map.md "a new thread in host.main -> run
   tests/test_gui_adversary.py + test_gui_second_copy_box.py" would have caught it in the build stage.
+- 11.12 fixer: 8 turns; the review named the exact fix and "done", so most turns were reading the fixture and
+  settings_path to confirm the thread calls the patched function at run time. Nothing cheaper beyond that.
