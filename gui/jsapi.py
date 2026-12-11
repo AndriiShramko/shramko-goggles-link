@@ -47,8 +47,9 @@ EVENTS = {
     'report_offer': "{'trigger': 'error'|'trouble'|'unclean', 'text': str}  (where the console prints OFFER_*)",
     'session_end': "{'kind': str, 'reason': str, 'clean': bool, 'text': str}",
     # u164-q Q2 (lead 33): once per 360 session when its page keeps drawing slowly (gui/stream.Events.slow_draw_line)
-    'notice':      "{'kind': str, 'id': 'slow_draw'|'slow_refresh'|'nvenc_driver', 'n': int, 'gpu': str|None, 'text': str}  (English "
-                   "text; the 360 screen shows video360.slow_draw / video360.slow_draw_nogpu, Home home.nvenc_driver)",
+    'notice':      "{'kind': str, 'id': 'slow_draw'|'slow_refresh'|'nvenc_driver'|'mode_change', 'n': int, 'gpu': str|None, "
+                   "'text': str}  (English text; the 360 screen shows video360.slow_draw / video360.slow_draw_nogpu, "
+                   "Home home.nvenc_driver / home.mode_change)",
     # u161-quality B1 item 2 (lead 28): the settings the session runs with, from its own run-log lines and plan
     'settings':    "{'path': 'receiver'|'bridge', 'preset': str|None, 'fps': int|None, 'mbit': float|None, "
                    "'vbv_frames': int|None, 'encoder': str|None, 'encoder_preset': str|None, 'capture': str|None, "

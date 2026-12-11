@@ -247,6 +247,46 @@ def test_m1_the_model_comes_from_the_answer_never_from_a_refusal_that_lists_the_
     assert fb.detected_model([start, "[bridge] {'event': 'ready', 'identity': 'E3T ZV900 AC'}"]) == 'DJI Goggles 2'
 
 
+# Train 1.6.9 C4: exact lines of the report logs (A-20261210-0016 and A-20261211-0002/-0004 have the same N3
+# refusal lines; A-20261211-0008 is a 1.6.8 Integra run). Lines with a device serial are left out.
+N3_REFUSAL_LOG = [
+    'Shramko Goggles Link 1.6.7. Works with DJI Goggles 3.',
+    'Goggles on USB: stock Goggles_N3 ',
+    'Goggles seen on this PC before: Goggles_N3 ',
+    'Refused: DJI Goggles N3 found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.',
+    '  This version works with DJI Goggles 3 (zv902) only. Nothing was sent to it and its USB driver was not changed.',
+    'Problem: DJI Goggles N3 found on USB. It is not a DJI Goggles 3, so this program leaves it as it is.',
+    '  This version works with DJI Goggles 3 (zv902) only. Nothing was sent to it and its USB driver was not changed.',
+]
+INTEGRA_168_LOG = [
+    'Shramko Goggles Link 1.6.8. Works with DJI Goggles 3.',
+    'DJI Goggles Integra / Goggles 2 path (Goggles 2: experimental). The goggles keep their firmware;',
+    'bridge path: on (--experimental-bridge)',
+    'bridge path: Goggles 2 consent not given',
+    'bridge path: identity before the encoder test: "E3T ZV901 AC Aug 11 2026|06:53:12"',
+    'Problem: The video encoder (NVIDIA NVENC) could not encode on this PC (tried 100 fps 32 Mbps). Nothing but the '
+    'identity request was sent to the goggles.',
+]
+
+
+def test_c4_the_report_names_the_goggles_the_run_found():
+    """Train 1.6.9 C4: an N3 refusal was reported as "zv902", a 1.6.8 Integra answer as "not identified"."""
+    import feedback as fb
+    assert fb.detected_model(N3_REFUSAL_LOG) == 'DJI Goggles N3'
+    assert fb.detected_model(INTEGRA_168_LOG) == 'DJI Goggles Integra'
+    g3 = INTEGRA_168_LOG[:4] + ['bridge path: identity before the encoder test: "E3T ZV902 AC"']
+    assert fb.detected_model(g3) == 'DJI Goggles 3'
+    assert fb.detected_model(INTEGRA_168_LOG[:4] + ['bridge path: identity request before the encoder test: '
+                                                    'no valid reply']) == fb.BRIDGE_UNIDENTIFIED
+    # "No DJI Goggles N3 found on USB" names no device; the bridge start line still wins over a refusal's name
+    assert fb.detected_model(['Works with DJI Goggles 3.', 'No DJI Goggles N3 found on USB, so nothing was read.',
+                              'DJI Goggles 3 seen']) == 'DJI Goggles 3'
+    assert fb.detected_model([INTEGRA_168_LOG[1], N3_REFUSAL_LOG[3]]) == fb.BRIDGE_UNIDENTIFIED
+    # a Goggles 3 run keeps the last model name of the log (unchanged)
+    assert fb.detected_model(['Shramko Goggles Link 1.6.8. Works with DJI Goggles 3.', 'stock e3t_zv902']) == \
+        'e3t_zv902'
+
+
 def test_m5_no_bare_colon_and_no_key_in_the_window_programs_own_texts():
     """Review m5: dropping a sentence with a key leaves no dangling head; the message box and the printed text of the
     window program name no command-line key."""

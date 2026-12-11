@@ -68,6 +68,7 @@
  "home.stop": "Stop",
  "home.if_the_goggles_still_show_the": "Jeśli gogle nadal pokazują ekran Virtual Flight, naciśnij Stop i znów Start.",
  "home.nvenc_driver": "Sterownik NVIDIA na tym komputerze jest starszy, niż wymaga program, więc obraz koduje procesor. Zaktualizuj sterownik NVIDIA do wersji {n} lub nowszej i uruchom ponownie. Jeśli dla Twojej karty (GTX 900 lub seria 10) nie ma takiego sterownika, wybierz 50 w: Jakość > Ręczne ustawienia > Klatki na sekundę. Gra dostanie wtedy więcej procesora.",
+ "home.mode_change": "Gra w wyłącznym trybie pełnoekranowym zmieniła tryb ekranu, więc obraz uruchomił się od nowa. Ustaw w grze pełny ekran bez ramek (w oknie) albo rozdzielczość 1920x1080.",
  "home.fps": "kl./s",
  "home.latency_p95": "opóźnienie p95",
  "home.dropped": "utracone",

@@ -234,6 +234,9 @@ HEAVY_FILM = re.compile(r"web360: the (\d+) fps film loses (\d+) % of its frames
 # 1.6.7 F2: eyepiece_pc.NVENC_DRIVER_LINE -> ONE 'notice' event {kind, id 'nvenc_driver', n = the driver to update to,
 # gpu None, text}; Home shows home.nvenc_driver
 NVENC_DRIVER_LINE = re.compile(r'The NVIDIA driver on this PC is older than this program needs.*? to (\d+)[\d.]* or newer')
+# 1.6.9 C1 (review fixa M1): eyepiece_pc.MODE_CHANGE_HINT (a game in exclusive fullscreen changed the screen mode, the
+# capture restarted) -> ONE 'notice' event {kind, id 'mode_change', n 0, gpu None, text}; Home shows home.mode_change
+MODE_CHANGE_LINE = 'A game in exclusive fullscreen changed the screen mode, so the picture restarted.'
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
 SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'vbv_cut', 'encoder', 'encoder_preset', 'capture',
                  'chain')
@@ -309,6 +312,7 @@ class Events:
         self._film_said = False      # u166-8k: the heavy-film refresh notice went out (once per session)
         self.refused = ''            # F9: why the sender refused this start, for the end of the session
         self._driver_said = False    # 1.6.7 F2: the NVIDIA driver notice went out (once per session)
+        self._mode_said = False      # 1.6.9 C1: the exclusive-fullscreen mode change notice went out (once per session)
 
     def _emit(self, name, payload):
         try:
@@ -379,7 +383,8 @@ class Events:
                 self.settings_line(s)                  # B (review 29): its failure never skips the line's own step
             except Exception:  # noqa: BLE001
                 pass
-            if self.slow_draw_line(s) or self.heavy_film_line(s) or self.nvenc_driver_line(s):
+            if (self.slow_draw_line(s) or self.heavy_film_line(s) or self.nvenc_driver_line(s)
+                    or self.mode_change_line(s)):
                 return
             if self._steps is BRIDGE_STEPS and self._bridge_line(s):
                 return
@@ -448,6 +453,21 @@ class Events:
                     return True
                 self._driver_said = True
             self._emit('notice', {'kind': self.kind, 'id': 'nvenc_driver', 'n': int(m.group(1)), 'gpu': None, 'text': s})
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def mode_change_line(self, s):
+        """1.6.9 C1: True for the sender's line that a game in exclusive fullscreen changed the screen mode and the
+        picture restarted; the first one of the session becomes the 'notice' event. Never raises."""
+        try:
+            if MODE_CHANGE_LINE not in s:
+                return False
+            with self._slock:
+                if self._closed or self._mode_said:
+                    return True
+                self._mode_said = True
+            self._emit('notice', {'kind': self.kind, 'id': 'mode_change', 'n': 0, 'gpu': None, 'text': s})
             return True
         except Exception:  # noqa: BLE001
             return False

@@ -319,8 +319,14 @@ BRIDGE_UNIDENTIFIED = 'DJI Goggles Integra / Goggles 2 (not identified)'
 # review 28 m1: the identity is read only from the goggles' own answer: the 'identity' value of the bridge's
 # "[bridge] {...}" row, or its refusal's quoted 'answered the identity request as "<text>"'; never from a sentence
 # that lists the supported codes. An answer that names no known model is reported as that answer.
+# Train 1.6.9 C4 (A-20261211-0008): 1.6.7+ logs the answer as 'identity before the encoder test: "E3T ZV901 ..."'.
 _ANSWER = (re.compile(r"\[bridge\].*?['\"]identity['\"]\s*:\s*['\"]([^'\"]*)['\"]"),
-           re.compile(r'answered the identity request as "([^"]*)"'))
+           re.compile(r'answered the identity request as "([^"]*)"'),
+           re.compile(r'\bidentity before the encoder test: "([^"]*)"'))
+# Train 1.6.9 C4 (A-20261210-0016, A-20261211-0002/-0004): a refusal names the device it found ("DJI Goggles N3
+# found on USB. It is not a DJI Goggles 3 ..."); the next line lists the supported "DJI Goggles 3 (zv902)", which
+# is not the detected model. Used only when there is no identity answer and no bridge path start line.
+_FOUND = re.compile(r'(?<!No )\b(DJI Goggles \w+) found on USB\b')
 IDENTITY_UNKNOWN = 'Not identified (the goggles answered "%s")'
 
 
@@ -332,7 +338,7 @@ def _answered_model(answer):
 
 def detected_model(lines) -> str:
     """The goggles model this run detected (see above), or '' when the log names none."""
-    ident, bridge, named = '', False, ''
+    ident, bridge, named, on_usb = '', False, '', ''
     for ln in lines:
         for rx in _ANSWER:
             m = rx.search(ln)
@@ -344,7 +350,10 @@ def detected_model(lines) -> str:
         found = _MODEL.findall(ln)
         if found:
             named = found[-1]
-    return ident or (BRIDGE_UNIDENTIFIED if bridge else named)
+        refused = _FOUND.findall(ln)
+        if refused:
+            on_usb = refused[-1]
+    return ident or (BRIDGE_UNIDENTIFIED if bridge else on_usb or named)
 _PC_LINE = re.compile(r'^(Windows|Processor|Graphics|Memory|Power|Monitor[s]?|Encoder|Streaming with)\b[^\n]*', re.I)
 _USB_LINE = re.compile(r'^(DJI USB libraries|DJI Assistant running|Goggles on USB|Other DJI devices|USB link|'
                        r'Goggles seen on this PC before)\b|^\s+(MI_\d\d|parent)\s+driver=')

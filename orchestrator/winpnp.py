@@ -790,12 +790,22 @@ def close_dji_assistant(log=print, wait_s=5.0):
     return closed, len(dji_assistant_processes())
 
 
-def display_adapters():
-    """Names of the graphics adapters, for the log."""
+def pci_vendor_id(device_id):
+    """The PCI vendor id in a device id like 'PCI\\VEN_1002&DEV_7340&...', or None (train 1.6.9 C2)."""
+    text = (device_id or '').upper()
+    at = text.find('VEN_')
+    try:
+        return int(text[at + 4:at + 8], 16) if at >= 0 and len(text) >= at + 8 else None
+    except ValueError:
+        return None
+
+
+def display_adapters(with_ids=False):
+    """Names of the graphics adapters, for the log; with_ids: [{'name', 'vendor_id' (int or None)}] instead."""
     class DISPLAY_DEVICEW(C.Structure):
         _fields_ = [('cb', W.DWORD), ('DeviceName', W.WCHAR * 32), ('DeviceString', W.WCHAR * 128),
                     ('StateFlags', W.DWORD), ('DeviceID', W.WCHAR * 128), ('DeviceKey', W.WCHAR * 128)]
-    names = []
+    names, ids = [], []
     try:
         i = 0
         while True:
@@ -806,8 +816,11 @@ def display_adapters():
             i += 1
             if dd.DeviceString and dd.DeviceString not in names:
                 names.append(dd.DeviceString)
+                ids.append(pci_vendor_id(dd.DeviceID))
     except Exception:  # noqa: BLE001
         pass
+    if with_ids:
+        return [{'name': n, 'vendor_id': v} for n, v in zip(names, ids)]
     return names
 
 

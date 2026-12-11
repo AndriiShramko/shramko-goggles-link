@@ -1032,18 +1032,46 @@ def error_lines(text):
 ENCODER_VENDOR = {'h264_nvenc': 'nvidia', 'h264_amf': 'amd', 'h264_qsv': 'intel'}
 
 
+# Train 1.6.9 C2 (A-20261210-0015: Windows named the card "Radeon RX 5500 XT", without "AMD", so h264_amf was
+# skipped and x264 ran on the CPU): the vendor comes from the PCI vendor id when it is known (gpu_probe.VENDORS),
+# else from the name: the vendor's name as before plus its brand words.
+VENDOR_WORDS = {
+    'nvidia': re.compile(r'nvidia|\b(?:geforce|quadro|rtx|gtx)\b', re.I),
+    'amd': re.compile(r'amd|\b(?:radeon|ati)\b', re.I),
+    'intel': re.compile(r'intel|\b(?:arc|iris|uhd)\b', re.I),
+}
+
+
+def _pci_vendors():
+    try:
+        from gpu_probe import VENDORS
+        return VENDORS
+    except Exception:  # noqa: BLE001 - then only the names decide
+        return {}
+
+
+def adapter_vendors(adapter):
+    """Vendors of one adapter: a name, or {'name', 'vendor_id'} from winpnp.display_adapters(with_ids=True)."""
+    if isinstance(adapter, dict):
+        vendor = _pci_vendors().get(adapter.get('vendor_id'))
+        if vendor in VENDOR_WORDS:            # a Microsoft or unknown id: the name decides, as without an id
+            return {vendor}
+        adapter = adapter.get('name') or ''
+    return {v for v, rx in VENDOR_WORDS.items() if rx.search(str(adapter))}
+
+
 def encoder_possible(encoder, adapter_names):
     """False when the PC has adapters and none of them is of the encoder's vendor."""
     vendor = ENCODER_VENDOR.get(encoder)
     if not vendor or not adapter_names:
         return True
-    return any(vendor in n.lower() for n in adapter_names)
+    return any(vendor in adapter_vendors(a) for a in adapter_names)
 
 
 def _adapter_names():
     try:
         import winpnp
-        return winpnp.display_adapters()
+        return winpnp.display_adapters(with_ids=True)
     except Exception:  # noqa: BLE001
         return []
 
@@ -3580,6 +3608,16 @@ def _picture_not_back(log, cause):
     return PictureStopped(PICTURE_STOPPED_TEXT)
 
 
+# Train 1.6.9 C1 (A-20261211-0007, A-20261210-0014, ...; #77, #76): a game in exclusive fullscreen changes the
+# display mode and ddagrab ends with ffmpeg's AVERROR_EXTERNAL text. After a capture that had shown pictures the
+# restart waits 0.2 s instead of 1.0 s and the run says once what the user can change. Every other end keeps 1.0 s.
+DDAGRAB_MODE_ERROR = 'Generic error in an external library'
+MODE_CHANGE_HINT = ('A game in exclusive fullscreen changed the screen mode, so the picture restarted. Set the game '
+                    'to borderless (windowed) fullscreen, or to 1920x1080.')
+CAPTURE_RESTART_S = 1.0
+MODE_RESTART_S = 0.2
+
+
 def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
     """Keep one grabber + encoder going; True = switch to the better grabber."""
     if True:
@@ -3673,10 +3711,16 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                     log('  [goggles] ' + line)
                 break
             # ffmpeg stopped by itself
+            pause = CAPTURE_RESTART_S
             if r['shown'] >= 30:
                 quick_fails = 0
                 log('Screen capture stopped (%s). Starting it again...'
                     % ((r['err'].splitlines() or ['no message'])[-1][:160]))
+                if capture == 'ddagrab' and DDAGRAB_MODE_ERROR in (r.get('err') or ''):
+                    pause = MODE_RESTART_S
+                    if not total.get('mode_hint'):
+                        total['mode_hint'] = True
+                        log(MODE_CHANGE_HINT)
             else:
                 quick_fails += 1
                 log('Capture ended after %d frames (%s).' % (r['sent'], r['err'][-300:] or 'no message'))
@@ -3689,7 +3733,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                     log('%s on the screen\'s GPU stopped 3 times; going on with the copy path.' % encoder)
                 elif quick_fails >= 3:
                     break
-            time.sleep(1.0)
+            time.sleep(pause)
     return False
 
 

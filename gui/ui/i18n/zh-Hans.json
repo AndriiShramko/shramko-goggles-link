@@ -68,6 +68,7 @@
  "home.stop": "停止",
  "home.if_the_goggles_still_show_the": "如果眼镜仍停留在 Virtual Flight 界面，请点击“停止”后再次点击“开始”。",
  "home.nvenc_driver": "本机的 NVIDIA 驱动版本低于程序要求，因此改由处理器编码画面。请将 NVIDIA 驱动更新到 {n} 或更高版本后重新启动。如果您的显卡（GTX 900 或 10 系列）没有该驱动，请在“画质 > 手动设置 > 帧率（fps）”中选择 50，为游戏留出更多处理器资源。",
+ "home.mode_change": "一款独占全屏的游戏更改了屏幕模式，因此画面重新开始。请把游戏设为无边框（窗口化）全屏，或设为 1920x1080。",
  "home.fps": "帧率",
  "home.latency_p95": "延迟 p95",
  "home.dropped": "丢帧",
