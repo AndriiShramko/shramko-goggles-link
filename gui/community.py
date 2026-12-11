@@ -71,12 +71,16 @@ LINKS = {                             # fixed links of the Join block and the au
     # sits under the account EklavyaSehraway). n3_firmware: the N3 firmware page (lane 168-n3 writes it).
     'vista_repo': 'https://github.com/EklavyaSehraway/vista-goggles-relay',
     'n3_firmware': REPO + '/blob/main/docs/n3-firmware.md',
+    # 1.6.9 (owner 11.12, phone-to-goggles launch): the page of the phone apps (Android, iPhone; in development, a
+    # prototype that does not stream). Our own site, so open() tags it through gui/links.py (campaign community,
+    # content phone_page). English page: the site has no hu/tr/zh-Hans, and one exact URL keeps the check strict.
+    'phone_page': 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/',
 }
 BUILD_DOORS = ('contributing', 'good_first', 'roadmap', 'start_here', 'ideas')   # the panel's buttons, in order
 ANALOG_DOORS = ('analog_repo', 'analog_contributing', 'analog_roadmap', 'analog_issues', 'analog_join')
 ANALOG_MEDIA = ('analog_video', 'analog_page')        # the drawer's video and project page (buttons data-media)
 RECV_DOORS = ('recv_plan', 'recv_prompt', 'recv_issue')
-BUILDING_DOORS = ('vista_repo', 'recv_issue', 'n3_firmware')   # the Being built now list (buttons data-built), in order
+BUILDING_DOORS = ('vista_repo', 'recv_issue', 'phone_page', 'n3_firmware')   # the Being built now list (data-built)
 PROMPT = ("Help me improve the open-source program Shramko Goggles Link:\n{repo} . I am not a programmer. First read "
           "AGENTS.md (section 'Helping a first-time contributor') and follow it. My program version: {version}. What "
           "I want to fix or add: {problem}. Explain every step in plain words, never touch my goggles, and help me "
