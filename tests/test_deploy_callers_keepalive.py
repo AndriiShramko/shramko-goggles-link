@@ -51,7 +51,7 @@ def test_every_deploy_caller_installs_the_keepalive():
     callers = _deploy_callers()
     names = {(p.name, fn.name) for p, fn in callers}
     assert ('goggles_link_mac.py', 'main') in names and ('deploy_goggles3.py', 'main') in names
-    assert ('goggles_link_linux.py', 'main') in names
+    assert ('goggles_link_linux.py', 'run') in names
     # the Windows launcher's main() installs it and then calls stream_rounds(), which calls deploy()
     covered = {p for p, fn in callers if _calls(fn, 'install')}
     covered |= {p for p, _ in callers if any(_calls(f, 'install') for f in ast.walk(ast.parse(
