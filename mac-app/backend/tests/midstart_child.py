@@ -20,7 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import fakes  # noqa: E402  (puts the backend and orchestrator/ on the path)
+import fakes  # noqa: E402,F401  (puts the backend and orchestrator/ on the path)
 from fakes import FakeAdb, FakeGoggles, make_deps  # noqa: E402
 
 import gl_backend  # noqa: E402

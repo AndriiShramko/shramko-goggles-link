@@ -99,7 +99,7 @@ class InterruptedStart(unittest.TestCase):
         recording fake): a real SIG_IGN guards stop_receiver. On the run_stream-exit path the outer
         shield runs first and makes the inner one redundant — removing only the inner shield there is
         undetected by design of the layering — so this test covers only the site the outer shield
-        cannot reach; the two sites are covered jointly on the exit path (see CORRECTIONS.md)."""
+        cannot reach; the two sites are covered jointly on the exit path."""
         session = {}
         deps, calls, _ = make_deps(open_results=[FakeGoggles(adb_mode=True)], run_results=[{}], session=session)
         deps = dataclasses.replace(deps, shield=gl_session.ignore_interrupts)   # the real shield
