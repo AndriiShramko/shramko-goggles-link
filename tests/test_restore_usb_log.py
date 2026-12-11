@@ -131,14 +131,66 @@ def test_nothing_found_goggles_not_in_normal_mode(rig, capsys):
     assert rig['calls'] == [] and rig['elevated'] == []
 
 
-@pytest.mark.parametrize('code, want, rc', [(0, 'Done. DJI Assistant 2 can use the goggles again.', 0),
-                                            (1, 'Not changed: the step failed (exit code 1).', 1)])
-def test_not_admin_names_the_instance_then_reruns_elevated_without_touching_it(rig, capsys, code, want, rc):
+@pytest.mark.parametrize('code, after, said, want, rc', [
+    (0, normal(), 'Restored: %s is no longer on WinUSB (driver now: libusb0_dji).' % MI[4],
+     'Done. DJI Assistant 2 can use the goggles again.', 0),
+    (1, normal(mi4='WINUSB'), 'Still on WinUSB after the rescan: %s.' % MI[4],
+     'Not changed: the step failed (exit code 1).', 1)])
+def test_not_admin_names_the_instance_then_reruns_elevated_without_touching_it(rig, capsys, code, after, said, want,
+                                                                                rc):
+    """The elevated copy runs hidden; this window reads the drivers again (read only) and says what each has now."""
     rig['admin'] = False
     rig['elevated_rc'] = code
-    rig['lists'] = [normal(mi4='WINUSB')]
+    rig['lists'] = [normal(mi4='WINUSB'), after]
     assert sl.restore_usb() == rc
-    out = lines(capsys)
-    assert out[0] == 'Found to restore: %s (interface MI_04 on WinUSB; %s).' % (MI[4], HOW)
-    assert out[-1] == want
+    assert lines(capsys) == [
+        'Found to restore: %s (interface MI_04 on WinUSB; %s).' % (MI[4], HOW),
+        sl.ELEVATION_WAIT_LINE,
+        said,
+        want,
+    ]
+    assert rig['elevated'] == [['--restore-usb']] and rig['calls'] == [] and rig['lists'] == []
+
+
+def test_not_admin_window_says_an_interface_still_on_winusb_even_when_the_elevated_step_exits_0(rig, capsys):
+    """Review M1: MI_04 and MI_05 found, MI_05 stays on WinUSB; the elevated copy exits 0 (it counts only MI_04)."""
+    rig['admin'] = False
+    rig['lists'] = [normal(mi4='WINUSB', mi5='WINUSB'), normal(mi5='WINUSB')]
+    assert sl.restore_usb() == 0
+    assert lines(capsys) == [
+        'Found to restore: %s (interface MI_04 on WinUSB; %s).' % (MI[4], HOW),
+        'Found to restore: %s (interface MI_05 on WinUSB; %s).' % (MI[5], HOW),
+        sl.ELEVATION_WAIT_LINE,
+        'Restored: %s is no longer on WinUSB (driver now: libusb0_dji).' % MI[4],
+        'Still on WinUSB after the rescan: %s.' % MI[5],
+        'Done. DJI Assistant 2 can use the goggles again.',
+    ]
+    assert rig['elevated'] == [['--restore-usb']] and rig['calls'] == []
+
+
+def test_not_admin_declined_reads_nothing_more(rig, capsys):
+    """No elevated step ran: no second read, no after-lines."""
+    rig['admin'] = False
+    rig['elevated_rc'] = winpnp.ELEVATION_DECLINED
+    unused = normal()
+    rig['lists'] = [normal(mi4='WINUSB'), unused]
+    assert sl.restore_usb() == 1
+    assert lines(capsys) == [
+        'Found to restore: %s (interface MI_04 on WinUSB; %s).' % (MI[4], HOW),
+        sl.ELEVATION_WAIT_LINE,
+        'The Windows confirmation was declined (No), so nothing was changed.',
+    ]
+    assert rig['lists'] == [unused] and rig['elevated'] == [['--restore-usb']] and rig['calls'] == []
+
+
+def test_not_admin_failed_read_after_the_elevated_step_keeps_its_result(rig, capsys):
+    """If the second read fails, the window still gets the elevated step's result and the exit code is unchanged."""
+    rig['admin'] = False
+    rig['lists'] = [normal(mi4='WINUSB')]      # the second list_goggles() raises (empty list)
+    assert sl.restore_usb() == 0
+    assert lines(capsys) == [
+        'Found to restore: %s (interface MI_04 on WinUSB; %s).' % (MI[4], HOW),
+        sl.ELEVATION_WAIT_LINE,
+        'Done. DJI Assistant 2 can use the goggles again.',
+    ]
     assert rig['elevated'] == [['--restore-usb']] and rig['calls'] == []

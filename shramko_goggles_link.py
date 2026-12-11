@@ -925,6 +925,16 @@ def restore_usb():
     if not winpnp.is_admin():
         say(ELEVATION_WAIT_LINE)
         code = winpnp.run_elevated(['--restore-usb'])
+        if not isinstance(code, str):
+            # The elevated copy runs hidden and logs to its own file: read the drivers again (read only) so
+            # this window says what each found instance has now. The exit code below stays the elevated one.
+            try:
+                after = winpnp.list_goggles()
+            except Exception as e:  # noqa: BLE001
+                log_only('restore-usb: reading the drivers after the elevated step failed: %s' % e)
+            else:
+                for line in restore_after_lines(nodes, after):
+                    say(line)
         if code == 0:
             say('Done. DJI Assistant 2 can use the goggles again.')
         elif isinstance(code, str):
