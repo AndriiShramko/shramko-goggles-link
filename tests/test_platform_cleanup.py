@@ -47,7 +47,8 @@ def _rig(monkeypatch, name, argv, stream=None):
     monkeypatch.setattr(module.deploy, 'stop_receiver', stop_receiver)
     monkeypatch.setattr(module.deploy, 'SESSION', {})
     if hasattr(module, 'instance_guard'):       # the Mac launcher's: never the real one of this PC, a copy may run there
-        monkeypatch.setattr(module.instance_guard, 'acquire', lambda log=None: SimpleNamespace(release=lambda: None))
+        monkeypatch.setattr(module.instance_guard, 'acquire', lambda name=None, log=None: SimpleNamespace(
+            release=lambda: None))
     monkeypatch.setattr(module, 'already_deployed', lambda _adb: False)
     monkeypatch.setattr(module, 'reach_service_mode', lambda _adb: calls.append(('service-mode',)))
     monkeypatch.setattr(module.signal, 'signal', lambda *args: calls.append(('signal',)))
