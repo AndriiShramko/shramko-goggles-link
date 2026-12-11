@@ -20,7 +20,7 @@ Updated for version 1.6.9. Version 1.6.9 starts the capture again after 0.2 s wh
 Full list: [release notes](releases/1.6.9.md). The receiver the program puts on Goggles 3 is byte for byte the one of 1.6.7.
 
 <!-- LIVE-169 -->
-LIVE: pending
+LIVE (11.12, the built installer `ShramkoGogglesLink-Setup-1.6.9.exe`, SHA-256 `628d84fa...`, on this project's goggles, one PC with an NVIDIA card): **Goggles 3** (zv902), switched on 1 minute before the first run (the path from power-on): two runs, each READY after 32-35 s (picture on the goggles' display), stopped by Ctrl+C in the program's own console, exit 0; after each run `/vendor` read-only, none of our processes, SELinux enforcing (even root is refused reading its state). **Integra** (ZV900 family): picture on the first 20 s try; two runs of 90 s that the program ended itself, exit 0: 3446 pictures (about 38 fps sent) without the flag, 5012 (about 56 fps sent) with `--experimental-integra-native-capture`.
 <!-- /LIVE-169 -->
 
 - **Exclusive-fullscreen game changes the screen mode (#77, #76):** the capture starts again after 0.2 s instead of 1 s, and the window says once to use borderless fullscreen or 1920x1080. Every other end of the capture still waits 1 s. Not checked live with a game.
@@ -36,7 +36,7 @@ LIVE: pending
 
 **Known open problems:** the same as for 1.6.8 below.
 
-**Not verified for 1.6.9:** the 1.6.9 installer on Goggles 3 and Integra (LIVE: pending above); an exclusive-fullscreen game; an AMD card; real goggles that adb lists offline or that go silent during setup; `--restore-usb` on real goggles and the commands on Windows 10 1809-1909; a real statistics request to the site; the helper with `--synthetic` built and run; the Linux launcher on goggles; the new lines in the other languages by a native reader; plus the list of 1.6.8.
+**Not verified for 1.6.9:** the screen of a real game or simulator in the goggles during the 1.6.9 runs (they showed the desktop); an exclusive-fullscreen game; an AMD card; real goggles that adb lists offline or that go silent during setup; `--restore-usb` on real goggles and the commands on Windows 10 1809-1909; a real statistics request to the site; the helper with `--synthetic` built and run; the Linux launcher on goggles; the new lines in the other languages by a native reader; plus the list of 1.6.8.
 
 ## What 1.6.8 changes
 
