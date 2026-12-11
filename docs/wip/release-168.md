@@ -10,7 +10,8 @@ the device code is unchanged since v1.6.7. The lead does gates, build, live chec
       line, README.pl status line + "Zmiany w wersji 1.6.8". FAQ: the 1.6.7 lines were feature content, left alone.
 - [x] 2. docs/releases/1.6.8.md (LIVE-168 block says "not run on goggles yet": the lead replaces it after the live check)
 - [x] 3. docs/STATUS.md 1.6.8 entry (line 3, N3 line of "In short", section with LIVE-168 block for the lead)
-- [ ] 4. Site: C:/dev/ggl-wt/site-168 tools/goggles/notes/1.6.7-lacks.json
+- [x] 4. Site: C:/dev/ggl-wt/site-168 tools/goggles/notes/1.6.7-lacks.json (site-168 commit 6e7308f; en 312,
+      pl 305, uk 305, ru 306 characters, limit RELEASE_TEXT_MAX 320)
 - [ ] 5. Checks: docs tests, version tests, quick gates G1,G5,G6,LINKS
 
 Facts gathered (11.12): PR #272 OPEN (not merged: not mentioned). PR #275 OPEN on GitHub, its content is in this
