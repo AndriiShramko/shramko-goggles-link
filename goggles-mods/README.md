@@ -14,7 +14,7 @@ bash build.sh
 
 Все бинарники — aarch64 Android (API 28). 2026-11-28 собраны и проверены вживую: монитор в Goggles 3 ~100 fps.
 
-Приёмник `eyepiece_bridge` — natartos PR #5 @ `f51ba1d` плюс патчи из [patches/natartos-f51ba1d-fixes/](patches/natartos-f51ba1d-fixes/README.md) (сейчас один: двойной free в обработчике EP_VIDEO, автор исправления TN000). Остальные бинарники — неизменённая сборка того же коммита. Авторы и лицензии: [../THIRD_PARTY.md](../THIRD_PARTY.md), [../NOTICE](../NOTICE). Соответствующий исходный код по AGPL-3.0 — закреплённый коммит natartos плюс эти патчи. `build.sh` сам берёт чистую копию коммита, применяет патчи по порядку имён и собирает; SHA-256 `eyepiece_bridge`: `e7bae1f726a9b5140e99f090fd8fd314b296929f9aafa56eeb7bb62ee9aebc43`. Переменная `SRC=` берёт ваше дерево как есть, без патчей.
+Приёмник `eyepiece_bridge` — natartos PR #5 @ `f51ba1d` плюс патчи из [patches/natartos-f51ba1d-fixes/](patches/natartos-f51ba1d-fixes/README.md) (двойной free в обработчике EP_VIDEO, автор исправления TN000; синхронизация дисплея (genlock), выключена, пока мост не запущен с `EYEPIECE_GENLOCK=1`). Остальные бинарники — неизменённая сборка того же коммита. Авторы и лицензии: [../THIRD_PARTY.md](../THIRD_PARTY.md), [../NOTICE](../NOTICE). Соответствующий исходный код по AGPL-3.0 — закреплённый коммит natartos плюс эти патчи. `build.sh` сам берёт чистую копию коммита, применяет патчи по порядку имён и собирает; SHA-256 `eyepiece_bridge`: `e7bae1f726a9b5140e99f090fd8fd314b296929f9aafa56eeb7bb62ee9aebc43`. Переменная `SRC=` берёт ваше дерево как есть, без патчей.
 
 ## Установка
 Делает `../orchestrator/deploy_goggles3.py` (SELinux permissive, /vendor rw, push, инъекция, запуск моста, forward).
