@@ -32,6 +32,11 @@ from _paths import resource_path, bundled_exe  # noqa: E402
 import notices
 
 DIST = Path(resource_path('goggles-mods/dist'))
+# The DJI Goggles N3 live-video bridge is built and bundled separately (goggles-mods/build.sh N3=1):
+# it carries the 0002 swdec -> ION NV12 -> VIDEO0 patch and is pushed ONLY by --experimental-n3-stream.
+# The default Goggles 3 / Goggles 2 install (DIST, above) never touches it, so DIST stays the v1.6.7
+# receiver byte for byte.
+DIST_N3 = Path(resource_path('goggles-mods/dist-n3'))
 SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'  # dev reference; frozen calls run() in-process
 
 # Physical address of the kernel's selinux_state per firmware build; the enforcing byte is at +1.

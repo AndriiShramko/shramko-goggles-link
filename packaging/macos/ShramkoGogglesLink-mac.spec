@@ -42,6 +42,7 @@ a = Analysis(
     binaries=[(os.path.join(DEPS, 'ffmpeg'), '.'), (os.path.join(DEPS, 'adb'), '.'),
               (os.path.join(DEPS, 'libusb-1.0.dylib'), '.')],
     datas=[(os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
+           (os.path.join(ROOT, 'goggles-mods', 'dist-n3'), 'goggles-mods/dist-n3'),  # N3-only 0002 bridge, --experimental-n3-stream
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses'),
            (os.path.join(ROOT, 'gui', 'ui', 'community', 'snapshot.json'), 'gui/ui/community'),
            (os.path.join(INFO_DIR, 'build_info.txt'), '.')],

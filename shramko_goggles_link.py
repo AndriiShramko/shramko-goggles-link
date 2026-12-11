@@ -2585,8 +2585,8 @@ def n3_stream_mode(argv):
     """--experimental-n3-stream (lane n3-c): one command for the N3 picture. If the N3 is not yet in the USB
     composition that answers adb it is activated first (n3_adb.run: the command channel, the helper scripts and
     the composition switch); an already-activated pair skips that. Then the PC
-    screen goes to the goggles through the verified bridge path: the 0002-build eyepiece_bridge (swdec -> ION
-    NV12 -> VIDEO0) is pushed to /data/local/tmp and run with -R, so it connects out over `adb reverse
+    screen goes to the goggles through the verified bridge path: the separate 0002-build eyepiece_bridge
+    (goggles-mods/dist-n3/, swdec -> ION NV12 -> VIDEO0) is pushed to /data/local/tmp and run with -R, so it connects out over `adb reverse
     tcp:19000`, and reverse_relay pipes it to the sender (eyepiece_pc) on 127.0.0.1:19001. This is the path
     koderkolyok verified the path on a real N3. Ctrl+C stops the picture and the goggles go back to
     their stock screen."""
@@ -2627,7 +2627,10 @@ def n3_video():
     import eyepiece_pc
     import reverse_relay
     adb = deploy.Adb(deploy.find_adb())
-    bridge = deploy.DIST / 'eyepiece_bridge'
+    # The N3 bridge is the separate 0002 build in goggles-mods/dist-n3/ (swdec -> ION NV12 -> VIDEO0),
+    # NOT the default Goggles 3 receiver in deploy.DIST. Keeping them apart is what makes the default
+    # Goggles 3 receiver byte-for-byte equal to v1.6.7; this experimental path pushes its own binary.
+    bridge = deploy.DIST_N3 / 'eyepiece_bridge'
     if not bridge.is_file():
         say('[n3] the bridge binary is missing from the bundle: %s' % bridge)
         return 1
