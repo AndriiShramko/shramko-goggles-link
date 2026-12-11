@@ -5,7 +5,7 @@
   "name": "Andrii Shramko",
   "url": "https://github.com/AndriiShramko"
  },
- "generated": "2026-12-10",
+ "generated": "2026-12-11",
  "join": [
   {
    "action": "Test on your goggles",
@@ -273,7 +273,7 @@
   {
    "kinds": {
     "bug_report": 0,
-    "code": 3,
+    "code": 4,
     "goggles_test": 2,
     "help": 0,
     "idea": 0,
@@ -281,6 +281,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-11",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/292",
+     "what": "Only one copy of the Linux launcher runs at a time"
+    },
     {
      "date": "2026-12-10",
      "kind": "code",
@@ -962,7 +968,7 @@
   {
    "kinds": {
     "bug_report": 1,
-    "code": 13,
+    "code": 15,
     "goggles_test": 1,
     "help": 0,
     "idea": 0,
@@ -970,6 +976,18 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-11",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/273",
+     "what": "Checked what a Mac app that dies in the middle of a start leaves behind"
+    },
+    {
+     "date": "2026-12-11",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/276",
+     "what": "The goggles-to-PC research can pack and read the goggles' USB network messages"
+    },
     {
      "date": "2026-12-10",
      "kind": "code",
@@ -1727,7 +1745,7 @@
   {
    "kinds": {
     "bug_report": 1,
-    "code": 10,
+    "code": 11,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -1735,6 +1753,12 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-11",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/182",
+     "what": "The Windows sender's helper can be measured on a PC with no goggles"
+    },
     {
      "date": "2026-12-10",
      "kind": "code",
