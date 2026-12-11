@@ -20,7 +20,7 @@ Updated for version 1.6.8. Version 1.6.8 changes only the window and its texts; 
 Full list: [release notes](releases/1.6.8.md). Nothing changes in how the program talks to the goggles: that code is the same as in 1.6.7; the changes are in the window, its texts and the docs.
 
 <!-- LIVE-168 -->
-- **Run on goggles:** not yet, with the installer of 1.6.8.
+- **Run on goggles:** the installer of 1.6.8, twice on Goggles 3: the goggles showed the screen, normal stop, goggles back as before (Enforcing, `/vendor` read-only).
 <!-- /LIVE-168 -->
 
 - **Being built now:** a list in the window's Build it with us panel, each item with where it stands and no dates: the Vista / Air Unit picture on Goggles 3 through DJI FPV Goggles V1 and a Mac (experimental, a community project by @EklavyaSehrawat, vista-goggles-relay); a stream from the goggles to a PC or phone (in development, #229, tasks #280 to #284); DJI Goggles N3 (not supported yet, experimental, the community is testing it) with the new page [n3-firmware.md](n3-firmware.md); a pointer to the Analog FPV panel.
