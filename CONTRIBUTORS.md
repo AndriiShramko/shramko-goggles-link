@@ -164,6 +164,7 @@ Open work of today, with the link. It moves up when it lands.
 - **Mac:** [@jonkers71](https://github.com/jonkers71), the native session and the SwiftUI app ([#11](https://github.com/AndriiShramko/shramko-goggles-link/pull/11), [#50](https://github.com/AndriiShramko/shramko-goggles-link/pull/50)).
 - **N3:** [@koderkolyok](https://github.com/koderkolyok), the live picture through the goggles' own display (part of [#235](https://github.com/AndriiShramko/shramko-goggles-link/pull/235)).
 - **Linux builds of their own:** [@wolfik958](https://github.com/wolfik958) ([goggles-sender](https://github.com/wolfik958/goggles-sender), PipeWire and VAAPI), [@Rockthecasbahh](https://github.com/Rockthecasbahh) ([Goggles-3-Desktop-link](https://github.com/Rockthecasbahh/Goggles-3-Desktop-link), in Rust), [@fricsamuel](https://github.com/fricsamuel).
+- **Vista / Air Unit picture on Goggles 3, through DJI FPV Goggles V1 and a Mac (experimental):** [@EklavyaSehrawat](https://github.com/EklavyaSehrawat), [vista-goggles-relay](https://github.com/EklavyaSehraway/vista-goggles-relay) (AGPL-3.0), a project of their own that uses this program's receiver; not radio straight into Goggles 3, not for Goggles 2 or Integra.
 
 Upstream projects this builds on are credited in [THIRD_PARTY.md](THIRD_PARTY.md).
 
