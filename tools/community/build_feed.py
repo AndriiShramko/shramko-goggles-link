@@ -52,6 +52,10 @@ JOIN = [
     {'action': 'Try analog FPV in your goggles',
      'link': 'https://github.com/AndriiShramko/shramko-analog-fpv-link#try-it-and-test-it',
      'how': 'Goggles 3 on 01.00.1400 and an NTSC analog camera: run the bench alpha and tell us what you saw.'},
+    {'action': 'Build the phone apps',
+     'link': 'https://github.com/AndriiShramko/shramko-goggles-link-mobile/issues/1',
+     'how': 'Your Android or iPhone screen in DJI goggles: a prototype that does not stream yet. Pick a task; '
+            'no code needed if your AI agent does it.'},
     {'action': 'Translate', 'link': REPO + '/tree/main/docs/i18n',
      'how': 'Translate the README into your language.'},
     {'action': 'Report a bug', 'link': REPO + '/issues/new/choose',
