@@ -7,9 +7,11 @@ Branch `wip/phone-launch`, base `bfe05ea`. Rules: `C:/dev/ggl-wt/workflows/promp
 
 Stage design:
 - [x] `mobile/ui/` prototype: index.html, styles.css, app.js, i18n en/pl/uk/ru, ecosystem.json; test `tests/test_mobile_ui.py`
-- [ ] `mobile/brand/` SVG masters (generator `mobile/brand/make_brand.py`), PNG renders on U: only
-- [ ] `mobile/ui/README.md` (how to open, structure, ecosystem.json format, how a native shell wraps it)
-- [ ] screenshots 390x844 en + ru, audit, one phrase per image in `review-38/phone/design-report.md`, fixes
+- [x] `mobile/brand/` SVG masters (generator `mobile/brand/make_brand.py`), PNG renders on U: only
+- [x] `mobile/ui/README.md` (how to open, structure, ecosystem.json format, how a native shell wraps it)
+- [x] screenshots 390x844 en + ru, audit 0 of 72 pages with faults, contrast none below 4.5, one phrase per image in
+  `C:/dev/ggl-wt/review-38/phone/design-report.md`, fixes (cut goggles on two posters, heading spacing)
+- Stage design done. Next: plan (docs and issue drafts with the slugs below), site, announce, review, skills.
 
 Issue tokens used by the UI (the plan stage writes drafts with these slugs; the lead replaces `ISSUE:<slug>`):
 `umbrella`, `test-path-b`, `research-android-usb`, `translate-mobile` (level 20$-chat); `mobile-ui-polish`,
@@ -23,3 +25,6 @@ Facts for the next stages:
 - The Vista relay repo sits under the account `EklavyaSehraway`; its author is @EklavyaSehrawat (gui/community.py note).
 
 ## Cost notes
+- design (11.12): most turns went to writing 4 language files and to one wasted render: headless Chrome on Windows keeps
+  the window at least ~500 px wide, so 390 px shots need an iframe wrapper (`U:/Temp/goggles-video/phone/_frame.html`)
+  from the start; reuse `render.py` (shots/audit/brand/contrast) instead of writing a new one.
