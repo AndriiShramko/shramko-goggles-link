@@ -88,7 +88,7 @@ def test_the_drawer_is_a_dialog_from_the_right_with_the_honest_content():
     text = ' '.join(panel.text().split())
     for must in ('Second alpha: a clean picture, bench only', 'It works on the bench: live video from an analog 5.8 GHz drone on the screen of '
                  'DJI Goggles 3.', 'Not for flying.', 'nobody has measured the delay yet', 'firmware 01.00.1400',
-                 'A picture at any distance.', 'Less delay.', 'More firmware versions, both eyes.', 'The line we do not cross:',
+                 'A steady picture.', 'Less delay.', 'More firmware versions, both eyes.', 'The line we do not cross:',
                  'your goggles must keep working', 'gone when you switch them off', 'How you can help', 'issue #28', 'Light:',
                  'Medium:', 'Heavy:', 'Pro:', 'not made, endorsed or supported by DJI'):
         assert must in text, must

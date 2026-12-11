@@ -22,8 +22,8 @@ struct AnalogSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: "Where it stands today")
                 Fact(text: """
-                    A second alpha for the bench. The picture is clean up close, in one eyepiece, and nobody has \
-                    measured the delay yet.
+                    A second alpha for the bench. The picture is clean up close but black and white, in one \
+                    eyepiece, it ripples on movement, and nobody has measured the delay yet.
                     """)
                 Fact(text: "Only Goggles 3 with firmware 01.00.1400.")
                 Fact(text: """
