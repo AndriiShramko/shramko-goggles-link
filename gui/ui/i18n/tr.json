@@ -537,5 +537,21 @@
  "shell.recv_btn_prompt": "Yapay zekâ ajanı için talimat",
  "shell.recv_btn_issue": "GitHub başlığını aç",
  "shell.recv_small": "DJI tarafından geliştirilmemiş veya onaylanmamış bağımsız, resmî olmayan bir proje. Ücretsiz ve açık kaynaklı (AGPL-3.0).",
- "shell.recv_links_failed": "Bağlantılar yüklenemedi."
+ "shell.recv_links_failed": "Bağlantılar yüklenemedi.",
+ "shell.building_title": "Şu an yapılıyor",
+ "shell.building_lead": "Henüz bitmedi ve bu sürümün desteklediklerinin parçası değil. Her madde nerede olduğunu söylüyor; tarih yok.",
+ "shell.building_vista_t": "Goggles 3'te Vista / Air Unit görüntüsü — DJI FPV Goggles V1 ve bir Mac üzerinden (deneysel)",
+ "shell.building_vista": "EklavyaSehrawat'ın bir topluluk projesi (vista-goggles-relay, AGPL-3.0); bu programın alıcısını kullanır. Doğrudan Goggles 3'e radyo değildir, Goggles 2 veya Integra için de değildir. Test edenler ve katkıda bulunanlar aranıyor.",
+ "shell.building_vista_btn": "vista-goggles-relay'i GitHub'da aç",
+ "shell.building_recv_t": "Gözlükten bilgisayara veya telefona görüntü — geliştiriliyor",
+ "shell.building_recv": "Bu programda henüz hiçbir şey gözlükten görüntü almıyor. Bilinenler ve plan GitHub başlığında. Katkıda bulunanlar aranıyor.",
+ "shell.building_recv_btn": "GitHub başlığını aç",
+ "shell.building_n3_t": "DJI Goggles N3 — henüz desteklenmiyor",
+ "shell.building_n3": "Deneysel: topluluk test ediyor. Tarih yok.",
+ "shell.building_n3_btn": "Hangi yazılım sürümü, nasıl güncellenir veya geri alınır",
+ "shell.building_analog_t": "DJI Goggles 3'te analog FPV — kardeş proje, alfa",
+ "shell.building_analog": "Kendi paneli var.",
+ "shell.building_analog_btn": "Analog FPV panelini aç",
+ "shell.analog_video": "Videoyu izle",
+ "shell.analog_page": "Proje sayfası"
 }

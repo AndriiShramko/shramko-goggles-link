@@ -539,5 +539,21 @@
  "shell.recv_btn_prompt": "Промт для вашего ИИ-агента",
  "shell.recv_btn_issue": "Открыть задачу",
  "shell.recv_small": "Независимый неофициальный проект, не создан и не одобрен DJI. Бесплатный и с открытым кодом (AGPL-3.0).",
- "shell.recv_links_failed": "Не удалось загрузить ссылки."
+ "shell.recv_links_failed": "Не удалось загрузить ссылки.",
+ "shell.building_title": "Сейчас в работе",
+ "shell.building_lead": "Ещё не готово и не входит в то, что поддерживает эта версия. У каждого пункта сказано, на каком он этапе; сроков нет.",
+ "shell.building_vista_t": "Картинка Vista / Air Unit в Goggles 3 — через DJI FPV Goggles V1 и Mac (экспериментально)",
+ "shell.building_vista": "Проект сообщества от EklavyaSehrawat (vista-goggles-relay, AGPL-3.0), он использует приёмник этой программы. Это не радио прямо в Goggles 3, и это не для Goggles 2 и Integra. Нужны тестировщики и участники.",
+ "shell.building_vista_btn": "Открыть vista-goggles-relay на GitHub",
+ "shell.building_recv_t": "Видео из очков на ПК или телефон — в разработке",
+ "shell.building_recv": "Пока ничто в этой программе не принимает видео из очков. Что известно и план — в задаче на GitHub. Нужны участники.",
+ "shell.building_recv_btn": "Открыть задачу",
+ "shell.building_n3_t": "DJI Goggles N3 — пока не поддерживаются",
+ "shell.building_n3": "Экспериментально: сообщество это тестирует. Сроков нет.",
+ "shell.building_n3_btn": "Какая прошивка, как обновить или откатить",
+ "shell.building_analog_t": "Аналоговый FPV в DJI Goggles 3 — родственный проект, альфа",
+ "shell.building_analog": "У него своя панель.",
+ "shell.building_analog_btn": "Открыть панель Analog FPV",
+ "shell.analog_video": "Смотреть видео",
+ "shell.analog_page": "Страница проекта"
 }
