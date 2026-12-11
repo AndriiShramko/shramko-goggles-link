@@ -1032,18 +1032,46 @@ def error_lines(text):
 ENCODER_VENDOR = {'h264_nvenc': 'nvidia', 'h264_amf': 'amd', 'h264_qsv': 'intel'}
 
 
+# Train 1.6.9 C2 (A-20261210-0015: Windows named the card "Radeon RX 5500 XT", without "AMD", so h264_amf was
+# skipped and x264 ran on the CPU): the vendor comes from the PCI vendor id when it is known (gpu_probe.VENDORS),
+# else from the name: the vendor's name as before plus its brand words.
+VENDOR_WORDS = {
+    'nvidia': re.compile(r'nvidia|\b(?:geforce|quadro|rtx|gtx)\b', re.I),
+    'amd': re.compile(r'amd|\b(?:radeon|ati)\b', re.I),
+    'intel': re.compile(r'intel|\b(?:arc|iris|uhd)\b', re.I),
+}
+
+
+def _pci_vendors():
+    try:
+        from gpu_probe import VENDORS
+        return VENDORS
+    except Exception:  # noqa: BLE001 - then only the names decide
+        return {}
+
+
+def adapter_vendors(adapter):
+    """Vendors of one adapter: a name, or {'name', 'vendor_id'} from winpnp.display_adapters(with_ids=True)."""
+    if isinstance(adapter, dict):
+        vendor = _pci_vendors().get(adapter.get('vendor_id'))
+        if vendor in VENDOR_WORDS:            # a Microsoft or unknown id: the name decides, as without an id
+            return {vendor}
+        adapter = adapter.get('name') or ''
+    return {v for v, rx in VENDOR_WORDS.items() if rx.search(str(adapter))}
+
+
 def encoder_possible(encoder, adapter_names):
     """False when the PC has adapters and none of them is of the encoder's vendor."""
     vendor = ENCODER_VENDOR.get(encoder)
     if not vendor or not adapter_names:
         return True
-    return any(vendor in n.lower() for n in adapter_names)
+    return any(vendor in adapter_vendors(a) for a in adapter_names)
 
 
 def _adapter_names():
     try:
         import winpnp
-        return winpnp.display_adapters()
+        return winpnp.display_adapters(with_ids=True)
     except Exception:  # noqa: BLE001
         return []
 

@@ -33,6 +33,41 @@ def test_encoder_skipped_without_vendor_adapter():
     assert ep_pc.encoder_possible('h264_nvenc', ['NVIDIA GeForce RTX 3070'])
 
 
+def test_c2_vendor_by_pci_id_or_brand_name():
+    """Train 1.6.9 C2 (A-20261210-0015): "Radeon RX 5500 XT" has no "AMD" in it; AMF was skipped for x264."""
+    radeon = ['Radeon RX 5500 XT']                       # the exact name of the report
+    assert ep_pc.encoder_possible('h264_amf', radeon)
+    assert not ep_pc.encoder_possible('h264_nvenc', radeon)
+    assert not ep_pc.encoder_possible('h264_qsv', radeon)
+    assert ep_pc.encoder_possible('h264_nvenc', ['GeForce GTX 1060 6GB'])
+    assert ep_pc.encoder_possible('h264_nvenc', ['Quadro P2000'])
+    assert ep_pc.encoder_possible('h264_qsv', ['Arc(TM) A770 Graphics'])
+    assert not ep_pc.encoder_possible('h264_amf', ['Arc(TM) A770 Graphics'])
+    # the PCI vendor id decides when it is known, whatever the name says
+    assert ep_pc.encoder_possible('h264_amf', [{'name': 'Display adapter', 'vendor_id': 0x1002}])
+    assert ep_pc.encoder_possible('h264_nvenc', [{'name': 'Display adapter', 'vendor_id': 0x10DE}])
+    assert ep_pc.encoder_possible('h264_qsv', [{'name': 'Display adapter', 'vendor_id': 0x8086}])
+    assert not ep_pc.encoder_possible('h264_nvenc', [{'name': 'NVIDIA look-alike', 'vendor_id': 0x1002}])
+    # an unknown adapter keeps the old result (skip the vendor encoders), an unknown id falls back to the name
+    for unknown in (['Microsoft Basic Display Adapter'], [{'name': 'Microsoft Basic Display Adapter',
+                                                          'vendor_id': 0x1414}], ['Parsec Virtual Display Adapter'],
+                    ['Citrix Indirect Display Adapter'], [{'name': 'x', 'vendor_id': None}]):
+        for enc in ('h264_nvenc', 'h264_amf', 'h264_qsv'):
+            assert not ep_pc.encoder_possible(enc, unknown), (enc, unknown)
+        assert ep_pc.encoder_possible('libx264', unknown)
+    assert ep_pc.encoder_possible('h264_amf', [{'name': 'AMD Radeon(TM) Graphics', 'vendor_id': None}])
+
+
+def test_c2_pci_vendor_id_from_the_device_id():
+    import winpnp
+    assert winpnp.pci_vendor_id('PCI\\VEN_1002&DEV_7340&SUBSYS_05131002&REV_C5') == 0x1002
+    assert winpnp.pci_vendor_id('pci\\ven_10de&dev_2484') == 0x10DE
+    assert winpnp.pci_vendor_id('ROOT\\BasicDisplay') is None
+    assert winpnp.pci_vendor_id('PCI\\VEN_') is None
+    assert winpnp.pci_vendor_id('PCI\\VEN_ZZZZ&DEV_1') is None
+    assert winpnp.pci_vendor_id(None) is None
+
+
 def test_frame_window_percentiles_and_expiry():
     w = ep_pc.FrameWindow(3.0)
     w.add(0.0, 0, 999_000)                     # old: 999 ms, leaves the window
