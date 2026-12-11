@@ -20,7 +20,9 @@ BASE = 836fd75. Branch `wip/168-integra`. Code and tests only; nothing here ran 
   modes; simulated run_bridge x 5 argv/bus cases, incl. the flag on a non-Integra) -> identical commands, prewarm
   commands, texts and log lines (numbers normalised: times and per-process counters). NEG OK twice: all files at
   BASE (collection error), and old bridge + launcher with the new helper kept (19 failed, 18 passed).
-- [ ] 2. Harness `tools/integra-measure/measure.py` (not run).
+- [x] 2. Harness `tools/integra-measure/measure.py` (NOT run; only `--plan`, which touches nothing). Pure parts tested
+  in `tests/test_integra_measure.py` (11 passed): evidence key, lock on a temp path, figures, run validity, decision
+  rule, no kill/terminate/timeout in its source. See "Live run (lead)" below.
 
 ## Not verified
 
