@@ -1877,6 +1877,8 @@ def main(argv=None, hooks=None):
         say('Service mode is on. Removing the receiver files from the goggles...')
         try:
             deploy.uninstall(adb, log=say)
+        except deploy.SelinuxNoAnswer as e:          # C5: the goggles went silent; no reflash list
+            raise Fatal(f'Uninstall stopped for safety: {e}') from e
         except deploy.SelinuxWriteMismatch as e:
             import notices
             raise Fatal(f'Uninstall stopped for safety: {e}\n'
@@ -2085,6 +2087,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 deploy.deploy(adb, log=log_only, warn=say, buttons=True)
             else:
                 deploy.deploy(adb, log=log_only, warn=say)              # the 1.3.0 call
+        except deploy.SelinuxNoAnswer as e:          # C5: never retried either; the goggles went silent
+            raise Fatal(f'Setting up the receiver stopped for safety: {e}') from e
         except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
             import notices
             raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
@@ -2102,9 +2106,10 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 say('The goggles went away during setup. Starting over...')
                 time.sleep(2)
                 continue
-            raise Fatal('Setting up the receiver in the goggles failed: %s\n'
-                        '  Switch the goggles off and on, connect them again and run this program again.\n'
-                        '  If it repeats, send us the report file named below - it has the firmware version.' % e)
+            again = ('' if str(e) == deploy.GOGGLES_SILENT_TEXT else      # C5: it says the power cycle itself
+                     '  Switch the goggles off and on, connect them again and run this program again.\n')
+            raise Fatal('Setting up the receiver in the goggles failed: %s\n%s'
+                        '  If it repeats, send us the report file named below - it has the firmware version.' % (e, again))
         if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
             say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')

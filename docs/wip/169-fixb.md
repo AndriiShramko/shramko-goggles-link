@@ -10,8 +10,21 @@ Hard limit: nothing new is sent to the goggles; parsing, logging and texts only.
   every adb row is offline and only our adb runs (both branches of `adb_wait_text`); the evidence log names the row
   whole. Window: `gui/texts.ADB_OFFLINE_TEXT`, key `py.texts.adb_offline` in all 7 languages, shell.html synced.
   Tests `tests/test_adb_not_seen.py` (new C3 section): 70 passed with test_gui_i18n; NEG OK; ruff clean.
-- [ ] C5: last raw SELinux answer logged; empty/None answer after the write -> "The goggles stopped answering during
-  setup..." instead of NOT_SUPPORTED / the reflash list; real Enforcing unchanged. Tests with fakes.
-- [ ] scan_injection on the diff, final cost note.
+- [x] C5: `deploy_goggles3._LAST` keeps the raw answers `_selinux_is_permissive` / `_devmem_read` already got (no new
+  command). After the write: "SELinux after the write, last answer: ..." in the log; when the first check had a
+  SELinux word and the last poll answer has none (empty or only adb's error text), `_LAST['silent']` and deploy raises
+  SystemExit(GOGGLES_SILENT_TEXT) instead of NOT_SUPPORTED (same exception, same unwind, same retry rule).
+  A read-back with no answer raises `SelinuxNoAnswer` (subclass of SelinuxWriteMismatch: blocked, marker, no second
+  write) and logs the silent text instead of RECOVERY; the launcher catches it before its parent (deploy and
+  --uninstall) without RECOVERY. Real Enforcing and a wrong read-back byte: unchanged. Uninstall's own refusal text
+  (VendorRefused) is unchanged on purpose (not in the lane).
+  Tests `tests/test_selinux_no_answer.py` 16 passed; NEG OK vs 0fbe375 (12 of 16 fail on the old code, the 4 that pass
+  pin unchanged behaviour). Related SELinux/deploy/adb/i18n tests: 315 passed. ruff clean.
+- [x] scan_injection --diff train-169...HEAD: 0 hard, 0 notice.
+- Not verified: anything on real goggles (no live runs in lanes); the real text adb prints for a no-serial row is
+  reconstructed from adb's `%-22s %s` format, the report only had the old split.
 
 ## Cost notes
+- C3+C5 in ~30 replies; most turns went to finding which helpers tests monkeypatch (`_selinux_is_permissive`,
+  `_devmem_read`, SESSION replaced by a 3-key dict) and to the i18n inline table (`scripts/sync_shell_i18n.py`); an
+  agent-map line "new py.texts key -> run sync_shell_i18n.py; tests patch dg.SESSION/_devmem_read" would save ~4 turns.
