@@ -63,6 +63,43 @@ powershell -ExecutionPolicy Bypass -File setup-usb.ps1 -Restore
 `python recv.py --help` lists the other options (`--record`, `--duration`,
 `--no-record`, and the addresses, in case yours differ).
 
+## Watch it live on this PC or on the local network (`--stream`)
+
+`--stream URL` sends every piece of video, copied as it arrives (no re-encode), to a
+network address as well as to the file. It needs ffmpeg on the PATH (or its path in
+`SHRAMKO_FFMPEG`). Only MPEG-TS is implemented (`--stream-format mpegts`, the default).
+
+```
+python recv.py --stream udp://127.0.0.1:5000
+```
+
+Then watch it on the same PC with one of:
+
+```
+ffplay -fflags nobuffer -flags low_delay udp://127.0.0.1:5000
+vlc udp://@:5000
+```
+
+OBS takes the same URL in a *Media Source* (untick *Local File*). To watch on another
+device of the same network, put that device's address in the URL, for example
+`udp://192.168.1.20:5000`. `--stream` works with `--no-record` too: then nothing is
+written, and the run stops if the stream stops.
+
+How it behaves:
+
+- The bytes in the stream are the ones written to the file: ffmpeg only puts them into
+  MPEG-TS (`-c copy`). Each picture is timed by when it arrived from the goggles.
+- ffmpeg holds each picture until the next one starts, so the stream is one picture
+  behind the file (34 ms at 30 pictures a second, measured on one PC with a
+  test file, not with goggles).
+- The receiver never waits for the network. If ffmpeg falls behind by more than 120
+  pieces (about two seconds at 60 a second), new pieces are left out of the stream
+  (the file keeps them); the tool counts them at the end. If ffmpeg stops, the
+  recording goes on without it.
+- **Not checked on real goggles:** the picture quality and the delay of the stream on a
+  real Goggles 3 have not been measured. It was checked end to end against a fake
+  goggles sending a test H.264 file: a player decoded every picture.
+
 ## How it works
 
 In *OTG Wired Connection* + *LiveView sharing* mode the goggles appear as a RNDIS
@@ -80,8 +117,9 @@ knpuma. The record-by-copy approach is the one
 
 ## What is not done yet (the honest part)
 
-- This records the stream; it does not yet show a live preview window, and it does not
-  yet mux to MP4/MKV by itself (you run the one ffmpeg line above). Both are small
+- This records the stream and can share it (`--stream`, above) with a player; it has no
+  preview window of its own, and it does not yet mux to MP4/MKV by itself (you run the
+  one ffmpeg line above). Both are small
   next steps. The first second of the file may be broken until the first full picture.
 - The numbers in [PLAN.md](../../docs/goggles-to-device/PLAN.md) (resolution, fps,
   bitrate, latency, dropped frames) have not been measured on real goggles yet -- this
