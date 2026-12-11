@@ -2,11 +2,13 @@
 --watch-parent, the real parent watch, the real SIGINT and the real interrupt shield) around a fake
 deploy that blocks part-way. No USB, no adb, no goggles: every upstream call is a fake from fakes.py.
 
-    python midstart_child.py LOCK_NAME after_write|before_write
+    python midstart_child.py LOCK_NAME after_write|before_write|clean_start
 
 The test closes our stdin while the fake deploy is blocked, as the app's pipe closes when the app dies
 in the middle of a start. A fake that was never interrupted gives up after DEPLOY_LIMIT_S, so a broken
-parent watch fails the test instead of hanging it."""
+parent watch fails the test instead of hanging it. A clean_start child is never interrupted: its deploy
+and sender return at once, so it runs a whole start (guard, parent watch, session, owed restore) to its
+normal end on the same lock name — the second, independent app after the first one died."""
 import dataclasses
 import json
 import os
@@ -36,6 +38,9 @@ def main(lock_name, stage):
 
     def blocked_deploy(adb, log=print, warn=None):
         calls.append('deploy')
+        if stage == 'clean_start':                  # the second app: nothing blocks, the start completes
+            session['selinux_wrote'] = session['receiver_started'] = True
+            return
         if stage == 'after_write':
             session['selinux_wrote'] = True         # what the real deploy owes back from here on
         log('fixture: deploy blocked (%s)' % stage)
