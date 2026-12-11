@@ -28,6 +28,14 @@
 //                        [--chroma-shift X,Y] [--convert auto|shader|vp]
 //                        [--control] [--pan PPD --margin WxH [--pan-invert-yaw] [--pan-invert-pitch]
 //                         [--pan-shear-ms MS]] [--stats-ms MS] [--check-options]
+//        sgl-capture-win --synthetic --fps 60 --bitrate 40000000 --frames 1380 --trace run.jsonl > run.sglf
+//
+// --synthetic: no screen capture. The pictures are the "moving" workload of macos-native/vtbench.swift
+//   (the same texture, pan, moving rectangle and 40-block slot marker), made on the CPU as NV12 and given
+//   to the encoder on a fixed clock: slot k is due at start + k / fps. A slot whose time has passed before
+//   it could be given to the encoder is a miss and is not encoded later. --trace FILE writes one JSON line
+//   per slot (slot, scheduled, submit and bitstream-ready times, bytes) and a summary with the SHA-256 of
+//   the access units; windows-native/synth_check.py reads it back against the records. 1920x1080 only.
 //
 // --control: commands on stdin, one per line:
 //   idr | bitrate BPS | fps N | budget N | budget off | pose YAW PITCH | recenter | quit
@@ -64,6 +72,8 @@
 #include <fcntl.h>
 #include <io.h>
 #include <mmsystem.h>
+#include <bcrypt.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
@@ -92,6 +102,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "oleaut32.lib")
 #pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "bcrypt.lib")
 
 // ------------------------------------------------------------------------------------------ utils
 template <class T> struct Com {          // minimal COM pointer
@@ -161,6 +172,9 @@ struct Options {
     double pan_shear_ms = 0;         // pan mode: horizontal pre-shear for the rolling scan (0 = off)
     int stats_ms = 0;                // a STAT line on stderr every this many ms (0 = none)
     std::string label;
+    bool synthetic = false;          // generated pictures on a fixed clock instead of the screen
+    std::string trace;               // --synthetic: JSON lines, one per slot, and a summary
+    int warmup_slots = 0;            // --synthetic: slots at the start that are not measured (the trace names it)
 };
 
 static void usage() {
@@ -170,7 +184,10 @@ static void usage() {
             "       [--encoder auto|nvenc|mf] [--ref-every N] [--repeat-ms MS] [--vbv-frames N]\n"
             "       [--chroma-shift X,Y] [--convert auto|shader|vp]\n"
             "       [--control] [--pan PPD [--margin WxH] [--pan-invert-yaw] [--pan-invert-pitch]\n"
-            "        [--pan-shear-ms MS]] [--stats-ms MS] [--check-options] [--label TEXT]\n");
+            "        [--pan-shear-ms MS]] [--stats-ms MS] [--check-options] [--label TEXT]\n"
+            "       sgl-capture-win --synthetic --fps 60 --bitrate 40000000 [--frames N | --seconds S]\n"
+            "       [--trace FILE] [--warmup-slots N] [--encoder auto|nvenc|mf] [--keyint N] [--ref-every N]\n"
+            "       [--vbv-frames N]\n");
 }
 
 static bool parse_options(int argc, char **argv, Options &o) {
@@ -187,6 +204,9 @@ static bool parse_options(int argc, char **argv, Options &o) {
         else if (a == "--pan-invert-yaw") o.pan_invert_yaw = true;
         else if (a == "--pan-invert-pitch") o.pan_invert_pitch = true;
         else if (a == "--no-repeat") o.repeat_ms = 0;
+        else if (a == "--synthetic") o.synthetic = true;
+        else if (a == "--trace" && (v = next("--trace"))) o.trace = v;
+        else if (a == "--warmup-slots" && (v = next("--warmup-slots"))) o.warmup_slots = atoi(v);
         else if (a == "--fps" && (v = next("--fps"))) o.fps = atoi(v);
         else if (a == "--bitrate" && (v = next("--bitrate"))) o.bitrate = atoi(v);
         else if (a == "--adapter" && (v = next("--adapter"))) o.adapter = atoi(v);
@@ -233,7 +253,21 @@ static bool parse_options(int argc, char **argv, Options &o) {
     if (o.pan_ppd < 0 || o.pan_ppd > 500) { logf("--pan PPD must be 0..500"); ok = false; }
     if (o.frames < 0 || o.keyint < 0 || o.repeat_ms < 0) { logf("negative counts"); ok = false; }
     if (o.stats_ms && (o.stats_ms < 100 || o.stats_ms > 60000)) { logf("--stats-ms must be 0 or 100..60000"); ok = false; }
+    if (o.synthetic) {
+        if (o.width != 1920 || o.height != 1080) { logf("--synthetic pictures are 1920x1080"); ok = false; }
+        if (o.control || o.pan_ppd > 0 || o.margin_w || o.margin_h) {
+            logf("--synthetic takes no --control, --pan or --margin"); ok = false;
+        }
+    } else if (!o.trace.empty() || o.warmup_slots) {
+        logf("--trace and --warmup-slots need --synthetic"); ok = false;
+    }
     if (o.probe && !o.frames) o.frames = 10;
+    if (o.synthetic && ok) {
+        const double planned = o.frames ? (double)o.frames : o.seconds > 0 ? ceil(o.seconds * o.fps) : 0;
+        if (o.warmup_slots < 0 || (planned > 0 && o.warmup_slots >= planned)) {
+            logf("--warmup-slots must be 0 or more, and less than the slots of the run"); ok = false;
+        }
+    }
     return ok;
 }
 
@@ -384,7 +418,16 @@ static SpsInfo parse_sps(const std::vector<uint8_t> &params) {
 }
 
 // --------------------------------------------------------------------------------------- encoders
-struct EncodedAU { std::vector<uint8_t> data; bool key = false, nonref = false; };
+struct EncodedAU {
+    std::vector<uint8_t> data;
+    bool key = false, nonref = false;
+    // For --synthetic's trace (the session does not read these). input: which encode() call of this
+    // encoder the picture came from, counted from 0 (-1 = not known: t_submit is then not set).
+    // t_submit: QPC microseconds right before the picture was given to the encoder. t_ready: when its
+    // bitstream was in our hands.
+    int64_t input = -1;
+    uint64_t t_submit = 0, t_ready = 0;
+};
 
 struct Encoder {
     virtual ~Encoder() = default;
@@ -396,8 +439,16 @@ struct Encoder {
     virtual void reconfigure(int fps, int bitrate) = 0;
     virtual bool supports_nonref() const = 0;
     const std::vector<uint8_t> &params() const { return params_; }    // newest SPS + PPS (Annex-B)
+    // The two below are for --synthetic's trace; a session calls neither.
+    // Did the encoder's input call take the picture of the last encode()? Also true when that call then
+    // gave no access unit, or failed after it.
+    bool accepted() const { return accepted_; }
+    // The end of the input: appends the access units the encoder still holds. true = the encoder
+    // confirmed that it holds nothing more. No encode() after it.
+    virtual bool finish(std::vector<EncodedAU> &outs) = 0;
 protected:
     std::vector<uint8_t> params_;
+    bool accepted_ = false;
 };
 
 #if SGL_NVENC
@@ -490,6 +541,8 @@ public:
     bool supports_nonref() const override { return true; }
 
     bool encode(ID3D11Texture2D *tex, bool idr, bool ref, std::vector<EncodedAU> &outs) override {
+        const int64_t input = inputs_++;                     // this call's index, also when it fails below
+        accepted_ = false;
         NV_ENC_REGISTERED_PTR reg = nullptr;
         for (auto &r : regs_) if (r.first == tex) reg = r.second;
         if (!reg) {
@@ -522,14 +575,22 @@ public:
         if (idr) pp.encodePicFlags = NV_ENC_PIC_FLAG_OUTPUT_SPSPPS;    // FORCEIDR is for enablePTD = 1 only
         pp.codecPicParams.h264PicParams.refPicFlag = (idr || ref) ? 1 : 0;
         pp.codecPicParams.h264PicParams.displayPOCSyntax = 2 * poc_++;
+        uint64_t t_submit = now_us();
         NVENCSTATUS st = nv_.nvEncEncodePicture(enc_, &pp);
         bool ok = false;
+        // NEED_MORE_INPUT: the picture was taken and is held back. This set-up (no B-frames, picture types
+        // from this helper) should never give it; such a picture is not collected, and finish() says so.
+        if (st == NV_ENC_ERR_NEED_MORE_INPUT) held_ = true;
+        accepted_ = st == NV_ENC_SUCCESS || st == NV_ENC_ERR_NEED_MORE_INPUT;
         if (st == NV_ENC_SUCCESS) {
             NV_ENC_LOCK_BITSTREAM lb = {};
             lb.version = NV_ENC_LOCK_BITSTREAM_VER;
             lb.outputBitstream = bs_;
             if (nv_.nvEncLockBitstream(enc_, &lb) == NV_ENC_SUCCESS) {
                 EncodedAU au;
+                au.t_ready = now_us();
+                au.t_submit = t_submit;
+                au.input = input;
                 ok = make_au((const uint8_t *)lb.bitstreamBufferPtr, lb.bitstreamSizeInBytes, params_, au.data,
                              &au.key, &au.nonref);
                 nv_.nvEncUnlockBitstream(enc_, bs_);
@@ -540,6 +601,18 @@ public:
         }
         nv_.nvEncUnmapInputResource(enc_, mp.mappedResource);
         return ok;
+    }
+
+    // Synchronous encoding without B-frames: the bitstream of every picture was locked in that picture's
+    // own encode() call, so the end of the stream has nothing to hand out. The encoder confirms the end
+    // by taking the end-of-stream notice (nvEncodeAPI.h: NV_ENC_PIC_FLAG_EOS, all other members 0).
+    bool finish(std::vector<EncodedAU> &) override {
+        NV_ENC_PIC_PARAMS pp = {};
+        pp.version = NV_ENC_PIC_PARAMS_VER;
+        pp.encodePicFlags = NV_ENC_PIC_FLAG_EOS;
+        NVENCSTATUS st = nv_.nvEncEncodePicture(enc_, &pp);
+        if (st != NV_ENC_SUCCESS) logf("nvenc: end of stream: %d", (int)st);
+        return st == NV_ENC_SUCCESS && !held_;
     }
 
     void reconfigure(int fps, int bitrate) override {
@@ -581,6 +654,8 @@ private:
     int w_ = 0, h_ = 0, vbv_frames_ = 2;
     uint32_t poc_ = 0, errors_ = 0;
     uint64_t frame_ = 0;
+    int64_t inputs_ = 0;                 // encode() calls so far (EncodedAU::input)
+    bool held_ = false;                  // the encoder held a picture back once (see encode())
 };
 #endif  // SGL_NVENC
 
@@ -607,6 +682,22 @@ public:
                 std::lock_guard<std::mutex> lk(mu_);
                 if (have_ > 0) { have_--; return 2; }
                 if (need_ > 0) { need_--; return 1; }
+                if (failed_) return 0;
+            }
+            uint64_t now = GetTickCount64();
+            if (now >= deadline) return 0;
+            WaitForSingleObject(ev_, (DWORD)(deadline - now));
+        }
+    }
+    // After the drain command: 1 = an output is ready, 2 = the drain is complete, 0 = neither by the
+    // deadline, or the encoder failed. The events come one after the other, so every output before the
+    // end of the drain has been counted when 2 is returned.
+    int take_have_or_drained(uint64_t deadline) {
+        for (;;) {
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                if (have_ > 0) { have_--; return 1; }
+                if (drained_) return 2;
                 if (failed_) return 0;
             }
             uint64_t now = GetTickCount64();
@@ -643,6 +734,7 @@ public:
                 e->GetStatus(&st);
                 if (t == METransformNeedInput) need_++;
                 else if (t == METransformHaveOutput) have_++;
+                else if (t == METransformDrainComplete && SUCCEEDED(st)) drained_ = true;
                 else if (t == MEError || FAILED(st)) failed_ = true;
                 again = !stopping_;
             } else {
@@ -677,7 +769,7 @@ private:
     std::atomic<ULONG> refs_{ 1 };
     std::atomic<bool> stopping_{ false };
     int need_ = 0, have_ = 0;
-    bool failed_ = false;
+    bool failed_ = false, drained_ = false;
 };
 
 class MfEncoder : public Encoder {
@@ -788,13 +880,16 @@ public:
 
     bool encode(ID3D11Texture2D *tex, bool idr, bool ref, std::vector<EncodedAU> &outs) override {
         (void)ref;
+        const int64_t input = inputs_++;                     // this call's index, also when it fails below
+        accepted_ = false;
         if (idr && codec_.p) set_codec(CODECAPI_AVEncVideoForceKeyFrame, VT_UI4, 1);
         Com<IMFMediaBuffer> buf;
         if (FAILED(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), tex, 0, FALSE, buf.put()))) return false;
         Com<IMFSample> s;
         MFCreateSample(s.put());
         s->AddBuffer(buf);
-        s->SetSampleTime(frame_ * period_100ns_);
+        LONGLONG sample_time = frame_ * period_100ns_;      // also pairs an output with its input (pair_submit)
+        s->SetSampleTime(sample_time);
         s->SetSampleDuration(period_100ns_);
         frame_++;
         uint64_t deadline = GetTickCount64() + 500;
@@ -809,12 +904,19 @@ public:
             }
             if (e == 2 && pull(outs) < 0) return false;
         }
+        uint64_t t_submit = now_us();
         HRESULT hr = mft_->ProcessInput(0, s, 0);
         if (hr == MF_E_NOTACCEPTING && !async_) {            // sync MFT: collect what it has, then retry
             if (!drain(outs)) return false;
+            t_submit = now_us();
             hr = mft_->ProcessInput(0, s, 0);
         }
         if (FAILED(hr)) { if (errors_++ < 10) logf("mf: ProcessInput 0x%08lx", (unsigned long)hr); return false; }
+        accepted_ = true;
+        submits_.push_back({ sample_time, input, t_submit });
+        // A session never reads the list, so an encoder that swallows pictures must not make it grow
+        // without end. --synthetic stops its run at 256 waiting pictures, long before this.
+        while (submits_.size() > 1024) submits_.pop_front();
         if (!async_) return drain(outs);
         // Low-latency mode hands out one picture per input. An encoder that holds one back would
         // stall every picture here, so after the first such wait the picture is collected later.
@@ -831,6 +933,31 @@ public:
             logf("mf: %s holds back a picture: one picture of extra latency", name_);
         }
         return !events_->failed();
+    }
+
+    // The drain of an MFT: the end-of-stream notice and the drain command, then every output it still
+    // holds. An asynchronous MFT says METransformDrainComplete after its last output; a synchronous one
+    // answers MF_E_TRANSFORM_NEED_MORE_INPUT. An encoder that says neither leaves the drain unconfirmed.
+    bool finish(std::vector<EncodedAU> &outs) override {
+        mft_->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+        HRESULT hr = mft_->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
+        if (FAILED(hr)) { logf("mf: drain command 0x%08lx", (unsigned long)hr); return false; }
+        for (int i = 0; i < 4096; i++) {                     // far more outputs than an encoder can hold
+            if (async_) {
+                int e = events_->take_have_or_drained(GetTickCount64() + 2000);
+                if (e == 2) return true;
+                if (e == 0) {
+                    logf("mf: %s did not end its drain within 2 s%s", name_, events_->failed() ? " (it failed)" : "");
+                    return false;
+                }
+                if (pull(outs) < 0) return false;
+            } else {
+                bool need_more = false;
+                if (pull(outs, &need_more) < 0) return false;
+                if (need_more) return true;
+            }
+        }
+        return false;
     }
 
     void reconfigure(int fps, int bitrate) override {
@@ -874,8 +1001,9 @@ private:
         }
         return true;
     }
-    // 1 = an access unit appended, 0 = nothing (more input needed), -1 = error
-    int pull(std::vector<EncodedAU> &outs) {
+    // 1 = an access unit appended, 0 = nothing (more input needed), -1 = error. need_more: set when the
+    // encoder said that it needs more input (0 is also returned after a change of the output type).
+    int pull(std::vector<EncodedAU> &outs, bool *need_more = nullptr) {
         MFT_OUTPUT_STREAM_INFO si = {};
         mft_->GetOutputStreamInfo(0, &si);
         MFT_OUTPUT_DATA_BUFFER ob = {};
@@ -892,7 +1020,11 @@ private:
         if (ob.pEvents) ob.pEvents->Release();
         IMFSample *got = ob.pSample;
         bool theirs = got && got != own.p;                   // the MFT's own sample: ours to release
-        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) { if (theirs) got->Release(); return 0; }
+        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
+            if (theirs) got->Release();
+            if (need_more) *need_more = true;
+            return 0;
+        }
         if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
             if (theirs) got->Release();
             Com<IMFMediaType> t;
@@ -905,6 +1037,7 @@ private:
             if (errors_++ < 10) logf("mf: ProcessOutput 0x%08lx", (unsigned long)hr);
             return -1;
         }
+        uint64_t t_ready = now_us();
         Com<IMFMediaBuffer> cb;
         int r = -1;
         if (SUCCEEDED(got->ConvertToContiguousBuffer(cb.put()))) {
@@ -912,6 +1045,8 @@ private:
             DWORD len = 0;
             if (SUCCEEDED(cb->Lock(&p, nullptr, &len))) {
                 EncodedAU au;
+                au.t_ready = t_ready;
+                pair_submit(got, au);
                 r = make_au(p, len, params_, au.data, &au.key, &au.nonref) ? 1 : 0;
                 cb->Unlock();
                 if (r == 1) outs.push_back(std::move(au));
@@ -920,6 +1055,23 @@ private:
         if (theirs) got->Release();
         return r;
     }
+    // The input an output sample came from: the waiting input with exactly the sample's time. Only that
+    // one leaves the list: an older input may still come out later. A sample without a time, or with a
+    // time that no waiting input has, leaves the access unit's input unknown; nothing is guessed.
+    void pair_submit(IMFSample *got, EncodedAU &au) {
+        LONGLONG st = 0;
+        if (FAILED(got->GetSampleTime(&st))) return;
+        for (size_t at = 0; at < submits_.size(); at++) {
+            if (submits_[at].sample_time != st) continue;
+            au.input = submits_[at].input;
+            au.t_submit = submits_[at].t_submit;
+            submits_.erase(submits_.begin() + (std::ptrdiff_t)at);
+            return;
+        }
+    }
+    struct Submit { LONGLONG sample_time; int64_t input; uint64_t t_submit; };
+    std::deque<Submit> submits_;
+    int64_t inputs_ = 0;                 // encode() calls so far (EncodedAU::input)
     Com<IMFTransform> mft_;
     Com<IMFDXGIDeviceManager> mgr_;
     Com<ICodecAPI> codec_;
@@ -1299,6 +1451,416 @@ struct Pan {                      // head-tracked crop window (pan mode), like t
     uint64_t seq = 0, sent = 0;   // pose changes received / the one the newest picture was made for
 };
 
+// One place opens the encoder for the session and for --synthetic: NVENC first, then Media Foundation.
+static std::unique_ptr<Encoder> open_encoder(const Options &o, ID3D11Device *dev, IDXGIAdapter1 *adapter, int w, int h) {
+    std::unique_ptr<Encoder> enc;
+    if (o.encoder == "auto" || o.encoder == "nvenc") {
+#if SGL_NVENC
+        auto e = std::make_unique<NvencEncoder>();
+        if (e->open(dev, w, h, o.fps, o.bitrate, o.vbv_frames)) enc = std::move(e);
+#else
+        logf("nvenc: not in this build (build.ps1 without -Headers)");
+#endif
+    }
+    if (!enc && (o.encoder == "auto" || o.encoder == "mf")) {
+        auto e = std::make_unique<MfEncoder>();
+        if (e->open(dev, adapter, w, h, o.fps, o.bitrate, o.vbv_frames)) enc = std::move(e);
+    }
+    return enc;
+}
+
+// ------------------------------------------------------------------------------- synthetic input
+// The "moving" workload of macos-native/vtbench.swift, written out again here: the same texture (seeded
+// value noise and a grid), pan, moving rectangle and slot marker, as NV12 in BT.709 limited range. One
+// check can then read both helpers' output (macos-native/bench-vt.py verify_markers, and
+// windows-native/synth_check.py). Changing a number here breaks that match.
+namespace synth {
+const int W = 1920, H = 1080, MARGIN_X = 512, MARGIN_Y = 288, TW = W + MARGIN_X, TH = H + MARGIN_Y;
+// Marker: 40 blocks of 32x32 luma at (0,16): 4 sync bits 1010, the slot as 32 bits (MSB first), 0101.
+const int MARK_X = 0, MARK_Y = 16, MARK_B = 32, MARK_N = 40;
+
+static uint8_t clamp8(double v, double lo, double hi) { return (uint8_t)std::max(lo, std::min(hi, v)); }
+
+struct Texture {
+    std::vector<uint8_t> y, uv;          // TW x TH luma; TW bytes per chroma row (TW / 2 CbCr pairs)
+    void make() {
+        y.assign((size_t)TW * TH, 0);
+        uv.assign((size_t)TW * (TH / 2), 128);
+        uint64_t state = 0x5EED10E000010000ull;
+        auto rnd = [&state]() -> double {                    // xorshift64*
+            state ^= state >> 12; state ^= state << 25; state ^= state >> 27;
+            return (double)((state * 2685821657736338717ull) >> 11) / 9007199254740992.0;
+        };
+        static const struct { int cell; double amp; } octaves[] = { { 160, 0.50 }, { 40, 0.30 }, { 10, 0.20 } };
+        std::vector<double> acc((size_t)TW * TH, 0.0);
+        for (const auto &oc : octaves) {
+            const int cell = oc.cell, gw = TW / cell + 2, gh = TH / cell + 2;
+            std::vector<double> g((size_t)gw * gh);
+            for (double &v : g) v = rnd();
+            for (int py = 0; py < TH; py++) {
+                const int gy = py / cell;
+                const double fy = (double)(py % cell) / (double)cell, sy = fy * fy * (3 - 2 * fy);
+                for (int px = 0; px < TW; px++) {
+                    const int gx = px / cell;
+                    const double fx = (double)(px % cell) / (double)cell, sx = fx * fx * (3 - 2 * fx);
+                    const double a = g[(size_t)gy * gw + gx], b = g[(size_t)gy * gw + gx + 1];
+                    const double c = g[(size_t)(gy + 1) * gw + gx], d = g[(size_t)(gy + 1) * gw + gx + 1];
+                    acc[(size_t)py * TW + px] += oc.amp * ((a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy);
+                }
+            }
+        }
+        for (int py = 0; py < TH; py++) {
+            for (int px = 0; px < TW; px++) {
+                double v = 24.0 + 200.0 * acc[(size_t)py * TW + px];
+                if (px % 96 < 2 || py % 96 < 2) v = 230;     // hard edges, like a user interface
+                y[(size_t)py * TW + px] = clamp8(v, 16, 235);
+            }
+        }
+        for (int py = 0; py < TH / 2; py++) {
+            for (int px = 0; px < TW / 2; px++) {
+                const double cb = 128.0 + 40.0 * sin((double)px / 97.0) * cos((double)py / 61.0);
+                const double cr = 128.0 + 40.0 * cos((double)px / 53.0 + (double)py / 113.0);
+                uv[(size_t)py * TW + 2 * px] = clamp8(cb, 16, 240);
+                uv[(size_t)py * TW + 2 * px + 1] = clamp8(cr, 16, 240);
+            }
+        }
+    }
+};
+
+// Picture `slot` into an NV12 buffer: luma rows of `ys` bytes at `yb`, chroma rows of `cs` bytes at `cb`.
+static void picture(const Texture &t, uint64_t slot, uint8_t *yb, size_t ys, uint8_t *cb, size_t cs) {
+    // pan: 8 px a picture across, 2 px down (even, so the chroma stays aligned)
+    const int ox = (int)((slot * 8) % (uint64_t)MARGIN_X), oy = (int)((slot * 2) % (uint64_t)MARGIN_Y);
+    for (int row = 0; row < H; row++)
+        memcpy(yb + (size_t)row * ys, t.y.data() + (size_t)(row + oy) * TW + ox, (size_t)W);
+    for (int row = 0; row < H / 2; row++)
+        memcpy(cb + (size_t)row * cs, t.uv.data() + (size_t)(row + oy / 2) * TW + ox, (size_t)W);
+    // a solid rectangle that moves: high-contrast motion
+    const int rx = (int)((slot * 13) % (uint64_t)(W - 240));
+    const int ry = 200 + (int)(300 * (1 + sin((double)slot / 23.0)) / 2);
+    for (int row = ry; row < ry + 200; row++) memset(yb + (size_t)row * ys + rx, 235, 240);
+    for (int row = ry / 2; row < (ry + 200) / 2; row++) {
+        uint8_t *r = cb + (size_t)row * cs + rx;
+        for (int x = 0; x < 240; x += 2) { r[x] = 90; r[x + 1] = 200; }
+    }
+    // the slot marker
+    const uint32_t index = (uint32_t)slot;
+    for (int k = 0; k < MARK_N; k++) {
+        bool bit;
+        if (k < 4) bit = (k % 2) == 0;                       // 1010
+        else if (k < 36) bit = ((index >> (35 - k)) & 1u) != 0;
+        else bit = (k % 2) == 1;                             // 0101
+        for (int row = MARK_Y; row < MARK_Y + MARK_B; row++)
+            memset(yb + (size_t)row * ys + MARK_X + k * MARK_B, bit ? 235 : 16, (size_t)MARK_B);
+        for (int row = MARK_Y / 2; row < (MARK_Y + MARK_B) / 2; row++)
+            memset(cb + (size_t)row * cs + MARK_X + k * MARK_B, 128, (size_t)MARK_B);
+    }
+}
+}  // namespace synth
+
+struct Sha256 {                          // of the access units, for the trace summary (Windows CNG)
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    bool ok = false;
+    Sha256() {
+        ok = BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0))
+             && BCRYPT_SUCCESS(BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0));
+    }
+    Sha256(const Sha256 &) = delete;
+    Sha256 &operator=(const Sha256 &) = delete;
+    ~Sha256() {
+        if (hash) BCryptDestroyHash(hash);
+        if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    }
+    void update(const uint8_t *p, size_t n) {
+        if (ok && n) ok = BCRYPT_SUCCESS(BCryptHashData(hash, (PUCHAR)p, (ULONG)n, 0));
+    }
+    std::string hex() {                  // once, at the end; "" when the hash is not available
+        uint8_t d[32];
+        if (!ok || !BCRYPT_SUCCESS(BCryptFinishHash(hash, d, sizeof(d), 0))) return "";
+        char out[65];
+        for (int i = 0; i < 32; i++) snprintf(out + 2 * i, 3, "%02x", d[i]);
+        return out;
+    }
+};
+
+static std::string json_text(const char *s) {              // the inside of a JSON string
+    std::string out;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == '"' || *p == '\\') { out += '\\'; out += (char)*p; }
+        else if (*p < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", *p); out += b; }
+        else out += (char)*p;
+    }
+    return out;
+}
+
+// Waits for a QPC time. Sleep() can oversleep by more than a slot when Windows does not honour this
+// process's 1 ms timer period (a console program in the background), so a high-resolution timer is
+// used where there is one (Windows 10 1803 and later); the last part is spun.
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+struct SlotClock {
+    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    SlotClock() = default;
+    SlotClock(const SlotClock &) = delete;
+    SlotClock &operator=(const SlotClock &) = delete;
+    ~SlotClock() { if (timer) CloseHandle(timer); }
+    void wait_until(uint64_t t_us) const {
+        for (;;) {
+            uint64_t now = now_us();
+            if (now >= t_us || g_stop) return;
+            uint64_t left = t_us - now;
+            if (left <= 1200) { YieldProcessor(); continue; }
+            LARGE_INTEGER rel;
+            rel.QuadPart = -(LONGLONG)(left - 700) * 10;     // relative, in 100 ns
+            if (timer && SetWaitableTimer(timer, &rel, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, 200);
+            else Sleep((DWORD)((left - 700) / 1000));
+        }
+    }
+};
+
+// --synthetic: generated pictures on a fixed clock -> encoder -> SGLF records, and a trace line per slot.
+// Slot k is due at start + k / fps. Its picture is made ready before that time and given to the encoder
+// at it; a slot whose time has passed before that (the next slot is already due) is a miss: counted, not
+// encoded. The record's time is the picture's submit time. At the end of the input the encoder is drained
+// (Encoder::finish); only a confirmed drain says of a picture that it never came out.
+static int run_synthetic(const Options &o, ID3D11Device *dev, ID3D11DeviceContext *ctx, IDXGIAdapter1 *adapter,
+                         const char *aname) {
+    std::unique_ptr<Encoder> enc = open_encoder(o, dev, adapter, synth::W, synth::H);
+    if (!enc) die("no hardware H.264 encoder on this adapter");
+    int ref_every = o.ref_every;
+    if (ref_every > 1 && !enc->supports_nonref()) {
+        logf("%s cannot make non-reference pictures: --ref-every %d ignored", enc->name(), ref_every);
+        ref_every = 1;
+    }
+    const bool nvenc = strcmp(enc->name(), "nvenc") == 0;
+
+    synth::Texture tex;
+    tex.make();
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = (UINT)synth::W; td.Height = (UINT)synth::H; td.MipLevels = 1; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_NV12; td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_STAGING; td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    Com<ID3D11Texture2D> stage;                              // written on the CPU, copied to the encoder's input
+    CHECK(dev->CreateTexture2D(&td, nullptr, stage.put()), "synthetic staging texture");
+    td.Usage = D3D11_USAGE_DEFAULT; td.CPUAccessFlags = 0; td.BindFlags = D3D11_BIND_RENDER_TARGET;
+    Com<ID3D11Texture2D> pic[2];                             // as the session: two inputs in turn
+    for (auto &t : pic) CHECK(dev->CreateTexture2D(&td, nullptr, t.put()), "synthetic picture texture");
+
+    const uint64_t total = o.frames ? (uint64_t)o.frames : o.seconds > 0 ? (uint64_t)ceil(o.seconds * o.fps) : 0;
+    const uint64_t warmup = (uint64_t)o.warmup_slots;
+    FILE *trace = nullptr;
+    if (!o.trace.empty()) {
+        trace = fopen(o.trace.c_str(), "wb");
+        if (!trace) die("cannot write the --trace file");
+        char planned[32] = "null";                           // no planned end: the run goes on until Ctrl+C
+        if (total) snprintf(planned, sizeof(planned), "%llu", (unsigned long long)total);
+        fprintf(trace, "{\"sgl_synthetic_trace\":2,\"helper\":\"sgl-capture-win\",\"workload\":\"moving\","
+                       "\"width\":%d,\"height\":%d,\"fps\":%d,\"bitrate\":%d,\"keyint\":%d,\"ref_every\":%d,"
+                       "\"vbv_frames\":%d,\"warmup_slots\":%llu,\"scheduled_slots\":%s,"
+                       "\"encoder\":\"%s\",\"adapter\":\"%s\","
+                       "\"clock\":\"QueryPerformanceCounter, microseconds\",\"submit\":\"%s\",\"ready\":\"%s\","
+                       "\"drain\":\"%s\"}\n",
+                synth::W, synth::H, o.fps, o.bitrate, o.keyint, ref_every, o.vbv_frames,
+                (unsigned long long)warmup, planned, json_text(enc->name()).c_str(), json_text(aname).c_str(),
+                nvenc ? "right before nvEncEncodePicture" : "right before the ProcessInput call that was accepted",
+                nvenc ? "nvEncLockBitstream returned" : "ProcessOutput returned the sample",
+                nvenc ? "NV_ENC_PIC_FLAG_EOS was taken; synchronous encoding, so every access unit was locked in "
+                        "its own encode call"
+                      : "MFT_MESSAGE_COMMAND_DRAIN, then every output until METransformDrainComplete (a "
+                        "synchronous MFT: until MF_E_TRANSFORM_NEED_MORE_INPUT)");
+    }
+    logf("%s%ssynthetic moving %dx%d on %s, %s, slot clock %d fps, %.1f Mbit/s, keyint %d, ref every %d",
+         o.label.c_str(), o.label.empty() ? "" : ": ", synth::W, synth::H, aname, enc->name(), o.fps,
+         o.bitrate / 1e6, o.keyint, ref_every);
+
+    // The accepted pictures whose access unit is not written yet, oldest first. One leaves the list with
+    // its access unit, or at the end of the run: nothing is decided about it before that. The run stops
+    // when more than WAIT_BOUND of them wait, so a run of any length uses the same memory.
+    struct Waiting { int64_t input; uint64_t slot, due, t_call; };
+    std::deque<Waiting> waiting;
+    const size_t WAIT_BOUND = 256;
+    std::vector<EncodedAU> outs;
+    const size_t HIST_STEPS = 100000;                        // submit -> ready in 10 us steps; the last: 1 s and more
+    std::vector<uint32_t> hist(HIST_STEPS + 1, 0);           // of the measured slots (those after the warm-up)
+    uint64_t hist_n = 0, lat_max_us = 0, measured_bytes = 0;
+    Sha256 sha;
+    uint64_t scheduled = 0, submitted = 0, encoded = 0, unpaired = 0, missed = 0, failed = 0, bytes = 0;
+    uint64_t since_idr = 0, au_index = 0;
+    int64_t calls = 0;                                       // encode() calls: the encoder counts them the same way
+    bool want_idr = true, write_failed = false, sps_checked = false, bound_hit = false;
+    int fails = 0, nv_i = 0;
+
+    // Writes the access units the encoder handed out, each with its trace line. An access unit belongs to
+    // the waiting picture that the encoder named (EncodedAU::input). One that it could not name is
+    // written too, without a slot: nothing is guessed. false = the reader closed the pipe.
+    auto write_units = [&](std::vector<EncodedAU> &units, bool during_drain) -> bool {
+        for (auto &a : units) {
+            size_t at = 0;
+            while (at < waiting.size() && waiting[at].input != a.input) at++;
+            const bool paired = at < waiting.size();
+            const uint8_t flags = (uint8_t)((a.key ? 1 : 0) | (a.nonref ? 2 : 0));
+            // the record's time: the picture's submit time; of an access unit without a slot, its ready time
+            if (!write_record("SGLF", flags, paired ? a.t_submit : a.t_ready, a.data.data(), (uint32_t)a.data.size()))
+                return false;
+            sha.update(a.data.data(), a.data.size());
+            bytes += a.data.size();
+            const uint64_t index = au_index++;               // counted after the whole record is written
+            if (!paired) {
+                unpaired++;
+                if (trace) fprintf(trace, "{\"slot\":null,\"au_index\":%llu,\"ready_us\":%llu,\"bytes\":%llu,"
+                                          "\"idr\":%s,\"nonref\":%s,\"during_drain\":%s}\n",
+                                   (unsigned long long)index, (unsigned long long)a.t_ready,
+                                   (unsigned long long)a.data.size(), a.key ? "true" : "false",
+                                   a.nonref ? "true" : "false", during_drain ? "true" : "false");
+                continue;
+            }
+            const Waiting w = waiting[at];
+            waiting.erase(waiting.begin() + (std::ptrdiff_t)at);
+            encoded++;
+            if (w.slot >= warmup) {
+                const uint64_t lat = a.t_ready > a.t_submit ? a.t_ready - a.t_submit : 0;
+                hist[(size_t)std::min<uint64_t>(lat / 10, HIST_STEPS)]++;
+                hist_n++;
+                lat_max_us = std::max(lat_max_us, lat);
+                measured_bytes += a.data.size();
+            }
+            if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"accepted\":true,\"au_index\":%llu,"
+                                      "\"submit_us\":%llu,\"ready_us\":%llu,\"bytes\":%llu,\"idr\":%s,\"nonref\":%s,"
+                                      "\"during_drain\":%s}\n",
+                               (unsigned long long)w.slot, (unsigned long long)w.due, (unsigned long long)index,
+                               (unsigned long long)a.t_submit, (unsigned long long)a.t_ready,
+                               (unsigned long long)a.data.size(), a.key ? "true" : "false",
+                               a.nonref ? "true" : "false", during_drain ? "true" : "false");
+        }
+        return true;
+    };
+    SlotClock clock;
+    const uint64_t t0 = now_us() + 50000;                    // slot 0: the first picture is ready by then
+    auto due_at = [&](uint64_t k) { return t0 + (uint64_t)llround((double)k * 1e6 / (double)o.fps); };
+
+    for (uint64_t slot = 0; !g_stop && !write_failed && (!total || slot < total); slot++) {
+        // The miss rule of vtbench.swift: a slot is missed when the next one is already due. A slot that
+        // is that late before its picture is made gets none, so an overloaded run catches up.
+        const uint64_t due = due_at(slot), next_due = due_at(slot + 1);
+        bool miss = now_us() >= next_due;
+        ID3D11Texture2D *target = pic[nv_i];
+        if (!miss) {
+            // ---- the picture, ready before its time
+            D3D11_MAPPED_SUBRESOURCE m = {};
+            CHECK(ctx->Map(stage, 0, D3D11_MAP_WRITE, 0, &m), "map the synthetic staging texture");
+            uint8_t *yb = (uint8_t *)m.pData;                // NV12: the chroma rows follow the luma rows
+            synth::picture(tex, slot, yb, m.RowPitch, yb + (size_t)m.RowPitch * synth::H, m.RowPitch);
+            ctx->Unmap(stage, 0);
+            nv_i ^= 1;
+            ctx->CopyResource(target, stage);
+            // ---- its time
+            clock.wait_until(due);
+            if (g_stop) break;
+            miss = now_us() >= next_due;
+        }
+        scheduled++;
+        if (miss) {
+            missed++;
+            if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"accepted\":false,\"missed\":true}\n",
+                               (unsigned long long)slot, (unsigned long long)due);
+            continue;
+        }
+        // ---- encode
+        bool idr = want_idr || (o.keyint > 0 && since_idr >= (uint64_t)o.keyint);
+        bool ref = idr || ref_every <= 1 || (since_idr % (uint64_t)ref_every) == 0;
+        const int64_t input = calls++;
+        const uint64_t t_call = now_us();
+        outs.clear();
+        const bool ok = enc->encode(target, idr, ref, outs);
+        if (enc->accepted()) {                               // the encoder has the picture, whatever comes of it
+            submitted++;
+            waiting.push_back({ input, slot, due, t_call });
+        } else {
+            failed++;
+            if (trace) fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"accepted\":false,\"failed\":true}\n",
+                               (unsigned long long)slot, (unsigned long long)due);
+        }
+        // Also after a failed call: what the encoder handed out is in the stream and in the trace. (A
+        // session drops the access units of a failed call; here every one must be accounted for.)
+        if (!write_units(outs, false)) { write_failed = true; break; }
+        if (waiting.size() > WAIT_BOUND) {
+            bound_hit = true;
+            logf("more than %d pictures that %s accepted wait for their access unit: the run ends here",
+                 (int)WAIT_BOUND, enc->name());
+            break;
+        }
+        if (!ok) {
+            if (g_stop) break;
+            logf("%s produced no picture for slot %llu: the next one is an IDR", enc->name(), (unsigned long long)slot);
+            want_idr = true;
+            if (++fails > 50) die("the encoder keeps failing");
+            continue;
+        }
+        fails = 0;
+        if (idr) { since_idr = 1; want_idr = false; } else since_idr++;
+        if (!sps_checked && !enc->params().empty()) {        // the session's rule for --ref-every above 2
+            sps_checked = true;
+            SpsInfo si = parse_sps(enc->params());
+            if (ref_every > 2 && (!si.ok || si.poc_type == 2)) {
+                logf("--ref-every %d needs pic_order_cnt_type 0 or 1; this stream has %d: using 2", ref_every, si.poc_type);
+                ref_every = 2;
+            }
+        }
+    }
+    const char *stop_reason = write_failed ? "write_error" : bound_hit ? "waiting_bound"
+                              : (total && scheduled >= total) ? "planned_end" : "interrupted";
+
+    // ---- the end of the input: the encoder hands out what it still holds
+    bool drain_complete = false;
+    if (!write_failed) {
+        outs.clear();
+        drain_complete = enc->finish(outs);
+        if (!write_units(outs, true)) { write_failed = true; drain_complete = false; }
+    }
+    // A picture that still waits never came out only when the drain is confirmed and every access unit
+    // was paired with its picture. Otherwise it stays undecided (pending).
+    const bool settled = drain_complete && unpaired == 0;
+    const uint64_t no_output = settled ? (uint64_t)waiting.size() : 0;
+    const uint64_t pending = settled ? 0 : (uint64_t)waiting.size();
+    if (trace) {
+        for (const auto &w : waiting)
+            fprintf(trace, "{\"slot\":%llu,\"scheduled_us\":%llu,\"accepted\":true,\"encode_call_us\":%llu%s}\n",
+                    (unsigned long long)w.slot, (unsigned long long)w.due, (unsigned long long)w.t_call,
+                    settled ? ",\"no_output\":true" : "");
+        fprintf(trace, "{\"summary\":{\"scheduled\":%llu,\"submitted\":%llu,\"encoded\":%llu,\"missed\":%llu,"
+                       "\"failed\":%llu,\"no_output\":%llu,\"pending\":%llu,\"unpaired\":%llu,"
+                       "\"drain_complete\":%s,\"stop_reason\":\"%s\",\"stream_bytes\":%llu,\"stream_sha256\":\"%s\"}}\n",
+                (unsigned long long)scheduled, (unsigned long long)submitted, (unsigned long long)encoded,
+                (unsigned long long)missed, (unsigned long long)failed, (unsigned long long)no_output,
+                (unsigned long long)pending, (unsigned long long)unpaired, drain_complete ? "true" : "false",
+                stop_reason, (unsigned long long)bytes, sha.hex().c_str());
+        if (fclose(trace) != 0) logf("the --trace file may be incomplete");
+    }
+    auto pct = [&](double q) -> double {                     // ms, from the histogram: to 0.01 ms
+        if (!hist_n) return 0.0;
+        uint64_t rank = std::min<uint64_t>(hist_n - 1, (uint64_t)(q * (double)hist_n)), seen = 0;
+        for (size_t i = 0; i <= HIST_STEPS; i++) {
+            seen += hist[i];
+            if (seen > rank) return (double)i / 100.0;
+        }
+        return (double)HIST_STEPS / 100.0;
+    };
+    const uint64_t measured_slots = scheduled > warmup ? scheduled - warmup : 0;
+    fprintf(stderr, "RESULT %s%ssynthetic slots %llu | submitted %llu | encoded %llu | missed %llu | failed %llu | "
+                    "no output %llu | pending %llu | unpaired %llu | drain %s | end: %s | after %llu warm-up slots: "
+                    "submit->ready p50 %.2f p95 %.2f max %.2f ms | %.2f Mbit/s | encoder %s\n",
+            o.label.c_str(), o.label.empty() ? "" : " ", (unsigned long long)scheduled, (unsigned long long)submitted,
+            (unsigned long long)encoded, (unsigned long long)missed, (unsigned long long)failed,
+            (unsigned long long)no_output, (unsigned long long)pending, (unsigned long long)unpaired,
+            drain_complete ? "complete" : "not confirmed", stop_reason, (unsigned long long)warmup,
+            pct(0.50), pct(0.95), (double)lat_max_us / 1000.0,
+            measured_slots ? (double)measured_bytes * 8.0 * o.fps / (double)measured_slots / 1e6 : 0.0, enc->name());
+    fflush(stderr);
+    return encoded && !write_failed ? 0 : 1;
+}
+
 struct PicMeta {                  // what a picture was made from, for its records
     uint64_t t_cap = 0;
     bool view = false;
@@ -1333,9 +1895,11 @@ int main(int argc, char **argv) {
     char aname[128] = {};
     WideCharToMultiByte(CP_UTF8, 0, ad.Description, -1, aname, sizeof(aname) - 1, nullptr, nullptr);
     Com<IDXGIOutput> out0;
-    if (FAILED(adapter->EnumOutputs((UINT)o.output, out0.put()))) die("no such --output on this adapter");
     Com<IDXGIOutput1> out1;
-    CHECK(out0->QueryInterface(IID_PPV_ARGS(out1.put())), "IDXGIOutput1");
+    if (!o.synthetic) {                    // --synthetic needs no screen
+        if (FAILED(adapter->EnumOutputs((UINT)o.output, out0.put()))) die("no such --output on this adapter");
+        CHECK(out0->QueryInterface(IID_PPV_ARGS(out1.put())), "IDXGIOutput1");
+    }
 
     Com<ID3D11Device> dev;
     Com<ID3D11DeviceContext> ctx;
@@ -1345,6 +1909,13 @@ int main(int argc, char **argv) {
                             fl, 2, D3D11_SDK_VERSION, dev.put(), nullptr, ctx.put()), "D3D11 device");
     Com<ID3D10Multithread> mt;
     if (SUCCEEDED(ctx->QueryInterface(IID_PPV_ARGS(mt.put())))) mt->SetMultithreadProtected(TRUE);   // MF uses the device too
+
+    if (o.synthetic) {                     // generated pictures on a fixed clock: no duplication, no compositor
+        int rc = run_synthetic(o, dev, ctx, adapter, aname);
+        timeEndPeriod(1);
+        CoUninitialize();
+        return rc;
+    }
 
     Com<IDXGIOutputDuplication> dup;
     int dw = 0, dh = 0;                    // the duplicated image (the scan-out mode, not rotated)
@@ -1419,19 +1990,7 @@ int main(int argc, char **argv) {
     }
 
     // ---- encoder
-    std::unique_ptr<Encoder> enc;
-    if (o.encoder == "auto" || o.encoder == "nvenc") {
-#if SGL_NVENC
-        auto e = std::make_unique<NvencEncoder>();
-        if (e->open(dev, pic_w, pic_h, o.fps, o.bitrate, o.vbv_frames)) enc = std::move(e);
-#else
-        logf("nvenc: not in this build (build.ps1 without -Headers)");
-#endif
-    }
-    if (!enc && (o.encoder == "auto" || o.encoder == "mf")) {
-        auto e = std::make_unique<MfEncoder>();
-        if (e->open(dev, adapter, pic_w, pic_h, o.fps, o.bitrate, o.vbv_frames)) enc = std::move(e);
-    }
+    std::unique_ptr<Encoder> enc = open_encoder(o, dev, adapter, pic_w, pic_h);
     if (!enc) die("no hardware H.264 encoder on this adapter (leave out --capture native to use ffmpeg)");
     int ref_every = o.ref_every;
     if (ref_every > 1 && !enc->supports_nonref()) {
