@@ -71,3 +71,19 @@ BASE = 836fd75. Branch `wip/168-integra`. Code and tests only; nothing here ran 
 - Review 38: most turns went to tracing the monitor-restore and console-handler order across run_bridge, DisplayHold
   (web360/display.py) and the launcher's hand-over; cheaper with an agent-map row "who restores the monitor on which
   exit (finally / atexit / console / deadman) per path".
+
+## Live A/B on our Integra (lead 38, 11.12.2026 17:25-17:34)
+Harness `tools/integra-measure/measure.py --seconds 120 --pairs 2` at aa7686f, key `aa7686f7f7d1-e5fdbfdb85`, evidence
+`U:/Temp/goggles-video/main-pc/integra-measure/aa7686f7f7d1-e5fdbfdb85/`. Verdict **better with the flag**:
+
+| run | flag | fps | fps p10 | ffmpeg CPU % |
+|---|---|---|---|---|
+| A1 | off | 43.37 | 27.37 | 146.0 |
+| B1 | on | 68.02 | 61.79 | 6.3 |
+| A2 | off | 51.47 | 32.41 | 147.8 |
+| B2 | on | 63.82 | 61.78 | 5.4 |
+
+Queue and send p95 within noise. Identity before: E3T ZV901; both B runs logged the native-capture bridge path and the
+monitor switch 3840x2160@30 -> 1920x1080@60; `monitor_restored: true`; lock free after. Not seen: the picture in the
+goggles (no camera on the bench), latency to the goggles' screen (G9). Next (1.6.9): ship the flag off by default; make
+it the Integra default only after a second live run filmed by the camera (colours, whole desktop, monitor back).
