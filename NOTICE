@@ -37,6 +37,12 @@ software. Authorship and licenses are preserved. Pinned commits are in THIRD_PAR
   https://github.com/samuelsadok/dji_protocol
   Role: documentation of DJI protocols only; no code bundled.
 
+- DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP — Copyright (c) E420Z — GNU AGPL-3.0 (its `main`)
+  https://github.com/E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP
+  Role: DJI Goggles N3 (zv300), experimental lanes only (--experimental-n3-*) — reference for the
+  blackbox command-channel protocol and the payload sweep (probe_payload_sweep.py, PR #4, unmerged)
+  adapted in orchestrator/duml.py and orchestrator/n3_adb.py. No E420Z binary or source file is bundled.
+
 Because this project includes and modifies GPL-3.0 and AGPL-3.0 software, the combined work is
 distributed under AGPL-3.0-or-later. Goggles-side code derived from natartos / Eyepiece remains
 under AGPL-3.0.
