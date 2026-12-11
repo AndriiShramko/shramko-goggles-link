@@ -297,6 +297,32 @@ def test_settings_without_the_native_graph_say_not_used(tmp_path, monkeypatch):
     assert r.started and all('null[v]' not in ' '.join(c) for c in r.started)
 
 
+@pytest.mark.parametrize('where, exc', [('prewarm', 'BridgeError'), ('prewarm', 'KeyboardInterrupt'),
+                                        ('engine', 'RuntimeError'), ('engine', 'KeyboardInterrupt')])
+def test_the_mode_is_put_back_once_on_every_failed_or_stopped_run(tmp_path, monkeypatch, where, exc):
+    """The encoder test fails or is stopped (first try block), the engine fails or Ctrl+C (second): the run's own
+    finally puts the monitor's mode back exactly once (the DisplayHold's atexit / console belts stay as well)."""
+    seen, holds = [], []
+    monkeypatch.setattr(native, 'primary_monitor', lambda log: Out(0))
+    monkeypatch.setattr(native, 'match_switch', fake_switch(True, seen))
+    real_start = native.start
+    monkeypatch.setattr(native, 'start', lambda *a, **kw: holds.append(real_start(*a, **kw)) or holds[-1])
+    error = bridge.BridgeError('simulated') if exc == 'BridgeError' else (
+        KeyboardInterrupt() if exc == 'KeyboardInterrupt' else RuntimeError('simulated capture end'))
+
+    def boom(*a, **kw):
+        raise error
+    if where == 'prewarm':
+        monkeypatch.setattr(bridge, 'choose_settings', boom)
+    else:
+        monkeypatch.setattr(f1c, 'default_script', boom)
+    try:
+        simulate(bridge, tmp_path, monkeypatch, (FLAG,), INTEGRA_BUS)
+    except (bridge.BridgeError, KeyboardInterrupt):
+        pass
+    assert seen and holds[0].ok and holds[0].hold.restored == 1
+
+
 def test_an_interrupted_switch_puts_the_mode_back():
     """Ctrl+C inside the monitor switch: `start` never returned a NativeCapture, so run_bridge's finally had nothing
     to restore; the hold made inside the switch is put back before the interrupt goes on up."""

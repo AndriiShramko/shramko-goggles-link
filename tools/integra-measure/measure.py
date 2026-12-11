@@ -12,7 +12,7 @@ What one measurement does (in this order):
     were measured already (evidence key = commit + hash of the flag and the two files it changes; --again overrides);
  2. state BEFORE: the DJI devices on USB by bus name (winpnp.dji_devices, read only): exactly one, its bus name not
     another model's; the primary monitor's mode; the launcher's own identity probe (--experimental-bridge
-    --bridge-probe: one identity request, it ends by itself);
+    --bridge-probe: one identity request, it ends by itself; its reply must be E3T ZV901, else nothing runs);
  3. runs A (flag off) and B (flag on) alternately, `--pairs` times (A1 B1 A2 B2): the launcher from this tree with
     --experimental-bridge --bridge-seconds=N; each run's console output, run-*.log, bridge-*.jsonl and prewarm logs
     are copied; CPU of the launcher's ffmpeg children and of the whole PC is sampled every second (psutil, if present);
@@ -314,10 +314,25 @@ def state(out_dir, name, python, say):
     s = dict(usb=usb_state(), monitor=monitor_mode())
     d = out_dir / ('state-' + name)
     code, t0, t1, _ = run_launcher(['--bridge-probe'], d, 'probe-' + name, 60, say, python)
-    s['probe'] = dict(exit=code, seconds=round(t1 - t0, 1),
-                      tail=(d / 'console.txt').read_text(encoding='utf-8', errors='replace').splitlines()[-6:])
+    lines = (d / 'console.txt').read_text(encoding='utf-8', errors='replace').splitlines()
+    s['probe'] = dict(exit=code, seconds=round(t1 - t0, 1), tail=lines[-6:],
+                      reply=next((ln.strip() for ln in lines if 'Identity probe: reply' in ln), None))
     collect_logs(t0, d)
     return s
+
+
+def before_ok(before):
+    """(ok, why): the runs start only with one DJI device whose bus name is not another model's AND whose identity
+    reply was E3T ZV901. Review 38 M4: an unnamed `e3t-...` device answering ZV902 (a Goggles 3) would otherwise get
+    A1..B2, and the launcher hands a ZV902 answer over to the Goggles 3 path (it deploys to those goggles)."""
+    usb, probe = before.get('usb') or {}, before.get('probe') or {}
+    if not usb.get('ok'):
+        return False, 'before: %s' % usb.get('why')
+    if probe.get('exit') != 0:
+        return False, 'before: probe exit %s' % probe.get('exit')
+    if 'ZV901' not in (probe.get('reply') or ''):
+        return False, 'before: the identity reply is not E3T ZV901 (%s)' % (probe.get('reply') or 'no reply line')
+    return True, 'ok'
 
 
 def plan_text(args, key):
@@ -345,9 +360,9 @@ def measure(args, say=print):
         summary = dict(key=key, started=time.strftime('%Y-%m-%d %H:%M:%S'), seconds=args.seconds, pairs=args.pairs,
                        env={k: os.environ.get(k) for k in ('SHRAMKO_GOGGLES_BRIDGE', 'SHRAMKO_FFMPEG')}, runs=[])
         summary['before'] = before = state(out, 'before', args.python, say)
-        if not before['usb']['ok'] or before['probe']['exit'] != 0:
-            summary['verdict'] = dict(verdict='not run', why='before: %s; probe exit %s'
-                                      % (before['usb']['why'], before['probe']['exit']))
+        ok, why = before_ok(before)
+        if not ok:
+            summary['verdict'] = dict(verdict='not run', why=why)
             return write_summary(out, summary)
         for k in range(args.pairs):
             for label, extra in (('A%d' % (k + 1), []), ('B%d' % (k + 1), [FLAG])):

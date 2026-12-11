@@ -135,6 +135,27 @@ def test_a_run_whose_encoder_test_fell_back_does_not_count():
     assert m.judge_run('A1', 0, dict(f, prewarm=dict(result='ok')), None)[0] is True
 
 
+@pytest.mark.parametrize('reply', ['Identity probe: reply "WM170 ZV902 sim"', 'Identity probe: reply none',
+                                   'Identity probe: reply "E3T ZV900 sim"', None])
+def test_no_run_unless_the_one_device_answered_zv901(tmp_path, monkeypatch, reply):
+    """M4: usb_state lets an unnamed `e3t-...` bus name through and the probe's exit code is 0 whatever the reply;
+    a Goggles 3 answering ZV902 would get A1..B2 (the launcher hands ZV902 over to the Goggles 3 path)."""
+    tail = [reply] if reply else ['something else']
+    before = dict(usb=dict(ok=True, why='one DJI device'), monitor={}, probe=dict(exit=0, tail=tail, reply=reply))
+    runs, lock = [], []
+    monkeypatch.setattr(m, 'state', lambda out, name, python, say: before)
+    monkeypatch.setattr(m, 'run_launcher', lambda *a, **kw: runs.append(a) or (0, 0.0, 1.0, {}))
+    monkeypatch.setattr(m, 'collect_logs', lambda since, d: [])
+    monkeypatch.setattr(m, 'evidence_key', lambda: 'k')
+    monkeypatch.setattr(m, 'take_lock', lambda: lock.append('take'))
+    monkeypatch.setattr(m, 'release_lock', lambda: lock.append('release'))
+    args = types.SimpleNamespace(out=tmp_path, again=False, seconds=30, pairs=2, python='py')
+    summary = m.measure(args, say=lambda t: None)
+    assert runs == [] and summary['verdict']['verdict'] == 'not run' and lock == ['take', 'release']
+    ok = dict(before, probe=dict(exit=0, tail=[], reply='Identity probe: reply "E3T ZV901 sim"'))
+    assert m.before_ok(ok) == (True, 'ok')
+
+
 def test_a_lock_whose_owner_cannot_be_written_is_not_left(tmp_path, monkeypatch):
     lock = tmp_path / '.goggles-lock'
 
