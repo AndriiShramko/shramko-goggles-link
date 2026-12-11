@@ -9,3 +9,8 @@ cf4e747ed9820a9e44cbfcb4ab7cd49fb955c68c2ddf7427a0be905ed2c3d194  mac-app/docs/i
 cea0fcd092a7fe4ba42fa88d3e4e6d02b88c8a6b473240de07ce6c928e153dd5  mac-app/docs/screenshot-dark.png
 e7d503f02ce0cabe320570744db4e828665b48578e778afb788604fccac5bf3d  mac-app/docs/screenshot-light.png
 a11b5a7809f9664c3cf80b446302283446452195a52cf5f4e8d32629b68df80d  mac-app/docs/tutorial.png
+
+# DJI Goggles N3 only bridge (used only by --experimental-n3-stream): natartos f51ba1d + fixes 0001 + patches-n3 0002,
+# NDK r26d. Lead 38, 11.12.2026: Proof C on CI run 48859662846 (proof/n3-c) rebuilt it from source byte for byte;
+# the shared goggles-mods/dist/ rebuilt equal to v1.6.7 in the same run.
+b298f831cd203aa6daa395a63eaf4b6a45602c54f0b00b8322e5a6f2299550cc  goggles-mods/dist-n3/eyepiece_bridge

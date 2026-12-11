@@ -39,7 +39,7 @@ hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_p
 # checks that every in-repo module the launcher can reach is listed here.
 hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggles2', 'n3_report', 'n3_adb', 'n3_check',  # orchestrator
                   'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win',  # eyepiece-pc (t2-a, t2-b)
-                  'latency', 'health', 'flvdemux',
+                  'latency', 'health', 'flvdemux', 'reverse_relay',   # reverse_relay: the N3 one-command video path (n3_video)
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
 hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a problem (orchestrator, eyepiece-pc)
@@ -127,6 +127,7 @@ a = Analysis(
     ],
     datas=[(os.path.join(ROOT, 'gui', 'ui'), 'gui/ui'),        # train GUI: shell.html, manifest, screens
            (os.path.join(ROOT, 'goggles-mods', 'dist'), 'goggles-mods/dist'),
+           (os.path.join(ROOT, 'goggles-mods', 'dist-n3'), 'goggles-mods/dist-n3'),  # N3-only 0002 bridge, --experimental-n3-stream
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')] + BRIDGE_DATAS,
     hiddenimports=hiddenimports,
     hookspath=[],

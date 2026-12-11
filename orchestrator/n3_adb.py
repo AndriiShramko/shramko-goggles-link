@@ -128,6 +128,19 @@ while [ "$i" -lt 3 ]; do
     sleep 1
     i=$((i + 1))
 done
+# The video path (--experimental-n3-stream) leaves the bridge holding the screen: kill it
+# (busybox pkill without -f, review of #235), remove its binary, and bring the stock screen
+# back -- --stop never started dji_glasses before, so it could not recover a stopped video.
+busybox pkill -9 eyepiece_bridge 2>/dev/null
+rm -f $D/eyepiece_bridge
+start dji_glasses
+# Confirm the stock screen came back (review of #235; larynai: --stop must not leave a black eye).
+# pkill ran WITHOUT -f above, so this shell is still alive to run the check. If dji_glasses is not
+# "running", leave a one-line verdict an N3 tester can read that tells the user to power-cycle.
+sleep 1
+if [ "$(getprop init.svc.dji_glasses)" != "running" ]; then
+    echo "the stock screen did not come back; switch the goggles off and on" >> $D/stop_revert.log
+fi
 setprop service.adb.root 0
 setprop sys.usb.config none
 sleep 2
@@ -335,9 +348,14 @@ def ensure_host_ip(log=say):
         import subprocess
         encoded = base64.b64encode(_PS_HOST_IP.encode('utf-16-le')).decode('ascii')
         out = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-                             capture_output=True, text=True, timeout=60)
+                             capture_output=True, timeout=60)
+        # Decode the bytes ourselves with errors='replace' instead of text=True: a cp852 German or
+        # Hungarian console (issue #7, Timon-sys; koderkolyok) can hand back bytes the locale decoder
+        # rejects, and text=True would raise UnicodeDecodeError before the plain-ASCII RESULT= line is
+        # even read, so the host address was silently never set.
+        stdout = (out.stdout or b'').decode('utf-8', 'replace')
         result = ''
-        for line in (out.stdout or '').splitlines():
+        for line in stdout.splitlines():
             if line.startswith('RESULT='):
                 result = line.strip()[len('RESULT='):]
         if result == 'SET':
@@ -426,18 +444,10 @@ def stop_and_revert(log=say, connector=None, one_shot=None):
     return 0
 
 
-def open_link(log=say):
-    """Open the N3 log-export port on Windows, whatever driver it has.
-
-    `Goggles.open()` refuses the N3 on purpose (the bridge is not verified
-    there), so this lane picks the port out of libusb itself: every libusb0
-    driver DLL that is installed gets a look, and the interface with
-    endpoints 0x04/0x85 is the one we need.
-    """
-    if sys.platform != 'win32':
-        raise ActivationError('run this on Windows: the N3 libusb driver must be installed there')
+def _libusb0_dlls(log=say):
+    """The libusb0 driver DLLs to try, the device's own driver first. open_link and
+    in_adb_composition share this so both look at the same set of drivers."""
     import goggles_usb
-    wanted = {DUML_EPS}
     dlls = []
     try:
         import winpnp
@@ -451,7 +461,39 @@ def open_link(log=say):
     for path in goggles_usb.libusb0_dlls():
         if os.path.basename(path).lower() not in [os.path.basename(d).lower() for d in dlls]:
             dlls.append(path)
-    for dll in dlls:
+    return dlls
+
+
+def in_adb_composition(log=say):
+    """True when the N3 is already in the USB composition that carries adb. The activation command
+    is not needed then, and the video path (--experimental-n3-stream) can talk to it over adb right away."""
+    if sys.platform != 'win32':
+        return False
+    import goggles_usb
+    wanted = {DUML_EPS}
+    for dll in _libusb0_dlls(log):
+        try:
+            _links, _summary, adb_links, _count, _layout = goggles_usb._libusb0_links(dll, wanted)
+        except Exception:
+            continue
+        if adb_links:
+            return True
+    return False
+
+
+def open_link(log=say):
+    """Open the N3 log-export port on Windows, whatever driver it has.
+
+    `Goggles.open()` refuses the N3 on purpose (the bridge is not verified
+    there), so this lane picks the port out of libusb itself: every libusb0
+    driver DLL that is installed gets a look, and the interface with
+    endpoints 0x04/0x85 is the one we need.
+    """
+    if sys.platform != 'win32':
+        raise ActivationError('run this on Windows: the N3 libusb driver must be installed there')
+    import goggles_usb
+    wanted = {DUML_EPS}
+    for dll in _libusb0_dlls(log):
         try:
             links, _summary, adb_links, _count, _layout = goggles_usb._libusb0_links(dll, wanted)
         except Exception as exc:
@@ -515,6 +557,114 @@ def run(log=say, stop=False, usb=None):
         return 1
     try:
         return activate(link, log=log)
+    except OSError as exc:
+        log('[n3] connection lost: %s' % exc)
+        return 1
+    finally:
+        try:
+            link.close()
+        except Exception:
+            pass
+
+
+# --- fw 11/13 d6 wall probe: the payload sweep -------------------------------
+# Adapted from E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP exploit/probe_payload_sweep.py
+# (its PR #4, unmerged). On fw 0900 and 1300 a benign 'foo' answers e8 (the handler
+# ran it), while the injection payloads answered d6 on fw 1300 before the app-side
+# fixes. This sends a short list of candidate strings, in increasing "suspicion"
+# order, to find which feature triggers the rejection: length, the ';' character
+# specifically, or shell metacharacters in general. Every candidate is READ-ONLY or a
+# no-op if it ran (touches nothing outside the blackbox dir, never /system or
+# /vendor); the d6 vs non-d6 boundary is the finding, and nothing is escalated from
+# it. See docs/research/n3/N3_D6_FW11_WALL.md, "Next probes" item 2.
+SWEEP_CASES = (
+    ('plain-short', 'foo'),
+    ('plain-long', 'foo' + 'x' * 40),          # isolates length alone
+    ('dot', 'foo.bar'),
+    ('slash', 'foo/bar'),
+    ('space', 'foo bar'),
+    ('semicolon-noop', 'foo;true'),            # ';' present, harmless command
+    ('semicolon-empty', 'foo;'),               # ';' with nothing after
+    ('pipe-noop', 'foo|true'),
+    ('ampersand-noop', 'foo&true'),
+    ('dollar-paren-noop', 'foo$(true)'),
+    ('backtick-noop', 'foo`true`'),
+    ('redirect-devnull', 'foo>/dev/null'),
+    ('double-amp-noop', 'foo&&true'),
+)
+
+SWEEP_KNOWN = {
+    0x00: 'success (system() ran)',
+    0xe8: 'ran literally (no SD / expected benign result)',
+    0xe0: 'no handler here',
+    0xd7: 'exporter busy',
+    0xd6: 'rejected (the d6 wall)',
+}
+
+
+def sweep_payloads(link, log=say, sleeper=time.sleep, wait_s=1.2, gap_s=0.6):
+    """Send the payload sweep over the blackbox command channel and log what each
+    candidate is answered with. Returns (rejected, accepted) label lists. Nothing is
+    written to the goggles: every case is a no-op even if the handler runs it."""
+    log('[n3] payload sweep: %d candidates over the blackbox command channel; each is a no-op if it runs'
+        % len(SWEEP_CASES))
+    for _ in range(64):
+        if not link.read(65536, 150):
+            break
+    seq = 0xa000
+    rejected, accepted = [], []
+    for label, path in SWEEP_CASES:
+        seq += 1
+        for _ in range(2):
+            if not link.read(65536, 75):       # clear stale traffic before each send
+                break
+        link.write(duml.n3_cmd_pkt(path, seq), timeout_ms=800)
+        deadline = time.monotonic() + wait_s
+        raw = b''
+        while time.monotonic() < deadline:
+            chunk = link.read(65536, 250)
+            if chunk:
+                raw += chunk
+        replies = [(ack, payload) for ack, cs, cid, payload in duml.iter_frames(raw)
+                   if (cs, cid) == (duml.N3_CMD_SET, duml.N3_CMD_ID)]
+        if not replies:
+            log('[n3] sweep %-18s path=%-22r -> no reply' % (label, path))
+            sleeper(gap_s)
+            continue
+        for ack, payload in replies:
+            body = payload[0] if payload else None
+            desc = SWEEP_KNOWN.get(body, 'unknown code') if body is not None else 'no body byte'
+            log('[n3] sweep %-18s path=%-22r -> ack=%02x body=%s (%s)'
+                % (label, path, ack, ('%02x' % body) if body is not None else '--', desc))
+            if body == 0xd6:
+                rejected.append(label)
+            elif body is not None:
+                accepted.append(label)
+        sleeper(gap_s)
+    log('[n3] sweep rejected (d6): %s' % (', '.join(rejected) or 'none'))
+    log('[n3] sweep not rejected: %s' % (', '.join(accepted) or 'none'))
+    return rejected, accepted
+
+
+def run_sweep(log=say, usb=None):
+    """Entry point for --experimental-n3-sweep: the fw 11/13 d6 wall probe. Opens the
+    N3 log-export port and sends the payload sweep over it; nothing is written."""
+    log('[n3] wake-up: 0x%04x -> 0x%04x' % (duml.VID, duml.PID))
+    why = refuse_usb(usb)
+    if why:
+        log('[n3] %s' % why)
+        return 1
+    try:
+        link = open_link(log)
+    except ActivationError as exc:
+        log('[n3] %s' % exc)
+        return 1
+    except Exception as exc:
+        log('[n3] %s: %s' % (type(exc).__name__, exc))
+        return 1
+    try:
+        sweep_payloads(link, log=log)
+        return 0
     except OSError as exc:
         log('[n3] connection lost: %s' % exc)
         return 1

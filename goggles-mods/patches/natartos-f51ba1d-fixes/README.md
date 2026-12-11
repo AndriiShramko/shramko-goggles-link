@@ -1,6 +1,8 @@
 # Fixes for the shipped receiver (natartos f51ba1d)
 
-Fixes for the shipped receiver, as `git format-patch` files on natartos `f51ba1d` (AGPL-3.0, like the code they change). Each one is small and changes only what its name says. Since 1.6.2, `goggles-mods/dist/` is built with them (see below). The low-latency patch set (`../natartos-f51ba1d/`) has the same fix inside its 0004.
+Fixes for the **shared** Goggles 3 / Goggles 2 receiver, as `git format-patch` files on natartos `f51ba1d` (AGPL-3.0, like the code they change). Each one is small and changes only what its name says. Since 1.6.2, `goggles-mods/dist/` is built with every patch in this folder (see below). The low-latency patch set (`../natartos-f51ba1d/`) has the same fix inside its 0004.
+
+The DJI Goggles **N3** live-video patch (0002) is **not** here: it is built separately into `goggles-mods/dist-n3/` and is used only by `--experimental-n3-stream`, so the default Goggles 3 receiver in `dist/` stays byte-for-byte equal to the v1.6.7 release. See [../../patches-n3/README.md](../../patches-n3/README.md).
 
 | Patch | What it fixes |
 |---|---|
@@ -18,7 +20,7 @@ A double free corrupts the heap or aborts the bridge, depending on the allocator
 
 ## Build `dist/` with the fixes
 
-`goggles-mods/build.sh` builds `dist/` with every patch of this folder, and the project builds the receiver only this way. The script takes a clean copy of the pinned commit `f51ba1d` from your natartos checkout, applies the `*.patch` files of this folder in name order, and builds. A patch that does not apply stops it before anything is built. Run it with bash (Git Bash) from the repository root:
+`goggles-mods/build.sh` builds `dist/` with every patch of this folder, and the project builds the shared receiver only this way. The script takes a clean copy of the pinned commit `f51ba1d` from your natartos checkout, applies the `*.patch` files of this folder in name order, and builds. A patch that does not apply stops it before anything is built. Run it with bash (Git Bash) from the repository root:
 
 ```bash
 export NDKBIN=/c/dev/_tools/android-ndk-r26d/toolchains/llvm/prebuilt/windows-x86_64/bin   # Android NDK r26d
@@ -28,12 +30,13 @@ bash goggles-mods/build.sh
 
 - The two paths above are the script's defaults; set them for your PC.
 - The same bytes as the committed `dist/` are known for NDK r26d only; another NDK may build other bytes.
-- It writes `goggles-mods/dist/` and its `SHA256SUMS.txt`. `OUT=<folder>` writes to another folder; the `SHA256SUMS.txt` there lists only the five built files (`inject.sh` and `natartos_watchdog.sh` are not built, they stay in `dist/`).
+- It writes `goggles-mods/dist/` and its `SHA256SUMS.txt`. `OUT=<folder>` writes to another folder.
 - `SRC=<source tree>` builds that tree as it is: the patches of this folder are not applied.
+- `N3=1 bash goggles-mods/build.sh` builds the N3 bridge into `dist-n3/` instead (this folder's patches **plus** `../../patches-n3/`); see that folder's README.
 
 ## How it was checked
 
-- NDK r26d: with `0001`, only `eyepiece_bridge` differed from the `dist/` of 1.6.1 (SHA-256 `e7bae1f726a9b5140e99f090fd8fd314b296929f9aafa56eeb7bb62ee9aebc43`), with no warnings. The `dist/` of 1.6.2 has this file: the project's own build with `build.sh` gave the same bytes.
+- NDK r26d: the current `dist/eyepiece_bridge` is the `0001`-only build, SHA-256 `e7bae1f726a9b5140e99f090fd8fd314b296929f9aafa56eeb7bb62ee9aebc43` — the same bytes the v1.6.7 release shipped. The other six `dist/` files are byte-identical to 1.6.2 through v1.6.7. The project's own build with `build.sh` reproduces these bytes, with no warnings.
 - Goggles simulator (`goggles-mods/sim/`) and its sanitizer and fuzz harness (`goggles-mods/sim/sanitize/sanitize.sh`):
   - the shipped receiver (`--stock`): AddressSanitizer stops at a double free in `serve_client()` on an EP_VIDEO with a payload of 0 bytes. valgrind finds 3 invalid frees there, from the EP_VIDEO messages with payloads of 0, 5 and 12 bytes;
   - with `0001` (`--patches goggles-mods/patches/natartos-f51ba1d-fixes`): no AddressSanitizer, LeakSanitizer, UBSan or valgrind finding, and none of the 28 fuzz cases breaks the bridge. ThreadSanitizer lists the same kind of races as on the shipped receiver, none in the code this patch changes.
