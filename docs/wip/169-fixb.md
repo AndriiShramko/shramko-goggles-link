@@ -23,11 +23,16 @@ Hard limit: nothing new is sent to the goggles; parsing, logging and texts only.
 - [x] scan_injection --diff train-169...HEAD: 0 hard, 0 notice.
 - Not verified: anything on real goggles (no live runs in lanes); the real text adb prints for a no-serial row is
   reconstructed from adb's `%-22s %s` format, the report only had the old split.
-- [ ] Review (lead 38): HOLD, `C:/dev/ggl-wt/review-38/t169/review-fixb.md`. Blocker B1: `except deploy.SelinuxNoAnswer`
+- [x] Review (lead 38): HOLD, `C:/dev/ggl-wt/review-38/t169/review-fixb.md`. Blocker B1: `except deploy.SelinuxNoAnswer`
   (shramko_goggles_link.py:1880, :2090) and `deploy.GOGGLES_SILENT_TEXT` (:2109) raise AttributeError with the
   SimpleNamespace deploy fakes: 7 existing tests fail (test_launcher_tmp_refused, _rounds, test_screen_held x4,
-  test_web360_fixd6c_launcher_gates). Fix stage: branch inside `except deploy.SelinuxWriteMismatch` with
-  `isinstance(e, getattr(deploy, 'SelinuxNoAnswer', ()))` and `getattr(deploy, 'GOGGLES_SILENT_TEXT', None)`.
+  test_web360_fixd6c_launcher_gates). Nit n1 and m-292: no change (review says so).
+- [x] Fix B1: both places now have one `except deploy.SelinuxWriteMismatch` that branches inside with
+  `isinstance(e, getattr(deploy, 'SelinuxNoAnswer', ()))`; `getattr(deploy, 'GOGGLES_SILENT_TEXT', None)` at the
+  retry text. The source-text test was replaced by behaviour tests (stream_rounds with SimpleNamespace fakes, with and
+  without the new names; --uninstall through the rig). Old fakes unchanged. Same exceptions, same order, nothing new
+  sent. 23 test files that fake deploy / drive stream_rounds or --uninstall + lane tests + i18n: all passed;
+  NEG vs cddb441 OK (8 fail on the pre-fix launcher), NEG C5 vs 0fbe375 OK (15 of 20 fail); ruff clean.
 
 ## Cost notes
 - C3+C5 in ~30 replies; most turns went to finding which helpers tests monkeypatch (`_selinux_is_permissive`,
@@ -36,3 +41,6 @@ Hard limit: nothing new is sent to the goggles; parsing, logging and texts only.
 - Review (~25 replies): most went to the goggles-safety reading (selinux_permissive, stop paths, deadman for PR #292);
   the blocker was found by running every test file that fakes `deploy` (grep `SelinuxWriteMismatch=` in tests). A
   builder rule "a new `except deploy.X` -> run the files that fake deploy" would have caught it before review.
+- Fix B1 (~12 replies): the fix was 3 lines; the turns went to replacing the source-text test with behaviour tests
+  (finding the stream_rounds / rig fixtures) and to a test-name clash ruff F811 caught. The review's exact fix recipe
+  plus its test-file list made it cheap; naming the fixtures (`test_launcher_131.rig`) in the review would save ~2.

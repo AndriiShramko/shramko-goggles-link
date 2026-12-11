@@ -5,13 +5,17 @@ Goggles-safety: the same commands go to the goggles in every case (compared call
 import os
 import sys
 import time as real_time
+import types
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import deploy_goggles3 as dg  # noqa: E402
 import notices  # noqa: E402
+import shramko_goggles_link as sl  # noqa: E402
 from fake_adb import FakeAdb  # noqa: E402
+from test_launcher_131 import FakeGuard, rig  # noqa: E402,F401 - rig is a fixture
 
 KNOWN_FW = '01.00.1400'
 KNOWN_ADDR = dg.KNOWN_BUILDS[KNOWN_FW]
@@ -169,14 +173,83 @@ def test_an_earlier_silent_round_does_not_colour_the_next_refusal(monkeypatch):
     assert text == dg.NOT_SUPPORTED
 
 
-def test_the_launcher_tells_the_read_back_case_without_the_reflash_list():
-    """Both launcher places (deploy and --uninstall) catch the subclass right before its parent, without RECOVERY."""
-    from pathlib import Path
-    src = (Path(__file__).resolve().parents[1] / 'shramko_goggles_link.py').read_text(encoding='utf-8')
-    assert src.count('except deploy.SelinuxNoAnswer as e:') == 2
-    i = 0
-    for _ in range(2):
-        i = src.index('except deploy.SelinuxNoAnswer as e:', i)
-        j = src.index('except deploy.SelinuxWriteMismatch as e:', i)
-        assert j - i < 300 and 'RECOVERY' not in src[i:j] and 'raise Fatal(' in src[i:j]
-        i = j
+# --- the launcher (review B1): told through stream_rounds and --uninstall; deploy fakes of older tests keep working ---
+
+def _setup(monkeypatch, raise_it, **names):
+    """stream_rounds with a SimpleNamespace deploy (as the older launcher tests build it) whose deploy() raises."""
+    calls, out = [], []
+    monkeypatch.setattr(sl, 'say', lambda text='', mark=True: out.append(text))
+    monkeypatch.setattr(sl, 'log_only', lambda text, mark=True: None)
+    monkeypatch.setattr(sl, 'remember_device', lambda name: None)
+    monkeypatch.setattr(sl, 'reach_service_mode', lambda adb, first=False: calls.append('reach_service_mode'))
+    monkeypatch.setattr(sl.time, 'sleep', lambda s: None)
+
+    def deploy_call(adb, log=None, warn=None, **k):
+        calls.append('deploy')
+        raise_it()
+
+    deploy = types.SimpleNamespace(deploy=deploy_call, SelinuxWriteMismatch=dg.SelinuxWriteMismatch,
+                                   TmpRefused=dg.TmpRefused, **names)
+    adb = types.SimpleNamespace(find_goggles=lambda: calls.append('find_goggles') or True)   # still there
+    ep = types.SimpleNamespace(run=lambda *a, **k: calls.append('run'))
+    with pytest.raises(sl.Fatal) as e:
+        sl.stream_rounds([], adb, object(), deploy, ep)
+    return str(e.value), calls, out
+
+
+def _no_answer():
+    raise dg.SelinuxNoAnswer(dg.GOGGLES_SILENT_TEXT)
+
+
+def test_the_launcher_tells_a_silent_read_back_without_the_reflash_list(monkeypatch):
+    text, calls, out = _setup(monkeypatch, _no_answer, SelinuxNoAnswer=dg.SelinuxNoAnswer)
+    assert text == 'Setting up the receiver stopped for safety: ' + dg.GOGGLES_SILENT_TEXT
+    assert calls == ['reach_service_mode', 'deploy']           # never retried: no second write
+    assert not any('went away' in t for t in out)
+
+
+def test_the_launcher_keeps_the_reflash_list_for_a_wrong_byte(monkeypatch):
+    def mismatch():
+        raise dg.SelinuxWriteMismatch('read back 0x05')
+    text, calls, _ = _setup(monkeypatch, mismatch, SelinuxNoAnswer=dg.SelinuxNoAnswer)
+    assert text == ('Setting up the receiver stopped for safety: read back 0x05\n'
+                    + (notices.RECOVERY or '  Switch the goggles off and on.'))
+    assert calls == ['reach_service_mode', 'deploy']
+
+
+def test_a_deploy_fake_without_the_new_names_still_gets_the_old_texts(monkeypatch):
+    """Review B1: a deploy module without SelinuxNoAnswer / GOGGLES_SILENT_TEXT is not an AttributeError."""
+    def mismatch():
+        raise dg.SelinuxWriteMismatch('read back 0x05')
+
+    def failed():
+        raise RuntimeError('boom')
+    text, _, _ = _setup(monkeypatch, mismatch)
+    assert text.endswith(notices.RECOVERY or '  Switch the goggles off and on.')
+    text, calls, _ = _setup(monkeypatch, failed)
+    assert text.startswith('Setting up the receiver in the goggles failed: boom\n  Switch the goggles off and on,')
+    assert calls == ['reach_service_mode', 'deploy', 'find_goggles']
+
+
+def test_a_silent_setup_does_not_add_the_second_power_cycle_line(monkeypatch):
+    def silent():
+        raise SystemExit(dg.GOGGLES_SILENT_TEXT)
+    text, _, _ = _setup(monkeypatch, silent, SelinuxNoAnswer=dg.SelinuxNoAnswer,
+                        GOGGLES_SILENT_TEXT=dg.GOGGLES_SILENT_TEXT)
+    assert dg.GOGGLES_SILENT_TEXT in text and 'connect them again' not in text
+
+
+def test_uninstall_tells_a_silent_read_back_without_the_reflash_list(rig):  # noqa: F811
+    tries = []
+
+    def uninstall(adb, log=None):
+        tries.append(adb)
+        _no_answer()
+
+    rig.answers.append(FakeGuard())
+    rig.monkeypatch.setattr(dg, 'uninstall', uninstall)
+    rig.monkeypatch.setattr(sys, 'argv', ['shramko_goggles_link.py', '--uninstall'])
+    with pytest.raises(sl.Fatal) as e:
+        sl.main()
+    assert str(e.value) == 'Uninstall stopped for safety: ' + dg.GOGGLES_SILENT_TEXT
+    assert len(tries) == 1

@@ -1877,9 +1877,9 @@ def main(argv=None, hooks=None):
         say('Service mode is on. Removing the receiver files from the goggles...')
         try:
             deploy.uninstall(adb, log=say)
-        except deploy.SelinuxNoAnswer as e:          # C5: the goggles went silent; no reflash list
-            raise Fatal(f'Uninstall stopped for safety: {e}') from e
         except deploy.SelinuxWriteMismatch as e:
+            if isinstance(e, getattr(deploy, 'SelinuxNoAnswer', ())):    # C5: the goggles went silent; no reflash list
+                raise Fatal(f'Uninstall stopped for safety: {e}') from e
             import notices
             raise Fatal(f'Uninstall stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
@@ -2087,9 +2087,10 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 deploy.deploy(adb, log=log_only, warn=say, buttons=True)
             else:
                 deploy.deploy(adb, log=log_only, warn=say)              # the 1.3.0 call
-        except deploy.SelinuxNoAnswer as e:          # C5: never retried either; the goggles went silent
-            raise Fatal(f'Setting up the receiver stopped for safety: {e}') from e
         except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
+            # C5 (review B1): the subclass is checked inside, so deploy fakes without SelinuxNoAnswer still work
+            if isinstance(e, getattr(deploy, 'SelinuxNoAnswer', ())):    # the goggles went silent; no reflash list
+                raise Fatal(f'Setting up the receiver stopped for safety: {e}') from e
             import notices
             raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
@@ -2106,7 +2107,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 say('The goggles went away during setup. Starting over...')
                 time.sleep(2)
                 continue
-            again = ('' if str(e) == deploy.GOGGLES_SILENT_TEXT else      # C5: it says the power cycle itself
+            again = ('' if str(e) == getattr(deploy, 'GOGGLES_SILENT_TEXT', None) else  # C5: says the power cycle
                      '  Switch the goggles off and on, connect them again and run this program again.\n')
             raise Fatal('Setting up the receiver in the goggles failed: %s\n%s'
                         '  If it repeats, send us the report file named below - it has the firmware version.' % (e, again))
