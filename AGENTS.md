@@ -4,6 +4,8 @@ Shramko Goggles Link: a Windows tool that mirrors a PC screen / FPV simulator in
 
 For a step-by-step build/deploy walkthrough and a copy-paste prompt, see [AGENT_SETUP.md](AGENT_SETUP.md).
 
+Phone apps (Android, iPhone; prototype) live in their own repository, [shramko-goggles-link-mobile](https://github.com/AndriiShramko/shramko-goggles-link-mobile) (page: https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/); all our goggles projects: [docs/ecosystem.md](docs/ecosystem.md).
+
 ## Helping a first-time contributor
 
 Many people who open this repo with an agent have never written code or sent a pull request. If the person you work for says so, or asks "what is a fork", work in this mode:

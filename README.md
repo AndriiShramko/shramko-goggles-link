@@ -279,6 +279,7 @@ Shramko Goggles Link is the companion to **ShramkoGSFPV**, our free, open-source
 
 - **[Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)** — a sibling project that shows **analog 5.8 GHz FPV** video on DJI Goggles 3 (third alpha with a black-and-white picture, bench only, not for flying), software-first, with an honest map of what is and isn't possible. It reuses this project's goggles work; contributors welcome, no programming required.
 - **[ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV)** — the free, open-source browser FPV simulator you fly in your goggles.
+- **[Shramko Goggles Link Mobile](https://github.com/AndriiShramko/shramko-goggles-link-mobile)** — phone apps for Android and iPhone, in development: your phone's screen in DJI Goggles 3 or Integra. A prototype that does not stream yet; contributors wanted, no programming required ([the page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/)). All our projects for DJI goggles on one map: [docs/ecosystem.md](docs/ecosystem.md).
 
 ## For developers and AI agents
 

@@ -30,6 +30,9 @@
 
 ## Links
 - [Download page (one-click installer)](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/)
+- [Shramko Goggles Link Mobile (GitHub)](https://github.com/AndriiShramko/shramko-goggles-link-mobile): phone apps for Android and iPhone in development, a prototype that does not stream yet; contributors wanted.
+- [Phone apps page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/)
+- [Our projects for DJI goggles](https://github.com/AndriiShramko/shramko-goggles-link/blob/main/docs/ecosystem.md): one map of the whole family.
 - [ShramkoGSFPV FPV simulator (GitHub)](https://github.com/AndriiShramko/ShramkoGSFPV): our free, open-source FPV drone simulator — fly it in your goggles.
 - [ShramkoGSFPV FPV simulator (site)](https://gsfpv.flyreelstudio.eu)
 

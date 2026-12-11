@@ -19,8 +19,9 @@ Stage plan:
   docs/warnings.md, docs/plan.md, CONTRIBUTING, CONTRIBUTORS, issue forms, PR template, .gitignore, CI
   `.github/workflows/check.yml` + `tools/check_ui.py` (selftest 7 of 7), `tests/test_ui.py` (moved test)
 - [x] A. `mobile/` and `tests/test_mobile_ui.py` removed here (prototype moved to shramko-goggles-link-mobile)
-- [ ] A. `C:/dev/ggl-wt/review-38/phone/mobile-repo.json`
-- [ ] B. `docs/ecosystem.md`, README line, AGENTS.md and llms.txt pointers, docs checks
+- [x] A. `C:/dev/ggl-wt/review-38/phone/mobile-repo.json` (description 300 chars, 18 topics, labels to copy)
+- [x] B. `docs/ecosystem.md`, README line (family list), AGENTS.md and llms.txt pointers; `gates.py --only LINKS`
+  0 missing; pytest -k "readme or docs or links or start_notice or llms or agents or ecosystem" 55 passed 1 skipped
 - [ ] C. Issue drafts `C:/dev/ggl-wt/review-38/phone/issues/` + `index.json`
 
 Issue tokens used by the UI (the plan stage writes drafts with these slugs; the lead replaces `ISSUE:<slug>`):
