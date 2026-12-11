@@ -12,6 +12,7 @@
   #scr-about .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel2);
     color:var(--txt);border-radius:10px;padding:8px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
   #scr-about .btn:hover{border-color:var(--accent)}
+  #scr-about .stats{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer}
 </style>
 <!-- About (lane A, minimal): home.about() = notices.ABOUT and the contributors, shown as plain text. -->
 <h1 data-i18n="about.about">About</h1>
@@ -28,6 +29,11 @@
   <div id="ab-progress" hidden></div>
   <p class="text" id="ab-text"></p>
   <p class="text" id="ab-people" hidden></p>
+</div>
+<div class="card" id="ab-stats">
+  <label class="stats"><input type="checkbox" id="ab-stats-on" disabled> <span data-i18n="about.stats_label">Send anonymous version statistics</span></label>
+  <p class="text" id="ab-stats-note" data-i18n="about.stats_note">Off by default. When it is on, each opening of the program's window sends one short message to drony-bydgoszcz.flyreelstudio.eu: the program version; after an update, also the previous version and the first version used on this PC; the operating system; the window language. Nothing that identifies this PC or you is sent. You can switch it off at any time.</p>
+  <p class="muted bad" id="ab-stats-err" hidden></p>
 </div>
 <script>
 (function(){
@@ -52,8 +58,25 @@
         if (r && !r.ok) $('ab-update-text').textContent = (r.error && r.error.text) || ggl.t('about.could_not_open_the_download_page');
       }, () => {});
     });
+    // 169-stats: the anonymous version statistics switch (home.get_settings / set_settings {stats}), off by default;
+    // put back on a refusal. The ping itself goes only at the next window start (gui/stats.py).
+    const statsBox = $('ab-stats-on');
+    function showStatsErr(text){ $('ab-stats-err').textContent = text || ''; $('ab-stats-err').hidden = !text; }
+    statsBox.addEventListener('change', () => {
+      const want = statsBox.checked;
+      showStatsErr('');
+      ggl.act(statsBox, () => api.home.set_settings({stats: want})).then(r => {
+        if (r && r.ok === false) { statsBox.checked = !want; showStatsErr(r.error && r.error.text); }
+      }, () => { statsBox.checked = !want; });
+    });
     ggl.on('screen', id => {
       if (id !== 'about') return;
+      try {
+        Promise.resolve(api.home.get_settings()).then(r => {
+          statsBox.checked = !!(r && r.ok && r.settings && r.settings.stats === true);
+          statsBox.disabled = !(r && r.ok);
+        }, () => {});
+      } catch (e) { /* the switch stays off and disabled */ }
       try { Promise.resolve(api.update.state()).then(showUpdate, () => showUpdate(null)); } catch (e) { showUpdate(null); }
       if (loaded) return;
       loaded = true;

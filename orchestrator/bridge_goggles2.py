@@ -58,6 +58,7 @@ from pathlib import Path
 import _paths
 import device_profiles
 import duml
+import integra_native
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -606,6 +607,7 @@ def ask_model_first(dev, pnp, open_inner, dll, log_only, *, clock=time.monotonic
     log_only('bridge path: identity before the encoder test: "%s"' % found.text)
     if found.code not in MODELS:
         raise (Goggles3Answered if is_goggles3(found) else IdentityRefused)(refused_text(found))
+    return found                          # lead 38: read only by integra_native.start (its FLAG); None above
 
 
 def is_goggles3(identity):
@@ -1030,7 +1032,7 @@ class PrewarmProcs:
 
 
 def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM_TIMEOUT_S, log_file=None,
-                    clock=time.perf_counter):
+                    clock=time.perf_counter, native=False):
     """One test encode on this PC before any packet: upstream's check_encoder(settings, run=...) with the command
     this session runs (bridge_command of encoder_command(settings, frames=1): same ffmpeg, capture, encoder and
     options; one frame to null). Bounded by `timeout_s`; the encoder's stderr goes to `log_file`. Returns
@@ -1038,7 +1040,7 @@ def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM
     seen = {}
 
     def runner(cmd, **kw):
-        cmd = bridge_command(cmd, settings, mode)
+        cmd = bridge_command(cmd, settings, mode, native)
         kw['timeout'] = timeout_s
         seen['spawn'] = next_spawn()
         try:
@@ -1161,7 +1163,7 @@ def prewarm_failed_text(tries, log_file):
 
 
 def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=subprocess.run,
-                    timeout_s=PREWARM_TIMEOUT_S, stopped=None, other_encoder=None):
+                    timeout_s=PREWARM_TIMEOUT_S, stopped=None, other_encoder=None, native=False):
     """The settings of the session: the first of prewarm_candidates() whose test encode passes on this PC (each
     checked by check_settings first), with prewarm_spares() between and after them (F4). Returns (settings, the 'prewarm' row); none passing raises BridgeError naming
     the encoder with the tail of its log. Runs before the engine exists: nothing has gone to the goggles.
@@ -1179,14 +1181,14 @@ def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=su
         if k == 2 and s is own:
             log_only('bridge path: encoder test again at the same settings (a first start can be cold)')
         try:
-            check_settings(up, s, mode)
+            check_settings(up, s, mode, native)
         except BridgeError as e:
             if not spare:
                 raise
             log_only('bridge path: not tried%s: %s' % (spare, e))
             continue
         log_file = Path(log_path).with_name('%s.prewarm-%d.log' % (Path(log_path).stem, k))
-        t = prewarm_encoder(up, s, mode, run=run, timeout_s=timeout_s, log_file=log_file)
+        t = prewarm_encoder(up, s, mode, run=run, timeout_s=timeout_s, log_file=log_file, native=native)
         t['encoder'], t['spare'] = encoder_name(s), spare
         tries.append(t)
         log_only('bridge path: encoder test %d %s in %d ms at %d fps, %d Mbps%s (%s, ffmpeg start %s of this process)%s'
@@ -1228,19 +1230,25 @@ def _option(cmd, name):
         return None
 
 
-def bridge_command(cmd, settings, mode='new'):
+def bridge_command(cmd, settings, mode='new', native=False):
     """The one place that edits goggles-bridge's ffmpeg command (engine.encoder_command). Mode '160' returns it
     unchanged. Otherwise (a) ddagrab becomes the source of one -filter_complex graph with the same filters (the form
     of the Goggles 3 sender; offline 17 -> 2 lost video frames, perf stage-a B0 -> B2), and (b) with NVENC: -g = fps
     (a 1 s intra-refresh wave), keyframe_expr(fps), buffer at most BRIDGE_VBV_BITS[fps]. AMF keeps its periodic IDRs
     (no intra refresh there). On Windows goggles-bridge restarts the encoder at an oversize frame, so the frame after
-    it is an IDR of the new encoder and the guard's resync bound is never waited for."""
+    it is an IDR of the new encoder and the guard's resync bound is never waited for.
+    `native` (lead 38, integra_native.FLAG, experimental; only when the monitor is at 1920x1080): with ddagrab and
+    NVENC the graph is the Goggles 3 no-resize chain, ddagrab straight into the encoder; anything else unchanged."""
     out = [str(c) for c in cmd]
     if mode == '160':
         return out
     for i in range(len(out) - 5):
         if (out[i:i + 3] == ['-f', 'lavfi', '-i'] and out[i + 3].startswith('ddagrab=') and out[i + 4] == '-vf'):
-            out[i:i + 6] = ['-filter_complex', '%s,%s[v]' % (out[i + 3], out[i + 5]), '-map', '[v]']
+            if native and 'h264_nvenc' in out:    # review 38 M1: the grab pinned to the stream's size
+                graph = '%s:%s,%s[v]' % (out[i + 3], integra_native.NATIVE_SIZE, integra_native.NATIVE_FILTER)
+            else:
+                graph = '%s,%s[v]' % (out[i + 3], out[i + 5])
+            out[i:i + 6] = ['-filter_complex', graph, '-map', '[v]']
             break
     if 'h264_nvenc' in out and '-force_key_frames' in out:
         fps = int(settings.fps)
@@ -1328,14 +1336,21 @@ class _RestartOnce:
         return getattr(self.inner, name)
 
 
-def check_settings(up, settings, mode='new'):
+def native_applies(up, settings, mode='new'):
+    """Review 38 M2: True when the session command of `settings` carries integra_native's no-resize graph (ddagrab +
+    NVENC outside mode '160'); the one truth for the run log's line of the flag."""
+    raw = [str(c) for c in up.engine.encoder_command(settings)]
+    return bridge_command(raw, settings, mode, True) != bridge_command(raw, settings, mode, False)
+
+
+def check_settings(up, settings, mode='new', native=False):
     """The encoder contract (hard safety rule 2) read from the command this path runs (bridge_command of
     goggles-bridge's own): NVENC or AMF, no B-frames, rate-control buffer at most MAX_VBV_BITS; outside mode '160'
     the NVENC keyframes of keyframe_expr. Returns the command."""
     if not settings.windows:
         raise BridgeError('this path streams with NVENC (NVIDIA) or AMF (AMD) through gfxcapture or ddagrab')
     raw = [str(c) for c in up.engine.encoder_command(settings)]
-    cmd = bridge_command(raw, settings, mode)
+    cmd = bridge_command(raw, settings, mode, native)
     upstream_buf = _option(raw, '-bufsize')     # a changed goggles-bridge is refused even where the edit would fit
     if upstream_buf is None or not upstream_buf.isdigit() or int(upstream_buf) > MAX_VBV_BITS:
         raise BridgeError('goggles-bridge encoder settings refused: encoder buffer %s bits > %d'
@@ -1958,8 +1973,9 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             raise BridgeError('No DJI device on USB any more. Nothing was sent.')
         return run_probe(open_inner, dll or 'simulated.dll', say)
     # F3: which goggles these are, before this PC's video card is judged
+    identity = None
     if not simulated if identity_first is None else identity_first:
-        ask_model_first(dev, pnp, open_inner, dll or 'simulated.dll', log_only)
+        identity = ask_model_first(dev, pnp, open_inner, dll or 'simulated.dll', log_only)
     if not simulated:
         if _paths.frozen():                # the bundled ffmpeg.exe first (h264_nvenc + ddagrab), not the caller's
             ffmpeg = find_ffmpeg() or ffmpeg
@@ -2028,9 +2044,10 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             first_frames_row(True)
             ab['ready'] = None
     popen = process_factory or subprocess.Popen
+    native = None                         # lead 38: integra_native.start() below; None without its FLAG
 
     def start_encoder(cmd, *a, **kw):     # the engine starts every ffmpeg through this: the edited command runs
-        cmd = bridge_command(cmd, settings, mode)
+        cmd = bridge_command(cmd, settings, mode, bool(native and native.ok))
         spawn, t0 = next_spawn(), time.perf_counter()
         try:
             return popen(cmd, *a, **kw)
@@ -2062,13 +2079,21 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         console_close = (lambda on_close: (lambda: None)) if simulated else install_console_close
     remove_close = console_close(on_close)   # review 28 D1: before the first ffmpeg of the run (the encoder test)
     try:
+        # lead 38 (experimental, off by default): the monitor switch comes before the encoder test, which then
+        # tests the exact no-resize command; without the FLAG nothing runs here and the run is the one before
+        native = integra_native.start(argv, dev, identity, settings, log_only)
+        if native is not None:
+            log_only('bridge path: %s' % native.text())
+            if native.ok:
+                check_settings(up, settings, mode, True)
         if prewarm and (prewarm_run is not None or not simulated):   # before the engine, after the identity request
             try:
                 settings, prewarm_row = choose_settings(up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe',
                                                         mode, say, log_only, log_path, runner, stopped=stop.is_set,
                                                         other_encoder=(lambda enc: second_encoder(enc, video_cards(),
                                                                                                   dlls))
-                                                        if hardware_check else None)
+                                                        if hardware_check else None,
+                                                        **({'native': True} if native and native.ok else {}))
                 reporter.spare_capture = settings.capture == SPARE_CAPTURE and not opts.get('capture')
             except BridgeError as e:      # F4: the encoder test failed on a PC with no NVIDIA or AMD card
                 cards = video_cards() if hardware_check and str(e) != PREWARM_STOPPED_TEXT else None
@@ -2081,6 +2106,12 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             prewarm_row = dict(result='off' if not prewarm else 'skipped (simulated run)')
             if not prewarm:
                 log_only('bridge path: %s=off (test switch): no encoder test before the goggles' % PREWARM_ENV)
+        if native is not None and native.ok and not native_applies(up, settings, mode):
+            # review 38 M2: the encoder test settled on settings without the no-resize graph (the spare capture,
+            # the other encoder): the run log's last line of the flag says so (the harness judges B by it)
+            native.not_used('the session runs %s + %s%s, not ddagrab + NVENC' % (
+                settings.capture, encoder_name(settings), ' in mode 160' if mode == '160' else ''))
+            log_only('bridge path: %s' % native.text())
         say('%s: %s at %d fps, %d Mbps, %s + %s. %s'
             % (device_profiles.lookup(dev.get('code')).name if dev.get('code') else
                'Goggles 2 / Integra (by USB layout)', 'picture' if not opts['seconds'] else
@@ -2094,6 +2125,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         stop.set()
         ended.set()
         remove_close()
+        if native is not None:
+            native.end()
         raise
 
     def reminders():
@@ -2134,6 +2167,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         stop.set()
         ended.set()
         remove_close()
+        if native is not None:
+            native.end()                  # the monitor's mode back before the run returns (also at exit, console)
     if factory.state['refused']:          # the engine swallowed the refusal: the run still ends with it
         kind = factory.state['refused_as']
         if kind is Goggles3Answered and (stopped or closed):   # F3: a stop is a stop, no hand-over after it

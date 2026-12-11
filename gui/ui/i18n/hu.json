@@ -100,6 +100,7 @@
  "home.stop": "Leállítás",
  "home.if_the_goggles_still_show_the": "Ha a szemüveg még mindig a Virtual Flight képernyőt mutatja, nyomd meg a Leállítás, majd újra az Indítás gombot.",
  "home.nvenc_driver": "A számítógép NVIDIA-illesztőprogramja régebbi, mint amire a programnak szüksége van, ezért a képet a processzor kódolja. Frissítsd az NVIDIA-illesztőprogramot {n} vagy újabb verzióra, és indítsd újra. Ha a kártyádhoz (GTX 900 vagy 10-es sorozat) nincs ilyen illesztőprogram, válaszd az 50-et itt: Minőség > Kézi beállítások > Képkocka / másodperc. Így a játéknak több marad a processzorból.",
+ "home.mode_change": "Egy kizárólagos teljes képernyős játék megváltoztatta a képernyő módját, ezért a kép újraindult. Állítsd a játékot keret nélküli (ablakos) teljes képernyőre vagy 1920x1080-as felbontásra.",
  "home.fps": "fps",
  "home.latency_p95": "késleltetés p95",
  "home.dropped": "eldobott",
@@ -405,6 +406,7 @@
  "py.texts.generic": "A program itt megállt. A futási napló tartalmazza a részleteket: a Hiba jelentése automatikusan csatolja.",
  "py.texts.switch_on": "Kapcsold be a szemüveget (a kijelző világítson). A program magától továbblép, amint válaszol.",
  "py.texts.no_chrome": "Ehhez a 360-as módhoz Google Chrome vagy Microsoft Edge kell ezen a számítógépen. Telepítsd a Chrome-ot, és indítsd újra",
+ "py.texts.adb_offline": "A Windows látja a szemüveget, de a gépen futó adb offline-ként mutatja.\n  Kapcsold ki és be a szemüveget, a kábelt a számítógép saját USB-portjába dugd (ne hubba és ne az előlapba),\n  majd próbáld újra.",
  "py.update.available": "Elérhető a(z) {latest} verzió.",
  "py.update.latest": "A legújabb verziót használod.",
  "py.update.no_browser": "Nem sikerült megnyitni a böngészőt. Nyisd meg kézzel: {url}",
@@ -523,6 +525,9 @@
  "shell.building_recv_t": "Kép a szemüvegből PC-re vagy telefonra — fejlesztés alatt",
  "shell.building_recv": "Ebben a programban még semmi nem fogad képet a szemüvegből. Amit tudunk, és a terv: a GitHub-bejegyzésben. Közreműködőket keresünk.",
  "shell.building_recv_btn": "A GitHub-bejegyzés megnyitása",
+ "shell.building_phone_t": "Telefonos alkalmazások (Android, iPhone) — fejlesztés alatt, prototípus",
+ "shell.building_phone": "A terv: a telefon képernyője a DJI Goggles 3 vagy Integra szemüvegben, például egy telefonos játék. Most csak a képernyők kattintható prototípusa létezik: nem küld képet, és szemüvegen nem tesztelték. Az N3 még nem támogatott. Közreműködőket keresünk: programozókat és olyanokat, akik MI-ügynökkel dolgoznak.",
+ "shell.building_phone_btn": "A projekt oldalának megnyitása",
  "shell.building_n3_t": "DJI Goggles N3 — még nem támogatott",
  "shell.building_n3": "Kísérleti: a közösség teszteli. Határidő nincs.",
  "shell.building_n3_btn": "Melyik firmware, hogyan frissíts vagy állj vissza",
@@ -530,5 +535,9 @@
  "shell.building_analog": "Saját panelje van.",
  "shell.building_analog_btn": "Az Analog FPV panel megnyitása",
  "shell.analog_video": "Videó megnézése",
- "shell.analog_page": "Projektoldal"
+ "shell.analog_page": "Projektoldal",
+ "about.stats_label": "Névtelen verziós statisztika küldése",
+ "about.stats_note": "Alapból ki van kapcsolva. Ha be van kapcsolva, a program az ablaka minden megnyitásakor egy rövid üzenetet küld a drony-bydgoszcz.flyreelstudio.eu oldalra: a program verzióját; frissítés után az előző verziót és az ezen a gépen elsőként használt verziót is; az operációs rendszert; az ablak nyelvét. Semmi olyat nem küld, ami azonosítja ezt a gépet vagy téged. Bármikor kikapcsolhatod.",
+ "py.home.stats_invalid": "Ez a beállítás nincs ebben a verzióban.",
+ "py.home.stats_not_saved": "A beállítás nem menthető el: {error}"
 }

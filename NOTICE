@@ -20,10 +20,13 @@ software. Authorship and licenses are preserved. Pinned commits are in THIRD_PAR
   repository is cross-compiled from these sources.
 
 - Eyepiece (natartos PR #5) — Copyright (c) zuim — GNU AGPL-3.0
-  Role: DJI Goggles 3 — the in-goggles receiver and the Eyepiece (EP) protocol.
-  The shipped receiver is natartos PR #5 @ f51ba1d plus the patches in
+  Role: DJI Goggles 3 / Goggles 2 — the in-goggles receiver and the Eyepiece (EP) protocol.
+  The shared shipped receiver (goggles-mods/dist/) is natartos PR #5 @ f51ba1d plus the patches in
   goggles-mods/patches/natartos-f51ba1d-fixes/ (double-free fix in the EP_VIDEO handler: TN000).
   AGPL-3.0 corresponding source: the pinned commit plus these patches.
+  The DJI Goggles N3 live-video bridge (goggles-mods/dist-n3/, experimental, --experimental-n3-stream only)
+  is the same commit plus that fix plus goggles-mods/patches-n3/0002 (N3 swdec -> ION NV12 -> VIDEO0 path:
+  koderkolyok). AGPL-3.0 corresponding source: the pinned commit plus the 0001 and 0002 patches.
 
 - goggles-link-mac — Copyright (c) swissgenfpv — GNU AGPL-3.0-or-later
   https://github.com/swissgenfpv/goggles-link-mac
@@ -36,6 +39,12 @@ software. Authorship and licenses are preserved. Pinned commits are in THIRD_PAR
 - dji_protocol — Copyright (c) samuelsadok — no license file upstream
   https://github.com/samuelsadok/dji_protocol
   Role: documentation of DJI protocols only; no code bundled.
+
+- DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP — Copyright (c) E420Z — GNU AGPL-3.0 (its `main`)
+  https://github.com/E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP
+  Role: DJI Goggles N3 (zv300), experimental lanes only (--experimental-n3-*) — reference for the
+  blackbox command-channel protocol and the payload sweep (probe_payload_sweep.py, PR #4, unmerged)
+  adapted in orchestrator/duml.py and orchestrator/n3_adb.py. No E420Z binary or source file is bundled.
 
 Because this project includes and modifies GPL-3.0 and AGPL-3.0 software, the combined work is
 distributed under AGPL-3.0-or-later. Goggles-side code derived from natartos / Eyepiece remains

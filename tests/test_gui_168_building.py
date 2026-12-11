@@ -24,7 +24,10 @@ from test_start_notice import BANNED, FUTURE_DATE, LATENCY_NUMBER
 REPO = 'https://github.com/AndriiShramko/shramko-goggles-link'
 BUILDING = {'vista_repo': 'https://github.com/EklavyaSehraway/vista-goggles-relay',
             'recv_issue': REPO + '/issues/229',
+            # 1.6.9: the phone apps item (its own checks: tests/test_gui_169_phone_item.py); our site, so tagged
+            'phone_page': 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/',
             'n3_firmware': REPO + '/blob/main/docs/n3-firmware.md'}
+PLAIN = [u for k, u in BUILDING.items() if k != 'phone_page']    # the links open() passes on unchanged
 MEDIA = {'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
          'analog_page': 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/?utm_source=app&utm_medium=program'
                         '&utm_campaign=analog-reel#analog'}
@@ -113,13 +116,13 @@ def test_the_links_are_exact_and_open_through_community_open(tmp_path):
     assert r['ok'] and r['building'] == BUILDING and list(r['building']) == list(BUILDING)
     assert r['analog_media'] == MEDIA and list(r['analog_media']) == list(MEDIA)
     assert set(r['links']) == set(community.BUILD_DOORS) and tuple(r['analog']) == community.ANALOG_DOORS
-    for url in list(BUILDING.values()) + [MEDIA['analog_video']]:
+    for url in PLAIN + [MEDIA['analog_video']]:
         assert api.open(url) == js.ok(url=url), url                 # GitHub and YouTube: opened unchanged
     tagged = utm.tag(MEDIA['analog_page'], community.CAMPAIGN, 'analog_page')
     assert api.open(MEDIA['analog_page']) == js.ok(url=tagged)      # our site: the window's one UTM rule
     p = urllib.parse.urlsplit(tagged)
     assert (p.netloc, p.path, p.fragment) == ('drony-bydgoszcz.flyreelstudio.eu', '/en/dji-goggles/', 'analog')
-    assert opened == list(BUILDING.values()) + [MEDIA['analog_video'], tagged]
+    assert opened == PLAIN + [MEDIA['analog_video'], tagged]
     foreign = ('https://github.com/EklavyaSehrawat/vista-goggles-relay', BUILDING['vista_repo'] + '/issues',
                REPO + '/issues/230', REPO + '/blob/main/docs/n3.md', 'https://youtube.com/shorts/other',
                'https://www.youtube.com/shorts/_gJpaeRv9Hs', 'http://youtube.com/shorts/_gJpaeRv9Hs',

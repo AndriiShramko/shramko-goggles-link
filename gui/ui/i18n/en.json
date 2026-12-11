@@ -100,6 +100,7 @@
  "home.stop": "Stop",
  "home.if_the_goggles_still_show_the": "If the goggles still show the Virtual Flight screen, press Stop and Start again.",
  "home.nvenc_driver": "The NVIDIA driver on this PC is older than this program needs, so the processor encodes the picture. Update the NVIDIA driver to {n} or newer and start again. If your card (GTX 900 or 10 series) does not get that driver, choose 50 in Quality > Manual settings > Frames per second: it leaves the game more of the processor.",
+ "home.mode_change": "A game in exclusive fullscreen changed the screen mode, so the picture restarted. Set the game to borderless (windowed) fullscreen, or to 1920x1080.",
  "home.fps": "fps",
  "home.latency_p95": "latency p95",
  "home.dropped": "dropped",
@@ -407,6 +408,7 @@
  "py.texts.screen_held": "It looks like the goggles' own video holds the screen, so the picture could not start.\n  Switch the drone or the air unit off, or leave the live view on the goggles, then start again.",
  "py.texts.switch_on": "Switch the goggles on (screen lit). The program goes on by itself once they answer.",
  "py.texts.no_chrome": "This 360 mode needs Google Chrome or Microsoft Edge on this PC. Install Chrome and start again",
+ "py.texts.adb_offline": "Windows sees the goggles, but adb on this PC lists them as offline.\n  Switch the goggles off and on, plug the cable into a USB port on the PC itself (not a hub or the front panel),\n  then try again.",
  "py.update.available": "Version {latest} is available.",
  "py.update.latest": "You have the latest version.",
  "py.update.no_browser": "Could not open the browser. Open {url} yourself.",
@@ -548,6 +550,9 @@
  "shell.building_recv_t": "Stream from the goggles to a PC or phone — in development",
  "shell.building_recv": "Nothing in this program receives video from the goggles yet. What is known and the plan are in the issue on GitHub. Contributors wanted.",
  "shell.building_recv_btn": "Open the issue",
+ "shell.building_phone_t": "Phone apps (Android, iPhone) — in development, prototype",
+ "shell.building_phone": "Plan: your phone's screen in DJI Goggles 3 or Integra, for example a phone game. Today there is only a clickable prototype of the screens: it does not stream and is not tested on goggles. N3 is not supported yet. Contributors wanted: programmers, and people who build with an AI agent.",
+ "shell.building_phone_btn": "Open the project page",
  "shell.building_n3_t": "DJI Goggles N3 — not supported yet",
  "shell.building_n3": "Experimental: the community is testing it. No dates.",
  "shell.building_n3_btn": "Which firmware, how to update or roll back",
@@ -555,5 +560,9 @@
  "shell.building_analog": "It has its own panel.",
  "shell.building_analog_btn": "Open the Analog FPV panel",
  "shell.analog_video": "Watch the video",
- "shell.analog_page": "Project page"
+ "shell.analog_page": "Project page",
+ "about.stats_label": "Send anonymous version statistics",
+ "about.stats_note": "Off by default. When it is on, each opening of the program's window sends one short message to drony-bydgoszcz.flyreelstudio.eu: the program version; after an update, also the previous version and the first version used on this PC; the operating system; the window language. Nothing that identifies this PC or you is sent. You can switch it off at any time.",
+ "py.home.stats_invalid": "This choice is not in this version.",
+ "py.home.stats_not_saved": "The choice could not be saved: {error}"
 }

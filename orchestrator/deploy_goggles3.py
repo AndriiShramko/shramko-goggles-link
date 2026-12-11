@@ -32,6 +32,11 @@ from _paths import resource_path, bundled_exe  # noqa: E402
 import notices
 
 DIST = Path(resource_path('goggles-mods/dist'))
+# The DJI Goggles N3 live-video bridge is built and bundled separately (goggles-mods/build.sh N3=1):
+# it carries the 0002 swdec -> ION NV12 -> VIDEO0 patch and is pushed ONLY by --experimental-n3-stream.
+# The default Goggles 3 / Goggles 2 install (DIST, above) never touches it, so DIST stays the v1.6.7
+# receiver byte for byte.
+DIST_N3 = Path(resource_path('goggles-mods/dist-n3'))
 SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'  # dev reference; frozen calls run() in-process
 
 # Physical address of the kernel's selinux_state per firmware build; the enforcing byte is at +1.
@@ -175,6 +180,33 @@ def _no_local_folder(text, local):
     return text
 
 
+# C3 (1.6.9): the state words `adb devices -l` prints after the serial ("no permissions" has a blank in it)
+ADB_STATES = ('no permissions', 'unauthorized', 'authorizing', 'connecting', 'bootloader', 'recovery', 'sideload',
+              'offline', 'device', 'rescue', 'detached', 'host', 'unknown')
+NO_SERIAL = '(no serial number)'        # adb's word for a device whose USB serial number it could not read
+_STATE_AT = re.compile(r'(%s)(?:\s+(.*))?$' % '|'.join(map(re.escape, ADB_STATES)))
+
+
+def parse_device_row(line):
+    """(serial, state, description) of one row of `adb devices -l`, or None for a row without a state.
+
+    C3 (A-20261211-0009): adb pads the serial with blanks and names a device without a readable serial
+    "(no serial number)"; split on blanks that row became serial "(no", state "serial", and the window said
+    "Over adb: serial (product unknown)". A state word adb may add later keeps the old split (the next word)."""
+    s = (line or '').strip()
+    if s.startswith(NO_SERIAL):
+        serial, rest = NO_SERIAL, s[len(NO_SERIAL):].strip()
+    else:
+        serial, rest = (s.split(None, 1) + ['', ''])[:2]
+    if not serial or not rest:
+        return None
+    m = _STATE_AT.match(rest)
+    if m:
+        return serial, m.group(1), (m.group(2) or '').strip()
+    parts = rest.split(None, 1)
+    return serial, parts[0], parts[1] if len(parts) > 1 else ''
+
+
 class Adb:
     """adb pinned to the goggles, so a phone with USB debugging on the same PC does not confuse it."""
 
@@ -217,14 +249,9 @@ class Adb:
             raise RuntimeError('adb forward failed: %s' % (r.stderr or r.stdout))
 
     def devices(self):
-        """[(serial, state, description)] as adb sees them now."""
+        """[(serial, state, description)] as adb sees them now (rows read by parse_device_row)."""
         out = self._run(['devices', '-l'], timeout=30, targeted=False).stdout or ''
-        rows = []
-        for ln in out.splitlines()[1:]:
-            parts = ln.split()
-            if len(parts) >= 2:
-                rows.append((parts[0], parts[1], ' '.join(parts[2:])))
-        return rows
+        return [row for row in map(parse_device_row, out.splitlines()[1:]) if row]
 
     def product_of(self, serial, transport=None):
         """ro.product.device of one adb device (read-only getprop), '' if it does not answer. Asked by
@@ -253,7 +280,9 @@ class Adb:
         self.seen = {'adb': [], 'bus': None, 'want': wanted_bus_name()}
         for s, st, d in self.devices():
             t = self._transport_of(d)
-            product = self.product_of(s, t) if st == 'device' else ''
+            # C3: a row without a serial number was never asked before (split on blanks, its state read "serial");
+            # it still is not, so the fixed parsing sends nothing new to any device
+            product = self.product_of(s, t) if st == 'device' and s != NO_SERIAL else ''
             self.seen['adb'].append((s, st, product))
             if product == GOGGLES3_PRODUCT:
                 g3.append((s, t))
@@ -311,10 +340,25 @@ class Adb:
 
 def _selinux_is_permissive(adb):
     out = adb.shell('getenforce 2>/dev/null; cat /sys/fs/selinux/enforce 2>/dev/null')
+    _LAST['sel'] = out          # C5: the raw answer, for the log of selinux_permissive (nothing more is asked)
     return 'permissive' in out.lower() or out.strip().endswith('0')
 
 
 _SEL_WORDS = {'enforcing': 'enforcing', '1': 'enforcing', 'permissive': 'permissive', '0': 'permissive'}
+# C5 (1.6.9): the last raw answers of the two read-only reads above and in _devmem_read, as they came back; 'silent'
+# is set by selinux_permissive when the goggles stopped answering after its write (deploy says so, not NOT_SUPPORTED)
+_LAST = {'sel': None, 'devmem': None, 'silent': False}
+GOGGLES_SILENT_TEXT = 'The goggles stopped answering during setup. Switch them off and on, then try again.'
+
+
+def _sel_words(out):
+    """The SELinux words in an answer, whole lines only (as selinux_read): a set, empty when nothing was said."""
+    return {_SEL_WORDS[w] for w in (ln.strip().lower() for ln in (out or '').splitlines()) if w in _SEL_WORDS}
+
+
+def _raw(out):
+    """An answer for the run log: quoted, one line, at most 120 characters."""
+    return 'none' if out is None else repr(out[:120])
 
 
 def selinux_read(adb):
@@ -391,6 +435,11 @@ class SelinuxWriteMismatch(Exception):
     """The one /dev/mem write did not read back. Not a RuntimeError: callers must not retry."""
 
 
+class SelinuxNoAnswer(SelinuxWriteMismatch):
+    """C5: the read-back after the one write got no answer at all (A-20261210-0011). The same stop as a mismatch
+    (blocked, no further write, never retried); told as goggles that went silent, not with the reflash list."""
+
+
 def firmware_of(adb, timeout=20):
     """Firmware version like '01.00.1400' from getprop, or None. Read-only.
 
@@ -408,6 +457,7 @@ def firmware_of(adb, timeout=20):
 def _devmem_read(adb, addr, width):
     """Value read by busybox devmem at a physical address (width 8 or 32), or None. Read-only."""
     out = adb.shell(f'busybox devmem 0x{addr:X} {width} 2>/dev/null').strip()
+    _LAST['devmem'] = out
     try:
         return int(out.split()[-1], 16)
     except (IndexError, ValueError):
@@ -697,7 +747,14 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     single-byte write and a read-back. A read-back mismatch raises SelinuxWriteMismatch and blocks
     every later write in this process. Every refusal logs a read-only report (_refuse).
     _owed() runs as soon as this session owes the restore (deploy hands it to the watchdog at once).
+
+    C5 (1.6.9): no command is added. After the write, the last raw answer of the poll is logged; when the goggles had
+    answered the first check with a SELinux word and then answer nothing (empty, or only adb's own error text),
+    _LAST['silent'] is set and deploy says GOGGLES_SILENT_TEXT instead of NOT_SUPPORTED. A read-back with no
+    answer at all raises SelinuxNoAnswer (a SelinuxWriteMismatch: same block, no reflash list). A read "Enforcing"
+    and a wrong read-back byte go on exactly as before.
     """
+    _LAST.update(sel=None, devmem=None, silent=False)
     if _selinux_is_permissive(adb):
         # Left so by an earlier run that never reached its stop (killed, cable pulled). The stock
         # state is enforcing, so this session takes over the restore (D3), but only at an address
@@ -709,6 +766,7 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     if SESSION['blocked']:
         raise SelinuxWriteMismatch('an earlier SELinux write in this session did not read back; '
                                    'no further writes. Power the goggles off and on.')
+    before = _LAST['sel']           # None when the check above did not come from _selinux_is_permissive's read
     addr, rep = _selinux_address(adb, log, firmware)
     if addr is None:
         return False
@@ -739,17 +797,30 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
             except Exception:  # noqa: BLE001 - the in-memory flag still blocks this session
                 pass
             rep['read_back'] = _hex(back, 2)
+            if back is None:            # C5: no answer at all (A-20261210-0011), not a wrong byte
+                log('SELinux report (no answer to the read-back): ' + _report_line(rep)
+                    + ', answer=' + _raw(_LAST['devmem']))
+                log(GOGGLES_SILENT_TEXT)
+                raise SelinuxNoAnswer(GOGGLES_SILENT_TEXT)
             log('SELinux report (read-back mismatch): ' + _report_line(rep))
             log(notices.RECOVERY or 'Power the goggles off and on.')
             raise SelinuxWriteMismatch(f'the SELinux byte did not read back as 0 after the write '
                                        f'({rep["read_back"]}); no second write is made')
     t0 = time.time()
+    after = None
     while time.time() - t0 < wait_s:
+        _LAST['sel'] = None
         if _selinux_is_permissive(adb):
             log('      permissive after %.1f s' % (time.time() - t0))
             return True
+        after = _LAST['sel']
         adb.shell('busybox dd if=/dev/zero of=/dev/null bs=4M count=8 2>/dev/null')
         time.sleep(0.5)
+    if after is not None:
+        log('      SELinux after the write, last answer: ' + _raw(after))
+        if _sel_words(before) and not _sel_words(after):    # it answered before the write, now nothing
+            _LAST['silent'] = True
+            log('      ' + GOGGLES_SILENT_TEXT)
     return False
 
 
@@ -1013,6 +1084,7 @@ def deploy(adb, log=print, warn=None, buttons=False):
     need = payload_kb()
     vendor_gate(adb, need, log=log)
     _STEP_DONE[:] = []
+    _LAST['silent'] = False          # C5: only this round's SELinux step may set it
     first = take_guard(adb, sums['natartos_watchdog.sh'], log=log, warn=warn) == 'selinux_first'
     if not first:
         _done(DONE_WD_STARTED)       # 'guarded': take_guard started this session's watchdog
@@ -1022,8 +1094,8 @@ def deploy(adb, log=print, warn=None, buttons=False):
             ok = permissive_first(adb, sums['natartos_watchdog.sh'], log=log, warn=warn)
         else:
             ok = permissive_guarded(adb, log=log)     # False can follow a write whose effect never showed
-        if not ok:
-            raise SystemExit(NOT_SUPPORTED)
+        if not ok:      # C5: the same stop; the words say when the goggles went silent after the write
+            raise SystemExit(GOGGLES_SILENT_TEXT if _LAST['silent'] else NOT_SUPPORTED)
         # D7: nothing changes the goggles between the SELinux write and this read-only check that the
         # watchdog left adbd's group (up to 10 s); every round, it started a new watchdog
         watchdog_cgroup(adb, log=log, warn=warn)

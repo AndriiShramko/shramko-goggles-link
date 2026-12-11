@@ -68,6 +68,7 @@
  "home.stop": "停止",
  "home.if_the_goggles_still_show_the": "如果眼镜仍停留在 Virtual Flight 界面，请点击“停止”后再次点击“开始”。",
  "home.nvenc_driver": "本机的 NVIDIA 驱动版本低于程序要求，因此改由处理器编码画面。请将 NVIDIA 驱动更新到 {n} 或更高版本后重新启动。如果您的显卡（GTX 900 或 10 系列）没有该驱动，请在“画质 > 手动设置 > 帧率（fps）”中选择 50，为游戏留出更多处理器资源。",
+ "home.mode_change": "一款独占全屏的游戏更改了屏幕模式，因此画面重新开始。请把游戏设为无边框（窗口化）全屏，或设为 1920x1080。",
  "home.fps": "帧率",
  "home.latency_p95": "延迟 p95",
  "home.dropped": "丢帧",
@@ -372,6 +373,7 @@
  "py.texts.screen_held": "看起来眼镜自身的视频正在占用屏幕，因此画面无法启动。\n  请关闭无人机或天空端，或在眼镜中退出实时图传画面，然后重新开始。",
  "py.texts.switch_on": "请开启眼镜电源（确保屏幕已点亮）。设备响应后程序会自动继续。",
  "py.texts.no_chrome": "此 360 模式需要本机安装 Google Chrome 或 Microsoft Edge。请安装 Chrome 后重新启动",
+ "py.texts.adb_offline": "Windows 已识别到眼镜，但本机的 adb 显示眼镜为 offline（离线）。\n  请将眼镜关机再开机，把数据线插到电脑主机自身的 USB 接口上（不要用集线器或机箱前面板），\n  然后再试一次。",
  "py.update.available": "发现新版本 {latest}。",
  "py.update.latest": "当前已是最新版本。",
  "py.update.no_browser": "无法打开浏览器。请手动访问 {url}。",
@@ -525,6 +527,9 @@
  "shell.building_recv_t": "从眼镜推流到电脑或手机 — 开发中",
  "shell.building_recv": "本程序目前还不能从眼镜接收视频。已知情况和计划都在 GitHub issue 中。欢迎贡献者。",
  "shell.building_recv_btn": "打开 GitHub issue",
+ "shell.building_phone_t": "手机应用（Android、iPhone）— 开发中，原型",
+ "shell.building_phone": "计划：把手机屏幕显示在 DJI Goggles 3 或 Integra 中，例如手机游戏。目前只有可点击的界面原型：还不能推流，也没有在眼镜上测试过。N3 暂不支持。欢迎贡献者：程序员，以及借助 AI 智能体参与的人。",
+ "shell.building_phone_btn": "打开项目页面",
  "shell.building_n3_t": "DJI Goggles N3 — 暂不支持",
  "shell.building_n3": "实验性：社区正在测试。没有时间表。",
  "shell.building_n3_btn": "哪个固件版本、如何升级或回滚",
@@ -532,5 +537,9 @@
  "shell.building_analog": "它有自己的面板。",
  "shell.building_analog_btn": "打开 Analog FPV 面板",
  "shell.analog_video": "观看视频",
- "shell.analog_page": "项目页面"
+ "shell.analog_page": "项目页面",
+ "about.stats_label": "发送匿名版本统计",
+ "about.stats_note": "默认关闭。开启后，每次打开程序窗口时，程序会向 drony-bydgoszcz.flyreelstudio.eu 发送一条简短消息：程序版本；更新后还包括之前的版本和这台电脑最初使用的版本；操作系统；窗口语言。不会发送任何能识别这台电脑或你的信息。你可以随时关闭。",
+ "py.home.stats_invalid": "此版本不包含该选项。",
+ "py.home.stats_not_saved": "无法保存该设置：{error}"
 }
