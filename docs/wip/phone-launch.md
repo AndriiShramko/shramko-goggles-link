@@ -22,7 +22,22 @@ Stage plan:
 - [x] A. `C:/dev/ggl-wt/review-38/phone/mobile-repo.json` (description 300 chars, 18 topics, labels to copy)
 - [x] B. `docs/ecosystem.md`, README line (family list), AGENTS.md and llms.txt pointers; `gates.py --only LINKS`
   0 missing; pytest -k "readme or docs or links or start_notice or llms or agents or ecosystem" 55 passed 1 skipped
-- [ ] C. Issue drafts `C:/dev/ggl-wt/review-38/phone/issues/` + `index.json`
+- [x] C. Issue drafts `C:/dev/ggl-wt/review-38/phone/issues/` + `index.json`: umbrella + 13 mobile sub-issues,
+  2 main sub-issues (`pc-receive-from-phone`, `ecosystem-feed`), `90-main-pointer`; 16 tokens used, all have a draft;
+  labels all exist in the main repo; umbrella @mentions 6 (research list)
+- Stage plan done. Next: site, announce, review, skills.
+
+Facts for the next stages (plan):
+- New slugs beyond the UI list: `test-path-b-iphone`, `android-usb-detect`, `android-integra`, `iphone-broadcast`,
+  `pc-receive-from-phone` (main), `main-pointer` (main). `ecosystem-feed` is a MAIN-repo issue.
+- Site stage: link the new repo `https://github.com/AndriiShramko/shramko-goggles-link-mobile`, not `tree/main/mobile`
+  (recon suggested `mobileDir`); the mobile README's first line links the page `/en/dji-goggles/phone/`.
+- Research corrections to decision 4A: Integra/Goggles 2 route has the goggles as USB host and the phone as AOA
+  accessory; Android WebView has no WebUSB, so device code is native. Written so in README and docs/plan.md.
+- Naming clash: main `docs/ARCHITECTURE.md` "path A" = Integra, "path B" = Goggles 3; the phone docs use A = cable,
+  B = through a computer (noted in docs/plan.md).
+- Credit claim "Community tab of the program" in mobile texts: the feed is built from the MAIN CONTRIBUTORS.md, so
+  mobile contributors appear there only if the lead adds them.
 
 Issue tokens used by the UI (the plan stage writes drafts with these slugs; the lead replaces `ISSUE:<slug>`):
 `umbrella`, `test-path-b`, `research-android-usb`, `translate-mobile` (level 20$-chat); `mobile-ui-polish`,
@@ -39,3 +54,7 @@ Facts for the next stages:
 - design (11.12): most turns went to writing 4 language files and to one wasted render: headless Chrome on Windows keeps
   the window at least ~500 px wide, so 390 px shots need an iframe wrapper (`U:/Temp/goggles-video/phone/_frame.html`)
   from the start; reuse `render.py` (shots/audit/brand/contrast) instead of writing a new one.
+- plan (11.12): ~35 replies; most output went to 17 issue drafts and ~20 new-repo files (writing, not reading). Cheaper:
+  batch 5-6 Writes per reply (done), keep one shared "Next step / credit" footer instead of retyping it, and give the
+  stage a ready list of slugs+levels+labels so no design time is spent on the issue split; scratchpad checkers
+  `doccheck.py` / `issuecheck.py` (U:/Temp/claude/s/771418777024/scratchpad) caught 3 wording faults in one run.
