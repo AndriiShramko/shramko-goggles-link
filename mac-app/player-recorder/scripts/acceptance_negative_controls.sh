@@ -85,6 +85,74 @@ control "ffmpeg on a missing file fails" fail ffmpeg -v error -i "$SCRATCH/no-su
 control "acceptance_run.sh refuses an existing output" fail \
     scripts/acceptance_run.sh "$FIXTURE" "$SCRATCH/existing.mp4" "$SCRATCH/samples.csv"
 
+# r5 (F-3): a zero-picture recording with an explicitly authorised overwrite must fail
+# and must NOT destroy the existing file (the r4 behaviour exited 0 with the file gone).
+printf '\x00\x00\x00\x01\x41\x88\x11' > "$SCRATCH/junk.h264"
+echo "user data" > "$SCRATCH/zero.mp4"
+control "a zero-picture recording with --overwrite fails" fail \
+    "$BIN" record "$SCRATCH/junk.h264" --out "$SCRATCH/zero.mp4" --overwrite
+if [ "$(cat "$SCRATCH/zero.mp4")" = "user data" ]; then
+    echo "PASS  the existing output survived a failed zero-picture overwrite"
+else
+    echo "FAIL  the existing output was destroyed by a zero-picture overwrite"
+    FAILURES=$((FAILURES + 1))
+fi
+if ls "$SCRATCH"/.gl-player-partial-* >/dev/null 2>&1; then
+    echo "FAIL  a staging file was left behind by the failed recording"
+    FAILURES=$((FAILURES + 1))
+else
+    echo "PASS  no staging file was left behind by the failed recording"
+fi
+
+# r5 (F-5): a dangling symlink at the destination is refused without --overwrite
+# (never written through), and with --overwrite the link is replaced while its
+# dangling target is never created.
+ln -s "$SCRATCH/no-such-target.mp4" "$SCRATCH/dangling.mp4"
+control "a dangling destination symlink is refused without --overwrite" fail \
+    "$BIN" record "$FIXTURE" --out "$SCRATCH/dangling.mp4"
+if [ -L "$SCRATCH/dangling.mp4" ] && [ ! -e "$SCRATCH/no-such-target.mp4" ]; then
+    echo "PASS  the dangling link survived and its target was never created"
+else
+    echo "FAIL  the dangling link was written through or replaced"
+    FAILURES=$((FAILURES + 1))
+fi
+control "--overwrite replaces the dangling link and records" succeed \
+    "$BIN" record "$FIXTURE" --out "$SCRATCH/dangling.mp4" --overwrite
+if [ -f "$SCRATCH/dangling.mp4" ] && [ ! -L "$SCRATCH/dangling.mp4" ] \
+   && [ ! -e "$SCRATCH/no-such-target.mp4" ]; then
+    echo "PASS  the destination is now a real file; the dangling target still absent"
+else
+    echo "FAIL  the dangling symlink contract was not honoured"
+    FAILURES=$((FAILURES + 1))
+fi
+
+# r5 (F-5): an interrupted acceptance run exits non-zero, removes its own partial
+# output (owned by this execution only) and leaves no gl-player behind.
+INTERRUPT_FIXTURE="$SCRATCH/interrupt.h264"
+ffmpeg -v error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 \
+       -c:v libx264 -bf 0 -g 30 -pix_fmt yuv420p "$INTERRUPT_FIXTURE" || {
+    echo "negctl: cannot make the interruption fixture"; exit 1
+}
+OUT11="$SCRATCH/interrupted.mp4"
+scripts/acceptance_run.sh "$INTERRUPT_FIXTURE" "$OUT11" "$SCRATCH/samples-interrupt.csv" \
+    > "$SCRATCH/interrupt.log" 2>&1 &
+ACCPID=$!
+sleep 1
+kill -TERM "$ACCPID" 2>/dev/null
+wait "$ACCPID"
+ISTATUS=$?
+PARTIALS=$(ls "$SCRATCH"/.acceptance-partial.* 2>/dev/null | wc -l | tr -d ' ')
+LEFTOVER_PLAYER=$(pgrep -f "gl-player record $INTERRUPT_FIXTURE" | wc -l | tr -d ' ')
+if [ "$ISTATUS" -ne 0 ] && [ ! -e "$OUT11" ] && [ ! -L "$OUT11" ] \
+   && [ "$PARTIALS" = "0" ] && [ "$LEFTOVER_PLAYER" = "0" ]; then
+    echo "PASS  an interrupted acceptance run exits $ISTATUS, no output, no partial, no process left"
+else
+    echo "FAIL  interrupted run: exit $ISTATUS, output $([ -e "$OUT11" ] && echo present || echo absent)," \
+         "partials $PARTIALS, processes $LEFTOVER_PLAYER"
+    sed 's/^/      /' "$SCRATCH/interrupt.log" 2>/dev/null
+    FAILURES=$((FAILURES + 1))
+fi
+
 echo ""
 if [ "$FAILURES" -eq 0 ]; then
     echo "negative controls: all controls behaved as required"

@@ -133,10 +133,11 @@ guard let inputPath = arguments.input, !arguments.selfTest else {
         replaces a file already at the destination.
 
         Exit code 0 on a clean end. Exit code 1 on a failure: an unreadable input, an
-        invalid argument, a recording that could not be started or finalised, or a run
-        that decoded nothing although the stream held key pictures. Recoverable picture
-        loss (waiting for a key picture, resynchronisation, backpressure drops, display
-        layer refusals) is counted in the summary and is not a failure.
+        invalid argument, a recording that could not be started or finalised, a recording
+        that wrote no pictures, or a run that decoded nothing although the stream held
+        key pictures. Recoverable picture loss (waiting for a key picture,
+        resynchronisation, backpressure drops, display layer refusals) is counted in the
+        summary and is not a failure.
 
         """.data(using: .utf8)!)
     exit(1)

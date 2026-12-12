@@ -1,13 +1,35 @@
 # Issue #264 — native macOS player and recorder: engineering report
 
 Branch history: `mac-app` at `48cb6a2` (2026-12-10) was the base of the r1 candidate;
-r2 fixed the recorder, r3 fixed the player's presentation path. This report is the r4
-revision (publication corrections): it documents the current implementation and keeps
+r2 fixed the recorder, r3 fixed the player's presentation path. This report is the r5
+revision (final publication corrections): it documents the current implementation and keeps
 the r1 failure investigation as clearly labelled historical evidence. Candidate package:
 `mac-app/player-recorder/` (new files only; no change to the app, the backend or
-`GogglesLinkCore`). Signed-off commits: see `git log` for `candidate/264-r4-publication-corrections`
-(r4) and its ancestors `candidate/264-r3-presentation` (r3), `candidate/264-recorder-fix` (r2)
+`GogglesLinkCore`). Signed-off commits: see `git log` for `candidate/264-r5-publication-corrections`
+(r5) and its ancestors `candidate/264-r4-publication-corrections` (r4),
+`candidate/264-r3-presentation` (r3), `candidate/264-recorder-fix` (r2)
 and `candidate/264-player-recorder` (r1).
+
+## Attribution (r5, corrected — F-4)
+
+Attribution for this line of work, as recorded in the evidence packages and the commit
+trailers:
+
+- **r4 (publication corrections, commit `3238e8d`)**: implemented by **MiMo V2.6 Pro**
+  (provider `opencode-go`, model `mimo-v2.6-pro`) in an OpenCode coding-agent session.
+  **Historical trailer discrepancy, recorded explicitly:** that commit's trailer reads
+  `Co-developed-with: Claude (OpenCode coding agent, model mimo-v2.6-pro / MiMo-V2.6-Pro,
+  provider opencode-go)` — it names "Claude" although the model identity of the run was
+  MiMo V2.6 Pro. The trailer is preserved exactly as committed; no commit is rewritten,
+  and this note is the correction of record for the contribution documentation.
+- **r5 (final publication corrections, this revision)**: implemented by **MiMo V2.6 Flash**
+  (provider `opencode-go`, model `mimo-v2.6-flash`) in an OpenCode coding-agent session.
+- The identities behind the r1/r2-era commits are not claimed here: commit evidence for
+  `6f0510d` and `c39378f` carries only `Signed-off-by: jonkers71`, so their model is
+  **not recorded in commit evidence** (the owner may qualify this with recovered session
+  metadata). The r3-era commit's recorded identity is unchanged from the r3 receipt
+  (DeepSeek V4 Pro). Independent acceptance reviews were separate agent sessions
+  (the r4 acceptance: Claude Code, Sonnet 5.5).
 
 ## What was asked
 
@@ -84,42 +106,59 @@ candidate lives in its own small package with the same platform (macOS 14+).
 - **Start codes own their leading zeros.** With `00 00 00 01`, the byte run before the
   prefix is consumed as framing (counted as zero padding), which also drops the spec's
   cabac_zero_words — the same normalisation ffmpeg's mov muxer applies.
-- **Output-file safety (r4).** A recording refuses an existing destination unless
-  `Options.allowOverwrite` (CLI `--overwrite`) is given, and it never deletes a file it did
-  not itself create. The default contract: starting a recording never silently destroys a
-  user's file.
+- **Output-file safety (r4, corrected in r5).** A recording refuses an existing
+  destination unless `Options.allowOverwrite` (CLI `--overwrite`) is given, and it never
+  deletes a file it did not itself create. r5 (F-3): the recording is staged in an owned
+  sibling temporary file and the destination is replaced only after a successful
+  finalisation that wrote at least one picture — an explicitly authorised overwrite can
+  therefore no longer destroy an existing file when the recording fails or records
+  zero pictures, and a zero-picture recording exits non-zero (`noPicturesRecorded`)
+  instead of reporting success. r5 (F-5): a dangling symlink at the destination is
+  refused like any existing entry (never written through); with `--overwrite` a symlink
+  at the destination is replaced *as a link* and its target is never written to or
+  deleted, and a directory is never deleted.
 - **Failure exits (r4).** `gl-player` exits non-zero on an unreadable input, an invalid
   argument (frame rate non-finite, zero, negative or unparseable; non-positive
-  `--max-seconds`), a recording that cannot be started or finalised, and a playback run
-  that decodes nothing although the stream held key pictures. Recoverable picture loss —
-  waiting for a key picture, resynchronisation after a decode error or a callback timeout,
-  backpressure drops, display-layer refusals — stays non-fatal and is counted.
+  `--max-seconds`), a recording that cannot be started or finalised **or that wrote no
+  pictures**, and a playback run that decodes nothing although the stream held key
+  pictures. Recoverable picture loss — waiting for a key picture, resynchronisation after
+  a decode error or a callback timeout, backpressure drops, display-layer refusals —
+  stays non-fatal and is counted.
+- **ue(v) decoding (r5, F-1).** The Exp-Golomb reader computes
+  `(2^zeros - 1) + readBits(zeros)` exactly as H.264 defines it. The predecessor started
+  at `(2^zeros - 1)` and shifted *that base* `zeros` times, misreading every value ≥ 1
+  (latent: only parameter-set dictionary keys and `first_mb_in_slice ≠ 0` were affected;
+  the latest SPS/PPS feeding decoder and recorder were not). A table-driven regression
+  (0–39, larger values, malformed and truncated inputs) pins the correction and
+  demonstrates the predecessor defect in-test (39/40 mismatches).
 
-## Verification (r4, executed on this machine)
+## Verification (r5, executed on this machine)
 
 Toolchain: Apple Swift 5.10 (Command Line Tools, `swiftlang-5.10.0.13`), macOS (arm64);
 ffmpeg/ffprobe 9.1 (Homebrew) for fixture generation and decode validation — **this is not
 the pinned FFmpeg 6.0 Shramko baseline**; this candidate does not touch the eyepiece-pc
 regression suite, and the assignment forbids private workspace access, so the Homebrew
-tool was used and is named here. Exact logs are in the r4 evidence package.
+tool was used and is named here. Exact logs are in the r5 evidence package.
 
 ```bash
 cd mac-app/player-recorder
-swift run gl-player selftest                       # 48/48 checks pass (33 predecessor + 15 new)
-scripts/acceptance_negative_controls.sh            # 12/12 negative controls behave as required
+swift run gl-player selftest                       # 58/58 checks pass (48 predecessor + 10 new)
+scripts/acceptance_negative_controls.sh            # 12 predecessor controls + 8 r5 controls all behave as required
 scripts/acceptance_run.sh work/fixtures/test-1080p30-10s.h264 out.mp4 samples.csv
-                                                   # 300/300 pictures, 10.000000 s, ffmpeg decode exit 0
+                                                   # 120/120 pictures in the r5 short run, decode exit 0
 ```
 
 The selftest makes its own real H.264 in-process (VideoToolbox encoder, 320x180, keyframe
-every 30, no AUDs — the same shape as the goggles' stream) so it needs no fixtures. What
-the suite pins is listed in the evidence package's VERIFICATION.md. The 15 r4 checks cover:
-parameter-set round-tripping across 100 interleaved builds (R4-PTR functional invariant),
-the decode output collector's state machine under simulated delivery, simulated timeout
-and simulated late callback (R4-CALLBACK — a simulation of the state management, **not** a
-reproduction of a real VideoToolbox runtime timeout), existing-output refusal and
-authorised overwrite (R4-OUTPUT), frame-rate and duration argument validation (R4-CLI),
-and the parser's retention/truncation contracts (R4-PARSER).
+every 30, no AUDs — the same shape as the goggles' stream) so it needs no fixtures. The
+10 r5 checks cover: ue(v) table 0–39, larger values, malformed/truncated refusal and
+parameter-set ids ≥ 1 (F-1, including an in-test demonstration that the regression
+detects the predecessor's 39/40 defect); the C8 temp-file cleanup itself (F-2);
+zero-picture authorised overwrite failure with the existing file preserved (F-3);
+dangling-symlink refusal, never-written-through overwrite, and live-link replacement
+with the target untouched (F-5). Resource lifecycle: repeated selftest runs under
+isolated owned TMPDIRs leave zero files, failure executions leave zero files, and the
+historical `gl-player-*` temp files in the real TMPDIR are untouched (identical list
+before and after).
 
 ### Playback evidence, with the terms kept apart
 
@@ -204,13 +243,13 @@ acceptance matrix follows.
 | Record to MP4/MOV without re-encoding | done since r2 | C-suite green; byte-identity C4; 300/300 and the implementer's 18,000/18,000 historical run |
 | Survive a mid-stream start | done | A4, B4 (15 pictures dropped, then 30 decoded) |
 | Survive a missing piece | done | A6, B5 (corrupt picture + discontinuity: resynchronised, 61 frames decoded), D3 |
-| SPS/PPS handling and decoder configuration | done | A1 (ids), B1, E1 (r4 round-trip); reused-format-description path in both decoder and recorder |
-| Correct timestamps, finalisation, error handling | done | C3–C7; r4: finalisation failure exits non-zero |
-| Bounded buffering, resource cleanup | done | A8, E14 (r4 lead-in bound), C8, player readiness cap (D5/D6), decoder invalidate on stop (B6), recorder cancel-on-timeout, r4 acceptance-script trap |
+| SPS/PPS handling and decoder configuration | done | A1 (ids), B1, E1 (r4 round-trip), R5-F1 (ue(v) table and ids ≥ 1) |
+| Correct timestamps, finalisation, error handling | done | C3–C7; r4: finalisation failure exits non-zero; r5: a zero-picture recording exits non-zero (F-3) |
+| Bounded buffering, resource cleanup | done | A8, E14 (r4 lead-in bound), C8 + its r5 cleanup check (F-2), player readiness cap (D5/D6), decoder invalidate on stop (B6), recorder cancel-on-timeout, r4/r5 acceptance-script trap and owned-partial cleanup (F-5) |
 | The test file plays | headless decode: yes; physically: owner's r3 observation | 1080p30 fixture runs |
 | Ten minutes record | done (historical, implementer's run) | 18,000/18,000, 600 s, decode exit 0 |
 | CPU usage report | historical for the ten-minute run only; r4 short-run numbers in the evidence package | `scripts/acceptance_run.sh` sampling |
-| Existing-output protection (r4 addition) | done | E8/E9, negative controls C4/C5 |
+| Existing-output protection (r4 addition, r5 corrected) | done | E8/E9, R5-F3/R5-F5, negative controls C4/C5 + the r5 controls (zero-picture overwrite, dangling symlink) |
 | Main Swift 6 app integration | not done, not verified | `mac-app/app` untouched; future work below |
 
 ## Remaining work, in order

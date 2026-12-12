@@ -46,6 +46,7 @@ enum SelfTest {
         recordChecks(fixture)
         playerChecks(fixture)
         r4Checks(fixture)
+        r5Checks(fixture)
 
         let failed = results.filter { !$0.passed }.count
         print("")
@@ -816,7 +817,10 @@ enum SelfTest {
             check("C2 the recording reads back", false, "\(error)")
         }
 
-        // C6: malformed input never crashes and never writes garbage.
+        // C6: malformed input never crashes and never writes garbage. r5 (F-3): a
+        // recording that ends with zero pictures must not report success — finish now
+        // throws noPicturesRecorded — and neither the destination nor any staging file
+        // may exist afterwards.
         do {
             let url2 = FileManager.default.temporaryDirectory
                 .appendingPathComponent("gl-player-selftest-malformed-\(UUID().uuidString).mp4")
@@ -825,12 +829,19 @@ enum SelfTest {
             let garbageParser = AnnexBParser()
             let junk = garbageParser.feed(Data([0, 0, 0, 1, 0x41, 0x88, 0x11])) + garbageParser.flush()
             for unit in junk { recorder.ingest(unit) }
-            try recorder.finish(timeout: 10)
-            let empty = recorder.stats.picturesWritten == 0
-            let missing = !FileManager.default.fileExists(atPath: url2.path)   // no half movie left behind
-            check("C6 garbage input records nothing and leaves no file",
-                  empty && missing,
-                  "wrote \(recorder.stats.picturesWritten), file exists \(!missing)")
+            do {
+                try recorder.finish(timeout: 10)
+                // A silent success here would be the F-3 defect returning.
+                check("C6 garbage input records nothing and leaves no file",
+                      recorder.stats.picturesWritten == 0
+                          && !FileManager.default.fileExists(atPath: url2.path),
+                      "zero pictures but finish reported success")
+            } catch let error as StreamRecorder.RecorderError where error == .noPicturesRecorded {
+                let missing = !FileManager.default.fileExists(atPath: url2.path)   // no half movie, no staging file
+                check("C6 garbage input records nothing and leaves no file",
+                      recorder.stats.picturesWritten == 0 && missing,
+                      "finish refused success (noPicturesRecorded), file exists \(!missing)")
+            }
         } catch {
             check("C6 garbage input records nothing", false, "\(error)")
         }
@@ -863,9 +874,20 @@ enum SelfTest {
         // with scheduling; the assertions are the invariants that hold by construction.
         // With the writer's request loop removed — the CPU fix — the split is wider than
         // under the old design, which is fine: the bound is a safety valve, not a target.)
+        // C8: a tiny pending bound during a full-speed burst: the writer drains at its
+        // own pace, the bound refuses the rest, and nothing is ever lost silently —
+        // every picture is written, or refused at the bound, or refused before the first
+        // key picture, and the recorder still finishes cleanly. (The exact split varies
+        // with scheduling; the assertions are the invariants that hold by construction.
+        // With the writer's request loop removed — the CPU fix — the split is wider than
+        // under the old design, which is fine: the bound is a safety valve, not a target.)
+        let url3 = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gl-player-selftest-overflow-\(UUID().uuidString).mp4")
         do {
-            let url3 = FileManager.default.temporaryDirectory
-                .appendingPathComponent("gl-player-selftest-overflow-\(UUID().uuidString).mp4")
+            // r5 (F-2): the overflow temp file is removed on every path out of this
+            // block — success and failure alike (the r4 version leaked one file per
+            // selftest run; the defer runs when the do block is left either way).
+            defer { try? FileManager.default.removeItem(at: url3) }
             var options = StreamRecorder.Options()
             options.maxPendingBytes = 512
             let tiny = StreamRecorder(url: url3, options: options)
@@ -883,6 +905,13 @@ enum SelfTest {
         } catch {
             check("C8 a tiny bound still finishes cleanly", false, "\(error)")
         }
+        // r5 (F-2): the do block above has been left (success or failure) and its defer
+        // has run — the temp file it named must be gone. This pins the cleanup itself,
+        // not just the recording behaviour.
+        check("C8 the selftest's overflow temp file is cleaned up",
+              !FileManager.default.fileExists(atPath: url3.path),
+              FileManager.default.fileExists(atPath: url3.path)
+                  ? "file still present at \(url3.lastPathComponent)" : "removed after the run")
         print("")
     }
 
@@ -1205,5 +1234,209 @@ enum SelfTest {
                   deepUnits.count == 1 && oneByteUnits.isEmpty && oneByte.stats.truncatedTailBytes == 1,
                   "cut tail emitted \(deepUnits.count == 1), 1-byte tail withheld \(oneByteUnits.isEmpty)")
         }
+    }
+
+    // MARK: r5 publication-corrections checks (F-1 ue(v), F-2 cleanup, F-3 output preservation, F-5 symlinks)
+
+    private static func r5Checks(_ fixture: Fixture) {
+        print("r5 corrections (ue(v) decoding, temp cleanup, output preservation, symlinks)")
+        let parsed: [AccessUnit] = {
+            let parser = AnnexBParser()
+            return parser.feed(fixture.stream) + parser.flush()
+        }()
+
+        // F-1: the ue(v) reference encoder — codeNum+1 in binary with
+        // (bitlength-1) leading zeros, the definition H.264 gives for exp-Golomb.
+        func ueBytes(_ v: Int) -> [UInt8] {
+            var bits: [Int] = []
+            var x = v + 1
+            while x > 0 { bits.insert(x & 1, at: 0); x >>= 1 }
+            var out: [UInt8] = []
+            var cur = 0, n = 0
+            func push(_ b: Int) {
+                cur = (cur << 1) | b
+                n += 1
+                if n == 8 { out.append(UInt8(cur & 0xFF)); cur = 0; n = 0 }
+            }
+            for _ in 0..<(bits.count - 1) { push(0) }
+            for b in bits { push(b) }
+            if n > 0 { out.append(UInt8((cur << (8 - n)) & 0xFF)) }
+            return out
+        }
+        // The predecessor's accumulation, verbatim, so the regression can prove it
+        // detects the defect it was written for (39 of 40 codeNums 0..39 mismatched).
+        func legacyExpGolomb(_ bytes: [UInt8], bitOffset: Int) -> Int? {
+            var position = bitOffset
+            func bit() -> Int? {
+                let index = position / 8
+                guard index < bytes.count else { return nil }
+                let value = (bytes[index] >> UInt8(7 - position % 8)) & 1
+                position += 1
+                return Int(value)
+            }
+            var zeros = 0
+            while let value = bit(), value == 0 {
+                zeros += 1
+                if zeros > 31 { return nil }
+            }
+            guard zeros <= 31 else { return nil }
+            var result = (1 << zeros) - 1
+            for _ in 0..<zeros {
+                guard let value = bit() else { return nil }
+                result = result * 2 + value
+            }
+            return result
+        }
+
+        // F-1: table-driven regression, values 0..39 exactly.
+        var tableMismatches = 0
+        for v in 0..<40 where ParameterSets.expGolomb(ueBytes(v), bitOffset: 0) != v {
+            tableMismatches += 1
+        }
+        check("R5-F1 ue(v) decodes the table 0..39 exactly",
+              tableMismatches == 0, "\(tableMismatches)/40 mismatches")
+
+        // F-1: this regression must fail against the predecessor's function.
+        var legacyMismatches = 0
+        for v in 0..<40 where legacyExpGolomb(ueBytes(v), bitOffset: 0) != v {
+            legacyMismatches += 1
+        }
+        check("R5-F1 the regression detects the predecessor defect (39/40 mismatches)",
+              legacyMismatches == 39, "\(legacyMismatches)/40 legacy mismatches")
+
+        // F-1: representative larger values, including the largest the 31-zero
+        // contract allows (codeNum 2^32-2).
+        let larger = [40, 100, 1000, 65535, 1_048_575, 16_777_215, 4_294_967_294]
+        var largeMismatches = 0
+        for v in larger where ParameterSets.expGolomb(ueBytes(v), bitOffset: 0) != v {
+            largeMismatches += 1
+        }
+        check("R5-F1 ue(v) decodes representative larger values exactly",
+              largeMismatches == 0, "\(largeMismatches)/\(larger.count) mismatches")
+
+        // F-1: malformed (more than 31 leading zeros — outside the contract) and
+        // truncated (the bits run out inside the code) inputs return nil, never a
+        // plausible-looking wrong value.
+        let malformed = [UInt8](repeating: 0, count: 8)          // 64 zeros, no stop bit
+        let truncated1 = Array(ueBytes(255).prefix(1))           // ends inside the zero run
+        let truncated2 = Array(ueBytes(255).prefix(2))           // ends inside the suffix
+        check("R5-F1 malformed and truncated ue(v) inputs are refused",
+              ParameterSets.expGolomb(malformed, bitOffset: 0) == nil
+                  && ParameterSets.expGolomb(truncated1, bitOffset: 0) == nil
+                  && ParameterSets.expGolomb(truncated2, bitOffset: 0) == nil
+                  && ParameterSets.expGolomb(ueBytes(255), bitOffset: 0) == 255,
+              "all-zero refused \(ParameterSets.expGolomb(malformed, bitOffset: 0) == nil), cuts refused, complete value \(String(describing: ParameterSets.expGolomb(ueBytes(255), bitOffset: 0)))")
+
+        // F-1 end to end: parameter-set ids >= 1 decode into the dictionary keys the
+        // parser actually uses (the r4 tests only ever exercised id 0).
+        var sets = ParameterSets()
+        sets.update(with: NALUnit(bytes: Data([0x67, 0x42, 0x00, 0x1E, 0x40]))!)   // SPS, sps_id = 1
+        sets.update(with: NALUnit(bytes: Data([0x68, 0x40]))!)                     // PPS, pps_id = 1
+        check("R5-F1 parameter-set ids >= 1 are decoded and stored correctly",
+              sets.spsByID[1] != nil && sets.ppsByID[1] != nil
+                  && sets.spsByID[0] == nil && sets.ppsByID[0] == nil
+                  && sets.latestSPS != nil && sets.latestPPS != nil,
+              "sps keys \(sets.spsByID.keys.sorted()), pps keys \(sets.ppsByID.keys.sorted())")
+
+        // F-3: an explicitly authorised overwrite must not destroy an existing file
+        // when the recording produces zero pictures — and zero pictures must not be
+        // reported as a successful recording.
+        do {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gl-player-selftest-r5-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let existing = dir.appendingPathComponent("keep-me.mp4")
+            try Data("user's own file".utf8).write(to: existing)
+
+            var overwriteOptions = StreamRecorder.Options()
+            overwriteOptions.allowOverwrite = true
+            let recorder = StreamRecorder(url: existing, options: overwriteOptions)
+            try recorder.start()
+            let garbageParser = AnnexBParser()
+            let junk = garbageParser.feed(Data([0, 0, 0, 1, 0x41, 0x88, 0x11])) + garbageParser.flush()
+            for unit in junk { recorder.ingest(unit) }
+            var refusedZero = false
+            do {
+                try recorder.finish(timeout: 10)
+            } catch let error as StreamRecorder.RecorderError where error == .noPicturesRecorded {
+                refusedZero = true
+            }
+            let intact = (try? Data(contentsOf: existing)) == Data("user's own file".utf8)
+            let leftovers = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+                .filter { $0 != "keep-me.mp4" }
+            check("R5-F3 an authorised overwrite with zero pictures fails and preserves the existing file",
+                  refusedZero && intact && leftovers.isEmpty,
+                  "zero-picture refused \(refusedZero), file intact \(intact), leftovers \(leftovers)")
+        } catch {
+            check("R5-F3 an authorised overwrite with zero pictures fails and preserves the existing file",
+                  false, "\(error)")
+        }
+
+        // F-5: a dangling symlink at the destination must be refused without
+        // --overwrite (never written through), and with --overwrite the link is
+        // replaced while its target is never created or touched.
+        do {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gl-player-selftest-r5link-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let target = dir.appendingPathComponent("target.mp4")
+            let link = dir.appendingPathComponent("out.mp4")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+            func isSymlink(_ url: URL) -> Bool {
+                ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType) == .typeSymbolicLink
+            }
+
+            // Without --overwrite: refused, link kept, target never created.
+            let refused = StreamRecorder(url: link)
+            var threw = false
+            do { try refused.start() } catch let error as StreamRecorder.RecorderError {
+                threw = error == .destinationExists(link.path)
+            } catch { threw = false }
+            let linkStill = isSymlink(link)
+            let targetStillAbsent = !FileManager.default.fileExists(atPath: target.path)
+            check("R5-F5 a dangling destination symlink is refused without --overwrite",
+                  threw && linkStill && targetStillAbsent,
+                  "start threw \(threw), link intact \(linkStill), target absent \(targetStillAbsent)")
+
+            // With --overwrite: the recording succeeds, the link itself is replaced by
+            // the movie, and the dangling target is never written into existence.
+            var overwriteOptions = StreamRecorder.Options()
+            overwriteOptions.allowOverwrite = true
+            let overwriting = StreamRecorder(url: link, options: overwriteOptions)
+            try overwriting.start()
+            for unit in parsed.prefix(30) { overwriting.ingest(unit) }
+            try overwriting.finish(timeout: 30)
+            let attrs = (try? FileManager.default.attributesOfItem(atPath: link.path))?[.type] as? FileAttributeType
+            let targetStillAbsent2 = !FileManager.default.fileExists(atPath: target.path)
+            let leftovers = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+                .filter { $0 != "target.mp4" && $0 != "out.mp4" }
+            check("R5-F5 an authorised overwrite replaces the dangling link, never writing through it",
+                  overwriting.stats.picturesWritten > 0 && attrs == .typeRegular
+                      && targetStillAbsent2 && leftovers.isEmpty,
+                  "\(overwriting.stats.picturesWritten) pictures, destination now \(attrs?.rawValue ?? "absent"), target absent \(targetStillAbsent2), leftovers \(leftovers)")
+
+            // A live symlink with --overwrite: the link is replaced, its target's
+            // content is untouched (the r4 independent review checked this too).
+            let liveTarget = dir.appendingPathComponent("live-target.mp4")
+            try Data("target content".utf8).write(to: liveTarget)
+            let liveLink = dir.appendingPathComponent("live-out.mp4")
+            try FileManager.default.createSymbolicLink(at: liveLink, withDestinationURL: liveTarget)
+            var liveOpts = StreamRecorder.Options()
+            liveOpts.allowOverwrite = true
+            let live = StreamRecorder(url: liveLink, options: liveOpts)
+            try live.start()
+            for unit in parsed.prefix(30) { live.ingest(unit) }
+            try live.finish(timeout: 30)
+            let liveAttrs = (try? FileManager.default.attributesOfItem(atPath: liveLink.path))?[.type] as? FileAttributeType
+            let targetKept = (try? Data(contentsOf: liveTarget)) == Data("target content".utf8)
+            check("R5-F5 an authorised overwrite replaces a live link and leaves its target untouched",
+                  live.stats.picturesWritten > 0 && liveAttrs == .typeRegular && targetKept,
+                  "\(live.stats.picturesWritten) pictures, destination now \(liveAttrs?.rawValue ?? "absent"), target intact \(targetKept)")
+        } catch {
+            check("R5-F5 dangling symlink refusal and target preservation", false, "\(error)")
+        }
+        print("")
     }
 }

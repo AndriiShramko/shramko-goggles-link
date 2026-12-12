@@ -71,7 +71,15 @@ public struct ParameterSets: Equatable, Sendable {
     }
 
     /// Reads one ue(v) value starting at `bitOffset`. Returns nil when it does not fit.
-    static func expGolomb(_ bytes: [UInt8], bitOffset: Int) -> Int? {
+    ///
+    /// r5 (F-1): the value is `(2^zeros - 1) + readBits(zeros)` — the leading-zero run
+    /// gives the code number's *length class*, and the next `zeros` bits (after the
+    /// terminating 1 bit) are read as one unsigned integer and added to the class base.
+    /// The predecessor started at `(2^zeros - 1)` and then shifted *that base* `zeros`
+    /// times (`result = result*2 + bit`), which misread every value >= 1 (ue(1) -> 2,
+    /// ue(2) -> 3, ue(3) -> 12, …). Malformed input (more than 31 leading zeros) and
+    /// truncated input (the bits run out mid-code) both return nil.
+    public static func expGolomb(_ bytes: [UInt8], bitOffset: Int) -> Int? {
         var position = bitOffset
         func bit() -> Int? {
             let index = position / 8
@@ -86,12 +94,12 @@ public struct ParameterSets: Equatable, Sendable {
             if zeros > 31 { return nil }
         }
         guard zeros <= 31 else { return nil }
-        var result = (1 << zeros) - 1
+        var suffix = 0
         for _ in 0..<zeros {
             guard let value = bit() else { return nil }
-            result = result * 2 + value
+            suffix = suffix * 2 + value
         }
-        return result
+        return ((1 << zeros) - 1) + suffix
     }
 }
 

@@ -12,13 +12,13 @@ middle of the stream and a missing piece now and then."
 
 | Part | State |
 |---|---|
-| Incremental Annex-B parsing and access-unit assembly | done, regression-tested (no AUDs required, multi-slice pictures, mid-stream join, holes, garbage, bounded buffers). r4: the parsed lead-in retention is bounded too, and the truncation contract is documented exactly (see `docs/wip/264-player-recorder.md`) |
-| SPS/PPS capture, decoder configuration | done. r4: the format description's parameter-set pointers now live in one owned buffer spanning the CoreMedia call (R4-PTR) |
+| Incremental Annex-B parsing and access-unit assembly | done, regression-tested (no AUDs required, multi-slice pictures, mid-stream join, holes, garbage, bounded buffers). r4: the parsed lead-in retention is bounded too, and the truncation contract is documented exactly (see `docs/wip/264-player-recorder.md`). r5: the ue(v) (Exp-Golomb) reader is corrected and table-tested — the predecessor misread every value ≥ 1 (F-1, latent) |
+| SPS/PPS capture, decoder configuration | done. r4: the format description's parameter-set pointers now live in one owned buffer spanning the CoreMedia call (R4-PTR). r5: parameter-set ids ≥ 1 now decode into the correct dictionary keys (F-1) |
 | VideoToolbox decode | done, hardware decoder established (`VTIsHardwareDecodeSupported` true + a require-hardware session created; software fallback implemented and reported). r4: a missing or late decode callback is counted as a timeout and resynchronised, never read as success (R4-CALLBACK) |
 | Mid-GOP join and corrupt-picture recovery | done, regression-tested |
 | Player (AVSampleBufferDisplayLayer) | implemented and regression-tested headlessly; **the owner has physically seen the moving test pattern in a window for about ten seconds** (owner physical test, r3 presentation fix). What the counters call "enqueued" is enqueue to the display layer — not proof of a picture reaching a screen |
-| Recorder (AVAssetWriter passthrough, no re-encoding) | **working since r2** (the sample-construction defect is fixed and pinned: every sample carries a size entry, decode timestamps and sync attachments are set). r4: an existing destination file is refused unless `--overwrite` is given |
-| Regression suite | **48/48 checks pass (r4)**; the r3 candidate passed 33/33 (see `docs/wip/264-player-recorder.md` for what changed) |
+| Recorder (AVAssetWriter passthrough, no re-encoding) | **working since r2** (the sample-construction defect is fixed and pinned: every sample carries a size entry, decode timestamps and sync attachments are set). r4: an existing destination file is refused unless `--overwrite` is given. r5: the recording is staged in an owned sibling temporary file and the destination is replaced only after a successful finalisation that wrote pictures — an authorised overwrite cannot destroy an existing file when the recording fails or records nothing, a zero-picture recording exits non-zero, a dangling destination symlink is never written through, and a symlink's target is never touched |
+| Regression suite | **58/58 checks pass (r5)**; the r4 candidate passed 48/48 and r3 33/33 (see `docs/wip/264-player-recorder.md` for what changed) |
 | Ten-minute recording acceptance | **done (historical, implementer's run): 18,000/18,000 pictures, 600 s, full ffmpeg decode exit 0**; an independent 300-frame recording and a combined playback/recording run also passed acceptance. r4 re-verified 300/300 pictures at 1080p30 in short runs (see the evidence package) |
 | Main Swift 6 application integration | **not done, not verified**: `mac-app/app` is untouched; moving these files behind the app's Swift 6 build remains future work |
 
@@ -37,11 +37,12 @@ scripts/acceptance_negative_controls.sh                       # failure paths mu
 ```
 
 An existing output file is never replaced unless `--overwrite` is given (and
-`acceptance_run.sh` needs `ALLOW_OVERWRITE=1`). A failed input read, a recording that
-cannot be started or finalised, an invalid frame rate, or a playback run that decodes
-nothing although the stream held key pictures all exit non-zero; recoverable picture
-loss (waiting for a key picture, resynchronisation, backpressure drops) is counted and
-does not fail the run.
+`acceptance_run.sh` needs `ALLOW_OVERWRITE=1`); a dangling symlink at the destination
+counts as existing too and is never written through. A failed input read, a recording
+that cannot be started or finalised, a recording that wrote no pictures, an invalid
+frame rate, or a playback run that decodes nothing although the stream held key
+pictures all exit non-zero; recoverable picture loss (waiting for a key picture,
+resynchronisation, backpressure drops) is counted and does not fail the run.
 
 The player can also open a real window (`--window`) when a screen is available; in an
 unattended session keep it headless and treat "enqueued" counters as decode-path

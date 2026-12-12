@@ -36,6 +36,10 @@ public final class StreamRecorder: @unchecked Sendable {
         /// r4 (R4-OUTPUT): the destination already exists and overwriting was not
         /// authorised (`Options.allowOverwrite`, CLI `--overwrite`).
         case destinationExists(String)
+        /// r5 (F-3): the recording finished without a finalised movie holding at least
+        /// one picture. A recording that produced nothing is a failure, never a success,
+        /// and the destination is left exactly as it was.
+        case noPicturesRecorded
     }
 
     /// What the recorder did with the stream it was offered.
@@ -62,6 +66,12 @@ public final class StreamRecorder: @unchecked Sendable {
     public let url: URL
     public let options: Options
     public private(set) var stats = Stats()
+
+    /// r5 (F-3): every recording is staged in this owned sibling file (unique per
+    /// recorder) and the destination is touched only by `publishStaging`, after a
+    /// successful finalisation that wrote pictures. An authorised overwrite therefore
+    /// cannot destroy the existing file when the recording fails or records nothing.
+    private let stagingURL: URL
 
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "GogglesLinkPlayback.recorder")
@@ -91,6 +101,8 @@ public final class StreamRecorder: @unchecked Sendable {
     public init(url: URL, options: Options = Options()) {
         self.url = url
         self.options = options
+        self.stagingURL = url.deletingLastPathComponent().appendingPathComponent(
+            ".\(url.lastPathComponent).gl-player-partial-\(UUID().uuidString)")
     }
 
     /// Marks the recorder ready; the writer itself is created on `queue` when the first
@@ -100,13 +112,65 @@ public final class StreamRecorder: @unchecked Sendable {
     /// r4 (R4-OUTPUT): an existing file at the destination is refused up front unless
     /// `options.allowOverwrite` is set. The default contract: starting a recording never
     /// silently destroys an existing user file.
+    /// r5 (F-5): "existing" includes a dangling symlink at the destination — the
+    /// recorder must never write through one (the r4 check followed the link, so a
+    /// dangling link passed as "not there" and the run wrote its target into existence).
     public func start() throws {
         lock.lock(); defer { lock.unlock() }
         guard !started else { throw RecorderError.alreadyStarted }
-        if !options.allowOverwrite, FileManager.default.fileExists(atPath: url.path) {
+        if !options.allowOverwrite, Self.destinationOccupied(url) {
             throw RecorderError.destinationExists(url.path)
         }
         started = true
+    }
+
+    /// r5 (F-5): anything at the destination counts as occupied — a file, a directory,
+    /// a live symlink, or a dangling symlink, which `FileManager.fileExists` reports as
+    /// "not there" because it follows the link. `attributesOfItem` does not follow
+    /// symlinks (lstat), so it sees every case.
+    private static func destinationOccupied(_ url: URL) -> Bool {
+        if FileManager.default.fileExists(atPath: url.path) { return true }
+        return (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+    }
+
+    /// r5 (F-3): removes the staged file this recorder owns. It is the only file the
+    /// recorder ever deletes: the destination (a user file, a symlink's target) is
+    /// touched exclusively by `publishStaging` on a successful finalisation.
+    private func discardStaging() {
+        try? FileManager.default.removeItem(at: stagingURL)
+    }
+
+    /// r5 (F-3/F-5): the staged movie becomes the destination. Without authorisation
+    /// the destination must still be free (anything that appeared meanwhile — including
+    /// a symlink — is never destroyed). With authorisation an existing regular file is
+    /// replaced atomically and a symlink at the destination is removed *as a link*;
+    /// the target of a symlink is never written to or deleted, and a directory is
+    /// never deleted.
+    private func publishStaging() throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: stagingURL.path) else {
+            throw RecorderError.writerFailed("the staged recording is missing")
+        }
+        if options.allowOverwrite {
+            let type = (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+            if type == .typeDirectory {
+                // An authorised overwrite replaces files, not directories.
+                throw RecorderError.destinationExists(url.path)
+            }
+            if type == .typeSymbolicLink {
+                try fm.removeItem(at: url)   // the link only; the target is untouched
+            }
+            if Self.destinationOccupied(url) {
+                _ = try fm.replaceItemAt(url, withItemAt: stagingURL)
+            } else {
+                try fm.moveItem(at: stagingURL, to: url)
+            }
+        } else {
+            guard !Self.destinationOccupied(url) else {
+                throw RecorderError.destinationExists(url.path)
+            }
+            try fm.moveItem(at: stagingURL, to: url)
+        }
     }
 
     /// Offers one picture from the parser. Returns false when the picture was dropped (the
@@ -174,13 +238,19 @@ public final class StreamRecorder: @unchecked Sendable {
         // returned an empty success and removed the file).
         guard input != nil else {
             lock.unlock()
-            // r4 (R4-OUTPUT): never remove a file this recorder did not create. With no
-            // session there is no writer, so the destination (if any) is not ours to
-            // delete unless the caller authorised overwriting it.
-            if options.allowOverwrite { try? FileManager.default.removeItem(at: url) }
-            return
+            // r5 (F-3): with no session there is nothing to finalise. The destination is
+            // never touched — an explicitly authorised overwrite must not destroy an
+            // existing file when the recording produced zero pictures — and a recording
+            // that wrote nothing is reported as a failure, not a success (the r4
+            // contract returned silently here and the CLI exited 0).
+            discardStaging()
+            throw RecorderError.noPicturesRecorded
         }
-        if let failure = writerFailed { lock.unlock(); throw RecorderError.writerFailed(failure) }
+        if let failure = writerFailed {
+            lock.unlock()
+            discardStaging()
+            throw RecorderError.writerFailed(failure)
+        }
         let done = DispatchSemaphore(value: 0)
         finishSignal = done
         // The lock is given up here on purpose: the pump has to be free to drain the
@@ -194,10 +264,27 @@ public final class StreamRecorder: @unchecked Sendable {
             let failure = writerFailed
             let status = writer?.status
             let failureDescription = writer?.error.map { String(describing: $0) }
+            let written = stats.picturesWritten
             lock.unlock()
-            if let failure { throw RecorderError.writerFailed(failure) }
+            if let failure {
+                discardStaging()
+                throw RecorderError.writerFailed(failure)
+            }
             if status == .failed {
+                discardStaging()
                 throw RecorderError.writerFailed(failureDescription ?? "finishWriting failed")
+            }
+            // r5 (F-3): only a finalised movie that actually holds pictures reaches the
+            // destination; a zero-picture finish is a failure and its staging file goes.
+            guard written > 0 else {
+                discardStaging()
+                throw RecorderError.noPicturesRecorded
+            }
+            do {
+                try publishStaging()
+            } catch {
+                discardStaging()
+                throw error
             }
             return
         }
@@ -207,23 +294,28 @@ public final class StreamRecorder: @unchecked Sendable {
         let failure = writerFailed
         let captured = writer
         lock.unlock()
+        finaliseQueue.async { [weak self] in
+            captured?.cancelWriting()
+            // r5 (F-3): cancel first, then remove the staged file — both on this queue,
+            // so the writer is done with the file before it disappears.
+            self?.discardStaging()
+        }
         if let failure { throw RecorderError.writerFailed(failure) }
-        finaliseQueue.async { captured?.cancelWriting() }
         throw RecorderError.finishTimedOut
     }
 
-    /// Cancels a recording that cannot end cleanly; the file is removed.
+    /// Cancels a recording that cannot end cleanly; the staged file is removed. The
+    /// destination is never touched on abort (r5, F-3): a pre-existing user file, an
+    /// authorised overwrite target or a symlink's target all survive an abort.
     public func abort() {
         lock.lock(); defer { lock.unlock() }
         guard started, !finishRequested else { return }
         finishRequested = true
         markedInputFinished = true
         let captured = writer
-        finaliseQueue.async { captured?.cancelWriting() }
-        // r4 (R4-OUTPUT): only the recorder's own file (or an authorised overwrite) is
-        // removed on abort; an unrelated pre-existing file is left alone.
-        if captured != nil || options.allowOverwrite {
-            try? FileManager.default.removeItem(at: url)
+        finaliseQueue.async { [weak self] in
+            captured?.cancelWriting()
+            self?.discardStaging()
         }
     }
 
@@ -260,12 +352,11 @@ public final class StreamRecorder: @unchecked Sendable {
             guard let self else { return }
             self.lock.lock()
             do {
-                // r4 (R4-OUTPUT): the pre-existing destination (if any) is only replaced
-                // when the caller authorised it; `start` refuses it otherwise.
-                if self.options.allowOverwrite {
-                    try? FileManager.default.removeItem(at: self.url)
-                }
-                let writer = try AVAssetWriter(outputURL: self.url, fileType: self.options.fileType)
+                // r5 (F-3): the writer writes into the owned sibling staging file; the
+                // destination itself is only touched by `publishStaging` after a
+                // successful finalisation that wrote pictures (the r4 pre-removal of an
+                // authorised overwrite target is gone — nothing is deleted up front).
+                let writer = try AVAssetWriter(outputURL: self.stagingURL, fileType: self.options.fileType)
                 self.writer = writer
                 if !writer.canAdd(input) {
                     self.writerFailed = "AVAssetWriter refused the passthrough input"
