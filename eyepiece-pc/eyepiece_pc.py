@@ -1328,12 +1328,13 @@ def stall_details(display, pictures):
     """1.7.0 I14: what was measured at an 'encoder stalled' end, appended after its line (timeline.py reads the
     prefix): the screen mode now and the pictures this ffmpeg gave. The program in front is NOT logged:
     orchestrator/foreground.py keeps it out of the run log (ADV-19 B2); a report carries it only with consent."""
-    try:
+    try:                       # never raises: a log detail must not change how the stall ends
         mode = display_mode(display)
-    except Exception:  # noqa: BLE001 - a log detail only
-        mode = None
-    screen = '%dx%d at %d Hz' % tuple(mode) if mode and len(mode) == 3 and all(mode) else 'not read'
-    return '; screen now %s; pictures from this ffmpeg: %d' % (screen, pictures)
+        screen = '%dx%d at %d Hz' % tuple(int(v) for v in mode) if mode and len(mode) == 3 and all(mode) else 'not read'
+    except Exception:  # noqa: BLE001
+        screen = 'not read'
+    count = pictures if isinstance(pictures, int) and not isinstance(pictures, bool) else 'not counted'
+    return '; screen now %s; pictures from this ffmpeg: %s' % (screen, count)
 SHOWN_BACK_S = 10.0        # t3-b: the one retry must reach the confirmed picture within this long after the stop
 SHOWN_ACK_S = 1.0          # t3-b r2: a sent frame gets this long for its ack before it counts as not shown
 PICTURE_CONFIRMED_SHOWN = 30             # t3-b r2: the session's `confirmed` threshold (stats['shown'] >= 30)
@@ -2857,7 +2858,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                 last_err = err_tail.last() or 'no message from ffmpeg'
                 args.on_stats(f'encoder stalled: no picture from ffmpeg for {STALL_S:.0f} s while not paused '
                               f'(ffmpeg still running; last ffmpeg line: {last_err[:160]}), restarting the pipeline'
-                              f'{stall_details(display, fq.puts)}')
+                              f'{stall_details(display, getattr(fq, "puts", None))}')
                 result['reason'], result['err'] = 'restart', 'encoder stalled'
                 break
             if fq.need_restart(time.monotonic()):

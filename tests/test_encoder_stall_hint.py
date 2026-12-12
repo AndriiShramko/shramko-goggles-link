@@ -98,5 +98,7 @@ def test_a_killed_ffmpeg_still_there_after_3_s_is_one_log_line(monkeypatch):
     assert len(said) == 1 and 'had not exited 3 s after it was stopped' in said[0], lines
 
 
-def test_stall_details_without_a_known_mode():
+def test_stall_details_without_a_known_mode_never_raise(monkeypatch):
     assert ep_pc.stall_details(0, 12) == '; screen now not read; pictures from this ffmpeg: 12'
+    monkeypatch.setattr(ep_pc, 'display_mode', lambda display: 1 / 0)
+    assert ep_pc.stall_details(0, object()) == '; screen now not read; pictures from this ffmpeg: not counted'
