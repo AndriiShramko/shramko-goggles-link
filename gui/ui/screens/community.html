@@ -37,6 +37,9 @@
   #scr-community .forgot button{background:none;border:0;padding:0 0 0 10px;font:inherit;font-size:13px;color:var(--accent);cursor:pointer;display:inline-flex;gap:4px;align-items:center}
   #scr-community .forgot button:disabled{opacity:.5;cursor:default}
   #scr-community .forgot .i{width:12px;height:12px;flex-basis:12px}
+  #scr-community .pilots .line{font-size:18px;font-weight:700}
+  #scr-community .pilots .track{height:10px;border-radius:999px;background:var(--chip);border:1px solid var(--line);overflow:hidden;margin-top:12px}
+  #scr-community .pilots .fill{display:block;height:100%;width:0;background:var(--accent)}
 </style>
 <!-- Community (lane D): read-only. The data comes from community.feed() (published community.json, else the cache,
      else the snapshot bundled in this version). Links never navigate the window: each is a button that asks
@@ -53,6 +56,15 @@
       <button class="btn" type="button" id="c-author" data-link="author" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span>GitHub</span></button>
     </div>
   </div>
+</div>
+
+<!-- 1.7.0: pilots who downloaded the program (community.feed().pilots: the project site's /api/pilots, once per run,
+     validated in Python). Hidden until a valid value exists; never a placeholder number. Text only (textContent). -->
+<div class="card pilots" id="c-pilots" hidden>
+  <div class="line" id="c-pilots-line"></div>
+  <div class="track" id="c-pilots-track" role="progressbar" aria-valuemin="0"><span class="fill" id="c-pilots-fill"></span></div>
+  <div class="note" id="c-pilots-next"></div>
+  <div class="note" id="c-pilots-how"></div>
 </div>
 
 <div class="prog" id="c-prog" hidden></div>
@@ -75,7 +87,7 @@
     <button class="btn" type="button" id="c-ranking2" data-link="contributors" disabled><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="community.contributors_ranking_on_github">Contributors ranking on GitHub</span></button>
   </div>
   <ul class="rows" id="c-all"></ul>
-  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="community.steps_by_your_own_count_1">Steps by your own count: 1 Supporter, 3 Contributor, 10 Core. Nobody is ranked.</span></div>
+  <div class="note"><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="community.tiers_note">Code ladder by your own merged code: 1 First PR, 3 Builder, 10 Core; Area lead is named by the maintainer. Help without code: Supporter. Nobody is ranked.</span></div>
 </div>
 
 <div class="card">
@@ -110,7 +122,34 @@
                 idea: [ggl.t('community.idea'), 'auto'], help: [ggl.t('community.helped_people'), 'help']};
   const SRC = {published: '', cache: ggl.t('community.shown_from_the_last_download'),
                snapshot: ggl.t('community.shown_from_the_list_in_this'), none: ggl.t('community.the_list_could_not_be_loaded')};
+  const TIER = {'first-pr': ggl.t('community.tier_first_pr'), builder: ggl.t('community.tier_builder'),
+                'area-lead': ggl.t('community.tier_area_lead'), core: ggl.t('community.tier_core'),
+                supporter: ggl.t('community.tier_supporter')};
   let links = {}, loading = false, loaded = false;
+
+  // 1.7.0: the pilots block. Python validated the value (int, multiple of 100, ISO day); checked again here, and any
+  // doubt hides the block. Numbers are formatted by the window's language; every text is set with textContent.
+  function pilots(p){
+    const box = $('c-pilots'), int = n => Number.isInteger(n) && n >= 0;
+    const ok = !!p && int(p.pilots) && p.pilots % 100 === 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(p.day || ''));
+    box.hidden = !ok;
+    if (!ok) return;
+    const fmt = n => { try { return n.toLocaleString(ggl.lang || 'en'); } catch (e) { return String(n); } };
+    const next = int(p.next) && p.next > p.pilots ? p.next : null;
+    $('c-pilots-line').textContent = ggl.t('community.pilots_line', {n: fmt(p.pilots)});
+    const track = $('c-pilots-track');
+    track.hidden = !next;
+    if (next) {
+      const pct = Math.max(1, Math.min(100, Math.floor(p.pilots * 100 / next)));
+      $('c-pilots-fill').style.width = pct + '%';
+      track.setAttribute('aria-valuemax', String(next)); track.setAttribute('aria-valuenow', String(p.pilots));
+      track.setAttribute('aria-label', ggl.t('community.pilots_next', {n: fmt(next)}));
+    }
+    $('c-pilots-next').textContent = next ? ggl.t('community.pilots_next', {n: fmt(next)}) : '';
+    $('c-pilots-next').hidden = !next;
+    $('c-pilots-how').textContent = ggl.t('community.pilots_how') +
+      (p.source === 'cache' ? ' ' + ggl.t('community.pilots_as_of', {day: p.day}) : '');
+  }
 
   function say(text){ const m = $('c-msg'); m.hidden = !text; m.classList.toggle('bad', !!text); m.lastElementChild.textContent = text || ''; }
   function el(tag, cls, text){ const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -144,6 +183,7 @@
 
   function render(r){
     const a = r.author || {};
+    pilots(r.pilots);
     $('c-aname').textContent = a.name || 'Andrii Shramko';
     $('c-aabout').textContent = a.about || '';
     links = Object.assign({}, r.links || {}, a.url ? {author: a.url} : {});
@@ -169,7 +209,8 @@
     (r.everyone || []).forEach(p => {
       const li = el('li'); li.appendChild(avatar(p));
       const body = el('div', 'body'); const who = el('b', null, p.name); body.appendChild(who);
-      if (p.step) body.appendChild(el('span', 'step', p.step));
+      const tier = TIER[p.tier] || p.step;
+      if (tier) body.appendChild(el('span', 'step', p.area ? tier + ' · ' + p.area : tier));
       if (p.what) body.appendChild(el('div', 'what', p.what));
       const row = el('div'); (p.badges || []).forEach(b => row.appendChild(badge(b.kind, b.n))); body.appendChild(row);
       li.appendChild(body);

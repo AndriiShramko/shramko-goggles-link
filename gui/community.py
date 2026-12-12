@@ -7,6 +7,13 @@ review host the program knows), cached in the app's data folder; on any failure 
 in the build (`gui/ui/community/snapshot.json`, written by tools/community/build_feed.py). The fetch runs in a worker
 thread with a capped wait, so the call (and the window) never hangs on the network. Nothing here touches the goggles.
 Schema and decisions: docs/wip/train-gui/lane-d.md.
+
+Train 1.7.0 (contract review-38/t170/contrib-contract.md, sections 4-5): the second network read is the number of
+pilots who downloaded the program, `GET PILOTS_URL` (one host, https only, 3 s, at most 4 KB, no redirect off that
+host, no cookies, no query, no identifiers), started by the first feed() of a run (the Community screen shown), never
+more than once per run. Validated (`validate_pilots`), the last valid value cached with its day; nothing valid ever:
+no number at all (the screen hides the block). Tiers: the code ladder First PR (1) -> Builder (3+) -> Area lead (the
+lead's mark) -> Core (10+ or the lead's mark); only help without code: Supporter (`tier_of`).
 """
 import datetime
 import json
@@ -100,8 +107,18 @@ AI_JOIN = {'action': 'Fix it with your AI', 'how': 'Saw a bug or have an idea? F
 KNOWN_REVIEW_HOSTS = ('dev.to', 'facebook.com', 'flyreelstudio.eu', 'habr.com', 'instagram.com', 'linkedin.com',
                       'medium.com', 'news.ycombinator.com', 'reddit.com', 'tiktok.com', 'vimeo.com', 'x.com',
                       'youtu.be', 'youtube.com')
-STEPS = ((10, 'Core'), (3, 'Contributor'), (1, 'Supporter'))     # by the person's own total; never a place
-CAPS = {'name': 80, 'what': 160, 'how': 200, 'action': 60, 'about': 160, 'url': 300}
+# The code ladder (contract section 5; CONTRIBUTORS.md, this screen and the site use the same one). By the person's
+# own count of merged code contributions (kinds['code']), never a place. Area lead and Core may also be given by the
+# lead: a mark `<!-- tier: area-lead mac -->` / `<!-- tier: core -->` on one of the person's CONTRIBUTORS.md lines,
+# carried in the feed as `tier` + `area`. Only help without code (tests, translations, reports, reviews, help):
+# Supporter.
+STEPS = ((10, 'core'), (3, 'builder'), (1, 'first-pr'))            # merged code contributions -> tier
+TIERS = (('core', 'Core'), ('area-lead', 'Area lead'), ('builder', 'Builder'), ('first-pr', 'First PR'),
+         ('supporter', 'Supporter'))                               # top first
+TIER_LABEL = dict(TIERS)
+MARK_TIERS = ('area-lead', 'core')                                 # the tiers a mark of the lead may give
+AREA_RE = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?')     # a mark's area: mac, n3, linux, goggles-2
+CAPS ={'name': 80, 'what': 160, 'how': 200, 'action': 60, 'about': 160, 'url': 300}
 MAX_PEOPLE, MAX_LATEST, MAX_JOIN, MAX_HOSTS, MAX_COUNT = 1000, 20, 12, 50, 100000
 BOARD_SIZE = 8                        # people on the honor board of the week
 BOARD_ITEMS = 3                       # that week's contributions shown per person, newest first
@@ -149,6 +166,10 @@ def clean_count(v):
     if isinstance(v, bool) or not isinstance(v, int):
         return 0
     return max(0, min(MAX_COUNT, v))
+
+
+def clean_area(v):
+    return v if isinstance(v, str) and AREA_RE.fullmatch(v) else ''
 
 
 def clean_url(v, hosts=()):
@@ -204,7 +225,10 @@ def validate(data):
                        'url': clean_url(p.get('url'), hosts) or ('https://github.com/' + login if login else ''),
                        'what': clean_text(p.get('what'), CAPS['what']),
                        'kinds': {k: clean_count(kinds_in.get(k)) for k in js.COMMUNITY_KINDS},
-                       'latest': latest})
+                       'latest': latest,
+                       # 1.7.0: the tier build_feed computed (with the lead's marks); '' in an older feed
+                       'tier': p['tier'] if isinstance(p.get('tier'), str) and p['tier'] in TIER_LABEL else '',
+                       'area': clean_area(p.get('area'))})
     join = []
     for j in (data.get('join') if isinstance(data.get('join'), list) else [])[:MAX_JOIN]:
         if not isinstance(j, dict):
@@ -237,11 +261,22 @@ def parse(body):
 
 # ---- what the screen shows ----------------------------------------------------------------------------------------
 
-def step(total):
-    for n, label in STEPS:
-        if total >= n:
-            return label
-    return ''
+def tier_of(code, total, mark=''):
+    """The tier id of a person: `code` merged code contributions, `total` contributions of any kind, `mark` the
+    lead's mark ('area-lead', 'core' or ''). '' for nobody (no contribution at all). Never a place."""
+    if code >= STEPS[0][0] or mark == 'core':
+        return 'core'
+    if mark == 'area-lead':
+        return 'area-lead'
+    for n, t in STEPS:
+        if code >= n:
+            return t
+    return 'supporter' if total else ''
+
+
+def area_name(area):
+    """The shown name of a mark's area: 'mac' -> 'Mac', 'goggles-2' -> 'Goggles 2', 'n3' -> 'N3'."""
+    return ' '.join(w[:1].upper() + w[1:] for w in clean_area(area).split('-'))
 
 
 def initials(name):
@@ -272,7 +307,8 @@ def view(data):
     items: up to BOARD_ITEMS of that week's contributions, newest first}; people by their newest date, newest
     first, the same day alphabetical; at most BOARD_SIZE people. No ranks, no places.
     everyone = alphabetical by shown name, case-insensitive, with what the person did (one clause, '' in a feed built
-    before 1.6.7), badges per kind and the step label."""
+    before 1.6.7), badges per kind, the tier (id; the feed's own, else by the merged code count), its English label
+    `step` and `area` (the shown name of a marked area, else '')."""
     data = data or {'author': dict(AUTHOR), 'people': [], 'join': []}
     first, last = week_of(data)
     board, everyone = [], []
@@ -281,8 +317,11 @@ def view(data):
         total = sum(b['n'] for b in badges)
         if not total:
             continue        # e.g. only a 'recommendation' in an old feed (owner 04.12: a sent link is not a contribution)
+        tier = p.get('tier') or tier_of(p['kinds'].get('code', 0), total)
+        area = area_name(p.get('area')) if tier in MARK_TIERS else ''
         everyone.append({'login': p['login'], 'name': p['name'], 'url': p['url'], 'initials': initials(p['name']),
-                         'what': p['what'], 'badges': badges, 'total': total, 'step': step(total)})
+                         'what': p['what'], 'badges': badges, 'total': total, 'tier': tier,
+                         'step': TIER_LABEL[tier], 'area': area})
         week = [dict(e) for e in p['latest'] if first and first <= e['date'] <= last]
         if week:
             week.sort(key=lambda e: (e['kind'], e['what']))
@@ -346,6 +385,107 @@ def fetch_published(get=http_get, urls=js.COMMUNITY_FEED_URLS):
     return None
 
 
+# ---- pilots downloaded (1.7.0, contract section 4) ----------------------------------------------------------------
+
+PILOTS_HOST = 'drony-bydgoszcz.flyreelstudio.eu'       # the only host of this read (the project's own site)
+PILOTS_URL = 'https://' + PILOTS_HOST + '/api/pilots'
+PILOTS_MAX_BYTES = 4 * 1024
+PILOTS_CACHE = 'pilots.json'
+PILOTS_MAX = 10_000_000                                 # a larger number is not believed
+TIERS_MAX, TIER_MAX = 20, 1_000_000_000
+
+
+def pilots_url_ok(url):
+    """True only for https://PILOTS_HOST/<path>: no user, no port, no query, no fragment."""
+    if not isinstance(url, str) or _CTRL.search(url) or any(c.isspace() for c in url) or '\\' in url:
+        return False
+    try:
+        p = urllib.parse.urlsplit(url)
+        port = p.port
+    except ValueError:
+        return False
+    return (p.scheme == 'https' and p.netloc.lower() == PILOTS_HOST and (p.hostname or '') == PILOTS_HOST
+            and port is None and not p.query and not p.fragment and '?' not in url and '#' not in url)
+
+
+def _int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def validate_pilots(data):
+    """{'pilots', 'day', 'tiers', 'next'} of a schema-1 answer of /api/pilots, or None (= no data): `pilots` an int
+    0..PILOTS_MAX and a multiple of 100, `day` an ISO date, `tiers` ascending positive ints, `next` (if sent) the
+    first tier above `pilots` or None. Every other field is dropped."""
+    if not isinstance(data, dict) or not _int(data.get('schema')) or data['schema'] != 1:
+        return None
+    n, day, tiers = data.get('pilots'), data.get('day'), data.get('tiers')
+    if not _int(n) or not 0 <= n <= PILOTS_MAX or n % 100:
+        return None
+    if not isinstance(day, str) or not day or clean_date(day) != day:
+        return None
+    if not isinstance(tiers, list) or not 1 <= len(tiers) <= TIERS_MAX \
+            or not all(_int(t) and 0 < t <= TIER_MAX for t in tiers) or any(a >= b for a, b in zip(tiers, tiers[1:])):
+        return None
+    nxt = next((t for t in tiers if t > n), None)
+    if 'next' in data and not (data['next'] is None if nxt is None else (_int(data['next']) and data['next'] == nxt)):
+        return None
+    return {'pilots': n, 'day': day, 'tiers': list(tiers), 'next': nxt}
+
+
+def parse_pilots(body):
+    """Validated pilots data from the bytes of an answer, or None."""
+    if not isinstance(body, (bytes, bytearray)) or len(body) > PILOTS_MAX_BYTES:
+        return None
+    try:
+        return validate_pilots(json.loads(bytes(body).decode('utf-8')))
+    except Exception:  # noqa: BLE001  (bad JSON, bad UTF-8, nesting too deep)
+        return None
+
+
+class _PilotsRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is followed only to PILOTS_HOST over https (no query); anything else ends the read."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not pilots_url_ok(str(newurl)):
+            return None                                    # urllib then raises HTTPError: no data
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def http_get_pilots(url=PILOTS_URL, timeout=TIMEOUT_S, cap=PILOTS_MAX_BYTES):
+    """One GET of the pilots address; the body bytes, or an exception (another host, a redirect off the host, timeout,
+    HTTP error, larger than `cap`). No cookies (no cookie handler), no query, the program's name only as User-Agent."""
+    if not pilots_url_ok(url):
+        raise ValueError('not the pilots address')
+    opener = urllib.request.build_opener(_PilotsRedirect)
+    req = urllib.request.Request(url, method='GET', headers={'User-Agent': 'ShramkoGogglesLink',
+                                                             'Accept': 'application/json'})
+    with opener.open(req, timeout=timeout) as r:
+        if not pilots_url_ok(r.geturl()):
+            raise ValueError('the answer came from another address')
+        body = r.read(cap + 1)
+    if len(body) > cap:
+        raise ValueError('larger than %d bytes' % cap)
+    return body
+
+
+def read_pilots(path):
+    try:
+        p = Path(path)
+        if p.stat().st_size > PILOTS_MAX_BYTES:
+            return None
+        return parse_pilots(p.read_bytes())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def write_pilots(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_bytes((json.dumps(dict(value, schema=1), sort_keys=True) + '\n').encode('utf-8'))
+    os.replace(tmp, path)
+
+
 def read_file(path):
     try:
         p = Path(path)
@@ -366,12 +506,17 @@ def write_cache(path, data):
 
 class CommunityApi(js.CommunityApi):
     """`CommunityApi(session, emit)`, built by gui/host.py lane_handler. Tests inject `get` (the GET), `cache_dir`,
-    `snapshot`, `opener` (webbrowser.open), `clock` and `wait_cap_s`."""
+    `snapshot`, `opener` (webbrowser.open), `clock`, `wait_cap_s` and `pilots_get` (the pilots GET; without it the
+    real one only when `get` is the real one too, so a test that fakes the feed never reaches the network)."""
 
     def __init__(self, session, emit, get=None, cache_dir=None, snapshot=None, opener=None, clock=None,
-                 wait_cap_s=WAIT_CAP_S):
+                 wait_cap_s=WAIT_CAP_S, pilots_get=None):
         self._session, self._emit = session, emit
         self._get = get or http_get
+        self._pilots_get = pilots_get or (http_get_pilots if get is None else None)
+        self._pilots_worker = None        # (thread, box): started by the first feed() of the run, never again
+        self._pilots_fresh = None         # the value downloaded in this run
+        self._pilots_cache = Path(cache_dir if cache_dir is not None else data_dir()) / PILOTS_CACHE
         self._cache = Path(cache_dir if cache_dir is not None else data_dir()) / CACHE_NAME
         self._snapshot = Path(snapshot) if snapshot is not None else SNAPSHOT
         self._open = opener or webbrowser.open
@@ -388,7 +533,52 @@ class CommunityApi(js.CommunityApi):
         except Exception:  # noqa: BLE001
             box['data'] = None
 
+    def _download_pilots(self, box):
+        try:
+            value = parse_pilots(self._pilots_get(PILOTS_URL, TIMEOUT_S, PILOTS_MAX_BYTES))
+        except Exception:  # noqa: BLE001
+            value = None
+        if value is not None:
+            with self._lock:
+                self._pilots_fresh = value
+            try:
+                write_pilots(self._pilots_cache, value)
+            except Exception:  # noqa: BLE001
+                pass
+        box['done'] = True
+
+    def _start_pilots(self):
+        """The one pilots read of this run: started by the first feed() (the Community screen is shown), never at
+        startup, never twice (a failed read is not repeated)."""
+        with self._lock:
+            if self._pilots_worker is not None or self._pilots_get is None:
+                return
+            box = {}
+            th = threading.Thread(target=self._download_pilots, args=(box,), name='ggl-community-pilots', daemon=True)
+            self._pilots_worker = (th, box)
+        th.start()
+
+    def _pilots(self, wait_s):
+        """{pilots, day, tiers, next, source: 'published'|'cache'} or None (nothing valid ever: the block is hidden)."""
+        with self._lock:
+            worker = self._pilots_worker
+        if worker is not None and worker[0].is_alive():
+            worker[0].join(max(0.0, wait_s))
+        with self._lock:
+            fresh = self._pilots_fresh
+        if fresh is not None:
+            return dict(fresh, source='published')
+        cached = read_pilots(self._pilots_cache)
+        return dict(cached, source='cache') if cached is not None else None
+
     def feed(self):
+        deadline = time.monotonic() + self._wait_cap_s
+        self._start_pilots()                  # in parallel with the board's download, under the same capped wait
+        r = self._feed()
+        r['pilots'] = self._pilots(deadline - time.monotonic())
+        return r
+
+    def _feed(self):
         with self._lock:
             fresh = self._fresh if self._fresh is not None and self._clock() - self._fresh[1] < TTL_S else None
             if fresh is None and self._worker is None:
