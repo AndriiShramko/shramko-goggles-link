@@ -1,6 +1,7 @@
-{"schema": 1, "serial": 14, "latest": "1.6.8", "date": "2026-12-11", "safety": false,
- "fixed": ["Build it with us lists what is being built now: Vista via FPV Goggles V1 and a Mac, stream, N3",
-           "Analog FPV panel: the sister project's alpha 0.3.1, with a video and its project page",
-           "Turkish: clearer analog wording and two connection warnings",
-           "The removal steps name the adb key folder the program's adb tool leaves behind"],
+{"schema": 1, "serial": 15, "latest": "1.6.9", "date": "2026-12-12", "safety": false,
+ "fixed": ["Goggles 3: when a game changes the screen mode, the capture restarts after 0.2 s, with a hint",
+           "Goggles 3: AMD cards named without \"AMD\" (e.g. Radeon RX 5500 XT) get the AMD encoder",
+           "Clearer messages when adb lists the goggles offline or they stop answering in setup",
+           "--restore-usb shows the devices it finds and what it did; problem reports name N3 and Integra",
+           "Optional statistics in About, off by default: versions, system and window language"],
  "rollout_percent": 100}
