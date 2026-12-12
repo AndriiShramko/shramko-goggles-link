@@ -24,6 +24,8 @@ On Goggles 3 the program uses the goggles' own service mode and puts a small rec
 
 **▶ Download the ready-to-run installer and see everything it does → https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/**
 
+**▶ Analog receiver (alpha, not in 1.6.9 yet):** once the release carrying [#301](https://github.com/AndriiShramko/shramko-goggles-link/pull/301) ships, press **Analog receiver** in the app's Analog FPV panel and it downloads the sister project's one-click package (SHA-256 checked) and runs it for you, so there is no separate download to find. No app yet? [Download the Analog receiver one-click package (alpha) →](https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/latest) (v0.3.1-alpha-oneclick at the time of writing, bench only, not for flying; limits are in the analog project note below).
+
 **▶ Watch it work — 35 s demo, DJI Goggles 3 plugged into a PC: https://youtu.be/kaMC9F0RkKg**
 
 [![Shramko Goggles Link demo: the Windows desktop inside DJI Goggles 3 over USB](https://img.youtube.com/vi/kaMC9F0RkKg/maxresdefault.jpg)](https://youtu.be/kaMC9F0RkKg)
@@ -294,7 +296,7 @@ Shramko Goggles Link is the companion to **ShramkoGSFPV**, our free, open-source
 
 **Related open projects (the Shramko FPV family):**
 
-- **[Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)** — a sibling project that shows **analog 5.8 GHz FPV** video on DJI Goggles 3 (third alpha with a black-and-white picture, bench only, not for flying), software-first, with an honest map of what is and isn't possible. It reuses this project's goggles work; contributors welcome, no programming required.
+- **[Shramko Analog FPV Link](https://github.com/AndriiShramko/shramko-analog-fpv-link)** — a sibling project that shows **analog 5.8 GHz FPV** video on DJI Goggles 3 (third alpha with a black-and-white picture, bench only, not for flying), software-first, with an honest map of what is and isn't possible. It reuses this project's goggles work; contributors welcome, no programming required. **[Download the Analog receiver one-click package (alpha) →](https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/latest)** if you do not have this app yet; with the app, once the release carrying [#301](https://github.com/AndriiShramko/shramko-goggles-link/pull/301) ships, the **Analog receiver** button in the Analog FPV panel fetches the same pinned package for you.
 - **[ShramkoGSFPV](https://github.com/AndriiShramko/ShramkoGSFPV)** — the free, open-source browser FPV simulator you fly in your goggles.
 - **[Shramko Goggles Link Mobile](https://github.com/AndriiShramko/shramko-goggles-link-mobile)** — phone apps for Android and iPhone, in development: your phone's screen in DJI Goggles 3 or Integra. A prototype that does not stream yet; contributors wanted, no programming required ([the page](https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/phone/)). All our projects for DJI goggles on one map: [docs/ecosystem.md](docs/ecosystem.md).
 
