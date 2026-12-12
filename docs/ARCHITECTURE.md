@@ -61,7 +61,7 @@ Head tracking goes to opentrack (UDP 4242), so you can look around in a simulato
 
 ### Encoder requirements (lessons from suhocki's Mac sender and from Eyepiece)
 
-H.264, exactly **1080p** (the panel has no scaler), **100 frames per second** on an even clock, **1 reference frame** (otherwise the goggles' decoder waits and falls behind), one slice per frame, Annex-B, a keyframe every second. `frame_num` in the SPS is 4 bits (0–15), otherwise the goggles' decoder complains about gaps. With NVENC this is set by a low-latency `-tune` with `-rc cbr`, `-zerolatency 1`, `-bf 0` and `-refs 1`.
+H.264, exactly **1080p** (the panel has no scaler), **100 frames per second** on an even clock, **one reference picture per frame** (otherwise the goggles' decoder waits and falls behind), one slice per frame, Annex-B, a keyframe every second. With NVENC this is set by a low-latency `-tune` with `-rc cbr`, `-zerolatency 1`, `-bf 0` and `-refs 1`. What that NVENC stream, the one the goggles decode every day, carries (measured 12.12.2026 on an RTX 4090, driver 616.92, the bundled FFmpeg 9.1 and Shutter Encoder's build, `p1 ull`, 300 pictures of a test source, read with the sender's own `trace_headers` path): every PPS and slice has 1 active reference (`num_ref_idx_l0_default_active_minus1` 0, no slice override), the SPS says `max_num_ref_frames` 2, `frame_num` is 8 bits (`log2_max_frame_num_minus4` 4; it counts 0–99 between keyframes), and each picture is one slice.
 
 ## Parts of the repository
 
