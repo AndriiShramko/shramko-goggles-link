@@ -73,10 +73,12 @@ def test_native_command():
     s = ' '.join(pan)
     assert '--bitrate 20500000' in s and '--keyint 100' in s
     assert '--pan 38 --margin 2304x1296 --pan-invert-yaw' in s
-    # encoder_command hands capture 'native' to it (one place for the session, probes and the backend)
+    # encoder_command hands capture 'native' to it (one place for the session, probes and the backend), with key
+    # pictures on request and one by time (#195), whatever keyframe_s is
     via = ep_pc.encoder_command('ffmpeg', 'desktop', 100, 40, 0, 1, capture=native.NATIVE,
                                 native_opts=dict(control=True, ref_every=2))
-    assert via[1:] == native.native_command(via[0], 0, 100, 40, 1, control=True, ref_every=2)[1:]
+    assert via[1:] == native.native_command(via[0], 0, 100, 40, 0, control=True, ref_every=2,
+                                            key_ms=native.NATIVE_KEY_SAFETY_MS)[1:]
 
 
 def test_probe_native():

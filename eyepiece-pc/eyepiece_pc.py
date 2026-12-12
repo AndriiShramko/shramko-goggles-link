@@ -610,8 +610,13 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     owner_scale='intel'|'nvidia'|'amd' (ddagrab only): the screen's owner scales, only 1080p nv12 is
     downloaded and `encoder` (on another adapter, or libx264) encodes it (see OWNER_SCALE)."""
     if capture == native_sender.NATIVE:
-        return native_sender.native_command(native_sender.helper_path(), display, fps, mbit, keyframe_s, frames=frames,
-                                     vbv_frames=vbv_frames or 2, **(native_opts or {}))
+        # keyframe_s does not apply: key pictures on request and one by time (native_sender.NATIVE_KEY_SAFETY_MS),
+        # none every second; with a one-picture buffer a key picture gets its own budget
+        vbv = vbv_frames or 2
+        return native_sender.native_command(native_sender.helper_path(), display, fps, mbit, 0, frames=frames,
+                                            vbv_frames=vbv, key_ms=native_sender.NATIVE_KEY_SAFETY_MS,
+                                            key_bytes=native_sender.key_picture_bytes(fps, vbv_cap_bytes())
+                                            if vbv == 1 else 0, **(native_opts or {}))
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
@@ -1956,7 +1961,10 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             elif mtype == ep.EP_FRAME:
                 fr = ep.parse_frame(payload)
                 stats['shown'] += 1
+                if fr['dropped'] > stats['dropped'] and stats.get('on_goggles_drop') is not None:
+                    stats['on_goggles_drop']()          # the receiver dropped pictures: it needs a key picture
                 stats['dropped'] = fr['dropped']
+                stats['frame_t'] = time.monotonic()     # the goggles confirmed a shown picture now
                 stats['decode_us'] = fr['decode_us']
                 stats['window'].add(time.monotonic(), fr['t_recv'], fr['t_shown'])
                 if join is not None:
@@ -1987,6 +1995,8 @@ def reader_loop(sock, stats, opentrack, stop, on_log):
             elif mtype == ep.EP_LOG:
                 line = payload.decode('utf-8', 'replace').rstrip()
                 stats['goggles_log'].append(line)
+                if 'waiting for next keyframe' in line and stats.get('on_goggles_drop') is not None:
+                    stats['on_goggles_drop']()          # the stock receiver says so only in its log
                 del stats['goggles_log'][:-200]
                 if on_log:
                     on_log(line)
@@ -2115,7 +2125,10 @@ def tester_encoder_line(args, fps, encoder=''):
     if kf is None and not ms:
         return None
     parts = []
-    if kf is not None:
+    if kf is not None and encoder == native_sender.NATIVE_ENCODER:
+        parts.append('--keyframe-interval does not apply to --capture native: a key picture when the goggles need '
+                     'one, and one every %g s' % (native_sender.NATIVE_KEY_SAFETY_MS / 1000.0))
+    elif kf is not None:
         parts.append('a keyframe every %g s (every %d pictures at %d fps; after a late picture the goggles wait up '
                      'to that long for the next one)' % (kf, max(1, int(round(fps * kf))), fps))
     if ms and encoder == 'h264_vaapi':
@@ -2554,7 +2567,9 @@ def session(args, ffmpeg, capture, encoder, fps):
             pts = RenderPts(player, pts)              # pts = the moment the view was rendered (contract 7)
             stats['capture_clock'] = RENDER_CLOCK
         stats['render_pts'] = pts if player is not None else None
-        q = FreshQueue(fps, args.keyframe_seconds)
+        # the native helper makes at most one picture per refresh of the screen: "late" counts with that spacing
+        q = FreshQueue(native_sender.fresh_fps(fps, display_mode(display)) if is_native else fps,
+                       args.keyframe_seconds)
         if is_native:
             # the helper's stdin: an IDR when a drop broke the chain (no restart, no waiting for the
             # next keyframe), the picture budget from EP_CREDIT, the head pose in pan mode
@@ -2628,10 +2643,13 @@ def session(args, ffmpeg, capture, encoder, fps):
             if native_pan and control is not None:
                 control.pose(pose['yaw'], pose['pitch'])
 
+        # a key picture when the goggles need one, at most one request a second (native_sender.KeyRequests)
+        request_key = native_sender.KeyRequests(lambda: holder.get('control'), stats)
+
         def on_needkey():
-            control = holder.get('control')
-            if control is not None:
-                control.idr()
+            request_key()
+        stats['on_goggles_drop'] = request_key
+        stats['after_send'] = request_key.after_send
         stats['on_pose'] = on_pose
         stats['on_needkey'] = on_needkey
         stats['on_credit'] = flow.on_credit
@@ -2855,6 +2873,8 @@ def session(args, ffmpeg, capture, encoder, fps):
                     stats['recorder'].sent(pts, t_send, len(au), key, au=au)
                 stats['sent'] += 1
                 stats['keys'] += key
+                if stats.get('after_send') is not None:
+                    stats['after_send']()               # native: silence from the goggles while pictures go out
                 stats['bytes'] += len(au)
             stats['stale_dropped'] = fq.dropped
             stats['pause_held'] = fq.held
@@ -3786,12 +3806,15 @@ def parse_args(argv=None):
                    help='processor encoder (x264) only. 1 = one slice per frame, which the goggles want. '
                         'More threads are faster on a weak processor but make x264 cut each frame into '
                         'as many slices as threads; the goggles may then show nothing or a broken picture')
-    p.add_argument('--keyframe-seconds', type=int, default=1)
+    p.add_argument('--keyframe-seconds', type=int, default=1,
+                   help='seconds between keyframes (default 1; the plan\'s when it has one). Not with --capture '
+                        'native: there a key picture comes when the goggles need one, and one every %g s'
+                        % (native_sender.NATIVE_KEY_SAFETY_MS / 1000.0))
     # u164-q Q3c: tester options, defaults unchanged (not given = the plan's keyframe period and buffer)
     p.add_argument('--keyframe-interval', type=float, default=None, dest='keyframe_interval', metavar='SECONDS',
                    help='testers: a keyframe every SECONDS, %g to %g (default: the plan\'s, 1 s); after a late '
-                        'picture the goggles wait up to that long for the next keyframe'
-                        % KEYFRAME_INTERVAL_RANGE)
+                        'picture the goggles wait up to that long for the next keyframe. Not with --capture '
+                        'native (a key picture when the goggles need one)' % KEYFRAME_INTERVAL_RANGE)
     p.add_argument('--vbv-ms', type=float, default=None, dest='vbv_ms', metavar='MS',
                    help='testers: the encoder\'s rate buffer (VBV) as MS milliseconds of the bitrate, %g to %g '
                         '(default: the plan\'s, 2 pictures)' % VBV_MS_RANGE)

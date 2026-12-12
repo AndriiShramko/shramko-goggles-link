@@ -36,6 +36,20 @@ CHROMA_SHIFT_MAX = 8.0                # the helper refuses more
 PROBE_TIMEOUT_S = 15
 PACING_MAX = 30                       # --pacing: access units in flight asked of the bridge (0 = off)
 REF_EVERY_MAX = 16                    # --ref-every: the helper accepts 1..16 (sgl-capture-win.cpp); 0 = auto
+# Key pictures, tuned in live runs on DJI Goggles 3 (2026-12-06; #195):
+# - No key picture every second: each one was a twitch in the goggles on a still screen. The helper makes one when
+#   the sender asks (its own late drop and the end of a pause, EP_NEEDKEY, a rise of the receiver's `dropped`
+#   counter, the stock receiver's log line "waiting for next keyframe", or KEY_SILENCE_S without a shown picture
+#   while pictures go out), at most one request in KEY_REQUEST_GAP_S, and one by time every NATIVE_KEY_SAFETY_MS.
+#   --keyframe-seconds / --keyframe-interval do not apply to the native path.
+# - The bytes a key picture may take (the helper's --key-bytes, NVENC with a one-picture VBV, where the ultra-low-
+#   latency tuning gives a key picture the bytes of one ordinary picture): 450 KB at 50 fps (key pictures of
+#   410-560 KB went over the USB link with no late picture), in proportion to the frame period at another rate,
+#   and never over the 1 MiB rule of the encoder buffers (eyepiece_pc.vbv_cap_bytes).
+KEY_PICTURE_BYTES_AT_50 = 450_000
+NATIVE_KEY_SAFETY_MS = 60_000
+KEY_REQUEST_GAP_S = 1.0
+KEY_SILENCE_S = 0.3
 _DDA_DEVICE = re.compile(r'd3d11va=dda:(\d+)')
 
 
@@ -73,6 +87,18 @@ def display_target(display):
     return adapter, int(display or 0)
 
 
+def fresh_fps(fps, mode):
+    """The picture rate the sender's freshness limit (FreshQueue: older than 2 periods is late) counts with for a
+    helper of this stream rate on this screen. `mode` = eyepiece_pc.display_mode() of the captured screen or None.
+
+    The helper makes at most one picture per refresh of the screen (sgl-capture-win.cpp, the screen's refresh
+    rate), so on a 60 Hz screen its pictures are 16.7 ms apart in a 100 fps stream too: counted with 10 ms
+    periods, a picture behind a large key picture was late (live on Goggles 3: 11 late pictures in 100 s at
+    59 pictures a second, 0 with the screen's rate). A rate that is not known, or not below `fps`, changes nothing."""
+    hz = int(mode[2]) if mode and len(mode) > 2 and mode[2] else 0
+    return hz if 20 <= hz < fps else fps
+
+
 def chroma_shift(goggles, env=None):
     """The helper's --chroma-shift value ('X,Y') for a session with these goggles ('goggles3'), or '' for none.
 
@@ -94,17 +120,60 @@ def chroma_shift(goggles, env=None):
     return '' if x == 0 and y == 0 else '%g,%g' % (x, y)
 
 
+def key_picture_bytes(fps, cap):
+    """The most bytes a key picture may take at this frame rate (--key-bytes), at most `cap` (the 1 MiB rule of the
+    encoder buffers: below 21 fps the period alone would ask for more than the helper takes)."""
+    return min(int(KEY_PICTURE_BYTES_AT_50 * 50.0 / max(int(fps), 1)), int(cap))
+
+
+class KeyRequests:
+    """Asks the native helper for a key picture, at most once in KEY_REQUEST_GAP_S.
+
+    `control()` gives the running helper's NativeControl or None. Called from the reader thread (the goggles'
+    messages) and the sender thread (silence), so the gap is kept under a lock. One request a second: at the start
+    the receiver says "waiting for next keyframe" several times in a row, and four large key pictures one after
+    another made the pictures behind them late (live run: 9 key pictures and 12 late pictures in the first 28 s;
+    4 and 2 with the gap)."""
+
+    def __init__(self, control, stats, clock=time.monotonic):
+        self.control, self.stats, self.clock = control, stats, clock
+        self.last = None
+        self.lock = threading.Lock()
+
+    def __call__(self):
+        control = self.control()
+        if control is None:
+            return False
+        with self.lock:
+            now = self.clock()
+            if self.last is not None and now - self.last < KEY_REQUEST_GAP_S:
+                return False
+            self.last = now
+            self.stats['key_requests'] = self.stats.get('key_requests', 0) + 1
+        control.idr()
+        return True
+
+    def after_send(self):
+        """A picture went out: ask for a key picture when the goggles have shown none for KEY_SILENCE_S (the reader
+        notes each EP_FRAME as stats['frame_t'], on this clock). Before their first one: nothing to judge."""
+        shown = self.stats.get('frame_t')
+        if shown is not None and self.clock() - shown > KEY_SILENCE_S:
+            return self()
+        return False
+
+
 def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920, height=1080,
                    vbv_frames=2, ref_every=1, control=False, pan_ppd=0.0, margin=None,
                    pan_invert_yaw=False, pan_invert_pitch=False, pan_shear_ms=0.0, encoder='auto',
-                   probe=False, label='', stats_ms=0, chroma_shift=''):
+                   probe=False, label='', stats_ms=0, chroma_shift='', key_bytes=0, key_ms=0):
     """argv of the helper. mbit: Mbit/s; keyframe_s: seconds between IDRs (0 = only on request).
 
     margin: (w, h) of a picture larger than the panel for the goggles' window steering (bridge -X),
     only with pan_ppd. ref_every N: one reference picture in N (the helper allows 2 at most when the
     stream's pic_order_cnt_type is 2, as NVENC's is). stats_ms: a STAT line on the helper's stderr
     this often (HelperLines reads them); 0 = none. chroma_shift: 'X,Y' for the helper's --chroma-shift
-    (see chroma_shift()); '' = the plain 4:2:0 position."""
+    (see chroma_shift()); '' = the plain 4:2:0 position. key_ms: a key picture by time (--key-ms; with keyframe_s 0
+    the others come on request); key_bytes: the key picture budget (--key-bytes, NVENC with vbv_frames 1)."""
     adapter, output = display_target(display)
     cmd = [helper, '--adapter', str(adapter), '--output', str(output), '--fps', str(int(fps)),
            '--bitrate', str(int(round(float(mbit) * 1e6))), '--keyint', str(max(0, int(round(keyframe_s * fps)))),
@@ -112,6 +181,10 @@ def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920,
            '--ref-every', str(int(ref_every)), '--encoder', encoder]
     if chroma_shift:
         cmd += ['--chroma-shift', chroma_shift]
+    if key_ms:
+        cmd += ['--key-ms', str(int(key_ms))]
+    if key_bytes:
+        cmd += ['--key-bytes', str(int(key_bytes))]
     if frames:
         cmd += ['--frames', str(int(frames))]
     if probe:
