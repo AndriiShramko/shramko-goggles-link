@@ -105,11 +105,14 @@ def test_no_loss_adds_no_line(rig):
     assert r.looked == []
 
 
-def test_the_firmware_is_promised_only_when_this_run_logged_it(rig):
+def test_the_firmware_is_promised_only_when_this_run_logged_it(rig, monkeypatch):
     """Raw reports with 'firmware unknown' were told 'it has the firmware version'."""
     r = rig([(not_supported(), 'S')])
     assert r.text.endswith('\n  If it repeats, send us the report file named below.')
     assert 'firmware version' not in r.text
-    sl.RUN_SEEN['firmware'] = '01.00.1400'
+
+    def reach_with_usb_answer(adb, first=False):       # as the real one does when the goggles name their firmware
+        sl.RUN_SEEN['firmware'] = '01.00.1400'
+    monkeypatch.setattr(sl, 'reach_service_mode', reach_with_usb_answer)
     r = rig([(not_supported(), 'S')])
     assert r.text.endswith('send us the report file named below - it has the firmware version.')

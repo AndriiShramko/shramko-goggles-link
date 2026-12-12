@@ -2217,6 +2217,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     park = park_if_deadman_stopping if hooks is None else hooks.park
     rounds = 0
     lost = 0                             # I5: setup rounds that ended with the goggles gone (said with the end)
+    # review M1: the window runs main() again in this process for every Start; this run's firmware and stamp clock
+    RUN_SEEN.update(firmware=None, t0=None)
     held, seen = 0, {}                   # F7: ends in a row with the goggles' screen taken
     dropped, hinted = 0, False           # I1: short connections in a row (screen not held); the hint said once
     watch_screen(args, seen)
