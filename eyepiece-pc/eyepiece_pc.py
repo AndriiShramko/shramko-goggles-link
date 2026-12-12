@@ -960,14 +960,19 @@ def note_nvenc_driver(cmd, ok, err):
 # Issue #300 (GTX 1650 laptop, 1.6.8, drivers 457.49 and 621.47): NVENC refuses '-refs 1' with these words (FFmpeg's
 # nvenc.c asks the device for multiple reference frames for any -refs but 0) and the sender fell back to the processor.
 # On exactly these words the same test is run once more with '-refs 0' (NVENC chooses) and kept only when its test
-# stream has ONE reference frame: SPS max_num_ref_frames 1 and one active reference in every P slice (the goggles'
-# decoder, docs/ARCHITECTURE.md). Measured 12.12.2026 on an RTX 4090 (driver 616.92, the bundled 9.1, these words):
-# '-refs 0' gave max_num_ref_frames 3 and 3 active references, so the check is needed; such a stream is refused.
+# stream stays inside what the goggles already decode every day: one active reference in every PPS and slice, and
+# every SPS max_num_ref_frames at most NVENC_REFS0_MAX_REF_FRAMES. Measured 12.12.2026 on an RTX 4090 (driver 616.92,
+# the bundled gyan 9.1 and Shutter Encoder's N-113238, testsrc2 1080p100, 300 pictures, 'p1 ull', read with
+# _TRACE_CMD): the '-refs 1' stream the goggles decode has max_num_ref_frames 2 and 1 active reference; '-refs 0'
+# gave max_num_ref_frames 3 and 3 active references (slices override to 1 and 2), so the check is needed and such a
+# stream is refused. More than 1 active reference or max_num_ref_frames over 2 was never shown on goggles.
 NVENC_REFS_ERROR = 'Multiple reference frames are not supported by the device'
+NVENC_REFS0_MAX_REF_FRAMES = 2     # the proven envelope: the RTX 4090 '-refs 1' stream above (docs/wip/170-l2.md)
 NVENC_REFS0 = {}           # ffmpeg path -> the NVENC words whose '-refs 0' stream was checked ('' = checked, refused)
 _NVENC_REFS_SAID = []      # run-log lines waiting for the log of working_pipelines
 NVENC_REFS0_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); with -refs 0 '
-                    'its test stream has 1 reference frame, so NVENC encodes with -refs 0 and the words %s')
+                    'its test stream uses 1 reference frame per picture (max_num_ref_frames %d), so NVENC encodes '
+                    'with -refs 0 and the words %s')
 NVENC_REFS0_NO_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); -refs 0 is '
                        'not used (%s), so the next encoder is tried as before')
 _TRACE_CMD = ['-nostdin', '-v', 'info', '-f', 'h264', '-i', 'pipe:0', '-c:v', 'copy', '-bsf:v', 'trace_headers',
@@ -979,25 +984,26 @@ def _trace_ints(trace, name):
 
 
 def one_reference_frame(trace):
-    """'' when a trace_headers dump of an H.264 test stream shows one reference frame (every SPS max_num_ref_frames 1,
-    every PPS and slice one active reference in list 0), else why not."""
+    """'' when a trace_headers dump of an H.264 test stream is inside the proven envelope (every PPS and slice one
+    active reference in list 0, every SPS max_num_ref_frames at most NVENC_REFS0_MAX_REF_FRAMES), else why not, with
+    both numbers."""
     sps = _trace_ints(trace, 'max_num_ref_frames')
     active = [n + 1 for n in _trace_ints(trace, 'num_ref_idx_l0_default_active_minus1') +
               _trace_ints(trace, 'num_ref_idx_l0_active_minus1')]
     if not sps or not active:
         return 'its test stream could not be read'
-    if set(sps) != {1}:
-        return 'its test stream has max_num_ref_frames %d' % max(sps)
-    if set(active) != {1}:
-        return 'its test stream uses %d reference frames' % max(active)
+    if max(sps) > NVENC_REFS0_MAX_REF_FRAMES or max(active) != 1:
+        return ('its test stream has max_num_ref_frames %d and %d active reference%s; the goggles decode at most %d '
+                'and 1' % (max(sps), max(active), '' if max(active) == 1 else 's', NVENC_REFS0_MAX_REF_FRAMES))
     return ''
 
 
 def nvenc_refs_retry(cmd, result):
     """Issue #300. `result` of an h264_nvenc test with '-refs 1' that failed with NVENC_REFS_ERROR: run the same test
-    once with '-refs 0' writing its H.264, read it with trace_headers, and return a passing result when it has one
-    reference frame (NVENC_REFS0 tells encoder_command), else `result` unchanged: the fallback is as before. Any other
-    result is returned unchanged without a second run; a refused ffmpeg is not tried again in this process."""
+    once with '-refs 0' writing its H.264, read it with trace_headers, and return a passing result when it is inside the
+    proven envelope (one_reference_frame; NVENC_REFS0 tells encoder_command), else `result` unchanged: the fallback is
+    as before. Any other result is returned unchanged without a second run; a refused ffmpeg is not tried again in
+    this process."""
     ffmpeg = cmd[0]
     if (result.returncode == 0 or 'h264_nvenc' not in cmd or '-refs' not in cmd or ffmpeg in NVENC_REFS0
             or cmd[cmd.index('-refs') + 1] != '1'
@@ -1008,7 +1014,7 @@ def nvenc_refs_retry(cmd, result):
     if retry[-3:] == ['-f', 'null', '-']:
         retry[-3:] = ['-f', 'h264', 'pipe:1']
     words = '%s %s' % (cmd[cmd.index('-preset') + 1], cmd[cmd.index('-tune') + 1])
-    second = None
+    second, sps = None, 0
     try:
         second = subprocess.run(retry, capture_output=True, timeout=25, creationflags=NO_WINDOW)
         if second.returncode:
@@ -1017,11 +1023,13 @@ def nvenc_refs_retry(cmd, result):
         else:
             trace = subprocess.run([ffmpeg] + _TRACE_CMD, input=second.stdout or b'', capture_output=True,
                                    timeout=10, creationflags=NO_WINDOW)
-            why = one_reference_frame((trace.stderr or b'').decode('utf-8', 'replace'))
+            text = (trace.stderr or b'').decode('utf-8', 'replace')
+            why = one_reference_frame(text)
+            sps = max(_trace_ints(text, 'max_num_ref_frames'), default=0)
     except (OSError, subprocess.TimeoutExpired) as error:
         why = 'its test did not finish: %s' % (str(error)[:80] or 'timeout')
     NVENC_REFS0[ffmpeg] = '' if why else words
-    _NVENC_REFS_SAID.append(NVENC_REFS0_NO_LINE % why if why else NVENC_REFS0_LINE % words)
+    _NVENC_REFS_SAID.append(NVENC_REFS0_NO_LINE % why if why else NVENC_REFS0_LINE % (sps, words))
     if why:
         return result
     return subprocess.CompletedProcess(retry, 0, b'', second.stderr)

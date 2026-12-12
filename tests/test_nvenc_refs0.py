@@ -1,10 +1,12 @@
 """Issue #300 (GTX 1650 laptop, 1.6.8): NVENC refused '-refs 1' with "Multiple reference frames are not supported by
 the device" and the sender fell back to the processor. Now, on exactly that error, the same encoder test runs once
-more with '-refs 0'; it is kept only when its test stream has ONE reference frame (SPS max_num_ref_frames 1, one active
-reference), else the fallback is as before. One run-log line says which.
+more with '-refs 0'; it is kept only inside what the goggles already decode every day (one active reference in every
+PPS and slice, every SPS max_num_ref_frames at most 2), else the fallback is as before. One run-log line says which and
+names both numbers.
 
-Fakes only (a fake subprocess.run for ffmpeg and for its trace_headers dump). No GPU, no goggles. The refused trace
-uses the numbers measured 12.12.2026 on an RTX 4090 with '-refs 0' (max_num_ref_frames 3, 3 active references).
+Fakes only (a fake subprocess.run for ffmpeg and for its trace_headers dump). No GPU, no goggles. The traces are the
+lines measured 12.12.2026 on an RTX 4090 (driver 616.92, bundled gyan 9.1, 'p1 ull', read with the code's _TRACE_CMD):
+'-refs 1', the stream the goggles decode, has max_num_ref_frames 2 and 1 active reference; '-refs 0' has 3 and 3.
 """
 import subprocess
 
@@ -21,8 +23,16 @@ OLD_DRIVER = ('[h264_nvenc @ 0000020f] Driver does not support the required nven
               'Found: 13.0\n')
 ONE_REF = ('[trace_headers @ 01] 48          max_num_ref_frames                                        010 = 1\n'
            '[trace_headers @ 01] 120         num_ref_idx_l0_default_active_minus1                        1 = 0\n')
+# measured (logger address shortened): the RTX 4090 '-refs 1' stream, what the goggles decode every day
+RTX4090_REFS1 = ('[trace_headers @ 01] 48          max_num_ref_frames                                        011 = 2\n'
+                 '[trace_headers @ 01] 13          num_ref_idx_l0_default_active_minus1                        1 = 0\n')
+# measured: the '-refs 0' stream of the RTX 4090 (PPS 3 active, a few slices override to 1 and 2)
 RTX4090_REFS0 = ('[trace_headers @ 01] 48          max_num_ref_frames                                      00100 = 3\n'
-                 '[trace_headers @ 01] 120         num_ref_idx_l0_default_active_minus1                      011 = 2\n')
+                 '[trace_headers @ 01] 13          num_ref_idx_l0_default_active_minus1                      011 = 2\n'
+                 '[trace_headers @ 01] 20          num_ref_idx_l0_active_minus1                                1 = 0\n'
+                 '[trace_headers @ 01] 20          num_ref_idx_l0_active_minus1                              010 = 1\n')
+MAX2_ACTIVE2 = RTX4090_REFS1.replace('1 = 0', '010 = 1')
+MAX3_ACTIVE1 = RTX4090_REFS1.replace('011 = 2', '00100 = 3')
 
 
 @pytest.fixture(autouse=True)
@@ -68,8 +78,9 @@ def _said():
     return lines
 
 
-def test_gtx1650_refs_error_retries_with_refs0_and_keeps_one_reference_frame(monkeypatch):
-    calls = _fake(monkeypatch)
+@pytest.mark.parametrize('trace, sps', [(ONE_REF, 1), (RTX4090_REFS1, 2)], ids=['max1-active1', 'max2-active1'])
+def test_gtx1650_refs_error_retries_with_refs0_and_keeps_one_reference_frame(monkeypatch, trace, sps):
+    calls = _fake(monkeypatch, trace=trace)
     ok, err = _probe()
     assert ok and err == ''
     assert len(calls) == 3 and [_refs(c) for c in calls[:2]] == ['1', '0']
@@ -79,17 +90,21 @@ def test_gtx1650_refs_error_retries_with_refs0_and_keeps_one_reference_frame(mon
     assert _refs(cmd) == '0' and cmd[cmd.index('-preset') + 1] == 'p1' and cmd[cmd.index('-tune') + 1] == 'ull'
     lines = _said()
     assert len(lines) == 1 and 'with -refs 0' in lines[0] and '1 reference frame' in lines[0], lines
+    assert '(max_num_ref_frames %d)' % sps in lines[0], lines
     assert _said() == [], 'said once'
 
 
-def test_refs0_stream_with_more_reference_frames_is_refused(monkeypatch):
-    calls = _fake(monkeypatch, trace=RTX4090_REFS0)
+@pytest.mark.parametrize('trace, sps, active', [(RTX4090_REFS0, 3, 3), (MAX2_ACTIVE2, 2, 2), (MAX3_ACTIVE1, 3, 1)],
+                         ids=['max3-active3', 'max2-active2', 'max3-active1'])
+def test_refs0_stream_outside_what_the_goggles_decode_is_refused(monkeypatch, trace, sps, active):
+    calls = _fake(monkeypatch, trace=trace)
     ok, err = _probe()
     assert not ok and 'Error while opening encoder' in err, 'the first test\'s own error, as before'
     assert ep_pc.NVENC_REFS0[FF] == ''
     assert _refs(_session_cmd()) == '1'
     lines = _said()
-    assert len(lines) == 1 and 'not used (its test stream has max_num_ref_frames 3)' in lines[0], lines
+    named = 'not used (its test stream has max_num_ref_frames %d and %d active reference' % (sps, active)
+    assert len(lines) == 1 and named in lines[0] and 'at most 2 and 1' in lines[0], lines
     calls.clear()
     assert _probe()[0] is False
     assert len(calls) == 1, 'a refused ffmpeg is not tried with -refs 0 again'
@@ -100,7 +115,7 @@ def test_refs0_stream_with_three_active_references_is_refused(monkeypatch):
     trace = ONE_REF.replace('1 = 0', '011 = 2')
     _fake(monkeypatch, trace=trace)
     assert _probe()[0] is False
-    assert 'uses 3 reference frames' in _said()[0]
+    assert 'max_num_ref_frames 1 and 3 active references' in _said()[0]
 
 
 def test_unreadable_test_stream_is_refused(monkeypatch):
