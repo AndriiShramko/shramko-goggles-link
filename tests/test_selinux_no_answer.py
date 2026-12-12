@@ -253,3 +253,83 @@ def test_uninstall_tells_a_silent_read_back_without_the_reflash_list(rig):  # no
         sl.main()
     assert str(e.value) == 'Uninstall stopped for safety: ' + dg.GOGGLES_SILENT_TEXT
     assert len(tries) == 1
+
+
+# --- I5 (train 1.7.0): no answer before the write, a cut-short /dev/mem copy, the stop after a silent read-back ---
+
+WORD_READ = r'^busybox devmem 0x%X 32 2>/dev/null$' % KNOWN_ADDR
+
+
+@pytest.mark.parametrize('answer', ['', '\n', "error: no device with transport id '3'\n", 'adb timed out after 60 s',
+                                    'error: closed\n', "adb: error: device '9' not found\n"])
+def test_no_answer_to_the_read_before_the_write_says_the_goggles_stopped_answering(monkeypatch, answer):
+    adb = goggles()
+    adb.handlers.insert(0, (WORD_READ, lambda m: answer))
+    ok, log = run(adb)
+    assert ok is False and dg._LAST['silent'] is True and adb.devmem_writes() == []
+    assert dg.GOGGLES_SILENT_TEXT in log and 'answer=' + repr(answer.strip()) in log
+    adb = goggles()
+    adb.handlers.insert(0, (WORD_READ, lambda m: answer))
+    text, stops = _deploy(monkeypatch, adb)
+    assert text == dg.GOGGLES_SILENT_TEXT and stops == ['stop']
+
+
+@pytest.mark.parametrize('answer', ['0xDEADBEEF\n', 'sh: busybox: not found\n', 'garbage\n'])
+def test_an_answer_before_the_write_keeps_not_supported(monkeypatch, answer):
+    """Controls: wrong bytes, or the goggles' own shell answering, are the goggles answering: NOT_SUPPORTED."""
+    adb = goggles()
+    adb.handlers.insert(0, (WORD_READ, lambda m: answer))
+    text, _ = _deploy(monkeypatch, adb)
+    assert text == dg.NOT_SUPPORTED and dg._LAST['silent'] is False and adb.devmem_writes() == []
+
+
+def test_goggles_that_never_answered_the_selinux_read_keep_not_supported_before_the_write():
+    adb = goggles()
+    adb.handlers.insert(0, (SELINUX_READ, lambda m: ''))
+    adb.handlers.insert(0, (WORD_READ, lambda m: ''))
+    ok, log = run(adb)
+    assert ok is False and dg._LAST['silent'] is False and dg.GOGGLES_SILENT_TEXT not in log
+
+
+def _search(monkeypatch, size):
+    """Unknown firmware: the structural search reads a /dev/mem copy of `size` bytes (zeros: no match)."""
+    monkeypatch.setenv('SHRAMKO_SELINUX_SCAN', '1')
+    adb = goggles()
+    adb.dump = bytes(size)
+    return adb
+
+
+def test_a_cut_short_mem_copy_says_the_goggles_stopped_answering_and_logs_its_size(monkeypatch):
+    adb = _search(monkeypatch, 1 << 20)
+    ok, log = run(adb)
+    assert ok is False and dg._LAST['silent'] is True and adb.devmem_writes() == []
+    assert 'ended after 1048576 bytes (it needs 4194304)' in log and dg.GOGGLES_SILENT_TEXT in log
+    text, _ = _deploy(monkeypatch, _search(monkeypatch, 1 << 20))
+    assert text == dg.GOGGLES_SILENT_TEXT
+
+
+def test_a_full_mem_copy_without_one_match_keeps_not_supported(monkeypatch):
+    """Control: 0 places on a full read is a firmware the search does not know."""
+    text, _ = _deploy(monkeypatch, _search(monkeypatch, 4 << 20))
+    assert text == dg.NOT_SUPPORTED and dg._LAST['silent'] is False
+
+
+def test_the_stop_after_a_silent_read_back_says_power_cycle_not_the_reflash_list():
+    """C5 left this open (triage-170 I5 item 4): the Fatal had no reflash list, the checked stop then printed it."""
+    adb = goggles(read_back='')
+    with pytest.raises(dg.SelinuxNoAnswer):
+        dg.selinux_permissive(adb, wait_s=0.2, log=lambda s: None)
+    lines, warned = [], []
+    assert dg.restore_enforcing(adb, log=lines.append, warn=warned.append) is False
+    said = '\n'.join(lines + warned)
+    assert 'Reflash' not in said and 'off and on' in said and 'permissive' in said and warned
+    assert len(adb.devmem_writes()) == 1                    # nothing written at the stop
+
+
+def test_the_stop_after_a_wrong_read_back_byte_keeps_the_reflash_list():
+    adb = goggles(stuck={KNOWN_ADDR + 1})
+    with pytest.raises(dg.SelinuxWriteMismatch):
+        dg.selinux_permissive(adb, wait_s=0.2, log=lambda s: None)
+    lines, warned = [], []
+    dg.restore_enforcing(adb, log=lines.append, warn=warned.append)
+    assert 'Reflash' in '\n'.join(warned) and len(adb.devmem_writes()) == 1

@@ -43,7 +43,9 @@ SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'  # dev reference; frozen calls 
 # 01.00.1400: verified live 2026-11-28/29 (table address and the structural search agree).
 KNOWN_BUILDS = {'01.00.1400': 0x17b6648}
 # Second address of the toolya table (core/src/contract.rs, toolya 0.0.1): neither its git log nor
-# ours names the build it belongs to. Table, unverified: it is reported, never written.
+# ours names the build it belongs to. The table entry itself is only reported, never written; but on firmware
+# not in KNOWN_BUILDS the structural search (selinux_candidates) can find this same address, and then the one
+# write goes there (I5, triage-170: the raw reports show the search writing 0x17E6888).
 UNVERIFIED_ADDRS = [0x17e6888]
 # 4 bytes at selinux_state read as a 32-bit word: disabled=0, enforcing=1/0, checkreqprot=0, initialized=1.
 SELINUX_ENFORCING = 0x01000100
@@ -347,8 +349,18 @@ def _selinux_is_permissive(adb):
 _SEL_WORDS = {'enforcing': 'enforcing', '1': 'enforcing', 'permissive': 'permissive', '0': 'permissive'}
 # C5 (1.6.9): the last raw answers of the two read-only reads above and in _devmem_read, as they came back; 'silent'
 # is set by selinux_permissive when the goggles stopped answering after its write (deploy says so, not NOT_SUPPORTED)
-_LAST = {'sel': None, 'devmem': None, 'silent': False}
+_LAST = {'sel': None, 'devmem': None, 'silent': False, 'copy': None}
 GOGGLES_SILENT_TEXT = 'The goggles stopped answering during setup. Switch them off and on, then try again.'
+# I5 (1.7.0): adb's own words for a device it lost (Adb.shell appends adb's stderr; _run's timeout text). A shell's
+# "not found" for a missing program is not one of them: that is the goggles answering.
+ADB_LOST_WORDS = re.compile(r"(?m)^(?:adb: )?error: (?:closed|device offline|no device with transport id|"
+                            r"device '[^']*' not found|no devices/emulators found)|^adb timed out after ")
+MEM_COPY_MIN = 4 << 20          # selinux_candidates searches a /dev/mem copy only from this size up
+# I5: the stop after a read-back without an answer (SelinuxNoAnswer): the PC could not check the byte, so it does
+# not say "back to enforcing"; the power cycle is what sets it back (no reflash list: nothing failed to restore)
+SILENT_BLOCK_TEXT = ('SELinux: the goggles stopped answering right after the one write, so this PC could not check '
+                     'it; nothing more was written. It may stay permissive until the goggles restart: switch the '
+                     'goggles off and on.')
 
 
 def _sel_words(out):
@@ -407,7 +419,8 @@ def selinux_candidates(adb, enforcing=1, timeout=None):
         return []
     data = adb.exec_out('busybox dd if=/dev/mem bs=4096 skip=%d count=%d 2>/dev/null'
                         % (start // 4096, (end - start) // 4096), **cap)
-    if len(data) < (4 << 20):
+    _LAST['copy'] = len(data)       # I5: selinux_permissive logs it when the search found nothing
+    if len(data) < MEM_COPY_MIN:
         return []
 
     def kernel_pointer(v):
@@ -754,7 +767,7 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     answer at all raises SelinuxNoAnswer (a SelinuxWriteMismatch: same block, no reflash list). A read "Enforcing"
     and a wrong read-back byte go on exactly as before.
     """
-    _LAST.update(sel=None, devmem=None, silent=False)
+    _LAST.update(sel=None, devmem=None, silent=False, copy=None)
     if _selinux_is_permissive(adb):
         # Left so by an earlier run that never reached its stop (killed, cable pulled). The stock
         # state is enforcing, so this session takes over the restore (D3), but only at an address
@@ -769,9 +782,21 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
     before = _LAST['sel']           # None when the check above did not come from _selinux_is_permissive's read
     addr, rep = _selinux_address(adb, log, firmware)
     if addr is None:
+        copied = _LAST.get('copy')
+        if copied is not None and copied < MEM_COPY_MIN:
+            # I5: the /dev/mem copy came back cut short (A-20261207-0011 is a guess, triage-170 section 6): told as
+            # goggles that stopped answering when they had answered the SELinux read just before; nothing was written
+            log('      the /dev/mem copy for the search ended after %d bytes (it needs %d)' % (copied, MEM_COPY_MIN))
+            _silent_before_write(before, log)
         return False
     word = _devmem_read(adb, addr, 32)
     rep['read'] = _hex(word, 8)
+    if word is None and _no_answer(_LAST['devmem']):
+        # I5: no answer to the read right before the write (empty, or adb's own words): nothing is written
+        rep['answer'] = _raw(_LAST['devmem'])
+        _refuse(rep, log, 'the goggles gave no answer to the read of the SELinux address')
+        _silent_before_write(before, log)
+        return False
     if word == SELINUX_PERMISSIVE:
         # getenforce said Enforcing above, so these bytes are not the live state: never record the
         # address for a restore write (review of the fix round)
@@ -798,6 +823,7 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
                 pass
             rep['read_back'] = _hex(back, 2)
             if back is None:            # C5: no answer at all (A-20261210-0011), not a wrong byte
+                SESSION['blocked_silent'] = True     # I5: the stop says the power cycle, not the reflash list
                 log('SELinux report (no answer to the read-back): ' + _report_line(rep)
                     + ', answer=' + _raw(_LAST['devmem']))
                 log(GOGGLES_SILENT_TEXT)
@@ -822,6 +848,20 @@ def selinux_permissive(adb, wait_s=30.0, log=print, firmware=None):
             _LAST['silent'] = True
             log('      ' + GOGGLES_SILENT_TEXT)
     return False
+
+
+def _no_answer(out):
+    """I5: an answer that is empty or only adb's own words for a lost device (ADB_LOST_WORDS)."""
+    return not (out or '').strip() or bool(ADB_LOST_WORDS.search(out or ''))
+
+
+def _silent_before_write(before, log):
+    """I5: a step before the write got no answer from goggles that had answered the SELinux read just before
+    (`before`, as C5's rule after the write). Then deploy says GOGGLES_SILENT_TEXT, not NOT_SUPPORTED. Goggles
+    that never said a SELinux word keep NOT_SUPPORTED. Bookkeeping only: nothing is sent."""
+    if _sel_words(before):
+        _LAST['silent'] = True
+        log('      ' + GOGGLES_SILENT_TEXT)
 
 
 VENDOR = '/vendor'
@@ -1415,6 +1455,13 @@ def restore_enforcing(adb, log=print, warn=None):
         log('      SELinux: this session did not change it; nothing written')
         return False
     if SESSION['blocked']:
+        if SESSION.get('blocked_silent'):
+            # I5: blocked because the read-back got no answer (SelinuxNoAnswer): nothing failed to restore, the
+            # goggles went silent; the power cycle sets SELinux back (no reflash list). Nothing written.
+            log(SILENT_BLOCK_TEXT)
+            if warn is not None and warn is not log:
+                warn(SILENT_BLOCK_TEXT)
+            return False
         _recovery(log, warn, 'SELinux: an earlier write did not read back; nothing written.')
         return False
     word = _devmem_read(adb, addr, 32)
