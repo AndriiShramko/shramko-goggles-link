@@ -32,7 +32,7 @@ Entry points by area. Line numbers drift; search the function name. Rules and ch
 | macOS port | `mac/` | `HANDOFF-mac-port.md`, `goggles_link_mac.py`, `selftest_mac.sh` |
 | Tests | `tests/` | `python -m pytest -q tests` |
 | Risks, recovery, what stays on the goggles | `SECURITY.md`, `docs/warnings.md`, `docs/FAQ.md` | rewrite these from the change table when behaviour changes |
-| Architecture and encoder requirements | `docs/ARCHITECTURE.md` | 1080p exact, 1 reference frame, no B-frames |
+| Architecture and encoder requirements | `docs/ARCHITECTURE.md` | 1080p exact, one reference picture per frame, no B-frames |
 | Current state | `docs/STATUS.md` | what works, next step |
 | 360 player | `eyepiece-pc/vr360/backend.py`, `eyepiece-pc/eyepiece_pc.py` | pipe360 backend, `RenderPts`; `new_player360()`, `predict360_ms()`; launcher `dropped_video`, `play360_option()`, `play360_gl_ready()` (OpenGL check in a child process; `multiprocessing.freeze_support()` first in `__main__`, so the frozen child never reaches `run()`); `selfcheck()` prints `OpenGL for the 360 player: ...`; plan `docs/wip/train-plan/t5-a-player360.md` |
 | Sender wiring, refusals before the goggles | `shramko_goggles_link.py` | `sender_args()` (the sender's own argparse: `--fps=33`, `--encoder=x` stop here), `monitor_option()` (unknown `--monitor` stops with the monitor list), `latprobe_options()` (`--latprobe N --latprobe-dir DIR`, wrong value stops), `play360_option()` (missing file, not a 360 video, no OpenGL 3.3 stops); all run before the instance guard, adb, USB; limits in `docs/wip/t2-w-wiring.md` |

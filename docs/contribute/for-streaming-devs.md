@@ -9,7 +9,8 @@ AI chat.
 How to send work, sign off (`git commit -s`) and get credited: [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 The encoder rules are strict (see [docs/ARCHITECTURE.md](../ARCHITECTURE.md), encoder requirements): 1080p exact,
-1 reference frame, no B-frames, Annex-B with an access unit delimiter, 4-bit `frame_num`. A change to them must be
+one reference picture per frame (the SPS may allow up to 2, as our `-refs 1` NVENC stream does), no B-frames,
+Annex-B with an access unit delimiter, `frame_num` as our encoders write it (8 bits, measured 2026-12-12). A change to them must be
 re-checked on live goggles. These tasks are research and test reports: no commands on goggles other than running the
 released program, and no latency or speed number in our texts unless it was measured on goggles.
 

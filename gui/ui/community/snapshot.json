@@ -650,6 +650,31 @@
   {
    "area": "",
    "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-12",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/304",
+     "what": "Sent the first fix for GTX 1650 laptops stuck on the processor"
+    }
+   ],
+   "login": "flaviomartil",
+   "name": "flaviomartil",
+   "tier": "first-pr",
+   "url": "https://github.com/flaviomartil",
+   "what": "Sent the first fix for GTX 1650 laptops stuck on the processor"
+  },
+  {
+   "area": "",
+   "kinds": {
     "bug_report": 1,
     "code": 0,
     "goggles_test": 0,
