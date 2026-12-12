@@ -10,8 +10,10 @@
 //   -> a shader writes NV12, BT.709 limited range. --chroma-shift X,Y: for a display that draws the
 //      colour X pixels left and Y pixels up of the brightness, each colour sample is taken from
 //      where it will be drawn (0,0 = the 4:2:0 position of H.264: left, between the two rows)
+//      --red-knee K,C (off unless given): Cr above K is pressed linearly into K..C, so that strong red stays
+//      under the red clip of a display that boosts colour (Goggles 3, #199); --blue-knee K,C: the same for Cb
 //      --convert vp, and --convert auto on an adapter that gives no views of an NV12 picture's planes:
-//      the video processor scales and writes NV12 itself (BT.709 limited range; no --chroma-shift)
+//      the video processor scales and writes NV12 itself (BT.709 limited range; no --chroma-shift, no knee)
 //   -> NVENC on the same D3D11 device (no copy to the CPU), or a Media Foundation hardware H.264 MFT
 //   -> stdout records, one per access unit:
 //        "SGLF"  u32 length (LE)  u8 flags (bit0 = keyframe, bit1 = non-reference picture)
@@ -25,7 +27,7 @@
 // Usage: sgl-capture-win --fps 100 --bitrate 40000000 --adapter 0 --output 0 --keyint 100
 //                        [--width 1920 --height 1080] [--frames N] [--seconds S] [--probe]
 //                        [--encoder auto|nvenc|mf] [--ref-every N] [--repeat-ms MS] [--vbv-frames N]
-//                        [--chroma-shift X,Y] [--convert auto|shader|vp]
+//                        [--chroma-shift X,Y] [--convert auto|shader|vp] [--red-knee K,C] [--blue-knee K,C]
 //                        [--control] [--pan PPD --margin WxH [--pan-invert-yaw] [--pan-invert-pitch]
 //                         [--pan-shear-ms MS]] [--stats-ms MS] [--check-options]
 //        sgl-capture-win --synthetic --fps 60 --bitrate 40000000 --frames 1380 --trace run.jsonl > run.sglf
@@ -162,6 +164,8 @@ struct Options {
     bool probe = false, control = false, check_only = false;
     std::string encoder = "auto";
     float chroma_dx = 0, chroma_dy = 0;   // --chroma-shift: the display draws colour this far left / up (pixels)
+    float knee_k = 0, knee_c = 0;         // --red-knee: Cr above K is pressed into K..C (0,0 = off)
+    float bknee_k = 0, bknee_c = 0;       // --blue-knee: Cb above K is pressed into K..C (0,0 = off)
     std::string convert = "auto";         // who writes NV12: the shader, the video processor, or the first that can
     int ref_every = 1;               // 1 = every picture is a reference; N = one in N, the rest disposable
     int repeat_ms = 100;             // re-send the last picture when nothing changed for this long (0 = never)
@@ -182,7 +186,7 @@ static void usage() {
             "usage: sgl-capture-win --fps 100 --bitrate 40000000 --adapter 0 --output 0 --keyint 100\n"
             "       [--width 1920 --height 1080] [--frames N] [--seconds S] [--probe]\n"
             "       [--encoder auto|nvenc|mf] [--ref-every N] [--repeat-ms MS] [--vbv-frames N]\n"
-            "       [--chroma-shift X,Y] [--convert auto|shader|vp]\n"
+            "       [--chroma-shift X,Y] [--convert auto|shader|vp] [--red-knee K,C] [--blue-knee K,C]\n"
             "       [--control] [--pan PPD [--margin WxH] [--pan-invert-yaw] [--pan-invert-pitch]\n"
             "        [--pan-shear-ms MS]] [--stats-ms MS] [--check-options] [--label TEXT]\n"
             "       sgl-capture-win --synthetic --fps 60 --bitrate 40000000 [--frames N | --seconds S]\n"
@@ -221,6 +225,12 @@ static bool parse_options(int argc, char **argv, Options &o) {
         else if (a == "--chroma-shift" && (v = next("--chroma-shift"))) {
             if (sscanf(v, "%f,%f", &o.chroma_dx, &o.chroma_dy) != 2) { logf("--chroma-shift wants X,Y"); return false; }
         }
+        else if (a == "--red-knee" && (v = next("--red-knee"))) {
+            if (sscanf(v, "%f,%f", &o.knee_k, &o.knee_c) != 2) { logf("--red-knee wants K,C"); return false; }
+        }
+        else if (a == "--blue-knee" && (v = next("--blue-knee"))) {
+            if (sscanf(v, "%f,%f", &o.bknee_k, &o.bknee_c) != 2) { logf("--blue-knee wants K,C"); return false; }
+        }
         else if (a == "--ref-every" && (v = next("--ref-every"))) o.ref_every = atoi(v);
         else if (a == "--repeat-ms" && (v = next("--repeat-ms"))) o.repeat_ms = atoi(v);
         else if (a == "--vbv-frames" && (v = next("--vbv-frames"))) o.vbv_frames = atoi(v);
@@ -243,6 +253,18 @@ static bool parse_options(int argc, char **argv, Options &o) {
     if (o.vbv_frames < 1 || o.vbv_frames > 30) { logf("--vbv-frames must be 1..30"); ok = false; }
     if (o.encoder != "auto" && o.encoder != "nvenc" && o.encoder != "mf") { logf("--encoder auto|nvenc|mf"); ok = false; }
     if (!(fabs(o.chroma_dx) <= 8 && fabs(o.chroma_dy) <= 8)) { logf("--chroma-shift X,Y: each within -8..8 pixels"); ok = false; }
+    if ((o.knee_k != 0 || o.knee_c != 0) && !(o.knee_k > 0 && o.knee_k < o.knee_c && o.knee_c <= 0.5f)) {
+        logf("--red-knee K,C: 0 < K < C <= 0.5"); ok = false;
+    }
+    if (o.synthetic && (o.knee_k != 0 || o.knee_c != 0)) {   // its pictures are made as NV12: no conversion to change
+        logf("--synthetic takes no --red-knee"); ok = false;
+    }
+    if ((o.bknee_k != 0 || o.bknee_c != 0) && !(o.bknee_k > 0 && o.bknee_k < o.bknee_c && o.bknee_c <= 0.5f)) {
+        logf("--blue-knee K,C: 0 < K < C <= 0.5"); ok = false;
+    }
+    if (o.synthetic && (o.bknee_k != 0 || o.bknee_c != 0)) {
+        logf("--synthetic takes no --blue-knee"); ok = false;
+    }
     if (o.convert != "auto" && o.convert != "shader" && o.convert != "vp") { logf("--convert auto|shader|vp"); ok = false; }
     if (o.margin_w || o.margin_h) {
         if (o.pan_ppd <= 0) { logf("--margin needs --pan"); ok = false; }
@@ -1099,6 +1121,8 @@ SamplerState lin : register(s1);
 cbuffer Csc : register(b2) {
     float2 srcsz;     // size of the BGRA picture
     float2 coff;      // the display draws a colour sample this far left (x) and up (y) of its place, in pixels
+    float2 knee;      // --red-knee K,C: Cr above K is pressed into K..C, so Cr 0.5 (pure red) goes out as C; K = 0.5: off
+    float2 bknee;     // --blue-knee K,C: the same for Cb (pure blue: Cb 0.5); K = 0.5: off
 };
 struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 V vs_full(uint id : SV_VertexID) {
@@ -1132,7 +1156,10 @@ float2 ps_chroma(V i) : SV_Target {
                      + src.SampleLevel(lin, (m + float2(-0.5, 0.5)) / srcsz, 0).rgb
                      + src.SampleLevel(lin, (m + float2(0.5, 0.5)) / srcsz, 0).rgb);
     float y = dot(c, float3(0.2126, 0.7152, 0.0722));
-    return (128.0 + 224.0 * float2((c.b - y) / 1.8556, (c.r - y) / 1.5748)) / 255.0;
+    float2 cbcr = float2((c.b - y) / 1.8556, (c.r - y) / 1.5748);
+    if (knee.x < 0.5 && cbcr.y > knee.x) cbcr.y = knee.x + (cbcr.y - knee.x) * (knee.y - knee.x) / (0.5 - knee.x);
+    if (bknee.x < 0.5 && cbcr.x > bknee.x) cbcr.x = bknee.x + (cbcr.x - bknee.x) * (bknee.y - bknee.x) / (0.5 - bknee.x);
+    return (128.0 + 224.0 * cbcr) / 255.0;
 }
 )";
 
@@ -1169,6 +1196,7 @@ struct Compositor {
         CHECK(dev->CreateBuffer(&bd, nullptr, cb_desk.put()), "cb");
         bd.ByteWidth = 16;
         CHECK(dev->CreateBuffer(&bd, nullptr, cb_quad.put()), "cb");
+        bd.ByteWidth = 32;
         CHECK(dev->CreateBuffer(&bd, nullptr, cb_csc.put()), "cb");
         D3D11_SAMPLER_DESC sd = {};
         sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
@@ -1234,11 +1262,15 @@ struct Compositor {
         return true;
     }
 
-    bool nv12(ID3D11Texture2D *out, ID3D11ShaderResourceView *bgra, int w, int h, float dx, float dy) {
+    // knee_k, knee_c: --red-knee, bknee_k, bknee_c: --blue-knee, 0 < K < C <= 0.5 (parse_options); K = 0: off
+    bool nv12(ID3D11Texture2D *out, ID3D11ShaderResourceView *bgra, int w, int h, float dx, float dy,
+              float knee_k, float knee_c, float bknee_k, float bknee_c) {
         if (!views(out)) return false;
         Planes *pl = nullptr;
         for (auto &q : planes) if (q.tex == out) pl = &q;
-        float c[4] = { (float)w, (float)h, dx, dy };
+        bool knee = knee_k > 0, bknee = bknee_k > 0;
+        float c[8] = { (float)w, (float)h, dx, dy, knee ? knee_k : 0.5f, knee ? knee_c : 0.5f,
+                       bknee ? bknee_k : 0.5f, bknee ? bknee_c : 0.5f };
         ctx->UpdateSubresource(cb_csc, 0, nullptr, c, 0, 0);
         ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
         ctx->VSSetShader(vs_full, nullptr, 0);
@@ -1976,6 +2008,10 @@ int main(int argc, char **argv) {
     }
     if (!shader && (o.chroma_dx != 0 || o.chroma_dy != 0))
         logf("--chroma-shift %g,%g is not applied: the video processor cannot place a colour sample", o.chroma_dx, o.chroma_dy);
+    if (!shader && o.knee_k > 0)
+        logf("--red-knee %g,%g is not applied: the video processor converts the colours", o.knee_k, o.knee_c);
+    if (!shader && o.bknee_k > 0)
+        logf("--blue-knee %g,%g is not applied: the video processor converts the colours", o.bknee_k, o.bknee_c);
     bool scale = shader && (comp_w != pic_w || comp_h != pic_h);
     Converter cvt;
     Com<ID3D11ShaderResourceView> pic_srv;           // the BGRA picture the shader reads
@@ -1997,9 +2033,15 @@ int main(int argc, char **argv) {
         logf("%s cannot make non-reference pictures: --ref-every %d ignored", enc->name(), ref_every);
         ref_every = 1;
     }
-    char shift[48] = "";
+    char shift[128] = "";
     if (!shader) snprintf(shift, sizeof shift, ", colours by the video processor");
-    else if (o.chroma_dx != 0 || o.chroma_dy != 0) snprintf(shift, sizeof shift, ", colour shift %g,%g", o.chroma_dx, o.chroma_dy);
+    else {
+        int n = 0;
+        if (o.chroma_dx != 0 || o.chroma_dy != 0)
+            n = snprintf(shift, sizeof shift, ", colour shift %g,%g", o.chroma_dx, o.chroma_dy);
+        if (o.knee_k > 0) n += snprintf(shift + n, sizeof shift - n, ", red knee %g,%g", o.knee_k, o.knee_c);
+        if (o.bknee_k > 0) snprintf(shift + n, sizeof shift - n, ", blue knee %g,%g", o.bknee_k, o.bknee_c);
+    }
     logf("%s%scapture output %d of %s, %dx%d -> %dx%d%s, %s, %d fps cap, %.1f Mbit/s, keyint %d, ref every %d%s",
          o.label.c_str(), o.label.empty() ? "" : ": ", o.output, aname, dw, dh, pic_w, pic_h,
          pan ? " (pan)" : "", enc->name(), o.fps, o.bitrate / 1e6, o.keyint, ref_every, shift);
@@ -2113,7 +2155,8 @@ int main(int argc, char **argv) {
                 if (!cvt.convert(target)) die("video processor blt failed");
             } else {
                 if (scale && !cvt.convert(fit)) die("video processor blt failed");
-                if (!cmp.nv12(target, pic_srv, pic_w, pic_h, o.chroma_dx, o.chroma_dy)) die("NV12 views of the picture");
+                if (!cmp.nv12(target, pic_srv, pic_w, pic_h, o.chroma_dx, o.chroma_dy, o.knee_k, o.knee_c,
+                                     o.bknee_k, o.bknee_c)) die("NV12 views of the picture");
             }
             // ---- encode
             bool idr = want_idr || (o.keyint > 0 && since_idr >= (uint64_t)o.keyint);
