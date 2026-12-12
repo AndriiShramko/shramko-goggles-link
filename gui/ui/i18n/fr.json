@@ -555,5 +555,14 @@
  "shell.building_analog": "Il a son propre panneau.",
  "shell.building_analog_btn": "Ouvrir le panneau FPV analogique",
  "shell.analog_video": "Regarder la vidéo",
- "shell.analog_page": "Page du projet"
+ "shell.analog_page": "Page du projet",
+ "home.mode_change": "Un jeu en plein écran exclusif a changé le mode d'écran, l'image a donc redémarré. Réglez le jeu en plein écran sans bordure (fenêtré) ou en 1920x1080.",
+ "py.texts.adb_offline": "Windows voit les lunettes, mais adb sur ce PC les indique comme hors ligne.\n  Éteignez puis rallumez les lunettes, branchez le câble sur un port USB du PC lui-même (pas un hub ni la façade),\n  puis réessayez.",
+ "shell.building_phone_t": "Applications pour téléphone (Android, iPhone) — en développement, prototype",
+ "shell.building_phone": "Projet : l'écran de votre téléphone dans les DJI Goggles 3 ou Integra, par exemple un jeu de téléphone. Pour l'instant, il n'existe qu'un prototype cliquable des écrans : il ne diffuse pas d'image et n'est pas testé sur des lunettes. Le N3 n'est pas encore pris en charge. On cherche des contributeurs : programmeurs, et personnes qui construisent avec un agent IA.",
+ "shell.building_phone_btn": "Ouvrir la page du projet",
+ "about.stats_label": "Envoyer des statistiques de version anonymes",
+ "about.stats_note": "Désactivé par défaut. Quand c'est activé, chaque ouverture de la fenêtre du programme envoie un court message à drony-bydgoszcz.flyreelstudio.eu : la version du programme ; après une mise à jour, aussi la version précédente et la première version utilisée sur ce PC ; le système d'exploitation ; la langue de la fenêtre. Rien qui identifie ce PC ou vous n'est envoyé. Vous pouvez le désactiver à tout moment.",
+ "py.home.stats_invalid": "Ce choix n'existe pas dans cette version.",
+ "py.home.stats_not_saved": "Le choix n'a pas pu être enregistré : {error}"
 }
