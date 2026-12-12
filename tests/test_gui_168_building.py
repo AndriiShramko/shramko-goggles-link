@@ -10,14 +10,12 @@ import re
 import shutil
 import subprocess
 import threading
-import urllib.parse
 from pathlib import Path
 
 import pytest
 
 from gui import community
 from gui import jsapi as js
-from gui import links as utm
 from test_gui_ui_rules import SHELL, UI, parse, scripts
 from test_start_notice import BANNED, FUTURE_DATE, LATENCY_NUMBER
 
@@ -29,8 +27,8 @@ BUILDING = {'vista_repo': 'https://github.com/EklavyaSehraway/vista-goggles-rela
             'n3_firmware': REPO + '/blob/main/docs/n3-firmware.md'}
 PLAIN = [u for k, u in BUILDING.items() if k != 'phone_page']    # the links open() passes on unchanged
 MEDIA = {'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
-         'analog_page': 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/?utm_source=app&utm_medium=program'
-                        '&utm_campaign=analog-reel#analog'}
+         # 1.6.10 (owner 11.12): the release the in-window button downloads, not the marketing page (gui/community.py)
+         'analog_page': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/tag/v0.3.1-alpha-oneclick'}
 NEW = tuple('shell.' + k for k in (
     'building_title', 'building_lead', 'building_vista_t', 'building_vista', 'building_vista_btn', 'building_recv_t',
     'building_recv', 'building_recv_btn', 'building_n3_t', 'building_n3', 'building_n3_btn', 'building_analog_t',
@@ -116,17 +114,13 @@ def test_the_links_are_exact_and_open_through_community_open(tmp_path):
     assert r['ok'] and r['building'] == BUILDING and list(r['building']) == list(BUILDING)
     assert r['analog_media'] == MEDIA and list(r['analog_media']) == list(MEDIA)
     assert set(r['links']) == set(community.BUILD_DOORS) and tuple(r['analog']) == community.ANALOG_DOORS
-    for url in PLAIN + [MEDIA['analog_video']]:
-        assert api.open(url) == js.ok(url=url), url                 # GitHub and YouTube: opened unchanged
-    tagged = utm.tag(MEDIA['analog_page'], community.CAMPAIGN, 'analog_page')
-    assert api.open(MEDIA['analog_page']) == js.ok(url=tagged)      # our site: the window's one UTM rule
-    p = urllib.parse.urlsplit(tagged)
-    assert (p.netloc, p.path, p.fragment) == ('drony-bydgoszcz.flyreelstudio.eu', '/en/dji-goggles/', 'analog')
-    assert opened == PLAIN + [MEDIA['analog_video'], tagged]
+    for url in PLAIN + [MEDIA['analog_video'], MEDIA['analog_page']]:
+        assert api.open(url) == js.ok(url=url), url                 # GitHub and YouTube: opened unchanged, no UTM
+    assert opened == PLAIN + [MEDIA['analog_video'], MEDIA['analog_page']]
     foreign = ('https://github.com/EklavyaSehrawat/vista-goggles-relay', BUILDING['vista_repo'] + '/issues',
                REPO + '/issues/230', REPO + '/blob/main/docs/n3.md', 'https://youtube.com/shorts/other',
                'https://www.youtube.com/shorts/_gJpaeRv9Hs', 'http://youtube.com/shorts/_gJpaeRv9Hs',
-               MEDIA['analog_page'].split('#')[0], tagged, '', None)
+               MEDIA['analog_page'].rsplit('/', 1)[0], '', None)
     for url in foreign:
         assert api.open(url)['ok'] is False, url
     assert len(opened) == 5                                          # nothing foreign reached the browser
