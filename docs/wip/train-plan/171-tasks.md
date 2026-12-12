@@ -63,7 +63,7 @@ GitHub after the 1.7.1 site check.
 | PR #301 analog receiver button (ours), #302 its follow-ups | CI green, review, merged; each #302 follow-up done or moved with a reason | analog |
 | PR #299 analog module design (#298) | the author's update re-read against our 12.12 list; the design part lands, or the exact remaining changes are posted | analog |
 | PR #308 site note (#305), #305 site button | reviewed with #301; after #301 is released the site has the button; #308 merged or answered | analog |
-| #22, #23 launcher `--display N` and `--list-displays` (user #4) | the launcher passes `--display N` to the sender and lists monitors with index, name and size; tests; README line; reply to the reporter of #4 | launcher |
+| #22 launcher drops `--display N` without a word (user #4) | `--monitor <n|name>` and `--list-monitors` already do what #22/#23 asked (since 1.4.0, checked by Canaill51 on `b5b3a90`, 12.12). Left: the launcher refuses `--display` with a text that points to `--monitor` (option 1 in #22), unit test; Canaill51 offered the PR (our reply 13.12). #23 stays open only for a 2+ monitor run | launcher |
 | PR #319 `--selfcheck` version, Windows build, adapter (#57) | CI green, the lines checked on the lead PC, merged | launcher |
 | PR #316 Spanish window (#240) | DCO sign-off, i18n test passes against `en.json` of the train base, `es` in the language list, merged | i18n |
 | PR #317 French window by a native speaker (#240) | diff against the 1.7.0 `fr.json`; corrections taken key by key, both translators credited; the reply says what was taken | i18n |
@@ -90,6 +90,14 @@ release train there yet), #41 (capture-path answer owed during 1.7.1, the featur
 - Why: rounds 8 and 9 showed that reading the log text cannot close the class (`--disable-warnings`, `-W ignore`,
   `-o filterwarnings=ignore` leave no trace). The fix is at the source, not in more log patterns. A conftest that hides
   results is repo code and is caught by review of the diff.
+
+## From the 1.7.0 release (13.12.2026)
+
+| Item | Done when | Area |
+|---|---|---|
+| Decoder stall `hwdec: no free stream buffer` on the goggles | seen in the 1.7.0 A/B (1.6.9 x1, 1.7.0 x1, the FAIL run had queue depth 4) and in user reports since 1.6.4; the run log names the receiver queue depth when it happens, and a G8 A/B shows whether depth predicts it; no fix claimed before a live run | receiver, rig |
+| PR #320 after TN000's measurement in #300 | 1.7.0 refuses `-refs 0` when the SPS allows more than 2 reference frames, so a GTX 16xx may still fall back to the processor; #320 (`-refs 0 -dpb_size 1`) goes through `/pr-intake` with the stream check kept | encoder |
+| Two first issues in the mobile repo (`docs/wip/170-l4-donewhen.md`) | held 13.12: 19 new issues of both accounts in 7 days, ceiling 15; created when the week allows (`gh_post170.py --mobile` checks it) | mobile |
 
 ## Status
 
