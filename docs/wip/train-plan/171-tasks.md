@@ -37,8 +37,48 @@ L1, L2, L4 are lanes of this repo (one file, one lane). T-A, T-B, T-C are lead t
 - T-A: `lead-tools/g8_170.sh` steps B/C ask the owner to switch Goggles 3 off and on (popup, up to 30 min). The
   generic `g8.sh` has no such step; `g8_170.sh` is not copied for the next train.
 
+## From GitHub (sweep 12.12.2026)
+
+People's bugs and waiting PRs that go into 1.7.1 (rule of 12.12: a waiting PR or a user bug goes into the next train
+unless there is a named reason; "big" alone is not a reason, split it). Full table with every open item, its decision
+and reason: `C:/dev/ggl-wt/review-38/t171/github-sweep-2026-12-12.md` (outside the repo), made by
+`lead-tools/train_intake.py` (read only). "Intake" = `/pr-intake` with its two safety checks; a PR that sends a
+different stream to the goggles also gets an A/B on our Goggles 3 by the rig (T-A). Every item ends with a reply on
+GitHub after the 1.7.1 site check.
+
+| Item | Done when | Lane |
+|---|---|---|
+| PR #310 native `--fps` grid (piece 1 of #195) | intake, rig A/B with `--capture native`, merged; ffmpeg path unchanged (tests) | native |
+| PR #311 key pictures on request (piece 2 of #195) | after #310: intake, rig A/B, merged | native |
+| PR #312 late picture alone (#160 follow-up) | intake, rig A/B, merged | native |
+| PR #313 `--synthetic` refuses unused options | its tests pass on the train base, merged | native |
+| PR #314 `--red-knee` / `--blue-knee` (#199) | intake; default output byte-identical (test); merged off by default | native |
+| PR #315 strong-colour test pictures (tools/) | CI green (the author or we fix the failing check), merged; reply to TN000's 12.12 measurements in #199 | native |
+| PR #175 PC-only sanitizer and fuzz harness for the receiver | rebased (conflicts now), runs once on WSL2 or Linux CI, nothing in the installer, merged | native |
+| PR #320 one reference by the DPB when a card refuses `-refs 1` (#300) | compared with the 1.7.0 `-refs 0` path (1 active reference, `max_num_ref_frames` <= 2); the comparison posted to the author; any part 1.7.0 does not cover goes through intake and lands | encoder |
+| PR #172 genlock patch (goggles-mods, off unless asked) | rebased (conflicts now), intake, rig A/B on our Goggles 3, lands off by default | goggles |
+| PR #155 tinkerglass mode (`--tinkerglass`) | rebased (conflicts now), intake, default path unchanged (tests), the author's live run named as his; merged, or split with the first part merged | lead |
+| PR #306 Mac to Integra capture (#303) | intake; first-run CI approved and green; opt-in, default Mac path unchanged; live run ours if a Mac and an Integra are at hand, else the author's run named as such in the notes | mac |
+| #153 Mac package for the retest | a Mac arm64 package from the 1.7.1 base on the download page and the reporter tagged in #153, or a reply with the named reason why not | mac |
+| PR #301 analog receiver button (ours), #302 its follow-ups | CI green, review, merged; each #302 follow-up done or moved with a reason | analog |
+| PR #299 analog module design (#298) | the author's update re-read against our 12.12 list; the design part lands, or the exact remaining changes are posted | analog |
+| PR #308 site note (#305), #305 site button | reviewed with #301; after #301 is released the site has the button; #308 merged or answered | analog |
+| #22, #23 launcher `--display N` and `--list-displays` (user #4) | the launcher passes `--display N` to the sender and lists monitors with index, name and size; tests; README line; reply to the reporter of #4 | launcher |
+| PR #319 `--selfcheck` version, Windows build, adapter (#57) | CI green, the lines checked on the lead PC, merged | launcher |
+| PR #316 Spanish window (#240) | DCO sign-off, i18n test passes against `en.json` of the train base, `es` in the language list, merged | i18n |
+| PR #317 French window by a native speaker (#240) | diff against the 1.7.0 `fr.json`; corrections taken key by key, both translators credited; the reply says what was taken | i18n |
+| PR #307 Indonesian README (#98) | DCO sign-off, sections as #98 lists them, linked from the README language list, merged | docs |
+| PR #318 libwdi plan (ours, docs) | read and merged, or closed with the reason | docs |
+| #36 `h264_amf` run on real AMD hardware | the result recorded where encoders are listed (tested on real hardware, with credit), reply posted | docs |
+
+Not in 1.7.1, with the named reason in the sweep file: #161 (receiver patches, after #310-#312 by agreement), #50
+(draft kept as a reference), N3 items (no N3 here), signing (needs a decision and money), phone repo items (no
+release train there yet), #41 (capture-path answer owed during 1.7.1, the feature later).
+
 ## Status
 
+- 12.12.2026: GitHub sweep: 32 open items decided `1.7.1` (19 PRs, 13 issues; the table above), 7 close with the 1.7.0
+  release, 15 need information from their reporters. Tool `lead-tools/train_intake.py` (read only).
 - 12.12.2026: register written. No task started. Interim tools in `C:/dev/ggl-wt/lead-tools`: `g8_ab.sh` (generalised
   from the 12.12 A/B run, syntax-checked, not run), `skips_vs_base.sh` (fixture-tested), `ffhash.py` (copied from the
   12.12 session). The 1.6.9 release exe is kept in `C:/dev/ggl-wt/builds/build-40a9f92/` (SHA-256 equals the site
