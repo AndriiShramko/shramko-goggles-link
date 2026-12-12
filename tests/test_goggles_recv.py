@@ -375,3 +375,28 @@ def test_the_stream_carries_the_received_bytes_unchanged_through_real_ffmpeg(tmp
     back = subprocess.run([ffmpeg, '-v', 'error', '-i', str(ts), '-c', 'copy', '-f', 'h264', '-'],
                           capture_output=True, check=True).stdout
     assert back == data                                   # copied, not re-encoded
+
+
+@pytest.mark.parametrize('url', ['udp://192.168.60.2:9003',
+                                 'udp://@192.168.60.7:5000?pkt_size=188',
+                                 'rtp://[::ffff:192.168.60.2]:5000'])
+def test_a_stream_to_the_goggles_own_network_is_refused_before_anything_starts(
+        monkeypatch, url):
+    """The stream is for a player or another device: never sent to the goggles."""
+    import recv
+    started = []
+    monkeypatch.setattr(recv, 'StreamSink', lambda *a, **k: started.append('ffmpeg'))
+    monkeypatch.setattr(recv, 'record_live', lambda *a, **k: started.append('goggles') or 0)
+    assert recv.main(['--no-record', '--stream', url]) == 1
+    assert started == []
+
+
+def test_a_stream_to_this_pc_or_the_local_network_still_starts(monkeypatch):
+    import recv
+    started = []
+    monkeypatch.setattr(recv, 'StreamSink', lambda url, fmt: started.append(url) or 'sink')
+    monkeypatch.setattr(recv, 'record_live', lambda *a: 0)
+    for url in ('udp://127.0.0.1:5000', 'udp://192.168.1.20:5000', 'srt://viewer.lan:9000'):
+        assert recv.main(['--no-record', '--stream', url]) == 0
+    assert started == ['udp://127.0.0.1:5000', 'udp://192.168.1.20:5000',
+                       'srt://viewer.lan:9000']

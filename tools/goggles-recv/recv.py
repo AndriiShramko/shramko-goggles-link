@@ -33,10 +33,12 @@ The session layer is a port of goggle-3-liveview's LiveProtocol.cs / UdpVideoRec
 for.
 """
 import argparse
+import ipaddress
 import socket
 import sys
 import time
 from datetime import datetime
+from urllib.parse import urlsplit
 from pathlib import Path
 
 from live_protocol import LiveProtocol
@@ -315,6 +317,23 @@ def record_live(host, port, local_port, record_path, duration, timeout, streams=
     return code
 
 
+def _on_goggles_link(url, host):
+    """True when the stream URL names an address on the goggles' own /24 (the USB link).
+
+    The stream is for a player, OBS or another device; the goggles only ever get the
+    request and the acknowledgements. Only a written IP address is checked: a name is
+    not looked up here.
+    """
+    try:
+        target = ipaddress.ip_address(urlsplit(url).hostname or '')
+        link = ipaddress.ip_network('%s/24' % host, strict=False)
+    except ValueError:
+        return False
+    if getattr(target, 'ipv4_mapped', None) is not None:
+        target = target.ipv4_mapped
+    return target in link
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description='Record the DJI Goggles 3 liveview on this PC (OTG / RNDIS USB link).')
@@ -349,6 +368,11 @@ def main(argv=None):
         stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
         record_path = 'goggles-liveview-%s.h264' % stamp
     streams = []
+    if args.stream and _on_goggles_link(args.stream, args.host):
+        print('The stream address in %s is on the goggles\' own network (%s); the stream '
+              'is for a player or another device, never for the goggles. Nothing was sent.'
+              % (args.stream, args.host))
+        return 1
     if args.stream:
         try:            # before anything is sent to the goggles
             streams.append(StreamSink(args.stream, args.stream_format))

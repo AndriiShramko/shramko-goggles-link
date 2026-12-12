@@ -90,8 +90,11 @@ How it behaves:
 - The bytes in the stream are the ones written to the file: ffmpeg only puts them into
   MPEG-TS (`-c copy`). Each picture is timed by when it arrived from the goggles.
 - ffmpeg holds each picture until the next one starts, so the stream is one picture
-  behind the file (34 ms at 30 pictures a second, measured on one PC with a
-  test file, not with goggles).
+  behind the file (seen on one PC with a test file; the delay with real goggles has
+  not been measured).
+- The stream never goes to the goggles: a URL with an address on the goggles' own
+  network (the `/24` of `--host`, 192.168.60.x by default) is refused before anything
+  starts. Only a written IP address is checked; a name is not looked up.
 - The receiver never waits for the network. If ffmpeg falls behind by more than 120
   pieces (about two seconds at 60 a second), new pieces are left out of the stream
   (the file keeps them); the tool counts them at the end. If ffmpeg stops, the
