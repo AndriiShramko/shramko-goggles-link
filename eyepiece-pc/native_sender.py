@@ -33,6 +33,19 @@ GOGGLES3_CHROMA_SHIFT = (2.25, 0.5)
 CHROMA_SHIFTS = {'goggles3': GOGGLES3_CHROMA_SHIFT}
 CHROMA_SHIFT_ENV = 'SHRAMKO_NATIVE_CHROMA_SHIFT'
 CHROMA_SHIFT_MAX = 8.0                # the helper refuses more
+# Goggles 3 show every strong red and every strong blue as the same colour: their display cuts Cr and Cb above about
+# 0.31 (#199, firmware 01.00.1400; red from about 70 % of pure red, blue from about 75 %). --red-knee K,C presses Cr
+# above K into K..C, --blue-knee K,C does the same for Cb, so that strong colours keep their steps under that cut, for
+# some of their saturation (pure red goes out as about (171, 25, 0), pure blue as about (0, 10, 156)). K 0.15 is just
+# above skin (Cr 0.13), which stays as it is; from there the knee keeps 0.4 of each step, so every step of the
+# colour scale stays about 10 code values or more. Read blind on one pair: off until a second pair shows the same.
+# Testers' switches: 'on' for the model's numbers, or 'K,C'.
+GOGGLES3_RED_KNEE = (0.15, 0.29)
+RED_KNEES = {'goggles3': GOGGLES3_RED_KNEE}
+RED_KNEE_ENV = 'SHRAMKO_NATIVE_RED_KNEE'
+GOGGLES3_BLUE_KNEE = (0.15, 0.29)
+BLUE_KNEES = {'goggles3': GOGGLES3_BLUE_KNEE}
+BLUE_KNEE_ENV = 'SHRAMKO_NATIVE_BLUE_KNEE'
 PROBE_TIMEOUT_S = 15
 PACING_MAX = 30                       # --pacing: access units in flight asked of the bridge (0 = off)
 REF_EVERY_MAX = 16                    # --ref-every: the helper accepts 1..16 (sgl-capture-win.cpp); 0 = auto
@@ -94,17 +107,44 @@ def chroma_shift(goggles, env=None):
     return '' if x == 0 and y == 0 else '%g,%g' % (x, y)
 
 
+def red_knee(goggles, env=None):
+    """The helper's --red-knee value ('K,C') for a session with these goggles ('goggles3'), or '' for none.
+
+    Off by default for every model. $SHRAMKO_NATIVE_RED_KNEE: unset, 'off', 'no' or '0' = none; 'on' = the model's
+    entry in RED_KNEES (none for a model without one); 'K,C' with 0 < K < C <= 0.5 = those numbers. Anything else
+    is not passed on, so a typing mistake cannot stop a session."""
+    return _knee(RED_KNEE_ENV, RED_KNEES, goggles, env)
+
+
+def blue_knee(goggles, env=None):
+    """The helper's --blue-knee value ('K,C'), or '' for none: red_knee() for Cb, with $SHRAMKO_NATIVE_BLUE_KNEE and
+    BLUE_KNEES."""
+    return _knee(BLUE_KNEE_ENV, BLUE_KNEES, goggles, env)
+
+
+def _knee(name, table, goggles, env):
+    value = ((os.environ if env is None else env).get(name) or '').strip().lower()
+    if value in ('on', 'yes', '1'):
+        return '%g,%g' % table[goggles] if goggles in table else ''
+    try:
+        k, c = (float(v) for v in value.split(','))
+    except ValueError:
+        return ''
+    return '%g,%g' % (k, c) if 0 < k < c <= 0.5 else ''
+
+
 def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920, height=1080,
                    vbv_frames=2, ref_every=1, control=False, pan_ppd=0.0, margin=None,
                    pan_invert_yaw=False, pan_invert_pitch=False, pan_shear_ms=0.0, encoder='auto',
-                   probe=False, label='', stats_ms=0, chroma_shift=''):
+                   probe=False, label='', stats_ms=0, chroma_shift='', red_knee='', blue_knee=''):
     """argv of the helper. mbit: Mbit/s; keyframe_s: seconds between IDRs (0 = only on request).
 
     margin: (w, h) of a picture larger than the panel for the goggles' window steering (bridge -X),
     only with pan_ppd. ref_every N: one reference picture in N (the helper allows 2 at most when the
     stream's pic_order_cnt_type is 2, as NVENC's is). stats_ms: a STAT line on the helper's stderr
     this often (HelperLines reads them); 0 = none. chroma_shift: 'X,Y' for the helper's --chroma-shift
-    (see chroma_shift()); '' = the plain 4:2:0 position."""
+    (see chroma_shift()); '' = the plain 4:2:0 position. red_knee: 'K,C' for the helper's --red-knee (see
+    red_knee()); '' = none. blue_knee: the same for --blue-knee (see blue_knee())."""
     adapter, output = display_target(display)
     cmd = [helper, '--adapter', str(adapter), '--output', str(output), '--fps', str(int(fps)),
            '--bitrate', str(int(round(float(mbit) * 1e6))), '--keyint', str(max(0, int(round(keyframe_s * fps)))),
@@ -112,6 +152,10 @@ def native_command(helper, display, fps, mbit, keyframe_s, frames=0, width=1920,
            '--ref-every', str(int(ref_every)), '--encoder', encoder]
     if chroma_shift:
         cmd += ['--chroma-shift', chroma_shift]
+    if red_knee:
+        cmd += ['--red-knee', red_knee]
+    if blue_knee:
+        cmd += ['--blue-knee', blue_knee]
     if frames:
         cmd += ['--frames', str(int(frames))]
     if probe:
