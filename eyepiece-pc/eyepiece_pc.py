@@ -975,6 +975,9 @@ NVENC_REFS0_LINE = ('NVENC refused -refs 1 (multiple reference frames are not su
                     'with -refs 0 and the words %s')
 NVENC_REFS0_NO_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); -refs 0 is '
                        'not used (%s), so the next encoder is tried as before')
+# PR #304 (@flaviomartil): the line at every NVENC stream start in _stream_one while '-refs 0' is in use
+NVENC_REFS0_SESSION_LINE = ('NVENC encodes with -refs 0 and the words %s: this GPU refused -refs 1 '
+                            '(multiple reference frames are not supported by the device).')
 _TRACE_CMD = ['-nostdin', '-v', 'info', '-f', 'h264', '-i', 'pipe:0', '-c:v', 'copy', '-bsf:v', 'trace_headers',
               '-f', 'null', '-']
 
@@ -3799,6 +3802,8 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
         log('Streaming with %s (%s%s), %d frames per second.' % (ENCODER_NAMES.get(encoder, encoder), capture, gpu, fps))
         if encoder == 'libx264' and NVENC_DRIVER.get('needs'):
             log(nvenc_driver_line(NVENC_DRIVER['needs'], getattr(args, 'analysis', None)))
+        if encoder == 'h264_nvenc' and NVENC_REFS0.get(ffmpeg):        # '' = -refs 0 refused: no line
+            log(NVENC_REFS0_SESSION_LINE % NVENC_REFS0[ffmpeg])
         quick_fails = 0
         while True:
             _record_fps(args, fps)

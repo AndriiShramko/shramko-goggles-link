@@ -21,6 +21,8 @@ REFS_ERROR = ('[h264_nvenc @ 0000020f] Multiple reference frames are not support
               'bit_rate, rate, width or height.\n')
 OLD_DRIVER = ('[h264_nvenc @ 0000020f] Driver does not support the required nvenc API version. Required: 13.1 '
               'Found: 13.0\n')
+# PR #304 (@flaviomartil): two more NVENC failures that must not be retried with -refs 0
+UNSUPPORTED_DEVICE = '[h264_nvenc @ 0] OpenEncodeSessionEx failed: unsupported device (2)\n'
 ONE_REF = ('[trace_headers @ 01] 48          max_num_ref_frames                                        010 = 1\n'
            '[trace_headers @ 01] 120         num_ref_idx_l0_default_active_minus1                        1 = 0\n')
 # measured (logger address shortened): the RTX 4090 '-refs 1' stream, what the goggles decode every day
@@ -42,7 +44,7 @@ def _fresh(monkeypatch):
     monkeypatch.setattr(ep_pc, 'NVENC_DRIVER', {})
 
 
-def _fake(monkeypatch, refs1_err=REFS_ERROR, refs0_rc=0, trace=ONE_REF):
+def _fake(monkeypatch, refs1_err=REFS_ERROR, refs0_rc=0, trace=ONE_REF, refs1_rc=None):
     calls = []
 
     def run(cmd, **kw):
@@ -52,7 +54,8 @@ def _fake(monkeypatch, refs1_err=REFS_ERROR, refs0_rc=0, trace=ONE_REF):
             return subprocess.CompletedProcess(cmd, 0, b'', trace.encode())
         refs = cmd[cmd.index('-refs') + 1]
         if refs == '1':
-            return subprocess.CompletedProcess(cmd, 1 if refs1_err else 0, b'', (refs1_err or '').encode())
+            rc = (1 if refs1_err else 0) if refs1_rc is None else refs1_rc
+            return subprocess.CompletedProcess(cmd, rc, b'', (refs1_err or '').encode())
         assert cmd[-3:] == ['-f', 'h264', 'pipe:1'], 'the -refs 0 test writes its stream to the pipe'
         return subprocess.CompletedProcess(cmd, refs0_rc, b'H264', b'' if refs0_rc == 0 else REFS_ERROR.encode())
     monkeypatch.setattr(ep_pc.subprocess, 'run', run)
@@ -131,11 +134,14 @@ def test_refs0_that_fails_too_keeps_the_fallback(monkeypatch):
     assert 'it failed too' in _said()[0]
 
 
-def test_other_errors_are_not_retried(monkeypatch):
-    calls = _fake(monkeypatch, refs1_err=OLD_DRIVER)
+@pytest.mark.parametrize('error', [OLD_DRIVER, UNSUPPORTED_DEVICE, ''], ids=['old-driver', 'unsupported-device',
+                                                                            'empty-stderr'])
+def test_other_errors_are_not_retried(monkeypatch, error):
+    calls = _fake(monkeypatch, refs1_err=error, refs1_rc=1)
     assert _probe()[0] is False
     assert len(calls) == 1 and ep_pc.NVENC_REFS0 == {} and _said() == []
-    assert ep_pc.NVENC_DRIVER.get('needs') == '610'
+    if error == OLD_DRIVER:
+        assert ep_pc.NVENC_DRIVER.get('needs') == '610'
 
 
 def test_a_card_that_opens_refs1_keeps_it(monkeypatch):
@@ -151,6 +157,45 @@ def test_other_encoders_keep_refs1_after_nvenc_took_refs0(monkeypatch):
     for encoder in ('h264_amf', 'h264_qsv'):
         cmd = ep_pc.encoder_command(FF, 'test', 100, 30, 0, 1, encoder=encoder, capture='ddagrab')
         assert _refs(cmd) == '1', encoder
+
+
+def test_the_answer_is_kept_per_ffmpeg_path(monkeypatch):
+    # PR #304: -refs 0 belongs to the ffmpeg whose test took it; another ffmpeg keeps -refs 1 and its own words
+    _fake(monkeypatch)
+    assert _probe()[0] and ep_pc.NVENC_REFS0 == {FF: 'p1 ull'}
+    other = ep_pc.encoder_command('other-ffmpeg.exe', 'test', 100, 30, 0, 1, encoder='h264_nvenc', capture='ddagrab',
+                                  encoder_preset='p4')
+    assert _refs(other) == '1' and other[other.index('-preset') + 1] == 'p4'
+    assert _refs(_session_cmd('p4')) == '0'
+
+
+def _stream(monkeypatch, encoder, ffmpeg=FF):
+    """Ported from PR #304: one _stream_one start whose first session ends at once; the run-log lines."""
+    lines = []
+    args = type('A', (), dict(fps=0, gpu_paths=None, recorder=None))()
+
+    def session(*a):
+        raise ep_pc.GogglesLost('end of the test')
+    monkeypatch.setattr(ep_pc, 'session', session)
+    monkeypatch.setattr(ep_pc, 'park_if_stopping', lambda: None)
+    with pytest.raises(ep_pc.GogglesLost):
+        ep_pc._stream_one(args, ffmpeg, 'ddagrab', encoder, dict(sent=0, shown=0, sessions=0), [], lines.append)
+    return lines
+
+
+def test_every_nvenc_session_start_says_it_runs_with_refs0(monkeypatch):
+    ep_pc.NVENC_REFS0[FF] = 'p1 ull'
+    line = getattr(ep_pc, 'NVENC_REFS0_SESSION_LINE', 'absent before PR #304 %s') % 'p1 ull'
+    assert line in _stream(monkeypatch, 'h264_nvenc')
+    assert line in _stream(monkeypatch, 'h264_nvenc'), 'at every start, not once per run'
+    assert not any('-refs 0' in ln for ln in _stream(monkeypatch, 'libx264'))
+
+
+@pytest.mark.parametrize('refs0', [{}, {FF: ''}], ids=['never-retried', 'refs0-refused'])
+def test_no_session_line_when_nvenc_keeps_refs1(monkeypatch, refs0):
+    monkeypatch.setattr(ep_pc, 'NVENC_REFS0', refs0)
+    lines = _stream(monkeypatch, 'h264_nvenc')
+    assert lines and not any('-refs 0' in ln for ln in lines), lines
 
 
 def test_gpu_path_test_retries_too(monkeypatch):
