@@ -5,6 +5,8 @@
 # in the file properties and in the first line the program prints.
 # Needs Python 3.11 with PyInstaller 6.x, pyusb and Pillow (set SHRAMKO_PY to pick the interpreter),
 # goggles-mods\dist built by goggles-mods\build.sh, and the programs named in packaging\*.spec.
+# SHRAMKO_FFMPEG must name the ffmpeg.exe whose SHA-256 is in packaging\licenses\ffmpeg-SOURCE.txt,
+# not the FFmpeg the gates use; packaging\ffmpeg_pin.py stops the build otherwise.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -18,6 +20,9 @@ if (-not (Test-Path $ico)) {
     & $py (Join-Path $root 'packaging\icon\make_icon.py')
     if ($LASTEXITCODE -ne 0) { throw 'the icon could not be drawn' }
 }
+# Only the FFmpeg pinned in packaging\licenses\ffmpeg-SOURCE.txt goes into the installer (the spec checks again).
+& $py (Join-Path $root 'packaging\ffmpeg_pin.py')
+if ($LASTEXITCODE -ne 0) { throw 'ffmpeg pin: the FFmpeg to bundle is not the pinned build (see the lines above); nothing was built' }
 & $py -m PyInstaller --noconfirm --clean `
     --distpath (Join-Path $root 'installer-out\onefile-dist') `
     --workpath (Join-Path $root 'installer-out\onefile-build') `

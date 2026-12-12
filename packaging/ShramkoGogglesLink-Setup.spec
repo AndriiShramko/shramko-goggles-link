@@ -7,16 +7,23 @@
 # It goes into the file name, into the Windows version resource and into the program's first line.
 #
 # Programs bundled next to the launcher (run as separate processes, not linked):
-#   SHRAMKO_FFMPEG   ffmpeg.exe with h264_nvenc + ddagrab (a GPL build)
+#   SHRAMKO_FFMPEG   ffmpeg.exe with h264_nvenc + ddagrab (a GPL build); only the build whose SHA-256 is on the
+#                    'SHA-256 of ffmpeg.exe:' line of packaging/licenses/ffmpeg-SOURCE.txt (packaging/ffmpeg_pin.py)
 #   SHRAMKO_ADB_DIR  Android platform-tools folder with adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll
 # goggles-mods/dist comes from goggles-mods/build.sh (unmodified natartos PR #5 sources, see THIRD_PARTY.md).
+import importlib.util
 import os
 import re
 from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
-FFMPEG = os.environ.get('SHRAMKO_FFMPEG') or os.path.join(
-    ROOT, 'installer-out', 'dist', 'ShramkoGogglesLink', '_internal', 'ffmpeg.exe')
+# The build stops here, before Analysis bundles anything, unless FFMPEG is the pinned build (1.7.0 was first
+# built with the gates' SHRAMKO_FFMPEG: another FFmpeg than ffmpeg-SOURCE.txt names, 49 fps instead of 60).
+_pin_spec = importlib.util.spec_from_file_location('ffmpeg_pin', os.path.join(ROOT, 'packaging', 'ffmpeg_pin.py'))
+_pin = importlib.util.module_from_spec(_pin_spec)
+_pin_spec.loader.exec_module(_pin)
+FFMPEG = _pin.ffmpeg_to_bundle(ROOT)
+_pin.require_pinned(FFMPEG)
 ADB_DIR = os.environ.get('SHRAMKO_ADB_DIR') or r'C:\dev\_tools\platform-tools'
 
 with open(os.path.join(ROOT, 'shramko_goggles_link.py'), encoding='utf-8') as _f:
