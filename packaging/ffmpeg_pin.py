@@ -60,10 +60,28 @@ def sha256_of(path):
     return h.hexdigest()
 
 
+def _path_pyinstaller_reads_differently(ffmpeg):
+    """Why PyInstaller could bundle another file than the one hashed here, or None.
+
+    PyInstaller joins a non-absolute `binaries` source to the spec folder (not to the current folder this guard
+    opens it from) and expands it as a glob. So the guard accepts only a full path (with its drive on Windows)
+    that has no glob characters: then both read the same file.
+    """
+    if os.path.normpath(ffmpeg) != os.path.abspath(ffmpeg):
+        return 'is not an absolute path (PyInstaller would look for it next to the spec, not here)'
+    if any(c in ffmpeg for c in '*?['):
+        return 'contains * ? or [ (PyInstaller would read it as a glob pattern)'
+    return None
+
+
 def require_pinned(ffmpeg, source_txt=None):
     """Return the hash when `ffmpeg` is the pinned build; otherwise SystemExit with both hashes and the file."""
     source_txt = source_txt or SOURCE_TXT
     want = expected_sha256(source_txt)
+    why = _path_pyinstaller_reads_differently(ffmpeg)
+    if why:
+        raise SystemExit(f'ffmpeg pin: refusing to build: {ffmpeg} {why}. Set SHRAMKO_FFMPEG to the full path '
+                         f'of the pinned ffmpeg.exe (expected SHA-256 {want}, from {source_txt}).')
     if not os.path.isfile(ffmpeg):
         raise SystemExit(f'ffmpeg pin: refusing to build: {ffmpeg} does not exist (expected SHA-256 {want}, '
                          f'from {source_txt}). Set SHRAMKO_FFMPEG to the pinned ffmpeg.exe.')

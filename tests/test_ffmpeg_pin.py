@@ -77,6 +77,29 @@ def test_refuses_a_missing_ffmpeg(tmp_path):
     assert 'does not exist' in str(e.value.code) and REAL_PIN in str(e.value.code)
 
 
+def test_refuses_a_relative_path_pyinstaller_would_resolve_against_the_spec_folder(tmp_path, monkeypatch):
+    """review-ffpin: the guard hashed ./ffmpeg.exe while PyInstaller bundled packaging/ffmpeg.exe."""
+    exe, digest = _fake(tmp_path)
+    txt = _source(tmp_path, f'SHA-256 of ffmpeg.exe: {digest}\n')
+    (tmp_path / 'packaging').mkdir()
+    (tmp_path / 'packaging' / 'ffmpeg.exe').write_bytes(b'another build\n')
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        _pin().require_pinned('ffmpeg.exe', str(txt))
+    assert 'is not an absolute path' in str(e.value.code) and digest in str(e.value.code)
+
+
+def test_refuses_a_path_pyinstaller_would_read_as_a_glob(tmp_path):
+    body = b'pinned build in a folder with brackets\n'
+    exe = tmp_path / 'ffmpeg[1].exe'
+    exe.write_bytes(body)
+    digest = hashlib.sha256(body).hexdigest()
+    txt = _source(tmp_path, f'SHA-256 of ffmpeg.exe: {digest}\n')
+    with pytest.raises(SystemExit) as e:
+        _pin().require_pinned(str(exe), str(txt))
+    assert 'glob pattern' in str(e.value.code)
+
+
 def test_cli_the_build_script_runs_exits_2_on_another_ffmpeg(tmp_path):
     exe, digest = _fake(tmp_path)
     r = subprocess.run([sys.executable, '-X', 'utf8', str(HELPER), str(exe)], capture_output=True, text=True,

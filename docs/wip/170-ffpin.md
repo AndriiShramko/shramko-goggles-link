@@ -21,6 +21,12 @@ file named another build).
 - [x] 5. Release notes 1.7.0 list no build/packaging fixes: no line added. agent-map "Installer build" row notes
       the pin.
 
+- [x] 6. review-ffpin blocker: the guard opened a relative SHRAMKO_FFMPEG from the current folder while
+      PyInstaller resolves it against the spec folder (and reads `*?[` as a glob). `require_pinned` now refuses a
+      path that is not absolute (with its drive on Windows) or holds `*?[`. 2 new tests (14 in the file), NEG OK
+      against 51875d7 (helper swapped, 2 failed); 12 spec/build files: 275 passed; gates G1,G5,G6,LINKS 4 run,
+      0 failed; real pinned ffmpeg.exe by full path accepted (rc 0), `ffmpeg.exe` relative refused (rc 2).
+
 Not verified: a full build with the pinned ffmpeg.exe passing the guard (the lead builds); the accept path was tested
 with temp files only.
 
@@ -29,3 +35,5 @@ with temp files only.
 - Cheap lane (about 15 replies). Most turns: finding which spec slices tests exec (to keep the guard outside them)
   and the neg_control `--files` choice (the prompt said test files; that would pass trivially since they are absent
   at the ref, so the source files were swapped instead). Naming the spec exec markers in the prompt would save a turn.
+- Review fix (about 6 replies): cheap because the review named the cause, the PyInstaller lines and the fix; the only
+  extra turn was a grep -P ASCII check that does not work in Git Bash (use a Python one-liner).
