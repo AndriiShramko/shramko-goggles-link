@@ -10,6 +10,8 @@ namespaces are the lanes' handlers:
     sim.*      SimApi      lane D  gui/sim.py      Simulator tab: opens a whitelisted ShramkoGSFPV page in the browser
     community.* CommunityApi lane D gui/community.py Community tab: author, honor board, everyone, how to join
     update.*   UpdateApi   lane gui-andrey gui/update.py  "a newer version exists" banner (orchestrator/update_notice)
+    analog.*   AnalogApi   lane analog gui/analog.py  the Analog FPV panel's own "Try it now" button: runs the
+               sibling project's one-click package in this window instead of only linking to it (issue #298 design)
 
 A lane subclasses its base class here in its own file and implements every method; it does not add a method JS can
 call without a contract change by the lead (tests/test_gui_contract.py pins the names and signatures).
@@ -325,17 +327,68 @@ class UpdateApi:
         raise NotImplementedError
 
 
-class Desktop:
-    """The `js_api` object. Built by lane A's host with the lanes' handlers and lane A's Session. `sim` and
-    `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
+class AnalogApi:
+    """Lane analog (gui/analog.py). The Analog FPV panel's "Try it now" button: the sibling project's one-click
+    package (a separate GitHub release, not a flag of this program), run in this window instead of only linked to
+    (owner 12.12: "so the user doesn't go off to another page"). Never re-implements that package's own logic
+    (download-verify-run-restore is still the pinned v0.3.1 one-click scripts, untouched); only avoids a second
+    download of adb and, on a frozen build, of the Goggles Link installer, by pointing the package's own
+    ANALOG_ADB / -GogglesLinkSetup overrides at what this program already found or is. Goggles 2/Integra/N3 never
+    reach `start`: devices() says which model is seen, and the panel shows a "not yet" message for anything but
+    DJI Goggles 3 instead of offering the button."""
 
-    def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None):
+    def disclaimer(self):
+        """ok(text=str, url=str, version=str) — a short consent summary (no warranty, DJI not involved, at your own
+        risk, a persistent write to /vendor with a planned, tested rollback) and the sibling repo's DISCLAIMER.md
+        raw URL for the full text; `version` is the pinned release tag start() would run."""
+        raise NotImplementedError
+
+    def devices(self):
+        """Read-only, no session: ok(supported=bool, model=str|None, message=str). `model` from the same PnP data as
+        goggles.devices(); `message` is the "not yet" text (with an issue link) when the seen device is not DJI
+        Goggles 3, or '' when supported or nothing is seen yet."""
+        raise NotImplementedError
+
+    def status(self):
+        """ok(state='idle'|'downloading'|'verifying'|'ready'|'running'|'stopping'|'done'|'error', text=str,
+        report_zip=str|None) — polled by the panel every couple of seconds while a download or run is under way;
+        `text` is the plain-words line to show (never a Python trace); `report_zip` is set once a run packed its
+        tester report."""
+        raise NotImplementedError
+
+    def start(self, risk_ack):
+        """The button, after the consent dialog. fail('risk_not_accepted') unless risk_ack is True; fail('busy')
+        while a run is already under way or a Session (home.start) is live — the two never share the goggles;
+        fail('unsupported', ...) for anything devices() did not mark supported. Else: download the pinned release
+        zip into this program's data folder if its SHA-256 does not already match, extract it, and run its own
+        launcher in the background (this call returns at once; status() reports progress). ok(started=True)."""
+        raise NotImplementedError
+
+    def stop(self):
+        """Ends a run early: the package's own stop path (its restore, its report zip), the same one a closed
+        window also triggers (_clean_stop). Idempotent; ok(text=str) even with nothing running."""
+        raise NotImplementedError
+
+    def _clean_stop(self, reason):
+        """Not JS-exposed. The S1-style safety net for this lane: Desktop.closing() calls this so a closed window
+        also stops a live run and restores the goggles, the same as the Stop button. Idempotent; never raises."""
+        raise NotImplementedError
+
+
+class Desktop:
+    """The `js_api` object. Built by lane A's host with the lanes' handlers and lane A's Session. `sim`, `community`
+    and `analog` (lane D / analog) default to the contract classes, which answer NotImplementedError like a
+    missing lane."""
+
+    def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None,
+                 analog=None):
         self.home = home
         self.goggles = goggles
         self.report = report
         self.sim = sim if sim is not None else SimApi()
         self.community = community if community is not None else CommunityApi()
         self.update = update if update is not None else UpdateApi()
+        self.analog = analog if analog is not None else AnalogApi()
         self._session = session
         self._version = version
 
@@ -347,13 +400,19 @@ class Desktop:
 
     def closing(self):
         """S1: bound by the host to pywebview's window `closing` event. Returns True (let the window close) only
-        after Session.clean_stop('window') returned."""
+        after Session.clean_stop('window') returned. Also asks the analog lane to stop and restore (its own,
+        separate run) the same way; a lane never wired up (the contract stub) answers NotImplementedError, which
+        changes nothing about the window closing."""
         self._session.clean_stop('window')
+        try:
+            self.analog._clean_stop('window')
+        except NotImplementedError:
+            pass
         return True
 
 
 NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
-              'update': UpdateApi}
+              'update': UpdateApi, 'analog': AnalogApi}
 
 
 def public_methods(cls):

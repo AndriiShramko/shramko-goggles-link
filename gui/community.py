@@ -22,6 +22,7 @@ from pathlib import Path
 from gui import jsapi as js
 from gui.i18n import tr
 from gui import links as utm
+from gui.analog import RELEASE_TAG as ANALOG_RELEASE_TAG
 
 TIMEOUT_S = 3.0                       # per source
 MAX_BYTES = 256 * 1024
@@ -61,11 +62,12 @@ LINKS = {                             # fixed links of the Join block and the au
     'recv_plan': REPO + '/blob/main/docs/goggles-to-device/PLAN.md',
     'recv_prompt': REPO + '/blob/main/docs/goggles-to-device/AGENT_PROMPT.md',
     'recv_issue': REPO + '/issues/229',
-    # 1.6.8 (owner 11.12): the video and the project page in the Analog FPV drawer. The page is our own site, so
-    # open() tags it through gui/links.py like every link of this tab (its utm_* parts are replaced there).
+    # 1.6.8 (owner 11.12): the video and the project page in the Analog FPV drawer. analog_page: this version's
+    # own button (lane analog) runs the one-click package in the window; a version without that button still has
+    # this link, so it goes straight to the release that button downloads (unzip, double-click, answer questions
+    # — three plain steps), not the marketing page, since there is no stable (non-alpha) release to point at yet.
     'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
-    'analog_page': ('https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/'
-                    '?utm_source=app&utm_medium=program&utm_campaign=analog-reel#analog'),
+    'analog_page': ANALOG_REPO + '/releases/tag/' + ANALOG_RELEASE_TAG,
     # 1.6.8 (owner 11.12): the Being built now list of the Build it with us panel. vista_repo: the community project
     # of EklavyaSehrawat (checked 11.12: public, AGPL-3.0, default branch main, commits by EklavyaSehrawat; the repo
     # sits under the account EklavyaSehraway). n3_firmware: the N3 firmware page (lane 168-n3 writes it).

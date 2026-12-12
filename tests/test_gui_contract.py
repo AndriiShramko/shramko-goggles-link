@@ -28,6 +28,8 @@ PLANNED = {
     'sim': {'links': '(self)', 'open': '(self, kind)', 'state': '(self)'},          # lane D (lead 25)
     'community': {'feed': '(self)', 'open': '(self, url)',                          # lane D (lead 25)
                   'build_with_us': '(self, problem)'},                             # u161-ux S2 item 9
+    'analog': {'disclaimer': '(self)', 'devices': '(self)', 'status': '(self)',     # lane analog (owner 12.12)
+               'start': '(self, risk_ack)', 'stop': '(self)'},
     'update': {'state': '(self)', 'open': '(self, where)'},                         # lane gui-andrey (lead 26)
 }
 SESSION = {'run_session': '(self, kind, options)', 'clean_stop': '(self, reason)', 'busy': '(self)'}
@@ -68,6 +70,26 @@ def test_desktop_wires_namespaces_and_closing_runs_clean_stop():
     assert js.public_methods(js.Desktop) == {'api_version': '(self)', 'version': '(self)', 'closing': '(self)'}
     assert d.api_version() == js.API_VERSION and d.version() == '9.9.9'
     assert d.closing() is True and calls == ['window']
+
+
+def test_closing_also_stops_the_analog_lane_and_tolerates_the_stub():
+    class S(js.Session):
+        def clean_stop(self, reason):
+            return js.ok(clean=True, text='')
+
+    # the default (contract stub) analog lane answers NotImplementedError like a missing lane: closing() still works
+    d = js.Desktop(js.HomeApi(), js.GogglesApi(), js.ReportApi(), S())
+    assert d.closing() is True
+
+    # a real lane's _clean_stop is asked for, with 'window', the same reason Session.clean_stop gets
+    calls = []
+
+    class A(js.AnalogApi):
+        def _clean_stop(self, reason):
+            calls.append(reason)
+
+    d2 = js.Desktop(js.HomeApi(), js.GogglesApi(), js.ReportApi(), S(), analog=A())
+    assert d2.closing() is True and calls == ['window']
 
 
 def test_result_shapes():
