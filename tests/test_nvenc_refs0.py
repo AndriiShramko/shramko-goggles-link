@@ -36,6 +36,11 @@ RTX4090_REFS0 = ('[trace_headers @ 01] 48          max_num_ref_frames           
                  '[trace_headers @ 01] 20          num_ref_idx_l0_active_minus1                              010 = 1\n')
 MAX2_ACTIVE2 = RTX4090_REFS1.replace('1 = 0', '010 = 1')
 MAX3_ACTIVE1 = RTX4090_REFS1.replace('011 = 2', '00100 = 3')
+# review l2b: a slice that overrides the PPS to 2 active references, and a second SPS with a larger value
+SLICE_OVERRIDE2 = RTX4090_REFS1 + ('[trace_headers @ 01] 20          num_ref_idx_l0_active_minus1'
+                                   '                              010 = 1\n')
+SECOND_SPS3 = ONE_REF + ('[trace_headers @ 01] 48          max_num_ref_frames'
+                         '                                      00100 = 3\n')
 
 
 @pytest.fixture(autouse=True)
@@ -98,8 +103,9 @@ def test_gtx1650_refs_error_retries_with_refs0_and_keeps_one_reference_frame(mon
     assert _said() == [], 'said once'
 
 
-@pytest.mark.parametrize('trace, sps, active', [(RTX4090_REFS0, 3, 3), (MAX2_ACTIVE2, 2, 2), (MAX3_ACTIVE1, 3, 1)],
-                         ids=['max3-active3', 'max2-active2', 'max3-active1'])
+@pytest.mark.parametrize('trace, sps, active', [(RTX4090_REFS0, 3, 3), (MAX2_ACTIVE2, 2, 2), (MAX3_ACTIVE1, 3, 1),
+                                                 (SLICE_OVERRIDE2, 2, 2), (SECOND_SPS3, 3, 1)],
+                         ids=['max3-active3', 'max2-active2', 'max3-active1', 'slice-override2', 'second-sps3'])
 def test_refs0_stream_outside_what_the_goggles_decode_is_refused(monkeypatch, trace, sps, active):
     calls = _fake(monkeypatch, trace=trace)
     ok, err = _probe()
