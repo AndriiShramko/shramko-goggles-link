@@ -1592,10 +1592,41 @@ NVENC_OLD_DRIVER_TEXT = ('The NVIDIA driver on this PC is older than this progra
                          'that driver, this version cannot encode on it for Goggles 2 / Integra; please tell us with '
                          '"Report a problem".')
 UPSTREAM_OLD_DRIVER = 'Update your NVIDIA driver.'    # goggles-bridge check_encoder's line for the same failure
+# Train 1.7.0 I3 (A-20261205-0009): the same failure on a card whose NVIDIA drivers end before that version (GTX 900/10
+# series, TITAN X/Xp/V, Quadro M/P: gpu_probe.old_nvidia_card). "Update the driver" cannot help there; say what is true.
+NVENC_OLD_CARD_TEXT = ("This program's FFmpeg needs NVIDIA driver %s or newer for NVENC, and NVIDIA's drivers for the %s "
+                       "end before that version%s, so a driver update does not help. This version cannot encode on this "
+                       'card for Goggles 2 / Integra; please tell us with "Report a problem".')
+VIDEO_CARDS_LOG = 'bridge path: video cards: %s'      # the run log only (1.7.0 I3: the driver versions)
+
+
+def old_nvidia_card(analyze=None):
+    """gpu_probe.old_nvidia_card of this PC: (name, NVIDIA driver number or '') when every NVIDIA card in it is of a
+    generation whose drivers end before the one our FFmpeg needs; None otherwise or when it cannot be read."""
+    try:
+        import gpu_probe
+        return gpu_probe.old_nvidia_card((analyze or gpu_probe.analyze)())
+    except Exception:  # noqa: BLE001 - only the wording depends on it
+        return None
+
+
+def video_cards_line(analyze=None):
+    """gpu_probe.graphics_line of this PC (names and driver versions); '' off Windows or when it cannot be read."""
+    try:
+        if analyze is None:
+            if os.name != 'nt':
+                return ''
+            import gpu_probe
+            analyze = gpu_probe.analyze
+        import gpu_probe
+        return gpu_probe.graphics_line(analyze())
+    except Exception:  # noqa: BLE001 - a log line only
+        return ''
 
 
 def nvenc_old_driver_text(log_text, problem=''):
-    """NVENC_OLD_DRIVER_TEXT when the encoder log (or goggles-bridge's line) says the NVIDIA driver is too old, else ''."""
+    """NVENC_OLD_DRIVER_TEXT when the encoder log (or goggles-bridge's line) says the NVIDIA driver is too old, else ''.
+    NVENC_OLD_CARD_TEXT instead when this PC's NVIDIA card never gets that driver (old_nvidia_card)."""
     try:
         import autotune                   # the sender's module, as gpu_probe above: only the wording depends on it
         needs = autotune.nvenc_old_driver(log_text)
@@ -1603,7 +1634,12 @@ def nvenc_old_driver_text(log_text, problem=''):
             needs = autotune.NVENC_NEEDS_DRIVER
     except Exception:  # noqa: BLE001
         return ''
-    return NVENC_OLD_DRIVER_TEXT % needs if needs else ''
+    if not needs:
+        return ''
+    old = old_nvidia_card()
+    if old:
+        return NVENC_OLD_CARD_TEXT % (needs, old[0], ' (installed: %s)' % old[1] if old[1] else '')
+    return NVENC_OLD_DRIVER_TEXT % needs
 
 
 def capture_ended_hint(message, capture, read_bytes=65536):
@@ -1645,6 +1681,11 @@ ENCODER_DLLS = {'nvenc': 'nvEncodeAPI64.dll', 'amf': 'amfrt64.dll'}
 ENCODER_VENDORS = ('nvidia', 'amd')
 NO_NVIDIA_AMD_TEXT = ('This PC has no NVIDIA or AMD video card that can encode (video cards found: %s): the Goggles 2 / '
                       'Integra path needs NVIDIA or AMD today; the Goggles 3 path also works with Intel.%s')
+# Train 1.7.0 I8 (A-20261205-0014, A-20261209-0020): the goggles answered the identity request before this refusal,
+# so the text names them and the cards; it keeps "no NVIDIA or AMD video card" and drops the Goggles 3 hint.
+NO_NVIDIA_AMD_MODEL_TEXT = ('These goggles answered as %s (%s). This PC has no NVIDIA or AMD video card that can encode '
+                            '(video cards found: %s): this version sends the picture to %s only through an NVIDIA or '
+                            'AMD encoder.%s')
 
 
 def encoder_dlls(system_root=None):
@@ -1693,11 +1734,11 @@ AMD_DRIVER_TEXT = ('The AMD video card of this PC (%s) has no AMD driver with a 
                    'AMD driver (AMD Software, amd.com/support) and start again.%s')
 
 
-def card_problem(cards, dlls, tried=False, sent=False):
+def card_problem(cards, dlls, tried=False, sent=False, model=None):
     """The text for a PC whose video cards cannot encode on this path (no NVIDIA or AMD card; an AMD card without
-    its driver), None when they may."""
+    its driver), None when they may. `model`: the identity code the goggles answered (ZV900 / ZV901), or None."""
     if no_nvidia_amd(cards, dlls, tried=tried):
-        return no_nvidia_amd_text(cards, sent=sent)
+        return no_nvidia_amd_text(cards, sent=sent, model=model)
     amd = [name for name, vendor in cards if vendor == 'amd']
     if amd and not dlls.get('amf') and not any(v in ('nvidia', 'unknown') for _, v in cards) \
             and (tried or not dlls.get('nvenc')):
@@ -1705,9 +1746,14 @@ def card_problem(cards, dlls, tried=False, sent=False):
     return None
 
 
-def no_nvidia_amd_text(cards, sent=False):
-    return NO_NVIDIA_AMD_TEXT % (', '.join(name for name, _ in cards) or 'none',
-                                 '' if sent else ' ' + ONLY_IDENTITY_SENT)
+def no_nvidia_amd_text(cards, sent=False, model=None):
+    """NO_NVIDIA_AMD_TEXT; NO_NVIDIA_AMD_MODEL_TEXT (the model and the cards, no Goggles 3 hint) when the goggles
+    answered as ZV900 / ZV901 (1.7.0 I8: these goggles are not Goggles 3, so that hint does not apply to them)."""
+    found = ', '.join(name for name, _ in cards) or 'none'
+    tail = '' if sent else ' ' + ONLY_IDENTITY_SENT
+    if model in MODELS:
+        return NO_NVIDIA_AMD_MODEL_TEXT % (MODELS[model], model, found, MODELS[model], tail)
+    return NO_NVIDIA_AMD_TEXT % (found, tail)
 
 
 DJI_USB_ID = (0x2CA3, 0x0020)                     # the VID:PID upstream's backend enumerates
@@ -1984,9 +2030,12 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
             raise BridgeError('FFmpeg not found. Run "winget install Gyan.FFmpeg" (NVENC or AMF build), or set SHRAMKO_FFMPEG')
     hardware_check = not simulated if hardware_check is None else hardware_check   # F4: simulated runs skip it
     dlls = encoder_dlls() if hardware_check else {}
+    model = identity.code if identity is not None else None       # 1.7.0 I8: the refusals name the goggles
+    if hardware_check:
+        log_only(VIDEO_CARDS_LOG % (video_cards_line() or 'not read'))
     if hardware_check and not any(dlls.values()):   # neither encoder can load: no ffmpeg run is needed
         cards = video_cards()
-        problem = card_problem(cards, dlls)
+        problem = card_problem(cards, dlls, model=model)
         if problem:
             log_only('bridge path: no nvEncodeAPI64.dll or amfrt64.dll; video cards %s' % (cards,))
             raise BridgeError(problem)
@@ -2097,7 +2146,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
                 reporter.spare_capture = settings.capture == SPARE_CAPTURE and not opts.get('capture')
             except BridgeError as e:      # F4: the encoder test failed on a PC with no NVIDIA or AMD card
                 cards = video_cards() if hardware_check and str(e) != PREWARM_STOPPED_TEXT else None
-                problem = None if cards is None else card_problem(cards, dlls, tried=True)
+                problem = None if cards is None else card_problem(cards, dlls, tried=True, model=model)
                 if problem:
                     log_only('bridge path: encoder test failed, video cards %s: %s' % (cards, e))
                     raise BridgeError(problem) from None
@@ -2157,7 +2206,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         if 'exceed the size limit' in str(e):
             raise BridgeError('%s (--bridge-bitrate-mbps=16).' % e) from None
         cards = video_cards() if hardware_check and str(e).startswith(CAPTURE_ENDED) else None
-        problem = None if cards is None else card_problem(cards, dlls, tried=True, sent=True)
+        problem = None if cards is None else card_problem(cards, dlls, tried=True, sent=True, model=model)
         if problem:                       # F4: no test encode ran (switch off)
             log_only('bridge path: %s; video cards %s' % (e, cards))
             raise BridgeError(problem) from None

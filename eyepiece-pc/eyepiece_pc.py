@@ -723,9 +723,14 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
             qsv_low_power = QSV_LOW_POWER.get(ffmpeg, False)
         if qsv_low_power:
             extra = ['-low_power', '1']     # VDEnc on the copy paths too, only where probe() opened it
-    cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads,
-                                                       preset=encoder_preset, vbv_frames=vbv_frames, vbv_ms=vbv_ms,
-                                                       cap_steps=cap_steps)
+    refs0 = encoder == 'h264_nvenc' and NVENC_REFS0.get(ffmpeg)
+    if refs0:
+        encoder_preset = refs0          # issue #300: -refs 0 runs only with the NVENC words whose stream was checked
+    args = _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads, preset=encoder_preset, vbv_frames=vbv_frames,
+                         vbv_ms=vbv_ms, cap_steps=cap_steps)
+    if refs0:
+        args[args.index('-refs') + 1] = '0'
+    cmd += ['-fps_mode', 'vfr', '-an'] + args
     cmd += colour
     cmd += extra
     cmd += ['-flush_packets', '1']
@@ -901,6 +906,7 @@ def _probe_run(cmd):
         return False, PROBE_TIMEOUT_MSG
     except OSError as e:
         return False, str(e)
+    r = nvenc_refs_retry(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
     note_nvenc_driver(cmd, r.returncode == 0, err)
     return r.returncode == 0, ' | '.join(error_lines(err))
@@ -912,6 +918,27 @@ NVENC_DRIVER = {}
 NVENC_DRIVER_LINE = ('The NVIDIA driver on this PC is older than this program needs, so the processor encodes the picture. '
                      'Update the NVIDIA driver to %s or newer and start again. If your card (GTX 900 or 10 series) does '
                      'not get that driver, 50 frames per second leaves the game more of the processor (--fps=50).')
+# Train 1.7.0 I3: the same case on a card whose NVIDIA drivers end before that version (GTX 900/10 series, TITAN X/Xp/V,
+# Quadro M/P: gpu_probe.old_nvidia_card); no update advice. gui/stream.py NVENC_DRIVER_LINE does not match it.
+NVENC_OLD_CARD_LINE = ("This program's FFmpeg needs NVIDIA driver %s or newer for NVENC, and NVIDIA's drivers for the %s "
+                       "end before that version%s, so a driver update does not help and the processor encodes the "
+                       "picture. 50 frames per second leaves the game more of the processor (--fps=50).")
+# Train 1.7.0 I3: this PC's video cards with their driver versions, once per run (gpu_probe.graphics_line)
+VIDEO_CARDS_LINE = 'Video cards: %s'
+
+
+def nvenc_driver_line(needs, analysis=None):
+    """The run-log line for NVENC_DRIVER['needs']: NVENC_OLD_CARD_LINE when every NVIDIA card of `analysis` is of an
+    old generation, else NVENC_DRIVER_LINE."""
+    old = None
+    try:
+        import gpu_probe
+        old = gpu_probe.old_nvidia_card(analysis) if analysis else None
+    except Exception:  # noqa: BLE001 - only the wording depends on it
+        pass
+    if old:
+        return NVENC_OLD_CARD_LINE % (needs, old[0], ' (installed: %s)' % old[1] if old[1] else '')
+    return NVENC_DRIVER_LINE % needs
 
 
 def nvenc_old_driver(text):
@@ -928,6 +955,82 @@ def note_nvenc_driver(cmd, ok, err):
         NVENC_DRIVER['needs'] = needs
     elif ok:
         NVENC_DRIVER.clear()
+
+
+# Issue #300 (GTX 1650 laptop, 1.6.8, drivers 457.49 and 621.47): NVENC refuses '-refs 1' with these words (FFmpeg's
+# nvenc.c asks the device for multiple reference frames for any -refs but 0) and the sender fell back to the processor.
+# On exactly these words the same test is run once more with '-refs 0' (NVENC chooses) and kept only when its test
+# stream has ONE reference frame: SPS max_num_ref_frames 1 and one active reference in every P slice (the goggles'
+# decoder, docs/ARCHITECTURE.md). Measured 12.12.2026 on an RTX 4090 (driver 616.92, the bundled 9.1, these words):
+# '-refs 0' gave max_num_ref_frames 3 and 3 active references, so the check is needed; such a stream is refused.
+NVENC_REFS_ERROR = 'Multiple reference frames are not supported by the device'
+NVENC_REFS0 = {}           # ffmpeg path -> the NVENC words whose '-refs 0' stream was checked ('' = checked, refused)
+_NVENC_REFS_SAID = []      # run-log lines waiting for the log of working_pipelines
+NVENC_REFS0_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); with -refs 0 '
+                    'its test stream has 1 reference frame, so NVENC encodes with -refs 0 and the words %s')
+NVENC_REFS0_NO_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); -refs 0 is '
+                       'not used (%s), so the next encoder is tried as before')
+_TRACE_CMD = ['-nostdin', '-v', 'info', '-f', 'h264', '-i', 'pipe:0', '-c:v', 'copy', '-bsf:v', 'trace_headers',
+              '-f', 'null', '-']
+
+
+def _trace_ints(trace, name):
+    return [int(n) for n in re.findall(r'\b' + name + r'\s+[01]+\s+=\s+(\d+)', trace)]
+
+
+def one_reference_frame(trace):
+    """'' when a trace_headers dump of an H.264 test stream shows one reference frame (every SPS max_num_ref_frames 1,
+    every PPS and slice one active reference in list 0), else why not."""
+    sps = _trace_ints(trace, 'max_num_ref_frames')
+    active = [n + 1 for n in _trace_ints(trace, 'num_ref_idx_l0_default_active_minus1') +
+              _trace_ints(trace, 'num_ref_idx_l0_active_minus1')]
+    if not sps or not active:
+        return 'its test stream could not be read'
+    if set(sps) != {1}:
+        return 'its test stream has max_num_ref_frames %d' % max(sps)
+    if set(active) != {1}:
+        return 'its test stream uses %d reference frames' % max(active)
+    return ''
+
+
+def nvenc_refs_retry(cmd, result):
+    """Issue #300. `result` of an h264_nvenc test with '-refs 1' that failed with NVENC_REFS_ERROR: run the same test
+    once with '-refs 0' writing its H.264, read it with trace_headers, and return a passing result when it has one
+    reference frame (NVENC_REFS0 tells encoder_command), else `result` unchanged: the fallback is as before. Any other
+    result is returned unchanged without a second run; a refused ffmpeg is not tried again in this process."""
+    ffmpeg = cmd[0]
+    if (result.returncode == 0 or 'h264_nvenc' not in cmd or '-refs' not in cmd or ffmpeg in NVENC_REFS0
+            or cmd[cmd.index('-refs') + 1] != '1'
+            or NVENC_REFS_ERROR not in (result.stderr or b'').decode('utf-8', 'replace')):
+        return result
+    retry = list(cmd)
+    retry[retry.index('-refs') + 1] = '0'
+    if retry[-3:] == ['-f', 'null', '-']:
+        retry[-3:] = ['-f', 'h264', 'pipe:1']
+    words = '%s %s' % (cmd[cmd.index('-preset') + 1], cmd[cmd.index('-tune') + 1])
+    second = None
+    try:
+        second = subprocess.run(retry, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+        if second.returncode:
+            why = 'it failed too: %s' % (' | '.join(error_lines(
+                (second.stderr or b'').decode('utf-8', 'replace')))[:160] or 'no reason given')
+        else:
+            trace = subprocess.run([ffmpeg] + _TRACE_CMD, input=second.stdout or b'', capture_output=True,
+                                   timeout=10, creationflags=NO_WINDOW)
+            why = one_reference_frame((trace.stderr or b'').decode('utf-8', 'replace'))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        why = 'its test did not finish: %s' % (str(error)[:80] or 'timeout')
+    NVENC_REFS0[ffmpeg] = '' if why else words
+    _NVENC_REFS_SAID.append(NVENC_REFS0_NO_LINE % why if why else NVENC_REFS0_LINE % words)
+    if why:
+        return result
+    return subprocess.CompletedProcess(retry, 0, b'', second.stderr)
+
+
+def say_nvenc_refs(log):
+    """Log the issue #300 decision once, where the encoder tests are logged."""
+    while _NVENC_REFS_SAID:
+        log(_NVENC_REFS_SAID.pop(0))
 
 
 _DXGI_SIZE = re.compile(r'Opened dxgi output \d+ with dimensions (\d+)x(\d+)')
@@ -972,6 +1075,7 @@ def _probe_gpu_cmd(cmd, need_size=None):
         return False, 'no frames within 25 s'
     except OSError as e:
         return False, str(e)
+    r = nvenc_refs_retry(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')
     note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
@@ -1004,6 +1108,7 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
         return False, 'no frames within 25 s'
     except OSError as e:
         return False, str(e)
+    r = nvenc_refs_retry(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')
     note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
@@ -1132,9 +1237,12 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
         return
 
     def probe_fn(capture, encoder, fps, gpu_path):
-        if gpu_path:
-            return probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
-        return probe(ffmpeg, source, capture, encoder, fps, display)
+        try:
+            if gpu_path:
+                return probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
+            return probe(ffmpeg, source, capture, encoder, fps, display)
+        finally:
+            say_nvenc_refs(log)
     if gpu_paths is not None:
         for e in GPU_SCALE:
             gpu_paths.discard(e)
@@ -1170,6 +1278,7 @@ def _legacy_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
                     and getattr(probe, 'gpu_path_capable', False)):
                 gpu_paths.discard(encoder)
                 ok, err = probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
+                say_nvenc_refs(log)
                 log('  try %-8s + %-10s on the screen\'s GPU (no copy): %s'
                     % (capture, encoder, ('ok (%s)' % err[:160] if err else 'ok') if ok
                        else 'no (%s)' % (err[:160] or 'failed')))
@@ -1179,6 +1288,7 @@ def _legacy_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
                     yield capture, encoder
                     continue
             ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
+            say_nvenc_refs(log)
             log('  try %-8s + %-10s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
             if not ok and failed is not None:
                 failed.setdefault(capture, err or 'failed')
@@ -1298,6 +1408,22 @@ GUARD_WINDOW_S = 3
 GUARD_WINDOWS = 2          # consecutive windows above GUARD_FPS before the pipeline restarts
 STALL_S = 5.0              # no access unit from the encoder for this long (not paused) = stalled
 SHOWN_STALL_S = 5.0        # t3-b: after the confirmed picture, frames sent but none shown this long = picture stopped
+FFMPEG_EXIT_S = 3          # stop_pipeline waits this long for the killed ffmpeg
+# 1.7.0 I14: the run-log line when the killed ffmpeg was still there after FFMPEG_EXIT_S (one per stop)
+FFMPEG_NOT_EXITED = 'the stopped ffmpeg (pid %s) had not exited %d s after it was stopped; the next one starts anyway'
+
+
+def stall_details(display, pictures):
+    """1.7.0 I14: what was measured at an 'encoder stalled' end, appended after its line (timeline.py reads the
+    prefix): the screen mode now and the pictures this ffmpeg gave. The program in front is NOT logged:
+    orchestrator/foreground.py keeps it out of the run log (ADV-19 B2); a report carries it only with consent."""
+    try:                       # never raises: a log detail must not change how the stall ends
+        mode = display_mode(display)
+        screen = '%dx%d at %d Hz' % tuple(int(v) for v in mode) if mode and len(mode) == 3 and all(mode) else 'not read'
+    except Exception:  # noqa: BLE001
+        screen = 'not read'
+    count = pictures if isinstance(pictures, int) and not isinstance(pictures, bool) else 'not counted'
+    return '; screen now %s; pictures from this ffmpeg: %s' % (screen, count)
 SHOWN_BACK_S = 10.0        # t3-b: the one retry must reach the confirmed picture within this long after the stop
 SHOWN_ACK_S = 1.0          # t3-b r2: a sent frame gets this long for its ack before it counts as not shown
 PICTURE_CONFIRMED_SHOWN = 30             # t3-b r2: the session's `confirmed` threshold (stats['shown'] >= 30)
@@ -2603,9 +2729,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         if control is not None:
             control.close()                  # after the kill: a write blocked on a full pipe ends with it
         try:
-            p.wait(timeout=3)
+            p.wait(timeout=FFMPEG_EXIT_S)
         except subprocess.TimeoutExpired:
-            pass
+            args.on_stats(FFMPEG_NOT_EXITED % (getattr(p, 'pid', '?'), FFMPEG_EXIT_S))   # 1.7.0 I14: evidence only
         tail.join(1.0)
         log_helper(lines, stopped=True)
 
@@ -2820,7 +2946,8 @@ def session(args, ffmpeg, capture, encoder, fps):
             if not stats['paused'] and fq.stalled(time.monotonic()):
                 last_err = err_tail.last() or 'no message from ffmpeg'
                 args.on_stats(f'encoder stalled: no picture from ffmpeg for {STALL_S:.0f} s while not paused '
-                              f'(ffmpeg still running; last ffmpeg line: {last_err[:160]}), restarting the pipeline')
+                              f'(ffmpeg still running; last ffmpeg line: {last_err[:160]}), restarting the pipeline'
+                              f'{stall_details(display, getattr(fq, "puts", None))}')
                 result['reason'], result['err'] = 'restart', 'encoder stalled'
                 break
             if fq.need_restart(time.monotonic()):
@@ -2941,9 +3068,9 @@ def session(args, ffmpeg, capture, encoder, fps):
             if control is not None:
                 control.close()
             try:
-                proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                pass
+                proc.wait(timeout=FFMPEG_EXIT_S)
+            except subprocess.TimeoutExpired:      # 1.7.0 I14: the end of a session (a stall restart) says it too
+                args.on_stats(FFMPEG_NOT_EXITED % (getattr(proc, 'pid', '?'), FFMPEG_EXIT_S))
             tail = locals().get('err_tail')
             if tail is not None:
                 tail.join(1.0)
@@ -3486,12 +3613,25 @@ def _analysis(log=print):
         return None
 
 
+def log_video_cards(analysis, log):
+    """One VIDEO_CARDS_LINE (the adapters and their driver versions) when `analysis` names any; returns `analysis`."""
+    try:
+        import gpu_probe
+        line = gpu_probe.graphics_line(analysis) if isinstance(analysis, dict) else ''
+    except Exception:  # noqa: BLE001 - a log line must never stop the picture
+        line = ''
+    if line:
+        log(VIDEO_CARDS_LINE % line)
+    return analysis
+
+
 def _run(args, log=print):
     ffmpeg = find_ffmpeg(args.ffmpeg)
     log('Choosing how to grab and encode the screen on this PC...')
     failed = {}                # first error per grabber that failed its probe (for the fallback note)
     args.gpu_paths = set()     # GPU encoders whose zero-copy path opened (t2-a stage 3)
     analysis = _analysis(log)                       # one DXGI walk for the monitor and the plan
+    args.analysis = log_video_cards(analysis, log)  # 1.7.0 I3: the drivers in the run log; the card for the texts
     # contract 9 / request 1: --monitor (or the primary monitor) picks the captured screen; unknown -> exit 2
     args.display = resolve_monitor(args, log, analysis=analysis)
     # web360 stage L5: the monitor mode is switched BEFORE anything reads its size or rate (probes, capture rate,
@@ -3616,6 +3756,26 @@ MODE_CHANGE_HINT = ('A game in exclusive fullscreen changed the screen mode, so 
                     'to borderless (windowed) fullscreen, or to 1920x1080.')
 CAPTURE_RESTART_S = 1.0
 MODE_RESTART_S = 0.2
+# Train 1.7.0 I14 (A-20261205-0006): 'encoder stalled' restarts in a row get one hint per run, worded by what was
+# measured (no picture for STALL_S while ffmpeg ran); no cause is claimed. A session with pictures for
+# STALL_GOOD_RUN_S starts the count again; any other end of a session clears it.
+STALL_HINT_AFTER = 2
+STALL_GOOD_RUN_S = 30.0
+STALL_HINT = ('The encoder gave no picture for %.0f s twice in a row while ffmpeg kept running. If a game is running, '
+              'cap its frame rate or close other programs that use the graphics card; if it keeps happening, send a '
+              'report ("Report a problem").' % STALL_S)
+
+
+def note_stall(total, r, log):
+    """Count the 'encoder stalled' ends in a row in `total` (the whole run) and log STALL_HINT once per run."""
+    if not (r.get('reason') == 'restart' and r.get('err') == 'encoder stalled'):
+        total['stalls'] = 0
+        return
+    good = (r.get('seconds') or 0) >= STALL_GOOD_RUN_S and (r.get('shown') or 0) > 0
+    total['stalls'] = 1 if good else total.get('stalls', 0) + 1
+    if total['stalls'] >= STALL_HINT_AFTER and not total.get('stall_hint'):
+        total['stall_hint'] = True
+        log(STALL_HINT)
 
 
 def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
@@ -3630,7 +3790,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
         gpu = ", on the screen's GPU, no copy" if on_gpu else ''
         log('Streaming with %s (%s%s), %d frames per second.' % (ENCODER_NAMES.get(encoder, encoder), capture, gpu, fps))
         if encoder == 'libx264' and NVENC_DRIVER.get('needs'):
-            log(NVENC_DRIVER_LINE % NVENC_DRIVER['needs'])
+            log(nvenc_driver_line(NVENC_DRIVER['needs'], getattr(args, 'analysis', None)))
         quick_fails = 0
         while True:
             _record_fps(args, fps)
@@ -3698,6 +3858,7 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
                     return False
             else:
                 total['player_deaths'] = 0
+            note_stall(total, r, log)
             if r['reason'] == 'restart' and r['err'] == 'better capture':
                 return True
             if r['reason'] == 'restart':

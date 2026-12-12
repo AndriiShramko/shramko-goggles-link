@@ -1,0 +1,146 @@
+"""Issue #300 (GTX 1650 laptop, 1.6.8): NVENC refused '-refs 1' with "Multiple reference frames are not supported by
+the device" and the sender fell back to the processor. Now, on exactly that error, the same encoder test runs once
+more with '-refs 0'; it is kept only when its test stream has ONE reference frame (SPS max_num_ref_frames 1, one active
+reference), else the fallback is as before. One run-log line says which.
+
+Fakes only (a fake subprocess.run for ffmpeg and for its trace_headers dump). No GPU, no goggles. The refused trace
+uses the numbers measured 12.12.2026 on an RTX 4090 with '-refs 0' (max_num_ref_frames 3, 3 active references).
+"""
+import subprocess
+
+import pytest
+
+import eyepiece_pc as ep_pc
+
+FF = 'ffmpeg-test.exe'
+# the words of the issue, as FFmpeg prints them when the encoder does not open
+REFS_ERROR = ('[h264_nvenc @ 0000020f] Multiple reference frames are not supported by the device\n'
+              '[vost#0:0/h264_nvenc @ 0000020f] Error while opening encoder - maybe incorrect parameters such as '
+              'bit_rate, rate, width or height.\n')
+OLD_DRIVER = ('[h264_nvenc @ 0000020f] Driver does not support the required nvenc API version. Required: 13.1 '
+              'Found: 13.0\n')
+ONE_REF = ('[trace_headers @ 01] 48          max_num_ref_frames                                        010 = 1\n'
+           '[trace_headers @ 01] 120         num_ref_idx_l0_default_active_minus1                        1 = 0\n')
+RTX4090_REFS0 = ('[trace_headers @ 01] 48          max_num_ref_frames                                      00100 = 3\n'
+                 '[trace_headers @ 01] 120         num_ref_idx_l0_default_active_minus1                      011 = 2\n')
+
+
+@pytest.fixture(autouse=True)
+def _fresh(monkeypatch):
+    monkeypatch.setattr(ep_pc, 'NVENC_REFS0', {}, raising=False)
+    monkeypatch.setattr(ep_pc, '_NVENC_REFS_SAID', [], raising=False)
+    monkeypatch.setattr(ep_pc, 'NVENC_DRIVER', {})
+
+
+def _fake(monkeypatch, refs1_err=REFS_ERROR, refs0_rc=0, trace=ONE_REF):
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(list(cmd))
+        if 'trace_headers' in cmd:
+            assert kw.get('input') == b'H264', 'the trace reads the -refs 0 test stream'
+            return subprocess.CompletedProcess(cmd, 0, b'', trace.encode())
+        refs = cmd[cmd.index('-refs') + 1]
+        if refs == '1':
+            return subprocess.CompletedProcess(cmd, 1 if refs1_err else 0, b'', (refs1_err or '').encode())
+        assert cmd[-3:] == ['-f', 'h264', 'pipe:1'], 'the -refs 0 test writes its stream to the pipe'
+        return subprocess.CompletedProcess(cmd, refs0_rc, b'H264', b'' if refs0_rc == 0 else REFS_ERROR.encode())
+    monkeypatch.setattr(ep_pc.subprocess, 'run', run)
+    return calls
+
+
+def _probe():
+    return ep_pc.probe(FF, 'test', 'ddagrab', 'h264_nvenc', 100, 0)
+
+
+def _session_cmd(preset=''):
+    return ep_pc.encoder_command(FF, 'test', 100, 30, 0, 1, encoder='h264_nvenc', capture='ddagrab',
+                                 encoder_preset=preset)
+
+
+def _refs(cmd):
+    return cmd[cmd.index('-refs') + 1]
+
+
+def _said():
+    lines = []
+    getattr(ep_pc, 'say_nvenc_refs', lambda log: None)(lines.append)   # absent on 1.6.9 (NEG control)
+    return lines
+
+
+def test_gtx1650_refs_error_retries_with_refs0_and_keeps_one_reference_frame(monkeypatch):
+    calls = _fake(monkeypatch)
+    ok, err = _probe()
+    assert ok and err == ''
+    assert len(calls) == 3 and [_refs(c) for c in calls[:2]] == ['1', '0']
+    assert ep_pc.NVENC_REFS0[FF] == 'p1 ull'
+    # the session runs with -refs 0 and the words that were checked, not the plan's other preset
+    cmd = _session_cmd('p4')
+    assert _refs(cmd) == '0' and cmd[cmd.index('-preset') + 1] == 'p1' and cmd[cmd.index('-tune') + 1] == 'ull'
+    lines = _said()
+    assert len(lines) == 1 and 'with -refs 0' in lines[0] and '1 reference frame' in lines[0], lines
+    assert _said() == [], 'said once'
+
+
+def test_refs0_stream_with_more_reference_frames_is_refused(monkeypatch):
+    calls = _fake(monkeypatch, trace=RTX4090_REFS0)
+    ok, err = _probe()
+    assert not ok and 'Error while opening encoder' in err, 'the first test\'s own error, as before'
+    assert ep_pc.NVENC_REFS0[FF] == ''
+    assert _refs(_session_cmd()) == '1'
+    lines = _said()
+    assert len(lines) == 1 and 'not used (its test stream has max_num_ref_frames 3)' in lines[0], lines
+    calls.clear()
+    assert _probe()[0] is False
+    assert len(calls) == 1, 'a refused ffmpeg is not tried with -refs 0 again'
+    assert _said() == []
+
+
+def test_refs0_stream_with_three_active_references_is_refused(monkeypatch):
+    trace = ONE_REF.replace('1 = 0', '011 = 2')
+    _fake(monkeypatch, trace=trace)
+    assert _probe()[0] is False
+    assert 'uses 3 reference frames' in _said()[0]
+
+
+def test_unreadable_test_stream_is_refused(monkeypatch):
+    _fake(monkeypatch, trace='')
+    assert _probe()[0] is False
+    assert 'could not be read' in _said()[0]
+
+
+def test_refs0_that_fails_too_keeps_the_fallback(monkeypatch):
+    calls = _fake(monkeypatch, refs0_rc=1)
+    assert _probe()[0] is False
+    assert len(calls) == 2 and not any('trace_headers' in c for c in calls)
+    assert 'it failed too' in _said()[0]
+
+
+def test_other_errors_are_not_retried(monkeypatch):
+    calls = _fake(monkeypatch, refs1_err=OLD_DRIVER)
+    assert _probe()[0] is False
+    assert len(calls) == 1 and ep_pc.NVENC_REFS0 == {} and _said() == []
+    assert ep_pc.NVENC_DRIVER.get('needs') == '610'
+
+
+def test_a_card_that_opens_refs1_keeps_it(monkeypatch):
+    calls = _fake(monkeypatch, refs1_err='')
+    assert _probe() == (True, '')
+    assert len(calls) == 1 and ep_pc.NVENC_REFS0 == {} and _said() == []
+    assert _refs(_session_cmd()) == '1'
+
+
+def test_other_encoders_keep_refs1_after_nvenc_took_refs0(monkeypatch):
+    _fake(monkeypatch)
+    assert _probe()[0]
+    for encoder in ('h264_amf', 'h264_qsv'):
+        cmd = ep_pc.encoder_command(FF, 'test', 100, 30, 0, 1, encoder=encoder, capture='ddagrab')
+        assert _refs(cmd) == '1', encoder
+
+
+def test_gpu_path_test_retries_too(monkeypatch):
+    calls = _fake(monkeypatch)
+    cmd = ep_pc.encoder_command(FF, 'test', 100, 20, 0, 1, frames=6, encoder='h264_nvenc', capture='ddagrab',
+                                out='null')
+    assert ep_pc._probe_gpu_cmd(cmd) == (True, '')
+    assert len(calls) == 3 and ep_pc.NVENC_REFS0[FF] == 'p1 ull'
