@@ -31,7 +31,7 @@ def no_loader(answer=INJECT_LOG + '[init.svc.dji_glasses]: [stopped]\npid=\n'):
 def test_the_run_log_gets_the_goggles_own_facts(clean):  # noqa: F811
     adb, looked = no_loader()
     err, lines = run(adb)
-    assert str(err) == 'dji_glasses did not come up with the loader'
+    assert str(err).startswith(dg.LOADER_FAILED + ' (inject.log: 10:00:04 exited code=139;')   # I4 (c): facts after it
     log = '\n'.join(lines)
     assert 'loader check: 10:00:04 exited code=139' in log
     assert 'loader check: [init.svc.dji_glasses]: [stopped]' in log and 'loader check: pid=' in log
@@ -46,14 +46,15 @@ def test_they_are_read_before_the_stop_and_write_nothing(clean):  # noqa: F811
     stop = next(i for i, c in enumerate(adb.calls) if i > at and c.startswith('busybox pkill -9 eyepiece_bridge'))
     assert at < stop
     for part in cmd.split(';'):
-        assert re.match(r'\s*(tail -n 20 \S+ 2>&1|getprop 2>/dev/null \| grep \S+|echo pid=\$\(pidof dji_glasses\))$', part), part
+        assert re.match(r'\s*(tail -n 20 \S+ 2>&1|getprop 2>/dev/null \| grep \S+|echo pid=\$\(pidof dji_glasses\)|'
+                        r'echo bin=\$\(ls /system/bin/dji_glasses 2>/dev/null\))$', part), part
 
 
 @pytest.mark.parametrize('answer', ['', OSError('adb gone')])
 def test_no_answer_never_hides_the_failure_or_the_stop(clean, answer):  # noqa: F811
     adb, _ = no_loader(answer)
     err, lines = run(adb)
-    assert str(err) == 'dji_glasses did not come up with the loader'
+    assert str(err).startswith('dji_glasses did not come up with the loader (')    # I4 (c): the start unchanged
     assert any('loader check: ' + ('could not be read' if answer else '(no answer)') in ln for ln in lines)
     assert any(c.startswith('busybox pkill -9 eyepiece_bridge') for c in adb.calls[-30:])
 

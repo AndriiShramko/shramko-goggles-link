@@ -349,13 +349,24 @@ def _selinux_is_permissive(adb):
 _SEL_WORDS = {'enforcing': 'enforcing', '1': 'enforcing', 'permissive': 'permissive', '0': 'permissive'}
 # C5 (1.6.9): the last raw answers of the two read-only reads above and in _devmem_read, as they came back; 'silent'
 # is set by selinux_permissive when the goggles stopped answering after its write (deploy says so, not NOT_SUPPORTED)
-_LAST = {'sel': None, 'devmem': None, 'silent': False, 'copy': None}
+_LAST = {'sel': None, 'devmem': None, 'silent': False, 'copy': None, 'vendor': None}
 GOGGLES_SILENT_TEXT = 'The goggles stopped answering during setup. Switch them off and on, then try again.'
 # I5 (1.7.0): adb's own words for a device it lost (Adb.shell appends adb's stderr; _run's timeout text). A shell's
 # "not found" for a missing program is not one of them: that is the goggles answering.
 ADB_LOST_WORDS = re.compile(r"(?m)^(?:adb: )?error: (?:closed|device offline|no device with transport id|"
                             r"device '[^']*' not found|no devices/emulators found)|^adb timed out after ")
 MEM_COPY_MIN = 4 << 20          # selinux_candidates searches a /dev/mem copy only from this size up
+# I4 (1.7.0, report A-20261207-0008): adb lost the goggles between [3/6] and [5/6], and the program started inject.sh
+# and polled it on the lost transport, then said 'dji_glasses did not come up with the loader'. adb's own words end
+# the round at once instead (after [4/6], at the inject launch, at each loader poll): the launcher's 'Starting over'
+# applies (LEFT_IN_SETUP), and inject.sh is never started or polled on a transport adb has lost.
+ADB_LOST_SETUP = 'adb lost the goggles during setup (%s): %s'
+
+
+def adb_lost_words(out):
+    """I4: the first line of adb's own words for a lost device in an answer (ADB_LOST_WORDS), or ''."""
+    m = ADB_LOST_WORDS.search(out or '')
+    return (out or '')[m.start():].splitlines()[0].strip() if m else ''
 # I5: the stop after a read-back without an answer (SelinuxNoAnswer): the PC could not check the byte, so it does
 # not say "back to enforcing"; the power cycle is what sets it back (no reflash list: nothing failed to restore)
 SILENT_BLOCK_TEXT = ('SELinux: the goggles stopped answering right after the one write, so this PC could not check '
@@ -973,9 +984,12 @@ def vendor_readonly(adb, log=print, warn=None):
     """After the writes: remount /vendor ro and confirm it with `mount`. Returns True if ro.
     Not confirmed (also when adb fails, e.g. cable pulled): the warning goes to `warn` (the console,
     rule 5) as well as to `log`; never raises (it runs in a finally)."""
+    _LAST['vendor'] = ''              # I4: both answers, for deploy's check of adb's own words after [4/6]
     try:
-        adb.shell(f'mount -o remount,ro {VENDOR}')
-        m = _vendor_mount(adb.shell('mount'))
+        _LAST['vendor'] = adb.shell(f'mount -o remount,ro {VENDOR}') or ''
+        answer = adb.shell('mount')
+        _LAST['vendor'] += answer or ''
+        m = _vendor_mount(answer)
     except Exception:  # noqa: BLE001 - reported below, must not hide the original error
         m = None
     if m and 'ro' in m[1].split(','):
@@ -1092,19 +1106,70 @@ def _stale_receiver_gone(adb, total_s=STALE_WAIT_S, step_s=STALE_STEP_S):
         time.sleep(step_s)
 
 
+# I4 (c, 1.7.0): also the init services whose name has 'glass' (0012/0014: is this unit's screen program another
+# service?) and whether DJI's screen program file is there. Read-only, as before.
 LOADER_LOOK = ('tail -n 20 /data/local/tmp/natartos_inject.log 2>&1; getprop 2>/dev/null | grep init.svc.dji; '
-               'echo pid=$(pidof dji_glasses)')
+               "getprop 2>/dev/null | grep 'init.svc.*glass'; echo pid=$(pidof dji_glasses); "
+               'echo bin=$(ls /system/bin/dji_glasses 2>/dev/null)')
+LOADER_FAILED = 'dji_glasses did not come up with the loader'     # the start of the stop's text (unchanged)
+LOADER_POLLS = 12               # one a second, as in 1.6.9; then the wait goes on only while inject.sh is starting
+LOADER_WAIT_S = 24              # I4 (b): from the inject launch, time.monotonic(); a poll can take adb's 60 s
+INJECT_LINE = re.compile(r'^\d\d:\d\d:\d\d \S')                  # inject.sh's own log lines (its log())
+# inject.sh's lines after which a dji_glasses with the loader is still to come (goggles-mods/dist/inject.sh)
+INJECT_GOING = ('start dji_glasses', 'respawn #', 'intentional restart', 'stopped init service', 'killed leftover',
+                'killing old inject')
 
 
-def loader_evidence(adb, log):
-    """F8 (lead 37): for the run log, when dji_glasses did not come up with the loader: the end of inject.sh's own log,
-    the state of DJI's services, the program's pid. Read-only, one command of 6 s at most; never raises."""
+def loader_look(adb):
+    """LOADER_LOOK's answer (one read-only command of 6 s at most), or why it could not be read. Never raises."""
     try:
-        out = adb.shell(LOADER_LOOK, timeout=6)
+        return adb.shell(LOADER_LOOK, timeout=6) or ''
     except Exception as e:  # noqa: BLE001 - evidence only, the stop goes on
-        out = 'could not be read: %r' % e
+        return 'could not be read: %r' % e
+
+
+def inject_lines(out):
+    """inject.sh's own log lines in LOADER_LOOK's answer, as they stand (with their time)."""
+    return [ln.strip() for ln in (out or '').splitlines() if INJECT_LINE.match(ln.strip())]
+
+
+def inject_going(out):
+    """I4 (b): inject.sh's last line says a dji_glasses with the loader is still to come, and it never gave up."""
+    lines = inject_lines(out)
+    if not lines or any('GIVE UP' in ln for ln in lines):
+        return False
+    last = lines[-1].split(' ', 1)[1]
+    return last.startswith(INJECT_GOING)
+
+
+def loader_summary(out):
+    """I4 (c): the facts for the stop's text: inject.sh's last line, DJI's screen service, the pid, the services
+    with 'glass' in their name, the program file."""
+    rows = [ln.strip() for ln in (out or '').splitlines()]
+    props = {}
+    for ln in rows:
+        m = re.match(r'\[(init\.svc\.[^\]]+)\]: \[([^\]]*)\]', ln)
+        if m:
+            props[m.group(1)] = m.group(2)
+    pid = next((ln[4:] for ln in rows if ln.startswith('pid=')), None)
+    found = next((ln[4:] for ln in rows if ln.startswith('bin=')), None)
+    lines = inject_lines(out)
+    return '; '.join([
+        'inject.log: ' + (lines[-1][:160] if lines else 'no line'),
+        'service dji_glasses: ' + (props.get('init.svc.dji_glasses') or 'unknown'),
+        'pid: ' + (pid or ('none' if pid is not None else 'unknown')),
+        "services with 'glass': " + (', '.join(sorted(n[9:] for n in props if 'glass' in n)) or 'none'),
+        '/system/bin/dji_glasses: ' + ('unknown' if found is None else 'present' if found else 'missing')])
+
+
+def loader_evidence(adb, log, out=None):
+    """F8 (lead 37): for the run log, when dji_glasses did not come up with the loader: the end of inject.sh's own log,
+    the state of DJI's services, the program's pid (`out`: an answer already read). Read-only; never raises."""
+    if out is None:
+        out = loader_look(adb)
     for ln in out.splitlines()[:30] or ['(no answer)']:
         log('      loader check: ' + ln[:200])
+    return out
 
 
 def deploy(adb, log=print, warn=None, buttons=False):
@@ -1170,6 +1235,9 @@ def deploy(adb, log=print, warn=None, buttons=False):
             adb.shell('for m in %s; do touch /vendor/natartos/enabled/$m; done; sync' % ' '.join(MODS))
         finally:
             vendor_readonly(adb, log=log, warn=warn)
+        words = adb_lost_words(_LAST.get('vendor'))
+        if words:            # I4 (a): where A-20261207-0008 lost ADB; no inject.sh on a lost transport
+            raise SystemExit(ADB_LOST_SETUP % ('[4/6]', words))
     except BaseException as e:
         if isinstance(e, KeyboardInterrupt) and not SESSION['selinux_wrote']:
             log('      ' + stopped_before_selinux_line(first))      # FA3-1: this stop used to leave no line
@@ -1179,20 +1247,40 @@ def deploy(adb, log=print, warn=None, buttons=False):
     try:
         log('[5/6] inject loader into dji_glasses...')
         SESSION['receiver_started'] = True
-        adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null; '
-                  'rm -f /data/local/tmp/natartos_inject.log /data/local/tmp/fb_stop /data/local/tmp/fb_override; '
-                  'setsid sh /vendor/natartos/inject.sh </dev/null >/dev/null 2>&1 &')
-        for _ in range(12):
+        words = adb_lost_words(adb.shell(
+            'busybox pkill -9 eyepiece_bridge 2>/dev/null; '
+            'rm -f /data/local/tmp/natartos_inject.log /data/local/tmp/fb_stop /data/local/tmp/fb_override; '
+            'setsid sh /vendor/natartos/inject.sh </dev/null >/dev/null 2>&1 &'))
+        if words:            # I4 (a): adb did not reach the goggles, so inject.sh was not started; never polled
+            raise SystemExit(ADB_LOST_SETUP % ('starting the loader', words))
+        deadline = time.monotonic() + LOADER_WAIT_S      # I4 (b): time bounds the wait, not a count of polls
+        polls, exits = 0, None
+        while True:
+            polls += 1
             time.sleep(1)
             # cat inside a case, never tr on /proc (WD_STOP says why); the environment arrives glued
             env = adb.shell('for P in $(pidof dji_glasses); do case "$(cat /proc/$P/environ 2>/dev/null)" in '
                             '*LD_PRELOAD=*natartos_loader.so*) echo loader=$P;; esac; done')
+            words = adb_lost_words(env)
+            if words:        # I4 (a): never polled again on a lost transport
+                raise SystemExit(ADB_LOST_SETUP % ('waiting for the loader', words))
             if 'loader=' in env:
                 log('      dji_glasses up with loader')
                 break
-        else:
-            loader_evidence(adb, log)
-            raise SystemExit('dji_glasses did not come up with the loader')
+            if polls < LOADER_POLLS:
+                continue
+            out = loader_look(adb)
+            ended = {ln for ln in inject_lines(out) if 'GIVE UP' in ln or 'exited code=' in ln}
+            if exits is None:    # the 12 polls are over: wait on only while inject.sh is still starting it
+                if inject_going(out) and time.monotonic() < deadline:
+                    exits = ended
+                    log('      inject.sh is still starting dji_glasses; waiting up to %d s from its start'
+                        % LOADER_WAIT_S)
+                    continue
+            elif time.monotonic() < deadline and not ended - exits:    # a new exit or GIVE UP ends it at once
+                continue
+            loader_evidence(adb, log, out)
+            raise SystemExit('%s (%s)' % (LOADER_FAILED, loader_summary(out)))
         log('[6/6] start bridge + forward...')
         SESSION['buttons'] = bool(buttons)
         # SHRAMKO_RX_METRICS=1 (exactly) adds -M: the receiver logs "dispout[M]:" push-to-latch and refresh

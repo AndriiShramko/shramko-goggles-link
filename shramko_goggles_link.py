@@ -1618,6 +1618,7 @@ def reach_service_mode(adb, first=True):
             % (model, info.get('firmware')))
         park_if_deadman_stopping()     # review 21 m1: the switch itself, after detect() on the same round
         try:
+            stamp('service-mode command (0x64)')      # I1: when, against the drops and the setup steps
             ok = g.enable(log=lambda s: log_only('    ' + s))
         except goggles_usb.UsbBusy:
             continue
@@ -2121,6 +2122,43 @@ SETUP_LOST_LINE = '  The goggles went away from this PC during this setup (times
 REPORT_FW_LINE = '  If it repeats, send us the report file named below - it has the firmware version.'
 REPORT_LINE = '  If it repeats, send us the report file named below.'
 RUN_SEEN = {'firmware': None}            # reach_service_mode: the firmware the goggles named over USB
+# I1 (1.7.0, triage-170 section 6): connections that end soon after their start. Why they end is not known (a USB
+# reset on the PC, the goggles leaving service mode, or one of our own steps), so the words name what to try, not a
+# cause. The stop is checked at the start of the next round, after reach_service_mode: ADB is up then, so main()'s
+# stop_once reaches the goggles (enforcing, /vendor read-only, our process gone) and nothing is installed again.
+LINK_DROP_S = 120                        # a connection that ends this soon after its start is a short one
+LINK_DROP_HINT_AT, LINK_DROP_MAX = 2, 5  # the hint at the 2nd short one in a row, the stop after the 5th
+LINK_DROP_HINT = ('The connection to the goggles keeps ending soon after the start. Plug the cable into a USB port '
+                  'on the PC itself (not a hub or the front panel), try another USB-C cable, and switch the goggles '
+                  'off and on.')
+LINK_DROP_TEXT = ('The connection to the goggles kept ending soon after the start, so this program stopped '
+                  '(times in a row: %d).\n'
+                  '  Plug the cable into a USB port on the PC itself (not a hub or the front panel), try another '
+                  'USB-C cable,\n  switch the goggles off and on, then run this program again.')
+
+
+def stamp(what):
+    """I1: one run-log line with the seconds since the first stamp of this run (time.monotonic): every setup step,
+    every service-mode command, every lost connection. Tells 'N s after the SELinux write' from 'N s after the
+    picture started'. Never raises."""
+    try:
+        now = time.monotonic()
+        t0 = RUN_SEEN.get('t0')
+        if t0 is None:
+            RUN_SEEN['t0'] = t0 = now
+        log_only('[t+%.1f s] %s' % (now - t0, what))
+    except Exception:  # noqa: BLE001 - evidence only
+        pass
+
+
+def stamped(log):
+    """deploy's `log` with a stamp before each '[n/6]' step line; the line itself is unchanged."""
+    def out(text=''):
+        head = (text or '')[:5]
+        if head[:1] == '[' and head[1:2].isdigit() and head[2:] == '/6]':     # '[n/6]', as deploy logs them
+            stamp(text.split('...')[0])
+        log(text)
+    return out
 
 
 def setup_lost_evidence(adb):
@@ -2180,22 +2218,27 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     rounds = 0
     lost = 0                             # I5: setup rounds that ended with the goggles gone (said with the end)
     held, seen = 0, {}                   # F7: ends in a row with the goggles' screen taken
+    dropped, hinted = 0, False           # I1: short connections in a row (screen not held); the hint said once
     watch_screen(args, seen)
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
+    dlog = stamped(log_only)             # I1: a stamp before each setup step
     while True:
         park()                           # review 21 m1: no new round after dead-man fired (only --web360 sets it)
         rounds += 1
         set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
         reach_service_mode(adb, first=(rounds == 1))
+        if dropped >= LINK_DROP_MAX:     # I1: ADB is up again here, so main()'s stop_once reaches the goggles
+            log_only('short connections in a row: %d; no new install' % dropped)
+            raise Fatal(LINK_DROP_TEXT % dropped)
         if rounds == 1:
             import device_profiles
             remember_device(device_profiles.lookup('zv902').name)   # contract 6, hook 2: Goggles 3 confirmed
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
             if buttons:
-                deploy.deploy(adb, log=log_only, warn=say, buttons=True)
+                deploy.deploy(adb, log=dlog, warn=say, buttons=True)
             else:
-                deploy.deploy(adb, log=log_only, warn=say)              # the 1.3.0 call
+                deploy.deploy(adb, log=dlog, warn=say)                  # the 1.3.0 call
         except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
             also = '\n' + SETUP_LOST_LINE % lost if lost else ''
             # C5 (review B1): the subclass is checked inside, so deploy fakes without SelinuxNoAnswer still work
@@ -2214,6 +2257,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             # F7: goggles that left and are back already under another adb number went away, too
             if gone or LEFT_IN_SETUP in str(e):
                 lost += 1
+                stamp('the goggles went away during setup')
                 if lost == 1:
                     setup_lost_evidence(adb)     # I2: before the first 'Starting over', once per run
                 if rounds < 5:
@@ -2232,6 +2276,7 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
         if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
             say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')
+        stamp('receiver running')
         set_phase('stream')              # d1.3: a key now only marks the log (c)
         import deadman
         deadman.reset_stats_progress()   # t3-b r3 R1: a run that ended in RETRY does not leave RETRY to this one
@@ -2247,15 +2292,23 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 say()
                 say((getattr(notices, 'BACK_STOPPED', '') or BACK_STOPPED_TEXT).rstrip())
                 return                                   # main()'s finally: stop_once() does the checked stop
+            seconds = time.monotonic() - started
+            stamp('the connection ended after %.1f s' % seconds)
             say()
             say('The connection to the goggles ended (%s).' % e)
             if '--once' in argv or getattr(args, 'latprobe', 0):   # a probe never measures a second connection
                 return
-            held = held + 1 if screen_held(adb, seen, time.monotonic() - started) else 0
+            was_held = screen_held(adb, seen, seconds)
+            held = held + 1 if was_held else 0
             if held >= SCREEN_HELD_MAX:  # no 4th install; main()'s finally does the same checked stop as Ctrl+C
                 raise Fatal(SCREEN_HELD_TEXT) from None
             if held == 1:
                 say(SCREEN_HELD_HINT)
+            if not was_held:             # I1: F7's ends have their own count; a long connection starts it again
+                dropped = dropped + 1 if seconds < LINK_DROP_S else 0
+            if dropped >= LINK_DROP_HINT_AT and not hinted:
+                hinted = True
+                say(LINK_DROP_HINT)
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
         except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames
