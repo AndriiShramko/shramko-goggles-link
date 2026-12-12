@@ -102,7 +102,7 @@ def test_the_drawer_is_a_dialog_from_the_right_with_the_honest_content():
 
 def test_every_language_tells_the_limits_of_the_alpha_and_where_to_start():
     files = sorted((UI / 'i18n').glob('*.json'))
-    assert len(files) == 7
+    assert len(files) == 8
     for path in files:
         t = {k[len('shell.analog_'):]: v for k, v in json.loads(path.read_text(encoding='utf-8')).items()
              if k.startswith('shell.analog_')}

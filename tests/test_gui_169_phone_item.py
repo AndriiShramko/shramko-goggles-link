@@ -25,11 +25,13 @@ EN = {'shell.building_phone_t': 'Phone apps (Android, iPhone) — in development
       'shell.building_phone_btn': 'Open the project page'}
 # in every language the item says: a prototype, and it does not stream yet
 PROTOTYPE = {'en': 'prototype', 'ru': 'прототип', 'uk': 'прототип', 'pl': 'prototyp', 'hu': 'prototípus',
-             'tr': 'prototip', 'zh-Hans': '原型'}
+             'tr': 'prototip', 'zh-Hans': '原型', 'fr': 'prototype'}
 NO_STREAM = {'en': 'does not stream', 'ru': 'не передаёт видео', 'uk': 'не передає відео', 'pl': 'nie przesyła obrazu',
-             'hu': 'nem küld képet', 'tr': 'görüntü aktarmıyor', 'zh-Hans': '还不能推流'}
+             'hu': 'nem küld képet', 'tr': 'görüntü aktarmıyor', 'zh-Hans': '还不能推流',
+             'fr': 'ne diffuse pas'}
 NO_N3 = {'en': 'not supported yet', 'ru': 'пока не поддерживаются', 'uk': 'поки не підтримуються',
-         'pl': 'jeszcze nieobsługiwane', 'hu': 'még nem támogatott', 'tr': 'henüz desteklenmiyor', 'zh-Hans': '暂不支持'}
+         'pl': 'jeszcze nieobsługiwane', 'hu': 'még nem támogatott', 'tr': 'henüz desteklenmiyor', 'zh-Hans': '暂不支持',
+         'fr': 'pas encore pris en charge'}
 
 
 def test_the_phone_item_is_in_the_list_after_the_goggles_to_pc_item_with_one_button():

@@ -44,7 +44,7 @@ WORDS = re.compile(r'(?i)\b(?:soon|coming|shortly|upcoming|ready|released?|launc
                    r'|\bQ[1-4]\b|\bnext (?:week|month|year|version)\b|\b(?:%s)\b' % MONTHS)
 NUMBERS = re.compile(r'\b(?:19|20)\d\d\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b\d{2}[./]\d{2}\b'
                      r'|\d+\s*(?:ms|мс|fps|mbps|hz|毫秒|%)', re.I)
-SOON = ('скоро', 'незабаром', 'wkrótce', 'hamarosan', 'yakında', '即将', '很快', '不久')
+SOON = ('скоро', 'незабаром', 'wkrótce', 'hamarosan', 'yakında', '即将', '很快', '不久', 'bientôt')
 
 
 def _by_id(root, ident):
