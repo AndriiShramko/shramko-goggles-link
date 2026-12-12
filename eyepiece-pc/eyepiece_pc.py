@@ -2919,6 +2919,11 @@ def session(args, ffmpeg, capture, encoder, fps):
                     # the native helper's own account of the window, from its STAT lines (None: none came)
                     stats['helper_window'] = holder['helper_lines'].window()
                     stats['helper_busy'] = (stats['helper_window'] or {}).get('busy')
+                    # no new desktop frame for a while: a still screen, or a display that is off (#160, offer 1)
+                    note = stats.setdefault('screen_watch', native_sender.ScreenWatch()).window(
+                        stats['helper_window'], now)
+                    if note:
+                        args.on_stats(note)
                 with stats['lat_lock']:
                     lat = stats['latency'].stats()
                     lat_line = stats['latency'].line(lat)
