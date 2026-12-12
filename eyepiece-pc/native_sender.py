@@ -73,6 +73,18 @@ def display_target(display):
     return adapter, int(display or 0)
 
 
+def fresh_fps(fps, mode):
+    """The picture rate the sender's freshness limit (FreshQueue: older than 2 periods is late) counts with for a
+    helper of this stream rate on this screen. `mode` = eyepiece_pc.display_mode() of the captured screen or None.
+
+    The helper makes at most one picture per refresh of the screen (sgl-capture-win.cpp, the screen's refresh
+    rate), so on a 60 Hz screen its pictures are 16.7 ms apart in a 100 fps stream too: counted with 10 ms
+    periods, a picture behind a large key picture was late (live on Goggles 3: 11 late pictures in 100 s at
+    59 pictures a second, 0 with the screen's rate). A rate that is not known, or not below `fps`, changes nothing."""
+    hz = int(mode[2]) if mode and len(mode) > 2 and mode[2] else 0
+    return hz if 20 <= hz < fps else fps
+
+
 def chroma_shift(goggles, env=None):
     """The helper's --chroma-shift value ('X,Y') for a session with these goggles ('goggles3'), or '' for none.
 
