@@ -153,6 +153,140 @@ def test_ensure_package_rejects_a_sha256_mismatch(tmp_path, monkeypatch):
     assert not (base / 'pkg.zip.tmp').exists()
 
 
+# -- stop(): signal the live run first, never race it with a second stop (HWQ-GGL-ANALOG-BUTTON-1, 12.12,
+# real Goggles 3: a separate stop while the start was still alive lost the lock race and left "NOT FULLY RESTORED")
+
+def test_rc_2_is_plain_words_not_an_exit_code():
+    assert 'No video' in analog_mod.RC_TEXT[2]
+    assert 'exit code' not in analog_mod.RC_TEXT[2]
+
+
+def _write_summary(run_dir, text):
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / 'summary.txt').write_text(text, encoding='utf-8')
+
+
+def test_restore_status_reads_the_runs_own_summary(tmp_path):
+    api = make_api()
+    restored = tmp_path / 'restored'; _write_summary(restored, 'blah\nRESTORED: ok\n')
+    mixed = tmp_path / 'mixed'; _write_summary(mixed, 'blah\n!!! NOT FULLY RESTORED\n')
+    empty = tmp_path / 'empty'; empty.mkdir()
+    assert api._restore_status(restored) == 'restored'
+    assert api._restore_status(mixed) == 'not_restored'
+    assert api._restore_status(empty) == 'unknown'
+    assert api._restore_status(None) == 'unknown'
+
+
+def test_final_text_never_says_back_to_normal_without_a_confirmed_restore(tmp_path):
+    api = make_api()
+    mixed = tmp_path / 'mixed'; _write_summary(mixed, '!!! NOT FULLY RESTORED\n')
+    state, text = api._final_text_and_state(mixed)
+    assert state == 'error'
+    assert 'off and on' in text.lower()
+    assert 'back to normal' not in text.lower()
+
+    unknown_with_rc2 = tmp_path / 'no-summary'; unknown_with_rc2.mkdir()
+    state, text = api._final_text_and_state(unknown_with_rc2, rc=2)
+    assert state == 'error'
+    assert 'No video' in text and 'off and on' in text.lower()
+
+    restored = tmp_path / 'restored'; _write_summary(restored, 'RESTORED: ok\n')
+    (restored / 'RESULT.txt').write_text('How it ended: all good.', encoding='utf-8')
+    state, text = api._final_text_and_state(restored, rc=2)
+    assert state == 'done' and text == 'How it ended: all good.'
+
+
+def test_read_child_pid(tmp_path):
+    api = make_api()
+    d = tmp_path / 'r'; d.mkdir(); (d / '.child.pid').write_text('21944\n', encoding='utf-8')
+    assert api._read_child_pid(d) == 21944
+    bad = tmp_path / 'bad'; bad.mkdir(); (bad / '.child.pid').write_text('not-a-pid', encoding='utf-8')
+    assert api._read_child_pid(bad) is None
+    assert api._read_child_pid(tmp_path / 'missing') is None
+    assert api._read_child_pid(None) is None
+
+
+def test_pid_alive_reads_tasklist_and_defaults_to_alive_when_unsure(monkeypatch):
+    api = make_api()
+    import types as _types
+
+    monkeypatch.setattr(analog_mod.subprocess, 'run',
+                        lambda *a, **k: _types.SimpleNamespace(stdout='python.exe  21944 Console  1  10,000 K'))
+    assert api._pid_alive(21944) is True
+
+    monkeypatch.setattr(analog_mod.subprocess, 'run',
+                        lambda *a, **k: _types.SimpleNamespace(stdout='INFO: No tasks running.'))
+    assert api._pid_alive(21944) is False
+
+    def _raise(*a, **k):
+        raise OSError('no tasklist')
+    monkeypatch.setattr(analog_mod.subprocess, 'run', _raise)
+    assert api._pid_alive(21944) is True   # unsure: never treat a possibly-live run as dead
+
+
+def test_clear_stale_lock_only_touches_a_dead_runs_lock(tmp_path, monkeypatch):
+    api = make_api()
+    lock_dir = tmp_path / 'lock'; lock_dir.mkdir()
+    (lock_dir / 'owner').write_text('analog v0.3.1 start, pid 21944', encoding='utf-8')
+    paths = {'lock_dir': lock_dir}
+
+    monkeypatch.setattr(api, '_pid_alive', lambda pid: True)
+    api._clear_stale_lock(paths, 21944)
+    assert lock_dir.is_dir()   # still live: untouched
+
+    monkeypatch.setattr(api, '_pid_alive', lambda pid: False)
+    api._clear_stale_lock(paths, 21944)
+    assert not lock_dir.exists()   # confirmed dead: cleared
+
+
+def test_stop_signals_the_live_run_and_never_races_it_with_a_second_stop(tmp_path, monkeypatch):
+    api = make_api()
+    run_dir = tmp_path / 'run'; run_dir.mkdir()
+    (run_dir / '.child.pid').write_text('21944', encoding='utf-8')
+    api._paths = {'launcher': tmp_path / 'launcher.ps1', 'tools_dir': tmp_path, 'runs_dir': tmp_path,
+                 'lock_dir': tmp_path / 'lock'}
+    api._run_dir = run_dir
+
+    monkeypatch.setattr(api, '_pid_alive', lambda pid: True)
+    signalled = []
+    def _signal(pid):
+        signalled.append(pid)
+        _write_summary(run_dir, 'RESTORED: ok\n')   # as the start script's own EXIT trap would, after the signal
+        return True
+    monkeypatch.setattr(api, '_signal_graceful_stop', _signal)
+    monkeypatch.setattr(api, '_wait_for_terminal', lambda run_dir, timeout_s: run_dir)
+
+    def _must_not_run(paths):
+        raise AssertionError('a second, separate stop must not run while the start pid is still alive')
+    monkeypatch.setattr(api, '_run_direct_stop', _must_not_run)
+
+    api._stop_now('button')
+    assert signalled == [21944]
+    assert api.status()['state'] == 'done'
+    assert 'RESTORED' not in api.status()['text']   # the plain-words RESULT.txt wording, not the raw summary line
+
+
+def test_stop_falls_back_to_a_direct_stop_only_once_the_start_pid_is_confirmed_gone(tmp_path, monkeypatch):
+    api = make_api()
+    run_dir = tmp_path / 'run'; run_dir.mkdir()
+    (run_dir / '.child.pid').write_text('21944', encoding='utf-8')
+    lock_dir = tmp_path / 'lock'; lock_dir.mkdir()
+    api._paths = {'launcher': tmp_path / 'launcher.ps1', 'tools_dir': tmp_path, 'runs_dir': tmp_path,
+                 'lock_dir': lock_dir}
+    api._run_dir = run_dir
+
+    monkeypatch.setattr(api, '_pid_alive', lambda pid: False)   # the start process has already exited
+    stop_dir = tmp_path / 'run-stop'
+    _write_summary(stop_dir, '!!! NOT FULLY RESTORED\n')
+    monkeypatch.setattr(api, '_run_direct_stop', lambda paths: stop_dir)
+
+    api._stop_now('button')
+    assert not lock_dir.exists()                 # the stale lock was cleared, pid confirmed gone first
+    st = api.status()
+    assert st['state'] == 'error'
+    assert 'off and on' in st['text'].lower()
+
+
 # -- the contract (tests/test_gui_contract.py pins the public surface; this checks the stub matches it) ----------
 
 def test_contract_stub_methods_all_raise_not_implemented():

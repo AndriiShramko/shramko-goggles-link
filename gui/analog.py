@@ -8,6 +8,14 @@ build, this program's own executable as the package's `-GogglesLinkSetup` (the o
 flag instead of looking for a separate installer in Downloads). Everything else — download, SHA-256 check, the
 actual start, the restore, the report zip — stays the pinned v0.3.1 one-click package's own, tested logic
 (release/oneclick in AndriiShramko/shramko-analog-fpv-link); nothing of it is re-implemented here.
+
+Stop (12.12, after a live-goggles check found it unsafe, see HW-QUEUE HWQ-GGL-ANALOG-BUTTON-1): the package's own
+start script already restores itself on SIGTERM or Ctrl-C (its own EXIT trap) and `oneclick_run.sh start` already
+waits for it and runs the restore itself if it did not — this is the SAME, already-tested path a human uses by
+pressing Enter in the status window. Stop must use that path (signal the recorded child pid, then wait for its own
+summary.txt), never a second, separate `analog_stop.sh` invocation while the first one is still alive: that one
+loses the lock race and leaves the goggles mid-change (confirmed on real Goggles 3, two restores running at once,
+"NOT FULLY RESTORED"). The direct `-StopOnly` path stays, but only once the recorded pid is confirmed gone.
 """
 import hashlib
 import os
@@ -15,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -30,6 +39,7 @@ DISCLAIMER_URL = ANALOG_REPO + '/blob/main/DISCLAIMER.md'
 ISSUES_URL = ANALOG_REPO + '/issues'
 DOWNLOAD_TIMEOUT_S = 120
 STOP_TIMEOUT_S = 180
+RUN_DIR_TIMEOUT_S = 30
 CHUNK = 1 << 20
 
 DISCLAIMER_TEXT = (
@@ -38,6 +48,14 @@ DISCLAIMER_TEXT = (
     "SHA-256 backup and a tested restore, done automatically when you stop it or close this window, with a "
     "recovery path (reinstalling the DJI firmware) if the goggles do not come back. Read the full text before "
     "you start it.")
+
+# Plain words for an exit code when the run's own RESULT.txt is not there to say it better (same wording the
+# package's own oneclick_run.sh prints for these codes).
+RC_TEXT = {
+    0: 'The run finished.',
+    130: 'The run was stopped.',
+    2: 'No video: is the drone on, with an analog camera set to NTSC, one to three metres from the goggles?',
+}
 
 
 class AnalogApi:
@@ -50,7 +68,8 @@ class AnalogApi:
         self._emit = emit
         self._lock = threading.Lock()
         self._state = {'state': 'idle', 'text': '', 'report_zip': None}
-        self._paths = None   # set after a start: {'launcher', 'tools_dir', 'runs_dir'}
+        self._paths = None    # set after a start: {'launcher', 'tools_dir', 'runs_dir', 'lock_dir'}
+        self._run_dir = None  # the live run's own folder, found by _watch_run_dir once oneclick_run.sh creates it
 
     # -- paths -----------------------------------------------------------------------------------------------
     def _base_dir(self):
@@ -140,9 +159,12 @@ class AnalogApi:
                 return
             tools_dir = base / 'tools'
             runs_dir = base / 'runs'
+            lock_dir = base / 'lock'
             tools_dir.mkdir(parents=True, exist_ok=True)
             runs_dir.mkdir(parents=True, exist_ok=True)
-            self._paths = {'launcher': launcher, 'tools_dir': tools_dir, 'runs_dir': runs_dir}
+            with self._lock:
+                self._run_dir = None
+            self._paths = {'launcher': launcher, 'tools_dir': tools_dir, 'runs_dir': runs_dir, 'lock_dir': lock_dir}
             self._reuse_adb(tools_dir)
             ggl_setup = [str(sys.executable)] if getattr(sys, 'frozen', False) else []
             cmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
@@ -150,15 +172,17 @@ class AnalogApi:
                    '-ToolsDir', str(tools_dir), '-RunsDir', str(runs_dir)]
             if ggl_setup:
                 cmd += ['-GogglesLinkSetup', ggl_setup[0]]
+            prior_state = self._read_state_file(runs_dir)
+            threading.Thread(target=self._watch_run_dir, args=(runs_dir, prior_state),
+                             name='analog-watch', daemon=True).start()
             self._set(state='running', text='Running (a status window may open for the live picture)...')
-            rc = self._stream(cmd)
+            env = dict(os.environ, ANALOG_LOCK=self._posix(lock_dir))
+            rc = self._stream(cmd, env)
+            with self._lock:
+                run_dir = self._run_dir
             zip_path = self._latest_report(runs_dir)
-            if rc in (0, 130):
-                text = 'The run finished.' if rc == 0 else 'The run was stopped; the goggles are back to normal.'
-                self._set(state='done', text=text, report_zip=zip_path)
-            else:
-                self._set(state='error', text='The run ended with exit code %d. See the report zip for logs.' % rc,
-                          report_zip=zip_path)
+            state, text = self._final_text_and_state(run_dir, rc)
+            self._set(state=state, text=text, report_zip=zip_path)
         except Exception as e:  # noqa: BLE001 - never leaves the window without a plain-words state
             self._set(state='error', text='Could not run it: %s' % e)
 
@@ -202,6 +226,10 @@ class AnalogApi:
         return h.hexdigest()
 
     @staticmethod
+    def _posix(path):
+        return str(path).replace('\\', '/')
+
+    @staticmethod
     def _reuse_adb(tools_dir):
         """Best effort only: if its SHA-256 does not match what the package's own manifest pins, launcher.ps1
         quietly re-downloads adb itself (same as it does with nothing pre-placed); this is never required."""
@@ -220,10 +248,10 @@ class AnalogApi:
         except Exception:  # noqa: BLE001
             pass
 
-    def _stream(self, cmd):
+    def _stream(self, cmd, env=None):
         flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             creationflags=flags)
+                             creationflags=flags, env=env)
         for line in p.stdout:
             line = line.strip()
             if line:
@@ -238,19 +266,175 @@ class AnalogApi:
             return None
         return str(zips[0]) if zips else None
 
+    @staticmethod
+    def _latest_run_subdir(runs_dir, suffix=''):
+        try:
+            subs = [p for p in runs_dir.iterdir() if p.is_dir() and p.name.endswith(suffix)]
+            subs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            return None
+        return subs[0] if subs else None
+
+    # -- the live run's own folder: discovered, never guessed (oneclick_run.sh names it by a timestamp it picks) --
+    @staticmethod
+    def _read_state_file(runs_dir):
+        try:
+            return (runs_dir / 'last_run.state').read_text(encoding='utf-8', errors='ignore').strip()
+        except OSError:
+            return ''
+
+    def _watch_run_dir(self, runs_dir, prior_state):
+        deadline = time.monotonic() + RUN_DIR_TIMEOUT_S
+        while time.monotonic() < deadline:
+            text = self._read_state_file(runs_dir)
+            if text != prior_state and text.startswith('started '):
+                with self._lock:
+                    self._run_dir = Path(text[len('started '):].strip())
+                return
+            time.sleep(0.3)
+
+    # -- reading the run's own truth: summary.txt / RESULT.txt, never our own guess of what happened -------------
+    @staticmethod
+    def _restore_status(run_dir):
+        """'restored' | 'not_restored' | 'unknown', read from the run's own summary.txt. Never 'restored' on
+        anything but that exact word, and 'NOT FULLY RESTORED' always wins (owner 12.12: a goggles check found
+        the app saying "back to normal" when the real restore had failed)."""
+        if not run_dir:
+            return 'unknown'
+        try:
+            text = (run_dir / 'summary.txt').read_text(encoding='utf-8', errors='ignore')
+        except OSError:
+            return 'unknown'
+        if 'NOT FULLY RESTORED' in text:
+            return 'not_restored'
+        if 'RESTORED' in text:
+            return 'restored'
+        return 'unknown'
+
+    @staticmethod
+    def _read_result_text(run_dir):
+        if not run_dir:
+            return None
+        try:
+            text = (run_dir / 'RESULT.txt').read_text(encoding='utf-8', errors='ignore').strip()
+        except OSError:
+            return None
+        return text or None
+
+    def _final_text_and_state(self, run_dir, rc=None):
+        restore = self._restore_status(run_dir)
+        result_text = self._read_result_text(run_dir)
+        fallback = RC_TEXT.get(rc) if rc is not None else None
+        if restore == 'restored':
+            return 'done', (result_text or fallback or 'The goggles are back to normal.')
+        text = result_text or fallback or 'The run ended without a confirmed restore.'
+        if 'off and on' not in text.lower():
+            text += ' Switch the goggles off and on to be sure.'
+        return 'error', text
+
+    # -- stopping: signal the live run first; a second, separate stop only once it is confirmed gone -------------
+    @staticmethod
+    def _read_child_pid(run_dir):
+        if not run_dir:
+            return None
+        try:
+            return int((run_dir / '.child.pid').read_text(encoding='utf-8', errors='ignore').strip())
+        except (OSError, ValueError):
+            return None
+
+    @staticmethod
+    def _pid_alive(pid):
+        """True when unsure: a stop must never treat a live run as dead and race it."""
+        try:
+            flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+            out = subprocess.run(['tasklist', '/FI', 'PID eq %d' % pid, '/NH'], timeout=10,
+                                 capture_output=True, text=True, creationflags=flags).stdout
+            return str(pid) in out
+        except Exception:  # noqa: BLE001
+            return True
+
+    @staticmethod
+    def _find_bash():
+        """The same Git Bash launcher.ps1 itself would use (its own discovery order), so the stop signal reaches
+        the run through the identical runtime, not a possibly different one."""
+        for c in (Path(os.environ.get('ProgramFiles', r'C:\Program Files')) / 'Git' / 'usr' / 'bin' / 'bash.exe',
+                  Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) / 'Git' / 'usr' / 'bin' / 'bash.exe',
+                  Path(os.environ.get('LOCALAPPDATA', '')) / 'Programs' / 'Git' / 'usr' / 'bin' / 'bash.exe'):
+            if c.is_file():
+                return c
+        found = shutil.which('bash')
+        return Path(found) if found else None
+
+    def _signal_graceful_stop(self, pid):
+        """The same TERM the status window's own watcher sends on Enter (oneclick_run.sh: `kill -TERM
+        "$(cat .child.pid)"`), which the start script's own EXIT trap turns into its own tested restore. Never a
+        second analog_stop.sh invocation while this one is still alive: that loses the lock race (HWQ-GGL-ANALOG-
+        BUTTON-1, 12.12, real Goggles 3: "NOT FULLY RESTORED")."""
+        bash = self._find_bash()
+        if not bash:
+            return False
+        try:
+            flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+            subprocess.run([str(bash), '-c', 'kill -TERM %d' % pid], timeout=15,
+                           capture_output=True, text=True, creationflags=flags)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _wait_for_terminal(self, run_dir, timeout_s):
+        if not run_dir:
+            return None
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if self._restore_status(run_dir) != 'unknown':
+                break
+            time.sleep(1.0)
+        return run_dir
+
+    def _clear_stale_lock(self, paths, pid):
+        """Only once the recorded pid is confirmed gone — never while it might still be live (that would race
+        the still-running restore). The lock folder is the one this program itself pointed ANALOG_LOCK at, so its
+        path is exact, not guessed from bash's own $TMP."""
+        lock_dir = paths.get('lock_dir')
+        if not lock_dir or not lock_dir.is_dir():
+            return
+        if pid is not None and self._pid_alive(pid):
+            return
+        try:
+            (lock_dir / 'owner').unlink(missing_ok=True)
+            lock_dir.rmdir()
+        except OSError:
+            pass
+
+    def _run_direct_stop(self, paths):
+        flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+        cmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+               '-File', str(paths['launcher']), '-StopOnly', '-NoPause',
+               '-ToolsDir', str(paths['tools_dir']), '-RunsDir', str(paths['runs_dir'])]
+        env = dict(os.environ, ANALOG_LOCK=self._posix(paths['lock_dir']))
+        try:
+            subprocess.run(cmd, timeout=STOP_TIMEOUT_S, capture_output=True, text=True, creationflags=flags, env=env)
+        except Exception:  # noqa: BLE001
+            pass
+        return self._latest_run_subdir(paths['runs_dir'], suffix='-stop')
+
     def _stop_now(self, reason):
         paths = self._paths
         if not paths:
             self._set(state='idle', text='Nothing is running.')
             return
-        try:
-            flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
-            cmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-                   '-File', str(paths['launcher']), '-StopOnly', '-NoPause',
-                   '-ToolsDir', str(paths['tools_dir']), '-RunsDir', str(paths['runs_dir'])]
-            subprocess.run(cmd, timeout=STOP_TIMEOUT_S, capture_output=True, text=True, creationflags=flags)
-            zip_path = self._latest_report(paths['runs_dir'])
-            self._set(state='done', text='Stopped (%s). The goggles are back to normal.' % reason, report_zip=zip_path)
-        except Exception as e:  # noqa: BLE001
-            self._set(state='error', text='The stop did not finish cleanly: %s. '
-                                          'Switch the goggles off and on to be sure.' % e)
+        with self._lock:
+            run_dir = self._run_dir
+        pid = self._read_child_pid(run_dir)
+        if pid is not None and self._pid_alive(pid):
+            if not self._signal_graceful_stop(pid):
+                self._set(state='error', text='Could not reach the running start script to stop it. '
+                                              'Switch the goggles off and on to be sure.')
+                return
+            final_dir = self._wait_for_terminal(run_dir, STOP_TIMEOUT_S)
+        else:
+            self._clear_stale_lock(paths, pid)
+            final_dir = self._run_direct_stop(paths)
+        zip_path = self._latest_report(paths['runs_dir'])
+        state, text = self._final_text_and_state(final_dir)
+        self._set(state=state, text='Stopped (%s). %s' % (reason, text), report_zip=zip_path)
