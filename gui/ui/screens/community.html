@@ -116,22 +116,27 @@
   const $ = id => document.getElementById(id);
   // every icon this script sets (tests check the names against icons.svg)
   const IC = {no: 'error', link: 'external', report: 'report', people: 'people'};
-  const KIND = {code: [ggl.t('community.code'), 'settings'], goggles_test: [ggl.t('community.tested_on_goggles'), 'goggles'],
-                translation: [ggl.t('community.translation'), 'refresh'], bug_report: [ggl.t('community.bug_report_with_logs'), 'logs'],
-                review: [ggl.t('community.review_or_video'), 'video360'],
-                idea: [ggl.t('community.idea'), 'auto'], help: [ggl.t('community.helped_people'), 'help']};
-  const SRC = {published: '', cache: ggl.t('community.shown_from_the_last_download'),
-               snapshot: ggl.t('community.shown_from_the_list_in_this'), none: ggl.t('community.the_list_could_not_be_loaded')};
-  const TIER = {'first-pr': ggl.t('community.tier_first_pr'), builder: ggl.t('community.tier_builder'),
-                'area-lead': ggl.t('community.tier_area_lead'), core: ggl.t('community.tier_core'),
-                supporter: ggl.t('community.tier_supporter')};
-  let links = {}, loading = false, loaded = false;
+  // The labels are looked up each time the screen draws, never when this script runs: the saved language is applied
+  // later (the shell's initLang), and a switch of the language draws the screen again (ggl.on('lang') below).
+  function labels(){
+    const KIND = {code: [ggl.t('community.code'), 'settings'], goggles_test: [ggl.t('community.tested_on_goggles'), 'goggles'],
+                  translation: [ggl.t('community.translation'), 'refresh'], bug_report: [ggl.t('community.bug_report_with_logs'), 'logs'],
+                  review: [ggl.t('community.review_or_video'), 'video360'],
+                  idea: [ggl.t('community.idea'), 'auto'], help: [ggl.t('community.helped_people'), 'help']};
+    const SRC = {published: '', cache: ggl.t('community.shown_from_the_last_download'),
+                 snapshot: ggl.t('community.shown_from_the_list_in_this'), none: ggl.t('community.the_list_could_not_be_loaded')};
+    const TIER = {'first-pr': ggl.t('community.tier_first_pr'), builder: ggl.t('community.tier_builder'),
+                  'area-lead': ggl.t('community.tier_area_lead'), core: ggl.t('community.tier_core'),
+                  supporter: ggl.t('community.tier_supporter')};
+    return {KIND, SRC, TIER};
+  }
+  let L = {KIND: {}, SRC: {}, TIER: {}}, last = null, links = {}, loading = false, loaded = false;
 
   // 1.7.0: the pilots block. Python validated the value (int, multiple of 100, ISO day); checked again here, and any
   // doubt hides the block. Numbers are formatted by the window's language; every text is set with textContent.
   function pilots(p){
     const box = $('c-pilots'), int = n => Number.isInteger(n) && n >= 0;
-    const ok = !!p && int(p.pilots) && p.pilots % 100 === 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(p.day || ''));
+    const ok = !!p && int(p.pilots) && p.pilots > 0 && p.pilots % 100 === 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(p.day || ''));
     box.hidden = !ok;
     if (!ok) return;
     const fmt = n => { try { return n.toLocaleString(ggl.lang || 'en'); } catch (e) { return String(n); } };
@@ -176,12 +181,13 @@
     a.style.background = 'hsl(' + hue(p.login || p.name) + ',55%,38%)'; return a;
   }
   function badge(kind, n){
-    const k = KIND[kind] || [kind, 'info'];
+    const k = L.KIND[kind] || [kind, 'info'];
     const b = el('span', 'badge'); b.title = k[0];
     b.appendChild(icon(k[1])); b.appendChild(el('span', null, n ? k[0] + ' ' + n : k[0])); return b;
   }
 
   function render(r){
+    last = r; L = labels();
     const a = r.author || {};
     pilots(r.pilots);
     $('c-aname').textContent = a.name || 'Andrii Shramko';
@@ -209,7 +215,7 @@
     (r.everyone || []).forEach(p => {
       const li = el('li'); li.appendChild(avatar(p));
       const body = el('div', 'body'); const who = el('b', null, p.name); body.appendChild(who);
-      const tier = TIER[p.tier] || p.step;
+      const tier = L.TIER[p.tier] || p.step;
       if (tier) body.appendChild(el('span', 'step', p.area ? tier + ' · ' + p.area : tier));
       if (p.what) body.appendChild(el('div', 'what', p.what));
       const row = el('div'); (p.badges || []).forEach(b => row.appendChild(badge(b.kind, b.n))); body.appendChild(row);
@@ -231,7 +237,7 @@
       } else if (j.link) li.appendChild(linkBtn(j.link, ggl.t('community.open')));
       join.appendChild(li);
     });
-    $('c-src').textContent = (SRC[r.source] || '') + (r.generated ? ' Updated ' + r.generated + '.' : '');
+    $('c-src').textContent = (L.SRC[r.source] || '') + (r.generated ? ' Updated ' + r.generated + '.' : '');
   }
 
   // U4: the board loads when the tab is first shown; a spinner with the step after 0.5 s; the call itself is
@@ -242,10 +248,17 @@
     const prog = ggl.progress($('c-prog'));
     const t = setTimeout(() => prog.show({text: ggl.t('community.loading_the_community_board')}), 500);
     ggl.ready.then(api => api.community.feed())
-      .then(r => { if (r && r.ok) { render(r); loaded = true; } else say((r && r.error && r.error.text) || ggl.t('community.could_not_load_the_board')); },
+      .then(r => { if (r && r.ok) { render(r); loaded = true; if (r.pilots_pending) later(); } else say((r && r.error && r.error.text) || ggl.t('community.could_not_load_the_board')); },
             e => say(ggl.t('community.could_not_load_the_board_error', {error: e && e.message || e})))
       .finally(() => { clearTimeout(t); prog.hide(); loading = false; });
   }
+  // the pilots read was still running after the capped wait: ask once more (the board comes from memory) and show
+  // only the pilots block, so a late value appears in this run
+  function later(){
+    ggl.ready.then(api => api.community.feed())
+      .then(r => { if (r && r.ok && last) { last.pilots = r.pilots; pilots(r.pilots); } }, () => {});
+  }
+  ggl.on('lang', () => { if (last) render(last); });
   document.querySelectorAll('#scr-community [data-link]').forEach(b => b.addEventListener('click', () => {
     if (links[b.dataset.link]) open(b, links[b.dataset.link]);
   }));

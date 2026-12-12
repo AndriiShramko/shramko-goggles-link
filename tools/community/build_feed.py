@@ -311,9 +311,16 @@ def with_ladder(text, section):
     """`text` of CONTRIBUTORS.md with `section` in place of the old one, else put before "## Maintainer"."""
     begin = text.find('## Code ladder\n')
     if begin >= 0:
-        end = text.index(LADDER_END, begin) + len(LADDER_END) + 1
+        end = text.find(LADDER_END, begin)
+        if end < 0:
+            raise SystemExit('build_feed: CONTRIBUTORS.md has "## Code ladder" but not its end line %s; put that line '
+                             'back after the ladder lines (or delete the whole section) and run again' % LADDER_END)
+        end += len(LADDER_END) + 1
         return text[:begin] + section + text[end:]
-    at = text.index('## Maintainer')
+    at = text.find('## Maintainer')
+    if at < 0:
+        raise SystemExit('build_feed: CONTRIBUTORS.md has no "## Maintainer" heading; the code ladder section is put '
+                         'right before it, so put the heading back and run again')
     return text[:at] + section + '\n' + text[at:]
 
 

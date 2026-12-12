@@ -118,7 +118,7 @@ TIERS = (('core', 'Core'), ('area-lead', 'Area lead'), ('builder', 'Builder'), (
 TIER_LABEL = dict(TIERS)
 MARK_TIERS = ('area-lead', 'core')                                 # the tiers a mark of the lead may give
 AREA_RE = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?')     # a mark's area: mac, n3, linux, goggles-2
-CAPS ={'name': 80, 'what': 160, 'how': 200, 'action': 60, 'about': 160, 'url': 300}
+CAPS = {'name': 80, 'what': 160, 'how': 200, 'action': 60, 'about': 160, 'url': 300}
 MAX_PEOPLE, MAX_LATEST, MAX_JOIN, MAX_HOSTS, MAX_COUNT = 1000, 20, 12, 50, 100000
 BOARD_SIZE = 8                        # people on the honor board of the week
 BOARD_ITEMS = 3                       # that week's contributions shown per person, newest first
@@ -414,12 +414,12 @@ def _int(v):
 
 def validate_pilots(data):
     """{'pilots', 'day', 'tiers', 'next'} of a schema-1 answer of /api/pilots, or None (= no data): `pilots` an int
-    0..PILOTS_MAX and a multiple of 100, `day` an ISO date, `tiers` ascending positive ints, `next` (if sent) the
+    100..PILOTS_MAX and a multiple of 100 (0 is a valid answer but shown as no data: never "0+ pilots"), `day` an ISO date, `tiers` ascending positive ints, `next` (if sent) the
     first tier above `pilots` or None. Every other field is dropped."""
     if not isinstance(data, dict) or not _int(data.get('schema')) or data['schema'] != 1:
         return None
     n, day, tiers = data.get('pilots'), data.get('day'), data.get('tiers')
-    if not _int(n) or not 0 <= n <= PILOTS_MAX or n % 100:
+    if not _int(n) or not 0 < n <= PILOTS_MAX or n % 100:
         return None
     if not isinstance(day, str) or not day or clean_date(day) != day:
         return None
@@ -459,10 +459,21 @@ def http_get_pilots(url=PILOTS_URL, timeout=TIMEOUT_S, cap=PILOTS_MAX_BYTES):
     opener = urllib.request.build_opener(_PilotsRedirect)
     req = urllib.request.Request(url, method='GET', headers={'User-Agent': 'ShramkoGogglesLink',
                                                              'Accept': 'application/json'})
+    # `timeout` holds per socket operation; a server that drips its answer byte by byte would keep this worker for
+    # minutes, so the body is read in pieces (read1: at most one socket read each) under one total deadline
+    deadline = time.monotonic() + timeout
     with opener.open(req, timeout=timeout) as r:
         if not pilots_url_ok(r.geturl()):
             raise ValueError('the answer came from another address')
-        body = r.read(cap + 1)
+        read = getattr(r, 'read1', r.read)
+        body = b''
+        while len(body) <= cap:
+            if time.monotonic() > deadline:
+                raise TimeoutError('the answer took longer than %g s' % timeout)
+            piece = read(cap + 1 - len(body))
+            if not piece:
+                break
+            body += piece
     if len(body) > cap:
         raise ValueError('larger than %d bytes' % cap)
     return body
@@ -478,12 +489,33 @@ def read_pilots(path):
         return None
 
 
+REPLACE_TRIES, REPLACE_PAUSE_S = 5, 0.05
+
+
+def _replace(tmp, path):
+    """os.replace(tmp, path) that survives Windows: while another thread or program has `path` open the replace fails
+    with PermissionError. Retried a few times, then skipped (the cache keeps its older value, `tmp` is removed).
+    True when replaced; never raises PermissionError, so a busy cache file never breaks the screen."""
+    for i in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, path)
+            return True
+        except PermissionError:
+            if i + 1 < REPLACE_TRIES:
+                time.sleep(REPLACE_PAUSE_S)
+    try:
+        Path(tmp).unlink()
+    except OSError:
+        pass
+    return False
+
+
 def write_pilots(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.tmp')
     tmp.write_bytes((json.dumps(dict(value, schema=1), sort_keys=True) + '\n').encode('utf-8'))
-    os.replace(tmp, path)
+    return _replace(tmp, path)
 
 
 def read_file(path):
@@ -501,7 +533,7 @@ def write_cache(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.tmp')
     tmp.write_bytes(dump(data))
-    os.replace(tmp, path)
+    return _replace(tmp, path)
 
 
 class CommunityApi(js.CommunityApi):
@@ -576,6 +608,11 @@ class CommunityApi(js.CommunityApi):
         self._start_pilots()                  # in parallel with the board's download, under the same capped wait
         r = self._feed()
         r['pilots'] = self._pilots(deadline - time.monotonic())
+        # the read is still running after the capped wait (first run, a slow site): the screen asks once more, so a
+        # late value is shown in this run, not only saved for the next one (review l4 m3)
+        with self._lock:
+            worker = self._pilots_worker
+        r['pilots_pending'] = worker is not None and worker[0].is_alive()
         return r
 
     def _feed(self):

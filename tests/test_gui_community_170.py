@@ -40,8 +40,24 @@ def test_the_contract_answer_is_valid_and_only_its_fields_survive():
     assert v == {'pilots': 4500, 'day': '2026-12-12', 'tiers': [5000, 10000, 25000, 50000, 100000], 'next': 5000}
     assert cm.parse_pilots(body(next=KeyError))['next'] == 5000          # `next` is computed from the tiers anyway
     assert cm.parse_pilots(body(pilots=100000, next=None))['next'] is None    # after the last tier: null
-    assert cm.parse_pilots(body(pilots=0, next=5000))['pilots'] == 0
+    assert cm.parse_pilots(body(pilots=100, next=5000))['pilots'] == 100
     assert cm.parse_pilots(body(pilots=cm.PILOTS_MAX, next=None))['pilots'] == 10_000_000
+
+
+def test_the_upper_limit_alone_refuses_a_huge_number():
+    """Review l4 m2: `next` agrees with the tiers here, so only `<= PILOTS_MAX` can refuse these."""
+    assert cm.PILOTS_MAX == 10_000_000
+    assert cm.parse_pilots(body(pilots=10_000_100, next=None)) is None
+    assert cm.parse_pilots(body(pilots=10 ** 12, next=KeyError)) is None
+
+
+def test_a_valid_zero_is_shown_as_no_data():
+    """Review l4 m4: 0 is in the contract's range, but "downloaded by 0+ pilots" is a placeholder number."""
+    assert cm.parse_pilots(body(pilots=0, next=5000)) is None
+    assert cm.parse_pilots(body(pilots=0, next=KeyError)) is None
+    fn = scripts(PAGE)
+    fn = fn[fn.index('function pilots(p){'):fn.index('function render(r){')]
+    assert 'p.pilots > 0 &&' in fn
 
 
 @pytest.mark.parametrize('change', [
@@ -73,8 +89,9 @@ class FakeResp:
     def __init__(self, data, url=cm.PILOTS_URL):
         self.data, self.url = data, url
 
-    def read(self, n):
-        return self.data[:n]
+    def read(self, n):                                 # a stream: what was read is gone
+        piece, self.data = self.data[:n], self.data[n:]
+        return piece
 
     def geturl(self):
         return self.url
@@ -225,6 +242,70 @@ def test_a_hanging_pilots_server_never_holds_the_call(tmp_path):
     assert r['pilots']['pilots'] == 4500 and r['pilots']['source'] == 'published'
 
 
+def test_a_late_value_is_asked_once_more_and_shown_in_this_run(tmp_path):
+    """Review l4 m3: the read ends after the capped wait (first run, no cache): feed() says so, the screen asks once
+    more and shows only the pilots block."""
+    gate = threading.Event()
+
+    def slow(url, timeout, cap):
+        gate.wait(5)
+        return body()
+    pget = PGet(body())
+    a = capi(tmp_path, slow, wait_cap_s=0.3)
+    r = a.feed()
+    assert r['pilots'] is None and r['pilots_pending'] is True
+    gate.set()
+    r = a.feed()
+    assert r['pilots']['pilots'] == 4500 and r['pilots_pending'] is False
+    r = capi(tmp_path / 'b', pget).feed()                              # in time: nothing to ask again
+    assert r['pilots']['pilots'] == 4500 and r['pilots_pending'] is False
+    code = scripts(PAGE)
+    assert 'if (r.pilots_pending) later();' in code
+    later = code[code.index('function later(){'):]
+    later = later[len('function later(){'):later.index('\n  }\n')]
+    assert 'api.community.feed()' in later and 'pilots(r.pilots)' in later and 'later()' not in later   # once
+    assert 'render(' not in later                                      # the board is not drawn again
+
+
+def test_a_dripping_server_is_cut_at_the_total_timeout(monkeypatch):
+    """Review l4 m3: `timeout` holds per socket read; a server that sends a byte at a time is cut at the total."""
+    class Drip(FakeResp):
+        def read1(self, n):
+            time.sleep(0.05)
+            return self.read(1)
+
+    class Opener:
+        def open(self, req, timeout):
+            return Drip(b' ' * 4000 + body())
+    monkeypatch.setattr(cm.urllib.request, 'build_opener', lambda *h: Opener())
+    t0 = time.monotonic()
+    with pytest.raises(TimeoutError):
+        cm.http_get_pilots(timeout=0.3)
+    assert time.monotonic() - t0 < 1.5
+
+
+def test_a_busy_cache_file_on_windows_is_retried_then_skipped(tmp_path, monkeypatch):
+    """Review l4 m5: os.replace fails with PermissionError while the file is open elsewhere (Windows)."""
+    real, busy = cm.os.replace, [1]
+
+    def flaky(a, b):
+        if busy[0] > 0:
+            busy[0] -= 1
+            raise PermissionError(13, 'used by another process')
+        return real(a, b)
+    monkeypatch.setattr(cm.os, 'replace', flaky)
+    monkeypatch.setattr(cm, 'REPLACE_PAUSE_S', 0.01)
+    cache = tmp_path / 'pilots.json'
+    assert cm.write_pilots(cache, cm.parse_pilots(body(pilots=4400))) is True     # busy once: retried
+    assert cm.read_pilots(cache)['pilots'] == 4400
+    busy[0] = 10 ** 6
+    assert cm.write_pilots(cache, cm.parse_pilots(body())) is False               # busy for good: skipped
+    assert cm.read_pilots(cache)['pilots'] == 4400 and not (tmp_path / 'pilots.json.tmp').exists()
+    assert cm.write_cache(tmp_path / 'community.json', {'schema': 1}) is False
+    r = capi(tmp_path, PGet(body())).feed()                                       # the screen still gets the value
+    assert r['ok'] and r['pilots']['pilots'] == 4500 and r['pilots']['source'] == 'published'
+
+
 def test_a_faked_feed_never_reaches_the_real_network_and_the_real_api_uses_the_one_getter(tmp_path):
     assert cm.CommunityApi(None, None, get=feed_get, cache_dir=tmp_path)._pilots_get is None
     assert cm.CommunityApi(None, None, cache_dir=tmp_path)._pilots_get is cm.http_get_pilots
@@ -347,9 +428,67 @@ def test_publish_still_writes_only_its_out_file(tmp_path, monkeypatch):
     assert all('tier' in p and 'area' in p for p in json.loads(out.read_text(encoding='utf-8'))['people'])
 
 
+OLD_RELEASE = 'v1.6.9'          # the last release before the tiers: its program reads the published feed too
+
+
 def test_old_programs_reading_the_new_feed_ignore_the_new_fields():
-    """A 1.6.x program validates the published feed with its own validate(): unknown keys are dropped, so `tier` and
-    `area` cannot break it. Checked here on the rule this validate() keeps: only known fields come out."""
+    """Review l4 m9: the validate() of the released 1.6.9 program (its own gui/community.py from git) keeps every
+    person of the new snapshot with every field it knows unchanged; only `tier` and `area` are dropped."""
+    import subprocess
+    import types
+    try:
+        src = subprocess.run(['git', 'show', '%s:gui/community.py' % OLD_RELEASE], cwd=ROOT, capture_output=True,
+                             check=True).stdout.decode('utf-8')
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip('%s is not in this clone (shallow checkout)' % OLD_RELEASE)
+    old = types.ModuleType('community_169')
+    old.__file__ = str(ROOT / 'gui' / 'community.py')
+    exec(compile(src, 'community_169.py', 'exec'), old.__dict__)          # noqa: S102  (our own released code)
     snap = json.loads(cm.SNAPSHOT.read_text(encoding='utf-8'))
     assert all(set(p) == {'login', 'name', 'url', 'what', 'kinds', 'latest', 'tier', 'area'} for p in snap['people'])
     assert {p['tier'] for p in snap['people']} <= set(cm.TIER_LABEL)
+    kept = old.validate(snap)
+    assert kept is not None
+    drop = ('tier', 'area')
+    assert kept['people'] == [{k: v for k, v in p.items() if k not in drop} for p in snap['people']]
+
+
+# ---- review l4 m1: labels follow the saved language ----------------------------------------------------------------
+
+def test_the_labels_are_looked_up_when_the_screen_draws_and_again_on_a_language_switch():
+    code = scripts(PAGE)
+    labels = code[code.index('function labels(){'):code.index('return {KIND, SRC, TIER};')]
+    top = code.replace(labels, '')
+    for key in ('community.tier_', 'community.code', 'community.shown_from_the_last_download'):
+        assert key in labels and key not in top, key          # never at the script's run (before initLang)
+    render = code[code.index('function render(r){'):]
+    assert render.index('L = labels();') < render.index('L.TIER[p.tier]') and 'L.SRC[r.source]' in render
+    assert 'L.KIND[kind]' in code
+    assert "ggl.on('lang', () => { if (last) render(last); });" in code
+
+
+# ---- review l4 m6-m8: clear build errors, the hackers page's safety rules, the iOS draft --------------------------
+
+@pytest.mark.parametrize('text', ['# C\n## Code ladder\n<!-- ladder -->\n- x\n## Maintainer\n', '# C\n## Mantainer\n'])
+def test_a_hand_edit_that_breaks_the_ladder_stops_with_a_clear_message(text):
+    with pytest.raises(SystemExit, match='ladder'):
+        bf.with_ladder(text, '## Code ladder\n')
+
+
+def test_the_hackers_page_has_every_goggles_safety_rule_and_no_reboots():
+    page = (ROOT / 'docs' / 'contribute' / 'for-dji-goggle-hackers.md').read_text(encoding='utf-8')
+    agents = (ROOT / 'AGENTS.md').read_text(encoding='utf-8').splitlines()
+    for start in ('- **Never talk to goggles', '- **Build the goggles binaries', '- **Never write to the goggles',
+                  '- **Two DJI devices'):
+        line = next(x for x in agents if x.startswith(start))
+        assert line in page.splitlines(), start
+    rule = 'No `setprop`, `setenforce`, reboot, rm outside our folders.'
+    assert rule in (ROOT / 'docs' / 'wip' / 'train-plan' / '00-common.md').read_text(encoding='utf-8')
+    assert rule in page
+
+
+def test_the_ios_draft_is_not_labelled_macos():
+    text = (ROOT / 'docs' / 'wip' / '170-l4-donewhen.md').read_text(encoding='utf-8')
+    ios = text[text.index('### Mobile issue 2 (iOS)'):]
+    labels = next(x for x in ios.splitlines() if x.startswith('Labels:'))
+    assert '`level: agent-100`' in labels and '`macos`' not in labels

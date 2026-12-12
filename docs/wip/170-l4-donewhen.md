@@ -185,7 +185,8 @@ commit with git commit -s, and open the pull request with the template, saying w
 
 Title: `[Phone] Connect screen: on an iPhone or iPad, start with the way through a computer`
 
-Labels: `enhancement`, `help wanted`, `good first issue`, `code-agent`, `macos`, `level: agent-100`
+Labels: `enhancement`, `help wanted`, `good first issue`, `code-agent`, `level: agent-100` (no macos label: this is an
+iPhone task; the mobile repo has no `ios` label yet, the lead may create one when creating the issue)
 
 ~~~~markdown
 **Level:** `level: agent-100` · **Part of:** #1 · **Needs:** a coding agent, or plain JavaScript yourself; a browser. No iPhone or goggles needed.

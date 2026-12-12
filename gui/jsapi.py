@@ -289,7 +289,8 @@ class CommunityApi:
         marked area's name or ''), join=[{action, how, link, screen}], links={...},
         pilots={pilots, day, tiers, next, source: 'published'|'cache'} | None (1.7.0: GET community.PILOTS_URL once
         per run from the first feed(), one host, 3 s, 4 KB, validated; the last valid value cached; None = no valid
-        value ever, the screen hides the block))."""
+        value ever, the screen hides the block; a valid 0 is no data too), pilots_pending=bool (the read is still
+        running after the capped wait: the screen asks feed() once more to show a late value in this run))."""
         raise NotImplementedError
 
     def open(self, url):

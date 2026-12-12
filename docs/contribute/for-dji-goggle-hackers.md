@@ -20,6 +20,10 @@ differ, AGENTS.md is right.
 - **Two DJI devices can share one VID:PID (`2ca3:0020`)**, for example Goggles 3 and an Integra. Select every USB open by bus name or port; never scan or send to "the first DJI device". Service mode only for a device already identified as Goggles 3 (`zv902`); any other identity is refused.
 - **Device-safety rules** (never `/system`, `/vendor` back to read-only after writes, checksums before and after push, `/dev/mem` only after a read-check, one live run at a time): [docs/wip/train-plan/00-common.md](../wip/train-plan/00-common.md). No live run against real goggles unless the task says so; use the simulation and fake adb/receiver tests.
 
+And rule 10 of [00-common.md](../wip/train-plan/00-common.md), word for word, which also means **no reboots**:
+
+- Read-only commands on goggles outside a live run: `getprop`, `ls`, `cat`, `df`, `mount`, `dmesg`, `logcat -d`, `sha256sum`. No `setprop`, `setenforce`, reboot, rm outside our folders.
+
 The research tasks below are read-only: public sources and code reading, no commands on anyone's goggles.
 
 ## 1. Which DJI device is USB id `2ca3:1020` ("Vision")? (about an hour)
