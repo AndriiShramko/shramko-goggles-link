@@ -52,6 +52,8 @@ The helper exits when its stdin closes, so it never outlives the sender.
 
 The sender passes `--chroma-shift 2.25,0.5` to the helper: Goggles 3 draw the colour 2.25 px and 0.5 px away from the brightness (see [Colours](#colours)). The numbers belong to Goggles 3 (`native_sender.CHROMA_SHIFTS`); a model that is not in that table gets no shift. `%SHRAMKO_NATIVE_CHROMA_SHIFT%` is a tester's switch: `off` for none, or other numbers as `X,Y`. The helper's start line in the session log ends with `, colour shift 2.25,0.5` when a shift is in use.
 
+Strong red and strong blue are off by default: `%SHRAMKO_NATIVE_RED_KNEE%` and `%SHRAMKO_NATIVE_BLUE_KNEE%` are testers' switches for the helper's `--red-knee` and `--blue-knee` (see [Strong red and blue](#strong-red-and-blue)). `on` gives the numbers measured on Goggles 3 (`native_sender.RED_KNEES` and `BLUE_KNEES`: `0.15,0.29` each; a model that is not in those tables gets none), other numbers go as `K,C`, and `off` or nothing means no knee. The start line then also ends with `, red knee 0.15,0.29, blue knee 0.15,0.29`.
+
 ### The picture rate, the log and automatic tuning
 
 The helper makes a picture when the desktop changes, at most `--fps` a second. On a still desktop it repeats the last picture every 100 ms. So the send rate of a native session follows the screen: about 10 a second on a still desktop, and the screen's rate of change (under the cap) otherwise. The ffmpeg pipelines grab on a fixed clock, so their rate does not depend on the screen. The two rates do not measure the same thing.
@@ -86,7 +88,9 @@ python macos-native\validate.py out.sglf 400 --sglf --win-helper --ffmpeg <path\
 | `--repeat-ms MS` / `--no-repeat` | Re-send the last picture after MS without a change (default 100). |
 | `--encoder auto\|nvenc\|mf` | `auto` tries NVENC first (in a build with `-Headers`), then a Media Foundation hardware encoder on the same adapter. |
 | `--chroma-shift X,Y` | For a display that draws the colour X px left and Y px up of the brightness: each colour sample is taken from where it will be drawn. Each number within -8 to 8, fractions allowed. Default `0,0`: the 4:2:0 position of H.264. See [Colours](#colours). |
-| `--convert auto\|shader\|vp` | Who writes NV12. `shader`: the helper's shader (needed for `--chroma-shift`). `vp`: the D3D11 video processor, as before the shader. `auto` (default): the shader, and the video processor on an adapter that gives no views of an NV12 picture's planes. |
+| `--red-knee K,C` | For a display that boosts colour and clips strong red: Cr above K is pressed linearly into K to C, so pure red (Cr 0.5) goes out as C. 0 < K < C <= 0.5. Off unless given. Shader only; not with `--synthetic`. See [Strong red and blue](#strong-red-and-blue). |
+| `--blue-knee K,C` | The same for Cb: for a display that clips strong blue. Pure blue (Cb 0.5) goes out as C. |
+| `--convert auto\|shader\|vp` | Who writes NV12. `shader`: the helper's shader (needed for `--chroma-shift` and the knees). `vp`: the D3D11 video processor, as before the shader. `auto` (default): the shader, and the video processor on an adapter that gives no views of an NV12 picture's planes. |
 | `--frames N` / `--seconds S` | Stop after N pictures or S seconds. |
 | `--probe` | Encode 10 pictures, write nothing to stdout, exit 0 when it worked. |
 | `--control` | Commands on stdin (below). |
@@ -175,6 +179,52 @@ Also tried on the PC: a 1600x1080 and a 1280x720 stream from the 1920x1080 scree
 - Before the shift, the owner saw a white stripe on the right edge of a green field on black (grey on a red one), thin coloured lines as double lines, and small coloured text hard to read, on every path including 1.6.3 unchanged. Session 8 (not in the table: the ffmpeg copy chain with BT.709 and the colour planes moved 3 px by `chromashift`) gave K = 0 straight and those marks "far less noticeable".
 - A red digit (255,0,0) on (236,0,0) was readable in no session, also not with the matching matrix: red is not part of the evidence.
 - Not known: other firmware, other goggles, and whether the shift comes from the goggles' display for every video or from how the receiver hands the pictures over.
+
+### Strong red and blue
+
+The same Goggles 3 show every red above about R 180 as the same red, in every chain ([#199](https://github.com/AndriiShramko/shramko-goggles-link/issues/199)): six red fields (G = B = 0) at R 40 to 230, each with a digit 25 brighter, and the digits in the fields from R 200 up were read in no session, while every stream still carried them (decoded on the PC). Grey and green do not do this. A colour boost of about 1.5 times on R - Y followed by a clip fits what was seen; that model is ours.
+
+`--red-knee K,C` trades some red saturation for those steps: the shader presses Cr above K linearly into K to C. Brightness (Y), Cb and every Cr up to K stay as they are: grey, green, blue and weak red do not change, while strong red, orange and magenta lose some saturation. With `0.25,0.33`, pure red (255,0,0) goes out as about (187,20,0); with `0.15,0.29` (the numbers of `on` since the scale below), pure red (255,0,0) goes out as about (171,25,0), just under where the goggles cut it.
+
+`--blue-knee K,C` does the same for Cb: blue, violet and magenta lose some saturation, everything with Cb up to K stays. With `0.15,0.29`, pure blue (0,0,255) as about (0,10,156).
+
+Blind sessions on the goggles (2026-12-08, firmware 01.00.1400, the native helper with `--chroma-shift 2.25,0.5`, the owner reading digits without knowing the knee):
+
+| Knee | Red fields R 40 to 230, digit +25: digits read | Fine fields R 150 to 200, digit +20: digits read |
+|---|---|---|
+| none | 4 of 6 (up to field R 160, digit 185) | 3 of 6 (up to field R 170, digit 190) |
+| `0.25,0.33` | 6 of 6 | 6 of 6 |
+| `0.15,0.33` | 6 of 6, the brightest faint | 6 of 6 |
+
+Then in moving pictures and on a scale (2026-12-12, the same pair and firmware, blind, the owner not knowing which session had the knee):
+
+- A film-like test, one colour per 8 s scene (a lit sphere moving in a circle, moving cloth folds, shaded from dark to full colour): without a knee the owner called red flat (orange slightly), with `0.25,0.33` not. Magenta, blue and a fire scene were flat both ways.
+- A scale of ten touching patches per colour, 10 % to 100 % of the colour, four sessions in the order none, knee, knee, none, 40 s each. The answer is the patch from which a row looks the same. Before the sessions the helper's own stream of the chart was decoded both ways: every patch differs from its neighbour by at least 23 code values without a knee and 10 with it, so a merge is the goggles' display.
+
+| Row | none | `0.25,0.33` | `0.25,0.33` | none |
+|---|---|---|---|---|
+| red (255,0,0) | 7 | about 9.5 | about 9.5 | 7 |
+| magenta (255,0,153) | 7.5 | about 9.5 | about 9.5 | 7.5 |
+| blue (0,51,255) | 7.5 | 8 | 8 | 7.5 |
+| orange, green, yellow, cyan, skin, grey | all ten differ | all ten differ | all ten differ | all ten differ |
+
+Blue and the other rows below red get the same stream values both ways, so their answers show how much the answers move (half a patch). What fits all readings: the display cuts Cr and Cb above about 0.31 (red patch 7 and blue patch 8 are the first above it), and leaves negative Cb and Cr alone (green, yellow and cyan keep their steps up to 255). Hence C 0.29, for red and blue. K 0.15 is just above skin (Cr 0.13), which stays as it is; from there the knee keeps 0.4 of each step, so on the scale every patch still differs from its neighbour by about 10 code values or more (9 to 10 in deep blue). With K 0.25 deep blue kept steps of 4 and red of 6.
+
+Last, both knees at `0.15,0.29` against none, on twelve rows: `scale` of `tools/colour-tests` (red, orange, yellow, green, cyan, blue (0,51,255), deep blue (0,0,255), violet (128,0,255), magenta (255,0,255), pink (255,0,128), skin, grey). Four blind sessions in the order knees, none, none, knees, 2026-12-12. First on the PC (`tools/colour-tests/check_scale.py`, the helper's own stream): without the knees Cb or Cr passes 0.305 from patch 7 in red, deep blue, violet, magenta and pink and from patch 8 in blue; with them no patch passes it, and every patch differs from its neighbour by 10 code values or more. In the goggles:
+
+| Row | knees | none | none | knees |
+|---|---|---|---|---|
+| red | all ten differ | 7.5 | 8 | all ten differ |
+| blue | all ten differ | 7.5 | 7.5 | all ten differ |
+| deep blue | all ten differ | 7 | 7 | all ten differ |
+| violet | all ten differ | 8.5 | 8.5 | all ten differ |
+| magenta | all ten differ | 8 | 8 | all ten differ |
+| pink | all ten differ | 8 | 8 | all ten differ |
+| orange, yellow, green, cyan, skin, grey | all ten differ | all ten differ | all ten differ | all ten differ |
+
+The sessions of 2026-12-08 ran on an RTX 5060 Ti, those of 2026-12-12 on an RTX 2060 SUPER; red was cut at the same place on both, as expected of a cut in the goggles (the knees are in the helper's shader, the same arithmetic on any card).
+
+The knees are off by default because they are one pair's reading on one firmware. Not measured: other goggles and firmware.
 
 ## Synthetic input: checking the encoder's output
 
