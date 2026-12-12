@@ -723,9 +723,14 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
             qsv_low_power = QSV_LOW_POWER.get(ffmpeg, False)
         if qsv_low_power:
             extra = ['-low_power', '1']     # VDEnc on the copy paths too, only where probe() opened it
-    cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads,
-                                                       preset=encoder_preset, vbv_frames=vbv_frames, vbv_ms=vbv_ms,
-                                                       cap_steps=cap_steps)
+    refs0 = encoder == 'h264_nvenc' and NVENC_REFS0.get(ffmpeg)
+    if refs0:
+        encoder_preset = refs0          # issue #300: -refs 0 runs only with the NVENC words whose stream was checked
+    args = _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads, preset=encoder_preset, vbv_frames=vbv_frames,
+                         vbv_ms=vbv_ms, cap_steps=cap_steps)
+    if refs0:
+        args[args.index('-refs') + 1] = '0'
+    cmd += ['-fps_mode', 'vfr', '-an'] + args
     cmd += colour
     cmd += extra
     cmd += ['-flush_packets', '1']
@@ -901,6 +906,7 @@ def _probe_run(cmd):
         return False, PROBE_TIMEOUT_MSG
     except OSError as e:
         return False, str(e)
+    r = nvenc_refs_retry(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
     note_nvenc_driver(cmd, r.returncode == 0, err)
     return r.returncode == 0, ' | '.join(error_lines(err))
@@ -951,6 +957,82 @@ def note_nvenc_driver(cmd, ok, err):
         NVENC_DRIVER.clear()
 
 
+# Issue #300 (GTX 1650 laptop, 1.6.8, drivers 457.49 and 621.47): NVENC refuses '-refs 1' with these words (FFmpeg's
+# nvenc.c asks the device for multiple reference frames for any -refs but 0) and the sender fell back to the processor.
+# On exactly these words the same test is run once more with '-refs 0' (NVENC chooses) and kept only when its test
+# stream has ONE reference frame: SPS max_num_ref_frames 1 and one active reference in every P slice (the goggles'
+# decoder, docs/ARCHITECTURE.md). Measured 12.12.2026 on an RTX 4090 (driver 616.92, the bundled 9.1, these words):
+# '-refs 0' gave max_num_ref_frames 3 and 3 active references, so the check is needed; such a stream is refused.
+NVENC_REFS_ERROR = 'Multiple reference frames are not supported by the device'
+NVENC_REFS0 = {}           # ffmpeg path -> the NVENC words whose '-refs 0' stream was checked ('' = checked, refused)
+_NVENC_REFS_SAID = []      # run-log lines waiting for the log of working_pipelines
+NVENC_REFS0_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); with -refs 0 '
+                    'its test stream has 1 reference frame, so NVENC encodes with -refs 0 and the words %s')
+NVENC_REFS0_NO_LINE = ('NVENC refused -refs 1 (multiple reference frames are not supported by the device); -refs 0 is '
+                       'not used (%s), so the next encoder is tried as before')
+_TRACE_CMD = ['-nostdin', '-v', 'info', '-f', 'h264', '-i', 'pipe:0', '-c:v', 'copy', '-bsf:v', 'trace_headers',
+              '-f', 'null', '-']
+
+
+def _trace_ints(trace, name):
+    return [int(n) for n in re.findall(r'\b' + name + r'\s+[01]+\s+=\s+(\d+)', trace)]
+
+
+def one_reference_frame(trace):
+    """'' when a trace_headers dump of an H.264 test stream shows one reference frame (every SPS max_num_ref_frames 1,
+    every PPS and slice one active reference in list 0), else why not."""
+    sps = _trace_ints(trace, 'max_num_ref_frames')
+    active = [n + 1 for n in _trace_ints(trace, 'num_ref_idx_l0_default_active_minus1') +
+              _trace_ints(trace, 'num_ref_idx_l0_active_minus1')]
+    if not sps or not active:
+        return 'its test stream could not be read'
+    if set(sps) != {1}:
+        return 'its test stream has max_num_ref_frames %d' % max(sps)
+    if set(active) != {1}:
+        return 'its test stream uses %d reference frames' % max(active)
+    return ''
+
+
+def nvenc_refs_retry(cmd, result):
+    """Issue #300. `result` of an h264_nvenc test with '-refs 1' that failed with NVENC_REFS_ERROR: run the same test
+    once with '-refs 0' writing its H.264, read it with trace_headers, and return a passing result when it has one
+    reference frame (NVENC_REFS0 tells encoder_command), else `result` unchanged: the fallback is as before. Any other
+    result is returned unchanged without a second run; a refused ffmpeg is not tried again in this process."""
+    ffmpeg = cmd[0]
+    if (result.returncode == 0 or 'h264_nvenc' not in cmd or '-refs' not in cmd or ffmpeg in NVENC_REFS0
+            or cmd[cmd.index('-refs') + 1] != '1'
+            or NVENC_REFS_ERROR not in (result.stderr or b'').decode('utf-8', 'replace')):
+        return result
+    retry = list(cmd)
+    retry[retry.index('-refs') + 1] = '0'
+    if retry[-3:] == ['-f', 'null', '-']:
+        retry[-3:] = ['-f', 'h264', 'pipe:1']
+    words = '%s %s' % (cmd[cmd.index('-preset') + 1], cmd[cmd.index('-tune') + 1])
+    second = None
+    try:
+        second = subprocess.run(retry, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+        if second.returncode:
+            why = 'it failed too: %s' % (' | '.join(error_lines(
+                (second.stderr or b'').decode('utf-8', 'replace')))[:160] or 'no reason given')
+        else:
+            trace = subprocess.run([ffmpeg] + _TRACE_CMD, input=second.stdout or b'', capture_output=True,
+                                   timeout=10, creationflags=NO_WINDOW)
+            why = one_reference_frame((trace.stderr or b'').decode('utf-8', 'replace'))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        why = 'its test did not finish: %s' % (str(error)[:80] or 'timeout')
+    NVENC_REFS0[ffmpeg] = '' if why else words
+    _NVENC_REFS_SAID.append(NVENC_REFS0_NO_LINE % why if why else NVENC_REFS0_LINE % words)
+    if why:
+        return result
+    return subprocess.CompletedProcess(retry, 0, b'', second.stderr)
+
+
+def say_nvenc_refs(log):
+    """Log the issue #300 decision once, where the encoder tests are logged."""
+    while _NVENC_REFS_SAID:
+        log(_NVENC_REFS_SAID.pop(0))
+
+
 _DXGI_SIZE = re.compile(r'Opened dxgi output \d+ with dimensions (\d+)x(\d+)')
 
 
@@ -993,6 +1075,7 @@ def _probe_gpu_cmd(cmd, need_size=None):
         return False, 'no frames within 25 s'
     except OSError as e:
         return False, str(e)
+    r = nvenc_refs_retry(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')
     note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
@@ -1025,6 +1108,7 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
         return False, 'no frames within 25 s'
     except OSError as e:
         return False, str(e)
+    r = nvenc_refs_retry(cmd, r)
     err = (r.stderr or b'').decode('utf-8', 'replace')
     note_nvenc_driver(cmd, r.returncode == 0, err)
     size = _DXGI_SIZE.search(err)
@@ -1153,9 +1237,12 @@ def working_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
         return
 
     def probe_fn(capture, encoder, fps, gpu_path):
-        if gpu_path:
-            return probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
-        return probe(ffmpeg, source, capture, encoder, fps, display)
+        try:
+            if gpu_path:
+                return probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
+            return probe(ffmpeg, source, capture, encoder, fps, display)
+        finally:
+            say_nvenc_refs(log)
     if gpu_paths is not None:
         for e in GPU_SCALE:
             gpu_paths.discard(e)
@@ -1191,6 +1278,7 @@ def _legacy_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
                     and getattr(probe, 'gpu_path_capable', False)):
                 gpu_paths.discard(encoder)
                 ok, err = probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=True)
+                say_nvenc_refs(log)
                 log('  try %-8s + %-10s on the screen\'s GPU (no copy): %s'
                     % (capture, encoder, ('ok (%s)' % err[:160] if err else 'ok') if ok
                        else 'no (%s)' % (err[:160] or 'failed')))
@@ -1200,6 +1288,7 @@ def _legacy_pipelines(ffmpeg, source, display, want_encoder=None, want_capture=N
                     yield capture, encoder
                     continue
             ok, err = probe(ffmpeg, source, capture, encoder, fps, display)
+            say_nvenc_refs(log)
             log('  try %-8s + %-10s: %s' % (capture, encoder, 'ok' if ok else 'no (%s)' % (err[:160] or 'failed')))
             if not ok and failed is not None:
                 failed.setdefault(capture, err or 'failed')
