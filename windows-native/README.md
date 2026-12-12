@@ -67,6 +67,8 @@ Automatic tuning reads a send rate under 95 % of the target as load, and steps d
 
 A still desktop is not load, and it does not block a step back up. Without a reading (no STAT line in the window) a window is not low. The heat rule and the rule for pictures over 1 MiB are unchanged. A slow link is not in this signal: its pictures count as `late-dropped`, as before.
 
+A picture that waited in the sender longer than two frame periods is late. On the ffmpeg pipelines it is dropped, and the pictures after it up to the next key picture with it (a late key picture still goes out when nothing newer is queued). With the native helper a late picture of any kind goes out when nothing newer is queued: it is the freshest picture there is, and dropping it would only break the chain and cost a key picture. Live on Goggles 3 this took the late drops from 11 in 100 s, each followed by a key picture, to 0.
+
 ## Run it by hand
 
 ```powershell
@@ -306,7 +308,7 @@ Not measured: AMD and Intel Media Foundation encoders, hybrid laptops (the deskt
 - **Desktop size change:** the helper exits with code 3. Like any capture that stops by itself, the sender starts it again after a second.
 - **Lost duplication:** after a mode change, UAC or a full-screen switch, the helper duplicates the desktop again and sends an IDR.
 - **Secure desktop:** while the secure desktop (UAC, Ctrl+Alt+Del) is up, no pictures come. If it stays up for more than 5 s, the helper exits and the sender starts it again.
-- **Display off:** while the display is off or asleep, Windows presents nothing. Desktop Duplication then gives no new frame, and the helper only repeats the last picture: 10 a second, with `screen 0` in its STAT and RESULT lines. The sender keeps the display awake while it streams (`KeepAwake`), but that call does not switch on a display that is already off (tested on the PC of the section above: `SetThreadExecutionState` with `ES_DISPLAY_REQUIRED`, 3 s after `SC_MONITORPOWER` switched the display off, changed nothing in 8 s).
+- **Display off:** while the display is off or asleep, Windows presents nothing. Desktop Duplication then gives no new frame, and the helper only repeats the last picture: 10 a second, with `screen 0` in its STAT and RESULT lines. The sender keeps the display awake while it streams (`KeepAwake`), but that call does not switch on a display that is already off (tested on the PC of the section above: `SetThreadExecutionState` with `ES_DISPLAY_REQUIRED`, 3 s after `SC_MONITORPOWER` switched the display off, changed nothing in 8 s). After 10 s without a new desktop frame the sender says so in the log (`native capture: no new desktop frame for 10 s ...`), once for each quiet stretch and at most once in 10 minutes: it cannot tell a still screen from a display that is off.
 - **One output per process.**
 
 ## License

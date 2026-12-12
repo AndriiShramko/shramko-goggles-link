@@ -393,6 +393,42 @@ class HelperLines:
                    cur.get('skipped', 0), 100.0 * min(cur.get('busy', 0) / cur['t'], 1.0)))
 
 
+NO_SCREEN_NOTE_S = 10.0               # no new desktop frame this long: one line in the session log
+NO_SCREEN_NOTE_GAP_S = 600.0          # at most one such line in this time
+
+
+class ScreenWatch:
+    """One line in the session log when the helper gets no new desktop frame for NO_SCREEN_NOTE_S.
+
+    Desktop Duplication gives a frame only when Windows presents one: never while the display is off or asleep
+    (the helper then repeats its last picture 10 times a second, `screen 0` in its STAT lines; keeping the
+    display awake does not wake one that is off), and not while nothing on the screen changes. The sender
+    cannot tell the two apart, so the line names both. One line for a quiet stretch, at most one in
+    NO_SCREEN_NOTE_GAP_S, so a still desktop does not fill the log."""
+
+    def __init__(self):
+        self.quiet_s = 0.0                # seconds without a new desktop frame, from the STAT windows
+        self.said = False                 # a line for this quiet stretch
+        self.said_at = None               # the session clock of the last line
+
+    def window(self, w, now):
+        """w: HelperLines.window(), None when no STAT line came (nothing is judged). The line for the log, or None."""
+        if not w:
+            return None
+        if w.get('screen_fps', 0) > 0:
+            self.quiet_s, self.said = 0.0, False
+            return None
+        self.quiet_s += w.get('seconds', 0.0)
+        if self.said or self.quiet_s < NO_SCREEN_NOTE_S:
+            return None
+        if self.said_at is not None and now - self.said_at < NO_SCREEN_NOTE_GAP_S:
+            return None
+        self.said, self.said_at = True, now
+        return ('native capture: no new desktop frame for %.0f s. Either nothing on this screen changed, or its '
+                'display is off or asleep: Windows then presents nothing, and the goggles keep the last picture.'
+                % self.quiet_s)
+
+
 def quit_helper(proc, control, lines, timeout=None):
     """Tell a running helper to quit and wait for its RESULT line, QUIT_WAIT_S at most. The caller kills
     the process after this in every case. The `quit` is written from a thread of its own: a helper that no

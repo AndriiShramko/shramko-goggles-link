@@ -10,7 +10,8 @@ to LOG, one per line, with the number of pictures written so far.
 
 On stderr, as the real helper: its start line ("sgl-capture-win: capture output 0 of ..."), with
 `--stats-ms MS` a STAT line every MS (busy = `--busy SHARE` of the time, default 0.05), and a RESULT line
-when it stops (not with `--no-result`). `--ignore-quit`: `quit` is logged and not obeyed.
+when it stops (not with `--no-result`). `--ignore-quit`: `quit` is logged and not obeyed. `--screen-quiet`: the
+STAT lines count no new desktop frame (screen=0, every picture a repeat), as with a display that is off.
 """
 import struct
 import sys
@@ -38,6 +39,7 @@ def main():
     stats_ms = opt('--stats-ms', 0)
     busy = opt('--busy', 0.05, float)
     ignore_quit = '--ignore-quit' in sys.argv
+    quiet = '--screen-quiet' in sys.argv
     state = {'budget': None, 'idr': True, 'quit': False, 'pose': None, 'written': 0}
     lock = threading.Lock()
     log = open(log_path, 'a', buffering=1)
@@ -75,7 +77,8 @@ def main():
     while True:
         if stats_ms and time.perf_counter() >= next_stat:
             t_us = int((time.perf_counter() - t_start) * 1e6)
-            sys.stderr.write('STAT t=%d out=%d screen=%d repeats=0 skipped=0 busy=%d\n' % (t_us, n, n, int(t_us * busy)))
+            sys.stderr.write('STAT t=%d out=%d screen=%d repeats=%d skipped=0 busy=%d\n'
+                             % (t_us, n, 0 if quiet else n, n if quiet else 0, int(t_us * busy)))
             sys.stderr.flush()
             next_stat += stats_ms / 1000.0
         with lock:
