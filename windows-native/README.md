@@ -67,6 +67,8 @@ Automatic tuning reads a send rate under 95 % of the target as load, and steps d
 
 A still desktop is not load, and it does not block a step back up. Without a reading (no STAT line in the window) a window is not low. The heat rule and the rule for pictures over 1 MiB are unchanged. A slow link is not in this signal: its pictures count as `late-dropped`, as before.
 
+A picture that waited in the sender longer than two frame periods is late. On the ffmpeg pipelines it is dropped, and the pictures after it up to the next key picture with it (a late key picture still goes out when nothing newer is queued). With the native helper a late picture of any kind goes out when nothing newer is queued: it is the freshest picture there is, and dropping it would only break the chain and cost a key picture. Live on Goggles 3 this took the late drops from 11 in 100 s, each followed by a key picture, to 0.
+
 ## Run it by hand
 
 ```powershell

@@ -1494,6 +1494,10 @@ class FreshQueue:
         self.last_put = clock()
         self.on_drop = None          # called for each dropped AU (native helper: credit accounting)
         self.on_need_idr = None      # called when a drop breaks the chain (native helper: ask for an IDR)
+        # Native helper: a late picture still goes out when nothing newer is queued, as a late IDR does. It is the
+        # freshest picture there is; dropping it only breaks the chain and costs a key picture (live on Goggles 3:
+        # 11 late drops in 100 s, each followed by a key picture; 0 with this). Agreed in the review of #160.
+        self.send_late_if_alone = False
 
     def put(self, item, key, t=None, disposable=False):
         """disposable: a non-reference picture (nal_ref_idc 0); dropping it leaves the chain whole."""
@@ -1524,8 +1528,8 @@ class FreshQueue:
             age = max(now - t, now - self.items[-1][2] + newer * self.period)
             del self.items[0]
             # a late IDR still goes out when nothing newer is queued: it is the freshest picture
-            # there is and it restores the reference chain
-            late = age > self.limit + 1e-9 and not (key and newer == 0)
+            # there is and it restores the reference chain (with the native helper any late picture does)
+            late = age > self.limit + 1e-9 and not ((key or self.send_late_if_alone) and newer == 0)
             if late or (self.need_idr and not key):
                 if self.need_idr and self.wait_held:
                     self.held += 1
@@ -2563,6 +2567,7 @@ def session(args, ffmpeg, capture, encoder, fps):
             flow.new_helper(control)
             q.on_drop = flow.on_dropped
             q.on_need_idr = control.idr
+            q.send_late_if_alone = True
             stats['native_flow'] = flow
         threading.Thread(target=encoder_reader,
                          args=(p.stdout, q, PileUpGuard(), stats, pts),
