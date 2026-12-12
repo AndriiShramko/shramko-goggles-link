@@ -111,6 +111,9 @@ public struct AnnexBParserStats: Equatable, Sendable {
     public var truncatedTailBytes = 0
     /// Bytes dropped because the pending buffer exceeded its bound.
     public var overflowDroppedBytes = 0
+    /// r4 (R4-PARSER): lead-in units (SPS/PPS/SEI) dropped because the lead-in exceeded
+    /// its own bound while no picture arrived.
+    public var leadInOverflowDroppedUnits = 0
     /// NAL units the H.264 table does not name as part of a picture or its lead-in.
     public var unknownUnitCount = 0
     public var pictureSlicesSeen = 0
@@ -121,15 +124,28 @@ public struct AnnexBParserStats: Equatable, Sendable {
 /// An incremental Annex-B parser. Feed it arbitrary chunks of bytes — a file, a pipe, a
 /// socket — in any split; it returns the access units that became complete. It starts
 /// anywhere in the stream (a joined-in-the-middle GOP is fine), survives holes (bytes the
-/// transport lost), garbage between units and a truncated tail, and never grows without
-/// bound: the unparsed bytes it holds stay under `maxPendingBytes`.
+/// transport lost), garbage between units and a truncated tail.
+///
+/// Retention, stated exactly (r4, R4-PARSER): the *unparsed* bytes held between calls
+/// stay under `maxPendingBytes` (overflow dropped and counted). The *parsed* retention is
+/// separate: the lead-in units waiting for the next picture are capped at
+/// `maxLeadInBytes` (oldest dropped and counted), and the open picture holds one
+/// picture's slices — that last part is bounded only by the stream's slice count, which
+/// for the expected goggles stream (1080p, AUD-delimited or first-slice-detected, ≤17
+/// slices per picture) is small. A stream with an unbounded number of slices in one
+/// picture would grow the open picture: a residual assumption about the expected stream,
+/// not a bound the parser enforces.
 public final class AnnexBParser: @unchecked Sendable {
     public let maxPendingBytes: Int
+    /// r4 (R4-PARSER): the lead-in (SPS/PPS/SEI waiting for the next picture) is kept
+    /// bounded too, so a stream of metadata with no picture cannot accumulate without end.
+    public let maxLeadInBytes: Int
     public private(set) var stats = AnnexBParserStats()
     public private(set) var parameterSets = ParameterSets()
 
     /// Units that lead into the next picture (SPS, PPS, SEI), held until the picture comes.
     private var leadIn: [NALUnit] = []
+    private var leadInBytes = 0
     /// The picture being assembled, once its first slice has arrived.
     private var pictureUnits: [NALUnit] = []
     private var pictureOpen = false
@@ -137,8 +153,9 @@ public final class AnnexBParser: @unchecked Sendable {
     private var pending: [UInt8] = []
     private var openUnitPayloadStart: Int?
 
-    public init(maxPendingBytes: Int = 8 << 20) {
+    public init(maxPendingBytes: Int = 8 << 20, maxLeadInBytes: Int = 1 << 20) {
         self.maxPendingBytes = maxPendingBytes
+        self.maxLeadInBytes = maxLeadInBytes
     }
 
     // MARK: feeding
@@ -151,8 +168,11 @@ public final class AnnexBParser: @unchecked Sendable {
         return drain(final: false)
     }
 
-    /// Ends the stream: the last picture is emitted and bytes that never completed a NAL
-    /// unit are accounted for, never emitted as a partial unit.
+    /// Ends the stream: the last picture is emitted and the trailing bytes are accounted
+    /// for. Note the exact truncation contract (r4, R4-PARSER): a final run of at least
+    /// two bytes *is* emitted as the last unit even when the transport cut it mid-payload
+    /// — Annex-B has no lengths, so complete and truncated tails are indistinguishable —
+    /// while a shorter tail is withheld and counted in `truncatedTailBytes`.
     public func flush() -> [AccessUnit] {
         var units = drain(final: true)
         if pictureOpen, pictureUnits.contains(where: { $0.isPictureSlice }) {
@@ -160,8 +180,19 @@ public final class AnnexBParser: @unchecked Sendable {
             noteEmitted(pictureUnits)
         }
         pictureUnits = []; pictureOpen = false
-        leadIn = []
+        leadIn = []; leadInBytes = 0
         return units
+    }
+
+    /// r4 (R4-PARSER): keeps the lead-in within its bound by dropping the oldest units
+    /// first (they are the least likely to describe the picture still to come). The
+    /// parameter sets themselves are remembered by `ParameterSets` regardless.
+    private func shedLeadIn() {
+        while leadInBytes > maxLeadInBytes, leadIn.count > 1 {
+            let dropped = leadIn.removeFirst()
+            leadInBytes -= dropped.bytes.count
+            stats.leadInOverflowDroppedUnits += 1
+        }
     }
 
     private func shedExcess() {
@@ -204,9 +235,12 @@ public final class AnnexBParser: @unchecked Sendable {
         }
         if final {
             if let start = openUnitPayloadStart, start < pending.count {
-                // The stream ends inside this unit. A unit of at least two bytes is the
-                // last picture's content: emit it. Zero bytes are framing; anything else
-                // is a unit the transport cut off, and it is never emitted half.
+                // r4 (R4-PARSER), the exact contract: the stream ends inside this unit and
+                // Annex-B carries no lengths, so a cut mid-payload cannot be detected. A
+                // tail of at least two bytes (a header byte plus something) is emitted as
+                // the last unit *as it stands* — possibly truncated, callers that cannot
+                // accept that must withhold it themselves. A shorter tail cannot be a
+                // unit and is withheld and counted, as is a tail of only zeros.
                 let tail = Array(pending[start...])
                 if let unit = NALUnit(bytes: Data(tail)) {
                     emitted.append(contentsOf: process(unit))
@@ -288,6 +322,8 @@ public final class AnnexBParser: @unchecked Sendable {
             parameterSets.update(with: unit)
             var emitted = closeAndEmit()   // parameter sets announce the next picture
             leadIn.append(unit)
+            leadInBytes += unit.bytes.count
+            shedLeadIn()                    // r4 (R4-PARSER): the lead-in stays bounded
             return emitted
         case 1...5:
             stats.pictureSlicesSeen += 1
@@ -295,7 +331,7 @@ public final class AnnexBParser: @unchecked Sendable {
             if startsPicture {
                 var emitted = closeAndEmit()
                 pictureUnits = leadIn + [unit]
-                leadIn = []
+                leadIn = []; leadInBytes = 0
                 pictureOpen = true
                 return emitted
             } else if pictureOpen {
@@ -306,7 +342,7 @@ public final class AnnexBParser: @unchecked Sendable {
                 // Slices without a leading slice (joined mid-picture or a lost first
                 // slice): still one picture, the decoder judges its content.
                 pictureUnits = leadIn + [unit]
-                leadIn = []
+                leadIn = []; leadInBytes = 0
                 pictureOpen = true
                 return []
             }

@@ -20,6 +20,9 @@ public final class StreamRecorder: @unchecked Sendable {
         public var framesPerSecond: Double = 30
         /// How much may wait for the writer when the disk stalls; over that, pictures drop.
         public var maxPendingBytes = 32 << 20
+        /// r4 (R4-OUTPUT): an existing file at the destination is refused unless the caller
+        /// explicitly authorises replacing it. The default never destroys a user's file.
+        public var allowOverwrite = false
         public init() {}
     }
 
@@ -30,6 +33,9 @@ public final class StreamRecorder: @unchecked Sendable {
         case writerFailed(String)
         case noParameterSets
         case finishTimedOut
+        /// r4 (R4-OUTPUT): the destination already exists and overwriting was not
+        /// authorised (`Options.allowOverwrite`, CLI `--overwrite`).
+        case destinationExists(String)
     }
 
     /// What the recorder did with the stream it was offered.
@@ -90,9 +96,16 @@ public final class StreamRecorder: @unchecked Sendable {
     /// Marks the recorder ready; the writer itself is created on `queue` when the first
     /// key picture arrives (a file with no picture is not a movie, and starting one anyway
     /// leaves a broken half file on disk).
+    ///
+    /// r4 (R4-OUTPUT): an existing file at the destination is refused up front unless
+    /// `options.allowOverwrite` is set. The default contract: starting a recording never
+    /// silently destroys an existing user file.
     public func start() throws {
         lock.lock(); defer { lock.unlock() }
         guard !started else { throw RecorderError.alreadyStarted }
+        if !options.allowOverwrite, FileManager.default.fileExists(atPath: url.path) {
+            throw RecorderError.destinationExists(url.path)
+        }
         started = true
     }
 
@@ -161,7 +174,10 @@ public final class StreamRecorder: @unchecked Sendable {
         // returned an empty success and removed the file).
         guard input != nil else {
             lock.unlock()
-            try? FileManager.default.removeItem(at: url)
+            // r4 (R4-OUTPUT): never remove a file this recorder did not create. With no
+            // session there is no writer, so the destination (if any) is not ours to
+            // delete unless the caller authorised overwriting it.
+            if options.allowOverwrite { try? FileManager.default.removeItem(at: url) }
             return
         }
         if let failure = writerFailed { lock.unlock(); throw RecorderError.writerFailed(failure) }
@@ -204,7 +220,11 @@ public final class StreamRecorder: @unchecked Sendable {
         markedInputFinished = true
         let captured = writer
         finaliseQueue.async { captured?.cancelWriting() }
-        try? FileManager.default.removeItem(at: url)
+        // r4 (R4-OUTPUT): only the recorder's own file (or an authorised overwrite) is
+        // removed on abort; an unrelated pre-existing file is left alone.
+        if captured != nil || options.allowOverwrite {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     // MARK: writer plumbing
@@ -240,7 +260,11 @@ public final class StreamRecorder: @unchecked Sendable {
             guard let self else { return }
             self.lock.lock()
             do {
-                try? FileManager.default.removeItem(at: self.url)
+                // r4 (R4-OUTPUT): the pre-existing destination (if any) is only replaced
+                // when the caller authorised it; `start` refuses it otherwise.
+                if self.options.allowOverwrite {
+                    try? FileManager.default.removeItem(at: self.url)
+                }
                 let writer = try AVAssetWriter(outputURL: self.url, fileType: self.options.fileType)
                 self.writer = writer
                 if !writer.canAdd(input) {

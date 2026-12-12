@@ -40,12 +40,22 @@ public enum SampleBuilder {
         guard !sets.isEmpty, !sps.isEmpty, !pps.isEmpty else { throw BuildError.noParameterSets }
         var description: CMVideoFormatDescription?
         var status: OSStatus = -1
-        // All pointers must stay valid inside one scope, so the arrays are nested here.
-        sets.withUnsafeBufferPointer { setsBuffer in
-            var pointers: [UnsafePointer<UInt8>] = setsBuffer.map { storage in
-                storage.withUnsafeBufferPointer { UnsafePointer($0.baseAddress!) }
-            }
-            let sizes = sets.map { $0.count }
+        // r4 (R4-PTR): the pointers handed to CoreMedia must stay valid for the whole
+        // call. The r3 construction returned pointers out of nested
+        // `withUnsafeBufferPointer` closures, whose documented validity ends when each
+        // closure returns — formally use-after-scope, even though the arrays' storage
+        // happened to stay alive. Here every parameter set is copied into one flat,
+        // owned buffer and the pointers point into that single buffer, which is kept
+        // alive by one `withUnsafeBufferPointer` scope spanning the entire CoreMedia
+        // call. Sample bytes and the resulting format description are unchanged.
+        let flat: [UInt8] = sets.flatMap { $0 }
+        var offsets: [Int] = []
+        var run = 0
+        for bytes in sets { offsets.append(run); run += bytes.count }
+        let sizes = sets.map { $0.count }
+        flat.withUnsafeBufferPointer { flatBuffer in
+            let base = flatBuffer.baseAddress!
+            var pointers: [UnsafePointer<UInt8>] = offsets.map { base + $0 }
             pointers.withUnsafeMutableBufferPointer { pointersBuffer in
                 sizes.withUnsafeBufferPointer { sizesBuffer in
                     status = CMVideoFormatDescriptionCreateFromH264ParameterSets(

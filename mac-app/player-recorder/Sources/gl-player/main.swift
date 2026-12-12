@@ -25,6 +25,11 @@ struct Arguments {
     var framesPerSecond: Double = 30
     var maxSeconds: Double?
     var selfTest = false
+    /// r4 (R4-OUTPUT): explicit permission to replace an existing destination file.
+    var overwrite = false
+    /// r4 (R4-CLI): the first argument that could not be accepted (unparseable, non-finite,
+    /// zero or negative frame rate, non-positive duration). Checked before any work runs.
+    var problem: String?
 
     init(_ argv: [String]) {        var i = 0
         while i < argv.count {
@@ -38,10 +43,29 @@ struct Arguments {
                 if i + 1 < argv.count { i += 1; output = URL(fileURLWithPath: argv[i]) }
             case "--window": showWindow = true
             case "--no-window": showWindow = false
+            case "--overwrite": overwrite = true
             case "--fps":
-                if i + 1 < argv.count, let v = Double(argv[i + 1]) { i += 1; framesPerSecond = v }
+                if i + 1 < argv.count, let v = Double(argv[i + 1]) {
+                    i += 1
+                    if v.isFinite, v > 0, v <= 240 {
+                        framesPerSecond = v
+                    } else {
+                        problem = problem ?? "--fps must be a finite frame rate above 0 and at most 240 (got \(argv[i]))"
+                    }
+                } else {
+                    problem = problem ?? "--fps needs a numeric value"
+                }
             case "--max-seconds":
-                if i + 1 < argv.count, let v = Double(argv[i + 1]) { i += 1; maxSeconds = v }
+                if i + 1 < argv.count, let v = Double(argv[i + 1]) {
+                    i += 1
+                    if v.isFinite, v > 0 {
+                        maxSeconds = v
+                    } else {
+                        problem = problem ?? "--max-seconds must be a finite duration above 0 (got \(argv[i]))"
+                    }
+                } else {
+                    problem = problem ?? "--max-seconds needs a numeric value"
+                }
             default:
                 if input == nil, !a.hasPrefix("--") { input = a }
             }
@@ -89,18 +113,30 @@ if CommandLine.arguments.dropFirst().first == "readback" {
 }
 
 let arguments = Arguments(Array(CommandLine.arguments.dropFirst()))
+if let problem = arguments.problem {
+    FileHandle.standardError.write("gl-player: \(problem)\n".data(using: .utf8)!)
+    exit(1)
+}
 guard let inputPath = arguments.input, !arguments.selfTest else {
     FileHandle.standardError.write("""
         usage: gl-player selftest
-               gl-player play <stream.h264 | -> [--record out.mp4] [--window] [--fps 30] [--max-seconds 600]
-               gl-player record <stream.h264 | -> --out out.mp4 [--fps 30] [--max-seconds 600]
+               gl-player play <stream.h264 | -> [--record out.mp4] [--window] [--fps 30] [--max-seconds 600] [--overwrite]
+               gl-player record <stream.h264 | -> --out out.mp4 [--fps 30] [--max-seconds 600] [--overwrite]
 
         selftest  the regression suite (no fixtures needed; VideoToolbox makes its own stream)
         play      show the stream live, decoded by the Mac's own hardware
         record    write it to MP4 or MOV exactly as it arrives, no re-encoding
 
         "-" reads the stream from stdin (a pipe). --max-seconds stops feeding after that
-        much stream time. Exit code 0 on a clean end, 1 on a failure.
+        much stream time. --fps must be a finite frame rate above 0. An existing output
+        file is refused unless --overwrite is given: without it a recording never
+        replaces a file already at the destination.
+
+        Exit code 0 on a clean end. Exit code 1 on a failure: an unreadable input, an
+        invalid argument, a recording that could not be started or finalised, or a run
+        that decoded nothing although the stream held key pictures. Recoverable picture
+        loss (waiting for a key picture, resynchronisation, backpressure drops, display
+        layer refusals) is counted in the summary and is not a failure.
 
         """.data(using: .utf8)!)
     exit(1)
@@ -120,6 +156,7 @@ if let output = arguments.output {
     var options = StreamRecorder.Options()
     options.fileType = output.pathExtension.lowercased() == "mov" ? .mov : .mp4
     options.framesPerSecond = arguments.framesPerSecond
+    options.allowOverwrite = arguments.overwrite
     recorder = StreamRecorder(url: output, options: options)
     do { try recorder!.start() } catch {
         FileHandle.standardError.write("gl-player: cannot start recording: \(error)\n".data(using: .utf8)!)
@@ -154,8 +191,18 @@ if inputPath == "-" {
 
 var pictureCount = 0
 var chunkCount = 0
+// r4 (R4-CLI): a failed input read is a fatal run failure; only a clean end of file is
+// not. The status is kept so the summary still prints and the process then exits non-zero.
+var inputReadFailed = false
 feedLoop: while true {
-    let chunk = (try? handle.read(upToCount: 1 << 16)) ?? nil
+    let chunk: Data?
+    do {
+        chunk = try handle.read(upToCount: 1 << 16)
+    } catch {
+        FileHandle.standardError.write("gl-player: input read failed: \(error)\n".data(using: .utf8)!)
+        inputReadFailed = true
+        break
+    }
     guard let chunk, !chunk.isEmpty else { break }
     chunkCount += 1
     for unit in parser.feed(chunk) where unit.hasPicture {
@@ -222,12 +269,16 @@ MainActor.assumeIsolated {
     playerPhase = player?.phase
 }
 var recorded = 0
+// r4 (R4-CLI): a recording that cannot be finalised is a fatal run failure (it used to
+// print a note and still exit 0). The summary still prints before the non-zero exit.
+var recordingFailed = false
 if let recorder {
     do {
         try recorder.finish(timeout: 60)
         recorded = recorder.stats.picturesWritten
     } catch {
         FileHandle.standardError.write("gl-player: recording failed: \(error)\n".data(using: .utf8)!)
+        recordingFailed = true
     }
 }
 
@@ -248,4 +299,24 @@ if arguments.play && (playerStats?.layerFailures ?? 0) > 0 {
     print("      note: the display layer refused the stream (\(playerStats?.lastLayerFailure ?? "")); decoding and recording continued headlessly")
 }
 
+// MARK: exit status (r4, R4-CLI)
+//
+// Fatal run failures propagate a non-zero exit: an unreadable input, a recording that
+// could not be started (already exited above) or finalised, and a playback run that
+// decoded nothing although the stream held key pictures (a decoder that never started
+// is not recoverable picture loss). Recoverable behaviour stays non-fatal: pictures
+// dropped while waiting for a key picture, resynchronisation after a decode error or a
+// callback timeout, backpressure drops and display-layer refusals are counted in the
+// summary and do not change the exit status.
+var failures: [String] = []
+if inputReadFailed { failures.append("the input could not be read to the end") }
+if recordingFailed { failures.append("the recording failed to finalise") }
+if arguments.play, parser.stats.idrPicturesEmitted > 0,
+   (playerStats?.decoder.framesDecoded ?? 0) == 0 {
+    failures.append("playback decoded nothing although the stream held key pictures")
+}
+if !failures.isEmpty {
+    FileHandle.standardError.write("gl-player: FAILED: \(failures.joined(separator: "; "))\n".data(using: .utf8)!)
+    exit(1)
+}
 exit(0)

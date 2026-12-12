@@ -12,13 +12,15 @@ middle of the stream and a missing piece now and then."
 
 | Part | State |
 |---|---|
-| Incremental Annex-B parsing and access-unit assembly | done, regression-tested (no AUDs required, multi-slice pictures, mid-stream join, holes, garbage, truncated tail, bounded buffer) |
-| SPS/PPS capture, decoder configuration | done |
-| VideoToolbox decode | done, hardware decoder established (`VTIsHardwareDecodeSupported` true + a require-hardware session created; software fallback implemented and reported, not reached on this M1) |
+| Incremental Annex-B parsing and access-unit assembly | done, regression-tested (no AUDs required, multi-slice pictures, mid-stream join, holes, garbage, bounded buffers). r4: the parsed lead-in retention is bounded too, and the truncation contract is documented exactly (see `docs/wip/264-player-recorder.md`) |
+| SPS/PPS capture, decoder configuration | done. r4: the format description's parameter-set pointers now live in one owned buffer spanning the CoreMedia call (R4-PTR) |
+| VideoToolbox decode | done, hardware decoder established (`VTIsHardwareDecodeSupported` true + a require-hardware session created; software fallback implemented and reported). r4: a missing or late decode callback is counted as a timeout and resynchronised, never read as success (R4-CALLBACK) |
 | Mid-GOP join and corrupt-picture recovery | done, regression-tested |
-| Player (AVSampleBufferDisplayLayer, bounded queue) | implemented and headless-tested: the 1080p30 test file decodes end to end. **Visual playback was not verified** (headless session, no screen recording) |
-| Recorder (AVAssetWriter passthrough, no re-encoding) | **not working yet**: the writer accepts the encoder's own samples in a control experiment but refuses this pipeline's hand-built samples late in the write with OSStatus -12780. Isolated, documented, tests pin the failure. See `docs/wip/264-player-recorder.md` |
-| Ten-minute recording acceptance | not attempted (recorder open) |
+| Player (AVSampleBufferDisplayLayer) | implemented and regression-tested headlessly; **the owner has physically seen the moving test pattern in a window for about ten seconds** (owner physical test, r3 presentation fix). What the counters call "enqueued" is enqueue to the display layer — not proof of a picture reaching a screen |
+| Recorder (AVAssetWriter passthrough, no re-encoding) | **working since r2** (the sample-construction defect is fixed and pinned: every sample carries a size entry, decode timestamps and sync attachments are set). r4: an existing destination file is refused unless `--overwrite` is given |
+| Regression suite | **48/48 checks pass (r4)**; the r3 candidate passed 33/33 (see `docs/wip/264-player-recorder.md` for what changed) |
+| Ten-minute recording acceptance | **done (historical, implementer's run): 18,000/18,000 pictures, 600 s, full ffmpeg decode exit 0**; an independent 300-frame recording and a combined playback/recording run also passed acceptance. r4 re-verified 300/300 pictures at 1080p30 in short runs (see the evidence package) |
+| Main Swift 6 application integration | **not done, not verified**: `mac-app/app` is untouched; moving these files behind the app's Swift 6 build remains future work |
 
 ## Run it
 
@@ -28,31 +30,42 @@ swift run gl-player selftest                                  # the whole regres
 ffmpeg -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 10 \
        -c:v libx264 -bf 0 -g 30 -pix_fmt yuv420p test.h264   # the maintainer's fixture (shortened)
 swift run gl-player play test.h264                            # headless decode of the 1080p30 stream
-swift run gl-player play test.h264 --record out.mp4          # play and record (recorder open, see status)
+swift run gl-player play test.h264 --record out.mp4          # play and record at the same time
 cat stream.h264 | swift run gl-player play -                  # a pipe instead of a file
+scripts/acceptance_run.sh test.h264 out.mp4 samples.csv       # recording acceptance + external validation
+scripts/acceptance_negative_controls.sh                       # failure paths must fail
 ```
 
+An existing output file is never replaced unless `--overwrite` is given (and
+`acceptance_run.sh` needs `ALLOW_OVERWRITE=1`). A failed input read, a recording that
+cannot be started or finalised, an invalid frame rate, or a playback run that decodes
+nothing although the stream held key pictures all exit non-zero; recoverable picture
+loss (waiting for a key picture, resynchronisation, backpressure drops) is counted and
+does not fail the run.
+
 The player can also open a real window (`--window`) when a screen is available; in an
-unattended session keep it headless and treat "displayed" counters as decode-path evidence
-only. Toolchain: Swift 5.10 Command Line Tools were used (no Xcode on the development
-machine); the main app package needs Swift 6, so this is a separate small package by
-necessity — moving the files into `mac-app/app` later is mechanical (see the report).
+unattended session keep it headless and treat "enqueued" counters as decode-path
+evidence only. Toolchain: Swift 5.10 Command Line Tools were used (no Xcode on the
+development machine); the main app package needs Swift 6, so this is a separate small
+package by necessity — moving the files into `mac-app/app` later is mechanical
+(see the report).
 
 ## Layout
 
 - `Sources/GogglesLinkPlayback/AnnexBParser.swift` — the receive direction of the byte
   stream (the send direction is `GogglesLinkCore/AnnexB.swift`): incremental, chunk-shape
-  agnostic, bounded.
-- `Sources/GogglesLinkPlayback/Decoder.swift` — VideoToolbox wrapper with key-picture sync
-  and resynchronisation.
+  agnostic, bounded unparsed bytes and bounded lead-in retention.
+- `Sources/GogglesLinkPlayback/Decoder.swift` — VideoToolbox wrapper with key-picture sync,
+  resynchronisation and a race-free, timeout-accounted decode output path.
 - `Sources/GogglesLinkPlayback/Player.swift` — the live player, in its own file as the
   maintainer asked. Attaches its `AVSampleBufferDisplayLayer` to a view in the app.
 - `Sources/GogglesLinkPlayback/Recorder.swift` — the recorder, in its own file. AVAssetWriter
   passthrough (no output settings = no re-encoding), bounded pending buffer, clean
-  finalisation and error surfaces.
+  finalisation and error surfaces. Refuses to replace an existing file unless told to.
 - `Sources/GogglesLinkPlayback/SampleBuilder.swift` — the AVCC/format-description/sample
   plumbing shared by decoder and recorder.
-- `Sources/gl-player/main.swift` — the CLI: `play`, `record`, pipe input, real-time pacing.
+- `Sources/gl-player/main.swift` — the CLI: `play`, `record`, pipe input, real-time pacing,
+  failure exit statuses.
 - `Sources/gl-player/SelfTest.swift` — the regression suite (`selftest`), VideoToolbox-made
   fixtures, no network, no goggles, no ffmpeg needed.
 

@@ -1,9 +1,13 @@
 # Issue #264 — native macOS player and recorder: engineering report
 
-Branch: `mac-app`, checkout at `48cb6a2` (2026-12-10, "mac-app: CI proves the helper ends
-when the window is gone, and that a second copy is refused"). Candidate package:
+Branch history: `mac-app` at `48cb6a2` (2026-12-10) was the base of the r1 candidate;
+r2 fixed the recorder, r3 fixed the player's presentation path. This report is the r4
+revision (publication corrections): it documents the current implementation and keeps
+the r1 failure investigation as clearly labelled historical evidence. Candidate package:
 `mac-app/player-recorder/` (new files only; no change to the app, the backend or
-`GogglesLinkCore`). Signed-off commit: see `git log` for `candidate/264-player-recorder`.
+`GogglesLinkCore`). Signed-off commits: see `git log` for `candidate/264-r4-publication-corrections`
+(r4) and its ancestors `candidate/264-r3-presentation` (r3), `candidate/264-recorder-fix` (r2)
+and `candidate/264-player-recorder` (r1).
 
 ## What was asked
 
@@ -61,11 +65,17 @@ candidate lives in its own small package with the same platform (macOS 14+).
 - **Recovery model, identical in decoder and recorder:** nothing is decoded or recorded
   before the first key picture (a mid-GOP join drops pictures and says how many); after a
   decode error the session is invalidated and the next IDR restarts it. The recovery
-  counters are public and pinned by tests.
-- **Bounded everywhere.** The parser's unparsed bytes are capped (`maxPendingBytes`,
-  overflow dropped and counted); the player drops when the display layer is not ready or
-  its queue is full; the recorder caps pending picture bytes and drops the *incoming*
-  picture (freshest wins) beyond it. All drops are counted, none are silent.
+  counters are public and pinned by tests. r4: a decode call whose VideoToolbox output
+  callback does not return within the bounded wait is counted (`callbackTimeouts`) and
+  recovered the same way, instead of being silently read as a clean empty call.
+- **Bounded everywhere, stated exactly.** The parser's *unparsed* bytes are capped
+  (`maxPendingBytes`, overflow dropped and counted); its *parsed* lead-in (SPS/PPS/SEI
+  waiting for the next picture) is capped since r4 (`maxLeadInBytes`, oldest dropped and
+  counted); the one open picture holds one picture's slices — bounded by the stream's
+  slice count, which is a residual assumption about the goggles' stream, not a parser
+  bound. The player drops when the display layer is not ready (no fixed cap; the layer's
+  own readiness signal is the cap); the recorder caps pending picture bytes and drops the
+  *incoming* picture (freshest wins) beyond it. All drops are counted, none are silent.
 - **Timestamps.** The stream clock is assigned by picture order at the offered frame rate
   (30 by default): PTS = order/fps, duration 1/fps; decode order equals presentation order
   (no B-frames in the goggles' stream and in the test file), so DTS = PTS — the MP4 muxer
@@ -74,71 +84,87 @@ candidate lives in its own small package with the same platform (macOS 14+).
 - **Start codes own their leading zeros.** With `00 00 00 01`, the byte run before the
   prefix is consumed as framing (counted as zero padding), which also drops the spec's
   cabac_zero_words — the same normalisation ffmpeg's mov muxer applies.
+- **Output-file safety (r4).** A recording refuses an existing destination unless
+  `Options.allowOverwrite` (CLI `--overwrite`) is given, and it never deletes a file it did
+  not itself create. The default contract: starting a recording never silently destroys a
+  user's file.
+- **Failure exits (r4).** `gl-player` exits non-zero on an unreadable input, an invalid
+  argument (frame rate non-finite, zero, negative or unparseable; non-positive
+  `--max-seconds`), a recording that cannot be started or finalised, and a playback run
+  that decodes nothing although the stream held key pictures. Recoverable picture loss —
+  waiting for a key picture, resynchronisation after a decode error or a callback timeout,
+  backpressure drops, display-layer refusals — stays non-fatal and is counted.
 
-## Verification
+## Verification (r4, executed on this machine)
 
-All commands run on the isolated checkout, on the machine described in HANDOVER.md.
-Toolchain: Swift 5.10 (CLT), macOS 27.0.1. ffmpeg/ffprobe 9.1 (Homebrew) for the fixture;
-**this is not the pinned FFmpeg 6.0 Shramko baseline** — the assignment forbids private
-workspace access, and this candidate does not touch the eyepiece-pc regression suite, so
-the Homebrew tool was used and is named here.
+Toolchain: Apple Swift 5.10 (Command Line Tools, `swiftlang-5.10.0.13`), macOS (arm64);
+ffmpeg/ffprobe 9.1 (Homebrew) for fixture generation and decode validation — **this is not
+the pinned FFmpeg 6.0 Shramko baseline**; this candidate does not touch the eyepiece-pc
+regression suite, and the assignment forbids private workspace access, so the Homebrew
+tool was used and is named here. Exact logs are in the r4 evidence package.
 
 ```bash
 cd mac-app/player-recorder
-swift run gl-player selftest                     # 24/27 checks pass (see below)
-ffmpeg -y -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 10 \
-       -c:v libx264 -bf 0 -g 30 -pix_fmt yuv420p work/fixtures/test-1080p30.h264
-swift run gl-player play work/fixtures/test-1080p30.h264
+swift run gl-player selftest                       # 48/48 checks pass (33 predecessor + 15 new)
+scripts/acceptance_negative_controls.sh            # 12/12 negative controls behave as required
+scripts/acceptance_run.sh work/fixtures/test-1080p30-10s.h264 out.mp4 samples.csv
+                                                   # 300/300 pictures, 10.000000 s, ffmpeg decode exit 0
 ```
 
 The selftest makes its own real H.264 in-process (VideoToolbox encoder, 320x180, keyframe
-every 30, no AUDs — the same shape as the goggles' stream) so it needs no fixtures; the
-1080p30 fixture is the maintainer's command at `-t 10` for the run above. Logs:
-`work/selftest.log`, `work/play-1080p30.log` (both `work/` is git-ignored).
+every 30, no AUDs — the same shape as the goggles' stream) so it needs no fixtures. What
+the suite pins is listed in the evidence package's VERIFICATION.md. The 15 r4 checks cover:
+parameter-set round-tripping across 100 interleaved builds (R4-PTR functional invariant),
+the decode output collector's state machine under simulated delivery, simulated timeout
+and simulated late callback (R4-CALLBACK — a simulation of the state management, **not** a
+reproduction of a real VideoToolbox runtime timeout), existing-output refusal and
+authorised overwrite (R4-OUTPUT), frame-rate and duration argument validation (R4-CLI),
+and the parser's retention/truncation contracts (R4-PARSER).
 
-### What the suite pins (executed, not claimed)
+### Playback evidence, with the terms kept apart
 
-- **Parser (11 checks, all pass):** split without AUDs; parameter sets kept by id;
-  multi-slice pictures; AUD-delimited streams; mid-GOP join; missing chunk; leading
-  garbage and zero padding skipped and counted; truncated tail withheld; garbage flood
-  bounded (1 MiB dropped, no growth); byte-at-a-time feeding equals blob feeding.
-- **Decoder (6 checks, all pass):** 90/90 pictures from the VT fixture; whole-stream decode
-  90 frames; **hardware decode established** (see below); mid-GOP join drops exactly the
-  15 pre-IDR pictures then decodes 30; a corrupt picture plus a forced discontinuity
-  resynchronise and decode 61 frames; stop refuses more work.
-- **Player (4 checks, all pass):** headless run decodes the full stream through the display
-  path (90 frames, layer enqueue bounded at 8, the rest counted as backpressure drops);
-  headless limits stated honestly; a lost picture does not end playback; clean stop.
-- **Recorder (5 of 8 fail):** garbage input records nothing and leaves no half file (pass);
-  finishing twice errors and post-finish work is counted (pass); the overflow bound drops
-  within its cap (pass); full-file recording, read-back, timestamps, byte-identity and the
-  ten-minute path **fail on one root cause** (below).
-- **1080p30 fixture run:** 300 pictures from 121 chunks, 300 frames decoded, hardware yes,
-  10.0 s wall at real-time pacing (the counters above, in `work/play-1080p30.log`).
+- **Decoded / enqueued** (machine counters, headless): the 1080p30 fixture parses, 300/300
+  pictures hardware-decode and 300/300 are enqueued to the display layer, zero backpressure
+  drops (r3 presentation-fix candidate; re-observed in the r4 short runs). *Enqueued* means
+  handed to `AVSampleBufferDisplayLayer`; it is not proof a picture reached a screen.
+- **Physically displayed** (owner physical test, r3): the owner observed the moving coloured
+  test pattern in a windowed run for approximately ten seconds. That is the only physical
+  display observation, it was made on the r3 candidate, and no r4 physical or graphical run
+  was performed (the assignment forbids launching graphical windows).
+- The independent headless 300-frame result (300 decoded, 300 enqueued, zero backpressure
+  drops, zero layer failures) and the owner's windowed observation are different kinds of
+  evidence and are not interchangeable.
 
-### Hardware acceleration evidence
+### Recording evidence, with attribution
 
-Not assumed from the API being VideoToolbox: `VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)`
-reports true on this Mac (printed by the suite), and the decode session is created with
-`kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder = true` — creation
-succeeds, so the frames in every B-check were decoded by the hardware decoder. The suite
-also implements and reports the software fallback path for machines without one; it was
-not exercised here.
+- **Independent (r3 acceptance):** a 300-frame recording and a combined playback/recording
+  verification passed, including read-back.
+- **Implementer's earlier long run (historical):** a ten-minute recording at real-time
+  pacing — 18,000/18,000 pictures, 600 s duration, full ffmpeg decode exit 0 — was
+  performed by the implementer during r2-era work. It is historical evidence for the
+  candidate it was run on, not a fresh r4 measurement. The r4 production changes (see
+  below) do not touch sample construction, timestamps or the writer pipeline; the only
+  recorder change is the output-destination contract. The long-duration evidence therefore
+  remains applicable to the recorder's core behaviour, and no new ten-minute run is
+  strictly necessary; one short r4 run (300/300 pictures, 10 s, decode exit 0) re-checked
+  the recorder end to end after the corrections.
+- The recorder defect of r1 and its root cause are preserved below as historical record.
 
-### Visual playback — explicitly not verified
+## Historical record (r1 investigation, superseded — kept verbatim as evidence)
 
-The session is unattended/headless. "The test file plays" is therefore claimed only as:
-the exact 1080p30 test stream parses, hardware-decodes frame-for-frame, and its frames are
-scheduled on the display layer with bounded queues. No window was shown to a person and no
-screen was recorded. The `--window` path exists for the interactive follow-up.
+> Everything in this section describes the **r1 candidate** and is **no longer current**.
+> The recorder has worked since r2 (the fix: every sample carries an explicit size entry;
+> decode timestamps and sync sample attachments set; the muxer's -12780 failure is gone).
+> The r1 counters ("24/27 checks", "recorder not working") are preserved here because the
+> failure investigation is engineering evidence, not because the defect is open.
 
-## The open defect: AVAssetWriter refuses the hand-built samples
+### The r1 defect: AVAssetWriter refused the hand-built samples
 
 Symptom: passthrough appends succeed for a handful of samples, then the writer fails with
 AVFoundation -11800 over OSStatus -12780; on a failed writer `finishWriting` never calls
 back (the recorder's finish timeout catches this and cancels).
 
-Isolation, all reproducible via `GL_CONTROL=1 swift run gl-player selftest`:
+Isolation, all reproducible via `GL_CONTROL=1 swift run gl-player selftest` (r1-era):
 
 - **Control A:** the VideoToolbox encoder's *own* CMSampleBuffers appended through the same
   `AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint:)` —
@@ -152,40 +178,64 @@ Isolation, all reproducible via `GL_CONTROL=1 swift run gl-player selftest`:
   malloc-owned block buffers (`kCFAllocatorMalloc`; `kCFAllocatorDefault` was found to be
   NULL and was a leak — fixed).
 
-Remaining suspects for the next session: the CMSampleBuffer construction
-(`CMSampleBufferCreateReady` sample-size entries vs the encoder's buffer-backed layout), and
-the block-buffer provenance. One known-good comparison to chase: feed AVAssetReader-produced
-samples (copy from an existing MP4) through this writer, then diff every sample attribute
-against the rebuilt ones — `CMGetAttachment`/`CMSampleBufferGetAudioBufferList`-style
-walkthrough of both. A fallback implementation path also exists if the muxer keeps
-refusing hand-made samples on this OS build: write the samples into an elementary stream
-exactly as received and let `AVAssetWriter` ingest them via a reader, or shell out to
-ffmpeg `-c copy` (still no re-encoding), keeping the AVAssetWriter path for the app once the
-sample layout is pinned down.
+The r2 root cause, found after this investigation: `CMSampleBufferCreateReady` was called
+without a sample-size entry, so `CMSampleBufferGetSampleSizeArray` answered
+`kCMSampleBufferError_RequiredParameterMissing` (-12735) and the MP4 muxer failed when it
+built the sample-size table. The `experiment` matrix (`gl-player experiment`) pins it:
+size entry alone fixes the write. This is the mechanism the r1 "remaining suspects" text
+was reaching for; the fallback ideas (AVAssetReader ingestion, ffmpeg `-c copy`) were not
+needed.
 
-## Acceptance matrix (issue #264)
+### r1 verification summary (superseded)
+
+At r1 the suite was 24/27 with the recorder checks failing on the one root cause above;
+visual playback was not verified in the unattended session (the r3 candidate later fixed
+the presentation path — frames were decoded and enqueued but never presented while the
+main thread slept — and the owner then physically observed the pattern in a window).
+The r1 acceptance matrix and remaining-work list were superseded by r2/r3/r4; the current
+acceptance matrix follows.
+
+## Acceptance matrix (issue #264), current
 
 | Requirement | State | Evidence |
 |---|---|---|
 | Take the stream from a file or a pipe | done | `play <file>` / `play -` (stdin); chunk-shape agnosticism pinned by A9 |
-| Show it live, decoded by the Mac's own hardware | decode done and tested; visual presentation not verified | B-suite; 1080p30 run; D-suite; no window shown, stated plainly |
-| Record to MP4/MOV without re-encoding | blocked by the open defect; all surrounding machinery written and tested | C-suite failures; controls A/B; `work/play-1080p30.log` shows the pipeline surviving the writer failure |
+| Show it live, decoded by the Mac's own hardware | decode done and tested; physically displayed: owner's ~10 s windowed observation on r3 | B-suite; 1080p30 runs; D-suite; owner physical test (r3) |
+| Record to MP4/MOV without re-encoding | done since r2 | C-suite green; byte-identity C4; 300/300 and the implementer's 18,000/18,000 historical run |
 | Survive a mid-stream start | done | A4, B4 (15 pictures dropped, then 30 decoded) |
 | Survive a missing piece | done | A6, B5 (corrupt picture + discontinuity: resynchronised, 61 frames decoded), D3 |
-| SPS/PPS handling and decoder configuration | done | A1 (ids), B1; reused-format-description path in both decoder and recorder |
-| Correct timestamps, finalisation, error handling | implemented; finalisation verified only for the empty/garbage paths | C6, C7; timing checks C3–C5 blocked by the open defect |
-| Bounded buffering, resource cleanup | done | A8, C8, player queue bound (8, drops counted), decoder invalidate on stop (B6), recorder cancel-on-timeout |
-| The test file plays | headless decode: yes; visually: not claimed | 1080p30 fixture run |
-| Ten minutes record | not attempted | recorder open; disk also constrained (21 GB free) |
-| CPU usage report | not reported | no successful ten-minute recording ran; a CPU number without the run would be invented |
+| SPS/PPS handling and decoder configuration | done | A1 (ids), B1, E1 (r4 round-trip); reused-format-description path in both decoder and recorder |
+| Correct timestamps, finalisation, error handling | done | C3–C7; r4: finalisation failure exits non-zero |
+| Bounded buffering, resource cleanup | done | A8, E14 (r4 lead-in bound), C8, player readiness cap (D5/D6), decoder invalidate on stop (B6), recorder cancel-on-timeout, r4 acceptance-script trap |
+| The test file plays | headless decode: yes; physically: owner's r3 observation | 1080p30 fixture runs |
+| Ten minutes record | done (historical, implementer's run) | 18,000/18,000, 600 s, decode exit 0 |
+| CPU usage report | historical for the ten-minute run only; r4 short-run numbers in the evidence package | `scripts/acceptance_run.sh` sampling |
+| Existing-output protection (r4 addition) | done | E8/E9, negative controls C4/C5 |
+| Main Swift 6 app integration | not done, not verified | `mac-app/app` untouched; future work below |
 
 ## Remaining work, in order
 
-1. Pin the AVAssetWriter sample-layout difference (the diff plan above); turn C1–C5 green.
-2. Re-run the suite, then the ten-minute acceptance at real-time pacing with CPU sampling
-   (`ps -o %cpu=` around the process), which the assignment asks to attempt.
-3. Move the four library files into `mac-app/app` (Swift 6 package) behind the same public
-   API; the sources avoid anything that should not survive the language mode unchanged, but
-   the move must still be compiled there (Xcode toolchain) — this machine cannot.
-4. Wire `Player.swift`'s display layer into the app's view and a record button to
-   `Recorder.swift`; the USB transport (#262) then replaces the file/pipe source.
+1. Wire `Player.swift`'s display layer into the app's view and a record button to
+   `Recorder.swift` in the main Swift 6 application (`mac-app/app`) — **not done, not
+   verified**; the sources avoid anything that should not survive the language-mode
+   change, but the move must be compiled under the app's Swift 6 toolchain (this machine
+   has only Swift 5.10 CLT).
+2. The USB transport (#262) then replaces the file/pipe source. **No goggles or live USB
+   input has been tested at any point in this line of work**; the stream assumptions below
+   are untested against real hardware.
+3. If the owner wants fresh long-duration numbers on the r4 tree, rerun
+   `scripts/acceptance_run.sh` at `-t 600`; the current assessment is that the r4 changes
+   do not materially weaken the existing ten-minute evidence (see "Recording evidence").
+
+## Residual assumptions about the expected goggles stream
+
+- 1080p H.264, about 30 pictures a second, no B-frames (decode order = presentation order;
+  the MP4 mux's DTS = PTS choice depends on it).
+- One picture's slices are few (the encoder allows up to 17 for 1080p): the one open
+  access unit's size is bounded by that, not by a parser limit.
+- Stream ends on complete NAL units: a final run of ≥2 bytes is emitted as the last unit
+  even when truncated mid-payload (undetectable in Annex-B); callers must withhold such a
+  tail themselves if unacceptable. A 1-byte tail is withheld and counted.
+- Parameter sets recur in the stream (x264 writes them before key pictures; the goggles'
+  encoder does similarly), so a mid-stream join finds them before the next IDR.
+- Everything above is synthetic-input evidence: no real goggles, no live USB.

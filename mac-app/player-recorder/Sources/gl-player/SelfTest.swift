@@ -45,6 +45,7 @@ enum SelfTest {
         decodeChecks(fixture)
         recordChecks(fixture)
         playerChecks(fixture)
+        r4Checks(fixture)
 
         let failed = results.filter { !$0.passed }.count
         print("")
@@ -835,8 +836,13 @@ enum SelfTest {
         }
 
         // C7: finishing twice is an error, not a crash; work after the end is counted.
+        // (r4: a fresh destination, because the shared one now exists on disk and the
+        // recorder rightly refuses an existing file unless overwriting is authorised.)
         do {
-            let recorder = StreamRecorder(url: url)
+            let url3 = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gl-player-selftest-c7-\(UUID().uuidString).mp4")
+            defer { try? FileManager.default.removeItem(at: url3) }
+            let recorder = StreamRecorder(url: url3)
             try recorder.start()
             for unit in parsed.prefix(40) { recorder.ingest(unit) }
             try recorder.finish(timeout: 20)
@@ -1015,5 +1021,189 @@ enum SelfTest {
         guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &pointer) == kCMBlockBufferNoErr,
               let pointer else { return nil }
         return Data(bytes: pointer, count: length)
+    }
+
+    // MARK: r4 publication-corrections checks (R4-PTR, R4-CALLBACK, R4-OUTPUT, R4-CLI, R4-PARSER)
+
+    private static func r4Checks(_ fixture: Fixture) {
+        print("r4 corrections (parameter-set pointers, callback state, output safety, CLI, parser)")
+        let parsed: [AccessUnit] = {
+            let parser = AnnexBParser()
+            return parser.feed(fixture.stream) + parser.flush()
+        }()
+
+        // R4-PTR: the format-description construction must hand CoreMedia pointers that
+        // describe the exact parameter sets. This pins the functional invariant across
+        // many interleaved allocations. It does NOT prove pointer-lifetime safety on its
+        // own: the r3 construction was formally use-after-scope (pointers escaping nested
+        // `withUnsafeBufferPointer` closures), and the correction is structural — one owned
+        // flat buffer whose scope spans the whole CoreMedia call.
+        do {
+            let sps = parsed.first(where: { !$0.spsUnits.isEmpty })!.spsUnits.map { $0.bytes }
+            let pps = parsed.first(where: { !$0.ppsUnits.isEmpty })!.ppsUnits.map { $0.bytes }
+            var roundTrips = 0
+            for _ in 0..<100 {
+                let description = try SampleBuilder.formatDescription(sps: sps, pps: pps)
+                var count = 0
+                var matched = sps.count + pps.count == 2 && sps.count == 1 && pps.count == 1
+                for index in 0..<(sps.count + pps.count) {
+                    var size = 0
+                    var pointer: UnsafePointer<UInt8>?
+                    var headerLength: Int32 = 0
+                    guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+                        description, parameterSetIndex: index, parameterSetPointerOut: &pointer,
+                        parameterSetSizeOut: &size, parameterSetCountOut: &count,
+                        nalUnitHeaderLengthOut: &headerLength) == noErr, let pointer else {
+                        matched = false; continue
+                    }
+                    let expected = index < sps.count ? sps[index] : pps[index - sps.count]
+                    if Data(bytes: pointer, count: size) != expected { matched = false }
+                }
+                if matched { roundTrips += 1 }
+                // Interleave unrelated allocations so any stale pointer would be reused.
+                _ = Data(repeating: 0xA5, count: 4096)
+            }
+            check("E1 R4-PTR the format description round-trips its parameter sets (100 builds)",
+                  roundTrips == 100, "\(roundTrips)/100 builds exact")
+        } catch {
+            check("E1 R4-PTR the format description round-trips its parameter sets", false, "\(error)")
+        }
+
+        // R4-CALLBACK: the decode output handler's state machine, exercised
+        // deterministically (SIMULATED callbacks and a SIMULATED timeout — this is not a
+        // reproduction of a real VideoToolbox timeout).
+        do {
+            var pixelBuffer: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 16, 16, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nil, &pixelBuffer)
+            let frame = pixelBuffer.flatMap {
+                SampleBuilder.decodedFrameSample(from: $0, presentationTimeStamp: .zero, duration: .invalid)
+            }
+            guard let frame else {
+                check("E2 R4-CALLBACK delivered frames are returned and accounted", false, "no test frame")
+                return
+            }
+
+            // E2: the normal path — callback delivers a frame, the caller takes it once.
+            let normal = DecodeOutputCollector()
+            normal.record(frame: frame)
+            normal.markCompleted()
+            let outcome = normal.take()
+            check("E2 R4-CALLBACK delivered frames are returned and accounted",
+                  outcome.completed && outcome.frames.count == 1 && outcome.failure == nil,
+                  "completed \(outcome.completed), \(outcome.frames.count) frame(s)")
+            normal.record(frame: frame)   // anything after take() is discarded
+            check("E3 R4-CALLBACK a frame delivered after take() is discarded, never misattributed",
+                  normal.take().frames.isEmpty, "sealed collector")
+
+            // E4: SIMULATED timeout — no callback ran before the bounded wait gave up.
+            // The decoder counts this as callbackTimeouts and resynchronises.
+            let timedOut = DecodeOutputCollector()
+            let abandoned = timedOut.take()
+            check("E4 R4-CALLBACK an abandoned call reports no completion (simulated timeout)",
+                  !abandoned.completed && abandoned.frames.isEmpty && abandoned.failure == nil,
+                  "completed \(abandoned.completed)")
+            // SIMULATED late callback: it lands after the take() above and must be lost.
+            timedOut.record(frame: frame)
+            timedOut.markCompleted()
+            check("E5 R4-CALLBACK a late callback after a timeout is discarded (simulated)",
+                  timedOut.take().frames.isEmpty, "late delivery dropped")
+
+            // E6: the handler failing is reported, not read as success.
+            let failed = DecodeOutputCollector()
+            failed.record(failure: -12345)
+            failed.markCompleted()
+            let failureOutcome = failed.take()
+            check("E6 R4-CALLBACK a handler failure is reported",
+                  failureOutcome.completed && failureOutcome.failure == -12345
+                      && failureOutcome.frames.isEmpty, "failure \(failureOutcome.failure ?? 0)")
+
+            // E7: the handler ran but produced nothing recognisable: `completed` is true
+            // with no frame and no failure — the decoder must not read that as success.
+            let empty = DecodeOutputCollector()
+            empty.markCompleted()
+            let emptyOutcome = empty.take()
+            check("E7 R4-CALLBACK a silently empty callback is distinguishable from success",
+                  emptyOutcome.completed && emptyOutcome.frames.isEmpty && emptyOutcome.failure == nil,
+                  "completed-but-empty")
+        }
+
+        // R4-OUTPUT: an existing destination is refused unless overwrite is authorised.
+        do {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gl-player-selftest-r4-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let existing = dir.appendingPathComponent("keep-me.mp4")
+            try Data("user's own file".utf8).write(to: existing)
+
+            let refused = StreamRecorder(url: existing)
+            var threw = false
+            do { try refused.start() } catch let error as StreamRecorder.RecorderError {
+                threw = error == .destinationExists(existing.path)
+            } catch { threw = false }
+            let untouched = (try? Data(contentsOf: existing)) == Data("user's own file".utf8)
+            check("E8 R4-OUTPUT an existing destination is refused and left untouched",
+                  threw && untouched, "start threw \(threw), file intact \(untouched)")
+
+            var overwriteOptions = StreamRecorder.Options()
+            overwriteOptions.allowOverwrite = true
+            let overwriting = StreamRecorder(url: existing, options: overwriteOptions)
+            try overwriting.start()
+            for unit in parsed.prefix(30) { overwriting.ingest(unit) }
+            try overwriting.finish(timeout: 30)
+            let replaced = (try? Data(contentsOf: existing)) != Data("user's own file".utf8)
+                    && overwriting.stats.picturesWritten > 0
+            check("E9 R4-OUTPUT an authorised overwrite replaces the file and records",
+                  replaced, "\(overwriting.stats.picturesWritten) pictures written")
+        } catch {
+            check("E8 R4-OUTPUT an existing destination is refused and left untouched", false, "\(error)")
+        }
+
+        // R4-CLI: frame-rate argument validation (non-finite, zero, negative and
+        // unparseable values are refused before any work runs).
+        let fpsRejected = ["0", "-30", "0.0", "nan", "inf", "-inf", "abc", "1e9"].filter {
+            Arguments(["record", "in.h264", "--out", "o.mp4", "--fps", $0]).problem == nil
+        }
+        check("E10 R4-CLI invalid frame rates are refused",
+              fpsRejected.isEmpty, "accepted wrongly: \(fpsRejected)")
+        let fpsAccepted = ["30", "29.97", "60", "0.5"].filter {
+            Arguments(["record", "in.h264", "--out", "o.mp4", "--fps", $0]).problem == nil
+        }
+        check("E11 R4-CLI valid frame rates are accepted",
+              fpsAccepted.count == 4, "rejected wrongly: \(4 - fpsAccepted.count)")
+        check("E12 R4-CLI a missing --fps value is refused",
+              Arguments(["record", "in.h264", "--fps"]).problem != nil)
+        check("E13 R4-CLI a non-positive --max-seconds is refused",
+              Arguments(["record", "in.h264", "--max-seconds", "0"]).problem != nil
+                  && Arguments(["record", "in.h264", "--max-seconds", "nan"]).problem != nil)
+
+        // R4-PARSER: the retention and truncation contracts, pinned exactly.
+        do {
+            func nal(_ type: UInt8, _ payload: [UInt8]) -> Data {
+                // nal_ref_idc 3, the given unit type in the low five bits.
+                Data([0, 0, 0, 1, 0x60 | (type & 0x1F)]) + Data(payload)
+            }
+            // E14: metadata without a picture cannot accumulate without bound (the r4
+            // lead-in cap; the unparsed-byte bound was already pinned by A8).
+            let bounded = AnnexBParser(maxPendingBytes: 8 << 20, maxLeadInBytes: 4096)
+            for _ in 0..<5000 {
+                _ = bounded.feed(nal(6, [UInt8](repeating: 0x88, count: 64)))
+            }
+            _ = bounded.feed(nal(7, [0x67, 0x42])) + bounded.flush()
+            check("E14 R4-PARSER lead-in retention stays bounded (overflow counted)",
+                  bounded.stats.leadInOverflowDroppedUnits > 0,
+                  "\(bounded.stats.leadInOverflowDroppedUnits) units dropped")
+
+            // E15: the truncation contract. A final run of at least two bytes is emitted
+            // as the last unit even if the transport cut it mid-payload (Annex-B carries
+            // no lengths, so this is undetectable); a shorter tail is withheld.
+            let cutDeep = AnnexBParser()
+            let deepUnits = cutDeep.feed(nal(1, [0x88, 0x11])) + cutDeep.flush()
+            let oneByte = AnnexBParser()
+            let oneByteUnits = oneByte.feed(Data([0, 0, 0, 1, 0x21])) + oneByte.flush()
+            check("E15 R4-PARSER a ≥2-byte truncated tail is emitted as-is, a 1-byte tail withheld",
+                  deepUnits.count == 1 && oneByteUnits.isEmpty && oneByte.stats.truncatedTailBytes == 1,
+                  "cut tail emitted \(deepUnits.count == 1), 1-byte tail withheld \(oneByteUnits.isEmpty)")
+        }
     }
 }

@@ -8,6 +8,55 @@ import CoreMedia
 import Foundation
 import VideoToolbox
 
+/// r4 (R4-CALLBACK): the decode output handler's state. VideoToolbox may call its
+/// output handler on another thread, may call it after the decoding thread has given up
+/// waiting, or may never call it at all. Every write and read of the handler's results
+/// goes through this class's lock, so a late callback can never race the decoding thread,
+/// and a frame delivered after a timeout is discarded (it belongs to the timed-out call)
+/// instead of being misattributed to a later one. Simulated timeout and late-callback
+/// behaviour is exercised deterministically by the selftest; that is a state-management
+/// simulation, not a reproduction of a real VideoToolbox timeout.
+public final class DecodeOutputCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var frames: [CMSampleBuffer] = []
+    private var failure: OSStatus?
+    private var completed = false
+
+    public init() {}
+
+    /// One decoded frame from the output handler.
+    public func record(frame: CMSampleBuffer) {
+        lock.lock(); defer { lock.unlock() }
+        guard !completed else { return }   // after a timeout the frame is discarded
+        frames.append(frame)
+    }
+
+    /// The output handler's failure status.
+    public func record(failure: OSStatus) {
+        lock.lock(); defer { lock.unlock() }
+        guard !completed else { return }
+        self.failure = failure
+    }
+
+    /// Marks that the output handler ran at all, even when it could produce neither a
+    /// frame nor a failure status (so a silently empty result is never read as success).
+    public func markCompleted() {
+        lock.lock(); defer { lock.unlock() }
+        completed = true
+    }
+
+    /// The outcome of the call that just completed (or was abandoned). `completed` is
+    /// false when nothing was ever delivered — the timeout path. The collector is sealed
+    /// by this call: anything delivered afterwards is discarded.
+    public func take() -> (frames: [CMSampleBuffer], failure: OSStatus?, completed: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        let result = (frames, failure, completed)
+        completed = true
+        frames = []
+        return result
+    }
+}
+
 /// Wraps one VTDecompressionSession, fed with whole access units.
 public final class H264Decoder: @unchecked Sendable {
     public struct Configuration: Sendable {
@@ -38,6 +87,11 @@ public final class H264Decoder: @unchecked Sendable {
         public var picturesDroppedDuringResynchronisation = 0
         /// Times the decoder gave an error and had to wait for the next key picture.
         public var resynchronisations = 0
+        /// r4 (R4-CALLBACK): decode calls whose VideoToolbox output callback did not come
+        /// back within the bounded wait. Counted as a failure and resynchronised, never
+        /// silently read as success. Simulated in the selftest; not reproduced against a
+        /// real VideoToolbox timeout.
+        public var callbackTimeouts = 0
         /// True when the session runs on the hardware decoder; false when the Mac's
         /// software decoder took over; nil before the first session.
         public var usesHardwareAcceleratedDecoder: Bool?
@@ -96,34 +150,53 @@ public final class H264Decoder: @unchecked Sendable {
             return []
         }
 
-        // The output handler runs wherever VideoToolbox calls it, possibly on this same
-        // thread while the lock above is held, so it collects into local storage only and
-        // the semaphore hands the result back to this thread.
-        var frames: [CMSampleBuffer] = []
-        var frameFailure: OSStatus?
+        // The output handler runs wherever VideoToolbox calls it — possibly on another
+        // thread, possibly never, possibly after this call has given up waiting. It
+        // collects into a heap-allocated, lock-protected collector (r4, R4-CALLBACK), so
+        // every read here is race-free and a late delivery is discarded rather than
+        // misattributed to a later picture.
+        let collector = DecodeOutputCollector()
         let signal = DispatchSemaphore(value: 0)
         let status = VTDecompressionSessionDecodeFrame(
             session!, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, imageBuffer, timeStamp, duration in
                 if status == noErr, let imageBuffer,
                    let frame = SampleBuilder.decodedFrameSample(
                        from: imageBuffer, presentationTimeStamp: timeStamp, duration: duration) {
-                    frames.append(frame)
+                    collector.record(frame: frame)
                 } else if status != noErr {
-                    frameFailure = status
+                    collector.record(failure: status)
                 }
+                collector.markCompleted()
                 signal.signal()
             }
         guard status == noErr else {
             noteDecodeFailure(status)
             throw DecodeError.sampleBuildFailed(status)
         }
-        _ = signal.wait(timeout: .now() + .milliseconds(configuration.outputTimeoutMilliseconds))
-        if let failure = frameFailure {
+        if signal.wait(timeout: .now() + .milliseconds(configuration.outputTimeoutMilliseconds)) == .timedOut {
+            // r4 (R4-CALLBACK): the timeout result was previously discarded. A missing or
+            // late callback is now counted and recovered from (the session is dropped and
+            // the next key picture restarts it) instead of being read as a clean call that
+            // simply produced no frame. This is bounded waiting preserved: the call never
+            // blocks past its timeout, and the failure is recoverable, not fatal.
+            snapshot.callbackTimeouts += 1
+            noteDecodeFailure(-1)
+            collector.take()   // seal: a callback arriving late is discarded, never counted
+            return []
+        }
+        let outcome = collector.take()
+        if let failure = outcome.failure {
             noteDecodeFailure(failure)
             return []
         }
-        snapshot.framesDecoded += frames.count
-        return frames
+        guard outcome.completed else {
+            // The callback ran (or was claimed) without delivering anything recognisable:
+            // account for it as a failure, never as a silently empty success.
+            noteDecodeFailure(-1)
+            return []
+        }
+        snapshot.framesDecoded += outcome.frames.count
+        return outcome.frames
     }
 
     /// Drops everything the session holds and waits for the next key picture: used when the
