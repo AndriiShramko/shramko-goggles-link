@@ -9,6 +9,7 @@ lines measured 12.12.2026 on an RTX 4090 (driver 616.92, bundled gyan 9.1, 'p1 u
 '-refs 1', the stream the goggles decode, has max_num_ref_frames 2 and 1 active reference; '-refs 0' has 3 and 3.
 """
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -204,3 +205,12 @@ def test_gpu_path_test_retries_too(monkeypatch):
                                 out='null')
     assert ep_pc._probe_gpu_cmd(cmd) == (True, '')
     assert len(calls) == 3 and ep_pc.NVENC_REFS0[FF] == 'p1 ull'
+
+
+def test_architecture_states_the_measured_stream():
+    # docs/ARCHITECTURE.md said "1 reference frame" and "frame_num 4 bits"; the measured -refs 1 stream (the envelope
+    # constant) has max_num_ref_frames 2, 1 active reference and an 8-bit frame_num
+    text = (Path(__file__).resolve().parents[1] / 'docs' / 'ARCHITECTURE.md').read_text(encoding='utf-8')
+    assert 'the SPS says `max_num_ref_frames` %d' % getattr(ep_pc, 'NVENC_REFS0_MAX_REF_FRAMES', 1) in text
+    assert 'every PPS and slice has 1 active reference' in text
+    assert '`frame_num` is 8 bits (`log2_max_frame_num_minus4` 4' in text and '4 bits (0–15)' not in text
