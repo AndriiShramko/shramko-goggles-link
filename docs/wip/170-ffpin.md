@@ -12,8 +12,20 @@ file named another build).
       (spec resolves FFMPEG through the helper, same env/default as before). Run-time FFmpeg choice untouched.
 - [x] 2. `tests/test_ffmpeg_pin.py` (12 tests, temp files only). NEG OK against 2b764c6 with the source files
       (helper, spec, ps1) swapped.
-- [ ] 3. Live negative control of `build_onefile.ps1` with the Shutter Encoder FFmpeg (no build).
-- [ ] 4. Gates G1,G5,G6,LINKS + pytest of the spec/build tests.
-- [ ] 5. Docs: release notes line (only if they list build fixes), agent-map note.
+- [x] 3. Live negative control (no build): `build_onefile.ps1` with SHRAMKO_FFMPEG = Shutter Encoder FFmpeg and
+      SHRAMKO_PY = venv313-build exits 1 at the pin before PyInstaller (found 5137a88f...84f2, expected ed8f66cb...bc07);
+      `installer-out` was not created. A direct `python -m PyInstaller packaging/ShramkoGogglesLink-Setup.spec`
+      (scratch dist/work paths) also exits 1 with the same message, before Analysis.
+- [x] 4. Gates G1,G5,G6,LINKS: 4 run, 0 failed (G6 notices: 2 against origin/main, 0 against 2b764c6). pytest of
+      the 11 files that read or exec the spec plus test_ffmpeg_pin.py: 259 passed. Spec-only NEG OK as well.
+- [x] 5. Release notes 1.7.0 list no build/packaging fixes: no line added. agent-map "Installer build" row notes
+      the pin.
+
+Not verified: a full build with the pinned ffmpeg.exe passing the guard (the lead builds); the accept path was tested
+with temp files only.
 
 ## Cost notes
+
+- Cheap lane (about 15 replies). Most turns: finding which spec slices tests exec (to keep the guard outside them)
+  and the neg_control `--files` choice (the prompt said test files; that would pass trivially since they are absent
+  at the ref, so the source files were swapped instead). Naming the spec exec markers in the prompt would save a turn.
