@@ -97,7 +97,7 @@ python macos-native\validate.py out.sglf 400 --sglf --win-helper --ffmpeg <path\
 | `--pan-shear-ms MS` | Pan mode: pre-shear the picture horizontally for a rolling scan-out of MS milliseconds while the head turns. |
 | `--check-options` | Check the options and exit. |
 | `--label TEXT` | Prefix of the RESULT line. |
-| `--synthetic` | No screen capture: generated pictures on a fixed clock (see below). 1920x1080 only; not with `--control`, `--pan` or `--margin`. |
+| `--synthetic` | No screen capture: generated pictures on a fixed clock (see below). 1920x1080 only; not with `--control`, `--pan` or `--margin`, nor with `--chroma-shift`, `--convert` or `--stats-ms`, which it would not use (its pictures are made as NV12, its times go to `--trace`). |
 | `--trace FILE` | With `--synthetic`: one JSON line per slot, and a summary. |
 | `--warmup-slots N` | With `--synthetic`: the trace names the first N slots as warm-up. The helper treats every slot the same; the check leaves the warm-up out of its times and bit rate. |
 
