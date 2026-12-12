@@ -167,6 +167,14 @@
   .anapanel .anamedia{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
   .anapanel .anamedia .barbtn{padding:7px 11px;font-size:13px;gap:6px}
   .anapanel .small{font-size:12px;margin-top:16px}
+  /* feat/analog-receiver-button (owner 12.12): the "Try it now, in this window" box, above the project-page doors */
+  .anapanel .anarun{background:var(--panel2);border-radius:10px;padding:12px 14px;margin:0 0 14px}
+  .anapanel .anarun p{margin:0 0 8px}
+  .anapanel .anarun .ackline{display:flex;gap:10px;align-items:flex-start;margin:10px 0;cursor:pointer;font-size:14px}
+  .anapanel .anarun .ackline input{margin-top:3px}
+  .anapanel .anarun .runacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+  .anapanel .anarun .runacts .barbtn{padding:7px 11px;font-size:13px;gap:6px}
+  .anapanel .anarun .msg{font-size:13px;color:var(--warn)}
   /* u167-recv-tab (owner 08.12): two tabs on Home, "PC -> goggles" (today's window) and "Goggles -> PC / phone" (research). */
   .tabbar{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;border-bottom:1px solid var(--line)}
   .tabbar[hidden]{display:none}
@@ -362,6 +370,33 @@
     <div class="anamedia">
       <button class="barbtn" type="button" data-media="analog_video"><svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span data-i18n="shell.analog_video">Watch the video</span></button>
       <button class="barbtn" type="button" data-media="analog_page"><svg class="i" aria-hidden="true"><use href="icons.svg#external"/></svg><span data-i18n="shell.analog_page">Project page</span></button>
+    </div>
+    <!-- feat/analog-receiver-button (owner 12.12): "so the user doesn't go off to another page" — runs the pinned
+         one-click release right here (lane analog, gui/jsapi.AnalogApi), instead of only the doors below. Windows
+         only for now. Plain English, no data-i18n yet: a follow-up, like the rest of this first version. -->
+    <div class="anarun" id="analog-run" hidden>
+      <p id="analog-run-device" class="msg" role="status"></p>
+      <div id="analog-run-consent">
+        <p class="lead">Alpha, at your own risk. Not made or supported by DJI. It runs a quiet check of Shramko
+          Goggles Link to switch the goggles to service mode, then writes to the goggles' /vendor partition; that
+          write keeps a SHA-256 backup and a tested restore, done automatically when you stop it or close this
+          window, with a recovery path (reinstalling the DJI firmware) if the goggles do not come back.
+          <a href="#" id="analog-run-read">Read the full disclaimer.</a></p>
+        <label class="ackline"><input type="checkbox" id="analog-run-ack"> I accept the risk, on my own goggles.</label>
+        <div class="runacts">
+          <button class="barbtn run" type="button" id="analog-run-start" disabled>
+            <svg class="i" aria-hidden="true"><use href="icons.svg#play"/></svg><span>Try it now, in this window</span></button>
+          <span class="msg" id="analog-run-msg" role="status"></span>
+        </div>
+      </div>
+      <div id="analog-run-live" hidden>
+        <p id="analog-run-status" role="status"></p>
+        <p id="analog-run-zip" hidden></p>
+        <div class="runacts">
+          <button class="barbtn" type="button" id="analog-run-stop">
+            <svg class="i" aria-hidden="true"><use href="icons.svg#cancel"/></svg><span>Stop</span></button>
+        </div>
+      </div>
     </div>
     <h3 data-i18n="shell.analog_now">What still has to get better</h3>
     <ul class="analist">
@@ -745,6 +780,7 @@
   ggl.analog = function(from){
     analogFrom = from || null; analogMsg('');
     $('analog').hidden = false; $('analog-close').focus();
+    analogRunInit();
     return analogLoad().then(() => true, () => { analogMsg(ggl.t('shell.analog_links_failed')); return false; });
   };
   function closeAnalog(){
@@ -777,6 +813,61 @@
       .then(r => { if (r && !r.ok) analogMsg((r.error && r.error.text) || ggl.t('shell.could_not_open_the_browser')); },
             () => analogMsg(ggl.t('shell.analog_links_failed')));
   }));
+  // ---- feat/analog-receiver-button (owner 12.12): "Try it now, in this window" (lane analog, jsapi.AnalogApi).
+  // Hidden whenever this window's api has no `analog` (an older build, or a test's fake api): nothing else changes.
+  let analogRunPollId = null;
+  function analogRunShowLive(on){ $('analog-run-consent').hidden = !!on; $('analog-run-live').hidden = !on; }
+  function analogRunPoll(api){
+    if (analogRunPollId) return;
+    analogRunPollId = setInterval(() => {
+      api.analog.status().then(r => {
+        if (!r || !r.ok) return;
+        $('analog-run-status').textContent = r.text || '';
+        const terminal = r.state === 'idle' || r.state === 'done' || r.state === 'error';
+        $('analog-run-stop').hidden = terminal;
+        if (r.report_zip) { $('analog-run-zip').hidden = false; $('analog-run-zip').textContent = 'Report: ' + r.report_zip; }
+        if (terminal) { clearInterval(analogRunPollId); analogRunPollId = null; }
+      }, () => {});
+    }, 1500);
+  }
+  function analogRunInit(){
+    ggl.ready.then(api => {
+      if (!api.analog) { $('analog-run').hidden = true; return; }
+      $('analog-run').hidden = false; $('analog-run-msg').textContent = ''; $('analog-run-zip').hidden = true;
+      api.analog.devices().then(r => {
+        if (r && r.ok && !r.supported) {
+          $('analog-run-device').textContent = r.message || '';
+          $('analog-run-consent').hidden = true; $('analog-run-live').hidden = true;
+          return;
+        }
+        $('analog-run-device').textContent = '';
+        api.analog.status().then(r2 => {
+          if (r2 && r2.ok && r2.state !== 'idle' && r2.state !== 'done' && r2.state !== 'error') {
+            analogRunShowLive(true); $('analog-run-status').textContent = r2.text || ''; analogRunPoll(api);
+          } else {
+            analogRunShowLive(false);
+          }
+        }, () => analogRunShowLive(false));
+      }, () => { $('analog-run-device').textContent = ''; });
+    }, () => {});
+  }
+  $('analog-run-ack').addEventListener('change', () => { $('analog-run-start').disabled = !$('analog-run-ack').checked; });
+  $('analog-run-read').addEventListener('click', e => {
+    e.preventDefault();
+    ggl.ready.then(api => api.analog && api.analog.disclaimer()).then(r => {
+      if (r && r.ok) ggl.ready.then(api => api.community.open(r.url));
+    }, () => {});
+  });
+  $('analog-run-start').addEventListener('click', () => {
+    $('analog-run-msg').textContent = '';
+    let apiRef = null;
+    ggl.act($('analog-run-start'), () => ggl.ready.then(api => { apiRef = api; return api.analog.start(true); }))
+      .then(r => {
+        if (r && r.ok) { analogRunShowLive(true); $('analog-run-status').textContent = 'Starting...'; if (apiRef) analogRunPoll(apiRef); }
+        else if (r) $('analog-run-msg').textContent = (r.error && r.error.text) || 'Could not start.';
+      }, () => { $('analog-run-msg').textContent = 'Could not start.'; });
+  });
+  $('analog-run-stop').addEventListener('click', () => { ggl.ready.then(api => api.analog.stop()); });
   // 1.6.8: the Analog FPV item of Being built now closes Build it with us and opens the drawer; on close the focus
   // goes to the visible Analog FPV button of the navigation
   $('building-analog').addEventListener('click', () => {

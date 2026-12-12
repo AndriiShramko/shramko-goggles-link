@@ -635,8 +635,9 @@ def build(argv, guard=None, core=None):
     sim = lane_handler('sim', 'SimApi', session, bus)                      # lane D: Simulator tab
     community = lane_handler('community', 'CommunityApi', session, bus)    # lane D: Community tab
     update = lane_handler('update', 'UpdateApi', session, bus)              # lane gui-andrey: update notice
+    analog = lane_handler('analog', 'AnalogApi', session, bus)              # lane analog: Analog FPV "Try it now"
     desktop = js.Desktop(home, goggles, report, session, version=version, sim=sim, community=community,
-                         update=update)
+                         update=update, analog=analog)
     program = Program(session, desktop, bus)
     program.devices = home_mod.DeviceWatch(session, bus)   # U3/U4: nogoggles / ready; main() starts it
     home._devices = lambda: program.devices   # U5: Home's Start reads this watch's listing (None: no listing)
