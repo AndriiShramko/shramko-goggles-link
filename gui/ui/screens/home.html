@@ -174,7 +174,7 @@
       $('home-hint-text').textContent = hint;
       $('home-hint').hidden = !hint; $('home-goggles').hidden = !boxed; $('home-start').hidden = boxed;
     }
-    if (s === 'starting') { end = null; say(''); clearNumbers(); driver = null; showDriver(); mode = null; showMode(); }
+    if (s === 'starting') { end = null; say(''); clearNumbers(); driver = null; showDriver(); mode = null; showMode(); for (const k in notes) delete notes[k]; showNotes(); }
     if (s === 'picture') $('home-pic-title').textContent = p.text || ggl.t('home.showing_your_screen');
     // item 4: on the Integra / Goggles 2 picture, until the goggles themselves say they show it (F1 workaround)
     if (s === 'picture') $('home-pic-hint').hidden = p.kind !== 'bridge';

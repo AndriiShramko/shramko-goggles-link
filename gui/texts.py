@@ -106,6 +106,17 @@ LOADER_FAILED = 'dji_glasses did not come up with the loader'                # t
 NVENC_OLD_CARD_TEXT = ("This program's FFmpeg needs NVIDIA driver {need} or newer for NVENC, and NVIDIA's drivers for "
                        'the {card} end before that version{installed}, so a driver update does not help. This version '
                        'cannot encode on this card for Goggles 2 / Integra; please tell us with "Report a problem".')
+INSTALLED = ' (installed: {v})'    # the {installed} of NVENC_OLD_CARD_TEXT (bridge_goggles2: ' (installed: %s)' or '')
+_INSTALLED_RX = re.compile(r' \(installed: ([^()\n]+)\)\Z')
+
+
+def _installed(value):
+    """review-l3 n2: the driver this PC has, said in the window's language; anything else stays as it is."""
+    m = _INSTALLED_RX.match(value or '')
+    return i18n.tr('py.texts.installed', INSTALLED, v=m.group(1)) if m else value
+
+
+
 NO_NVIDIA_AMD_MODEL_TEXT = ('These goggles answered as {model} ({code}). This PC has no NVIDIA or AMD video card that can '
                             'encode (video cards found: {cards}): this version sends the picture to {model} only '
                             'through an NVIDIA or AMD encoder.')
@@ -156,7 +167,10 @@ def _walk(text):
         for rx, key, english in _FORM_RX:
             m = rx.match(text, j)
             if m:
-                out.append(text[i:j] + i18n.tr(key, english, **m.groupdict()))
+                found = m.groupdict()
+                if 'installed' in found:
+                    found['installed'] = _installed(found['installed'])
+                out.append(text[i:j] + i18n.tr(key, english, **found))
                 i, hit = m.end(), True
                 break
         else:

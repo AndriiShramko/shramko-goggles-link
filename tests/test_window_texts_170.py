@@ -117,6 +117,19 @@ def test_the_bridge_stops_and_the_adb_rows(xx):
     assert texts.localize(dg().SILENT_BLOCK_TEXT) == xx('py.texts.silent_block')
 
 
+@pytest.mark.parametrize('lang', sorted(p.stem for p in LANGS.glob('*.json')))
+def test_the_installed_driver_reads_in_the_windows_language(monkeypatch, lang):
+    """review-l3 round 2 n2: {installed} stays a placeholder; its ' (installed: x)' is said in the window's language
+    and the sentence reads the same with and without it (no doubled space, no space before a comma)."""
+    monkeypatch.setattr(i18n, 'current', lambda: lang)
+    head = json.loads((LANGS / (lang + '.json')).read_text(encoding='utf-8'))['py.texts.nvenc_old_card'].split('{')[0]
+    for inst in ('', ' (installed: 456.71)'):
+        out = texts.localize(bg().NVENC_OLD_CARD_TEXT % ('610', 'GeForce GTX 1060', inst))
+        assert out.startswith(head) and '{' not in out and '  ' not in out and ' ,' not in out, out
+        assert ('456.71' in out) == bool(inst), out
+        assert lang == 'en' or 'installed' not in out, out
+
+
 @pytest.mark.parametrize('text', ['a launcher line\n  and another', dg().LOADER_FAILED + 's (x)',
                                   'Not: If it repeats, send us the report file named below.', ''])
 def test_other_text_stays_as_it_is(xx, text):

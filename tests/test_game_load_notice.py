@@ -99,3 +99,23 @@ def test_home_and_the_contract_know_each_notice():
         for name, data in langs.items():
             assert all(n in data[key] for n in names), (name, key)
     assert '.textContent = on ? ggl.t(' in home and 'innerHTML' not in home.split('const NOTES')[1].split('</script>')[0]
+
+
+def test_a_new_session_starts_without_the_notices_of_the_last_one():
+    """review-l3 round 2 N1: Start after Stop must not show the previous session's game_load / processor / stall /
+    old-card sentence, so the 'starting' branch of Home empties the notices and shows that."""
+    home = (ROOT / 'gui' / 'ui' / 'screens' / 'home.html').read_text(encoding='utf-8')
+    line = next(x for x in home.splitlines() if "if (s === 'starting')" in x)
+    assert 'for (const k in notes) delete notes[k];' in line and line.index('delete notes[') < line.index('showNotes()')
+
+
+# review-l3 round 2 n1: a low send rate can also be a weak card at a high resolution, so the sentence only says maybe
+MAYBE = {'en': 'may be using', 'fr': 'peut-être', 'hu': 'Lehet, hogy', 'pl': 'Możliwe, że', 'ru': 'Возможно,',
+         'tr': 'kullanıyor olabilir', 'uk': 'Можливо,', 'zh-Hans': '可能有'}
+
+
+def test_the_game_load_sentence_does_not_say_for_certain_what_uses_the_card():
+    langs = {p.stem: json.loads(p.read_text(encoding='utf-8')) for p in (ROOT / 'gui' / 'ui' / 'i18n').glob('*.json')}
+    assert set(langs) == set(MAYBE)
+    for name, data in langs.items():
+        assert MAYBE[name] in data['home.game_load'], (name, data['home.game_load'])
