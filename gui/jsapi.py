@@ -62,7 +62,6 @@ EVENTS = {
 }
 
 SESSION_KINDS = ('picture', 'web360', 'play360', 'bridge', 'uninstall', 'restore_usb', 'n3_report')
-ANALOG_STATES = ('idle', 'starting', 'live', 'restoring', 'restored', 'not restored')
 STOP_REASONS = ('button', 'window', 'exception', 'signal', 'exit', 'ended')
 WEB360_TARGETS = ('deovr', 'youtube')          # or an http(s) address, as `--web360=<address>`
 REPORT_TRIGGERS = ('user', 'error', 'trouble', 'unclean')   # = orchestrator/feedback.TRIGGERS
@@ -308,29 +307,6 @@ class CommunityApi:
         raise NotImplementedError
 
 
-class AnalogApi:
-    """Lane D (analog/ module). Off by default: nothing starts without the user's consent. The four verbs:
-
-    start(opts) -> ok(state, folder) | fail(code, text)   opts = {'consent': bool}
-    stop()      -> ok(state) | fail(code, text)
-    status()    -> ok(state)   state in ANALOG_STATES
-    logs()      -> ok(folder, lines)   folder = the run folder, lines = last lines of summary.txt
-
-    The firmware gate stays at 01.00.1400; any other version is refused before anything is loaded.
-    Safe to call stop() twice. Never touches the goggles except through the analog release scripts."""
-    def start(self, opts):
-        raise NotImplementedError
-
-    def stop(self):
-        raise NotImplementedError
-
-    def status(self):
-        raise NotImplementedError
-
-    def logs(self):
-        raise NotImplementedError
-
-
 class UpdateApi:
     """Lane gui-andrey (gui/update.py). The console's update notice in the window: the same module, state file,
     daily stamp, jitter, ETag, feed URLs and validation (orchestrator/update_notice.py). Nothing goes to the owner's
@@ -353,14 +329,12 @@ class Desktop:
     """The `js_api` object. Built by lane A's host with the lanes' handlers and lane A's Session. `sim` and
     `community` (lane D) default to the contract classes, which answer NotImplementedError like a missing lane."""
 
-    def __init__(self, home, goggles, report, session, version='', sim=None, community=None, analog=None,
-                 update=None):
+    def __init__(self, home, goggles, report, session, version='', sim=None, community=None, update=None):
         self.home = home
         self.goggles = goggles
         self.report = report
         self.sim = sim if sim is not None else SimApi()
         self.community = community if community is not None else CommunityApi()
-        self.analog = analog if analog is not None else AnalogApi()
         self.update = update if update is not None else UpdateApi()
         self._session = session
         self._version = version
@@ -379,7 +353,7 @@ class Desktop:
 
 
 NAMESPACES = {'home': HomeApi, 'goggles': GogglesApi, 'report': ReportApi, 'sim': SimApi, 'community': CommunityApi,
-              'analog': AnalogApi, 'update': UpdateApi}
+              'update': UpdateApi}
 
 
 def public_methods(cls):

@@ -28,7 +28,6 @@ PLANNED = {
     'sim': {'links': '(self)', 'open': '(self, kind)', 'state': '(self)'},          # lane D (lead 25)
     'community': {'feed': '(self)', 'open': '(self, url)',                          # lane D (lead 25)
                   'build_with_us': '(self, problem)'},                             # u161-ux S2 item 9
-    'analog': {'start': '(self, opts)', 'stop': '(self)', 'status': '(self)', 'logs': '(self)'},  # issue #298
     'update': {'state': '(self)', 'open': '(self, where)'},                         # lane gui-andrey (lead 26)
 }
 SESSION = {'run_session': '(self, kind, options)', 'clean_stop': '(self, reason)', 'busy': '(self)'}

@@ -3,6 +3,9 @@
 Tests inject `run` (a fake subprocess.run) so no script, no zip and no goggles are ever touched.
 `pin.ok()` is monkeypatched to True so the pin placeholder does not block start.
 """
+import threading
+import time
+
 import pytest
 
 from analog import Analog, IDLE, STARTING, LIVE, RESTORING, RESTORED, NOT_RESTORED, interface_version
@@ -117,3 +120,72 @@ def test_start_calls_run_with_dry():
     t = T(run=lambda *a2, **k2: calls.append((a2, k2)) or type('R', (), {'returncode': 0})())
     t.start(consent=True)
     assert '--dry' in calls[0][0][0]
+
+
+def test_start_after_not_restored_needs_confirmation():
+    a = FakeAnalog(consent=True, firmware='02.00.0000')
+    r = a.start(consent=True)
+    assert r['ok'] is True and r['state'] == NOT_RESTORED
+    r = a.start(consent=True)
+    assert r['ok'] is False and r['error']['code'] == 'not_restored'
+    a.firmware = '01.00.1400'
+    r = a.start(consent=True, reset_confirmed=True)
+    assert r['ok'] is True and r['state'] == LIVE
+
+
+def test_stop_while_starting_waits_then_restores():
+    gate = threading.Event()
+    entered = threading.Event()
+
+    class Slow(Analog):
+        stopped = False
+
+        def _start_live(self):
+            entered.set()
+            gate.wait(5)
+            return {'state': LIVE, 'folder': '/tmp/slow', 'lines': []}
+
+        def _stop_live(self):
+            self.stopped = True
+
+    a = Slow()
+    started = {}
+    t = threading.Thread(target=lambda: started.update(a.start(consent=True)))
+    t.start()
+    assert entered.wait(5)
+    stopped = {}
+    s = threading.Thread(target=lambda: stopped.update(a.stop()))
+    s.start()
+    time.sleep(0.05)
+    assert s.is_alive()  # stop waits for the start to finish
+    gate.set()
+    t.join(5)
+    s.join(5)
+    assert stopped['state'] == RESTORED
+    assert a.status()['state'] == RESTORED
+    assert a.stopped is True
+
+
+def test_start_refuses_a_zip_that_does_not_match_the_pin(tmp_path):
+    z = tmp_path / pin.ZIP
+    z.write_bytes(b'not the release')
+
+    class T(Analog):
+        def _start_live(self):
+            return {'state': LIVE, 'folder': '/tmp/x', 'lines': []}
+
+    r = T(zip_path=str(z)).start(consent=True)
+    assert r['ok'] is False and r['error']['code'] == 'pin'
+
+
+def test_start_accepts_a_zip_that_matches_the_pin(tmp_path, monkeypatch):
+    z = tmp_path / pin.ZIP
+    z.write_bytes(b'the release zip')
+    monkeypatch.setattr(pin, 'SHA256', pin.sha256_file(z))
+
+    class T(Analog):
+        def _start_live(self):
+            return {'state': LIVE, 'folder': '/tmp/x', 'lines': []}
+
+    r = T(zip_path=str(z)).start(consent=True)
+    assert r['ok'] is True and r['state'] == LIVE
