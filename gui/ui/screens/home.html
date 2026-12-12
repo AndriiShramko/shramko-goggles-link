@@ -83,6 +83,10 @@
   </div>
   <div class="muted" id="home-pic-driver" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-driver-text"></span></div>
   <div class="muted" id="home-pic-mode" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-mode-text"></span></div>
+  <div class="muted" id="home-pic-oldcard" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-oldcard-text"></span></div>
+  <div class="muted" id="home-pic-gameload" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-gameload-text"></span></div>
+  <div class="muted" id="home-pic-cpu" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-cpu-text"></span></div>
+  <div class="muted" id="home-pic-stall" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span id="home-pic-stall-text"></span></div>
   <div class="muted" id="home-pic-hint" hidden><svg class="i" aria-hidden="true"><use href="icons.svg#info"/></svg><span data-i18n="home.if_the_goggles_still_show_the">If the goggles still show the Virtual Flight screen, press Stop and Start again.</span></div>
   <div class="stats">
     <div class="stat"><div class="v" id="hs-fps">&ndash;</div><div class="k"><svg class="i" aria-hidden="true"><use href="icons.svg#fps"/></svg><span data-i18n="home.fps">fps</span></div></div>
@@ -242,6 +246,21 @@
   }
   ggl.on('notice', p => { if (p && p.id === 'mode_change') { mode = p; showMode(); } });
   ggl.on('lang', showMode);
+  // 1.7.0 lane 3 (I3, I6, I14; gui/stream.py notice_line): an old NVIDIA card, a game that takes the graphics card,
+  // the processor encodes (said only when no driver notice already says why), the encoder stalled twice
+  const NOTES = {nvenc_old_card: ['home-pic-oldcard', 'home.nvenc_old_card'], game_load: ['home-pic-gameload', 'home.game_load'],
+                 processor: ['home-pic-cpu', 'home.processor'], encoder_stall: ['home-pic-stall', 'home.encoder_stall']};
+  const notes = {};
+  function showNotes(){
+    for (const [id, [el, key]] of Object.entries(NOTES)) {
+      const p = notes[id];
+      const on = !!p && !(id === 'processor' && (driver || notes.nvenc_old_card));
+      $(el).hidden = !on;
+      $(el + '-text').textContent = on ? ggl.t(key, {n: p.n, fps: p.fps, need: p.n, card: p.card}) : '';
+    }
+  }
+  ggl.on('notice', p => { if (p && NOTES[p.id]) { notes[p.id] = p; showNotes(); } else if (p && p.id === 'nvenc_driver') showNotes(); });
+  ggl.on('lang', showNotes);
   ggl.on('state', showState, true);
   ggl.on('stats', showStats, true);
   ggl.on('health', h => { if (ggl.state === 'picture') showHealth(h); }, true);

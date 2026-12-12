@@ -237,6 +237,19 @@ NVENC_DRIVER_LINE = re.compile(r'The NVIDIA driver on this PC is older than this
 # 1.6.9 C1 (review fixa M1): eyepiece_pc.MODE_CHANGE_HINT (a game in exclusive fullscreen changed the screen mode, the
 # capture restarted) -> ONE 'notice' event {kind, id 'mode_change', n 0, gpu None, text}; Home shows home.mode_change
 MODE_CHANGE_LINE = 'A game in exclusive fullscreen changed the screen mode, so the picture restarted.'
+# Train 1.7.0 lane 3 (triage-170 I6, I14, I3): sender lines -> ONE 'notice' event each per session {kind, id, n, gpu
+# None, text, ...}; Home shows home.<id>. game_load: an autotune step-down for a send rate under the 55 fps floor
+# (autotune.STEP_FLOOR_FPS; not for late pictures, not with the capture helper busy), n = the measured rate, fps = the
+# new one; processor: the x264 chain line, n = its fps; encoder_stall: eyepiece_pc.STALL_HINT; nvenc_old_card:
+# eyepiece_pc.NVENC_OLD_CARD_LINE (NVENC_DRIVER_LINE does not match it), n = the driver it needs, card = the card.
+GAME_LOAD_LINE = re.compile(r'autotune step-down: \d+ fps [\d.]+ Mbit/s -> (\d+) fps [\d.]+ Mbit/s, restarting[^\n]*?'
+                            r'\(reason: low send fps ([\d.]+)/55 over ')
+BUSY_REASON = 'the capture helper busy'
+PROCESSOR_LINE = re.compile(r'Streaming with processor \(x264\) \(\w+[^)]*\), (\d+) frames per second\.')
+STALL_LINE = 'The encoder gave no picture for '
+NVENC_OLD_CARD_LINE = re.compile(r"This program's FFmpeg needs NVIDIA driver (\d+)[\d.]* or newer for NVENC, and "
+                                 r"NVIDIA's drivers for the (.+?) end before that version(?: \(installed: [^)]*\))?, so "
+                                 r'a driver update does not help and the processor encodes')
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
 SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'vbv_cut', 'encoder', 'encoder_preset', 'capture',
                  'chain')
@@ -313,6 +326,8 @@ class Events:
         self.refused = ''            # F9: why the sender refused this start, for the end of the session
         self._driver_said = False    # 1.6.7 F2: the NVIDIA driver notice went out (once per session)
         self._mode_said = False      # 1.6.9 C1: the exclusive-fullscreen mode change notice went out (once per session)
+        self._noticed = set()        # 1.7.0 lane 3: the ids of notice_line's notices that went out (once per session)
+        self._hint = None            # the hint of the last status (a hint line re-sends the same step with its hint)
 
     def _emit(self, name, payload):
         try:
@@ -340,13 +355,15 @@ class Events:
             if armed is not None and (armed != self._gen or self.step_id != 'sending'
                                       or getattr(self._s, '_events', self) is not self):
                 return                # another step, or another session's Events, came first
-            if step_id == self.step_id or (self.step_id in STOP_STEPS and step_id not in STOP_STEPS):
+            same = step_id == self.step_id     # 1.7.0 lane 3: the same step again only with a new hint (HINT_LINES)
+            if (same and not (hint and hint != self._hint)) or (self.step_id in STOP_STEPS and step_id not in STOP_STEPS):
                 return
             if step_id == 'encoder_test' and self.step_id in self._steps:   # R3: after the USB wait it is part of
                 n = max(n, self._steps[self.step_id][1])                    # that wait: the number never goes back
-            self._gen += 1
-            gen = self._gen
-            self.step_id, self.since = step_id, round(time.monotonic(), 3)
+            if not same:
+                self._gen += 1
+                self.step_id, self.since = step_id, round(time.monotonic(), 3)
+            gen, self._hint = self._gen, hint
             payload = {'state': state, 'kind': self.kind, 'step': shown(words),
                        **shown_pair(self._texts.get(step_id) or STATE_TEXT[state]),
                        'step_id': step_id, 'step_n': n, 'steps_total': total, 'since': self.since, 'now': self.since}
@@ -383,6 +400,7 @@ class Events:
                 self.settings_line(s)                  # B (review 29): its failure never skips the line's own step
             except Exception:  # noqa: BLE001
                 pass
+            self.notice_line(s)                        # 1.7.0 lane 3: a notice only; the line's own step still follows
             if (self.slow_draw_line(s) or self.heavy_film_line(s) or self.nvenc_driver_line(s)
                     or self.mode_change_line(s)):
                 return
@@ -391,6 +409,10 @@ class Events:
             for part, hint in texts.AT_THE_MOMENT:      # anywhere in the line: the engine's row carries it inside
                 if part in s:
                     self._status('switch_on', hint=hint)
+                    return
+            for hint in texts.HINT_LINES:               # 1.7.0 lane 3: I1's words while the program waits for them
+                if s.startswith(hint):
+                    self._status('looking', hint=hint)
                     return
             for prefix, step_id in self._lines:
                 if s.startswith(prefix):
@@ -456,6 +478,33 @@ class Events:
             return True
         except Exception:  # noqa: BLE001
             return False
+
+    def notice_line(self, s):
+        """1.7.0 lane 3: the first game_load / processor / encoder_stall / nvenc_old_card line of the session becomes
+        its 'notice' event (GAME_LOAD_LINE and the others above). Returns the id or None; never raises."""
+        try:
+            found = None
+            m = GAME_LOAD_LINE.search(s)
+            if m and BUSY_REASON not in s:
+                found = ('game_load', {'n': int(float(m.group(2))), 'fps': int(m.group(1))})
+            elif PROCESSOR_LINE.search(s):
+                found = ('processor', {'n': int(PROCESSOR_LINE.search(s).group(1))})
+            elif STALL_LINE in s:
+                found = ('encoder_stall', {'n': 0})
+            else:
+                m = NVENC_OLD_CARD_LINE.search(s)
+                if m:
+                    found = ('nvenc_old_card', {'n': int(m.group(1)), 'card': m.group(2)})
+            if not found:
+                return None
+            with self._slock:
+                if self._closed or found[0] in self._noticed:
+                    return found[0]
+                self._noticed.add(found[0])
+            self._emit('notice', dict({'kind': self.kind, 'id': found[0], 'gpu': None, 'text': s}, **found[1]))
+            return found[0]
+        except Exception:  # noqa: BLE001
+            return None
 
     def mode_change_line(self, s):
         """1.6.9 C1: True for the sender's line that a game in exclusive fullscreen changed the screen mode and the
