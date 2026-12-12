@@ -1182,13 +1182,20 @@ ADB_NOT_SEEN_TEXT = ('Windows sees the goggles, but adb on this PC does not reac
 ADB_OFFLINE_STEPS = ('  Switch the goggles off and on, plug the cable into a USB port on the PC itself (not a hub or '
                      'the front panel),\n  then try again.')
 ADB_OFFLINE_TEXT = 'Windows sees the goggles, but adb on this PC lists them as offline.\n' + ADB_OFFLINE_STEPS
+# I2 (1.7.0): adb lists nothing at all and only this program's adb runs (A-20261210-0007): there is no other adb to
+# close, so the same steps as for offline rows (lane 3 gives gui/texts.py the same sentence for the window).
+ADB_NOT_LISTED_TEXT = 'Windows sees the goggles, but adb on this PC does not list them.\n' + ADB_OFFLINE_STEPS
 ADB_LOOK_S = 5              # the one adb query of adb_evidence() never waits longer
 
 
-def adb_evidence(adb, winpnp, nodes):
+def adb_evidence(adb, winpnp, nodes, listed_rows=None):
     """F5: facts for the run log when adb does not list goggles that Windows sees. Read-only: adb's own device list
-    (no shell on any device), this PC's processes, the registry. Nothing is sent to the goggles. Never raises."""
+    (no shell on any device), this PC's processes, the registry. Nothing is sent to the goggles. Never raises.
+    `listed_rows` (I2, 1.7.0): adb's list as find_goggles() has just read it [(serial, state, product)]; then adb is
+    not asked again."""
     def listed():
+        if listed_rows is not None:
+            return ['%s\t%s' % (s, ' '.join(x for x in (st, p and 'product:' + p) if x)) for s, st, p in listed_rows]
         r = adb._run(['devices', '-l'], timeout=ADB_LOOK_S, targeted=False)
         import deploy_goggles3
         rows = [deploy_goggles3.parse_device_row(ln) or (ln.strip(), '', '')
@@ -1241,12 +1248,18 @@ def adb_wait_text(adb, winpnp, nodes=None):
     want = os.environ.get('SHRAMKO_GOGGLES')
     rows = seen.get('adb') or []
     g3 = [s for s, st, p in rows if p == 'e3t_zv902']
-    # C3: every row offline and no other adb program: the goggles' own link is stuck, not a rival adb
-    offline = bool(rows) and all(st == 'offline' for _s, st, _p in rows) and other_adb_running(adb, winpnp) is False
-    if not want and not g3 and any(n['mi'] == 2 and (n['service'] or '').upper() == 'WINUSB' and not n['problem']
-                                   for n in nodes or ()):
-        return '%s\n  Over adb: %s' % (ADB_OFFLINE_TEXT if offline else ADB_NOT_SEEN_TEXT, ', '.join(
+    every_offline = bool(rows) and all(st == 'offline' for _s, st, _p in rows)
+    # I2 (1.7.0): a run with the goggles named gets these sentences too (it got the generic block below), unless adb
+    # reached a device: then the generic block names what answered (a named Integra or Goggles 2 in adb mode keeps it)
+    if not g3 and (not want or not any(st == 'device' for _s, st, _p in rows)) and any(
+            n['mi'] == 2 and (n['service'] or '').upper() == 'WINUSB' and not n['problem'] for n in nodes or ()):
+        # C3: every row offline, I2: no row at all; with no adb program but ours: the goggles' own link is stuck,
+        # not a rival adb
+        stuck = (every_offline or not rows) and other_adb_running(adb, winpnp) is False
+        head = ADB_NOT_SEEN_TEXT if not stuck else ADB_OFFLINE_TEXT if rows else ADB_NOT_LISTED_TEXT
+        return '%s%s\n  Over adb: %s' % (head, '\n  Looked for: %s' % want if want else '', ', '.join(
             '%s (product %s)' % (st, p or 'unknown') for _s, st, p in rows) or 'nothing')
+    offline = every_offline and other_adb_running(adb, winpnp) is False
     if not want and not g3:
         return ('The goggles are in service mode but Windows did not attach them.\n'
                 '  Unplug the USB cable, plug it in again and run this program again.')
@@ -1599,10 +1612,13 @@ def reach_service_mode(adb, first=True):
             continue
         silent_since = None
         model = info.get('model') or ('DJI goggles (%s)' % info.get('device_id'))
+        if info.get('firmware'):
+            RUN_SEEN['firmware'] = info['firmware']      # I5: the report file has it (the line below)
         say('%s, firmware %s - turning on service mode (temporary, until the goggles are switched off)...'
             % (model, info.get('firmware')))
         park_if_deadman_stopping()     # review 21 m1: the switch itself, after detect() on the same round
         try:
+            stamp('service-mode command (0x64)')      # I1: when, against the drops and the setup steps
             ok = g.enable(log=lambda s: log_only('    ' + s))
         except goggles_usb.UsbBusy:
             continue
@@ -2094,6 +2110,72 @@ SCREEN_HELD_TEXT = ("It looks like the goggles' own video holds the screen, so t
                     '  Switch the drone or the air unit off, or leave the live view on the goggles, then start again.')
 # adb's words for goggles that left and came back under a new number in the middle of the setup
 LEFT_IN_SETUP = 'no device with transport id'
+# I5 (1.7.0): the round that ends the setup lost the goggles itself (gone from adb, or adb's words above). Said instead
+# of that round's error, which then only says what the missing goggles did not answer ("firmware not supported" in
+# A-20261207-0011). Why they go away is not known (triage-170 section 6), so no cause is named.
+SETUP_LINK_LOST_TEXT = ('The goggles went away from this PC during setup, so the receiver was not installed.\n'
+                        '  Plug the cable into a USB port on the PC itself (not a hub or the front panel), try another '
+                        'USB-C cable,\n  switch the goggles off and on, then run this program again.')
+# the count under it, and under any other setup failure of a run in which the goggles went away before
+SETUP_LOST_LINE = '  The goggles went away from this PC during this setup (times: %d).'
+# the last line of a failed setup; the firmware is named only when this run logged it (RUN_SEEN)
+REPORT_FW_LINE = '  If it repeats, send us the report file named below - it has the firmware version.'
+REPORT_LINE = '  If it repeats, send us the report file named below.'
+RUN_SEEN = {'firmware': None}            # reach_service_mode: the firmware the goggles named over USB
+# I1 (1.7.0, triage-170 section 6): connections that end soon after their start. Why they end is not known (a USB
+# reset on the PC, the goggles leaving service mode, or one of our own steps), so the words name what to try, not a
+# cause. The stop is checked at the start of the next round, after reach_service_mode: ADB is up then, so main()'s
+# stop_once reaches the goggles (enforcing, /vendor read-only, our process gone) and nothing is installed again.
+LINK_DROP_S = 120                        # a connection that ends this soon after its start is a short one
+LINK_DROP_HINT_AT, LINK_DROP_MAX = 2, 5  # the hint at the 2nd short one in a row, the stop after the 5th
+LINK_DROP_HINT = ('The connection to the goggles keeps ending soon after the start. Plug the cable into a USB port '
+                  'on the PC itself (not a hub or the front panel), try another USB-C cable, and switch the goggles '
+                  'off and on.')
+LINK_DROP_TEXT = ('The connection to the goggles kept ending soon after the start, so this program stopped '
+                  '(times in a row: %d).\n'
+                  '  Plug the cable into a USB port on the PC itself (not a hub or the front panel), try another '
+                  'USB-C cable,\n  switch the goggles off and on, then run this program again.')
+
+
+def stamp(what):
+    """I1: one run-log line with the seconds since the first stamp of this run (time.monotonic): every setup step,
+    every service-mode command, every lost connection. Tells 'N s after the SELinux write' from 'N s after the
+    picture started'. Never raises."""
+    try:
+        now = time.monotonic()
+        t0 = RUN_SEEN.get('t0')
+        if t0 is None:
+            RUN_SEEN['t0'] = t0 = now
+        log_only('[t+%.1f s] %s' % (now - t0, what))
+    except Exception:  # noqa: BLE001 - evidence only
+        pass
+
+
+def stamped(log):
+    """deploy's `log` with a stamp before each '[n/6]' step line; the line itself is unchanged."""
+    def out(text=''):
+        head = (text or '')[:5]
+        if head[:1] == '[' and head[1:2].isdigit() and head[2:] == '/6]':     # '[n/6]', as deploy logs them
+            stamp(text.split('...')[0])
+        log(text)
+    return out
+
+
+def setup_lost_evidence(adb):
+    """I2 (1.7.0): the run log gets what adb listed (the rows find_goggles() has just read: adb is not asked again),
+    the adb programs on this PC and the interface ids of the goggles, once per run, when the goggles first went away
+    during setup. Read-only, this PC only: nothing is sent to the goggles. Never raises."""
+    try:
+        import winpnp
+        try:
+            nodes = winpnp.list_goggles()
+        except Exception as e:  # noqa: BLE001 - evidence only
+            log_only('the goggles on USB could not be listed: %r' % e)
+            nodes = []
+        log_only('The goggles went away during setup; what adb and this PC show now:')
+        adb_evidence(adb, winpnp, nodes, listed_rows=list((getattr(adb, 'seen', None) or {}).get('adb') or []))
+    except Exception as e:  # noqa: BLE001 - evidence only, the setup goes on as before
+        log_only('the state after the goggles went away could not be read: %r' % e)
 
 
 def watch_screen(args, seen):
@@ -2134,29 +2216,38 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
     window's, see Hooks) takes the park points; None = the console."""
     park = park_if_deadman_stopping if hooks is None else hooks.park
     rounds = 0
+    lost = 0                             # I5: setup rounds that ended with the goggles gone (said with the end)
+    # review M1: the window runs main() again in this process for every Start; this run's firmware and stamp clock
+    RUN_SEEN.update(firmware=None, t0=None)
     held, seen = 0, {}                   # F7: ends in a row with the goggles' screen taken
+    dropped, hinted = 0, False           # I1: short connections in a row (screen not held); the hint said once
     watch_screen(args, seen)
     buttons = BUTTONS_FLAG in argv       # without it: bridge without -b, Back never ends the program (as 1.3.0)
+    dlog = stamped(log_only)             # I1: a stamp before each setup step
     while True:
         park()                           # review 21 m1: no new round after dead-man fired (only --web360 sets it)
         rounds += 1
         set_phase('setup')               # d1.3: R previews the log; a key never marks during setup
         reach_service_mode(adb, first=(rounds == 1))
+        if dropped >= LINK_DROP_MAX:     # I1: ADB is up again here, so main()'s stop_once reaches the goggles
+            log_only('short connections in a row: %d; no new install' % dropped)
+            raise Fatal(LINK_DROP_TEXT % dropped)
         if rounds == 1:
             import device_profiles
             remember_device(device_profiles.lookup('zv902').name)   # contract 6, hook 2: Goggles 3 confirmed
         say('Service mode is on. Installing the receiver in the goggles...')
         try:
             if buttons:
-                deploy.deploy(adb, log=log_only, warn=say, buttons=True)
+                deploy.deploy(adb, log=dlog, warn=say, buttons=True)
             else:
-                deploy.deploy(adb, log=log_only, warn=say)              # the 1.3.0 call
+                deploy.deploy(adb, log=dlog, warn=say)                  # the 1.3.0 call
         except deploy.SelinuxWriteMismatch as e:     # never retried: no second /dev/mem write
+            also = '\n' + SETUP_LOST_LINE % lost if lost else ''
             # C5 (review B1): the subclass is checked inside, so deploy fakes without SelinuxNoAnswer still work
             if isinstance(e, getattr(deploy, 'SelinuxNoAnswer', ())):    # the goggles went silent; no reflash list
-                raise Fatal(f'Setting up the receiver stopped for safety: {e}') from e
+                raise Fatal(f'Setting up the receiver stopped for safety: {e}{also}') from e
             import notices
-            raise Fatal(f'Setting up the receiver stopped for safety: {e}\n'
+            raise Fatal(f'Setting up the receiver stopped for safety: {e}{also}\n'
                         f'{notices.RECOVERY or "  Switch the goggles off and on."}') from e
         except deploy.TmpRefused as e:               # t3-c H8: never retried (no second read set); stop_once runs
             raise Fatal(tmp_refused_text(deploy, e, rounds)) from e
@@ -2166,18 +2257,28 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             # (Ctrl+C) in the wait below sets them back through it; tied to the old number the stop reaches nothing.
             gone = not adb.find_goggles()
             # F7: goggles that left and are back already under another adb number went away, too
-            if (gone or LEFT_IN_SETUP in str(e)) and rounds < 5:
-                held = 0
-                say('The goggles went away during setup. Starting over...')
-                time.sleep(2)
-                continue
+            if gone or LEFT_IN_SETUP in str(e):
+                lost += 1
+                stamp('the goggles went away during setup')
+                if lost == 1:
+                    setup_lost_evidence(adb)     # I2: before the first 'Starting over', once per run
+                if rounds < 5:
+                    held = 0
+                    say('The goggles went away during setup. Starting over...')
+                    time.sleep(2)
+                    continue
+                # I5: this round lost the goggles too; its error only says what they did not answer
+                log_only('the last setup round ended with: %s' % e)
+                raise Fatal('%s\n%s' % (SETUP_LINK_LOST_TEXT, SETUP_LOST_LINE % lost)) from e
             again = ('' if str(e) == getattr(deploy, 'GOGGLES_SILENT_TEXT', None) else  # C5: says the power cycle
                      '  Switch the goggles off and on, connect them again and run this program again.\n')
-            raise Fatal('Setting up the receiver in the goggles failed: %s\n%s'
-                        '  If it repeats, send us the report file named below - it has the firmware version.' % (e, again))
+            also = SETUP_LOST_LINE % lost + '\n' if lost else ''    # I5: the goggles stayed this time, not before
+            raise Fatal('Setting up the receiver in the goggles failed: %s\n%s%s%s' % (
+                e, also, again, REPORT_FW_LINE if RUN_SEEN['firmware'] else REPORT_LINE))
         if buttons and rounds > 1:       # the cable came back: the new bridge took the buttons again
             say('The receiver on the goggles holds the goggles buttons again (--goggles-buttons).')
         say('Receiver is running. Starting the picture...')
+        stamp('receiver running')
         set_phase('stream')              # d1.3: a key now only marks the log (c)
         import deadman
         deadman.reset_stats_progress()   # t3-b r3 R1: a run that ended in RETRY does not leave RETRY to this one
@@ -2193,15 +2294,23 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 say()
                 say((getattr(notices, 'BACK_STOPPED', '') or BACK_STOPPED_TEXT).rstrip())
                 return                                   # main()'s finally: stop_once() does the checked stop
+            seconds = time.monotonic() - started
+            stamp('the connection ended after %.1f s' % seconds)
             say()
             say('The connection to the goggles ended (%s).' % e)
             if '--once' in argv or getattr(args, 'latprobe', 0):   # a probe never measures a second connection
                 return
-            held = held + 1 if screen_held(adb, seen, time.monotonic() - started) else 0
+            was_held = screen_held(adb, seen, seconds)
+            held = held + 1 if was_held else 0
             if held >= SCREEN_HELD_MAX:  # no 4th install; main()'s finally does the same checked stop as Ctrl+C
                 raise Fatal(SCREEN_HELD_TEXT) from None
             if held == 1:
                 say(SCREEN_HELD_HINT)
+            if not was_held:             # I1: F7's ends have their own count; a long connection starts it again
+                dropped = dropped + 1 if seconds < LINK_DROP_S else 0
+            if dropped >= LINK_DROP_HINT_AT and not hinted:
+                hinted = True
+                say(LINK_DROP_HINT)
             say('Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
         except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames
