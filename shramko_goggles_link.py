@@ -2135,6 +2135,10 @@ LINK_DROP_TEXT = ('The connection to the goggles kept ending soon after the star
                   '(times in a row: %d).\n'
                   '  Plug the cable into a USB port on the PC itself (not a hub or the front panel), try another '
                   'USB-C cable,\n  switch the goggles off and on, then run this program again.')
+# review-l1 m1 (lane 3): after the 5th short one the next round stops (Fatal(LINK_DROP_TEXT) after reach_service_mode),
+# so the line under it no longer says the picture comes back by itself
+LINK_DROP_LAST = ('Leave this window open: when the goggles are back, this program stops the receiver on them and '
+                  'ends. It does not start the picture again.')
 
 
 def stamp(what):
@@ -2311,7 +2315,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
             if dropped >= LINK_DROP_HINT_AT and not hinted:
                 hinted = True
                 say(LINK_DROP_HINT)
-            say('Leave this window open: the picture comes back by itself when the goggles are there again.')
+            say(LINK_DROP_LAST if dropped >= LINK_DROP_MAX else
+                'Leave this window open: the picture comes back by itself when the goggles are there again.')
             time.sleep(3)
         except eyepiece_pc.PictureStopped as e:   # t3-b (#76): measured: the goggles stopped showing frames
             raise Fatal(str(e))                   # no "could not encode", no reconnect, no redeploy; stop_once runs

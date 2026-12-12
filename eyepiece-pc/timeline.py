@@ -186,6 +186,8 @@ def _summary(rows, events, period_s):
         'dropped_last': rows[-1]['dropped'] if rows else None,
         'late_dropped_last': rows[-1]['late_dropped'] if rows else None,
         'restarts': count.get('restart', 0) + count.get('capture_restart', 0),
+        'capture_restarts': count.get('capture_restart', 0),     # 1.7.0 I6 (c): the part of 'restarts' from capture
+        'steps': count.get('step', 0),                           # autotune steps (never counted as restarts)
         'picture_stopped': count.get('picture_stopped', 0),
         'picture_back': count.get('picture_back', 0),
         'pauses': count.get('pause', 0),
@@ -199,10 +201,11 @@ def _summary(rows, events, period_s):
 def render(tl, max_rows=120):
     """Timeline dict -> compact text for the report (rows and events merged in order)."""
     sm = tl.get('summary', {})
-    out = ['picture timeline: %d stats lines (~%.0f s), send mean %s fps, shown +%s, restarts %s, '
-           'picture stopped %s, longest without new shown frames %.0f s%s, marks %s, skipped lines %s'
+    out = ['picture timeline: %d stats lines (~%.0f s), send mean %s fps, shown +%s, restarts %s (capture %s), '
+           'steps %s, picture stopped %s, longest without new shown frames %.0f s%s, marks %s, skipped lines %s'
            % (sm.get('stats_lines', 0), sm.get('duration_s', 0), sm.get('send_fps_mean'),
-              sm.get('shown_growth_total', 0), sm.get('restarts', 0), sm.get('picture_stopped', 0),
+              sm.get('shown_growth_total', 0), sm.get('restarts', 0), sm.get('capture_restarts', 0),
+              sm.get('steps', 0), sm.get('picture_stopped', 0),
               sm.get('longest_no_shown_s', 0),
               '' if sm.get('longest_no_shown_at_s') is None else ' at +%.0f s' % sm['longest_no_shown_at_s'],
               sm.get('marks', 0), tl.get('skipped', 0))]
