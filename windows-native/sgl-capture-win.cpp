@@ -36,6 +36,9 @@
 //   it could be given to the encoder is a miss and is not encoded later. --trace FILE writes one JSON line
 //   per slot (slot, scheduled, submit and bitstream-ready times, bytes) and a summary with the SHA-256 of
 //   the access units; windows-native/synth_check.py reads it back against the records. 1920x1080 only.
+//   Not with the options a synthetic run would not use: --control, --pan, --margin (no screen to steer),
+//   --chroma-shift, --convert (no conversion: the pictures are made as NV12) and --stats-ms (the times
+//   go to --trace).
 //
 // --control: commands on stdin, one per line:
 //   idr | bitrate BPS | fps N | budget N | budget off | pose YAW PITCH | recenter | quit
@@ -254,6 +257,9 @@ static bool parse_options(int argc, char **argv, Options &o) {
     if (o.frames < 0 || o.keyint < 0 || o.repeat_ms < 0) { logf("negative counts"); ok = false; }
     if (o.stats_ms && (o.stats_ms < 100 || o.stats_ms > 60000)) { logf("--stats-ms must be 0 or 100..60000"); ok = false; }
     if (o.synthetic) {
+        if (o.chroma_dx != 0 || o.chroma_dy != 0 || o.convert != "auto" || o.stats_ms) {
+            logf("--synthetic takes no --chroma-shift, --convert or --stats-ms"); ok = false;
+        }
         if (o.width != 1920 || o.height != 1080) { logf("--synthetic pictures are 1920x1080"); ok = false; }
         if (o.control || o.pan_ppd > 0 || o.margin_w || o.margin_h) {
             logf("--synthetic takes no --control, --pan or --margin"); ok = false;
