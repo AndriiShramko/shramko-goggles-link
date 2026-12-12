@@ -12,7 +12,7 @@ middle of the stream and a missing piece now and then."
 
 | Part | State |
 |---|---|
-| Incremental Annex-B parsing and access-unit assembly | done, regression-tested (no AUDs required, multi-slice pictures, mid-stream join, holes, garbage, bounded buffers). r4: the parsed lead-in retention is bounded too, and the truncation contract is documented exactly (see `docs/wip/264-player-recorder.md`). r5: the ue(v) (Exp-Golomb) reader is corrected and table-tested — the predecessor misread every value ≥ 1 (F-1, latent) |
+| Incremental Annex-B parsing and access-unit assembly | done, regression-tested (no AUDs required, multi-slice pictures, mid-stream join, holes, garbage). Buffering, exactly: unparsed bytes are capped (`maxPendingBytes`) and the lead-in is capped (`maxLeadInBytes`) except that its newest unit is always kept, so one oversized unit is retained; the picture being assembled is not capped, which is a residual assumption about the goggles' stream. r4: the truncation contract is documented exactly (see `docs/wip/264-player-recorder.md`). r5: the ue(v) (Exp-Golomb) reader is corrected and table-tested — the predecessor misread every value ≥ 1 (F-1, latent) |
 | SPS/PPS capture, decoder configuration | done. r4: the format description's parameter-set pointers now live in one owned buffer spanning the CoreMedia call (R4-PTR). r5: parameter-set ids ≥ 1 now decode into the correct dictionary keys (F-1) |
 | VideoToolbox decode | done, hardware decoder established (`VTIsHardwareDecodeSupported` true + a require-hardware session created; software fallback implemented and reported). r4: a missing or late decode callback is counted as a timeout and resynchronised, never read as success (R4-CALLBACK) |
 | Mid-GOP join and corrupt-picture recovery | done, regression-tested |
@@ -38,7 +38,10 @@ scripts/acceptance_negative_controls.sh                       # failure paths mu
 
 An existing output file is never replaced unless `--overwrite` is given (and
 `acceptance_run.sh` needs `ALLOW_OVERWRITE=1`); a dangling symlink at the destination
-counts as existing too and is never written through. A failed input read, a recording
+counts as existing too and is never written through. `acceptance_run.sh` publishes with
+one atomic call (create-only `link(2)`, or `rename(2)` under `ALLOW_OVERWRITE=1`), so an
+entry that appears at the destination during the run is refused or replaced as an entry,
+never written through; `gl-player record`'s own publication is not atomic in that sense. A failed input read, a recording
 that cannot be started or finalised, a recording that wrote no pictures, an invalid
 frame rate, or a playback run that decodes nothing although the stream held key
 pictures all exit non-zero; recoverable picture loss (waiting for a key picture,

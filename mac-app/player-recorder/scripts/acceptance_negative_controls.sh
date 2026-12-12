@@ -1,5 +1,5 @@
 #!/bin/bash
-# Goggles Link #264 r4 — negative controls for the acceptance harness and the CLI.
+# Goggles Link #264 r4 (extended r5, r6) — negative controls for the acceptance harness and the CLI.
 #
 # Every control *must fail*: each one drives a known failure (an invalid argument, an
 # unreadable input, a recording that cannot be created, an unauthorised overwrite, a
@@ -150,6 +150,66 @@ else
     echo "FAIL  interrupted run: exit $ISTATUS, output $([ -e "$OUT11" ] && echo present || echo absent)," \
          "partials $PARTIALS, processes $LEFTOVER_PLAYER"
     sed 's/^/      /' "$SCRATCH/interrupt.log" 2>/dev/null
+    FAILURES=$((FAILURES + 1))
+fi
+
+# r6 (C4): an entry that appears at the destination *while the acceptance run is in
+# progress* must be refused (non-zero), left exactly as it was, and its target must be
+# untouched; the run's partial file and process must not be left behind. The run takes at
+# least one 5 s sampling interval, so the entry created after 1 s lands mid-run.
+midrun_control() {
+    # midrun_control <name> <kind: symlink|file|directory>
+    local name="$1" kind="$2"
+    local out="$SCRATCH/midrun-$kind.mp4" victim="$SCRATCH/midrun-$kind.victim"
+    rm -rf "$out" "$victim"
+    echo "user data" > "$victim"
+    scripts/acceptance_run.sh "$INTERRUPT_FIXTURE" "$out" "$SCRATCH/samples-midrun-$kind.csv" \
+        > "$SCRATCH/midrun-$kind.log" 2>&1 &
+    local accpid=$!
+    sleep 1
+    case "$kind" in
+        symlink)   ln -s "$victim" "$out" ;;
+        file)      echo "user data" > "$out" ;;
+        directory) mkdir "$out"; echo "user data" > "$out/keep" ;;
+    esac
+    wait "$accpid"
+    local status=$?
+    local ok=1
+    [ "$status" -ne 0 ] || ok=0
+    case "$kind" in
+        symlink)   [ -L "$out" ] && [ "$(readlink "$out")" = "$victim" ] || ok=0 ;;
+        file)      [ -f "$out" ] && [ ! -L "$out" ] && [ "$(cat "$out")" = "user data" ] || ok=0 ;;
+        directory) [ -d "$out" ] && [ ! -L "$out" ] && [ "$(cat "$out/keep")" = "user data" ] || ok=0 ;;
+    esac
+    [ "$(cat "$victim")" = "user data" ] || ok=0
+    [ "$(ls "$SCRATCH"/.acceptance-partial.* 2>/dev/null | wc -l | tr -d ' ')" = "0" ] || ok=0
+    [ "$(pgrep -f "gl-player record $INTERRUPT_FIXTURE" | wc -l | tr -d ' ')" = "0" ] || ok=0
+    if [ "$ok" = "1" ]; then
+        echo "PASS  $name (exit $status, entry untouched, no partial, no process left)"
+    else
+        echo "FAIL  $name (exit $status)"
+        sed 's/^/      /' "$SCRATCH/midrun-$kind.log"
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+midrun_control "a symlink appearing during an acceptance run is refused and untouched" symlink
+midrun_control "a file appearing during an acceptance run is refused and untouched" file
+midrun_control "a directory appearing during an acceptance run is refused and untouched" directory
+
+# r6 (C4): with ALLOW_OVERWRITE=1 a symlink at the destination is replaced *as a link*
+# (atomically) and its target is never written to.
+echo "user data" > "$SCRATCH/ow.victim"
+ln -s "$SCRATCH/ow.victim" "$SCRATCH/ow.mp4"
+ALLOW_OVERWRITE=1 scripts/acceptance_run.sh "$INTERRUPT_FIXTURE" "$SCRATCH/ow.mp4" \
+    "$SCRATCH/samples-ow.csv" > "$SCRATCH/ow.log" 2>&1
+OWSTATUS=$?
+if [ "$OWSTATUS" -eq 0 ] && [ -f "$SCRATCH/ow.mp4" ] && [ ! -L "$SCRATCH/ow.mp4" ] \
+   && [ "$(cat "$SCRATCH/ow.victim")" = "user data" ] \
+   && [ "$(ls "$SCRATCH"/.acceptance-partial.* 2>/dev/null | wc -l | tr -d ' ')" = "0" ]; then
+    echo "PASS  ALLOW_OVERWRITE=1 replaces a destination symlink as a link, target untouched"
+else
+    echo "FAIL  ALLOW_OVERWRITE=1 symlink replacement (exit $OWSTATUS)"
+    sed 's/^/      /' "$SCRATCH/ow.log"
     FAILURES=$((FAILURES + 1))
 fi
 

@@ -26,6 +26,17 @@
 #     symlink: a symlink at the destination is replaced as a link, its target is never
 #     written to or deleted, and a directory is never deleted or written into.
 #
+# r6 (C4) publication contract:
+#   - publishing is a single atomic system call (link(2) create-only, or rename(2) with
+#     ALLOW_OVERWRITE=1), so a destination that appears during the run — file, symlink or
+#     directory — is refused or, with ALLOW_OVERWRITE=1, replaced as an entry, never
+#     written through, and there is no moment at which an existing destination is absent;
+#   - on any refusal the staged recording is discarded by the exit trap and the
+#     destination is left exactly as it was;
+#   - not covered: a crash of the machine or of this shell between the checks and the
+#     publication leaves the destination unchanged but can leave the PID-named staged
+#     file behind; and a filesystem without hard links refuses the create-only path.
+#
 # usage: scripts/acceptance_run.sh <fixture.h264> <out.mp4> <samples.csv>
 #        ALLOW_OVERWRITE=1 scripts/acceptance_run.sh ...
 set -u
@@ -157,25 +168,48 @@ if [ "$PASS" -ne 1 ]; then
     echo "acceptance: FAILED (the staged recording is discarded; $OUTPUT untouched)" >&2
     exit 1
 fi
-if [ -d "$OUTPUT" ] && [ ! -L "$OUTPUT" ]; then
-    echo "acceptance: $OUTPUT is a directory — not replacing it" >&2
-    exit 1
-fi
-if [ -L "$OUTPUT" ]; then
-    # A symlink (live or dangling) at the destination is replaced as a link; its
-    # target is never written to or deleted.
-    rm -f "$OUTPUT" || { echo "acceptance: cannot replace the link at $OUTPUT" >&2; exit 1; }
-fi
-if [ -e "$OUTPUT" ]; then
-    if [ "$OVERWRITE" = "1" ]; then
-        mv -f "$STAGED" "$OUTPUT" || { echo "acceptance: cannot write $OUTPUT" >&2; exit 1; }
-    else
-        echo "acceptance: $OUTPUT appeared during the run; refusing to replace it" >&2
-        exit 1
-    fi
-else
-    mv "$STAGED" "$OUTPUT" || { echo "acceptance: cannot write $OUTPUT" >&2; exit 1; }
-fi
+# r6 (C4): the publication step is one system call, with no check before it that could
+# go stale. Without ALLOW_OVERWRITE=1 the staged file is hard-linked to the destination:
+# link(2) creates the destination only if nothing exists there, atomically, and fails for
+# any existing entry (file, live or dangling symlink, directory) without touching it.
+# With ALLOW_OVERWRITE=1 it is renamed over the destination: rename(2) is atomic (the
+# destination is the old entry or the new file, never absent), replaces a symlink as a
+# link without following it, and refuses a directory instead of moving the file into it.
+# Exit codes of the helper: 3 destination exists, 4 destination is a directory, 5 the
+# filesystem cannot hard-link (no non-atomic fallback is attempted), 1 anything else.
+PUBLISH_RC=0
+python3 -I - "$STAGED" "$OUTPUT" "$OVERWRITE" <<'PY' || PUBLISH_RC=$?
+import errno, os, sys
+staged, out, overwrite = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+try:
+    if overwrite:
+        os.replace(staged, out)
+    else:
+        os.link(staged, out)
+except OSError as e:
+    print(f"acceptance: publishing failed: {e.strerror}", file=sys.stderr)
+    if e.errno == errno.EEXIST:
+        raise SystemExit(3)
+    if e.errno in (errno.EISDIR, errno.ENOTEMPTY):
+        raise SystemExit(4)
+    if e.errno in (errno.EPERM, errno.ENOTSUP, errno.EMLINK, errno.EXDEV):
+        raise SystemExit(5)
+    raise SystemExit(1)
+if not overwrite:
+    try:
+        os.unlink(staged)   # the destination now holds the only wanted link
+    except OSError:
+        pass                # a leftover staged name is removed by the exit trap
+PY
+case "$PUBLISH_RC" in
+    0) ;;
+    3) echo "acceptance: $OUTPUT exists or appeared during the run; refusing to replace it" \
+            "(the staged recording is discarded; $OUTPUT untouched)" >&2; exit 1 ;;
+    4) echo "acceptance: $OUTPUT is a directory — not replacing it" >&2; exit 1 ;;
+    5) echo "acceptance: this filesystem cannot create-only publish (no hard links);" \
+            "nothing was written to $OUTPUT; rerun with ALLOW_OVERWRITE=1 if replacing is intended" >&2; exit 1 ;;
+    *) echo "acceptance: cannot write $OUTPUT" >&2; exit 1 ;;
+esac
 
 echo "acceptance: PASS"
 exit 0

@@ -198,7 +198,9 @@ public final class StreamRecorder: @unchecked Sendable {
 
         if let failure = writerFailed { return false }
 
-        // Bounded waiting: over the bound the freshest pictures win and the rest is counted.
+        // Bounded waiting: over the bound the incoming picture is dropped and counted
+        // (`picturesDroppedForOverflow`); the pictures already queued are kept, so it is the
+        // newest picture that is lost, not the oldest.
         let cost = unit.byteCount
         if pendingBytes + cost > options.maxPendingBytes {
             stats.picturesDroppedForOverflow += 1

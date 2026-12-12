@@ -90,14 +90,16 @@ candidate lives in its own small package with the same platform (macOS 14+).
   counters are public and pinned by tests. r4: a decode call whose VideoToolbox output
   callback does not return within the bounded wait is counted (`callbackTimeouts`) and
   recovered the same way, instead of being silently read as a clean empty call.
-- **Bounded everywhere, stated exactly.** The parser's *unparsed* bytes are capped
+- **Bounded in two places and not a third, stated exactly.** The parser's *unparsed* bytes are capped
   (`maxPendingBytes`, overflow dropped and counted); its *parsed* lead-in (SPS/PPS/SEI
   waiting for the next picture) is capped since r4 (`maxLeadInBytes`, oldest dropped and
-  counted); the one open picture holds one picture's slices — bounded by the stream's
+  counted) except that the newest unit is always kept, so one unit above the cap is
+  retained, uncounted, and is itself limited by `maxPendingBytes`; the one open picture holds one picture's slices — bounded by the stream's
   slice count, which is a residual assumption about the goggles' stream, not a parser
   bound. The player drops when the display layer is not ready (no fixed cap; the layer's
   own readiness signal is the cap); the recorder caps pending picture bytes and drops the
-  *incoming* picture (freshest wins) beyond it. All drops are counted, none are silent.
+  *incoming* picture beyond it (pictures already queued are kept, so the newest picture
+  is the one lost). All drops are counted, none are silent.
 - **Timestamps.** The stream clock is assigned by picture order at the offered frame rate
   (30 by default): PTS = order/fps, duration 1/fps; decode order equals presentation order
   (no B-frames in the goggles' stream and in the test file), so DTS = PTS — the MP4 muxer
@@ -117,6 +119,15 @@ candidate lives in its own small package with the same platform (macOS 14+).
   refused like any existing entry (never written through); with `--overwrite` a symlink
   at the destination is replaced *as a link* and its target is never written to or
   deleted, and a directory is never deleted.
+- **Acceptance-script publication (r6, C4).** `scripts/acceptance_run.sh` no longer checks
+  and then moves. Without `ALLOW_OVERWRITE=1` it publishes with `link(2)` (create-only,
+  atomic: refused for a file, a live or dangling symlink or a directory that exists or
+  appeared during the run, which is left untouched); with it, `rename(2)` (atomic, replaces
+  a symlink as a link without following it, refuses a directory). A symlink that appears
+  mid-run is therefore refused, which the r5 script did not do. Not covered: a filesystem
+  without hard links refuses the create-only path (no non-atomic fallback), and
+  `gl-player record`'s own publication (`Recorder.publishStaging`) still checks then acts,
+  and removes a destination link before moving under `--overwrite`; that is not changed here.
 - **Failure exits (r4).** `gl-player` exits non-zero on an unreadable input, an invalid
   argument (frame rate non-finite, zero, negative or unparseable; non-positive
   `--max-seconds`), a recording that cannot be started or finalised **or that wrote no

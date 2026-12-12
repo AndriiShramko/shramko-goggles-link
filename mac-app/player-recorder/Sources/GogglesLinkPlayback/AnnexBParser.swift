@@ -137,7 +137,9 @@ public struct AnnexBParserStats: Equatable, Sendable {
 /// Retention, stated exactly (r4, R4-PARSER): the *unparsed* bytes held between calls
 /// stay under `maxPendingBytes` (overflow dropped and counted). The *parsed* retention is
 /// separate: the lead-in units waiting for the next picture are capped at
-/// `maxLeadInBytes` (oldest dropped and counted), and the open picture holds one
+/// `maxLeadInBytes` (oldest dropped and counted) with one exception — the newest unit is
+/// always kept, so a single unit larger than `maxLeadInBytes` is retained, uncounted
+/// (it is itself limited by `maxPendingBytes`) — and the open picture holds one
 /// picture's slices — that last part is bounded only by the stream's slice count, which
 /// for the expected goggles stream (1080p, AUD-delimited or first-slice-detected, ≤17
 /// slices per picture) is small. A stream with an unbounded number of slices in one
