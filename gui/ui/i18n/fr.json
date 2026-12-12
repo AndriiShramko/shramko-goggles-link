@@ -585,5 +585,15 @@
  "about.stats_label": "Envoyer des statistiques de version anonymes",
  "about.stats_note": "Désactivé par défaut. Quand c'est activé, chaque ouverture de la fenêtre du programme envoie un court message à drony-bydgoszcz.flyreelstudio.eu : la version du programme ; après une mise à jour, aussi la version précédente et la première version que ce programme a enregistrée sur ce PC ; le système d'exploitation ; la langue de la fenêtre. Rien qui identifie ce PC ou vous n'est envoyé. Vous pouvez le désactiver à tout moment.",
  "py.home.stats_invalid": "Ce choix n'existe pas dans cette version.",
- "py.home.stats_not_saved": "Le choix n'a pas pu être enregistré : {error}"
+ "py.home.stats_not_saved": "Le choix n'a pas pu être enregistré : {error}",
+ "community.tiers_note": "Paliers selon votre propre code fusionné : 1 First PR, 3 Builder, 10 Core ; Area lead est nommé par le mainteneur. Aide sans code : Supporter. Personne n'est classé.",
+ "community.tier_first_pr": "Première PR",
+ "community.tier_builder": "Builder",
+ "community.tier_area_lead": "Responsable de zone",
+ "community.tier_core": "Core",
+ "community.tier_supporter": "Supporter",
+ "community.pilots_line": "Le travail de ces personnes a été téléchargé par {n}+ pilotes",
+ "community.pilots_next": "Prochain objectif : {n} pilotes",
+ "community.pilots_how": "Pilotes ayant téléchargé le programme depuis notre site, comptés une seule fois, mis à jour chaque jour.",
+ "community.pilots_as_of": "Au {day}."
 }

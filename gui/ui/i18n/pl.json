@@ -585,5 +585,15 @@
  "about.stats_label": "Wysyłaj anonimowe statystyki wersji",
  "about.stats_note": "Domyślnie wyłączone. Gdy jest włączone, przy każdym otwarciu okna program wysyła jedną krótką wiadomość do drony-bydgoszcz.flyreelstudio.eu: wersję programu; po aktualizacji także poprzednią wersję i pierwszą wersję, którą program zapisał na tym komputerze; system operacyjny; język okna. Nie jest wysyłane nic, co identyfikuje ten komputer lub Ciebie. Możesz to wyłączyć w każdej chwili.",
  "py.home.stats_invalid": "Tego wyboru nie ma w tej wersji.",
- "py.home.stats_not_saved": "Nie udało się zapisać wyboru: {error}"
+ "py.home.stats_not_saved": "Nie udało się zapisać wyboru: {error}",
+ "community.tiers_note": "Szczeble według Twojego własnego włączonego kodu: 1 First PR, 3 Builder, 10 Core; Area lead wyznacza opiekun projektu. Pomoc bez kodu: Supporter. Nikt nie jest w rankingu.",
+ "community.tier_first_pr": "Pierwszy PR",
+ "community.tier_builder": "Builder",
+ "community.tier_area_lead": "Opiekun obszaru",
+ "community.tier_core": "Core",
+ "community.tier_supporter": "Supporter",
+ "community.pilots_line": "Pracę tych osób pobrało {n}+ pilotów",
+ "community.pilots_next": "Następny cel: {n} pilotów",
+ "community.pilots_how": "Piloci, którzy pobrali program z naszej strony, każdy liczony raz, aktualizacja codziennie.",
+ "community.pilots_as_of": "Stan na {day}."
 }

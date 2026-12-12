@@ -585,5 +585,15 @@
  "shell.recv_btn_prompt": "给 AI 助手的提示词",
  "shell.recv_btn_issue": "打开议题",
  "shell.recv_small": "独立的非官方项目，并非 DJI 制作或认可。免费开源（AGPL-3.0）。",
- "shell.recv_links_failed": "无法加载链接。"
+ "shell.recv_links_failed": "无法加载链接。",
+ "community.tiers_note": "按你自己已合并的代码计算的阶梯：1 个 First PR，3 个 Builder，10 个 Core；Area lead 由维护者指定。无代码的帮助：Supporter。不做排名。",
+ "community.tier_first_pr": "首个 PR",
+ "community.tier_builder": "Builder",
+ "community.tier_area_lead": "领域负责人",
+ "community.tier_core": "Core",
+ "community.tier_supporter": "Supporter",
+ "community.pilots_line": "这些人的工作已被 {n}+ 名飞手下载",
+ "community.pilots_next": "下一个目标：{n} 名飞手",
+ "community.pilots_how": "从我们网站下载程序的飞手，每人只计一次，每天更新。",
+ "community.pilots_as_of": "截至 {day}。"
 }

@@ -585,5 +585,15 @@
  "about.stats_label": "Надсилати анонімну статистику версій",
  "about.stats_note": "Типово вимкнено. Коли увімкнено, під час кожного відкриття вікна програма надсилає одне коротке повідомлення на drony-bydgoszcz.flyreelstudio.eu: версію програми; після оновлення також попередню версію і першу версію, яку програма записала на цьому ПК; операційну систему; мову вікна. Нічого, що ідентифікує цей ПК або вас, не надсилається. Вимкнути можна будь-коли.",
  "py.home.stats_invalid": "Такого вибору немає в цій версії.",
- "py.home.stats_not_saved": "Не вдалося зберегти вибір: {error}"
+ "py.home.stats_not_saved": "Не вдалося зберегти вибір: {error}",
+ "community.tiers_note": "Ступені за вашим власним прийнятим кодом: 1 First PR, 3 Builder, 10 Core; Area lead призначає мейнтейнер. Допомога без коду: Supporter. Нікого не ранжують.",
+ "community.tier_first_pr": "Перший PR",
+ "community.tier_builder": "Builder",
+ "community.tier_area_lead": "Лідер напряму",
+ "community.tier_core": "Core",
+ "community.tier_supporter": "Supporter",
+ "community.pilots_line": "Роботу цих людей завантажили {n}+ пілотів",
+ "community.pilots_next": "Наступна мета: {n} пілотів",
+ "community.pilots_how": "Пілоти, які завантажили програму з нашого сайту, кожен рахується один раз, оновлюється щодня.",
+ "community.pilots_as_of": "Станом на {day}."
 }

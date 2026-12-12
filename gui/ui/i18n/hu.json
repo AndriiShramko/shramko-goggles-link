@@ -585,5 +585,15 @@
  "shell.recv_btn_prompt": "Prompt az MI-ügynöködnek",
  "shell.recv_btn_issue": "A bejegyzés megnyitása",
  "shell.recv_small": "Független, nem hivatalos projekt, nem a DJI készítette és nem is támogatja. Ingyenes és nyílt forráskódú (AGPL-3.0).",
- "shell.recv_links_failed": "A hivatkozásokat nem sikerült betölteni."
+ "shell.recv_links_failed": "A hivatkozásokat nem sikerült betölteni.",
+ "community.tiers_note": "Lépcsők a saját beolvasztott kódod alapján: 1 First PR, 3 Builder, 10 Core; az Area lead címet a karbantartó adja. Segítség kód nélkül: Supporter. Senkit nem rangsorolunk.",
+ "community.tier_first_pr": "Első PR",
+ "community.tier_builder": "Builder",
+ "community.tier_area_lead": "Területvezető",
+ "community.tier_core": "Core",
+ "community.tier_supporter": "Supporter",
+ "community.pilots_line": "Ezeknek az embereknek a munkáját {n}+ pilóta töltötte le",
+ "community.pilots_next": "Következő cél: {n} pilóta",
+ "community.pilots_how": "Pilóták, akik az oldalunkról töltötték le a programot, mindenki egyszer számítva, naponta frissítve.",
+ "community.pilots_as_of": "Állapot: {day}."
 }

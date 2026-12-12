@@ -585,5 +585,15 @@
  "about.stats_label": "Anonim sürüm istatistikleri gönder",
  "about.stats_note": "Varsayılan olarak kapalıdır. Açıkken program penceresi her açıldığında drony-bydgoszcz.flyreelstudio.eu adresine kısa bir mesaj gönderir: program sürümü; bir güncellemeden sonra ayrıca önceki sürüm ve programın bu bilgisayarda kaydettiği ilk sürüm; işletim sistemi; pencere dili. Bu bilgisayarı veya sizi tanımlayan hiçbir şey gönderilmez. İstediğiniz zaman kapatabilirsiniz.",
  "py.home.stats_invalid": "Bu seçim bu sürümde yok.",
- "py.home.stats_not_saved": "Seçim kaydedilemedi: {error}"
+ "py.home.stats_not_saved": "Seçim kaydedilemedi: {error}",
+ "community.tiers_note": "Birleştirilen kendi kodunuza göre basamaklar: 1 First PR, 3 Builder, 10 Core; Area lead'i proje sorumlusu belirler. Kodsuz yardım: Supporter. Kimse sıralanmaz.",
+ "community.tier_first_pr": "İlk PR",
+ "community.tier_builder": "Builder",
+ "community.tier_area_lead": "Alan lideri",
+ "community.tier_core": "Core",
+ "community.tier_supporter": "Supporter",
+ "community.pilots_line": "Bu kişilerin çalışması {n}+ pilot tarafından indirildi",
+ "community.pilots_next": "Sonraki hedef: {n} pilot",
+ "community.pilots_how": "Programı sitemizden indiren pilotlar, her biri bir kez sayılır, günlük güncellenir.",
+ "community.pilots_as_of": "{day} itibarıyla."
 }
