@@ -1,4 +1,5 @@
-"""Test pictures for how the goggles show colour: which matrix they convert with, and where they draw the colour.
+"""Test pictures for how the goggles show colour: which matrix they convert with, where they draw the colour, and
+where they cut a strong colour.
 
     python tools/colour-tests/make_pictures.py OUTDIR            all pictures, 1920x1080 PNG
     python tools/colour-tests/make_pictures.py OUTDIR matrix-1   only the named ones
@@ -400,9 +401,46 @@ def shift_lines():
     return c
 
 
+# ---- strong colours: where the goggles cut a colour ---------------------------------------------------------------
+
+# Ten colours round the colour circle and two weak ones. In BT.709 red, orange, magenta and pink have a large
+# positive Cr, blue, deep blue, violet and magenta a large positive Cb; yellow, green and cyan have large negative
+# ones; skin and grey have small ones. #199: Goggles 3 cut Cr and Cb above about 0.31 (the helper's --red-knee and
+# --blue-knee) and keep the negative ones.
+SCALE_ROWS = (('RED', (255, 0, 0)), ('ORANGE', (255, 115, 0)), ('YELLOW', (255, 255, 0)), ('GREEN', (0, 255, 0)),
+              ('CYAN', (0, 255, 255)), ('BLUE', (0, 51, 255)), ('DEEP BLUE', (0, 0, 255)), ('VIOLET', (128, 0, 255)),
+              ('MAGENTA', (255, 0, 255)), ('PINK', (255, 0, 128)), ('SKIN', (255, 191, 153)), ('GREY', (255, 255, 255)))
+SCALE_X0, SCALE_PW, SCALE_Y0, SCALE_RH, SCALE_PH = 380, 152, 140, 78, 64     # patch x, width; row y, pitch, height
+
+
+def scale_value(colour, step):
+    """Patch `step` (1 to 10) of a row: step / 10 of the colour."""
+    return tuple(int(round(v * step / 10.0)) for v in colour)
+
+
+def scale():
+    """Strong colours: twelve colours in ten touching patches each, from 10 % to 100 % of the colour.
+
+    Where the goggles cut a colour, the last patches of its row merge and the edges between them go: the answer
+    is the patch from which a row looks the same (10 = all differ). Grey, yellow, green, cyan and skin are the check."""
+    c = Canvas((20, 20, 20))
+    c.text(30, 24, 'SCALE', 8, WHITE)
+    c.text(330, 34, 'FROM WHICH PATCH ON DOES A ROW LOOK THE SAME?', 5, LABEL)
+    for i in range(10):
+        n = str(i + 1)
+        c.text(SCALE_X0 + i * SCALE_PW + (SCALE_PW - 30 * len(n)) // 2, 98, n, 5, LABEL)
+    for r, (name, colour) in enumerate(SCALE_ROWS):
+        y = SCALE_Y0 + r * SCALE_RH
+        c.text(20, y + 18, '%d %s' % (r + 1, name), 4, LABEL)
+        for i in range(10):
+            c.rect(SCALE_X0 + i * SCALE_PW, y, SCALE_X0 + (i + 1) * SCALE_PW - 1, y + SCALE_PH - 1,
+                   scale_value(colour, i + 1))
+    return c
+
+
 PICTURES = {'matrix-%d' % n: (lambda n=n: matrix(n)) for n in MATRIX_DIGITS}
 PICTURES.update({'ramps': ramps, 'shift-coarse': shift_coarse, 'shift-panel': shift_panel, 'shift-fine': shift_fine,
-                 'shift-lines': shift_lines, 'look': look})
+                 'shift-lines': shift_lines, 'look': look, 'scale': scale})
 
 
 def main(argv):
