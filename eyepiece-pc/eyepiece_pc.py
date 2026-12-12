@@ -231,7 +231,7 @@ def vbv_size(mbit, fps, vbv_frames=0, vbv_ms=0, encoder='', cap_steps=0):
 
 
 def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv_frames=0, vbv_ms=0,
-                  cap_steps=0):
+                  cap_steps=0, nvenc_refs=1):
     """Encoder settings the goggles' hardware decoder accepts.
 
     1 reference frame, no B-frames, real IDRs on a fixed period (the receiver waits for an IDR
@@ -244,6 +244,8 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
     user chose, `plan_encoder_numbers`) x bitrate / fps, else (0, 0) VBV_DEFAULT_MS of the bitrate; never over
     the goggles' 1 MiB rule (`vbv_cap_bytes`). `keyframe_s` may be a
     float (the tester's `--keyframe-interval=0.5`): the GOP is fps x keyframe_s pictures, rounded, at least 1.
+    `nvenc_refs` (#300) is 1 except on a GPU without multiple reference frames, where NVENC only opens with
+    its own choice (0) and `NVENC_REFS` keeps that answer.
     """
     bitrate = int(mbit * 1_000_000)
     vbv = vbv_size(mbit, fps, vbv_frames, vbv_ms, encoder, cap_steps)[0]
@@ -255,7 +257,7 @@ def _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads=1, preset='', vbv
         nv_preset, nv_tune = words
         return (['-c:v', 'h264_nvenc', '-preset', nv_preset, '-tune', nv_tune, '-rc', 'cbr', '-zerolatency', '1',
                  '-delay', '0', '-profile:v', 'high', '-level:v', '5.1'] + rate +
-                ['-bf', '0', '-refs', '1', '-forced-idr', '1', '-aud', '1'] + gop)
+                ['-bf', '0', '-refs', str(nvenc_refs), '-forced-idr', '1', '-aud', '1'] + gop)
     if encoder == 'h264_amf':
         return (['-c:v', 'h264_amf', '-usage', words[0], '-quality', words[1], '-rc', 'cbr',
                  '-latency', '1', '-profile:v', 'high', '-level', '5.1'] + rate +
@@ -588,11 +590,14 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
                     encoder='h264_nvenc', capture='ddagrab', out='pipe:1', zoom=1.0, x264_threads=1,
                     region=None, pan_port=0, gpu_path=False, owner_scale='', framing='annexb', stamp_epoch=0,
                     encoder_preset='', vbv_frames=0, pipe_input=(), native=False, size_lines=False, native_opts=None,
-                    qsv_low_power=None, vbv_ms=0, cap_steps=0):
+                    qsv_low_power=None, vbv_ms=0, cap_steps=0, nvenc_refs=None):
     """Full ffmpeg command: grab the screen, fit it into 1920x1080, encode, write raw H.264.
 
     qsv_low_power (h264_qsv off the zero-copy path): add `-low_power 1` (VDEnc). None = what probe()
     found for this ffmpeg (QSV_LOW_POWER); the zero-copy path always has it.
+
+    nvenc_refs (#300): the reference frame count for h264_nvenc. None = what probe() found for this
+    ffmpeg (NVENC_REFS): 1, or 0 on a GPU that refuses more than NVENC's own choice.
 
     capture 'native': the argv of windows-native/sgl-capture-win instead (native_sender.native_command,
     `native_opts` its extra keywords: control, ref_every, pan_ppd, margin, ...); it writes SGLF records.
@@ -723,9 +728,11 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
             qsv_low_power = QSV_LOW_POWER.get(ffmpeg, False)
         if qsv_low_power:
             extra = ['-low_power', '1']     # VDEnc on the copy paths too, only where probe() opened it
+    if nvenc_refs is None:
+        nvenc_refs = NVENC_REFS.get(ffmpeg, 1)
     cmd += ['-fps_mode', 'vfr', '-an'] + _encoder_args(encoder, fps, mbit, keyframe_s, x264_threads,
                                                        preset=encoder_preset, vbv_frames=vbv_frames, vbv_ms=vbv_ms,
-                                                       cap_steps=cap_steps)
+                                                       cap_steps=cap_steps, nvenc_refs=nvenc_refs)
     cmd += colour
     cmd += extra
     cmd += ['-flush_packets', '1']
@@ -896,14 +903,67 @@ PROBE_TIMEOUT_MSG = 'no frames within 25 s'
 
 def _probe_run(cmd):
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+        r, note = _run_probe_cmd(cmd, timeout=25, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         return False, PROBE_TIMEOUT_MSG
     except OSError as e:
         return False, str(e)
     err = (r.stderr or b'').decode('utf-8', 'replace').strip()
     note_nvenc_driver(cmd, r.returncode == 0, err)
-    return r.returncode == 0, ' | '.join(error_lines(err))
+    why = ' | '.join(error_lines(err))
+    return r.returncode == 0, ' | '.join(x for x in (note, why) if x)
+
+
+# #300 (GTX 1650 laptop, driver 621.47, bundled FFmpeg 9.1): ffmpeg's nvenc.c refuses ANY -refs but 0 when the
+# device lacks NV_ENC_CAPS_SUPPORT_MULTIPLE_REF_FRAMES: it warns "Multiple reference frames are not supported by
+# the device" and returns AVERROR(ENOSYS). The probe asks for -refs 1 first (the goggles' decoder wants one
+# reference frame); only on this exact message it retries once with -refs 0 (NVENC chooses the count itself; the
+# reporter's GTX 1650 stream still had one reference frame) and the answer is kept per ffmpeg for the session.
+# Cards that open with -refs 1 keep it.
+NVENC_REFS = {}     # ffmpeg path -> 0 when -refs 1 was refused and -refs 0 opened; absent = 1
+NVENC_MULTI_REFS = 'Multiple reference frames are not supported by the device'
+NVENC_REFS_NOTE = ('NVENC: this GPU does not support multiple reference frames, so it chooses the count '
+                   'itself (-refs 0)')
+NVENC_REFS_LINE = NVENC_REFS_NOTE + '.'
+
+
+def nvenc_multi_refs_error(text):
+    """True when ffmpeg's NVENC refused to open only because the device cannot do multiple reference frames."""
+    return NVENC_MULTI_REFS.lower() in (text or '').lower()
+
+
+def _nvenc_refs_retry(cmd):
+    """`cmd` with -refs 0, or None when this is not an NVENC command still asking for -refs 1."""
+    if 'h264_nvenc' not in cmd or '-refs' not in cmd:
+        return None
+    i = cmd.index('-refs')
+    if i + 1 >= len(cmd) or cmd[i + 1] != '1':
+        return None
+    retry = list(cmd)
+    retry[i + 1] = '0'
+    return retry
+
+
+def _run_probe_cmd(cmd, timeout=25, **kw):
+    """subprocess.run for one encoder probe, with the #300 retry. Returns (result, note).
+
+    Only an NVENC command that failed with exactly the multiple-reference-frames message is retried, once,
+    with -refs 0; when that opens, NVENC_REFS keeps the answer for encoder_command."""
+    r = subprocess.run(cmd, capture_output=True, timeout=timeout, **kw)
+    if not r.returncode:
+        return r, ''
+    err = (r.stderr or b'').decode('utf-8', 'replace')
+    retry = _nvenc_refs_retry(cmd)
+    if retry is None or not nvenc_multi_refs_error(err):
+        return r, ''
+    try:
+        again = subprocess.run(retry, capture_output=True, timeout=timeout, **kw)
+    except (subprocess.TimeoutExpired, OSError):
+        return r, ''
+    if again.returncode:
+        return again, ''
+    NVENC_REFS[cmd[0]] = 0
+    return again, NVENC_REFS_NOTE
 
 
 # 1.6.7 (fix-a F2): {'needs': '610'} after an NVENC probe failed because the NVIDIA driver is too old for this ffmpeg
@@ -967,7 +1027,7 @@ def _probe_gpu_cmd(cmd, need_size=None):
     """Run a GPU-path probe command at verbose level. Returns (ok, why not)."""
     cmd[cmd.index('-loglevel') + 1] = 'verbose'          # for ddagrab's "Opened dxgi output N with dimensions"
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+        r, note = _run_probe_cmd(cmd, timeout=25, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         return False, 'no frames within 25 s'
     except OSError as e:
@@ -978,11 +1038,12 @@ def _probe_gpu_cmd(cmd, need_size=None):
     if size and not screen_is_16_9(int(size.group(1)), int(size.group(2))):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
     if r.returncode != 0:
-        return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
+        why = ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
+        return False, ' | '.join(x for x in (note, why) if x)
     if need_size and not (size and (int(size.group(1)), int(size.group(2))) == tuple(need_size)):
         return False, 'ddagrab opened %s, not %dx%d' % ('x'.join(size.groups()) if size else 'an unknown size',
                                                         need_size[0], need_size[1])
-    return True, ''
+    return True, note
 
 
 def _is_error_line(line):
@@ -999,7 +1060,7 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
                           out='null', owner_scale=owner, qsv_low_power=False)   # no probe answer of its own
     cmd[cmd.index('-loglevel') + 1] = 'verbose'
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=NO_WINDOW)
+        r, note = _run_probe_cmd(cmd, timeout=25, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         return False, 'no frames within 25 s'
     except OSError as e:
@@ -1010,8 +1071,9 @@ def probe_owner_scale(ffmpeg, encoder, owner, fps, display):
     if size and not screen_is_16_9(int(size.group(1)), int(size.group(2))):
         return False, 'screen %sx%s is not 16:9 (no letterbox on the GPU yet)' % size.groups()
     if r.returncode != 0:
-        return False, ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
-    return True, ''
+        why = ' | '.join(error_lines('\n'.join(ln for ln in err.splitlines() if _is_error_line(ln))))
+        return False, ' | '.join(x for x in (note, why) if x)
+    return True, note
 
 
 probe.gpu_path_capable = True     # a stand-in probe (tests) without this mark is never asked for the GPU path
@@ -3631,6 +3693,8 @@ def _stream_one(args, ffmpeg, capture, encoder, total, tried, log):
         log('Streaming with %s (%s%s), %d frames per second.' % (ENCODER_NAMES.get(encoder, encoder), capture, gpu, fps))
         if encoder == 'libx264' and NVENC_DRIVER.get('needs'):
             log(NVENC_DRIVER_LINE % NVENC_DRIVER['needs'])
+        if encoder == 'h264_nvenc' and NVENC_REFS.get(ffmpeg) == 0:
+            log(NVENC_REFS_LINE)
         quick_fails = 0
         while True:
             _record_fps(args, fps)
