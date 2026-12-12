@@ -56,8 +56,19 @@ The sender passes `--chroma-shift 2.25,0.5` to the helper: Goggles 3 draw the co
 
 The helper makes a picture when the desktop changes, at most `--fps` a second. On a still desktop it repeats the last picture every 100 ms. So the send rate of a native session follows the screen: about 10 a second on a still desktop, and the screen's rate of change (under the cap) otherwise. The ffmpeg pipelines grab on a fixed clock, so their rate does not depend on the screen. The two rates do not measure the same thing.
 
+Two rules set when a picture goes:
+- **The `--fps` cap is a fixed grid:** picture k may go at the start + k / fps, so one late wake-up does not delay every picture after it. Counted from the last picture's own start, the cap gave 48.2 to 49.6 pictures a second at `--fps 50` on a 60 Hz screen; on the grid 50.00.
+- **One picture per refresh of the screen,** when the screen's refresh rate is below `--fps`. Windows reports more changes than the screen shows (pointer moves, overlay planes), at uneven times. A change that comes sooner than 0.9 refresh periods after the last picture waits: it goes out with the next change after that, or one period after the last picture. The rate control then counts with the screen's rate, so each picture gets the bytes of the pictures the screen can really give (62.5 KB instead of 37.5 KB at 30 Mbit/s, `--fps 100`, 60 Hz). Not in pan mode; `--no-screen-rate` switches it off. After a mode change during the stream (a game that switches the refresh rate) the helper reads the rate again and says `screen now N Hz`. The sender counts its freshness limit (older than two frame periods is late) with the rate at the start of the session (`native_sender.fresh_fps`).
+
+| `--fps 100`, a 60 Hz screen with a 60 fps video and the pointer moving | Pictures a second | Gaps p05 / p50 / p95 | Bytes a picture | Capture to out |
+|---|---|---|---|---|
+| before | 98.3 | 8.9 / 10.1 / 11.5 ms | 16 KB | 6.0 ms |
+| one picture per refresh | 60.5 | 14.8 / 16.6 / 18.0 ms | 39 KB | 6.1 ms |
+
+(PC only, RTX 2060 SUPER, 2026-12-12.) Live on Goggles 3 (2026-12-06, a game and a video on a 60 Hz screen, the goggles in their 100 Hz mode): 62 to 81 pictures a second while the pointer moved, 10 late pictures and 4 `push_frame vop#0: -1001` in 100 s before; a steady 58.6 to 59.6 a second after, with 11 late pictures in 100 s while the sender still counted 10 ms periods, and 0 once it counted with the screen's 16.7 ms.
+
 The session log has the helper's own lines:
-- **Its start line,** once for each helper start (an autotune step starts a new helper): `sgl-capture-win: capture output 0 of <adapter>, 3840x2160 -> 1920x1080, nvenc, 100 fps cap, 30.0 Mbit/s, keyint 100, ref every 1`.
+- **Its start line,** once for each helper start (an autotune step starts a new helper): `sgl-capture-win: capture output 0 of <adapter>, 3840x2160 -> 1920x1080, nvenc, 100 fps cap, 30.0 Mbit/s, keyint 100, ref every 1, screen 60 Hz`. `screen 0 Hz`: the rate is not known (or `--no-screen-rate`), so the screen rule is off.
 - **Its RESULT line** when it stops (below). The sender tells the helper to quit and waits up to 1 s for the line before it kills the process. `screen` near 0 with `repeats` near 10 means that the desktop it captured did not change.
 - **Its last counters,** if it stopped without a RESULT line: `sgl-capture-win: no RESULT line; last counters, ...`.
 
@@ -65,7 +76,7 @@ Automatic tuning reads a send rate under 95 % of the target as load, and steps d
 - the send rate is under 95 % of the target;
 - the helper was busy: it spent 85 % or more of the window making pictures (`busy` in its STAT lines, below). Then it cannot make more pictures than it does, so the PC is the limit.
 
-A still desktop is not load, and it does not block a step back up. Without a reading (no STAT line in the window) a window is not low. The heat rule and the rule for pictures over 1 MiB are unchanged. A slow link is not in this signal: its pictures count as `late-dropped`, as before.
+A still desktop is not load, and it does not block a step back up. Nor is a screen slower than the stream: a 100 fps stream on a 60 Hz screen sends about 60 pictures a second, and the helper waits for the screen, it is not busy (24 % in the measurement above). Without a reading (no STAT line in the window) a window is not low. The heat rule and the rule for pictures over 1 MiB are unchanged. A slow link is not in this signal: its pictures count as `late-dropped`, as before.
 
 ## Run it by hand
 
@@ -84,6 +95,7 @@ python macos-native\validate.py out.sglf 400 --sglf --win-helper --ffmpeg <path\
 | `--keyint N` | An IDR every N pictures (0 = only on request). |
 | `--ref-every N` | One reference picture in N, 1–16. The others are non-reference pictures that the goggles may drop without breaking the stream. NVENC only; see the note on POC type 2 below. |
 | `--repeat-ms MS` / `--no-repeat` | Re-send the last picture after MS without a change (default 100). |
+| `--no-screen-rate` | Off: at most one picture per refresh of the screen, and the rate control counting with the screen's rate, when that is below `--fps` (see [The picture rate](#the-picture-rate-the-log-and-automatic-tuning)). Not with `--synthetic`. |
 | `--encoder auto\|nvenc\|mf` | `auto` tries NVENC first (in a build with `-Headers`), then a Media Foundation hardware encoder on the same adapter. |
 | `--chroma-shift X,Y` | For a display that draws the colour X px left and Y px up of the brightness: each colour sample is taken from where it will be drawn. Each number within -8 to 8, fractions allowed. Default `0,0`: the 4:2:0 position of H.264. See [Colours](#colours). |
 | `--convert auto\|shader\|vp` | Who writes NV12. `shader`: the helper's shader (needed for `--chroma-shift`). `vp`: the D3D11 video processor, as before the shader. `auto` (default): the shader, and the video processor on an adapter that gives no views of an NV12 picture's planes. |

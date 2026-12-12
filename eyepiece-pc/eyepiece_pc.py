@@ -2554,7 +2554,9 @@ def session(args, ffmpeg, capture, encoder, fps):
             pts = RenderPts(player, pts)              # pts = the moment the view was rendered (contract 7)
             stats['capture_clock'] = RENDER_CLOCK
         stats['render_pts'] = pts if player is not None else None
-        q = FreshQueue(fps, args.keyframe_seconds)
+        # the native helper makes at most one picture per refresh of the screen: "late" counts with that spacing
+        q = FreshQueue(native_sender.fresh_fps(fps, display_mode(display)) if is_native else fps,
+                       args.keyframe_seconds)
         if is_native:
             # the helper's stdin: an IDR when a drop broke the chain (no restart, no waiting for the
             # next keyframe), the picture budget from EP_CREDIT, the head pose in pan mode
