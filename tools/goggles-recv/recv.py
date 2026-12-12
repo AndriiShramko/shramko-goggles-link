@@ -21,6 +21,10 @@ Then run this with the goggles plugged in:
 It records to a timestamped ``goggles-liveview-<date>.h264`` next to where you run
 it and prints the live bitrate. Stop it with Ctrl+C. Use ``--help`` for the rest.
 
+With ``--stream udp://127.0.0.1:5000`` the same units also go, copied as they are, to
+the local network as MPEG-TS (``stream_sink.py``, through ffmpeg), so a player, OBS or
+another device can watch while the file is written.
+
 What goes to the goggles: two kinds of small UDP packets, the request for the stream
 and the acknowledgement of each video unit. No DUML command, no adb, no file.
 
@@ -29,13 +33,16 @@ The session layer is a port of goggle-3-liveview's LiveProtocol.cs / UdpVideoRec
 for.
 """
 import argparse
+import ipaddress
 import socket
 import sys
 import time
 from datetime import datetime
+from urllib.parse import urlsplit
 from pathlib import Path
 
 from live_protocol import LiveProtocol
+from stream_sink import FORMAT_NAMES, FORMATS, StreamSink
 
 GOGGLES_HOST = '192.168.60.2'
 GOGGLES_PORT = 9003
@@ -145,12 +152,31 @@ def _print_checklist():
     print('Administrator (this PC needs %s on the goggles\' adapter).' % PC_ADDRESS)
 
 
-def _receive(sock, recorder, duration, timeout):
+def _deliver(unit, now, recorder, streams):
+    """Give one video unit to the file recorder and to every network stream.
+
+    A file that cannot be written raises OSError, as before. A stream that stops is
+    taken out of `streams` with one line; the recording goes on without it.
+    """
+    recorder.write(unit, now)
+    for sink in list(streams):
+        try:
+            sink.write(unit, now)
+        except OSError as error:
+            streams.remove(sink)
+            print('\nThe stream to %s stopped (%s); the rest goes on without it.'
+                  % (sink.url, error))
+
+
+def _receive(sock, recorder, duration, timeout, streams=()):
     """Ask for the stream and record it until `duration`, an error or Ctrl+C.
 
+    Every unit goes to the recorder and to each sink in `streams` (see _deliver).
     Returns the exit code. A stream that stops is asked for again with a new session,
     the way starting the tool again would.
     """
+    streams = list(streams)
+    had_streams = bool(streams)
     protocol = LiveProtocol()
     started = last_stats = time.monotonic()
     last_handshake = last_unit = None
@@ -206,26 +232,38 @@ def _receive(sock, recorder, duration, timeout):
         if result.video is not None:
             last_unit = time.monotonic()
             try:
-                recorder.write(result.video, last_unit)
+                _deliver(result.video, last_unit, recorder, streams)
             except OSError as error:
                 print('\nCould not write the file (%s); the recording stops here.' % error)
                 return 1
+            if had_streams and not streams and recorder.path is None:
+                print('Nothing is recorded or streamed any more; stopping.')
+                return 1
 
 
-def record_live(host, port, local_port, record_path, duration, timeout):
+def _close_streams(streams):
+    for sink in streams:
+        sink.close()
+
+
+def record_live(host, port, local_port, record_path, duration, timeout, streams=()):
     """Subscribe to the goggles and write the liveview to `record_path`.
 
-    Returns the process exit code. Prints what it is doing so a person can follow it
-    without a debugger; the live line is rewritten in place with a carriage return.
+    `streams` are sinks that get every unit as well (stream_sink.StreamSink); they are
+    closed here, whatever happens. Returns the process exit code. Prints what it is
+    doing so a person can follow it without a debugger; the live line is rewritten in
+    place with a carriage return.
     """
     address = _link_address(host, port)
     if address is None:
+        _close_streams(streams)
         print('This PC is not on the goggles\' network (%s), so nothing was sent.' % host)
         _print_checklist()
         return 1
     try:
         sock = _open_socket(address, host, port, local_port)
     except OSError as error:
+        _close_streams(streams)
         print('Could not open UDP port %d on %s: %s' % (local_port, address, error))
         print('Close any other viewer or second copy of this tool, or try --local-port.')
         return 1
@@ -233,17 +271,21 @@ def record_live(host, port, local_port, record_path, duration, timeout):
         recorder = _Recorder(record_path)
     except OSError as error:
         sock.close()
+        _close_streams(streams)
         print('Could not create the file: %s' % error)
         return 1
 
     if recorder.path is not None:
         print('Recording the liveview to %s' % recorder.path)
-    else:
+    elif not streams:
         print('Recording is off (--no-record); showing the live bitrate only.')
+    for sink in streams:
+        print('Streaming the liveview to %s (%s, copied, not re-encoded)'
+              % (sink.url, FORMAT_NAMES.get(sink.format, sink.format)))
     print('Listening on this PC port %d, waiting for the goggles at %s:%d ...'
           % (local_port, host, port))
     try:
-        code = _receive(sock, recorder, duration, timeout)
+        code = _receive(sock, recorder, duration, timeout, streams)
     except KeyboardInterrupt:
         print('\nStopped.')
         code = 0
@@ -251,6 +293,7 @@ def record_live(host, port, local_port, record_path, duration, timeout):
         sys.stdout.write('\n')
         sock.close()
         recorder.close()
+        _close_streams(streams)
 
     if not recorder.units:
         print('No picture arrived, so nothing was recorded.')
@@ -260,6 +303,10 @@ def record_live(host, port, local_port, record_path, duration, timeout):
           % ('Received' if recorder.path is None else 'Recorded', recorder.bytes / 1e6,
              recorder.pictures, '' if rate is None else ' (about %.1f a second)' % rate,
              recorder.dropped))
+    for sink in streams:
+        print('Streamed %d units to %s%s.'
+              % (sink.units, sink.url, '' if not sink.dropped else
+                 ', %d left out because ffmpeg was behind' % sink.dropped))
     if recorder.path is not None:
         print('The file is %s -- VLC plays it as it is. To put it into an MP4 without'
               % recorder.path)
@@ -270,6 +317,23 @@ def record_live(host, port, local_port, record_path, duration, timeout):
     return code
 
 
+def _on_goggles_link(url, host):
+    """True when the stream URL names an address on the goggles' own /24 (the USB link).
+
+    The stream is for a player, OBS or another device; the goggles only ever get the
+    request and the acknowledgements. Only a written IP address is checked: a name is
+    not looked up here.
+    """
+    try:
+        target = ipaddress.ip_address(urlsplit(url).hostname or '')
+        link = ipaddress.ip_network('%s/24' % host, strict=False)
+    except ValueError:
+        return False
+    if getattr(target, 'ipv4_mapped', None) is not None:
+        target = target.ipv4_mapped
+    return target in link
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description='Record the DJI Goggles 3 liveview on this PC (OTG / RNDIS USB link).')
@@ -278,6 +342,12 @@ def main(argv=None):
                              '(default: goggles-liveview-<timestamp>.h264 here)')
     parser.add_argument('--no-record', action='store_true',
                         help='receive and show the bitrate but write no file')
+    parser.add_argument('--stream', metavar='URL', default=None,
+                        help='also send the picture, copied as it is, to this URL through '
+                             'ffmpeg, for example udp://127.0.0.1:5000 (watch it with '
+                             'ffplay or VLC); works with or without a file')
+    parser.add_argument('--stream-format', choices=FORMATS, default=FORMATS[0],
+                        help='the stream\'s container (default: %s)' % FORMATS[0])
     parser.add_argument('--duration', type=float, metavar='SECONDS', default=None,
                         help='stop after this many seconds (default: until Ctrl+C)')
     parser.add_argument('--timeout', type=float, default=30.0, metavar='SECONDS',
@@ -297,8 +367,20 @@ def main(argv=None):
     else:
         stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
         record_path = 'goggles-liveview-%s.h264' % stamp
+    streams = []
+    if args.stream and _on_goggles_link(args.stream, args.host):
+        print('The stream address in %s is on the goggles\' own network (%s); the stream '
+              'is for a player or another device, never for the goggles. Nothing was sent.'
+              % (args.stream, args.host))
+        return 1
+    if args.stream:
+        try:            # before anything is sent to the goggles
+            streams.append(StreamSink(args.stream, args.stream_format))
+        except (OSError, ValueError) as error:
+            print('Could not start the stream: %s' % error)
+            return 1
     return record_live(args.host, args.port, args.local_port, record_path,
-                       args.duration, args.timeout)
+                       args.duration, args.timeout, streams)
 
 
 if __name__ == '__main__':

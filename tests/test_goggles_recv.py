@@ -153,3 +153,250 @@ def test_records_the_liveview_end_to_end_over_a_fake_goggles(tmp_path):
         goggles.close()
     assert code == 0
     assert out.read_bytes() == stream
+
+# --- #280: every unit also goes to a network stream (tools/goggles-recv/stream_sink.py) ---
+
+STREAM = (bytes([0, 0, 0, 1, 0x67, 0xAA, 0x42]) +
+          bytes([0, 0, 0, 1, 0x68, 0xCE, 0x38]) +
+          bytes([0, 0, 0, 1, 0x65]) + bytes(range(40)))
+
+
+def _record_from_fake_goggles(tmp_path, streams, units=(STREAM,), record=True):
+    """record_live against a fake goggles that sends `units` once per handshake."""
+    import socket
+    import threading
+
+    from recv import record_live
+
+    goggles = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    goggles.bind(('127.0.0.1', 0))
+    port = goggles.getsockname()[1]
+    stop = threading.Event()
+
+    def serve():
+        while not stop.is_set():
+            goggles.settimeout(0.2)
+            try:
+                data, addr = goggles.recvfrom(2048)
+            except socket.timeout:
+                continue
+            if len(data) == 48 and data[0] == 0x30:
+                session = struct.unpack_from('<H', data, 2)[0]
+                goggles.sendto(_confirmation(session), addr)
+                for k, unit in enumerate(units):
+                    goggles.sendto(_video(session, 0x1000 + 16 * k, unit), addr)
+
+    thread = threading.Thread(target=serve, name='fake-goggles', daemon=True)
+    thread.start()
+    out = tmp_path / 'liveview.h264'
+    try:
+        code = record_live('127.0.0.1', port, 0, str(out) if record else None,
+                           duration=1.5, timeout=5.0, streams=streams)
+    finally:
+        stop.set()
+        thread.join(5)
+        goggles.close()
+    return code, out
+
+
+class _FakeSink:
+    def __init__(self, fail=False):
+        self.url, self.format = 'udp://fake', 'mpegts'
+        self.units, self.dropped, self.got, self.closed, self.fail = 0, 0, [], False, fail
+
+    def write(self, unit, now):
+        if self.fail:
+            raise OSError('ffmpeg stopped with exit code 1')
+        self.got.append(unit)
+        self.units += 1
+
+    def close(self):
+        self.closed = True
+
+
+def test_one_receive_loop_feeds_both_the_file_and_the_stream(tmp_path):
+    sink = _FakeSink()
+    units = (STREAM, bytes([0, 0, 0, 1, 0x41, 0x9A]) + bytes(range(30)))
+    code, out = _record_from_fake_goggles(tmp_path, [sink], units)
+    assert code == 0
+    assert out.read_bytes() == b''.join(units)
+    assert b''.join(sink.got) == out.read_bytes()     # the same units, in the same order
+    assert sink.closed
+
+
+def test_a_stream_that_stops_does_not_stop_the_recording(tmp_path):
+    sink = _FakeSink(fail=True)
+    code, out = _record_from_fake_goggles(tmp_path, [sink])
+    assert code == 0
+    assert out.read_bytes() == STREAM
+    assert sink.closed
+
+
+def test_with_no_file_a_stream_that_stops_ends_the_run(tmp_path):
+    sink = _FakeSink(fail=True)
+    code, out = _record_from_fake_goggles(tmp_path, [sink], record=False)
+    assert code == 1
+    assert not out.exists()
+    assert sink.closed
+
+
+def test_the_streams_are_closed_when_the_goggles_network_is_missing():
+    from recv import record_live
+    sink = _FakeSink()
+    # TEST-NET-1: no route from this PC through a goggles' /24, so nothing is sent.
+    assert record_live('192.0.2.2', 9003, 0, None, 1.0, 1.0, streams=[sink]) == 1
+    assert sink.closed
+
+
+def test_ffmpeg_copies_into_mpegts_and_udp_gets_whole_ts_packets():
+    from stream_sink import ffmpeg_command
+    cmd = ffmpeg_command('ffmpeg', 'udp://127.0.0.1:5000')
+    assert cmd[cmd.index('-c') + 1] == 'copy'
+    assert cmd[cmd.index('-f', cmd.index('-c')) + 1] == 'mpegts'
+    assert '-fflags' not in cmd                      # nobuffer leaves the first pictures out
+    assert cmd[-1] == 'udp://127.0.0.1:5000?pkt_size=1316'
+    assert ffmpeg_command('ffmpeg', 'udp://h:1?ttl=2')[-1] == 'udp://h:1?ttl=2&pkt_size=1316'
+    assert ffmpeg_command('ffmpeg', 'udp://h:1?pkt_size=188')[-1] == 'udp://h:1?pkt_size=188'
+    assert ffmpeg_command('ffmpeg', 'srt://h:1')[-1] == 'srt://h:1'
+
+
+@pytest.mark.parametrize('url, fmt', [('-y', 'mpegts'), ('udp://h:1', 'rtsp')])
+def test_ffmpeg_command_refuses_an_option_as_url_or_an_unknown_format(url, fmt):
+    from stream_sink import ffmpeg_command
+    with pytest.raises(ValueError):
+        ffmpeg_command('ffmpeg', url, fmt)
+
+
+class _SlowFfmpeg:
+    """A Popen stand-in whose stdin blocks until released, like an ffmpeg that is behind."""
+
+    def __init__(self, cmd, stdin=None):
+        import threading
+        self.cmd, self.returncode, self.release, self.written = cmd, None, threading.Event(), []
+        self.stdin = self
+
+    def write(self, data):
+        self.release.wait(5)
+        self.written.append(data)
+
+    def flush(self):
+        pass
+
+    def close(self):
+        self.returncode = 0
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def kill(self):
+        self.returncode = -9
+
+
+def test_the_receive_loop_never_waits_on_a_slow_stream():
+    import time
+
+    from stream_sink import StreamSink
+    procs = []
+    sink = StreamSink('udp://h:1', ffmpeg='ffmpeg', queue_units=2,
+                      popen=lambda cmd, stdin: procs.append(_SlowFfmpeg(cmd)) or procs[0])
+    started = time.monotonic()
+    for k in range(10):
+        sink.write(bytes([k]), 0.0)
+    assert time.monotonic() - started < 0.5
+    assert sink.dropped >= 7 and sink.units + sink.dropped == 10
+    procs[0].release.set()
+    sink.close()
+    assert b''.join(procs[0].written) == bytes(range(sink.units))   # kept units stay in order
+
+
+def test_a_stopped_ffmpeg_is_reported_on_the_next_unit():
+    from stream_sink import StreamSink
+    proc = _SlowFfmpeg([])
+    proc.release.set()
+    sink = StreamSink('udp://h:1', ffmpeg='ffmpeg', popen=lambda cmd, stdin: proc)
+    proc.returncode = 1
+    with pytest.raises(OSError, match='exit code 1'):
+        sink.write(b'\x00', 0.0)
+    sink.close()
+
+
+def test_the_stream_carries_the_received_bytes_unchanged_through_real_ffmpeg(tmp_path):
+    """A real H.264 file through StreamSink to UDP MPEG-TS and back: the same bytes."""
+    import socket
+    import subprocess
+    import threading
+    import time
+
+    from stream_sink import StreamSink, find_ffmpeg
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        pytest.skip('ffmpeg is not installed')
+    source = tmp_path / 'test.h264'
+    made = subprocess.run(
+        [ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30',
+         '-t', '1', '-c:v', 'libx264', '-bf', '0', '-g', '15',
+         '-bsf:v', 'h264_metadata=aud=insert', '-f', 'h264', str(source)],
+        capture_output=True)
+    if made.returncode:
+        pytest.skip('this ffmpeg cannot make an H.264 test file (no libx264)')
+    data = source.read_bytes()
+    units = [b'\x00\x00\x00\x01\x09' + p for p in data.split(b'\x00\x00\x00\x01\x09') if p]
+    assert b''.join(units) == data
+
+    viewer = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    viewer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+    viewer.bind(('127.0.0.1', 0))
+    viewer.settimeout(3.0)
+    got = bytearray()
+
+    def listen():
+        while True:
+            try:
+                got.extend(viewer.recv(65536))
+            except OSError:
+                return
+
+    thread = threading.Thread(target=listen, name='viewer', daemon=True)
+    thread.start()
+    sink = StreamSink('udp://127.0.0.1:%d' % viewer.getsockname()[1])
+    for unit in units:
+        sink.write(unit, time.monotonic())
+        time.sleep(1 / 120)
+    sink.close()
+    thread.join(10)
+    viewer.close()
+    assert sink.units == len(units) and sink.dropped == 0
+    assert got and len(got) % 188 == 0 and got[0] == 0x47
+    ts = tmp_path / 'stream.ts'
+    ts.write_bytes(bytes(got))
+    back = subprocess.run([ffmpeg, '-v', 'error', '-i', str(ts), '-c', 'copy', '-f', 'h264', '-'],
+                          capture_output=True, check=True).stdout
+    assert back == data                                   # copied, not re-encoded
+
+
+@pytest.mark.parametrize('url', ['udp://192.168.60.2:9003',
+                                 'udp://@192.168.60.7:5000?pkt_size=188',
+                                 'rtp://[::ffff:192.168.60.2]:5000'])
+def test_a_stream_to_the_goggles_own_network_is_refused_before_anything_starts(
+        monkeypatch, url):
+    """The stream is for a player or another device: never sent to the goggles."""
+    import recv
+    started = []
+    monkeypatch.setattr(recv, 'StreamSink', lambda *a, **k: started.append('ffmpeg'))
+    monkeypatch.setattr(recv, 'record_live', lambda *a, **k: started.append('goggles') or 0)
+    assert recv.main(['--no-record', '--stream', url]) == 1
+    assert started == []
+
+
+def test_a_stream_to_this_pc_or_the_local_network_still_starts(monkeypatch):
+    import recv
+    started = []
+    monkeypatch.setattr(recv, 'StreamSink', lambda url, fmt: started.append(url) or 'sink')
+    monkeypatch.setattr(recv, 'record_live', lambda *a: 0)
+    for url in ('udp://127.0.0.1:5000', 'udp://192.168.1.20:5000', 'srt://viewer.lan:9000'):
+        assert recv.main(['--no-record', '--stream', url]) == 0
+    assert started == ['udp://127.0.0.1:5000', 'udp://192.168.1.20:5000',
+                       'srt://viewer.lan:9000']
