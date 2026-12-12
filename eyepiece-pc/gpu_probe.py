@@ -206,6 +206,56 @@ class RealDxgi:
                 'driver': _driver_version(ad)}
 
 
+def nvidia_driver(version):
+    """NVIDIA's own driver number ('581.57') of a Windows driver version ('32.0.15.8157': the last five digits of
+    the last two fields); '' when it does not read as one."""
+    parts = str(version or '').split('.')
+    if len(parts) != 4 or not all(p.isdigit() for p in parts):
+        return ''
+    digits = (parts[2] + parts[3].zfill(4))[-5:]
+    return '%d.%s' % (int(digits[:3]), digits[3:]) if len(digits) == 5 else ''
+
+
+# Train 1.7.0 I3 (A-20261205-0009, GTX 970): the NVIDIA generations whose driver branch ends before the driver the
+# bundled FFmpeg's NVENC needs (autotune.NVENC_NEEDS_DRIVER): Kepler, Maxwell (GTX 745/750/750 Ti and 900), Pascal
+# (GTX 10, GT 1030, MX 1xx-3xx, TITAN X/Xp, Quadro P) and Volta (TITAN V, Quadro GV100). For these cards the advice
+# "update the driver" cannot help. GTX 16 and every RTX card are not matched (they keep that advice).
+_OLD_NVIDIA = re.compile(r'\bGTX\s*(?:6\d\d|7\d\d|9\d\d|10\d\d)(?!\d)'
+                         r'|\bGT\s*(?:6\d\d|7\d\d|10[0-3]\d)(?!\d)'
+                         r'|\bGeForce\s*(?:8[0-6]0|9[0-4]0)MX?\b'
+                         r'|\bMX\s*[1-3]\d0(?!\d)'
+                         r'|\bTITAN\s*(?:X|Xp|V|Black|Z)\b'
+                         r'|\bQuadro\s*(?:K|M|P|GV)\s*\d'
+                         r'|\bTesla\s*[KMPV]\d', re.I)
+
+
+def old_nvidia_generation(name):
+    """True when the NVIDIA card `name` is of a generation whose drivers end before NVENC_NEEDS_DRIVER."""
+    return bool(_OLD_NVIDIA.search(str(name or '')))
+
+
+def old_nvidia_card(analysis):
+    """(name, NVIDIA driver number or '') of the first NVIDIA card when EVERY NVIDIA card of `analysis` is of an old
+    generation (a PC that also has a newer NVIDIA card keeps the update advice); None otherwise."""
+    cards = [a for a in (analysis or {}).get('adapters') or () if a.get('vendor') == 'nvidia' and not a.get('software')]
+    if cards and all(old_nvidia_generation(a.get('name')) for a in cards):
+        return cards[0].get('name') or '?', nvidia_driver(cards[0].get('driver'))
+    return None
+
+
+def graphics_line(analysis):
+    """'NVIDIA GeForce GTX 1070 (NVIDIA driver 581.57); Intel(R) UHD Graphics 630 (driver 31.0.101.2111)': this PC's
+    adapters of `analysis` with their driver versions, software adapters left out; '' when there are none."""
+    out = []
+    for a in (analysis or {}).get('adapters') or ():
+        if a.get('software') or not a.get('vendor_id', 1):
+            continue
+        nv = nvidia_driver(a.get('driver')) if a.get('vendor') == 'nvidia' else ''
+        drv = ('NVIDIA driver %s' % nv) if nv else ('driver %s' % a['driver']) if a.get('driver') else 'driver not read'
+        out.append('%s (%s)' % (a.get('name') or '?', drv))
+    return '; '.join(out)
+
+
 def _shape_dxgi(raw):
     adapters = []
     for i, a in enumerate(raw):

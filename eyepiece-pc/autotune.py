@@ -258,6 +258,21 @@ def nvenc_old_driver(text):
     return next((m.group(1) for m in hits if m.group(1)), NVENC_NEEDS_DRIVER) if hits else None
 
 
+# Train 1.7.0 I3: a GTX 900/10-series (Kepler to Volta) card never gets that driver, so the note says what is true
+# for it instead of "update" (gpu_probe.old_nvidia_card).
+NVENC_OLD_CARD_NOTE = ("NVENC did not open: this program's FFmpeg needs NVIDIA driver %s or newer, and NVIDIA's drivers "
+                       "for the %s end before that version, so a driver update does not help. Using the next encoder.")
+
+
+def old_nvidia_card(analysis):
+    """gpu_probe.old_nvidia_card of `analysis`, None when it cannot be read (only the wording depends on it)."""
+    try:
+        import gpu_probe
+        return gpu_probe.old_nvidia_card(analysis)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 HW_ENCODERS = ('h264_nvenc', 'h264_amf', 'h264_qsv')
 _VENDOR_ENCODER = {'nvidia': 'h264_nvenc', 'amd': 'h264_amf', 'intel': 'h264_qsv'}
 
@@ -326,7 +341,10 @@ def explain(analysis, probe_results, selected=None):
 
     # (c) NVENC failed to open
     needs = nvenc_old_driver(state['h264_nvenc'][1]) if state['h264_nvenc'][0] == 'failed' else None
-    if needs:
+    old_card = old_nvidia_card(analysis) if needs else None
+    if old_card:
+        msgs.append(NVENC_OLD_CARD_NOTE % (needs, old_card[0]))
+    elif needs:
         msgs.append('NVENC did not open: the NVIDIA driver is older than this program needs. Update it to %s or newer '
                     '(GTX 900 and 10-series cards may not get it). Using the next encoder.' % needs)
     elif state['h264_nvenc'][0] == 'failed':
