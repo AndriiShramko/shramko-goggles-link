@@ -75,6 +75,22 @@ Not in 1.7.1, with the named reason in the sweep file: #161 (receiver patches, a
 (draft kept as a reference), N3 items (no N3 here), signing (needs a decision and money), phone repo items (no
 release train there yet), #41 (capture-path answer owed during 1.7.1, the feature later).
 
+## Test runs that cannot lie (review-38 rounds 8 and 9, 12.12.2026)
+
+- **T-G: clean gate environment.** `scripts/gates.py` builds the gate environment with one function that drops
+  `PYTHONOPTIMIZE`, `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and `PYTHONPATH` and runs Python with `-E` where the venv allows;
+  it prints the dropped names (no values). Full task text and two tests that fail on the old code:
+  `C:/dev/ggl-wt/review-38/process/tools-r9.md`, section "1.7.1 task" (lead copy; the tests move into
+  `tests/test_gates_report.py`). Done when: both tests pass, `neg_control.py` on the old `gates.py` prints NEG OK.
+- **T-K: canary test.** `tests/test_zz_canary.py`: fails through `pytest.fail` (not `assert`) when
+  `sys.flags.optimize` is set, when `assert False` does not raise, or when any `PYTEST_*` switch from the list above is in
+  the environment. The skips tool (`lead-tools/skips_vs_base.sh`, moving into the repo with L1) requires this id PASSED in
+  every log, compare and `--write-base`. Done when: the canary fails under `PYTHONOPTIMIZE=1`, under
+  `PYTEST_ADDOPTS='--assert=plain -W ignore'` and under a `PYTEST_PLUGINS` stub; the tool fails when the id is missing.
+- Why: rounds 8 and 9 showed that reading the log text cannot close the class (`--disable-warnings`, `-W ignore`,
+  `-o filterwarnings=ignore` leave no trace). The fix is at the source, not in more log patterns. A conftest that hides
+  results is repo code and is caught by review of the diff.
+
 ## Status
 
 - 12.12.2026: GitHub sweep: 32 open items decided `1.7.1` (19 PRs, 13 issues; the table above), 7 close with the 1.7.0
