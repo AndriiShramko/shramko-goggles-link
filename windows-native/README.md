@@ -78,6 +78,26 @@ Automatic tuning reads a send rate under 95 % of the target as load, and steps d
 
 A still desktop is not load, and it does not block a step back up. Nor is a screen slower than the stream: a 100 fps stream on a 60 Hz screen sends about 60 pictures a second, and the helper waits for the screen, it is not busy (24 % in the measurement above). Without a reading (no STAT line in the window) a window is not low. The heat rule and the rule for pictures over 1 MiB are unchanged. A slow link is not in this signal: its pictures count as `late-dropped`, as before.
 
+### Key pictures
+
+A native session has no key picture every second: on a still screen each one was a twitch in the goggles. The sender starts the helper with `--keyint 0 --key-ms 60000` and asks it for a key picture (`idr` on its stdin) when the goggles need one:
+- its own late drop and the end of a pause, and EP_NEEDKEY, as before;
+- a rise of the receiver's `dropped` counter in EP_FRAME;
+- the stock receiver's log line `waiting for next keyframe`;
+- no shown picture (EP_FRAME) for 0.3 s while pictures go out.
+
+At most one request a second (`native_sender.KeyRequests`): at the start the receiver says `waiting for next keyframe` several times in a row, and four large key pictures one after another made the pictures behind them late. `--keyframe-seconds` and `--keyframe-interval` do not apply to the native path (the log says so for `--keyframe-interval`).
+
+With a one-picture buffer (`--vbv-frames 1`, the window's manual buffer of 1 picture), NVENC's ultra-low-latency tuning gives a key picture the bytes of one ordinary picture, so it looks coarser than the pictures before it. The sender then passes `--key-bytes`: 450 KB at 50 fps, in proportion to the frame period at another rate, never over the 1 MiB rule of the encoder buffers. The helper sets NVENC's ratio of a key picture to an ordinary one from it (1 to 15; the driver ignores more). A ratio, not a hard limit. The Media Foundation encoder ignores it.
+
+| 50 fps, 30 Mbit/s, a 60 fps video on the screen (PC only, RTX 2060 SUPER, 2026-12-12) | Key pictures | Other pictures, median |
+|---|---|---|
+| `--keyint 50 --vbv-frames 1` | 70 KB, every second | 67 KB |
+| `--keyint 0 --key-ms 2000 --vbv-frames 1 --key-bytes 450000` | 278-280 KB, every 2 s | 52 KB |
+| the same with `--vbv-frames 2` (no budget) | 128 KB, every 2 s | 60 KB |
+
+Live on Goggles 3 (2026-12-06, on the base of #160 then, the goggles in their 100 Hz mode, a game and a video on a 60 Hz screen): 54 to 59 key pictures in 100 s before, 2 in the last run; with a fake receiver that injects the faults, a key picture 19 ms after the log line, 270 to 330 ms into a silence and 18 to 22 ms after the counter. The owner, wearing the goggles: no twitch each second.
+
 ## Run it by hand
 
 ```powershell
@@ -93,6 +113,8 @@ python macos-native\validate.py out.sglf 400 --sglf --win-helper --ffmpeg <path\
 | `--adapter N --output N` | DXGI adapter and output, numbered as ffmpeg's ddagrab counts them. |
 | `--width W --height H` | Encoded size (default 1920x1080). The desktop is scaled and letterboxed into it. |
 | `--keyint N` | An IDR every N pictures (0 = only on request). |
+| `--key-ms MS` | An IDR when MS have passed since the last one (0 = never by time, the default). With `--keyint 0`: IDRs on request and this one. Not with `--synthetic`. |
+| `--key-bytes N` | NVENC with `--vbv-frames 1`: a key picture may take about N bytes (NVENC's ratio of a key picture to an ordinary one, 1 to 15), 0 to 1048576. 0 (default): the driver's ratio. |
 | `--ref-every N` | One reference picture in N, 1–16. The others are non-reference pictures that the goggles may drop without breaking the stream. NVENC only; see the note on POC type 2 below. |
 | `--repeat-ms MS` / `--no-repeat` | Re-send the last picture after MS without a change (default 100). |
 | `--no-screen-rate` | Off: at most one picture per refresh of the screen, and the rate control counting with the screen's rate, when that is below `--fps` (see [The picture rate](#the-picture-rate-the-log-and-automatic-tuning)). Not with `--synthetic`. |

@@ -28,6 +28,7 @@
 //                        [--chroma-shift X,Y] [--convert auto|shader|vp]
 //                        [--control] [--pan PPD --margin WxH [--pan-invert-yaw] [--pan-invert-pitch]
 //                         [--pan-shear-ms MS]] [--stats-ms MS] [--check-options] [--no-screen-rate]
+//                        [--key-bytes N] [--key-ms MS]
 //        sgl-capture-win --synthetic --fps 60 --bitrate 40000000 --frames 1380 --trace run.jsonl > run.sglf
 //
 // --synthetic: no screen capture. The pictures are the "moving" workload of macos-native/vtbench.swift
@@ -49,6 +50,10 @@
 //   spent making pictures, from the start of a compose to its records written (US = microseconds).
 //   busy / t near 1 means the helper cannot make more pictures than it does. A quiet screen keeps it
 //   low, whatever `out` is.
+// --key-bytes N (NVENC with --vbv-frames 1): a key picture may take up to about N bytes (lowDelayKeyFrameScale,
+//   1..15 ordinary pictures); every other picture keeps the one-picture VBV. 0 = a key picture is as small as
+//   any picture. --key-ms MS: an IDR when MS have passed since the last one (with --keyint 0: IDRs on request
+//   and this one by time). 0 = never by time.
 // The --fps cap is a fixed grid: picture k may go at start + k / fps, so a late wake-up does not delay
 //   every picture after it.
 // The screen's refresh rate (EnumDisplaySettings of the captured output), when it is below --fps: the rate
@@ -164,6 +169,7 @@ struct Options {
     int bitrate = 40000000;
     int adapter = 0, output = 0;
     int keyint = 0;                  // frames between IDRs (0 = only on request / at start)
+    int key_ms = 0;                  // an IDR when this long has passed since the last one (0 = never by time)
     int width = 1920, height = 1080;
     int frames = 0;
     double seconds = 0;
@@ -175,6 +181,7 @@ struct Options {
     int repeat_ms = 100;             // re-send the last picture when nothing changed for this long (0 = never)
     int vbv_frames = 2;              // VBV size in frames of the average size (bounds the largest picture)
     int screen_rate = 1;             // 1 = at most one picture per refresh of the screen; the rate control counts with it
+    int key_bytes = 0;               // NVENC, VBV of 1 picture: a key picture may take up to this many bytes (0 = as any)
     double pan_ppd = 0;              // pan mode: screen pixels per degree of head movement (0 = off)
     int margin_w = 0, margin_h = 0;  // pan mode: picture larger than the window (goggles -X)
     bool pan_invert_yaw = false, pan_invert_pitch = false;
@@ -194,6 +201,7 @@ static void usage() {
             "       [--chroma-shift X,Y] [--convert auto|shader|vp]\n"
             "       [--control] [--pan PPD [--margin WxH] [--pan-invert-yaw] [--pan-invert-pitch]\n"
             "        [--pan-shear-ms MS]] [--stats-ms MS] [--check-options] [--label TEXT] [--no-screen-rate]\n"
+            "       [--key-bytes N] [--key-ms MS]\n"
             "       sgl-capture-win --synthetic --fps 60 --bitrate 40000000 [--frames N | --seconds S]\n"
             "       [--trace FILE] [--warmup-slots N] [--encoder auto|nvenc|mf] [--keyint N] [--ref-every N]\n"
             "       [--vbv-frames N]\n");
@@ -222,6 +230,8 @@ static bool parse_options(int argc, char **argv, Options &o) {
         else if (a == "--adapter" && (v = next("--adapter"))) o.adapter = atoi(v);
         else if ((a == "--output" || a == "--display") && (v = next("--output"))) o.output = atoi(v);
         else if (a == "--keyint" && (v = next("--keyint"))) o.keyint = atoi(v);
+        else if (a == "--key-ms" && (v = next("--key-ms"))) o.key_ms = atoi(v);
+        else if (a == "--key-bytes" && (v = next("--key-bytes"))) o.key_bytes = atoi(v);
         else if (a == "--width" && (v = next("--width"))) o.width = atoi(v);
         else if (a == "--height" && (v = next("--height"))) o.height = atoi(v);
         else if (a == "--frames" && (v = next("--frames"))) o.frames = atoi(v);
@@ -251,6 +261,7 @@ static bool parse_options(int argc, char **argv, Options &o) {
     if (o.width < 64 || o.height < 64 || (o.width & 1) || (o.height & 1)) { logf("bad --width/--height"); ok = false; }
     if (o.ref_every < 1 || o.ref_every > 16) { logf("--ref-every must be 1..16"); ok = false; }
     if (o.vbv_frames < 1 || o.vbv_frames > 30) { logf("--vbv-frames must be 1..30"); ok = false; }
+    if (o.key_bytes < 0 || o.key_bytes > (1 << 20)) { logf("--key-bytes must be 0..1048576"); ok = false; }
     if (o.encoder != "auto" && o.encoder != "nvenc" && o.encoder != "mf") { logf("--encoder auto|nvenc|mf"); ok = false; }
     if (!(fabs(o.chroma_dx) <= 8 && fabs(o.chroma_dy) <= 8)) { logf("--chroma-shift X,Y: each within -8..8 pixels"); ok = false; }
     if (o.convert != "auto" && o.convert != "shader" && o.convert != "vp") { logf("--convert auto|shader|vp"); ok = false; }
@@ -262,13 +273,14 @@ static bool parse_options(int argc, char **argv, Options &o) {
     }
     if (o.pan_ppd < 0 || o.pan_ppd > 500) { logf("--pan PPD must be 0..500"); ok = false; }
     if (o.synthetic && !o.screen_rate) { logf("--synthetic takes no --no-screen-rate (it has no screen)"); ok = false; }
-    if (o.frames < 0 || o.keyint < 0 || o.repeat_ms < 0) { logf("negative counts"); ok = false; }
+    if (o.frames < 0 || o.keyint < 0 || o.repeat_ms < 0 || o.key_ms < 0) { logf("negative counts"); ok = false; }
     if (o.stats_ms && (o.stats_ms < 100 || o.stats_ms > 60000)) { logf("--stats-ms must be 0 or 100..60000"); ok = false; }
     if (o.synthetic) {
         if (o.width != 1920 || o.height != 1080) { logf("--synthetic pictures are 1920x1080"); ok = false; }
         if (o.control || o.pan_ppd > 0 || o.margin_w || o.margin_h) {
             logf("--synthetic takes no --control, --pan or --margin"); ok = false;
         }
+        if (o.key_ms) { logf("--synthetic takes no --key-ms (its key pictures come by --keyint)"); ok = false; }
     } else if (!o.trace.empty() || o.warmup_slots) {
         logf("--trace and --warmup-slots need --synthetic"); ok = false;
     }
@@ -469,7 +481,8 @@ protected:
 // NvEncEncodePicture). One reference frame, one slice, no B-frames, no reordering.
 class NvencEncoder : public Encoder {
 public:
-    bool open(ID3D11Device *dev, int w, int h, int fps, int bitrate, int vbv_frames) {
+    bool open(ID3D11Device *dev, int w, int h, int fps, int bitrate, int vbv_frames, int key_bytes) {
+        key_bytes_ = key_bytes;
         // only the driver's copy in System32: never one from the application or current folder or PATH
         lib_ = LoadLibraryExW(L"nvEncodeAPI64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!lib_) { logf("nvenc: nvEncodeAPI64.dll not in System32 (no NVIDIA driver)"); return false; }
@@ -654,6 +667,14 @@ private:
         cfg_.rcParams.vbvBufferSize = vbv;
         cfg_.rcParams.vbvInitialDelay = vbv;
         cfg_.rcParams.zeroReorderDelay = 1;
+        // The key picture budget (--key-bytes). lowDelayKeyFrameScale is the ratio of a key picture's bytes to an
+        // ordinary picture's with a one-picture VBV; the ultra-low-latency tuning sets it to 1, so a key picture is
+        // as small as any picture and looks coarser than the pictures before it on a still screen (a twitch in
+        // the goggles at each key picture). The driver ignores a ratio above 15 (ffmpeg's -ldkfs: 16 had no effect).
+        if (key_bytes_ > 0 && vbv_frames == 1) {
+            double pic = (double)bitrate / 8.0 / fps;
+            cfg_.rcParams.lowDelayKeyFrameScale = (uint8_t)std::max(1, std::min(15, (int)(key_bytes_ / pic + 0.5)));
+        }
     }
     HMODULE lib_ = nullptr;              // nvEncodeAPI64.dll, freed by the destructor
     NV_ENCODE_API_FUNCTION_LIST nv_ = {};
@@ -663,6 +684,7 @@ private:
     NV_ENC_INITIALIZE_PARAMS ip_ = {};
     std::vector<std::pair<ID3D11Texture2D *, NV_ENC_REGISTERED_PTR>> regs_;
     int w_ = 0, h_ = 0, vbv_frames_ = 2;
+    int key_bytes_ = 0;                  // --key-bytes (0 = the driver's ratio)
     uint32_t poc_ = 0, errors_ = 0;
     uint64_t frame_ = 0;
     int64_t inputs_ = 0;                 // encode() calls so far (EncodedAU::input)
@@ -1470,7 +1492,7 @@ static std::unique_ptr<Encoder> open_encoder(const Options &o, ID3D11Device *dev
     if (o.encoder == "auto" || o.encoder == "nvenc") {
 #if SGL_NVENC
         auto e = std::make_unique<NvencEncoder>();
-        if (e->open(dev, w, h, fps, o.bitrate, o.vbv_frames)) enc = std::move(e);
+        if (e->open(dev, w, h, fps, o.bitrate, o.vbv_frames, o.key_bytes)) enc = std::move(e);
 #else
         logf("nvenc: not in this build (build.ps1 without -Headers)");
 #endif
@@ -2030,10 +2052,16 @@ int main(int argc, char **argv) {
     char shift[48] = "";
     if (!shader) snprintf(shift, sizeof shift, ", colours by the video processor");
     else if (o.chroma_dx != 0 || o.chroma_dy != 0) snprintf(shift, sizeof shift, ", colour shift %g,%g", o.chroma_dx, o.chroma_dy);
-    logf("%s%scapture output %d of %s, %dx%d -> %dx%d%s, %s, %d fps cap, %.1f Mbit/s, keyint %d, ref every %d, "
+    // the key pictures: by --keyint, and by time and their budget when asked (--key-ms, --key-bytes)
+    char keys[96] = "";
+    int kn = 0;
+    if (o.key_ms) kn = snprintf(keys, sizeof keys, ", a key picture at least every %.0f s", o.key_ms / 1000.0);
+    if (o.key_bytes && o.vbv_frames == 1 && strcmp(enc->name(), "nvenc") == 0)
+        snprintf(keys + kn, sizeof keys - kn, ", key pictures up to %d bytes", o.key_bytes);
+    logf("%s%scapture output %d of %s, %dx%d -> %dx%d%s, %s, %d fps cap, %.1f Mbit/s, keyint %d%s, ref every %d, "
          "screen %d Hz%s",
          o.label.c_str(), o.label.empty() ? "" : ": ", o.output, aname, dw, dh, pic_w, pic_h,
-         pan ? " (pan)" : "", enc->name(), o.fps, o.bitrate / 1e6, o.keyint, ref_every, screen_hz, shift);
+         pan ? " (pan)" : "", enc->name(), o.fps, o.bitrate / 1e6, o.keyint, keys, ref_every, screen_hz, shift);
 
     Control &control = *new Control;         // never freed: its stdin reader thread outlives main()
     if (o.control) control.start();
@@ -2051,6 +2079,7 @@ int main(int argc, char **argv) {
     uint64_t budget = UINT64_MAX;            // --control budget N (credit flow control)
     int fps = o.fps, bitrate = o.bitrate;
     uint64_t since_idr = 0;                  // pictures since the last IDR (the IDR counts as 1)
+    uint64_t t_idr = 0;                      // when the last IDR was made (for --key-ms)
     double enc_ms_sum = 0, lat_ms_sum = 0, lat_ms_max = 0;   // compose+encode; capture time -> record out
     uint64_t last_t_cap = 0;
     uint64_t t_start = now_us();
@@ -2165,7 +2194,8 @@ int main(int argc, char **argv) {
                 if (!cmp.nv12(target, pic_srv, pic_w, pic_h, o.chroma_dx, o.chroma_dy)) die("NV12 views of the picture");
             }
             // ---- encode
-            bool idr = want_idr || (o.keyint > 0 && since_idr >= (uint64_t)o.keyint);
+            bool idr = want_idr || (o.keyint > 0 && since_idr >= (uint64_t)o.keyint) ||
+                       (o.key_ms > 0 && t_idr && t0 - t_idr >= (uint64_t)o.key_ms * 1000);
             bool ref = idr || ref_every <= 1 || (since_idr % (uint64_t)ref_every) == 0;
             pending.push_back(meta);
             outs.clear();
@@ -2187,7 +2217,7 @@ int main(int argc, char **argv) {
             fails = 0;
             encoded++;
             enc_ms_sum += (t1 - t0) / 1000.0;
-            if (idr) { since_idr = 1; want_idr = false; } else since_idr++;
+            if (idr) { since_idr = 1; want_idr = false; t_idr = t0; } else since_idr++;
             bool write_failed = false;
             for (auto &a : outs) {
                 PicMeta m;

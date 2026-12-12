@@ -27,7 +27,8 @@ def test_the_command_names_the_shift_only_when_given():
     assert cmd[:at] + cmd[at + 2:] == plain              # nothing else changes
     via = ep_pc.encoder_command('ffmpeg', 'desktop', 100, 40, 0, 1, capture=native.NATIVE,
                                 native_opts=dict(control=True, chroma_shift='2.25,0.5'))
-    assert via[1:] == cmd[1:]
+    assert via[1:] == native.native_command('h.exe', 0, 100, 40, 0, control=True, chroma_shift='2.25,0.5',
+                                            key_ms=native.NATIVE_KEY_SAFETY_MS)[1:]     # key pictures: #195
 
 
 def test_the_default_is_the_goggles3_shift_and_the_switch_changes_it():
