@@ -296,6 +296,11 @@ if let output = arguments.output, recorded > 0 {
     let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? Int) ?? 0
     print("      file: \(output.path) (\(size) bytes)")
 }
+// r7: publication can succeed with a non-fatal note (a cleanup or directory-flush
+// step that failed after the destination already held the recording). Say it.
+if let recorder, !recorder.stats.publicationWarnings.isEmpty {
+    print("      note: \(recorder.stats.publicationWarnings.joined(separator: "; "))")
+}
 if arguments.play && (playerStats?.layerFailures ?? 0) > 0 {
     print("      note: the display layer refused the stream (\(playerStats?.lastLayerFailure ?? "")); decoding and recording continued headlessly")
 }

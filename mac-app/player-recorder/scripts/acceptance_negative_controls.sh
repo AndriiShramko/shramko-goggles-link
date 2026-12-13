@@ -1,5 +1,5 @@
 #!/bin/bash
-# Goggles Link #264 r4 (extended r5, r6) — negative controls for the acceptance harness and the CLI.
+# Goggles Link #264 r4 (extended r5, r6, r7) — negative controls for the acceptance harness and the CLI.
 #
 # Every control *must fail*: each one drives a known failure (an invalid argument, an
 # unreadable input, a recording that cannot be created, an unauthorised overwrite, a
@@ -141,7 +141,7 @@ sleep 1
 kill -TERM "$ACCPID" 2>/dev/null
 wait "$ACCPID"
 ISTATUS=$?
-PARTIALS=$(ls "$SCRATCH"/.acceptance-partial.* 2>/dev/null | wc -l | tr -d ' ')
+PARTIALS=$(ls "$SCRATCH"/.acceptance-run.* 2>/dev/null | wc -l | tr -d ' ')
 LEFTOVER_PLAYER=$(pgrep -f "gl-player record $INTERRUPT_FIXTURE" | wc -l | tr -d ' ')
 if [ "$ISTATUS" -ne 0 ] && [ ! -e "$OUT11" ] && [ ! -L "$OUT11" ] \
    && [ "$PARTIALS" = "0" ] && [ "$LEFTOVER_PLAYER" = "0" ]; then
@@ -182,7 +182,7 @@ midrun_control() {
         directory) [ -d "$out" ] && [ ! -L "$out" ] && [ "$(cat "$out/keep")" = "user data" ] || ok=0 ;;
     esac
     [ "$(cat "$victim")" = "user data" ] || ok=0
-    [ "$(ls "$SCRATCH"/.acceptance-partial.* 2>/dev/null | wc -l | tr -d ' ')" = "0" ] || ok=0
+    [ "$(ls "$SCRATCH"/.acceptance-run.* 2>/dev/null | wc -l | tr -d ' ')" = "0" ] || ok=0
     [ "$(pgrep -f "gl-player record $INTERRUPT_FIXTURE" | wc -l | tr -d ' ')" = "0" ] || ok=0
     if [ "$ok" = "1" ]; then
         echo "PASS  $name (exit $status, entry untouched, no partial, no process left)"
@@ -205,13 +205,96 @@ ALLOW_OVERWRITE=1 scripts/acceptance_run.sh "$INTERRUPT_FIXTURE" "$SCRATCH/ow.mp
 OWSTATUS=$?
 if [ "$OWSTATUS" -eq 0 ] && [ -f "$SCRATCH/ow.mp4" ] && [ ! -L "$SCRATCH/ow.mp4" ] \
    && [ "$(cat "$SCRATCH/ow.victim")" = "user data" ] \
-   && [ "$(ls "$SCRATCH"/.acceptance-partial.* 2>/dev/null | wc -l | tr -d ' ')" = "0" ]; then
+   && [ "$(ls "$SCRATCH"/.acceptance-run.* 2>/dev/null | wc -l | tr -d ' ')" = "0" ]; then
     echo "PASS  ALLOW_OVERWRITE=1 replaces a destination symlink as a link, target untouched"
 else
     echo "FAIL  ALLOW_OVERWRITE=1 symlink replacement (exit $OWSTATUS)"
     sed 's/^/      /' "$SCRATCH/ow.log"
     FAILURES=$((FAILURES + 1))
 fi
+
+# r7-F4: ownership of the acceptance script's cleanup. The script must remove exactly what
+# this execution created and nothing that merely looks like it. Before each run, decoys
+# are planted next to the destination: files named like the old PID-derived partial,
+# staging and retained names (using the real PID of the run, by planting them from the
+# process that then `exec`s the script), files named like the recorder's own staging and
+# retained names for the destination, and a directory named like a run directory left by
+# an interrupted earlier run. While the run is in progress this control confirms the run
+# owns something (exactly one new entry, holding at least one file), then it requires:
+#   success      exit 0, destination published, own entry gone;
+#   refused      a file appears at the destination mid-run: exit non-zero, that file
+#                untouched, own entry gone;
+#   interrupted  SIGTERM mid-run: exit non-zero, no destination, no process, own entry gone;
+# and in every case every decoy intact with its content, and the directory holding exactly
+# the decoys (plus the destination where one is expected) — nothing else.
+ownership_control() {
+    # ownership_control <name> <scenario: success|refused|interrupted>
+    local name="$1" scenario="$2"
+    local d="$SCRATCH/own-$scenario" ok=1 why=""
+    rm -rf "$d"; mkdir "$d"
+    local out="$d/out.mp4"
+    bash -c '
+        d="$1"; b="$2"; stem="${b%.*}"; pre=".acceptance-partial.$$-$b"
+        for f in "$pre" ".$pre.gl-player-partial-DECOY" "${pre%.*}.unpublished-DECOY.mp4" \
+                 ".$b.gl-player-partial-DECOY" "$stem.unpublished-DECOY.mp4"; do
+            echo "user data" > "$d/$f"
+        done
+        mkdir "$d/.acceptance-run.DECOY"; echo "user data" > "$d/.acceptance-run.DECOY/keep"
+        shift 2
+        exec scripts/acceptance_run.sh "$@"' _ "$d" out.mp4 \
+        "$INTERRUPT_FIXTURE" "$out" "$d/samples.csv" > "$SCRATCH/own-$scenario.log" 2>&1 &
+    local accpid=$!
+    local decoys=(".acceptance-partial.$accpid-out.mp4"
+                  "..acceptance-partial.$accpid-out.mp4.gl-player-partial-DECOY"
+                  ".acceptance-partial.$accpid-out.unpublished-DECOY.mp4"
+                  ".out.mp4.gl-player-partial-DECOY" "out.unpublished-DECOY.mp4"
+                  ".acceptance-run.DECOY")
+    sleep 1.5
+    # in progress: exactly one entry that is not a decoy, a directory holding the work
+    local extra
+    extra=$(ls -A "$d" | grep -v -x -F -e "${decoys[0]}" -e "${decoys[1]}" -e "${decoys[2]}" \
+            -e "${decoys[3]}" -e "${decoys[4]}" -e "${decoys[5]}" -e samples.csv)
+    if [ "$(printf '%s\n' "$extra" | grep -c .)" != "1" ] || [ ! -d "$d/$extra" ] \
+       || [ "$(ls -A "$d/$extra" | wc -l | tr -d ' ')" -lt 1 ]; then
+        ok=0; why="$why; run did not own exactly one non-empty work directory while running ($extra)"
+    fi
+    case "$scenario" in
+        refused)     echo "user data" > "$out" ;;
+        interrupted) kill -TERM "$accpid" 2>/dev/null ;;
+    esac
+    wait "$accpid"
+    local status=$?
+    case "$scenario" in
+        success)     [ "$status" -eq 0 ] && [ -f "$out" ] && [ ! -L "$out" ] \
+                         && ffprobe -v error "$out" || { ok=0; why="$why; success scenario: exit $status"; } ;;
+        refused)     [ "$status" -ne 0 ] && [ "$(cat "$out")" = "user data" ] \
+                         || { ok=0; why="$why; refused scenario: exit $status"; } ;;
+        interrupted) [ "$status" -ne 0 ] && [ ! -e "$out" ] && [ ! -L "$out" ] \
+                         || { ok=0; why="$why; interrupted scenario: exit $status"; } ;;
+    esac
+    local f
+    for f in "${decoys[@]:0:5}"; do
+        [ "$(cat "$d/$f" 2>/dev/null)" = "user data" ] || { ok=0; why="$why; decoy $f lost or changed"; }
+    done
+    [ "$(cat "$d/.acceptance-run.DECOY/keep" 2>/dev/null)" = "user data" ] \
+        || { ok=0; why="$why; decoy directory lost or changed"; }
+    local expected actual
+    expected=$( { printf '%s\n' "${decoys[@]}" samples.csv; [ "$scenario" != interrupted ] && echo out.mp4; } | sort)
+    actual=$(ls -A "$d" | sort)
+    [ "$expected" = "$actual" ] || { ok=0; why="$why; directory holds [$(echo $actual)]"; }
+    [ "$(pgrep -f "gl-player record $INTERRUPT_FIXTURE" | wc -l | tr -d ' ')" = "0" ] \
+        || { ok=0; why="$why; a gl-player process was left running"; }
+    if [ "$ok" = "1" ]; then
+        echo "PASS  $name (exit $status; decoys intact; own work directory removed)"
+    else
+        echo "FAIL  $name (exit $status)$why"
+        sed 's/^/      /' "$SCRATCH/own-$scenario.log"
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+ownership_control "success removes only this run's own resources; look-alike files survive" success
+ownership_control "a refused publication removes only this run's own resources; look-alike files survive" refused
+ownership_control "an interrupted run removes only this run's own resources; look-alike files survive" interrupted
 
 echo ""
 if [ "$FAILURES" -eq 0 ]; then

@@ -30,6 +30,13 @@ enum SelfTest {
         return condition
     }
 
+    /// A condition that could not be exercised in this environment (no second
+    /// writable volume, running as root, ...). Printed, never counted as a check,
+    /// so a skipped case can never be mistaken for a pass.
+    private static func note(_ text: String) {
+        print("  NOTE  \(text)")
+    }
+
     static func run() -> Int32 {
         print("gl-player selftest — parser, decoder, recorder, player")
         print("  VideoToolbox says H.264 hardware decode is supported: \(H264Decoder.hardwareDecodeSupported)")
@@ -47,6 +54,12 @@ enum SelfTest {
         playerChecks(fixture)
         r4Checks(fixture)
         r5Checks(fixture)
+        do {
+            try publicationChecks(fixture)
+        } catch {
+            check("r7 publication checks ran to completion", false, "aborted early: \(error)")
+            print("")
+        }
 
         let failed = results.filter { !$0.passed }.count
         print("")
@@ -1437,6 +1450,841 @@ enum SelfTest {
         } catch {
             check("R5-F5 dangling symlink refusal and target preservation", false, "\(error)")
         }
+        print("")
+    }
+
+    // MARK: r7 atomic destination-publication checks (DestinationPublisher + the recorder's publication path)
+
+    private final class Counter {
+        private let lock = NSLock()
+        private var storage = 0
+        func add(_ amount: Int = 1) { lock.lock(); storage += amount; lock.unlock() }
+        var value: Int { lock.lock(); defer { lock.unlock() }; return storage }
+    }
+
+    private static func publicationDirectory(_ tag: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gl-player-selftest-r7-\(tag)-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private static func publishResult(
+        _ staging: URL, _ destination: URL, _ mode: DestinationPublisher.Mode
+    ) -> Result<DestinationPublisher.Publication, Error> {
+        Result { try DestinationPublisher.publish(staging: staging, to: destination, mode: mode) }
+    }
+
+    private static func describe<T>(_ result: Result<T, Error>) -> String {
+        switch result {
+        case .success: return "published"
+        case .failure(let error): return "refused: \(error)"
+        }
+    }
+
+    private static func failure<T>(_ result: Result<T, Error>) -> Error? {
+        if case .failure(let error) = result { return error }
+        return nil
+    }
+
+    private static func succeeded<T>(_ result: Result<T, Error>) -> Bool {
+        if case .success = result { return true }
+        return false
+    }
+
+    /// A background polling thread with a confirmed lifetime. The stop request and the
+    /// "finished" confirmation both live behind one condition lock, so there is no
+    /// unsynchronised shared flag, and everything the thread uses is owned by ARC
+    /// through the thread's own closure: nothing is released while the thread can still
+    /// touch it, even when a bounded wait times out (that is then reported, not hidden).
+    private final class Watcher {
+        /// Watcher threads that have started and not yet returned (suite-wide).
+        static let live = Counter()
+
+        private let condition = NSCondition()
+        private var stopRequested = false
+        private var started = false
+        private var finished = false
+        private let body: (_ shouldStop: () -> Bool) -> Void
+
+        /// `body` runs on its own thread and must return once `shouldStop()` is true.
+        init(_ body: @escaping (_ shouldStop: () -> Bool) -> Void) { self.body = body }
+
+        private func requested() -> Bool {
+            condition.lock(); defer { condition.unlock() }
+            return stopRequested
+        }
+
+        var isFinished: Bool {
+            condition.lock(); defer { condition.unlock() }
+            return finished
+        }
+
+        func start() {
+            condition.lock()
+            precondition(!started, "a watcher is started once")
+            started = true
+            condition.unlock()
+            Watcher.live.add()
+            let thread = Thread { [self] in
+                body { self.requested() }
+                Watcher.live.add(-1)
+                condition.lock()
+                finished = true
+                condition.broadcast()
+                condition.unlock()
+            }
+            thread.name = "gl-player-selftest-watcher"
+            thread.start()
+        }
+
+        /// Requests the stop and waits, at most `timeout`, until the thread has itself
+        /// confirmed that it returned. True only on that confirmation (also true for a
+        /// watcher that was never started); false means "still running", which callers
+        /// must report as a failure. Safe to call repeatedly and from `defer`.
+        @discardableResult
+        func stopAndConfirm(timeout: TimeInterval = 5) -> Bool {
+            condition.lock(); defer { condition.unlock() }
+            stopRequested = true
+            let deadline = Date(timeIntervalSinceNow: timeout)
+            while started && !finished {
+                if !condition.wait(until: deadline) { break }
+            }
+            return !started || finished
+        }
+    }
+
+    /// Two bodies on concurrent threads, released together at a barrier: the
+    /// synchronised start the race checks ask for. What happens after the release
+    /// is the interleaving the atomicity invariants cover; no sleep is involved.
+    private static func concurrentPair(
+        _ bodyA: @escaping () -> Void, _ bodyB: @escaping () -> Void
+    ) {
+        let ready = DispatchSemaphore(value: 0)
+        let go = DispatchSemaphore(value: 0)
+        let group = DispatchGroup()
+        for body in [bodyA, bodyB] {
+            DispatchQueue.global().async(group: group) {
+                ready.signal()
+                go.wait()
+                body()
+            }
+        }
+        ready.wait()
+        ready.wait()
+        go.signal()
+        go.signal()
+        group.wait()
+    }
+
+    private static func publicationChecks(_ fixture: Fixture) throws {
+        print("r7 atomic destination publication (link(2)/rename(2), retention, races)")
+        let parsed: [AccessUnit] = {
+            let parser = AnnexBParser()
+            return parser.feed(fixture.stream) + parser.flush()
+        }()
+        let fm = FileManager.default
+        func write(_ url: URL, _ text: String) { try? Data(text.utf8).write(to: url) }
+        func text(_ url: URL) -> String? { (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } }
+        func isSymlink(_ url: URL) -> Bool {
+            ((try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType) == .typeSymbolicLink
+        }
+
+        // --- create-only publication -------------------------------------------------
+
+        do {
+            // R7-01: a free destination is published in one step; the staging name
+            // is gone, and the directory holds exactly the destination.
+            let dir = try publicationDirectory("create-ok")
+            defer { try? fm.removeItem(at: dir) }
+            let staging = dir.appendingPathComponent("staging.mp4")
+            let dest = dir.appendingPathComponent("out.mp4")
+            write(staging, "finished recording")
+            let outcome = publishResult(staging, dest, .createOnly)
+            let entries = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+            check("R7-01 create-only publishes to a free destination and consumes staging",
+                  (try? outcome.get()) != nil && text(dest) == "finished recording"
+                      && entries == ["out.mp4"],
+                  "\(describe(outcome)), entries \(entries)")
+        }
+
+        do {
+            // R7-02..05: every existing destination type is refused without being
+            // touched, and the staged file survives for a retry.
+            let dir = try publicationDirectory("create-refuse")
+            defer { try? fm.removeItem(at: dir) }
+            let staging = dir.appendingPathComponent("staging.mp4")
+            write(staging, "finished recording")
+            let target = dir.appendingPathComponent("target.mp4")
+            write(target, "user's target")
+
+            let fileDest = dir.appendingPathComponent("file.mp4")
+            write(fileDest, "user's file")
+            let fileOutcome = publishResult(staging, fileDest, .createOnly)
+            let fileRefused = (try? fileOutcome.get()) == nil
+                && (failure(fileOutcome) as? DestinationPublisher.PublicationError)
+                    == .destinationExists(fileDest.path)
+            check("R7-02 create-only refuses an existing file; both sides untouched",
+                  fileRefused && text(fileDest) == "user's file" && text(staging) == "finished recording",
+                  "\(describe(fileOutcome)), file \(text(fileDest) ?? "?"), staging kept \(text(staging) != nil)")
+
+            let linkDest = dir.appendingPathComponent("link.mp4")
+            try? fm.createSymbolicLink(at: linkDest, withDestinationURL: target)
+            let linkOutcome = publishResult(staging, linkDest, .createOnly)
+            let linkRefused = (try? linkOutcome.get()) == nil
+                && (failure(linkOutcome) as? DestinationPublisher.PublicationError)
+                    == .destinationExists(linkDest.path)
+            check("R7-03 create-only refuses a live symlink; link and target untouched",
+                  linkRefused && isSymlink(linkDest) && text(target) == "user's target"
+                      && text(staging) == "finished recording",
+                  "refused \(linkRefused), still link \(isSymlink(linkDest)), target \(text(target) ?? "?")")
+
+            let danglingDest = dir.appendingPathComponent("dangling.mp4")
+            let absentTarget = dir.appendingPathComponent("never.mp4")
+            try? fm.createSymbolicLink(at: danglingDest, withDestinationURL: absentTarget)
+            let danglingOutcome = publishResult(staging, danglingDest, .createOnly)
+            let danglingRefused = (try? danglingOutcome.get()) == nil
+                && (failure(danglingOutcome) as? DestinationPublisher.PublicationError)
+                    == .destinationExists(danglingDest.path)
+            check("R7-04 create-only refuses a dangling symlink; never written through",
+                  danglingRefused && isSymlink(danglingDest)
+                      && !fm.fileExists(atPath: absentTarget.path),
+                  "refused \(danglingRefused), still link \(isSymlink(danglingDest)), target created \(!fm.fileExists(atPath: absentTarget.path) ? "no" : "YES")")
+
+            let dirDest = dir.appendingPathComponent("adir")
+            try fm.createDirectory(at: dirDest, withIntermediateDirectories: true)
+            write(dirDest.appendingPathComponent("keep"), "keep")
+            let dirOutcome = publishResult(staging, dirDest, .createOnly)
+            let dirRefused = (try? dirOutcome.get()) == nil
+                && (failure(dirOutcome) as? DestinationPublisher.PublicationError)
+                    == .destinationExists(dirDest.path)
+            check("R7-05 create-only refuses a directory; directory and child untouched",
+                  dirRefused && text(dirDest.appendingPathComponent("keep")) == "keep"
+                      && text(staging) == "finished recording",
+                  "refused \(dirRefused), child \(text(dirDest.appendingPathComponent("keep")) ?? "?")")
+        }
+
+        do {
+            // R7-06..08: staging validation — missing, a symlink, a directory.
+            let dir = try publicationDirectory("staging-bad")
+            defer { try? fm.removeItem(at: dir) }
+            let dest = dir.appendingPathComponent("out.mp4")
+            write(dest, "user's file")
+
+            let missing = dir.appendingPathComponent("no-such-staging")
+            let missingOutcome = publishResult(missing, dest, .createOnly)
+            check("R7-06 a missing staging file is reported and nothing is touched",
+                  (failure(missingOutcome) as? DestinationPublisher.PublicationError)
+                      == .stagingMissing(missing.path) && text(dest) == "user's file",
+                  "\(failure(missingOutcome).map { "\($0)" } ?? "published wrongly")")
+
+            let real = dir.appendingPathComponent("real.mp4")
+            write(real, "real content")
+            let linkStaging = dir.appendingPathComponent("link-staging.mp4")
+            try? fm.createSymbolicLink(at: linkStaging, withDestinationURL: real)
+            let freeDest = dir.appendingPathComponent("free.mp4")
+            let linkOutcome = publishResult(linkStaging, freeDest, .createOnly)
+            let linkCase = failure(linkOutcome) as? DestinationPublisher.PublicationError
+            let symlinkRefused: Bool
+            if let linkCase, case .stagingNotRegular = linkCase { symlinkRefused = true } else { symlinkRefused = false }
+            check("R7-07 a symlink staging file is never published",
+                  symlinkRefused
+                      && !fm.fileExists(atPath: freeDest.path)
+                      && text(real) == "real content",
+                  "\(linkCase.map { "\($0)" } ?? "published wrongly")")
+
+            let dirStaging = dir.appendingPathComponent("dir-staging")
+            try fm.createDirectory(at: dirStaging, withIntermediateDirectories: true)
+            let dirOutcome = publishResult(dirStaging, freeDest, .createOnly)
+            let dirCase = failure(dirOutcome) as? DestinationPublisher.PublicationError
+            let directoryRefused: Bool
+            if let dirCase, case .stagingNotRegular = dirCase { directoryRefused = true } else { directoryRefused = false }
+            check("R7-08 a directory staging file is never published",
+                  directoryRefused
+                      && !fm.fileExists(atPath: freeDest.path),
+                  "\(dirCase.map { "\($0)" } ?? "published wrongly")")
+        }
+
+        // --- authorised overwrite ----------------------------------------------------
+
+        do {
+            // R7-09..12: overwrite replaces files and symlinks as entries, refuses
+            // directories, and never touches a symlink's target.
+            let dir = try publicationDirectory("overwrite")
+            defer { try? fm.removeItem(at: dir) }
+            let staging = dir.appendingPathComponent("staging.mp4")
+            write(staging, "finished recording")
+            let target = dir.appendingPathComponent("target.mp4")
+            write(target, "user's target")
+
+            let fileDest = dir.appendingPathComponent("file.mp4")
+            write(fileDest, "user's file")
+            let replaced = publishResult(staging, fileDest, .overwrite)
+            check("R7-09 authorised overwrite replaces a regular file",
+                  (try? replaced.get()) != nil && text(fileDest) == "finished recording",
+                  "\(describe(replaced))")
+            // The staging name must be consumed by the move: no second copy left.
+            let afterEntries = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+            check("R7-09b authorised overwrite consumes the staging file",
+                  text(staging) == nil && text(fileDest) == "finished recording"
+                      && Set(afterEntries) == Set(["file.mp4", "target.mp4"]),
+                  "entries \(afterEntries)")
+
+            write(staging, "finished recording")
+            let linkDest = dir.appendingPathComponent("link.mp4")
+            try? fm.createSymbolicLink(at: linkDest, withDestinationURL: target)
+            let linkReplace = publishResult(staging, linkDest, .overwrite)
+            check("R7-10 authorised overwrite replaces a live symlink as a link; its target is untouched",
+                  (try? linkReplace.get()) != nil && !isSymlink(linkDest)
+                      && text(linkDest) == "finished recording" && text(target) == "user's target",
+                  "\(describe(linkReplace)), target \(text(target) ?? "?")")
+
+            write(staging, "finished recording")
+            let danglingDest = dir.appendingPathComponent("dangling.mp4")
+            let absentTarget = dir.appendingPathComponent("never.mp4")
+            try? fm.createSymbolicLink(at: danglingDest, withDestinationURL: absentTarget)
+            let danglingReplace = publishResult(staging, danglingDest, .overwrite)
+            check("R7-11 authorised overwrite replaces a dangling symlink without creating its target",
+                  (try? danglingReplace.get()) != nil && !isSymlink(danglingDest)
+                      && text(danglingDest) == "finished recording"
+                      && !fm.fileExists(atPath: absentTarget.path),
+                  "target created \(!fm.fileExists(atPath: absentTarget.path) ? "no" : "YES")")
+
+            write(staging, "finished recording")
+            let dirDest = dir.appendingPathComponent("adir")
+            try fm.createDirectory(at: dirDest, withIntermediateDirectories: true)
+            write(dirDest.appendingPathComponent("keep"), "keep")
+            let dirReplace = publishResult(staging, dirDest, .overwrite)
+            let dirRefused = (failure(dirReplace) as? DestinationPublisher.PublicationError)
+                == .destinationIsDirectory(dirDest.path)
+            check("R7-12 authorised overwrite refuses a directory; directory, child and staging intact",
+                  dirRefused && text(dirDest.appendingPathComponent("keep")) == "keep"
+                      && text(staging) == "finished recording",
+                  "\(failure(dirReplace).map { "\($0)" } ?? "replaced wrongly")")
+        }
+
+        do {
+            // R7-13: no staging, authorised overwrite: destination untouched.
+            let dir = try publicationDirectory("overwrite-missing")
+            defer { try? fm.removeItem(at: dir) }
+            let dest = dir.appendingPathComponent("out.mp4")
+            write(dest, "user's file")
+            let missing = dir.appendingPathComponent("no-such-staging")
+            let outcome = publishResult(missing, dest, .overwrite)
+            check("R7-13 overwrite with a missing staging file leaves the destination intact",
+                  (failure(outcome) as? DestinationPublisher.PublicationError)
+                      == .stagingMissing(missing.path) && text(dest) == "user's file",
+                  "\(failure(outcome).map { "\($0)" } ?? "published wrongly")")
+        }
+
+        // --- controlled fault injections (real filesystem conditions) ----------------
+
+        do {
+            // R7-14: EXDEV — staging on one filesystem, destination on another. The
+            // atomic move is impossible; a destination symlink must survive with its
+            // target untouched (an implementation that removes the link first loses
+            // it here), and staging must survive too. The second directory comes
+            // only from GL_PLAYER_TEST_EXDEV_DIR (which must be on a different
+            // filesystem than the temporary directory — that is verified, not
+            // assumed), so this check never wanders the machine looking for one;
+            // without the variable it reports a NOTE instead of a pass.
+            var tmpStat = stat()
+            stat(NSTemporaryDirectory(), &tmpStat)
+            var scratch: URL?
+            if let explicit = ProcessInfo.processInfo.environment["GL_PLAYER_TEST_EXDEV_DIR"],
+               !explicit.isEmpty {
+                var st = stat()
+                if stat(explicit, &st) == 0, st.st_dev != tmpStat.st_dev,
+                   fm.isWritableFile(atPath: explicit) {
+                    let probe = URL(fileURLWithPath: explicit)
+                        .appendingPathComponent("gl-player-selftest-r7-exdev-\(UUID().uuidString)")
+                    if (try? fm.createDirectory(at: probe, withIntermediateDirectories: true)) != nil {
+                        scratch = probe
+                    }
+                }
+            }
+            if let scratch {
+                defer { try? fm.removeItem(at: scratch) }
+                let target = scratch.appendingPathComponent("target.mp4")
+                write(target, "user's target")
+                let dest = scratch.appendingPathComponent("out.mp4")
+                try? fm.createSymbolicLink(at: dest, withDestinationURL: target)
+                let staging = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("gl-player-selftest-r7-staging-\(UUID().uuidString)")
+                write(staging, "finished recording")
+                defer { try? fm.removeItem(at: staging) }
+                let outcome = publishResult(staging, dest, .overwrite)
+                let refused = (failure(outcome) as? DestinationPublisher.PublicationError) == .crossDevice(
+                    "rename(2) \(staging.path) -> \(dest.path): Cross-device link (errno \(EXDEV))")
+                check("R7-14 a cross-device publication failure preserves the destination symlink and its target",
+                      refused && isSymlink(dest) && text(target) == "user's target"
+                          && text(staging) == "finished recording",
+                      "\(failure(outcome).map { "\($0)" } ?? "published wrongly"), link kept \(isSymlink(dest)), staging kept \(text(staging) != nil)")
+                note("R7-14 ran against a second mounted volume (\(scratch.path))")
+            } else {
+                note("R7-14 not exercised: set GL_PLAYER_TEST_EXDEV_DIR to a writable directory on another filesystem to enable the cross-device failure injection")
+            }
+        }
+
+        do {
+            // R7-15: a read-only destination directory fails both modes with the
+            // operating system's own diagnostic; nothing is created or removed.
+            // Skipped as root, which bypasses the permission bits.
+            if getuid() == 0 {
+                note("R7-15 not exercised: running as root, permission bits do not apply")
+            } else {
+                let dir = try publicationDirectory("perm")
+                defer {
+                    try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+                    try? fm.removeItem(at: dir)
+                }
+                let staging = dir.appendingPathComponent("staging.mp4")
+                write(staging, "finished recording")
+                try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+
+                let createDest = dir.appendingPathComponent("a.mp4")
+                let createOutcome = publishResult(staging, createDest, .createOnly)
+                let createMessage = failure(createOutcome).map { String(describing: $0) } ?? ""
+                let overwriteDest = dir.appendingPathComponent("b.mp4")
+                let overwriteOutcome = publishResult(staging, overwriteDest, .overwrite)
+                let overwriteMessage = failure(overwriteOutcome).map { String(describing: $0) } ?? ""
+                try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+
+                check("R7-15 a permission failure refuses both modes with a diagnostic and touches nothing",
+                      failure(createOutcome) != nil && failure(overwriteOutcome) != nil
+                          && createMessage.contains("Permission denied")
+                          && overwriteMessage.contains("Permission denied")
+                          && !fm.fileExists(atPath: createDest.path)
+                          && !fm.fileExists(atPath: overwriteDest.path)
+                          && text(staging) == "finished recording",
+                      "create-only: \(createMessage); overwrite: \(overwriteMessage)")
+            }
+        }
+
+        do {
+            // R7-16: repeated attempts behave identically every time; success comes
+            // only when the destination is actually free.
+            let dir = try publicationDirectory("repeat")
+            defer { try? fm.removeItem(at: dir) }
+            let staging = dir.appendingPathComponent("staging.mp4")
+            let dest = dir.appendingPathComponent("out.mp4")
+            write(dest, "user's file")
+            write(staging, "finished recording")
+            var refusals = 0
+            for _ in 0..<3 {
+                let outcome = publishResult(staging, dest, .createOnly)
+                if (failure(outcome) as? DestinationPublisher.PublicationError) == .destinationExists(dest.path) {
+                    refusals += 1
+                }
+            }
+            let stillIntact = text(dest) == "user's file" && text(staging) == "finished recording"
+            try? fm.removeItem(at: dest)
+            let finalOutcome = publishResult(staging, dest, .createOnly)
+            let afterFinalCreateOnly = text(dest)
+            let overwriteStaging = dir.appendingPathComponent("staging2.mp4")
+            write(overwriteStaging, "second recording")
+            let secondOverwrite = publishResult(overwriteStaging, dest, .overwrite)
+            let thirdStaging = dir.appendingPathComponent("staging3.mp4")
+            write(thirdStaging, "third recording")
+            let thirdOverwrite = publishResult(thirdStaging, dest, .overwrite)
+            check("R7-16 repeated publications refuse identically, then publish; repeated overwrites both succeed",
+                  refusals == 3 && stillIntact && (try? finalOutcome.get()) != nil
+                      && afterFinalCreateOnly == "finished recording"
+                      && (try? secondOverwrite.get()) != nil && (try? thirdOverwrite.get()) != nil
+                      && text(dest) == "third recording"
+                      && text(staging) == nil && text(overwriteStaging) == nil && text(thirdStaging) == nil,
+                  "\(refusals)/3 identical refusals, create-only result \(afterFinalCreateOnly ?? "absent"), final \(text(dest) ?? "?")")
+        }
+
+        // --- the recorder's own publication path -------------------------------------
+
+        do {
+            // R7-17: a successful recording leaves exactly the destination behind.
+            let dir = try publicationDirectory("rec-ok")
+            defer { try? fm.removeItem(at: dir) }
+            let dest = dir.appendingPathComponent("out.mp4")
+            let recorder = StreamRecorder(url: dest)
+            try recorder.start()
+            for unit in parsed.prefix(30) { recorder.ingest(unit) }
+            try recorder.finish(timeout: 30)
+            let entries = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+            check("R7-17 a successful recording publishes atomically and leaves no staging file",
+                  recorder.stats.picturesWritten == 30 && entries == ["out.mp4"]
+                      && recorder.stats.publicationWarnings.isEmpty,
+                  "\(recorder.stats.picturesWritten) pictures, entries \(entries), warnings \(recorder.stats.publicationWarnings)")
+        }
+
+        do {
+            // R7-18: a destination that appears *while recording* (the deterministic
+            // concurrent-creation case) is refused at publication; the user's entry
+            // is untouched, and the finished recording is retained under a visible
+            // name that the error reports and the test can open again.
+            let dir = try publicationDirectory("rec-midrun")
+            defer { try? fm.removeItem(at: dir) }
+            let dest = dir.appendingPathComponent("out.mp4")
+            let recorder = StreamRecorder(url: dest)
+            try recorder.start()
+            for unit in parsed.prefix(30) { recorder.ingest(unit) }
+            write(dest, "user's file")   // the concurrent creator wins the name
+            var caught: StreamRecorder.RecorderError?
+            do { try recorder.finish(timeout: 30) } catch let error as StreamRecorder.RecorderError {
+                caught = error
+            } catch {
+                caught = nil   // any other error fails the assertions below
+            }
+            var retainedPath: String?
+            var rightError = false
+            if case .publicationFailed(let reason, let retained)? = caught {
+                rightError = reason == .destinationExists(dest.path)
+                retainedPath = retained
+            }
+            var retainedFrames = -1
+            if let retainedPath, let readBack = try? readSamples(at: URL(fileURLWithPath: retainedPath)) {
+                retainedFrames = readBack.frames
+            }
+            let entries = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+            let expectedRetained = retainedPath.map { URL(fileURLWithPath: $0).lastPathComponent }
+            check("R7-18 a destination appearing mid-run is refused; the finished recording is retained and reported",
+                  rightError && text(dest) == "user's file" && retainedPath != nil
+                      && retainedFrames == recorder.stats.picturesWritten
+                      && entries.sorted() == (["out.mp4"] + [expectedRetained].compactMap { $0 }).sorted(),
+                  "error \(caught.map { "\($0)" } ?? "none"), retained \(retainedPath ?? "none"), frames \(retainedFrames), entries \(entries)")
+            if let retainedPath {
+                let message = String(describing: caught ?? StreamRecorder.RecorderError.notStarted)
+                check("R7-19 the retention is reported in the error message, never silent",
+                      message.contains("kept at \(retainedPath)"),
+                      message)
+            } else {
+                check("R7-19 the retention is reported in the error message, never silent",
+                      false, "no retained path to report")
+            }
+        }
+
+        do {
+            // R7-20: a destination that becomes a directory mid-run is refused; the
+            // directory and its contents survive, the recording is retained.
+            let dir = try publicationDirectory("rec-midrun-dir")
+            defer { try? fm.removeItem(at: dir) }
+            let dest = dir.appendingPathComponent("out.mp4")
+            // Overwrite IS authorised here: the point is that even an authorised
+            // overwrite never replaces or removes a directory.
+            var options = StreamRecorder.Options()
+            options.allowOverwrite = true
+            let recorder = StreamRecorder(url: dest, options: options)
+            try recorder.start()
+            for unit in parsed.prefix(30) { recorder.ingest(unit) }
+            try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+            write(dest.appendingPathComponent("keep"), "keep")
+            var caught: StreamRecorder.RecorderError?
+            do { try recorder.finish(timeout: 30) } catch let error as StreamRecorder.RecorderError {
+                caught = error
+            } catch {
+                caught = nil   // any other error fails the assertions below
+            }
+            var rightError = false
+            var retainedPath: String?
+            if case .publicationFailed(let reason, let retained)? = caught {
+                rightError = reason == .destinationIsDirectory(dest.path)
+                retainedPath = retained
+            }
+            let entries = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+            let retainedName = retainedPath.map { URL(fileURLWithPath: $0).lastPathComponent }
+            check("R7-20 an authorised overwrite still refuses a directory; the recording is retained",
+                  rightError && text(dest.appendingPathComponent("keep")) == "keep"
+                      && retainedPath != nil && fm.fileExists(atPath: retainedPath ?? "")
+                      && entries.sorted() == (["out.mp4"] + [retainedName].compactMap { $0 }).sorted(),
+                  "error \(caught.map { "\($0)" } ?? "none"), entries \(entries)")
+        }
+
+        do {
+            // R7-21: aborting never touches the destination and leaves no staging
+            // file behind (r5 contract, re-checked against the r7 publication path).
+            let dir = try publicationDirectory("abort")
+            defer { try? fm.removeItem(at: dir) }
+            let dest = dir.appendingPathComponent("out.mp4")
+            let recorder = StreamRecorder(url: dest)
+            try recorder.start()
+            for unit in parsed.prefix(10) { recorder.ingest(unit) }
+            recorder.abort()
+            var cleaned = false
+            for _ in 0..<100 {   // bounded wait for the asynchronous cancel+cleanup
+                if (try? fm.contentsOfDirectory(atPath: dir.path))?.isEmpty == true { cleaned = true; break }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+            check("R7-21 an aborted recording leaves no destination, no staging and no retained file",
+                  cleaned && !fm.fileExists(atPath: dest.path),
+                  "directory \(cleaned ? "empty" : "not empty: \((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])")")
+        }
+
+        // --- synchronised concurrent publishers (atomicity invariants) ---------------
+
+        do {
+            // R7-22: create-only race. Barrier-released pair per round; for an
+            // atomic create-only publication exactly one publisher can win a given
+            // destination name, the loser is refused with its staging intact, and
+            // the destination holds the winner's whole file. An implementation that
+            // checks and then moves can let both "win" (the second silently
+            // replacing the first's entry) — that is what this pins.
+            let dir = try publicationDirectory("race-create")
+            defer { try? fm.removeItem(at: dir) }
+            let rounds = 100
+            var brokenRounds = 0
+            var firstBreak = ""
+            for round in 0..<rounds {
+                let dest = dir.appendingPathComponent("race-\(round).mp4")
+                let a = dir.appendingPathComponent("a-\(round)")
+                let b = dir.appendingPathComponent("b-\(round)")
+                write(a, "AAA-\(round)")
+                write(b, "BBB-\(round)")
+                let lock = NSLock()
+                var outcomes: [(String, Result<DestinationPublisher.Publication, Error>)] = []
+                concurrentPair(
+                    {
+                        let r = publishResult(a, dest, .createOnly)
+                        lock.lock(); outcomes.append(("a", r)); lock.unlock()
+                    },
+                    {
+                        let r = publishResult(b, dest, .createOnly)
+                        lock.lock(); outcomes.append(("b", r)); lock.unlock()
+                    })
+                var winners: [String] = []
+                var loserClean = true
+                for (name, outcome) in outcomes {
+                    switch outcome {
+                    case .success: winners.append(name)
+                    case .failure(let error):
+                        if (error as? DestinationPublisher.PublicationError)
+                            != .destinationExists(dest.path) { loserClean = false }
+                    }
+                }
+                let winner = winners.first
+                let expectedContent = winner.map { $0 == "a" ? "AAA-\(round)" : "BBB-\(round)" }
+                let loserStaging = winner.flatMap { $0 == "a" ? b : a }
+                let roundOK = outcomes.count == 2 && winners.count == 1 && loserClean
+                    && text(dest) == expectedContent
+                    && loserStaging.map { text($0) != nil } == true
+                    && winner.map { text($0 == "a" ? a : b) == nil } == true
+                if !roundOK {
+                    brokenRounds += 1
+                    if firstBreak.isEmpty {
+                        firstBreak = "round \(round): winners \(winners), outcomes \(outcomes.map { $0.0 + (succeeded($0.1) ? "=win" : "=lose") }), dest \(text(dest) ?? "absent")"
+                    }
+                }
+            }
+            check("R7-22 concurrent create-only publishers: exactly one winner per round, destination never replaced",
+                  brokenRounds == 0, "\(rounds - brokenRounds)/\(rounds) rounds held the invariant\(firstBreak.isEmpty ? "" : "; first break: \(firstBreak)")")
+        }
+
+        do {
+            // R7-23: authorised-overwrite race with a watcher. The destination must
+            // never be absent once it exists (rename swaps the entry), and the
+            // final content must be exactly one publisher's whole file.
+            let dir = try publicationDirectory("race-overwrite")
+            defer { try? fm.removeItem(at: dir) }
+            let dest = dir.appendingPathComponent("race.mp4")
+            write(dest, "initial")
+            let absent = Counter()
+            let watcher = Watcher { shouldStop in
+                var info = stat()
+                while !shouldStop() {
+                    if lstat(dest.path, &info) != 0 { absent.add() }
+                }
+            }
+            watcher.start()
+            defer { watcher.stopAndConfirm() }   // every exit, thrown or not, stops it first
+            let rounds = 100
+            var brokenRounds = 0
+            var firstBreak = ""
+            for round in 0..<rounds {
+                let a = dir.appendingPathComponent("a-\(round)")
+                let b = dir.appendingPathComponent("b-\(round)")
+                let contentA = "AAA-\(round)-" + String(repeating: "x", count: round % 7)
+                let contentB = "BBB-\(round)-" + String(repeating: "y", count: round % 5)
+                write(a, contentA)
+                write(b, contentB)
+                let lock = NSLock()
+                var successes = 0
+                concurrentPair(
+                    {
+                        if (try? publishResult(a, dest, .overwrite).get()) != nil {
+                            lock.lock(); successes += 1; lock.unlock()
+                        }
+                    },
+                    {
+                        if (try? publishResult(b, dest, .overwrite).get()) != nil {
+                            lock.lock(); successes += 1; lock.unlock()
+                        }
+                    })
+                let finalContent = text(dest)
+                let stagingLeft = (text(a) != nil ? 1 : 0) + (text(b) != nil ? 1 : 0)
+                let roundOK = successes == 2 && stagingLeft == 0
+                    && (finalContent == contentA || finalContent == contentB)
+                if !roundOK {
+                    brokenRounds += 1
+                    if firstBreak.isEmpty {
+                        firstBreak = "round \(round): successes \(successes), staging left \(stagingLeft), dest \(finalContent ?? "absent")"
+                    }
+                }
+            }
+            let watcherStopped = watcher.stopAndConfirm()
+            check("R7-23 concurrent overwrite publishers: destination never absent, final file exactly one publisher's",
+                  brokenRounds == 0 && absent.value == 0 && watcherStopped,
+                  "\(rounds - brokenRounds)/\(rounds) rounds held the invariant, \(absent.value) absence observations\(firstBreak.isEmpty ? "" : "; first break: \(firstBreak)")\(watcherStopped ? "" : "; the watcher did not terminate within 5 s")")
+        }
+
+        do {
+            // R7-24: overwrite racing a symlink creation. The symlink's target must
+            // never change content — publication replaces the link as a link, it
+            // never writes through it — and the destination ends as the recording.
+            let dir = try publicationDirectory("race-symlink")
+            defer { try? fm.removeItem(at: dir) }
+            let dest = dir.appendingPathComponent("race.mp4")
+            let target = dir.appendingPathComponent("target.mp4")
+            write(target, "user's target")
+            let targetChanges = Counter()
+            let watcher = Watcher { shouldStop in
+                while !shouldStop() {
+                    if text(target) != "user's target" { targetChanges.add() }
+                }
+            }
+            watcher.start()
+            defer { watcher.stopAndConfirm() }
+            let rounds = 100
+            var brokenRounds = 0
+            var firstBreak = ""
+            for round in 0..<rounds {
+                try? fm.removeItem(at: dest)
+                let staging = dir.appendingPathComponent("staging-\(round)")
+                write(staging, "movie-\(round)")
+                concurrentPair(
+                    {
+                        _ = try? publishResult(staging, dest, .overwrite).get()
+                    },
+                    {
+                        try? fm.createSymbolicLink(at: dest, withDestinationURL: target)
+                    })
+                let finalIsMovie = text(dest) == "movie-\(round)" && !isSymlink(dest)
+                if !finalIsMovie {
+                    brokenRounds += 1
+                    if firstBreak.isEmpty {
+                        firstBreak = "round \(round): dest \(isSymlink(dest) ? "symlink" : "file") \(text(dest) ?? "absent")"
+                    }
+                }
+            }
+            let watcherStopped = watcher.stopAndConfirm()
+            check("R7-24 overwrite racing symlink creation never writes through the link; target unchanged throughout",
+                  brokenRounds == 0 && targetChanges.value == 0 && text(target) == "user's target" && watcherStopped,
+                  "\(rounds - brokenRounds)/\(rounds) rounds ended with the recording, \(targetChanges.value) target-content observations during the races\(firstBreak.isEmpty ? "" : "; first break: \(firstBreak)")\(watcherStopped ? "" : "; the watcher did not terminate within 5 s")")
+        }
+
+        do {
+            // R7-25: overwrite racing a directory creation. Either the recording
+            // won (the mkdir then failed) or the directory won (publication was
+            // refused) — a directory and its child are never destroyed.
+            let dir = try publicationDirectory("race-directory")
+            defer { try? fm.removeItem(at: dir) }
+            let dest = dir.appendingPathComponent("race.mp4")
+            let rounds = 100
+            var brokenRounds = 0
+            var firstBreak = ""
+            var recordingWins = 0
+            var directoryWins = 0
+            for round in 0..<rounds {
+                try? fm.removeItem(at: dest)
+                let staging = dir.appendingPathComponent("staging-\(round)")
+                write(staging, "movie-\(round)")
+                var published = false
+                concurrentPair(
+                    {
+                        published = (try? publishResult(staging, dest, .overwrite).get()) != nil
+                    },
+                    {
+                        do {
+                            try fm.createDirectory(at: dest, withIntermediateDirectories: false)
+                            try Data("keep".utf8).write(to: dest.appendingPathComponent("keep"))
+                        } catch { /* lost the race for the name — expected */ }
+                    })
+                let destIsMovie = text(dest) == "movie-\(round)"
+                let destIsIntactDirectory = fm.fileExists(atPath: dest.path, isDirectory: nil)
+                    && text(dest.appendingPathComponent("keep")) == "keep"
+                if published && destIsMovie { recordingWins += 1 }
+                else if !published && destIsIntactDirectory { directoryWins += 1 }
+                else {
+                    brokenRounds += 1
+                    if firstBreak.isEmpty {
+                        firstBreak = "round \(round): published \(published), dest \(isSymlink(dest) ? "symlink" : (fm.fileExists(atPath: dest.path, isDirectory: nil) ? "entry" : "absent")) \(text(dest) ?? ""), child \(text(dest.appendingPathComponent("keep")) ?? "gone")"
+                    }
+                }
+            }
+            check("R7-25 overwrite racing directory creation: recording or intact directory, never a destroyed one",
+                  brokenRounds == 0 && recordingWins + directoryWins == rounds,
+                  "\(recordingWins) recording wins, \(directoryWins) directory wins, \(brokenRounds) broken\(firstBreak.isEmpty ? "" : "; first break: \(firstBreak)")")
+        }
+
+        do {
+            // R7-26: the watcher helper's normal lifecycle. A running watcher stops on
+            // request, the thread itself confirms it returned, a repeated stop is
+            // harmless, and a watcher that was never started confirms immediately.
+            let polls = Counter()
+            let watcher = Watcher { shouldStop in
+                while !shouldStop() { polls.add() }
+            }
+            watcher.start()
+            let confirmed = watcher.stopAndConfirm(timeout: 5)
+            let finished = watcher.isFinished
+            let again = watcher.stopAndConfirm(timeout: 0.1)
+            let neverStarted = Watcher { _ in }.stopAndConfirm(timeout: 0.1)
+            check("R7-26 a watcher stops on request and its termination is confirmed before the result is read",
+                  confirmed && finished && again && neverStarted && Watcher.live.value == 0,
+                  "confirmed \(confirmed), finished \(finished), repeated stop \(again), never-started \(neverStarted), live watchers \(Watcher.live.value)")
+        }
+
+        do {
+            // R7-27: delayed termination. The body ignores the stop request until the
+            // test opens a gate, so no timing is involved. A bounded wait that expires
+            // must say so (false) and must not release what the thread still uses; the
+            // canary is owned only by the running thread once the test drops its own
+            // references. After the gate opens the stop is confirmed and the canary is
+            // released.
+            final class Canary { let onRelease: Counter; init(_ c: Counter) { onRelease = c }; deinit { onRelease.add() } }
+            let released = Counter()
+            let gate = DispatchSemaphore(value: 0)
+            let touchedAfterStopRequest = Counter()
+            weak var weakCanary: Canary?
+            var watcher: Watcher? = {
+                let canary = Canary(released)
+                weakCanary = canary
+                return Watcher { shouldStop in
+                    while !shouldStop() { Thread.sleep(forTimeInterval: 0.001) }
+                    gate.wait()                         // delayed termination: held open by the test
+                    _ = canary.onRelease                // the thread still uses the canary after the stop request
+                    touchedAfterStopRequest.add()
+                }
+            }()
+            watcher!.start()
+            let early = watcher!.stopAndConfirm(timeout: 0.05)        // must time out: gate closed
+            let stillRunning = !watcher!.isFinished
+            let heldWhileRunning = weakCanary != nil && released.value == 0
+            weak var weakWatcher = watcher
+            watcher = nil                                              // the test drops its own reference
+            let heldWithoutTestReference = weakWatcher != nil && weakCanary != nil && released.value == 0
+            gate.signal()
+            // Still alive means the thread owns it; already gone means it finished first.
+            let late = weakWatcher?.stopAndConfirm(timeout: 5) ?? true
+            var canaryReleased = false
+            for _ in 0..<200 {                                         // bounded wait for ARC after thread teardown
+                if released.value == 1 { canaryReleased = true; break }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            check("R7-27 a delayed watcher is reported as still running, keeps its resources until it returns, then confirms",
+                  early == false && stillRunning && heldWhileRunning && heldWithoutTestReference
+                      && late && touchedAfterStopRequest.value == 1 && canaryReleased && Watcher.live.value == 0,
+                  "timed-out wait reported \(early == false), still running \(stillRunning), resources held while running \(heldWhileRunning && heldWithoutTestReference), confirmed after release \(late), post-stop use \(touchedAfterStopRequest.value), resources released after \(canaryReleased), live watchers \(Watcher.live.value)")
+        }
+
+        // R7-28: nothing started by these checks is still running.
+        check("R7-28 no watcher thread survives the publication checks",
+              Watcher.live.value == 0, "live watchers \(Watcher.live.value)")
         print("")
     }
 }

@@ -125,9 +125,47 @@ candidate lives in its own small package with the same platform (macOS 14+).
   appeared during the run, which is left untouched); with it, `rename(2)` (atomic, replaces
   a symlink as a link without following it, refuses a directory). A symlink that appears
   mid-run is therefore refused, which the r5 script did not do. Not covered: a filesystem
-  without hard links refuses the create-only path (no non-atomic fallback), and
-  `gl-player record`'s own publication (`Recorder.publishStaging`) still checks then acts,
-  and removes a destination link before moving under `--overwrite`; that is not changed here.
+  without hard links refuses the create-only path (no non-atomic fallback).
+- **Filesystem compatibility (r7).** Create-only publication needs hard links; `--overwrite`
+  uses `rename(2)`, which does not. Qualified means run on a real volume here (APFS, macOS
+  27, 13 Dec 2026), simulated means a fault was injected.
+
+  | Filesystem | Create-only (`link`) | Overwrite (`rename`) | Status |
+  |---|---|---|---|
+  | APFS (internal and an external APFS volume) | works; every existing-entry type refused | works | supported, tested |
+  | Staging and destination on different filesystems | refused (`crossDevice`), both intact | same | tested (R7-14, second APFS volume) |
+  | A filesystem without hard links (FAT, exFAT expected) | refuses loudly (`unsupported`), no fallback, recording kept | expected to work | create-only unsupported; refusal simulated only (`link(2)` made to fail), not on a real volume |
+  | HFS+ | expected to work | expected to work | unqualified, not tested |
+  | SMB, NFS, other network filesystems, nullfs | unknown | unknown | unqualified |
+
+  A read-only capability query (`getattrlist`) reported hard links and exclusive rename on
+  every APFS volume here, and hard links but no exclusive rename on nullfs, which is why
+  `link(2)` rather than `renameatx_np(RENAME_EXCL)` is the create-only primitive.
+- **Recorder publication (r7).** `gl-player record`'s own publication is now atomic too,
+  through `DestinationPublisher` (`Sources/GogglesLinkPlayback/DestinationPublisher.swift`):
+  `link(2)` create-only, `rename(2)` under an authorised overwrite — the same primitive
+  pair as the acceptance script, so the two refuse and replace identically. There is no
+  check-then-act window: the destination is never absent, a symlink is replaced as a link,
+  a directory is refused, and a filesystem that cannot hard-link refuses with no non-atomic
+  fallback. The staged file is fsynced before publication and the destination directory
+  after it, as best-effort crash durability: `fsync`, not `F_FULLFSYNC`, so there is no
+  power-loss guarantee. Atomic visibility of the destination is the guarantee; durability
+  is not. A failed directory flush or staging removal after the destination holds the
+  recording is reported as a warning, never as a failed publication. The publisher
+  assumes an application-owned staging path (a hidden sibling of the destination) that
+  nobody else replaces while it runs; it protects the destination name, not the staging
+  path or its parent directories. When publication of a *finished*
+  recording fails, the recording is kept under a visible sibling name
+  (`<stem>.unpublished-<id>.<ext>`), the error reports the exact path, and cleanup of that
+  file is the caller's — `acceptance_run.sh` keeps its recording and everything the
+  recorder stages or retains for it inside a private directory that the script creates
+  next to the destination (`.acceptance-run.XXXXXX`, made with `mktemp -d`), and its exit
+  trap removes that one directory and nothing else; no pattern is matched against the
+  user's directory, so look-alike files and a directory left by an interrupted earlier run
+  are never touched. A run killed with SIGKILL leaves its own directory behind. Regression checks R7-01…R7-28 cover the publisher and the recorder's path,
+  including synchronised concurrent publishers (create-only, overwrite, symlink and
+  directory races), controlled fault injections (cross-device EXDEV, read-only
+  directory) and the lifecycle of the race watchers. The 29 new checks come from 28 check ids: R7-09 reports two.
 - **Failure exits (r4).** `gl-player` exits non-zero on an unreadable input, an invalid
   argument (frame rate non-finite, zero, negative or unparseable; non-positive
   `--max-seconds`), a recording that cannot be started or finalised **or that wrote no
@@ -153,8 +191,8 @@ tool was used and is named here. Exact logs are in the r5 evidence package.
 
 ```bash
 cd mac-app/player-recorder
-swift run gl-player selftest                       # 58/58 checks pass (48 predecessor + 10 new)
-scripts/acceptance_negative_controls.sh            # 12 predecessor controls + 8 r5 controls all behave as required
+swift run gl-player selftest                       # 87/87 checks pass (58 predecessor + 29 new in r7)
+scripts/acceptance_negative_controls.sh            # 27 controls behave as required (24 earlier + 3 r7 ownership controls)
 scripts/acceptance_run.sh work/fixtures/test-1080p30-10s.h264 out.mp4 samples.csv
                                                    # 120/120 pictures in the r5 short run, decode exit 0
 ```

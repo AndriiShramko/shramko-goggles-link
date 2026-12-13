@@ -8,6 +8,9 @@
 // cleanly even when the stream ends mid-recording.
 //
 // Deliberately self-contained, as the maintainer asked: the player lives in Player.swift.
+// r7: the finished recording reaches its destination through DestinationPublisher —
+// one atomic system call (link(2)/rename(2)) with fsync around it, and a failed
+// publication keeps the finished recording and reports where it was left.
 import AVFoundation
 import CoreMedia
 import Foundation
@@ -40,6 +43,13 @@ public final class StreamRecorder: @unchecked Sendable {
         /// one picture. A recording that produced nothing is a failure, never a success,
         /// and the destination is left exactly as it was.
         case noPicturesRecorded
+        /// r7: publishing the finished recording failed (`publication` says why, with
+        /// the operating system's own diagnostics) and the finished recording was kept
+        /// at `retainedStaging` — a visible, unique sibling file the caller now owns.
+        /// `retainedStaging` is nil when there was nothing finished to keep (the
+        /// staging file was missing or not a regular file). The destination, including
+        /// any symlink and its target, is untouched.
+        case publicationFailed(DestinationPublisher.PublicationError, retainedStaging: String?)
     }
 
     /// What the recorder did with the stream it was offered.
@@ -61,6 +71,10 @@ public final class StreamRecorder: @unchecked Sendable {
         public var lastPresentationTimeStamp: CMTime?
         public var finishedAt: Date?
         public var finishError: String?
+        /// r7: non-fatal notes from publication (a cleanup or directory-flush step
+        /// that failed *after* the destination already held the recording). Never
+        /// present when publication itself failed — that is an error, not a note.
+        public var publicationWarnings: [String] = []
     }
 
     public let url: URL
@@ -71,6 +85,9 @@ public final class StreamRecorder: @unchecked Sendable {
     /// recorder) and the destination is touched only by `publishStaging`, after a
     /// successful finalisation that wrote pictures. An authorised overwrite therefore
     /// cannot destroy the existing file when the recording fails or records nothing.
+    /// r7: the staged file is published atomically (`DestinationPublisher`); when that
+    /// fails, the finished recording is retained under a visible sibling name and the
+    /// error reports it (see `retainStaging`).
     private let stagingURL: URL
 
     private let lock = NSLock()
@@ -135,41 +152,62 @@ public final class StreamRecorder: @unchecked Sendable {
 
     /// r5 (F-3): removes the staged file this recorder owns. It is the only file the
     /// recorder ever deletes: the destination (a user file, a symlink's target) is
-    /// touched exclusively by `publishStaging` on a successful finalisation.
+    /// touched exclusively by `publishStaging` on a successful finalisation. A failed
+    /// publication of a *finished* recording does not delete it either — r7 keeps it
+    /// (see `retainStaging`).
     private func discardStaging() {
         try? FileManager.default.removeItem(at: stagingURL)
     }
 
-    /// r5 (F-3/F-5): the staged movie becomes the destination. Without authorisation
-    /// the destination must still be free (anything that appeared meanwhile — including
-    /// a symlink — is never destroyed). With authorisation an existing regular file is
-    /// replaced atomically and a symlink at the destination is removed *as a link*;
-    /// the target of a symlink is never written to or deleted, and a directory is
-    /// never deleted.
-    private func publishStaging() throws {
+    /// r7: keeps a finished recording that could not be published. The hidden
+    /// staging name becomes a visible, unique sibling file
+    /// (`<stem>.unpublished-<id>.<ext>`) so the user can find, keep or delete it;
+    /// if even that rename fails (e.g. a read-only directory), the staging file
+    /// itself stays where it is and is reported instead. Returns nil when there is
+    /// nothing finished to keep. The recorder never reuses or removes a retained
+    /// file afterwards — after retention, cleanup is the caller's responsibility,
+    /// and every retention is reported in the thrown error, never silent.
+    private func retainStaging() -> String? {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: stagingURL.path) else {
-            throw RecorderError.writerFailed("the staged recording is missing")
+        guard ((try? fm.attributesOfItem(atPath: stagingURL.path))?[.type] as? FileAttributeType)
+            == .typeRegular else { return nil }
+        let extensionName = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)"
+        let stem = url.deletingPathExtension().lastPathComponent
+        let retained = url.deletingLastPathComponent().appendingPathComponent(
+            "\(stem).unpublished-\(UUID().uuidString.prefix(8))\(extensionName)")
+        do {
+            try fm.moveItem(at: stagingURL, to: retained)
+            return retained.path
+        } catch {
+            return stagingURL.path
         }
-        if options.allowOverwrite {
-            let type = (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
-            if type == .typeDirectory {
-                // An authorised overwrite replaces files, not directories.
-                throw RecorderError.destinationExists(url.path)
+    }
+
+    /// r7: the staged movie becomes the destination through `DestinationPublisher`
+    /// — one atomic system call (link(2) create-only, or rename(2) under an
+    /// authorised overwrite), with the durability steps around it. Without
+    /// authorisation an entry that exists or appears (file, symlink live or
+    /// dangling, directory) is refused and left untouched; with authorisation a
+    /// symlink is replaced as a link, a directory is refused, and the destination
+    /// is never absent. When publication of a finished recording fails, the
+    /// recording is retained and the error says where it was kept.
+    private func publishStaging() throws {
+        let mode: DestinationPublisher.Mode = options.allowOverwrite ? .overwrite : .createOnly
+        do {
+            let publication = try DestinationPublisher.publish(
+                staging: stagingURL, to: url, mode: mode)
+            if !publication.warnings.isEmpty {
+                lock.lock()
+                stats.publicationWarnings.append(contentsOf: publication.warnings)
+                lock.unlock()
             }
-            if type == .typeSymbolicLink {
-                try fm.removeItem(at: url)   // the link only; the target is untouched
-            }
-            if Self.destinationOccupied(url) {
-                _ = try fm.replaceItemAt(url, withItemAt: stagingURL)
-            } else {
-                try fm.moveItem(at: stagingURL, to: url)
-            }
-        } else {
-            guard !Self.destinationOccupied(url) else {
-                throw RecorderError.destinationExists(url.path)
-            }
-            try fm.moveItem(at: stagingURL, to: url)
+        } catch let error as DestinationPublisher.PublicationError {
+            throw RecorderError.publicationFailed(error, retainedStaging: retainStaging())
+        } catch {
+            // The publisher only throws PublicationError today; if that ever changes,
+            // a finished recording must still be retained rather than dropped.
+            let wrapped = DestinationPublisher.PublicationError.failed(String(describing: error))
+            throw RecorderError.publicationFailed(wrapped, retainedStaging: retainStaging())
         }
     }
 
@@ -282,12 +320,12 @@ public final class StreamRecorder: @unchecked Sendable {
                 discardStaging()
                 throw RecorderError.noPicturesRecorded
             }
-            do {
-                try publishStaging()
-            } catch {
-                discardStaging()
-                throw error
-            }
+            // r7: publication is atomic and self-contained — on failure it retains
+            // the finished recording and reports where it was kept (the destination
+            // itself stays untouched). Nothing is discarded here: a refused
+            // publication must not destroy the only copy of a finished recording,
+            // and the retained file is reported, never silent.
+            try publishStaging()
             return
         }
         // Timed out: name the writer's own failure when that is the cause, and never
@@ -465,6 +503,34 @@ public final class StreamRecorder: @unchecked Sendable {
         queue.async { [weak self] in
             self?.pump()
             _ = input.isReadyForMoreMediaData   // no-op keeps the request alive in debug
+        }
+    }
+}
+
+// r7: the CLI and any caller print these messages verbatim, so every failure says
+// what happened, where, and — for a retained recording — which file to keep.
+extension StreamRecorder.RecorderError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .alreadyStarted:
+            return "the recorder was already started"
+        case .notStarted:
+            return "the recorder was never started"
+        case .alreadyFinished:
+            return "the recording was already finished"
+        case .writerFailed(let reason):
+            return "the writer failed: \(reason)"
+        case .noParameterSets:
+            return "the stream carried no parameter sets"
+        case .finishTimedOut:
+            return "the writer did not finish within the timeout"
+        case .destinationExists(let path):
+            return "an entry already exists at the destination: \(path)"
+        case .noPicturesRecorded:
+            return "the recording finished without a single picture"
+        case .publicationFailed(let reason, let retained):
+            guard let retained else { return "publication failed: \(reason)" }
+            return "publication failed: \(reason); the finished recording was kept at \(retained) — it is yours to keep or delete"
         }
     }
 }

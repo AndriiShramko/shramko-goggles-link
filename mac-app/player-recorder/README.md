@@ -17,8 +17,8 @@ middle of the stream and a missing piece now and then."
 | VideoToolbox decode | done, hardware decoder established (`VTIsHardwareDecodeSupported` true + a require-hardware session created; software fallback implemented and reported). r4: a missing or late decode callback is counted as a timeout and resynchronised, never read as success (R4-CALLBACK) |
 | Mid-GOP join and corrupt-picture recovery | done, regression-tested |
 | Player (AVSampleBufferDisplayLayer) | implemented and regression-tested headlessly; **the owner has physically seen the moving test pattern in a window for about ten seconds** (owner physical test, r3 presentation fix). What the counters call "enqueued" is enqueue to the display layer — not proof of a picture reaching a screen |
-| Recorder (AVAssetWriter passthrough, no re-encoding) | **working since r2** (the sample-construction defect is fixed and pinned: every sample carries a size entry, decode timestamps and sync attachments are set). r4: an existing destination file is refused unless `--overwrite` is given. r5: the recording is staged in an owned sibling temporary file and the destination is replaced only after a successful finalisation that wrote pictures — an authorised overwrite cannot destroy an existing file when the recording fails or records nothing, a zero-picture recording exits non-zero, a dangling destination symlink is never written through, and a symlink's target is never touched |
-| Regression suite | **58/58 checks pass (r5)**; the r4 candidate passed 48/48 and r3 33/33 (see `docs/wip/264-player-recorder.md` for what changed) |
+| Recorder (AVAssetWriter passthrough, no re-encoding) | **working since r2** (the sample-construction defect is fixed and pinned: every sample carries a size entry, decode timestamps and sync attachments are set). r4: an existing destination file is refused unless `--overwrite` is given. r5: the recording is staged in an owned sibling temporary file and the destination is replaced only after a successful finalisation that wrote pictures — an authorised overwrite cannot destroy an existing file when the recording fails or records nothing, a zero-picture recording exits non-zero, a dangling destination symlink is never written through, and a symlink's target is never touched. r7: destination publication is atomic (`DestinationPublisher`: `link(2)` create-only, `rename(2)` under `--overwrite`, best-effort fsync around it, not a power-loss guarantee); a failed publication keeps the finished recording under a visible `*.unpublished-*` name and reports the path |
+| Regression suite | **87/87 checks pass (r7)**; r5 passed 58/58, the r4 candidate 48/48 and r3 33/33 (see `docs/wip/264-player-recorder.md` for what changed) |
 | Ten-minute recording acceptance | **done (historical, implementer's run): 18,000/18,000 pictures, 600 s, full ffmpeg decode exit 0**; an independent 300-frame recording and a combined playback/recording run also passed acceptance. r4 re-verified 300/300 pictures at 1080p30 in short runs (see the evidence package) |
 | Main Swift 6 application integration | **not done, not verified**: `mac-app/app` is untouched; moving these files behind the app's Swift 6 build remains future work |
 
@@ -41,11 +41,25 @@ An existing output file is never replaced unless `--overwrite` is given (and
 counts as existing too and is never written through. `acceptance_run.sh` publishes with
 one atomic call (create-only `link(2)`, or `rename(2)` under `ALLOW_OVERWRITE=1`), so an
 entry that appears at the destination during the run is refused or replaced as an entry,
-never written through; `gl-player record`'s own publication is not atomic in that sense. A failed input read, a recording
+never written through; it stages in a private directory it creates beside the
+destination and removes only that directory on exit, never files matched by name;
+`gl-player record`'s own publication is atomic in the same way
+(r7: `DestinationPublisher`, the same `link(2)`/`rename(2)` pair, with the staged file
+fsynced before publication). A failed input read, a recording
 that cannot be started or finalised, a recording that wrote no pictures, an invalid
 frame rate, or a playback run that decodes nothing although the stream held key
 pictures all exit non-zero; recoverable picture loss (waiting for a key picture,
-resynchronisation, backpressure drops) is counted and does not fail the run.
+resynchronisation, backpressure drops) is counted and does not fail the run. When
+publication of a finished recording fails, the recording is kept as a visible sibling
+file (`<stem>.unpublished-<id>.<ext>`), the error names it, and it is yours to keep or
+delete — the recorder never removes a retained file itself.
+
+Filesystems: create-only publication needs hard links. APFS is supported and was tested
+(including a second APFS volume for the cross-device refusal). On a filesystem without
+hard links (FAT and exFAT are expected to be such) the recorder refuses, keeps the finished
+recording and exits non-zero; that refusal was only simulated, and HFS+, SMB, NFS and other
+network filesystems are unqualified. `--overwrite` uses `rename(2)` and does not need hard
+links. Details: `docs/wip/264-player-recorder.md`.
 
 The player can also open a real window (`--window`) when a screen is available; in an
 unattended session keep it headless and treat "enqueued" counters as decode-path
@@ -66,6 +80,12 @@ package by necessity — moving the files into `mac-app/app` later is mechanical
 - `Sources/GogglesLinkPlayback/Recorder.swift` — the recorder, in its own file. AVAssetWriter
   passthrough (no output settings = no re-encoding), bounded pending buffer, clean
   finalisation and error surfaces. Refuses to replace an existing file unless told to.
+- `Sources/GogglesLinkPlayback/DestinationPublisher.swift` — the publication step (r7):
+  one atomic system call (`link(2)` create-only, `rename(2)` under authorised overwrite)
+  with best-effort fsync around it (no power-loss guarantee), and a failure surface that says exactly what stood in the way.
+  It assumes an application-owned staging path nobody else replaces while it runs; it
+  protects the destination name, not the staging path or its parent directories.
+  The acceptance script publishes with the same primitives.
 - `Sources/GogglesLinkPlayback/SampleBuilder.swift` — the AVCC/format-description/sample
   plumbing shared by decoder and recorder.
 - `Sources/gl-player/main.swift` — the CLI: `play`, `record`, pipe input, real-time pacing,

@@ -15,11 +15,16 @@
 #     ALLOW_OVERWRITE=1 (which passes the explicit --overwrite to gl-player).
 #
 # r5 (F-5) ownership contract:
-#   - the recording is staged in a partial file owned by this execution (PID-unique,
-#     same directory, same extension); the user-named output is written only after every
+#   - the recording is staged in a partial file inside a directory that this execution
+#     created (see r7-F4 below); the user-named output is written only after every
 #     check has passed, so an interruption leaves no partial output behind;
 #   - the exit trap removes only this execution's resources: the monitored process and
-#     the partial file. Pre-existing user files, the finished output and intentionally
+#     that directory with everything in it, including any staging or retained
+#     (`*.unpublished-*`) file the monitored recorder created there (r7: a recorder
+#     whose publication is refused keeps the finished recording under a visible name
+#     and reports it; the name lives in this run's own directory, so the trap leaves
+#     nothing behind — the recorder's report itself goes to this run's output);
+#   - pre-existing user files, the finished output and intentionally
 #     retained evidence are never touched;
 #   - the destination is refused when it is a file *or a dangling symlink* (`-e` alone
 #     follows links and misses a dangling one), and publishing never writes through a
@@ -34,8 +39,24 @@
 #   - on any refusal the staged recording is discarded by the exit trap and the
 #     destination is left exactly as it was;
 #   - not covered: a crash of the machine or of this shell between the checks and the
-#     publication leaves the destination unchanged but can leave the PID-named staged
-#     file behind; and a filesystem without hard links refuses the create-only path.
+#     publication (SIGKILL, power loss: the trap cannot run) leaves the destination
+#     unchanged but leaves this run's hidden directory `.acceptance-run.XXXXXX` behind;
+#     no later run removes it, and it is safe to delete by hand; and a filesystem
+#     without hard links refuses the create-only path.
+#
+# r7-F4 ownership contract (replaces the PID-derived names and globs):
+#   - ownership is established by creation, not by a name pattern: the script makes a
+#     private directory with `mktemp -d` (mkdir(2) is create-only, so the directory is
+#     brand new and empty, and 0700) next to the destination, on the destination's
+#     filesystem, so the final publication stays a single link(2) or rename(2);
+#   - the staged recording, the recorder's own hidden staging file and any retained
+#     `*.unpublished-*` file all live inside that directory, so one removal of that
+#     directory is the whole cleanup. No glob is applied to the user's directory:
+#     pre-existing files that happen to look like staging or retained files, files
+#     left by an interrupted earlier run, and files of a concurrent run with a reused
+#     PID are never matched, listed or removed;
+#   - the directory is removed only if this execution created it (the variable is set
+#     only after `mktemp` succeeded) and it is still a real directory, not a link.
 #
 # usage: scripts/acceptance_run.sh <fixture.h264> <out.mp4> <samples.csv>
 #        ALLOW_OVERWRITE=1 scripts/acceptance_run.sh ...
@@ -60,20 +81,27 @@ if { [ -e "$OUTPUT" ] || [ -L "$OUTPUT" ]; } && [ "$OVERWRITE" != "1" ]; then
     exit 1
 fi
 
-# r5 (F-5): this execution's partial output. The PID makes it unique to this run, the
-# same directory keeps the final move a rename, and the basename keeps the extension
-# gl-player uses to pick the container.
-STAGED="$(dirname "$OUTPUT")/.acceptance-partial.$$-$(basename "$OUTPUT")"
-rm -f "$STAGED"
+# r7-F4: this execution's private work directory, created next to the destination so the
+# final publication stays on one filesystem. mktemp -d fails rather than reuse a name, so
+# nothing that existed before can be inside it. The staged file keeps the destination's
+# basename, so gl-player picks the same container from the extension.
+OUTDIR="$(dirname "$OUTPUT")"
+WORK="$(mktemp -d "$OUTDIR/.acceptance-run.XXXXXX")" || {
+    echo "acceptance: cannot create a work directory next to $OUTPUT" >&2
+    exit 1
+}
+STAGED="$WORK/$(basename "$OUTPUT")"
 
 cleanup() {
     if [ -n "${PID:-}" ]; then
         kill "$PID" 2>/dev/null
         wait "$PID" 2>/dev/null
     fi
-    # Only this execution's partial output is removed; nothing else is.
-    if [ -n "${STAGED:-}" ]; then
-        rm -f "$STAGED"
+    # Only what this execution created is removed: its work directory (the staged
+    # recording and anything the monitored recorder staged or retained inside it).
+    # WORK is set only after mktemp -d created it; nothing outside it is matched.
+    if [ -n "${WORK:-}" ] && [ -d "$WORK" ] && [ ! -L "$WORK" ]; then
+        rm -rf -- "$WORK"
     fi
     return 0
 }
