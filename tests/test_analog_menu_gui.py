@@ -35,6 +35,10 @@ class FakeApi:
         self.calls.append('install')
         self.st = 'on_at_power_on'
 
+    def try_ram(self, *a):
+        self.calls.append('try_ram')
+        self.st = 'temporary_until_power_off'
+
     def uninstall(self, *a):
         self.calls.append('uninstall')
         self.st = 'not_installed'
@@ -66,7 +70,8 @@ def test_every_new_key_is_in_the_inline_table():
     assert json.loads(m.group(1)) == EN
     for k in re.findall(r"ggl\.t\('(shell\.analog_[a-z_0-9]+)'", SHELL):
         assert k in EN, k
-    for k in ('not_installed', 'on_at_power_on', 'installed_not_at_power_on', 'paused_after_failed_starts', 'turned_off'):
+    for k in ('not_installed', 'on_at_power_on', 'installed_not_at_power_on', 'paused_after_failed_starts', 'turned_off',
+              'temporary_until_power_off', 'leftovers'):
         assert 'shell.analog_state_' + k in EN
 
 
@@ -76,14 +81,22 @@ def test_no_overclaim_words():
 
 
 def test_firmware_gating_1600():
+    """1600: Temporary is tinkerglass in the goggles' memory (kind 'ram'), Permanent is the install."""
     r = call('read', False, FakeApi('menu'))
-    assert r['ok'] and r['modes']['permanent']['available'] and not r['modes']['temporary']['available']
-    assert r['modes']['temporary']['why'] == 'tested_1400'
+    assert r['ok'] and r['modes']['permanent']['available'] and r['modes']['temporary']['available']
+    assert r['modes']['temporary']['kind'] == 'ram'
+
+
+def test_unknown_firmware_offers_neither():
+    r = call('read', False, FakeApi('unsupported', None))
+    assert not r['modes']['temporary']['available'] and not r['modes']['permanent']['available']
+    assert r['modes']['temporary']['kind'] is None and r['state'] == 'not_installed'
 
 
 def test_firmware_gating_1400():
     r = call('read', False, FakeApi('pc', '01.00.1400'))
     assert r['modes']['temporary']['available'] and not r['modes']['permanent']['available']
+    assert r['modes']['temporary']['kind'] == 'pc'         # v0.4 from this PC; no write from this panel
     assert r['modes']['permanent']['yours'] == '01.00.1400' and r['modes']['permanent']['needs'] == '01.00.1600'
 
 
@@ -132,3 +145,30 @@ def test_window_reaches_service_mode_through_the_program():
     api = FakeApi()
     r = g.run('read', None, lambda: False, api=api)
     assert r['ok'] and api.service_mode == 'program-service-mode'
+
+
+def test_temporary_on_1600_try_and_end():
+    api = FakeApi()
+    assert call('try', False, api)['code'] == 'risk' and api.calls == []
+    assert call('try', True, api)['state'] == 'temporary_until_power_off'
+    assert call('end', True, api)['state'] == 'not_installed'
+    assert api.calls == ['try_ram', 'uninstall']
+
+
+def test_temporary_in_memory_refused_on_1400():
+    api = FakeApi('pc', '01.00.1400')
+    r = call('try', True, api)
+    assert not r['ok'] and r['code'] == 'firmware' and "memory needs firmware 01.00.1600" in r['text']
+    assert '01.00.1400' in r['text'] and api.calls == []
+
+
+def test_temporary_card_has_its_own_tick_and_buttons():
+    """Each card sends its own tick: the Temporary buttons never ride on the Permanent consent, or the other way."""
+    ram = SHELL[SHELL.index('id="am-temp-ram"'):SHELL.index('id="am-perm"')]
+    assert 'id="am-temp-consent"' in ram and 'data-am="try"' in ram and 'data-am="end"' in ram
+    assert 'id="am-consent"' not in ram
+    assert "btn.closest('.anamode').querySelector('input[type=checkbox]')" in SHELL
+    assert EN['shell.analog_temp_consent'] and EN['shell.analog_temp_try'] and EN['shell.analog_temp_end']
+    for k in ('shell.analog_temp_what', 'shell.analog_temp_risk'):
+        assert '01.00.1600' in EN[k], k
+    assert '/data/tinkerglass' in EN['shell.analog_temp_risk'] and 'End' in EN['shell.analog_temp_undo']

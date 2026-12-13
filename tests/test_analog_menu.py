@@ -29,13 +29,14 @@ class FakeGoggles:
         self.triggers = dict(triggers if triggers is not None else
                              {'upgrade_info': b'tag\n', 'UP_INFO_BLK_UP_TEST_SAVED_CMD': b'setprop ctl.x\n'})
         self.healthy, self.installed, self.previous = healthy, installed, previous
-        self.running = self.armed = self.disabled = False
+        self.running = self.armed = self.disabled = self.ram = False
+        self.left = set()                   # folders an earlier try left (power-off ended it): VENDOR_ROOT, DATA_ROOT
         self.shells, self.pushes, self.pulls = [], [], []
         self.removed_triggers_on_uninstall = True
 
     def status_json(self):
         return {'ok': True, 'installed': self.installed, 'armed': self.armed, 'disabled': self.disabled,
-                'attempts': 0, 'attempts_max': 2, 'ram': False,
+                'attempts': 0, 'attempts_max': 2, 'ram': self.ram,
                 'session': {'running': self.running, 'info': 'ui=1 healthy=1' if self.healthy and self.running else 'ui=1'}}
 
     def shell(self, cmd, check=False, timeout=60):
@@ -62,8 +63,10 @@ class FakeGoggles:
         if c.startswith('cat') and 'manifest.json' in c:
             return self.manifest or ''
         if '/files/bin/tgd commit' in c:
-            self.installed = True
-            return json.dumps({'ok': True, 'install_id': IID, 'previous': self.previous}) + '\n'
+            self.installed, self.ram = True, c.rstrip().endswith('--ram 2>&1')
+            return json.dumps({'ok': True, 'install_id': IID, 'previous': self.previous, 'ram': self.ram}) + '\n'
+        if c.startswith('for p in'):
+            return ''.join(x + '\n' for x in sorted(self.left))
         if c.startswith('runcon') and 'start --detach' in c:
             self.running = True
             return json.dumps({'ok': True}) + '\n'
@@ -73,7 +76,8 @@ class FakeGoggles:
         if ' revert ' in c:
             return json.dumps({'ok': True, 'swapped': bool(self.previous)}) + '\n'
         if re.search(r"tinkerglass-tgd\.\w+'? uninstall", c):
-            self.installed = self.running = self.armed = False
+            self.installed = self.running = self.armed = self.ram = False
+            self.left = set()
             if self.removed_triggers_on_uninstall:
                 self.triggers = {}
             return json.dumps({'ok': True, 'left': 0}) + '\n'
@@ -323,6 +327,72 @@ def test_state_words():
     assert am.state_word(dict(s, attempts=2)) == 'paused_after_failed_starts'
     assert am.state_word(dict(s, disabled=True)) == 'turned_off'
     assert am.state_word(dict(s, armed=False)) == 'installed_not_at_power_on'
+    assert am.state_word(dict(s, ram=True, armed=False)) == 'temporary_until_power_off'
+
+
+# ------------------------------------------------------------------------------------------------ Temporary on 1600 (RAM)
+def test_try_ram_loads_into_memory_with_no_boot_start_and_no_backup():
+    g = FakeGoggles()
+    r = am.try_ram(g, str(ZIP))
+    assert r['ok'] and r['state'] == 'temporary_until_power_off' and g.ram and g.running and not g.armed
+    c = [x[len(am.ULIMIT):] for x in g.shells]
+    commit = next(x for x in c if 'files/bin/tgd commit' in x)
+    assert commit.rstrip().endswith('--ram 2>&1')
+    start = next(x for x in c if 'start --detach' in x)
+    assert start.startswith('runcon u:r:dji_services:s0 /vendor/tinkerglass/current/bin/tgd start --detach')
+    assert c.index(commit) < c.index(start)
+    assert not any(' settle ' in x or re.search(r'/bin/tgd (arm|disarm)', x) for x in c)    # never a boot start
+    assert not any('backup' in x for x in c) and not any(x.endswith('manifest.json') for x, _ in g.pushes)
+
+
+@pytest.mark.parametrize('props', [PROPS_1400, dict(PROPS_1600, **{'ro.build.version.incremental': '1'})])
+def test_try_refused_off_1600_and_sends_no_write(props):
+    g = FakeGoggles(props)
+    with pytest.raises(am.AnalogMenuError, match='nothing was changed'):
+        am.try_ram(g, str(ZIP))
+    assert g.pushes == [] and not any('mkdir' in c or 'commit' in c for c in g.shells)
+
+
+def test_try_refused_over_permanent():
+    g = FakeGoggles(installed=True)
+    with pytest.raises(am.AnalogMenuError, match='Permanent is installed'):
+        am.try_ram(g, str(ZIP))
+    assert g.pushes == [] and not any('commit' in c for c in g.shells)
+
+
+def test_try_that_is_not_healthy_ends_itself():
+    g = FakeGoggles(healthy=False)
+    with pytest.raises(am.AnalogMenuError, match='was ended; the goggles run stock'):
+        am.try_ram(g, str(ZIP))
+    assert any(re.search(r"tinkerglass-tgd\.\w+'? uninstall --purge", x) for x in g.shells) and not g.installed
+
+
+def test_end_of_a_running_try_is_the_same_uninstall():
+    g = FakeGoggles()
+    am.try_ram(g, str(ZIP))
+    r = am.uninstall(g)
+    assert r['ok'] and r['state'] == 'not_installed' and not g.ram and am.status(g)['state'] == 'not_installed'
+
+
+def test_leftovers_of_a_try_ended_by_power_off_are_cleared_with_the_pinned_tgd():
+    """After power-off the RAM disk and its tgd are gone; an empty /vendor/tinkerglass and /data/tinkerglass stay."""
+    g = FakeGoggles()
+    g.left = {am.VENDOR_ROOT, am.DATA_ROOT}
+    st = am.status(g)
+    assert st['state'] == 'leftovers' and sorted(st['left']) == sorted([am.VENDOR_ROOT, am.DATA_ROOT]) and st['tgd'] is None
+    said = []
+    assert am.uninstall(g, said.append)['ok']
+    sent = [(r, b) for r, b in g.pushes if r.startswith('/data/local/tmp/tinkerglass-tgd.')]
+    assert len(sent) == 1 and sent[0][1] == am.verify_bundle(str(ZIP))['files']['bin/tgd']
+    assert any('Clearing what an earlier try left' in x for x in said)
+    assert any(x.endswith('rm -rf /data/local/tmp/tinkerglass*') for x in g.shells)
+    assert am.status(g)['state'] == 'not_installed'
+
+
+def test_nothing_installed_and_no_leftovers_writes_nothing():
+    g = FakeGoggles()
+    said = []
+    assert am.uninstall(g, said.append)['ok'] and 'Nothing is installed.' in said and g.pushes == []
 
 
 # ------------------------------------------------------------------------------------------------ safety of every string
@@ -334,6 +404,10 @@ def test_every_shell_is_safe(tmp_path):
     am.boot_off(g)
     g.removed_triggers_on_uninstall = False
     am.uninstall(g)
+    am.try_ram(g, str(ZIP))
+    am.uninstall(g)
+    g.left = {am.VENDOR_ROOT, am.DATA_ROOT}
+    am.uninstall(g)
     assert g.shells
     for c in g.shells:
         assert c.startswith('ulimit -c 0; '), c
@@ -343,7 +417,7 @@ def test_every_shell_is_safe(tmp_path):
 
 
 # ------------------------------------------------------------------------------------------------ CLI
-@pytest.mark.parametrize('cmd', ['install', 'uninstall', 'boot-off', 'boot-on', 'boot-never'])
+@pytest.mark.parametrize('cmd', ['install', 'try', 'uninstall', 'boot-off', 'boot-on', 'boot-never'])
 def test_cli_refuses_without_accept_risk(cmd, capsys):
     def boom(*a):
         raise AssertionError('connected')

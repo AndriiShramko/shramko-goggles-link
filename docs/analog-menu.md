@@ -4,11 +4,23 @@ Shramko Goggles Link offers analog 5.8 GHz video in DJI Goggles 3 in two ways, s
 
 | | **Temporary: gone after power-off** | **Permanent: stays in the goggles** |
 |---|---|---|
-| What it is | Shramko Analog FPV Link v0.4, run from this PC. Tested on firmware **01.00.1400**. | ANALOG becomes one more aircraft in the goggles' own *Select Aircraft* menu. Pick ANALOG or O4 in the goggles; no PC is needed after the install. Needs firmware **01.00.1600**. |
-| Risk | While it runs, the goggles' memory is changed as the sister project describes. Everything is wiped when you switch the goggles off: they start as stock DJI. | It stays in the goggles after power-off. It writes files in `/vendor/tinkerglass` and `/data/tinkerglass`, and two small boot files in `/cache/upgrade_test`. It can affect your DJI warranty. |
-| How to undo | Switch the goggles off and on. | **Remove** in the panel, or turn off **Start at power-on**. Tap **BACK** while the goggles power on to skip it once. |
+| Firmware **01.00.1400** | Shramko Analog FPV Link v0.4, run from this PC. While it runs, the goggles' memory is changed as the sister project describes; at power-off everything is wiped and the goggles start as stock DJI. | Not offered: it needs 01.00.1600. The panel says so and shows your firmware. |
+| Firmware **01.00.1600** | tinkerglass' analog loaded into the goggles' memory only (a RAM disk), started from this PC: ANALOG shows in *Select Aircraft* until you switch the goggles off. Nothing of it starts at the next power-on. | ANALOG becomes one more aircraft in *Select Aircraft* and stays after power-off. Pick ANALOG or O4 in the goggles; no PC is needed after the install. |
+| Risk | Changes the goggles' memory while it runs (on 01.00.1600 SELinux stays permissive until power-off). On 01.00.1600 two small folders stay after power-off: an empty `/vendor/tinkerglass` and `/data/tinkerglass` (settings and log). | Writes files in `/vendor/tinkerglass` and `/data/tinkerglass`, and two small boot files in `/cache/upgrade_test`. It can affect your DJI warranty. |
+| How to undo | Switch the goggles off and on. On 01.00.1600 **End** stops it at once and deletes the two folders. | **Remove** in the panel, or turn off **Start at power-on**. Tap **BACK** while the goggles power on to skip it once. |
 
-If your goggles are not on 01.00.1600, Permanent says why ("needs firmware 01.00.1600; yours: X; update in DJI Fly or DJI Assistant 2; going back to an older firmware is not guaranteed") and stays off. Temporary is tested on 01.00.1400 only, so on 01.00.1600 the panel says so and offers no run button. The PC runner of Temporary is a separate download: <https://github.com/AndriiShramko/shramko-analog-fpv-link/releases> (the panel opens that page until the in-window runner is part of this build).
+On firmware other than these two, the panel offers neither mode and says why. Going back to an older firmware is not guaranteed, so the panel never asks you to change it for analog. The PC runner of v0.4 is a separate download: <https://github.com/AndriiShramko/shramko-analog-fpv-link/releases> (the panel opens that page until the in-window runner is part of this build).
+
+**Checked on real goggles (DJI Goggles 3, 01.00.1600, 13.12.2026; panel snapshots, not camera shots):**
+- Permanent: after a power-off and on, the goggles started it by themselves; Status > Switch > ANALOG found the drone on R1 5658 MHz and showed its picture; picking O4 Air Unit Pro brought the digital link back.
+- Temporary: ANALOG was in Select Aircraft while it ran; after a power-off and on nothing of it ran or started, the boot files were empty as before, and the two folders above were there; Remove/End deleted them. End on a running session left nothing behind.
+- After **End** or **Remove** the goggles' screen was black for 3 to 10 s while the stock screen restarted, then the stock home came back by itself.
+
+## Temporary on 01.00.1600 in detail
+
+Tick the box in the Temporary card, then **Start in memory**. The program checks the firmware and the bundle (same pinned file as Permanent), switches SELinux to permissive, uploads the bundle to `/data/tinkerglass/uploads`, and lets tinkerglass' own `tgd commit --ram` load it into a RAM disk mounted over `/vendor/tinkerglass` (the first time, tinkerglass makes that empty folder in `/vendor` to mount on). It starts it and waits for the health check; if it is not healthy, it is ended at once. No boot file is written, no backup is needed and **Start at power-on** is never set. It refuses to run over a Permanent install.
+
+**End** runs the same `tgd uninstall --purge` as **Remove**: it leaves the RAM disk and deletes `/vendor/tinkerglass` and `/data/tinkerglass`. After a power-off the RAM disk and its `tgd` are gone, so **End** (or **Remove**) then clears the two folders with the `tgd` from the pinned bundle.
 
 ## Permanent mode in detail
 
@@ -39,6 +51,7 @@ Nothing is written to `/system`, the bootloader, the boot slot or raw partitions
 python -m orchestrator.analog_menu route|status
 python -m orchestrator.analog_menu backup [--backup-dir DIR]
 python -m orchestrator.analog_menu install|uninstall|boot-off|boot-on|boot-never --accept-risk [--zip PATH] [--backup-dir DIR] [--serial S]
+python -m orchestrator.analog_menu try --accept-risk [--zip PATH]      # Temporary on 01.00.1600; uninstall ends it
 ```
 Commands that write refuse without `--accept-risk`.
 

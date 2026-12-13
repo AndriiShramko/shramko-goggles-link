@@ -435,6 +435,8 @@ def state_word(st):
     """Plain-word state of the install."""
     if not st or not st.get('installed'):
         return 'not_installed'
+    if st.get('ram'):
+        return 'temporary_until_power_off'
     if st.get('disabled'):
         return 'turned_off'
     if st.get('armed') and st.get('attempts', 0) >= st.get('attempts_max', 2):
@@ -444,10 +446,19 @@ def state_word(st):
     return 'installed_not_at_power_on'
 
 
+def leftovers(adb):
+    """Folders a tinkerglass that no longer runs left behind (a Temporary try ended by power-off): the empty mount
+    point it made once in /vendor and its folder in /data. Read-only."""
+    out = sh(adb, 'for p in %s %s; do [ -e "$p" ] && echo "$p"; done' % (shq(VENDOR_ROOT), shq(DATA_ROOT)))
+    return [ln.strip() for ln in out.splitlines() if ln.strip() in (VENDOR_ROOT, DATA_ROOT)]
+
+
 def status(adb):
-    """{'state': plain word, 'tgd': raw JSON or None}; read-only."""
+    """{'state': plain word, 'tgd': raw JSON or None, 'left': [paths]}; read-only. 'leftovers': nothing runs or
+    starts, but folders of an earlier try are there (Remove clears them)."""
     st = _guard_exit(tgd_status, adb)
-    return {'state': state_word(st), 'tgd': st}
+    left = [] if st else _guard_exit(leftovers, adb)
+    return {'state': 'leftovers' if left else state_word(st), 'tgd': st, 'left': left}
 
 
 # ----------------------------------------------------------------------------------------------- SELinux (existing helpers)
@@ -614,6 +625,49 @@ def _install(adb, zip_path, arm, backup_dir, log):
                           % ('rolled back to the previous version' if rolled else 'taken back (see Remove)'))
 
 
+def try_ram(adb, zip_path=None, log=None):
+    """Temporary on 01.00.1600: tinkerglass with analog in a RAM disk (tmpfs) over /vendor/tinkerglass, started from
+    this PC. No boot start: after power-off nothing of it runs again. Returns {'ok': True, 'dir', 'state'}."""
+    return _guard_exit(_try, adb, zip_path, log)
+
+
+def _try(adb, zip_path, log):
+    _need_menu(adb)
+    bundle = verify_bundle(zip_path or default_zip())
+    p = _plan(bundle, ('analog',), FIRMWARE_MENU, False)
+    _permissive(adb, log)
+    before = tgd_status(adb)
+    if before and not before.get('ram'):
+        raise AnalogMenuError('Permanent is installed on these goggles: use it, or Remove it first; nothing was changed')
+    if before and (before.get('session') or {}).get('running'):
+        _say(log, 'Stopping the running tinkerglass session...')
+        tgd_ok(adb, 'stop')
+    stage = '%s/%s' % (UPLOADS, uuid.uuid4())
+    root, uploads = shq(DATA_ROOT), shq(UPLOADS)
+    sh(adb, 'umask 022; [ ! -L %s ] && mkdir -p -m 0771 %s && [ ! -L %s ] && mkdir -p -m 0771 %s && mkdir -m 0771 %s'
+       % (root, root, uploads, uploads, shq(stage)))
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            _say(log, 'Uploading %d files...' % len(p['files']))
+            _upload(adb, stage, p, tmp)
+        _say(log, "Loading it into the goggles' memory...")
+        commit = tgd_ok(adb, 'commit %s --ram' % shq(stage), binary='%s/files/bin/tgd' % stage)
+    except BaseException:
+        sh(adb, '[ ! -L %s ] && [ ! -L %s ] && rm -rf %s' % (root, uploads, shq(stage)))
+        raise
+    if not commit.get('ram'):
+        raise AnalogMenuError('tinkerglass did not confirm the RAM install; it was not started')
+    _say(log, 'Starting...')
+    tgd_ok(adb, 'start --detach', binary='runcon %s %s' % (SESSION_DOMAIN, TGD))
+    st = _wait_healthy(adb, log)
+    if is_healthy(st):
+        _say(log, 'Running until the goggles are switched off: pick ANALOG in Status > Switch.')
+        return {'ok': True, 'dir': p['dir'], 'state': state_word(tgd_status(adb))}
+    _say(log, 'It did not become healthy; ending it...')
+    _uninstall(adb, log)
+    raise AnalogMenuError('the temporary analog did not start healthy and was ended; the goggles run stock')
+
+
 def _wait_healthy(adb, log, timeout_s=HEALTH_S + 25):
     _say(log, 'Waiting for the health check (up to %d s after the UI starts)...' % HEALTH_S)
     t0, st = CLOCK(), None
@@ -653,20 +707,31 @@ def _uninstall(adb, log):
         out = sh(adb, 'for d in %s/v*; do [ -x "$d"/bin/tgd ] && echo "$d/bin/tgd"; done' % VENDOR_ROOT)
         found = [ln.strip() for ln in out.splitlines() if ln.strip().endswith('/bin/tgd')]
         src = found[0] if found else None
-    if src is None:
+    left = leftovers(adb) if src is None else []
+    if src is None and not left:
         sh(adb, 'rm -rf %s/tinkerglass*' % LOCAL_TMP)
         _say(log, 'Nothing is installed.')
     else:
         copy = '%s/tinkerglass-tgd.%s' % (LOCAL_TMP, uuid.uuid4().hex[:16])
         try:
-            sh(adb, 'cp %s %s && chmod 755 %s' % (shq(src), shq(copy), shq(copy)))
+            if src is None:     # an earlier try's folders, its tgd gone with the RAM disk: the pinned bundle's tgd clears them
+                _say(log, 'Clearing what an earlier try left: %s' % ', '.join(left))
+                with tempfile.TemporaryDirectory() as tmp:
+                    local = Path(tmp) / 'tgd'
+                    local.write_bytes(verify_bundle(default_zip())['files']['bin/tgd'])
+                    adb.push(str(local), copy)
+                sh(adb, 'chmod 755 %s' % shq(copy))
+                src = copy
+            else:
+                sh(adb, 'cp %s %s && chmod 755 %s' % (shq(src), shq(copy), shq(copy)))
             _say(log, 'Removing tinkerglass...')
             r = tgd_ok(adb, 'uninstall --purge', binary=shq(copy))     # settings too: back to the backup state
         finally:
             sh(adb, 'rm -rf %s/tinkerglass*' % LOCAL_TMP)
         left = r.get('left')
         if left:
-            _say(log, '%s old version(s) still in use stay in /vendor/tinkerglass; they never start again.' % left)
+            _say(log, '%s version(s) still in use (its USB mode runs until power-off) stay in /vendor/tinkerglass without '
+                      'any start file: they never start again, and Remove clears them after the next power-on.' % left)
     problems = []
     if sh(adb, '[ -e %s ] && echo THERE' % shq(VENDOR_ROOT + '/current')).strip() == 'THERE':
         problems.append('/vendor/tinkerglass is still there')
@@ -782,8 +847,8 @@ def connect(adb_path=None, serial=None, log=print, enable_service_mode=None):
         raise AnalogMenuError(str(e.code)) from None
 
 
-COMMANDS = ('route', 'status', 'backup', 'install', 'uninstall', 'boot-off', 'boot-on', 'boot-never')
-NEEDS_RISK = ('install', 'uninstall', 'boot-off', 'boot-on', 'boot-never')
+COMMANDS = ('route', 'status', 'backup', 'install', 'try', 'uninstall', 'boot-off', 'boot-on', 'boot-never')
+NEEDS_RISK = ('install', 'try', 'uninstall', 'boot-off', 'boot-on', 'boot-never')
 
 
 def build_parser():
@@ -817,6 +882,8 @@ def main(argv=None, connect_fn=None, out=print):
             res = backup(adb, a.backup_dir or default_backup_dir(), out)
         elif c == 'install':
             res = install(adb, a.zip, True, a.backup_dir, out)
+        elif c == 'try':
+            res = try_ram(adb, a.zip, out)
         elif c == 'uninstall':
             res = uninstall(adb, out)
         else:
