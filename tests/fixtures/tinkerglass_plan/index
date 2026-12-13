@@ -1,0 +1,46 @@
+tinkerglass-index 1
+version 0.3.0-dev-f5042f0
+id 676981d8
+sdk 1.1.0
+file bin/tg-usbd 0755 exec d59df820816498df62c014bd706a1e7c3c48b121f278e11daf8ff55a42298531 12896
+file bin/tgd 0755 exec fa99a809a37b1df3ddd60d493cba341afc546ed3e3cdcfa1ea9f3f564fb37f13 108576
+file boot.rc 0644 file 8cc0a271159d663f3fc8c47970c590ba2326e299759ac9a7bf45b0682e787f95 5117
+file core/assets/settings-icon.rgba 0644 file 4659339de2ec4d2737444aeb2c4bf279e259b462f4ea3dbfd7e5ccc482c6deeb 43276
+file core/bin/tinkerglass_hub 0755 exec 03a2f2e1cacd73a6e9cb8c74b3b92472f370e2bd7a815d7f2fabc958531dfd31 29384
+file core/bin/tinkerglass_link 0755 exec c46a3f8405f16a82c2a03a2b38fabc249b7fe6b471772c94225e5a87ed5502c3 64408
+file core/bin/tinkerglass_settings 0755 exec 73872cd058442d0922d5835938325a79456d92195f6d61579f859bad4d99281a 118952
+file core/display.so 0644 lib 8750c3fc42d585a84d0b37423448ddb57f939f9d8dcb3618e4ede4fb82ef33b5 49184
+file core/menu.so 0644 lib 843a034dcb2e1f6f5543dfc9468ce817fbfe3be4461eea67ce548db22509dc10 18160
+file lib/loader.so 0644 lib 51974e95ee900440206e0b21f8751ab32f1b1d6d09f52da9db3d85909860743c 27128
+file lib/ui/body.tgf 0644 file 46261df448caf0be74facdff5dfb4aee4e1c808792bca4e1655a7e1ebe4d21b0 39174
+file lib/ui/mono.tgf 0644 file da0d86ef0b50d8d2edcf750c63dcf9bef78f5609023a29ec396950b1f110edfb 29921
+file lib/ui/OFL.txt 0644 file 6620281b19dc0bb4fdbd26b0f7b8b5714403edf671854fcc6607b72abd6cc7c1 4484
+file lib/ui/small.tgf 0644 file ee73f9658f9f5a7bf8a67f830fd682d50629864730437f5d144720500c0ba6e5 23287
+file lib/ui/strong.tgf 0644 file 4358f1845ad10d365f9ded7f354ea02f7f810dabc5aef86db87775405aeb2bad 40901
+file lib/ui/title.tgf 0644 file fc06f344318abd0aa527598c07bb68b649dfe27ae66bdeedb202df8419afe0e2 97749
+file menu 0644 file 2ce4d388057829bd68c53f7c98515ff89054ddd5bb6bb3aabf43747eb65fc6b4 383
+file mods/analog/analog.so 0644 lib 4db64d15ee08eeb7e90b46e8c89352a1c5a3e9726469b5b764a7ff627694ac85 66432
+file mods/analog/assets/icon.rgba 0644 file 03b282745f8a53efc621d177e554a360b01c6e994f54b8be9544fbc92d00c5df 43276
+file mods/analog/assets/radio_hook.bin 0644 file d52d5c1910dbbfdee762645f209389c77e8b5cf911cda16824519173bb3e3445 24160
+file mods/analog/assets/tile.rgba 0644 file f7675bce2f5bb5a05fa0929aa0e475bd5c7b55838509b62d52476287e2749540 96012
+file mods/analog/bin/analog_view 0755 exec 262c413d878f1f325703dd8044d25b327832369810c14617c23ddb4892d04a5c 160856
+file mods/analog/bin/channels 0755 exec ef8eb69f04b25d96b0438543c02f68421c9b951746895e6bfcbbbbeed7e00aa4 80400
+file mods/analog/bin/quickbar 0755 exec 2979b549778c9eaf989a6cea3cedb9c7c41fe4ad748f5849a5c967f2eac5aacb 45032
+file settings 0644 file 2c489953513d58f9615c7d1a1fd45c5db569651efd4ea3d4a886e5d72566076c 1251
+preload lib/loader.so
+preload core/display.so
+preload core/menu.so
+preload mods/analog/analog.so
+mod core.display 1.1.0 core
+mod core.hub 1.0.0 core
+mod core.link 1.1.1 core
+mod core.menu 1.1.0 core
+mod core.settings 1.3.0 core
+mod analog 0.3.2 mod
+dir display
+dir hub
+dir link
+dir menu
+dir settings
+dir analog
+boot_rc boot.rc

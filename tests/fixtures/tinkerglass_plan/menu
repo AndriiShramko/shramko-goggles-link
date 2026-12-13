@@ -1,0 +1,3 @@
+core.settings.0	100	tinkerglass	The installed mods: their switches, settings, status and logs	core/assets/settings-icon.rgba	core/bin/tinkerglass_settings	
+analog.0	200	Analog FPV	Tune the analog radio, search the band	mods/analog/assets/icon.rgba	mods/analog/bin/channels	
+analog.1	500	Analog quick bar	Band and channel at the foot of the picture		mods/analog/bin/quickbar		hidden	

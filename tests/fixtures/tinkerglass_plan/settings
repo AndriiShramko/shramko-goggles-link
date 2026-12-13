@@ -1,0 +1,33 @@
+tinkerglass-settings	1
+mod	core.display	Display
+enum	core.display	status_icons	all	Status icons	all|active|off
+live	core.display	status_icons
+bool	core.display	double_tap	1	Double tap opens Real View
+live	core.display	double_tap
+bool	core.display	console_key	1	Joystick left opens tinkerglass
+live	core.display	console_key
+mod	analog	Analog FPV
+home	analog	25	picture	status	Analog FPV	Off	In Select Aircraft, pick ANALOG
+card	analog
+footer	analog	Analog
+pills	analog	picture
+log	analog	Analog	service.log
+open	analog	analog.0	Band and channel
+enum	analog	bandwidth	20 MHz	Bandwidth	10 MHz|20 MHz
+live	analog	bandwidth
+enum	analog	antennas	All four	Antennas	Best one|Two combined|All four
+live	analog	antennas
+enum	analog	click_filter	Phase impulses	Click filter	Off|Single samples|Phase impulses
+live	analog	click_filter
+bool	analog	channel_filter	1	Channel filter
+live	analog	channel_filter
+bool	analog	steady_black	1	Steady black level
+live	analog	steady_black
+bool	analog	sync_flywheel	1	Sync flywheel
+live	analog	sync_flywheel
+bool	analog	hold_lost_lines	1	Hold lost lines
+live	analog	hold_lost_lines
+bool	analog	temporal_filter	1	Temporal filter
+live	analog	temporal_filter
+bool	analog	search_on_open	1	Search on open
+live	analog	search_on_open

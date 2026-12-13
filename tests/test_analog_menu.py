@@ -1,0 +1,280 @@
+"""orchestrator/analog_menu.py: tinkerglass' analog in the goggles' own menu. Fakes only: no adb, no goggles."""
+import hashlib
+import io
+import json
+import re
+import zipfile
+from pathlib import Path
+
+import pytest
+
+import analog_menu as am
+
+ROOT = Path(__file__).resolve().parent.parent
+ZIP = ROOT / 'goggles-mods' / 'dist-tinkerglass' / am.PINNED_ZIP
+GOLD = ROOT / 'tests' / 'fixtures' / 'tinkerglass_plan'
+IID = 'a' * 32
+
+PROPS_1600 = {'ro.product.device': 'e3t_zv902', 'ro.dji.build.version': '10.00.67.17',
+              'ro.build.version.incremental': '38460'}
+PROPS_1400 = {'ro.product.device': 'e3t_zv902', 'ro.dji.build.version': '10.00.60.00',
+              'ro.build.version.incremental': '32055'}
+
+
+class FakeGoggles:
+    """Answers the shell like the goggles with tinkerglass' tgd; records every call."""
+
+    def __init__(self, props=None, triggers=None, healthy=True, installed=False, previous=None):
+        self.props = dict(props or PROPS_1600)
+        self.triggers = dict(triggers if triggers is not None else
+                             {'upgrade_info': b'tag\n', 'UP_INFO_BLK_UP_TEST_SAVED_CMD': b'setprop ctl.x\n'})
+        self.healthy, self.installed, self.previous = healthy, installed, previous
+        self.running = self.armed = self.disabled = False
+        self.shells, self.pushes, self.pulls = [], [], []
+        self.removed_triggers_on_uninstall = True
+
+    def status_json(self):
+        return {'ok': True, 'installed': self.installed, 'armed': self.armed, 'disabled': self.disabled,
+                'attempts': 0, 'attempts_max': 2, 'ram': False,
+                'session': {'running': self.running, 'info': 'ui=1 healthy=1' if self.healthy and self.running else 'ui=1'}}
+
+    def shell(self, cmd, check=False, timeout=60):
+        self.shells.append(cmd)
+        c = cmd[len(am.ULIMIT):] if cmd.startswith(am.ULIMIT) else cmd
+        m = re.match(r'getprop (\S+)', c)
+        if m:
+            return self.props.get(m.group(1), '') + '\n'
+        m = re.match(r"sha256sum '?(/cache/upgrade_test/(\w+))'? ", c + ' ')
+        if m:
+            d = self.triggers.get(m.group(2))
+            return ('%s  %s\n' % (hashlib.sha256(d).hexdigest(), m.group(1))) if d is not None else 'No such file\n'
+        m = re.match(r"sha256sum '?(/data/local/tmp/shramko-analog-menu/backup/(\w+))", c)
+        if m and m.group(2) in self.triggers:
+            return '%s  x\n' % hashlib.sha256(self.triggers[m.group(2)]).hexdigest()
+        if c.startswith('wc -c <'):
+            name = re.search(r'/(\w+)\'?$', c).group(1)
+            return '%d\n' % len(self.triggers.get(name, b''))
+        if c.startswith('if [ -x'):
+            return json.dumps(self.status_json()) + '\n' if self.installed else am.NO_TGD + '\n'
+        if c.startswith('cat') and 'manifest.json' in c:
+            return self.manifest or ''
+        if '/files/bin/tgd commit' in c:
+            self.installed = True
+            return json.dumps({'ok': True, 'install_id': IID, 'previous': self.previous}) + '\n'
+        if c.startswith('runcon') and 'start --detach' in c:
+            self.running = True
+            return json.dumps({'ok': True}) + '\n'
+        if ' settle ' in c:
+            self.armed = c.rstrip().endswith(" arm 2>&1")
+            return json.dumps({'ok': True, 'boot': 'armed' if self.armed else 'off'}) + '\n'
+        if ' revert ' in c:
+            return json.dumps({'ok': True, 'swapped': bool(self.previous)}) + '\n'
+        if re.search(r"tinkerglass-tgd\.\w+'? uninstall", c):
+            self.installed = self.running = self.armed = False
+            if self.removed_triggers_on_uninstall:
+                self.triggers = {}
+            return json.dumps({'ok': True, 'left': 0}) + '\n'
+        if c.startswith("[ -e '/vendor/tinkerglass/current']"):
+            return 'THERE\n' if self.installed else ''
+        for verb, eff in (('stop', lambda: setattr(self, 'running', False)), ('safe on', lambda: setattr(self, 'disabled', True)),
+                          ('safe off', lambda: setattr(self, 'disabled', False)), ('disarm', lambda: setattr(self, 'armed', False)),
+                          ('arm', lambda: setattr(self, 'armed', True))):
+            if re.search(r'/bin/tgd %s 2>&1$' % verb, c):
+                eff()
+                return json.dumps({'ok': True, 'boot': 'x'}) + '\n'
+        return ''
+
+    manifest = ''
+
+    def push(self, local, remote):
+        self.pushes.append((remote, Path(local).read_bytes()))
+        if remote.endswith('backup/manifest.json'):
+            self.manifest = Path(local).read_text(encoding='utf-8')
+
+    def pull(self, remote, local):
+        self.pulls.append(remote)
+        Path(local).write_bytes(self.triggers[remote.rsplit('/', 1)[1]])
+
+
+@pytest.fixture(autouse=True)
+def _no_real_selinux(monkeypatch):
+    monkeypatch.setattr(am, '_permissive', lambda adb, log: None)
+    monkeypatch.setattr(am, '_restore', lambda adb, log: None)
+    monkeypatch.setattr(am, 'SLEEP', lambda s: None)
+    t = [0.0]
+    monkeypatch.setattr(am, 'CLOCK', lambda: t.__setitem__(0, t[0] + 5) or t[0])
+
+
+# ------------------------------------------------------------------------------------------------ route
+def test_route_by_firmware():
+    assert am.route(FakeGoggles())['route'] == 'menu'
+    assert am.route(FakeGoggles(PROPS_1400))['route'] == 'pc'
+    assert am.route(FakeGoggles(dict(PROPS_1600, **{'ro.build.version.incremental': '1'})))['route'] == 'unsupported'
+    assert am.route(FakeGoggles(dict(PROPS_1600, **{'ro.dji.build.version': '9'})))['route'] == 'unsupported'
+
+
+def test_other_model_refused():
+    with pytest.raises(am.AnalogMenuError, match='not DJI Goggles 3'):
+        am.route(FakeGoggles(dict(PROPS_1600, **{'ro.product.device': 'something_else'})))
+
+
+@pytest.mark.parametrize('props', [PROPS_1400, dict(PROPS_1600, **{'ro.build.version.incremental': '1'})])
+def test_install_refused_on_1400_and_unknown_and_sends_no_write(props, tmp_path):
+    g = FakeGoggles(props)
+    with pytest.raises(am.AnalogMenuError, match='nothing was changed'):
+        am.install(g, str(ZIP), backup_dir=str(tmp_path))
+    assert g.pushes == [] and not any('mkdir' in c or 'commit' in c for c in g.shells)
+
+
+# ------------------------------------------------------------------------------------------------ bundle
+def test_pinned_bundle_verifies():
+    b = am.verify_bundle(str(ZIP))
+    assert b['meta']['version'] == '0.3.0-dev-f5042f0' and 'mods/analog/bin/channels' in b['files']
+
+
+def test_wrong_zip_refused(tmp_path):
+    z = tmp_path / 'x.zip'
+    z.write_bytes(b'not a zip')
+    with pytest.raises(am.AnalogMenuError, match='not the pinned'):
+        am.verify_bundle(str(z))
+
+
+def test_tampered_file_refused(tmp_path, monkeypatch):
+    # same bundle with one byte changed and the pin moved to it: the per-file check still refuses
+    src = zipfile.ZipFile(ZIP)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w') as z:
+        for n in src.namelist():
+            d = src.read(n)
+            if n == 'files/mods/analog/bin/channels':
+                d = d[:-1] + bytes([d[-1] ^ 1])
+            z.writestr(n, d)
+    z = tmp_path / 't.zip'
+    z.write_bytes(out.getvalue())
+    monkeypatch.setattr(am, 'PINNED_SHA256', hashlib.sha256(out.getvalue()).hexdigest())
+    with pytest.raises(am.AnalogMenuError, match='hash mismatch'):
+        am.verify_bundle(str(z))
+
+
+# ------------------------------------------------------------------------------------------------ plan
+def test_plan_equals_upstream_golden():
+    index, menu, settings = am.plan(am.verify_bundle(str(ZIP)))
+    assert index.encode() == (GOLD / 'index').read_bytes()
+    assert menu.encode() == (GOLD / 'menu').read_bytes()
+    assert settings.encode() == (GOLD / 'settings').read_bytes()
+    assert am.plan_full(am.verify_bundle(str(ZIP)))['dir'] == (GOLD / 'dir.txt').read_text().strip()
+
+
+# ------------------------------------------------------------------------------------------------ install
+def test_install_sequence(tmp_path):
+    g = FakeGoggles()
+    r = am.install(g, str(ZIP), backup_dir=str(tmp_path / 'bk'))
+    assert r['ok'] and g.armed
+    c = [x[len(am.ULIMIT):] for x in g.shells]
+    pos = {k: next(i for i, x in enumerate(c) if k in x) for k in ('mkdir -m 0771', 'files/bin/tgd commit', 'start --detach', ' settle ')}
+    assert pos['mkdir -m 0771'] < pos['files/bin/tgd commit'] < pos['start --detach'] < pos[' settle ']
+    start = next(x for x in c if 'start --detach' in x)
+    assert start.startswith('runcon u:r:dji_services:s0 /vendor/tinkerglass/current/bin/tgd start --detach')
+    assert any(x.endswith('/index') for x, _ in g.pushes)
+    # the backup came before the first write to /vendor or /data/tinkerglass
+    first_write = pos['mkdir -m 0771']
+    assert next(i for i, x in enumerate(c) if 'cp ' in x and 'backup' in x) < first_write
+    assert (tmp_path / 'bk' / 'manifest.json').exists()
+    man = json.loads((tmp_path / 'bk' / 'manifest.json').read_text())
+    assert [e['sha256_goggles'] == e['sha256_pc'] for e in man['files']] == [True, True]
+
+
+def test_install_disarm_when_not_armed(tmp_path):
+    g = FakeGoggles()
+    am.install(g, str(ZIP), arm=False, backup_dir=str(tmp_path))
+    assert any(' settle ' in x and x.rstrip().endswith('disarm 2>&1') for x in g.shells) and not g.armed
+
+
+def test_install_reverts_on_health_timeout(tmp_path):
+    g = FakeGoggles(healthy=False, previous='vold-1')
+    with pytest.raises(am.AnalogMenuError, match='rolled back'):
+        am.install(g, str(ZIP), backup_dir=str(tmp_path))
+    c = [x for x in g.shells if ' revert ' in x]
+    assert len(c) == 1 and "'vold-1'" in c[0] and not any(' settle ' in x for x in g.shells)
+
+
+# ------------------------------------------------------------------------------------------------ uninstall / boot
+def test_uninstall_uses_copy_outside_vendor_and_matches_backup(tmp_path):
+    g = FakeGoggles(installed=True)
+    am.backup(g, str(tmp_path))
+    g.triggers = {}                       # what the removal leaves... differs from the backup (files back at install)
+    with pytest.raises(am.AnalogMenuError, match='missing'):
+        am.uninstall(g)
+    g = FakeGoggles(installed=True)
+    am.backup(g, str(tmp_path))
+    g.removed_triggers_on_uninstall = False
+    r = am.uninstall(g)
+    assert r['ok'] and r['compared_with_backup']
+    run = [x for x in g.shells if 'uninstall' in x and 'tinkerglass-tgd.' in x and 'cp ' not in x]
+    assert len(run) == 1 and '/vendor' not in run[0].split('uninstall')[0].replace('/vendor/tinkerglass/current', '')
+    assert any(x.endswith('rm -rf /data/local/tmp/tinkerglass*') for x in g.shells)
+
+
+def test_boot_switches():
+    g = FakeGoggles(installed=True)
+    g.armed = True
+    assert am.boot_off(g)['state'] == 'installed_not_at_power_on'
+    assert am.boot_on(g)['state'] == 'on_at_power_on'
+    assert am.boot_never(g)['state'] == 'turned_off'
+    assert am.boot_on(g)['state'] == 'on_at_power_on'      # lifts the kill switch first, then arms
+
+
+def test_boot_needs_install():
+    with pytest.raises(am.AnalogMenuError, match='not installed'):
+        am.boot_on(FakeGoggles())
+
+
+def test_state_words():
+    s = {'installed': True, 'armed': True, 'attempts': 0, 'attempts_max': 2}
+    assert am.state_word(None) == 'not_installed'
+    assert am.state_word(s) == 'on_at_power_on'
+    assert am.state_word(dict(s, attempts=2)) == 'paused_after_failed_starts'
+    assert am.state_word(dict(s, disabled=True)) == 'turned_off'
+    assert am.state_word(dict(s, armed=False)) == 'installed_not_at_power_on'
+
+
+# ------------------------------------------------------------------------------------------------ safety of every string
+def test_every_shell_is_safe(tmp_path):
+    g = FakeGoggles()
+    am.install(g, str(ZIP), backup_dir=str(tmp_path / 'a'))
+    am.boot_never(g)
+    am.boot_on(g)
+    am.boot_off(g)
+    g.removed_triggers_on_uninstall = False
+    am.uninstall(g)
+    assert g.shells
+    for c in g.shells:
+        assert c.startswith('ulimit -c 0; '), c
+        assert 'reboot' not in c and 'setprop' not in c and 'natartos' not in c
+        assert not re.search(r'rm -rf /vendor|/system\S* *>|mount|remount', c), c
+        assert not re.search(r'(rm|cp|mv|chmod|tee|dd)\b[^;|]*\s/system', c), c
+
+
+# ------------------------------------------------------------------------------------------------ CLI
+@pytest.mark.parametrize('cmd', ['install', 'uninstall', 'boot-off', 'boot-on', 'boot-never'])
+def test_cli_refuses_without_accept_risk(cmd, capsys):
+    def boom(*a):
+        raise AssertionError('connected')
+    with pytest.raises(SystemExit) as e:
+        am.main([cmd], connect_fn=boom)
+    assert e.value.code == 2
+
+
+def test_cli_unknown_arg_is_exit_2():
+    with pytest.raises(SystemExit) as e:
+        am.main(['route', '--bogus'], connect_fn=lambda *a: 1 / 0)
+    assert e.value.code == 2
+
+
+def test_cli_route_and_status():
+    g = FakeGoggles()
+    lines = []
+    assert am.main(['route'], connect_fn=lambda *a: g, out=lines.append) == 0
+    assert json.loads(lines[-1])['route'] == 'menu'
+    assert am.main(['status'], connect_fn=lambda *a: g, out=lines.append) == 0
+    assert json.loads(lines[-1])['state'] == 'not_installed'

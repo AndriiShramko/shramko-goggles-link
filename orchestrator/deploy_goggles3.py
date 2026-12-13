@@ -245,6 +245,12 @@ class Adb:
             raise RuntimeError('push %s -> %s failed: %s' % (_local_name(local), remote,
                                                             _no_local_folder(r.stderr or '', local)))
 
+    def pull(self, remote, local):
+        """Copy one file from the goggles to the PC (read-only on the goggles)."""
+        r = self._run(['pull', remote, str(local)], timeout=120)
+        if r.returncode:
+            raise RuntimeError('pull %s failed: %s' % (remote, _no_local_folder(r.stderr or '', local)))
+
     def forward(self, port):
         r = self._run(['forward', 'tcp:%d' % port, 'tcp:%d' % port])
         if r.returncode:
