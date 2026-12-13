@@ -267,6 +267,18 @@ def install_driver(vid, pid, driver_type, mi=None, desc=None, vendor_name=None,
     return True
 
 
+def bind_libusb0(vid=0x2CA3, pid=0x0020, mi=None, log=print):
+    """Install the libusb0 (libusb-win32) driver on a DJI device — the libwdi counterpart to
+    ``winpnp.bind_winusb`` (which installs Microsoft's in-box WinUSB and nothing else).
+
+    This is the driver the N3/DUML path used to ask for by hand (the "Zadig -> libusb0" hint);
+    libwdi generates the INF + self-signed CAT and installs it behind one UAC prompt. ``mi``
+    selects one interface of the composite goggles (the DUML bulk interface); without it the first
+    matching device is taken. Returns True; raises ``WdiError``.
+    """
+    return install_driver(vid, pid, DRIVER_LIBUSB0, mi=mi, desc='DJI Goggles', log=log)
+
+
 if __name__ == '__main__':
     print('libwdi.dll:', dll_path())
     for t, name in sorted(DRIVER_NAMES.items()):
