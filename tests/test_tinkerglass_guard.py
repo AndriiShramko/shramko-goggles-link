@@ -44,7 +44,7 @@ def test_the_install_path_stops_before_adb_on_tinkerglass_goggles(monkeypatch):
         sl.reach_service_mode(adb)
     assert adb.calls == []                                     # not even an adb query; no DUML packet either
     text = str(e.value)
-    assert 'stopped here' in text and '"Start automatically at power-on"' in text and 'Back held' not in text
+    assert 'stopped here' in text and '"Don\'t start at power-on"' in text and 'Analog panel' in text and 'web app' not in text and 'Back held' not in text
     assert '--tinkerglass' not in text                         # no switch of that name exists on this path
 
 

@@ -30,7 +30,8 @@ BUILDING = {'vista_repo': 'https://github.com/EklavyaSehraway/vista-goggles-rela
 PLAIN = [u for k, u in BUILDING.items() if k != 'phone_page']    # the links open() passes on unchanged
 MEDIA = {'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
          'analog_page': 'https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/?utm_source=app&utm_medium=program'
-                        '&utm_campaign=analog-reel#analog'}
+                        '&utm_campaign=analog-reel#analog',
+         'analog_releases': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases'}
 NEW = tuple('shell.' + k for k in (
     'building_title', 'building_lead', 'building_vista_t', 'building_vista', 'building_vista_btn', 'building_recv_t',
     'building_recv', 'building_recv_btn', 'building_n3_t', 'building_n3', 'building_n3_btn', 'building_analog_t',
@@ -100,7 +101,7 @@ def test_the_analog_drawer_has_the_video_and_the_project_page():
     media = [n for n in root.iter() if 'data-media' in n.attrs]
     assert [n.attrs['data-media'] for n in media] == list(community.ANALOG_MEDIA) == list(MEDIA)
     assert all(_inside(n, wrap) and n.tag == 'button' for n in media)
-    assert [' '.join(n.text().split()) for n in media] == ['Watch the video', 'Project page']
+    assert [' '.join(n.text().split()) for n in media] == ['Watch the video', 'Project page', 'Get v0.4 for this PC']
     assert [n.attrs['data-door'] for n in wrap.iter() if 'data-door' in n.attrs] == list(community.ANALOG_DOORS)
     src = scripts(SHELL)
     assert 'Object.assign({}, r.analog_media, r.analog)' in src

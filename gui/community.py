@@ -70,6 +70,7 @@ LINKS = {                             # fixed links of the Join block and the au
     'recv_issue': REPO + '/issues/229',
     # 1.6.8 (owner 11.12): the video and the project page in the Analog FPV drawer. The page is our own site, so
     # open() tags it through gui/links.py like every link of this tab (its utm_* parts are replaced there).
+    'analog_releases': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases',
     'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
     'analog_page': ('https://drony-bydgoszcz.flyreelstudio.eu/en/dji-goggles/'
                     '?utm_source=app&utm_medium=program&utm_campaign=analog-reel#analog'),
@@ -85,7 +86,7 @@ LINKS = {                             # fixed links of the Join block and the au
 }
 BUILD_DOORS = ('contributing', 'good_first', 'roadmap', 'start_here', 'ideas')   # the panel's buttons, in order
 ANALOG_DOORS = ('analog_repo', 'analog_contributing', 'analog_roadmap', 'analog_issues', 'analog_join')
-ANALOG_MEDIA = ('analog_video', 'analog_page')        # the drawer's video and project page (buttons data-media)
+ANALOG_MEDIA = ('analog_video', 'analog_page', 'analog_releases')        # the drawer's video and project page (buttons data-media)
 RECV_DOORS = ('recv_plan', 'recv_prompt', 'recv_issue')
 BUILDING_DOORS = ('vista_repo', 'recv_issue', 'phone_page', 'n3_firmware')   # the Being built now list (data-built)
 PROMPT = ("Help me improve the open-source program Shramko Goggles Link:\n{repo} . I am not a programmer. First read "
@@ -602,6 +603,13 @@ class CommunityApi(js.CommunityApi):
             return dict(fresh, source='published')
         cached = read_pilots(self._pilots_cache)
         return dict(cached, source='cache') if cached is not None else None
+
+    def analog_menu(self, action, risk_ack):
+        from gui import analog_menu_gui
+        r = analog_menu_gui.run(action, risk_ack, self._session.busy, log=None)
+        if r.pop('ok'):
+            return js.ok(**r)
+        return js.fail(r["code"], r["text"])
 
     def feed(self):
         deadline = time.monotonic() + self._wait_cap_s

@@ -313,6 +313,13 @@ class CommunityApi:
         phone_page, the page of the phone apps on our site). Opens and sends nothing."""
         raise NotImplementedError
 
+    def analog_menu(self, action, risk_ack):
+        """The Analog drawer's two modes (gui/analog_menu_gui.py, orchestrator/analog_menu.py). action: 'read' (what the
+        connected goggles allow: route, firmware, state, modes), 'install' | 'remove' | 'boot_off' | 'boot_on' (the
+        Permanent mode on firmware 01.00.1600; they need risk_ack True). ok(route, firmware, state, ...) |
+        fail('risk' | 'busy' | 'firmware' | 'analog_menu', text). Reads adb only when called."""
+        raise NotImplementedError
+
 
 class UpdateApi:
     """Lane gui-andrey (gui/update.py). The console's update notice in the window: the same module, state file,

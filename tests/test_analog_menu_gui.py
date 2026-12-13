@@ -1,0 +1,123 @@
+"""The Analog drawer's two modes (gui/analog_menu_gui.py + shell.html + en.json). Fakes only: no adb, no goggles."""
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+from gui import analog_menu_gui as g
+
+ROOT = Path(__file__).resolve().parent.parent
+EN = json.loads((ROOT / 'gui' / 'ui' / 'i18n' / 'en.json').read_text(encoding='utf-8'))
+SHELL = (ROOT / 'gui' / 'ui' / 'shell.html').read_text(encoding='utf-8')
+
+
+class FakeApi:
+    class AnalogMenuError(Exception):
+        pass
+
+    def __init__(self, route='menu', fw='01.00.1600', state='not_installed'):
+        self.r, self.fw, self.st, self.calls = route, fw, state, []
+
+    def connect(self, adb, serial, log):
+        return 'adb'
+
+    def route(self, adb):
+        return {'route': self.r, 'firmware': self.fw, 'build': 'b', 'incremental': 'i'}
+
+    def status(self, adb):
+        return {'state': self.st}
+
+    def install(self, *a):
+        self.calls.append('install')
+        self.st = 'on_at_power_on'
+
+    def uninstall(self, *a):
+        self.calls.append('uninstall')
+        self.st = 'not_installed'
+
+    def boot_off(self, *a):
+        self.calls.append('boot_off')
+
+    def boot_on(self, *a):
+        self.calls.append('boot_on')
+
+
+def call(action, ack, api, busy=False):
+    return g.run(action, ack, lambda: busy, api=api)
+
+
+def test_both_modes_render_three_lines_each():
+    for mode in ('temp', 'perm'):
+        assert 'id="am-%s"' % mode in SHELL
+        for part in ('what', 'risk', 'undo'):
+            key = 'shell.analog_%s_%s' % (mode, part)
+            assert 'data-i18n="%s"' % key in SHELL and EN[key], key
+    assert EN['shell.analog_temp_t'].startswith('Temporary') and EN['shell.analog_perm_t'].startswith('Permanent')
+    assert 'wiped when you switch the goggles off' in EN['shell.analog_temp_risk']
+    assert 'BACK' in EN['shell.analog_perm_undo'] and 'Remove' in EN['shell.analog_perm_undo']
+
+
+def test_every_new_key_is_in_the_inline_table():
+    m = re.search(r'<script type="application/json" id="i18n-en">(.*?)</script>', SHELL, re.S)
+    assert json.loads(m.group(1)) == EN
+    for k in re.findall(r"ggl\.t\('(shell\.analog_[a-z_0-9]+)'", SHELL):
+        assert k in EN, k
+    for k in ('not_installed', 'on_at_power_on', 'installed_not_at_power_on', 'paused_after_failed_starts', 'turned_off'):
+        assert 'shell.analog_state_' + k in EN
+
+
+def test_no_overclaim_words():
+    text = ' '.join(v for k, v in EN.items() if k.startswith('shell.analog_')).lower()
+    assert 'fully reversible' not in text and 'no root' not in text
+
+
+def test_firmware_gating_1600():
+    r = call('read', False, FakeApi('menu'))
+    assert r['ok'] and r['modes']['permanent']['available'] and not r['modes']['temporary']['available']
+    assert r['modes']['temporary']['why'] == 'tested_1400'
+
+
+def test_firmware_gating_1400():
+    r = call('read', False, FakeApi('pc', '01.00.1400'))
+    assert r['modes']['temporary']['available'] and not r['modes']['permanent']['available']
+    assert r['modes']['permanent']['yours'] == '01.00.1400' and r['modes']['permanent']['needs'] == '01.00.1600'
+
+
+def test_permanent_refused_on_1400_even_when_asked():
+    api = FakeApi('pc', '01.00.1400')
+    r = call('install', True, api)
+    assert not r['ok'] and r['code'] == 'firmware' and '01.00.1400' in r['text'] and api.calls == []
+
+
+def test_writes_need_the_tick_and_no_session():
+    api = FakeApi()
+    assert call('install', False, api)['code'] == 'risk'
+    assert call('install', True, api, busy=True)['code'] == 'busy'
+    assert call('bogus', True, api)['code'] == 'unknown' and api.calls == []
+
+
+def test_install_remove_and_boot_actions():
+    api = FakeApi()
+    assert call('install', True, api)['state'] == 'on_at_power_on'
+    assert call('boot_off', True, api)['ok'] and call('boot_on', True, api)['ok']
+    assert call('remove', True, api)['state'] == 'not_installed'
+    assert api.calls == ['install', 'boot_off', 'boot_on', 'uninstall']
+
+
+def test_plain_error_text_passes_through():
+    api = FakeApi()
+
+    def boom(*a):
+        raise api.AnalogMenuError('adb does not see the goggles')
+    api.connect = boom
+    r = call('read', False, api)
+    assert not r['ok'] and r['text'] == 'adb does not see the goggles'
+
+
+def test_community_api_wraps_ok_and_fail(monkeypatch):
+    from gui import community
+    api = community.CommunityApi(SimpleNamespace(busy=lambda: False), lambda *a: None)
+    monkeypatch.setattr(g, 'run', lambda *a, **k: {'ok': False, 'code': 'risk', 'text': 't'})
+    assert api.analog_menu('install', False) == {'ok': False, 'error': {'code': 'risk', 'text': 't'}}
+    monkeypatch.setattr(g, 'run', lambda *a, **k: {'ok': True, 'state': 'x'})
+    assert api.analog_menu('read', False) == {'ok': True, 'state': 'x'}

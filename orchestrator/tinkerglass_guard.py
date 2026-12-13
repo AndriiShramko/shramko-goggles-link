@@ -29,13 +29,14 @@ VID, PID = 0x2CA3, 0x0020
 MODE_BCD = 0x0540
 TG_GUID = '{FB3E79DB-1002-4C4B-8308-ED6AE1D27E4A}'
 
-# Text (lead 31, 06.12): the author's proposal in #170, resting on tinkerglass' own web-app switch; the BACK boot
-# bypass (tgd session.c) is in tinkerglass' code but not tried on goggles by anyone, so it is not offered here.
+# Text (analog menu, 13.12): the way out is this program's own Analog panel (tinkerglass' analog, installed by it), not
+# tinkerglass' web app. The BACK boot bypass (tgd session.c) is in tinkerglass' code but not tried on goggles by anyone
+# here, so it is not offered in this text.
 GUARD_TEXT = ('These goggles run tinkerglass (its USB mode is on), so this program stopped here:\n'
               '  its own receiver and tinkerglass must not act on the same goggles.\n'
-              '  To use this program: in tinkerglass\' web app, turn off "Start automatically at power-on", then\n'
-              '  switch the goggles off and on again. To show the PC screen through tinkerglass instead, use its own\n'
-              '  PC Display.')
+              '  To use this program: open the Analog panel and choose "Don\'t start at power-on", then switch the goggles\n'
+              '  off and on again. (Without the window: python -m orchestrator.analog_menu boot-off --accept-risk.)\n'
+              '  To show the PC screen through tinkerglass instead, use its own PC Display.')
 
 
 def _windows_paths(guid=TG_GUID):
