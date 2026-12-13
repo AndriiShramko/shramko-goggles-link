@@ -394,8 +394,8 @@
       <div class="anamode" id="am-perm">
         <h4 data-i18n="shell.analog_perm_t">Permanent — stays in the goggles</h4>
         <p data-i18n="shell.analog_perm_what">Adds ANALOG as one more aircraft in the goggles' own Select Aircraft menu, using tinkerglass (by Zuim; the analog mod is by MacieGx). Pick ANALOG or O4 in the goggles; no PC is needed after the install. Firmware 01.00.1600 only.</p>
-        <p data-i18n="shell.analog_perm_risk">Risk: it stays in the goggles after power-off. It writes files in /vendor/tinkerglass, /data/tinkerglass and two small boot files in /cache. This program saves a copy of those two files first. It can affect your DJI warranty. While it starts at power-on, this program's PC screen does not run on these goggles: tap BACK during power-on for a stock start, or turn off Start at power-on.</p>
-        <p data-i18n="shell.analog_perm_undo">Undo: remove it here with Remove, or turn off Start at power-on. Tap BACK again and again while the goggles power on to skip it for that start. After Remove the goggles' screen is black for a few seconds, then the stock screen comes back.</p>
+        <p data-i18n="shell.analog_perm_risk">Risk: it stays in the goggles after power-off. It writes files in /vendor/tinkerglass, /data/tinkerglass and two small boot files in /cache. This program saves a copy of those two files first. At every power-on it starts at, tinkerglass switches SELinux (a protection of the goggles' Android) to permissive until power-off. It can affect your DJI warranty. While it starts at power-on, this program's PC screen does not run on these goggles: turn off Start at power-on first.</p>
+        <p data-i18n="shell.analog_perm_undo">Undo: remove it here with Remove, or turn off Start at power-on. After Remove the goggles' screen is black for a few seconds, then the stock screen comes back. tinkerglass' code also skips its start when BACK is tapped again and again during power-on; that was not tried here.</p>
         <p class="small" id="am-perm-note" role="status"></p>
         <label class="small"><input type="checkbox" id="am-consent"> <span data-i18n="shell.analog_perm_consent">I have read this: it writes to my goggles, it stays after power-off, and I know how to remove it.</span></label>
         <div class="acts">
@@ -407,7 +407,7 @@
         <p class="small" id="am-state" role="status"></p>
       </div>
     </section>
-    <div class="analine"><b data-i18n="shell.analog_line_t">The line we do not cross:</b> <span data-i18n="shell.analog_line">your goggles must keep working. In this alpha all changes are in the goggles' memory and are gone when you switch them off. Nothing is written to their system, bootloader or radio firmware. A few program files stay in a temporary folder until you delete them. You use it at your own risk, with no warranty, and it can affect your DJI warranty. Read SAFETY.md and DISCLAIMER.md on the project page first.</span></div>
+    <div class="analine"><b data-i18n="shell.analog_line_t">The line we do not cross:</b> <span data-i18n="shell.analog_line">your goggles must keep working. Temporary changes only the goggles' memory, which is wiped when you switch them off. Permanent writes the files its card lists, and Remove takes them off again. Nothing is written to /system, the bootloader or the radio firmware. A few program files stay in a temporary folder until you delete them. You use it at your own risk, with no warranty, and it can affect your DJI warranty. Read SAFETY.md and DISCLAIMER.md on the project page first.</span></div>
     <h3 data-i18n="shell.analog_help">How you can help</h3>
     <p data-i18n="shell.analog_help_lead">Have Goggles 3 on that firmware and an analog camera? Try it from the project page and send what you saw. Other tasks need no goggles: start with issue #28 (the Issues button below). Everyone whose work is used is credited.</p>
     <ul class="analist">

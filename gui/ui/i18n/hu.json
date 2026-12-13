@@ -72,7 +72,6 @@
  "shell.analog_r3_t": "Több firmware-verzió, mindkét szem.",
  "shell.analog_r3": "Egyelőre egyetlen firmware-verzióval, egy szemnél és csak NTSC kamerával működik.",
  "shell.analog_line_t": "A határ, amit nem lépünk át:",
- "shell.analog_line": "a szemüvegednek működnie kell utána is. Ebben az alfában minden változás a szemüveg memóriájában van, és kikapcsoláskor eltűnik. A rendszerbe, a bootloaderbe és a rádió firmware-ébe nem írunk semmit. Néhány programfájl egy ideiglenes mappában marad, amíg le nem törlöd. Saját felelősségedre használod, garancia nélkül, és a DJI garanciát is érintheti. Előbb olvasd el a SAFETY.md és DISCLAIMER.md fájlokat a projekt oldalán.",
  "shell.analog_help": "Hogyan tudsz segíteni",
  "shell.analog_help_lead": "Van Goggles 3-ad ezzel a firmware-rel és egy analóg kamerád? Próbáld ki a projekt oldaláról, és írd meg, mit láttál. A többi feladathoz nem kell szemüveg: kezdd a 28-as jeggyel (lent a „Hibajegyek” gomb). Mindenkit feltüntetünk, akinek a munkáját felhasználjuk.",
  "shell.analog_h1_t": "Könnyű:",
