@@ -78,13 +78,18 @@ def test_the_panel_is_the_honest_research_status_with_three_doors():
         assert fact in ' '.join(EN[k] for k in RECV_KEYS), fact
 
 
-@pytest.mark.parametrize('lang', ['ru', 'uk', 'pl', 'tr'])
-def test_ru_uk_pl_tr_have_every_recv_key_and_zh_falls_back_to_english(lang):
+RECV_LANGS = ['ru', 'uk', 'pl', 'tr', 'hu', 'zh-Hans', 'fr', 'es', 'id', 'de', 'it', 'pt-BR', 'nl', 'cs']
+
+
+def test_every_window_language_is_in_the_recv_list():
+    """1.7.1: a new gui/ui/i18n/<code>.json is registered in RECV_LANGS (its recv tab in its own words)."""
+    assert {p.stem for p in (UI / 'i18n').glob('*.json')} - {'en'} <= set(RECV_LANGS)
+
+
+@pytest.mark.parametrize('lang', [c for c in RECV_LANGS if (UI / 'i18n' / (c + '.json')).exists()])  # files present
+def test_every_other_language_has_every_recv_key_in_its_own_words(lang):
     t = json.loads((UI / 'i18n' / (lang + '.json')).read_text(encoding='utf-8'))
     assert all(k in t and t[k] and t[k] != EN[k] for k in RECV_KEYS), lang
-    for other in ('zh-Hans',):
-        o = json.loads((UI / 'i18n' / (other + '.json')).read_text(encoding='utf-8'))
-        assert not [k for k in RECV_KEYS if k in o], other        # English shows (the existing fallback)
 
 
 def test_the_doors_are_three_fixed_github_links_of_this_repository_and_foreign_links_stay_refused(tmp_path):

@@ -24,12 +24,20 @@ EN = {'shell.building_phone_t': 'Phone apps (Android, iPhone) — in development
                               'build with an AI agent.',
       'shell.building_phone_btn': 'Open the project page'}
 # in every language the item says: a prototype, and it does not stream yet
-PROTOTYPE = {'en': 'prototype', 'ru': 'прототип', 'uk': 'прототип', 'pl': 'prototyp', 'hu': 'prototípus',
-             'tr': 'prototip', 'zh-Hans': '原型'}
+PROTOTYPE = {'en': 'prototype', 'ru': 'прототип', 'uk': 'прототип', 'pl': 'prototyp', 'hu': 'prototípus', 'fr': 'prototype',
+             'tr': 'prototip', 'zh-Hans': '原型',
+             # 1.7.1: languages registered before their files land (PRs #316, #331, #340, #341, #345, #347, #348)
+             'es': 'prototipo', 'id': 'prototipe', 'de': 'prototyp', 'it': 'prototipo', 'pt-BR': 'protótipo',
+             'nl': 'prototype', 'cs': 'prototyp'}
 NO_STREAM = {'en': 'does not stream', 'ru': 'не передаёт видео', 'uk': 'не передає відео', 'pl': 'nie przesyła obrazu',
-             'hu': 'nem küld képet', 'tr': 'görüntü aktarmıyor', 'zh-Hans': '还不能推流'}
+             'hu': 'nem küld képet', 'fr': "ne diffuse pas d'image", 'tr': 'görüntü aktarmıyor', 'zh-Hans': '还不能推流',
+             'es': 'no transmite', 'id': 'belum bisa streaming', 'de': 'streamt nicht', 'it': 'non trasmette',
+             'pt-BR': 'não transmite', 'nl': 'streamt niet', 'cs': 'nestreamuje'}
 NO_N3 = {'en': 'not supported yet', 'ru': 'пока не поддерживаются', 'uk': 'поки не підтримуються',
-         'pl': 'jeszcze nieobsługiwane', 'hu': 'még nem támogatott', 'tr': 'henüz desteklenmiyor', 'zh-Hans': '暂不支持'}
+         'pl': 'jeszcze nieobsługiwane', 'hu': 'még nem támogatott', 'fr': 'pas encore pris en charge', 'tr': 'henüz desteklenmiyor', 'zh-Hans': '暂不支持',
+         'es': 'aún no es compatible', 'id': 'belum didukung', 'de': 'noch nicht unterstützt',
+         'it': 'non è ancora supportato', 'pt-BR': 'ainda não é suportado', 'nl': 'nog niet ondersteund',
+         'cs': 'zatím není podporován'}
 
 
 def test_the_phone_item_is_in_the_list_after_the_goggles_to_pc_item_with_one_button():
@@ -73,14 +81,16 @@ def test_the_button_opens_our_phone_page_tagged_and_nothing_else(tmp_path):
 
 def test_every_language_has_the_item_labelled_honestly_with_no_date_and_no_number():
     files = [p for p in LANGS if 'shell.analog_title' in _table(p)]
-    assert {p.stem for p in files} == set(PROTOTYPE)
+    # every window language is registered here (a new file without its words fails); registered ones may still be on the way
+    assert 'en' in {p.stem for p in files} and {p.stem for p in files} <= set(PROTOTYPE), {p.stem for p in files} - set(PROTOTYPE)
     for path in files:
         t, lang = _table(path), path.stem
         missing = [k for k in KEYS if not (isinstance(t.get(k), str) and t[k].strip())]
         assert not missing, (path.name, missing)
         title, body = t['shell.building_phone_t'], t['shell.building_phone']
         assert 'Android' in title and 'iPhone' in title and PROTOTYPE[lang] in title.lower(), (lang, title)
-        for must in ('Goggles 3', 'Integra', 'N3', PROTOTYPE[lang], NO_STREAM[lang], NO_N3[lang]):
+        assert PROTOTYPE[lang] in body.lower(), (lang, body)       # German writes the noun "Prototyp" capitalised
+        for must in ('Goggles 3', 'Integra', 'N3', NO_STREAM[lang], NO_N3[lang]):
             assert must in body, (lang, must)
         for k in KEYS:
             v = t[k]

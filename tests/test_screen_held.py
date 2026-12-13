@@ -44,6 +44,8 @@ def rig(monkeypatch):
     monkeypatch.setattr(sl, 'log_only', lambda text, mark=True: logged.append(text))
     monkeypatch.setattr(sl, 'remember_device', lambda name: None)
     monkeypatch.setattr(sl, 'reach_service_mode', lambda adb, first=False: None)
+    monkeypatch.setattr(sl, 'setup_lost_evidence', lambda adb: logged.append('setup_lost_evidence'),  # I2: no USB read
+                        raising=False)
     monkeypatch.setattr(sl, 'time', types.SimpleNamespace(sleep=lambda s: None, monotonic=lambda: clock[0]))
 
     def go(*ends, argv=(), adb=None, install=lambda n: None):
@@ -184,7 +186,9 @@ def test_a_stop_in_the_wait_after_a_lost_number_reaches_the_goggles(rig, monkeyp
 
 def test_it_is_tried_again_four_times_only(rig):
     r = rig(install=lost_number(99))
-    assert isinstance(r.end, sl.Fatal) and r.deploys == 5 and 'Setting up the receiver' in str(r.end)
+    # I5 (1.7.0): the 5th round lost them too, so the end says the goggles went away, with the count
+    assert isinstance(r.end, sl.Fatal) and r.deploys == 5 and str(r.end).startswith(sl.SETUP_LINK_LOST_TEXT)
+    assert str(r.end).endswith('(times: 5).') and r.logged.count('setup_lost_evidence') == 1
 
 
 def test_another_setup_failure_is_not_retried(rig):

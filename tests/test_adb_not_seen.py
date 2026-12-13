@@ -4,6 +4,7 @@ is restarted every 30 s however long a round takes. Fakes only: no goggles, no a
 import subprocess
 import sys
 import time as real_time
+import types
 from pathlib import Path
 
 import pytest
@@ -228,7 +229,7 @@ def test_a_process_list_that_cannot_be_read_keeps_the_phone_mirroring_sentence(r
     assert text.startswith(sl.ADB_NOT_SEEN_TEXT + '\n')
 
 
-@pytest.mark.parametrize('rows', [[], [('987654321ABCDEF', 'offline', ''), ('R58M123ABCD', 'unauthorized', '')],
+@pytest.mark.parametrize('rows', [[('987654321ABCDEF', 'offline', ''), ('R58M123ABCD', 'unauthorized', '')],
                                   [('987654321ABCDEF', 'device', '')]])
 def test_not_every_row_offline_keeps_the_old_sentence(rig, monkeypatch, rows):
     _only_ours(monkeypatch)
@@ -236,17 +237,71 @@ def test_not_every_row_offline_keeps_the_old_sentence(rig, monkeypatch, rows):
     assert text.startswith(sl.ADB_NOT_SEEN_TEXT + '\n')
 
 
-def test_with_goggles_named_the_last_line_says_power_cycle_too(monkeypatch):
-    """A-20261210-0012 (1.6.6, the window named the goggles): "Over adb: <serial> offline product=?"."""
+def _named(monkeypatch, rows, nodes=NODES, path=Adb.adb):
+    """adb_wait_text for a run with the goggles named (the window names them), only our adb (or `path`'s)."""
+    _only_ours(monkeypatch)
+    monkeypatch.setattr(winpnp, '_process_path', lambda pid: path)
+    monkeypatch.setenv('SHRAMKO_GOGGLES', 'Goggles3-1')
+    adb = Adb(rows=rows)
+    adb.seen = {'adb': adb.rows, 'bus': [('Goggles3-1', 'adb')]}
+    return sl.adb_wait_text(adb, winpnp, nodes)
+
+
+def test_with_goggles_named_and_every_row_offline_the_offline_sentence_heads_the_message(monkeypatch):
+    """I2 (1.7.0), A-20261210-0012 and A-20261208-0007 (the window named the goggles): the sentence of an unnamed run,
+    which the window translates, with the name looked for under it; not 'not found in service mode'."""
+    text = _named(monkeypatch, [('987654321ABCDEF', 'offline', '')])
+    assert text == sl.ADB_OFFLINE_TEXT + '\n  Looked for: Goggles3-1\n  Over adb: offline (product unknown)'
+    assert 'not found in service mode' not in text and '987654321ABCDEF' not in text
+    mirror = _named(monkeypatch, [('987654321ABCDEF', 'offline', '')], path='C:\\Program Files\\Mirror\\adb.exe')
+    assert mirror.startswith(sl.ADB_NOT_SEEN_TEXT + '\n  Looked for: Goggles3-1\n')
+
+
+@pytest.mark.parametrize('named', [False, True])
+def test_adb_listing_nothing_with_only_our_adb_says_power_cycle_without_phone_mirroring(rig, monkeypatch, named):
+    """I2 (1.7.0), A-20261210-0007: Windows attached the goggles, adb lists nothing, no other adb runs on this PC."""
+    _only_ours(monkeypatch)
+    if named:
+        monkeypatch.setenv('SHRAMKO_GOGGLES', 'Goggles3-1')
+        text = _named(monkeypatch, [])
+    else:
+        _, text, _ = rig(rows=[])
+    assert text.startswith('Windows sees the goggles, but adb on this PC does not list them.\n' + sl.ADB_OFFLINE_STEPS)
+    assert text.endswith('\n  Over adb: nothing') and 'phone-mirroring' not in text and 'off and on' in text
+    assert ('Looked for: Goggles3-1' in text) is named and 'not found in service mode' not in text
+
+
+def test_a_named_run_where_adb_reached_a_device_keeps_the_generic_block(monkeypatch):
+    """Controls: a named Integra in adb mode ('device', product e3t_zv900) keeps the block that names what answered;
+    a named run whose MI_02 has no driver keeps it too."""
+    text = _named(monkeypatch, [('987654321ABCDEF', 'device', 'e3t_zv900')])
+    assert text.startswith('The goggles were not found in service mode.\n  Looked for: Goggles3-1')
+    assert 'product=e3t_zv900' in text
+    bare = [PARENT, dict(MI_02, service='', problem=28)]
+    assert _named(monkeypatch, [], nodes=bare).startswith('The goggles were not found in service mode.')
+
+
+def test_goggles_gone_in_setup_log_what_adb_listed_without_asking_adb_again(monkeypatch):
+    """I2 (1.7.0): the run log gets adb's rows as find_goggles() read them, this PC's adb programs and the interface
+    ids; adb is not run again and nothing raises out of it."""
+    log = []
+    monkeypatch.setattr(sl, 'log_only', lambda text, mark=True: log.append(text))
+    monkeypatch.setattr(winpnp, 'list_goggles', lambda *a, **k: list(NODES))
     _only_ours(monkeypatch)
     monkeypatch.setattr(winpnp, '_process_path', lambda pid: Adb.adb)
-    monkeypatch.setenv('SHRAMKO_GOGGLES', 'Goggles3-1')
-    adb = Adb(rows=[('987654321ABCDEF', 'offline', '')])
-    adb.seen = {'adb': adb.rows, 'bus': [('Goggles3-1', 'adb')]}
-    text = sl.adb_wait_text(adb, winpnp, NODES)
-    assert text.startswith('The goggles were not found in service mode.') and text.endswith(sl.ADB_OFFLINE_STEPS)
-    monkeypatch.setattr(winpnp, '_process_path', lambda pid: 'C:\\Program Files\\Mirror\\adb.exe')
-    assert sl.adb_wait_text(adb, winpnp, NODES).endswith('plug it in again and run this program again.')
+    monkeypatch.setattr(winpnp, 'interface_guids', lambda i: ['{DEE824EF-729B-4A0E-9C14-B7117D33A817}'])
+    adb = Adb(rows=[('987654321ABCDEF', 'offline', 'e3t_zv902')])
+    adb.find_goggles()
+    sl.setup_lost_evidence(adb)
+    text = '\n'.join(log)
+    assert adb.runs == [] and '  987654321ABCDEF\toffline product:e3t_zv902' in text.splitlines()
+    assert '  C:\\prog\\adb.exe (ours)' in text and "adb's own id" in text
+
+    def broken(*a, **k):
+        raise OSError('no')
+    monkeypatch.setattr(winpnp, 'list_goggles', broken)
+    sl.setup_lost_evidence(types.SimpleNamespace())      # an adb stand-in without anything: still no exception
+    assert 'could not be listed' in '\n'.join(log)
 
 
 def test_the_offline_sentence_in_every_language_with_adbs_rows_under_it(monkeypatch):

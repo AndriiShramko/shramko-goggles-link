@@ -89,6 +89,17 @@ def test_render_is_compact_and_keeps_event_rows():
     assert out.startswith('picture timeline: 1000 stats lines')
 
 
+def test_steps_and_capture_restarts_are_counted_apart():
+    """1.7.0 I6 (c): 'restarts' stays as it was; the capture part and the autotune steps get their own numbers."""
+    lines = ['Screen capture stopped (the screen mode changed), restarting it'] * 5 + [
+        'autotune step-down: 100 fps 30.0 Mbit/s -> 50 fps 30.0 Mbit/s, restarting the encoder in the same connection '
+        '(reason: low send fps 32.1/55 over 2 windows of 3 s)']
+    built = tl.build(lines)
+    sm = built['summary']
+    assert (sm['restarts'], sm['capture_restarts'], sm['steps']) == (5, 5, 1)
+    assert 'restarts 5 (capture 5), steps 1,' in tl.render(built).split('\n')[0]
+
+
 @pytest.mark.parametrize('name', sorted(p.name for p in DATA.glob('timeline-*.txt')))
 def test_corpus_has_no_user_name_or_serial(name):
     text = (DATA / name).read_text(encoding='utf-8')

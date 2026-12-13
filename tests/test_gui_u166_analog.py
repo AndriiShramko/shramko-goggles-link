@@ -21,6 +21,8 @@ from test_gui_ui_rules import SHELL, STATES, UI, parse, scripts, shown_in
 
 ANALOG = 'https://github.com/AndriiShramko/shramko-analog-fpv-link'
 EN = json.loads((UI / 'i18n' / 'en.json').read_text(encoding='utf-8'))
+# the window languages whose analog texts this file checks; a new gui/ui/i18n/<code>.json is added here on purpose
+WINDOW_LANGS = {'en', 'fr', 'hu', 'pl', 'ru', 'tr', 'uk', 'zh-Hans', 'es', 'id', 'de', 'it', 'pt-BR', 'nl', 'cs'}
 EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 FAKE = Path(__file__).resolve().parent / 'u166_analog_fake_api.js'
 MONTHS = 'january|february|march|april|june|july|august|september|october|november|december'
@@ -102,7 +104,8 @@ def test_the_drawer_is_a_dialog_from_the_right_with_the_honest_content():
 
 def test_every_language_tells_the_limits_of_the_alpha_and_where_to_start():
     files = sorted((UI / 'i18n').glob('*.json'))
-    assert len(files) == 7
+    # 1.7.0: + fr (PR #291); 1.7.1: es, id, de, it, pt-BR, nl, cs registered before their files land
+    assert len(files) >= 8 and {p.stem for p in files} <= WINDOW_LANGS, {p.stem for p in files} - WINDOW_LANGS
     for path in files:
         t = {k[len('shell.analog_'):]: v for k, v in json.loads(path.read_text(encoding='utf-8')).items()
              if k.startswith('shell.analog_')}

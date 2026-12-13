@@ -198,7 +198,7 @@ def test_validation_drops_junk_caps_sizes_and_keeps_only_https_links_to_known_ho
     assert v['review_hosts'] == ['youtu.be', 'youtube.com']
     assert [p['login'] for p in v['people']] == ['ok-user', '']
     p = v['people'][0]
-    assert set(p) == {'login', 'name', 'url', 'what', 'kinds', 'latest'} and len(p['name']) == 80 and '\x00' not in p['name']
+    assert set(p) == {'login', 'name', 'url', 'what', 'kinds', 'latest', 'tier', 'area'} and len(p['name']) == 80 and '\x00' not in p['name']
     assert '\u202e' not in p['name'] and p['url'] == 'https://github.com/ok-user'      # http refused -> profile
     assert p['kinds'] == {'code': 3, 'goggles_test': 0, 'translation': 0, 'bug_report': 0, 'review': 0,
                           'idea': 0, 'help': cm.MAX_COUNT}
@@ -243,9 +243,11 @@ def test_the_board_is_this_weeks_people_and_everyone_is_alphabetical_with_steps(
     names = [p['name'] for p in everyone]
     assert names == sorted(names, key=str.casefold) and names[:4] == ['alice', 'Bob', 'Carol', 'P0']
     steps = {p['login']: p['step'] for p in everyone}
-    assert (steps['alice'], steps['Bob'], steps['carol'], steps['zed']) == ('Core', 'Contributor', 'Supporter', 'Supporter')
-    assert [cm.step(n) for n in (0, 1, 2, 3, 9, 10, 99)] == ['', 'Supporter', 'Supporter', 'Contributor',
-                                                             'Contributor', 'Core', 'Core']
+    # 1.7.0 code ladder by the own merged code count (contract section 5): 10 Core, 3 Builder, 1 First PR
+    assert (steps['alice'], steps['Bob'], steps['carol'], steps['zed']) == ('Core', 'Builder', 'First PR', 'First PR')
+    assert [cm.TIER_LABEL[cm.tier_of(n, n)] for n in (1, 2, 3, 9, 10, 99)] == ['First PR', 'First PR', 'Builder',
+                                                                               'Builder', 'Core', 'Core']
+    assert cm.tier_of(0, 0) == ''
     assert all('place' not in p and 'rank' not in p for p in everyone)
     assert everyone[0]['badges'] == [{'kind': 'code', 'n': 10}] and everyone[0]['initials'] == 'AL'
     assert cm.initials('Vyacheslav Venglovsky') == 'VV' and cm.initials('deanpayne-rgb') == 'DR'
@@ -426,7 +428,8 @@ def test_the_screen_order_texts_and_photo():
     assert not (ROOT / 'gui' / 'ui' / 'community' / 'andrii-shramko.webp').exists()   # G6: no second copy of the binary
     text = ' '.join(root.text().split())
     for words in ('Author of Shramko Goggles Link and ShramkoGSFPV', 'Anything that helps puts you on the board',
-                  'Good first issues', 'Discussions', 'How to contribute', 'Supporter', 'Contributor', 'Core'):
+                  'Good first issues', 'Discussions', 'How to contribute', 'First PR', 'Builder', 'Area lead', 'Core',
+                  'Supporter'):
         assert words in text, words
     assert not any('data-when' in n.attrs for n in root.iter())       # usable in every state
 
