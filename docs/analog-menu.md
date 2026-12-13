@@ -19,11 +19,17 @@ It is [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) by Zuim (AGP
 2. It saves a copy of the two boot files in `/cache/upgrade_test` (on the goggles in `/data/local/tmp/shramko-analog-menu/backup/` and on this PC in a backup folder with a `manifest.json`; sizes and SHA-256 must match).
 3. It switches SELinux to permissive (tinkerglass needs this; it stays so until the goggles are switched off), uploads the bundle, lets tinkerglass' own `tgd` install it, starts it, waits for its health check (up to 35 s) and only then sets **Start at power-on**. If the health check fails, `tgd revert` takes it back.
 
-**Start at power-on / Don't start at power-on** switch the boot start. **Remove** runs `tgd uninstall` from a copy outside `/vendor`, checks that `/vendor/tinkerglass` is gone and that the two boot files match the backup, and removes the copy. The program's own receiver in `/vendor` is never touched, and nothing is written to `/system`, the bootloader or the radio firmware. The program never reboots the goggles.
+**Start at power-on / Don't start at power-on** switch the boot start. **Remove** runs `tgd uninstall` from a copy outside `/vendor`, checks that `/vendor/tinkerglass` is gone and that no boot file still holds the tinkerglass start, compares the two boot files with the backup (DJI's own reader rewrites `upgrade_info` at every boot, so a change without any tinkerglass line is only reported), and removes the copy. The program's own receiver in `/vendor` is never touched, and nothing is written to `/system`, the bootloader or the radio firmware. The program never reboots the goggles.
 
 **What stays on the goggles** while installed: the tinkerglass files above and its settings in `/data/tinkerglass`. A copy of the boot files stays in `/data/local/tmp/shramko-analog-menu/` until you delete it.
 
-**If something goes wrong:** tap BACK while powering on to skip tinkerglass once; use **Don't start at power-on**; or switch the goggles off and on. Goggles that run tinkerglass in its USB mode make this program's other path stop on purpose; the Analog panel (or `python -m orchestrator.analog_menu boot-off --accept-risk`) is the way out.
+**If something goes wrong.** These goggles have no recovery partition and no known way to reflash them, so everything here is built to fall back to the stock DJI menu by itself (tinkerglass' `docs/safety.md`, recovery ladder):
+1. If the goggles' program crashes 3 times in 2 minutes, or the start is not healthy within 35 s, the stock menu comes back.
+2. After 2 boots in a row that never became healthy, Start at power-on pauses by itself until you turn it on again.
+3. Tap BACK again and again from power-on until about 25 s in: this boot runs stock DJI only.
+4. With the USB cable: **Don't start at power-on**, or **Remove**, in this window.
+
+Nothing is written to `/system`, the bootloader, the boot slot or raw partitions: those are the known ways to brick the goggles. Goggles that run tinkerglass in its USB mode make this program's other path stop on purpose; the Analog panel (or `python -m orchestrator.analog_menu boot-off --accept-risk`) is the way out.
 
 ## Command line
 
