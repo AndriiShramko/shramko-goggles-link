@@ -22,7 +22,6 @@ from pathlib import Path
 from gui import jsapi as js
 from gui.i18n import tr
 from gui import links as utm
-from gui.analog import RELEASE_TAG as ANALOG_RELEASE_TAG
 
 TIMEOUT_S = 3.0                       # per source
 MAX_BYTES = 256 * 1024
@@ -66,8 +65,10 @@ LINKS = {                             # fixed links of the Join block and the au
     # own button (lane analog) runs the one-click package in the window; a version without that button still has
     # this link, so it goes straight to the release that button downloads (unzip, double-click, answer questions
     # — three plain steps), not the marketing page, since there is no stable (non-alpha) release to point at yet.
+    # 13.12: releases/latest, not a pinned tag - the button itself now follows the signed manifest at
+    # releases/latest/download/analog-manifest.json (gui/analog.py), so this link follows the same release.
     'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
-    'analog_page': ANALOG_REPO + '/releases/tag/' + ANALOG_RELEASE_TAG,
+    'analog_page': ANALOG_REPO + '/releases/latest',
     # 1.6.8 (owner 11.12): the Being built now list of the Build it with us panel. vista_repo: the community project
     # of EklavyaSehrawat (checked 11.12: public, AGPL-3.0, default branch main, commits by EklavyaSehrawat; the repo
     # sits under the account EklavyaSehraway). n3_firmware: the N3 firmware page (lane 168-n3 writes it).

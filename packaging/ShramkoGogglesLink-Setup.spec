@@ -68,6 +68,7 @@ hiddenimports += ['gui.sim', 'gui.community']
 # --- end lane D ---
 # --- lane analog: gui modules ---
 hiddenimports += ['gui.analog']   # the Analog FPV panel's "Try it now" button (issue #298 design)
+hiddenimports += ['gui._ed25519']   # 13.12: verifies the signed release manifest gui.analog fetches
 # --- end lane analog ---
 # gui/host.py lane_handler() imports these with __import__ (PyInstaller cannot see it): without them the built file
 # answers with the contract class (34af1f2: `state NotImplementedError` from gui.update on every launch).

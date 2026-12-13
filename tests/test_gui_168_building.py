@@ -27,8 +27,9 @@ BUILDING = {'vista_repo': 'https://github.com/EklavyaSehraway/vista-goggles-rela
             'n3_firmware': REPO + '/blob/main/docs/n3-firmware.md'}
 PLAIN = [u for k, u in BUILDING.items() if k != 'phone_page']    # the links open() passes on unchanged
 MEDIA = {'analog_video': 'https://youtube.com/shorts/_gJpaeRv9Hs',
-         # 1.6.10 (owner 11.12): the release the in-window button downloads, not the marketing page (gui/community.py)
-         'analog_page': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/tag/v0.3.1-alpha-oneclick'}
+         # 1.6.10 (owner 13.12): follows releases/latest, the same release the signed-manifest fetch in
+         # gui/analog.py trusts, not a pinned tag and not the marketing page (gui/community.py)
+         'analog_page': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases/latest'}
 NEW = tuple('shell.' + k for k in (
     'building_title', 'building_lead', 'building_vista_t', 'building_vista', 'building_vista_btn', 'building_recv_t',
     'building_recv', 'building_recv_btn', 'building_n3_t', 'building_n3', 'building_n3_btn', 'building_analog_t',

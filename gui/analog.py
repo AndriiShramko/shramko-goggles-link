@@ -18,6 +18,7 @@ loses the lock race and leaves the goggles mid-change (confirmed on real Goggles
 "NOT FULLY RESTORED"). The direct `-StopOnly` path stays, but only once the recorded pid is confirmed gone.
 """
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -28,15 +29,29 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import gui._ed25519 as ed25519
 import gui.jsapi as js
 
-RELEASE_TAG = 'v0.3.1-alpha-oneclick'
-ZIP_NAME = 'Shramko-Analog-FPV-Link-oneclick-v0.3.1-alpha.zip'
-ZIP_SHA256 = '9198c795008b288470b5d296d4908bb473a560d2c83a6346d66b5bd1bd1200d9'
 ANALOG_REPO = 'https://github.com/AndriiShramko/shramko-analog-fpv-link'
-DOWNLOAD_URL = '%s/releases/download/%s/%s' % (ANALOG_REPO, RELEASE_TAG, ZIP_NAME)
 DISCLAIMER_URL = ANALOG_REPO + '/blob/main/DISCLAIMER.md'
 ISSUES_URL = ANALOG_REPO + '/issues'
+
+# The owner's signing key for analog-manifest.json (gui/_ed25519.py verifies it; the matching
+# private key never leaves the owner's machine, see release/sign_manifest.py in the analog repo).
+ANALOG_MANIFEST_PUBKEY = bytes.fromhex('a4e84f41879d8f2e76a616d1dd4efe615136be3a72c770658a84e0ff20b05400')
+MANIFEST_URL = ANALOG_REPO + '/releases/latest/download/analog-manifest.json'
+MANIFEST_SIG_URL = MANIFEST_URL + '.sig'
+
+# Offline fallback only (13.12: the button must not depend on a pinned analog version, so a
+# release never needs a Goggles Link rebuild to be picked up) - used only when the manifest
+# itself cannot be fetched at all (no network, GitHub unreachable), never after a manifest or a
+# download has been seen and failed to verify.
+FALLBACK_TAG = 'v0.3.1-alpha-oneclick'
+FALLBACK_ZIP_NAME = 'Shramko-Analog-FPV-Link-oneclick-v0.3.1-alpha.zip'
+FALLBACK_SHA256 = '9198c795008b288470b5d296d4908bb473a560d2c83a6346d66b5bd1bd1200d9'
+FALLBACK_URL = '%s/releases/download/%s/%s' % (ANALOG_REPO, FALLBACK_TAG, FALLBACK_ZIP_NAME)
+FALLBACK_MIN_GGL_VERSION = '0.0.0'
+
 DOWNLOAD_TIMEOUT_S = 120
 STOP_TIMEOUT_S = 180
 RUN_DIR_TIMEOUT_S = 30
@@ -78,7 +93,7 @@ class AnalogApi:
 
     # -- the contract ------------------------------------------------------------------------------------------
     def disclaimer(self):
-        return js.ok(text=DISCLAIMER_TEXT, url=DISCLAIMER_URL, version=RELEASE_TAG)
+        return js.ok(text=DISCLAIMER_TEXT, url=DISCLAIMER_URL, version=FALLBACK_TAG)
 
     def devices(self):
         try:
@@ -152,7 +167,14 @@ class AnalogApi:
         try:
             base = self._base_dir()
             base.mkdir(parents=True, exist_ok=True)
-            pkg_root = self._ensure_package(base)
+            info = self._manifest()
+            if self._version_tuple(info['min_ggl_version']) > self._version_tuple(self._ggl_version()):
+                self._set(state='needs_update',
+                           text='This analog release (%s) needs Shramko Goggles Link %s or newer; '
+                                'update the app first.' % (info['version'], info['min_ggl_version']))
+                return
+            self._set(state='downloading', text='Downloading %s...' % info['version'])
+            pkg_root = self._ensure_package(base, info['url'], info['sha256'])
             launcher = pkg_root / '_oneclick' / 'launcher.ps1'
             if not launcher.is_file():
                 self._set(state='error', text='The downloaded package is missing _oneclick/launcher.ps1.')
@@ -175,7 +197,8 @@ class AnalogApi:
             prior_state = self._read_state_file(runs_dir)
             threading.Thread(target=self._watch_run_dir, args=(runs_dir, prior_state),
                              name='analog-watch', daemon=True).start()
-            self._set(state='running', text='Running (a status window may open for the live picture)...')
+            self._set(state='running',
+                       text='Running %s (a status window may open for the live picture)...' % info['version'])
             env = dict(os.environ, ANALOG_LOCK=self._posix(lock_dir))
             rc = self._stream(cmd, env)
             with self._lock:
@@ -186,12 +209,59 @@ class AnalogApi:
         except Exception as e:  # noqa: BLE001 - never leaves the window without a plain-words state
             self._set(state='error', text='Could not run it: %s' % e)
 
-    def _ensure_package(self, base):
+    # -- the manifest: fetched fresh every run, so a new analog release needs no Goggles Link rebuild -------------
+    @staticmethod
+    def _fallback_manifest():
+        return {'tag': FALLBACK_TAG, 'zip_name': FALLBACK_ZIP_NAME, 'url': FALLBACK_URL,
+                'sha256': FALLBACK_SHA256, 'version': FALLBACK_TAG,
+                'min_ggl_version': FALLBACK_MIN_GGL_VERSION}
+
+    @staticmethod
+    def _version_tuple(v):
+        try:
+            return tuple(int(p) for p in str(v).lstrip('v').split('.')[:3])
+        except ValueError:
+            raise RuntimeError('not a plain X.Y.Z version: %r' % (v,)) from None
+
+    @staticmethod
+    def _ggl_version():
+        import shramko_goggles_link as sl
+        return sl.__version__
+
+    def _manifest(self):
+        """The current release's manifest: tag/zip_name/url/sha256/version/min_ggl_version, verified against
+        ANALOG_MANIFEST_PUBKEY. Falls back to the pinned FALLBACK_* values only when the manifest itself cannot
+        be fetched at all (no network); once a manifest IS fetched, a bad signature or a malformed field is an
+        error, not a silent fallback - security rule item 1's whole point is that this fetch is as trustworthy
+        as a rebuild would have been, so a fetch that answers but fails verification must not be treated as if
+        it never answered."""
+        try:
+            with urllib.request.urlopen(MANIFEST_URL, timeout=DOWNLOAD_TIMEOUT_S) as r:
+                manifest_bytes = r.read()
+            with urllib.request.urlopen(MANIFEST_SIG_URL, timeout=DOWNLOAD_TIMEOUT_S) as r:
+                sig_bytes = r.read()
+        except Exception:  # noqa: BLE001 - no network reachable at all: use the offline fallback
+            return self._fallback_manifest()
+        if not ed25519.verify(ANALOG_MANIFEST_PUBKEY, manifest_bytes, sig_bytes):
+            raise RuntimeError('the release manifest signature does not verify; refusing it')
+        try:
+            info = json.loads(manifest_bytes.decode('utf-8'))
+            for key in ('tag', 'zip_name', 'url', 'sha256', 'version', 'min_ggl_version'):
+                if not isinstance(info.get(key), str) or not info[key]:
+                    raise KeyError(key)
+            self._version_tuple(info['min_ggl_version'])  # malformed version -> raises here, not mid-run
+        except RuntimeError:
+            raise
+        except Exception as e:
+            raise RuntimeError('the release manifest is malformed: %s' % e) from e
+        return info
+
+    def _ensure_package(self, base, zip_url, zip_sha256):
         zip_path = base / 'pkg.zip'
-        if not (zip_path.is_file() and self._sha256(zip_path) == ZIP_SHA256):
+        if not (zip_path.is_file() and self._sha256(zip_path) == zip_sha256):
             self._set(state='downloading', text='Downloading the one-click package...')
             tmp = base / 'pkg.zip.tmp'
-            with urllib.request.urlopen(DOWNLOAD_URL, timeout=DOWNLOAD_TIMEOUT_S) as r, open(tmp, 'wb') as f:
+            with urllib.request.urlopen(zip_url, timeout=DOWNLOAD_TIMEOUT_S) as r, open(tmp, 'wb') as f:
                 while True:
                     chunk = r.read(CHUNK)
                     if not chunk:
@@ -199,18 +269,19 @@ class AnalogApi:
                     f.write(chunk)
             self._set(state='verifying', text='Verifying the download...')
             got = self._sha256(tmp)
-            if got != ZIP_SHA256:
+            if got != zip_sha256:
                 tmp.unlink(missing_ok=True)
-                raise RuntimeError('downloaded file does not match the pinned SHA-256 (got %s)' % got)
+                raise RuntimeError('the downloaded file does not match the manifest SHA-256 (got %s); '
+                                   'deleted it' % got)
             tmp.replace(zip_path)
         extract_dir = base / 'pkg'
         marker = base / 'pkg.sha256'
-        if not (marker.is_file() and marker.read_text(encoding='utf-8').strip() == ZIP_SHA256):
+        if not (marker.is_file() and marker.read_text(encoding='utf-8').strip() == zip_sha256):
             if extract_dir.is_dir():
                 shutil.rmtree(extract_dir, ignore_errors=True)
             with zipfile.ZipFile(zip_path) as z:
                 z.extractall(extract_dir)
-            marker.write_text(ZIP_SHA256, encoding='utf-8')
+            marker.write_text(zip_sha256, encoding='utf-8')
         tops = [p for p in extract_dir.iterdir() if p.is_dir()]
         return tops[0] if len(tops) == 1 else extract_dir
 

@@ -1,8 +1,10 @@
 """Lane analog (gui/analog.py): the Analog FPV panel's "Try it now" button. No goggles, no network: the download
-and verify step is exercised against a tiny local zip served over a file:// URL, with ZIP_SHA256 monkeypatched to
-match it; a real run (launcher.ps1, adb, the goggles) is out of scope here and belongs to the HW-QUEUE check.
+and verify step is exercised against a tiny local zip served over a file:// URL; the manifest fetch/verify step
+against a fixed Ed25519 test keypair (never the real signing key), with a fake urlopen() standing in for GitHub.
+A real run (launcher.ps1, adb, the goggles) is out of scope here and belongs to the HW-QUEUE check.
 """
 import hashlib
+import json
 import sys
 import types
 import zipfile
@@ -11,6 +13,40 @@ import pytest
 
 import gui.analog as analog_mod
 from gui import jsapi as js
+
+# A throwaway Ed25519 keypair, used only to sign test manifests below - never the real signing key
+# (gui/analog.ANALOG_MANIFEST_PUBKEY), which tests must never be able to forge a signature for.
+TEST_PUBKEY = bytes.fromhex('3a1320a3a1bdc1994dee66c20194f76c2d1071448d44ca40960cd34bb0a8d16a')
+TEST_MANIFEST = {'version': 'v9.9.9-test', 'tag': 'v9.9.9-test', 'zip_name': 'test.zip',
+                  'url': 'https://example.invalid/test.zip', 'sha256': 'b' * 64, 'size': 7,
+                  'min_ggl_version': '1.0.0', 'created': '2026-01-01T00:00:00Z'}
+TEST_MANIFEST_BYTES = (json.dumps(TEST_MANIFEST, indent=2, sort_keys=True) + '\n').encode('utf-8')
+TEST_SIG = bytes.fromhex('92f03dcfd45a59d70cc18de09cccaad0852967e84cca2341d68c3457f58809855f76782af'
+                          'f4c90b98414ea8718651ea5a80af82cffa1099075f625eb873fda08')
+
+
+class _FakeResponse:
+    def __init__(self, data):
+        self._data = data
+
+    def read(self):
+        return self._data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def install_fake_urlopen(monkeypatch, answers):
+    """answers: {url: bytes} or {url: Exception} to raise instead of answering."""
+    def _open(url, timeout=None):  # noqa: ARG001 - matches urllib.request.urlopen's signature
+        answer = answers.get(url, FileNotFoundError('no fake answer for %s' % url))
+        if isinstance(answer, BaseException):
+            raise answer
+        return _FakeResponse(answer)
+    monkeypatch.setattr(analog_mod.urllib.request, 'urlopen', _open)
 
 
 class FakeSession:
@@ -43,7 +79,7 @@ def install_fake_winpnp(monkeypatch, devices, profiles=None, dispatch=None):
 
 def test_disclaimer_names_the_pinned_release_and_the_full_text():
     r = make_api().disclaimer()
-    assert r['ok'] and r['version'] == analog_mod.RELEASE_TAG
+    assert r['ok'] and r['version'] == analog_mod.FALLBACK_TAG
     assert r['url'] == analog_mod.DISCLAIMER_URL
     assert 'DJI' in r['text']
 
@@ -124,33 +160,76 @@ def _build_fixture_zip(path, top='Shramko-Analog-FPV-Link-oneclick-vTEST'):
 def test_ensure_package_downloads_verifies_and_extracts(tmp_path, monkeypatch):
     fixture = tmp_path / 'fixture.zip'
     digest = _build_fixture_zip(fixture)
-    monkeypatch.setattr(analog_mod, 'ZIP_SHA256', digest)
-    monkeypatch.setattr(analog_mod, 'DOWNLOAD_URL', fixture.as_uri())
     base = tmp_path / 'base'
     base.mkdir()
     api = make_api()
-    pkg_root = api._ensure_package(base)
+    pkg_root = api._ensure_package(base, fixture.as_uri(), digest)
     assert (pkg_root / '_oneclick' / 'launcher.ps1').is_file()
     assert (base / 'pkg.zip').is_file()
     assert (base / 'pkg.sha256').read_text(encoding='utf-8').strip() == digest
 
     # a second call must not need the network at all: break the URL and confirm it still works from the cache
-    monkeypatch.setattr(analog_mod, 'DOWNLOAD_URL', 'file:///does/not/exist.zip')
-    pkg_root2 = api._ensure_package(base)
+    pkg_root2 = api._ensure_package(base, 'file:///does/not/exist.zip', digest)
     assert pkg_root2 == pkg_root
 
 
-def test_ensure_package_rejects_a_sha256_mismatch(tmp_path, monkeypatch):
+def test_ensure_package_rejects_a_sha256_mismatch(tmp_path):
     fixture = tmp_path / 'fixture.zip'
     _build_fixture_zip(fixture)
-    monkeypatch.setattr(analog_mod, 'ZIP_SHA256', 'f' * 64)   # does not match the fixture
-    monkeypatch.setattr(analog_mod, 'DOWNLOAD_URL', fixture.as_uri())
     base = tmp_path / 'base'
     base.mkdir()
     with pytest.raises(RuntimeError, match='SHA-256'):
-        make_api()._ensure_package(base)
+        make_api()._ensure_package(base, fixture.as_uri(), 'f' * 64)   # does not match the fixture
     assert not (base / 'pkg.zip').exists()
     assert not (base / 'pkg.zip.tmp').exists()
+
+
+# -- _manifest: fetched fresh every run, verified against ANALOG_MANIFEST_PUBKEY, no network = offline fallback ----
+
+def test_manifest_accepts_a_good_signature(monkeypatch):
+    monkeypatch.setattr(analog_mod, 'ANALOG_MANIFEST_PUBKEY', TEST_PUBKEY)
+    install_fake_urlopen(monkeypatch, {analog_mod.MANIFEST_URL: TEST_MANIFEST_BYTES,
+                                        analog_mod.MANIFEST_SIG_URL: TEST_SIG})
+    info = make_api()._manifest()
+    assert info['tag'] == 'v9.9.9-test' and info['sha256'] == 'b' * 64
+    assert info != analog_mod.AnalogApi._fallback_manifest()
+
+
+def test_manifest_rejects_a_bad_signature(monkeypatch):
+    monkeypatch.setattr(analog_mod, 'ANALOG_MANIFEST_PUBKEY', TEST_PUBKEY)
+    bad_sig = bytes([TEST_SIG[0] ^ 1]) + TEST_SIG[1:]
+    install_fake_urlopen(monkeypatch, {analog_mod.MANIFEST_URL: TEST_MANIFEST_BYTES,
+                                        analog_mod.MANIFEST_SIG_URL: bad_sig})
+    with pytest.raises(RuntimeError, match='signature'):
+        make_api()._manifest()
+
+
+def test_manifest_rejects_a_signature_for_a_different_message(monkeypatch):
+    monkeypatch.setattr(analog_mod, 'ANALOG_MANIFEST_PUBKEY', TEST_PUBKEY)
+    tampered = TEST_MANIFEST_BYTES.replace(b'v9.9.9-test', b'v9.9.9-evil')
+    install_fake_urlopen(monkeypatch, {analog_mod.MANIFEST_URL: tampered,
+                                        analog_mod.MANIFEST_SIG_URL: TEST_SIG})
+    with pytest.raises(RuntimeError, match='signature'):
+        make_api()._manifest()
+
+
+def test_manifest_falls_back_when_the_fetch_itself_fails(monkeypatch):
+    monkeypatch.setattr(analog_mod, 'ANALOG_MANIFEST_PUBKEY', TEST_PUBKEY)
+    install_fake_urlopen(monkeypatch, {})   # neither URL answers: no network at all
+    info = make_api()._manifest()
+    assert info == analog_mod.AnalogApi._fallback_manifest()
+    assert info['tag'] == analog_mod.FALLBACK_TAG
+
+
+def test_run_asks_for_a_ggl_update_when_the_manifest_needs_a_newer_one(monkeypatch):
+    api = make_api()
+    monkeypatch.setattr(api, '_manifest', lambda: dict(TEST_MANIFEST, min_ggl_version='99.0.0'))
+    monkeypatch.setattr(analog_mod.AnalogApi, '_ggl_version', staticmethod(lambda: '1.6.9'))
+    monkeypatch.setattr(api, '_ensure_package', lambda *a: pytest.fail('must not download: version check must run first'))
+    api._run()
+    r = api.status()
+    assert r['state'] == 'needs_update'
+    assert '99.0.0' in r['text'] and 'v9.9.9-test' in r['text']
 
 
 # -- stop(): signal the live run first, never race it with a second stop (HWQ-GGL-ANALOG-BUTTON-1, 12.12,
