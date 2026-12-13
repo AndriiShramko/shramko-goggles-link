@@ -56,6 +56,8 @@ SESSION_DOMAIN = 'u:r:dji_services:s0'
 CACHE_DIR = '/cache/upgrade_test'
 TRIGGER_FILES = ('upgrade_info', 'UP_INFO_BLK_UP_TEST_SAVED_CMD')
 LOCAL_TMP = '/data/local/tmp'
+# what tinkerglass' saved boot command names (contract TG_PATH_BOOT_RC, TG_INIT_BOOT_TRIGGER_PROPERTY)
+TG_MARKS = ('/vendor/tinkerglass/boot.rc', 'dji.tinkerglass.boot')
 OUR_DIR = LOCAL_TMP + '/shramko-analog-menu'
 HEALTH_S = 35
 CORE_ORDER = ['core.display', 'core.menu']
@@ -661,7 +663,11 @@ def _uninstall(adb, log):
                 _say(log, 'No backup to compare %s with.' % name)
             continue
         if m and kept.get(name) != m.group(1):
-            problems.append('%s differs from the backup' % name)
+            body = sh(adb, 'cat %s 2>/dev/null' % shq('%s/%s' % (CACHE_DIR, name)))
+            if any(mark in body for mark in TG_MARKS):
+                problems.append('%s still holds the tinkerglass start' % name)
+            else:       # DJI's own reader rewrites upgrade_info at every boot: a change without our lines is theirs
+                _say(log, '%s changed since the backup, without any tinkerglass line in it.' % name)
         if not m and name in kept:
             problems.append('%s from the backup is missing' % name)
     if problems:
@@ -716,15 +722,37 @@ def boot_on(adb, log=None):
 
 
 # ----------------------------------------------------------------------------------------------- connect and CLI
+def default_service_mode():
+    """The program's own way into service mode, as `fn(adb)`, or None where it is not there (a test, the Mac).
+
+    On Windows it is shramko_goggles_link.reach_service_mode: the same DUML enable the picture path sends, which
+    lasts until the goggles are switched off. Its Fatal comes back as AnalogMenuError with the same text."""
+    try:
+        import shramko_goggles_link as sl
+    except Exception:  # noqa: BLE001 - no program around this module: no service-mode path
+        return None
+    reach = getattr(sl, 'reach_service_mode', None)
+    fatal = getattr(sl, 'Fatal', None)
+    if reach is None or fatal is None:
+        return None
+
+    def go(adb):
+        try:
+            reach(adb)
+        except fatal as e:
+            raise AnalogMenuError(str(e)) from None
+    return go
+
+
 def connect(adb_path=None, serial=None, log=print, enable_service_mode=None):
     """An Adb pinned to the Goggles 3. When tinkerglass' USB mode is on, adb is there without a DUML enable and the
-    plain adb is used; reach_service_mode is never called then. Otherwise `enable_service_mode()` (the program's
-    own service-mode path) is called once when adb sees nothing."""
+    plain adb is used; the service-mode path is never called then. Otherwise `enable_service_mode(adb)` (the
+    program's own service-mode path, default_service_mode()) is called once when adb sees nothing."""
     try:
         a = deploy_goggles3.Adb(deploy_goggles3.find_adb(adb_path, log=log), serial)
         if serial is None and not a.find_goggles() and not tinkerglass_guard.present(log=log):
             if enable_service_mode is not None:
-                enable_service_mode()
+                enable_service_mode(a)
                 a.find_goggles()
         if not a.serial and serial is None:
             raise AnalogMenuError('adb does not see the goggles: switch them on, connect the USB cable and try again')
@@ -757,7 +785,10 @@ def main(argv=None, connect_fn=None, out=print):
     if a.command in NEEDS_RISK and not a.accept_risk:
         ap.error('%s changes the goggles: add --accept-risk after reading docs/analog-menu.md' % a.command)
     try:
-        adb = (connect_fn or connect)(a.adb, a.serial, out)
+        if connect_fn is None:
+            adb = connect(a.adb, a.serial, out, enable_service_mode=default_service_mode())
+        else:
+            adb = connect_fn(a.adb, a.serial, out)
         c = a.command
         if c == 'route':
             res = route(adb)

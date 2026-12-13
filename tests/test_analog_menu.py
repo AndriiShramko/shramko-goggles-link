@@ -56,6 +56,9 @@ class FakeGoggles:
             return '%d\n' % len(self.triggers.get(name, b''))
         if c.startswith('if [ -x'):
             return json.dumps(self.status_json()) + '\n' if self.installed else am.NO_TGD + '\n'
+        m = re.match(r"cat '?/cache/upgrade_test/(\w+)'? 2>/dev/null", c)
+        if m:
+            return self.triggers.get(m.group(1), b'').decode('utf-8', 'replace')
         if c.startswith('cat') and 'manifest.json' in c:
             return self.manifest or ''
         if '/files/bin/tgd commit' in c:
@@ -213,6 +216,71 @@ def test_uninstall_uses_copy_outside_vendor_and_matches_backup(tmp_path):
     run = [x for x in g.shells if 'uninstall' in x and 'tinkerglass-tgd.' in x and 'cp ' not in x]
     assert len(run) == 1 and '/vendor' not in run[0].split('uninstall')[0].replace('/vendor/tinkerglass/current', '')
     assert any(x.endswith('rm -rf /data/local/tmp/tinkerglass*') for x in g.shells)
+
+
+def test_uninstall_tells_a_dji_change_from_a_left_start(tmp_path):
+    """DJI's reader rewrites upgrade_info at every boot: a change without our lines is a note, our start left is not."""
+    g = FakeGoggles(installed=True)
+    am.backup(g, str(tmp_path))
+    g.removed_triggers_on_uninstall = False
+    g.triggers['upgrade_info'] = b''                     # the stock reader emptied it; nothing of ours in it
+    said = []
+    assert am.uninstall(g, said.append)['ok']
+    assert any('without any tinkerglass line' in x for x in said)
+    g = FakeGoggles(installed=True)
+    am.backup(g, str(tmp_path))
+    g.removed_triggers_on_uninstall = False
+    g.triggers['UP_INFO_BLK_UP_TEST_SAVED_CMD'] = (b'/system/bin/setprop ctl.loadrc /vendor/tinkerglass/boot.rc; '
+                                                    b'/system/bin/setprop dji.tinkerglass.boot 1; : upgrade_test')
+    with pytest.raises(am.AnalogMenuError, match='still holds the tinkerglass start'):
+        am.uninstall(g)
+
+
+class _ConnAdb:
+    seen_after_enable = True
+
+    def __init__(self, path, serial):
+        self.serial, self.enabled = serial, False
+
+    def find_goggles(self):
+        if self.enabled and self.seen_after_enable:
+            self.serial = 'G3'
+        return self.serial
+
+
+@pytest.mark.parametrize('tg_present', [False, True])
+def test_connect_brings_service_mode_only_without_tinkerglass(monkeypatch, tg_present):
+    monkeypatch.setattr(am.deploy_goggles3, 'Adb', _ConnAdb)
+    monkeypatch.setattr(am.deploy_goggles3, 'find_adb', lambda *a, **k: 'adb')
+    monkeypatch.setattr(am.tinkerglass_guard, 'present', lambda **k: tg_present)
+    calls = []
+
+    def enable(adb):
+        calls.append(adb)
+        adb.enabled = True
+    if tg_present:      # tinkerglass' own USB mode: adb answers by itself, no DUML enable ever; nothing seen here
+        with pytest.raises(am.AnalogMenuError, match='does not see'):
+            am.connect(log=lambda *_: None, enable_service_mode=enable)
+        assert calls == []
+    else:
+        a = am.connect(log=lambda *_: None, enable_service_mode=enable)
+        assert len(calls) == 1 and a.serial == 'G3'
+
+
+def test_default_service_mode_maps_fatal(monkeypatch):
+    import types
+    fake = types.ModuleType('shramko_goggles_link')
+
+    class Fatal(Exception):
+        pass
+
+    def reach(adb):
+        raise Fatal('Quit DJI Assistant 2 and try again.')
+    fake.Fatal, fake.reach_service_mode = Fatal, reach
+    monkeypatch.setitem(__import__('sys').modules, 'shramko_goggles_link', fake)
+    go = am.default_service_mode()
+    with pytest.raises(am.AnalogMenuError, match='Quit DJI Assistant 2'):
+        go(object())
 
 
 def test_boot_switches():

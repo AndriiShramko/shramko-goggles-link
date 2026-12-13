@@ -18,8 +18,12 @@ class FakeApi:
     def __init__(self, route='menu', fw='01.00.1600', state='not_installed'):
         self.r, self.fw, self.st, self.calls = route, fw, state, []
 
-    def connect(self, adb, serial, log):
+    def connect(self, adb, serial, log, enable_service_mode=None):
+        self.service_mode = enable_service_mode
         return 'adb'
+
+    def default_service_mode(self):
+        return 'program-service-mode'
 
     def route(self, adb):
         return {'route': self.r, 'firmware': self.fw, 'build': 'b', 'incremental': 'i'}
@@ -107,7 +111,7 @@ def test_install_remove_and_boot_actions():
 def test_plain_error_text_passes_through():
     api = FakeApi()
 
-    def boom(*a):
+    def boom(*a, **k):
         raise api.AnalogMenuError('adb does not see the goggles')
     api.connect = boom
     r = call('read', False, api)
@@ -121,3 +125,10 @@ def test_community_api_wraps_ok_and_fail(monkeypatch):
     assert api.analog_menu('install', False) == {'ok': False, 'error': {'code': 'risk', 'text': 't'}}
     monkeypatch.setattr(g, 'run', lambda *a, **k: {'ok': True, 'state': 'x'})
     assert api.analog_menu('read', False) == {'ok': True, 'state': 'x'}
+
+
+def test_window_reaches_service_mode_through_the_program():
+    """Stock 1600 goggles answer adb only in service mode: the window passes the program's own path to connect."""
+    api = FakeApi()
+    r = g.run('read', None, lambda: False, api=api)
+    assert r['ok'] and api.service_mode == 'program-service-mode'

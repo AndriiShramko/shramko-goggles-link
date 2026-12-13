@@ -42,7 +42,11 @@ def run(action, risk_ack, busy, api=None, connect=None, log=None):
     if api is None:
         import analog_menu as api
     try:
-        adb = (connect or api.connect)(None, None, log or (lambda *_: None))
+        say = log or (lambda *_: None)
+        if connect is None:     # stock goggles answer adb only in service mode: the program's own path brings it
+            adb = api.connect(None, None, say, enable_service_mode=api.default_service_mode())
+        else:
+            adb = connect(None, None, say)
         info = api.route(adb)
         if action == 'read':
             st = api.status(adb) if info['route'] == 'menu' else {'state': 'not_installed'}
