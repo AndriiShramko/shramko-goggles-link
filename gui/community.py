@@ -606,6 +606,34 @@ class CommunityApi(js.CommunityApi):
         r['pilots_pending'] = worker is not None and worker[0].is_alive()
         return r
 
+    def ecosystem(self):
+        """The "Our projects for DJI goggles" list (issue #288): ecosystem.json from the update-feed branch, fetched
+        like community.json, else the bundled copy. The project and join links are registered for open() (gui/links.py
+        tags the ones on our hosts). ok(projects=[{id, name, status, line, url, ...}], updated=str, about=str,
+        source='published'|'snapshot'|'none')."""
+        from gui import ecosystem as eco
+        data, source = None, 'none'
+        try:
+            data = eco.fetch_published(self._get, js.ECOSYSTEM_FEED_URLS)
+            if data is not None:
+                source = 'published'
+        except Exception:  # noqa: BLE001
+            data = None
+        if data is None:
+            data = eco.read_file(eco.ECOSYSTEM_SNAPSHOT)
+            if data is not None:
+                source = 'snapshot'
+        projects = data['projects'] if data else []
+        with self._lock:
+            for p in projects:
+                if p.get('url'):
+                    self._allowed.setdefault(p['url'], 'eco_' + p['id'])
+                j = p.get('join')
+                if j and j.get('url'):
+                    self._allowed.setdefault(j['url'], 'eco_join_' + p['id'])
+        return js.ok(projects=projects, updated=(data or {}).get('updated', ''),
+                     about=(data or {}).get('about', ''), source=source)
+
     def _feed(self):
         with self._lock:
             fresh = self._fresh if self._fresh is not None and self._clock() - self._fresh[1] < TTL_S else None
@@ -652,7 +680,11 @@ class CommunityApi(js.CommunityApi):
             allowed.setdefault(j['link'], 'join_' + j['action'])
         allowed.pop('', None)
         with self._lock:
-            self._allowed = allowed
+            # the ecosystem links (issue #288, registered by ecosystem()) survive a rebuild of the community links:
+            # feed() may run again (the late pilots read) after the project list was shown
+            keep = {u: n for u, n in self._allowed.items() if n.startswith('eco_')}
+            keep.update(allowed)
+            self._allowed = keep
         return js.ok(source=source, generated=(data or {}).get('generated', ''), author=author, board=board,
                      everyone=everyone, join=join, links=dict(LINKS))
 

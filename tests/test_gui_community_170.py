@@ -457,14 +457,14 @@ def test_old_programs_reading_the_new_feed_ignore_the_new_fields():
 
 def test_the_labels_are_looked_up_when_the_screen_draws_and_again_on_a_language_switch():
     code = scripts(PAGE)
-    labels = code[code.index('function labels(){'):code.index('return {KIND, SRC, TIER};')]
+    labels = code[code.index('function labels(){'):code.index('return {KIND, SRC, TIER, STATUS};')]
     top = code.replace(labels, '')
     for key in ('community.tier_', 'community.code', 'community.shown_from_the_last_download'):
         assert key in labels and key not in top, key          # never at the script's run (before initLang)
     render = code[code.index('function render(r){'):]
     assert render.index('L = labels();') < render.index('L.TIER[p.tier]') and 'L.SRC[r.source]' in render
     assert 'L.KIND[kind]' in code
-    assert "ggl.on('lang', () => { if (last) render(last); });" in code
+    assert "ggl.on('lang', () => { if (last) render(last); if (ecoLast) renderEco(ecoLast); });" in code
 
 
 # ---- review l4 m6-m8: clear build errors, the hackers page's safety rules, the iOS draft --------------------------

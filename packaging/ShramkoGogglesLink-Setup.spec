@@ -70,8 +70,9 @@ hiddenimports += ['gui.host', 'gui.stream', 'gui.home']
 hiddenimports += ['gui.goggles']
 # --- end lane B ---
 # --- lane D: gui modules/datas ---
-# Simulator and Community tabs; their data (gui/ui/community/snapshot.json, the author's photo) rides with gui/ui.
-hiddenimports += ['gui.sim', 'gui.community']
+# Simulator and Community tabs; their data (gui/ui/community/snapshot.json, gui/ui/community/ecosystem.json, the
+# author's photo) rides with gui/ui. gui.ecosystem reads the Community tab's "Our projects for DJI goggles" feed (#288).
+hiddenimports += ['gui.sim', 'gui.community', 'gui.ecosystem']
 # --- end lane D ---
 # gui/host.py lane_handler() imports these with __import__ (PyInstaller cannot see it): without them the built file
 # answers with the contract class (34af1f2: `state NotImplementedError` from gui.update on every launch).

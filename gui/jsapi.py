@@ -86,6 +86,10 @@ COMMUNITY_FEED_URLS = (                        # lane D: the only network reads 
     'https://raw.githubusercontent.com/AndriiShramko/shramko-goggles-link/update-feed/community.json',
     'https://cdn.jsdelivr.net/gh/AndriiShramko/shramko-goggles-link@update-feed/community.json',
 )
+ECOSYSTEM_FEED_URLS = (                        # issue #288: the "Our projects for DJI goggles" list, next to community.json
+    'https://raw.githubusercontent.com/AndriiShramko/shramko-goggles-link/update-feed/ecosystem.json',
+    'https://cdn.jsdelivr.net/gh/AndriiShramko/shramko-goggles-link@update-feed/ecosystem.json',
+)
 
 
 def ok(**values):
