@@ -72,6 +72,7 @@
  "shell.analog_r3_t": "Plus de versions de firmware, les deux yeux.",
  "shell.analog_r3": "Pour l'instant, ça marche avec une seule version de firmware, dans un seul oculaire et uniquement avec des caméras NTSC.",
  "shell.analog_line_t": "La limite que nous ne franchissons pas :",
+ "shell.analog_line": "vos lunettes doivent continuer à fonctionner. Le mode Temporary ne modifie que la mémoire des lunettes, qui s'efface quand vous les éteignez. Le mode Permanent écrit les fichiers listés sur sa carte, et le bouton Remove les retire. Rien n'est écrit dans /system, le bootloader ou le firmware radio. Quelques fichiers du programme restent dans un dossier temporaire jusqu'à ce que vous les supprimiez. Vous l'utilisez à vos risques et périls, sans garantie, et cela peut affecter votre garantie DJI. Lisez d'abord SAFETY.md et DISCLAIMER.md sur la page du projet.",
  "shell.analog_help": "Comment vous pouvez aider",
  "shell.analog_help_lead": "Vous avez des Goggles 3 avec ce firmware et une caméra analogique ? Essayez-le depuis la page du projet et envoyez ce que vous avez vu. D'autres tâches ne demandent pas de lunettes : commencez par l'issue #28 (le bouton Issues ci-dessous). Toute personne dont le travail est utilisé est créditée.",
  "shell.analog_h1_t": "Léger :",

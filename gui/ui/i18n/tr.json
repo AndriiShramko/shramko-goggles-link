@@ -520,6 +520,7 @@
  "shell.analog_r3_t": "Daha çok ürün yazılımı sürümü, iki göz.",
  "shell.analog_r3": "Şimdilik tek bir ürün yazılımı sürümünde, tek gözde ve yalnızca NTSC kameralarla çalışıyor.",
  "shell.analog_line_t": "Aşmadığımız sınır:",
+ "shell.analog_line": "gözlüğünüz çalışmaya devam etmeli. Temporary modu yalnızca gözlüğün belleğini değiştirir; bu bellek gözlüğü kapatınca silinir. Permanent modu kartında listelenen dosyaları yazar, Remove düğmesi de onları kaldırır. /system'e, önyükleyiciye veya telsiz ürün yazılımına hiçbir şey yazılmaz. Birkaç program dosyası, siz silene kadar geçici bir klasörde kalır. Kullanım riski size aittir, hiçbir garanti yoktur ve DJI garantinizi etkileyebilir. Önce proje sayfasındaki SAFETY.md ve DISCLAIMER.md dosyalarını okuyun.",
  "shell.analog_help": "Nasıl yardım edebilirsiniz",
  "shell.analog_help_lead": "Bu ürün yazılımlı bir Goggles 3'ünüz ve analog kameranız var mı? Proje sayfasından deneyin ve gördüğünüzü yazın. Diğer görevler için gözlük gerekmez: 28 numaralı kayıtla başlayın (aşağıdaki “Sorunlar” düğmesi). Çalışması kullanılan herkesin adı belirtilir.",
  "shell.analog_h1_t": "Kolay:",

@@ -521,6 +521,7 @@
  "shell.analog_r3_t": "Więcej wersji firmware'u, oboje oczu.",
  "shell.analog_r3": "Na razie działa na jednej wersji firmware'u, dla jednego oka i tylko z kamerami NTSC.",
  "shell.analog_line_t": "Linia, której nie przekraczamy:",
+ "shell.analog_line": "Twoje gogle mają dalej działać. Tryb Temporary zmienia tylko pamięć gogli, która jest czyszczona po ich wyłączeniu. Tryb Permanent zapisuje pliki wymienione na jego karcie, a przycisk Remove je usuwa. Nic nie jest zapisywane w /system, bootloaderze ani oprogramowaniu radia. Kilka plików programu zostaje w folderze tymczasowym, dopóki ich nie usuniesz. Używasz na własne ryzyko, bez żadnej gwarancji, i może to wpłynąć na gwarancję DJI. Najpierw przeczytaj SAFETY.md i DISCLAIMER.md na stronie projektu.",
  "shell.analog_help": "Jak możesz pomóc",
  "shell.analog_help_lead": "Masz Goggles 3 z tym firmware'em i analogową kamerę? Wypróbuj ze strony projektu i napisz, co było widać. Inne zadania nie wymagają gogli: zacznij od zgłoszenia nr 28 (przycisk „Zgłoszenia” na dole). Każda osoba, której praca zostanie wykorzystana, zostanie wymieniona.",
  "shell.analog_h1_t": "Łatwe:",
