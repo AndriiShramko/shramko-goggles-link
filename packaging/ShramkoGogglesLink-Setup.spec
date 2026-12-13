@@ -51,6 +51,7 @@ hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggle
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
 hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a problem (orchestrator, eyepiece-pc)
 hiddenimports += ['tinkerglass_guard']   # the install path stops on goggles that run tinkerglass
+hiddenimports += ['analog_menu', 'gui.analog_menu_gui']   # the Analog panel's two modes (imported inside its calls)
 hiddenimports += ['hand_over']   # 1.6.7 F3: goggles_usb's memory of a Goggles 3 that Windows calls e3t
 hiddenimports += ['simcaps', 'nvcap']   # --sim-cap (eyepiece-pc)
 hiddenimports += ['integra_native']   # 1.6.9: --experimental-integra-native-capture (orchestrator, imported inside bridge_goggles2)

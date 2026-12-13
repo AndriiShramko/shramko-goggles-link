@@ -116,7 +116,7 @@ def test_the_panel_english_promises_no_time_and_no_working_build():
     root = parse(SHELL)
     keys = sorted(set(_keys(_by_id(root, 'analog')) + _keys(_button(root)) + ['shell.analog_links_failed']))
     assert len(keys) >= 30 and all(k in EN for k in keys)
-    bad = {k: EN[k] for k in keys if FORBIDDEN.search(EN[k].replace('01.00.1400', ''))}     # a firmware, not a date
+    bad = {k: EN[k] for k in keys if FORBIDDEN.search(EN[k].replace('01.00.1400', '').replace('01.00.1600', ''))}     # firmwares, not dates
     assert not bad, bad
     # control: the check is not blind
     for promise in ('Coming soon', 'ready in 2027', 'in March', 'by 15.01', 'next version', 'Q2', 'available now'):

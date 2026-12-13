@@ -10,6 +10,12 @@ import pytest
 
 import analog_menu as am
 
+
+@pytest.fixture(autouse=True)
+def _no_usb_reads(monkeypatch):
+    """tinkerglass_guard reads this PC's USB state: the fakes say no tinkerglass USB mode unless a test says so."""
+    monkeypatch.setattr(am.tinkerglass_guard, 'present', lambda *a, **k: False)
+
 ROOT = Path(__file__).resolve().parent.parent
 ZIP = ROOT / 'goggles-mods' / 'dist-tinkerglass' / am.PINNED_ZIP
 GOLD = ROOT / 'tests' / 'fixtures' / 'tinkerglass_plan'
@@ -33,6 +39,8 @@ class FakeGoggles:
         self.left = set()                   # folders an earlier try left (power-off ended it): VENDOR_ROOT, DATA_ROOT
         self.shells, self.pushes, self.pulls = [], [], []
         self.removed_triggers_on_uninstall = True
+        self.deny_cache = False             # /cache/upgrade_test closed to adb (enforcing on a stock boot)
+        self.broken_tgd = False             # its tgd answers nothing usable
 
     def status_json(self):
         return {'ok': True, 'installed': self.installed, 'armed': self.armed, 'disabled': self.disabled,
@@ -56,9 +64,13 @@ class FakeGoggles:
             name = re.search(r'/(\w+)\'?$', c).group(1)
             return '%d\n' % len(self.triggers.get(name, b''))
         if c.startswith('if [ -x'):
+            if self.installed and self.broken_tgd:
+                return 'Segmentation fault\n'
             return json.dumps(self.status_json()) + '\n' if self.installed else am.NO_TGD + '\n'
-        m = re.match(r"cat '?/cache/upgrade_test/(\w+)'? 2>/dev/null", c)
+        m = re.match(r"cat '?/cache/upgrade_test/(\w+)'? 2>", c)
         if m:
+            if self.deny_cache:
+                return 'cat: /cache/upgrade_test/%s: Permission denied\n' % m.group(1)
             return self.triggers.get(m.group(1), b'').decode('utf-8', 'replace')
         if c.startswith('cat') and 'manifest.json' in c:
             return self.manifest or ''
@@ -78,8 +90,8 @@ class FakeGoggles:
         if re.search(r"tinkerglass-tgd\.\w+'? uninstall", c):
             self.installed = self.running = self.armed = self.ram = False
             self.left = set()
-            if self.removed_triggers_on_uninstall:
-                self.triggers = {}
+            if self.removed_triggers_on_uninstall:     # tgd's boot_trigger_remove: its own start lines only
+                self.triggers = {k: v for k, v in self.triggers.items() if not any(x.encode() in v for x in am.TG_MARKS)}
             return json.dumps({'ok': True, 'left': 0}) + '\n'
         if c.startswith("[ -e '/vendor/tinkerglass/current']"):
             return 'THERE\n' if self.installed else ''
@@ -197,12 +209,44 @@ def test_install_disarm_when_not_armed(tmp_path):
     assert any(' settle ' in x and x.rstrip().endswith('disarm 2>&1') for x in g.shells) and not g.armed
 
 
-def test_install_reverts_on_health_timeout(tmp_path):
-    g = FakeGoggles(healthy=False, previous='vold-1')
-    with pytest.raises(am.AnalogMenuError, match='rolled back'):
+def test_install_takes_it_back_on_health_timeout(tmp_path):
+    """Only clean goggles are installed on, so the way back is the same removal as Remove, with its checks."""
+    g = FakeGoggles(healthy=False)
+    with pytest.raises(am.AnalogMenuError, match='was taken back; they run stock'):
         am.install(g, str(ZIP), backup_dir=str(tmp_path))
-    c = [x for x in g.shells if ' revert ' in x]
-    assert len(c) == 1 and "'vold-1'" in c[0] and not any(' settle ' in x for x in g.shells)
+    assert not any(' settle ' in x or ' revert ' in x for x in g.shells)
+    assert sum('uninstall --purge' in x for x in g.shells) == 1 and not g.installed
+
+
+def test_install_refused_over_ram_try_install_leftovers_or_a_start_line(tmp_path):
+    g = FakeGoggles()
+    am.try_ram(g, str(ZIP))
+    n = len(g.shells)
+    with pytest.raises(am.AnalogMenuError, match='End or Remove it first; nothing was changed'):
+        am.install(g, str(ZIP), backup_dir=str(tmp_path / 'a'))
+    assert not any('commit' in c or ' settle ' in c or 'cp ' in c for c in g.shells[n:])
+    g = FakeGoggles(installed=True)                     # ours, or the user's own tinkerglass
+    with pytest.raises(am.AnalogMenuError, match='already on these goggles'):
+        am.install(g, str(ZIP), backup_dir=str(tmp_path / 'b'))
+    g = FakeGoggles()
+    g.left = {am.DATA_ROOT}
+    with pytest.raises(am.AnalogMenuError, match='Remove clears it'):
+        am.install(g, str(ZIP), backup_dir=str(tmp_path / 'c'))
+    g = FakeGoggles(triggers={'upgrade_info': b'x', 'UP_INFO_BLK_UP_TEST_SAVED_CMD': ARMED})
+    with pytest.raises(am.AnalogMenuError, match='Remove clears it'):
+        am.install(g, str(ZIP), backup_dir=str(tmp_path / 'd'))
+    assert g.pushes == []
+
+
+def test_backup_refused_over_a_start_line_or_unreadable_files(tmp_path):
+    """A backup of a start of ours would later hide a start that was left (review M2)."""
+    g = FakeGoggles(triggers={'upgrade_info': b'x', 'UP_INFO_BLK_UP_TEST_SAVED_CMD': ARMED})
+    with pytest.raises(am.AnalogMenuError, match='already holds a tinkerglass start'):
+        am.backup(g, str(tmp_path / 'a'))
+    g = FakeGoggles()
+    g.deny_cache = True
+    with pytest.raises(am.AnalogMenuError, match='could not be read'):
+        am.backup(g, str(tmp_path / 'b'))
 
 
 # ------------------------------------------------------------------------------------------------ uninstall / boot
@@ -220,7 +264,8 @@ def test_uninstall_uses_copy_outside_vendor_and_matches_backup(tmp_path):
     run = [x for x in g.shells if 'uninstall' in x and 'tinkerglass-tgd.' in x and 'cp ' not in x]
     assert len(run) == 1 and '/vendor' not in run[0].split('uninstall')[0].replace('/vendor/tinkerglass/current', '')
     assert run[0].rstrip().endswith('uninstall --purge 2>&1')
-    assert any(x.endswith('rm -rf /data/local/tmp/tinkerglass*') for x in g.shells)
+    assert any(x.endswith('rm -f /data/local/tmp/tinkerglass-tgd.*') for x in g.shells)
+    assert not any('tinkerglass*' in x for x in g.shells)      # never the user's own files in /data/local/tmp
 
 
 def test_uninstall_tells_a_dji_change_from_a_left_start(tmp_path):
@@ -384,8 +429,8 @@ def test_leftovers_of_a_try_ended_by_power_off_are_cleared_with_the_pinned_tgd()
     assert am.uninstall(g, said.append)['ok']
     sent = [(r, b) for r, b in g.pushes if r.startswith('/data/local/tmp/tinkerglass-tgd.')]
     assert len(sent) == 1 and sent[0][1] == am.verify_bundle(str(ZIP))['files']['bin/tgd']
-    assert any('Clearing what an earlier try left' in x for x in said)
-    assert any(x.endswith('rm -rf /data/local/tmp/tinkerglass*') for x in g.shells)
+    assert any('Clearing what is left' in x for x in said)
+    assert any(x.endswith('rm -f /data/local/tmp/tinkerglass-tgd.*') for x in g.shells)
     assert am.status(g)['state'] == 'not_installed'
 
 
@@ -393,6 +438,7 @@ def test_nothing_installed_and_no_leftovers_writes_nothing():
     g = FakeGoggles()
     said = []
     assert am.uninstall(g, said.append)['ok'] and 'Nothing is installed.' in said and g.pushes == []
+    assert not any(re.search(r'\brm |\bcp |\bmv ', x) for x in g.shells), g.shells
 
 
 # ------------------------------------------------------------------------------------------------ safety of every string
@@ -439,3 +485,99 @@ def test_cli_route_and_status():
     assert json.loads(lines[-1])['route'] == 'menu'
     assert am.main(['status'], connect_fn=lambda *a: g, out=lines.append) == 0
     assert json.loads(lines[-1])['state'] == 'not_installed'
+
+
+ARMED = (b'/system/bin/setprop ctl.loadrc /vendor/tinkerglass/boot.rc; /system/bin/setprop dji.tinkerglass.boot 1; '
+         b': upgrade_test')
+
+
+# ------------------------------------------------------------------------------------------------ safety review (13.12)
+def test_uninstall_flags_a_left_start_even_when_the_backup_has_the_same_bytes(tmp_path):
+    """The marks are scanned always, not only when a file differs from the backup (review M2)."""
+    g = FakeGoggles(installed=True)
+    am.backup(g, str(tmp_path))
+    g.triggers['UP_INFO_BLK_UP_TEST_SAVED_CMD'] = ARMED
+    man = json.loads(g.manifest)
+    for e in man['files']:
+        e['sha256_goggles'] = hashlib.sha256(g.triggers[e['path'].rsplit('/', 1)[1]]).hexdigest()
+    g.manifest = json.dumps(man)
+    g.removed_triggers_on_uninstall = False
+    with pytest.raises(am.AnalogMenuError, match='still holds the tinkerglass start'):
+        am.uninstall(g)
+
+
+def test_a_left_start_line_is_leftovers_and_remove_clears_it_with_the_pinned_tgd():
+    """The window's way out when a start line stayed: the state says leftovers, so Remove (End) is on, and the
+    bundle's tgd uninstall runs boot_trigger_remove even with nothing installed."""
+    g = FakeGoggles(triggers={'upgrade_info': b'', 'UP_INFO_BLK_UP_TEST_SAVED_CMD': ARMED})
+    st = am.status(g)
+    assert st['state'] == 'leftovers' and st['left'] == ['/cache/upgrade_test/UP_INFO_BLK_UP_TEST_SAVED_CMD']
+    assert am.uninstall(g)['ok']
+    assert any(r.startswith('/data/local/tmp/tinkerglass-tgd.') for r, _ in g.pushes)
+    assert 'UP_INFO_BLK_UP_TEST_SAVED_CMD' not in g.triggers and am.status(g)['state'] == 'not_installed'
+
+
+def test_unreadable_start_files_are_not_called_clean_by_the_removal():
+    g = FakeGoggles(installed=True)
+    g.deny_cache = True
+    with pytest.raises(am.AnalogMenuError, match='could not be read'):
+        am.uninstall(g)
+
+
+def test_a_tgd_without_a_usable_status_is_unknown_and_remove_uses_the_bundle_tgd():
+    g = FakeGoggles(installed=True)
+    g.broken_tgd = True
+    st = am.status(g)
+    assert st['state'] == 'unknown' and 'no usable status' in st['error']
+    assert am.uninstall(g)['ok']
+    sent = [b for r, b in g.pushes if r.startswith('/data/local/tmp/tinkerglass-tgd.')]
+    assert sent == [am.verify_bundle(str(ZIP))['files']['bin/tgd']] and not g.installed
+
+
+def test_the_ways_out_work_on_any_goggles_3_firmware_the_ways_in_only_on_1600(tmp_path):
+    g = FakeGoggles(props=PROPS_1400, installed=True)
+    g.armed = True
+    assert am.status(g)['state'] == 'on_at_power_on'
+    am.boot_off(g)
+    assert not g.armed
+    for fn in (lambda: am.install(g, str(ZIP), backup_dir=str(tmp_path)), lambda: am.try_ram(g, str(ZIP)),
+               lambda: am.boot_on(g)):
+        with pytest.raises(am.AnalogMenuError, match='01.00.1400'):
+            fn()
+    assert am.uninstall(g)['ok'] and not g.installed
+
+
+def test_try_refused_while_a_removed_tinkerglass_usb_mode_still_runs(monkeypatch):
+    monkeypatch.setattr(am.tinkerglass_guard, 'present', lambda *a, **k: True)
+    g = FakeGoggles()
+    with pytest.raises(am.AnalogMenuError, match="USB mode still runs"):
+        am.try_ram(g, str(ZIP))
+    assert g.pushes == []
+
+
+def test_try_refused_over_a_left_start_line():
+    g = FakeGoggles(triggers={'upgrade_info': b'', 'UP_INFO_BLK_UP_TEST_SAVED_CMD': ARMED})
+    with pytest.raises(am.AnalogMenuError, match='Remove it first'):
+        am.try_ram(g, str(ZIP))
+    assert g.pushes == []
+
+
+def test_a_ram_install_that_is_not_confirmed_is_taken_back(monkeypatch):
+    g = FakeGoggles()
+    real = g.shell
+
+    def no_ram(cmd, check=False, timeout=60):
+        out = real(cmd, check, timeout)
+        if '/files/bin/tgd commit' in cmd:
+            g.ram = False
+            return out.replace('"ram": true', '"ram": false')
+        return out
+    g.shell = no_ram
+    with pytest.raises(am.AnalogMenuError, match='was taken back'):
+        am.try_ram(g, str(ZIP))
+    assert not g.installed and any('uninstall --purge' in x for x in g.shells)
+
+
+def test_cli_backup_needs_accept_risk():
+    with pytest.raises(SystemExit):
+        am.main(['backup'], connect_fn=lambda *a: 1 / 0)

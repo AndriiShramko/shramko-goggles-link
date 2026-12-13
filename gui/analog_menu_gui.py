@@ -12,6 +12,7 @@ import importlib.util
 
 ACTIONS = ('read', 'install', 'remove', 'boot_off', 'boot_on', 'try', 'end')
 WRITES = ('install', 'remove', 'boot_off', 'boot_on', 'try', 'end')
+MENU_ONLY = ('install', 'try', 'boot_on')       # the ways out (remove, end, boot_off) work on any Goggles 3 firmware
 
 
 def pc_runner_present():
@@ -45,6 +46,7 @@ def run(action, risk_ack, busy, api=None, connect=None, log=None):
         return {'ok': False, 'code': 'busy', 'text': 'A session is running: stop it first.'}
     if api is None:
         import analog_menu as api
+    adb = None
     try:
         say = log or (lambda *_: None)
         if connect is None:     # stock goggles answer adb only in service mode: the program's own path brings it
@@ -52,25 +54,38 @@ def run(action, risk_ack, busy, api=None, connect=None, log=None):
         else:
             adb = connect(None, None, say)
         info = api.route(adb)
-        if action == 'read':
-            st = api.status(adb) if info['route'] == 'menu' else {'state': 'not_installed'}
-            return {'ok': True, 'route': info['route'], 'firmware': info['firmware'], 'state': st['state'],
-                    'modes': modes(info), 'pc_runner': pc_runner_present()}
-        if info['route'] != 'menu':
+        if action == 'read':        # read-only on any Goggles 3 firmware: the way out needs the state (review M5)
+            st = api.status(adb)
+            out = {'ok': True, 'route': info['route'], 'firmware': info['firmware'], 'state': st['state'],
+                   'modes': modes(info), 'pc_runner': pc_runner_present()}
+            if st.get('error'):
+                out['notes'] = [st['error']]
+            return out
+        if action in MENU_ONLY and info['route'] != 'menu':
             what = ("Temporary in the goggles' memory" if action == 'try' else "The goggles' own menu")
             return {'ok': False, 'code': 'firmware', 'text': '%s needs firmware 01.00.1600; yours: %s. Nothing was changed.'
                     % (what, info['firmware'] or 'unknown')}
         if action == 'install':
-            api.install(adb, None, True, None, log)
+            res = api.install(adb, None, True, None, log)
         elif action == 'try':
-            api.try_ram(adb, None, log)
+            res = api.try_ram(adb, None, log)
         elif action in ('remove', 'end'):      # End and Remove are one tgd uninstall: RAM session, install or leftovers
-            api.uninstall(adb, log)
+            res = api.uninstall(adb, log)
         elif action == 'boot_off':
-            api.boot_off(adb, log)
+            res = api.boot_off(adb, log)
         else:
-            api.boot_on(adb, log)
+            res = api.boot_on(adb, log)
         st = api.status(adb)
-        return {'ok': True, 'route': info['route'], 'firmware': info['firmware'], 'state': st['state']}
+        out = {'ok': True, 'route': info['route'], 'firmware': info['firmware'], 'state': st['state']}
+        notes = (res or {}).get('notes') if isinstance(res, dict) else None
+        if notes:
+            out['notes'] = list(notes)
+        return out
     except api.AnalogMenuError as e:
-        return {'ok': False, 'code': 'analog_menu', 'text': str(e)}
+        out = {'ok': False, 'code': 'analog_menu', 'text': str(e)}
+        if adb is not None and action != 'read':    # the window shows what is there now, not the state from before
+            try:
+                out['state'] = api.status(adb)['state']
+            except Exception:  # noqa: BLE001 - no state: the window asks for Check
+                pass
+        return out

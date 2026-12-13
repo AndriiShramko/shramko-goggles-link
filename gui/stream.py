@@ -70,6 +70,8 @@ STOP_LATE_TEXT = ('The stop did not finish in time. The goggles return to their 
 ENDED_TEXT = 'The session ended.'
 # FA2-2a (G8 A2, lead 26): the program's exit never ends the process while a session thread still runs.
 CLOSING_TEXT = 'The program is closing: nothing new is started.'
+HELD_BUSY_TEXT = 'The Analog panel is changing the goggles. Wait until it ends.'
+HELD_EXIT_TEXT = 'The Analog panel is changing the goggles: the program closes when that step ends.'
 EXIT_WAIT_TEXT = ('Stopping: the goggles finish their current step safely, then the program closes. '
                   'Keep the cable in.')
 EXIT_WAIT_SLICE_S = 0.5
@@ -698,6 +700,9 @@ class Session(js.Session):
         self.last_options = []        # the options of the latest session (lane C records them in a report)
         self.stops = 0               # how many times the S1 sequence ran (tests; one per session)
         self._closing = False         # FA2-2a: the program is ending; run_session starts nothing from here
+        self._held = None             # name of a goggles action that is not a session (run_held) while it runs
+        self._held_done = threading.Event()
+        self._held_done.set()
 
     def emit(self, name, payload):
         """Push one gui/jsapi.EVENTS event to the window (the same `emit` lanes B and C get); never raises."""
@@ -721,7 +726,26 @@ class Session(js.Session):
     # -- the contract ---------------------------------------------------------------------------------------
     def busy(self):
         with self._lock:
-            return self._thread is not None
+            return self._thread is not None or self._held is not None
+
+    def run_held(self, name, fn):
+        """Run `fn()` in the calling thread while it holds the session slot: a goggles action that is not a session
+        (the Analog panel's install, try, remove...). While it runs, run_session and a second run_held answer busy,
+        and the program's exit waits for it (wait_ended), so it never runs at the same time as a session or another
+        such action and is never cut off mid-step. Returns fn()'s value, or fail('busy'|'closing', ...)."""
+        with self._lock:
+            if self._closing:
+                return js.fail('closing', shown(CLOSING_TEXT))
+            if self._thread is not None or self._held is not None:
+                return js.fail('busy', shown(HELD_BUSY_TEXT if self._held is not None else BUSY_TEXT))
+            self._held = str(name)
+            self._held_done.clear()
+        try:
+            return fn()
+        finally:
+            with self._lock:
+                self._held = None
+                self._held_done.set()
 
     def run_session(self, kind, options):
         if kind not in js.SESSION_KINDS:
@@ -732,6 +756,8 @@ class Session(js.Session):
         with self._lock:
             if self._closing:
                 return js.fail('closing', shown(CLOSING_TEXT))
+            if self._held is not None:
+                return js.fail('busy', shown(HELD_BUSY_TEXT))
             if self._thread is not None:
                 return js.fail('busy', shown(STOPPING_BUSY_TEXT if self._stop_evt is not None else BUSY_TEXT))
             events = Events(self, kind)
@@ -792,6 +818,16 @@ class Session(js.Session):
         leaves permissive, /vendor rw). No upper bound: the launcher's own steps end by their own time-outs; while
         it waits the window shows 'stopping' with EXIT_WAIT_TEXT. Returns True when it had to wait."""
         told = False
+        while True:         # a run_held action first: it ends by its own time-outs, like a launcher step
+            with self._lock:
+                held = self._held
+            if held is None:
+                break
+            if not told:
+                told = True
+                self._emit('status', {'state': 'stopping', 'kind': None, 'text': shown(HELD_EXIT_TEXT),
+                                      'step': shown(HELD_EXIT_TEXT)})
+            self._held_done.wait(slice_s)
         while True:
             with self._lock:
                 th, kind = self._thread, self._kind

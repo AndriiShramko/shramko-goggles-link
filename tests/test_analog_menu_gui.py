@@ -62,7 +62,8 @@ def test_both_modes_render_three_lines_each():
             assert 'data-i18n="%s"' % key in SHELL and EN[key], key
     assert EN['shell.analog_temp_t'].startswith('Temporary') and EN['shell.analog_perm_t'].startswith('Permanent')
     assert 'wiped when you switch the goggles off' in EN['shell.analog_temp_risk']
-    assert 'BACK' in EN['shell.analog_perm_undo'] and 'Remove' in EN['shell.analog_perm_undo']
+    assert 'BACK' in EN['shell.analog_perm_undo'] and 'not tried here' in EN['shell.analog_perm_undo']
+    assert 'Remove' in EN['shell.analog_perm_undo'] and 'SELinux' in EN['shell.analog_perm_risk']
 
 
 def test_every_new_key_is_in_the_inline_table():
@@ -172,3 +173,83 @@ def test_temporary_card_has_its_own_tick_and_buttons():
     for k in ('shell.analog_temp_what', 'shell.analog_temp_risk'):
         assert '01.00.1600' in EN[k], k
     assert '/data/tinkerglass' in EN['shell.analog_temp_risk'] and 'End' in EN['shell.analog_temp_undo']
+
+
+# ------------------------------------------------------------------------------------------------ safety review (13.12)
+def test_the_ways_out_work_on_any_firmware_and_read_looks_on_any_firmware():
+    api = FakeApi('pc', '01.00.1400', state='on_at_power_on')
+    assert call('read', False, api)['state'] == 'on_at_power_on'      # read, not assumed: the way out needs it
+    assert call('boot_off', True, api)['ok'] and call('remove', True, api)['ok']
+    for a in ('install', 'try', 'boot_on'):
+        assert call(a, True, api)['code'] == 'firmware'
+    assert api.calls == ['boot_off', 'uninstall']
+
+
+def test_a_failure_carries_the_state_read_again_and_notes_reach_the_window():
+    api = FakeApi(state='temporary_until_power_off')
+
+    def fails(*a):
+        api.st = 'leftovers'
+        raise api.AnalogMenuError('started, then failed')
+    api.install = fails
+    r = call('install', True, api)
+    assert not r['ok'] and r['state'] == 'leftovers' and r['text'] == 'started, then failed'
+    api = FakeApi(state='on_at_power_on')
+    api.uninstall = lambda *a: {'ok': True, 'notes': ['1 version(s) still in use']}
+    assert call('remove', True, api)['notes'] == ['1 version(s) still in use']
+
+
+def test_window_never_keeps_the_old_state_after_a_failure():
+    assert 'function amAfterFail(r)' in SHELL and 'am.read = null; amButtons();' in SHELL
+    assert "shell.analog_state_unknown" in SHELL and EN['shell.analog_state_unknown']
+    assert "1.00.1400 use Temporary" in EN['shell.analog_perm_needs'] and 'does not ask you to update' in EN['shell.analog_perm_needs']
+    assert "Nothing is written to /system" in EN['shell.analog_line'] and 'Permanent writes' in EN['shell.analog_line']
+
+
+def test_a_panel_action_holds_the_session_slot_and_the_exit_waits_for_it():
+    """Review B1: no PC-screen session and no second panel action while one runs; the program's exit waits."""
+    import threading
+    from gui import stream
+    s = stream.Session(core=SimpleNamespace())
+    gate, inside, waited = threading.Event(), threading.Event(), threading.Event()
+
+    def slow():
+        inside.set()
+        gate.wait(10)
+        return {'ok': True}
+    t = threading.Thread(target=lambda: s.run_held('analog_menu', slow))
+    t.start()
+    assert inside.wait(10)
+    try:
+        assert s.busy()
+        assert s.run_held('analog_menu', lambda: {'ok': True})['error']['code'] == 'busy'
+        assert s.run_session('picture', [])['error']['code'] == 'busy'
+        w = threading.Thread(target=lambda: (s.wait_ended(slice_s=0.05), waited.set()))
+        w.start()
+        assert not waited.wait(0.3)          # the exit does not end the process mid-step
+    finally:
+        gate.set()
+        t.join(10)
+    assert waited.wait(10) and not s.busy()
+
+
+def test_community_holds_the_slot_for_every_panel_action(monkeypatch):
+    from gui import community
+    seen = []
+
+    class Held:
+        def busy(self):
+            return False
+
+        def run_held(self, name, fn):
+            seen.append(name)
+            return fn()
+    api = community.CommunityApi(Held(), lambda *a: None)
+    monkeypatch.setattr(g, 'run', lambda *a, **k: {'ok': False, 'code': 'analog_menu', 'text': 't', 'state': 'leftovers'})
+    assert api.analog_menu('install', True) == {'ok': False, 'error': {'code': 'analog_menu', 'text': 't'}, 'state': 'leftovers'}
+    assert seen == ['analog_menu']
+
+    class Busy(Held):
+        def run_held(self, name, fn):
+            return {'ok': False, 'error': {'code': 'busy', 'text': 'b'}}
+    assert community.CommunityApi(Busy(), lambda *a: None).analog_menu('remove', True)['error']['code'] == 'busy'

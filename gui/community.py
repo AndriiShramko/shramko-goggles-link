@@ -605,11 +605,20 @@ class CommunityApi(js.CommunityApi):
         return dict(cached, source='cache') if cached is not None else None
 
     def analog_menu(self, action, risk_ack):
+        """The Analog panel's actions. Each holds the session slot while it runs (Session.run_held): no PC-screen
+        session, and no second panel action, starts meanwhile, and the program's exit waits for it (review B1)."""
         from gui import analog_menu_gui
-        r = analog_menu_gui.run(action, risk_ack, self._session.busy, log=None)
+        held = getattr(self._session, 'run_held', None)
+        if held is None:        # a session owner without the slot (tests): the one-time busy check as before
+            r = analog_menu_gui.run(action, risk_ack, self._session.busy, log=None)
+        else:
+            r = held('analog_menu', lambda: analog_menu_gui.run(action, risk_ack, lambda: False, log=None))
+            if 'error' in r:    # busy / closing, already in the contract's form
+                return r
         if r.pop('ok'):
             return js.ok(**r)
-        return js.fail(r["code"], r["text"])
+        code, text = r.pop('code'), r.pop('text')
+        return dict(js.fail(code, text), **r)       # 'state' when it could be read again after the failure
 
     def feed(self):
         deadline = time.monotonic() + self._wait_cap_s
