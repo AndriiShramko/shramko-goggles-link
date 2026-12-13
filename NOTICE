@@ -50,6 +50,11 @@ Because this project includes and modifies GPL-3.0 and AGPL-3.0 software, the co
 distributed under AGPL-3.0-or-later. Goggles-side code derived from natartos / Eyepiece remains
 under AGPL-3.0.
 
+The installer carries an unmodified tinkerglass bundle (https://github.com/tinkerglass-org/tinkerglass,
+commit f5042f0, AGPL-3.0-or-later; by Zuim, analog mod by MacieGx), which the user may install on
+Goggles 3 with firmware 01.00.1600. Its NOTICE is kept as asked (section 7(b) of the AGPL, additional
+terms of toolya): toolya — https://toolya.dev. tinkerglass is based on toolya and natartos by grom-labs.
+
 ffmpeg, when present, is used as a separate program for screen capture and NVENC encoding; it is
 not linked into this project (mere aggregation).
 
