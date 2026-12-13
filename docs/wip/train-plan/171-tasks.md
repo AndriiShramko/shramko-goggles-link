@@ -60,9 +60,9 @@ GitHub after the 1.7.1 site check.
 | PR #155 tinkerglass mode (`--tinkerglass`) | rebased (conflicts now), intake, default path unchanged (tests), the author's live run named as his; merged, or split with the first part merged | lead |
 | PR #306 Mac to Integra capture (#303) | intake; first-run CI approved and green; opt-in, default Mac path unchanged; live run ours if a Mac and an Integra are at hand, else the author's run named as such in the notes | mac |
 | #153 Mac package for the retest | a Mac arm64 package from the 1.7.1 base on the download page and the reporter tagged in #153, or a reply with the named reason why not | mac |
-| PR #301 analog receiver button (ours), #302 its follow-ups | CI green, review, merged; each #302 follow-up done or moved with a reason | analog |
-| PR #299 analog module design (#298) | the author's update re-read against our 12.12 list; the design part lands, or the exact remaining changes are posted | analog |
-| PR #308 site note (#305), #305 site button | reviewed with #301; after #301 is released the site has the button; #308 merged or answered | analog |
+| PR #301 analog receiver button (ours), #302 its follow-ups | **superseded 13.12** by the analog panel lane below: its Ed25519 verifier, runner, Stop logic and tests are reused there; #301 is closed with a link to the lane PR, each #302 follow-up mapped to a panel row | analog |
+| PR #299 analog module design (#298) | **superseded 13.12**: the module lives in the analog package, not in Goggles Link (contract with the analog lead); the reply thanks the author and points at the contract file and the panel lane | analog |
+| PR #308 site note (#305), #305 site button | after the panel ships, the site says "in the program: Analog FPV"; #308 merged or answered | analog |
 | #22 launcher drops `--display N` without a word (user #4) | `--monitor <n|name>` and `--list-monitors` already do what #22/#23 asked (since 1.4.0, checked by Canaill51 on `b5b3a90`, 12.12). Left: the launcher refuses `--display` with a text that points to `--monitor` (option 1 in #22), unit test; Canaill51 offered the PR (our reply 13.12). #23 stays open only for a 2+ monitor run | launcher |
 | PR #319 `--selfcheck` version, Windows build, adapter (#57) | CI green, the lines checked on the lead PC, merged | launcher |
 | PR #316 Spanish window (#240) | DCO sign-off, i18n test passes against `en.json` of the train base, `es` in the language list, merged | i18n |
@@ -99,6 +99,48 @@ release train there yet), #41 (capture-path answer owed during 1.7.1, the featur
 | PR #320 after TN000's measurement in #300 | 1.7.0 refuses `-refs 0` when the SPS allows more than 2 reference frames, so a GTX 16xx may still fall back to the processor; #320 (`-refs 0 -dpb_size 1`) goes through `/pr-intake` with the stream check kept | encoder |
 | Two first issues in the mobile repo (`docs/wip/170-l4-donewhen.md`) | held 13.12: 19 new issues of both accounts in 7 days, ceiling 15; created when the week allows (`gh_post170.py --mobile` checks it) | mobile |
 
+## Owner brief 13.12.2026: analog in the program, first screen
+
+The owner (13.12, translated): new analog versions must reach users without a new Goggles Link release; the Analog FPV
+button must let people read it in the program and activate it on their goggles with one button, the newest colour
+version; the newest firmware 01.00.1600 is the main path, 01.00.1400 is "somewhere down there"; everything is installed
+and activated from Shramko Goggles Link, no site, no manual download. Also: why the first screen asks only for
+"Goggles 3". Contract with the analog lead: vault note "Shramko Goggles Link — аналог в программе, канал версий
+(договор 13.12)" (signed channel on the `channel` branch of the analog repo, two trusted keys, monotonic serial,
+statuses, entries `menu-cli/1` and `oneclick/1`); in the analog repo `docs/goggles-link-contract.md`.
+
+| Item | Done when | Lane |
+|---|---|---|
+| Analog panel and channel (replaces #301, #344, #299) | spec `171-analog-panel.md`, lane plan `171-lane-analog.md`; panel reads the signed channel, picks the entry by firmware, installs and activates from the program; fake-channel tests (bad signature, rollback, withdrawn, bad zip path, offline cache); goggles-safety adversary PASS; G8 on Goggles 3 01.00.1600: Temporary and Permanent, install and remove, power-off survival, nothing left after remove; 01.00.1400 run by a tester or named "not run" | analog |
+| tinkerglass guard vs analog Permanent (sig cae9, A-20261212-0013, A-20261213-0001, -0002) | the answer of the analog lead recorded (does Permanent keep tinkerglass USB mode at power-on; does `end`/`boot-off` give back the stock layout); Goggles Link either ends analog through the package CLI before its own start, with a line to the pilot, or the guard window has one "turn analog off and continue" button; fake USB layout test, no adb call | analog |
+| #344 PR (tinkerglass menu inside Goggles Link) | not merged: its `orchestrator/analog_menu.py` and the bundled tinkerglass stay in the analog package; reply thanks the author of the design and links the lane PR | analog |
+| First screen names every supported model (owner's question) | spec `171-analog-panel.md` part B: `Profile.support`, one sentence built from PROFILES, Integra `supported`, N3 "found, not supported yet, nothing sent"; 8 locales by template; a test fails if a first-screen key says "Goggles 3" | app |
+| sig 7a58 Goggles 2: frames over 56 000 bytes end the stream after a crash scene (1.7.0, A-20261213-0003) | per-frame size cap on the bridge encoder; one automatic restart a Quality step lower; text names the Quality chip, not `--bridge-bitrate-mbps`; high-entropy clip test (largest frame under the limit; NEG: 1.7.0 args go over) | encoder |
+| sig c011 colour: too bright, green shows as blue (RTX 5060 Laptop, 1.6.9 and 1.7.0) | the run log records HDR / advanced colour state, capture pixel format and stream colour tags; a notice when HDR is on; colour-bar encode-decode round trip test; no fix claimed before a report with the new log | app, encoder |
+| sig c011 fps: 58-71 fps under games, never 100 | ddagrab measured with the bundled ffmpeg on a 120+ Hz screen with a 144 fps source; the 15.6 ms wait found or ruled out | encoder |
+| sig 077a: connection lost mid-stream, then "firmware not supported" | replay test of that sequence on the 1.7.1 code; text fixed if it still names the firmware | app |
+| I3 spare FFmpeg for old NVIDIA drivers (moved here by the 1.7.0 notes) | probe test with the spare ffmpeg against a fake old-driver error | encoder |
+| I8 QSV behind a flag for Integra / Goggles 2 on Intel-only PCs (promised 12.12) | a fake Intel-only card list picks `h264_qsv` with the flag and refuses as today without it | encoder |
+| Goggles 3 seen while off, gone when switched on (1.6.9) | the wait text says so and points at the goggles' USB/OTG setting and the cable (fake PnP present then absent) | app |
+| Report tool: `pull.py` warns "text addressed to an agent" on 77 of 79 reports | the pattern stops matching our own "DJI Assistant running" line (site repo `tools/reports/pull.py`); a `pull.py digest` command prints sig, version, model, message and last log lines of all open reports | site repo |
+
+### New on GitHub since 12.12 (full table: `171-github-1213.md`)
+
+Lanes so that one file belongs to one lane:
+- **native + encoder** (`eyepiece-pc/`, `windows-native/`, `tests/test_native*`): #343, #310, #311, #312, #313, #314,
+  then #320 (review owed first: TN000 rebuilt it on 1.7.0 and asked 13.12 00:18), #315 (rebased on #314), #175, #155
+  last. Rig A/B for the stream-changing ones (#310-#312, #314, #320).
+- **app** (`gui/`, `shramko_goggles_link.py`, `orchestrator/`, `packaging/`): #342 first (do not force-close DJI
+  Assistant 2, adversary), #328, #319, #22, #325 (libwdi, adversary), then the analog panel lane. `jsapi.py`,
+  `shell.html`, `en.json` and the spec are shared: serial, #342 first.
+- **goggles-mods, Mac, host tools**: #172 (adversary, rig A/B), #306, #322, #326, then #339; #327 and #50 held.
+- **docs and translations**: #323 (French fix left after #317 closed), #307 (close our #336 as its duplicate),
+  #332-#335, #318, #329, #330, #316, #331, #340, #341, #345; one worker registers `es`, `id`, `de`, `it`, `pt-BR` in the
+  language list and guard tests. Docs merge before app (README, `fr.json`).
+- Ours to fix before anyone reviews: failing checks of #340, #341, #345 (all) and #330, #335 (windows).
+- First-run CI approval for first-time authors (#306, #307, #316, #331): after the diff is read in intake.
+- Changed since 12.12: #317 closed, #291 merged, #304 closed, #315 windows check fails, #301 conflicting.
+
 ## Status
 
 - 12.12.2026: GitHub sweep: 32 open items decided `1.7.1` (19 PRs, 13 issues; the table above), 7 close with the 1.7.0
@@ -107,3 +149,6 @@ release train there yet), #41 (capture-path answer owed during 1.7.1, the featur
   from the 12.12 A/B run, syntax-checked, not run), `skips_vs_base.sh` (fixture-tested), `ffhash.py` (copied from the
   12.12 session). The 1.6.9 release exe is kept in `C:/dev/ggl-wt/builds/build-40a9f92/` (SHA-256 equals the site
   JSON, checked 12.12).
+- 13.12.2026: owner brief (analog in the program, first screen) and intake: 79 program reports triaged (lead copy
+  `lead-reports/review-38/reports-1213.md` in the vault, private), GitHub since 12.12 in `171-github-1213.md`; register
+  rows added above. Analog panel spec r2 and lane plan are being written (`171-analog-panel.md`, `171-lane-analog.md`).

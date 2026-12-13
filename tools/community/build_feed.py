@@ -65,8 +65,8 @@ JOIN = [
     {'action': 'Test on your goggles', 'screen': 'report', 'link': '',
      'how': 'Run it on your goggles, then send what happened from this window: Report a problem.'},
     {'action': 'Try analog FPV in your goggles',
-     'link': 'https://github.com/AndriiShramko/shramko-analog-fpv-link#try-it-and-test-it',
-     'how': 'Goggles 3 on 01.00.1400 and an NTSC analog camera: run the bench alpha and tell us what you saw.'},
+     'link': 'https://github.com/AndriiShramko/shramko-analog-fpv-link/releases',
+     'how': 'Goggles 3: colour picture from a PC on firmware 01.00.1400, or ANALOG in the goggles\' own menu on 01.00.1600. Bench alpha, never to fly: try it and tell us what you saw.'},
     {'action': 'Build the phone apps',
      'link': 'https://github.com/AndriiShramko/shramko-goggles-link-mobile/issues/1',
      'how': 'Your Android or iPhone screen in DJI goggles: a prototype that does not stream yet. Pick a task; '
