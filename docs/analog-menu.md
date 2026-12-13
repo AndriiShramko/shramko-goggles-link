@@ -21,7 +21,9 @@ It is [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) by Zuim (AGP
 
 **Start at power-on / Don't start at power-on** switch the boot start. **Remove** runs `tgd uninstall` from a copy outside `/vendor`, checks that `/vendor/tinkerglass` is gone and that no boot file still holds the tinkerglass start, compares the two boot files with the backup (DJI's own reader rewrites `upgrade_info` at every boot, so a change without any tinkerglass line is only reported), and removes the copy. The program's own receiver in `/vendor` is never touched, and nothing is written to `/system`, the bootloader or the radio firmware. The program never reboots the goggles.
 
-**What stays on the goggles** while installed: the tinkerglass files above and its settings in `/data/tinkerglass`. A copy of the boot files stays in `/data/local/tmp/shramko-analog-menu/` until you delete it.
+**What stays on the goggles** while installed: the tinkerglass files above and its settings in `/data/tinkerglass` (**Remove** deletes those settings too, so the goggles are as before the install).
+
+**This program's PC screen and Permanent.** tinkerglass starts its own USB mode at power-on, and this program does not start its PC-screen path on goggles in that mode (two programs in the goggles' display at once were never tested). For a PC-screen session, tap BACK during power-on (that start is stock DJI), or turn off **Start at power-on**. A copy of the boot files stays in `/data/local/tmp/shramko-analog-menu/` until you delete it.
 
 **If something goes wrong.** These goggles have no recovery partition and no known way to reflash them, so everything here is built to fall back to the stock DJI menu by itself (tinkerglass' `docs/safety.md`, recovery ladder):
 1. If the goggles' program crashes 3 times in 2 minutes, or the start is not healthy within 35 s, the stock menu comes back.

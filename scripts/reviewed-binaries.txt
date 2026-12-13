@@ -14,3 +14,8 @@ a11b5a7809f9664c3cf80b446302283446452195a52cf5f4e8d32629b68df80d  mac-app/docs/t
 # NDK r26d. Lead 38, 11.12.2026: Proof C on CI run 48859662846 (proof/n3-c) rebuilt it from source byte for byte;
 # the shared goggles-mods/dist/ rebuilt equal to v1.6.7 in the same run.
 b298f831cd203aa6daa395a63eaf4b6a45602c54f0b00b8322e5a6f2299550cc  goggles-mods/dist-n3/eyepiece_bridge
+# tinkerglass bundle with its analog mod (goggles-mods/dist-tinkerglass/): tinkerglass f5042f0 built from source by
+# goggles-mods/tinkerglass/build.sh (NDK r27d, Node 24, pnpm 12.23.0), 13.12.2026. Not byte-reproducible (bundle.json
+# holds the build time); contents checked: 13 modules, 52 files, no host path or name inside. Installed live on Goggles 3
+# 01.00.1600 (38460) on 13.12.2026: healthy, armed, removed back to the backup state.
+d1f2f30648288a326166c221151be9229c0285ba0a90d32162fd8094b274b454  goggles-mods/dist-tinkerglass/tinkerglass-0.3.0-dev-f5042f0.zip

@@ -215,6 +215,7 @@ def test_uninstall_uses_copy_outside_vendor_and_matches_backup(tmp_path):
     assert r['ok'] and r['compared_with_backup']
     run = [x for x in g.shells if 'uninstall' in x and 'tinkerglass-tgd.' in x and 'cp ' not in x]
     assert len(run) == 1 and '/vendor' not in run[0].split('uninstall')[0].replace('/vendor/tinkerglass/current', '')
+    assert run[0].rstrip().endswith('uninstall --purge 2>&1')
     assert any(x.endswith('rm -rf /data/local/tmp/tinkerglass*') for x in g.shells)
 
 
@@ -281,6 +282,24 @@ def test_default_service_mode_maps_fatal(monkeypatch):
     go = am.default_service_mode()
     with pytest.raises(am.AnalogMenuError, match='Quit DJI Assistant 2'):
         go(object())
+
+
+def test_backup_never_calls_an_unreadable_file_absent(tmp_path):
+    """Stock 1600 boots enforcing: adb reads 'Permission denied' in /cache/upgrade_test. That is a stop, not absent."""
+    g = FakeGoggles()
+    real = g.shell
+
+    def denied(cmd, check=False, timeout=60):
+        if 'sha256sum' in cmd and '/cache/upgrade_test/' in cmd:
+            g.shells.append(cmd)
+            return 'sha256sum: /cache/upgrade_test/upgrade_info: Permission denied\n'
+        return real(cmd, check, timeout)
+    g.shell = denied
+    with pytest.raises(am.AnalogMenuError, match='could not be read'):
+        am.backup(g, str(tmp_path))
+    g = FakeGoggles(triggers={'upgrade_info': b''})
+    man = am.backup(g, str(tmp_path / 'b'))
+    assert man['absent'] == ['UP_INFO_BLK_UP_TEST_SAVED_CMD'] and len(man['files']) == 1
 
 
 def test_boot_switches():

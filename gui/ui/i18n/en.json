@@ -610,7 +610,7 @@
  "shell.analog_temp_unknown": "Check your goggles first: this mode is tested on firmware 01.00.1400.",
  "shell.analog_perm_t": "Permanent — stays in the goggles",
  "shell.analog_perm_what": "Adds ANALOG as one more aircraft in the goggles' own Select Aircraft menu, using tinkerglass (by Zuim; the analog mod is by MacieGx). Pick ANALOG or O4 in the goggles; no PC is needed after the install. Firmware 01.00.1600 only.",
- "shell.analog_perm_risk": "Risk: it stays in the goggles after power-off. It writes files in /vendor/tinkerglass, /data/tinkerglass and two small boot files in /cache. This program saves a copy of those two files first. It can affect your DJI warranty.",
+ "shell.analog_perm_risk": "Risk: it stays in the goggles after power-off. It writes files in /vendor/tinkerglass, /data/tinkerglass and two small boot files in /cache. This program saves a copy of those two files first. It can affect your DJI warranty. While it starts at power-on, this program's PC screen does not run on these goggles: tap BACK during power-on for a stock start, or turn off Start at power-on.",
  "shell.analog_perm_undo": "Undo: remove it here with Remove, or turn off Start at power-on. Tap BACK again and again while the goggles power on to skip it for that start.",
  "shell.analog_perm_needs": "Needs firmware 01.00.1600; yours: {fw}. Update in DJI Fly or DJI Assistant 2; going back to an older firmware is not guaranteed.",
  "shell.analog_perm_consent": "I have read this: it writes to my goggles, it stays after power-off, and I know how to remove it.",

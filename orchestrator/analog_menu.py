@@ -452,23 +452,38 @@ def status(adb):
 
 # ----------------------------------------------------------------------------------------------- SELinux (existing helpers)
 def _permissive(adb, log):
-    ok = deploy_goggles3.selinux_permissive(adb, log=log or (lambda *_: None))
+    def note(line):     # the picture path's words for a state it would set back; here it stays until power-off
+        if 'set back to enforcing when this run ends' in str(line):
+            line = '      SELinux is already permissive (switched since the goggles were powered on).'
+        if log:
+            log(line)
+    ok = deploy_goggles3.selinux_permissive(adb, log=note)
     if not ok:
         raise AnalogMenuError('SELinux could not be switched to permissive on these goggles; nothing was changed')
 
 
 def _restore(adb, log):
-    try:
-        deploy_goggles3.restore_enforcing(adb, log=log or (lambda *_: None), warn=log)
-    except BaseException as e:  # noqa: BLE001
-        _say(log, 'SELinux was not set back by this program (%s); switching the goggles off and on does it' % e)
+    """No write: like tinkerglass' own host, SELinux stays permissive until the goggles are switched off (the picture
+    path's restore_enforcing expects its watchdog and would print its RECOVERY text here, which does not apply)."""
+    _say(log, 'SELinux stays permissive until the goggles are switched off; switching them off and on sets it back.')
 
 
 # ----------------------------------------------------------------------------------------------- backup
 def backup(adb, pc_dir, log=None):
     """State listings and copies of the two trigger files, on the goggles and on the PC, with a manifest that
     must match. Returns the manifest dict."""
-    return _guard_exit(_backup, adb, pc_dir, log)
+    return _guard_exit(_backup_alone, adb, pc_dir, log)
+
+
+def _backup_alone(adb, pc_dir, log):
+    """The backup on its own: /cache/upgrade_test is closed to adb under enforcing (stock 1600), so SELinux is
+    switched first and set back after."""
+    _need_menu(adb)
+    _permissive(adb, log)
+    try:
+        return _backup(adb, pc_dir, log)
+    finally:
+        _restore(adb, log)
 
 
 def _backup(adb, pc_dir, log):
@@ -490,6 +505,8 @@ def _backup(adb, pc_dir, log):
         out = sh(adb, 'sha256sum %s 2>&1' % shq(remote)).strip()
         m = re.match(r'([0-9a-f]{64})\s', out)
         if not m:
+            if 'No such file' not in out:       # "Permission denied" and the like: unreadable is not absent
+                raise AnalogMenuError('%s could not be read (%s); nothing was changed' % (remote, out[:120]))
             absent.append(name)
             continue
         sha_g = m.group(1)
@@ -644,7 +661,7 @@ def _uninstall(adb, log):
         try:
             sh(adb, 'cp %s %s && chmod 755 %s' % (shq(src), shq(copy), shq(copy)))
             _say(log, 'Removing tinkerglass...')
-            r = tgd_ok(adb, 'uninstall', binary=shq(copy))
+            r = tgd_ok(adb, 'uninstall --purge', binary=shq(copy))     # settings too: back to the backup state
         finally:
             sh(adb, 'rm -rf %s/tinkerglass*' % LOCAL_TMP)
         left = r.get('left')
@@ -653,6 +670,8 @@ def _uninstall(adb, log):
     problems = []
     if sh(adb, '[ -e %s ] && echo THERE' % shq(VENDOR_ROOT + '/current')).strip() == 'THERE':
         problems.append('/vendor/tinkerglass is still there')
+    if src is not None and sh(adb, '[ -e %s ] && echo THERE' % shq(DATA_ROOT)).strip() == 'THERE':
+        problems.append('%s is still there' % DATA_ROOT)
     man = _read_manifest(adb)
     kept = {os.path.basename(e['path']): e['sha256_goggles'] for e in (man or {}).get('files', [])}
     for name in TRIGGER_FILES:
