@@ -810,7 +810,7 @@ def _uninstall(adb, log):
         _say(log, n)
     if problems:
         raise AnalogMenuError('after the removal: ' + '; '.join(problems) + '. Switch the goggles off and on, then '
-                              'press Check and Remove again. The copy of the two start files is on this PC in '
+                              'press Check, then End or Remove again. The copy of the two start files is on this PC in '
                               'ShramkoGogglesLink/analog-menu-backup.')
     _restore(adb, log)
     return {'ok': True, 'state': 'not_installed', 'compared_with_backup': man is not None, 'notes': notes}
