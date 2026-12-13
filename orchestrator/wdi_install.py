@@ -47,6 +47,9 @@ class WdiError(OSError):
     """A libwdi call failed. ``args[0]`` is the human-readable ``wdi_strerror`` text."""
 
 
+# The ctypes structs below mirror libwdi.h. libwdi.dll is a Windows DLL, so the BOOL/DWORD fields use
+# fixed c_int/c_uint: wintypes.BOOL/DWORD are c_long/c_ulong, which are 8 bytes on Linux x64 and would
+# misalign the layout against the Windows C structs there.
 class WDI_DEVICE_INFO(C.Structure):
     pass
 
@@ -55,7 +58,7 @@ WDI_DEVICE_INFO._fields_ = [
     ('next', C.POINTER(WDI_DEVICE_INFO)),
     ('vid', C.c_ushort),
     ('pid', C.c_ushort),
-    ('is_composite', W.BOOL),
+    ('is_composite', C.c_int),
     ('mi', C.c_ubyte),
     ('desc', C.c_char_p),
     ('driver', C.c_char_p),
@@ -68,17 +71,17 @@ WDI_DEVICE_INFO._fields_ = [
 
 
 class WDI_OPTIONS_CREATE_LIST(C.Structure):
-    _fields_ = [('list_all', W.BOOL), ('list_hubs', W.BOOL), ('trim_whitespaces', W.BOOL)]
+    _fields_ = [('list_all', C.c_int), ('list_hubs', C.c_int), ('trim_whitespaces', C.c_int)]
 
 
 class WDI_OPTIONS_PREPARE_DRIVER(C.Structure):
     _fields_ = [('driver_type', C.c_int), ('vendor_name', C.c_char_p), ('device_guid', C.c_char_p),
-                ('disable_cat', W.BOOL), ('disable_signing', W.BOOL), ('cert_subject', C.c_char_p),
-                ('use_wcid_driver', W.BOOL), ('external_inf', W.BOOL)]
+                ('disable_cat', C.c_int), ('disable_signing', C.c_int), ('cert_subject', C.c_char_p),
+                ('use_wcid_driver', C.c_int), ('external_inf', C.c_int)]
 
 
 class WDI_OPTIONS_INSTALL_DRIVER(C.Structure):
-    _fields_ = [('hWnd', W.HWND), ('install_filter_driver', W.BOOL), ('pending_install_timeout', W.DWORD)]
+    _fields_ = [('hWnd', W.HWND), ('install_filter_driver', C.c_int), ('pending_install_timeout', C.c_uint)]
 
 
 def _find_dll():
@@ -104,15 +107,16 @@ def _lib():
     if _LIB is not None:
         return _LIB
     path = _find_dll()
+    loader = C.WinDLL if hasattr(C, 'WinDLL') else C.CDLL  # WinDLL is Windows-only; CDLL keeps the not-found path working elsewhere
     try:
-        lib = C.WinDLL(path)
+        lib = loader(path)
     except OSError as exc:
         raise WdiError('cannot load libwdi.dll (looked next to this module, at the repo root, in the '
                        'bundle and on PATH): %s — build it with packaging/build_libwdi.py' % exc) from exc
     _LIB_PATH = path
     lib.wdi_strerror.restype = C.c_char_p
     lib.wdi_strerror.argtypes = [C.c_int]
-    lib.wdi_is_driver_supported.restype = W.BOOL
+    lib.wdi_is_driver_supported.restype = C.c_int
     lib.wdi_is_driver_supported.argtypes = [C.c_int, C.c_void_p]
     lib.wdi_create_list.restype = C.c_int
     lib.wdi_create_list.argtypes = [C.POINTER(C.POINTER(WDI_DEVICE_INFO)),
