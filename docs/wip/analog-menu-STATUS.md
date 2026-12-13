@@ -13,3 +13,4 @@ Not done by design: no live run, `connect()` calls the program's service-mode pa
 - Most turns: porting plan.ts and checking ICU localeCompare order (matched with a simple key on first try); tsx needs `.mts` and cli.mjs, not `.bin/tsx`.
 - GUI: baseline has 4 failing Edge-headless tests (test_gui_i18n x3, test_gui_168_building x1) on this machine, same on b5b3a90; not mine.
 - Next (lead): live run; wire `enable_service_mode` in the window path; swap the Temporary button to `gui.analog` once PR #301 lands.
+- Cost: most turns went on the GUI wiring (contract pins in test_gui_contract / test_gui_168 media list) and the Edge-headless baseline failures; reading the contract tests first would have saved ~4 turns.
