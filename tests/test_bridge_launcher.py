@@ -170,6 +170,10 @@ def selfcheck_rig(monkeypatch, tmp_path):
     monkeypatch.setattr(sl, 'absent_text', lambda chosen: 'ABSENT')
     monkeypatch.setattr(bridge, 'selfcheck_lines', lambda d: ['INFO  BRIDGE LINE'])
     monkeypatch.setattr(sl, 'play360_gl_ready', lambda timeout=None: 'GL OK')   # 1.4.0: one INFO line, no child process here
+    # #57 prepends three system-info INFO lines (program version / Windows / graphics adapters) to
+    # selfcheck(); these tests pin the bridge, bundle and 1.3.2 lines, so that section is stubbed out
+    # here. It has its own tests in tests/test_selfcheck_system_info.py.
+    monkeypatch.setattr(sl, 'selfcheck_system_info', lambda: [])
     return dist
 
 

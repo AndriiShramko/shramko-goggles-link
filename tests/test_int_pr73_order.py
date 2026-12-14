@@ -162,6 +162,9 @@ def sc(monkeypatch, tmp_path):
         stdout='libx264' if cmd[0] == 'ff.exe' else 'Android Debug Bridge version 1.0.41\n'))
     monkeypatch.setattr(sl, 'absent_text', lambda chosen: 'ABSENT')
     monkeypatch.setattr(sl, 'play360_gl_ready', lambda timeout=None: 'GL OK')
+    # #57 prepends three system-info INFO lines to selfcheck(); this test pins the order of the
+    # device/bridge lines, so that section is stubbed out here (tests/test_selfcheck_system_info.py).
+    monkeypatch.setattr(sl, 'selfcheck_system_info', lambda: [])
     return rig
 
 

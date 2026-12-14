@@ -715,6 +715,25 @@ def show_start_notice():
 
 # ---------------------------------------------------------------------------------------------
 
+def selfcheck_system_info():
+    """The three INFO lines #57 adds to --selfcheck for the tester's report: the program version
+    (the same text --version prints), the Windows version and build, and the graphics adapter names.
+    Read-only and PC side only — nothing is sent to the goggles and there are no new dependencies;
+    a failure to read any of them is an INFO line, never a FAIL, and never stops the check."""
+    lines = ['INFO  program version: %s' % __version__]
+    try:
+        lines.append('INFO  Windows: %s' % platform.platform())
+    except Exception as e:  # noqa: BLE001
+        lines.append('INFO  Windows: %s' % (str(e).strip() or repr(e)))
+    try:
+        import winpnp
+        adapters = winpnp.display_adapters()
+        lines.append('INFO  graphics adapters: %s' % ('; '.join(adapters) or 'none reported'))
+    except Exception as e:  # noqa: BLE001
+        lines.append('INFO  graphics adapters: %s' % (str(e).strip() or repr(e)))
+    return lines
+
+
 def selfcheck(bridge=False):
     """Print one PASS/FAIL line per prerequisite. Return 0 if all pass else 1. The Goggles 2 / Integra lines
     only with bridge=True (--experimental-bridge): without the flag the lines are those of 1.5.0 without PR #73."""
@@ -722,6 +741,8 @@ def selfcheck(bridge=False):
     import eyepiece_pc
     import deploy_goggles3 as deploy
     import goggles_usb
+    for _ln in selfcheck_system_info():
+        print(_ln)
     try:
         ff = eyepiece_pc.find_ffmpeg()
         enc = subprocess.run([ff, '-hide_banner', '-encoders'], capture_output=True, text=True).stdout or ''
