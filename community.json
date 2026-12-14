@@ -15,8 +15,8 @@
   },
   {
    "action": "Try analog FPV in your goggles",
-   "how": "Goggles 3: colour picture from a PC on firmware 01.00.1400, or ANALOG in the goggles' own menu on 01.00.1600. Bench alpha, never to fly: try it and tell us what you saw.",
-   "link": "https://github.com/AndriiShramko/shramko-analog-fpv-link/releases"
+   "how": "Goggles 3 on 01.00.1400 and an NTSC analog camera: run the bench alpha and tell us what you saw.",
+   "link": "https://github.com/AndriiShramko/shramko-analog-fpv-link#try-it-and-test-it"
   },
   {
    "action": "Build the phone apps",

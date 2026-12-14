@@ -1,7 +1,7 @@
-{"schema": 1, "serial": 16, "latest": "1.7.0", "date": "2026-12-12", "safety": false,
- "fixed": ["Goggles 3: clearer texts when setup or reconnect stops or waits, and what to try",
-           "Old NVIDIA cards (GTX 600 to GTX 10 series): no more \"update to 610\"",
-           "Cards like the GTX 1650: a second try with -refs 0 when the encoder refuses",
-           "Home notices: low send rate, processor, stall, old card",
-           "The window in French; a pilots counter on the Community screen"],
+{"schema": 1, "serial": 17, "latest": "1.7.1", "date": "2026-12-14", "safety": false,
+ "fixed": ["DJI Assistant 2 is never closed by force: the window asks, nothing reaches the goggles",
+           "Analog FPV screen: Try until power-off or Keep until Remove (Goggles 3, firmware 01.00.1600)",
+           "A Goggles 3 switched on by charging is asked for its model instead of refused",
+           "Several goggles on USB: the analog panel and the Integra path act on the goggles you chose",
+           "The window in German, Portuguese, Italian, Dutch, Czech and Indonesian"],
  "rollout_percent": 100}
