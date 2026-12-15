@@ -1,7 +1,5 @@
-{"schema": 1, "serial": 18, "latest": "1.7.2", "date": "2026-12-15", "safety": false,
- "fixed": ["PC screen with Analog FPV kept: asks once to pause it until the goggles are switched off",
-           "No dead end after a failed restore: every text that asks for Check has the Check button",
-           "Stop analog ends a Try that another window left running",
-           "A Goggles 3 powered by the cable (e3t) is asked for its model instead of shown as not supported",
-           "DJI Goggles N3 in the window, experimental, behind its warning"],
+{"schema": 1, "serial": 19, "latest": "1.7.3", "date": "2026-12-15", "safety": false,
+ "fixed": ["Analog FPV: the Try and Keep buttons are right under your goggles, no scrolling",
+           "Analog FPV: the picture question comes only right after Stop, not after Check",
+           "Analog FPV: no \"bench only\" or \"never fly\" in its texts"],
  "rollout_percent": 100}
