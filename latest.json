@@ -1,7 +1,7 @@
-{"schema": 1, "serial": 17, "latest": "1.7.1", "date": "2026-12-14", "safety": false,
- "fixed": ["DJI Assistant 2 is never closed by force: the window asks, nothing reaches the goggles",
-           "Analog FPV screen: Try until power-off or Keep until Remove (Goggles 3, firmware 01.00.1600)",
-           "A Goggles 3 switched on by charging is asked for its model instead of refused",
-           "Several goggles on USB: the analog panel and the Integra path act on the goggles you chose",
-           "The window in German, Portuguese, Italian, Dutch, Czech and Indonesian"],
+{"schema": 1, "serial": 18, "latest": "1.7.2", "date": "2026-12-15", "safety": false,
+ "fixed": ["PC screen with Analog FPV kept: asks once to pause it until the goggles are switched off",
+           "No dead end after a failed restore: every text that asks for Check has the Check button",
+           "Stop analog ends a Try that another window left running",
+           "A Goggles 3 powered by the cable (e3t) is asked for its model instead of shown as not supported",
+           "DJI Goggles N3 in the window, experimental, behind its warning"],
  "rollout_percent": 100}
