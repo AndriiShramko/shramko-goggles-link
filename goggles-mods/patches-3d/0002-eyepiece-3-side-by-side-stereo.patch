@@ -1,0 +1,485 @@
+From 67a1a953c4c6a01230e108d7ea752f1c9d5125dc Mon Sep 17 00:00:00 2001
+From: TNO <95405751+TN000@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 21:51:46 +0100
+Subject: [PATCH] eyepiece: -3 side-by-side stereo in DJI's own 3D display
+ mode, -2 back to 2D (experimental)
+
+A 2560x720 picture, its left half to the left eye (VOP0) and its right half to the right eye
+(VOP1), in the order DJI's own player uses for a 3D video (kernel log of a Goggles 3, fw
+01.00.1400): timing 1901 on both VOPs, port 7 on VOP0 and port 3 on VOP1, then the planes;
+leaving: planes back, ports off, timings back. The kernel restarts the Iris chip and the panels
+for 3D by itself on the timing switch.
+
+- the picture has to start after DJI's UI program has set up the Iris chip (firmware load, HDR
+  on); the other order blanks the left eye (three runs). The PC side waits for it.
+- at 60 pictures per second into the 59.9 Hz outputs the display's queue of 6 never drains, so
+  a frame is pushed only while both VOPs hold at most EYEPIECE_3D_QUEUE waiting frames
+- frames come back per VOP (the callback names the display), so drops are reclaimed per VOP
+- -2: outputs that a killed -3 run left at 1901 go back to the display's own timing (res 0,
+  DJI's call when it leaves 3D); a VOP that is not at 1901 is left alone
+
+Signed-off-by: TNO <95405751+TN000@users.noreply.github.com>
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ mods/eyepiece/bridge/bridge.h          |   4 +
+ mods/eyepiece/bridge/dispout.c         | 274 ++++++++++++++++++++++++-
+ mods/eyepiece/bridge/eyepiece_bridge.c |  11 +-
+ 3 files changed, 280 insertions(+), 9 deletions(-)
+
+diff --git a/mods/eyepiece/bridge/bridge.h b/mods/eyepiece/bridge/bridge.h
+index 6a29cab..b7b19e6 100644
+--- a/mods/eyepiece/bridge/bridge.h
++++ b/mods/eyepiece/bridge/bridge.h
+@@ -67,6 +67,10 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+ int  dispout_push(dispout_t *o, void *fb);
+ void dispout_close(dispout_t *o);
+ void dispout_qsync_off(void);
++void dispout_stereo(int on);          /* -3: the next dispout_open shows one half of the picture per eye */
++void dispout_stereo_end(void);        /* -3, before the exit: planes back, ports off, the display's timings back */
++void dispout_stereo_crash(void);      /* -3, crash handler: ports off and timings back, best effort, no log */
++int  dispout_restore_2d(void);        /* -2: outputs a killed -3 run left at the 3D timing back to their own */
+ 
+ /* headtrack.c — head attitude from the goggles' MCU (100 Hz, no drone).
+  * The DJI bus clients run in a forked helper process (isolates DJI's
+diff --git a/mods/eyepiece/bridge/dispout.c b/mods/eyepiece/bridge/dispout.c
+index 67de707..5a9745c 100644
+--- a/mods/eyepiece/bridge/dispout.c
++++ b/mods/eyepiece/bridge/dispout.c
+@@ -6,7 +6,7 @@
+  * polling.  EXPERIMENTAL — from static analysis of /system/bin/test_disp.
+  *
+  *   duss_hal_device_open("/dev/dji_display", &0, &dev)
+- *   duss_hal_display_open(dev, &disp, vop)              per VOP (0 = left, 1 = right eye?)
++ *   duss_hal_display_open(dev, &disp, vop)              per VOP (in 2D VOP0 feeds both eyes; in -3: 0 = left, 1 = right)
+  *   duss_hal_display_aquire_plane(disp, 6, &plane)      plane in/out, 4 = DUSS_DISP_PLANE_VIDEO0
+  *   duss_hal_display_register_frame_cycle_callback(disp, plane, pop_cb, user)
+  *   duss_hal_display_push_frame(disp, plane, fb)        pop_cb(inst, plane, fb, user) when the
+@@ -22,6 +22,8 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
++#include <stdio.h>
++#include <unistd.h>
+ #include "bridge.h"
+ 
+ #define PLANE_VIDEO0 4
+@@ -40,8 +42,50 @@ static struct {
+     int (*push_frame)(void *disp, int8_t plane, void *fb);
+     int (*blending_set)(void *disp, int8_t plane, void *cfg);
+     int (*qsync_set)(void *disp, void *cfg);
++    /* -3 only (what DJI's own player calls for a 3D video, libOmxDispSink DisplaySink): */
++    int (*timing_get)(void *disp, void *timing);
++    int (*timing_set)(void *disp, const void *timing);
++    int (*port_enable)(void *disp, uint32_t port, uint32_t enable);
++    int (*crop_set)(void *disp, int8_t plane, const void *cfg);
+ } D;
+ 
++/* -3: side-by-side stereo (EXPERIMENTAL). The 2560x720 picture is shown as two 1280x720 halves, the left half to
++ * the left eye (VOP0) and the right half to the right eye (VOP1); which eye is which was checked live.
++ *
++ * It is DJI's own 3D display mode, read from the kernel log of a Goggles 3 (fw 01.00.1400, 2026-12-15) while the
++ * stock player showed a 3D video, and done here in the same order:
++ *   enter: open VOP0 and VOP1, timing_set(1901) on both (1280x720 at 59.9 Hz; 2011 is the 2D 1920x1080 at 100 Hz),
++ *          port 7 on VOP0 and port 3 on VOP1, then the VIDEO0 plane of each
++ *   leave: release both planes, both ports off, the timings back, close
++ * The kernel does the rest by itself on timing_set(1901): it restarts the Iris chip that feeds the left eye in its
++ * 3D timing with HDR off ("iris_switch tm_idx 3", "iris_pmu_hdr_set: type 0") and switches the panels ("switch to 3D
++ * mode, reset cpld with 3D mode"). All of it is runtime state, nothing is written to storage.
++ *
++ * Two things the caller has to respect:
++ *   - Order. DJI's UI program (dji_glasses) sets the Iris chip up a few seconds after it starts (firmware load, then
++ *     HDR on). If that comes AFTER the switch to 3D, the left eye goes black (three runs). The PC therefore starts
++ *     the picture only when that set-up is in the kernel log; DJI's player never meets the case, it enters 3D long
++ *     after the start. While 3D is on, dji_glasses sends the chip nothing (its colour mode is "-1"); should it ever
++ *     do so here (it does not know that 3D is on), the left eye goes dark until 3D is entered again.
++ *   - Leaving. A process that is killed leaves both outputs at 1901. `eyepiece_bridge -2` (dispout_restore_2d)
++ *     puts them back with the call DJI's player uses when it leaves 3D: timing_set(res 0) = the display's own.
++ *
++ * Latency: each VOP queues up to 6 frames and shows them in order. At 60 pictures per second into 59.9 Hz the queue
++ * never drains, so one burst of frames would add up to 83 ms for the rest of the session (seen: "frame pool full",
++ * pushes refused). In 3D a frame is therefore pushed only while both VOPs hold at most `cap` waiting frames; the
++ * others are dropped here, before the display (EYEPIECE_3D_QUEUE, 1 to 5).
++ *
++ * The timing struct is {res id, fmt, bitdepth} (DisplaySink::deinit logs those three from timing_get); the crop
++ * struct is {enable u8, pad, x, y, w, h} (DisplaySink::setConfig).                                              */
++typedef struct { uint32_t res, fmt, bitdepth; } disp_timing_t;
++typedef struct __attribute__((packed)) { uint8_t enable; uint8_t _pad[3]; uint32_t x, y, w, h; } disp_crop_t;
++#define STEREO_W      2560        /* the only picture -3 takes: two 1280x720 halves (the planes cannot scale) */
++#define STEREO_H      720
++#define STEREO_TIMING 1901        /* 1280x720 at 59.9 Hz, on both VOPs */
++#define STEREO_QUEUE  2           /* default for EYEPIECE_3D_QUEUE */
++static const uint32_t STEREO_PORT[2] = { 7, 3 };     /* DJI's player: port 7 on VOP0, port 3 on VOP1 */
++static int g_stereo;              /* dispout_stereo(): the next dispout_open is a stereo one */
++
+ /* duss_hal_display_qsync_set config (test_disp "set_qsync $vfp $enable"):
+  * variable refresh — the panel may stretch its vertical front porch up to
+  * `vfp` lines (stock VFP 16, 1112 lines/frame, ~9 µs/line) waiting for a new
+@@ -84,14 +128,28 @@ struct dispout {
+     void *user;
+     pthread_mutex_t mu;
+     /* per-frame refcount: a frame pushed to N VOPs is free after N pops */
+-    struct { void *fb; int refs; uint32_t seq; uint64_t t_push; } held[32];
++    struct { void *fb; int refs; uint32_t seq; uint64_t t_push; uint8_t vops; } held[32];   /* vops: bit k = VOP k holds it */
+     uint32_t pushed, popped, errors, reclaimed;
++    /* -3 */
++    int pop_by_vop;                /* the pop callback names its VOP (inst = the display handle) */
++    int cap;                       /* a frame is pushed only while every VOP holds at most this many waiting ones */
++    int held_max[MAX_VOP];         /* most frames a VOP held (on screen + waiting) since the last report */
++    uint32_t skipped;              /* frames dropped here because of cap */
++    int closing, released;         /* the shutdown: no more pushes; the planes are given back */
++    pthread_mutex_t push_mu;       /* around the pushes, so that the shutdown waits for one in flight */
+     /* -M metrics: push→latch (frame waited for its refresh) and refresh interval */
+     int metrics;
+     uint32_t m_lat[512], m_iv[512]; int m_nlat, m_niv;
+     uint64_t m_last_pop, m_last_report;
+ };
+ 
++static struct {                   /* what -3 changed, for leaving */
++    dispout_t *o;
++    void *disp[MAX_VOP];
++    disp_timing_t saved[MAX_VOP];
++    uint8_t timed[MAX_VOP], port[MAX_VOP];
++} g_st;
++
+ static int load(void) {
+     void *h = dlopen("libduml_hal.so", RTLD_NOW | RTLD_GLOBAL);
+     if (!h) { vlog("dispout: dlopen: %s", dlerror()); return -1; }
+@@ -105,6 +163,12 @@ static int load(void) {
+     L(push_frame, "duss_hal_display_push_frame");
+     L(blending_set, "duss_hal_display_plane_blending_set");
+     *(void **)&D.qsync_set = dlsym(h, "duss_hal_display_qsync_set");   /* optional */
++    if (g_stereo) {
++        L(timing_get, "duss_hal_display_timing_get");
++        L(timing_set, "duss_hal_display_timing_set");
++        L(port_enable, "duss_hal_display_port_enable");
++        L(crop_set, "duss_hal_display_plane_crop_set");
++    }
+ #undef L
+     return 0;
+ }
+@@ -114,9 +178,12 @@ static int load(void) {
+  * dropped frames through the frame-cycle callback. Each drop then leaks one
+  * decoder output buffer until the decoder starves (12 fps, "no free stream
+  * buffer"). The queue is FIFO, so when frame N comes back every older frame
+- * still held is a drop: reclaim it. Single-VOP only (multi-VOP pops differ). */
++ * still held is a drop: reclaim it. With one VOP, and in -3 per VOP: there the
++ * callback's `inst` is the display handle of the VOP that is done with the frame
++ * (checked live: "first pop: inst" equals the VOP0 handle), each VOP shows the
++ * frames in order, and a frame is free once no VOP holds it.                 */
+ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
+-    (void)inst; (void)plane;
++    (void)plane;
+     dispout_t *o = user;
+     if (!fb) return 0;
+     void *rel[33]; int nrel = 0;
+@@ -135,7 +202,25 @@ static int on_pop(void *inst, int8_t plane, void *fb, void *user) {
+         if (o->m_last_pop && o->m_niv < 512) o->m_iv[o->m_niv++] = (uint32_t)(t - o->m_last_pop);
+         o->m_last_pop = t;
+     }
+-    if (me >= 0) {
++    int v = -1;                                  /* -3: which VOP is done with it */
++    if (o->pop_by_vop) {
++        for (int k = 0; k < o->nvop; k++) if (o->disp[k] == inst) { v = k; break; }
++        if (o->popped == 1) vlog("dispout: first pop: inst %p, VOP handles %p %p", inst, o->disp[0], o->disp[1]);
++        if (v < 0) {                             /* this firmware does not name the display: count pops only */
++            o->pop_by_vop = 0; o->cap = 0;
++            vlog("dispout: pop callback inst %p is no VOP handle: no per-eye queue limit, drops are not reclaimed", inst);
++        }
++    }
++    if (me >= 0 && v >= 0) {
++        uint32_t seq = o->held[me].seq;
++        o->held[me].vops &= (uint8_t)~(1u << v);
++        if (!o->held[me].vops) { o->held[me].fb = NULL; rel[nrel++] = fb; }
++        for (int i = 0; i < 32; i++)             /* an older frame this VOP still holds was dropped by it */
++            if (o->held[i].fb && (o->held[i].vops & (1u << v)) && (int32_t)(o->held[i].seq - seq) < 0) {
++                o->held[i].vops &= (uint8_t)~(1u << v);
++                if (!o->held[i].vops) { rel[nrel++] = o->held[i].fb; o->held[i].fb = NULL; o->reclaimed++; }
++            }
++    } else if (me >= 0) {
+         uint32_t seq = o->held[me].seq;
+         if (--o->held[me].refs <= 0) { o->held[me].fb = NULL; rel[nrel++] = fb; }
+         if (o->nvop == 1)
+@@ -171,11 +256,151 @@ static void metrics_report(dispout_t *o) {
+     pthread_mutex_unlock(&o->mu);
+ }
+ 
++void dispout_stereo(int on) { g_stereo = on; }
++
++/* Both ports off and the saved timings back, in DJI's order. Idempotent. say = 0 in the crash handler (no log). */
++static void stereo_leave(int say) {
++    for (int k = 0; k < MAX_VOP; k++)
++        if (g_st.port[k]) {
++            g_st.port[k] = 0;
++            int r = D.port_enable(g_st.disp[k], STEREO_PORT[k], 0);
++            if (say) vlog("dispout: -3 vop %d port %u off: %d", k, STEREO_PORT[k], r);
++        }
++    for (int k = 0; k < MAX_VOP; k++)
++        if (g_st.timed[k]) {
++            g_st.timed[k] = 0;
++            int r = D.timing_set(g_st.disp[k], &g_st.saved[k]);
++            if (say) vlog("dispout: -3 vop %d timing back to res %u: %d", k, g_st.saved[k].res, r);
++        }
++}
++
++/* Crash handler: the display back to its own timing, best effort (the planes go with the process). */
++void dispout_stereo_crash(void) { stereo_leave(0); }
++
++/* The end of a -3 run, before the process exits (the decoder is never closed in this process, so dispout_close
++ * does not run): no more pushes, both planes back, then ports and timings as DJI's player leaves 3D. */
++void dispout_stereo_end(void) {
++    dispout_t *o = g_st.o;
++    g_st.o = NULL;
++    if (o && !o->released) {
++        pthread_mutex_lock(&o->push_mu);         /* a push in flight ends first, none starts after */
++        pthread_mutex_lock(&o->mu);
++        o->closing = 1;
++        pthread_mutex_unlock(&o->mu);
++        for (int i = 0; i < o->nvop; i++) {
++            int r = D.release_plane(o->disp[i], o->plane[i]);
++            vlog("dispout: -3 vop %d plane back: %d", i, r);
++        }
++        o->released = 1;
++        pthread_mutex_unlock(&o->push_mu);
++        vlog("dispout: -3 off (pushed %u, returned %u, reclaimed %u, skipped %u, errors %u)",
++             o->pushed, o->popped, o->reclaimed, o->skipped, o->errors);
++    }
++    stereo_leave(1);
++}
++
++/* -3: enter DJI's 3D display mode and take both VIDEO0 planes; o has the device open. NULL (o freed, everything
++ * undone) when any step fails: hwdec then shows the picture the 2D way. */
++static dispout_t *stereo_open(dispout_t *o, int src_w, int src_h) {
++    void *d[MAX_VOP] = { NULL, NULL };
++    const disp_timing_t want = { STEREO_TIMING, 0, 0 };
++    int r, k;
++    if (src_w != STEREO_W || src_h != STEREO_H) {
++        vlog("dispout: -3 takes a %dx%d picture only (two %dx%d halves), got %dx%d",
++             STEREO_W, STEREO_H, STEREO_W / 2, STEREO_H, src_w, src_h);
++        free(o);
++        return NULL;
++    }
++    for (k = 0; k < MAX_VOP; k++)
++        if ((r = D.display_open(o->dev, &d[k], (uint8_t)k)) != 0) { vlog("dispout: -3 display_open(vop %d): %d", k, r); goto fail; }
++    for (k = 0; k < MAX_VOP; k++)
++        if ((r = D.timing_get(d[k], &g_st.saved[k])) != 0) { vlog("dispout: -3 timing_get vop %d: %d", k, r); goto fail; }
++    vlog("dispout: -3 timings were res %u (vop 0) and res %u (vop 1)", g_st.saved[0].res, g_st.saved[1].res);
++    for (k = 0; k < MAX_VOP; k++)
++        if (g_st.saved[k].res == STEREO_TIMING) {        /* left there by a killed -3 run: never "restore" to 3D */
++            g_st.saved[k] = (disp_timing_t){ 0, 0, 0 };  /* res 0 = the display's own timing */
++            vlog("dispout: -3 vop %d was already at %d; it goes back to the display's own timing at the end", k, STEREO_TIMING);
++        }
++    for (k = 0; k < MAX_VOP; k++) {
++        g_st.disp[k] = d[k];
++        if ((r = D.timing_set(d[k], &want)) != 0) { vlog("dispout: -3 timing_set vop %d res %d: %d", k, STEREO_TIMING, r); goto fail; }
++        g_st.timed[k] = 1;
++    }
++    for (k = 0; k < MAX_VOP; k++) {
++        if ((r = D.port_enable(d[k], STEREO_PORT[k], 1)) != 0) { vlog("dispout: -3 port %u on vop %d: %d", STEREO_PORT[k], k, r); goto fail; }
++        g_st.port[k] = 1;
++    }
++    for (k = 0; k < MAX_VOP; k++) {
++        int8_t plane = PLANE_VIDEO0;
++        disp_blend_t b = { .enable = 1, .glb_alpha_en = 1, .glb_alpha_val = 255, .alg = 0, .order = 0, .pos = 0 };
++        disp_crop_t c = { .enable = 1, .x = (uint32_t)k * (STEREO_W / 2), .y = 0, .w = STEREO_W / 2, .h = STEREO_H };
++        if ((r = D.aquire_plane(d[k], ACQUIRE_MODE, &plane)) != 0) { vlog("dispout: -3 acquire VIDEO0 on vop %d: %d", k, r); goto fail; }
++        o->disp[k] = d[k]; o->plane[k] = plane; o->nvop = k + 1;
++        if ((r = D.blending_set(d[k], plane, &b)) != 0) vlog("dispout: blending_set vop %d plane %d: %d", k, plane, r);
++        if ((r = D.crop_set(d[k], plane, &c)) != 0) {   /* without its crop an eye would show the wrong part */
++            vlog("dispout: -3 crop vop %d %u,%u %ux%u: %d", k, c.x, c.y, c.w, c.h, r);
++            goto fail;
++        }
++        if ((r = D.register_frame_cycle_callback(d[k], plane, on_pop, o)) != 0)
++            vlog("dispout: frame-cycle callback vop %d: %d (frames will be recycled late)", k, r);
++    }
++    const char *q = getenv("EYEPIECE_3D_QUEUE");
++    o->cap = q ? atoi(q) : STEREO_QUEUE;
++    if (o->cap < 1 || o->cap > 5) o->cap = STEREO_QUEUE;
++    o->pop_by_vop = 1;
++    g_st.o = o;
++    vlog("dispout: -3 on: timing %d on both VOPs, ports %u and %u, left half on vop 0, right half on vop 1, "
++         "at most %d frame(s) waiting per eye", STEREO_TIMING, STEREO_PORT[0], STEREO_PORT[1], o->cap);
++    return o;
++fail:
++    for (k = 0; k < o->nvop; k++) D.release_plane(o->disp[k], o->plane[k]);
++    stereo_leave(1);
++    for (k = 0; k < MAX_VOP; k++) if (d[k]) D.display_close(d[k]);
++    free(o);
++    return NULL;
++}
++
++/* `eyepiece_bridge -2`: a -3 run that was killed left both outputs at the 3D timing. Put each VOP that is still at
++ * 1901 back to the display's own timing (res 0, the call DJI's player makes when it leaves 3D; the kernel then
++ * restarts the Iris chip and the panels for 2D). A VOP that is not at 1901 is left alone. Prints one line per VOP
++ * to stdout; 0 = nothing left at 1901. Needs no running receiver and takes no plane. */
++int dispout_restore_2d(void) {
++    typedef struct { const char *name; void *attach, *detach, *rsv; } hal_dev_t;
++    static hal_dev_t devs[2];
++    const disp_timing_t own = { 0, 0, 0 };
++    void *h = dlopen("libduml_hal.so", RTLD_NOW | RTLD_GLOBAL);
++    int (*init)(hal_dev_t *) = h ? (int (*)(hal_dev_t *))dlsym(h, "duss_hal_initialize") : NULL;
++    void *ad = h ? dlsym(h, "duss_hal_attach_disp") : NULL, *dd = h ? dlsym(h, "duss_hal_detach_disp") : NULL;
++    void *dev = NULL, *d[MAX_VOP] = { NULL, NULL };
++    uint32_t zero = 0;
++    int r, bad = 0;
++    g_stereo = 1;
++    if (!init || !ad || !dd || load() < 0) { printf("back to 2D: DJI's display library is not usable here\n"); return 1; }
++    devs[0] = (hal_dev_t){ "/dev/dji_display", ad, dd, NULL };
++    devs[1] = (hal_dev_t){ NULL, NULL, NULL, NULL };
++    if ((r = init(devs)) != 0) { printf("back to 2D: duss_hal_initialize: %d\n", r); return 1; }
++    if ((r = D.device_open("/dev/dji_display", &zero, &dev)) != 0) { printf("back to 2D: open /dev/dji_display: %d\n", r); return 1; }
++    for (int k = 0; k < MAX_VOP; k++) {
++        disp_timing_t cur = { 0, 0, 0 };
++        if ((r = D.display_open(dev, &d[k], (uint8_t)k)) != 0) { printf("back to 2D: vop %d: display_open %d\n", k, r); bad = 1; continue; }
++        if ((r = D.timing_get(d[k], &cur)) != 0) { printf("back to 2D: vop %d: timing_get %d\n", k, r); bad = 1; continue; }
++        if (cur.res != STEREO_TIMING) { printf("back to 2D: vop %d is at res %u, left alone\n", k, cur.res); continue; }
++        r = D.timing_set(d[k], &own);
++        printf("back to 2D: vop %d was at res %u, set to its own timing: %d\n", k, cur.res, r);
++        if (r != 0) bad = 1;
++    }
++    usleep(400000);                              /* the kernel switches in a delayed work */
++    for (int k = 0; k < MAX_VOP; k++) if (d[k]) D.display_close(d[k]);
++    fflush(stdout);
++    return bad;
++}
++
+ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb release, void *user) {
+     if (load() < 0) return NULL;
+     dispout_t *o = calloc(1, sizeof(*o));
+     if (!o) return NULL;
+     pthread_mutex_init(&o->mu, NULL);
++    pthread_mutex_init(&o->push_mu, NULL);
+     o->release = release; o->user = user;
+     o->metrics = getenv("EYEPIECE_METRICS") != NULL;
+     /* stream smaller than the panel: 1:1, centred (no plane scaler) */
+@@ -184,6 +409,7 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+     uint32_t zero = 0;
+     int r = D.device_open("/dev/dji_display", &zero, &o->dev);
+     if (r != 0) { vlog("dispout: open /dev/dji_display: %d", r); free(o); return NULL; }
++    if (g_stereo) return stereo_open(o, src_w, src_h);
+     for (int vop = 0; vop < MAX_VOP; vop++) {
+         if (!(vop_mask & (1 << vop))) continue;
+         void *disp = NULL;
+@@ -222,12 +448,33 @@ dispout_t *dispout_open(int vop_mask, int src_w, int src_h, dispout_release_cb r
+ }
+ 
+ /* 0 = queued on ≥1 VOP (frame now owned by the display until popped) */
++static int push_locked(dispout_t *o, void *fb);
++
+ int dispout_push(dispout_t *o, void *fb) {
++    pthread_mutex_lock(&o->push_mu);
++    int r = push_locked(o, fb);
++    pthread_mutex_unlock(&o->push_mu);
++    return r;
++}
++
++static int push_locked(dispout_t *o, void *fb) {
+     pthread_mutex_lock(&o->mu);
++    if (o->closing) { pthread_mutex_unlock(&o->mu); return -1; }
++    if (o->cap > 0) {                            /* -3: keep the display's queue short (see the top of this file) */
++        int n[MAX_VOP] = { 0, 0 }, full = 0;
++        for (int i = 0; i < 32; i++)
++            if (o->held[i].fb)
++                for (int k = 0; k < o->nvop; k++) if (o->held[i].vops & (1u << k)) n[k]++;
++        for (int k = 0; k < o->nvop; k++) {      /* n = the frame on screen + the waiting ones */
++            if (n[k] > o->held_max[k]) o->held_max[k] = n[k];
++            if (n[k] > o->cap) full = 1;
++        }
++        if (full) { o->skipped++; pthread_mutex_unlock(&o->mu); return -1; }
++    }
+     int slot = -1;
+     for (int i = 0; i < 32; i++) if (!o->held[i].fb) { slot = i; break; }
+     if (slot >= 0) { o->held[slot].fb = fb; o->held[slot].refs = o->nvop; o->held[slot].seq = o->pushed;
+-                     o->held[slot].t_push = now_us(); }
++                     o->held[slot].t_push = now_us(); o->held[slot].vops = (uint8_t)((1u << o->nvop) - 1); }
+     pthread_mutex_unlock(&o->mu);
+     if (slot < 0) { o->errors++; return -1; }
+     /* display timestamp (duss_frame_buffer +0x30, µs). The decoder copies the
+@@ -250,6 +497,7 @@ int dispout_push(dispout_t *o, void *fb) {
+         if (o->errors++ < 20) vlog("dispout: push_frame vop#%d: %d", i, r);
+         pthread_mutex_lock(&o->mu);                  /* this VOP won't pop it */
+         o->held[slot].refs--;
++        o->held[slot].vops &= (uint8_t)~(1u << i);
+         pthread_mutex_unlock(&o->mu);
+     }
+     if (!ok) {
+@@ -259,9 +507,18 @@ int dispout_push(dispout_t *o, void *fb) {
+     o->pushed++;
+     if (o->pushed == 1) vlog("dispout: first frame pushed to %d VOP(s)", ok);
+     if (o->metrics) metrics_report(o);
+-    if (o->pushed % 600 == 0)
++    if (o->pushed % 600 == 0) {
+         vlog("dispout: pushed %u, returned %u, reclaimed (display drops) %u, errors %u",
+              o->pushed, o->popped, o->reclaimed, o->errors);
++        if (o->cap > 0) {
++            pthread_mutex_lock(&o->mu);
++            int m0 = o->held_max[0], m1 = o->held_max[1];
++            o->held_max[0] = o->held_max[1] = 0;
++            pthread_mutex_unlock(&o->mu);
++            vlog("dispout: -3 queue: most frames held %d (vop 0) %d (vop 1) with a limit of %d waiting, skipped %u so far",
++                 m0, m1, o->cap, o->skipped);
++        }
++    }
+     return 0;
+ }
+ 
+@@ -277,8 +534,9 @@ void dispout_qsync_off(void) {
+ void dispout_close(dispout_t *o) {
+     if (!o) return;
+     dispout_qsync_off();
++    if (g_st.o == o) dispout_stereo_end();       /* -3: planes, ports and timings back first */
+     for (int i = 0; i < o->nvop; i++) {
+-        D.release_plane(o->disp[i], o->plane[i]);
++        if (!o->released) D.release_plane(o->disp[i], o->plane[i]);
+         D.display_close(o->disp[i]);
+     }
+     vlog("dispout: closed (pushed %u, popped %u, reclaimed %u, errors %u)",
+diff --git a/mods/eyepiece/bridge/eyepiece_bridge.c b/mods/eyepiece/bridge/eyepiece_bridge.c
+index 90fe2fb..8a9860c 100644
+--- a/mods/eyepiece/bridge/eyepiece_bridge.c
++++ b/mods/eyepiece/bridge/eyepiece_bridge.c
+@@ -576,6 +576,7 @@ static char g_flag_path[256];
+ static void on_crash(int sig) {
+     if (g_flag_path[0]) unlink(g_flag_path);
+     dispout_qsync_off();          /* best effort: don't leave the panel in VRR mode */
++    dispout_stereo_crash();       /* best effort: the display back to its own timing */
+     signal(sig, SIG_DFL);
+     raise(sig);
+ }
+@@ -601,6 +602,11 @@ static void usage(const char *a0) {
+         "  -O plane[:M] zero-copy scan-out on the VIDEO0 plane of VOP mask M (1 = vop0,\n"
+         "              3 = both eyes; default: plane:3)\n"
+         "  -O fb       convert into fb_shared instead (overlay path; slow with -D hw: uncached)\n"
++        "  -3          EXPERIMENTAL: side-by-side stereo. A 2560x720 picture, its left half to the left\n"
++        "              eye and its right half to the right eye, in DJI's own 3D display mode (1280x720\n"
++        "              at 59.9 Hz per eye); the display is put back at the end. Start the picture only\n"
++        "              after DJI's UI program has set up the display chip (see dispout.c)\n"
++        "  -2          put outputs that a killed -3 run left at the 3D timing back to 2D, and exit\n"
+         "  -M          log display timing (push→latch, refresh interval) every 3 s\n"
+         "  -Q VFP      EXPERIMENTAL: display qsync (variable refresh), max front porch VFP lines\n"
+         "  -T          with -O plane: keep the GUI visible over the video (default: GUI made\n"
+@@ -646,7 +652,7 @@ static int take_over(void) {
+ 
+ int main(int argc, char **argv) {
+     int o;
+-    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:l:Zh")) != -1) {
++    while ((o = getopt(argc, argv, "p:As:t:c:fVHb1ND:F:S:L:O:TMQ:l:Zh32")) != -1) {
+         switch (o) {
+         case 'p': opt_port = atoi(optarg); break;
+         case 'A': opt_any_addr = 1; break;
+@@ -670,6 +676,8 @@ int main(int argc, char **argv) {
+             }
+             break;
+         case 'T': opt_gui_transparent = 0; break;
++        case '3': dispout_stereo(1); break;   /* side-by-side stereo: one half per eye (VOP0 + VOP1) */
++        case '2': { int rc = dispout_restore_2d(); fflush(NULL); _exit(rc); }   /* after a killed -3 run */
+         case 'M': setenv("EYEPIECE_METRICS", "1", 1); break;   /* display timing metrics */
+         case 'Q': setenv("EYEPIECE_QSYNC", optarg, 1); break;  /* experimental VRR, vfp lines */
+         case 'S': opt_hw_sync = atoi(optarg); break;
+@@ -780,6 +788,7 @@ int main(int argc, char **argv) {
+     if (ls >= 0) close(ls);
+     if (opt_headtrack) headtrack_stop();
+     dispout_qsync_off();                 /* panel back to fixed refresh */
++    dispout_stereo_end();                /* -3: planes back, then the display back to its own timing */
+     if (g_gui_hidden) gui_hide_end();    /* overlay shows the GUI plane again */
+     else if (opt_video) fbout_close(&g_fb);   /* removes fb_override → overlay restores the UI */
+     if (g_log) fclose(g_log);
