@@ -43,6 +43,12 @@ DIST_N3 = Path(resource_path('goggles-mods/dist-n3'))
 # n3_video0_rx the N3 PC-screen path (--experimental-n3-stream) pushes over the stock-RNDIS
 # root command channel. It writes nothing to /vendor and nothing starts it at boot. THIRD_PARTY.md.
 DIST_N3_VIDEO0 = Path(resource_path('goggles-mods/dist-n3-video0'))
+# EXPERIMENTAL side-by-side stereo (launcher --experimental-3d): the same receiver plus goggles-mods/patches-3d
+# (`-3`: both display outputs at DJI's own 3D timing, one half of the picture per eye). Only its eyepiece_bridge
+# differs from DIST and only that run pushes it; any other run pushes DIST's bridge back (its hash differs).
+DIST_3D = Path(resource_path('goggles-mods/dist-3d'))
+STEREO = {'on': False}           # set by the launcher for an --experimental-3d run, before deploy()
+STEREO_QUEUE = '3'               # --experimental-3d: frames that may wait per eye (EYEPIECE_3D_QUEUE)
 SENDER = REPO / 'eyepiece-pc' / 'eyepiece_pc.py'  # dev reference; frozen calls run() in-process
 
 # Physical address of the kernel's selinux_state per firmware build; the enforcing byte is at +1.
@@ -1133,14 +1139,14 @@ def _remote_sha(adb, path):
     return t[0].lower() if t else ''
 
 
-def push_verified(adb, name, remote, want, log=print):
+def push_verified(adb, name, remote, want, log=print, dist=None):
     """Device-safety rule 6: skip if the goggles already have this hash; else push to <remote>.tmp,
     check `sha256sum` on the goggles, then `mv` into place. Mismatch: remove the .tmp, no mv."""
     if _remote_sha(adb, remote) == want:
         log(f'      {name}: already on the goggles, unchanged')
         return False
     tmp = remote + '.tmp'
-    adb.push(DIST / name, tmp)
+    adb.push(Path(dist or DIST) / name, tmp)
     got = _remote_sha(adb, tmp)
     if got != want:
         adb.shell(f'rm -f {tmp}')
@@ -1417,6 +1423,8 @@ def deploy(adb, log=print, warn=None, buttons=False, ask=None):
     if park is not None:
         park()                       # fix D6: no deploy step after a dead-man event
     sums = verify_dist()
+    if STEREO['on']:                 # the stereo bridge, checked against dist-3d's own SHA256SUMS.txt
+        sums['eyepiece_bridge'] = verify_dist(['eyepiece_bridge'], DIST_3D)['eyepiece_bridge']
     model_gate(adb)
     need = payload_kb()
     vendor_gate(adb, need, log=log)
@@ -1473,7 +1481,8 @@ def deploy(adb, log=print, warn=None, buttons=False, ask=None):
                           'chmod 777 /data/local/tmp')
             log('[3/6] push loader + mods + bridge + inject (verified)...')
             for name in VENDOR_PAYLOAD:
-                push_verified(adb, name, REMOTE[name], sums[name], log=log)
+                push_verified(adb, name, REMOTE[name], sums[name], log=log,
+                              dist=DIST_3D if STEREO['on'] and name == 'eyepiece_bridge' else None)
             adb.shell('chmod 644 /vendor/natartos/natartos_loader.so /vendor/natartos/mods/*.so; '
                       f'chmod 755 {BRIDGE_REMOTE} /vendor/natartos/inject.sh')
             log('[4/6] enable mods...')
@@ -1531,15 +1540,28 @@ def deploy(adb, log=print, warn=None, buttons=False, ask=None):
         # SHRAMKO_RX_METRICS=1 (exactly) adds -M: the receiver logs "dispout[M]:" push-to-latch and refresh
         # interval every 3 s (measurement switch for live checks, t2-s stage 2c); any other value: no change
         metrics = ' -M' if os.environ.get('SHRAMKO_RX_METRICS') == '1' else ''
+        env = ''
+        if STEREO['on']:
+            metrics += ' -3'             # --experimental-3d: one half of the picture per eye (patches-3d)
+            log('      3D: the receiver shows the left half to one eye and the right half to the other')
+            # frames that may wait per eye in the display: 3 (measured 2026-12-16 with a game: 2 dropped 1-2 frames a
+            # second, 3 none after the first seconds); SHRAMKO_3D_QUEUE=1..5 overrides it
+            q = os.environ.get('SHRAMKO_3D_QUEUE', '')
+            q = q if q in ('1', '2', '3', '4', '5') else STEREO_QUEUE
+            env = 'EYEPIECE_3D_QUEUE=%s ' % q
+            log('      3D: at most %s frame(s) wait per eye' % q)
         adb.shell('rm -f /data/local/tmp/eyepiece.lock /data/local/tmp/eyepiece.log; '
-                  'setsid sh -c "exec %s%s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
-                  % (BRIDGE_REMOTE, ' -b' if buttons else '', metrics))
+                  'setsid sh -c "%sexec %s%s%s -l /data/local/tmp/eyepiece.log" </dev/null >/dev/null 2>&1 &'
+                  % (env, BRIDGE_REMOTE, ' -b' if buttons else '', metrics))
         # -b only with --goggles-buttons: the bridge holds the goggles buttons and ends on Back (lane p131-b2)
         time.sleep(3)
         listening = bridge_listening(adb.shell('cat /proc/net/tcp'))
         if not listening:
             raise SystemExit('bridge not listening on %d; see adb shell cat /data/local/tmp/eyepiece.log' % EP_PORT)
         adb.forward(EP_PORT)
+        if STEREO['on']:
+            adb.shell(STEREO_GUARD)          # whatever ends the receiver, the display goes back to 2D
+            stereo_wait_ui(adb, log=log)     # the 3D switch only after DJI's UI program set up the display chip
     except BaseException:
         stop_receiver(adb, log=log, warn=warn)   # bridge, stock dji_glasses, enforcing; never raises
         raise
@@ -2531,6 +2553,162 @@ TG_PAUSED_STOP_LINE = ('      the PC screen did not start; %s (%s), so the stop 
                        % (DONE_TG_PAUSED, TG_PAUSED_TAIL))
 
 
+# --experimental-3d, the order that matters (read from the goggles' kernel log, 2026-12-15, three runs): the start
+# above has just restarted DJI's UI program (dji_glasses), and a few seconds after it starts it sets up the Iris
+# display chip that feeds one eye: it loads the chip's firmware (kernel line "iris_configure(), spend ... type
+# 0x0049(73)", about 1.3 s) and then switches the chip's HDR path on ("type 0x002f(47) value 0xc(12)"). The stereo
+# receiver switches the display to DJI's 3D timing at its first picture; in all three runs that was 3 to 5 s BEFORE
+# those lines, and the eye behind the chip went black when they came (both eyes for a second or two, then one).
+# DJI's own player enters 3D long after that start-up: the kernel then switches HDR off by itself
+# ("iris_pmu_hdr_set: type 0") and dji_glasses sends the chip nothing until 3D ends. So the picture waits here until
+# the kernel log shows that set-up for the dji_glasses that runs now. Read only: pidof, /proc/<pid>/stat and the
+# goggles' own kernel log file (written within a second; dmesg and /proc/uptime are refused while SELinux enforces).
+STEREO_KMSG = '/blackbox/system/kmsg.log'
+STEREO_UI_CMD = ("p=$(pidof dji_glasses | cut -d' ' -f1); "
+                 "echo \"start $(cut -d' ' -f22 /proc/$p/stat 2>/dev/null)\"; "
+                 "echo \"now $(tail -n 1 %s 2>/dev/null | cut -c1-40)\"; "
+                 "grep -F 'iris_configure(), spend' %s 2>/dev/null | tail -n 8" % (STEREO_KMSG, STEREO_KMSG))
+STEREO_UI_TIME = re.compile(r'\[\s*(\d+\.\d+)\]')
+STEREO_UI_LINE = re.compile(r'\[\s*(\d+\.\d+)\].*iris_configure\(\), spend \d+ us for type 0x([0-9a-f]+)\(\d+\) '
+                            r'value 0x([0-9a-f]+)')
+STEREO_UI_HZ = 100.0             # /proc/<pid>/stat field 22 (start time) counts in 1/100 s on this kernel
+STEREO_UI_QUIET_S = 2.5          # no chip command for this long after the firmware load also counts as done
+STEREO_UI_LIMIT_S = 25.0
+
+
+def stereo_ui_ready(text, quiet_s=STEREO_UI_QUIET_S):
+    """(ready, words) from STEREO_UI_CMD's output. Ready when the kernel log has, later than the start of the
+    running dji_glasses, the HDR switch-on that ends its set-up of the display chip (type 0x2f, value not 0), or
+    any chip command of its own followed by quiet_s of kernel time without another. Unreadable output is never
+    ready."""
+    start = now = None
+    cmds = []
+    for ln in (text or '').splitlines():
+        ln = ln.strip()
+        if ln.startswith('start '):
+            try:
+                start = int(ln.split()[1]) / STEREO_UI_HZ
+            except (IndexError, ValueError):
+                start = None
+        elif ln.startswith('now '):
+            m = STEREO_UI_TIME.search(ln)
+            now = float(m.group(1)) if m else None
+        else:
+            m = STEREO_UI_LINE.search(ln)
+            if m:
+                cmds.append((float(m.group(1)), int(m.group(2), 16), int(m.group(3), 16)))
+    if start is None:
+        return False, 'the start time of dji_glasses could not be read'
+    mine = [c for c in cmds if c[0] > start]
+    if not mine:
+        return False, 'no display chip command since dji_glasses started'
+    now = max(now or 0.0, mine[-1][0])
+    hdr = [c for c in mine if c[1] == 0x2f and c[2] != 0]
+    if hdr:
+        return True, 'HDR switched on %.1f s after it started, %.1f s ago' % (hdr[-1][0] - start, now - hdr[-1][0])
+    if now - mine[-1][0] >= quiet_s:
+        return True, 'last chip command %.1f s ago' % (now - mine[-1][0])
+    return False, 'chip set-up still going on (last command %.1f s ago)' % (now - mine[-1][0])
+
+
+def stereo_wait_ui(adb, log=print, limit_s=STEREO_UI_LIMIT_S, step_s=0.5):
+    """--experimental-3d: wait (up to limit_s) until DJI's UI program has set up the display chip, so that the
+    receiver's switch to the 3D timing comes after it and not before. Says one line either way; never raises."""
+    words = ''
+    end = time.monotonic() + limit_s
+    try:
+        while time.monotonic() < end:
+            ready, words = stereo_ui_ready(adb.shell(STEREO_UI_CMD, timeout=10))
+            if ready:
+                time.sleep(0.5)
+                log("      3D: DJI's menu program has set up the display chip (%s); the 3D switch comes after it" % words)
+                return True
+            time.sleep(step_s)
+    except Exception as e:  # noqa: BLE001 - an experiment's wait must not end the start
+        words = '%s: %s' % (type(e).__name__, e)
+    log("      3D: no sign within %d s that DJI's menu program has set up the display chip (%s); starting the "
+        "picture anyway, one eye may go dark" % (limit_s, words))
+    return False
+
+
+# --experimental-3d, leaving: the receiver puts the display back itself when it ends on SIGTERM (planes back, ports
+# off, timings back: DJI's own order). Every stop step after that sends SIGKILL, and a killed receiver leaves both
+# outputs at the 3D timing (run 1, 2026-12-15: the DJI menu then stays wrong until the goggles are switched off and
+# on). Two belts for that case, both use the receiver's own `-2` (it sets every output that is still at timing 1901
+# back to the display's own timing, the call DJI's player makes when it leaves 3D, and touches nothing else):
+#   STEREO_GUARD  a shell loop on the goggles, started with the receiver: when no receiver runs any more (ended,
+#                 killed by this PC, killed by the dead-man watchdog with the PC gone) it runs `-2` once and ends
+#   stereo_term   at the PC's stop: SIGTERM, then it reads the display's timing table and runs `-2` itself if an
+#                 output is still at 1901
+STEREO_GUARD = ('setsid sh -c \'while [ -n "$(pidof eyepiece_bridge)" ]; do sleep 1; done; %s -2\' '
+                '</dev/null >/dev/null 2>&1 &' % BRIDGE_REMOTE)
+STEREO_TIMING_CMD = 'cat /proc/display/timing 2>/dev/null'
+# The receivers that run, WITHOUT the guard's short-lived `eyepiece_bridge -2` (same process name; run 8, 2026-12-15:
+# the stop took that helper for a receiver that ignored SIGTERM and killed it, 150 ms after it had set the timings).
+# cat drops the NUL bytes of /proc/<pid>/cmdline, so the helper's command line ends in "eyepiece_bridge-2"; never tr
+# on /proc/<pid>/ (see WD_STOP).
+STEREO_RX_PIDS = ('for p in $(pidof eyepiece_bridge); do case "$(cat /proc/$p/cmdline 2>/dev/null)" in '
+                  '*eyepiece_bridge-2) ;; *) echo rx=$p;; esac; done; echo rx_end')
+
+
+def stereo_rx_pids(text):
+    """The receiver pids in STEREO_RX_PIDS' answer; None when the answer is cut (no end mark): then nothing is
+    concluded from it."""
+    text = text or ''
+    if 'rx_end' not in text:
+        return None
+    return re.findall(r'^rx=(\d+)\s*$', text, re.M)
+STEREO_3D_LINE = re.compile(r'^VOP \d+:.*\s1901\s+active', re.M)
+
+
+def stereo_in_3d(text):
+    """True when /proc/display/timing shows an output at DJI's 3D timing (res 1901, "active"); False when the
+    table is there and none is; None when the table could not be read."""
+    text = text or ''
+    if 'VOP 0:' not in text:
+        return None
+    return bool(STEREO_3D_LINE.search(text))
+
+
+def stereo_term(adb, log=print, wait_s=2.0, settle_s=3.0):
+    """--experimental-3d: end the receiver with SIGTERM first, then make sure the display is back in 2D (see
+    above). True when the timing table shows no output at the 3D timing afterwards. Never raises."""
+    try:
+        pids = stereo_rx_pids(adb.shell(STEREO_RX_PIDS, timeout=10))
+        if pids:
+            adb.shell('kill -TERM %s 2>/dev/null' % ' '.join(pids))
+        end = time.monotonic() + wait_s
+        while pids and time.monotonic() < end:
+            time.sleep(0.1)
+            pids = stereo_rx_pids(adb.shell(STEREO_RX_PIDS, timeout=10))
+        if pids:
+            log('      3D: the receiver did not end on SIGTERM; ending it the hard way')
+            adb.shell('kill -9 %s 2>/dev/null' % ' '.join(pids))
+        state = stereo_in_3d(adb.shell(STEREO_TIMING_CMD, timeout=10))
+        end = time.monotonic() + settle_s            # the guard on the goggles needs a second or two
+        while state and time.monotonic() < end:
+            time.sleep(0.5)
+            state = stereo_in_3d(adb.shell(STEREO_TIMING_CMD, timeout=10))
+        if state:
+            out = adb.shell('%s -2 2>&1' % BRIDGE_REMOTE, timeout=20)
+            for ln in (out or '').splitlines():
+                if ln.strip():
+                    log('      3D: ' + ln.strip())
+            time.sleep(0.5)
+            state = stereo_in_3d(adb.shell(STEREO_TIMING_CMD, timeout=10))
+        if state is None:
+            log('      3D: the display timing could not be read; if the picture stays wrong, switch the goggles '
+                'off and on')
+            return False
+        if state:
+            log('      3D: the display is still at the 3D timing; switch the goggles off and on')
+            return False
+        log('      3D: the receiver ended and the display is back in 2D')
+        return True
+    except Exception:  # noqa: BLE001 - the stop goes on in any case
+        return False
+
+
 def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True):
     """Stop hook (contract 3): on a verified Goggles 3 only (model_gate first). The watchdog does the stop
     (stop_by_watchdog) while it still guards the goggles, whether or not it acted already on its own timer;
@@ -2553,6 +2731,8 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
         return finished
     try:
         model_gate(adb)
+        if STEREO['on']:
+            stereo_term(adb, log=log)
         if restore_selinux and SESSION.get('closed_tmp'):
             # fix-tmp-order A2: the folder closes to the PC with enforcing; the PC's checks come first.
             # 'left' (round 2, F1): the watchdog was not ended because it may still owe the SELinux write

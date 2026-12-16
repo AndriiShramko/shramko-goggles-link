@@ -58,6 +58,33 @@ from _paths import bundled_exe  # noqa: E402
 from health import IDLE_TEXT, THUMB_H, THUMB_W, HealthMonitor, IdleWatch, make_pause_frame  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
+# EXPERIMENTAL side-by-side stereo (launcher --experimental-3d, receiver -3): the goggles show the left half of the
+# stream to the left eye and the right half to the right eye, each 1280x720 at 16:9 (DJI's own 3D display mode).
+# The stream is 2560x720 and the WHOLE screen is stretched into it, so the source is "half side-by-side": a 16:9
+# screen whose halves each hold one eye's 16:9 picture squeezed to half its width (what a game's or a 3D tool's
+# side-by-side output gives); in the goggles each half is back at 16:9.
+# The screen therefore suits it best at 2560x1440: 16:9, and each half has exactly the 1280 columns an eye shows, so
+# nothing is scaled sideways (only 1440 rows down to 720). At 1920x1080 each eye would get 960 columns stretched to
+# 1280. STEREO_DESKTOP is what the monitor is switched to while streaming, when it offers that mode (the rule that
+# picks and restores the mode is web360.display's, with its TARGET set here); else the mode stays.
+STEREO_SIZE = (2560, 720)
+STEREO_DESKTOP = (2560, 1440)
+STEREO = {'on': False}
+KEEP_ASPECT = ':force_original_aspect_ratio=decrease'
+
+
+def set_stereo(on):
+    """--experimental-3d: stream STEREO_SIZE with the screen stretched into it (no letterbox) and ask for a
+    STEREO_DESKTOP screen; or back to the 1920x1080 stream and screen."""
+    global WIDTH, HEIGHT, KEEP_ASPECT
+    STEREO['on'] = bool(on)
+    WIDTH, HEIGHT = STEREO_SIZE if on else (1920, 1080)
+    KEEP_ASPECT = '' if on else ':force_original_aspect_ratio=decrease'
+    try:
+        from web360 import display
+        display.TARGET = STEREO_DESKTOP if on else (1920, 1080)
+    except Exception:  # noqa: BLE001 - no monitor switching on this system: the mode stays
+        pass
 IS_MAC = sys.platform == 'darwin'
 IS_LINUX = sys.platform.startswith('linux')
 IS_WINDOWS = sys.platform == 'win32'
@@ -84,9 +111,13 @@ SOFTWARE_FPS = 50          # x264 on the processor: 50 divides the ~100 Hz panel
 ALLOWED_FPS = (50, 100)    # the panel runs about 100 Hz: only 50 and 100 divide it evenly
 
 
+STEREO_FPS = 60            # --experimental-3d: DJI's 3D timing runs both screens at 59.9 Hz, so 60 is the even rate
+
+
 def normalize_fps(fps):
-    """Map any old --fps value to an allowed one. Returns (fps, log line or None); 0 stays 0 (automatic)."""
-    if fps == 0 or fps in ALLOWED_FPS:
+    """Map any old --fps value to an allowed one. Returns (fps, log line or None); 0 stays 0 (automatic).
+    In --experimental-3d the screens run at 59.9 Hz (kernel: "62526316 Hz -- 59 FPS"), so 60 stays 60 there."""
+    if fps == 0 or fps in ALLOWED_FPS or (STEREO['on'] and fps == STEREO_FPS):
         return fps, None
     best = min(ALLOWED_FPS, key=lambda a: (abs(a - fps), -a))
     return best, '--fps %d is not used any more (the panel runs about 100 Hz); using %d instead.' % (fps, best)
@@ -761,8 +792,8 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     # zoom > 1 crops a centred region (W/zoom x H/zoom) and scales it back up to fill the
     # goggles, so the Mac's screen looks bigger inside them. zoom = 1 is the whole screen.
     crop = '' if zoom <= 1.0 else 'crop=iw/%g:ih/%g,' % (zoom, zoom)
-    fit = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,'
-           'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12' % (WIDTH, HEIGHT, WIDTH, HEIGHT))
+    fit = (crop + ('scale=%d:%d' + KEEP_ASPECT + ':flags=bicubic,'
+                   'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12') % (WIDTH, HEIGHT, WIDTH, HEIGHT))
     if pan_port and capture in ('x11grab', PIPEWIRE) and source != 'test':
         # head-tracked pan: grab the whole screen, crop a 1920x1080 window whose x/y the PanController
         # moves live through ffmpeg's zmq filter (no scaling, text stays 1:1)
@@ -771,9 +802,9 @@ def encoder_command(ffmpeg, source, fps, mbit, display, keyframe_s, frames=0,
     upload = ',hwupload' if encoder == 'h264_vaapi' else ''
     fit += upload
     # the same fit for a grabber that hands over RGB on Windows: swscale is told the matrix (see SWS_BT709)
-    fit_bt709 = (crop + 'scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic%s,'
-                 'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12%s' % (WIDTH, HEIGHT, SWS_BT709, WIDTH, HEIGHT,
-                                                                   FRAME_BT709))
+    fit_bt709 = (crop + ('scale=%d:%d' + KEEP_ASPECT + ':flags=bicubic%s,'
+                         'pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=nv12%s') % (WIDTH, HEIGHT, SWS_BT709, WIDTH, HEIGHT,
+                                                                           FRAME_BT709))
     colour = []                  # BT709_TAGS on the chains that convert with BT.709
     flv = framing == 'flv'
     # wall-clock stamp as the first filter after the grabber (ms in the FLV tag); 7.1's ddagrab
