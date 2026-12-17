@@ -89,3 +89,17 @@ def test_phone_session_needs_a_pairing_code():
 
     with pytest.raises(e.StreamError):
         e.phone_session(Args(), lambda msg: None)
+
+
+def test_phone_session_logs_the_experimental_label():
+    # #287 (the issue's "the window shows the source honestly"): the label is logged when the
+    # session starts, before the pairing guard, so it shows even when the session is refused at once
+    lines = []
+
+    class Args:
+        phone_pairing = ''
+
+    with pytest.raises(e.StreamError):
+        e.phone_session(Args(), lines.append)
+    assert e.PHONE_EXPERIMENTAL_LINE in lines
+    assert lines[0] == e.PHONE_EXPERIMENTAL_LINE
