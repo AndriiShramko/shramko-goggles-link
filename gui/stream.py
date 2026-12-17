@@ -304,6 +304,10 @@ STALL_LINE = 'The encoder gave no picture for '
 NVENC_OLD_CARD_LINE = re.compile(r"This program's FFmpeg needs NVIDIA driver (\d+)[\d.]* or newer for NVENC, and "
                                  r"NVIDIA's drivers for the (.+?) end before that version(?: \(installed: [^)]*\))?, so "
                                  r'a driver update does not help and the processor encodes')
+# #287 (the window shows the phone source honestly): eyepiece_pc.PHONE_EXPERIMENTAL_LINE -> ONE 'notice' event
+# {kind, id 'phone_experimental', n 0, gpu None, text}; Home shows home.phone_experimental. The GUI has no phone
+# source button yet (that waits for the phone app); the notice is wired so the label shows the moment one starts.
+PHONE_EXPERIMENTAL_LINE = 'phone source: experimental, not tested on goggles.'
 SLOW_GPU_UNKNOWN = "this PC's graphics"     # = web360.session.SLOW_GPU_UNKNOWN (tests check they are equal)
 SETTINGS_KEYS = ('preset', 'fps', 'mbit', 'vbv_frames', 'vbv_ms', 'vbv_cut', 'encoder', 'encoder_preset', 'capture',
                  'chain')
@@ -537,8 +541,8 @@ class Events:
             return False
 
     def notice_line(self, s):
-        """1.7.0 lane 3: the first game_load / processor / encoder_stall / nvenc_old_card line of the session becomes
-        its 'notice' event (GAME_LOAD_LINE and the others above). Returns the id or None; never raises."""
+        """1.7.0 lane 3: the first game_load / processor / encoder_stall / nvenc_old_card / phone_experimental line of
+        the session becomes its 'notice' event (GAME_LOAD_LINE and the others above). Returns the id or None; never raises."""
         try:
             found = None
             m = GAME_LOAD_LINE.search(s)
@@ -548,6 +552,8 @@ class Events:
                 found = ('processor', {'n': int(PROCESSOR_LINE.search(s).group(1))})
             elif STALL_LINE in s:
                 found = ('encoder_stall', {'n': 0})
+            elif PHONE_EXPERIMENTAL_LINE in s:
+                found = ('phone_experimental', {'n': 0})     # #287: the phone source's honest label, once per session
             else:
                 m = NVENC_OLD_CARD_LINE.search(s)
                 if m:
