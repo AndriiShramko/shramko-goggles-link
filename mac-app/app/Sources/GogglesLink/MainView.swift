@@ -7,6 +7,8 @@ struct MainView: View {
     @State private var direction: Direction
     @State private var showsUninstallConfirmation = false
     @State private var showsLog = false
+    /// The native receive session (goggles → Mac), independent of the send backend.
+    @State private var receiveModel = ReceiveSessionModel.shared
     /// How high the window may get; nil = as high as the screen has room for.
     private let mostHeight: CGFloat?
 
@@ -90,7 +92,9 @@ struct MainView: View {
 
     private var receiveTab: some View {
         VStack(alignment: .leading, spacing: Theme.spacing) {
-            ReceiveTab(isSending: model.snapshot.isStreaming)
+            ReceiveTab(isSending: model.snapshot.isStreaming,
+                       djiDeviceOnUSB: model.djiDeviceOnUSB,
+                       model: receiveModel)
         }
     }
 
