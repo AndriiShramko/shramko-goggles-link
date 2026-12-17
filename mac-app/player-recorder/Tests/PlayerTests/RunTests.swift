@@ -284,6 +284,35 @@ final class RunTests: XCTestCase {
         XCTAssertFalse(isOpen(readEnd))
     }
 
+    /// Cancellation on a named FIFO whose writer stays open: the same prompt exit
+    /// as on an anonymous pipe, on the descriptor class the end-of-stream
+    /// correction touches. Only the cancel ends the read; the writer never closes.
+    func testANamedPipeReaderCancelsWhileItsWriterStaysOpen() {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mac264c-fifo-cancel-\(UUID().uuidString)").path
+        XCTAssertEqual(mkfifo(path, 0o600), 0, "a test FIFO")
+        defer { unlink(path) }
+        let readEnd = open(path, O_RDONLY | O_NONBLOCK)
+        XCTAssertGreaterThanOrEqual(readEnd, 0)
+        let writeEnd = open(path, O_WRONLY)
+        XCTAssertGreaterThanOrEqual(writeEnd, 0)
+        let reader = ChunkReader(fileDescriptor: readEnd, pollMilliseconds: 25)
+        XCTAssertEqual(reader.readChunk(), .waiting, "an open, idle writer is not the end")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { reader.cancel() }
+        let started = Date()
+        var result = ReadResult.waiting
+        while Date().timeIntervalSince(started) < 2 {
+            result = reader.readChunk()
+            if case .waiting = result { continue }
+            break
+        }
+        XCTAssertEqual(result, .cancelled, "a blocked FIFO read returns promptly on cancel")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.0)
+        close(writeEnd)
+        reader.close()
+        XCTAssertFalse(isOpen(readEnd))
+    }
+
     func testDroppingTheReaderClosesTheDescriptor() {
         var descriptors: [Int32] = [0, 0]
         XCTAssertEqual(pipe(&descriptors), 0)

@@ -183,11 +183,16 @@ public enum PlaybackRun {
         public var decoderUnavailable: String?
         /// Set when the decoder was still waiting for a validated IDR when the run ended.
         public var endedAwaitingIDR: String?
+        /// Pictures the receiver rejected because the stream's parameter sets changed
+        /// mid-stream (F1). Output cannot resume in that session; a nonzero count is a
+        /// latched material failure that survives a later cancellation.
+        public var parameterSetChangePictures: Int
 
         public init(samplesDelivered: Int = 0, picturesDecoded: Int = 0,
                     inputFailed: Bool = false, cancelled: Bool = false,
                     syncWindowExhausted: Bool = false, end: SelectionEnd = .active,
-                    decoderUnavailable: String? = nil, endedAwaitingIDR: String? = nil) {
+                    decoderUnavailable: String? = nil, endedAwaitingIDR: String? = nil,
+                    parameterSetChangePictures: Int = 0) {
             self.samplesDelivered = samplesDelivered
             self.picturesDecoded = picturesDecoded
             self.inputFailed = inputFailed
@@ -196,16 +201,19 @@ public enum PlaybackRun {
             self.end = end
             self.decoderUnavailable = decoderUnavailable
             self.endedAwaitingIDR = endedAwaitingIDR
+            self.parameterSetChangePictures = parameterSetChangePictures
         }
     }
 
     /// The run's summary from what the player and the receiver report. `stats` must be read
     /// before `StreamPlayer.stop()`: stopping ends the decoder and hides how it was left.
     public static func summary(delivered: Int, stats: StreamPlayer.Stats, end: SelectionEnd,
-                               inputFailed: Bool, cancelled: Bool) -> Summary {
+                               inputFailed: Bool, cancelled: Bool,
+                               parameterSetChangePictures: Int = 0) -> Summary {
         var summary = Summary(samplesDelivered: delivered, picturesDecoded: stats.picturesDecoded,
                               inputFailed: inputFailed, cancelled: cancelled,
-                              syncWindowExhausted: stats.syncWindowExhausted, end: end)
+                              syncWindowExhausted: stats.syncWindowExhausted, end: end,
+                              parameterSetChangePictures: parameterSetChangePictures)
         switch stats.decoder.state {
         case .unavailable(let reason): summary.decoderUnavailable = reason
         case .awaitingValidatedIDR(let reason): summary.endedAwaitingIDR = reason
@@ -228,7 +236,17 @@ public enum PlaybackRun {
         if summary.inputFailed { failures.append("the input could not be read to the end") }
         if let reason = summary.decoderUnavailable {
             failures.append("the decoder is unavailable, nothing was decoded (\(reason))")
-        } else if !cancellationExplainsEnd {
+        }
+        // F1: a permanent parameter-set change ends output for the session. It is a
+        // latched material failure, reported even when a later interrupt cut the run
+        // short, and it explains the end so the zero-output gates do not add a
+        // secondary reason for samples that were delivered and played before it.
+        if summary.parameterSetChangePictures > 0 {
+            failures.append("the stream's parameter sets changed: \(summary.parameterSetChangePictures) "
+                + "pictures after the change were rejected by the receiver and not played")
+        }
+        if summary.decoderUnavailable == nil, summary.parameterSetChangePictures == 0,
+           !cancellationExplainsEnd {
             if summary.samplesDelivered == 0 {
                 failures.append("the run delivered no pictures")
             } else if summary.picturesDecoded == 0 {
@@ -246,6 +264,7 @@ public enum PlaybackRun {
         }
         let explained = summary.inputFailed || summary.syncWindowExhausted
             || summary.decoderUnavailable != nil || awaitingReported
+            || summary.parameterSetChangePictures > 0
         switch summary.end {
         case .failed:
             if !awaitingReported {

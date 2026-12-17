@@ -80,9 +80,11 @@ enum Usage {
         playing again when the stream ends.
         Exit 0 on a clean end. Exit 1 on: an unreadable input, a feed or construction error, a
         run that delivered no pictures, a run that decoded nothing, an unavailable decoder, a
-        stream that ended with synchronization unresolved, a stream that ended while the
+        stream whose parameter sets changed mid-stream (output cannot resume in that session),
+        a stream that ended with synchronization unresolved, a stream that ended while the
         decoder was still waiting for a validated IDR, or an expired sync window. Exit 2 on a
-        usage error. Ctrl-C ends the run and is not a failure.
+        usage error. Ctrl-C ends the run and is not a failure (a latched failure, such as a
+        parameter-set change, is still reported when it preceded the interrupt).
         """
 }
 
@@ -121,24 +123,9 @@ func report(_ text: String) {
     FileHandle.standardError.write(Data((text + "\n").utf8))
 }
 
-/// Real-time pacing: pictures are offered at the stream's own rate, so the display path
-/// sees what a live wire would. Waiting is sliced and cancellation aware.
-final class Pacing: @unchecked Sendable {
-    private let started = Date()
-    private var first: CMTime?
-
-    func wait(for presentationTime: CMTime, cancelled: () -> Bool) -> Bool {
-        if first == nil { first = presentationTime }
-        guard let first else { return true }
-        let target = CMTimeGetSeconds(CMTimeSubtract(presentationTime, first))
-        while true {
-            if cancelled() { return false }
-            let remaining = target - Date().timeIntervalSince(started)
-            if remaining <= 0 { return true }
-            Thread.sleep(forTimeInterval: min(remaining, 0.02))
-        }
-    }
-}
+/// Real-time pacing is shared with the integrated pipeline (`StreamPacing`): pictures are
+/// offered at the stream's own rate, so the display path sees what a live wire would.
+/// Waiting is sliced and cancellation aware.
 
 @MainActor
 func attachWindow(_ layer: AVSampleBufferDisplayLayer) {
@@ -211,118 +198,48 @@ func runPlayback(_ arguments: Arguments) -> Int32 {
     configuration.allowSoftwareFallback = arguments.softwareFallback
     let player = StreamPlayer(display: sink,
                               decoder: H264SampleDecoder(configuration: configuration))
-    let pacing = Pacing()
+    let pacing = StreamPacing()
     let done = DispatchSemaphore(value: 0)
 
     player.start()
     if arguments.window { attachWindow(sink.layer) }
 
+    // The batch sync accounting is shared with the integrated pipeline (one implementation,
+    // unit-tested on its own); the command supplies the real-time pacing as the play step.
+    let driver = PlaybackBatchDriver(player: player, rate: rate)
+    let play: @Sendable (ReceiveSample) -> Bool = { sample in
+        guard player.ingest(sample) else { return false }
+        let picture = CMSampleBufferGetPresentationTimeStamp(sample.sample)
+        return pacing.wait(for: picture, cancelled: { flags.cancelled })
+    }
+
     DispatchQueue.global(qos: .userInitiated).async {
         var reachedEnd = false
         var stopReason: String?
-        var lastDeliveredPictureID: Int?
-        // A receiver wait can begin, continue, resolve and begin again inside one feed batch.
-        // Its baseline is the cumulative withheld count when that wait started.
-        var waitingForSync = true
-        var waitBaseline = 0
-        var lastWithheld = 0
-
-        // Plays one batch of samples at the stream's pace; false once the run cannot continue.
-        func play(_ samples: [ReceiveSample]) -> Bool {
-            for sample in samples {
-                let accepted = player.ingest(sample)
-                lastDeliveredPictureID = sample.pictureID
-                guard accepted else { return false }
-                let picture = CMSampleBufferGetPresentationTimeStamp(sample.sample)
-                guard pacing.wait(for: picture, cancelled: { flags.cancelled }) else { return false }
-            }
-            return true
-        }
-
-        // Accounts for a whole receiver batch, including a loss and recovery in the same batch
-        // and a recovery followed by a new loss before the batch ends.
-        func handleBatch(_ samples: [ReceiveSample]) -> Bool {
-            let outcomes = receiver.outcomes
-            var recoveredInBatch = 0
-            if !waitingForSync {
-                var previous = lastDeliveredPictureID
-                for sample in samples {
-                    if let previous, sample.pictureID > previous + 1, sample.isSync {
-                        recoveredInBatch += sample.pictureID - previous - 1
-                    }
-                    previous = sample.pictureID
-                }
-            }
-            var recoveryCumulative: Int?
-            if waitingForSync, let first = samples.first, first.isSync {
-                let cumulative: Int
-                if !outcomes.isWaitingForSync {
-                    // The batch ended active: A's cumulative count is exactly the recovery point.
-                    cumulative = outcomes.withheldPictures
-                } else {
-                    // Recovery followed by a new loss in one batch: the hole before the
-                    // first validated IDR is the withheld run of the wait that just ended.
-                    let gap: Int
-                    if let previous = lastDeliveredPictureID {
-                        gap = max(0, first.pictureID - previous - 1)
-                    } else {
-                        gap = max(0, first.pictureID)
-                    }
-                    cumulative = waitBaseline + gap
-                }
-                recoveryCumulative = cumulative
-                if cumulative > waitBaseline {
-                    guard player.noteSyncRequired(
-                        reason: "waiting for a validated IDR",
-                        heldPictures: cumulative, rate: rate) else { return false }
-                }
-            }
-            guard play(samples) else { return false }
-            let after = receiver.outcomes
-            if after.isWaitingForSync {
-                if waitingForSync {
-                    if let recoveryCumulative {
-                        // The previous wait resolved here; a new wait began after it.
-                        waitBaseline = recoveryCumulative
-                        guard player.noteSyncRequired(
-                            reason: "waiting for a validated IDR",
-                            heldPictures: waitBaseline, rate: rate) else { return false }
-                        guard player.noteSyncRequired(
-                            reason: "waiting for a validated IDR",
-                            heldPictures: after.withheldPictures, rate: rate) else { return false }
-                    } else {
-                        guard player.noteSyncRequired(
-                            reason: "waiting for a validated IDR",
-                            heldPictures: after.withheldPictures, rate: rate) else { return false }
-                    }
-                } else {
-                    let baseline = min(after.withheldPictures, lastWithheld + recoveredInBatch)
-                    waitBaseline = baseline
-                    guard player.noteSyncRequired(
-                        reason: "waiting for a validated IDR",
-                        heldPictures: baseline, rate: rate) else { return false }
-                    guard player.noteSyncRequired(
-                        reason: "waiting for a validated IDR",
-                        heldPictures: after.withheldPictures, rate: rate) else { return false }
-                }
-            }
-            waitingForSync = after.isWaitingForSync
-            lastWithheld = after.withheldPictures
-            return true
-        }
 
         // The stream starts out waiting for its first validated IDR: the join window runs from here.
-        player.noteSyncRequired(reason: "joining the stream", heldPictures: 0, rate: rate)
+        driver.beginJoin()
         readLoop: while !flags.cancelled {
             switch reader.readChunk() {
             case .chunk(let data):
                 do {
-                    guard handleBatch(try receiver.feed(data)) else {
+                    let samples = try receiver.feed(data)
+                    guard driver.handleBatch(samples, outcomes: receiver.outcomes, play: play) else {
                         if !flags.cancelled {
                             stopReason = player.stats.syncWindowExhausted
                                 ? "the sync window ended without a validated IDR"
                                 : "the player cannot continue"
                         }
+                        break readLoop
+                    }
+                    // F1: a permanent parameter-set change ends output for this session.
+                    // The batch's samples (all from before the change) were just played,
+                    // so nothing delivered is left unplayed; stop feeding now and latch
+                    // the reason so a later interrupt cannot hide it.
+                    let changed = receiver.outcomes.unsupportedParameterSetChangePictures
+                    if changed > 0 {
+                        stopReason = "the stream's parameter sets changed: \(changed) "
+                            + "pictures after the change were rejected by the receiver and not played"
                         break readLoop
                     }
                 } catch {
@@ -347,7 +264,8 @@ func runPlayback(_ arguments: Arguments) -> Int32 {
         }
         if reachedEnd, !flags.cancelled {
             do {
-                _ = handleBatch(try receiver.finish())
+                let tail = try receiver.finish()
+                _ = driver.handleBatch(tail, outcomes: receiver.outcomes, play: play)
             } catch {
                 report("gl-player: finish failed: \(error)")
                 flags.noteFeedFailed()
@@ -405,13 +323,23 @@ func runPlayback(_ arguments: Arguments) -> Int32 {
     if let first = stats.firstFramePTS {
         print("          first frame: stream \(String(format: "%.3f", CMTimeGetSeconds(first))) s")
     }
+    // The receiver's exclusion buckets, so a user can see why pictures were not
+    // delivered (F1: a parameter-set change is visible here, not a silent freeze).
+    print("          receiver exclusions: lead-in \(outcomes.leadInPicturesExcluded), "
+        + "pre-sync \(outcomes.preSyncPicturesExcluded), "
+        + "B/non-IP \(outcomes.unsupportedBOrNonIPPictures), field \(outcomes.unsupportedFieldPictures), "
+        + "inconsistent \(outcomes.unsupportedInconsistentPictures), "
+        + "parameter-set change \(outcomes.unsupportedParameterSetChangePictures), "
+        + "uncertain \(outcomes.unsupportedUncertainPictures), profile \(outcomes.unsupportedProfilePictures); "
+        + "frame_num discontinuities \(outcomes.frameNumDiscontinuitiesObserved)")
     if receiver.feedFailures > 0 {
         print("          note: \(receiver.feedFailures) feed call(s) threw; samples built before a throw stay A's diagnostic samplesEmitted = \(outcomes.samplesEmitted)")
     }
 
     let summary = PlaybackRun.summary(
         delivered: receiver.deliveredSamples, stats: beforeStop, end: outcomes.end,
-        inputFailed: flags.inputFailed || flags.feedFailed, cancelled: flags.cancelled)
+        inputFailed: flags.inputFailed || flags.feedFailed, cancelled: flags.cancelled,
+        parameterSetChangePictures: outcomes.unsupportedParameterSetChangePictures)
     let failures = PlaybackRun.failures(summary)
     if !failures.isEmpty {
         report("gl-player: FAILED: \(failures.joined(separator: "; "))")
