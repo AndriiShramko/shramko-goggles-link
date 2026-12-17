@@ -7,12 +7,27 @@ CoreMedia samples in stream order** plus precise input, selection and
 discontinuity outcomes.
 
 The receive library handles parsing, sample ownership and the explicit clock.
-The package also provides the `GogglesLinkRecorder` library and the
-`gl-record` executable. See [Native H.264 recording](RECORDER.md) for usage
-and recording behavior.
+The package also provides:
+
+- `GogglesLinkPlayer` and the `gl-player` executable — VideoToolbox playback with
+  a bounded display queue and explicit run gates. See
+  [Playback recovery](PLAYBACK-RECOVERY.md).
+- `GogglesLinkRecorder` and the `gl-record` executable — AVFoundation MP4/MOV
+  recording without re-encoding, structurally verified and atomically published.
+  See [Native H.264 recording](RECORDER.md).
+- `GogglesLinkReceive` and the `gl-receive` executable — the integrated receive
+  pipeline that supervises one transport source (a file, a pipe or the USB/RNDIS
+  bridge `mac-app/backend/gl_usb_bridge.py`) and fans the stream to playback and
+  recording independently and simultaneously. It derives the picture rate from
+  the stream's SPS/VUI timing (failing honestly when timing is absent), keeps
+  transport health separate from media acquisition, and reports an explicit
+  terminal reason on stop, duration or failure. The native app (`mac-app/app`)
+  runs this pipeline in-process.
 
 - macOS 14+, Swift tools 5.10, strict concurrency diagnostics.
-- Separate XCTest targets cover the receive library and recorder.
+- Separate XCTest targets cover the receive library, player, recorder and the
+  integrated pipeline; all of them cross-check against the same tracked
+  encoder-output vectors (see below).
 - AGPL-3.0-or-later, built on Shramko Goggles Link.
 
 ## Public usage
