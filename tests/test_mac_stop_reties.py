@@ -56,7 +56,8 @@ def run(monkeypatch, program, argv=(), during_the_stream=lambda: None):
     monkeypatch.setattr(launcher.deploy, 'deploy', lambda adb, log=None: session.update(receiver_started=True))
     monkeypatch.setattr(launcher.deploy, 'stop_receiver', lambda adb, **k: adb.shell('stop') and 'left' or 'finished')
     # never the real guard of this PC: a copy of the program may run there
-    monkeypatch.setattr(launcher.instance_guard, 'acquire', lambda log=None: SimpleNamespace(release=lambda: None))
+    monkeypatch.setattr(launcher.instance_guard, 'acquire',
+                        lambda name=None, log=None: SimpleNamespace(release=lambda: None))
     monkeypatch.setattr(launcher, 'wait_for_goggles', lambda: SimpleNamespace(adb_mode=True, driver='libusb-1.0'))
     monkeypatch.setattr(launcher, 'already_deployed', lambda adb: False)
     monkeypatch.setattr(launcher.tinkerglass_guard, 'present', lambda *a, **k: False)

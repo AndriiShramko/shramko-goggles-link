@@ -21,7 +21,8 @@ def start(monkeypatch, stream=lambda: None, stopped='finished', deployed=True):
     monkeypatch.setattr(launcher.deploy, 'find_adb', lambda path=None: 'adb')
     monkeypatch.setattr(launcher.deploy, 'Adb', lambda path: SimpleNamespace(forward=lambda port: None))
     # never the real guard of this PC: a copy of the program may run there
-    monkeypatch.setattr(launcher.instance_guard, 'acquire', lambda log=None: SimpleNamespace(release=lambda: None))
+    monkeypatch.setattr(launcher.instance_guard, 'acquire',
+                        lambda name=None, log=None: SimpleNamespace(release=lambda: None))
     monkeypatch.setattr(launcher, 'already_deployed', lambda adb: deployed)
     monkeypatch.setattr(launcher, 'reach_service_mode', lambda adb: launcher.wait_for_goggles(timeout_s=0))
     monkeypatch.setattr(deadman, 'install', lambda *a, **k: None)
